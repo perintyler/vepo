@@ -1,0 +1,188 @@
+# `vepo` Architecture
+
+> Grounded in empirical benchmarks: [`research/01`–`05`](research/).
+
+## Core Thesis
+
+`vepo` is a standalone, high-performance **Rust** primitive that splits an agentic workspace into two independent, composable planes:
+
+1. **Change Representation (`vepo-delta`)** — Immutable, content-addressed, semantically lifted **Deltas** with algebraic composition, first-class conflicts, O(1) forking/rewinding, and zero-checkout direct read/search/edit.
+2. **Execution Projection (`vepo-project`)** — Ephemeral, native-speed POSIX **Virtual Checkouts** with pluggable OS backends, kernel-enforced host write safety, and split-plane write-back (Source → Delta, Artifacts → Cache).
+
+---
+
+## System Overview
+
+```text
+┌─────────────────────────────────────────────────────────────────────────┐
+│                         Interfaces & Callers                            │
+│   vepo CLI   │   vepo MCP Server (0-checkout + run)   │   Rust/C SDK    │
+└───────────────────────────────┬─────────────────────────────────────────┘
+                                │
+┌───────────────────────────────▼─────────────────────────────────────────┐
+│                         vepo-delta (Core)                               │
+│  ┌─────────────────────┐  ┌──────────────────────┐  ┌────────────────┐  │
+│  │  CAS + SQLite WAL   │  │  Tree-sitter Lifter  │  │ Delta Algebra  │  │
+│  │  • BLAKE3 + zstd    │  │  • Tier 1: CST Ops   │  │ • compose(Δ[]) │  │
+│  │  • Append-only DAG  │  │  • Tier 2: Anchored  │  │ • Conflicts    │  │
+│  │  • Turn provenance  │  │  • Tier 3: Raw Blob  │  │ • Rebase/Undo  │  │
+│  └─────────────────────┘  └──────────────────────┘  └────────────────┘  │
+│  ┌────────────────────────────────────┐  ┌───────────────────────────┐  │
+│  │ Direct Mode (0-Checkout Engine)    │  │ Git Bridge (gix/plumbing) │  │
+│  │ • Virtual read/glob/grep/symbols   │  │ • Import HEAD / snapshot  │  │
+│  │ • Shared Base index + Δ overlay    │  │ • Export commits/branches │  │
+│  └────────────────────────────────────┘  └───────────────────────────┘  │
+└───────────────────────────────┬─────────────────────────────────────────┘
+                                │  project(Base, Δ[]) / lift_writeback()
+┌───────────────────────────────▼─────────────────────────────────────────┐
+│                    vepo-project (Virtual Checkouts)                     │
+│  ┌──────────────────────────┐  ┌─────────────────────────────────────┐  │
+│  │ LinuxOverlayProjector    │  │ MacWarmSkeletonProjector            │  │
+│  │ • Kernel overlayfs       │  │ • Parallel clonefile(2) warm pool   │  │
+│  │ • unshare(CLONE_NEWNS)   │  │ • Shallow dep trees (.pnpm -> 1 ln) │  │
+│  │ • Canonical path mount   │  │ • macOS Seatbelt write-guard        │  │
+│  │ • O(changed) upper/ diff │  │ • ~2ms delta swap & revert          │  │
+│  └──────────────────────────┘  └─────────────────────────────────────┘  │
+│  ┌──────────────────────────┐  ┌─────────────────────────────────────┐  │
+│  │ MacMicroVMProjector      │  │ Split-Plane Write-Back & Hooks      │  │
+│  │ • VirtioFS + Linux VM    │  │ • Source Plane -> auto-lift into Δ  │  │
+│  │ • Full canonical paths   │  │ • Artifact Plane -> per-Δ cache     │  │
+│  │   (.venv, CMake, netns)  │  │ • Virtual .env + mount/exit hooks   │  │
+│  └──────────────────────────┘  └─────────────────────────────────────┘  │
+└─────────────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## 1. Implementation Language & Performance Targets
+
+**Language:** **Rust** (single static binary + embeddable workspace crates).
+
+- **Hashing:** `blake3` (multi-GB/s content addressing).
+- **Storage:** `rusqlite` (SQLite WAL mode for DAG/op-log/metadata) + zstd-compressed CAS blob store.
+- **Parsing:** Native `tree-sitter` C/Rust bindings (target: **< 0.5 ms/file** parse + lift).
+- **Parallelism:** `rayon` for multi-threaded `clonefile(2)` skeleton builds and parallel lifting.
+- **Git:** `gix` (gitoxide) / direct Git object plumbing for zero-checkout Base reads and clean export.
+
+### Hard Performance Targets
+
+| Operation | Target |
+|---|---:|
+| Create / fork / rewind a Delta | **< 1 ms** |
+| Lift a raw edited source file into Tier-1 semantic ops | **< 0.5 ms / file** |
+| Compose `N` Deltas (`Δ1 ⊕ Δ2 ⊕ ... ⊕ ΔN`) in memory | **< 5 ms** |
+| Project Delta onto Linux `overlayfs` (cold) | **< 5 ms** |
+| Project Delta onto macOS Warm Skeleton | **< 3 ms** |
+| Build macOS Warm Skeleton cold (16k source+dist files, parallel Rust) | **< 500 ms** |
+| Cleanup ephemeral Linux `overlayfs` / revert macOS Warm Skeleton | **< 10 ms** |
+
+---
+
+## 2. `vepo-delta`: Tiered Semantic Delta Engine
+
+### 2.1 Data Model
+- **Base:** Immutable reference to a repo state `(repo_root, git_oid, tree_fingerprint)`.
+- **Delta (`Δ`):** Immutable, BLAKE3-addressed DAG node:
+  - `id: DeltaId`
+  - `parents: Vec<DeltaId>` (supports linear chains, forks, and composed merges)
+  - `base: BaseRef`
+  - `ops: Vec<DeltaOp>`
+  - `meta: Provenance` (agent/session ID, turn index, command, timestamp, parent op)
+
+### 2.2 Tiered Operations (Never Crashes, Never Loses Fidelity)
+Every file mutation is lifted to the highest valid tier:
+
+1. **Tier 1 — Commutative Structural Ops (Tree-sitter CST):**
+   - Supported languages at launch: **TypeScript/JavaScript**, **Rust**, **Python**, **Go**, plus **JSON/TOML/YAML** key-path ops.
+   - **Leading trivia binding:** Contiguous docstrings/JSDoc comments immediately preceding a declaration are bound to that symbol as separate sub-keys (`decl:foo#doc` vs `decl:foo#body`) so doc edits commute with body edits.
+   - **Import merging:** Keyed by `(module, imported_symbol)` so two agents importing different symbols from the same module merge cleanly.
+   - **Commutative unordered collections:** `AddImport`, `RemoveImport`, `AddDecl`, `RemoveDecl`, `ReplaceDecl(symbol, base_hash, body)`, `JsonSetKey`, `JsonDeleteKey`.
+   - **Order-sensitivity guard:** Side-effectful top-level statements (Python scripts, JS module init) fall back to ordered placement when dependencies exist.
+2. **Tier 2 — Anchored Hunk / Context Ops:**
+   - For Markdown, SQL, shell scripts, and non-AST text: content-addressed surrounding anchors with 3-way merge fallback.
+3. **Tier 3 — Content-Addressed Blob / FS Ops:**
+   - Automatic fallback whenever `tree.root_node().has_error()` (broken mid-edit syntax), binary files, file creation/deletion, renames, or permission/symlink changes.
+
+### 2.3 Algebraic Composition & First-Class Conflicts
+`compose(Δ1, Δ2, ..., ΔN)` is a pure, deterministic function:
+- Independent ops across files or disjoint Tier-1 keys commute with **zero conflicts**.
+- Incompatible ops on the same `(path, key)` produce a **first-class `Conflict` record** (`base`, `sides: Vec<(DeltaId, DeltaOp)>`) stored inside the composed Delta—never injecting `<<<<<<<` markers into files.
+- Conflicts can be inspected (`vepo conflicts`), resolved by a human or resolver agent (`vepo resolve`), or ignored for non-conflicting subsets.
+
+### 2.4 Direct Mode (Zero-Checkout Authoring)
+Agents using `vepo` CLI/SDK/MCP can read, glob, grep, inspect symbols, and apply edits directly against `View(Base, Δ)`:
+- Reads resolve `Δ` first, falling back to `Base` (or Git object store).
+- Search (`grep` / `symbols`) runs against a shared pre-built index of `Base` overlaid with the tiny set of files touched by `Δ`—1× memory across 20 parallel agents.
+
+---
+
+## 3. `vepo-project`: Pluggable Virtual Checkouts
+
+A `Projector` trait materializes any `View(Base, Δ[])` into a runnable POSIX directory, executes a command with write isolation, and returns the exact post-run filesystem mutations:
+
+```rust
+pub trait Projector {
+    fn mount(&self, view: &MaterializedView, opts: &MountOpts) -> Result<MountedCheckout>;
+    fn exec(&self, checkout: &MountedCheckout, cmd: &CommandSpec) -> Result<ExecReport>;
+    fn capture_writes(&self, checkout: &MountedCheckout) -> Result<RawWriteSet>;
+    fn unmount(&self, checkout: MountedCheckout) -> Result<()>;
+}
+```
+
+### 3.1 `LinuxOverlayProjector` (Primary / Gold Standard)
+- Mounts kernel `overlayfs` (`lowerdir=<base>`, `upperdir=<delta_upper>`, `workdir=<work>`) **directly over `<base>`** inside a private mount namespace (`unshare(CLONE_NEWNS)`).
+- Optional network namespace (`CLONE_NEWNET`) for zero-collision localhost ports.
+- **Canonical path invariance:** Hardcoded absolute paths (`.venv`, CMake, native addons) work transparently.
+- **O(changed) write capture:** Kernel directs all writes and whiteouts strictly to `upperdir/`.
+
+### 3.2 `MacWarmSkeletonProjector` (Native macOS — Zero VM)
+- Maintains a small LRU pool of Warm Skeletons per `(repo, base_oid)` using parallel Rust `clonefile(2)`.
+- Ecosystem-aware shallow dependency projection:
+  - **Node/pnpm:** Real `node_modules/` dirs, relative workspace symlinks preserved, `.pnpm/` as 1 symlink (81k inodes → 1), local ephemeral `.vite`/`.cache`.
+  - **Rust:** CoW `clonefile` of `target/` (Cargo stays `Fresh`).
+  - **Python/CMake:** Detects hardcoded-path ecosystems and warns or routes to `MacMicroVMProjector`.
+- **Delta swap:** Unlink + write only the N files in `Δ` (**< 3 ms**); revert via `clonefile` from Base (**< 3 ms**).
+- **Kernel write safety:** Runs all commands under macOS Seatbelt (`sandbox-exec`) denying `file-write*` on `<base>`.
+
+### 3.3 `MacMicroVMProjector` (Full Canonical Paths on macOS)
+- Uses a warm lightweight Linux VM (Apple `Virtualization.framework` / Lima) sharing `<base>` read-only over VirtioFS and running `LinuxOverlayProjector` inside the guest—giving macOS users 3 ms `overlayfs`, canonical paths for `.venv`/CMake, and isolated network namespaces.
+
+### 3.4 Split-Plane Write-Back & Artifact Cache
+On command exit, `RawWriteSet` is classified by `.gitignore` + ecosystem rules:
+- **Source Plane** (tracked or non-ignored files, e.g., agent edits, `prettier --write`, codegen) → **automatically lifted via Tree-sitter** into new operations on `Δ`.
+- **Artifact Plane** (ignored build outputs/caches, e.g., `dist/`, `target/`, `.vite/`, `.pytest_cache/`) → **never enters `Δ`**; stored in a content-addressed artifact overlay keyed by `(base_id, delta_id)` so incremental builds stay warm across turns.
+
+### 3.5 Runtime Virtualization Hooks
+- **Synthesized `.env`:** Virtual overlay can project a per-checkout `.env` without touching the host `.env`.
+- **Lifecycle hooks:** `on_mount` / `on_teardown` hooks allow external tools to allocate isolated ports, DB branches, or containers without bloating `vepo` core.
+
+---
+
+## 4. Workspace Crate Layout
+
+```text
+vepo/
+├── Cargo.toml                  # Rust workspace
+├── crates/
+│   ├── vepo-core/              # CAS (BLAKE3+zstd), SQLite WAL DAG, Delta types, compose()
+│   ├── vepo-lift/              # Tree-sitter CST lifters (TS/JS, Rust, Python, Go, JSON/TOML)
+│   ├── vepo-direct/            # Zero-checkout read/glob/grep/symbol engine over Base ⊕ Δ
+│   ├── vepo-git/               # Git import/export bridge
+│   ├── vepo-project/           # Projector trait, Split-Plane Write-Back, Artifact Cache
+│   │   ├── linux_overlay.rs    # Kernel overlayfs + mount/net namespaces
+│   │   ├── mac_skeleton.rs     # Parallel clonefile(2) Warm Skeleton + shallow deps + Seatbelt
+│   │   └── mac_vm.rs           # VirtioFS + in-guest overlayfs bridge
+│   ├── vepo-cli/               # `vepo` CLI binary
+│   └── vepo-mcp/               # MCP server exposing Direct + Projected modes to coding agents
+└── research/                   # Empirical benchmarks & validation notes (01–05)
+```
+
+---
+
+## 5. Build Milestones (Closed-Loop Validation at Every Step)
+
+- **M1 — `vepo-core` + `vepo-lift`:** CAS + SQLite DAG + Tree-sitter CST lifters (TS/JS, Rust, Python, Go, JSON) with leading-trivia binding, import merging, algebraic `compose()`, first-class conflicts, and sub-ms benchmarks.
+- **M2 — `vepo-project` (macOS Warm Skeleton + Linux `overlayfs`):** Both native projectors working end-to-end with split-plane write-back, artifact caching, and `sandbox-exec` / mount-namespace isolation—validated against real `barry` (`vitest`), Rust (`cargo`), and Python (`.venv`) suites.
+- **M3 — `vepo-direct` + `vepo-git`:** Zero-checkout `read`/`grep`/`glob`/`symbols`/`edit` over `Base ⊕ Δ`, plus lossless Git branch/commit export.
+- **M4 — `vepo-cli` + `vepo-mcp` + Speculative Verifier:** Full ergonomic CLI, MCP server for stock/custom agents, virtual `.env` & lifecycle hooks, and `vepo verify Δ1 Δ2 ... -- <cmd>` for continuous multi-agent integration.
+- **M5 — `MacMicroVMProjector` & Hardening:** VirtioFS + Linux guest `overlayfs` bridge on macOS, stress-testing 20+ concurrent agents, and full benchmark suite.
