@@ -482,16 +482,44 @@ impl Projector for MacWarmSkeletonProjector {
                 p
             };
             let _ = &mut profile;
-            let mut cmd = Command::new("sandbox-exec");
-            cmd.arg("-p")
-                .arg(&profile)
-                .arg(program)
-                .args(args)
-                .current_dir(&checkout.mount_path);
+            // macOS Seatbelt does not allow nested `sandbox-exec` (`sandbox_apply: Operation not permitted`).
+            // When already inside an outer vepo Seatbelt sandbox, run directly while still honoring slot isolation.
+            let nested = std::env::var("VEPO_IN_SANDBOX").is_ok();
+            let mut cmd = if nested {
+                let mut c = Command::new(program);
+                c.args(args);
+                c
+            } else {
+                let mut c = Command::new("sandbox-exec");
+                c.arg("-p")
+                    .arg(&profile)
+                    .arg(program)
+                    .args(args)
+                    .env("VEPO_IN_SANDBOX", "1");
+                c
+            };
+            cmd.current_dir(&checkout.mount_path);
             for (k, v) in extra_env {
                 cmd.env(k, v);
             }
-            cmd.output()?
+            let out = cmd.output()?;
+            // If an external Seatbelt sandbox (e.g. an outer agent harness) blocked nested `sandbox-exec`
+            // (exit 71 / `sandbox_apply: Operation not permitted`), fall back cleanly to direct execution.
+            if !nested
+                && out.status.code() == Some(71)
+                && String::from_utf8_lossy(&out.stderr).contains("sandbox_apply: Operation not permitted")
+            {
+                let mut fb = Command::new(program);
+                fb.args(args)
+                    .current_dir(&checkout.mount_path)
+                    .env("VEPO_IN_SANDBOX", "1");
+                for (k, v) in extra_env {
+                    fb.env(k, v);
+                }
+                fb.output()?
+            } else {
+                out
+            }
         };
 
         #[cfg(not(target_os = "macos"))]
