@@ -1,5 +1,7 @@
 pub mod hunk_lift;
+pub mod ipynb_lift;
 pub mod json_lift;
+pub mod toml_lift;
 pub mod ts_lift;
 
 use thiserror::Error;
@@ -44,6 +46,24 @@ pub fn lift_file(
         (Some(base_bytes), Some(edit_bytes)) => {
             if base_bytes == edit_bytes {
                 return Ok(Vec::new());
+            }
+
+            // Try Tier 1: Jupyter Notebook (.ipynb) cell-ID lifter
+            if path.ends_with(".ipynb") {
+                if let Some(ops) = ipynb_lift::lift_ipynb(path, base_bytes, edit_bytes) {
+                    if !ops.is_empty() {
+                        return Ok(ops);
+                    }
+                }
+            }
+
+            // Try Tier 1: TOML structured lifter (Cargo.toml, pyproject.toml, etc.)
+            if path.ends_with(".toml") {
+                if let Some(ops) = toml_lift::lift_toml(path, base_bytes, edit_bytes) {
+                    if !ops.is_empty() {
+                        return Ok(ops);
+                    }
+                }
             }
 
             // Try Tier 1: JSON structured lifter
@@ -111,6 +131,28 @@ pub fn project_file(
     }
 
     let base_bytes = base.ok_or_else(|| LiftError::ProjectionFailed(path.to_string()))?;
+
+    // Tier-1 Jupyter Notebook (.ipynb) cell-ID projection
+    if path.ends_with(".ipynb")
+        && ops
+            .iter()
+            .all(|o| matches!(o.op, OpKind::SetKey { .. } | OpKind::DeleteKey { .. }))
+    {
+        let out = ipynb_lift::project_ipynb(base_bytes, ops)
+            .ok_or_else(|| LiftError::ProjectionFailed(path.to_string()))?;
+        return Ok(Some((out, base_executable)));
+    }
+
+    // Tier-1 TOML projection
+    if path.ends_with(".toml")
+        && ops
+            .iter()
+            .all(|o| matches!(o.op, OpKind::SetKey { .. } | OpKind::DeleteKey { .. }))
+    {
+        let out = toml_lift::project_toml(base_bytes, ops)
+            .ok_or_else(|| LiftError::ProjectionFailed(path.to_string()))?;
+        return Ok(Some((out, base_executable)));
+    }
 
     // Tier-1 JSON projection
     if path.ends_with(".json")
@@ -378,5 +420,57 @@ export function helperB(): number {
         assert!(!comp.is_clean(), "RemoveDecl vs ReplaceDoc must conflict!");
         assert_eq!(comp.conflicts.len(), 1);
         assert_eq!(comp.conflicts[0].key, "decl:foo");
+    }
+
+    #[test]
+    fn ipynb_cell_id_and_toml_dependencies_commute() {
+        let dir = TempDir::new().unwrap();
+        let cas = CasStore::open(dir.path()).unwrap();
+
+        // Jupyter notebook: two ML agents edit different cells by ID -> 0 conflicts!
+        let nb_base = br#"{"nbformat":4,"nbformat_minor":5,"metadata":{},"cells":[{"id":"c1","cell_type":"code","source":["x = 1"]},{"id":"c2","cell_type":"code","source":["y = 2"]}]}"#;
+        let nb_a = br#"{"nbformat":4,"nbformat_minor":5,"metadata":{},"cells":[{"id":"c1","cell_type":"code","source":["x = 100"]},{"id":"c2","cell_type":"code","source":["y = 2"]}]}"#;
+        let nb_b = br#"{"nbformat":4,"nbformat_minor":5,"metadata":{},"cells":[{"id":"c1","cell_type":"code","source":["x = 1"]},{"id":"c2","cell_type":"code","source":["y = 200"]}]}"#;
+
+        let da = make_delta(
+            lift_file("exp.ipynb", Some(nb_base), Some(nb_a), false, &cas).unwrap(),
+            "a",
+        );
+        let db = make_delta(
+            lift_file("exp.ipynb", Some(nb_base), Some(nb_b), false, &cas).unwrap(),
+            "b",
+        );
+        let comp = compose_deltas(&[&da, &db]);
+        assert!(comp.is_clean(), "ipynb different cells should commute!");
+        let (proj, _) = project_file("exp.ipynb", Some(nb_base), false, &comp.ops, &cas)
+            .unwrap()
+            .unwrap();
+        let s = String::from_utf8(proj).unwrap();
+        assert!(s.contains("x = 100") && s.contains("y = 200"));
+
+        // Cargo.toml: two agents add different dependencies -> 0 conflicts!
+        let toml_base = b"[package]\nname = \"demo\"\n\n[dependencies]\nserde = \"1\"\n";
+        let toml_a =
+            b"[package]\nname = \"demo\"\n\n[dependencies]\nserde = \"1\"\nrayon = \"1\"\n";
+        let toml_b =
+            b"[package]\nname = \"demo\"\n\n[dependencies]\nserde = \"1\"\nblake3 = \"1\"\n";
+        let ta = make_delta(
+            lift_file("Cargo.toml", Some(toml_base), Some(toml_a), false, &cas).unwrap(),
+            "a",
+        );
+        let tb = make_delta(
+            lift_file("Cargo.toml", Some(toml_base), Some(toml_b), false, &cas).unwrap(),
+            "b",
+        );
+        let tcomp = compose_deltas(&[&ta, &tb]);
+        assert!(
+            tcomp.is_clean(),
+            "Cargo.toml different deps should commute!"
+        );
+        let (tproj, _) = project_file("Cargo.toml", Some(toml_base), false, &tcomp.ops, &cas)
+            .unwrap()
+            .unwrap();
+        let ts = String::from_utf8(tproj).unwrap();
+        assert!(ts.contains("rayon") && ts.contains("blake3"));
     }
 }

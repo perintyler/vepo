@@ -46,9 +46,69 @@ fn hunks_overlap(a: (usize, usize), b: (usize, usize)) -> bool {
 /// - Incompatible ops on the same `(path, key)` OR Tier-3 whole-file collisions emit a
 ///   first-class `Conflict` object without corrupting any files.
 pub fn compose_deltas(deltas: &[&Delta]) -> ComposeResult {
+    let mut conflicts: Vec<Conflict> = Vec::new();
+
+    // --- Pre-pass: Rename/Move Tracking (`RenameFile { from }` on path `to`) ---
+    // If Agent A renames `from -> to` and Agent B edits `from`, Agent B's ops automatically
+    // follow the rename onto `to`! If two deltas rename `from` to DIFFERENT destinations, conflict.
+    let mut renames: BTreeMap<String, Vec<(DeltaId, String, DeltaOp)>> = BTreeMap::new();
+    for d in deltas {
+        for op in &d.ops {
+            if let OpKind::RenameFile { from } = &op.op {
+                renames.entry(from.clone()).or_default().push((
+                    d.id.clone(),
+                    op.path.clone(),
+                    op.clone(),
+                ));
+            }
+        }
+    }
+
+    let mut active_rename_map: BTreeMap<String, String> = BTreeMap::new();
+    let mut conflicted_renames: BTreeSet<String> = BTreeSet::new();
+    for (from, targets) in &renames {
+        let unique_dests: BTreeSet<&str> = targets.iter().map(|(_, to, _)| to.as_str()).collect();
+        if unique_dests.len() > 1 {
+            conflicted_renames.insert(from.clone());
+            let sides = targets
+                .iter()
+                .map(|(did, _, op)| ConflictSide {
+                    delta_id: did.clone(),
+                    op: op.clone(),
+                })
+                .collect();
+            conflicts.push(Conflict::new(
+                from.clone(),
+                "file:rename",
+                format!("Conflicting concurrent renames of `{from}`"),
+                sides,
+            ));
+        } else if let Some((_, to, _)) = targets.first() {
+            active_rename_map.insert(from.clone(), to.clone());
+        }
+    }
+
     let mut by_path: BTreeMap<String, Vec<(DeltaId, DeltaOp)>> = BTreeMap::new();
     for d in deltas {
         for op in &d.ops {
+            // Skip conflicting rename ops (already recorded as Conflict)
+            if let OpKind::RenameFile { from } = &op.op {
+                if conflicted_renames.contains(from) {
+                    continue;
+                }
+            }
+            // Rewrite non-DeleteFile ops on a renamed `from` path so they follow the file to `to`!
+            if let Some(new_path) = active_rename_map.get(&op.path) {
+                if !matches!(op.op, OpKind::DeleteFile) {
+                    let mut moved = op.clone();
+                    moved.path = new_path.clone();
+                    by_path
+                        .entry(new_path.clone())
+                        .or_default()
+                        .push((d.id.clone(), moved));
+                    continue;
+                }
+            }
             by_path
                 .entry(op.path.clone())
                 .or_default()
@@ -57,9 +117,25 @@ pub fn compose_deltas(deltas: &[&Delta]) -> ComposeResult {
     }
 
     let mut merged_ops: Vec<DeltaOp> = Vec::new();
-    let mut conflicts: Vec<Conflict> = Vec::new();
 
     for (path, entries) in by_path {
+        // Pull out any `RenameFile` ops on `path` first — they coexist cleanly with Tier-1/Tier-2 edits!
+        let mut rename_ops: Vec<DeltaOp> = Vec::new();
+        let mut non_rename_entries: Vec<(DeltaId, DeltaOp)> = Vec::new();
+        for (did, op) in entries {
+            if matches!(op.op, OpKind::RenameFile { .. }) {
+                if !rename_ops.contains(&op) {
+                    rename_ops.push(op);
+                }
+            } else {
+                non_rename_entries.push((did, op));
+            }
+        }
+        merged_ops.extend(rename_ops);
+        if non_rename_entries.is_empty() {
+            continue;
+        }
+        let entries = non_rename_entries;
         let has_tier3 = entries.iter().any(|(_, op)| op.tier == OpTier::Blob);
         if has_tier3 {
             let first = &entries[0].1;

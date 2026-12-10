@@ -45,13 +45,36 @@ pub struct SymbolInfo {
 }
 
 /// Read a single file's exact bytes and executable bit from a Git commit OID (`base_oid`)
-/// using `git ls-tree` + `git cat-file blob`, completely ignoring any uncommitted working-tree edits.
+/// completely in-process via `gix` (zero subprocess spawns!), ignoring any uncommitted working-tree edits.
 /// Returns `Ok(None)` if the path does not exist at `base_oid`.
 pub fn read_file_from_git_oid(
     repo_root: &Path,
     base_oid: &str,
     rel_path: &str,
 ) -> Result<Option<(Vec<u8>, bool)>, DirectError> {
+    if let Ok(repo) = gix::open(repo_root) {
+        if let Ok(oid) = gix::ObjectId::from_hex(base_oid.as_bytes()) {
+            if let Ok(obj) = repo.find_object(oid) {
+                if let Ok(commit) = obj.try_into_commit() {
+                    if let Ok(tree) = commit.tree() {
+                        if let Ok(Some(entry)) = tree.lookup_entry_by_path(rel_path) {
+                            let mode = entry.mode();
+                            if mode.is_blob() {
+                                let executable = mode.is_executable();
+                                if let Ok(blob) = entry.object() {
+                                    return Ok(Some((blob.data.to_vec(), executable)));
+                                }
+                            }
+                        } else {
+                            return Ok(None);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Fallback to `git` plumbing if `gix` cannot open an exotic repo layout
     let ls = Command::new("git")
         .arg("-C")
         .arg(repo_root)
@@ -65,7 +88,6 @@ pub fn read_file_from_git_oid(
     if line.is_empty() {
         return Ok(None);
     }
-    // Format: "<mode> <type> <object>\t<path>"
     let meta_part = line.split('\t').next().unwrap_or("");
     let mut parts = meta_part.split_whitespace();
     let mode = parts.next().unwrap_or("");
@@ -164,26 +186,42 @@ impl<'a> VirtualView<'a> {
         self.ops_by_path.keys().cloned().collect()
     }
 
-    /// Read a file as seen in `Base(git_oid) ⊕ Δ`. Returns `Ok(None)` if absent or deleted.
+    /// Read a file as seen in `Base(git_oid) ⊕ Δ` (following `RenameFile { from }` ops!).
+    /// Returns `Ok(None)` if absent or deleted.
     pub fn read_file(&self, rel_path: &str) -> Result<Option<(Vec<u8>, bool)>, DirectError> {
         let rel_path = validate_rel_path(rel_path)?;
-        let base_entry = read_base_file(&self.repo_root, self.base_oid.as_deref(), &rel_path)?;
-        let (base_bytes, base_exec) = match base_entry {
-            Some((b, e)) => (Some(b), e),
-            None => (None, false),
-        };
 
         if let Some(ops) = self.ops_by_path.get(&rel_path) {
+            // Check if this path is the destination of a `RenameFile { from }`
+            let mut source_path = rel_path.as_str();
+            let mut remaining_ops: Vec<DeltaOp> = Vec::new();
+            for op in ops {
+                if let OpKind::RenameFile { from } = &op.op {
+                    source_path = from.as_str();
+                } else {
+                    remaining_ops.push(op.clone());
+                }
+            }
+            let base_entry =
+                read_base_file(&self.repo_root, self.base_oid.as_deref(), source_path)?;
+            let (base_bytes, base_exec) = match base_entry {
+                Some((b, e)) => (Some(b), e),
+                None => (None, false),
+            };
+            if remaining_ops.is_empty() {
+                return Ok(base_bytes.map(|b| (b, base_exec)));
+            }
             return Ok(project_file(
                 &rel_path,
                 base_bytes.as_deref(),
                 base_exec,
-                ops,
+                &remaining_ops,
                 self.cas,
             )?);
         }
 
-        Ok(base_bytes.map(|b| (b, base_exec)))
+        let base_entry = read_base_file(&self.repo_root, self.base_oid.as_deref(), &rel_path)?;
+        Ok(base_entry)
     }
 
     /// List all files in `Base(git_oid) ⊕ Δ` (overlaying creates/deletes from `Δ`).
@@ -352,6 +390,62 @@ impl<'a> VirtualView<'a> {
         store.put_delta(&delta)?;
         if let Some(r) = ref_to_update {
             // Use compare-and-swap so concurrent writers on the same ref never silently clobber!
+            store.cas_ref(r, &parent.id, &delta.id)?;
+        }
+        Ok(delta)
+    }
+
+    /// Record a first-class zero-checkout file rename (`from -> to`) in a Delta.
+    /// Any concurrent edits to `from` from other Deltas will automatically follow the rename on `compose`!
+    #[allow(clippy::too_many_arguments)]
+    pub fn rename_file(
+        store: &VepoStore,
+        parent: &Delta,
+        ref_to_update: Option<&str>,
+        from_path: &str,
+        to_path: &str,
+        author: &str,
+        message: &str,
+    ) -> Result<Delta, DirectError> {
+        let from = validate_rel_path(from_path)?;
+        let to = validate_rel_path(to_path)?;
+
+        let mut next_ops: Vec<DeltaOp> = parent
+            .ops
+            .iter()
+            .map(|op| {
+                if op.path == from {
+                    let mut moved = op.clone();
+                    moved.path = to.clone();
+                    moved
+                } else {
+                    op.clone()
+                }
+            })
+            .collect();
+
+        next_ops.push(DeltaOp {
+            path: from.clone(),
+            tier: vepo_core::OpTier::Blob,
+            key: "file:*".to_string(),
+            op: OpKind::DeleteFile,
+        });
+        next_ops.push(DeltaOp {
+            path: to,
+            tier: vepo_core::OpTier::Structural,
+            key: format!("file:rename:{from}"),
+            op: OpKind::RenameFile { from },
+        });
+
+        let delta = Delta::new(
+            vec![parent.id.clone()],
+            parent.base.clone(),
+            next_ops,
+            Vec::new(),
+            Provenance::new(author, message),
+        );
+        store.put_delta(&delta)?;
+        if let Some(r) = ref_to_update {
             store.cas_ref(r, &parent.id, &delta.id)?;
         }
         Ok(delta)

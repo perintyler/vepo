@@ -1,11 +1,13 @@
 pub mod linux_overlay;
 pub mod mac_skeleton;
 pub mod mac_vm;
+pub mod remote_overlay;
 pub mod split_plane;
 
 pub use linux_overlay::LinuxOverlayProjector;
 pub use mac_skeleton::MacWarmSkeletonProjector;
 pub use mac_vm::MacMicroVMProjector;
+pub use remote_overlay::RemoteOverlayProjector;
 pub use split_plane::SplitPlaneClassifier;
 
 use serde::{Deserialize, Serialize};

@@ -4,12 +4,12 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use vepo_core::{BaseRef, Provenance, VepoStore};
+use vepo_core::{BaseRef, Provenance, VepoConfig, VepoStore};
 use vepo_direct::VirtualView;
 use vepo_git::{current_head, export_to_branch};
 use vepo_project::{
     run_in_virtual_checkout, LinuxOverlayProjector, MacMicroVMProjector, MacWarmSkeletonProjector,
-    MountOpts, Projector,
+    MountOpts, Projector, RemoteOverlayProjector,
 };
 
 #[derive(Parser)]
@@ -33,6 +33,7 @@ enum BackendChoice {
     MacSkeleton,
     LinuxOverlay,
     MacVm,
+    Remote,
 }
 
 #[derive(Subcommand)]
@@ -96,6 +97,30 @@ enum Cmd {
         #[arg(short, long, default_value = "delete file")]
         message: String,
     },
+    /// First-class zero-checkout file rename/move (edits from other Deltas automatically follow the rename!)
+    Mv {
+        target: String,
+        from: String,
+        to: String,
+        #[arg(short, long, default_value = "rename file")]
+        message: String,
+    },
+    /// Symbol-level PR splitting: extract specific `path::key` ops from a Delta into a new Delta
+    Split {
+        target: String,
+        #[arg(long)]
+        into: String,
+        #[arg(long = "op", required = true)]
+        ops: Vec<String>,
+    },
+    /// Bidirectional IDE mode: mount a live slot, open your editor, and auto-lift manual saves back into the Delta
+    Open {
+        target: String,
+        #[arg(long, default_value = "code")]
+        editor: String,
+        #[arg(long, default_value_t = 250)]
+        poll_ms: u64,
+    },
     /// Inspect lifted operations and unified diff for a Delta
     Diff {
         target: String,
@@ -108,6 +133,9 @@ enum Cmd {
         deltas: Vec<String>,
         #[arg(long = "as")]
         as_ref: Option<String>,
+        /// Automatically drop conflicts on regenerable lockfiles (pnpm-lock.yaml, Cargo.lock, etc.)
+        #[arg(long)]
+        drop_lockfile_conflicts: bool,
     },
     /// Inspect first-class conflicts on a Delta
     Conflicts { target: String },
@@ -127,6 +155,10 @@ enum Cmd {
         backend: BackendChoice,
         #[arg(long)]
         vm: Option<String>,
+        #[arg(long)]
+        remote_host: Option<String>,
+        #[arg(long)]
+        remote_repo: Option<String>,
         #[arg(long)]
         sudo: bool,
         #[arg(long)]
@@ -187,15 +219,30 @@ enum Cmd {
     Mcp,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn select_projector(
     repo_root: &Path,
     base_oid: &str,
     choice: BackendChoice,
+    cfg: &VepoConfig,
     vm_name: Option<&str>,
+    remote_host: Option<&str>,
+    remote_repo: Option<&str>,
     sudo: bool,
     net_isolate: bool,
 ) -> Result<Box<dyn Projector>> {
-    match choice {
+    let effective = match choice {
+        BackendChoice::Auto => match cfg.backend.as_str() {
+            "linux-overlay" => BackendChoice::LinuxOverlay,
+            "mac-skeleton" => BackendChoice::MacSkeleton,
+            "mac-vm" => BackendChoice::MacVm,
+            "remote" => BackendChoice::Remote,
+            _ => BackendChoice::Auto,
+        },
+        other => other,
+    };
+
+    match effective {
         BackendChoice::LinuxOverlay => Ok(Box::new(LinuxOverlayProjector::new(
             repo_root,
             sudo,
@@ -211,6 +258,17 @@ fn select_projector(
                 .context("no running Lima VM found; pass --vm <name>")?;
             Ok(Box::new(MacMicroVMProjector::new(repo_root, vm)))
         }
+        BackendChoice::Remote => {
+            let host = remote_host
+                .map(str::to_string)
+                .or_else(|| cfg.remote.host.clone())
+                .context("pass --remote-host <user@host> or set [remote].host in vepo.toml")?;
+            let rrepo = remote_repo
+                .map(str::to_string)
+                .or_else(|| cfg.remote.repo.clone())
+                .context("pass --remote-repo <path> or set [remote].repo in vepo.toml")?;
+            Ok(Box::new(RemoteOverlayProjector::new(host, rrepo, sudo)))
+        }
         BackendChoice::Auto => {
             if cfg!(target_os = "linux") {
                 Ok(Box::new(LinuxOverlayProjector::new(
@@ -218,6 +276,12 @@ fn select_projector(
                     sudo,
                     net_isolate,
                 )))
+            } else if VepoConfig::has_hardcoded_path_ecosystem(repo_root) {
+                if let Some(vm) = MacMicroVMProjector::detect_running_lima_vm() {
+                    Ok(Box::new(MacMicroVMProjector::new(repo_root, vm)))
+                } else {
+                    Ok(Box::new(MacWarmSkeletonProjector::new(repo_root, base_oid)))
+                }
             } else {
                 Ok(Box::new(MacWarmSkeletonProjector::new(repo_root, base_oid)))
             }
@@ -405,6 +469,149 @@ fn main() -> Result<()> {
                 next.ops.len()
             );
         }
+        Cmd::Mv {
+            target,
+            from,
+            to,
+            message,
+        } => {
+            let store = VepoStore::open(&repo_root)?;
+            let d = store.resolve(&target)?;
+            let next =
+                VirtualView::rename_file(&store, &d, Some(&target), &from, &to, "cli", &message)?;
+            println!(
+                "Renamed `{from}` -> `{to}` in `{target}` -> {} ({} total ops)",
+                next.id.short(),
+                next.ops.len()
+            );
+        }
+        Cmd::Split { target, into, ops } => {
+            let store = VepoStore::open(&repo_root)?;
+            let d = store.resolve(&target)?;
+            let wanted: std::collections::BTreeSet<String> = ops.into_iter().collect();
+            let mut extracted = Vec::new();
+            let mut remaining = Vec::new();
+            for op in &d.ops {
+                let tag = format!("{}::{}", op.path, op.key);
+                if wanted.contains(&tag) || wanted.contains(&op.key) {
+                    extracted.push(op.clone());
+                } else {
+                    remaining.push(op.clone());
+                }
+            }
+            if extracted.is_empty() {
+                bail!("no operations in `{target}` matched the requested --op selectors");
+            }
+            let split_delta = store.create_delta(
+                Some(&into),
+                vec![],
+                d.base.clone(),
+                extracted,
+                Provenance::new("vepo-split", format!("split from `{target}`")),
+            )?;
+            let updated_orig = vepo_core::Delta::new(
+                vec![d.id.clone()],
+                d.base.clone(),
+                remaining,
+                d.conflicts.clone(),
+                Provenance::new("vepo-split", format!("extracted ops into `{into}`")),
+            );
+            store.put_delta(&updated_orig)?;
+            store.cas_ref(&target, &d.id, &updated_orig.id)?;
+            println!(
+                "Split {} op(s) from `{target}` ({} remaining) into `{into}` ({})",
+                split_delta.ops.len(),
+                updated_orig.ops.len(),
+                split_delta.id.short()
+            );
+        }
+        Cmd::Open {
+            target,
+            editor,
+            poll_ms,
+        } => {
+            let store = VepoStore::open(&repo_root)?;
+            let mut cur = store.resolve(&target)?;
+            let projector = MacWarmSkeletonProjector::new(&repo_root, &cur.base.git_oid);
+            let view = VirtualView::for_delta(&repo_root, &cur, store.cas());
+            let opts = MountOpts {
+                capture_writes: true,
+                delta_name: Some(target.clone()),
+                artifact_overlay_dir: vepo_project::find_artifact_cache_dir(&store, &cur),
+                ..Default::default()
+            };
+            let checkout = projector.mount(&view, &opts)?;
+            eprintln!(
+                "[vepo open] mounted `{target}` at {} — launching `{editor}` (saves auto-lift into `{target}`)",
+                checkout.mount_path.display()
+            );
+            let mut child = std::process::Command::new(&editor)
+                .arg(&checkout.mount_path)
+                .spawn()
+                .with_context(|| format!("failed to launch editor `{editor}`"))?;
+
+            let classifier = vepo_project::SplitPlaneClassifier::for_repo(&repo_root);
+            let poll_dur = std::time::Duration::from_millis(poll_ms);
+            let mut last_hashes: BTreeMap<String, String> = BTreeMap::new();
+
+            loop {
+                let done = child.try_wait()?.is_some();
+                if let Ok(raw) = projector.capture_writes(&checkout) {
+                    let mut changed_any = false;
+                    let mut next_ops = cur.ops.clone();
+                    for w in raw.writes {
+                        if classifier.is_artifact(&w.path, false) {
+                            continue;
+                        }
+                        let h = match &w.content {
+                            Some(b) => vepo_core::HashId::from_bytes(b).0,
+                            None => "<deleted>".to_string(),
+                        };
+                        if last_hashes.get(&w.path) == Some(&h) {
+                            continue;
+                        }
+                        last_hashes.insert(w.path.clone(), h);
+                        let base_b = vepo_direct::read_base_file(
+                            &repo_root,
+                            Some(&cur.base.git_oid),
+                            &w.path,
+                        )?
+                        .map(|(b, _)| b);
+                        let lifted = vepo_lift::lift_file(
+                            &w.path,
+                            base_b.as_deref(),
+                            w.content.as_deref(),
+                            w.executable,
+                            store.cas(),
+                        )?;
+                        next_ops.retain(|op| op.path != w.path);
+                        next_ops.extend(lifted);
+                        changed_any = true;
+                    }
+                    if changed_any {
+                        let next = vepo_core::Delta::new(
+                            vec![cur.id.clone()],
+                            cur.base.clone(),
+                            next_ops,
+                            Vec::new(),
+                            Provenance::new("vepo-open", format!("IDE save in {editor}")),
+                        );
+                        store.put_delta(&next)?;
+                        let _ = store.cas_ref(&target, &cur.id, &next.id);
+                        eprintln!(
+                            "[vepo open] auto-lifted save -> `{target}` ({})",
+                            next.id.short()
+                        );
+                        cur = next;
+                    }
+                }
+                if done {
+                    break;
+                }
+                std::thread::sleep(poll_dur);
+            }
+            projector.unmount(checkout)?;
+        }
         Cmd::Diff { target, ops_only } => {
             let store = VepoStore::open(&repo_root)?;
             let d = store.resolve(&target)?;
@@ -434,10 +641,59 @@ fn main() -> Result<()> {
                 }
             }
         }
-        Cmd::Compose { deltas, as_ref } => {
+        Cmd::Compose {
+            deltas,
+            as_ref,
+            drop_lockfile_conflicts,
+        } => {
             let store = VepoStore::open(&repo_root)?;
+            let cfg = VepoConfig::load(&repo_root);
             let refs: Vec<&str> = deltas.iter().map(String::as_str).collect();
-            let composed = store.compose(&refs, as_ref.as_deref(), "cli")?;
+            let mut composed = store.compose(&refs, as_ref.as_deref(), "cli")?;
+
+            if drop_lockfile_conflicts && composed.has_conflicts() {
+                let lockfiles = cfg.effective_lockfiles();
+                let mut dropped_locks = Vec::new();
+                let remaining_conflicts: Vec<_> = composed
+                    .conflicts
+                    .iter()
+                    .filter(|c| {
+                        if lockfiles.contains_key(&c.path) {
+                            dropped_locks.push(c.path.clone());
+                            false
+                        } else {
+                            true
+                        }
+                    })
+                    .cloned()
+                    .collect();
+                if !dropped_locks.is_empty() {
+                    let clean_delta = vepo_core::Delta::new(
+                        vec![composed.id.clone()],
+                        composed.base.clone(),
+                        composed.ops.clone(),
+                        remaining_conflicts,
+                        Provenance::new(
+                            "cli",
+                            format!(
+                                "drop regenerable lockfile conflicts: {}",
+                                dropped_locks.join(", ")
+                            ),
+                        ),
+                    );
+                    store.put_delta(&clean_delta)?;
+                    if let Some(r) = as_ref.as_deref() {
+                        store.set_ref(r, &clean_delta.id)?;
+                    }
+                    for lf in &dropped_locks {
+                        if let Some(regen) = lockfiles.get(lf) {
+                            println!("  LOCKFILE `{lf}` conflict auto-dropped (regenerate with: `{regen}`)");
+                        }
+                    }
+                    composed = clean_delta;
+                }
+            }
+
             println!(
                 "Composed -> {} ({} ops, {} conflicts)",
                 composed.id.short(),
@@ -506,6 +762,8 @@ fn main() -> Result<()> {
             target,
             backend,
             vm,
+            remote_host,
+            remote_repo,
             sudo,
             net_isolate,
             readonly,
@@ -517,16 +775,19 @@ fn main() -> Result<()> {
             command,
         } => {
             let store = VepoStore::open(&repo_root)?;
+            let cfg = VepoConfig::load(&repo_root);
             let d = store.resolve(&target)?;
             let virtual_env_file = match env_file {
                 Some(p) => Some(fs::read_to_string(p)?),
-                None => None,
+                None => cfg.render_virtual_env(0, &target),
             };
+            let mut eff_readonly = cfg.readonly_paths.clone();
+            eff_readonly.extend(readonly);
             let opts = MountOpts {
                 virtual_env_file,
-                readonly_paths: readonly,
-                on_mount_hook: on_mount,
-                on_teardown_hook: on_teardown,
+                readonly_paths: eff_readonly,
+                on_mount_hook: on_mount.or_else(|| cfg.hooks.on_mount.clone()),
+                on_teardown_hook: on_teardown.or_else(|| cfg.hooks.on_teardown.clone()),
                 capture_writes: !no_capture,
                 artifact_overlay_dir: None,
                 writable_deps,
@@ -536,7 +797,10 @@ fn main() -> Result<()> {
                 &repo_root,
                 &d.base.git_oid,
                 backend,
+                &cfg,
                 vm.as_deref(),
+                remote_host.as_deref(),
+                remote_repo.as_deref(),
                 sudo,
                 net_isolate,
             )?;
@@ -828,11 +1092,15 @@ fn main() -> Result<()> {
                 }
                 std::process::exit(2);
             }
+            let cfg = VepoConfig::load(&repo_root);
             let projector = select_projector(
                 &repo_root,
                 &composed.base.git_oid,
                 backend,
+                &cfg,
                 vm.as_deref(),
+                None,
+                None,
                 false,
                 false,
             )?;

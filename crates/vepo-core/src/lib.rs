@@ -1,10 +1,12 @@
 pub mod algebra;
 pub mod cas;
+pub mod config;
 pub mod store;
 pub mod types;
 
 pub use algebra::{compose_deltas, resolve_conflict};
 pub use cas::{CasError, CasStore};
+pub use config::{HooksConfig, RemoteConfig, VepoConfig};
 pub use store::{StoreError, VepoStore};
 pub use types::{
     validate_rel_path, BaseRef, BlobId, ComposeResult, Conflict, ConflictSide, Delta, DeltaId,

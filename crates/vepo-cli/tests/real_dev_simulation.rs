@@ -323,3 +323,140 @@ fn real_multi_turn_two_agent_development_simulation() {
     let (_, st, _) = run_cmd(p, "git", &["status", "--porcelain"], None);
     assert!(st.trim().is_empty(), "host working tree dirtied: {st}");
 }
+
+#[test]
+fn tiers_abc_rename_follow_split_lockfile_drop_and_vepo_toml() {
+    let dir = TempDir::new().unwrap();
+    let p = dir.path();
+
+    run_cmd(p, "git", &["init", "-b", "main"], None);
+    run_cmd(p, "git", &["config", "user.email", "dev@vepo.local"], None);
+    run_cmd(p, "git", &["config", "user.name", "Dev"], None);
+
+    fs::create_dir_all(p.join("src")).unwrap();
+    fs::write(
+        p.join("vepo.toml"),
+        "[env]\nAPP_PORT = \"{{4000 + slot}}\"\nACTIVE_DELTA = \"{{delta}}\"\n",
+    )
+    .unwrap();
+    fs::write(
+        p.join("src/auth.ts"),
+        "export function login(): string {\n  return 'v1';\n}\n\nexport function helper(): number {\n  return 1;\n}\n",
+    )
+    .unwrap();
+    fs::write(p.join("pnpm-lock.yaml"), "lockfileVersion: '9.0'\n").unwrap();
+
+    run_cmd(p, "git", &["add", "."], None);
+    run_cmd(p, "git", &["commit", "-m", "init"], None);
+
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "a"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "b"], None).0, 0);
+
+    // 1. `vepo.toml` virtual `.env` template expansion!
+    let (rc_env, out_env, err_env) = run_cmd(
+        p,
+        vepo_bin(),
+        &["run", "a", "--no-capture", "--", "cat", ".env"],
+        None,
+    );
+    assert_eq!(rc_env, 0, "{err_env}");
+    assert!(
+        out_env.contains("APP_PORT=4000") && out_env.contains("ACTIVE_DELTA=a"),
+        "got: {out_env}"
+    );
+
+    // 2. Agent A renames `src/auth.ts` -> `src/security/auth.ts` + edits lockfile;
+    //    Agent B edits `login()` in `src/auth.ts` + edits lockfile differently!
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["mv", "a", "src/auth.ts", "src/security/auth.ts"],
+            None
+        )
+        .0,
+        0
+    );
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "a", "pnpm-lock.yaml", "--stdin"],
+            Some("lockfileVersion: '9.0'\n# pkg A\n"),
+        )
+        .0,
+        0
+    );
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "b", "src/auth.ts", "--stdin"],
+            Some("export function login(): string {\n  return 'v2-by-B';\n}\n\nexport function helper(): number {\n  return 99;\n}\n"),
+        )
+        .0,
+        0
+    );
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "b", "pnpm-lock.yaml", "--stdin"],
+            Some("lockfileVersion: '9.0'\n# pkg B\n"),
+        )
+        .0,
+        0
+    );
+
+    // Compose with `--drop-lockfile-conflicts` -> rename followed cleanly AND lockfile conflict dropped!
+    let (rc_comp, out_comp, err_comp) = run_cmd(
+        p,
+        vepo_bin(),
+        &[
+            "compose",
+            "a",
+            "b",
+            "--as",
+            "ab",
+            "--drop-lockfile-conflicts",
+        ],
+        None,
+    );
+    assert_eq!(rc_comp, 0, "{err_comp}");
+    assert!(
+        out_comp.contains("0 conflicts"),
+        "expected 0 conflicts: {out_comp}"
+    );
+
+    // Reading the NEW path `src/security/auth.ts` in `ab` has Agent B's `v2-by-B` edit!
+    let (rc_rd, out_rd, err_rd) =
+        run_cmd(p, vepo_bin(), &["read", "ab", "src/security/auth.ts"], None);
+    assert_eq!(rc_rd, 0, "{err_rd}");
+    assert!(
+        out_rd.contains("v2-by-B"),
+        "rename-following failed:\n{out_rd}"
+    );
+
+    // 3. Symbol-level `vepo split`: split `decl:helper#body` out of `b` into its own PR Delta `b-helper`!
+    let (rc_sp, out_sp, err_sp) = run_cmd(
+        p,
+        vepo_bin(),
+        &[
+            "split",
+            "b",
+            "--into",
+            "b-helper",
+            "--op",
+            "src/auth.ts::decl:helper#body",
+        ],
+        None,
+    );
+    assert_eq!(rc_sp, 0, "{err_sp}");
+    assert!(out_sp.contains("Split 1 op(s)"));
+
+    let (_, b_after, _) = run_cmd(p, vepo_bin(), &["read", "b", "src/auth.ts"], None);
+    let (_, bh_after, _) = run_cmd(p, vepo_bin(), &["read", "b-helper", "src/auth.ts"], None);
+    assert!(b_after.contains("v2-by-B") && b_after.contains("return 1;"));
+    assert!(bh_after.contains("v1") && bh_after.contains("return 99;"));
+}
