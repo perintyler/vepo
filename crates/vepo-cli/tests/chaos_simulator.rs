@@ -154,7 +154,7 @@ fn chaos_sigkill_mid_run_recovers_dirty_slot_cleanly() {
 fn chaos_seeded_multi_agent_invariants() {
     let dir = setup_chaos_repo();
     let p = dir.path();
-    let mut rng = Rng(0xC0FFEE_2026);
+    let mut rng = Rng(0x00C0_FFEE_2026);
 
     assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
     let agents = ["a0", "a1", "a2", "a3"];
@@ -169,7 +169,7 @@ fn chaos_seeded_multi_agent_invariants() {
             0 => {
                 // Edit one of the 3 class methods on Core
                 let method = ["alpha", "beta", "gamma"][rng.range(3)];
-                let delta_val = (turn + 10) as i32;
+                let delta_val = turn + 10;
                 let (_, cur, _) = run_cmd(p, vepo_bin(), &["read", agent, "src/core.ts"], None);
                 let target = format!("{method}(x: number): number {{\n    return x +");
                 if let Some(pos) = cur.find(&target) {
