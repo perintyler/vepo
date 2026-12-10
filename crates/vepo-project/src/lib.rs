@@ -104,7 +104,11 @@ pub struct RunOutcome {
 }
 
 pub trait Projector {
-    fn mount(&self, view: &VirtualView<'_>, opts: &MountOpts) -> Result<MountedCheckout, ProjectError>;
+    fn mount(
+        &self,
+        view: &VirtualView<'_>,
+        opts: &MountOpts,
+    ) -> Result<MountedCheckout, ProjectError>;
     fn exec(
         &self,
         checkout: &MountedCheckout,
@@ -276,7 +280,10 @@ mod tests {
 
         assert_eq!(outcome.exec.exit_code, 0);
         assert_eq!(outcome.source_files_lifted, vec!["src/lib.ts"]);
-        assert!(outcome.artifact_files_ignored.iter().any(|p| p == "dist/out.js"));
+        assert!(outcome
+            .artifact_files_ignored
+            .iter()
+            .any(|p| p == "dist/out.js"));
         assert!(outcome.new_delta_id.is_some());
 
         // Host file MUST be 100% untouched!
@@ -366,6 +373,7 @@ mod tests {
         assert!(d0
             .ops
             .iter()
-            .any(|op| op.path == "src/delete_me.ts" && matches!(op.op, vepo_core::OpKind::DeleteFile)));
+            .any(|op| op.path == "src/delete_me.ts"
+                && matches!(op.op, vepo_core::OpKind::DeleteFile)));
     }
 }

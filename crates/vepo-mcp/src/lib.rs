@@ -104,7 +104,9 @@ pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
                 jsonrpc: "2.0",
                 id,
                 result: None,
-                error: Some(json!({ "code": -32601, "message": format!("Unknown method: {other}") })),
+                error: Some(
+                    json!({ "code": -32601, "message": format!("Unknown method: {other}") }),
+                ),
             },
         };
 

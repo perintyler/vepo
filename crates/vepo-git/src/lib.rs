@@ -127,14 +127,27 @@ pub fn export_to_branch(
     let tree_oid = run_git(repo_root, &["write-tree"], &env)?;
     let commit_oid = run_git(
         repo_root,
-        &["commit-tree", &tree_oid, "-p", base_oid, "-m", commit_message],
+        &[
+            "commit-tree",
+            &tree_oid,
+            "-p",
+            base_oid,
+            "-m",
+            commit_message,
+        ],
         &env,
     )?;
 
     // Atomic compare-and-swap update-ref when not forcing
     if !force {
-        let old_val = existing_ref.as_deref().unwrap_or("0000000000000000000000000000000000000000");
-        run_git(repo_root, &["update-ref", &ref_name, &commit_oid, old_val], &[])?;
+        let old_val = existing_ref
+            .as_deref()
+            .unwrap_or("0000000000000000000000000000000000000000");
+        run_git(
+            repo_root,
+            &["update-ref", &ref_name, &commit_oid, old_val],
+            &[],
+        )?;
     } else {
         run_git(repo_root, &["update-ref", &ref_name, &commit_oid], &[])?;
     }

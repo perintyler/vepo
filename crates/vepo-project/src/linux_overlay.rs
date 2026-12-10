@@ -1,4 +1,6 @@
-use crate::{ExecReport, MountOpts, MountedCheckout, ProjectError, Projector, RawWrite, RawWriteSet};
+use crate::{
+    ExecReport, MountOpts, MountedCheckout, ProjectError, Projector, RawWrite, RawWriteSet,
+};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -36,7 +38,11 @@ impl LinuxOverlayProjector {
 }
 
 impl Projector for LinuxOverlayProjector {
-    fn mount(&self, view: &VirtualView<'_>, opts: &MountOpts) -> Result<MountedCheckout, ProjectError> {
+    fn mount(
+        &self,
+        view: &VirtualView<'_>,
+        opts: &MountOpts,
+    ) -> Result<MountedCheckout, ProjectError> {
         let t0 = Instant::now();
         let seq = OVERLAY_COUNTER.fetch_add(1, Ordering::Relaxed);
         let run_id = format!("ovl-{}-{seq}", std::process::id());

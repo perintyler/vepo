@@ -258,24 +258,42 @@ export function helperB(): number {
         let rs_a = b"pub fn one() -> i32 { 1 }\npub fn two() -> i32 { 2 }\n";
         let rs_b = b"pub fn one() -> i32 { 1 }\npub fn three() -> i32 { 3 }\n";
 
-        let da = make_delta(lift_file("lib.rs", Some(rs_base), Some(rs_a), false, &cas).unwrap(), "a");
-        let db = make_delta(lift_file("lib.rs", Some(rs_base), Some(rs_b), false, &cas).unwrap(), "b");
+        let da = make_delta(
+            lift_file("lib.rs", Some(rs_base), Some(rs_a), false, &cas).unwrap(),
+            "a",
+        );
+        let db = make_delta(
+            lift_file("lib.rs", Some(rs_base), Some(rs_b), false, &cas).unwrap(),
+            "b",
+        );
         let comp = compose_deltas(&[&da, &db]);
         assert!(comp.is_clean());
-        let (proj, exec) = project_file("lib.rs", Some(rs_base), false, &comp.ops, &cas).unwrap().unwrap();
+        let (proj, exec) = project_file("lib.rs", Some(rs_base), false, &comp.ops, &cas)
+            .unwrap()
+            .unwrap();
         assert!(!exec);
         let s = String::from_utf8(proj).unwrap();
         assert!(s.contains("fn two()") && s.contains("fn three()"));
 
         // Bug #5 regression: executable Python script preserves executable=true after Tier-1 edit!
         let py_base = b"#!/usr/bin/env python3\ndef one():\n    return 1\n";
-        let py_a = b"#!/usr/bin/env python3\ndef one():\n    return 1\n\ndef two():\n    return 2\n";
-        let py_b = b"#!/usr/bin/env python3\ndef one():\n    return 1\n\ndef three():\n    return 3\n";
-        let pa = make_delta(lift_file("app.py", Some(py_base), Some(py_a), true, &cas).unwrap(), "a");
-        let pb = make_delta(lift_file("app.py", Some(py_base), Some(py_b), true, &cas).unwrap(), "b");
+        let py_a =
+            b"#!/usr/bin/env python3\ndef one():\n    return 1\n\ndef two():\n    return 2\n";
+        let py_b =
+            b"#!/usr/bin/env python3\ndef one():\n    return 1\n\ndef three():\n    return 3\n";
+        let pa = make_delta(
+            lift_file("app.py", Some(py_base), Some(py_a), true, &cas).unwrap(),
+            "a",
+        );
+        let pb = make_delta(
+            lift_file("app.py", Some(py_base), Some(py_b), true, &cas).unwrap(),
+            "b",
+        );
         let pcomp = compose_deltas(&[&pa, &pb]);
         assert!(pcomp.is_clean());
-        let (pproj, py_exec) = project_file("app.py", Some(py_base), true, &pcomp.ops, &cas).unwrap().unwrap();
+        let (pproj, py_exec) = project_file("app.py", Some(py_base), true, &pcomp.ops, &cas)
+            .unwrap()
+            .unwrap();
         assert!(py_exec, "executable bit MUST be preserved on Tier-1 edits!");
         let ps = String::from_utf8(pproj).unwrap();
         assert!(ps.contains("def two()") && ps.contains("def three()"));
@@ -290,8 +308,14 @@ export function helperB(): number {
         let go_a = b"package main\n\nfunc Alpha() int {\n\treturn 1\n}\n\nfunc Beta() int {\n\treturn 2\n}\n";
         let go_b = b"package main\n\nfunc Alpha() int {\n\treturn 10\n}\n";
 
-        let da = make_delta(lift_file("main.go", Some(go_base), Some(go_a), false, &cas).unwrap(), "a");
-        let db = make_delta(lift_file("main.go", Some(go_base), Some(go_b), false, &cas).unwrap(), "b");
+        let da = make_delta(
+            lift_file("main.go", Some(go_base), Some(go_a), false, &cas).unwrap(),
+            "a",
+        );
+        let db = make_delta(
+            lift_file("main.go", Some(go_base), Some(go_b), false, &cas).unwrap(),
+            "b",
+        );
         let comp = compose_deltas(&[&da, &db]);
         assert!(comp.is_clean());
 
@@ -320,8 +344,14 @@ export function helperB(): number {
         let del_foo = b"export function bar() { return 2; }\n";
         let doc_foo = b"/** Updated doc */\nexport function foo() { return 1; }\nexport function bar() { return 2; }\n";
 
-        let da = make_delta(lift_file("f.ts", Some(base), Some(del_foo), false, &cas).unwrap(), "a");
-        let db = make_delta(lift_file("f.ts", Some(base), Some(doc_foo), false, &cas).unwrap(), "b");
+        let da = make_delta(
+            lift_file("f.ts", Some(base), Some(del_foo), false, &cas).unwrap(),
+            "a",
+        );
+        let db = make_delta(
+            lift_file("f.ts", Some(base), Some(doc_foo), false, &cas).unwrap(),
+            "b",
+        );
 
         // Bug #2 regression: RemoveDecl(foo) + ReplaceDoc(foo) MUST report a Conflict!
         let comp = compose_deltas(&[&da, &db]);

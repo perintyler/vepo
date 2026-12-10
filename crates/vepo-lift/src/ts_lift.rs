@@ -76,7 +76,11 @@ fn is_import_kind(lang: LangKind, kind: &str) -> bool {
 }
 
 fn extract_decl_name(lang: LangKind, node: Node<'_>, src: &[u8]) -> Option<String> {
-    let slice = |n: Node<'_>| std::str::from_utf8(&src[n.start_byte()..n.end_byte()]).ok().map(str::to_string);
+    let slice = |n: Node<'_>| {
+        std::str::from_utf8(&src[n.start_byte()..n.end_byte()])
+            .ok()
+            .map(str::to_string)
+    };
 
     match lang {
         LangKind::TypeScript | LangKind::Tsx | LangKind::JavaScript => {
@@ -106,14 +110,10 @@ fn extract_decl_name(lang: LangKind, node: Node<'_>, src: &[u8]) -> Option<Strin
             }
         }
         LangKind::Rust => match node.kind() {
-            "function_item"
-            | "struct_item"
-            | "enum_item"
-            | "trait_item"
-            | "type_item"
-            | "const_item"
-            | "static_item"
-            | "mod_item" => node.child_by_field_name("name").and_then(slice),
+            "function_item" | "struct_item" | "enum_item" | "trait_item" | "type_item"
+            | "const_item" | "static_item" | "mod_item" => {
+                node.child_by_field_name("name").and_then(slice)
+            }
             "impl_item" => {
                 let ty = node.child_by_field_name("type").and_then(slice)?;
                 if let Some(tr) = node.child_by_field_name("trait").and_then(slice) {
@@ -382,7 +382,8 @@ pub fn lift_source(lang: LangKind, path: &str, base: &[u8], edited: &[u8]) -> Op
                         key: format!("decl:{sym}#doc"),
                         op: OpKind::ReplaceDoc {
                             symbol: sym.clone(),
-                            base_hash: b_doc.map(|t| HashId::from_bytes(t.as_bytes()).short().to_string()),
+                            base_hash: b_doc
+                                .map(|t| HashId::from_bytes(t.as_bytes()).short().to_string()),
                             text: e_doc.unwrap_or("").to_string(),
                         },
                     });

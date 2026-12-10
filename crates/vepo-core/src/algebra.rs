@@ -1,4 +1,6 @@
-use crate::types::{ComposeResult, Conflict, ConflictSide, Delta, DeltaId, DeltaOp, OpKind, OpTier};
+use crate::types::{
+    ComposeResult, Conflict, ConflictSide, Delta, DeltaId, DeltaOp, OpKind, OpTier,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Extract the symbol name if an op targets a declaration (`#body` or `#doc`).
@@ -170,7 +172,10 @@ pub fn compose_deltas(deltas: &[&Delta]) -> ComposeResult {
                 }
                 _ => {}
             }
-            by_key.entry(op.key.clone()).or_default().push((delta_id, op));
+            by_key
+                .entry(op.key.clone())
+                .or_default()
+                .push((delta_id, op));
         }
 
         for (key, key_entries) in by_key {

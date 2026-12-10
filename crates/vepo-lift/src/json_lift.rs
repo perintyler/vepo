@@ -34,13 +34,7 @@ pub fn lift_json(path: &str, base: &[u8], edited: &[u8]) -> Option<Vec<DeltaOp>>
     Some(ops)
 }
 
-fn diff_json_object(
-    path: &str,
-    prefix: &str,
-    base: &Value,
-    edit: &Value,
-    ops: &mut Vec<DeltaOp>,
-) {
+fn diff_json_object(path: &str, prefix: &str, base: &Value, edit: &Value, ops: &mut Vec<DeltaOp>) {
     let (Some(b_map), Some(e_map)) = (base.as_object(), edit.as_object()) else {
         return;
     };

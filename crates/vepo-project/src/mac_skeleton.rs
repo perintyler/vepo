@@ -1,4 +1,6 @@
-use crate::{ExecReport, MountOpts, MountedCheckout, ProjectError, Projector, RawWrite, RawWriteSet};
+use crate::{
+    ExecReport, MountOpts, MountedCheckout, ProjectError, Projector, RawWrite, RawWriteSet,
+};
 use rayon::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
@@ -15,11 +17,8 @@ fn apfs_clonefile(src: &Path, dst: &Path) -> std::io::Result<()> {
     use std::ffi::CString;
     use std::os::unix::ffi::OsStrExt;
     extern "C" {
-        fn clonefile(
-            src: *const libc::c_char,
-            dst: *const libc::c_char,
-            flags: u32,
-        ) -> libc::c_int;
+        fn clonefile(src: *const libc::c_char, dst: *const libc::c_char, flags: u32)
+            -> libc::c_int;
     }
     let c_src = CString::new(src.as_os_str().as_bytes())
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;
@@ -116,7 +115,14 @@ impl MacWarmSkeletonProjector {
         let mut nm_dirs: Vec<PathBuf> = Vec::new();
         let mut dirs_to_create: BTreeSet<PathBuf> = BTreeSet::new();
 
-        let skip_dirs = [".git", ".vepo", ".pnpm-store", "venv", ".venv", ".worktrees"];
+        let skip_dirs = [
+            ".git",
+            ".vepo",
+            ".pnpm-store",
+            "venv",
+            ".venv",
+            ".worktrees",
+        ];
 
         let mut it = WalkDir::new(&self.repo_root).into_iter();
         while let Some(entry_res) = it.next() {
@@ -158,19 +164,21 @@ impl MacWarmSkeletonProjector {
             fs::create_dir_all(slot_dir.join(d))?;
         }
 
-        files_to_clone.par_iter().try_for_each(|rel| -> std::io::Result<()> {
-            let src = self.repo_root.join(rel);
-            let dst = slot_dir.join(rel);
-            let meta = fs::symlink_metadata(&src)?;
-            if meta.file_type().is_symlink() {
-                let target = fs::read_link(&src)?;
-                #[cfg(unix)]
-                std::os::unix::fs::symlink(target, &dst)?;
-                Ok(())
-            } else {
-                apfs_clonefile(&src, &dst)
-            }
-        })?;
+        files_to_clone
+            .par_iter()
+            .try_for_each(|rel| -> std::io::Result<()> {
+                let src = self.repo_root.join(rel);
+                let dst = slot_dir.join(rel);
+                let meta = fs::symlink_metadata(&src)?;
+                if meta.file_type().is_symlink() {
+                    let target = fs::read_link(&src)?;
+                    #[cfg(unix)]
+                    std::os::unix::fs::symlink(target, &dst)?;
+                    Ok(())
+                } else {
+                    apfs_clonefile(&src, &dst)
+                }
+            })?;
 
         for nm_rel in &nm_dirs {
             self.project_node_modules(&self.repo_root.join(nm_rel), &slot_dir.join(nm_rel))?;
@@ -235,7 +243,15 @@ impl MacWarmSkeletonProjector {
 
     fn snapshot_source_tree(slot_dir: &Path) -> BTreeMap<String, (u64, i128)> {
         let mut snap = BTreeMap::new();
-        let skip = [".git", ".vepo", "node_modules", "target", ".pnpm-store", "venv", ".venv"];
+        let skip = [
+            ".git",
+            ".vepo",
+            "node_modules",
+            "target",
+            ".pnpm-store",
+            "venv",
+            ".venv",
+        ];
         let mut it = WalkDir::new(slot_dir).into_iter();
         while let Some(entry_res) = it.next() {
             let entry = match entry_res {
@@ -276,7 +292,11 @@ impl MacWarmSkeletonProjector {
 }
 
 impl Projector for MacWarmSkeletonProjector {
-    fn mount(&self, view: &VirtualView<'_>, opts: &MountOpts) -> Result<MountedCheckout, ProjectError> {
+    fn mount(
+        &self,
+        view: &VirtualView<'_>,
+        opts: &MountOpts,
+    ) -> Result<MountedCheckout, ProjectError> {
         let (slot_dir, slot_lock) = self.acquire_slot()?;
         let _cold_ms = self.ensure_slot_warm(&slot_dir)?;
         let t0 = Instant::now();

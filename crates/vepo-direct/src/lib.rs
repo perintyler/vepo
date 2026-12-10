@@ -194,7 +194,12 @@ impl<'a> VirtualView<'a> {
             let out = Command::new("git")
                 .arg("-C")
                 .arg(&self.repo_root)
-                .args(["ls-tree", "-r", "--name-only", self.base_oid.as_deref().unwrap()])
+                .args([
+                    "ls-tree",
+                    "-r",
+                    "--name-only",
+                    self.base_oid.as_deref().unwrap(),
+                ])
                 .output()?;
             if out.status.success() {
                 for line in String::from_utf8_lossy(&out.stdout).lines() {
@@ -266,7 +271,11 @@ impl<'a> VirtualView<'a> {
             .flatten()
             .collect();
 
-        matches.sort_by(|a, b| a.path.cmp(&b.path).then_with(|| a.line_number.cmp(&b.line_number)));
+        matches.sort_by(|a, b| {
+            a.path
+                .cmp(&b.path)
+                .then_with(|| a.line_number.cmp(&b.line_number))
+        });
         matches.truncate(max_matches);
         Ok(matches)
     }

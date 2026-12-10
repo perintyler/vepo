@@ -183,9 +183,9 @@ fn select_projector(
             sudo,
             net_isolate,
         ))),
-        BackendChoice::MacSkeleton => Ok(Box::new(MacWarmSkeletonProjector::new(
-            repo_root, base_oid,
-        ))),
+        BackendChoice::MacSkeleton => {
+            Ok(Box::new(MacWarmSkeletonProjector::new(repo_root, base_oid)))
+        }
         BackendChoice::MacVm => {
             let vm = vm_name
                 .map(str::to_string)
@@ -201,9 +201,7 @@ fn select_projector(
                     net_isolate,
                 )))
             } else {
-                Ok(Box::new(MacWarmSkeletonProjector::new(
-                    repo_root, base_oid,
-                )))
+                Ok(Box::new(MacWarmSkeletonProjector::new(repo_root, base_oid)))
             }
         }
     }
@@ -324,7 +322,10 @@ fn main() -> Result<()> {
             let view = VirtualView::for_delta(&repo_root, &d, store.cas());
             for s in view.symbols(&path)? {
                 let doc = if s.has_doc { " (doc)" } else { "" };
-                println!("{:<32} bytes {}..{}{}", s.symbol, s.start_byte, s.end_byte, doc);
+                println!(
+                    "{:<32} bytes {}..{}{}",
+                    s.symbol, s.start_byte, s.end_byte, doc
+                );
             }
         }
         Cmd::Edit {
@@ -389,20 +390,22 @@ fn main() -> Result<()> {
         Cmd::Diff { target, ops_only } => {
             let store = VepoStore::open(&repo_root)?;
             let d = store.resolve(&target)?;
-            println!("Delta {} ({} ops, {} conflicts):", d.id.short(), d.ops.len(), d.conflicts.len());
+            println!(
+                "Delta {} ({} ops, {} conflicts):",
+                d.id.short(),
+                d.ops.len(),
+                d.conflicts.len()
+            );
             for op in &d.ops {
                 println!("  [T{}] {} :: {}", op.tier as u8, op.path, op.key);
             }
             if !ops_only {
                 let view = VirtualView::for_delta(&repo_root, &d, store.cas());
                 for path in view.touched_paths() {
-                    let base_str = vepo_direct::read_base_file(
-                        &repo_root,
-                        Some(&d.base.git_oid),
-                        &path,
-                    )?
-                    .map(|(b, _)| String::from_utf8_lossy(&b).to_string())
-                    .unwrap_or_default();
+                    let base_str =
+                        vepo_direct::read_base_file(&repo_root, Some(&d.base.git_oid), &path)?
+                            .map(|(b, _)| String::from_utf8_lossy(&b).to_string())
+                            .unwrap_or_default();
                     let new_str = view
                         .read_file(&path)?
                         .map(|(b, _)| String::from_utf8_lossy(&b).to_string())
@@ -424,7 +427,13 @@ fn main() -> Result<()> {
                 composed.conflicts.len()
             );
             for c in &composed.conflicts {
-                println!("  CONFLICT [{}] {} :: {} — {}", c.id.short(), c.path, c.key, c.reason);
+                println!(
+                    "  CONFLICT [{}] {} :: {} — {}",
+                    c.id.short(),
+                    c.path,
+                    c.key,
+                    c.reason
+                );
             }
         }
         Cmd::Conflicts { target } => {
@@ -550,7 +559,13 @@ fn main() -> Result<()> {
                     composed.conflicts.len()
                 );
                 for c in &composed.conflicts {
-                    eprintln!("  CONFLICT [{}] {} :: {} — {}", c.id.short(), c.path, c.key, c.reason);
+                    eprintln!(
+                        "  CONFLICT [{}] {} :: {} — {}",
+                        c.id.short(),
+                        c.path,
+                        c.key,
+                        c.reason
+                    );
                 }
                 std::process::exit(2);
             }
@@ -603,7 +618,8 @@ fn main() -> Result<()> {
                 );
             }
             let view = VirtualView::for_delta(&repo_root, &d, store.cas());
-            let oid = export_to_branch(&repo_root, &view, &d.base.git_oid, &branch, &message, force)?;
+            let oid =
+                export_to_branch(&repo_root, &view, &d.base.git_oid, &branch, &message, force)?;
             println!(
                 "Exported `{target}` -> branch `{branch}` ({}) without touching working tree",
                 &oid[..oid.len().min(12)]

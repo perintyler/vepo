@@ -97,7 +97,11 @@ mod tests {
 
         // Clean commutative compose (even #doc vs #body on the SAME symbol!)
         let res = compose_deltas(&[&d_a, &d_b]);
-        assert!(res.is_clean(), "expected 0 conflicts, got {:?}", res.conflicts);
+        assert!(
+            res.is_clean(),
+            "expected 0 conflicts, got {:?}",
+            res.conflicts
+        );
         assert_eq!(res.ops.len(), 4);
 
         // Now add a competing body edit on mergeBounds

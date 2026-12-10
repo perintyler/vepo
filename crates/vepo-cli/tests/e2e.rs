@@ -8,7 +8,12 @@ fn vepo_bin() -> &'static str {
     env!("CARGO_BIN_EXE_vepo")
 }
 
-fn run_cmd(cwd: &Path, bin: &str, args: &[&str], stdin_data: Option<&str>) -> (i32, String, String) {
+fn run_cmd(
+    cwd: &Path,
+    bin: &str,
+    args: &[&str],
+    stdin_data: Option<&str>,
+) -> (i32, String, String) {
     let mut cmd = Command::new(bin);
     cmd.current_dir(cwd)
         .args(args)
@@ -19,7 +24,12 @@ fn run_cmd(cwd: &Path, bin: &str, args: &[&str], stdin_data: Option<&str>) -> (i
     }
     let mut child = cmd.spawn().expect("spawn failed");
     if let Some(data) = stdin_data {
-        child.stdin.as_mut().unwrap().write_all(data.as_bytes()).unwrap();
+        child
+            .stdin
+            .as_mut()
+            .unwrap()
+            .write_all(data.as_bytes())
+            .unwrap();
     }
     let out = child.wait_with_output().unwrap();
     (
@@ -78,7 +88,10 @@ fn cli_conflict_resolve_and_zero_checkout_rm_export() {
         0
     );
     // Also mark src/obsolete.ts deleted in `b`!
-    assert_eq!(run_cmd(p, vepo_bin(), &["rm", "b", "src/obsolete.ts"], None).0, 0);
+    assert_eq!(
+        run_cmd(p, vepo_bin(), &["rm", "b", "src/obsolete.ts"], None).0,
+        0
+    );
 
     // Compose produces 1 structured conflict
     let (rc, out, _) = run_cmd(p, vepo_bin(), &["compose", "a", "b", "--as", "ab"], None);
@@ -87,7 +100,13 @@ fn cli_conflict_resolve_and_zero_checkout_rm_export() {
 
     // Export refuses while conflict is unresolved
     assert_ne!(
-        run_cmd(p, vepo_bin(), &["export", "ab", "--branch", "vepo/ab"], None).0,
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["export", "ab", "--branch", "vepo/ab"],
+            None
+        )
+        .0,
         0
     );
 
@@ -97,18 +116,19 @@ fn cli_conflict_resolve_and_zero_checkout_rm_export() {
     let parsed: serde_json::Value = serde_json::from_str(&conf_json).unwrap();
     let cid = parsed[0]["id"].as_str().unwrap();
 
-    let (rc_r, res_out, _) = run_cmd(
-        p,
-        vepo_bin(),
-        &["resolve", "ab", cid, "--side", "1"],
-        None,
-    );
+    let (rc_r, res_out, _) = run_cmd(p, vepo_bin(), &["resolve", "ab", cid, "--side", "1"], None);
     assert_eq!(rc_r, 0);
     assert!(res_out.contains("0 remaining conflicts"));
 
     // Now export succeeds cleanly!
     assert_eq!(
-        run_cmd(p, vepo_bin(), &["export", "ab", "--branch", "vepo/ab"], None).0,
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["export", "ab", "--branch", "vepo/ab"],
+            None
+        )
+        .0,
         0
     );
 
@@ -117,8 +137,14 @@ fn cli_conflict_resolve_and_zero_checkout_rm_export() {
     let (_, exported_lib, _) = run_cmd(p, "git", &["show", "vepo/ab:src/lib.ts"], None);
     assert!(exported_lib.contains("return a - b;"));
     let (rc_del, _, _) = run_cmd(p, "git", &["show", "vepo/ab:src/obsolete.ts"], None);
-    assert_ne!(rc_del, 0, "obsolete.ts should be deleted on exported branch");
-    assert!(p.join("src/obsolete.ts").exists(), "host file must stay untouched");
+    assert_ne!(
+        rc_del, 0,
+        "obsolete.ts should be deleted on exported branch"
+    );
+    assert!(
+        p.join("src/obsolete.ts").exists(),
+        "host file must stay untouched"
+    );
 
     // Host git status is 100% clean
     let (_, st, _) = run_cmd(p, "git", &["status", "--porcelain"], None);
@@ -163,21 +189,42 @@ fn adversarial_bug1_path_traversal_and_like_wildcards_blocked() {
 
     // Bug #1: absolute path, ../ traversal, and .git/ must all be rejected!
     assert_ne!(
-        run_cmd(p, vepo_bin(), &["edit", "evil", victim.to_str().unwrap(), "--stdin"], Some("pwned")).0,
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "evil", victim.to_str().unwrap(), "--stdin"],
+            Some("pwned")
+        )
+        .0,
         0
     );
     assert_ne!(
-        run_cmd(p, vepo_bin(), &["edit", "evil", "../escape.txt", "--stdin"], Some("pwned")).0,
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "evil", "../escape.txt", "--stdin"],
+            Some("pwned")
+        )
+        .0,
         0
     );
     assert_ne!(
-        run_cmd(p, vepo_bin(), &["edit", "evil", ".git/config", "--stdin"], Some("pwned")).0,
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "evil", ".git/config", "--stdin"],
+            Some("pwned")
+        )
+        .0,
         0
     );
     assert_eq!(fs::read_to_string(&victim).unwrap(), "DO NOT TOUCH");
 
     // SQL LIKE wildcard `%` must NOT resolve a delta!
-    assert_ne!(run_cmd(p, vepo_bin(), &["read", "%", "src/lib.ts"], None).0, 0);
+    assert_ne!(
+        run_cmd(p, vepo_bin(), &["read", "%", "src/lib.ts"], None).0,
+        0
+    );
 }
 
 #[test]
@@ -187,7 +234,11 @@ fn adversarial_bug5_exec_bit_and_bug6_nocapture_slot_cleanup() {
 
     // Commit an executable Python script (mode 100755)
     let script = p.join("src/tool.py");
-    fs::write(&script, "#!/usr/bin/env python3\ndef one():\n    return 1\n").unwrap();
+    fs::write(
+        &script,
+        "#!/usr/bin/env python3\ndef one():\n    return 1\n",
+    )
+    .unwrap();
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -213,10 +264,21 @@ fn adversarial_bug5_exec_bit_and_bug6_nocapture_slot_cleanup() {
 
     // Export and verify mode is STILL 100755!
     assert_eq!(
-        run_cmd(p, vepo_bin(), &["export", "d", "--branch", "vepo/exec"], None).0,
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["export", "d", "--branch", "vepo/exec"],
+            None
+        )
+        .0,
         0
     );
-    let (_, tree_line, _) = run_cmd(p, "git", &["ls-tree", "vepo/exec", "--", "src/tool.py"], None);
+    let (_, tree_line, _) = run_cmd(
+        p,
+        "git",
+        &["ls-tree", "vepo/exec", "--", "src/tool.py"],
+        None,
+    );
     assert!(
         tree_line.starts_with("100755 "),
         "Bug #5 regression: expected 100755, got: {tree_line}"
@@ -227,7 +289,15 @@ fn adversarial_bug5_exec_bit_and_bug6_nocapture_slot_cleanup() {
     let (rc_dirty, _, _) = run_cmd(
         p,
         vepo_bin(),
-        &["run", "d", "--no-capture", "--", "sh", "-c", "echo dirty > src/contaminated.txt"],
+        &[
+            "run",
+            "d",
+            "--no-capture",
+            "--",
+            "sh",
+            "-c",
+            "echo dirty > src/contaminated.txt",
+        ],
         None,
     );
     #[cfg(target_os = "macos")]
@@ -241,7 +311,15 @@ fn adversarial_bug5_exec_bit_and_bug6_nocapture_slot_cleanup() {
     let (rc_clean, _, err_clean) = run_cmd(
         p,
         vepo_bin(),
-        &["run", "d", "--no-capture", "--", "sh", "-c", "test ! -e src/contaminated.txt"],
+        &[
+            "run",
+            "d",
+            "--no-capture",
+            "--",
+            "sh",
+            "-c",
+            "test ! -e src/contaminated.txt",
+        ],
         None,
     );
     assert_eq!(

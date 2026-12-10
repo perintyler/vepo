@@ -50,7 +50,10 @@ impl VepoStore {
         let git_exclude = repo_root.as_ref().join(".git").join("info").join("exclude");
         if git_exclude.parent().map(|p| p.is_dir()).unwrap_or(false) {
             let existing = fs::read_to_string(&git_exclude).unwrap_or_default();
-            if !existing.lines().any(|l| l.trim() == ".vepo/" || l.trim() == ".vepo") {
+            if !existing
+                .lines()
+                .any(|l| l.trim() == ".vepo/" || l.trim() == ".vepo")
+            {
                 use std::io::Write;
                 if let Ok(mut f) = fs::OpenOptions::new()
                     .create(true)
@@ -338,9 +341,9 @@ impl VepoStore {
         let (base_json, ops_json, conflicts_json, prov_json) =
             row.ok_or_else(|| StoreError::NotFound(id.0.clone()))?;
 
-        let mut pstmt = self.conn.prepare(
-            "SELECT parent_id FROM delta_parents WHERE delta_id = ?1 ORDER BY ord ASC",
-        )?;
+        let mut pstmt = self
+            .conn
+            .prepare("SELECT parent_id FROM delta_parents WHERE delta_id = ?1 ORDER BY ord ASC")?;
         let parents: Vec<DeltaId> = pstmt
             .query_map(params![id.as_str()], |r| Ok(HashId(r.get(0)?)))?
             .collect::<Result<Vec<_>, _>>()?;
