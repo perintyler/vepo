@@ -761,7 +761,11 @@ pub fn project_source(lang: LangKind, base: &[u8], ops: &[DeltaOp]) -> Option<Ve
                         return None;
                     }
                     let start = m.doc.as_ref().map(|x| x.start).unwrap_or(m.body.start);
-                    edits.push((start, m.body.end, Vec::new()));
+                    let mut end = m.body.end;
+                    if base.get(end) == Some(&b'\n') {
+                        end += 1;
+                    }
+                    edits.push((start, end, Vec::new()));
                 } else {
                     let d = extracted.decls.get(symbol)?;
                     let actual_hash = HashId::from_bytes(d.body.text.as_bytes());
@@ -769,12 +773,20 @@ pub fn project_source(lang: LangKind, base: &[u8], ops: &[DeltaOp]) -> Option<Ve
                         return None;
                     }
                     let start = d.doc.as_ref().map(|x| x.start).unwrap_or(d.body.start);
-                    edits.push((start, d.body.end, Vec::new()));
+                    let mut end = d.body.end;
+                    if base.get(end) == Some(&b'\n') {
+                        end += 1;
+                    }
+                    edits.push((start, end, Vec::new()));
                 }
             }
             OpKind::RemoveImport { .. } => {
                 if let Some((_, span)) = extracted.imports.get(&op.key) {
-                    edits.push((span.start, span.end, Vec::new()));
+                    let mut end = span.end;
+                    if base.get(end) == Some(&b'\n') {
+                        end += 1;
+                    }
+                    edits.push((span.start, end, Vec::new()));
                 }
             }
             OpKind::AddImport { text, .. } => {
