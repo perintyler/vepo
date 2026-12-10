@@ -5,8 +5,12 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use thiserror::Error;
-use vepo_core::{CasStore, Delta, DeltaOp, OpKind, Provenance, StoreError, VepoStore};
+use vepo_core::{
+    validate_rel_path, CasStore, Delta, DeltaOp, OpKind, PathError, Provenance, StoreError,
+    VepoStore,
+};
 use vepo_lift::ts_lift::{extract_file, LangKind};
 use vepo_lift::{lift_file, project_file, LiftError};
 
@@ -14,6 +18,8 @@ use vepo_lift::{lift_file, project_file, LiftError};
 pub enum DirectError {
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
+    #[error("invalid path: {0}")]
+    InvalidPath(#[from] PathError),
     #[error("lift error: {0}")]
     Lift(#[from] LiftError),
     #[error("store error: {0}")]
@@ -38,16 +44,99 @@ pub struct SymbolInfo {
     pub end_byte: usize,
 }
 
-/// Zero-checkout virtual view over `Base ⊕ Δ`.
-/// Reads, greps, globs, and symbol-queries run directly in memory without creating a working tree.
+/// Read a single file's exact bytes and executable bit from a Git commit OID (`base_oid`)
+/// using `git ls-tree` + `git cat-file blob`, completely ignoring any uncommitted working-tree edits.
+/// Returns `Ok(None)` if the path does not exist at `base_oid`.
+pub fn read_file_from_git_oid(
+    repo_root: &Path,
+    base_oid: &str,
+    rel_path: &str,
+) -> Result<Option<(Vec<u8>, bool)>, DirectError> {
+    let ls = Command::new("git")
+        .arg("-C")
+        .arg(repo_root)
+        .args(["ls-tree", base_oid, "--", rel_path])
+        .output()?;
+    if !ls.status.success() {
+        return Ok(None);
+    }
+    let line = String::from_utf8_lossy(&ls.stdout);
+    let line = line.trim();
+    if line.is_empty() {
+        return Ok(None);
+    }
+    // Format: "<mode> <type> <object>\t<path>"
+    let meta_part = line.split('\t').next().unwrap_or("");
+    let mut parts = meta_part.split_whitespace();
+    let mode = parts.next().unwrap_or("");
+    let kind = parts.next().unwrap_or("");
+    let blob_oid = parts.next().unwrap_or("");
+    if kind != "blob" || blob_oid.is_empty() {
+        return Ok(None);
+    }
+    let executable = mode == "100755";
+    let cat = Command::new("git")
+        .arg("-C")
+        .arg(repo_root)
+        .args(["cat-file", "blob", blob_oid])
+        .output()?;
+    if !cat.status.success() {
+        return Ok(None);
+    }
+    Ok(Some((cat.stdout, executable)))
+}
+
+fn can_use_git_base(repo_root: &Path, base_oid: Option<&str>) -> bool {
+    matches!(
+        base_oid,
+        Some(oid) if !oid.is_empty() && oid != "UNBORN" && oid != "0000" && repo_root.join(".git").exists()
+    )
+}
+
+/// Read the authoritative Base version of `rel_path` (from `base_oid` in Git if available,
+/// otherwise falling back to the filesystem for non-Git / unborn repos).
+pub fn read_base_file(
+    repo_root: &Path,
+    base_oid: Option<&str>,
+    rel_path: &str,
+) -> Result<Option<(Vec<u8>, bool)>, DirectError> {
+    let rel_path = validate_rel_path(rel_path)?;
+    if can_use_git_base(repo_root, base_oid) {
+        return read_file_from_git_oid(repo_root, base_oid.unwrap(), &rel_path);
+    }
+    let full = repo_root.join(&rel_path);
+    if full.is_file() {
+        Ok(Some((fs::read(&full)?, is_executable(&full))))
+    } else {
+        Ok(None)
+    }
+}
+
+/// Zero-checkout virtual view over `Base(git_oid) ⊕ Δ`.
+/// Reads, greps, globs, and symbol-queries run directly in memory without touching or reading
+/// uncommitted local edits in the host working tree.
 pub struct VirtualView<'a> {
     repo_root: PathBuf,
+    base_oid: Option<String>,
     ops_by_path: BTreeMap<String, Vec<DeltaOp>>,
     cas: &'a CasStore,
 }
 
 impl<'a> VirtualView<'a> {
+    pub fn for_delta(repo_root: impl AsRef<Path>, delta: &Delta, cas: &'a CasStore) -> Self {
+        Self::new_with_base(repo_root, Some(delta.base.git_oid.clone()), &delta.ops, cas)
+    }
+
     pub fn new(repo_root: impl AsRef<Path>, ops: &[DeltaOp], cas: &'a CasStore) -> Self {
+        Self::new_with_base(repo_root, None, ops, cas)
+    }
+
+    pub fn new_with_base(
+        repo_root: impl AsRef<Path>,
+        base_oid: Option<String>,
+        ops: &[DeltaOp],
+        cas: &'a CasStore,
+    ) -> Self {
         let mut ops_by_path: BTreeMap<String, Vec<DeltaOp>> = BTreeMap::new();
         for op in ops {
             ops_by_path
@@ -57,6 +146,7 @@ impl<'a> VirtualView<'a> {
         }
         Self {
             repo_root: repo_root.as_ref().to_path_buf(),
+            base_oid,
             ops_by_path,
             cas,
         }
@@ -66,46 +156,69 @@ impl<'a> VirtualView<'a> {
         &self.repo_root
     }
 
+    pub fn base_oid(&self) -> Option<&str> {
+        self.base_oid.as_deref()
+    }
+
     pub fn touched_paths(&self) -> Vec<String> {
         self.ops_by_path.keys().cloned().collect()
     }
 
-    /// Read a file as seen in `Base ⊕ Δ`. Returns `Ok(None)` if absent or deleted.
+    /// Read a file as seen in `Base(git_oid) ⊕ Δ`. Returns `Ok(None)` if absent or deleted.
     pub fn read_file(&self, rel_path: &str) -> Result<Option<(Vec<u8>, bool)>, DirectError> {
-        let full = self.repo_root.join(rel_path);
-        let base_bytes = if full.is_file() {
-            Some(fs::read(&full)?)
-        } else {
-            None
+        let rel_path = validate_rel_path(rel_path)?;
+        let base_entry = read_base_file(&self.repo_root, self.base_oid.as_deref(), &rel_path)?;
+        let (base_bytes, base_exec) = match base_entry {
+            Some((b, e)) => (Some(b), e),
+            None => (None, false),
         };
 
-        if let Some(ops) = self.ops_by_path.get(rel_path) {
-            return Ok(project_file(rel_path, base_bytes.as_deref(), ops, self.cas)?);
+        if let Some(ops) = self.ops_by_path.get(&rel_path) {
+            return Ok(project_file(
+                &rel_path,
+                base_bytes.as_deref(),
+                base_exec,
+                ops,
+                self.cas,
+            )?);
         }
 
-        match base_bytes {
-            Some(b) => Ok(Some((b, is_executable(&full)))),
-            None => Ok(None),
-        }
+        Ok(base_bytes.map(|b| (b, base_exec)))
     }
 
-    /// List all files in `Base ⊕ Δ` (respecting `.gitignore`, overlaying creates/deletes from `Δ`).
+    /// List all files in `Base(git_oid) ⊕ Δ` (overlaying creates/deletes from `Δ`).
     pub fn list_files(&self) -> Result<Vec<String>, DirectError> {
         let mut files = BTreeSet::new();
-        let walker = WalkBuilder::new(&self.repo_root)
-            .hidden(false)
-            .git_ignore(true)
-            .git_global(false)
-            .filter_entry(|e| {
-                let name = e.file_name().to_string_lossy();
-                name != ".git" && name != ".vepo" && name != "node_modules" && name != "target"
-            })
-            .build();
 
-        for entry in walker.flatten() {
-            if entry.file_type().map(|t| t.is_file()).unwrap_or(false) {
-                if let Ok(rel) = entry.path().strip_prefix(&self.repo_root) {
-                    files.insert(rel.to_string_lossy().replace('\\', "/"));
+        if can_use_git_base(&self.repo_root, self.base_oid.as_deref()) {
+            let out = Command::new("git")
+                .arg("-C")
+                .arg(&self.repo_root)
+                .args(["ls-tree", "-r", "--name-only", self.base_oid.as_deref().unwrap()])
+                .output()?;
+            if out.status.success() {
+                for line in String::from_utf8_lossy(&out.stdout).lines() {
+                    if !line.is_empty() {
+                        files.insert(line.to_string());
+                    }
+                }
+            }
+        } else {
+            let walker = WalkBuilder::new(&self.repo_root)
+                .hidden(false)
+                .git_ignore(true)
+                .git_global(false)
+                .filter_entry(|e| {
+                    let name = e.file_name().to_string_lossy();
+                    name != ".git" && name != ".vepo" && name != "node_modules" && name != "target"
+                })
+                .build();
+
+            for entry in walker.flatten() {
+                if entry.file_type().map(|t| t.is_file()).unwrap_or(false) {
+                    if let Ok(rel) = entry.path().strip_prefix(&self.repo_root) {
+                        files.insert(rel.to_string_lossy().replace('\\', "/"));
+                    }
                 }
             }
         }
@@ -122,7 +235,7 @@ impl<'a> VirtualView<'a> {
         Ok(files.into_iter().collect())
     }
 
-    /// Parallel zero-checkout regex grep over `Base ⊕ Δ`.
+    /// Parallel zero-checkout regex grep over `Base(git_oid) ⊕ Δ`.
     pub fn grep(&self, pattern: &str, max_matches: usize) -> Result<Vec<GrepMatch>, DirectError> {
         let re = Regex::new(pattern)?;
         let files = self.list_files()?;
@@ -160,10 +273,11 @@ impl<'a> VirtualView<'a> {
 
     /// Extract top-level symbols for a virtual file using Tree-sitter.
     pub fn symbols(&self, rel_path: &str) -> Result<Vec<SymbolInfo>, DirectError> {
-        let Some(lang) = LangKind::from_path(rel_path) else {
+        let rel_path = validate_rel_path(rel_path)?;
+        let Some(lang) = LangKind::from_path(&rel_path) else {
             return Ok(Vec::new());
         };
-        let Some((bytes, _)) = self.read_file(rel_path)? else {
+        let Some((bytes, _)) = self.read_file(&rel_path)? else {
             return Ok(Vec::new());
         };
         let Some(extracted) = extract_file(lang, &bytes) else {
@@ -181,7 +295,9 @@ impl<'a> VirtualView<'a> {
             .collect())
     }
 
-    /// Apply a zero-checkout direct file edit onto a Delta, automatically lifting into Tier-1 semantic ops!
+    /// Apply a zero-checkout direct file edit onto a Delta, lifting against `parent.base.git_oid`
+    /// and advancing `ref_to_update` via compare-and-swap (CAS) to prevent lost concurrent updates.
+    #[allow(clippy::too_many_arguments)]
     pub fn edit_file(
         store: &VepoStore,
         repo_root: &Path,
@@ -189,20 +305,26 @@ impl<'a> VirtualView<'a> {
         ref_to_update: Option<&str>,
         rel_path: &str,
         new_content: Option<&[u8]>,
-        executable: bool,
+        executable: Option<bool>,
         author: &str,
         message: &str,
     ) -> Result<Delta, DirectError> {
-        let full = repo_root.join(rel_path);
-        let base_bytes = if full.is_file() {
-            Some(fs::read(&full)?)
-        } else {
-            None
+        let rel_path = validate_rel_path(rel_path)?;
+        let base_entry = read_base_file(repo_root, Some(&parent.base.git_oid), &rel_path)?;
+        let (base_bytes, base_exec) = match base_entry {
+            Some((b, e)) => (Some(b), e),
+            None => (None, false),
         };
+        let eff_exec = executable.unwrap_or(base_exec);
 
-        let lifted = lift_file(rel_path, base_bytes.as_deref(), new_content, executable, store.cas())?;
+        let lifted = lift_file(
+            &rel_path,
+            base_bytes.as_deref(),
+            new_content,
+            eff_exec,
+            store.cas(),
+        )?;
 
-        // Replace prior ops for `rel_path` in parent with the newly lifted ops against Base
         let mut next_ops: Vec<DeltaOp> = parent
             .ops
             .iter()
@@ -211,13 +333,18 @@ impl<'a> VirtualView<'a> {
             .collect();
         next_ops.extend(lifted);
 
-        let delta = store.create_delta(
-            ref_to_update,
+        let delta = Delta::new(
             vec![parent.id.clone()],
             parent.base.clone(),
             next_ops,
+            Vec::new(),
             Provenance::new(author, message),
-        )?;
+        );
+        store.put_delta(&delta)?;
+        if let Some(r) = ref_to_update {
+            // Use compare-and-swap so concurrent writers on the same ref never silently clobber!
+            store.cas_ref(r, &parent.id, &delta.id)?;
+        }
         Ok(delta)
     }
 }
@@ -274,18 +401,16 @@ mod tests {
             Some("agent-1"),
             "src/math.ts",
             Some(edited),
-            false,
+            None,
             "agent-1",
             "add multiply",
         )
         .unwrap();
 
-        // Host file on disk MUST still be untouched!
         let host_txt = fs::read_to_string(src.join("math.ts")).unwrap();
         assert!(!host_txt.contains("multiply"));
 
-        // Direct virtual view sees `multiply` in read, grep, and symbols!
-        let view = VirtualView::new(dir.path(), &d1.ops, store.cas());
+        let view = VirtualView::for_delta(dir.path(), &d1, store.cas());
         let matches = view.grep("multiply", 10).unwrap();
         assert_eq!(matches.len(), 1);
         assert!(matches[0].from_delta);
@@ -293,5 +418,49 @@ mod tests {
         let syms = view.symbols("src/math.ts").unwrap();
         let names: Vec<&str> = syms.iter().map(|s| s.symbol.as_str()).collect();
         assert!(names.contains(&"add") && names.contains(&"multiply"));
+    }
+
+    #[test]
+    fn rejects_absolute_and_traversal_paths() {
+        let dir = TempDir::new().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+        let d0 = store
+            .create_delta(
+                Some("a"),
+                vec![],
+                BaseRef {
+                    repo_root: dir.path().display().to_string(),
+                    git_oid: "0000".into(),
+                },
+                vec![],
+                Provenance::new("a", "init"),
+            )
+            .unwrap();
+
+        assert!(VirtualView::edit_file(
+            &store,
+            dir.path(),
+            &d0,
+            Some("a"),
+            "/tmp/evil.txt",
+            Some(b"pwned"),
+            None,
+            "a",
+            "bad"
+        )
+        .is_err());
+
+        assert!(VirtualView::edit_file(
+            &store,
+            dir.path(),
+            &d0,
+            Some("a"),
+            "../outside.txt",
+            Some(b"pwned"),
+            None,
+            "a",
+            "bad"
+        )
+        .is_err());
     }
 }

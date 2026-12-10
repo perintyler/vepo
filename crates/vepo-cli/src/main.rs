@@ -162,6 +162,8 @@ enum Cmd {
         branch: String,
         #[arg(short, long, default_value = "Export from vepo")]
         message: String,
+        #[arg(long)]
+        force: bool,
     },
     /// Start the `vepo` MCP server over stdio
     Mcp,
@@ -297,7 +299,7 @@ fn main() -> Result<()> {
         Cmd::Read { target, path } => {
             let store = VepoStore::open(&repo_root)?;
             let d = store.resolve(&target)?;
-            let view = VirtualView::new(&repo_root, &d.ops, store.cas());
+            let view = VirtualView::for_delta(&repo_root, &d, store.cas());
             match view.read_file(&path)? {
                 Some((bytes, _)) => print!("{}", String::from_utf8_lossy(&bytes)),
                 None => bail!("file not found in delta `{target}`: {path}"),
@@ -310,7 +312,7 @@ fn main() -> Result<()> {
         } => {
             let store = VepoStore::open(&repo_root)?;
             let d = store.resolve(&target)?;
-            let view = VirtualView::new(&repo_root, &d.ops, store.cas());
+            let view = VirtualView::for_delta(&repo_root, &d, store.cas());
             for m in view.grep(&pattern, max)? {
                 let tag = if m.from_delta { "[Δ]" } else { "   " };
                 println!("{tag} {}:{}: {}", m.path, m.line_number, m.line);
@@ -319,7 +321,7 @@ fn main() -> Result<()> {
         Cmd::Symbols { target, path } => {
             let store = VepoStore::open(&repo_root)?;
             let d = store.resolve(&target)?;
-            let view = VirtualView::new(&repo_root, &d.ops, store.cas());
+            let view = VirtualView::for_delta(&repo_root, &d, store.cas());
             for s in view.symbols(&path)? {
                 let doc = if s.has_doc { " (doc)" } else { "" };
                 println!("{:<32} bytes {}..{}{}", s.symbol, s.start_byte, s.end_byte, doc);
@@ -350,7 +352,7 @@ fn main() -> Result<()> {
                 Some(&target),
                 &path,
                 Some(&content),
-                false,
+                None,
                 "cli",
                 &message,
             )?;
@@ -374,7 +376,7 @@ fn main() -> Result<()> {
                 Some(&target),
                 &path,
                 None,
-                false,
+                None,
                 "cli",
                 &message,
             )?;
@@ -392,9 +394,15 @@ fn main() -> Result<()> {
                 println!("  [T{}] {} :: {}", op.tier as u8, op.path, op.key);
             }
             if !ops_only {
-                let view = VirtualView::new(&repo_root, &d.ops, store.cas());
+                let view = VirtualView::for_delta(&repo_root, &d, store.cas());
                 for path in view.touched_paths() {
-                    let base_str = fs::read_to_string(repo_root.join(&path)).unwrap_or_default();
+                    let base_str = vepo_direct::read_base_file(
+                        &repo_root,
+                        Some(&d.base.git_oid),
+                        &path,
+                    )?
+                    .map(|(b, _)| String::from_utf8_lossy(&b).to_string())
+                    .unwrap_or_default();
                     let new_str = view
                         .read_file(&path)?
                         .map(|(b, _)| String::from_utf8_lossy(&b).to_string())
@@ -584,6 +592,7 @@ fn main() -> Result<()> {
             target,
             branch,
             message,
+            force,
         } => {
             let store = VepoStore::open(&repo_root)?;
             let d = store.resolve(&target)?;
@@ -593,8 +602,8 @@ fn main() -> Result<()> {
                     d.conflicts.len()
                 );
             }
-            let view = VirtualView::new(&repo_root, &d.ops, store.cas());
-            let oid = export_to_branch(&repo_root, &view, &d.base.git_oid, &branch, &message)?;
+            let view = VirtualView::for_delta(&repo_root, &d, store.cas());
+            let oid = export_to_branch(&repo_root, &view, &d.base.git_oid, &branch, &message, force)?;
             println!(
                 "Exported `{target}` -> branch `{branch}` ({}) without touching working tree",
                 &oid[..oid.len().min(12)]

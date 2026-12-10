@@ -2,6 +2,59 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
+use std::path::{Component, Path};
+use thiserror::Error;
+
+#[derive(Debug, Error, Clone, PartialEq, Eq)]
+pub enum PathError {
+    #[error("path cannot be empty")]
+    Empty,
+    #[error("path must be relative, got absolute path: {0}")]
+    Absolute(String),
+    #[error("path contains disallowed traversal or special component: {0}")]
+    Traversal(String),
+    #[error("path targets reserved metadata directory (.git or .vepo): {0}")]
+    Reserved(String),
+    #[error("path contains invalid characters: {0}")]
+    InvalidChars(String),
+}
+
+/// Strictly validate and normalize a repo-relative POSIX path.
+/// Rejects absolute paths, `..`, `.`, backslashes, null bytes, and `.git`/`.vepo` segments.
+pub fn validate_rel_path(raw: &str) -> Result<String, PathError> {
+    if raw.is_empty() {
+        return Err(PathError::Empty);
+    }
+    if raw.contains('\0') || raw.contains('\\') {
+        return Err(PathError::InvalidChars(raw.to_string()));
+    }
+    if raw.starts_with('/') {
+        return Err(PathError::Absolute(raw.to_string()));
+    }
+    let p = Path::new(raw);
+    let mut parts = Vec::new();
+    for comp in p.components() {
+        match comp {
+            Component::Normal(os) => {
+                let s = os.to_string_lossy();
+                if s == ".git" || s == ".vepo" {
+                    return Err(PathError::Reserved(raw.to_string()));
+                }
+                parts.push(s.into_owned());
+            }
+            Component::CurDir | Component::ParentDir => {
+                return Err(PathError::Traversal(raw.to_string()));
+            }
+            Component::RootDir | Component::Prefix(_) => {
+                return Err(PathError::Absolute(raw.to_string()));
+            }
+        }
+    }
+    if parts.is_empty() {
+        return Err(PathError::Empty);
+    }
+    Ok(parts.join("/"))
+}
 
 /// BLAKE3 content hash (hex-encoded, 64 chars).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]

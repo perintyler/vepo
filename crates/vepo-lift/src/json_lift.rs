@@ -1,7 +1,27 @@
 use serde_json::Value;
 use vepo_core::{DeltaOp, OpKind, OpTier};
 
-/// Lift differences between two JSON objects into commutative dotted-path `SetKey` / `DeleteKey` ops.
+/// Escape a single JSON object key according to RFC 6901 JSON Pointer (`~` -> `~0`, `/` -> `~1`).
+/// Preserves dots literally (e.g. `"lodash.merge"` stays `"lodash.merge"`).
+fn escape_pointer_token(token: &str) -> String {
+    token.replace('~', "~0").replace('/', "~1")
+}
+
+/// Unescape a single RFC 6901 JSON Pointer token.
+fn unescape_pointer_token(token: &str) -> String {
+    token.replace("~1", "/").replace("~0", "~")
+}
+
+/// Parse an RFC 6901 JSON Pointer (e.g. `/dependencies/lodash.merge`) into unescaped key tokens.
+fn parse_pointer(ptr: &str) -> Option<Vec<String>> {
+    let stripped = ptr.strip_prefix('/')?;
+    if stripped.is_empty() {
+        return None;
+    }
+    Some(stripped.split('/').map(unescape_pointer_token).collect())
+}
+
+/// Lift differences between two JSON objects into commutative RFC 6901 JSON Pointer `SetKey` / `DeleteKey` ops.
 /// Returns `None` if either side is not a valid JSON object (caller falls back to Tier 2/3).
 pub fn lift_json(path: &str, base: &[u8], edited: &[u8]) -> Option<Vec<DeltaOp>> {
     let base_val: Value = serde_json::from_slice(base).ok()?;
@@ -26,11 +46,8 @@ fn diff_json_object(
     };
 
     for (k, ev) in e_map {
-        let key_path = if prefix.is_empty() {
-            k.clone()
-        } else {
-            format!("{prefix}.{k}")
-        };
+        let escaped = escape_pointer_token(k);
+        let key_path = format!("{prefix}/{escaped}");
         match b_map.get(k) {
             None => {
                 ops.push(DeltaOp {
@@ -63,11 +80,8 @@ fn diff_json_object(
 
     for k in b_map.keys() {
         if !e_map.contains_key(k) {
-            let key_path = if prefix.is_empty() {
-                k.clone()
-            } else {
-                format!("{prefix}.{k}")
-            };
+            let escaped = escape_pointer_token(k);
+            let key_path = format!("{prefix}/{escaped}");
             ops.push(DeltaOp {
                 path: path.to_string(),
                 tier: OpTier::Structural,
@@ -78,7 +92,7 @@ fn diff_json_object(
     }
 }
 
-/// Apply JSON `SetKey` / `DeleteKey` ops onto a base JSON document.
+/// Apply JSON `SetKey` / `DeleteKey` ops onto a base JSON document (preserving original key order via `preserve_order`).
 pub fn project_json(base: &[u8], ops: &[DeltaOp]) -> Option<Vec<u8>> {
     let mut root: Value = serde_json::from_slice(base).ok()?;
     for op in ops {
@@ -88,10 +102,10 @@ pub fn project_json(base: &[u8], ops: &[DeltaOp]) -> Option<Vec<u8>> {
                 value_json,
             } => {
                 let val: Value = serde_json::from_str(value_json).ok()?;
-                set_dotted(&mut root, key_path, val)?;
+                set_pointer(&mut root, key_path, val)?;
             }
             OpKind::DeleteKey { key_path } => {
-                delete_dotted(&mut root, key_path);
+                delete_pointer(&mut root, key_path);
             }
             _ => {}
         }
@@ -101,30 +115,32 @@ pub fn project_json(base: &[u8], ops: &[DeltaOp]) -> Option<Vec<u8>> {
     Some(out.into_bytes())
 }
 
-fn set_dotted(root: &mut Value, key_path: &str, val: Value) -> Option<()> {
-    let parts: Vec<&str> = key_path.split('.').collect();
+fn set_pointer(root: &mut Value, key_path: &str, val: Value) -> Option<()> {
+    let parts = parse_pointer(key_path)?;
     let mut cur = root;
     for part in &parts[..parts.len() - 1] {
         let map = cur.as_object_mut()?;
         cur = map
-            .entry((*part).to_string())
+            .entry(part.clone())
             .or_insert_with(|| Value::Object(serde_json::Map::new()));
     }
     cur.as_object_mut()?
-        .insert(parts[parts.len() - 1].to_string(), val);
+        .insert(parts[parts.len() - 1].clone(), val);
     Some(())
 }
 
-fn delete_dotted(root: &mut Value, key_path: &str) {
-    let parts: Vec<&str> = key_path.split('.').collect();
+fn delete_pointer(root: &mut Value, key_path: &str) {
+    let Some(parts) = parse_pointer(key_path) else {
+        return;
+    };
     let mut cur = root;
     for part in &parts[..parts.len() - 1] {
-        let Some(next) = cur.as_object_mut().and_then(|m| m.get_mut(*part)) else {
+        let Some(next) = cur.as_object_mut().and_then(|m| m.get_mut(part)) else {
             return;
         };
         cur = next;
     }
     if let Some(map) = cur.as_object_mut() {
-        map.remove(parts[parts.len() - 1]);
+        map.remove(&parts[parts.len() - 1]);
     }
 }

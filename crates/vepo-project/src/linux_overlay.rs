@@ -3,15 +3,20 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
+use vepo_core::validate_rel_path;
 use vepo_direct::VirtualView;
 use walkdir::WalkDir;
 
+static OVERLAY_COUNTER: AtomicU64 = AtomicU64::new(0);
+
 /// Linux Kernel `overlayfs` + Private Mount Namespace Projector:
-/// - O(1) cold mount (~3 ms) independent of repo size
-/// - Mounts directly over the EXACT canonical `<repo_root>` path (`unshare -m`)
-/// - Optional network namespace (`unshare -m -n`) for zero port collisions
-/// - O(changed) write capture straight from `upper/` (including overlayfs whiteouts)
+/// - Places `upper/` and `work/` in `std::env::temp_dir()/vepo-overlays/` (NEVER inside `<repo>` lowerdir!)
+/// - Unique `(pid, atomic_seq)` run IDs prevent collisions across concurrent runs in one process
+/// - Materializes `DeleteFile` ops via `rm -f` inside the overlay mount (creating real kernel whiteouts)
+/// - Enforces `readonly_paths` inside the mount namespace via read-only bind mounts
+/// - O(changed) write capture straight from `upper/`
 pub struct LinuxOverlayProjector {
     repo_root: PathBuf,
     use_sudo: bool,
@@ -33,19 +38,19 @@ impl LinuxOverlayProjector {
 impl Projector for LinuxOverlayProjector {
     fn mount(&self, view: &VirtualView<'_>, opts: &MountOpts) -> Result<MountedCheckout, ProjectError> {
         let t0 = Instant::now();
-        let run_id = format!(
-            "ovl-{}-{}",
-            std::process::id(),
-            t0.elapsed().as_nanos()
-        );
-        let base_tmp = self.repo_root.join(".vepo").join("overlays").join(run_id);
+        let seq = OVERLAY_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let run_id = format!("ovl-{}-{seq}", std::process::id());
+        // Always place upper/work OUTSIDE repo_root lowerdir (required by Linux overlayfs!)
+        let base_tmp = std::env::temp_dir().join("vepo-overlays").join(run_id);
         let upper = base_tmp.join("upper");
         let work = base_tmp.join("work");
         fs::create_dir_all(&upper)?;
         fs::create_dir_all(&work)?;
 
         let mut applied_paths = Vec::new();
-        for rel in view.touched_paths() {
+        let mut deleted_paths = Vec::new();
+        for raw_rel in view.touched_paths() {
+            let rel = validate_rel_path(&raw_rel)?;
             let dst = upper.join(&rel);
             if let Some((bytes, executable)) = view.read_file(&rel)? {
                 if let Some(parent) = dst.parent() {
@@ -57,8 +62,10 @@ impl Projector for LinuxOverlayProjector {
                     use std::os::unix::fs::PermissionsExt;
                     let _ = fs::set_permissions(&dst, fs::Permissions::from_mode(0o755));
                 }
+                applied_paths.push(rel);
+            } else {
+                deleted_paths.push(rel);
             }
-            applied_paths.push(rel);
         }
 
         if let Some(env_content) = &opts.virtual_env_file {
@@ -70,6 +77,7 @@ impl Projector for LinuxOverlayProjector {
             mount_path: self.repo_root.clone(),
             canonical_path: self.repo_root.clone(),
             applied_paths,
+            deleted_paths,
             pre_snapshot: BTreeMap::new(),
             upper_dir: Some(upper),
             work_dir: Some(work),
@@ -84,7 +92,7 @@ impl Projector for LinuxOverlayProjector {
         program: &str,
         args: &[String],
         extra_env: &BTreeMap<String, String>,
-        _readonly_paths: &[String],
+        readonly_paths: &[String],
     ) -> Result<ExecReport, ProjectError> {
         let t0 = Instant::now();
         let upper = checkout
@@ -96,15 +104,32 @@ impl Projector for LinuxOverlayProjector {
             .as_ref()
             .ok_or_else(|| ProjectError::Backend("missing work_dir".into()))?;
 
-        let mut shell_cmd = format!(
-            "mount -t overlay overlay -o lowerdir={repo},upperdir={upper},workdir={work} {repo} && cd {repo} && exec \"$@\"",
+        let mut setup = format!(
+            "mount -t overlay overlay -o lowerdir={repo},upperdir={upper},workdir={work} {repo} && cd {repo}",
             repo = shell_escape(&self.repo_root.to_string_lossy()),
             upper = shell_escape(&upper.to_string_lossy()),
             work = shell_escape(&work.to_string_lossy()),
         );
         if self.isolate_network {
-            shell_cmd = format!("ip link set lo up 2>/dev/null || true; {shell_cmd}");
+            setup = format!("ip link set lo up 2>/dev/null || true; {setup}");
         }
+
+        // Materialize DeleteFile ops inside the mounted overlay (creates proper kernel whiteouts!)
+        for del in &checkout.deleted_paths {
+            let clean = validate_rel_path(del)?;
+            setup.push_str(&format!(" && rm -f {}", shell_escape(&clean)));
+        }
+
+        // Enforce readonly_paths via read-only bind mounts inside the private mount namespace!
+        for ro in readonly_paths {
+            let clean = validate_rel_path(ro)?;
+            let esc = shell_escape(&clean);
+            setup.push_str(&format!(
+                " && if [ -e {esc} ]; then mount --bind {esc} {esc} && mount -o remount,ro,bind {esc}; fi"
+            ));
+        }
+
+        let shell_cmd = format!("{setup} && exec \"$@\"");
 
         let mut cmd = if self.use_sudo {
             let mut c = Command::new("sudo");
@@ -141,7 +166,6 @@ impl Projector for LinuxOverlayProjector {
         })
     }
 
-    /// O(changed) write capture straight from `upper/`!
     fn capture_writes(&self, checkout: &MountedCheckout) -> Result<RawWriteSet, ProjectError> {
         let Some(upper) = &checkout.upper_dir else {
             return Ok(RawWriteSet { writes: Vec::new() });
@@ -162,7 +186,6 @@ impl Projector for LinuxOverlayProjector {
             {
                 use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
                 if let Ok(meta) = fs::symlink_metadata(p) {
-                    // OverlayFS whiteout is a character device with rdev == 0
                     if meta.file_type().is_char_device() && meta.rdev() == 0 {
                         writes.push(RawWrite {
                             path: rel_str,

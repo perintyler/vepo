@@ -274,7 +274,7 @@ fn dispatch_tool(repo_root: &Path, name: &str, args: &Value) -> Result<Value, St
             let dref = args["delta"].as_str().ok_or("missing `delta`")?;
             let path = args["path"].as_str().ok_or("missing `path`")?;
             let d = store.resolve(dref).map_err(|e| e.to_string())?;
-            let view = VirtualView::new(repo_root, &d.ops, store.cas());
+            let view = VirtualView::for_delta(repo_root, &d, store.cas());
             match view.read_file(path).map_err(|e| e.to_string())? {
                 Some((bytes, _)) => Ok(json!({
                     "path": path,
@@ -289,7 +289,7 @@ fn dispatch_tool(repo_root: &Path, name: &str, args: &Value) -> Result<Value, St
             let pat = args["pattern"].as_str().ok_or("missing `pattern`")?;
             let max = args["max_matches"].as_u64().unwrap_or(100) as usize;
             let d = store.resolve(dref).map_err(|e| e.to_string())?;
-            let view = VirtualView::new(repo_root, &d.ops, store.cas());
+            let view = VirtualView::for_delta(repo_root, &d, store.cas());
             let matches = view.grep(pat, max).map_err(|e| e.to_string())?;
             Ok(json!({ "matches": matches }))
         }
@@ -297,7 +297,7 @@ fn dispatch_tool(repo_root: &Path, name: &str, args: &Value) -> Result<Value, St
             let dref = args["delta"].as_str().ok_or("missing `delta`")?;
             let path = args["path"].as_str().ok_or("missing `path`")?;
             let d = store.resolve(dref).map_err(|e| e.to_string())?;
-            let view = VirtualView::new(repo_root, &d.ops, store.cas());
+            let view = VirtualView::for_delta(repo_root, &d, store.cas());
             let syms = view.symbols(path).map_err(|e| e.to_string())?;
             Ok(json!({ "symbols": syms }))
         }
@@ -314,7 +314,7 @@ fn dispatch_tool(repo_root: &Path, name: &str, args: &Value) -> Result<Value, St
                 Some(dref),
                 path,
                 Some(content.as_bytes()),
-                false,
+                None,
                 "mcp",
                 msg,
             )
@@ -391,9 +391,16 @@ fn dispatch_tool(repo_root: &Path, name: &str, args: &Value) -> Result<Value, St
             let dref = args["delta"].as_str().ok_or("missing `delta`")?;
             let branch = args["branch"].as_str().ok_or("missing `branch`")?;
             let msg = args["message"].as_str().unwrap_or("Export from vepo");
+            let force = args["force"].as_bool().unwrap_or(false);
             let d = store.resolve(dref).map_err(|e| e.to_string())?;
-            let view = VirtualView::new(repo_root, &d.ops, store.cas());
-            let oid = export_to_branch(repo_root, &view, &d.base.git_oid, branch, msg)
+            if d.has_conflicts() {
+                return Err(format!(
+                    "cannot export delta `{dref}` with {} unresolved conflict(s)",
+                    d.conflicts.len()
+                ));
+            }
+            let view = VirtualView::for_delta(repo_root, &d, store.cas());
+            let oid = export_to_branch(repo_root, &view, &d.base.git_oid, branch, msg, force)
                 .map_err(|e| e.to_string())?;
             Ok(json!({ "branch": branch, "commit_oid": oid }))
         }

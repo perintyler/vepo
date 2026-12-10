@@ -4,12 +4,16 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
+use vepo_core::validate_rel_path;
 use vepo_direct::VirtualView;
+
+static VM_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// macOS MicroVM Projector (VirtioFS + In-Guest Linux Kernel `overlayfs` via Lima):
 /// Gives macOS hosts full canonical path invariance (Python `.venv`, CMake),
-/// O(1) 3ms `overlayfs` mounts, and isolated network namespaces!
+/// O(1) 3ms `overlayfs` mounts, `readonly_paths` bind-mounts, and `DeleteFile` whiteouts!
 pub struct MacMicroVMProjector {
     repo_root: PathBuf,
     vm_name: String,
@@ -28,7 +32,6 @@ impl MacMicroVMProjector {
         }
     }
 
-    /// Auto-detect the first running Lima VM on macOS (if any).
     pub fn detect_running_lima_vm() -> Option<String> {
         let out = Command::new("limactl")
             .args(["list", "--format", "{{.Name}}\t{{.Status}}"])
@@ -53,22 +56,31 @@ impl MacMicroVMProjector {
 impl Projector for MacMicroVMProjector {
     fn mount(&self, view: &VirtualView<'_>, opts: &MountOpts) -> Result<MountedCheckout, ProjectError> {
         let t0 = Instant::now();
-        let run_id = format!("vm-ovl-{}", std::process::id());
-        // Stage upper/work in host `.vepo/vm-overlays/<run_id>` (shared via VirtioFS or synced into /tmp in guest)
+        let seq = VM_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let run_id = format!("vm-ovl-{}-{seq}", std::process::id());
         let guest_base = format!("/tmp/vepo-{run_id}");
         let host_stage = self.repo_root.join(".vepo").join("vm-stage").join(&run_id);
         fs::create_dir_all(&host_stage)?;
 
         let mut applied_paths = Vec::new();
-        for rel in view.touched_paths() {
-            if let Some((bytes, _)) = view.read_file(&rel)? {
+        let mut deleted_paths = Vec::new();
+        for raw_rel in view.touched_paths() {
+            let rel = validate_rel_path(&raw_rel)?;
+            if let Some((bytes, executable)) = view.read_file(&rel)? {
                 let dst = host_stage.join(&rel);
                 if let Some(p) = dst.parent() {
                     fs::create_dir_all(p)?;
                 }
                 fs::write(&dst, &bytes)?;
+                #[cfg(unix)]
+                if executable {
+                    use std::os::unix::fs::PermissionsExt;
+                    let _ = fs::set_permissions(&dst, fs::Permissions::from_mode(0o755));
+                }
+                applied_paths.push(rel);
+            } else {
+                deleted_paths.push(rel);
             }
-            applied_paths.push(rel);
         }
         if let Some(env_content) = &opts.virtual_env_file {
             fs::write(host_stage.join(".env"), env_content)?;
@@ -79,6 +91,7 @@ impl Projector for MacMicroVMProjector {
             mount_path: PathBuf::from(&self.guest_repo_path),
             canonical_path: self.repo_root.clone(),
             applied_paths,
+            deleted_paths,
             pre_snapshot: BTreeMap::new(),
             upper_dir: Some(host_stage),
             work_dir: Some(PathBuf::from(guest_base)),
@@ -93,7 +106,7 @@ impl Projector for MacMicroVMProjector {
         program: &str,
         args: &[String],
         extra_env: &BTreeMap<String, String>,
-        _readonly_paths: &[String],
+        readonly_paths: &[String],
     ) -> Result<ExecReport, ProjectError> {
         let t0 = Instant::now();
         let host_stage = checkout
@@ -113,20 +126,30 @@ impl Projector for MacMicroVMProjector {
             env_prefix.push_str(&format!("export {}={}; ", k, shell_escape(v)));
         }
 
-        let inner_script = format!(
-            "mount -t overlay overlay -o lowerdir={repo},upperdir={upper},workdir={work} {repo} && cd {repo} && {env}exec \"$@\"",
+        let mut inner_setup = format!(
+            "mount -t overlay overlay -o lowerdir={repo},upperdir={upper},workdir={work} {repo} && cd {repo}",
             repo = shell_escape(&self.guest_repo_path),
             upper = shell_escape(&guest_upper),
             work = shell_escape(&guest_work),
-            env = env_prefix,
         );
+        for del in &checkout.deleted_paths {
+            let clean = validate_rel_path(del)?;
+            inner_setup.push_str(&format!(" && rm -f {}", shell_escape(&clean)));
+        }
+        for ro in readonly_paths {
+            let clean = validate_rel_path(ro)?;
+            let esc = shell_escape(&clean);
+            inner_setup.push_str(&format!(
+                " && if [ -e {esc} ]; then mount --bind {esc} {esc} && mount -o remount,ro,bind {esc}; fi"
+            ));
+        }
+        let inner_script = format!("{inner_setup} && {env_prefix}exec \"$@\"");
 
         let guest_args_str = std::iter::once(shell_escape(program))
             .chain(args.iter().map(|a| shell_escape(a)))
             .collect::<Vec<_>>()
             .join(" ");
 
-        // Copy staged delta files into guest ext4 upperdir, mount kernel overlayfs at canonical path, run command safely via "$@"!
         let guest_script = format!(
             "set -e; mkdir -p {upper} {work}; \
              if [ -d {stage} ]; then cp -a {stage}/. {upper}/ 2>/dev/null || true; fi; \
@@ -151,7 +174,6 @@ impl Projector for MacMicroVMProjector {
     }
 
     fn capture_writes(&self, checkout: &MountedCheckout) -> Result<RawWriteSet, ProjectError> {
-        // Pull back any modified files from guest upperdir via tar/cat if needed
         let Some(guest_tmp) = &checkout.work_dir else {
             return Ok(RawWriteSet { writes: Vec::new() });
         };

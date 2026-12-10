@@ -75,16 +75,17 @@ pub fn lift_file(
     }
 }
 
-/// Project a list of `DeltaOp`s for a single `path` onto `base` bytes.
+/// Project a list of `DeltaOp`s for a single `path` onto `base` bytes (preserving `base_executable` for Tier-1 ops).
 /// Returns `Ok(None)` if the file was deleted.
 pub fn project_file(
     path: &str,
     base: Option<&[u8]>,
+    base_executable: bool,
     ops: &[DeltaOp],
     cas: &CasStore,
 ) -> Result<Option<(Vec<u8>, bool)>, LiftError> {
     if ops.is_empty() {
-        return Ok(base.map(|b| (b.to_vec(), false)));
+        return Ok(base.map(|b| (b.to_vec(), base_executable)));
     }
 
     // Check for Tier-3 ops first
@@ -109,14 +110,14 @@ pub fn project_file(
     {
         let out = json_lift::project_json(base_bytes, ops)
             .ok_or_else(|| LiftError::ProjectionFailed(path.to_string()))?;
-        return Ok(Some((out, false)));
+        return Ok(Some((out, base_executable)));
     }
 
     // Tier-1 Tree-sitter CST projection
     if let Some(lang) = LangKind::from_path(path) {
         let out = ts_lift::project_source(lang, base_bytes, ops)
             .ok_or_else(|| LiftError::ProjectionFailed(path.to_string()))?;
-        return Ok(Some((out, false)));
+        return Ok(Some((out, base_executable)));
     }
 
     Err(LiftError::ProjectionFailed(path.to_string()))
@@ -186,7 +187,7 @@ export function helperB(): number {
             composed.conflicts
         );
 
-        let (projected, _) = project_file("src/b.ts", Some(base), &composed.ops, &cas)
+        let (projected, _) = project_file("src/b.ts", Some(base), false, &composed.ops, &cas)
             .unwrap()
             .unwrap();
         let out = String::from_utf8(projected).unwrap();
@@ -197,13 +198,13 @@ export function helperB(): number {
     }
 
     #[test]
-    fn json_package_scripts_commute() {
+    fn json_package_scripts_commute_and_dotted_keys_preserve_order() {
         let dir = TempDir::new().unwrap();
         let cas = CasStore::open(dir.path()).unwrap();
 
-        let base = br#"{"name": "app", "scripts": {"test": "vitest"}}"#;
-        let edit_a = br#"{"name": "app", "scripts": {"test": "vitest", "lint": "eslint ."}}"#;
-        let edit_b = br#"{"name": "app", "scripts": {"test": "vitest", "build": "tsc"}}"#;
+        let base = br#"{"z_first": 1, "name": "app", "dependencies": {"react": "^19"}, "scripts": {"test": "vitest"}}"#;
+        let edit_a = br#"{"z_first": 1, "name": "app", "dependencies": {"react": "^19", "lodash.merge": "^4.6.2"}, "scripts": {"test": "vitest", "lint": "eslint ."}}"#;
+        let edit_b = br#"{"z_first": 1, "name": "app", "dependencies": {"react": "^19"}, "scripts": {"test": "vitest", "build": "tsc"}}"#;
 
         let da = make_delta(
             lift_file("package.json", Some(base), Some(edit_a), false, &cas).unwrap(),
@@ -216,13 +217,19 @@ export function helperB(): number {
 
         let composed = compose_deltas(&[&da, &db]);
         assert!(composed.is_clean());
-        let (proj, _) = project_file("package.json", Some(base), &composed.ops, &cas)
+        let (proj, _) = project_file("package.json", Some(base), false, &composed.ops, &cas)
             .unwrap()
             .unwrap();
+        let out_str = String::from_utf8(proj.clone()).unwrap();
         let v: serde_json::Value = serde_json::from_slice(&proj).unwrap();
         assert_eq!(v["scripts"]["lint"], "eslint .");
         assert_eq!(v["scripts"]["build"], "tsc");
         assert_eq!(v["scripts"]["test"], "vitest");
+        // Bug #3 regression: dotted key MUST NOT split into {"lodash": {"merge": ...}}!
+        assert_eq!(v["dependencies"]["lodash.merge"], "^4.6.2");
+        assert!(v["dependencies"].get("lodash").is_none());
+        // Bug #3 regression: preserve_order keeps z_first before name!
+        assert!(out_str.find("z_first").unwrap() < out_str.find("\"name\"").unwrap());
     }
 
     #[test]
@@ -236,14 +243,14 @@ export function helperB(): number {
         let ops = lift_file("src/wip.ts", Some(base), Some(broken), false, &cas).unwrap();
         assert_eq!(ops.len(), 1);
         assert_eq!(ops[0].tier, OpTier::Blob);
-        let (proj, _) = project_file("src/wip.ts", Some(base), &ops, &cas)
+        let (proj, _) = project_file("src/wip.ts", Some(base), false, &ops, &cas)
             .unwrap()
             .unwrap();
         assert_eq!(proj, broken);
     }
 
     #[test]
-    fn rust_and_python_parallel_decls_commute() {
+    fn rust_and_python_parallel_decls_commute_and_preserve_executable_bit() {
         let dir = TempDir::new().unwrap();
         let cas = CasStore::open(dir.path()).unwrap();
 
@@ -255,24 +262,27 @@ export function helperB(): number {
         let db = make_delta(lift_file("lib.rs", Some(rs_base), Some(rs_b), false, &cas).unwrap(), "b");
         let comp = compose_deltas(&[&da, &db]);
         assert!(comp.is_clean());
-        let (proj, _) = project_file("lib.rs", Some(rs_base), &comp.ops, &cas).unwrap().unwrap();
+        let (proj, exec) = project_file("lib.rs", Some(rs_base), false, &comp.ops, &cas).unwrap().unwrap();
+        assert!(!exec);
         let s = String::from_utf8(proj).unwrap();
         assert!(s.contains("fn two()") && s.contains("fn three()"));
 
-        let py_base = b"def one():\n    return 1\n";
-        let py_a = b"def one():\n    return 1\n\ndef two():\n    return 2\n";
-        let py_b = b"def one():\n    return 1\n\ndef three():\n    return 3\n";
-        let pa = make_delta(lift_file("app.py", Some(py_base), Some(py_a), false, &cas).unwrap(), "a");
-        let pb = make_delta(lift_file("app.py", Some(py_base), Some(py_b), false, &cas).unwrap(), "b");
+        // Bug #5 regression: executable Python script preserves executable=true after Tier-1 edit!
+        let py_base = b"#!/usr/bin/env python3\ndef one():\n    return 1\n";
+        let py_a = b"#!/usr/bin/env python3\ndef one():\n    return 1\n\ndef two():\n    return 2\n";
+        let py_b = b"#!/usr/bin/env python3\ndef one():\n    return 1\n\ndef three():\n    return 3\n";
+        let pa = make_delta(lift_file("app.py", Some(py_base), Some(py_a), true, &cas).unwrap(), "a");
+        let pb = make_delta(lift_file("app.py", Some(py_base), Some(py_b), true, &cas).unwrap(), "b");
         let pcomp = compose_deltas(&[&pa, &pb]);
         assert!(pcomp.is_clean());
-        let (pproj, _) = project_file("app.py", Some(py_base), &pcomp.ops, &cas).unwrap().unwrap();
+        let (pproj, py_exec) = project_file("app.py", Some(py_base), true, &pcomp.ops, &cas).unwrap().unwrap();
+        assert!(py_exec, "executable bit MUST be preserved on Tier-1 edits!");
         let ps = String::from_utf8(pproj).unwrap();
         assert!(ps.contains("def two()") && ps.contains("def three()"));
     }
 
     #[test]
-    fn go_parallel_decls_and_drifted_base_reproject_cleanly() {
+    fn go_parallel_decls_drifted_base_and_base_hash_guard() {
         let dir = TempDir::new().unwrap();
         let cas = CasStore::open(dir.path()).unwrap();
 
@@ -285,14 +295,38 @@ export function helperB(): number {
         let comp = compose_deltas(&[&da, &db]);
         assert!(comp.is_clean());
 
-        // Now simulate `main` drifting: another commit added a comment + new func Gamma() above Alpha()!
-        let drifted_base = b"package main\n\n// Drifted header\nfunc Gamma() int {\n\treturn 0\n}\n\nfunc Alpha() int {\n\treturn 1\n}\n";
-        let (proj, _) = project_file("main.go", Some(drifted_base), &comp.ops, &cas)
+        // Safe drift: another function Gamma() added above Alpha(), Alpha() itself unchanged -> succeeds!
+        let safe_drift = b"package main\n\n// Drifted header\nfunc Gamma() int {\n\treturn 0\n}\n\nfunc Alpha() int {\n\treturn 1\n}\n";
+        let (proj, _) = project_file("main.go", Some(safe_drift), false, &comp.ops, &cas)
             .unwrap()
             .unwrap();
         let s = String::from_utf8(proj).unwrap();
-        assert!(s.contains("func Gamma()"), "drifted base preserved");
-        assert!(s.contains("return 10"), "Agent B edit re-projected onto drifted base");
-        assert!(s.contains("func Beta()"), "Agent A decl preserved");
+        assert!(s.contains("func Gamma()") && s.contains("return 10") && s.contains("func Beta()"));
+
+        // Bug #7 regression: unsafe drift where `main` ALSO modified Alpha() -> MUST FAIL CLOSED!
+        let unsafe_drift = b"package main\n\nfunc Alpha() int {\n\treturn 999\n}\n";
+        assert!(
+            project_file("main.go", Some(unsafe_drift), false, &comp.ops, &cas).is_err(),
+            "stale ReplaceDecl MUST NOT silently overwrite newer base changes to Alpha()"
+        );
+    }
+
+    #[test]
+    fn remove_decl_vs_doc_edit_conflicts_instead_of_corrupting() {
+        let dir = TempDir::new().unwrap();
+        let cas = CasStore::open(dir.path()).unwrap();
+
+        let base = b"/** Old doc */\nexport function foo() { return 1; }\nexport function bar() { return 2; }\n";
+        let del_foo = b"export function bar() { return 2; }\n";
+        let doc_foo = b"/** Updated doc */\nexport function foo() { return 1; }\nexport function bar() { return 2; }\n";
+
+        let da = make_delta(lift_file("f.ts", Some(base), Some(del_foo), false, &cas).unwrap(), "a");
+        let db = make_delta(lift_file("f.ts", Some(base), Some(doc_foo), false, &cas).unwrap(), "b");
+
+        // Bug #2 regression: RemoveDecl(foo) + ReplaceDoc(foo) MUST report a Conflict!
+        let comp = compose_deltas(&[&da, &db]);
+        assert!(!comp.is_clean(), "RemoveDecl vs ReplaceDoc must conflict!");
+        assert_eq!(comp.conflicts.len(), 1);
+        assert_eq!(comp.conflicts[0].key, "decl:foo");
     }
 }

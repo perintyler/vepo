@@ -3,23 +3,25 @@ use std::path::Path;
 
 /// Classifies filesystem mutations produced inside a Virtual Checkout into:
 /// - **Source Plane** (intentional edits -> lifted back into the Delta)
-/// - **Artifact Plane** (derived build/test caches -> stored in per-Delta cache, never pollutes Delta)
+/// - **Artifact Plane** (derived build/test caches -> never pollutes Delta)
 pub struct SplitPlaneClassifier {
     gitignore: Gitignore,
 }
 
+/// Root-anchored build/cache patterns so real source paths like `src/build/foo.ts`
+/// are NOT misclassified as artifacts.
 const ARTIFACT_PATTERNS: &[&str] = &[
-    ".git/",
-    ".vepo/",
+    "/.git/",
+    "/.vepo/",
     "node_modules/",
-    ".pnpm-store/",
-    "target/",
-    "dist/",
-    "build/",
-    ".next/",
-    ".nuxt/",
-    ".vite/",
-    ".turbo/",
+    "/.pnpm-store/",
+    "/target/",
+    "/dist/",
+    "/build/",
+    "/.next/",
+    "/.nuxt/",
+    "/.vite/",
+    "/.turbo/",
     ".pytest_cache/",
     "__pycache__/",
     "*.pyc",

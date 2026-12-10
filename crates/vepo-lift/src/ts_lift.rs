@@ -436,28 +436,50 @@ pub fn project_source(lang: LangKind, base: &[u8], ops: &[DeltaOp]) -> Option<Ve
 
     for op in ops {
         match &op.op {
-            OpKind::ReplaceDecl { symbol, text, .. } => {
+            OpKind::ReplaceDecl {
+                symbol,
+                base_hash,
+                text,
+            } => {
                 let d = extracted.decls.get(symbol)?;
+                // Verify base_hash so a drifted base modification to the SAME symbol is never silently clobbered!
+                let actual_hash = HashId::from_bytes(d.body.text.as_bytes());
+                if actual_hash.short() != base_hash.as_str() {
+                    return None;
+                }
                 edits.push((d.body.start, d.body.end, text.as_bytes().to_vec()));
             }
-            OpKind::ReplaceDoc { symbol, text, .. } => {
+            OpKind::ReplaceDoc {
+                symbol,
+                base_hash,
+                text,
+            } => {
                 let d = extracted.decls.get(symbol)?;
+                let actual_doc_hash = d
+                    .doc
+                    .as_ref()
+                    .map(|doc| HashId::from_bytes(doc.text.as_bytes()).short().to_string());
+                if &actual_doc_hash != base_hash {
+                    return None;
+                }
                 if let Some(doc) = &d.doc {
                     if text.is_empty() {
-                        // Delete doc + trailing newline up to body start
                         edits.push((doc.start, d.body.start, Vec::new()));
                     } else {
                         edits.push((doc.start, doc.end, text.as_bytes().to_vec()));
                     }
                 } else if !text.is_empty() {
-                    // Insert new doc right before body start
                     let mut rep = text.as_bytes().to_vec();
                     rep.push(b'\n');
                     edits.push((d.body.start, d.body.start, rep));
                 }
             }
-            OpKind::RemoveDecl { symbol, .. } => {
+            OpKind::RemoveDecl { symbol, base_hash } => {
                 let d = extracted.decls.get(symbol)?;
+                let actual_hash = HashId::from_bytes(d.body.text.as_bytes());
+                if actual_hash.short() != base_hash.as_str() {
+                    return None;
+                }
                 let start = d.doc.as_ref().map(|x| x.start).unwrap_or(d.body.start);
                 edits.push((start, d.body.end, Vec::new()));
             }
@@ -476,8 +498,15 @@ pub fn project_source(lang: LangKind, base: &[u8], ops: &[DeltaOp]) -> Option<Ve
         }
     }
 
-    // Apply edits from highest start offset down (insertions at same start come after replacements cleanly)
+    // Sort descending by start offset, and FAIL CLOSED if any two byte ranges overlap!
     edits.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
+    for pair in edits.windows(2) {
+        let (hi_s, _hi_e, _) = &pair[0];
+        let (_lo_s, lo_e, _) = &pair[1];
+        if lo_e > hi_s {
+            return None;
+        }
+    }
     let mut out = base.to_vec();
     for (s, e, rep) in edits {
         out.splice(s..e, rep);

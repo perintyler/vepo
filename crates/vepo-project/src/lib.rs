@@ -12,14 +12,16 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use thiserror::Error;
-use vepo_core::{Delta, DeltaOp, Provenance, StoreError, VepoStore};
-use vepo_direct::{DirectError, VirtualView};
+use vepo_core::{Delta, DeltaOp, PathError, Provenance, StoreError, VepoStore};
+use vepo_direct::{read_base_file, DirectError, VirtualView};
 use vepo_lift::{lift_file, LiftError};
 
 #[derive(Debug, Error)]
 pub enum ProjectError {
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
+    #[error("invalid path: {0}")]
+    InvalidPath(#[from] PathError),
     #[error("direct view error: {0}")]
     Direct(#[from] DirectError),
     #[error("lift error: {0}")]
@@ -61,6 +63,7 @@ pub struct MountedCheckout {
     pub mount_path: PathBuf,
     pub canonical_path: PathBuf,
     pub applied_paths: Vec<String>,
+    pub deleted_paths: Vec<String>,
     pub pre_snapshot: BTreeMap<String, (u64, i128)>,
     pub upper_dir: Option<PathBuf>,
     pub work_dir: Option<PathBuf>,
@@ -133,83 +136,87 @@ pub fn run_in_virtual_checkout(
     opts: &MountOpts,
     capture_to_delta: bool,
 ) -> Result<RunOutcome, ProjectError> {
-    let view = VirtualView::new(repo_root, &delta.ops, store.cas());
+    let view = VirtualView::for_delta(repo_root, delta, store.cas());
     let mut mount_opts = opts.clone();
     mount_opts.capture_writes = capture_to_delta;
     let checkout = projector.mount(&view, &mount_opts)?;
     let mount_ms = checkout.mount_ms;
 
-    if let Some(hook) = &opts.on_mount_hook {
-        let _ = std::process::Command::new("sh")
-            .args(["-c", hook])
-            .env("VEPO_MOUNT_PATH", &checkout.mount_path)
-            .status();
-    }
+    // Guarantee `unmount()` ALWAYS executes even if exec, capture_writes, or lifting returns an error!
+    let body_res: Result<RunOutcome, ProjectError> = (|| {
+        if let Some(hook) = &opts.on_mount_hook {
+            let _ = std::process::Command::new("sh")
+                .args(["-c", hook])
+                .env("VEPO_MOUNT_PATH", &checkout.mount_path)
+                .status();
+        }
 
-    let exec_res = projector.exec(&checkout, program, args, extra_env, &opts.readonly_paths);
+        let exec = projector.exec(&checkout, program, args, extra_env, &opts.readonly_paths)?;
 
-    let mut source_files_lifted = Vec::new();
-    let mut artifact_files_ignored = Vec::new();
-    let mut new_delta_id = None;
+        let mut source_files_lifted = Vec::new();
+        let mut artifact_files_ignored = Vec::new();
+        let mut new_delta_id = None;
 
-    if capture_to_delta {
-        let raw_writes = projector.capture_writes(&checkout)?;
-        let classifier = SplitPlaneClassifier::for_repo(repo_root);
-        let mut next_ops: Vec<DeltaOp> = delta.ops.clone();
+        if capture_to_delta {
+            let raw_writes = projector.capture_writes(&checkout)?;
+            let classifier = SplitPlaneClassifier::for_repo(repo_root);
+            let mut next_ops: Vec<DeltaOp> = delta.ops.clone();
 
-        for w in raw_writes.writes {
-            if classifier.is_artifact(&w.path, false) {
-                artifact_files_ignored.push(w.path);
-                continue;
+            for w in raw_writes.writes {
+                if classifier.is_artifact(&w.path, false) {
+                    artifact_files_ignored.push(w.path);
+                    continue;
+                }
+                let base_entry = read_base_file(repo_root, Some(&delta.base.git_oid), &w.path)?;
+                let base_bytes = base_entry.map(|(b, _)| b);
+                let lifted = lift_file(
+                    &w.path,
+                    base_bytes.as_deref(),
+                    w.content.as_deref(),
+                    w.executable,
+                    store.cas(),
+                )?;
+                next_ops.retain(|op| op.path != w.path);
+                next_ops.extend(lifted);
+                source_files_lifted.push(w.path);
             }
-            // Source Plane mutation: lift against Base!
-            let base_full = repo_root.join(&w.path);
-            let base_bytes = if base_full.is_file() {
-                Some(std::fs::read(&base_full)?)
-            } else {
-                None
-            };
-            let lifted = lift_file(
-                &w.path,
-                base_bytes.as_deref(),
-                w.content.as_deref(),
-                w.executable,
-                store.cas(),
-            )?;
-            next_ops.retain(|op| op.path != w.path);
-            next_ops.extend(lifted);
-            source_files_lifted.push(w.path);
+
+            if !source_files_lifted.is_empty() {
+                let next_delta = Delta::new(
+                    vec![delta.id.clone()],
+                    delta.base.clone(),
+                    next_ops,
+                    Vec::new(),
+                    Provenance::new("vepo-run", format!("exec: {program} {}", args.join(" "))),
+                );
+                store.put_delta(&next_delta)?;
+                if let Some(r) = ref_to_update {
+                    store.cas_ref(r, &delta.id, &next_delta.id)?;
+                }
+                new_delta_id = Some(next_delta.id.0);
+            }
         }
 
-        if !source_files_lifted.is_empty() {
-            let next_delta = store.create_delta(
-                ref_to_update,
-                vec![delta.id.clone()],
-                delta.base.clone(),
-                next_ops,
-                Provenance::new("vepo-run", format!("exec: {program} {}", args.join(" "))),
-            )?;
-            new_delta_id = Some(next_delta.id.0);
+        if let Some(hook) = &opts.on_teardown_hook {
+            let _ = std::process::Command::new("sh")
+                .args(["-c", hook])
+                .env("VEPO_MOUNT_PATH", &checkout.mount_path)
+                .status();
         }
-    }
 
-    if let Some(hook) = &opts.on_teardown_hook {
-        let _ = std::process::Command::new("sh")
-            .args(["-c", hook])
-            .env("VEPO_MOUNT_PATH", &checkout.mount_path)
-            .status();
-    }
+        Ok(RunOutcome {
+            exec,
+            mount_ms,
+            source_files_lifted,
+            artifact_files_ignored,
+            new_delta_id,
+        })
+    })();
 
-    projector.unmount(checkout)?;
-
-    let exec = exec_res?;
-    Ok(RunOutcome {
-        exec,
-        mount_ms,
-        source_files_lifted,
-        artifact_files_ignored,
-        new_delta_id,
-    })
+    let unmount_res = projector.unmount(checkout);
+    let outcome = body_res?;
+    unmount_res?;
+    Ok(outcome)
 }
 
 #[cfg(test)]

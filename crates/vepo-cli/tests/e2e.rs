@@ -149,3 +149,98 @@ fn cli_mcp_stdio_roundtrip() {
         .unwrap()
         .contains("mcp-d"));
 }
+
+#[test]
+fn adversarial_bug1_path_traversal_and_like_wildcards_blocked() {
+    let dir = setup_repo();
+    let p = dir.path();
+    let outside = TempDir::new().unwrap();
+    let victim = outside.path().join("victim.txt");
+    fs::write(&victim, "DO NOT TOUCH").unwrap();
+
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "evil"], None).0, 0);
+
+    // Bug #1: absolute path, ../ traversal, and .git/ must all be rejected!
+    assert_ne!(
+        run_cmd(p, vepo_bin(), &["edit", "evil", victim.to_str().unwrap(), "--stdin"], Some("pwned")).0,
+        0
+    );
+    assert_ne!(
+        run_cmd(p, vepo_bin(), &["edit", "evil", "../escape.txt", "--stdin"], Some("pwned")).0,
+        0
+    );
+    assert_ne!(
+        run_cmd(p, vepo_bin(), &["edit", "evil", ".git/config", "--stdin"], Some("pwned")).0,
+        0
+    );
+    assert_eq!(fs::read_to_string(&victim).unwrap(), "DO NOT TOUCH");
+
+    // SQL LIKE wildcard `%` must NOT resolve a delta!
+    assert_ne!(run_cmd(p, vepo_bin(), &["read", "%", "src/lib.ts"], None).0, 0);
+}
+
+#[test]
+fn adversarial_bug5_exec_bit_and_bug6_nocapture_slot_cleanup() {
+    let dir = setup_repo();
+    let p = dir.path();
+
+    // Commit an executable Python script (mode 100755)
+    let script = p.join("src/tool.py");
+    fs::write(&script, "#!/usr/bin/env python3\ndef one():\n    return 1\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    run_cmd(p, "git", &["add", "src/tool.py"], None);
+    run_cmd(p, "git", &["commit", "-m", "add exec script"], None);
+
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "d"], None).0, 0);
+
+    // Tier-1 edit to executable Python script
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "d", "src/tool.py", "--stdin"],
+            Some("#!/usr/bin/env python3\ndef one():\n    return 1\n\ndef two():\n    return 2\n"),
+        )
+        .0,
+        0
+    );
+
+    // Export and verify mode is STILL 100755!
+    assert_eq!(
+        run_cmd(p, vepo_bin(), &["export", "d", "--branch", "vepo/exec"], None).0,
+        0
+    );
+    let (_, tree_line, _) = run_cmd(p, "git", &["ls-tree", "vepo/exec", "--", "src/tool.py"], None);
+    assert!(
+        tree_line.starts_with("100755 "),
+        "Bug #5 regression: expected 100755, got: {tree_line}"
+    );
+
+    // Bug #6: `--no-capture` (and `vepo verify`) MUST clean up files written by the command!
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["run", "d", "--no-capture", "--", "sh", "-c", "echo dirty > src/contaminated.txt"],
+            None,
+        )
+        .0,
+        0
+    );
+    let (rc_clean, _, err_clean) = run_cmd(
+        p,
+        vepo_bin(),
+        &["run", "d", "--no-capture", "--", "sh", "-c", "test ! -e src/contaminated.txt"],
+        None,
+    );
+    assert_eq!(
+        rc_clean, 0,
+        "Bug #6 regression: warm skeleton slot stayed dirty after --no-capture! stderr={err_clean}"
+    );
+}

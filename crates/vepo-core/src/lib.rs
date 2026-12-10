@@ -7,8 +7,8 @@ pub use algebra::{compose_deltas, resolve_conflict};
 pub use cas::{CasError, CasStore};
 pub use store::{StoreError, VepoStore};
 pub use types::{
-    BaseRef, BlobId, ComposeResult, Conflict, ConflictSide, Delta, DeltaId, DeltaOp, HashId,
-    MaterializedFile, OpKind, OpTier, Provenance,
+    validate_rel_path, BaseRef, BlobId, ComposeResult, Conflict, ConflictSide, Delta, DeltaId,
+    DeltaOp, HashId, MaterializedFile, OpKind, OpTier, PathError, Provenance,
 };
 
 #[cfg(test)]

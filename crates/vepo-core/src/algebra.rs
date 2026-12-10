@@ -1,18 +1,30 @@
 use crate::types::{ComposeResult, Conflict, ConflictSide, Delta, DeltaId, DeltaOp, OpKind, OpTier};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Extract the symbol name if an op targets a declaration (`#body` or `#doc`).
+fn decl_symbol_of(op: &OpKind) -> Option<&str> {
+    match op {
+        OpKind::AddDecl { symbol, .. }
+        | OpKind::RemoveDecl { symbol, .. }
+        | OpKind::ReplaceDecl { symbol, .. }
+        | OpKind::ReplaceDoc { symbol, .. } => Some(symbol.as_str()),
+        _ => None,
+    }
+}
 
 /// Algebraically compose `N` Deltas into a single merged operation set + first-class Conflicts.
 ///
-/// Properties:
+/// Safety invariants:
 /// - Disjoint paths always commute cleanly.
-/// - Disjoint Tier-1 structural keys within the same file (e.g., `import:./a.js:foo` vs `import:./b.js:bar`,
-///   `decl:helperA#body` vs `decl:helperB#body`, `decl:foo#doc` vs `decl:foo#body`,
-///   `json:scripts.lint` vs `json:scripts.test`) commute with ZERO conflicts.
+/// - Disjoint Tier-1 structural keys within the same file commute with ZERO conflicts, **EXCEPT**:
+///   1. If one delta emits `RemoveDecl(sym)` and another touches `sym` under ANY key (`#doc` or `#body`),
+///      a first-class `Conflict` is emitted (preventing overlapping byte-range corruption!).
+///   2. If two different deltas both edit imports for the same module (remove+add), a `Conflict` is emitted
+///      instead of silently duplicating imports.
 /// - Identical ops from multiple deltas deduplicate cleanly (idempotent).
 /// - Incompatible ops on the same `(path, key)` OR Tier-3 whole-file collisions emit a
 ///   first-class `Conflict` object without corrupting any files.
 pub fn compose_deltas(deltas: &[&Delta]) -> ComposeResult {
-    // Group operations by path first so we can check file-level (Tier 3) vs fine-grained (Tier 1/2) collisions.
     let mut by_path: BTreeMap<String, Vec<(DeltaId, DeltaOp)>> = BTreeMap::new();
     for d in deltas {
         for op in &d.ops {
@@ -29,15 +41,12 @@ pub fn compose_deltas(deltas: &[&Delta]) -> ComposeResult {
     for (path, entries) in by_path {
         let has_tier3 = entries.iter().any(|(_, op)| op.tier == OpTier::Blob);
         if has_tier3 {
-            // Check if all ops for this path are identical (idempotent) or from a single delta.
             let first = &entries[0].1;
             let all_same = entries.iter().all(|(_, op)| op == first);
             if all_same {
                 merged_ops.push(first.clone());
             } else {
-                // Check if only one unique delta touched this path (e.g. sequential ops inside one delta)
-                let unique_deltas: std::collections::BTreeSet<&DeltaId> =
-                    entries.iter().map(|(id, _)| id).collect();
+                let unique_deltas: BTreeSet<&DeltaId> = entries.iter().map(|(id, _)| id).collect();
                 if unique_deltas.len() == 1 {
                     for (_, op) in entries {
                         merged_ops.push(op);
@@ -58,14 +67,113 @@ pub fn compose_deltas(deltas: &[&Delta]) -> ComposeResult {
             continue;
         }
 
-        // All ops for this path are Tier 1 or Tier 2: group by semantic key.
+        // --- Cross-key safety check 1: RemoveDecl(sym) vs ANY other op on `sym` (#doc or #body) ---
+        let mut removed_symbols: BTreeSet<String> = BTreeSet::new();
+        for (_, op) in &entries {
+            if let OpKind::RemoveDecl { symbol, .. } = &op.op {
+                removed_symbols.insert(symbol.clone());
+            }
+        }
+
+        let mut conflicted_symbols: BTreeSet<String> = BTreeSet::new();
+        for sym in &removed_symbols {
+            let sym_entries: Vec<&(DeltaId, DeltaOp)> = entries
+                .iter()
+                .filter(|(_, op)| decl_symbol_of(&op.op) == Some(sym.as_str()))
+                .collect();
+            let unique_ops: Vec<&DeltaOp> = {
+                let mut v: Vec<&DeltaOp> = Vec::new();
+                for (_, op) in &sym_entries {
+                    if !v.contains(&op) {
+                        v.push(op);
+                    }
+                }
+                v
+            };
+            if unique_ops.len() > 1 {
+                conflicted_symbols.insert(sym.clone());
+                let sides = sym_entries
+                    .into_iter()
+                    .map(|(delta_id, op)| ConflictSide {
+                        delta_id: delta_id.clone(),
+                        op: op.clone(),
+                    })
+                    .collect();
+                conflicts.push(Conflict::new(
+                    path.clone(),
+                    format!("decl:{sym}"),
+                    format!("Remove vs. modify conflict on declaration `{sym}`"),
+                    sides,
+                ));
+            }
+        }
+
+        // --- Cross-key safety check 2: multiple deltas editing imports for the same module ---
+        let mut import_deltas_by_module: BTreeMap<String, BTreeSet<DeltaId>> = BTreeMap::new();
+        for (did, op) in &entries {
+            match &op.op {
+                OpKind::AddImport { module, .. } | OpKind::RemoveImport { module, .. } => {
+                    import_deltas_by_module
+                        .entry(module.clone())
+                        .or_default()
+                        .insert(did.clone());
+                }
+                _ => {}
+            }
+        }
+        let mut conflicted_import_modules: BTreeSet<String> = BTreeSet::new();
+        for (module, dids) in &import_deltas_by_module {
+            if dids.len() > 1 {
+                let mod_entries: Vec<&(DeltaId, DeltaOp)> = entries
+                    .iter()
+                    .filter(|(_, op)| match &op.op {
+                        OpKind::AddImport { module: m, .. }
+                        | OpKind::RemoveImport { module: m, .. } => m == module,
+                        _ => false,
+                    })
+                    .collect();
+                // If all deltas made the exact same import change, allow deduplication; otherwise conflict!
+                let first_op = &mod_entries[0].1;
+                let all_identical = mod_entries.iter().all(|(_, op)| op == first_op);
+                if !all_identical {
+                    conflicted_import_modules.insert(module.clone());
+                    let sides = mod_entries
+                        .into_iter()
+                        .map(|(delta_id, op)| ConflictSide {
+                            delta_id: delta_id.clone(),
+                            op: op.clone(),
+                        })
+                        .collect();
+                    conflicts.push(Conflict::new(
+                        path.clone(),
+                        format!("import:{module}"),
+                        format!("Concurrent modifications to imports from module `{module}`"),
+                        sides,
+                    ));
+                }
+            }
+        }
+
+        // Remaining Tier-1/Tier-2 ops: group by semantic key.
         let mut by_key: BTreeMap<String, Vec<(DeltaId, DeltaOp)>> = BTreeMap::new();
         for (delta_id, op) in entries {
+            if let Some(sym) = decl_symbol_of(&op.op) {
+                if conflicted_symbols.contains(sym) {
+                    continue;
+                }
+            }
+            match &op.op {
+                OpKind::AddImport { module, .. } | OpKind::RemoveImport { module, .. }
+                    if conflicted_import_modules.contains(module) =>
+                {
+                    continue;
+                }
+                _ => {}
+            }
             by_key.entry(op.key.clone()).or_default().push((delta_id, op));
         }
 
         for (key, key_entries) in by_key {
-            // Deduplicate identical operations
             let mut distinct: Vec<(DeltaId, DeltaOp)> = Vec::new();
             for (did, op) in key_entries {
                 if !distinct.iter().any(|(_, existing)| existing == &op) {
@@ -76,15 +184,12 @@ pub fn compose_deltas(deltas: &[&Delta]) -> ComposeResult {
             if distinct.len() == 1 {
                 merged_ops.push(distinct.into_iter().next().unwrap().1);
             } else {
-                // Special case: AddImport + AddImport with different formatting? Already keyed by (module, symbol).
-                // Any remaining mismatch on the exact same (path, key) is a true semantic conflict!
                 let reason = match (&distinct[0].1.op, &distinct[1].1.op) {
                     (OpKind::ReplaceDecl { symbol, .. }, OpKind::ReplaceDecl { .. }) => {
                         format!("Concurrent edits to declaration `{symbol}`")
                     }
-                    (OpKind::ReplaceDecl { symbol, .. }, OpKind::RemoveDecl { .. })
-                    | (OpKind::RemoveDecl { symbol, .. }, OpKind::ReplaceDecl { .. }) => {
-                        format!("Edit vs. delete conflict on declaration `{symbol}`")
+                    (OpKind::ReplaceDoc { symbol, .. }, OpKind::ReplaceDoc { .. }) => {
+                        format!("Concurrent edits to doc comment on `{symbol}`")
                     }
                     (OpKind::SetKey { key_path, .. }, _) => {
                         format!("Concurrent edits to config key `{key_path}`")
