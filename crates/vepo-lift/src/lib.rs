@@ -270,4 +270,29 @@ export function helperB(): number {
         let ps = String::from_utf8(pproj).unwrap();
         assert!(ps.contains("def two()") && ps.contains("def three()"));
     }
+
+    #[test]
+    fn go_parallel_decls_and_drifted_base_reproject_cleanly() {
+        let dir = TempDir::new().unwrap();
+        let cas = CasStore::open(dir.path()).unwrap();
+
+        let go_base = b"package main\n\nfunc Alpha() int {\n\treturn 1\n}\n";
+        let go_a = b"package main\n\nfunc Alpha() int {\n\treturn 1\n}\n\nfunc Beta() int {\n\treturn 2\n}\n";
+        let go_b = b"package main\n\nfunc Alpha() int {\n\treturn 10\n}\n";
+
+        let da = make_delta(lift_file("main.go", Some(go_base), Some(go_a), false, &cas).unwrap(), "a");
+        let db = make_delta(lift_file("main.go", Some(go_base), Some(go_b), false, &cas).unwrap(), "b");
+        let comp = compose_deltas(&[&da, &db]);
+        assert!(comp.is_clean());
+
+        // Now simulate `main` drifting: another commit added a comment + new func Gamma() above Alpha()!
+        let drifted_base = b"package main\n\n// Drifted header\nfunc Gamma() int {\n\treturn 0\n}\n\nfunc Alpha() int {\n\treturn 1\n}\n";
+        let (proj, _) = project_file("main.go", Some(drifted_base), &comp.ops, &cas)
+            .unwrap()
+            .unwrap();
+        let s = String::from_utf8(proj).unwrap();
+        assert!(s.contains("func Gamma()"), "drifted base preserved");
+        assert!(s.contains("return 10"), "Agent B edit re-projected onto drifted base");
+        assert!(s.contains("func Beta()"), "Agent A decl preserved");
+    }
 }

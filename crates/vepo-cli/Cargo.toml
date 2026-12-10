@@ -18,3 +18,6 @@ vepo-direct = { path = "../vepo-direct" }
 vepo-git = { path = "../vepo-git" }
 vepo-mcp = { path = "../vepo-mcp" }
 vepo-project = { path = "../vepo-project" }
+
+[dev-dependencies]
+tempfile.workspace = true

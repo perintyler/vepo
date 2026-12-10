@@ -893,6 +893,7 @@ dependencies = [
  "clap",
  "serde_json",
  "similar",
+ "tempfile",
  "vepo-core",
  "vepo-direct",
  "vepo-git",

@@ -30,7 +30,7 @@ pub enum ProjectError {
     Backend(String),
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct MountOpts {
     /// Optional synthesized `.env` content projected only inside the virtual checkout.
     pub virtual_env_file: Option<String>,
@@ -40,6 +40,20 @@ pub struct MountOpts {
     pub on_mount_hook: Option<String>,
     /// Optional shell hook run before unmount.
     pub on_teardown_hook: Option<String>,
+    /// Whether post-run writes will be captured (when false, warm skeleton skips full tree snapshotting).
+    pub capture_writes: bool,
+}
+
+impl Default for MountOpts {
+    fn default() -> Self {
+        Self {
+            virtual_env_file: None,
+            readonly_paths: Vec::new(),
+            on_mount_hook: None,
+            on_teardown_hook: None,
+            capture_writes: true,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -51,6 +65,8 @@ pub struct MountedCheckout {
     pub upper_dir: Option<PathBuf>,
     pub work_dir: Option<PathBuf>,
     pub mount_ms: u128,
+    /// Optional exclusive OS file lock (`flock`) held for the lifetime of a Warm Skeleton slot.
+    pub slot_lock: Option<std::sync::Arc<std::fs::File>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -118,7 +134,9 @@ pub fn run_in_virtual_checkout(
     capture_to_delta: bool,
 ) -> Result<RunOutcome, ProjectError> {
     let view = VirtualView::new(repo_root, &delta.ops, store.cas());
-    let checkout = projector.mount(&view, opts)?;
+    let mut mount_opts = opts.clone();
+    mount_opts.capture_writes = capture_to_delta;
+    let checkout = projector.mount(&view, &mount_opts)?;
     let mount_ms = checkout.mount_ms;
 
     if let Some(hook) = &opts.on_mount_hook {
@@ -261,5 +279,84 @@ mod tests {
         let d1 = store.resolve("agent-a").unwrap();
         assert_eq!(d1.ops.len(), 1);
         assert_eq!(d1.ops[0].key, "decl:added#body");
+    }
+
+    #[test]
+    fn mac_warm_skeleton_pool_handles_concurrent_runs_and_file_deletions() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path().to_path_buf();
+        fs::create_dir_all(root.join("src")).unwrap();
+        fs::write(root.join("src/keep.ts"), "export const v = 1;\n").unwrap();
+        fs::write(root.join("src/delete_me.ts"), "export const dead = true;\n").unwrap();
+
+        let store = VepoStore::init(&root).unwrap();
+        let mut deltas = Vec::new();
+        for i in 0..4 {
+            let name = format!("worker-{i}");
+            let d = store
+                .create_delta(
+                    Some(&name),
+                    vec![],
+                    BaseRef {
+                        repo_root: root.display().to_string(),
+                        git_oid: "cafebabe0000".into(),
+                    },
+                    vec![],
+                    Provenance::new(&name, "init"),
+                )
+                .unwrap();
+            deltas.push((name, d));
+        }
+
+        // Spawn 4 simultaneous runs against the same repo!
+        let handles: Vec<_> = deltas
+            .into_iter()
+            .enumerate()
+            .map(|(i, (name, d))| {
+                let root_c = root.clone();
+                std::thread::spawn(move || {
+                    let s = VepoStore::open(&root_c).unwrap();
+                    let proj = MacWarmSkeletonProjector::new(&root_c, "cafebabe0000");
+                    let cmd = if i == 0 {
+                        // Worker 0 deletes `src/delete_me.ts`!
+                        "sleep 0.05 && rm src/delete_me.ts && echo worker-0-ok".to_string()
+                    } else {
+                        format!(
+                            "sleep 0.05 && echo 'export const w{i} = {i};' > src/w{i}.ts && echo worker-{i}-ok"
+                        )
+                    };
+                    let out = run_in_virtual_checkout(
+                        &proj,
+                        &s,
+                        &root_c,
+                        &d,
+                        Some(&name),
+                        "sh",
+                        &["-c".into(), cmd],
+                        &BTreeMap::new(),
+                        &MountOpts::default(),
+                        true,
+                    )
+                    .unwrap();
+                    assert_eq!(out.exec.exit_code, 0);
+                    assert!(out.exec.stdout.contains(&format!("worker-{i}-ok")));
+                })
+            })
+            .collect();
+
+        for h in handles {
+            h.join().expect("concurrent worker panicked");
+        }
+
+        // Host repo MUST still have `src/delete_me.ts` and NONE of `w1..w3`!
+        assert!(root.join("src/delete_me.ts").exists());
+        assert!(!root.join("src/w1.ts").exists());
+
+        // Worker 0's Delta recorded `DeleteFile` for `src/delete_me.ts`!
+        let d0 = store.resolve("worker-0").unwrap();
+        assert!(d0
+            .ops
+            .iter()
+            .any(|op| op.path == "src/delete_me.ts" && matches!(op.op, vepo_core::OpKind::DeleteFile)));
     }
 }

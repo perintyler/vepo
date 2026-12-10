@@ -89,6 +89,13 @@ enum Cmd {
         #[arg(short, long, default_value = "direct edit")]
         message: String,
     },
+    /// Zero-checkout file delete (marks file deleted in Delta without touching host disk)
+    Rm {
+        target: String,
+        path: String,
+        #[arg(short, long, default_value = "delete file")]
+        message: String,
+    },
     /// Inspect lifted operations and unified diff for a Delta
     Diff {
         target: String,
@@ -104,6 +111,15 @@ enum Cmd {
     },
     /// Inspect first-class conflicts on a Delta
     Conflicts { target: String },
+    /// Resolve a first-class conflict on a Delta by choosing side index (0, 1, ...) or --drop
+    Resolve {
+        target: String,
+        conflict_id: String,
+        #[arg(long)]
+        side: Option<usize>,
+        #[arg(long)]
+        drop: bool,
+    },
     /// Execute a command inside an isolated ephemeral Virtual Checkout with Split-Plane Write-Back
     Run {
         target: String,
@@ -344,6 +360,30 @@ fn main() -> Result<()> {
                 next.ops.len()
             );
         }
+        Cmd::Rm {
+            target,
+            path,
+            message,
+        } => {
+            let store = VepoStore::open(&repo_root)?;
+            let d = store.resolve(&target)?;
+            let next = VirtualView::edit_file(
+                &store,
+                &repo_root,
+                &d,
+                Some(&target),
+                &path,
+                None,
+                false,
+                "cli",
+                &message,
+            )?;
+            println!(
+                "Marked `{path}` deleted in `{target}` -> {} ({} total ops)",
+                next.id.short(),
+                next.ops.len()
+            );
+        }
         Cmd::Diff { target, ops_only } => {
             let store = VepoStore::open(&repo_root)?;
             let d = store.resolve(&target)?;
@@ -388,6 +428,45 @@ fn main() -> Result<()> {
                 println!("{}", serde_json::to_string_pretty(&d.conflicts)?);
             }
         }
+        Cmd::Resolve {
+            target,
+            conflict_id,
+            side,
+            drop,
+        } => {
+            let store = VepoStore::open(&repo_root)?;
+            let d = store.resolve(&target)?;
+            let conflict = d
+                .conflicts
+                .iter()
+                .find(|c| c.id.as_str() == conflict_id || c.id.short() == conflict_id)
+                .context("conflict ID not found on delta")?;
+            let chosen_op = if drop {
+                None
+            } else if let Some(idx) = side {
+                let s = conflict
+                    .sides
+                    .get(idx)
+                    .with_context(|| format!("side index {idx} out of range"))?;
+                Some(s.op.clone())
+            } else {
+                bail!("pass --side <index> or --drop");
+            };
+            let resolved = vepo_core::resolve_conflict(
+                &d,
+                &conflict_id,
+                chosen_op,
+                Provenance::new("cli", format!("resolve conflict {conflict_id}")),
+            )
+            .context("failed to resolve conflict")?;
+            store.put_delta(&resolved)?;
+            store.set_ref(&target, &resolved.id)?;
+            println!(
+                "Resolved conflict `{conflict_id}` -> `{target}` is now {} ({} remaining conflicts)",
+                resolved.id.short(),
+                resolved.conflicts.len()
+            );
+        }
         Cmd::Run {
             target,
             backend,
@@ -412,6 +491,7 @@ fn main() -> Result<()> {
                 readonly_paths: readonly,
                 on_mount_hook: on_mount,
                 on_teardown_hook: on_teardown,
+                capture_writes: !no_capture,
             };
             let projector = select_projector(
                 &repo_root,

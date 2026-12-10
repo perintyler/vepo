@@ -83,6 +83,7 @@ impl Projector for MacMicroVMProjector {
             upper_dir: Some(host_stage),
             work_dir: Some(PathBuf::from(guest_base)),
             mount_ms: t0.elapsed().as_millis(),
+            slot_lock: None,
         })
     }
 
@@ -112,22 +113,29 @@ impl Projector for MacMicroVMProjector {
             env_prefix.push_str(&format!("export {}={}; ", k, shell_escape(v)));
         }
 
-        let cmd_str = std::iter::once(shell_escape(program))
+        let inner_script = format!(
+            "mount -t overlay overlay -o lowerdir={repo},upperdir={upper},workdir={work} {repo} && cd {repo} && {env}exec \"$@\"",
+            repo = shell_escape(&self.guest_repo_path),
+            upper = shell_escape(&guest_upper),
+            work = shell_escape(&guest_work),
+            env = env_prefix,
+        );
+
+        let guest_args_str = std::iter::once(shell_escape(program))
             .chain(args.iter().map(|a| shell_escape(a)))
             .collect::<Vec<_>>()
             .join(" ");
 
-        // Copy staged delta files into guest ext4 upperdir, mount kernel overlayfs at canonical path, run command!
+        // Copy staged delta files into guest ext4 upperdir, mount kernel overlayfs at canonical path, run command safely via "$@"!
         let guest_script = format!(
             "set -e; mkdir -p {upper} {work}; \
              if [ -d {stage} ]; then cp -a {stage}/. {upper}/ 2>/dev/null || true; fi; \
-             sudo unshare -m sh -c \"mount -t overlay overlay -o lowerdir={repo},upperdir={upper},workdir={work} {repo} && cd {repo} && {env}{cmd}\"",
+             sudo unshare -m sh -c {inner} -- {cmd_args}",
             upper = shell_escape(&guest_upper),
             work = shell_escape(&guest_work),
             stage = shell_escape(&host_stage.to_string_lossy()),
-            repo = shell_escape(&self.guest_repo_path),
-            env = env_prefix,
-            cmd = cmd_str,
+            inner = shell_escape(&inner_script),
+            cmd_args = guest_args_str,
         );
 
         let output = Command::new("limactl")

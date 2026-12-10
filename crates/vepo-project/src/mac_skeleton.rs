@@ -1,9 +1,10 @@
 use crate::{ExecReport, MountOpts, MountedCheckout, ProjectError, Projector, RawWrite, RawWriteSet};
 use rayon::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
+use std::fs::{self, File, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
 use std::time::Instant;
 use vepo_direct::VirtualView;
 use walkdir::WalkDir;
@@ -37,15 +38,27 @@ fn apfs_clonefile(src: &Path, dst: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Native macOS Virtual Checkout Projector:
-/// - Maintains a reusable Warm Skeleton under `<repo>/.vepo/skeletons/<base_oid>/`
-/// - Builds cold skeletons using multi-threaded `rayon` + native `clonefile(2)`
-/// - Shallow-projects `node_modules` (`.pnpm` -> 1 symlink, relative workspace symlinks preserved)
-/// - Enforces kernel-level host write safety via macOS Seatbelt (`sandbox-exec`)
-/// - Swaps & reverts Deltas in O(changed_files) (~2-3 ms steady state!)
+#[cfg(unix)]
+fn try_flock_exclusive(file: &File) -> bool {
+    use std::os::unix::io::AsRawFd;
+    unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) == 0 }
+}
+
+#[cfg(not(unix))]
+fn try_flock_exclusive(_file: &File) -> bool {
+    true
+}
+
+/// Native macOS Virtual Checkout Projector with a **`flock`-leased Warm Skeleton Pool**:
+/// - Pool lives under `<repo>/.vepo/skeletons/<base_oid>/slot-{0,1,2,...}`
+/// - Concurrent `vepo run` / `vepo verify` processes automatically lease disjoint slots via `flock(LOCK_EX | LOCK_NB)`
+/// - OS kernel automatically releases locks even on crash/`SIGKILL`
+/// - Cold slots build via multi-threaded `rayon` + native `clonefile(2)` + shallow `node_modules`
+/// - Warm slots swap & revert Deltas in O(changed_files) (~1–3 ms steady state)
+/// - Host write safety is kernel-enforced via macOS Seatbelt (`sandbox-exec`)
 pub struct MacWarmSkeletonProjector {
     repo_root: PathBuf,
-    skeleton_root: PathBuf,
+    pool_root: PathBuf,
 }
 
 impl MacWarmSkeletonProjector {
@@ -53,34 +66,51 @@ impl MacWarmSkeletonProjector {
         let repo_root = fs::canonicalize(repo_root.as_ref())
             .unwrap_or_else(|_| repo_root.as_ref().to_path_buf());
         let short_oid = &base_oid[..base_oid.len().min(12)];
-        let skeleton_root = repo_root
-            .join(".vepo")
-            .join("skeletons")
-            .join(short_oid);
+        let pool_root = repo_root.join(".vepo").join("skeletons").join(short_oid);
         Self {
             repo_root,
-            skeleton_root,
+            pool_root,
         }
     }
 
-    pub fn skeleton_path(&self) -> &Path {
-        &self.skeleton_root
+    pub fn pool_path(&self) -> &Path {
+        &self.pool_root
     }
 
-    /// Ensure the Warm Skeleton exists (builds in parallel via `clonefile(2)` if cold).
-    pub fn ensure_warm_skeleton(&self) -> Result<u128, ProjectError> {
-        let marker = self.skeleton_root.join(".vepo-skeleton-ready");
+    /// Acquire an exclusive `flock` lease on the first available Warm Skeleton slot (`slot-0..63`).
+    fn acquire_slot(&self) -> Result<(PathBuf, Arc<File>), ProjectError> {
+        fs::create_dir_all(&self.pool_root)?;
+        for idx in 0..64 {
+            let lock_path = self.pool_root.join(format!("slot-{idx}.lock"));
+            let file = OpenOptions::new()
+                .create(true)
+                .read(true)
+                .write(true)
+                .truncate(false)
+                .open(&lock_path)?;
+            if try_flock_exclusive(&file) {
+                let slot_dir = self.pool_root.join(format!("slot-{idx}"));
+                return Ok((slot_dir, Arc::new(file)));
+            }
+        }
+        Err(ProjectError::Backend(
+            "all 64 Warm Skeleton slots are currently busy".into(),
+        ))
+    }
+
+    /// Ensure `slot_dir` is initialized as a Warm Skeleton (builds in parallel via `clonefile(2)` if cold).
+    fn ensure_slot_warm(&self, slot_dir: &Path) -> Result<u128, ProjectError> {
+        let marker = slot_dir.join(".vepo-skeleton-ready");
         if marker.exists() {
             return Ok(0);
         }
 
         let t0 = Instant::now();
-        if self.skeleton_root.exists() {
-            fs::remove_dir_all(&self.skeleton_root)?;
+        if slot_dir.exists() {
+            fs::remove_dir_all(slot_dir)?;
         }
-        fs::create_dir_all(&self.skeleton_root)?;
+        fs::create_dir_all(slot_dir)?;
 
-        // 1. Walk source + dist files, pruning heavy/non-source trees
         let mut files_to_clone: Vec<PathBuf> = Vec::new();
         let mut nm_dirs: Vec<PathBuf> = Vec::new();
         let mut dirs_to_create: BTreeSet<PathBuf> = BTreeSet::new();
@@ -128,15 +158,13 @@ impl MacWarmSkeletonProjector {
             }
         }
 
-        // 2. Create directory structure
         for d in &dirs_to_create {
-            fs::create_dir_all(self.skeleton_root.join(d))?;
+            fs::create_dir_all(slot_dir.join(d))?;
         }
 
-        // 3. Parallel APFS clonefile(2) across all CPU cores!
         files_to_clone.par_iter().try_for_each(|rel| -> std::io::Result<()> {
             let src = self.repo_root.join(rel);
-            let dst = self.skeleton_root.join(rel);
+            let dst = slot_dir.join(rel);
             let meta = fs::symlink_metadata(&src)?;
             if meta.file_type().is_symlink() {
                 let target = fs::read_link(&src)?;
@@ -148,20 +176,15 @@ impl MacWarmSkeletonProjector {
             }
         })?;
 
-        // 4. Shallow-project node_modules directories (1 symlink for .pnpm, preserve relative workspace links)
         for nm_rel in &nm_dirs {
-            self.project_node_modules(
-                &self.repo_root.join(nm_rel),
-                &self.skeleton_root.join(nm_rel),
-            )?;
+            self.project_node_modules(&self.repo_root.join(nm_rel), &slot_dir.join(nm_rel))?;
         }
 
-        // 5. Link .venv if present (note: Python console scripts need VM/overlayfs for canonical paths)
         for venv_name in [".venv", "venv"] {
             let src_v = self.repo_root.join(venv_name);
             if src_v.is_dir() {
                 #[cfg(unix)]
-                let _ = std::os::unix::fs::symlink(&src_v, self.skeleton_root.join(venv_name));
+                let _ = std::os::unix::fs::symlink(&src_v, slot_dir.join(venv_name));
             }
         }
 
@@ -214,14 +237,13 @@ impl MacWarmSkeletonProjector {
         Ok(())
     }
 
-    /// Snapshot (path -> (len, mtime_nanos)) for fast pre/post write detection in the skeleton.
-    fn snapshot_source_tree(&self) -> BTreeMap<String, (u64, i128)> {
+    fn snapshot_source_tree(slot_dir: &Path) -> BTreeMap<String, (u64, i128)> {
         let mut snap = BTreeMap::new();
         let skip = [".git", ".vepo", "node_modules", "target", ".pnpm-store", "venv", ".venv"];
-        let mut it = WalkDir::new(&self.skeleton_root).into_iter();
+        let mut it = WalkDir::new(slot_dir).into_iter();
         while let Some(Ok(entry)) = it.next() {
             let p = entry.path();
-            if p == self.skeleton_root {
+            if p == slot_dir {
                 continue;
             }
             let name = entry.file_name().to_string_lossy();
@@ -235,7 +257,7 @@ impl MacWarmSkeletonProjector {
                 continue;
             }
             if entry.file_type().is_file() {
-                if let (Ok(rel), Ok(meta)) = (p.strip_prefix(&self.skeleton_root), entry.metadata()) {
+                if let (Ok(rel), Ok(meta)) = (p.strip_prefix(slot_dir), entry.metadata()) {
                     let mtime = meta
                         .modified()
                         .ok()
@@ -255,12 +277,13 @@ impl MacWarmSkeletonProjector {
 
 impl Projector for MacWarmSkeletonProjector {
     fn mount(&self, view: &VirtualView<'_>, opts: &MountOpts) -> Result<MountedCheckout, ProjectError> {
-        let _cold_ms = self.ensure_warm_skeleton()?;
+        let (slot_dir, slot_lock) = self.acquire_slot()?;
+        let _cold_ms = self.ensure_slot_warm(&slot_dir)?;
         let t0 = Instant::now();
 
         let mut applied_paths = Vec::new();
         for rel in view.touched_paths() {
-            let dst = self.skeleton_root.join(&rel);
+            let dst = slot_dir.join(&rel);
             if dst.exists() || dst.symlink_metadata().is_ok() {
                 let _ = fs::remove_file(&dst);
             }
@@ -278,24 +301,28 @@ impl Projector for MacWarmSkeletonProjector {
             applied_paths.push(rel);
         }
 
-        // Project virtual .env overlay if requested
         if let Some(env_content) = &opts.virtual_env_file {
-            let env_path = self.skeleton_root.join(".env");
+            let env_path = slot_dir.join(".env");
             let _ = fs::remove_file(&env_path);
             fs::write(&env_path, env_content)?;
             applied_paths.push(".env".to_string());
         }
 
-        let pre_snapshot = self.snapshot_source_tree();
+        let pre_snapshot = if opts.capture_writes {
+            Self::snapshot_source_tree(&slot_dir)
+        } else {
+            BTreeMap::new()
+        };
 
         Ok(MountedCheckout {
-            mount_path: self.skeleton_root.clone(),
+            mount_path: slot_dir,
             canonical_path: self.repo_root.clone(),
             applied_paths,
             pre_snapshot,
             upper_dir: None,
             work_dir: None,
             mount_ms: t0.elapsed().as_millis(),
+            slot_lock: Some(slot_lock),
         })
     }
 
@@ -311,8 +338,6 @@ impl Projector for MacWarmSkeletonProjector {
 
         #[cfg(target_os = "macos")]
         let output = {
-            // Kernel-enforced write isolation via macOS Seatbelt:
-            // Denies ANY write escaping through symlinks into `<repo_root>`, plus optional read-only subpaths (e.g. `tests/`).
             let mut profile = format!(
                 "(version 1)\n(allow default)\n(deny file-write* (subpath \"{}\"))\n(allow file-write* (subpath \"{}\"))\n",
                 self.repo_root.display(),
@@ -357,10 +382,9 @@ impl Projector for MacWarmSkeletonProjector {
     }
 
     fn capture_writes(&self, checkout: &MountedCheckout) -> Result<RawWriteSet, ProjectError> {
-        let post = self.snapshot_source_tree();
+        let post = Self::snapshot_source_tree(&checkout.mount_path);
         let mut writes = Vec::new();
 
-        // Modified or created files
         for (rel, (len, mtime)) in &post {
             let changed = match checkout.pre_snapshot.get(rel) {
                 None => true,
@@ -387,7 +411,6 @@ impl Projector for MacWarmSkeletonProjector {
             }
         }
 
-        // Deleted files
         for rel in checkout.pre_snapshot.keys() {
             if !post.contains_key(rel) {
                 writes.push(RawWrite {
@@ -401,28 +424,30 @@ impl Projector for MacWarmSkeletonProjector {
         Ok(RawWriteSet { writes })
     }
 
-    /// O(changed) revert of Warm Skeleton back to clean Base (zero `rm -rf` of 145k files!).
     fn unmount(&self, checkout: MountedCheckout) -> Result<(), ProjectError> {
-        let post = self.snapshot_source_tree();
+        let slot_dir = &checkout.mount_path;
         let mut to_restore: BTreeSet<String> = checkout.applied_paths.into_iter().collect();
 
-        for (rel, (len, mtime)) in &post {
-            let changed = match checkout.pre_snapshot.get(rel) {
-                None => true,
-                Some((old_len, old_mtime)) => old_len != len || old_mtime != mtime,
-            };
-            if changed {
-                to_restore.insert(rel.clone());
+        if !checkout.pre_snapshot.is_empty() {
+            let post = Self::snapshot_source_tree(slot_dir);
+            for (rel, (len, mtime)) in &post {
+                let changed = match checkout.pre_snapshot.get(rel) {
+                    None => true,
+                    Some((old_len, old_mtime)) => old_len != len || old_mtime != mtime,
+                };
+                if changed {
+                    to_restore.insert(rel.clone());
+                }
             }
-        }
-        for rel in checkout.pre_snapshot.keys() {
-            if !post.contains_key(rel) {
-                to_restore.insert(rel.clone());
+            for rel in checkout.pre_snapshot.keys() {
+                if !post.contains_key(rel) {
+                    to_restore.insert(rel.clone());
+                }
             }
         }
 
         for rel in to_restore {
-            let dst = self.skeleton_root.join(&rel);
+            let dst = slot_dir.join(&rel);
             let src = self.repo_root.join(&rel);
             let _ = fs::remove_file(&dst);
             if src.is_file() {
@@ -433,6 +458,8 @@ impl Projector for MacWarmSkeletonProjector {
             }
         }
 
+        // Dropping `checkout.slot_lock` here releases the OS `flock` cleanly!
+        drop(checkout.slot_lock);
         Ok(())
     }
 }
