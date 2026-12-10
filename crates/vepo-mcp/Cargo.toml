@@ -1,0 +1,14 @@
+[package]
+name = "vepo-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+vepo-core = { path = "../vepo-core" }
+vepo-direct = { path = "../vepo-direct" }
+vepo-git = { path = "../vepo-git" }
+vepo-project = { path = "../vepo-project" }

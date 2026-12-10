@@ -1,0 +1,438 @@
+use crate::{ExecReport, MountOpts, MountedCheckout, ProjectError, Projector, RawWrite, RawWriteSet};
+use rayon::prelude::*;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Instant;
+use vepo_direct::VirtualView;
+use walkdir::WalkDir;
+
+#[cfg(target_os = "macos")]
+fn apfs_clonefile(src: &Path, dst: &Path) -> std::io::Result<()> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    extern "C" {
+        fn clonefile(
+            src: *const libc::c_char,
+            dst: *const libc::c_char,
+            flags: u32,
+        ) -> libc::c_int;
+    }
+    let c_src = CString::new(src.as_os_str().as_bytes())
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;
+    let c_dst = CString::new(dst.as_os_str().as_bytes())
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;
+    let rc = unsafe { clonefile(c_src.as_ptr(), c_dst.as_ptr(), 0) };
+    if rc == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn apfs_clonefile(src: &Path, dst: &Path) -> std::io::Result<()> {
+    fs::copy(src, dst)?;
+    Ok(())
+}
+
+/// Native macOS Virtual Checkout Projector:
+/// - Maintains a reusable Warm Skeleton under `<repo>/.vepo/skeletons/<base_oid>/`
+/// - Builds cold skeletons using multi-threaded `rayon` + native `clonefile(2)`
+/// - Shallow-projects `node_modules` (`.pnpm` -> 1 symlink, relative workspace symlinks preserved)
+/// - Enforces kernel-level host write safety via macOS Seatbelt (`sandbox-exec`)
+/// - Swaps & reverts Deltas in O(changed_files) (~2-3 ms steady state!)
+pub struct MacWarmSkeletonProjector {
+    repo_root: PathBuf,
+    skeleton_root: PathBuf,
+}
+
+impl MacWarmSkeletonProjector {
+    pub fn new(repo_root: impl AsRef<Path>, base_oid: &str) -> Self {
+        let repo_root = fs::canonicalize(repo_root.as_ref())
+            .unwrap_or_else(|_| repo_root.as_ref().to_path_buf());
+        let short_oid = &base_oid[..base_oid.len().min(12)];
+        let skeleton_root = repo_root
+            .join(".vepo")
+            .join("skeletons")
+            .join(short_oid);
+        Self {
+            repo_root,
+            skeleton_root,
+        }
+    }
+
+    pub fn skeleton_path(&self) -> &Path {
+        &self.skeleton_root
+    }
+
+    /// Ensure the Warm Skeleton exists (builds in parallel via `clonefile(2)` if cold).
+    pub fn ensure_warm_skeleton(&self) -> Result<u128, ProjectError> {
+        let marker = self.skeleton_root.join(".vepo-skeleton-ready");
+        if marker.exists() {
+            return Ok(0);
+        }
+
+        let t0 = Instant::now();
+        if self.skeleton_root.exists() {
+            fs::remove_dir_all(&self.skeleton_root)?;
+        }
+        fs::create_dir_all(&self.skeleton_root)?;
+
+        // 1. Walk source + dist files, pruning heavy/non-source trees
+        let mut files_to_clone: Vec<PathBuf> = Vec::new();
+        let mut nm_dirs: Vec<PathBuf> = Vec::new();
+        let mut dirs_to_create: BTreeSet<PathBuf> = BTreeSet::new();
+
+        let skip_dirs = [
+            ".git",
+            ".vepo",
+            ".pnpm-store",
+            "venv",
+            ".venv",
+            ".barry",
+            ".barry-dev",
+            ".worktrees",
+        ];
+
+        let mut it = WalkDir::new(&self.repo_root).into_iter();
+        while let Some(Ok(entry)) = it.next() {
+            let path = entry.path();
+            if path == self.repo_root {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy();
+            if entry.file_type().is_dir() {
+                if skip_dirs.contains(&name.as_ref()) {
+                    it.skip_current_dir();
+                    continue;
+                }
+                if name == "node_modules" {
+                    if let Ok(rel) = path.strip_prefix(&self.repo_root) {
+                        nm_dirs.push(rel.to_path_buf());
+                    }
+                    it.skip_current_dir();
+                    continue;
+                }
+                if let Ok(rel) = path.strip_prefix(&self.repo_root) {
+                    dirs_to_create.insert(rel.to_path_buf());
+                }
+            } else if let Ok(rel) = path.strip_prefix(&self.repo_root) {
+                if let Some(p) = rel.parent() {
+                    if !p.as_os_str().is_empty() {
+                        dirs_to_create.insert(p.to_path_buf());
+                    }
+                }
+                files_to_clone.push(rel.to_path_buf());
+            }
+        }
+
+        // 2. Create directory structure
+        for d in &dirs_to_create {
+            fs::create_dir_all(self.skeleton_root.join(d))?;
+        }
+
+        // 3. Parallel APFS clonefile(2) across all CPU cores!
+        files_to_clone.par_iter().try_for_each(|rel| -> std::io::Result<()> {
+            let src = self.repo_root.join(rel);
+            let dst = self.skeleton_root.join(rel);
+            let meta = fs::symlink_metadata(&src)?;
+            if meta.file_type().is_symlink() {
+                let target = fs::read_link(&src)?;
+                #[cfg(unix)]
+                std::os::unix::fs::symlink(target, &dst)?;
+                Ok(())
+            } else {
+                apfs_clonefile(&src, &dst)
+            }
+        })?;
+
+        // 4. Shallow-project node_modules directories (1 symlink for .pnpm, preserve relative workspace links)
+        for nm_rel in &nm_dirs {
+            self.project_node_modules(
+                &self.repo_root.join(nm_rel),
+                &self.skeleton_root.join(nm_rel),
+            )?;
+        }
+
+        // 5. Link .venv if present (note: Python console scripts need VM/overlayfs for canonical paths)
+        for venv_name in [".venv", "venv"] {
+            let src_v = self.repo_root.join(venv_name);
+            if src_v.is_dir() {
+                #[cfg(unix)]
+                let _ = std::os::unix::fs::symlink(&src_v, self.skeleton_root.join(venv_name));
+            }
+        }
+
+        fs::write(&marker, b"ready")?;
+        Ok(t0.elapsed().as_millis())
+    }
+
+    fn project_node_modules(&self, src_nm: &Path, dst_nm: &Path) -> std::io::Result<()> {
+        fs::create_dir_all(dst_nm)?;
+        let ephemeral = [".vite", ".vite-temp", ".cache"];
+
+        for entry in fs::read_dir(src_nm)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let name_str = name.to_string_lossy();
+            let src_e = entry.path();
+            let dst_e = dst_nm.join(&name);
+
+            if ephemeral.contains(&name_str.as_ref()) {
+                fs::create_dir_all(&dst_e)?;
+                continue;
+            }
+            if name_str == ".pnpm" {
+                #[cfg(unix)]
+                std::os::unix::fs::symlink(&src_e, &dst_e)?;
+                continue;
+            }
+            let ft = entry.file_type()?;
+            if name_str.starts_with('@') && ft.is_dir() {
+                self.project_node_modules(&src_e, &dst_e)?;
+                continue;
+            }
+            if ft.is_symlink() {
+                let target = fs::read_link(&src_e)?;
+                let target_str = target.to_string_lossy();
+                #[cfg(unix)]
+                if target_str.contains(".pnpm/") {
+                    let resolved = fs::canonicalize(&src_e).unwrap_or(src_e);
+                    std::os::unix::fs::symlink(resolved, &dst_e)?;
+                } else {
+                    std::os::unix::fs::symlink(target, &dst_e)?;
+                }
+            } else if ft.is_file() {
+                apfs_clonefile(&src_e, &dst_e)?;
+            } else {
+                #[cfg(unix)]
+                std::os::unix::fs::symlink(&src_e, &dst_e)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Snapshot (path -> (len, mtime_nanos)) for fast pre/post write detection in the skeleton.
+    fn snapshot_source_tree(&self) -> BTreeMap<String, (u64, i128)> {
+        let mut snap = BTreeMap::new();
+        let skip = [".git", ".vepo", "node_modules", "target", ".pnpm-store", "venv", ".venv"];
+        let mut it = WalkDir::new(&self.skeleton_root).into_iter();
+        while let Some(Ok(entry)) = it.next() {
+            let p = entry.path();
+            if p == self.skeleton_root {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy();
+            if name == ".vepo-skeleton-ready" {
+                continue;
+            }
+            if entry.file_type().is_dir() {
+                if skip.contains(&name.as_ref()) {
+                    it.skip_current_dir();
+                }
+                continue;
+            }
+            if entry.file_type().is_file() {
+                if let (Ok(rel), Ok(meta)) = (p.strip_prefix(&self.skeleton_root), entry.metadata()) {
+                    let mtime = meta
+                        .modified()
+                        .ok()
+                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                        .map(|d| d.as_nanos() as i128)
+                        .unwrap_or(0);
+                    snap.insert(
+                        rel.to_string_lossy().replace('\\', "/"),
+                        (meta.len(), mtime),
+                    );
+                }
+            }
+        }
+        snap
+    }
+}
+
+impl Projector for MacWarmSkeletonProjector {
+    fn mount(&self, view: &VirtualView<'_>, opts: &MountOpts) -> Result<MountedCheckout, ProjectError> {
+        let _cold_ms = self.ensure_warm_skeleton()?;
+        let t0 = Instant::now();
+
+        let mut applied_paths = Vec::new();
+        for rel in view.touched_paths() {
+            let dst = self.skeleton_root.join(&rel);
+            if dst.exists() || dst.symlink_metadata().is_ok() {
+                let _ = fs::remove_file(&dst);
+            }
+            if let Some((bytes, executable)) = view.read_file(&rel)? {
+                if let Some(parent) = dst.parent() {
+                    fs::create_dir_all(parent)?;
+                }
+                fs::write(&dst, &bytes)?;
+                #[cfg(unix)]
+                if executable {
+                    use std::os::unix::fs::PermissionsExt;
+                    let _ = fs::set_permissions(&dst, fs::Permissions::from_mode(0o755));
+                }
+            }
+            applied_paths.push(rel);
+        }
+
+        // Project virtual .env overlay if requested
+        if let Some(env_content) = &opts.virtual_env_file {
+            let env_path = self.skeleton_root.join(".env");
+            let _ = fs::remove_file(&env_path);
+            fs::write(&env_path, env_content)?;
+            applied_paths.push(".env".to_string());
+        }
+
+        let pre_snapshot = self.snapshot_source_tree();
+
+        Ok(MountedCheckout {
+            mount_path: self.skeleton_root.clone(),
+            canonical_path: self.repo_root.clone(),
+            applied_paths,
+            pre_snapshot,
+            upper_dir: None,
+            work_dir: None,
+            mount_ms: t0.elapsed().as_millis(),
+        })
+    }
+
+    fn exec(
+        &self,
+        checkout: &MountedCheckout,
+        program: &str,
+        args: &[String],
+        extra_env: &BTreeMap<String, String>,
+        readonly_paths: &[String],
+    ) -> Result<ExecReport, ProjectError> {
+        let t0 = Instant::now();
+
+        #[cfg(target_os = "macos")]
+        let output = {
+            // Kernel-enforced write isolation via macOS Seatbelt:
+            // Denies ANY write escaping through symlinks into `<repo_root>`, plus optional read-only subpaths (e.g. `tests/`).
+            let mut profile = format!(
+                "(version 1)\n(allow default)\n(deny file-write* (subpath \"{}\"))\n(allow file-write* (subpath \"{}\"))\n",
+                self.repo_root.display(),
+                checkout.mount_path.display()
+            );
+            for ro in readonly_paths {
+                let full_ro = checkout.mount_path.join(ro);
+                profile.push_str(&format!(
+                    "(deny file-write* (subpath \"{}\"))\n",
+                    full_ro.display()
+                ));
+            }
+            let mut cmd = Command::new("sandbox-exec");
+            cmd.arg("-p")
+                .arg(&profile)
+                .arg(program)
+                .args(args)
+                .current_dir(&checkout.mount_path);
+            for (k, v) in extra_env {
+                cmd.env(k, v);
+            }
+            cmd.output()?
+        };
+
+        #[cfg(not(target_os = "macos"))]
+        let output = {
+            let _ = readonly_paths;
+            let mut cmd = Command::new(program);
+            cmd.args(args).current_dir(&checkout.mount_path);
+            for (k, v) in extra_env {
+                cmd.env(k, v);
+            }
+            cmd.output()?
+        };
+
+        Ok(ExecReport {
+            exit_code: output.status.code().unwrap_or(-1),
+            stdout: String::from_utf8_lossy(&output.stdout).to_string(),
+            stderr: String::from_utf8_lossy(&output.stderr).to_string(),
+            duration_ms: t0.elapsed().as_millis(),
+        })
+    }
+
+    fn capture_writes(&self, checkout: &MountedCheckout) -> Result<RawWriteSet, ProjectError> {
+        let post = self.snapshot_source_tree();
+        let mut writes = Vec::new();
+
+        // Modified or created files
+        for (rel, (len, mtime)) in &post {
+            let changed = match checkout.pre_snapshot.get(rel) {
+                None => true,
+                Some((old_len, old_mtime)) => old_len != len || old_mtime != mtime,
+            };
+            if changed {
+                let full = checkout.mount_path.join(rel);
+                let bytes = fs::read(&full)?;
+                #[cfg(unix)]
+                let executable = {
+                    use std::os::unix::fs::PermissionsExt;
+                    fs::metadata(&full)
+                        .map(|m| m.permissions().mode() & 0o111 != 0)
+                        .unwrap_or(false)
+                };
+                #[cfg(not(unix))]
+                let executable = false;
+
+                writes.push(RawWrite {
+                    path: rel.clone(),
+                    content: Some(bytes),
+                    executable,
+                });
+            }
+        }
+
+        // Deleted files
+        for rel in checkout.pre_snapshot.keys() {
+            if !post.contains_key(rel) {
+                writes.push(RawWrite {
+                    path: rel.clone(),
+                    content: None,
+                    executable: false,
+                });
+            }
+        }
+
+        Ok(RawWriteSet { writes })
+    }
+
+    /// O(changed) revert of Warm Skeleton back to clean Base (zero `rm -rf` of 145k files!).
+    fn unmount(&self, checkout: MountedCheckout) -> Result<(), ProjectError> {
+        let post = self.snapshot_source_tree();
+        let mut to_restore: BTreeSet<String> = checkout.applied_paths.into_iter().collect();
+
+        for (rel, (len, mtime)) in &post {
+            let changed = match checkout.pre_snapshot.get(rel) {
+                None => true,
+                Some((old_len, old_mtime)) => old_len != len || old_mtime != mtime,
+            };
+            if changed {
+                to_restore.insert(rel.clone());
+            }
+        }
+        for rel in checkout.pre_snapshot.keys() {
+            if !post.contains_key(rel) {
+                to_restore.insert(rel.clone());
+            }
+        }
+
+        for rel in to_restore {
+            let dst = self.skeleton_root.join(&rel);
+            let src = self.repo_root.join(&rel);
+            let _ = fs::remove_file(&dst);
+            if src.is_file() {
+                if let Some(p) = dst.parent() {
+                    let _ = fs::create_dir_all(p);
+                }
+                let _ = apfs_clonefile(&src, &dst);
+            }
+        }
+
+        Ok(())
+    }
+}

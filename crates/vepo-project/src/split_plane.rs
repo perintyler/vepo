@@ -1,0 +1,59 @@
+use ignore::gitignore::{Gitignore, GitignoreBuilder};
+use std::path::Path;
+
+/// Classifies filesystem mutations produced inside a Virtual Checkout into:
+/// - **Source Plane** (intentional edits -> lifted back into the Delta)
+/// - **Artifact Plane** (derived build/test caches -> stored in per-Delta cache, never pollutes Delta)
+pub struct SplitPlaneClassifier {
+    gitignore: Gitignore,
+}
+
+const ARTIFACT_PATTERNS: &[&str] = &[
+    ".git/",
+    ".vepo/",
+    "node_modules/",
+    ".pnpm-store/",
+    "target/",
+    "dist/",
+    "build/",
+    ".next/",
+    ".nuxt/",
+    ".vite/",
+    ".turbo/",
+    ".pytest_cache/",
+    "__pycache__/",
+    "*.pyc",
+    "*.tsbuildinfo",
+    ".DS_Store",
+];
+
+impl SplitPlaneClassifier {
+    pub fn for_repo(repo_root: &Path) -> Self {
+        let mut builder = GitignoreBuilder::new(repo_root);
+        let gi = repo_root.join(".gitignore");
+        if gi.is_file() {
+            let _ = builder.add(&gi);
+        }
+        for pat in ARTIFACT_PATTERNS {
+            let _ = builder.add_line(None, pat);
+        }
+        let gitignore = builder.build().unwrap_or_else(|_| Gitignore::empty());
+        Self { gitignore }
+    }
+
+    /// Returns `true` if `rel_path` belongs to the Artifact Plane (should NOT enter the Delta).
+    pub fn is_artifact(&self, rel_path: &str, is_dir: bool) -> bool {
+        if rel_path.starts_with(".git/")
+            || rel_path == ".git"
+            || rel_path.starts_with(".vepo/")
+            || rel_path == ".vepo"
+            || rel_path.starts_with("node_modules/")
+            || rel_path == "node_modules"
+        {
+            return true;
+        }
+        self.gitignore
+            .matched_path_or_any_parents(rel_path, is_dir)
+            .is_ignore()
+    }
+}

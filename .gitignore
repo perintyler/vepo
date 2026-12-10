@@ -1,0 +1,4 @@
+/target
+.vepo/
+.DS_Store
+*.swp

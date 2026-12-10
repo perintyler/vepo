@@ -1,0 +1,269 @@
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::fmt;
+
+/// BLAKE3 content hash (hex-encoded, 64 chars).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct HashId(pub String);
+
+impl HashId {
+    pub fn from_bytes(data: &[u8]) -> Self {
+        Self(blake3::hash(data).to_hex().to_string())
+    }
+
+    pub fn short(&self) -> &str {
+        &self.0[..self.0.len().min(12)]
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for HashId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+pub type BlobId = HashId;
+pub type DeltaId = HashId;
+
+/// Immutable reference to the base repository state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BaseRef {
+    pub repo_root: String,
+    pub git_oid: String,
+}
+
+/// Operation fidelity tier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum OpTier {
+    /// Tier 1: Commutative structural CST / key-path operation.
+    Structural = 1,
+    /// Tier 2: Content-addressed anchored hunk operation.
+    Anchored = 2,
+    /// Tier 3: Raw content-addressed blob or filesystem operation.
+    Blob = 3,
+}
+
+/// Specific semantic or filesystem mutation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum OpKind {
+    // --- Tier 1: Commutative Structural Ops ---
+    /// Add an import (or specific imported symbol from a module).
+    AddImport {
+        module: String,
+        symbol: Option<String>,
+        text: String,
+    },
+    /// Remove an import (or specific imported symbol from a module).
+    RemoveImport {
+        module: String,
+        symbol: Option<String>,
+        base_hash: Option<String>,
+    },
+    /// Add a new top-level declaration (function, class, struct, interface, etc.).
+    AddDecl {
+        symbol: String,
+        text: String,
+    },
+    /// Remove a top-level declaration by symbol name.
+    RemoveDecl {
+        symbol: String,
+        base_hash: String,
+    },
+    /// Replace a top-level declaration's body (anchored by symbol, not line number).
+    ReplaceDecl {
+        symbol: String,
+        base_hash: String,
+        text: String,
+    },
+    /// Replace or set the leading docstring / JSDoc attached to a symbol.
+    ReplaceDoc {
+        symbol: String,
+        base_hash: Option<String>,
+        text: String,
+    },
+    /// Set a key in a structured config file (JSON/TOML/YAML) by dotted key path.
+    SetKey {
+        key_path: String,
+        value_json: String,
+    },
+    /// Delete a key in a structured config file by dotted key path.
+    DeleteKey {
+        key_path: String,
+    },
+
+    // --- Tier 2: Content-Addressed Anchored Hunk ---
+    ReplaceAnchor {
+        anchor_before: String,
+        target: String,
+        anchor_after: String,
+        replacement: String,
+    },
+
+    // --- Tier 3: Content-Addressed Blob / FS Ops ---
+    PutBlob {
+        blob: BlobId,
+        executable: bool,
+    },
+    DeleteFile,
+    RenameFile {
+        from: String,
+    },
+}
+
+/// A single addressable operation inside a Delta.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeltaOp {
+    /// Repo-relative POSIX path (e.g. "sdk/src/bounds/merge-bounds.ts").
+    pub path: String,
+    /// Fidelity tier (1, 2, or 3).
+    pub tier: OpTier,
+    /// Semantic commutativity key within `path` (e.g. "import:./a.js:foo", "decl:mergeBounds#body", "file:*").
+    pub key: String,
+    /// The operation payload.
+    pub op: OpKind,
+}
+
+impl DeltaOp {
+    pub fn op_hash(&self) -> HashId {
+        let bytes = serde_json::to_vec(self).expect("DeltaOp serialization is infallible");
+        HashId::from_bytes(&bytes)
+    }
+}
+
+/// Attribution and provenance for a Delta.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Provenance {
+    pub author: String,
+    pub session_id: Option<String>,
+    pub turn: Option<u64>,
+    pub message: String,
+    pub created_at: DateTime<Utc>,
+    #[serde(default)]
+    pub extra: BTreeMap<String, String>,
+}
+
+impl Provenance {
+    pub fn new(author: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            author: author.into(),
+            session_id: None,
+            turn: None,
+            message: message.into(),
+            created_at: Utc::now(),
+            extra: BTreeMap::new(),
+        }
+    }
+}
+
+/// First-class conflict side (one Delta's competing operation).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConflictSide {
+    pub delta_id: DeltaId,
+    pub op: DeltaOp,
+}
+
+/// First-class structured conflict stored as data (never injected as `<<<<<<<` into disk).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Conflict {
+    pub id: HashId,
+    pub path: String,
+    pub key: String,
+    pub reason: String,
+    pub sides: Vec<ConflictSide>,
+}
+
+impl Conflict {
+    pub fn new(
+        path: impl Into<String>,
+        key: impl Into<String>,
+        reason: impl Into<String>,
+        sides: Vec<ConflictSide>,
+    ) -> Self {
+        let path = path.into();
+        let key = key.into();
+        let reason = reason.into();
+        let seed = serde_json::to_vec(&(&path, &key, &sides)).unwrap_or_default();
+        Self {
+            id: HashId::from_bytes(&seed),
+            path,
+            key,
+            reason,
+            sides,
+        }
+    }
+}
+
+/// An immutable, content-addressed Delta node in the DAG.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Delta {
+    pub id: DeltaId,
+    pub parents: Vec<DeltaId>,
+    pub base: BaseRef,
+    pub ops: Vec<DeltaOp>,
+    #[serde(default)]
+    pub conflicts: Vec<Conflict>,
+    pub provenance: Provenance,
+}
+
+impl Delta {
+    pub fn compute_id(
+        parents: &[DeltaId],
+        base: &BaseRef,
+        ops: &[DeltaOp],
+        conflicts: &[Conflict],
+        provenance: &Provenance,
+    ) -> DeltaId {
+        let payload = serde_json::to_vec(&(parents, base, ops, conflicts, provenance))
+            .expect("Delta payload serialization is infallible");
+        HashId::from_bytes(&payload)
+    }
+
+    pub fn new(
+        parents: Vec<DeltaId>,
+        base: BaseRef,
+        ops: Vec<DeltaOp>,
+        conflicts: Vec<Conflict>,
+        provenance: Provenance,
+    ) -> Self {
+        let id = Self::compute_id(&parents, &base, &ops, &conflicts, &provenance);
+        Self {
+            id,
+            parents,
+            base,
+            ops,
+            conflicts,
+            provenance,
+        }
+    }
+
+    pub fn has_conflicts(&self) -> bool {
+        !self.conflicts.is_empty()
+    }
+}
+
+/// Result of algebraically composing multiple Deltas.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ComposeResult {
+    pub ops: Vec<DeltaOp>,
+    pub conflicts: Vec<Conflict>,
+}
+
+impl ComposeResult {
+    pub fn is_clean(&self) -> bool {
+        self.conflicts.is_empty()
+    }
+}
+
+/// A materialized file ready to be read or projected to POSIX.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MaterializedFile {
+    pub path: String,
+    pub content: Option<Vec<u8>>, // None => deleted
+    pub executable: bool,
+}

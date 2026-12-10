@@ -1,0 +1,17 @@
+[package]
+name = "vepo-direct"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ignore.workspace = true
+rayon.workspace = true
+regex.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+vepo-core = { path = "../vepo-core" }
+vepo-lift = { path = "../vepo-lift" }
+
+[dev-dependencies]
+tempfile.workspace = true

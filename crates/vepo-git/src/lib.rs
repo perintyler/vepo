@@ -1,0 +1,175 @@
+use std::io::Write;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use tempfile::NamedTempFile;
+use thiserror::Error;
+use vepo_direct::{DirectError, VirtualView};
+
+#[derive(Debug, Error)]
+pub enum GitError {
+    #[error("I/O error: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("direct view error: {0}")]
+    Direct(#[from] DirectError),
+    #[error("git command failed: {0}")]
+    GitCmd(String),
+}
+
+fn run_git(repo_root: &Path, args: &[&str], env: &[(&str, &str)]) -> Result<String, GitError> {
+    let mut cmd = Command::new("git");
+    cmd.arg("-C").arg(repo_root).args(args);
+    for (k, v) in env {
+        cmd.env(k, v);
+    }
+    let out = cmd.output()?;
+    if !out.status.success() {
+        return Err(GitError::GitCmd(
+            String::from_utf8_lossy(&out.stderr).trim().to_string(),
+        ));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+/// Return current HEAD commit OID (or "UNBORN" if the repo has no commits yet).
+pub fn current_head(repo_root: &Path) -> Result<String, GitError> {
+    match run_git(repo_root, &["rev-parse", "HEAD"], &[]) {
+        Ok(oid) => Ok(oid),
+        Err(_) => Ok("UNBORN".to_string()),
+    }
+}
+
+/// Export a `VirtualView` (`Base ⊕ Δ`) to a real Git branch using a temporary `GIT_INDEX_FILE`
+/// and Git plumbing (`hash-object`, `update-index`, `write-tree`, `commit-tree`, `update-ref`).
+///
+/// **Never touches the user's working tree or `.git/index`!**
+pub fn export_to_branch(
+    repo_root: &Path,
+    view: &VirtualView<'_>,
+    base_oid: &str,
+    branch_name: &str,
+    commit_message: &str,
+) -> Result<String, GitError> {
+    let tmp_index = NamedTempFile::new()?;
+    let idx_path = tmp_index.path().to_string_lossy().to_string();
+    // Remove empty temp file so git creates a fresh valid index
+    std::fs::remove_file(tmp_index.path())?;
+    let env = [("GIT_INDEX_FILE", idx_path.as_str())];
+
+    // 1. Seed temporary index from base_oid tree
+    run_git(repo_root, &["read-tree", base_oid], &env)?;
+
+    // 2. Apply every touched path from the Delta into the temporary index
+    for rel_path in view.touched_paths() {
+        match view.read_file(&rel_path)? {
+            None => {
+                // File deleted in Delta
+                let _ = run_git(
+                    repo_root,
+                    &["update-index", "--force-remove", "--", &rel_path],
+                    &env,
+                );
+            }
+            Some((bytes, executable)) => {
+                // Hash blob directly into .git/objects
+                let mut child = Command::new("git")
+                    .arg("-C")
+                    .arg(repo_root)
+                    .args(["hash-object", "-w", "--stdin"])
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped())
+                    .spawn()?;
+                child.stdin.as_mut().unwrap().write_all(&bytes)?;
+                let out = child.wait_with_output()?;
+                if !out.status.success() {
+                    return Err(GitError::GitCmd(
+                        String::from_utf8_lossy(&out.stderr).trim().to_string(),
+                    ));
+                }
+                let blob_oid = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                let mode = if executable { "100755" } else { "100644" };
+                let cacheinfo = format!("{mode},{blob_oid},{rel_path}");
+                run_git(
+                    repo_root,
+                    &["update-index", "--add", "--cacheinfo", &cacheinfo],
+                    &env,
+                )?;
+            }
+        }
+    }
+
+    // 3. Write tree + commit directly onto branch ref (zero working-tree touch!)
+    let tree_oid = run_git(repo_root, &["write-tree"], &env)?;
+    let commit_oid = run_git(
+        repo_root,
+        &["commit-tree", &tree_oid, "-p", base_oid, "-m", commit_message],
+        &env,
+    )?;
+    let ref_name = format!("refs/heads/{branch_name}");
+    run_git(repo_root, &["update-ref", &ref_name, &commit_oid], &[])?;
+
+    let _ = std::fs::remove_file(&idx_path);
+    Ok(commit_oid)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use tempfile::TempDir;
+    use vepo_core::{BaseRef, Provenance, VepoStore};
+
+    #[test]
+    fn exports_delta_to_real_git_branch_without_touching_working_tree() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+
+        run_git(root, &["init", "-b", "main"], &[]).unwrap();
+        run_git(root, &["config", "user.email", "vepo@test.local"], &[]).unwrap();
+        run_git(root, &["config", "user.name", "vepo"], &[]).unwrap();
+
+        fs::write(root.join("lib.ts"), "export function one() { return 1; }\n").unwrap();
+        run_git(root, &["add", "lib.ts"], &[]).unwrap();
+        run_git(root, &["commit", "-m", "initial"], &[]).unwrap();
+        let head = current_head(root).unwrap();
+
+        let store = VepoStore::init(root).unwrap();
+        let d0 = store
+            .create_delta(
+                Some("feat"),
+                vec![],
+                BaseRef {
+                    repo_root: root.display().to_string(),
+                    git_oid: head.clone(),
+                },
+                vec![],
+                Provenance::new("agent", "init"),
+            )
+            .unwrap();
+
+        let d1 = VirtualView::edit_file(
+            &store,
+            root,
+            &d0,
+            Some("feat"),
+            "lib.ts",
+            Some(b"export function one() { return 1; }\n\nexport function two() { return 2; }\n"),
+            false,
+            "agent",
+            "add two()",
+        )
+        .unwrap();
+
+        let view = VirtualView::new(root, &d1.ops, store.cas());
+        let commit_oid = export_to_branch(root, &view, &head, "vepo/feat", "Add two()").unwrap();
+        assert_eq!(commit_oid.len(), 40);
+
+        // Working tree is STILL untouched!
+        let wt = fs::read_to_string(root.join("lib.ts")).unwrap();
+        assert!(!wt.contains("two()"));
+
+        // But `git show vepo/feat:lib.ts` has the exact exported change!
+        let exported = run_git(root, &["show", "vepo/feat:lib.ts"], &[]).unwrap();
+        assert!(exported.contains("export function two()"));
+    }
+}
