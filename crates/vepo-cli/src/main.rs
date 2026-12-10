@@ -862,17 +862,24 @@ fn main() -> Result<()> {
             let mut child_cmd = {
                 #[cfg(target_os = "macos")]
                 {
-                    let profile = format!(
-                        "(version 1)\n(allow default)\n(deny file-write* (subpath \"{}\"))\n(allow file-write* (subpath \"{}\"))\n",
-                        repo_root.display(),
-                        checkout.mount_path.display()
-                    );
-                    let mut c = std::process::Command::new("sandbox-exec");
-                    c.arg("-p")
-                        .arg(profile)
-                        .arg(&command[0])
-                        .args(&command[1..]);
-                    c
+                    if std::env::var("VEPO_IN_SANDBOX").is_ok() {
+                        let mut c = std::process::Command::new(&command[0]);
+                        c.args(&command[1..]);
+                        c
+                    } else {
+                        let profile = format!(
+                            "(version 1)\n(allow default)\n(deny file-write* (subpath \"{}\"))\n(allow file-write* (subpath \"{}\"))\n",
+                            repo_root.display(),
+                            checkout.mount_path.display()
+                        );
+                        let mut c = std::process::Command::new("sandbox-exec");
+                        c.arg("-p")
+                            .arg(profile)
+                            .arg(&command[0])
+                            .args(&command[1..])
+                            .env("VEPO_IN_SANDBOX", "1");
+                        c
+                    }
                 }
                 #[cfg(not(target_os = "macos"))]
                 {
