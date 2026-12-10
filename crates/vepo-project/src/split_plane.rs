@@ -58,4 +58,25 @@ impl SplitPlaneClassifier {
             .matched_path_or_any_parents(rel_path, is_dir)
             .is_ignore()
     }
+
+    /// Returns `true` if an artifact should be persisted in the per-Delta Artifact Cache
+    /// across turns (e.g. compiled `dist/`, `build/`, `*.tsbuildinfo`), as opposed to
+    /// throwaway runtime junk (`.vite-temp`, `__pycache__`, `.DS_Store`, `node_modules`).
+    pub fn is_cacheable_build_artifact(&self, rel_path: &str) -> bool {
+        if rel_path.starts_with(".git/")
+            || rel_path.starts_with(".vepo/")
+            || rel_path.starts_with("node_modules/")
+            || rel_path.contains("/.vite")
+            || rel_path.contains("__pycache__")
+            || rel_path.ends_with(".DS_Store")
+            || rel_path.ends_with(".pyc")
+        {
+            return false;
+        }
+        rel_path.starts_with("dist/")
+            || rel_path.contains("/dist/")
+            || rel_path.starts_with("build/")
+            || rel_path.contains("/build/")
+            || rel_path.ends_with(".tsbuildinfo")
+    }
 }

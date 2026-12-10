@@ -897,6 +897,7 @@ dependencies = [
  "vepo-core",
  "vepo-direct",
  "vepo-git",
+ "vepo-lift",
  "vepo-mcp",
  "vepo-project",
 ]

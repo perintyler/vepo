@@ -14,6 +14,25 @@ fn decl_symbol_of(op: &OpKind) -> Option<&str> {
     }
 }
 
+/// Parse a Tier-2 hunk key (`hunk:<start>..<end>`) into `(start, end)`.
+fn parse_hunk_range(key: &str) -> Option<(usize, usize)> {
+    let rest = key.strip_prefix("hunk:")?;
+    let (s, e) = rest.split_once("..")?;
+    Some((s.parse().ok()?, e.parse().ok()?))
+}
+
+fn hunks_overlap(a: (usize, usize), b: (usize, usize)) -> bool {
+    if a.0 == a.1 && b.0 == b.1 {
+        a.0 == b.0
+    } else if a.0 == a.1 {
+        a.0 >= b.0 && a.0 <= b.1
+    } else if b.0 == b.1 {
+        b.0 >= a.0 && b.0 <= a.1
+    } else {
+        a.0 < b.1 && b.0 < a.1
+    }
+}
+
 /// Algebraically compose `N` Deltas into a single merged operation set + first-class Conflicts.
 ///
 /// Safety invariants:
@@ -156,9 +175,50 @@ pub fn compose_deltas(deltas: &[&Delta]) -> ComposeResult {
             }
         }
 
+        // --- Cross-key safety check 3: overlapping Tier-2 hunk line ranges across different deltas ---
+        let hunk_entries: Vec<&(DeltaId, DeltaOp)> = entries
+            .iter()
+            .filter(|(_, op)| op.tier == OpTier::Anchored && parse_hunk_range(&op.key).is_some())
+            .collect();
+        let mut conflicted_hunk_keys: BTreeSet<String> = BTreeSet::new();
+        for i in 0..hunk_entries.len() {
+            for j in (i + 1)..hunk_entries.len() {
+                let (da, oa) = hunk_entries[i];
+                let (db, ob) = hunk_entries[j];
+                if da == db || oa == ob {
+                    continue;
+                }
+                if let (Some(ra), Some(rb)) = (parse_hunk_range(&oa.key), parse_hunk_range(&ob.key))
+                {
+                    if hunks_overlap(ra, rb) && oa.key != ob.key {
+                        conflicted_hunk_keys.insert(oa.key.clone());
+                        conflicted_hunk_keys.insert(ob.key.clone());
+                        conflicts.push(Conflict::new(
+                            path.clone(),
+                            format!("hunk:{}..{}", ra.0.min(rb.0), ra.1.max(rb.1)),
+                            "Overlapping anchored hunk edits across deltas",
+                            vec![
+                                ConflictSide {
+                                    delta_id: da.clone(),
+                                    op: oa.clone(),
+                                },
+                                ConflictSide {
+                                    delta_id: db.clone(),
+                                    op: ob.clone(),
+                                },
+                            ],
+                        ));
+                    }
+                }
+            }
+        }
+
         // Remaining Tier-1/Tier-2 ops: group by semantic key.
         let mut by_key: BTreeMap<String, Vec<(DeltaId, DeltaOp)>> = BTreeMap::new();
         for (delta_id, op) in entries {
+            if conflicted_hunk_keys.contains(&op.key) {
+                continue;
+            }
             if let Some(sym) = decl_symbol_of(&op.op) {
                 if conflicted_symbols.contains(sym) {
                     continue;

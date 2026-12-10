@@ -1,3 +1,4 @@
+pub mod hunk_lift;
 pub mod json_lift;
 pub mod ts_lift;
 
@@ -63,6 +64,15 @@ pub fn lift_file(
                 }
             }
 
+            // Try Tier 2: Content-addressed anchored hunks (Markdown, TOML, YAML, SQL, CSS, shell, etc.)
+            if LangKind::from_path(path).is_none() {
+                if let Some(ops) = hunk_lift::lift_hunks(path, base_bytes, edit_bytes) {
+                    if !ops.is_empty() {
+                        return Ok(ops);
+                    }
+                }
+            }
+
             // Graceful Tier-3 fallback (syntax error, binary, or unclassifiable top-level edit)
             let blob = cas.put(edit_bytes)?;
             Ok(vec![DeltaOp {
@@ -109,6 +119,16 @@ pub fn project_file(
             .all(|o| matches!(o.op, OpKind::SetKey { .. } | OpKind::DeleteKey { .. }))
     {
         let out = json_lift::project_json(base_bytes, ops)
+            .ok_or_else(|| LiftError::ProjectionFailed(path.to_string()))?;
+        return Ok(Some((out, base_executable)));
+    }
+
+    // Tier-2 Anchored hunk projection (Markdown, TOML, YAML, SQL, CSS, etc.)
+    if ops
+        .iter()
+        .all(|o| matches!(o.op, OpKind::ReplaceAnchor { .. }))
+    {
+        let out = hunk_lift::project_hunks(base_bytes, ops)
             .ok_or_else(|| LiftError::ProjectionFailed(path.to_string()))?;
         return Ok(Some((out, base_executable)));
     }

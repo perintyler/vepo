@@ -88,6 +88,7 @@ impl Projector for LinuxOverlayProjector {
             upper_dir: Some(upper),
             work_dir: Some(work),
             mount_ms: t0.elapsed().as_millis(),
+            slot_index: 0,
             readonly_slot: false,
             slot_lock: None,
         })

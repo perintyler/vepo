@@ -16,6 +16,7 @@ similar.workspace = true
 vepo-core = { path = "../vepo-core" }
 vepo-direct = { path = "../vepo-direct" }
 vepo-git = { path = "../vepo-git" }
+vepo-lift = { path = "../vepo-lift" }
 vepo-mcp = { path = "../vepo-mcp" }
 vepo-project = { path = "../vepo-project" }
 

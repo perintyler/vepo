@@ -141,8 +141,26 @@ enum Cmd {
         on_teardown: Option<String>,
         #[arg(long)]
         no_capture: bool,
+        #[arg(long)]
+        writable_deps: bool,
         #[arg(last = true, required = true)]
         command: Vec<String>,
+    },
+    /// Run a long-lived dev server in a Virtual Checkout, live-syncing any `vepo edit`/`rewind`/`compose` changes into it
+    Serve {
+        target: String,
+        #[arg(long)]
+        port: Option<u16>,
+        #[arg(long, default_value_t = 100)]
+        poll_ms: u64,
+        #[arg(last = true, required = true)]
+        command: Vec<String>,
+    },
+    /// Re-anchor a Delta onto a newer Git commit (e.g. HEAD after `main` advances)
+    Rebase {
+        target: String,
+        #[arg(long, default_value = "HEAD")]
+        onto: String,
     },
     /// Speculative Multi-Agent Verifier: compose Δ1 ⊕ Δ2 ... and run a test command in a Virtual Checkout
     Verify {
@@ -495,6 +513,7 @@ fn main() -> Result<()> {
             on_mount,
             on_teardown,
             no_capture,
+            writable_deps,
             command,
         } => {
             let store = VepoStore::open(&repo_root)?;
@@ -509,6 +528,9 @@ fn main() -> Result<()> {
                 on_mount_hook: on_mount,
                 on_teardown_hook: on_teardown,
                 capture_writes: !no_capture,
+                artifact_overlay_dir: None,
+                writable_deps,
+                delta_name: Some(target.clone()),
             };
             let projector = select_projector(
                 &repo_root,
@@ -542,6 +564,243 @@ fn main() -> Result<()> {
             );
             if outcome.exec.exit_code != 0 {
                 std::process::exit(outcome.exec.exit_code);
+            }
+        }
+        Cmd::Serve {
+            target,
+            port,
+            poll_ms,
+            command,
+        } => {
+            let store = VepoStore::open(&repo_root)?;
+            let mut cur = store.resolve(&target)?;
+            let projector = MacWarmSkeletonProjector::new(&repo_root, &cur.base.git_oid);
+            let view = VirtualView::for_delta(&repo_root, &cur, store.cas());
+            let mut opts = MountOpts {
+                capture_writes: true,
+                delta_name: Some(target.clone()),
+                ..Default::default()
+            };
+            opts.artifact_overlay_dir = vepo_project::find_artifact_cache_dir(&store, &cur);
+            let checkout = projector.mount(&view, &opts)?;
+            let mut cur_paths: std::collections::BTreeSet<String> =
+                view.touched_paths().into_iter().collect();
+
+            let eff_port = port.unwrap_or(3000 + checkout.slot_index as u16);
+            eprintln!(
+                "[vepo serve] mounted `{target}` ({}) at {} (slot={}, port={})",
+                cur.id.short(),
+                checkout.mount_path.display(),
+                checkout.slot_index,
+                eff_port
+            );
+
+            let mut child_cmd = {
+                #[cfg(target_os = "macos")]
+                {
+                    let profile = format!(
+                        "(version 1)\n(allow default)\n(deny file-write* (subpath \"{}\"))\n(allow file-write* (subpath \"{}\"))\n",
+                        repo_root.display(),
+                        checkout.mount_path.display()
+                    );
+                    let mut c = std::process::Command::new("sandbox-exec");
+                    c.arg("-p")
+                        .arg(profile)
+                        .arg(&command[0])
+                        .args(&command[1..]);
+                    c
+                }
+                #[cfg(not(target_os = "macos"))]
+                {
+                    let mut c = std::process::Command::new(&command[0]);
+                    c.args(&command[1..]);
+                    c
+                }
+            };
+            child_cmd
+                .current_dir(&checkout.mount_path)
+                .env("PORT", eff_port.to_string())
+                .env("VEPO_DELTA", &target)
+                .env("VEPO_SLOT", checkout.slot_index.to_string())
+                .env("VEPO_PORT_OFFSET", (checkout.slot_index * 100).to_string());
+
+            let mut child = child_cmd.spawn()?;
+            let poll_dur = std::time::Duration::from_millis(poll_ms);
+
+            let exit_code = loop {
+                if let Some(status) = child.try_wait()? {
+                    break status.code().unwrap_or(0);
+                }
+                std::thread::sleep(poll_dur);
+
+                if let Ok(latest) = store.resolve(&target) {
+                    if latest.id != cur.id {
+                        let t_sync = std::time::Instant::now();
+                        let latest_view = VirtualView::for_delta(&repo_root, &latest, store.cas());
+                        let new_paths: std::collections::BTreeSet<String> =
+                            latest_view.touched_paths().into_iter().collect();
+
+                        // Revert paths that were removed (e.g. via rewind/unrecord)
+                        for old_p in cur_paths.difference(&new_paths) {
+                            if let Ok(clean) = vepo_core::validate_rel_path(old_p) {
+                                let dst = checkout.mount_path.join(&clean);
+                                let _ = fs::remove_file(&dst);
+                                if let Ok(Some((base_b, _))) = vepo_direct::read_base_file(
+                                    &repo_root,
+                                    Some(&latest.base.git_oid),
+                                    &clean,
+                                ) {
+                                    if let Some(parent) = dst.parent() {
+                                        let _ = fs::create_dir_all(parent);
+                                    }
+                                    let _ = fs::write(&dst, &base_b);
+                                }
+                            }
+                        }
+
+                        // Sync updated/new paths from latest Delta
+                        for rel in &new_paths {
+                            if let Ok(clean) = vepo_core::validate_rel_path(rel) {
+                                let dst = checkout.mount_path.join(&clean);
+                                if let Ok(Some((bytes, _))) = latest_view.read_file(&clean) {
+                                    if let Some(parent) = dst.parent() {
+                                        let _ = fs::create_dir_all(parent);
+                                    }
+                                    let _ = fs::write(&dst, &bytes);
+                                } else {
+                                    let _ = fs::remove_file(&dst);
+                                }
+                            }
+                        }
+
+                        eprintln!(
+                            "[vepo serve] live-synced `{target}` -> {} ({} files) in {}ms",
+                            latest.id.short(),
+                            new_paths.len(),
+                            t_sync.elapsed().as_millis()
+                        );
+                        cur = latest;
+                        cur_paths = new_paths;
+                    }
+                }
+            };
+
+            projector.unmount(checkout)?;
+            if exit_code != 0 {
+                std::process::exit(exit_code);
+            }
+        }
+        Cmd::Rebase { target, onto } => {
+            let store = VepoStore::open(&repo_root)?;
+            let d = store.resolve(&target)?;
+            let out = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&repo_root)
+                .args(["rev-parse", "--verify", &onto])
+                .output()?;
+            if !out.status.success() {
+                bail!(
+                    "failed to resolve `{onto}`: {}",
+                    String::from_utf8_lossy(&out.stderr).trim()
+                );
+            }
+            let new_oid = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            if d.base.git_oid == new_oid {
+                println!(
+                    "`{target}` is already anchored at {}",
+                    &new_oid[..new_oid.len().min(12)]
+                );
+                return Ok(());
+            }
+
+            let mut by_path: BTreeMap<String, Vec<vepo_core::DeltaOp>> = BTreeMap::new();
+            for op in &d.ops {
+                by_path.entry(op.path.clone()).or_default().push(op.clone());
+            }
+
+            let mut rebased_ops = Vec::new();
+            let mut conflicts = Vec::new();
+
+            for (path, ops) in by_path {
+                let new_base = vepo_direct::read_base_file(&repo_root, Some(&new_oid), &path)?;
+                let (nb_bytes, nb_exec) = match new_base {
+                    Some((b, e)) => (Some(b), e),
+                    None => (None, false),
+                };
+
+                match vepo_lift::project_file(
+                    &path,
+                    nb_bytes.as_deref(),
+                    nb_exec,
+                    &ops,
+                    store.cas(),
+                ) {
+                    Ok(Some((projected, exec))) => {
+                        let relifted = vepo_lift::lift_file(
+                            &path,
+                            nb_bytes.as_deref(),
+                            Some(&projected),
+                            exec,
+                            store.cas(),
+                        )?;
+                        rebased_ops.extend(relifted);
+                    }
+                    Ok(None) => {
+                        rebased_ops.push(vepo_core::DeltaOp {
+                            path,
+                            tier: vepo_core::OpTier::Blob,
+                            key: "file:*".to_string(),
+                            op: vepo_core::OpKind::DeleteFile,
+                        });
+                    }
+                    Err(_) => {
+                        let sides = ops
+                            .into_iter()
+                            .map(|op| vepo_core::ConflictSide {
+                                delta_id: d.id.clone(),
+                                op,
+                            })
+                            .collect();
+                        conflicts.push(vepo_core::Conflict::new(
+                            path,
+                            "rebase:*",
+                            format!(
+                                "Upstream commit {} modified the same symbol/hunk as delta `{target}`",
+                                &new_oid[..new_oid.len().min(12)]
+                            ),
+                            sides,
+                        ));
+                    }
+                }
+            }
+
+            let new_delta = vepo_core::Delta::new(
+                vec![d.id.clone()],
+                BaseRef {
+                    repo_root: d.base.repo_root.clone(),
+                    git_oid: new_oid.clone(),
+                },
+                rebased_ops,
+                conflicts,
+                Provenance::new("vepo-rebase", format!("rebase onto {onto}")),
+            );
+            store.put_delta(&new_delta)?;
+            store.cas_ref(&target, &d.id, &new_delta.id)?;
+            println!(
+                "Rebased `{target}` onto {} -> {} ({} ops, {} conflicts)",
+                &new_oid[..new_oid.len().min(12)],
+                new_delta.id.short(),
+                new_delta.ops.len(),
+                new_delta.conflicts.len()
+            );
+            for c in &new_delta.conflicts {
+                println!(
+                    "  CONFLICT [{}] {} :: {} — {}",
+                    c.id.short(),
+                    c.path,
+                    c.key,
+                    c.reason
+                );
             }
         }
         Cmd::Verify {

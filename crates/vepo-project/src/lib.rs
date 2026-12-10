@@ -42,8 +42,14 @@ pub struct MountOpts {
     pub on_mount_hook: Option<String>,
     /// Optional shell hook run before unmount.
     pub on_teardown_hook: Option<String>,
-    /// Whether post-run writes will be captured (when false, warm skeleton skips full tree snapshotting).
+    /// Whether post-run writes will be captured (when false, warm skeleton uses Seatbelt read-only lock).
     pub capture_writes: bool,
+    /// Optional per-Delta cached build artifacts directory to overlay onto the checkout (e.g. `dist/`).
+    pub artifact_overlay_dir: Option<PathBuf>,
+    /// When true on macOS, clone `node_modules/.pnpm` locally so `pnpm add` can mutate deps.
+    pub writable_deps: bool,
+    /// Logical delta name (injected as `VEPO_DELTA`).
+    pub delta_name: Option<String>,
 }
 
 impl Default for MountOpts {
@@ -54,6 +60,9 @@ impl Default for MountOpts {
             on_mount_hook: None,
             on_teardown_hook: None,
             capture_writes: true,
+            artifact_overlay_dir: None,
+            writable_deps: false,
+            delta_name: None,
         }
     }
 }
@@ -68,6 +77,8 @@ pub struct MountedCheckout {
     pub upper_dir: Option<PathBuf>,
     pub work_dir: Option<PathBuf>,
     pub mount_ms: u128,
+    /// Slot index in the Warm Skeleton pool (used to inject `VEPO_SLOT` and `VEPO_PORT_OFFSET`).
+    pub slot_index: usize,
     /// When true, the slot is kernel-locked read-only (Seatbelt) during `exec`, eliminating full-tree snapshotting.
     pub readonly_slot: bool,
     /// Optional exclusive OS file lock (`flock`) held for the lifetime of a Warm Skeleton slot.
@@ -121,14 +132,42 @@ pub trait Projector {
     fn unmount(&self, checkout: MountedCheckout) -> Result<(), ProjectError>;
 }
 
+/// Locate the most recent cached artifact directory for `delta` (walking its first-parent chain).
+pub fn find_artifact_cache_dir(store: &VepoStore, delta: &Delta) -> Option<PathBuf> {
+    let art_root = store.vepo_dir().join("artifacts");
+    let direct = art_root.join(delta.id.as_str());
+    if direct.is_dir() {
+        return Some(direct);
+    }
+    let mut cur_parent = delta.parents.first().cloned();
+    let mut hops = 0;
+    while let Some(pid) = cur_parent {
+        if hops >= 16 {
+            break;
+        }
+        let candidate = art_root.join(pid.as_str());
+        if candidate.is_dir() {
+            return Some(candidate);
+        }
+        cur_parent = store
+            .get_delta(&pid)
+            .ok()
+            .and_then(|d| d.parents.first().cloned());
+        hops += 1;
+    }
+    None
+}
+
 /// High-level closed-loop execution:
-/// 1. Mounts `Base ⊕ Δ` via the chosen `Projector`
-/// 2. Runs optional `on_mount` hook
-/// 3. Executes `program args...` with write isolation
-/// 4. Captures writes and classifies them via `SplitPlaneClassifier`
-///    - Source Plane writes -> automatically lifted via Tree-sitter into a new child `Delta`!
-///    - Artifact Plane writes -> ignored from Delta (never pollutes diffs!)
-/// 5. Runs optional `on_teardown` hook and reverts/unmounts cleanly
+/// 1. Mounts `Base ⊕ Δ` (plus any cached per-Delta build artifacts) via the chosen `Projector`
+/// 2. Auto-injects deterministic `VEPO_DELTA`, `VEPO_SLOT`, `VEPO_PORT_OFFSET` env vars
+/// 3. Runs optional `on_mount` hook
+/// 4. Executes `program args...` with write isolation
+/// 5. Captures writes and classifies them via `SplitPlaneClassifier`:
+///    - Source Plane writes -> automatically lifted via Tree-sitter / Tier-2 hunks into a new child `Delta`
+///    - Cacheable Build Artifacts (`dist/`, `build/`, `*.tsbuildinfo`) -> persisted in `.vepo/artifacts/<delta_id>/`
+///    - Ephemeral runtime junk -> discarded
+/// 6. Guarantees `unmount()` runs even on errors
 #[allow(clippy::too_many_arguments)]
 pub fn run_in_virtual_checkout(
     projector: &dyn Projector,
@@ -145,8 +184,25 @@ pub fn run_in_virtual_checkout(
     let view = VirtualView::for_delta(repo_root, delta, store.cas());
     let mut mount_opts = opts.clone();
     mount_opts.capture_writes = capture_to_delta;
+    if mount_opts.artifact_overlay_dir.is_none() {
+        mount_opts.artifact_overlay_dir = find_artifact_cache_dir(store, delta);
+    }
     let checkout = projector.mount(&view, &mount_opts)?;
     let mount_ms = checkout.mount_ms;
+
+    // Auto-inject deterministic per-slot isolation env vars (`VEPO_DELTA`, `VEPO_SLOT`, `VEPO_PORT_OFFSET`)
+    let mut eff_env = extra_env.clone();
+    eff_env
+        .entry("VEPO_SLOT".to_string())
+        .or_insert_with(|| checkout.slot_index.to_string());
+    eff_env
+        .entry("VEPO_PORT_OFFSET".to_string())
+        .or_insert_with(|| (checkout.slot_index * 100).to_string());
+    if let Some(dname) = ref_to_update.or(opts.delta_name.as_deref()) {
+        eff_env
+            .entry("VEPO_DELTA".to_string())
+            .or_insert_with(|| dname.to_string());
+    }
 
     // Guarantee `unmount()` ALWAYS executes even if exec, capture_writes, or lifting returns an error!
     let body_res: Result<RunOutcome, ProjectError> = (|| {
@@ -154,13 +210,15 @@ pub fn run_in_virtual_checkout(
             let _ = std::process::Command::new("sh")
                 .args(["-c", hook])
                 .env("VEPO_MOUNT_PATH", &checkout.mount_path)
+                .env("VEPO_SLOT", checkout.slot_index.to_string())
                 .status();
         }
 
-        let exec = projector.exec(&checkout, program, args, extra_env, &opts.readonly_paths)?;
+        let exec = projector.exec(&checkout, program, args, &eff_env, &opts.readonly_paths)?;
 
         let mut source_files_lifted = Vec::new();
         let mut artifact_files_ignored = Vec::new();
+        let mut cacheable_artifacts: Vec<(String, Vec<u8>)> = Vec::new();
         let mut new_delta_id = None;
 
         if capture_to_delta {
@@ -170,6 +228,11 @@ pub fn run_in_virtual_checkout(
 
             for w in raw_writes.writes {
                 if classifier.is_artifact(&w.path, false) {
+                    if classifier.is_cacheable_build_artifact(&w.path) {
+                        if let Some(bytes) = w.content {
+                            cacheable_artifacts.push((w.path.clone(), bytes));
+                        }
+                    }
                     artifact_files_ignored.push(w.path);
                     continue;
                 }
@@ -187,7 +250,7 @@ pub fn run_in_virtual_checkout(
                 source_files_lifted.push(w.path);
             }
 
-            if !source_files_lifted.is_empty() {
+            let target_artifact_delta_id = if !source_files_lifted.is_empty() {
                 let next_delta = Delta::new(
                     vec![delta.id.clone()],
                     delta.base.clone(),
@@ -199,7 +262,27 @@ pub fn run_in_virtual_checkout(
                 if let Some(r) = ref_to_update {
                     store.cas_ref(r, &delta.id, &next_delta.id)?;
                 }
-                new_delta_id = Some(next_delta.id.0);
+                new_delta_id = Some(next_delta.id.0.clone());
+                next_delta.id.0
+            } else {
+                delta.id.0.clone()
+            };
+
+            // Persist cacheable build artifacts (`dist/`, `build/`, `*.tsbuildinfo`) under `.vepo/artifacts/<delta_id>/`
+            if !cacheable_artifacts.is_empty() {
+                let art_dir = store
+                    .vepo_dir()
+                    .join("artifacts")
+                    .join(&target_artifact_delta_id);
+                for (rel, bytes) in cacheable_artifacts {
+                    if let Ok(clean) = vepo_core::validate_rel_path(&rel) {
+                        let dst = art_dir.join(&clean);
+                        if let Some(p) = dst.parent() {
+                            let _ = std::fs::create_dir_all(p);
+                        }
+                        let _ = std::fs::write(&dst, &bytes);
+                    }
+                }
             }
         }
 
@@ -207,6 +290,7 @@ pub fn run_in_virtual_checkout(
             let _ = std::process::Command::new("sh")
                 .args(["-c", hook])
                 .env("VEPO_MOUNT_PATH", &checkout.mount_path)
+                .env("VEPO_SLOT", checkout.slot_index.to_string())
                 .status();
         }
 

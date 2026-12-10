@@ -58,6 +58,7 @@ fn try_flock_exclusive(_file: &File) -> bool {
 /// - Enforces kernel-level host write safety via macOS Seatbelt (`sandbox-exec`)
 pub struct MacWarmSkeletonProjector {
     repo_root: PathBuf,
+    base_oid: String,
     pool_root: PathBuf,
 }
 
@@ -69,6 +70,7 @@ impl MacWarmSkeletonProjector {
         let pool_root = repo_root.join(".vepo").join("skeletons").join(short_oid);
         Self {
             repo_root,
+            base_oid: base_oid.to_string(),
             pool_root,
         }
     }
@@ -77,7 +79,7 @@ impl MacWarmSkeletonProjector {
         &self.pool_root
     }
 
-    fn acquire_slot(&self) -> Result<(PathBuf, Arc<File>), ProjectError> {
+    fn acquire_slot(&self) -> Result<(usize, PathBuf, Arc<File>), ProjectError> {
         fs::create_dir_all(&self.pool_root)?;
         for idx in 0..64 {
             let lock_path = self.pool_root.join(format!("slot-{idx}.lock"));
@@ -89,7 +91,7 @@ impl MacWarmSkeletonProjector {
                 .open(&lock_path)?;
             if try_flock_exclusive(&file) {
                 let slot_dir = self.pool_root.join(format!("slot-{idx}"));
-                return Ok((slot_dir, Arc::new(file)));
+                return Ok((idx, slot_dir, Arc::new(file)));
             }
         }
         Err(ProjectError::Backend(
@@ -189,6 +191,33 @@ impl MacWarmSkeletonProjector {
             if src_v.is_dir() {
                 #[cfg(unix)]
                 let _ = std::os::unix::fs::symlink(&src_v, slot_dir.join(venv_name));
+            }
+        }
+
+        // Create a lightweight read-only-backed `.git/` inside the slot (~6 inodes, 0 bytes copied)
+        // so `git rev-parse HEAD`, `git log`, `git status`, `git diff`, and `changesets` work natively
+        // while Seatbelt keeps host `.git/objects` and `.git/refs` kernel-protected read-only!
+        let host_git = self.repo_root.join(".git");
+        if host_git.is_dir() {
+            let slot_git = slot_dir.join(".git");
+            let _ = fs::create_dir_all(&slot_git);
+            for item in ["objects", "refs", "packed-refs", "config", "info", "hooks"] {
+                let src_i = host_git.join(item);
+                if src_i.exists() {
+                    #[cfg(unix)]
+                    let _ = std::os::unix::fs::symlink(&src_i, slot_git.join(item));
+                }
+            }
+            let head_content = if self.base_oid.len() == 40 {
+                format!("{}\n", self.base_oid)
+            } else {
+                fs::read_to_string(host_git.join("HEAD"))
+                    .unwrap_or_else(|_| "ref: refs/heads/main\n".into())
+            };
+            let _ = fs::write(slot_git.join("HEAD"), head_content);
+            let host_idx = host_git.join("index");
+            if host_idx.is_file() {
+                let _ = apfs_clonefile(&host_idx, &slot_git.join("index"));
             }
         }
 
@@ -297,14 +326,59 @@ impl Projector for MacWarmSkeletonProjector {
         view: &VirtualView<'_>,
         opts: &MountOpts,
     ) -> Result<MountedCheckout, ProjectError> {
-        let (slot_dir, slot_lock) = self.acquire_slot()?;
+        let (slot_index, slot_dir, slot_lock) = self.acquire_slot()?;
         let _cold_ms = self.ensure_slot_warm(&slot_dir)?;
         let t0 = Instant::now();
 
         // Mark slot dirty BEFORE mutating so a crash mid-run triggers a clean rebuild next time.
         fs::write(slot_dir.join(".vepo-slot-dirty"), b"dirty")?;
 
+        // If `--writable-deps` is requested, replace the `.pnpm` symlink with a local APFS clonefile
+        // so `pnpm add` can mutate dependencies safely inside this slot.
+        if opts.writable_deps {
+            let slot_pnpm = slot_dir.join("node_modules").join(".pnpm");
+            let host_pnpm = self.repo_root.join("node_modules").join(".pnpm");
+            if slot_pnpm
+                .symlink_metadata()
+                .map(|m| m.file_type().is_symlink())
+                .unwrap_or(false)
+                && host_pnpm.is_dir()
+            {
+                let _ = fs::remove_file(&slot_pnpm);
+                let _ = apfs_clonefile(&host_pnpm, &slot_pnpm);
+            }
+        }
+
         let mut applied_paths = Vec::new();
+
+        // 1. Overlay any cached per-Delta build artifacts (e.g. `dist/`) via zero-copy clonefile!
+        if let Some(art_dir) = &opts.artifact_overlay_dir {
+            if art_dir.is_dir() {
+                for entry in WalkDir::new(art_dir).into_iter().flatten() {
+                    if !entry.file_type().is_file() {
+                        continue;
+                    }
+                    let Ok(rel_p) = entry.path().strip_prefix(art_dir) else {
+                        continue;
+                    };
+                    let rel_str = rel_p.to_string_lossy().replace('\\', "/");
+                    let Ok(clean_rel) = validate_rel_path(&rel_str) else {
+                        continue;
+                    };
+                    let dst = slot_dir.join(&clean_rel);
+                    if dst.exists() || dst.symlink_metadata().is_ok() {
+                        let _ = fs::remove_file(&dst);
+                    }
+                    if let Some(parent) = dst.parent() {
+                        let _ = fs::create_dir_all(parent);
+                    }
+                    let _ = apfs_clonefile(entry.path(), &dst);
+                    applied_paths.push(clean_rel);
+                }
+            }
+        }
+
+        // 2. Project Delta source files (overriding base and any artifacts)
         for raw_rel in view.touched_paths() {
             // Defense-in-depth: never allow a path outside slot_dir!
             let rel = validate_rel_path(&raw_rel)?;
@@ -352,6 +426,7 @@ impl Projector for MacWarmSkeletonProjector {
             upper_dir: None,
             work_dir: None,
             mount_ms: t0.elapsed().as_millis(),
+            slot_index,
             readonly_slot,
             slot_lock: Some(slot_lock),
         })
