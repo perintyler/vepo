@@ -67,6 +67,7 @@ impl VepoStore {
         let cas = CasStore::open(vepo_dir.join("objects"))?;
         let db_path = vepo_dir.join("vepo.db");
         let conn = Connection::open(&db_path)?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
@@ -89,6 +90,7 @@ impl VepoStore {
         }
         let cas = CasStore::open(vepo_dir.join("objects"))?;
         let conn = Connection::open(&db_path)?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
