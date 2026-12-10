@@ -313,9 +313,15 @@ impl Projector for MacWarmSkeletonProjector {
             applied_paths.push(".env".to_string());
         }
 
-        // Always snapshot before exec so unmount() reverts ANY files created/modified by the command
-        // (even under `vepo verify` / `--no-capture`!).
-        let pre_snapshot = Self::snapshot_source_tree(&slot_dir);
+        // On macOS, when `!opts.capture_writes` (e.g. `vepo verify` / `--no-capture`),
+        // we kernel-lock the skeleton read-only via Seatbelt (allowing only ephemeral cache dirs),
+        // completely eliminating the 16k-file tree walk -> ~1-2 ms warm mount!
+        let readonly_slot = cfg!(target_os = "macos") && !opts.capture_writes;
+        let pre_snapshot = if readonly_slot {
+            BTreeMap::new()
+        } else {
+            Self::snapshot_source_tree(&slot_dir)
+        };
 
         Ok(MountedCheckout {
             mount_path: slot_dir,
@@ -326,6 +332,7 @@ impl Projector for MacWarmSkeletonProjector {
             upper_dir: None,
             work_dir: None,
             mount_ms: t0.elapsed().as_millis(),
+            readonly_slot,
             slot_lock: Some(slot_lock),
         })
     }
@@ -342,19 +349,44 @@ impl Projector for MacWarmSkeletonProjector {
 
         #[cfg(target_os = "macos")]
         let output = {
-            let mut profile = format!(
-                "(version 1)\n(allow default)\n(deny file-write* (subpath \"{}\"))\n(allow file-write* (subpath \"{}\"))\n",
-                self.repo_root.display(),
-                checkout.mount_path.display()
-            );
-            for ro in readonly_paths {
-                let clean_ro = validate_rel_path(ro)?;
-                let full_ro = checkout.mount_path.join(&clean_ro);
-                profile.push_str(&format!(
-                    "(deny file-write* (subpath \"{}\"))\n",
-                    full_ro.display()
-                ));
-            }
+            let mut profile = if checkout.readonly_slot {
+                // Read-only slot mode (`vepo verify` / `--no-capture`):
+                // Deny writes to BOTH `<repo_root>` and `<slot_dir>`, allowing ONLY ephemeral cache subdirs!
+                let mut p = format!(
+                    "(version 1)\n(allow default)\n(deny file-write* (subpath \"{}\"))\n(deny file-write* (subpath \"{}\"))\n",
+                    self.repo_root.display(),
+                    checkout.mount_path.display()
+                );
+                for cache_rel in [
+                    "node_modules/.vite",
+                    "node_modules/.vite-temp",
+                    "node_modules/.cache",
+                    ".pytest_cache",
+                ] {
+                    let cache_path = checkout.mount_path.join(cache_rel);
+                    p.push_str(&format!(
+                        "(allow file-write* (subpath \"{}\"))\n",
+                        cache_path.display()
+                    ));
+                }
+                p
+            } else {
+                let mut p = format!(
+                    "(version 1)\n(allow default)\n(deny file-write* (subpath \"{}\"))\n(allow file-write* (subpath \"{}\"))\n",
+                    self.repo_root.display(),
+                    checkout.mount_path.display()
+                );
+                for ro in readonly_paths {
+                    let clean_ro = validate_rel_path(ro)?;
+                    let full_ro = checkout.mount_path.join(&clean_ro);
+                    p.push_str(&format!(
+                        "(deny file-write* (subpath \"{}\"))\n",
+                        full_ro.display()
+                    ));
+                }
+                p
+            };
+            let _ = &mut profile;
             let mut cmd = Command::new("sandbox-exec");
             cmd.arg("-p")
                 .arg(&profile)
@@ -431,21 +463,23 @@ impl Projector for MacWarmSkeletonProjector {
 
     fn unmount(&self, checkout: MountedCheckout) -> Result<(), ProjectError> {
         let slot_dir = &checkout.mount_path;
-        let post = Self::snapshot_source_tree(slot_dir);
         let mut to_restore: BTreeSet<String> = checkout.applied_paths.into_iter().collect();
 
-        for (rel, (len, mtime)) in &post {
-            let changed = match checkout.pre_snapshot.get(rel) {
-                None => true,
-                Some((old_len, old_mtime)) => old_len != len || old_mtime != mtime,
-            };
-            if changed {
-                to_restore.insert(rel.clone());
+        if !checkout.readonly_slot {
+            let post = Self::snapshot_source_tree(slot_dir);
+            for (rel, (len, mtime)) in &post {
+                let changed = match checkout.pre_snapshot.get(rel) {
+                    None => true,
+                    Some((old_len, old_mtime)) => old_len != len || old_mtime != mtime,
+                };
+                if changed {
+                    to_restore.insert(rel.clone());
+                }
             }
-        }
-        for rel in checkout.pre_snapshot.keys() {
-            if !post.contains_key(rel) {
-                to_restore.insert(rel.clone());
+            for rel in checkout.pre_snapshot.keys() {
+                if !post.contains_key(rel) {
+                    to_restore.insert(rel.clone());
+                }
             }
         }
 

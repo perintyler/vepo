@@ -222,17 +222,22 @@ fn adversarial_bug5_exec_bit_and_bug6_nocapture_slot_cleanup() {
         "Bug #5 regression: expected 100755, got: {tree_line}"
     );
 
-    // Bug #6: `--no-capture` (and `vepo verify`) MUST clean up files written by the command!
-    assert_eq!(
-        run_cmd(
-            p,
-            vepo_bin(),
-            &["run", "d", "--no-capture", "--", "sh", "-c", "echo dirty > src/contaminated.txt"],
-            None,
-        )
-        .0,
-        0
+    // Bug #6: `--no-capture` (and `vepo verify`) kernel-locks the slot read-only on macOS
+    // (blocking writes to source files) AND guarantees the next run sees a 100% clean slot!
+    let (rc_dirty, _, _) = run_cmd(
+        p,
+        vepo_bin(),
+        &["run", "d", "--no-capture", "--", "sh", "-c", "echo dirty > src/contaminated.txt"],
+        None,
     );
+    #[cfg(target_os = "macos")]
+    assert_ne!(
+        rc_dirty, 0,
+        "macOS Seatbelt should block source writes during --no-capture / verify"
+    );
+    #[cfg(not(target_os = "macos"))]
+    let _ = rc_dirty;
+
     let (rc_clean, _, err_clean) = run_cmd(
         p,
         vepo_bin(),

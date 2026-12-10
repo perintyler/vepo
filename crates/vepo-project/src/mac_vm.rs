@@ -96,6 +96,7 @@ impl Projector for MacMicroVMProjector {
             upper_dir: Some(host_stage),
             work_dir: Some(PathBuf::from(guest_base)),
             mount_ms: t0.elapsed().as_millis(),
+            readonly_slot: false,
             slot_lock: None,
         })
     }

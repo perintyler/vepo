@@ -68,6 +68,8 @@ pub struct MountedCheckout {
     pub upper_dir: Option<PathBuf>,
     pub work_dir: Option<PathBuf>,
     pub mount_ms: u128,
+    /// When true, the slot is kernel-locked read-only (Seatbelt) during `exec`, eliminating full-tree snapshotting.
+    pub readonly_slot: bool,
     /// Optional exclusive OS file lock (`flock`) held for the lifetime of a Warm Skeleton slot.
     pub slot_lock: Option<std::sync::Arc<std::fs::File>>,
 }
