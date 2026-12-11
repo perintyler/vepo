@@ -327,3 +327,173 @@ fn adversarial_bug5_exec_bit_and_bug6_nocapture_slot_cleanup() {
         "Bug #6 regression: warm skeleton slot stayed dirty after --no-capture! stderr={err_clean}"
     );
 }
+
+#[test]
+fn ux_commands_status_drop_land_and_targeted_replace() {
+    let tmp = setup_repo();
+    let p = tmp.path();
+
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "feat"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "throwaway"], None).0, 0);
+
+    // 1. Targeted --replace / --with: unique match succeeds
+    let (rc, out, err) = run_cmd(
+        p,
+        vepo_bin(),
+        &[
+            "edit",
+            "feat",
+            "src/lib.ts",
+            "--replace",
+            "return a + b;",
+            "--with",
+            "return a + b + 1;",
+        ],
+        None,
+    );
+    assert_eq!(rc, 0, "targeted replace failed: {out} {err}");
+    let (_, content, _) = run_cmd(p, vepo_bin(), &["read", "feat", "src/lib.ts"], None);
+    assert!(content.contains("return a + b + 1;"));
+
+    // 2. --replace errors on 0 matches
+    let (rc0, _, _) = run_cmd(
+        p,
+        vepo_bin(),
+        &[
+            "edit",
+            "feat",
+            "src/lib.ts",
+            "--replace",
+            "NON_EXISTENT_NEEDLE",
+            "--with",
+            "x",
+        ],
+        None,
+    );
+    assert_ne!(rc0, 0, "expected error when --replace matches 0 times");
+
+    // 3. --replace errors on >1 matches without --all, succeeds with --all
+    let (rc_multi, _, _) = run_cmd(
+        p,
+        vepo_bin(),
+        &[
+            "edit",
+            "feat",
+            "src/lib.ts",
+            "--replace",
+            "number",
+            "--with",
+            "bigint",
+        ],
+        None,
+    );
+    assert_ne!(
+        rc_multi, 0,
+        "expected error when --replace matches >1 times without --all"
+    );
+
+    let (rc_all, out_all, err_all) = run_cmd(
+        p,
+        vepo_bin(),
+        &[
+            "edit",
+            "feat",
+            "src/lib.ts",
+            "--replace",
+            "number",
+            "--with",
+            "bigint",
+            "--all",
+        ],
+        None,
+    );
+    assert_eq!(rc_all, 0, "--all should succeed: {out_all} {err_all}");
+    let (_, content_all, _) = run_cmd(p, vepo_bin(), &["read", "feat", "src/lib.ts"], None);
+    assert!(!content_all.contains("number") && content_all.contains("bigint"));
+
+    // 4. `vepo status` shows repo branch, HEAD, and both deltas
+    let (rc_st, out_st, err_st) = run_cmd(p, vepo_bin(), &["status"], None);
+    assert_eq!(rc_st, 0, "status failed: {err_st}");
+    assert!(out_st.contains("feat"), "status missing feat: {out_st}");
+    assert!(
+        out_st.contains("throwaway"),
+        "status missing throwaway: {out_st}"
+    );
+    assert!(
+        !out_st.contains("behind HEAD"),
+        "should not be behind HEAD yet: {out_st}"
+    );
+
+    // 5. `vepo drop` deletes `throwaway`
+    let (rc_dr, _, err_dr) = run_cmd(p, vepo_bin(), &["drop", "throwaway"], None);
+    assert_eq!(rc_dr, 0, "drop failed: {err_dr}");
+    let (_, list_out, _) = run_cmd(p, vepo_bin(), &["list"], None);
+    assert!(
+        !list_out.contains("throwaway"),
+        "throwaway should be dropped: {list_out}"
+    );
+    assert_ne!(
+        run_cmd(p, vepo_bin(), &["drop", "throwaway"], None).0,
+        0,
+        "dropping missing ref should fail"
+    );
+
+    // 6. `vepo land --delete` fast-forwards current branch, updates working tree, and drops ref
+    let (rc_land, out_land, err_land) = run_cmd(
+        p,
+        vepo_bin(),
+        &["land", "feat", "-m", "Update calc()", "--delete"],
+        None,
+    );
+    assert_eq!(rc_land, 0, "land failed: {out_land} {err_land}");
+    let disk_lib = fs::read_to_string(p.join("src/lib.ts")).unwrap();
+    assert!(
+        disk_lib.contains("return a + b + 1;") && disk_lib.contains("bigint"),
+        "working tree not updated after land: {disk_lib}"
+    );
+    let (_, list_after, _) = run_cmd(p, vepo_bin(), &["list"], None);
+    assert!(
+        !list_after.contains("feat"),
+        "feat ref should be deleted after --delete"
+    );
+
+    // 7. Create a new delta, advance HEAD via git commit, verify `vepo status` shows `[behind HEAD]`
+    //    and `vepo land` refuses until rebased.
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "stale"], None).0, 0);
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &[
+                "edit",
+                "stale",
+                "src/lib.ts",
+                "--replace",
+                "return a + b + 1;",
+                "--with",
+                "return a + b + 2;",
+            ],
+            None,
+        )
+        .0,
+        0
+    );
+    fs::write(p.join("README.md"), "# updated\n").unwrap();
+    assert_eq!(run_cmd(p, "git", &["add", "README.md"], None).0, 0);
+    assert_eq!(
+        run_cmd(p, "git", &["commit", "-m", "advance main"], None).0,
+        0
+    );
+
+    let (_, st_behind, _) = run_cmd(p, vepo_bin(), &["status"], None);
+    assert!(
+        st_behind.contains("behind HEAD"),
+        "expected behind HEAD indicator: {st_behind}"
+    );
+    let (rc_stale_land, _, _) = run_cmd(p, vepo_bin(), &["land", "stale"], None);
+    assert_ne!(
+        rc_stale_land, 0,
+        "land should refuse when delta is behind HEAD"
+    );
+}

@@ -48,8 +48,12 @@ enum Cmd {
     },
     /// O(1) fork an existing Delta ref/ID into a new named ref
     Fork { from: String, to: String },
+    /// Show one-glance overview of Git HEAD, active Deltas (including stale/behind-HEAD status), and slots
+    Status,
     /// List all named Deltas
     List,
+    /// Delete a named Delta ref
+    Drop { target: String },
     /// Show Delta DAG history
     Log {
         target: String,
@@ -87,6 +91,15 @@ enum Cmd {
         file: Option<PathBuf>,
         #[arg(long)]
         stdin: bool,
+        /// Targeted find-and-replace: exact text to replace in the current virtual file
+        #[arg(long)]
+        replace: Option<String>,
+        /// Replacement text (used with --replace)
+        #[arg(long = "with")]
+        with_text: Option<String>,
+        /// Replace all occurrences (default: require unique match)
+        #[arg(long)]
+        all: bool,
         #[arg(short, long, default_value = "direct edit")]
         message: String,
     },
@@ -215,6 +228,15 @@ enum Cmd {
         #[arg(long)]
         force: bool,
     },
+    /// One-shot land: export a clean Delta and fast-forward the current Git branch
+    Land {
+        target: String,
+        #[arg(short, long, default_value = "Land from vepo")]
+        message: String,
+        /// Delete the named Delta ref after landing
+        #[arg(long)]
+        delete: bool,
+    },
     /// Start the `vepo` MCP server over stdio
     Mcp,
 }
@@ -325,6 +347,59 @@ fn main() -> Result<()> {
             let d = store.fork(&from, &to)?;
             println!("Forked `{from}` -> `{to}` ({})", d.id.short());
         }
+        Cmd::Status => {
+            let store = VepoStore::open(&repo_root)?;
+            let head = current_head(&repo_root)?;
+            let branch_out = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&repo_root)
+                .args(["rev-parse", "--abbrev-ref", "HEAD"])
+                .output()?;
+            let branch = String::from_utf8_lossy(&branch_out.stdout)
+                .trim()
+                .to_string();
+            println!(
+                "Repo:   {} ({} @ {})",
+                repo_root.display(),
+                branch,
+                &head[..head.len().min(12)]
+            );
+            let refs = store.list_refs()?;
+            if refs.is_empty() {
+                println!("Deltas: (none)");
+            } else {
+                println!("Deltas ({}):", refs.len());
+                for (name, id) in refs {
+                    let d = store.get_delta(&id)?;
+                    let behind = if d.base.git_oid != head {
+                        " [behind HEAD — run `vepo rebase`]"
+                    } else {
+                        ""
+                    };
+                    let conf = if d.has_conflicts() {
+                        format!(" [{} CONFLICTS]", d.conflicts.len())
+                    } else {
+                        String::new()
+                    };
+                    println!(
+                        "  {:<20} {}  ({} ops){}{}",
+                        name,
+                        id.short(),
+                        d.ops.len(),
+                        conf,
+                        behind
+                    );
+                }
+            }
+        }
+        Cmd::Drop { target } => {
+            let store = VepoStore::open(&repo_root)?;
+            if store.delete_ref(&target)? {
+                println!("Dropped delta ref `{target}`.");
+            } else {
+                bail!("delta ref not found: `{target}`");
+            }
+        }
         Cmd::List => {
             let store = VepoStore::open(&repo_root)?;
             let refs = store.list_refs()?;
@@ -415,18 +490,41 @@ fn main() -> Result<()> {
             path,
             file,
             stdin,
+            replace,
+            with_text,
+            all,
             message,
         } => {
             let store = VepoStore::open(&repo_root)?;
             let d = store.resolve(&target)?;
-            let content = if let Some(src) = file {
+            let content = if let Some(needle) = replace {
+                let rep = with_text.context("`--replace` requires `--with <text>`")?;
+                let view = VirtualView::for_delta(&repo_root, &d, store.cas());
+                let (cur_bytes, _) = view
+                    .read_file(&path)?
+                    .with_context(|| format!("file not found in delta `{target}`: {path}"))?;
+                let cur_str = String::from_utf8(cur_bytes)
+                    .context("cannot use `--replace` on a non-UTF-8 binary file")?;
+                let count = cur_str.matches(&needle).count();
+                if count == 0 {
+                    bail!("`--replace` target text not found in {path}");
+                }
+                if count > 1 && !all {
+                    bail!("`--replace` matched {count} times in {path}; pass `--all` or include more context");
+                }
+                if all {
+                    cur_str.replace(&needle, &rep).into_bytes()
+                } else {
+                    cur_str.replacen(&needle, &rep, 1).into_bytes()
+                }
+            } else if let Some(src) = file {
                 fs::read(src)?
             } else if stdin {
                 let mut buf = Vec::new();
                 std::io::stdin().read_to_end(&mut buf)?;
                 buf
             } else {
-                bail!("pass --file <path> or --stdin");
+                bail!("pass --replace <old> --with <new>, --file <path>, or --stdin");
             };
             let next = VirtualView::edit_file(
                 &store,
@@ -1157,6 +1255,70 @@ fn main() -> Result<()> {
             println!(
                 "Exported `{target}` -> branch `{branch}` ({}) without touching working tree",
                 &oid[..oid.len().min(12)]
+            );
+        }
+        Cmd::Land {
+            target,
+            message,
+            delete,
+        } => {
+            let store = VepoStore::open(&repo_root)?;
+            let d = store.resolve(&target)?;
+            if d.has_conflicts() {
+                bail!(
+                    "cannot land delta `{target}` with {} unresolved conflict(s)",
+                    d.conflicts.len()
+                );
+            }
+            let head = current_head(&repo_root)?;
+            if d.base.git_oid != head {
+                bail!(
+                    "delta `{target}` is anchored at {}, but HEAD is {}; run `vepo rebase {target} --onto HEAD` first",
+                    &d.base.git_oid[..d.base.git_oid.len().min(12)],
+                    &head[..head.len().min(12)]
+                );
+            }
+            let st_out = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&repo_root)
+                .args(["status", "--porcelain"])
+                .output()?;
+            if !String::from_utf8_lossy(&st_out.stdout).trim().is_empty() {
+                bail!("working tree is dirty; commit or stash local changes before `vepo land`");
+            }
+            let tmp_branch = format!("vepo/land-tmp-{}", std::process::id());
+            let view = VirtualView::for_delta(&repo_root, &d, store.cas());
+            let oid = export_to_branch(
+                &repo_root,
+                &view,
+                &d.base.git_oid,
+                &tmp_branch,
+                &message,
+                true,
+            )?;
+            let merge_out = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&repo_root)
+                .args(["merge", "--ff-only", &tmp_branch])
+                .output()?;
+            let _ = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&repo_root)
+                .args(["branch", "-D", &tmp_branch])
+                .output();
+            if !merge_out.status.success() {
+                bail!(
+                    "fast-forward merge failed: {}",
+                    String::from_utf8_lossy(&merge_out.stderr).trim()
+                );
+            }
+            if delete {
+                let _ = store.delete_ref(&target);
+            }
+            println!(
+                "Landed `{target}` -> HEAD ({}){}",
+                &oid[..oid.len().min(12)],
+                if delete { " [ref deleted]" } else { "" }
             );
         }
         Cmd::Mcp => {
