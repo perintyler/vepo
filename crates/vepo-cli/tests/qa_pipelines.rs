@@ -1651,3 +1651,75 @@ fn review_3ce2b2f_release_blockers_and_wave_b_regressions() {
         "binary merge-driver must not truncate ours"
     );
 }
+
+#[test]
+fn incremental_skeleton_roll_forward_preserves_modes_symlinks_deletes_and_clean_git() {
+    let dir = TempDir::new().unwrap();
+    let p = dir.path();
+
+    assert_eq!(run_cmd(p, "git", &["init", "-q"], None).0, 0);
+    run_cmd(p, "git", &["config", "user.email", "t@t.dev"], None);
+    run_cmd(p, "git", &["config", "user.name", "Test"], None);
+    fs::create_dir_all(p.join("src/nested")).unwrap();
+    fs::write(p.join("src/app.txt"), "v1\n").unwrap();
+    fs::write(p.join("src/nested/old.txt"), "remove me\n").unwrap();
+    fs::write(p.join("run.sh"), "#!/bin/sh\necho v1\n").unwrap();
+    run_cmd(p, "git", &["add", "."], None);
+    run_cmd(p, "git", &["commit", "-q", "-m", "C1"], None);
+
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "d1"], None).0, 0);
+
+    // Warm slot at C1
+    let (rc1, out1, err1) = run_cmd(
+        p,
+        vepo_bin(),
+        &["run", "--no-capture", "d1", "--", "cat", "src/app.txt"],
+        None,
+    );
+    assert_eq!(rc1, 0, "C1 run failed: {err1}");
+    assert_eq!(out1.trim(), "v1");
+
+    // Advance HEAD to C2: edit file, delete nested file, chmod +x run.sh, add symlink
+    fs::write(p.join("src/app.txt"), "v2\n").unwrap();
+    fs::remove_file(p.join("src/nested/old.txt")).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(p.join("run.sh"), fs::Permissions::from_mode(0o755)).unwrap();
+        std::os::unix::fs::symlink("src/app.txt", p.join("app-link")).unwrap();
+    }
+    run_cmd(p, "git", &["add", "-A"], None);
+    run_cmd(p, "git", &["commit", "-q", "-m", "C2"], None);
+
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "d2"], None).0, 0);
+
+    // Run at C2 — should incrementally roll forward the existing warm slot!
+    let check_script = "cat src/app.txt && test ! -e src/nested/old.txt && test -x run.sh && test -L app-link && test -z \"$(git status --porcelain)\"";
+    let (rc2, out2, err2) = run_cmd(
+        p,
+        vepo_bin(),
+        &["run", "--no-capture", "d2", "--", "sh", "-c", check_script],
+        None,
+    );
+    assert_eq!(rc2, 0, "C2 roll-forward failed: out={out2} err={err2}");
+    assert_eq!(out2.trim(), "v2");
+
+    // Verify `--net-isolate` runs cleanly on macOS (Seatbelt loopback-only) and Linux
+    let (rc_net, out_net, err_net) = run_cmd(
+        p,
+        vepo_bin(),
+        &[
+            "run",
+            "--no-capture",
+            "--net-isolate",
+            "d2",
+            "--",
+            "echo",
+            "net-ok",
+        ],
+        None,
+    );
+    assert_eq!(rc_net, 0, "--net-isolate failed: {err_net}");
+    assert_eq!(out_net.trim(), "net-ok");
+}

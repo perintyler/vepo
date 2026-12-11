@@ -859,6 +859,7 @@ pub fn try_run_in_lease(
                 repo_root,
                 &slot_dir,
                 &cfg.readonly_paths,
+                false,
             )?;
             let mut c = Command::new("sandbox-exec");
             c.arg("-p")

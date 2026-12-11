@@ -44,6 +44,54 @@ pub struct SymbolInfo {
     pub end_byte: usize,
 }
 
+/// A typed entry read from a Git commit tree (supports regular files, symlinks, and submodules).
+#[derive(Debug, Clone)]
+pub enum GitTreeEntry {
+    File { bytes: Vec<u8>, executable: bool },
+    Symlink { target: String },
+    Submodule,
+}
+
+/// Read a batch of paths from `base_oid` through ONE in-process `gix` tree handle (zero subprocesses).
+/// Returns `None` if the repo/commit cannot be opened via `gix`.
+pub fn read_entries_from_git_oid(
+    repo_root: &Path,
+    base_oid: &str,
+    paths: &[String],
+) -> Option<Vec<Option<GitTreeEntry>>> {
+    let repo = gix::open(repo_root).ok()?;
+    let oid = gix::ObjectId::from_hex(base_oid.as_bytes()).ok()?;
+    let commit = repo.find_object(oid).ok()?.try_into_commit().ok()?;
+    let tree = commit.tree().ok()?;
+    let mut out = Vec::with_capacity(paths.len());
+    for rel in paths {
+        let entry = match tree.lookup_entry_by_path(rel).ok().flatten() {
+            None => None,
+            Some(e) => {
+                let mode = e.mode();
+                if mode.is_link() {
+                    let blob = e.object().ok()?;
+                    Some(GitTreeEntry::Symlink {
+                        target: String::from_utf8_lossy(&blob.data).to_string(),
+                    })
+                } else if mode.is_blob() {
+                    let blob = e.object().ok()?;
+                    Some(GitTreeEntry::File {
+                        bytes: blob.data.to_vec(),
+                        executable: mode.is_executable(),
+                    })
+                } else if mode.is_commit() {
+                    Some(GitTreeEntry::Submodule)
+                } else {
+                    None
+                }
+            }
+        };
+        out.push(entry);
+    }
+    Some(out)
+}
+
 /// Read a single file's exact bytes and executable bit from a Git commit OID (`base_oid`)
 /// completely in-process via `gix` (zero subprocess spawns!), ignoring any uncommitted working-tree edits.
 /// Returns `Ok(None)` if the path does not exist at `base_oid`.

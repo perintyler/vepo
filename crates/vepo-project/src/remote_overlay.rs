@@ -116,6 +116,7 @@ impl Projector for RemoteOverlayProjector {
             captured_changed_paths: std::sync::Arc::new(std::sync::Mutex::new(None)),
             stream_output: opts.stream_output,
             pty: opts.pty,
+            net_isolate: opts.net_isolate,
         })
     }
 

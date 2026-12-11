@@ -132,6 +132,7 @@ fn try_mcp_run_in_lease(
                 repo_root,
                 Path::new(slot_dir),
                 readonly_paths,
+                false,
             )
             .map_err(|e| e.to_string())?;
             let mut sc = std::process::Command::new("sandbox-exec");

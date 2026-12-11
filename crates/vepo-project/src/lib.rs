@@ -71,6 +71,8 @@ pub struct MountOpts {
     pub keep_artifacts: bool,
     /// When true, allocate/inherit a real interactive PTY so `isatty(1)` is true for TUIs and watch modes.
     pub pty: bool,
+    /// Block outbound network access (allow localhost only) inside macOS Seatbelt / Linux netns.
+    pub net_isolate: bool,
 }
 
 impl Default for MountOpts {
@@ -92,6 +94,7 @@ impl Default for MountOpts {
             setup_cmd: None,
             keep_artifacts: false,
             pty: false,
+            net_isolate: false,
         }
     }
 }
@@ -121,6 +124,7 @@ pub struct MountedCheckout {
     pub stream_output: bool,
     /// Whether `exec()` should run under a real PTY / inherited TTY.
     pub pty: bool,
+    pub net_isolate: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -570,6 +574,7 @@ pub fn build_macos_seatbelt_profile(
     repo_root: &Path,
     slot_dir: &Path,
     readonly_paths: &[String],
+    net_isolate: bool,
 ) -> Result<String, ProjectError> {
     let canon_repo = std::fs::canonicalize(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
     let canon_slot = std::fs::canonicalize(slot_dir).unwrap_or_else(|_| slot_dir.to_path_buf());
@@ -625,6 +630,9 @@ pub fn build_macos_seatbelt_profile(
             "(deny file-write* (subpath \"{}\"))\n",
             escape_sbpl_path(&full_ro)
         ));
+    }
+    if net_isolate {
+        profile.push_str("(deny network*)\n(allow network* (local ip))\n");
     }
     Ok(profile)
 }

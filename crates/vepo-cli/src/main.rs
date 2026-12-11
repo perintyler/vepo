@@ -402,7 +402,7 @@ enum Cmd {
         /// Run Linux overlay mount via `sudo` (when unprivileged userns is disabled)
         #[arg(long)]
         sudo: bool,
-        /// Isolate command in a private network namespace (Linux only)
+        /// Isolate command from outbound network (macOS Seatbelt loopback-only; Linux `unshare -n`)
         #[arg(long)]
         net_isolate: bool,
         /// Subpath(s) to enforce read-only inside the sandbox (e.g. `--readonly tests`)
@@ -2233,6 +2233,7 @@ fn main() -> Result<()> {
                 && !writable_deps
                 && !keep_artifacts
                 && !pty
+                && !net_isolate
             {
                 if let Some(exit_code) = lease::try_run_in_lease(
                     &repo_root,
@@ -2301,6 +2302,7 @@ fn main() -> Result<()> {
                 setup_cmd: cfg.setup_cmd.clone(),
                 keep_artifacts,
                 pty,
+                net_isolate,
             };
             let ref_update = if is_git_rev {
                 None
@@ -2738,6 +2740,7 @@ fn main() -> Result<()> {
                                 &repo_root,
                                 &checkout.mount_path,
                                 &cfg.readonly_paths,
+                                false,
                             )?;
                             let mut c = std::process::Command::new("sandbox-exec");
                             c.arg("-p")
@@ -3397,7 +3400,17 @@ fn main() -> Result<()> {
                 pinned_ids.insert(name.clone(), d.id.clone());
             }
 
-            let projector = MacWarmSkeletonProjector::new(&repo_root, &pinned_head);
+            let (projector, _) = select_projector(
+                &repo_root,
+                &pinned_head,
+                "auto",
+                &cfg,
+                None,
+                None,
+                None,
+                false,
+                false,
+            )?;
             let verify_opts = MountOpts {
                 services: cfg.services.clone(),
                 sync_files: cfg.sync_files.clone(),
@@ -3412,7 +3425,7 @@ fn main() -> Result<()> {
                     return Ok(true);
                 };
                 let outcome = run_in_virtual_checkout(
-                    &projector,
+                    projector.as_ref(),
                     &store,
                     &repo_root,
                     cand,

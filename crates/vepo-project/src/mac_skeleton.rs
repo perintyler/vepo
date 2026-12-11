@@ -60,6 +60,7 @@ fn try_flock_exclusive(_file: &File) -> bool {
 pub struct MacWarmSkeletonProjector {
     repo_root: PathBuf,
     base_oid: String,
+    repo_hash: String,
     pool_root: PathBuf,
 }
 
@@ -67,9 +68,9 @@ impl MacWarmSkeletonProjector {
     pub fn new(repo_root: impl AsRef<Path>, base_oid: &str) -> Self {
         let repo_root = fs::canonicalize(repo_root.as_ref())
             .unwrap_or_else(|_| repo_root.as_ref().to_path_buf());
-        let short_oid = &base_oid[..base_oid.len().min(12)];
-        // Store materialized skeletons OUT-OF-TREE so host test runners (`vitest`, `tsc`, `rg`)
-        // never double-discover source/test files inside `<repo>/.vepo/skeletons/`.
+        // Store materialized skeletons OUT-OF-TREE in a single repo-wide pool
+        // (`~/.cache/vepo/skeletons/<repo_hash>/slot-N`) so advancing HEAD rolls slots forward
+        // incrementally instead of rebuilding all files per commit!
         let mut h: u64 = 0xcbf29ce484222325;
         for b in repo_root.to_string_lossy().as_bytes() {
             h ^= *b as u64;
@@ -87,10 +88,11 @@ impl MacWarmSkeletonProjector {
                 })
             })
             .unwrap_or_else(|| std::env::temp_dir().join("vepo-skeletons"));
-        let pool_root = cache_base.join(repo_hash).join(short_oid);
+        let pool_root = cache_base.join(&repo_hash);
         Self {
             repo_root,
             base_oid: base_oid.to_string(),
+            repo_hash,
             pool_root,
         }
     }
@@ -201,12 +203,7 @@ impl MacWarmSkeletonProjector {
     }
 
     fn dep_cache_dir(&self, dep_key: &str) -> PathBuf {
-        let repo_hash = self
-            .pool_root
-            .parent()
-            .and_then(|p| p.file_name())
-            .map(|s| s.to_string_lossy().to_string())
-            .unwrap_or_else(|| "repo".to_string());
+        let repo_hash = &self.repo_hash;
         let base = std::env::var_os("VEPO_DEP_CACHE_DIR")
             .map(PathBuf::from)
             .or_else(|| {
@@ -272,13 +269,13 @@ impl MacWarmSkeletonProjector {
         }
 
         // Diverged deps path (lockfile/manifest changed relative to host, or host has no node_modules).
-        if prev_key.as_deref() == Some(delta_key.as_str()) && slot_nm.is_dir() {
+        if !missing_ws_nm && prev_key.as_deref() == Some(delta_key.as_str()) && slot_nm.is_dir() {
             return Ok(());
         }
 
         let cache_dir = self.dep_cache_dir(&delta_key);
         let cache_nm = cache_dir.join("node_modules");
-        if cache_nm.is_dir() {
+        if !missing_ws_nm && cache_nm.is_dir() {
             if slot_nm.exists() || slot_nm.symlink_metadata().is_ok() {
                 let _ = fs::remove_dir_all(&slot_nm);
                 let _ = fs::remove_file(&slot_nm);
@@ -360,27 +357,18 @@ impl MacWarmSkeletonProjector {
     // 1) Enforces an LRU cap of 3 base_oid pools per repo (never deleting active or busy pools).
     // 2) Sweeps orphaned sibling repo caches whose `.vepo-repo-root` no longer exists on disk.
     fn auto_prune_stale_pools(&self) {
-        let Some(repo_skel_dir) = self.pool_root.parent() else {
-            return;
-        };
-        // 1. LRU cap per repo (keep active pool + up to 2 other most-recently-modified pools)
+        let repo_skel_dir = &self.pool_root;
+        // 1. Remove legacy per-commit `<base12>` subdirs inside `<repo_hash>/`
+        // (repo-wide slots now live directly at `slot-0`, `slot-1`, ...).
         if let Ok(entries) = fs::read_dir(repo_skel_dir) {
-            let mut others: Vec<(std::time::SystemTime, PathBuf)> = Vec::new();
             for entry in entries.flatten() {
                 let p = entry.path();
-                if !p.is_dir() || p == self.pool_root {
+                if !p.is_dir() {
                     continue;
                 }
-                let mtime = entry
-                    .metadata()
-                    .and_then(|m| m.modified())
-                    .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
-                others.push((mtime, p));
-            }
-            others.sort_by_key(|o| std::cmp::Reverse(o.0));
-            for (_, stale) in others.into_iter().skip(2) {
-                if !crate::is_skeleton_pool_busy(&stale) {
-                    let _ = fs::remove_dir_all(&stale);
+                let name = entry.file_name().to_string_lossy().to_string();
+                if !name.starts_with("slot-") && !crate::is_skeleton_pool_busy(&p) {
+                    let _ = fs::remove_dir_all(&p);
                 }
             }
         }
@@ -389,22 +377,23 @@ impl MacWarmSkeletonProjector {
             if let Ok(entries) = fs::read_dir(cache_base) {
                 for entry in entries.flatten() {
                     let p = entry.path();
-                    if !p.is_dir() || p == repo_skel_dir {
+                    if !p.is_dir() || p == *repo_skel_dir {
                         continue;
                     }
                     let marker = p.join(".vepo-repo-root");
                     if let Ok(raw) = fs::read_to_string(&marker) {
                         let src = Path::new(raw.trim());
                         if !src.exists() {
-                            let any_busy = fs::read_dir(&p)
-                                .ok()
-                                .map(|rd| {
-                                    rd.flatten().any(|sub| {
-                                        sub.path().is_dir()
-                                            && crate::is_skeleton_pool_busy(&sub.path())
+                            let any_busy = crate::is_skeleton_pool_busy(&p)
+                                || fs::read_dir(&p)
+                                    .ok()
+                                    .map(|rd| {
+                                        rd.flatten().any(|sub| {
+                                            sub.path().is_dir()
+                                                && crate::is_skeleton_pool_busy(&sub.path())
+                                        })
                                     })
-                                })
-                                .unwrap_or(false);
+                                    .unwrap_or(false);
                             if !any_busy {
                                 let _ = fs::remove_dir_all(&p);
                             }
@@ -502,17 +491,39 @@ impl MacWarmSkeletonProjector {
 
     fn acquire_slot(&self) -> Result<(usize, PathBuf, Arc<File>), ProjectError> {
         fs::create_dir_all(&self.pool_root)?;
-        if let Some(repo_skel_dir) = self.pool_root.parent() {
-            let root_marker = repo_skel_dir.join(".vepo-repo-root");
-            if !root_marker.exists() {
-                let _ = fs::write(&root_marker, self.repo_root.to_string_lossy().as_bytes());
+        let root_marker = self.pool_root.join(".vepo-repo-root");
+        if !root_marker.exists() {
+            let _ = fs::write(&root_marker, self.repo_root.to_string_lossy().as_bytes());
+        }
+        // Pass 1 (base affinity): prefer an unlocked warm slot already at `self.base_oid`
+        // for an exact 0ms warm hit when alternating between `--base A` and `--base B`.
+        for idx in 0..64 {
+            let slot_dir = self.pool_root.join(format!("slot-{idx}"));
+            let marker = slot_dir.join(".vepo-skeleton-ready");
+            let dirty = slot_dir.join(".vepo-slot-dirty");
+            if dirty.exists() {
+                continue;
+            }
+            let matches_base = fs::read_to_string(&marker)
+                .map(|s| s.trim() == self.base_oid)
+                .unwrap_or(false);
+            if !matches_base {
+                continue;
+            }
+            let lock_path = self.pool_root.join(format!("slot-{idx}.lock"));
+            let file = OpenOptions::new()
+                .create(true)
+                .read(true)
+                .write(true)
+                .truncate(false)
+                .open(&lock_path)?;
+            if try_flock_exclusive(&file) {
+                return Ok((idx, slot_dir, Arc::new(file)));
             }
         }
-        let lock_dir = self.pool_root.parent().unwrap_or(&self.pool_root);
+        // Pass 2: take the first unlocked slot (to roll forward incrementally or cold-build).
         for idx in 0..64 {
-            // Repo-wide lock (across all base_oid pools) so concurrent slots on different base commits
-            // never collide on slot_index, VEPO_PORT_OFFSET, or COMPOSE_PROJECT_NAME [21-N8].
-            let lock_path = lock_dir.join(format!("slot-{idx}.lock"));
+            let lock_path = self.pool_root.join(format!("slot-{idx}.lock"));
             let file = OpenOptions::new()
                 .create(true)
                 .read(true)
@@ -529,13 +540,220 @@ impl MacWarmSkeletonProjector {
         ))
     }
 
-    /// Ensure `slot_dir` is a clean Warm Skeleton (rebuilds if missing or if `.vepo-slot-dirty` was left by a crash).
-    fn ensure_slot_warm(&self, slot_dir: &Path) -> Result<u128, ProjectError> {
+    /// Incrementally roll a clean warm slot from `prev_base` to `self.base_oid` via `git diff -z`
+    /// and a single in-process `gix` tree lookup. Returns `Ok(false)` to fall back to a full rebuild.
+    fn roll_forward_slot(&self, slot_dir: &Path, prev_base: &str) -> Result<bool, ProjectError> {
+        let diff_out = Command::new("git")
+            .arg("-C")
+            .arg(&self.repo_root)
+            .args([
+                "diff",
+                "-z",
+                "--name-only",
+                "--no-renames",
+                prev_base,
+                &self.base_oid,
+            ])
+            .output()?;
+        if !diff_out.status.success() {
+            return Ok(false);
+        }
+        let mut changed: Vec<String> = Vec::new();
+        for raw in diff_out.stdout.split(|&b| b == 0) {
+            if raw.is_empty() {
+                continue;
+            }
+            let rel = String::from_utf8_lossy(raw);
+            let Ok(clean) = validate_rel_path(rel.as_ref()) else {
+                return Ok(false);
+            };
+            changed.push(clean);
+        }
+        // Fall back to full cold rebuild if the diff is massive (> 5,000 files).
+        if changed.len() > 5000 {
+            return Ok(false);
+        }
+
+        let Some(entries) =
+            vepo_direct::read_entries_from_git_oid(&self.repo_root, &self.base_oid, &changed)
+        else {
+            return Ok(false);
+        };
+        if entries
+            .iter()
+            .any(|e| matches!(e, Some(vepo_direct::GitTreeEntry::Submodule)))
+        {
+            return Ok(false);
+        }
+
+        // Crash guard: mark slot dirty before mutating any file on disk.
+        let dirty = slot_dir.join(".vepo-slot-dirty");
+        fs::write(&dirty, b"rolling-forward")?;
+
+        // Pass A: Deletions first (handles file <-> directory swaps cleanly) + prune empty parent dirs.
+        for (rel, entry) in changed.iter().zip(entries.iter()) {
+            if entry.is_none() {
+                let dst = slot_dir.join(rel);
+                if let Ok(meta) = fs::symlink_metadata(&dst) {
+                    if meta.file_type().is_dir() {
+                        let _ = fs::remove_dir_all(&dst);
+                    } else {
+                        let _ = fs::remove_file(&dst);
+                    }
+                }
+                let mut cur_parent = dst.parent();
+                while let Some(p) = cur_parent {
+                    if p == slot_dir || !p.starts_with(slot_dir) {
+                        break;
+                    }
+                    if fs::remove_dir(p).is_err() {
+                        break;
+                    }
+                    cur_parent = p.parent();
+                }
+            }
+        }
+
+        // Pass B: Additions & modifications (files, modes, and symlinks).
+        for (rel, entry) in changed.iter().zip(entries.iter()) {
+            let Some(e) = entry else {
+                continue;
+            };
+            let dst = slot_dir.join(rel);
+            if let Ok(meta) = fs::symlink_metadata(&dst) {
+                if meta.file_type().is_dir() {
+                    let _ = fs::remove_dir_all(&dst);
+                } else {
+                    let _ = fs::remove_file(&dst);
+                }
+            }
+            if let Some(parent) = dst.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            match e {
+                vepo_direct::GitTreeEntry::File { bytes, executable } => {
+                    fs::write(&dst, bytes)?;
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::PermissionsExt;
+                        let mode = if *executable { 0o755 } else { 0o644 };
+                        let _ = fs::set_permissions(&dst, fs::Permissions::from_mode(mode));
+                    }
+                }
+                vepo_direct::GitTreeEntry::Symlink { target } => {
+                    #[cfg(unix)]
+                    std::os::unix::fs::symlink(target, &dst)?;
+                    #[cfg(not(unix))]
+                    fs::write(&dst, target.as_bytes())?;
+                }
+                vepo_direct::GitTreeEntry::Submodule => unreachable!(),
+            }
+        }
+
+        // Reconcile `.vepo-slot-applied`: remove any path updated by roll-forward.
+        let applied_file = slot_dir.join(".vepo-slot-applied");
+        if applied_file.is_file() {
+            let changed_set: std::collections::HashSet<&str> =
+                changed.iter().map(String::as_str).collect();
+            if let Ok(raw) = fs::read_to_string(&applied_file) {
+                let kept: Vec<&str> = raw
+                    .lines()
+                    .map(str::trim)
+                    .filter(|l| !l.is_empty() && !changed_set.contains(*l))
+                    .collect();
+                if kept.is_empty() {
+                    let _ = fs::remove_file(&applied_file);
+                } else {
+                    let _ = fs::write(&applied_file, kept.join("\n"));
+                }
+            }
+        }
+
+        // Keep slot `.git/HEAD` & `.git/index` in sync with `self.base_oid`.
+        let slot_git = slot_dir.join(".git");
+        if slot_git.is_dir() {
+            let _ = fs::write(slot_git.join("HEAD"), format!("{}\n", self.base_oid));
+            if !changed.is_empty() && slot_git.join("index").is_file() {
+                let _ = Command::new("git")
+                    .arg("-C")
+                    .arg(slot_dir)
+                    .args(["reset", "--quiet", &self.base_oid, "--"])
+                    .args(&changed)
+                    .output();
+            }
+        }
+
+        // Invalidate `*.tsbuildinfo` and JS dependency keys when manifests/TS sources changed.
+        let ts_changed = changed.iter().any(|p| {
+            p.ends_with(".ts")
+                || p.ends_with(".tsx")
+                || p.ends_with(".mts")
+                || p.ends_with(".cts")
+                || p.ends_with("package.json")
+                || p.contains("tsconfig")
+        });
+        if ts_changed {
+            for e in WalkDir::new(slot_dir).max_depth(4).into_iter().flatten() {
+                if e.file_type().is_file()
+                    && e.file_name().to_string_lossy().ends_with(".tsbuildinfo")
+                {
+                    let _ = fs::remove_file(e.path());
+                }
+            }
+        }
+        let root_dep_changed = changed.iter().any(|p| {
+            matches!(
+                p.as_str(),
+                "pnpm-lock.yaml"
+                    | "package-lock.json"
+                    | "yarn.lock"
+                    | "package.json"
+                    | "pnpm-workspace.yaml"
+            )
+        });
+        if root_dep_changed {
+            let _ = fs::remove_file(slot_dir.join(".vepo-slot-dep-key"));
+        }
+        for p in &changed {
+            if let Some(pkg_dir) = p.strip_suffix("/package.json") {
+                let _ = fs::remove_file(slot_dir.join(".vepo-slot-dep-key"));
+                let ws_nm = slot_dir.join(pkg_dir).join("node_modules");
+                if ws_nm.exists() || ws_nm.symlink_metadata().is_ok() {
+                    let _ = fs::remove_dir_all(&ws_nm);
+                }
+            }
+        }
+
+        fs::write(
+            slot_dir.join(".vepo-skeleton-ready"),
+            self.base_oid.as_bytes(),
+        )?;
+        let _ = fs::remove_file(&dirty);
+        Ok(true)
+    }
+
+    /// Ensure `slot_dir` is a clean Warm Skeleton at `self.base_oid`.
+    /// Returns `(is_cold_rebuild, elapsed_ms)`:
+    /// - Warm hit (exact base match): `(false, 0)`
+    /// - Incremental roll-forward: `(false, ~5-15ms)`
+    /// - Full cold rebuild: `(true, cold_ms)`
+    fn ensure_slot_warm(&self, slot_dir: &Path) -> Result<(bool, u128), ProjectError> {
         ensure_vepo_slot_git_excludes(&self.repo_root);
         let marker = slot_dir.join(".vepo-skeleton-ready");
         let dirty = slot_dir.join(".vepo-slot-dirty");
-        if marker.exists() && !dirty.exists() {
-            return Ok(0);
+        if !dirty.exists() {
+            if let Ok(prev_raw) = fs::read_to_string(&marker) {
+                let prev = prev_raw.trim();
+                if prev == self.base_oid {
+                    return Ok((false, 0));
+                }
+                if is_full_git_oid(prev) && is_full_git_oid(&self.base_oid) {
+                    let t_rf = Instant::now();
+                    if self.roll_forward_slot(slot_dir, prev)? {
+                        return Ok((false, t_rf.elapsed().as_millis()));
+                    }
+                }
+            }
         }
 
         let t0 = Instant::now();
@@ -716,8 +934,8 @@ impl MacWarmSkeletonProjector {
             self.hydrate_non_head_base(slot_dir)?;
         }
 
-        fs::write(&marker, b"ready")?;
-        Ok(t0.elapsed().as_millis())
+        fs::write(&marker, self.base_oid.as_bytes())?;
+        Ok((true, t0.elapsed().as_millis()))
     }
 
     fn hydrate_non_head_base(&self, slot_dir: &Path) -> Result<(), ProjectError> {
@@ -889,12 +1107,12 @@ impl Projector for MacWarmSkeletonProjector {
         opts: &MountOpts,
     ) -> Result<MountedCheckout, ProjectError> {
         let (slot_index, slot_dir, slot_lock) = self.acquire_slot()?;
-        let cold_ms = self.ensure_slot_warm(&slot_dir)?;
+        let (is_cold_rebuild, cold_ms) = self.ensure_slot_warm(&slot_dir)?;
         let t0 = Instant::now();
 
         // If the host built workspace `dist/` directories (e.g. `sdk/dist`, `engine/*/dist`)
-        // AFTER this skeleton was warmed, APFS-clone any missing `dist/` dir into the slot.
-        if cold_ms == 0 {
+        // AFTER this skeleton was warmed (or rolled forward), APFS-clone any missing `dist/` dir into the slot.
+        if !is_cold_rebuild {
             let mut it = WalkDir::new(&self.repo_root).max_depth(3).into_iter();
             while let Some(Ok(entry)) = it.next() {
                 let p = entry.path();
@@ -1165,6 +1383,7 @@ impl Projector for MacWarmSkeletonProjector {
             captured_changed_paths: std::sync::Arc::new(std::sync::Mutex::new(None)),
             stream_output: opts.stream_output,
             pty: opts.pty,
+            net_isolate: opts.net_isolate,
         })
     }
 
@@ -1184,6 +1403,7 @@ impl Projector for MacWarmSkeletonProjector {
                 &self.repo_root,
                 &checkout.mount_path,
                 readonly_paths,
+                checkout.net_isolate,
             )?;
             let mut cmd = Command::new("sandbox-exec");
             cmd.arg("-p")
@@ -1445,6 +1665,10 @@ impl Projector for MacWarmSkeletonProjector {
         drop(checkout.slot_lock);
         Ok(())
     }
+}
+
+fn is_full_git_oid(s: &str) -> bool {
+    s.len() == 40 && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 /// Add vepo slot marker files to `.git/info/exclude` so `git status` inside a slot stays spotless [#7].
