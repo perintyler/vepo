@@ -156,20 +156,153 @@ fn extract_decl_name(lang: LangKind, node: Node<'_>, src: &[u8]) -> Option<Strin
 
     match lang {
         LangKind::TypeScript | LangKind::Tsx | LangKind::JavaScript => {
-            let target = if node.kind() == "export_statement" {
-                node.child_by_field_name("declaration")?
-            } else {
-                node
-            };
-            match target.kind() {
+            if node.kind() == "export_statement" {
+                let raw = std::str::from_utf8(&src[node.start_byte()..node.end_byte()]).ok()?;
+                if let Some(target) = node.child_by_field_name("declaration") {
+                    let named = match target.kind() {
+                        "function_declaration"
+                        | "class_declaration"
+                        | "abstract_class_declaration"
+                        | "interface_declaration"
+                        | "type_alias_declaration"
+                        | "enum_declaration"
+                        | "internal_module"
+                        | "module" => target.child_by_field_name("name").and_then(slice),
+                        "lexical_declaration" | "variable_declaration" => {
+                            let mut found = None;
+                            let mut cursor = target.walk();
+                            for child in target.children(&mut cursor) {
+                                if child.kind() == "variable_declarator" {
+                                    if let Some(name) = child.child_by_field_name("name") {
+                                        found = slice(name);
+                                        break;
+                                    }
+                                }
+                            }
+                            found
+                        }
+                        _ => None,
+                    };
+                    if named.is_some() {
+                        return named;
+                    }
+                    // Anonymous `export default function() {}` or `export default class {}`
+                    if raw.starts_with("export default") {
+                        return Some("export:default".to_string());
+                    }
+                    return None;
+                }
+                // `export default <expr>;`
+                if raw.starts_with("export default") {
+                    return Some("export:default".to_string());
+                }
+                // `export * from '...'`, `export * as ns from '...'`, `export { ... } from '...'`
+                if let Some(source) = node.child_by_field_name("source") {
+                    let src_mod = slice(source)?
+                        .trim_matches(|c| c == '"' || c == '\'')
+                        .to_string();
+                    let trimmed = raw.trim_start();
+                    let is_star = {
+                        let mut c = node.walk();
+                        let res = node
+                            .children(&mut c)
+                            .any(|ch| ch.kind() == "*" || ch.kind() == "namespace_export");
+                        res
+                    };
+                    if is_star {
+                        let mut c = node.walk();
+                        if let Some(ns) = node
+                            .children(&mut c)
+                            .find(|ch| ch.kind() == "namespace_export")
+                        {
+                            if let Some(ns_txt) = slice(ns) {
+                                return Some(format!("export:{ns_txt}:{src_mod}"));
+                            }
+                        }
+                        return Some(format!("export:*:{src_mod}"));
+                    }
+                    if trimmed.starts_with("export type ") || trimmed.starts_with("export type{") {
+                        return Some(format!("export:type-reexport:{src_mod}"));
+                    }
+                    return Some(format!("export:reexport:{src_mod}"));
+                }
+                // Local `export { a, b };` or `export type { A };`
+                let mut c = node.walk();
+                if node.children(&mut c).any(|ch| ch.kind() == "export_clause") {
+                    let trimmed = raw.trim_start();
+                    if trimmed.starts_with("export type ") || trimmed.starts_with("export type{") {
+                        return Some("export:type-clause".to_string());
+                    }
+                    return Some("export:clause".to_string());
+                }
+                return None;
+            }
+
+            if node.kind() == "ambient_declaration" {
+                let mut cursor = node.walk();
+                for child in node.named_children(&mut cursor) {
+                    if let Some(name) = extract_decl_name(lang, child, src) {
+                        return Some(format!("declare:{name}"));
+                    }
+                    if matches!(
+                        child.kind(),
+                        "module" | "internal_module" | "function_signature"
+                    ) {
+                        if let Some(n) = child.child_by_field_name("name").and_then(slice) {
+                            return Some(format!("declare:{n}"));
+                        }
+                    }
+                }
+                return None;
+            }
+
+            if node.kind() == "expression_statement" {
+                let mut cursor = node.walk();
+                if let Some(call) = node
+                    .named_children(&mut cursor)
+                    .find(|ch| ch.kind() == "call_expression")
+                {
+                    let func = call.child_by_field_name("function")?;
+                    let callee = slice(func)?;
+                    let base_callee = callee.split('.').next().unwrap_or("");
+                    if matches!(
+                        callee.as_str(),
+                        "beforeAll" | "afterAll" | "beforeEach" | "afterEach"
+                    ) {
+                        return Some(format!("test:{callee}"));
+                    }
+                    if matches!(base_callee, "describe" | "it" | "test") {
+                        let args = call.child_by_field_name("arguments")?;
+                        let mut ac = args.walk();
+                        let first_arg = args.named_children(&mut ac).next()?;
+                        let raw_arg = slice(first_arg)?;
+                        let title = match first_arg.kind() {
+                            "string" => raw_arg.trim_matches(|c| c == '\'' || c == '"').to_string(),
+                            "template_string" if !raw_arg.contains("${") => {
+                                raw_arg.trim_matches('`').to_string()
+                            }
+                            _ => return None,
+                        };
+                        if !title.is_empty() && !title.contains('\n') {
+                            return Some(format!("test:{callee}:{title}"));
+                        }
+                    }
+                }
+                return None;
+            }
+
+            match node.kind() {
                 "function_declaration"
                 | "class_declaration"
+                | "abstract_class_declaration"
                 | "interface_declaration"
                 | "type_alias_declaration"
-                | "enum_declaration" => target.child_by_field_name("name").and_then(slice),
+                | "enum_declaration"
+                | "internal_module"
+                | "module" => node.child_by_field_name("name").and_then(slice),
                 "lexical_declaration" | "variable_declaration" => {
-                    let mut cursor = target.walk();
-                    for child in target.children(&mut cursor) {
+                    let mut cursor = node.walk();
+                    for child in node.children(&mut cursor) {
                         if child.kind() == "variable_declarator" {
                             if let Some(name) = child.child_by_field_name("name") {
                                 return slice(name);
@@ -476,6 +609,19 @@ pub fn extract_file(lang: LangKind, src: &[u8]) -> Option<ExtractedFile> {
         }
     };
 
+    // Pre-scan top-level declaration names so duplicate names (e.g. TS overloads or
+    // repeated `beforeEach`/`describe` titles) are safely routed to `others` instead of
+    // aborting Tier-1 extraction for the whole file.
+    let mut name_counts: BTreeMap<String, usize> = BTreeMap::new();
+    {
+        let mut scan_cursor = root.walk();
+        for child in root.children(&mut scan_cursor) {
+            if let Some(sym) = extract_decl_name(lang, child, src) {
+                *name_counts.entry(sym).or_insert(0) += 1;
+            }
+        }
+    }
+
     let mut cursor = root.walk();
     for child in root.children(&mut cursor) {
         let kind = child.kind();
@@ -525,53 +671,51 @@ pub fn extract_file(lang: LangKind, src: &[u8]) -> Option<ExtractedFile> {
         }
 
         if let Some(symbol) = extract_decl_name(lang, child, src) {
-            let eff_s = pending_attrs.first().map(|&(a_s, _)| a_s).unwrap_or(s);
-            pending_attrs.clear();
-            // Bind pending comments if contiguous (<= 1 newline before declaration / attributes)
-            let doc = if let Some(&(first_s, _)) = pending_comments.first() {
-                let last_e = pending_comments.last().unwrap().1;
-                let between = &src[last_e..eff_s];
-                let newlines = between.iter().filter(|&&b| b == b'\n').count();
-                if newlines <= 1 {
-                    pending_comments.clear();
-                    let text = std::str::from_utf8(&src[first_s..last_e]).ok()?.to_string();
-                    Some(Span {
-                        start: first_s,
-                        end: last_e,
-                        text,
-                    })
+            if name_counts.get(&symbol).copied().unwrap_or(0) == 1 {
+                let eff_s = pending_attrs.first().map(|&(a_s, _)| a_s).unwrap_or(s);
+                pending_attrs.clear();
+                // Bind pending comments if contiguous (<= 1 newline before declaration / attributes)
+                let doc = if let Some(&(first_s, _)) = pending_comments.first() {
+                    let last_e = pending_comments.last().unwrap().1;
+                    let between = &src[last_e..eff_s];
+                    let newlines = between.iter().filter(|&&b| b == b'\n').count();
+                    if newlines <= 1 {
+                        pending_comments.clear();
+                        let text = std::str::from_utf8(&src[first_s..last_e]).ok()?.to_string();
+                        Some(Span {
+                            start: first_s,
+                            end: last_e,
+                            text,
+                        })
+                    } else {
+                        flush_comments(&mut pending_comments, &mut others);
+                        None
+                    }
                 } else {
-                    flush_comments(&mut pending_comments, &mut others);
                     None
-                }
-            } else {
-                None
-            };
+                };
 
-            let text = std::str::from_utf8(&src[eff_s..e]).ok()?.to_string();
-            // Handle duplicate symbol names (e.g. TS overload signatures) safely by skipping Tier-1 collapse if duplicate
-            if decls.contains_key(&symbol) {
-                return None;
-            }
-            let (container_header, container_insert_byte, members, members_complete) =
-                extract_container_members(lang, child, src);
-            decls.insert(
-                symbol.clone(),
-                ExtractedDecl {
-                    symbol,
-                    doc,
-                    body: Span {
-                        start: eff_s,
-                        end: e,
-                        text,
+                let text = std::str::from_utf8(&src[eff_s..e]).ok()?.to_string();
+                let (container_header, container_insert_byte, members, members_complete) =
+                    extract_container_members(lang, child, src);
+                decls.insert(
+                    symbol.clone(),
+                    ExtractedDecl {
+                        symbol,
+                        doc,
+                        body: Span {
+                            start: eff_s,
+                            end: e,
+                            text,
+                        },
+                        container_header,
+                        container_insert_byte,
+                        members,
+                        members_complete,
                     },
-                    container_header,
-                    container_insert_byte,
-                    members,
-                    members_complete,
-                },
-            );
-            continue;
+                );
+                continue;
+            }
         }
 
         flush_comments(&mut pending_comments, &mut others);
@@ -593,31 +737,79 @@ pub fn extract_file(lang: LangKind, src: &[u8]) -> Option<ExtractedFile> {
     })
 }
 
+#[derive(Debug, Clone)]
+struct JsNamedImportInfo {
+    is_type_only: bool,
+    quote: char,
+    specs: Vec<(String, String)>,
+    semi: &'static str,
+    multiline: bool,
+    indent: String,
+    trailing_comma: bool,
+    space_in_braces: bool,
+}
+
 fn render_js_named_import(
     module: &str,
-    quote: char,
-    semi: &str,
+    info: &JsNamedImportInfo,
     specs: &[(String, String)],
+    is_existing: bool,
 ) -> String {
     let all_type = !specs.is_empty() && specs.iter().all(|(_, t)| t.starts_with("type "));
-    if all_type {
-        let joined = specs
-            .iter()
-            .map(|(_, t)| t.strip_prefix("type ").unwrap_or(t).trim())
-            .collect::<Vec<_>>()
-            .join(", ");
-        format!("import type {{ {joined} }} from {quote}{module}{quote}{semi}")
+    let use_import_type = if is_existing {
+        info.is_type_only && all_type
     } else {
-        let joined = specs
-            .iter()
-            .map(|(_, t)| t.as_str())
-            .collect::<Vec<_>>()
-            .join(", ");
-        format!("import {{ {joined} }} from {quote}{module}{quote}{semi}")
+        all_type
+    };
+    let type_kw = if use_import_type { "type " } else { "" };
+    let rendered_specs: Vec<&str> = specs
+        .iter()
+        .map(|(_, t)| {
+            if use_import_type {
+                t.strip_prefix("type ").unwrap_or(t).trim()
+            } else {
+                t.as_str()
+            }
+        })
+        .collect();
+
+    if info.multiline {
+        let mut out = format!("import {type_kw}{{\n");
+        for (idx, sp) in rendered_specs.iter().enumerate() {
+            out.push_str(&info.indent);
+            out.push_str(sp);
+            if idx + 1 < rendered_specs.len() || info.trailing_comma {
+                out.push(',');
+            }
+            out.push('\n');
+        }
+        out.push_str(&format!(
+            "}} from {quote}{module}{quote}{semi}",
+            quote = info.quote,
+            semi = info.semi
+        ));
+        out
+    } else {
+        let joined = rendered_specs.join(", ");
+        let trail = if info.trailing_comma && !rendered_specs.is_empty() {
+            ","
+        } else {
+            ""
+        };
+        let (lp, rp) = if info.space_in_braces {
+            (" ", " ")
+        } else {
+            ("", "")
+        };
+        format!(
+            "import {type_kw}{{{lp}{joined}{trail}{rp}}} from {quote}{module}{quote}{semi}",
+            quote = info.quote,
+            semi = info.semi
+        )
     }
 }
 
-fn parse_js_named_import(text: &str) -> Option<ParsedJsNamedImport> {
+fn parse_js_named_import(text: &str) -> Option<JsNamedImportInfo> {
     let trimmed = text.trim();
     let rest = trimmed.strip_prefix("import ")?.trim_start();
     let (is_type_only, after_type) = if let Some(r) = rest.strip_prefix("type ") {
@@ -630,6 +822,10 @@ fn parse_js_named_import(text: &str) -> Option<ParsedJsNamedImport> {
     }
     let close_brace = after_type.find('}')?;
     let inner = &after_type[1..close_brace];
+    // Preserve inline comments inside import braces by falling back to whole-statement import
+    if inner.contains("//") || inner.contains("/*") {
+        return None;
+    }
     let after_brace = after_type[(close_brace + 1)..].trim_start();
     let after_from = after_brace.strip_prefix("from")?.trim_start();
     let quote = after_from.chars().next()?;
@@ -637,6 +833,27 @@ fn parse_js_named_import(text: &str) -> Option<ParsedJsNamedImport> {
         return None;
     }
     let semi = if trimmed.ends_with(';') { ";" } else { "" };
+    let multiline = inner.contains('\n');
+    let indent = if multiline {
+        inner
+            .lines()
+            .skip(1)
+            .find(|l| !l.trim().is_empty())
+            .map(|l| {
+                let ws_len = l.len() - l.trim_start().len();
+                l[..ws_len].to_string()
+            })
+            .unwrap_or_else(|| "  ".to_string())
+    } else {
+        String::new()
+    };
+    let trailing_comma = inner.trim_end().ends_with(',');
+    let space_in_braces = if multiline {
+        true
+    } else {
+        inner.starts_with(' ') || inner.ends_with(' ')
+    };
+
     let mut specs = Vec::new();
     for part in inner.split(',') {
         let item = part.trim();
@@ -663,24 +880,63 @@ fn parse_js_named_import(text: &str) -> Option<ParsedJsNamedImport> {
         };
         specs.push((local, norm_text));
     }
-    Some((is_type_only, quote, specs, semi))
+    Some(JsNamedImportInfo {
+        is_type_only,
+        quote,
+        specs,
+        semi,
+        multiline,
+        indent,
+        trailing_comma,
+        space_in_braces,
+    })
 }
 
-// Parse a pure named JS/TS import (`import [type] { a, b as c, type T } from './mod';`)
-// into `(is_type_only, quote, Vec<(local_name, specifier_text)>, semi)`.
-type ParsedJsNamedImport = (bool, char, Vec<(String, String)>, &'static str);
+/// Extract the `<module>` segment from a canonical import key `import:<module>:<hash>`.
+fn module_from_import_key(key: &str) -> Option<&str> {
+    let rest = key.strip_prefix("import:")?;
+    let (module, _) = rest.rsplit_once(':')?;
+    if module.is_empty() {
+        None
+    } else {
+        Some(module)
+    }
+}
 
 /// Lift differences between `base` and `edited` source files into Tier-1 commutative structural ops.
 /// Returns `None` if syntax errors exist or unattached top-level statements changed (caller falls back to Tier 2/3).
 pub fn lift_source(lang: LangKind, path: &str, base: &[u8], edited: &[u8]) -> Option<Vec<DeltaOp>> {
+    lift_source_inner(lang, path, base, edited, false)
+}
+
+/// Lift Tier-1 structural ops for changed imports and declarations even when unattached `others`
+/// (e.g. file-header comments) also changed, enabling hybrid Tier-1 + Tier-2 projection.
+pub fn lift_source_partial(
+    lang: LangKind,
+    path: &str,
+    base: &[u8],
+    edited: &[u8],
+) -> Option<Vec<DeltaOp>> {
+    lift_source_inner(lang, path, base, edited, true)
+}
+
+fn lift_source_inner(
+    lang: LangKind,
+    path: &str,
+    base: &[u8],
+    edited: &[u8],
+    allow_others_change: bool,
+) -> Option<Vec<DeltaOp>> {
     let b = extract_file(lang, base)?;
     let e = extract_file(lang, edited)?;
 
-    // If unattached top-level statements changed, don't silently drop them—fall back cleanly!
-    let b_oth: Vec<&str> = b.others.iter().map(|s| s.text.as_str()).collect();
-    let e_oth: Vec<&str> = e.others.iter().map(|s| s.text.as_str()).collect();
-    if b_oth != e_oth {
-        return None;
+    // If unattached top-level statements changed, bail out for pure Tier-1 (hybrid mode handles them via Tier-2).
+    if !allow_others_change {
+        let b_oth: Vec<&str> = b.others.iter().map(|s| s.text.as_str()).collect();
+        let e_oth: Vec<&str> = e.others.iter().map(|s| s.text.as_str()).collect();
+        if b_oth != e_oth {
+            return None;
+        }
     }
 
     let mut ops = Vec::new();
@@ -690,10 +946,9 @@ pub fn lift_source(lang: LangKind, path: &str, base: &[u8], edited: &[u8]) -> Op
         lang,
         LangKind::TypeScript | LangKind::Tsx | LangKind::JavaScript
     );
-    let mut handled_import_keys: BTreeSet<String> = BTreeSet::new();
+    let mut b_named_by_mod: BTreeMap<String, Vec<(&String, &Span)>> = BTreeMap::new();
+    let mut e_named_by_mod: BTreeMap<String, Vec<(&String, &Span)>> = BTreeMap::new();
     if is_js_ts {
-        let mut b_named_by_mod: BTreeMap<String, Vec<(&String, &Span)>> = BTreeMap::new();
-        let mut e_named_by_mod: BTreeMap<String, Vec<(&String, &Span)>> = BTreeMap::new();
         for (k, (m, sp)) in &b.imports {
             if parse_js_named_import(&sp.text).is_some() {
                 b_named_by_mod.entry(m.clone()).or_default().push((k, sp));
@@ -704,6 +959,53 @@ pub fn lift_source(lang: LangKind, path: &str, base: &[u8], edited: &[u8]) -> Op
                 e_named_by_mod.entry(m.clone()).or_default().push((k, sp));
             }
         }
+    }
+
+    // Sort edited imports by source byte offset for accurate anchoring and source-order preservation.
+    let mut e_imports_sorted: Vec<(&String, &String, &Span)> =
+        e.imports.iter().map(|(k, (m, sp))| (k, m, sp)).collect();
+    e_imports_sorted.sort_by_key(|(_, _, sp)| sp.start);
+
+    let base_import_key_for = |k: &str, m: &str| -> Option<String> {
+        if b.imports.contains_key(k) {
+            return Some(k.to_string());
+        }
+        if is_js_ts {
+            if let Some(v) = b_named_by_mod.get(m) {
+                if v.len() == 1 {
+                    return Some(v[0].0.clone());
+                }
+            }
+        }
+        None
+    };
+
+    let compute_import_anchor = |span_start: usize| -> (Option<String>, Option<usize>) {
+        let prev_base = e_imports_sorted
+            .iter()
+            .filter(|(_, _, sp)| sp.end <= span_start)
+            .rev()
+            .find_map(|(ok, om, _)| base_import_key_for(ok, om));
+        let prev_any_end = e_imports_sorted
+            .iter()
+            .rfind(|(_, _, sp)| sp.end <= span_start)
+            .map(|(_, _, sp)| sp.end);
+        let anchor = match prev_base {
+            Some(key) => Some(key),
+            None if !b.imports.is_empty() => Some(String::new()),
+            None => None,
+        };
+        (anchor, prev_any_end)
+    };
+
+    let default_quote = b
+        .imports
+        .values()
+        .find_map(|(_, sp)| parse_js_named_import(&sp.text).map(|info| info.quote))
+        .unwrap_or('\'');
+
+    let mut handled_import_keys: BTreeSet<String> = BTreeSet::new();
+    if is_js_ts {
         let all_mods: BTreeSet<String> = b_named_by_mod
             .keys()
             .chain(e_named_by_mod.keys())
@@ -715,14 +1017,44 @@ pub fn lift_source(lang: LangKind, path: &str, base: &[u8], edited: &[u8]) -> Op
             if b_list.map(|v| v.len()).unwrap_or(0) <= 1
                 && e_list.map(|v| v.len()).unwrap_or(0) <= 1
             {
+                // For brand-new JS/TS named imports, only use per-specifier ops when the statement
+                // matches standard single-line rendering (no blank-line prefix, no multiline, standard quote/semi).
+                // Otherwise let whole-statement AddImport handle it for 100% byte-exact round-trip.
+                if b_list.is_none() {
+                    if let Some(v) = e_list {
+                        if let Some((_, sp)) = v.first() {
+                            if let Some(info) = parse_js_named_import(&sp.text) {
+                                let (_, prev_any_end) = compute_import_anchor(sp.start);
+                                let has_blank_gap = prev_any_end
+                                    .and_then(|pe| edited.get(pe..sp.start))
+                                    .map(|g| g.iter().filter(|&&c| c == b'\n').count() > 1)
+                                    .unwrap_or(false);
+                                let standard_single_line = !info.multiline
+                                    && !info.trailing_comma
+                                    && info.space_in_braces
+                                    && info.semi == ";"
+                                    && info.quote == default_quote
+                                    && !has_blank_gap
+                                    && (!info.is_type_only
+                                        || info.specs.iter().all(|(_, t)| t.starts_with("type ")));
+                                if !standard_single_line {
+                                    continue;
+                                }
+                            }
+                        }
+                    }
+                }
+
                 let mut b_specs: BTreeMap<String, String> = BTreeMap::new();
                 let mut e_specs: BTreeMap<String, String> = BTreeMap::new();
                 let mut e_specs_ordered: Vec<(String, String)> = Vec::new();
+                let mut e_stmt_anchor: Option<String> = None;
+
                 if let Some(v) = b_list {
                     if let Some((k, sp)) = v.first() {
                         handled_import_keys.insert((*k).clone());
-                        if let Some((_, _, specs, _)) = parse_js_named_import(&sp.text) {
-                            for (loc, txt) in specs {
+                        if let Some(info) = parse_js_named_import(&sp.text) {
+                            for (loc, txt) in info.specs {
                                 b_specs.insert(loc, txt);
                             }
                         }
@@ -731,16 +1063,34 @@ pub fn lift_source(lang: LangKind, path: &str, base: &[u8], edited: &[u8]) -> Op
                 if let Some(v) = e_list {
                     if let Some((k, sp)) = v.first() {
                         handled_import_keys.insert((*k).clone());
-                        if let Some((_, _, specs, _)) = parse_js_named_import(&sp.text) {
-                            for (loc, txt) in specs {
+                        if b_list.is_none() {
+                            e_stmt_anchor = compute_import_anchor(sp.start).0;
+                        }
+                        if let Some(info) = parse_js_named_import(&sp.text) {
+                            for (loc, txt) in info.specs {
                                 e_specs.insert(loc.clone(), txt.clone());
                                 e_specs_ordered.push((loc, txt));
                             }
                         }
                     }
                 }
-                for (loc, txt) in &e_specs_ordered {
+                for (idx, (loc, txt)) in e_specs_ordered.iter().enumerate() {
                     if b_specs.get(loc) != Some(txt) {
+                        let after_import = if b_list.is_some() {
+                            // Preceding base specifier in this import statement (or Some("") if before first)
+                            let prev_base_spec = e_specs_ordered[..idx]
+                                .iter()
+                                .rev()
+                                .find(|(prev_loc, _)| b_specs.contains_key(prev_loc))
+                                .map(|(prev_loc, _)| prev_loc.clone());
+                            match prev_base_spec {
+                                Some(p) => Some(p),
+                                None if !b_specs.is_empty() => Some(String::new()),
+                                None => None,
+                            }
+                        } else {
+                            e_stmt_anchor.clone()
+                        };
                         ops.push(DeltaOp {
                             path: path.to_string(),
                             tier: OpTier::Structural,
@@ -749,6 +1099,7 @@ pub fn lift_source(lang: LangKind, path: &str, base: &[u8], edited: &[u8]) -> Op
                                 module: module.clone(),
                                 symbol: Some(loc.clone()),
                                 text: txt.clone(),
+                                after_import,
                             },
                         });
                     }
@@ -772,16 +1123,32 @@ pub fn lift_source(lang: LangKind, path: &str, base: &[u8], edited: &[u8]) -> Op
             }
         }
     }
-    for (k, (module, span)) in &e.imports {
-        if !handled_import_keys.contains(k) && !b.imports.contains_key(k) {
+
+    // Whole-statement import additions in exact `edited` source order with `after_import` anchoring
+    for (k, module, span) in &e_imports_sorted {
+        if !handled_import_keys.contains(*k) && !b.imports.contains_key(*k) {
+            let (after_import, prev_any_end) = compute_import_anchor(span.start);
+            let text = if let Some(pe) = prev_any_end {
+                let gap = edited.get(pe..span.start).unwrap_or(b"\n");
+                if gap.iter().all(|&c| c == b'\n' || c == b'\r')
+                    && gap.iter().filter(|&&c| c == b'\n').count() > 1
+                {
+                    format!("{}{}", String::from_utf8_lossy(gap), span.text)
+                } else {
+                    span.text.clone()
+                }
+            } else {
+                span.text.clone()
+            };
             ops.push(DeltaOp {
                 path: path.to_string(),
                 tier: OpTier::Structural,
-                key: k.clone(),
+                key: (*k).clone(),
                 op: OpKind::AddImport {
-                    module: module.clone(),
+                    module: (*module).clone(),
                     symbol: None,
-                    text: span.text.clone(),
+                    text,
+                    after_import,
                 },
             });
         }
@@ -802,175 +1169,190 @@ pub fn lift_source(lang: LangKind, path: &str, base: &[u8], edited: &[u8]) -> Op
     }
 
     // 2. Declarations (symbol-keyed, with separate `#doc` and `#body` keys!)
+    // Collect newly added declarations and sort by `edited` source offset so consecutive
+    // new decls sharing the same `after_symbol` anchor preserve their exact source order.
+    let mut new_decl_entries: Vec<(&String, &ExtractedDecl)> = e
+        .decls
+        .iter()
+        .filter(|(sym, _)| !b.decls.contains_key(*sym))
+        .collect();
+    new_decl_entries.sort_by_key(|(_, edecl)| edecl.body.start);
+
+    for (sym, edecl) in new_decl_entries {
+        let decl_start = edecl
+            .doc
+            .as_ref()
+            .map(|d| d.start)
+            .unwrap_or(edecl.body.start);
+        let prev_base_anchor = e
+            .decls
+            .iter()
+            .filter(|(other_sym, other_decl)| {
+                *other_sym != sym
+                    && b.decls.contains_key(*other_sym)
+                    && other_decl.body.end <= decl_start
+            })
+            .max_by_key(|(_, other_decl)| other_decl.body.end);
+        let prev_any_decl = e
+            .decls
+            .iter()
+            .filter(|(other_sym, other_decl)| {
+                *other_sym != sym && other_decl.body.end <= decl_start
+            })
+            .max_by_key(|(_, other_decl)| other_decl.body.end);
+        let after_symbol = match prev_base_anchor {
+            Some((other_sym, _)) => Some(other_sym.clone()),
+            None if !b.decls.is_empty() => Some(String::new()),
+            None => None,
+        };
+        let raw_full = match &edecl.doc {
+            Some(d) => format!("{}\n{}", d.text.trim_end_matches('\n'), edecl.body.text),
+            None => edecl.body.text.clone(),
+        };
+        let full = if let Some((_, prev_decl)) = prev_any_decl {
+            let gap = edited
+                .get(prev_decl.body.end..decl_start)
+                .unwrap_or(b"\n\n");
+            if !gap.is_empty() && gap.iter().all(|&c| c == b'\n' || c == b'\r') {
+                format!("{}{}", String::from_utf8_lossy(gap), raw_full)
+            } else {
+                raw_full
+            }
+        } else {
+            raw_full
+        };
+        ops.push(DeltaOp {
+            path: path.to_string(),
+            tier: OpTier::Structural,
+            key: format!("decl:{sym}#body"),
+            op: OpKind::AddDecl {
+                symbol: sym.clone(),
+                text: full,
+                after_symbol,
+            },
+        });
+    }
+
     for (sym, edecl) in &e.decls {
-        match b.decls.get(sym) {
-            None => {
-                let decl_start = edecl
-                    .doc
-                    .as_ref()
-                    .map(|d| d.start)
-                    .unwrap_or(edecl.body.start);
-                let prev_anchor = e
-                    .decls
-                    .iter()
-                    .filter(|(other_sym, other_decl)| {
-                        *other_sym != sym
-                            && b.decls.contains_key(*other_sym)
-                            && other_decl.body.end <= decl_start
-                    })
-                    .max_by_key(|(_, other_decl)| other_decl.body.end);
-                let after_symbol = prev_anchor.map(|(other_sym, _)| other_sym.clone());
-                let raw_full = match &edecl.doc {
-                    Some(d) => format!("{}\n{}", d.text.trim_end_matches('\n'), edecl.body.text),
-                    None => edecl.body.text.clone(),
-                };
-                let full = if let Some((_, prev_decl)) = prev_anchor {
-                    let gap = edited
-                        .get(prev_decl.body.end..decl_start)
-                        .unwrap_or(b"\n\n");
-                    if !gap.is_empty() && gap.iter().all(|&c| c == b'\n' || c == b'\r') {
-                        format!("{}{}", String::from_utf8_lossy(gap), raw_full)
-                    } else {
-                        raw_full
-                    }
-                } else {
-                    raw_full
-                };
+        if let Some(bdecl) = b.decls.get(sym) {
+            // Docstring / leading comment diff (commutes with body!)
+            let b_doc = bdecl.doc.as_ref().map(|d| d.text.as_str());
+            let e_doc = edecl.doc.as_ref().map(|d| d.text.as_str());
+            if b_doc != e_doc {
                 ops.push(DeltaOp {
                     path: path.to_string(),
                     tier: OpTier::Structural,
-                    key: format!("decl:{sym}#body"),
-                    op: OpKind::AddDecl {
+                    key: format!("decl:{sym}#doc"),
+                    op: OpKind::ReplaceDoc {
                         symbol: sym.clone(),
-                        text: full,
-                        after_symbol,
+                        base_hash: b_doc
+                            .map(|t| HashId::from_bytes(t.as_bytes()).short().to_string()),
+                        text: e_doc.unwrap_or("").to_string(),
                     },
                 });
             }
-            Some(bdecl) => {
-                // Docstring / leading comment diff (commutes with body!)
-                let b_doc = bdecl.doc.as_ref().map(|d| d.text.as_str());
-                let e_doc = edecl.doc.as_ref().map(|d| d.text.as_str());
-                if b_doc != e_doc {
-                    ops.push(DeltaOp {
-                        path: path.to_string(),
-                        tier: OpTier::Structural,
-                        key: format!("decl:{sym}#doc"),
-                        op: OpKind::ReplaceDoc {
-                            symbol: sym.clone(),
-                            base_hash: b_doc
-                                .map(|t| HashId::from_bytes(t.as_bytes()).short().to_string()),
-                            text: e_doc.unwrap_or("").to_string(),
-                        },
-                    });
-                }
-                // Body diff: try member-level lifting for classes / Rust impl blocks first!
-                if bdecl.body.text != edecl.body.text {
-                    if bdecl.members_complete
-                        && edecl.members_complete
-                        && bdecl.container_header.is_some()
-                        && bdecl.container_header == edecl.container_header
-                        && (!bdecl.members.is_empty() || !edecl.members.is_empty())
-                    {
-                        let mut member_ops = Vec::new();
-                        for (mname, em) in &edecl.members {
-                            let qual = format!("{sym}::{mname}");
-                            match bdecl.members.get(mname) {
-                                None => {
-                                    let full = match &em.doc {
-                                        Some(d) => format!(
-                                            "{}\n  {}",
-                                            d.text.trim_end_matches('\n'),
-                                            em.body.text
-                                        ),
-                                        None => em.body.text.clone(),
-                                    };
-                                    member_ops.push(DeltaOp {
-                                        path: path.to_string(),
-                                        tier: OpTier::Structural,
-                                        key: format!("decl:{qual}#body"),
-                                        op: OpKind::AddDecl {
-                                            symbol: qual,
-                                            text: full,
-                                            after_symbol: None,
-                                        },
-                                    });
-                                }
-                                Some(bm) => {
-                                    let b_mdoc = bm.doc.as_ref().map(|d| d.text.as_str());
-                                    let e_mdoc = em.doc.as_ref().map(|d| d.text.as_str());
-                                    if b_mdoc != e_mdoc {
-                                        member_ops.push(DeltaOp {
-                                            path: path.to_string(),
-                                            tier: OpTier::Structural,
-                                            key: format!("decl:{qual}#doc"),
-                                            op: OpKind::ReplaceDoc {
-                                                symbol: qual.clone(),
-                                                base_hash: b_mdoc.map(|t| {
-                                                    HashId::from_bytes(t.as_bytes())
-                                                        .short()
-                                                        .to_string()
-                                                }),
-                                                text: e_mdoc.unwrap_or("").to_string(),
-                                            },
-                                        });
-                                    }
-                                    if bm.body.text != em.body.text {
-                                        member_ops.push(DeltaOp {
-                                            path: path.to_string(),
-                                            tier: OpTier::Structural,
-                                            key: format!("decl:{qual}#body"),
-                                            op: OpKind::ReplaceDecl {
-                                                symbol: qual,
-                                                base_hash: HashId::from_bytes(
-                                                    bm.body.text.as_bytes(),
-                                                )
-                                                .short()
-                                                .to_string(),
-                                                text: em.body.text.clone(),
-                                                base_text: Some(bm.body.text.clone()),
-                                            },
-                                        });
-                                    }
-                                }
-                            }
-                        }
-                        for (mname, bm) in &bdecl.members {
-                            if !edecl.members.contains_key(mname) {
-                                let qual = format!("{sym}::{mname}");
+            // Body diff: try member-level lifting for classes / Rust impl blocks first!
+            if bdecl.body.text != edecl.body.text {
+                if bdecl.members_complete
+                    && edecl.members_complete
+                    && bdecl.container_header.is_some()
+                    && bdecl.container_header == edecl.container_header
+                    && (!bdecl.members.is_empty() || !edecl.members.is_empty())
+                {
+                    let mut member_ops = Vec::new();
+                    for (mname, em) in &edecl.members {
+                        let qual = format!("{sym}::{mname}");
+                        match bdecl.members.get(mname) {
+                            None => {
+                                let full = match &em.doc {
+                                    Some(d) => format!(
+                                        "{}\n  {}",
+                                        d.text.trim_end_matches('\n'),
+                                        em.body.text
+                                    ),
+                                    None => em.body.text.clone(),
+                                };
                                 member_ops.push(DeltaOp {
                                     path: path.to_string(),
                                     tier: OpTier::Structural,
                                     key: format!("decl:{qual}#body"),
-                                    op: OpKind::RemoveDecl {
+                                    op: OpKind::AddDecl {
                                         symbol: qual,
-                                        base_hash: HashId::from_bytes(bm.body.text.as_bytes())
-                                            .short()
-                                            .to_string(),
+                                        text: full,
+                                        after_symbol: None,
                                     },
                                 });
                             }
-                        }
-                        if !member_ops.is_empty() {
-                            ops.extend(member_ops);
-                            continue;
+                            Some(bm) => {
+                                let b_mdoc = bm.doc.as_ref().map(|d| d.text.as_str());
+                                let e_mdoc = em.doc.as_ref().map(|d| d.text.as_str());
+                                if b_mdoc != e_mdoc {
+                                    member_ops.push(DeltaOp {
+                                        path: path.to_string(),
+                                        tier: OpTier::Structural,
+                                        key: format!("decl:{qual}#doc"),
+                                        op: OpKind::ReplaceDoc {
+                                            symbol: qual.clone(),
+                                            base_hash: b_mdoc.map(|t| {
+                                                HashId::from_bytes(t.as_bytes()).short().to_string()
+                                            }),
+                                            text: e_mdoc.unwrap_or("").to_string(),
+                                        },
+                                    });
+                                }
+                                if bm.body.text != em.body.text {
+                                    member_ops.push(DeltaOp {
+                                        path: path.to_string(),
+                                        tier: OpTier::Structural,
+                                        key: format!("decl:{qual}#body"),
+                                        op: OpKind::ReplaceDecl {
+                                            symbol: qual,
+                                            base_hash: HashId::from_bytes(bm.body.text.as_bytes())
+                                                .short()
+                                                .to_string(),
+                                            text: em.body.text.clone(),
+                                            base_text: Some(bm.body.text.clone()),
+                                        },
+                                    });
+                                }
+                            }
                         }
                     }
-
-                    ops.push(DeltaOp {
-                        path: path.to_string(),
-                        tier: OpTier::Structural,
-                        key: format!("decl:{sym}#body"),
-                        op: OpKind::ReplaceDecl {
-                            symbol: sym.clone(),
-                            base_hash: HashId::from_bytes(bdecl.body.text.as_bytes())
-                                .short()
-                                .to_string(),
-                            text: edecl.body.text.clone(),
-                            base_text: Some(bdecl.body.text.clone()),
-                        },
-                    });
+                    for (mname, bm) in &bdecl.members {
+                        if !edecl.members.contains_key(mname) {
+                            let qual = format!("{sym}::{mname}");
+                            member_ops.push(DeltaOp {
+                                path: path.to_string(),
+                                tier: OpTier::Structural,
+                                key: format!("decl:{qual}#body"),
+                                op: OpKind::RemoveDecl {
+                                    symbol: qual,
+                                    base_hash: HashId::from_bytes(bm.body.text.as_bytes())
+                                        .short()
+                                        .to_string(),
+                                },
+                            });
+                        }
+                    }
+                    if !member_ops.is_empty() {
+                        ops.extend(member_ops);
+                        continue;
+                    }
                 }
+
+                ops.push(DeltaOp {
+                    path: path.to_string(),
+                    tier: OpTier::Structural,
+                    key: format!("decl:{sym}#body"),
+                    op: OpKind::ReplaceDecl {
+                        symbol: sym.clone(),
+                        base_hash: HashId::from_bytes(bdecl.body.text.as_bytes())
+                            .short()
+                            .to_string(),
+                        text: edecl.body.text.clone(),
+                        base_text: Some(bdecl.body.text.clone()),
+                    },
+                });
             }
         }
     }
@@ -1000,12 +1382,21 @@ pub fn project_source(lang: LangKind, base: &[u8], ops: &[DeltaOp]) -> Option<Ve
 
     // Collect byte-range edits (start, end, replacement) to apply in reverse byte order.
     let mut edits: Vec<(usize, usize, Vec<u8>)> = Vec::new();
-    let mut new_imports: Vec<String> = Vec::new();
-    let mut spec_adds_by_mod: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
+    let mut new_imports: Vec<(Option<String>, String)> = Vec::new();
+    let mut spec_adds_by_mod: BTreeMap<String, Vec<(String, String, Option<String>)>> =
+        BTreeMap::new();
     let mut spec_removes_by_mod: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     let mut new_decls: Vec<(Option<String>, String)> = Vec::new();
     // Member additions grouped by container symbol (e.g. "UserService" -> [method texts])
     let mut new_members: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut removed_top_decls: BTreeSet<String> = BTreeSet::new();
+    for op in ops {
+        if let OpKind::RemoveDecl { symbol, .. } = &op.op {
+            if !symbol.contains("::") {
+                removed_top_decls.insert(symbol.clone());
+            }
+        }
+    }
 
     for op in ops {
         match &op.op {
@@ -1084,10 +1475,33 @@ pub fn project_source(lang: LangKind, base: &[u8], ops: &[DeltaOp]) -> Option<Ve
                     if actual_hash.short() != base_hash.as_str() {
                         return None;
                     }
-                    let start = d.doc.as_ref().map(|x| x.start).unwrap_or(d.body.start);
+                    let mut start = d.doc.as_ref().map(|x| x.start).unwrap_or(d.body.start);
                     let mut end = d.body.end;
                     if base.get(end) == Some(&b'\n') {
                         end += 1;
+                        // Consume blank separator line after removed declaration when not the only decl
+                        if extracted.decls.len() > 1 && base.get(end) == Some(&b'\n') {
+                            end += 1;
+                        }
+                    }
+                    // If removing the trailing declaration at EOF, consume one orphan leading blank line
+                    // only when the immediately preceding declaration is not also being removed.
+                    if extracted.decls.len() > 1
+                        && base[end..].iter().all(|b| b.is_ascii_whitespace())
+                        && start >= 2
+                        && base[start - 1] == b'\n'
+                        && base[start - 2] == b'\n'
+                    {
+                        let prev_removed = extracted
+                            .decls
+                            .iter()
+                            .filter(|(s, od)| *s != symbol && od.body.end <= start)
+                            .max_by_key(|(_, od)| od.body.end)
+                            .map(|(s, _)| removed_top_decls.contains(s))
+                            .unwrap_or(false);
+                        if !prev_removed {
+                            start -= 1;
+                        }
                     }
                     edits.push((start, end, Vec::new()));
                 }
@@ -1110,14 +1524,16 @@ pub fn project_source(lang: LangKind, base: &[u8], ops: &[DeltaOp]) -> Option<Ve
                 module,
                 symbol,
                 text,
+                after_import,
             } => {
                 if let Some(loc) = symbol {
-                    spec_adds_by_mod
-                        .entry(module.clone())
-                        .or_default()
-                        .push((loc.clone(), text.clone()));
+                    spec_adds_by_mod.entry(module.clone()).or_default().push((
+                        loc.clone(),
+                        text.clone(),
+                        after_import.clone(),
+                    ));
                 } else {
-                    new_imports.push(text.clone());
+                    new_imports.push((after_import.clone(), text.clone()));
                 }
             }
             OpKind::AddDecl {
@@ -1157,24 +1573,65 @@ pub fn project_source(lang: LangKind, base: &[u8], ops: &[DeltaOp]) -> Option<Ve
             .imports
             .values()
             .find(|(m, sp)| m == &module && parse_js_named_import(&sp.text).is_some());
-        let (quote, semi, mut specs) = if let Some((_, sp)) = existing {
-            let (_, q, s, sm) = parse_js_named_import(&sp.text)?;
-            (q, sm, s)
+        let (info, mut specs) = if let Some((_, sp)) = existing {
+            let parsed = parse_js_named_import(&sp.text)?;
+            let s = parsed.specs.clone();
+            (parsed, s)
         } else {
             let default_q = extracted
                 .imports
                 .values()
-                .find_map(|(_, sp)| parse_js_named_import(&sp.text).map(|(_, q, _, _)| q))
+                .find_map(|(_, sp)| parse_js_named_import(&sp.text).map(|i| i.quote))
                 .unwrap_or('\'');
-            (default_q, ";", Vec::new())
+            (
+                JsNamedImportInfo {
+                    is_type_only: false,
+                    quote: default_q,
+                    specs: Vec::new(),
+                    semi: ";",
+                    multiline: false,
+                    indent: String::new(),
+                    trailing_comma: false,
+                    space_in_braces: true,
+                },
+                Vec::new(),
+            )
         };
         if let Some(rems) = spec_removes_by_mod.get(&module) {
             specs.retain(|(loc, _)| !rems.contains(loc));
         }
+        let mut new_mod_anchor: Option<String> = None;
         if let Some(adds) = spec_adds_by_mod.get(&module) {
-            for (loc, txt) in adds {
+            if existing.is_none() {
+                new_mod_anchor = adds.iter().find_map(|(_, _, a)| a.clone());
+            }
+            // Track insertion offset per anchor so consecutive new specs sharing the same anchor stay in order
+            let mut anchor_counts: BTreeMap<String, usize> = BTreeMap::new();
+            for (loc, txt, after_spec) in adds {
                 if let Some(slot) = specs.iter_mut().find(|(l, _)| l == loc) {
                     slot.1 = txt.clone();
+                } else if existing.is_some() {
+                    match after_spec.as_deref() {
+                        Some("") => {
+                            let cnt = anchor_counts.entry(String::new()).or_insert(0);
+                            let idx = (*cnt).min(specs.len());
+                            specs.insert(idx, (loc.clone(), txt.clone()));
+                            *cnt += 1;
+                        }
+                        Some(prev_loc) => {
+                            if let Some(pos) = specs.iter().position(|(l, _)| l == prev_loc) {
+                                let cnt = anchor_counts.entry(prev_loc.to_string()).or_insert(0);
+                                let idx = (pos + 1 + *cnt).min(specs.len());
+                                specs.insert(idx, (loc.clone(), txt.clone()));
+                                *cnt += 1;
+                            } else {
+                                specs.push((loc.clone(), txt.clone()));
+                            }
+                        }
+                        None => {
+                            specs.push((loc.clone(), txt.clone()));
+                        }
+                    }
                 } else {
                     specs.push((loc.clone(), txt.clone()));
                 }
@@ -1188,11 +1645,14 @@ pub fn project_source(lang: LangKind, base: &[u8], ops: &[DeltaOp]) -> Option<Ve
                 }
                 edits.push((sp.start, end, Vec::new()));
             } else {
-                let rendered = render_js_named_import(&module, quote, semi, &specs);
+                let rendered = render_js_named_import(&module, &info, &specs, true);
                 edits.push((sp.start, sp.end, rendered.into_bytes()));
             }
         } else if !specs.is_empty() {
-            new_imports.push(render_js_named_import(&module, quote, semi, &specs));
+            new_imports.push((
+                new_mod_anchor,
+                render_js_named_import(&module, &info, &specs, false),
+            ));
         }
     }
 
@@ -1231,48 +1691,167 @@ pub fn project_source(lang: LangKind, base: &[u8], ops: &[DeltaOp]) -> Option<Ve
         out.splice(s..e, rep);
     }
 
-    // Insert new imports after the last existing import in the updated file
+    // Insert new imports at their anchored `after_import` position (preserving source order within each anchor).
     if !new_imports.is_empty() {
-        let ins_pos = extract_file(lang, &out)
-            .and_then(|ex| ex.imports.values().map(|(_, sp)| sp.end).max())
-            .unwrap_or(0);
-        let mut block = String::new();
-        if ins_pos > 0 {
-            block.push('\n');
+        // Group consecutive/same-anchor imports while preserving order of first appearance.
+        let mut group_order: Vec<Option<String>> = Vec::new();
+        let mut groups: BTreeMap<Option<String>, Vec<String>> = BTreeMap::new();
+        for (anchor, imp) in new_imports {
+            if !groups.contains_key(&anchor) {
+                group_order.push(anchor.clone());
+            }
+            groups.entry(anchor).or_default().push(imp);
         }
-        for imp in &new_imports {
-            block.push_str(imp);
-            block.push('\n');
+
+        for anchor in group_order {
+            let imps = groups.remove(&anchor).unwrap_or_default();
+            if imps.is_empty() {
+                continue;
+            }
+            let ex_now = extract_file(lang, &out);
+            match anchor.as_deref() {
+                Some("") => {
+                    // Insert BEFORE the first existing import
+                    let ins_pos = ex_now
+                        .as_ref()
+                        .and_then(|ex| ex.imports.values().map(|(_, sp)| sp.start).min())
+                        .unwrap_or(0);
+                    let mut block = String::new();
+                    for imp in &imps {
+                        block.push_str(imp.trim_start_matches(['\n', '\r']));
+                        block.push('\n');
+                    }
+                    out.splice(ins_pos..ins_pos, block.into_bytes());
+                }
+                Some(key) => {
+                    // Insert right after the anchored import (match by exact key, or fallback by module name
+                    // in case the anchor import had specifiers modified in `edits` above).
+                    let anchor_end = ex_now.as_ref().and_then(|ex| {
+                        ex.imports
+                            .get(key)
+                            .map(|(_, sp)| sp.end)
+                            .or_else(|| {
+                                let target_mod = module_from_import_key(key)?;
+                                ex.imports
+                                    .values()
+                                    .find(|(m, _)| m == target_mod)
+                                    .map(|(_, sp)| sp.end)
+                            })
+                            .or_else(|| ex.imports.values().map(|(_, sp)| sp.end).max())
+                    });
+                    let ins_pos = anchor_end.unwrap_or(0);
+                    let mut block = String::new();
+                    for imp in &imps {
+                        if ins_pos > 0 {
+                            if imp.starts_with('\n') || imp.starts_with('\r') {
+                                block.push_str(imp);
+                            } else {
+                                block.push('\n');
+                                block.push_str(imp);
+                            }
+                        } else {
+                            block.push_str(imp.trim_start_matches(['\n', '\r']));
+                            block.push('\n');
+                        }
+                    }
+                    out.splice(ins_pos..ins_pos, block.into_bytes());
+                }
+                None => {
+                    // Unanchored: insert after last existing import (or at byte 0 if no imports)
+                    let ins_pos = ex_now
+                        .as_ref()
+                        .and_then(|ex| ex.imports.values().map(|(_, sp)| sp.end).max())
+                        .unwrap_or(0);
+                    let mut block = String::new();
+                    for imp in &imps {
+                        if ins_pos > 0 {
+                            if imp.starts_with('\n') || imp.starts_with('\r') {
+                                block.push_str(imp);
+                            } else {
+                                block.push('\n');
+                                block.push_str(imp);
+                            }
+                        } else {
+                            block.push_str(imp.trim_start_matches(['\n', '\r']));
+                            block.push('\n');
+                        }
+                    }
+                    if ins_pos == 0 && !out.is_empty() && !out.starts_with(b"\n") {
+                        block.push('\n');
+                    }
+                    out.splice(ins_pos..ins_pos, block.into_bytes());
+                }
+            }
         }
-        let mut insert_bytes = block.into_bytes();
-        if ins_pos > 0 && insert_bytes.ends_with(b"\n") {
-            insert_bytes.pop();
-        }
-        out.splice(ins_pos..ins_pos, insert_bytes);
     }
 
     // Insert new declarations at their anchored sibling position (`after_symbol`),
-    // falling back to EOF only when unanchored or when the anchor was removed.
+    // grouping by anchor so consecutive new declarations preserve their exact source order!
     if !new_decls.is_empty() {
-        let mut eof_decls: Vec<String> = Vec::new();
+        let mut group_order: Vec<Option<String>> = Vec::new();
+        let mut groups: BTreeMap<Option<String>, Vec<String>> = BTreeMap::new();
         for (anchor, decl) in new_decls {
+            if !groups.contains_key(&anchor) {
+                group_order.push(anchor.clone());
+            }
+            groups.entry(anchor).or_default().push(decl);
+        }
+
+        let mut eof_decls: Vec<String> = Vec::new();
+        for anchor in group_order {
+            let decls = groups.remove(&anchor).unwrap_or_default();
+            if decls.is_empty() {
+                continue;
+            }
             let mut inserted = false;
-            if let Some(ref after_sym) = anchor {
-                if let Some(ex_now) = extract_file(lang, &out) {
-                    if let Some(prev_decl) = ex_now.decls.get(after_sym) {
-                        let ins = prev_decl.body.end;
-                        let snippet = if decl.starts_with('\n') || decl.starts_with('\r') {
-                            decl.clone()
-                        } else {
-                            format!("\n\n{decl}")
-                        };
-                        out.splice(ins..ins, snippet.into_bytes());
-                        inserted = true;
+            match anchor.as_deref() {
+                Some("") => {
+                    if let Some(ex_now) = extract_file(lang, &out) {
+                        if let Some(first_start) = ex_now
+                            .decls
+                            .values()
+                            .map(|d| d.doc.as_ref().map(|x| x.start).unwrap_or(d.body.start))
+                            .min()
+                        {
+                            let mut combined = String::new();
+                            for (idx, decl) in decls.iter().enumerate() {
+                                if idx == 0 {
+                                    combined.push_str(decl.trim_start_matches(['\n', '\r']));
+                                } else if decl.starts_with('\n') || decl.starts_with('\r') {
+                                    combined.push_str(decl);
+                                } else {
+                                    combined.push_str("\n\n");
+                                    combined.push_str(decl);
+                                }
+                            }
+                            combined.push_str("\n\n");
+                            out.splice(first_start..first_start, combined.into_bytes());
+                            inserted = true;
+                        }
                     }
                 }
+                Some(after_sym) => {
+                    if let Some(ex_now) = extract_file(lang, &out) {
+                        if let Some(prev_decl) = ex_now.decls.get(after_sym) {
+                            let ins = prev_decl.body.end;
+                            let mut combined = String::new();
+                            for decl in &decls {
+                                if decl.starts_with('\n') || decl.starts_with('\r') {
+                                    combined.push_str(decl);
+                                } else {
+                                    combined.push_str("\n\n");
+                                    combined.push_str(decl);
+                                }
+                            }
+                            out.splice(ins..ins, combined.into_bytes());
+                            inserted = true;
+                        }
+                    }
+                }
+                None => {}
             }
             if !inserted {
-                eof_decls.push(decl);
+                eof_decls.extend(decls);
             }
         }
         if !eof_decls.is_empty() {
@@ -1280,8 +1859,12 @@ pub fn project_source(lang: LangKind, base: &[u8], ops: &[DeltaOp]) -> Option<Ve
                 out.pop();
             }
             for decl in &eof_decls {
-                out.extend_from_slice(b"\n\n");
-                out.extend_from_slice(decl.as_bytes());
+                if decl.starts_with('\n') || decl.starts_with('\r') {
+                    out.extend_from_slice(decl.as_bytes());
+                } else {
+                    out.extend_from_slice(b"\n\n");
+                    out.extend_from_slice(decl.as_bytes());
+                }
             }
             out.push(b'\n');
         }

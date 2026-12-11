@@ -706,6 +706,7 @@ pub fn compose_deltas_with_lca(deltas: &[&Delta], lca: Option<&Delta>) -> Compos
                     module,
                     symbol: None,
                     text,
+                    ..
                 } => {
                     import_deltas_by_module
                         .entry(module.clone())

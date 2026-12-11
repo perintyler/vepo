@@ -27,6 +27,7 @@ pub fn lift_toml(path: &str, base: &[u8], edited: &[u8]) -> Option<Vec<DeltaOp>>
                         key_path: ptr.clone(),
                         value_json: serde_json::to_string(e_repr).ok()?,
                         base_value_json: None,
+                        after_key: None,
                     },
                 });
             }
@@ -39,6 +40,7 @@ pub fn lift_toml(path: &str, base: &[u8], edited: &[u8]) -> Option<Vec<DeltaOp>>
                         key_path: ptr.clone(),
                         value_json: serde_json::to_string(e_repr).ok()?,
                         base_value_json: Some(serde_json::to_string(b_repr).ok()?),
+                        after_key: None,
                     },
                 });
             }
@@ -81,6 +83,7 @@ pub fn project_toml(base: &[u8], ops: &[DeltaOp]) -> Option<Vec<u8>> {
                 key_path,
                 value_json,
                 base_value_json,
+                ..
             } => {
                 let segs = parse_ptr(key_path)?;
                 if segs.is_empty() {

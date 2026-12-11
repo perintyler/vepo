@@ -53,6 +53,7 @@ mod tests {
                         module: "./a.js".into(),
                         symbol: Some("alpha".into()),
                         text: r#"import { alpha } from "./a.js";"#.into(),
+                        after_import: None,
                     },
                 },
                 DeltaOp {
@@ -83,6 +84,7 @@ mod tests {
                         module: "./b.js".into(),
                         symbol: Some("beta".into()),
                         text: r#"import { beta } from "./b.js";"#.into(),
+                        after_import: None,
                     },
                 },
                 DeltaOp {
@@ -455,6 +457,7 @@ mod tests {
                     module: "rust_h1".into(),
                     symbol: None,
                     text: "use std::collections::HashMap;".into(),
+                    after_import: None,
                 },
             }],
             "ra",
@@ -468,6 +471,7 @@ mod tests {
                     module: "rust_h2".into(),
                     symbol: None,
                     text: "use std::collections::{HashMap, HashSet};".into(),
+                    after_import: None,
                 },
             }],
             "rb",

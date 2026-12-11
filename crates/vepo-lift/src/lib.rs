@@ -122,14 +122,42 @@ pub fn lift_file_with_mode(
                         return Ok(ops);
                     }
                 }
+                // Try Hybrid Tier-1 + Tier-2: emit Tier-1 ops for changed decls/imports PLUS
+                // Tier-2 anchored hunks for remaining changed `others` spans (e.g. file-header comments
+                // or formatting/spacing), gated strictly by byte-exact round-trip verification!
+                if let Some(t1_ops) =
+                    ts_lift::lift_source_partial(lang, path, base_bytes, edit_bytes)
+                {
+                    if !t1_ops.is_empty() {
+                        if let Some(mid_bytes) = ts_lift::project_source(lang, base_bytes, &t1_ops)
+                        {
+                            if mid_bytes == edit_bytes {
+                                return Ok(t1_ops);
+                            }
+                            if let Some(t2_ops) =
+                                hunk_lift::lift_hunks(path, &mid_bytes, edit_bytes)
+                            {
+                                let mut combined = t1_ops;
+                                combined.extend(t2_ops);
+                                if round_trips_exact(&combined) {
+                                    return Ok(combined);
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             // Try Tier 2: Content-addressed anchored hunks for unsupported languages AND for
-            // supported languages with valid syntax whose edit touched an unrecognised top-level node
-            // or failed Tier-1 byte-exact round-trip (e.g. decl reordering, comments, formatting).
+            // supported languages with valid syntax (or where `base` already had a tree-sitter
+            // parse error such as `typeof import("...")` — only fall back to Tier-3 if the edit
+            // introduced a new syntax error).
             let allow_tier2 = match LangKind::from_path(path) {
                 None => true,
-                Some(lang) => ts_lift::has_valid_syntax(lang, edit_bytes),
+                Some(lang) => {
+                    ts_lift::has_valid_syntax(lang, edit_bytes)
+                        || !ts_lift::has_valid_syntax(lang, base_bytes)
+                }
             };
             if allow_tier2 {
                 if let Some(ops) = hunk_lift::lift_hunks(path, base_bytes, edit_bytes) {
@@ -766,5 +794,86 @@ export function helperB(): number {
             !adj_res.is_clean(),
             "adjacent-line edits inside one function must conflict!"
         );
+    }
+
+    #[test]
+    fn surgical_tier1_coverage_fixes_roundtrip_exact() {
+        let dir = TempDir::new().unwrap();
+        let cas = CasStore::open(dir.path()).unwrap();
+
+        // 1. Anchored import insertion (before first, middle, after last) + multi-line specifier preservation
+        let imp_base = b"import {\n  alpha,\n  gamma,\n} from './mod.js';\nimport { z } from './z.js';\n\nexport const X = 1;\n";
+        let imp_edit = b"import { a0 } from './a0.js';\nimport {\n  alpha,\n  beta,\n  gamma,\n} from './mod.js';\nimport { mid } from './mid.js';\nimport { z } from './z.js';\n\nexport const X = 1;\n";
+        let imp_ops = lift_file("src/imp.ts", Some(imp_base), Some(imp_edit), false, &cas).unwrap();
+        assert!(imp_ops.iter().all(|o| o.tier == OpTier::Structural));
+        let (imp_proj, _) = project_file("src/imp.ts", Some(imp_base), false, &imp_ops, &cas)
+            .unwrap()
+            .unwrap();
+        assert_eq!(imp_proj, imp_edit);
+
+        // 2. Re-exports + Vitest describe/it blocks + hybrid Tier-1 + Tier-2 with file-header comment
+        let re_base = b"// Old header\n\nexport { a } from './a.js';\nexport default 1;\n\ndescribe('suite', () => {\n  it('works', () => {});\n});\n";
+        let re_edit = b"// New header\n\nexport { a, b } from './a.js';\nexport default 2;\n\ndescribe('suite', () => {\n  it('works great', () => {});\n});\n";
+        let re_ops = lift_file(
+            "src/suite.test.ts",
+            Some(re_base),
+            Some(re_edit),
+            false,
+            &cas,
+        )
+        .unwrap();
+        assert_eq!(re_ops.first().map(|o| o.tier), Some(OpTier::Structural));
+        let (re_proj, _) = project_file("src/suite.test.ts", Some(re_base), false, &re_ops, &cas)
+            .unwrap()
+            .unwrap();
+        assert_eq!(re_proj, re_edit);
+
+        // 3. Rescue pre-existing tree-sitter parse error (e.g. `typeof import("...")`) into Tier-2 instead of Tier-3
+        let typeof_base =
+            b"const mod: typeof import('./foo') = await import('./foo');\nexport const a = 1;\n";
+        let typeof_edit =
+            b"const mod: typeof import('./foo') = await import('./foo');\nexport const a = 2;\n";
+        let typeof_ops = lift_file(
+            "src/v.test.ts",
+            Some(typeof_base),
+            Some(typeof_edit),
+            false,
+            &cas,
+        )
+        .unwrap();
+        assert_ne!(typeof_ops[0].tier, OpTier::Blob);
+        let (typeof_proj, _) =
+            project_file("src/v.test.ts", Some(typeof_base), false, &typeof_ops, &cas)
+                .unwrap()
+                .unwrap();
+        assert_eq!(typeof_proj, typeof_edit);
+
+        // 4. Consecutive AddDecl source-order chaining + RemoveDecl blank-line cleanup
+        let decl_base = b"export function a() { return 1; }\n\nexport function dropMe() { return 0; }\n\nexport function z() { return 9; }\n";
+        let decl_edit = b"export function a() { return 1; }\n\nexport function firstNew() { return 2; }\n\nexport function secondNew() { return 3; }\n\nexport function z() { return 9; }\n";
+        let decl_ops = lift_file(
+            "src/order.ts",
+            Some(decl_base),
+            Some(decl_edit),
+            false,
+            &cas,
+        )
+        .unwrap();
+        assert!(decl_ops.iter().all(|o| o.tier == OpTier::Structural));
+        let (decl_proj, _) = project_file("src/order.ts", Some(decl_base), false, &decl_ops, &cas)
+            .unwrap()
+            .unwrap();
+        assert_eq!(decl_proj, decl_edit);
+
+        // 5. Span-preserving JSON key insertion (4-space indent + compact array + middle insertion)
+        let json_base = b"{\n    \"alpha\": [1, 2, 3],\n    \"gamma\": \"ok\"\n}\n";
+        let json_edit = b"{\n    \"alpha\": [1, 2, 3],\n    \"beta\": \"mid\",\n    \"gamma\": \"updated\"\n}\n";
+        let json_ops =
+            lift_file("cfg.json", Some(json_base), Some(json_edit), false, &cas).unwrap();
+        assert!(json_ops.iter().all(|o| o.tier == OpTier::Structural));
+        let (json_proj, _) = project_file("cfg.json", Some(json_base), false, &json_ops, &cas)
+            .unwrap()
+            .unwrap();
+        assert_eq!(json_proj, json_edit);
     }
 }

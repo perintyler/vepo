@@ -111,6 +111,9 @@ pub enum OpKind {
         module: String,
         symbol: Option<String>,
         text: String,
+        /// Optional preceding base import key (or `Some("")` for before-first-import; `None` for unanchored).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after_import: Option<String>,
     },
     /// Remove an import (or specific imported symbol from a module).
     RemoveImport {
@@ -152,6 +155,9 @@ pub enum OpKind {
         value_json: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         base_value_json: Option<String>,
+        /// Optional preceding sibling key name (or `Some("")` for before-first-key) to preserve exact JSON key order.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after_key: Option<String>,
     },
     /// Delete a key in a structured config file by RFC 6901 JSON Pointer.
     DeleteKey {

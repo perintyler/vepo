@@ -80,13 +80,13 @@ fn read_cached_trigram_bytes(idx_path: &Path) -> Option<std::sync::Arc<Vec<u8>>>
     let cache = TRI_CACHE.get_or_init(|| Mutex::new(None));
     if let Ok(guard) = cache.lock() {
         if let Some((ref p, ref bytes)) = *guard {
-            if p == idx_path && bytes.len() >= 4 && &bytes[0..4] == b"VTR3" {
+            if p == idx_path && bytes.len() >= 4 && &bytes[0..4] == b"VTR4" {
                 return Some(Arc::clone(bytes));
             }
         }
     }
     let raw = Arc::new(fs::read(idx_path).ok()?);
-    if raw.len() >= 4 && &raw[0..4] == b"VTR3" {
+    if raw.len() >= 4 && &raw[0..4] == b"VTR4" {
         if let Ok(mut guard) = cache.lock() {
             *guard = Some((idx_path.to_path_buf(), Arc::clone(&raw)));
         }
@@ -458,6 +458,40 @@ fn trigram_index_path(repo_root: &Path, base_oid: &str) -> PathBuf {
         .join(format!("{}.tri", &base_oid[..base_oid.len().min(16)]))
 }
 
+#[inline]
+fn encode_varint_u32(mut v: u32, out: &mut Vec<u8>) {
+    while v >= 0x80 {
+        out.push(((v as u8) & 0x7F) | 0x80);
+        v >>= 7;
+    }
+    out.push(v as u8);
+}
+
+fn decode_varint_postings(raw: &[u8], off: usize, cnt: usize) -> Option<Vec<u32>> {
+    let mut out = Vec::with_capacity(cnt);
+    let mut pos = off;
+    let mut acc: u32 = 0;
+    for _ in 0..cnt {
+        let mut shift = 0u32;
+        let mut delta: u32 = 0;
+        loop {
+            let b = *raw.get(pos)?;
+            pos += 1;
+            delta |= ((b & 0x7F) as u32) << shift;
+            if (b & 0x80) == 0 {
+                break;
+            }
+            shift += 7;
+            if shift >= 35 {
+                return None;
+            }
+        }
+        acc = acc.checked_add(delta)?;
+        out.push(acc);
+    }
+    Some(out)
+}
+
 fn query_or_build_trigram_candidates(
     repo_root: &Path,
     base_oid: &str,
@@ -472,18 +506,18 @@ fn query_or_build_trigram_candidates(
                 use std::io::Read;
                 let mut magic = [0u8; 4];
                 f.read_exact(&mut magic)?;
-                Ok(magic != *b"VTR3")
+                Ok(magic != *b"VTR4")
             })
             .unwrap_or(true);
     if need_build {
-        // VTR3 compact binary trigram index (O(log N) binary-search directory, zero path decoding on miss):
-        // Header (28B): [magic "VTR3"][n_files u32][file_offsets_off u32][n_tris u32][tri_dir_off u32][n_unindexed u32][unindexed_off u32]
+        // VTR4 compact delta-varint binary trigram index (O(log N) binary-search directory, zero path decoding on miss):
+        // Header (28B): [magic "VTR4"][n_files u32][file_offsets_off u32][n_tris u32][tri_dir_off u32][n_unindexed u32][unindexed_off u32]
         // File table:   [n_files * u32 offsets into file_blob][file_blob: (len u16, utf8)*]
         // Tri dir:      [n_tris * 12B sorted by tri: (tri 3B, pad 1B, posting_off u32, count u32)]
-        // Postings:     [sorted u32 file IDs...]
+        // Postings:     [delta-varint encoded sorted u32 file IDs...]
         // Unindexed:    [n_unindexed * sorted u32 file IDs always unioned into query results]
         enum IndexedFile {
-            Indexed(u32, Vec<[u8; 3]>),
+            Indexed(u32, Vec<u32>),
             Unindexed(u32),
             Binary,
         }
@@ -506,20 +540,31 @@ fn query_or_build_trigram_candidates(
                 if bytes.len() > 2 * 1024 * 1024 {
                     return IndexedFile::Unindexed(idx as u32);
                 }
-                let mut tris: Vec<[u8; 3]> = bytes.windows(3).map(|w| [w[0], w[1], w[2]]).collect();
+                let mut tris: Vec<u32> = bytes
+                    .windows(3)
+                    .map(|w| ((w[0] as u32) << 16) | ((w[1] as u32) << 8) | (w[2] as u32))
+                    .collect();
                 tris.sort_unstable();
                 tris.dedup();
                 IndexedFile::Indexed(idx as u32, tris)
             })
             .collect();
-        let mut postings_map: std::collections::HashMap<[u8; 3], Vec<u32>> =
-            std::collections::HashMap::new();
+
+        let total_pairs: usize = file_results
+            .iter()
+            .map(|r| match r {
+                IndexedFile::Indexed(_, tris) => tris.len(),
+                _ => 0,
+            })
+            .sum();
+        let mut pairs: Vec<u64> = Vec::with_capacity(total_pairs);
         let mut unindexed_file_ids: Vec<u32> = Vec::new();
         for res in file_results {
             match res {
                 IndexedFile::Indexed(fid, tris) => {
+                    let fid64 = fid as u64;
                     for t in tris {
-                        postings_map.entry(t).or_default().push(fid);
+                        pairs.push(((t as u64) << 32) | fid64);
                     }
                 }
                 IndexedFile::Unindexed(fid) => {
@@ -529,11 +574,9 @@ fn query_or_build_trigram_candidates(
             }
         }
         unindexed_file_ids.sort_unstable();
-        let mut sorted_tris: Vec<([u8; 3], Vec<u32>)> = postings_map.into_iter().collect();
-        sorted_tris.sort_unstable_by_key(|(tri, _)| *tri);
+        pairs.par_sort_unstable();
 
         let n_files = entries.len() as u32;
-        let n_tris = sorted_tris.len() as u32;
         let n_unindexed = unindexed_file_ids.len() as u32;
         let file_offsets_off = 28u32;
         let file_blob_start = file_offsets_off + n_files * 4;
@@ -546,26 +589,35 @@ fn query_or_build_trigram_candidates(
             file_blob.extend_from_slice(pb);
         }
         let tri_dir_off = file_blob_start + file_blob.len() as u32;
-        let postings_start = tri_dir_off + n_tris * 12;
 
-        let mut postings_blob: Vec<u8> = Vec::with_capacity(sorted_tris.len() * 16);
-        let mut tri_dir: Vec<u8> = Vec::with_capacity(sorted_tris.len() * 12);
-        for (tri, mut fids) in sorted_tris {
-            fids.sort_unstable();
-            let p_off = postings_start + postings_blob.len() as u32;
-            tri_dir.extend_from_slice(&tri);
-            tri_dir.push(0);
-            tri_dir.extend_from_slice(&p_off.to_le_bytes());
-            tri_dir.extend_from_slice(&(fids.len() as u32).to_le_bytes());
-            for fid in fids {
-                postings_blob.extend_from_slice(&fid.to_le_bytes());
+        // Single linear pass over sorted (tri, fid) pairs to delta-varint encode postings
+        let mut postings_blob: Vec<u8> = Vec::with_capacity(pairs.len() + pairs.len() / 4);
+        let mut tri_entries: Vec<(u32, u32, u32)> = Vec::new();
+        let mut i = 0usize;
+        while i < pairs.len() {
+            let tri = (pairs[i] >> 32) as u32;
+            let rel_off = postings_blob.len() as u32;
+            let mut prev_fid = 0u32;
+            let mut cnt = 0u32;
+            while i < pairs.len() && (pairs[i] >> 32) as u32 == tri {
+                let fid = pairs[i] as u32;
+                let delta = fid - prev_fid;
+                encode_varint_u32(delta, &mut postings_blob);
+                prev_fid = fid;
+                cnt += 1;
+                i += 1;
             }
+            tri_entries.push((tri, rel_off, cnt));
         }
+        drop(pairs);
+
+        let n_tris = tri_entries.len() as u32;
+        let postings_start = tri_dir_off + n_tris * 12;
         let unindexed_off = postings_start + postings_blob.len() as u32;
 
         let mut buf: Vec<u8> =
             Vec::with_capacity(unindexed_off as usize + unindexed_file_ids.len() * 4);
-        buf.extend_from_slice(b"VTR3");
+        buf.extend_from_slice(b"VTR4");
         buf.extend_from_slice(&n_files.to_le_bytes());
         buf.extend_from_slice(&file_offsets_off.to_le_bytes());
         buf.extend_from_slice(&n_tris.to_le_bytes());
@@ -576,7 +628,13 @@ fn query_or_build_trigram_candidates(
             buf.extend_from_slice(&off.to_le_bytes());
         }
         buf.extend_from_slice(&file_blob);
-        buf.extend_from_slice(&tri_dir);
+        for (tri, rel_off, cnt) in tri_entries {
+            let b = [(tri >> 16) as u8, (tri >> 8) as u8, tri as u8];
+            buf.extend_from_slice(&b);
+            buf.push(0);
+            buf.extend_from_slice(&(postings_start + rel_off).to_le_bytes());
+            buf.extend_from_slice(&cnt.to_le_bytes());
+        }
         buf.extend_from_slice(&postings_blob);
         for fid in unindexed_file_ids {
             buf.extend_from_slice(&fid.to_le_bytes());
@@ -600,7 +658,7 @@ fn query_trigram_bytes(
     raw: &[u8],
     query_trigrams: &[[u8; 3]],
 ) -> Option<std::collections::HashSet<String>> {
-    if raw.len() < 28 || &raw[0..4] != b"VTR3" {
+    if raw.len() < 28 || &raw[0..4] != b"VTR4" {
         return None;
     }
     let n_files = u32::from_le_bytes(raw[4..8].try_into().ok()?) as usize;
@@ -613,7 +671,7 @@ fn query_trigram_bytes(
         return None;
     }
 
-    let read_list = |off: usize, cnt: usize| -> Option<Vec<u32>> {
+    let read_u32_list = |off: usize, cnt: usize| -> Option<Vec<u32>> {
         if off + cnt * 4 > raw.len() {
             return None;
         }
@@ -656,11 +714,11 @@ fn query_trigram_bytes(
     }
 
     let mut acc: Vec<u32> = if all_found && !posting_ranges.is_empty() {
-        // Intersect smallest posting list first
+        // Intersect smallest posting list first (decoding only matched query trigram lists)
         posting_ranges.sort_unstable_by_key(|&(_, cnt)| cnt);
-        let mut cur = read_list(posting_ranges[0].0, posting_ranges[0].1)?;
+        let mut cur = decode_varint_postings(raw, posting_ranges[0].0, posting_ranges[0].1)?;
         for &(off, cnt) in &posting_ranges[1..] {
-            let next = read_list(off, cnt)?;
+            let next = decode_varint_postings(raw, off, cnt)?;
             let mut merged = Vec::with_capacity(cur.len().min(next.len()));
             let (mut i, mut j) = (0usize, 0usize);
             while i < cur.len() && j < next.len() {
@@ -686,7 +744,7 @@ fn query_trigram_bytes(
 
     // Always union unindexed file IDs (e.g. > 2 MiB text files) so they are never dropped.
     if n_unindexed > 0 {
-        acc.extend(read_list(unindexed_off, n_unindexed)?);
+        acc.extend(read_u32_list(unindexed_off, n_unindexed)?);
     }
     if acc.is_empty() {
         return Some(std::collections::HashSet::new());
@@ -1560,7 +1618,7 @@ mod tests {
 
     #[test]
     fn vtr3_query_always_unions_unindexed_files() {
-        // Build a minimal VTR3 index with 2 files:
+        // Build a minimal VTR4 delta-varint index with 2 files:
         //   0: "small.txt" (indexed with trigram "foo")
         //   1: "huge.txt"  (unindexed, e.g. > 2 MiB)
         let files = ["small.txt", "huge.txt"];
@@ -1583,12 +1641,13 @@ mod tests {
         tri_dir.push(0);
         tri_dir.extend_from_slice(&postings_start.to_le_bytes());
         tri_dir.extend_from_slice(&1u32.to_le_bytes());
-        let postings_blob = 0u32.to_le_bytes();
+        let mut postings_blob = Vec::new();
+        encode_varint_u32(0, &mut postings_blob);
         let unindexed_off = postings_start + postings_blob.len() as u32;
         let n_unindexed = 1u32;
 
         let mut buf = Vec::new();
-        buf.extend_from_slice(b"VTR3");
+        buf.extend_from_slice(b"VTR4");
         buf.extend_from_slice(&n_files.to_le_bytes());
         buf.extend_from_slice(&file_offsets_off.to_le_bytes());
         buf.extend_from_slice(&n_tris.to_le_bytes());
@@ -1613,9 +1672,32 @@ mod tests {
         assert!(!miss.contains("small.txt"));
         assert!(miss.contains("huge.txt"));
 
-        // Old VTR2 magic is rejected so caller rebuilds
+        // Old VTR3 and VTR2 magics are rejected so caller rebuilds cleanly
+        let mut vtr3 = buf.clone();
+        vtr3[0..4].copy_from_slice(b"VTR3");
+        assert!(query_trigram_bytes(&vtr3, &[*b"foo"]).is_none());
         let mut vtr2 = buf.clone();
         vtr2[0..4].copy_from_slice(b"VTR2");
         assert!(query_trigram_bytes(&vtr2, &[*b"foo"]).is_none());
+    }
+
+    #[test]
+    fn vtr4_delta_varint_roundtrip_multi_byte_deltas() {
+        let fids: Vec<u32> = vec![0, 1, 2, 127, 128, 300, 16384, 50000, 50001];
+        let mut encoded = Vec::new();
+        let mut prev = 0u32;
+        for &fid in &fids {
+            encode_varint_u32(fid - prev, &mut encoded);
+            prev = fid;
+        }
+        // Compact: 9 postings take far less than 9 * 4 = 36 bytes
+        assert!(
+            encoded.len() < fids.len() * 2,
+            "expected compact varint encoding, got {} bytes for {} postings",
+            encoded.len(),
+            fids.len()
+        );
+        let decoded = decode_varint_postings(&encoded, 0, fids.len()).unwrap();
+        assert_eq!(decoded, fids);
     }
 }

@@ -627,7 +627,7 @@ fn select_projector(
     remote_repo: Option<&str>,
     sudo: bool,
     net_isolate: bool,
-) -> Result<(Box<dyn Projector>, bool)> {
+) -> Result<(Box<dyn Projector + Send + Sync>, bool)> {
     let effective = if choice == "auto" {
         cfg.backend.as_str()
     } else {
@@ -736,59 +736,75 @@ fn resolve_read_target(
 }
 
 // Pairwise conflict radar across active Deltas sharing a base commit.
-// Pre-filters by touched-path intersection so disjoint Deltas cost O(1).
+// Uses an O(N) inverted path index so disjoint Deltas do zero pair comparisons/compositions.
 fn compute_conflict_radar(
     store: &VepoStore,
     loaded: &[(String, vepo_core::Delta)],
 ) -> Vec<serde_json::Value> {
-    let paths: Vec<std::collections::HashSet<&str>> = loaded
-        .iter()
-        .map(|(_, d)| d.ops.iter().map(|o| o.path.as_str()).collect())
-        .collect();
+    let mut path_index: std::collections::HashMap<String, Vec<usize>> =
+        std::collections::HashMap::new();
+    for (idx, (_, d)) in loaded.iter().enumerate() {
+        let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
+        for op in &d.ops {
+            if seen.insert(op.path.as_str()) {
+                path_index.entry(op.path.clone()).or_default().push(idx);
+            }
+        }
+    }
+    let mut candidate_pairs: std::collections::BTreeSet<(usize, usize)> =
+        std::collections::BTreeSet::new();
+    for indices in path_index.values() {
+        if indices.len() < 2 {
+            continue;
+        }
+        for a in 0..indices.len() {
+            for b in (a + 1)..indices.len() {
+                let i = indices[a];
+                let j = indices[b];
+                let pair = if i < j { (i, j) } else { (j, i) };
+                candidate_pairs.insert(pair);
+            }
+        }
+    }
     let mut warnings = Vec::new();
-    for i in 0..loaded.len() {
-        for j in (i + 1)..loaded.len() {
-            let (name_a, da) = &loaded[i];
-            let (name_b, db) = &loaded[j];
-            if da.id == db.id || da.base.git_oid != db.base.git_oid {
-                continue;
-            }
-            if paths[i].is_disjoint(&paths[j]) {
-                continue;
-            }
-            if store.is_ancestor(&da.id, &db.id).unwrap_or(false)
-                || store.is_ancestor(&db.id, &da.id).unwrap_or(false)
-            {
-                continue;
-            }
-            let lca = store
-                .find_lca_id(&[da.id.clone(), db.id.clone()])
-                .ok()
-                .flatten()
-                .and_then(|id| store.get_delta(&id).ok());
-            let composed = vepo_core::compose_deltas_with_lca(&[da, db], lca.as_ref());
-            let existing_ids: std::collections::HashSet<&str> = da
-                .conflicts
+    for (i, j) in candidate_pairs {
+        let (name_a, da) = &loaded[i];
+        let (name_b, db) = &loaded[j];
+        if da.id == db.id || da.base.git_oid != db.base.git_oid {
+            continue;
+        }
+        if store.is_ancestor(&da.id, &db.id).unwrap_or(false)
+            || store.is_ancestor(&db.id, &da.id).unwrap_or(false)
+        {
+            continue;
+        }
+        let lca = store
+            .find_lca_id(&[da.id.clone(), db.id.clone()])
+            .ok()
+            .flatten()
+            .and_then(|id| store.get_delta(&id).ok());
+        let composed = vepo_core::compose_deltas_with_lca(&[da, db], lca.as_ref());
+        let existing_ids: std::collections::HashSet<&str> = da
+            .conflicts
+            .iter()
+            .chain(db.conflicts.iter())
+            .map(|c| c.id.as_str())
+            .collect();
+        let new_confs: Vec<&vepo_core::Conflict> = composed
+            .conflicts
+            .iter()
+            .filter(|c| !existing_ids.contains(c.id.as_str()))
+            .collect();
+        if !new_confs.is_empty() {
+            let keys: Vec<String> = new_confs
                 .iter()
-                .chain(db.conflicts.iter())
-                .map(|c| c.id.as_str())
+                .map(|c| format!("{}::{}", c.path, c.key))
                 .collect();
-            let new_confs: Vec<&vepo_core::Conflict> = composed
-                .conflicts
-                .iter()
-                .filter(|c| !existing_ids.contains(c.id.as_str()))
-                .collect();
-            if !new_confs.is_empty() {
-                let keys: Vec<String> = new_confs
-                    .iter()
-                    .map(|c| format!("{}::{}", c.path, c.key))
-                    .collect();
-                warnings.push(serde_json::json!({
-                    "deltas": [name_a, name_b],
-                    "conflicts": new_confs.len(),
-                    "keys": keys,
-                }));
-            }
+            warnings.push(serde_json::json!({
+                "deltas": [name_a, name_b],
+                "conflicts": new_confs.len(),
+                "keys": keys,
+            }));
         }
     }
     warnings
@@ -890,17 +906,19 @@ fn main() -> Result<()> {
                     delta_f == head_f
                 })
             };
+            let landed_flags: Vec<bool> = loaded.iter().map(|(_, d)| is_landed(d)).collect();
             let active_for_radar: Vec<(String, vepo_core::Delta)> = loaded
                 .iter()
-                .filter(|(_, d)| !is_landed(d))
-                .cloned()
+                .zip(landed_flags.iter())
+                .filter(|(_, &landed)| !landed)
+                .map(|(entry, _)| entry.clone())
                 .collect();
             let radar = compute_conflict_radar(&store, &active_for_radar);
             if json {
                 let deltas_json: Vec<serde_json::Value> = loaded
                     .iter()
-                    .map(|(name, d)| {
-                        let landed = is_landed(d);
+                    .zip(landed_flags.iter())
+                    .map(|((name, d), &landed)| {
                         serde_json::json!({
                             "name": name,
                             "id": d.id.0,
@@ -932,8 +950,8 @@ fn main() -> Result<()> {
                     println!("Deltas: (none)");
                 } else {
                     println!("Deltas ({}):", loaded.len());
-                    for (name, d) in &loaded {
-                        let behind = if is_landed(d) {
+                    for ((name, d), &landed) in loaded.iter().zip(landed_flags.iter()) {
+                        let behind = if landed {
                             " [landed — safe to `vepo drop`]".to_string()
                         } else if d.base.git_oid != head && !d.ops.is_empty() {
                             format!(" [behind HEAD — run `vepo rebase {name}`]")
@@ -3629,18 +3647,18 @@ fn main() -> Result<()> {
                 setup_cmd: cfg.setup_cmd.clone(),
                 ..Default::default()
             };
-            let mut verify_cache: std::collections::HashMap<Vec<String>, bool> =
-                std::collections::HashMap::new();
+            let verify_cache: std::sync::Mutex<std::collections::HashMap<Vec<String>, bool>> =
+                std::sync::Mutex::new(std::collections::HashMap::new());
             let pinned_id_strs = |names: &[String]| -> Vec<&str> {
                 names.iter().map(|n| pinned_ids[n].0.as_str()).collect()
             };
-            let mut verify_candidate =
-                |names: &[String], cand: &vepo_core::Delta| -> Result<bool> {
+            let verify_candidate =
+                |s: &VepoStore, names: &[String], cand: &vepo_core::Delta| -> Result<bool> {
                     let mut key: Vec<String> =
                         names.iter().map(|n| pinned_ids[n].0.clone()).collect();
                     key.sort();
                     key.dedup();
-                    if let Some(&cached) = verify_cache.get(&key) {
+                    if let Some(&cached) = verify_cache.lock().unwrap().get(&key) {
                         return Ok(cached);
                     }
                     let ok = if cand.has_conflicts() {
@@ -3648,7 +3666,7 @@ fn main() -> Result<()> {
                     } else if let Some(ref vcmd) = verify {
                         let outcome = run_in_virtual_checkout(
                             projector.as_ref(),
-                            &store,
+                            s,
                             &repo_root,
                             cand,
                             None,
@@ -3662,7 +3680,7 @@ fn main() -> Result<()> {
                     } else {
                         true
                     };
-                    verify_cache.insert(key, ok);
+                    verify_cache.lock().unwrap().insert(key, ok);
                     Ok(ok)
                 };
 
@@ -3673,14 +3691,66 @@ fn main() -> Result<()> {
 
             let all_ids = pinned_id_strs(&deltas);
             let cand_all = store.compose(&all_ids, None, "vepo-queue")?;
-            if verify_candidate(&deltas, &cand_all)? {
+            if verify_candidate(&store, &deltas, &cand_all)? {
                 accepted = deltas.clone();
                 final_verified = Some(cand_all);
             } else {
+                // Parallel solo verification across warm flock-safe slots.
+                let solo_results: Vec<Result<bool>> = if verify.is_some() && deltas.len() > 1 {
+                    let next_idx = std::sync::atomic::AtomicUsize::new(0);
+                    let slots: Vec<std::sync::Mutex<Option<Result<bool>>>> =
+                        (0..deltas.len()).map(|_| std::sync::Mutex::new(None)).collect();
+                    let num_workers = std::thread::available_parallelism()
+                        .map(|n| n.get())
+                        .unwrap_or(4)
+                        .min(deltas.len())
+                        .max(1);
+                    std::thread::scope(|scope| {
+                        for _ in 0..num_workers {
+                            scope.spawn(|| {
+                                let worker_store = VepoStore::open(&repo_root);
+                                loop {
+                                    let idx = next_idx
+                                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                                    if idx >= deltas.len() {
+                                        break;
+                                    }
+                                    let name = &deltas[idx];
+                                    let res = match &worker_store {
+                                        Ok(ws) => ws
+                                            .get_delta(&pinned_ids[name])
+                                            .map_err(anyhow::Error::from)
+                                            .and_then(|d| {
+                                                verify_candidate(
+                                                    ws,
+                                                    std::slice::from_ref(name),
+                                                    &d,
+                                                )
+                                            }),
+                                        Err(e) => Err(anyhow::anyhow!("{e}")),
+                                    };
+                                    *slots[idx].lock().unwrap() = Some(res);
+                                }
+                            });
+                        }
+                    });
+                    slots
+                        .into_iter()
+                        .map(|m| m.into_inner().unwrap().unwrap())
+                        .collect()
+                } else {
+                    deltas
+                        .iter()
+                        .map(|name| {
+                            let d = store.get_delta(&pinned_ids[name])?;
+                            verify_candidate(&store, std::slice::from_ref(name), &d)
+                        })
+                        .collect()
+                };
+
                 let mut solo_ok: Vec<String> = Vec::new();
-                for name in &deltas {
-                    let d = store.get_delta(&pinned_ids[name])?;
-                    if verify_candidate(std::slice::from_ref(name), &d)? {
+                for (name, res) in deltas.iter().zip(solo_results) {
+                    if res? {
                         solo_ok.push(name.clone());
                     } else {
                         solo_failed.push(name.clone());
@@ -3695,36 +3765,119 @@ fn main() -> Result<()> {
                 } else if solo_ok.len() > 1 {
                     let ok_ids = pinned_id_strs(&solo_ok);
                     let cand_ok = store.compose(&ok_ids, None, "vepo-queue")?;
-                    if verify_candidate(&solo_ok, &cand_ok)? {
+                    if verify_candidate(&store, &solo_ok, &cand_ok)? {
                         accepted = solo_ok;
                         final_verified = Some(cand_ok);
                     } else {
-                        for name in solo_ok {
-                            if accepted.is_empty() {
-                                final_verified = Some(store.get_delta(&pinned_ids[&name])?);
-                                accepted.push(name);
-                                continue;
+                        // Binary bisection to find the maximal compatible subset in O(k log N) checks.
+                        let first = solo_ok[0].clone();
+                        final_verified = Some(store.get_delta(&pinned_ids[&first])?);
+                        accepted.push(first);
+
+                        #[allow(clippy::too_many_arguments)]
+                        fn bisect_batch<F>(
+                            store: &VepoStore,
+                            pinned_ids: &BTreeMap<String, vepo_core::HashId>,
+                            verify_candidate: &F,
+                            accepted: &mut Vec<String>,
+                            final_verified: &mut Option<vepo_core::Delta>,
+                            batch: &[String],
+                            known_fails: bool,
+                            incompatible: &mut Vec<serde_json::Value>,
+                        ) -> Result<()>
+                        where
+                            F: Fn(&VepoStore, &[String], &vepo_core::Delta) -> Result<bool>,
+                        {
+                            if batch.is_empty() {
+                                return Ok(());
                             }
-                            let mut trial = accepted.clone();
-                            trial.push(name.clone());
-                            let trial_ids = pinned_id_strs(&trial);
-                            let trial_delta = store.compose(&trial_ids, None, "vepo-queue")?;
-                            if verify_candidate(&trial, &trial_delta)? {
-                                accepted = trial;
-                                final_verified = Some(trial_delta);
-                            } else {
+                            if !known_fails {
+                                let mut trial = accepted.clone();
+                                trial.extend_from_slice(batch);
+                                let trial_ids: Vec<&str> =
+                                    trial.iter().map(|n| pinned_ids[n].0.as_str()).collect();
+                                let trial_delta =
+                                    store.compose(&trial_ids, None, "vepo-queue")?;
+                                if verify_candidate(store, &trial, &trial_delta)? {
+                                    *accepted = trial;
+                                    *final_verified = Some(trial_delta);
+                                    return Ok(());
+                                }
+                                if batch.len() == 1 {
+                                    let reason = if trial_delta.has_conflicts() {
+                                        format!(
+                                            "{} structural conflict(s)",
+                                            trial_delta.conflicts.len()
+                                        )
+                                    } else {
+                                        "passed solo, failed combined verification".to_string()
+                                    };
+                                    incompatible.push(serde_json::json!({
+                                        "delta": batch[0],
+                                        "with": accepted,
+                                        "reason": reason,
+                                    }));
+                                    return Ok(());
+                                }
+                            } else if batch.len() == 1 {
+                                let mut trial = accepted.clone();
+                                trial.push(batch[0].clone());
+                                let trial_ids: Vec<&str> =
+                                    trial.iter().map(|n| pinned_ids[n].0.as_str()).collect();
+                                let trial_delta =
+                                    store.compose(&trial_ids, None, "vepo-queue")?;
                                 let reason = if trial_delta.has_conflicts() {
-                                    format!("{} structural conflict(s)", trial_delta.conflicts.len())
+                                    format!(
+                                        "{} structural conflict(s)",
+                                        trial_delta.conflicts.len()
+                                    )
                                 } else {
                                     "passed solo, failed combined verification".to_string()
                                 };
                                 incompatible.push(serde_json::json!({
-                                    "delta": name,
+                                    "delta": batch[0],
                                     "with": accepted,
                                     "reason": reason,
                                 }));
+                                return Ok(());
                             }
+
+                            let mid = batch.len() / 2;
+                            let (left, right) = batch.split_at(mid);
+                            let before_len = accepted.len();
+                            bisect_batch(
+                                store,
+                                pinned_ids,
+                                verify_candidate,
+                                accepted,
+                                final_verified,
+                                left,
+                                false,
+                                incompatible,
+                            )?;
+                            let left_all_accepted = accepted.len() == before_len + left.len();
+                            bisect_batch(
+                                store,
+                                pinned_ids,
+                                verify_candidate,
+                                accepted,
+                                final_verified,
+                                right,
+                                left_all_accepted,
+                                incompatible,
+                            )
                         }
+
+                        bisect_batch(
+                            &store,
+                            &pinned_ids,
+                            &verify_candidate,
+                            &mut accepted,
+                            &mut final_verified,
+                            &solo_ok[1..],
+                            true,
+                            &mut incompatible,
+                        )?;
                     }
                 }
             }

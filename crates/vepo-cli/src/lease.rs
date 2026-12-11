@@ -1024,44 +1024,79 @@ pub fn try_run_in_lease(
     }
 
     let t_exec = Instant::now();
-    #[allow(unused_mut)]
-    let mut output = vepo_project::run_command_tee(&mut cmd, true)?;
     #[cfg(target_os = "macos")]
-    if output.status.code() == Some(71)
-        && String::from_utf8_lossy(&output.stderr)
-            .contains("sandbox_apply: Operation not permitted")
-    {
-        eprintln!(
-            "[vepo sandbox] WARNING: outer kernel sandbox blocked nested sandbox-exec in lease; running inside slot without inner Seatbelt"
-        );
-        let mut fb = Command::new(&command[0]);
-        fb.args(&command[1..])
-            .current_dir(&slot_dir)
-            .env("VEPO_LEASE", "1")
-            .env("VEPO_DELTA", target)
-            .env("VEPO_DELTA_ID", &delta_id)
-            .env("VEPO_BASE_OID", &base_oid)
-            .env("VEPO_SLOT", sync_resp.slot_index.to_string())
-            .env("VEPO_PORT_OFFSET", port_offset.to_string())
-            .env("COMPOSE_PROJECT_NAME", &compose_project)
-            .env("pnpm_config_verify_deps_before_run", "false");
-        for (k, v) in &sync_resp.services {
-            fb.env(k, v);
+    let status = {
+        use std::io::Read;
+        cmd.stdin(Stdio::inherit())
+            .stdout(Stdio::inherit())
+            .stderr(Stdio::piped());
+        let mut child = cmd.spawn()?;
+        let mut stderr_head = Vec::new();
+        if let Some(mut child_err) = child.stderr.take() {
+            let mut buf = [0u8; 8192];
+            let mut stderr = std::io::stderr();
+            while let Ok(n) = child_err.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                let _ = stderr.write_all(&buf[..n]);
+                let _ = stderr.flush();
+                if stderr_head.len() < 4096 {
+                    let take = (4096 - stderr_head.len()).min(n);
+                    stderr_head.extend_from_slice(&buf[..take]);
+                }
+            }
         }
-        output = vepo_project::run_command_tee(&mut fb, true)?;
-    }
+        let st = child.wait()?;
+        if st.code() == Some(71)
+            && String::from_utf8_lossy(&stderr_head)
+                .contains("sandbox_apply: Operation not permitted")
+        {
+            eprintln!(
+                "[vepo sandbox] WARNING: outer kernel sandbox blocked nested sandbox-exec in lease; running inside slot without inner Seatbelt"
+            );
+            let mut fb = Command::new(&command[0]);
+            fb.args(&command[1..])
+                .current_dir(&slot_dir)
+                .stdin(Stdio::inherit())
+                .stdout(Stdio::inherit())
+                .stderr(Stdio::inherit())
+                .env("VEPO_LEASE", "1")
+                .env("VEPO_DELTA", target)
+                .env("VEPO_DELTA_ID", &delta_id)
+                .env("VEPO_BASE_OID", &base_oid)
+                .env("VEPO_SLOT", sync_resp.slot_index.to_string())
+                .env("VEPO_PORT_OFFSET", port_offset.to_string())
+                .env("COMPOSE_PROJECT_NAME", &compose_project)
+                .env("pnpm_config_verify_deps_before_run", "false");
+            for (k, v) in &sync_resp.services {
+                fb.env(k, v);
+            }
+            if let Some(mp) = manifest_path {
+                fb.env("VEPO_MANIFEST", mp);
+            }
+            fb.status()?
+        } else {
+            st
+        }
+    };
+    #[cfg(not(target_os = "macos"))]
+    let status = cmd
+        .stdin(Stdio::inherit())
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::inherit())
+        .status()?;
     let exec_ms = t_exec.elapsed().as_millis();
     #[cfg(unix)]
     let exit_code = {
         use std::os::unix::process::ExitStatusExt;
-        output
-            .status
+        status
             .code()
-            .or_else(|| output.status.signal().map(|s| 128 + s))
+            .or_else(|| status.signal().map(|s| 128 + s))
             .unwrap_or(-1)
     };
     #[cfg(not(unix))]
-    let exit_code = output.status.code().unwrap_or(-1);
+    let exit_code = status.code().unwrap_or(-1);
 
     let (lifted, ignored) = if !no_capture {
         let cp = send_lease_req(
@@ -1076,7 +1111,6 @@ pub fn try_run_in_lease(
         (0, 0)
     };
 
-    let _ = (&output.stdout, &output.stderr);
     eprintln!(
         "[vepo] lease=slot-{} mount={}ms exec={}ms exit={} lifted={} artifacts_ignored={}",
         sync_resp.slot_index, mount_ms, exec_ms, exit_code, lifted, ignored

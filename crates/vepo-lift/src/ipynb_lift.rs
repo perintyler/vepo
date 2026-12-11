@@ -54,6 +54,7 @@ pub fn lift_ipynb(path: &str, base: &[u8], edited: &[u8]) -> Option<Vec<DeltaOp>
                         key_path: format!("/cells/{id}"),
                         value_json: serde_json::to_string(e_cell).ok()?,
                         base_value_json: None,
+                        after_key: None,
                     },
                 });
             }
@@ -66,6 +67,7 @@ pub fn lift_ipynb(path: &str, base: &[u8], edited: &[u8]) -> Option<Vec<DeltaOp>
                         key_path: format!("/cells/{id}"),
                         value_json: serde_json::to_string(e_cell).ok()?,
                         base_value_json: serde_json::to_string(b_cell).ok(),
+                        after_key: None,
                     },
                 });
             }

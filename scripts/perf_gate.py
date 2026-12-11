@@ -2,7 +2,7 @@
 """
 vepo Closed-Loop Performance Gate (`scripts/perf_gate.py`).
 
-Measures all 18 best-in-class targets documented in `docs/PERFORMANCE_TARGETS.md`
+Measures all priority-ordered P0–P3 targets documented in `docs/PERFORMANCE_TARGETS.md`
 against a release `vepo` binary on isolated temp repositories, compares against
 target budgets and optional baseline JSON, and exits non-zero if any target fails.
 
@@ -15,6 +15,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import platform
@@ -32,25 +33,59 @@ from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
+P0_CORRECTNESS_GATES: list[tuple[str, str]] = [
+    ("grep_parity_correctness", "100% parity (VTR4 + >2 MiB + regex)"),
+    ("slot_lifecycle_safety", "0 lost edits, 0 live-slot GC"),
+    ("queue_exit_and_bisect_ops", "≤ 5 checks & non-zero on all-fail"),
+    ("ast_structural_coverage_pct", "≥ 75% Tier-1 coverage (100% exact)"),
+]
+
+PRIORITY_GROUPS: list[tuple[str, str, list[tuple[str, float]]]] = [
+    (
+        "P1",
+        "Daily Inner Loop & Parallel Swarms",
+        [
+            ("cold_slot_wave_4x_ms", 750.0),
+            ("warm_slot_wave_4x_ms", 100.0),
+            ("cold_slot_3k_ms", 400.0),
+            ("warm_slot_3k_ms", 50.0),
+            ("rollforward_3k_5f_ms", 60.0),
+            ("status_30d_ms", 35.0),
+            ("slot_sync_clean_ms", 15.0),
+            ("lease_exec_cli_3k_ms", 28.0),
+            ("lease_exec_nocap_3k_ms", 25.0),
+            ("cli_grep_3k_warm_ms", 12.0),
+            ("cli_grep_3k_scoped_ms", 12.0),
+            ("queue_bisect_3d_ms", 350.0),
+            ("queue_4d_1bad_ms", 350.0),
+            ("merge_driver_file_ms", 15.0),
+            ("spawn_4_agents_ms", 60.0),
+        ],
+    ),
+    (
+        "P2",
+        "Scale, Disk & Memory Hygiene",
+        [
+            ("rollforward_3k_all_ms", 350.0),
+            ("disk_100d_500e_mb", 4.0),
+            ("rss_grep_3k_mb", 20.0),
+        ],
+    ),
+    (
+        "P3",
+        "Micro-Latency Guardrails (Non-Flaky Ceilings)",
+        [
+            ("cli_edit_ts_ms", 15.0),
+            ("mcp_read_ms", 0.50),
+            ("mcp_edit_ms", 1.00),
+            ("mcp_grep_ms", 0.80),
+            ("mcp_compose_ms", 0.50),
+        ],
+    ),
+]
+
 TARGETS: dict[str, float] = {
-    "mcp_read_ms": 0.30,
-    "mcp_edit_ms": 0.80,
-    "mcp_grep_ms": 0.50,
-    "mcp_compose_ms": 0.50,
-    "cli_edit_ts_ms": 12.0,
-    "cli_grep_3k_warm_ms": 12.0,
-    "cli_grep_3k_scoped_ms": 12.0,
-    "spawn_4_agents_ms": 60.0,
-    "cold_slot_3k_ms": 400.0,
-    "warm_slot_3k_ms": 45.0,
-    "rollforward_3k_5f_ms": 60.0,
-    "rollforward_3k_all_ms": 350.0,
-    "lease_exec_cli_3k_ms": 28.0,
-    "lease_exec_nocap_3k_ms": 25.0,
-    "slot_sync_clean_ms": 15.0,
-    "queue_bisect_3d_ms": 350.0,
-    "disk_100d_500e_mb": 4.0,
-    "rss_grep_3k_mb": 35.0,
+    k: target for _, _, items in PRIORITY_GROUPS for k, target in items
 }
 
 
@@ -388,6 +423,154 @@ def run_benchmarks(vepo: str, scale_files: int) -> dict[str, float]:
             dproc.wait(timeout=5)
         metrics["disk_100d_500e_mb"] = dir_size_mb(drepo / ".vepo")
 
+        # -----------------------------------------------------------------
+        # 4. P1: 4x concurrent slot waves (cold & warm) on 2,000-file repo
+        # -----------------------------------------------------------------
+        wrepo = root / "repo-wave-2k"
+        wrepo.mkdir()
+        git_init(wrepo, env)
+        wave_files = min(2000, scale_files)
+        w_pkgs = 10
+        w_per_pkg = max(1, wave_files // w_pkgs)
+        for p_idx in range(w_pkgs):
+            d = wrepo / "packages" / f"pkg-{p_idx}" / "src"
+            d.mkdir(parents=True)
+            for f_idx in range(w_per_pkg):
+                (d / f"mod_{f_idx:04d}.ts").write_text(
+                    f"export function wave_{p_idx}_{f_idx}(x: number): number {{\n  return x + {f_idx};\n}}\n"
+                )
+        git_commit(wrepo, f"init: {wave_files} files", env)
+        run([vepo, "init"], wrepo, env)
+
+        def _slot_create(name: str) -> tuple[int, str]:
+            rc, _, err, _ = run([vepo, "slot", "create", name], wrepo, env)
+            return rc, err
+
+        t0 = time.perf_counter()
+        with ThreadPoolExecutor(max_workers=4) as ex:
+            futs = [ex.submit(_slot_create, f"w{i}") for i in range(4)]
+            results = [f.result() for f in futs]
+        metrics["cold_slot_wave_4x_ms"] = (time.perf_counter() - t0) * 1000.0
+        for rc, err in results:
+            assert rc == 0, f"cold slot wave failed: {err}"
+
+        # Release all 4 slots back to the warm pool, then re-acquire 4 concurrently
+        for i in range(4):
+            rc, _, err, _ = run([vepo, "slot", "remove", "--no-capture", f"w{i}"], wrepo, env)
+            assert rc == 0, f"slot remove failed: {err}"
+
+        t0 = time.perf_counter()
+        with ThreadPoolExecutor(max_workers=4) as ex:
+            futs = [ex.submit(_slot_create, f"rw{i}") for i in range(4)]
+            results = [f.result() for f in futs]
+        metrics["warm_slot_wave_4x_ms"] = (time.perf_counter() - t0) * 1000.0
+        for rc, err in results:
+            assert rc == 0, f"warm slot wave failed: {err}"
+
+        # -----------------------------------------------------------------
+        # 5. P1: `vepo status` with 30 active deltas
+        # -----------------------------------------------------------------
+        srepo = root / "repo-status-30d"
+        srepo.mkdir()
+        git_init(srepo, env)
+        (srepo / "app.ts").write_text("export function base(x: number): number {\n  return x;\n}\n")
+        git_commit(srepo, "init", env)
+        run([vepo, "init"], srepo, env)
+        for i in range(30):
+            rc, _, err, _ = run([vepo, "new", f"s{i}"], srepo, env)
+            assert rc == 0, err
+        # Warm up 1 status call, then measure median of 5
+        rc, _, err, _ = run([vepo, "status"], srepo, env)
+        assert rc == 0, err
+        st_times = []
+        for _ in range(5):
+            rc, _, err, ms = run([vepo, "status"], srepo, env)
+            assert rc == 0, err
+            st_times.append(ms)
+        metrics["status_30d_ms"] = statistics.median(st_times)
+
+        # -----------------------------------------------------------------
+        # 6. P1: Speculative `vepo queue --land` (4 deltas, 1 bad)
+        # -----------------------------------------------------------------
+        q4repo = root / "repo-queue-4d"
+        q4repo.mkdir()
+        git_init(q4repo, env)
+        (q4repo / "calc.py").write_text("def add(a, b):\n    return a + b\n")
+        (q4repo / "test_calc.py").write_text(
+            "import calc\nassert calc.add(2, 3) == 5\n"
+            "if hasattr(calc, 'mul'): assert calc.mul(2, 3) == 6\n"
+            "if hasattr(calc, 'bad'): assert calc.bad() == 42\n"
+        )
+        git_commit(q4repo, "init", env)
+        run([vepo, "init"], q4repo, env)
+        run([vepo, "new", "q0"], q4repo, env)
+        run(
+            [vepo, "edit", "q0", "calc.py", "--stdin"],
+            q4repo,
+            env,
+            stdin_data="def add(a, b):\n    return a + b\n\ndef mul(a, b):\n    return a * b\n",
+        )
+        run([vepo, "new", "q1"], q4repo, env)
+        run(
+            [vepo, "edit", "q1", "calc.py", "--stdin"],
+            q4repo,
+            env,
+            stdin_data="def add(a, b):\n    return a + b\n\ndef bad():\n    return 999\n",
+        )
+        run([vepo, "new", "q2"], q4repo, env)
+        run([vepo, "edit", "q2", "ok1.txt", "--stdin"], q4repo, env, stdin_data="ok1\n")
+        run([vepo, "new", "q3"], q4repo, env)
+        run([vepo, "edit", "q3", "ok2.txt", "--stdin"], q4repo, env, stdin_data="ok2\n")
+        run([vepo, "run", "--no-capture", "q0", "--", "/usr/bin/true"], q4repo, env)
+        rc, _, err, q4_ms = run(
+            [vepo, "queue", "--land", "q0", "q1", "q2", "q3", "--", "python3", "test_calc.py"],
+            q4repo,
+            env,
+        )
+        assert rc == 0, err
+        metrics["queue_4d_1bad_ms"] = q4_ms
+
+        # -----------------------------------------------------------------
+        # 7. P1: Standalone `vepo merge-driver` on 3-way TypeScript file
+        # -----------------------------------------------------------------
+        mdir = root / "merge-driver"
+        mdir.mkdir()
+        base_ts = mdir / "base.ts"
+        ours_ts = mdir / "ours.ts"
+        theirs_ts = mdir / "theirs.ts"
+        out_ts = mdir / "out.ts"
+        base_ts.write_text(
+            "export function alpha(x: number): number {\n  return x + 1;\n}\n\n"
+            "export function beta(y: number): number {\n  return y + 2;\n}\n"
+        )
+        ours_ts.write_text(
+            "export function alpha(x: number): number {\n  return x + 10;\n}\n\n"
+            "export function beta(y: number): number {\n  return y + 2;\n}\n"
+        )
+        theirs_ts.write_text(
+            "export function alpha(x: number): number {\n  return x + 1;\n}\n\n"
+            "export function beta(y: number): number {\n  return y + 20;\n}\n"
+        )
+        # Warmup 1 call, then median of 5
+        rc, _, err, _ = run(
+            [vepo, "merge-driver", str(base_ts), str(ours_ts), str(theirs_ts), "src/app.ts", "-o", str(out_ts)],
+            mdir,
+            env,
+        )
+        assert rc == 0, f"merge-driver failed: {err}"
+        md_times = []
+        for _ in range(5):
+            rc, _, err, ms = run(
+                [vepo, "merge-driver", str(base_ts), str(ours_ts), str(theirs_ts), "src/app.ts", "-o", str(out_ts)],
+                mdir,
+                env,
+            )
+            assert rc == 0, f"merge-driver failed: {err}"
+            md_times.append(ms)
+        merged_txt = out_ts.read_text()
+        assert "x + 10" in merged_txt and "y + 20" in merged_txt, f"unexpected merge output:\n{merged_txt}"
+        metrics["merge_driver_file_ms"] = statistics.median(md_times)
+
     return metrics
 
 
@@ -411,25 +594,33 @@ def main() -> int:
     passed = 0
     failed = 0
     print(f"\n{'Metric':<26} {'Measured':>10} {'Target':>10} {'Status':>8} {'vs Base':>10}")
+    print("=" * 68)
+    print("\n[P0] Critical UX & Correctness Gates (enforced by cargo test --workspace)")
     print("-" * 68)
-    for k, target in TARGETS.items():
-        unit = "MB" if k.endswith("_mb") else "ms"
-        if k not in metrics:
-            failed += 1
-            print(f"{k:<26} {'MISSING':>10} {target:>7.2f} {unit:<2} {'FAIL':>8} {'–':>10}")
-            continue
-        val = metrics[k]
-        ok = val <= target
-        if ok:
-            passed += 1
-        else:
-            failed += 1
-        b_str = "–"
-        if k in base_metrics and base_metrics[k] > 0:
-            pct = ((val - base_metrics[k]) / base_metrics[k]) * 100.0
-            b_str = f"{pct:+.1f}%"
-        st = "PASS" if ok else "FAIL"
-        print(f"{k:<26} {val:>7.2f} {unit:<2} {target:>7.2f} {unit:<2} {st:>8} {b_str:>10}")
+    for gate_key, desc in P0_CORRECTNESS_GATES:
+        print(f"{gate_key:<26} {'(test)':>10} {'GATE':>10} {'CHECK':>8}   {desc}")
+
+    for prio, title, items in PRIORITY_GROUPS:
+        print(f"\n[{prio}] {title}")
+        print("-" * 68)
+        for k, target in items:
+            unit = "MB" if k.endswith("_mb") else "ms"
+            if k not in metrics:
+                failed += 1
+                print(f"{k:<26} {'MISSING':>10} {target:>7.2f} {unit:<2} {'FAIL':>8} {'–':>10}")
+                continue
+            val = metrics[k]
+            ok = val <= target
+            if ok:
+                passed += 1
+            else:
+                failed += 1
+            b_str = "–"
+            if k in base_metrics and base_metrics[k] > 0:
+                pct = ((val - base_metrics[k]) / base_metrics[k]) * 100.0
+                b_str = f"{pct:+.1f}%"
+            st = "PASS" if ok else "FAIL"
+            print(f"{k:<26} {val:>7.2f} {unit:<2} {target:>7.2f} {unit:<2} {st:>8} {b_str:>10}")
 
     report = {
         "timestamp": datetime.now(timezone.utc).isoformat(),

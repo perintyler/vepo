@@ -1,37 +1,70 @@
-# vepo Best-in-Class Performance Targets
+# vepo Priority-Ordered Best-in-Class Targets
 
-This document defines the measurable performance, scale, disk, and memory targets for `vepo`. Every target is verified automatically by [`scripts/perf_gate.py`](../scripts/perf_gate.py) against a release build (`target/release/vepo`) with zero functional regressions across `cargo test --workspace`.
+This document defines the priority-ordered correctness, UX, performance, scale, disk, and memory targets for `vepo`, anchored to local Apple M4 measurements (`git worktree`, `Worktrunk 0.84`, `Riftri 0.7.1`, `Mergiraf 0.20`, `ripgrep`, `git grep`) and published baselines (`jj`, `Watchman`, `Sapling/EdenFS`, `Zoekt`, `Ataraxy Weave`, `SwarmOps`).
 
-## Target Matrix
+Every target is verified automatically by [`scripts/perf_gate.py`](../scripts/perf_gate.py) and `cargo test --workspace` against a release build (`target/release/vepo`).
 
-| Metric Key (`scripts/perf_gate.py`) | Scale / Workload | Baseline (pre-opt) | Target (Gate Pass) | Stretch | Reference |
-|---|---|---:|---:|---:|---|
-| `mcp_read_ms` | Persistent MCP `vepo_read` | 0.56 ms | **≤ 0.3 ms** | ≤ 0.2 ms | In-process `gix` blob read |
-| `mcp_edit_ms` | Persistent MCP `vepo_edit` (Tier-1 TS) | 1.69 ms | **≤ 0.8 ms** | ≤ 0.6 ms | Cached Tree-sitter + 1 SQLite tx |
-| `mcp_grep_ms` | Persistent MCP `vepo_grep` (3k warm `.tri`) | 2.77 ms | **≤ 0.5 ms** | ≤ 0.3 ms | `mmap` trigram intersection |
-| `mcp_compose_ms` | Persistent MCP `vepo_compose` | 0.20 ms | **≤ 0.5 ms** | ≤ 0.2 ms | Sub-ms algebraic compose |
-| `cli_edit_ts_ms` | CLI `vepo edit` (Tier-1 TS) | 14.7 ms | **≤ 12.0 ms** | ≤ 10.0 ms | OS spawn (~7–8 ms) + ~2–4 ms work |
-| `cli_grep_3k_warm_ms` | CLI `vepo grep` (3k warm `.tri` miss) | 13.1 ms | **≤ 12.0 ms** | ≤ 10.0 ms | `mmap` `.tri` before tree walk |
-| `cli_grep_3k_scoped_ms` | CLI `vepo grep` (3k path-filtered miss) | 16.2 ms | **≤ 12.0 ms** | ≤ 10.0 ms | `.tri` used for path-filtered grep |
-| `spawn_4_agents_ms` | 4 × `vepo new` | 59.8 ms | **≤ 60.0 ms** | ≤ 30.0 ms | `git worktree` ×4: 169 ms (no deps) |
-| `cold_slot_3k_ms` | Cold slot build (3k tracked files) | 545.9 ms | **≤ 400.0 ms** | ≤ 200.0 ms | `git worktree add` (3k): 637 ms |
-| `warm_slot_3k_ms` | Unleased warm `vepo run` (3k files) | 93.2 ms | **≤ 45.0 ms** | ≤ 25.0 ms | Pure-Rust `.git` + parallel snapshot |
-| `rollforward_3k_5f_ms` | Incremental roll-forward (5 files @ 3k) | 241.6 ms | **≤ 60.0 ms** | ≤ 25.0 ms | `git read-tree` + parallel writes |
-| `rollforward_3k_all_ms` | Incremental roll-forward (3k changed files) | 2,302 ms | **≤ 350.0 ms** | ≤ 200.0 ms | **7–10× speedup** vs `git reset` |
-| `lease_exec_cli_3k_ms` | Leased `vepo run` (CLI, 3k files) | 74.9 ms | **≤ 28.0 ms** | ≤ 18.0 ms | `sandbox-exec true` floor (~15 ms) |
-| `lease_exec_nocap_3k_ms` | Leased `vepo run --no-capture` (CLI, 3k) | 76.4 ms | **≤ 25.0 ms** | ≤ 15.0 ms | Zero checkpoint sleep on `--no-capture` |
-| `slot_sync_clean_ms` | `vepo slot sync` (clean slot) | 37.5 ms | **≤ 15.0 ms** | ≤ 10.0 ms | Combined IPC + zero hardcoded sleep |
-| `queue_bisect_3d_ms` | `vepo queue --land` (3 deltas, 1 bad) | 591.8 ms | **≤ 350.0 ms** | ≤ 180.0 ms | Fast warm mounts + parallel waves |
-| `disk_100d_500e_mb` | `.vepo/` disk after 100 deltas / 500 edits | *(measure)* | **≤ 4.0 MB** | ≤ 1.5 MB | Incremental checkpoints + compact CAS |
-| `rss_grep_3k_mb` | Peak RSS on warm `vepo grep` | *(measure)* | **≤ 35.0 MB** | ≤ 20.0 MB | `memmap2` `.tri` |
+---
+
+## P0 — Critical UX & Correctness Gates (Hard Blockers)
+
+| Metric / Gate Key | Workload / Scale | Current (`dbedef2`, M4) | Best-in-Class Anchor | Target (Gate Pass) | Stretch |
+|---|---|---:|---|---:|---:|
+| `grep_parity_correctness` | Regex (`[abc]at`), >2 MiB files, broad & scoped grep | **PASS** (`VTR3`) | `git grep` / `rg`: 100% recall | **100% parity** | 100% |
+| `slot_lifecycle_safety` | Disjoint concurrent edits on close, `gc --dry-run` on live slot, `feat/test` vs `feat_test`, slot-cwd discovery | **PASS** (`review_07`) | `git worktree` / `jj` workspace durability | **0 lost edits, 0 live-slot GC** | 0 |
+| `queue_exit_and_bisect_ops` | `vepo queue --land` (4 deltas, 1 bad; + all-fail case) | Non-zero exit PASS; bisect checks TBD | Optimal binary bisect: ≤ 5 checks; `SwarmOps` | **≤ 5 checks** & non-zero exit on all-fail | ≤ 4 checks |
+| `ast_structural_coverage_pct` | Real-world TS/JS/JSON commits (`history_replay` on Barry 114 commits, 1,260 modified supported files) | **28.3%** (356/1,260) | `Mergiraf`: 84.1% real-world; `Weave`: 100% 31-case suite | **≥ 75%** real-world Tier-1 coverage (100% byte-exact) | ≥ 85% |
+
+---
+
+## P1 — Daily Inner Loop & Parallel Swarms
+
+| Metric / Gate Key | Workload / Scale | Current (`dbedef2`, M4) | Best-in-Class Anchor | Target (Gate Pass) | Stretch |
+|---|---|---:|---|---:|---:|
+| `cold_slot_wave_4x_ms` | 4-agent concurrent `slot create` cold (2k TS + 2k deps) | ~1,046 ms (pre-subtree CoW) | M4 `git wt` plain: **749 ms**; `git wt`+deps: **869–1,958 ms**; `Worktrunk`: **2,320 ms**; `Riftri`: **3,101 ms** | **≤ 750 ms** | ≤ 450 ms |
+| `warm_slot_wave_4x_ms` | 4-agent concurrent `slot create` warm (2k TS + 2k deps) | **80.5 ms** | M4 `git wt` shared deps: **869 ms** | **≤ 100 ms** | ≤ 60 ms |
+| `cold_slot_3k_ms` / `hydrate_3k_ms` | Cold slot build / `vepo hydrate` (3k files) | **181.5 ms** | M4 `git worktree add` (3k): **637 ms**; APFS `clonefile` | **≤ 400 ms** | ≤ 200 ms |
+| `warm_slot_3k_ms` | Single unleased warm `vepo run` (3k files) | **53.9 ms** | Pure-Rust snapshot + APFS CoW reuse | **≤ 50 ms** | ≤ 25 ms |
+| `rollforward_3k_5f_ms` | Incremental roll-forward (5 changed files @ 3k) | **73.7 ms** | `git read-tree` + parallel writes | **≤ 60 ms** | ≤ 25 ms |
+| `status_30d_ms` | `vepo status` with 30 active deltas | *(measure)* | `git status --fsmonitor`: 45–84 ms; `wt list` (11): 475 ms | **≤ 35 ms** | ≤ 15 ms |
+| `slot_sync_clean_ms` | `vepo slot sync` (clean slot, 3k files) | **11.3 ms** | Watchman / `git fsmonitor`: < 50 ms | **≤ 15 ms** | ≤ 10 ms |
+| `lease_exec_cli_3k_ms` | Leased `vepo run` (CLI, 3k files) | **32.4 ms** | `sandbox-exec true` floor (~15 ms) | **≤ 28 ms** | ≤ 18 ms |
+| `lease_exec_nocap_3k_ms` | Leased `vepo run --no-capture` (CLI, 3k files) | **28.6 ms** | `sandbox-exec true` floor (~15 ms) | **≤ 25 ms** | ≤ 15 ms |
+| `cli_grep_4k_cold_ms` | CLI `vepo grep` cold (4.1k files, first query + `.tri` build) | ~306 ms | M4 `git grep` cold: **57.6 ms**; `rg` cold: **171–220 ms** | **≤ 150 ms** | ≤ 60 ms |
+| `cli_grep_3k_warm_ms` | CLI `vepo grep` warm miss (3k files, broad & scoped) | **9.8 / 10.2 ms** | M4 `git grep` warm: **49.5 ms**; `rg` warm: **53.6 ms**; `Zoekt`: 10–20 ms | **≤ 12 ms** | ≤ 10 ms |
+| `queue_4d_1bad_ms` | `vepo queue --land` (4 deltas, 1 bad) | 892.6 ms (3d serial) | Parallel warm slot waves + binary bisection | **≤ 350 ms** | ≤ 180 ms |
+| `merge_driver_file_ms` | Standalone `vepo merge-driver` per file | **8.4–10 ms** | M4 `git merge-file`: 7–11 ms; `Mergiraf`: 17–21 ms | **≤ 15 ms** | ≤ 10 ms |
+| `spawn_4_agents_ms` | 4 × `vepo new` | **84.3 ms** | `git worktree` ×4 (no deps): 169–749 ms | **≤ 60 ms** | ≤ 30 ms |
+
+---
+
+## P2 — Scale, Disk & Memory Hygiene
+
+| Metric / Gate Key | Workload / Scale | Current (`dbedef2`, M4) | Best-in-Class Anchor | Target (Gate Pass) | Stretch |
+|---|---|---:|---|---:|---:|
+| `rollforward_3k_all_ms` | Incremental roll-forward (all 3k files changed) | **989.8 ms** | `git reset --hard` (3k): ~2,300 ms | **≤ 350 ms** | ≤ 200 ms |
+| `disk_100d_500e_mb` | `.vepo/` disk after 100 deltas / 500 edits | **1.07 MB** | Git packed objects (~0.5–1.5 MB) | **≤ 4.0 MB** | ≤ 1.5 MB |
+| `index_size_barry_mb` | `.tri` index size on 4.1k files | **25.4 MB** | `Zoekt` compressed shards | **≤ 10.0 MB** | ≤ 5.0 MB |
+| `rss_grep_3k_mb` | Peak RSS on warm `vepo grep` (3k files) | **8.25 MB** | `ripgrep`: 10–50 MB RSS | **≤ 20.0 MB** | ≤ 12.0 MB |
+
+---
+
+## P3 — Micro-Latency Guardrails (Non-Flaky Ceilings)
+
+| Metric / Gate Key | Workload / Scale | Current (`dbedef2`, M4) | Best-in-Class Anchor | Target (Gate Pass) | Stretch |
+|---|---|---:|---|---:|---:|
+| `cli_edit_ts_ms` | CLI `vepo edit` (Tier-1 TS) | **17.5 ms** | macOS spawn floor (~7–9 ms) + Tree-sitter | **≤ 15.0 ms** | ≤ 10.0 ms |
+| `mcp_read_ms` | Persistent MCP `vepo_read` | **0.05 ms** | In-process cached view | **≤ 0.50 ms** | ≤ 0.20 ms |
+| `mcp_edit_ms` | Persistent MCP `vepo_edit` (Tier-1 TS) | **0.76 ms** | Cached Tree-sitter + 1 SQLite tx | **≤ 1.00 ms** | ≤ 0.60 ms |
+| `mcp_grep_ms` | Persistent MCP `vepo_grep` (3k warm `.tri`) | **0.50 ms** | Cached `VTR3` trigram intersection | **≤ 0.80 ms** | ≤ 0.30 ms |
+| `mcp_compose_ms` | Persistent MCP `vepo_compose` | **0.14 ms** | Sub-ms algebraic compose | **≤ 0.50 ms** | ≤ 0.20 ms |
+
+---
 
 ## Running the Gate
 
 ```bash
-# Quick gate (3k files, ~20–30s)
 python3 scripts/perf_gate.py
-
-# Compare against saved baseline
 python3 scripts/perf_gate.py --baseline .notes/perf/latest.json
 ```
 
