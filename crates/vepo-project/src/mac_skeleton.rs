@@ -811,9 +811,20 @@ impl MacWarmSkeletonProjector {
                         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
                         .map(|d| d.as_nanos() as i128)
                         .unwrap_or(0);
+                    #[cfg(unix)]
+                    let exec_bit: i128 = {
+                        use std::os::unix::fs::PermissionsExt;
+                        if meta.permissions().mode() & 0o111 != 0 {
+                            1
+                        } else {
+                            0
+                        }
+                    };
+                    #[cfg(not(unix))]
+                    let exec_bit: i128 = 0;
                     snap.insert(
                         rel.to_string_lossy().replace('\\', "/"),
-                        (meta.len(), mtime),
+                        (meta.len(), (mtime << 1) | exec_bit),
                     );
                 }
             }
@@ -1166,13 +1177,21 @@ impl Projector for MacWarmSkeletonProjector {
             };
             if changed {
                 changed_paths.push(rel.clone());
-                // Classify BEFORE reading bytes: skip `fs::read()` completely for non-cacheable
-                // build/runtime artifacts (e.g. 64 MiB `.pyc` or `target/` files) to keep RSS tiny.
+                // Classify BEFORE reading bytes for untracked files: skip `fs::read()` completely
+                // for non-cacheable build/runtime artifacts (e.g. 64 MiB `.pyc`) to keep RSS tiny,
+                // while ALWAYS capturing tracked files even if they live under an ignored directory.
                 if classifier.is_artifact(rel, false)
                     && !classifier.is_cacheable_build_artifact(rel)
                 {
-                    ignored_artifacts.push(rel.clone());
-                    continue;
+                    let is_tracked = checkout.applied_paths.iter().any(|p| p == rel)
+                        || vepo_direct::read_base_file(&self.repo_root, Some(&self.base_oid), rel)
+                            .ok()
+                            .flatten()
+                            .is_some();
+                    if !is_tracked {
+                        ignored_artifacts.push(rel.clone());
+                        continue;
+                    }
                 }
                 let full = checkout.mount_path.join(rel);
                 let bytes = fs::read(&full)?;

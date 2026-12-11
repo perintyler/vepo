@@ -1,15 +1,20 @@
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-/// Classifies filesystem mutations produced inside a Virtual Checkout into:
+/// Classifies untracked filesystem mutations produced inside a Virtual Checkout into:
 /// - **Source Plane** (intentional edits -> lifted back into the Delta)
 /// - **Artifact Plane** (derived build/test caches -> never pollutes Delta)
+///
+/// NOTE: Callers must check tracked status (`base tree ∪ delta paths`) BEFORE calling
+/// `is_artifact()`, so edits to tracked files under `build/`/`dist/` or force-added ignored
+/// files are never silently dropped.
 pub struct SplitPlaneClassifier {
-    gitignore: Gitignore,
+    root_gitignore: Gitignore,
+    /// Per-directory nested `.gitignore` matchers, each rooted at its own directory
+    /// (so `packages/a/.gitignore` never leaks repo-wide).
+    nested: Vec<(PathBuf, Gitignore)>,
 }
 
-/// Root-anchored build/cache patterns so real source paths like `src/build/foo.ts`
-/// are NOT misclassified as artifacts.
 const ARTIFACT_PATTERNS: &[&str] = &[
     "/.git/",
     "/.vepo/",
@@ -40,8 +45,13 @@ impl SplitPlaneClassifier {
         if info_exclude.is_file() {
             let _ = builder.add(&info_exclude);
         }
-        // Also load nested `.gitignore` files in monorepo sub-packages (skipping heavy dirs).
-        let mut walk = walkdir::WalkDir::new(repo_root).max_depth(4).into_iter();
+        for pat in ARTIFACT_PATTERNS {
+            let _ = builder.add_line(None, pat);
+        }
+        let root_gitignore = builder.build().unwrap_or_else(|_| Gitignore::empty());
+
+        let mut nested = Vec::new();
+        let mut walk = walkdir::WalkDir::new(repo_root).max_depth(6).into_iter();
         while let Some(Ok(entry)) = walk.next() {
             let p = entry.path();
             if p == repo_root {
@@ -49,26 +59,32 @@ impl SplitPlaneClassifier {
             }
             let name = entry.file_name().to_string_lossy();
             if entry.file_type().is_dir() {
-                if matches!(
-                    name.as_ref(),
-                    ".git" | ".vepo" | "node_modules" | "target" | "dist" | "build"
-                ) {
+                if matches!(name.as_ref(), ".git" | ".vepo" | "node_modules" | "target") {
                     walk.skip_current_dir();
                 }
                 continue;
             }
             if name == ".gitignore" {
-                let _ = builder.add(p);
+                if let Some(dir) = p.parent() {
+                    if let Ok(rel_dir) = dir.strip_prefix(repo_root) {
+                        if !rel_dir.as_os_str().is_empty() {
+                            let mut nb = GitignoreBuilder::new(dir);
+                            let _ = nb.add(p);
+                            if let Ok(gi_sub) = nb.build() {
+                                nested.push((rel_dir.to_path_buf(), gi_sub));
+                            }
+                        }
+                    }
+                }
             }
         }
-        for pat in ARTIFACT_PATTERNS {
-            let _ = builder.add_line(None, pat);
+        Self {
+            root_gitignore,
+            nested,
         }
-        let gitignore = builder.build().unwrap_or_else(|_| Gitignore::empty());
-        Self { gitignore }
     }
 
-    /// Returns `true` if `rel_path` belongs to the Artifact Plane (should NOT enter the Delta).
+    /// Returns `true` if an *untracked* `rel_path` belongs to the Artifact Plane.
     pub fn is_artifact(&self, rel_path: &str, is_dir: bool) -> bool {
         if rel_path.starts_with(".git/")
             || rel_path == ".git"
@@ -79,24 +95,20 @@ impl SplitPlaneClassifier {
         {
             return true;
         }
-        // Git semantics: once ANY parent directory is ignored (e.g. `sdk/dist/`),
-        // files inside it can NEVER be re-included by a later `!` negation rule (e.g. `!*secret*`).
-        let mut cur = Path::new(rel_path);
-        while let Some(parent) = cur.parent() {
-            if parent.as_os_str().is_empty() {
-                break;
-            }
-            if self.gitignore.matched(parent, true).is_ignore() {
-                return true;
-            }
-            cur = parent;
+        let p = Path::new(rel_path);
+        if Self::matches_gitignore(&self.root_gitignore, p, is_dir) {
+            return true;
         }
-        self.gitignore.matched(rel_path, is_dir).is_ignore()
+        for (dir_rel, gi) in &self.nested {
+            if let Ok(sub) = p.strip_prefix(dir_rel) {
+                if !sub.as_os_str().is_empty() && Self::matches_gitignore(gi, sub, is_dir) {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
-    /// Returns `true` if an artifact should be persisted in the per-Delta Artifact Cache
-    /// across turns (e.g. compiled `dist/`, `build/`, `*.tsbuildinfo`), as opposed to
-    /// throwaway runtime junk (`.vite-temp`, `__pycache__`, `.DS_Store`, `node_modules`).
     pub fn is_cacheable_build_artifact(&self, rel_path: &str) -> bool {
         if rel_path.starts_with(".git/")
             || rel_path.starts_with(".vepo/")
@@ -113,5 +125,19 @@ impl SplitPlaneClassifier {
             || rel_path.starts_with("build/")
             || rel_path.contains("/build/")
             || rel_path.ends_with(".tsbuildinfo")
+    }
+
+    fn matches_gitignore(gi: &Gitignore, rel: &Path, is_dir: bool) -> bool {
+        let mut cur = rel;
+        while let Some(parent) = cur.parent() {
+            if parent.as_os_str().is_empty() {
+                break;
+            }
+            if gi.matched(parent, true).is_ignore() {
+                return true;
+            }
+            cur = parent;
+        }
+        gi.matched(rel, is_dir).is_ignore()
     }
 }

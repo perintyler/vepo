@@ -506,3 +506,66 @@ fn p0_4_seatbelt_blocks_linked_worktree_git_common_dir_and_env_bypass() {
         assert!(!main_repo.join(".git/hooks/vepo-probe").exists());
     }
 }
+
+#[test]
+fn p0_5_tracked_under_build_chmod_and_nested_gitignore_roots() {
+    let dir = TempDir::new().unwrap();
+    let p = dir.path();
+
+    run_cmd(p, "git", &["init", "-b", "main"], None);
+    run_cmd(p, "git", &["config", "user.email", "qa@vepo.local"], None);
+    run_cmd(p, "git", &["config", "user.name", "QA"], None);
+    fs::create_dir_all(p.join("build")).unwrap();
+    fs::create_dir_all(p.join("packages/a")).unwrap();
+    fs::create_dir_all(p.join("packages/b")).unwrap();
+    fs::write(p.join("build/script.sh"), "echo orig\n").unwrap();
+    fs::write(p.join("run.sh"), "#!/bin/sh\necho hi\n").unwrap();
+    fs::write(p.join("packages/a/.gitignore"), "*.gen.ts\n/out\n").unwrap();
+    run_cmd(p, "git", &["add", "."], None);
+    run_cmd(p, "git", &["commit", "-m", "init"], None);
+
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "d"], None).0, 0);
+
+    let (rc, _, err) = run_cmd(
+        p,
+        vepo_bin(),
+        &[
+            "run",
+            "d",
+            "--",
+            "sh",
+            "-c",
+            "printf 'echo EDITED\\n' > build/script.sh && chmod +x run.sh && printf 'export const g=1;\\n' > packages/b/api.gen.ts && mkdir -p out && printf 'ok\\n' > out/o.txt",
+        ],
+        None,
+    );
+    assert_eq!(rc, 0, "p0_5 run failed: {err}");
+
+    let (rc_b, out_b, _) = run_cmd(p, vepo_bin(), &["read", "d", "build/script.sh"], None);
+    assert_eq!(rc_b, 0);
+    assert_eq!(out_b, "echo EDITED\n");
+
+    let (rc_g, out_g, _) = run_cmd(p, vepo_bin(), &["read", "d", "packages/b/api.gen.ts"], None);
+    assert_eq!(rc_g, 0);
+    assert_eq!(out_g, "export const g=1;\n");
+    let (rc_o, out_o, _) = run_cmd(p, vepo_bin(), &["read", "d", "out/o.txt"], None);
+    assert_eq!(rc_o, 0);
+    assert_eq!(out_o, "ok\n");
+
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["export", "d", "--branch", "exp-mode", "-m", "mode"],
+            None
+        )
+        .0,
+        0
+    );
+    let (_, ls_tree, _) = run_cmd(p, "git", &["ls-tree", "exp-mode", "run.sh"], None);
+    assert!(
+        ls_tree.starts_with("100755 "),
+        "chmod +x lost on export: {ls_tree}"
+    );
+}

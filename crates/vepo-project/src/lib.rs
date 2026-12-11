@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use thiserror::Error;
 use vepo_core::{Delta, DeltaOp, PathError, Provenance, ServiceConfig, StoreError, VepoStore};
 use vepo_direct::{read_base_file, DirectError, VirtualView};
-use vepo_lift::{lift_file, LiftError};
+use vepo_lift::{lift_file_with_mode, LiftError};
 
 #[derive(Debug, Error)]
 pub enum ProjectError {
@@ -415,7 +415,9 @@ pub fn run_in_virtual_checkout(
                     artifact_files_ignored.push(w.path);
                     continue;
                 }
-                if classifier.is_artifact(&w.path, false) {
+                let base_entry = read_base_file(repo_root, Some(&delta.base.git_oid), &w.path)?;
+                let is_tracked = base_entry.is_some() || delta.ops.iter().any(|o| o.path == w.path);
+                if !is_tracked && classifier.is_artifact(&w.path, false) {
                     if classifier.is_cacheable_build_artifact(&w.path) {
                         if let Some(bytes) = w.content {
                             cacheable_artifacts.push((w.path.clone(), bytes));
@@ -429,12 +431,15 @@ pub fn run_in_virtual_checkout(
                 if !capture_to_delta {
                     continue;
                 }
-                let base_entry = read_base_file(repo_root, Some(&delta.base.git_oid), &w.path)?;
-                let base_bytes = base_entry.map(|(b, _)| b);
-                let lifted = lift_file(
+                let (base_bytes, base_exec) = match base_entry {
+                    Some((b, e)) => (Some(b), e),
+                    None => (None, false),
+                };
+                let lifted = lift_file_with_mode(
                     &w.path,
                     base_bytes.as_deref(),
                     w.content.as_deref(),
+                    base_exec,
                     w.executable,
                     store.cas(),
                 )?;

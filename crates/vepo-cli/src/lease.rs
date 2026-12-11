@@ -479,7 +479,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 Provenance::new("vepo-lease", format!("checkpoint `{target}`")),
             );
             store.put_delta(&next)?;
-            let _ = store.cas_ref(target, &cur.id, &next.id);
+            store.cas_ref(target, &cur.id, &next.id)?;
             *cur_ops_by_path = group_ops(&next.ops);
             *cur = next;
         }

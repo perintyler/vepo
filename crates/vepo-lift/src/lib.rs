@@ -26,6 +26,19 @@ pub fn lift_file(
     executable: bool,
     cas: &CasStore,
 ) -> Result<Vec<DeltaOp>, LiftError> {
+    lift_file_with_mode(path, base, edited, executable, executable, cas)
+}
+
+/// Lift a file change while explicitly comparing `base_executable` vs `executable`
+/// so pure `chmod +x` or edit+chmod changes are never lost.
+pub fn lift_file_with_mode(
+    path: &str,
+    base: Option<&[u8]>,
+    edited: Option<&[u8]>,
+    base_executable: bool,
+    executable: bool,
+    cas: &CasStore,
+) -> Result<Vec<DeltaOp>, LiftError> {
     match (base, edited) {
         (None, None) => Ok(Vec::new()),
         (Some(_), None) => Ok(vec![DeltaOp {
@@ -48,8 +61,22 @@ pub fn lift_file(
             }])
         }
         (Some(base_bytes), Some(edit_bytes)) => {
-            if base_bytes == edit_bytes {
+            if base_bytes == edit_bytes && base_executable == executable {
                 return Ok(Vec::new());
+            }
+            if base_executable != executable {
+                let blob = cas.put(edit_bytes)?;
+                let base_hash = Some(HashId::from_bytes(base_bytes).0);
+                return Ok(vec![DeltaOp {
+                    path: path.to_string(),
+                    tier: OpTier::Blob,
+                    key: "file:*".to_string(),
+                    op: OpKind::PutBlob {
+                        blob,
+                        executable,
+                        base_hash,
+                    },
+                }]);
             }
 
             let round_trips_exact = |ops: &[DeltaOp]| -> bool {
