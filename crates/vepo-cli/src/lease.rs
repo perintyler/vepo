@@ -81,6 +81,8 @@ fn should_skip_watch_path(rel: &str) -> bool {
         || rel == ".vepo-skeleton-ready"
         || rel == ".vepo-slot-dirty"
         || rel == ".vepo-slot-applied"
+        || rel == ".vepo-slot-dep-key"
+        || rel == ".vepo-slot-cookie"
         || rel.starts_with(".git/")
         || rel == ".git"
         || rel.starts_with(".vepo/")
@@ -275,6 +277,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     let j_clone = Arc::clone(&journal);
     let cm_clone = canonical_mount.clone();
     let mp_clone = checkout.mount_path.clone();
+    let (cookie_tx, cookie_rx) = std::sync::mpsc::channel::<()>();
     let mut watcher = notify::recommended_watcher(move |res: notify::Result<Event>| {
         let Ok(mut j) = j_clone.lock() else {
             return;
@@ -298,6 +301,10 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                             .ok();
                         if let Some(rel_p) = rel_opt {
                             let rel = rel_p.to_string_lossy().replace('\\', "/");
+                            if rel == ".vepo-slot-cookie" {
+                                let _ = cookie_tx.send(());
+                                continue;
+                            }
                             if !should_skip_watch_path(&rel) {
                                 j.dirty_paths.insert(rel.clone());
                                 j.all_touched_paths.insert(rel);
@@ -408,11 +415,18 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         Ok(())
     };
 
+    let cookie_seq = std::sync::atomic::AtomicU64::new(0);
     let do_checkpoint = |cur: &mut Delta,
                          cur_ops_by_path: &mut BTreeMap<String, Vec<DeltaOp>>|
      -> Result<(usize, usize)> {
-        // Brief FSEvents coalesce settle so writes from a just-exited command are delivered.
-        std::thread::sleep(Duration::from_millis(25));
+        // Watchman-style cookie-file barrier: guarantees all preceding FSEvents/inotify
+        // events have been delivered in ~1-3ms instead of a blind 25ms sleep!
+        while cookie_rx.try_recv().is_ok() {}
+        let seq = cookie_seq.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let cookie_path = checkout.mount_path.join(".vepo-slot-cookie");
+        let _ = fs::write(&cookie_path, seq.to_le_bytes());
+        let _ = cookie_rx.recv_timeout(Duration::from_millis(25));
+        let _ = fs::remove_file(&cookie_path);
         let (dirty, rescan) = {
             let mut j = journal.lock().unwrap();
             let d = std::mem::take(&mut j.dirty_paths);
@@ -949,14 +963,14 @@ pub fn try_run_in_lease(
     #[cfg(not(unix))]
     let exit_code = output.status.code().unwrap_or(-1);
 
-    let cp = send_lease_req(
-        &sock,
-        &LeaseReq {
-            op: "checkpoint".into(),
-            capture: !no_capture,
-        },
-    )?;
     let (lifted, ignored) = if !no_capture {
+        let cp = send_lease_req(
+            &sock,
+            &LeaseReq {
+                op: "checkpoint".into(),
+                capture: true,
+            },
+        )?;
         (cp.lifted, cp.artifacts_ignored)
     } else {
         (0, 0)

@@ -54,7 +54,6 @@ impl CasStore {
         let tmp_path = path.with_extension(format!("tmp.{}.{seq}", std::process::id()));
         let mut f = fs::File::create(&tmp_path)?;
         f.write_all(&compressed)?;
-        f.sync_all()?;
         drop(f);
         if let Err(e) = fs::rename(&tmp_path, &path) {
             let _ = fs::remove_file(&tmp_path);

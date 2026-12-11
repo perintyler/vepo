@@ -7,6 +7,13 @@
 
 Run multiple agents on the same Git repo without slow worktrees, cold `node_modules` installs, or false line-based merge conflicts.
 
+## How it works
+
+vepo separates **change representation** from **execution**:
+
+- **Change representation** is a content-addressed DAG of semantic **Deltas** (Tree-sitter CST ops with anchored text/blob fallback). Deltas are kilobytes, compose algebraically across declarations/imports/JSON/TOML keys, and need no directory on disk.
+- **Execution** is an on-demand **virtual checkout** (`project(base, Δ…)` via APFS `clonefile(2)` warm slots on macOS or `overlayfs` on Linux) that splits source writes back into the delta and keeps build artifacts cached per delta.
+
 ## How it compares
 
 | | **vepo** | `git worktree` | Worktrunk | jj | Mergiraf |
@@ -94,15 +101,6 @@ vepo mcp                                              # expose all tools over MC
 ```
 
 Run `vepo --help` for core commands, or `vepo help-all` for Direct Mode (`read`/`grep`/`symbols`/`edit`), leases, history, and `op log`.
-
-## Architecture & Scope
-
-vepo separates **change representation** from **execution**:
-
-- **Change representation** is a content-addressed DAG of semantic **Deltas** (Tree-sitter CST ops with anchored text/blob fallback). Deltas are kilobytes, compose algebraically across declarations/imports/JSON/TOML keys, and need no directory on disk.
-- **Execution** is an on-demand **virtual checkout** (`project(base, Δ…)` via APFS `clonefile(2)` warm slots on macOS or `overlayfs` on Linux) that splits source writes back into the delta and keeps build artifacts cached per delta.
-
-**Scope boundaries:** vepo protects workspace and test integrity (repo write-guard, `--readonly`, opt-in `--net-isolate`), not hostile code — use a VM or container (`--backend mac-vm`, Docker, E2B) for untrusted execution. On macOS, a repo's first cold slot scales with tracked file count; subsequent commits roll forward incrementally via `git diff`.
 
 ## Documentation
 
