@@ -28,6 +28,28 @@ struct Cli {
 }
 
 #[derive(Subcommand)]
+enum LeaseCmd {
+    /// Start a leased warm execution slot with an FSEvents dirty-path journal
+    Start {
+        target: String,
+        /// Run the lease daemon in the foreground (internal / debugging)
+        #[arg(long)]
+        foreground: bool,
+    },
+    /// Lift dirty source paths from the leased slot into the Delta without ending the lease
+    Checkpoint { target: String },
+    /// Perform final checkpoint and cleanly release the leased slot
+    End {
+        target: String,
+        /// Skip final write capture before releasing the slot
+        #[arg(long)]
+        no_capture: bool,
+    },
+    /// List active leased execution slots
+    Ls,
+}
+
+#[derive(Subcommand)]
 enum OpCmd {
     /// List recent ref transitions (newest first)
     Log {
@@ -103,6 +125,9 @@ enum Cmd {
         /// Preview what would be removed without deleting anything
         #[arg(long)]
         dry_run: bool,
+        /// Also sweep orphaned skeleton caches across ALL repos in `~/.cache/vepo/skeletons/`
+        #[arg(long)]
+        all: bool,
     },
     /// Show Delta DAG history
     Log {
@@ -294,6 +319,11 @@ enum Cmd {
     },
     /// Cleanly unmount a pinned `vepo mount <target>` session and release its slot
     Unmount { target: String },
+    /// Manage leased warm execution slots (`vepo lease start|checkpoint|end|ls`) for sub-15ms repeated runs
+    Lease {
+        #[command(subcommand)]
+        sub: LeaseCmd,
+    },
     /// Run a long-lived dev server in a Virtual Checkout, live-syncing any `vepo edit`/`rewind`/`compose` changes into it
     Serve {
         target: String,
@@ -782,7 +812,7 @@ fn main() -> Result<()> {
                 bail!("delta ref not found: `{target}`");
             }
         }
-        Cmd::Gc { dry_run } => {
+        Cmd::Gc { dry_run, all } => {
             let store = VepoStore::open(&repo_root)?;
             let head = current_head(&repo_root)?;
             let refs = store.list_refs()?;
@@ -852,6 +882,48 @@ fn main() -> Result<()> {
                                 );
                                 removed_skeletons += 1;
                             } else if fs::remove_dir_all(entry.path()).is_ok() {
+                                removed_skeletons += 1;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2b. When `--all` is passed, sweep orphaned repo caches across `~/.cache/vepo/skeletons/`
+            if all && cache_base.is_dir() {
+                if let Ok(entries) = fs::read_dir(&cache_base) {
+                    for entry in entries.flatten() {
+                        let p = entry.path();
+                        if !p.is_dir() || p == repo_skel_dir {
+                            continue;
+                        }
+                        let marker = p.join(".vepo-repo-root");
+                        let is_orphan = if let Ok(raw) = fs::read_to_string(&marker) {
+                            !Path::new(raw.trim()).exists()
+                        } else {
+                            false
+                        };
+                        if is_orphan {
+                            let any_busy = fs::read_dir(&p)
+                                .ok()
+                                .map(|rd| {
+                                    rd.flatten().any(|sub| {
+                                        sub.path().is_dir()
+                                            && vepo_project::is_skeleton_pool_busy(&sub.path())
+                                    })
+                                })
+                                .unwrap_or(false);
+                            if any_busy {
+                                skipped_busy_skeletons += 1;
+                                continue;
+                            }
+                            if dry_run {
+                                println!(
+                                    "  [dry-run] would remove orphaned repo skeleton cache {}",
+                                    p.display()
+                                );
+                                removed_skeletons += 1;
+                            } else if fs::remove_dir_all(&p).is_ok() {
                                 removed_skeletons += 1;
                             }
                         }
@@ -1501,6 +1573,28 @@ fn main() -> Result<()> {
             manifest,
             command,
         } => {
+            // Fast-path: if an active lease exists for `target` (and no custom backend/readonly/env overrides),
+            // execute directly inside the leased slot with 0 full-tree snapshots!
+            if (backend == "auto" || backend == "mac-skeleton")
+                && readonly.is_empty()
+                && env_file.is_none()
+                && on_mount.is_none()
+                && on_teardown.is_none()
+                && !writable_deps
+            {
+                if let Some(exit_code) = lease::try_run_in_lease(
+                    &repo_root,
+                    &target,
+                    &command,
+                    no_capture,
+                    manifest.as_deref(),
+                )? {
+                    if exit_code != 0 {
+                        std::process::exit(exit_code);
+                    }
+                    return Ok(());
+                }
+            }
             let store = VepoStore::open(&repo_root)?;
             let cfg = VepoConfig::load(&repo_root);
             let (d, is_git_rev) = match store.resolve(&target) {
@@ -1609,6 +1703,20 @@ fn main() -> Result<()> {
         Cmd::Unmount { target } => {
             mount::cmd_unmount(&repo_root, &target)?;
         }
+        Cmd::Lease { sub } => match sub {
+            LeaseCmd::Start { target, foreground } => {
+                lease::cmd_lease_start(&repo_root, &target, foreground)?;
+            }
+            LeaseCmd::Checkpoint { target } => {
+                lease::cmd_lease_checkpoint(&repo_root, &target)?;
+            }
+            LeaseCmd::End { target, no_capture } => {
+                lease::cmd_lease_end(&repo_root, &target, no_capture)?;
+            }
+            LeaseCmd::Ls => {
+                lease::cmd_lease_ls(&repo_root)?;
+            }
+        },
         Cmd::Serve {
             target,
             port,
@@ -2106,5 +2214,7 @@ fn main() -> Result<()> {
 
     Ok(())
 }
+
+mod lease;
 
 mod mount;

@@ -99,8 +99,73 @@ impl MacWarmSkeletonProjector {
         &self.pool_root
     }
 
+    // Best-effort bounded disk hygiene run ONLY on cold skeleton builds (0 ms on warm runs):
+    // 1) Enforces an LRU cap of 3 base_oid pools per repo (never deleting active or busy pools).
+    // 2) Sweeps orphaned sibling repo caches whose `.vepo-repo-root` no longer exists on disk.
+    fn auto_prune_stale_pools(&self) {
+        let Some(repo_skel_dir) = self.pool_root.parent() else {
+            return;
+        };
+        // 1. LRU cap per repo (keep active pool + up to 2 other most-recently-modified pools)
+        if let Ok(entries) = fs::read_dir(repo_skel_dir) {
+            let mut others: Vec<(std::time::SystemTime, PathBuf)> = Vec::new();
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if !p.is_dir() || p == self.pool_root {
+                    continue;
+                }
+                let mtime = entry
+                    .metadata()
+                    .and_then(|m| m.modified())
+                    .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+                others.push((mtime, p));
+            }
+            others.sort_by(|a, b| b.0.cmp(&a.0));
+            for (_, stale) in others.into_iter().skip(2) {
+                if !crate::is_skeleton_pool_busy(&stale) {
+                    let _ = fs::remove_dir_all(&stale);
+                }
+            }
+        }
+        // 2. Sweep orphaned sibling repo caches whose source directory was deleted (e.g. `wt.sh rm` or TempDir)
+        if let Some(cache_base) = repo_skel_dir.parent() {
+            if let Ok(entries) = fs::read_dir(cache_base) {
+                for entry in entries.flatten() {
+                    let p = entry.path();
+                    if !p.is_dir() || p == repo_skel_dir {
+                        continue;
+                    }
+                    let marker = p.join(".vepo-repo-root");
+                    if let Ok(raw) = fs::read_to_string(&marker) {
+                        let src = Path::new(raw.trim());
+                        if !src.exists() {
+                            let any_busy = fs::read_dir(&p)
+                                .ok()
+                                .map(|rd| {
+                                    rd.flatten().any(|sub| {
+                                        sub.path().is_dir()
+                                            && crate::is_skeleton_pool_busy(&sub.path())
+                                    })
+                                })
+                                .unwrap_or(false);
+                            if !any_busy {
+                                let _ = fs::remove_dir_all(&p);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     fn acquire_slot(&self) -> Result<(usize, PathBuf, Arc<File>), ProjectError> {
         fs::create_dir_all(&self.pool_root)?;
+        if let Some(repo_skel_dir) = self.pool_root.parent() {
+            let root_marker = repo_skel_dir.join(".vepo-repo-root");
+            if !root_marker.exists() {
+                let _ = fs::write(&root_marker, self.repo_root.to_string_lossy().as_bytes());
+            }
+        }
         for idx in 0..64 {
             let lock_path = self.pool_root.join(format!("slot-{idx}.lock"));
             let file = OpenOptions::new()
@@ -128,6 +193,7 @@ impl MacWarmSkeletonProjector {
         }
 
         let t0 = Instant::now();
+        self.auto_prune_stale_pools();
         if slot_dir.exists() {
             fs::remove_dir_all(slot_dir)?;
         }

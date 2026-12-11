@@ -1,0 +1,849 @@
+use anyhow::{bail, Context, Result};
+use notify::{Event, EventKind, RecursiveMode, Watcher};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use vepo_core::{validate_rel_path, Delta, DeltaOp, Provenance, VepoConfig, VepoStore};
+use vepo_direct::VirtualView;
+use vepo_project::{
+    MacWarmSkeletonProjector, MountOpts, Projector, ServiceLease, SplitPlaneClassifier,
+};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LeaseMeta {
+    pub delta: String,
+    pub delta_id: String,
+    pub base_oid: String,
+    pub slot_index: usize,
+    pub slot_dir: String,
+    pub sock_path: String,
+    pub pid: u32,
+    pub compose_project: String,
+    pub services: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct LeaseReq {
+    op: String,
+    #[serde(default)]
+    capture: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct LeaseResp {
+    pub ok: bool,
+    #[serde(default)]
+    pub error: Option<String>,
+    #[serde(default)]
+    pub delta_id: Option<String>,
+    #[serde(default)]
+    pub base_oid: Option<String>,
+    #[serde(default)]
+    pub slot_index: usize,
+    #[serde(default)]
+    pub slot_dir: Option<String>,
+    #[serde(default)]
+    pub compose_project: Option<String>,
+    #[serde(default)]
+    pub services: BTreeMap<String, String>,
+    #[serde(default)]
+    pub lifted: usize,
+    #[serde(default)]
+    pub artifacts_ignored: usize,
+}
+
+struct DirtyJournal {
+    dirty_paths: BTreeSet<String>,
+    all_touched_paths: BTreeSet<String>,
+    needs_rescan: bool,
+}
+
+fn safe_lease_name(target: &str) -> String {
+    target
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+fn should_skip_watch_path(rel: &str) -> bool {
+    rel.is_empty()
+        || rel == ".vepo-skeleton-ready"
+        || rel == ".vepo-slot-dirty"
+        || rel == ".vepo-slot-applied"
+        || rel.starts_with(".git/")
+        || rel == ".git"
+        || rel.starts_with(".vepo/")
+        || rel == ".vepo"
+        || rel.starts_with("node_modules/")
+        || rel == "node_modules"
+        || rel.starts_with("target/")
+        || rel == "target"
+}
+
+fn group_ops(ops: &[DeltaOp]) -> BTreeMap<String, Vec<DeltaOp>> {
+    let mut m: BTreeMap<String, Vec<DeltaOp>> = BTreeMap::new();
+    for op in ops {
+        m.entry(op.path.clone()).or_default().push(op.clone());
+    }
+    m
+}
+
+fn is_executable(path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::metadata(path)
+            .map(|m| m.permissions().mode() & 0o111 != 0)
+            .unwrap_or(false)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        false
+    }
+}
+
+pub fn lease_sock_path(repo_root: &Path, target: &str) -> PathBuf {
+    repo_root
+        .join(".vepo")
+        .join("leases")
+        .join(format!("{}.sock", safe_lease_name(target)))
+}
+
+pub fn lease_meta_path(repo_root: &Path, target: &str) -> PathBuf {
+    repo_root
+        .join(".vepo")
+        .join("leases")
+        .join(format!("{}.json", safe_lease_name(target)))
+}
+
+#[cfg(unix)]
+fn send_lease_req(sock_path: &Path, req: &LeaseReq) -> Result<LeaseResp> {
+    use std::os::unix::net::UnixStream;
+    let mut stream = UnixStream::connect(sock_path)
+        .with_context(|| format!("failed to connect to lease socket {}", sock_path.display()))?;
+    stream.set_read_timeout(Some(Duration::from_secs(30)))?;
+    let line = serde_json::to_string(req)?;
+    writeln!(stream, "{line}")?;
+    stream.flush()?;
+    let mut reader = BufReader::new(stream);
+    let mut resp_line = String::new();
+    reader.read_line(&mut resp_line)?;
+    let resp: LeaseResp = serde_json::from_str(resp_line.trim())
+        .with_context(|| format!("invalid lease response: {resp_line}"))?;
+    if !resp.ok {
+        bail!(
+            "lease error: {}",
+            resp.error.unwrap_or_else(|| "unknown error".into())
+        );
+    }
+    Ok(resp)
+}
+
+#[cfg(not(unix))]
+fn send_lease_req(_sock_path: &Path, _req: &LeaseReq) -> Result<LeaseResp> {
+    bail!("leased execution requires Unix domain sockets")
+}
+
+/// Start a leased warm execution slot for `target` (background daemon by default).
+pub fn cmd_lease_start(repo_root: &Path, target: &str, foreground: bool) -> Result<()> {
+    let sock = lease_sock_path(repo_root, target);
+    if !foreground {
+        if sock.exists()
+            && send_lease_req(
+                &sock,
+                &LeaseReq {
+                    op: "ping".into(),
+                    capture: false,
+                },
+            )
+            .is_ok()
+        {
+            let meta_raw = fs::read_to_string(lease_meta_path(repo_root, target))?;
+            let meta: LeaseMeta = serde_json::from_str(&meta_raw)?;
+            println!(
+                "Lease already active for `{target}` (slot={}, pid={}, path={})",
+                meta.slot_index, meta.pid, meta.slot_dir
+            );
+            return Ok(());
+        }
+        let exe = std::env::current_exe().context("cannot resolve current vepo binary")?;
+        let mut child = Command::new(exe)
+            .arg("-C")
+            .arg(repo_root)
+            .args(["lease", "start", target, "--foreground"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .context("failed to spawn lease daemon")?;
+
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while Instant::now() < deadline {
+            if sock.exists()
+                && send_lease_req(
+                    &sock,
+                    &LeaseReq {
+                        op: "ping".into(),
+                        capture: false,
+                    },
+                )
+                .is_ok()
+            {
+                let meta_raw = fs::read_to_string(lease_meta_path(repo_root, target))?;
+                let meta: LeaseMeta = serde_json::from_str(&meta_raw)?;
+                println!(
+                    "Leased `{target}` ({}) on slot {} (pid={}, path={})",
+                    &meta.delta_id[..meta.delta_id.len().min(12)],
+                    meta.slot_index,
+                    meta.pid,
+                    meta.slot_dir
+                );
+                return Ok(());
+            }
+            if let Ok(Some(status)) = child.try_wait() {
+                let mut err = String::new();
+                if let Some(mut se) = child.stderr.take() {
+                    let _ = std::io::Read::read_to_string(&mut se, &mut err);
+                }
+                bail!("lease daemon exited early ({status}): {}", err.trim());
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        bail!("timed out waiting for lease daemon on `{target}`");
+    }
+
+    run_lease_daemon(repo_root, target)
+}
+
+#[cfg(unix)]
+fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
+    use std::os::unix::net::UnixListener;
+
+    let store = VepoStore::open(repo_root)?;
+    let cfg = VepoConfig::load(repo_root);
+    let mut cur = store.resolve(target)?;
+    let projector = MacWarmSkeletonProjector::new(repo_root, &cur.base.git_oid);
+    let view = VirtualView::for_delta(repo_root, &cur, store.cas());
+    let mut opts = MountOpts {
+        env_templates: cfg.env.clone(),
+        capture_writes: true,
+        delta_name: Some(target.to_string()),
+        services: cfg.services.clone(),
+        sync_files: cfg.sync_files.clone(),
+        ..Default::default()
+    };
+    opts.artifact_overlay_dir = vepo_project::find_artifact_cache_dir(&store, &cur);
+    let checkout = projector.mount(&view, &opts)?;
+    let service_lease = ServiceLease::start(repo_root, checkout.slot_index, &cfg.services)?;
+
+    let canon_repo = fs::canonicalize(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
+    let repo_hash8 = &blake3::hash(canon_repo.to_string_lossy().as_bytes())
+        .to_hex()
+        .to_string()[..8];
+    let compose_project = format!("vepo-{repo_hash8}-slot-{}", checkout.slot_index);
+
+    let canonical_mount =
+        fs::canonicalize(&checkout.mount_path).unwrap_or_else(|_| checkout.mount_path.clone());
+    let journal = Arc::new(Mutex::new(DirtyJournal {
+        dirty_paths: BTreeSet::new(),
+        all_touched_paths: BTreeSet::new(),
+        needs_rescan: false,
+    }));
+
+    let j_clone = Arc::clone(&journal);
+    let cm_clone = canonical_mount.clone();
+    let mp_clone = checkout.mount_path.clone();
+    let mut watcher = notify::recommended_watcher(move |res: notify::Result<Event>| {
+        let Ok(mut j) = j_clone.lock() else {
+            return;
+        };
+        match res {
+            Ok(ev) => {
+                if ev.need_rescan() {
+                    j.needs_rescan = true;
+                }
+                if matches!(
+                    ev.kind,
+                    EventKind::Create(_)
+                        | EventKind::Modify(_)
+                        | EventKind::Remove(_)
+                        | EventKind::Any
+                ) {
+                    for p in ev.paths {
+                        let rel_opt = p
+                            .strip_prefix(&cm_clone)
+                            .or_else(|_| p.strip_prefix(&mp_clone))
+                            .ok();
+                        if let Some(rel_p) = rel_opt {
+                            let rel = rel_p.to_string_lossy().replace('\\', "/");
+                            if !should_skip_watch_path(&rel) {
+                                j.dirty_paths.insert(rel.clone());
+                                j.all_touched_paths.insert(rel);
+                            }
+                        }
+                    }
+                }
+            }
+            Err(_) => {
+                j.needs_rescan = true;
+            }
+        }
+    })?;
+    watcher.watch(&canonical_mount, RecursiveMode::Recursive)?;
+
+    let leases_dir = store.vepo_dir().join("leases");
+    fs::create_dir_all(&leases_dir)?;
+    let sock_path = lease_sock_path(repo_root, target);
+    let meta_path = lease_meta_path(repo_root, target);
+    let _ = fs::remove_file(&sock_path);
+    let listener = UnixListener::bind(&sock_path)?;
+
+    let meta = LeaseMeta {
+        delta: target.to_string(),
+        delta_id: cur.id.0.clone(),
+        base_oid: cur.base.git_oid.clone(),
+        slot_index: checkout.slot_index,
+        slot_dir: checkout.mount_path.display().to_string(),
+        sock_path: sock_path.display().to_string(),
+        pid: std::process::id(),
+        compose_project: compose_project.clone(),
+        services: service_lease.env().clone(),
+    };
+    fs::write(&meta_path, serde_json::to_string_pretty(&meta)?)?;
+
+    let classifier = SplitPlaneClassifier::for_repo(repo_root);
+    let mut cur_ops_by_path = group_ops(&cur.ops);
+
+    let do_sync = |cur: &mut Delta,
+                   cur_ops_by_path: &mut BTreeMap<String, Vec<DeltaOp>>|
+     -> Result<()> {
+        if let Ok(Some(latest_id)) = store.get_ref_id(target) {
+            if latest_id != cur.id {
+                let latest = store.get_delta(&latest_id)?;
+                let new_ops_by_path = group_ops(&latest.ops);
+                let new_view = VirtualView::for_delta(repo_root, &latest, store.cas());
+                let mut synced = Vec::new();
+                for (path, new_ops) in &new_ops_by_path {
+                    if cur_ops_by_path.get(path) != Some(new_ops) {
+                        let Ok(clean) = validate_rel_path(path) else {
+                            continue;
+                        };
+                        let dst = checkout.mount_path.join(&clean);
+                        if let Some((bytes, exec)) = new_view.read_file(&clean)? {
+                            if let Some(parent) = dst.parent() {
+                                let _ = fs::create_dir_all(parent);
+                            }
+                            let _ = fs::remove_file(&dst);
+                            fs::write(&dst, &bytes)?;
+                            #[cfg(unix)]
+                            if exec {
+                                use std::os::unix::fs::PermissionsExt;
+                                let _ =
+                                    fs::set_permissions(&dst, fs::Permissions::from_mode(0o755));
+                            }
+                        } else {
+                            let _ = fs::remove_file(&dst);
+                        }
+                        synced.push(clean);
+                    }
+                }
+                for path in cur_ops_by_path.keys() {
+                    if !new_ops_by_path.contains_key(path) {
+                        let Ok(clean) = validate_rel_path(path) else {
+                            continue;
+                        };
+                        let dst = checkout.mount_path.join(&clean);
+                        let _ = fs::remove_file(&dst);
+                        if let Ok(Some((bytes, exec))) = vepo_direct::read_file_from_git_oid(
+                            repo_root,
+                            &latest.base.git_oid,
+                            &clean,
+                        ) {
+                            if let Some(parent) = dst.parent() {
+                                let _ = fs::create_dir_all(parent);
+                            }
+                            let _ = fs::write(&dst, &bytes);
+                            #[cfg(unix)]
+                            if exec {
+                                use std::os::unix::fs::PermissionsExt;
+                                let _ =
+                                    fs::set_permissions(&dst, fs::Permissions::from_mode(0o755));
+                            }
+                        }
+                        synced.push(clean);
+                    }
+                }
+                if let Ok(mut j) = journal.lock() {
+                    for p in synced {
+                        j.dirty_paths.remove(&p);
+                        j.all_touched_paths.insert(p);
+                    }
+                }
+                *cur = latest;
+                *cur_ops_by_path = new_ops_by_path;
+            }
+        }
+        Ok(())
+    };
+
+    let do_checkpoint = |cur: &mut Delta,
+                         cur_ops_by_path: &mut BTreeMap<String, Vec<DeltaOp>>|
+     -> Result<(usize, usize)> {
+        // Brief FSEvents coalesce settle so writes from a just-exited command are delivered.
+        std::thread::sleep(Duration::from_millis(25));
+        let (dirty, rescan) = {
+            let mut j = journal.lock().unwrap();
+            let d = std::mem::take(&mut j.dirty_paths);
+            let r = j.needs_rescan;
+            j.needs_rescan = false;
+            (d, r)
+        };
+
+        let mut candidate_paths: BTreeSet<String> = dirty;
+        if rescan {
+            let raw = projector.capture_writes(&checkout)?;
+            for w in raw.writes {
+                candidate_paths.insert(w.path);
+            }
+            for a in raw.ignored_artifacts {
+                candidate_paths.insert(a);
+            }
+        }
+
+        if candidate_paths.is_empty() {
+            return Ok((0, 0));
+        }
+
+        let mut next_ops = cur.ops.clone();
+        let mut lifted_count = 0usize;
+        let mut ignored_count = 0usize;
+
+        for rel in candidate_paths {
+            let Ok(clean) = validate_rel_path(&rel) else {
+                continue;
+            };
+            if opts.sync_files.iter().any(|s| s == &clean) || classifier.is_artifact(&clean, false)
+            {
+                ignored_count += 1;
+                continue;
+            }
+            let full = checkout.mount_path.join(&clean);
+            if full.is_dir() {
+                continue;
+            }
+            let disk_bytes = if full.is_file() {
+                Some(fs::read(&full)?)
+            } else {
+                None
+            };
+            let exec = disk_bytes.is_some() && is_executable(&full);
+            let cur_view = VirtualView::for_delta(repo_root, cur, store.cas());
+            let cur_bytes = cur_view.read_file(&clean)?.map(|(b, _)| b);
+            if disk_bytes == cur_bytes {
+                continue;
+            }
+            let base_bytes =
+                vepo_direct::read_base_file(repo_root, Some(&cur.base.git_oid), &clean)?
+                    .map(|(b, _)| b);
+            let lifted = vepo_lift::lift_file(
+                &clean,
+                base_bytes.as_deref(),
+                disk_bytes.as_deref(),
+                exec,
+                store.cas(),
+            )?;
+            next_ops.retain(|op| op.path != clean);
+            next_ops.extend(lifted);
+            lifted_count += 1;
+        }
+
+        if lifted_count > 0 {
+            let next = Delta::new(
+                vec![cur.id.clone()],
+                cur.base.clone(),
+                next_ops,
+                cur.conflicts.clone(),
+                Provenance::new("vepo-lease", format!("checkpoint `{target}`")),
+            );
+            store.put_delta(&next)?;
+            let _ = store.cas_ref(target, &cur.id, &next.id);
+            *cur_ops_by_path = group_ops(&next.ops);
+            *cur = next;
+        }
+        Ok((lifted_count, ignored_count))
+    };
+
+    for stream_res in listener.incoming() {
+        let Ok(mut stream) = stream_res else {
+            continue;
+        };
+        let mut line = String::new();
+        {
+            let mut reader = BufReader::new(&stream);
+            if reader.read_line(&mut line).is_err() {
+                continue;
+            }
+        }
+        let req: LeaseReq = match serde_json::from_str(line.trim()) {
+            Ok(r) => r,
+            Err(e) => {
+                let _ = writeln!(
+                    stream,
+                    "{}",
+                    serde_json::to_string(&LeaseResp {
+                        ok: false,
+                        error: Some(e.to_string()),
+                        delta_id: None,
+                        base_oid: None,
+                        slot_index: checkout.slot_index,
+                        slot_dir: None,
+                        compose_project: None,
+                        services: BTreeMap::new(),
+                        lifted: 0,
+                        artifacts_ignored: 0,
+                    })?
+                );
+                continue;
+            }
+        };
+
+        let mut should_exit = false;
+        let resp = match req.op.as_str() {
+            "ping" => LeaseResp {
+                ok: true,
+                error: None,
+                delta_id: Some(cur.id.0.clone()),
+                base_oid: Some(cur.base.git_oid.clone()),
+                slot_index: checkout.slot_index,
+                slot_dir: Some(checkout.mount_path.display().to_string()),
+                compose_project: Some(compose_project.clone()),
+                services: service_lease.env().clone(),
+                lifted: 0,
+                artifacts_ignored: 0,
+            },
+            "sync" => match do_sync(&mut cur, &mut cur_ops_by_path) {
+                Ok(()) => LeaseResp {
+                    ok: true,
+                    error: None,
+                    delta_id: Some(cur.id.0.clone()),
+                    base_oid: Some(cur.base.git_oid.clone()),
+                    slot_index: checkout.slot_index,
+                    slot_dir: Some(checkout.mount_path.display().to_string()),
+                    compose_project: Some(compose_project.clone()),
+                    services: service_lease.env().clone(),
+                    lifted: 0,
+                    artifacts_ignored: 0,
+                },
+                Err(e) => LeaseResp {
+                    ok: false,
+                    error: Some(e.to_string()),
+                    delta_id: None,
+                    base_oid: None,
+                    slot_index: checkout.slot_index,
+                    slot_dir: None,
+                    compose_project: None,
+                    services: BTreeMap::new(),
+                    lifted: 0,
+                    artifacts_ignored: 0,
+                },
+            },
+            "checkpoint" => match do_checkpoint(&mut cur, &mut cur_ops_by_path) {
+                Ok((lifted, ignored)) => LeaseResp {
+                    ok: true,
+                    error: None,
+                    delta_id: Some(cur.id.0.clone()),
+                    base_oid: Some(cur.base.git_oid.clone()),
+                    slot_index: checkout.slot_index,
+                    slot_dir: Some(checkout.mount_path.display().to_string()),
+                    compose_project: Some(compose_project.clone()),
+                    services: service_lease.env().clone(),
+                    lifted,
+                    artifacts_ignored: ignored,
+                },
+                Err(e) => LeaseResp {
+                    ok: false,
+                    error: Some(e.to_string()),
+                    delta_id: None,
+                    base_oid: None,
+                    slot_index: checkout.slot_index,
+                    slot_dir: None,
+                    compose_project: None,
+                    services: BTreeMap::new(),
+                    lifted: 0,
+                    artifacts_ignored: 0,
+                },
+            },
+            "end" => {
+                let (lifted, ignored) = if req.capture {
+                    do_checkpoint(&mut cur, &mut cur_ops_by_path).unwrap_or((0, 0))
+                } else {
+                    (0, 0)
+                };
+                should_exit = true;
+                LeaseResp {
+                    ok: true,
+                    error: None,
+                    delta_id: Some(cur.id.0.clone()),
+                    base_oid: Some(cur.base.git_oid.clone()),
+                    slot_index: checkout.slot_index,
+                    slot_dir: Some(checkout.mount_path.display().to_string()),
+                    compose_project: Some(compose_project.clone()),
+                    services: service_lease.env().clone(),
+                    lifted,
+                    artifacts_ignored: ignored,
+                }
+            }
+            other => LeaseResp {
+                ok: false,
+                error: Some(format!("unknown lease op `{other}`")),
+                delta_id: None,
+                base_oid: None,
+                slot_index: checkout.slot_index,
+                slot_dir: None,
+                compose_project: None,
+                services: BTreeMap::new(),
+                lifted: 0,
+                artifacts_ignored: 0,
+            },
+        };
+
+        let _ = writeln!(stream, "{}", serde_json::to_string(&resp)?);
+        let _ = stream.flush();
+
+        if should_exit {
+            break;
+        }
+    }
+
+    drop(watcher);
+    // Pass exact touched paths to unmount (or None if FSEvents requested a full rescan!)
+    if let Ok(j) = journal.lock() {
+        if let Ok(mut guard) = checkout.captured_changed_paths.lock() {
+            if j.needs_rescan {
+                *guard = None;
+            } else {
+                *guard = Some(j.all_touched_paths.iter().cloned().collect());
+            }
+        }
+    }
+    let _ = fs::remove_file(&sock_path);
+    let _ = fs::remove_file(&meta_path);
+    drop(service_lease);
+    projector.unmount(checkout)?;
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn run_lease_daemon(_repo_root: &Path, _target: &str) -> Result<()> {
+    bail!("leased execution requires Unix")
+}
+
+pub fn cmd_lease_checkpoint(repo_root: &Path, target: &str) -> Result<()> {
+    let sock = lease_sock_path(repo_root, target);
+    let resp = send_lease_req(
+        &sock,
+        &LeaseReq {
+            op: "checkpoint".into(),
+            capture: true,
+        },
+    )?;
+    println!(
+        "Checkpointed lease `{target}` -> {} (lifted={}, artifacts_ignored={})",
+        resp.delta_id
+            .as_deref()
+            .map(|s| &s[..s.len().min(12)])
+            .unwrap_or("?"),
+        resp.lifted,
+        resp.artifacts_ignored
+    );
+    Ok(())
+}
+
+pub fn cmd_lease_end(repo_root: &Path, target: &str, no_capture: bool) -> Result<()> {
+    let sock = lease_sock_path(repo_root, target);
+    let resp = send_lease_req(
+        &sock,
+        &LeaseReq {
+            op: "end".into(),
+            capture: !no_capture,
+        },
+    )?;
+    println!(
+        "Released lease `{target}` (slot={}, lifted={}, artifacts_ignored={})",
+        resp.slot_index, resp.lifted, resp.artifacts_ignored
+    );
+    Ok(())
+}
+
+pub fn cmd_lease_ls(repo_root: &Path) -> Result<()> {
+    let dir = repo_root.join(".vepo").join("leases");
+    if !dir.is_dir() {
+        println!("(no active leases)");
+        return Ok(());
+    }
+    let mut found = 0usize;
+    for entry in fs::read_dir(&dir)?.flatten() {
+        let p = entry.path();
+        if p.extension().and_then(|s| s.to_str()) != Some("json") {
+            continue;
+        }
+        if let Ok(raw) = fs::read_to_string(&p) {
+            if let Ok(meta) = serde_json::from_str::<LeaseMeta>(&raw) {
+                let alive = send_lease_req(
+                    Path::new(&meta.sock_path),
+                    &LeaseReq {
+                        op: "ping".into(),
+                        capture: false,
+                    },
+                )
+                .is_ok();
+                if alive {
+                    println!(
+                        "{:<20} slot={}  pid={}  {}",
+                        meta.delta, meta.slot_index, meta.pid, meta.slot_dir
+                    );
+                    found += 1;
+                }
+            }
+        }
+    }
+    if found == 0 {
+        println!("(no active leases)");
+    }
+    Ok(())
+}
+
+/// Fast-path execution inside an active leased slot (`vepo run` auto-reuses an active lease).
+/// Returns `Ok(Some(exit_code))` if an active lease handled the command, or `Ok(None)` if no lease is active.
+pub fn try_run_in_lease(
+    repo_root: &Path,
+    target: &str,
+    command: &[String],
+    no_capture: bool,
+    manifest_path: Option<&Path>,
+) -> Result<Option<i32>> {
+    let sock = lease_sock_path(repo_root, target);
+    if !sock.exists() {
+        return Ok(None);
+    }
+    let t_sync = Instant::now();
+    let sync_resp = match send_lease_req(
+        &sock,
+        &LeaseReq {
+            op: "sync".into(),
+            capture: false,
+        },
+    ) {
+        Ok(r) => r,
+        Err(_) => return Ok(None),
+    };
+    let mount_ms = t_sync.elapsed().as_millis();
+    let slot_dir = PathBuf::from(sync_resp.slot_dir.context("lease missing slot_dir")?);
+    let delta_id = sync_resp.delta_id.unwrap_or_default();
+    let base_oid = sync_resp.base_oid.unwrap_or_default();
+    let compose_project = sync_resp.compose_project.unwrap_or_default();
+    let port_offset = sync_resp.slot_index * 100;
+
+    let mut cmd = {
+        #[cfg(target_os = "macos")]
+        {
+            if std::env::var("VEPO_IN_SANDBOX").is_ok() {
+                let mut c = Command::new(&command[0]);
+                c.args(&command[1..]);
+                c
+            } else {
+                let canon_repo =
+                    fs::canonicalize(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
+                let canon_slot = fs::canonicalize(&slot_dir).unwrap_or_else(|_| slot_dir.clone());
+                let profile = format!(
+                    "(version 1)\n(allow default)\n(deny file-write* (subpath \"{}\"))\n(allow file-write* (subpath \"{}\"))\n",
+                    canon_repo.display(),
+                    canon_slot.display()
+                );
+                let mut c = Command::new("sandbox-exec");
+                c.arg("-p")
+                    .arg(profile)
+                    .arg(&command[0])
+                    .args(&command[1..]);
+                c
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let mut c = Command::new(&command[0]);
+            c.args(&command[1..]);
+            c
+        }
+    };
+
+    cmd.current_dir(&slot_dir)
+        .env("VEPO_IN_SANDBOX", "1")
+        .env("VEPO_LEASE", "1")
+        .env("VEPO_DELTA", target)
+        .env("VEPO_DELTA_ID", &delta_id)
+        .env("VEPO_BASE_OID", &base_oid)
+        .env("VEPO_SLOT", sync_resp.slot_index.to_string())
+        .env("VEPO_PORT_OFFSET", port_offset.to_string())
+        .env("COMPOSE_PROJECT_NAME", &compose_project)
+        .env("pnpm_config_verify_deps_before_run", "false");
+    for (k, v) in &sync_resp.services {
+        cmd.env(k, v);
+    }
+    if let Some(mp) = manifest_path {
+        let mf = serde_json::json!({
+            "repo_root": repo_root.display().to_string(),
+            "delta_name": target,
+            "delta_id": delta_id,
+            "base_oid": base_oid,
+            "slot_index": sync_resp.slot_index,
+            "mount_path": slot_dir.display().to_string(),
+            "port_offset": port_offset,
+            "compose_project": compose_project,
+            "services": sync_resp.services,
+            "leased": true,
+        });
+        if let Some(p) = mp.parent() {
+            let _ = fs::create_dir_all(p);
+        }
+        let _ = fs::write(mp, serde_json::to_string_pretty(&mf)?);
+        cmd.env("VEPO_MANIFEST", mp);
+    }
+
+    let t_exec = Instant::now();
+    let output = cmd.output()?;
+    let exec_ms = t_exec.elapsed().as_millis();
+    let exit_code = output.status.code().unwrap_or(-1);
+
+    let (lifted, ignored) = if !no_capture {
+        let cp = send_lease_req(
+            &sock,
+            &LeaseReq {
+                op: "checkpoint".into(),
+                capture: true,
+            },
+        )?;
+        (cp.lifted, cp.artifacts_ignored)
+    } else {
+        (0, 0)
+    };
+
+    print!("{}", String::from_utf8_lossy(&output.stdout));
+    eprint!("{}", String::from_utf8_lossy(&output.stderr));
+    eprintln!(
+        "[vepo] lease=slot-{} mount={}ms exec={}ms exit={} lifted={} artifacts_ignored={}",
+        sync_resp.slot_index, mount_ms, exec_ms, exit_code, lifted, ignored
+    );
+    Ok(Some(exit_code))
+}

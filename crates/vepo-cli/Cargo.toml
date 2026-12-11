@@ -11,6 +11,9 @@ workspace = true
 [dependencies.clap]
 workspace = true
 
+[dependencies.libc]
+workspace = true
+
 [dependencies.notify]
 workspace = true
 
@@ -38,7 +41,7 @@ path = "../vepo-mcp"
 [dependencies.vepo-project]
 path = "../vepo-project"
 
-[dependencies.libc]
+[dependencies.serde]
 workspace = true
 
 [dev-dependencies.tempfile]

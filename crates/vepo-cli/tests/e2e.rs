@@ -2412,3 +2412,134 @@ fn field_report_json_key_order_grep_truncation_ls_and_ro_head_without_init() {
     assert_eq!(rc_run, 0, "vepo run --no-capture HEAD failed: {err_run}");
     assert!(out_run.contains("\"alpha\": 1"));
 }
+
+#[test]
+fn phase2_leased_execution_checkpoint_clean_next_lease_and_gc_all() {
+    let tmp = setup_repo();
+    let p = tmp.path();
+
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "feat"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "clean-peer"], None).0, 0);
+
+    // 1. Start a leased execution session for `feat`
+    let (rc_ls, out_ls, err_ls) = run_cmd(p, vepo_bin(), &["lease", "start", "feat"], None);
+    assert_eq!(rc_ls, 0, "lease start failed: {err_ls}");
+    assert!(
+        out_ls.contains("Leased `feat`"),
+        "unexpected lease start output: {out_ls}"
+    );
+
+    let (rc_list, out_list, _) = run_cmd(p, vepo_bin(), &["lease", "ls"], None);
+    assert_eq!(rc_list, 0);
+    assert!(
+        out_list.contains("feat"),
+        "lease ls missing feat: {out_list}"
+    );
+
+    // 2. Run a format -> test -> typecheck style sequence inside the leased slot
+    // Step A: command writes a source file + an ignored temp file, captured via FSEvents!
+    let (rc_fmt, _, err_fmt) = run_cmd(
+        p,
+        vepo_bin(),
+        &[
+            "run",
+            "feat",
+            "--",
+            "sh",
+            "-c",
+            "printf 'export const formatted = 1;\n' > src/formatted.ts && printf 'scratch' > scratch.tmp",
+        ],
+        None,
+    );
+    assert_eq!(rc_fmt, 0, "leased run 1 failed: {err_fmt}");
+    assert!(
+        err_fmt.contains("lease=slot-"),
+        "expected lease fast-path: {err_fmt}"
+    );
+
+    // Verify `src/formatted.ts` was lifted into `feat`!
+    let (rc_read, out_read, err_read) =
+        run_cmd(p, vepo_bin(), &["read", "feat", "src/formatted.ts"], None);
+    assert_eq!(rc_read, 0, "lifted file not found in delta: {err_read}");
+    assert_eq!(out_read, "export const formatted = 1;\n");
+
+    // Step B: external `vepo edit` syncs incrementally into the leased slot on the next `vepo run`!
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "feat", "src/from_agent.ts", "--stdin"],
+            Some("export const fromAgent = true;\n"),
+        )
+        .0,
+        0
+    );
+    let (rc_chk, out_chk, err_chk) = run_cmd(
+        p,
+        vepo_bin(),
+        &[
+            "run",
+            "--no-capture",
+            "feat",
+            "--",
+            "cat",
+            "src/from_agent.ts",
+        ],
+        None,
+    );
+    assert_eq!(rc_chk, 0, "leased sync check failed: {err_chk}");
+    assert_eq!(out_chk, "export const fromAgent = true;\n");
+
+    // Step C: End the lease — must cleanly release and restore the slot!
+    let (rc_end, _, err_end) = run_cmd(p, vepo_bin(), &["lease", "end", "feat"], None);
+    assert_eq!(rc_end, 0, "lease end failed: {err_end}");
+
+    // 3. Verify next lease on `clean-peer` starts 100% clean (neither `src/formatted.ts` nor `scratch.tmp` leaks!)
+    assert_eq!(
+        run_cmd(p, vepo_bin(), &["lease", "start", "clean-peer"], None).0,
+        0
+    );
+    let (rc_clean1, _, _) = run_cmd(
+        p,
+        vepo_bin(),
+        &[
+            "run",
+            "--no-capture",
+            "clean-peer",
+            "--",
+            "test",
+            "-e",
+            "src/formatted.ts",
+        ],
+        None,
+    );
+    let (rc_clean2, _, _) = run_cmd(
+        p,
+        vepo_bin(),
+        &[
+            "run",
+            "--no-capture",
+            "clean-peer",
+            "--",
+            "test",
+            "-e",
+            "scratch.tmp",
+        ],
+        None,
+    );
+    assert_ne!(rc_clean1, 0, "next lease saw leftover src/formatted.ts!");
+    assert_ne!(rc_clean2, 0, "next lease saw leftover scratch.tmp!");
+    assert_eq!(
+        run_cmd(p, vepo_bin(), &["lease", "end", "clean-peer"], None).0,
+        0
+    );
+
+    // 4. `vepo gc --all --dry-run` works cleanly
+    let (rc_gc, out_gc, err_gc) = run_cmd(p, vepo_bin(), &["gc", "--all", "--dry-run"], None);
+    assert_eq!(rc_gc, 0, "gc --all --dry-run failed: {err_gc}");
+    assert!(
+        out_gc.contains("GC dry-run: would remove"),
+        "unexpected gc --all output: {out_gc}"
+    );
+}
