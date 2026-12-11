@@ -1038,14 +1038,15 @@ fn main() -> Result<()> {
                                 return Ok(());
                             }
                         }
-                        Some((old_id, _, _)) if old_id != id => {
-                            if emit(
-                                "delta.updated",
-                                serde_json::json!({ "name": name, "from": old_id, "id": id, "ops": ops, "conflicts": conf }),
-                                &mut emitted,
-                            )? {
-                                return Ok(());
-                            }
+                        Some((old_id, _, _))
+                            if old_id != id
+                                && emit(
+                                    "delta.updated",
+                                    serde_json::json!({ "name": name, "from": old_id, "id": id, "ops": ops, "conflicts": conf }),
+                                    &mut emitted,
+                                )? =>
+                        {
+                            return Ok(());
                         }
                         _ => {}
                     }

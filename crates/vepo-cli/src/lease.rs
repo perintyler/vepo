@@ -850,6 +850,7 @@ pub fn try_run_in_lease(
     let compose_project = sync_resp.compose_project.unwrap_or_default();
     let port_offset = sync_resp.slot_index * 100;
 
+    #[cfg(target_os = "macos")]
     let cfg = VepoConfig::load(repo_root);
     let mut cmd = {
         #[cfg(target_os = "macos")]
@@ -908,6 +909,7 @@ pub fn try_run_in_lease(
     }
 
     let t_exec = Instant::now();
+    #[allow(unused_mut)]
     let mut output = vepo_project::run_command_tee(&mut cmd, true)?;
     #[cfg(target_os = "macos")]
     if output.status.code() == Some(71)
