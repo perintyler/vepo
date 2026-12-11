@@ -247,11 +247,24 @@ impl Conflict {
         path: impl Into<String>,
         key: impl Into<String>,
         reason: impl Into<String>,
-        sides: Vec<ConflictSide>,
+        mut sides: Vec<ConflictSide>,
     ) -> Self {
         let path = path.into();
         let key = key.into();
         let reason = reason.into();
+        sides.sort_by(|a, b| {
+            let ka = (
+                a.delta_id.0.as_str(),
+                a.op.key.as_str(),
+                serde_json::to_string(&a.op).unwrap_or_default(),
+            );
+            let kb = (
+                b.delta_id.0.as_str(),
+                b.op.key.as_str(),
+                serde_json::to_string(&b.op).unwrap_or_default(),
+            );
+            ka.cmp(&kb)
+        });
         let seed = serde_json::to_vec(&(&path, &key, &sides)).unwrap_or_default();
         Self {
             id: HashId::from_bytes(&seed),

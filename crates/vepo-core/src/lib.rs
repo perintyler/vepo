@@ -363,4 +363,146 @@ mod tests {
             rew_ms
         );
     }
+
+    #[test]
+    fn p1_1_must_conflict_adjacent_hunks_container_member_rust_use_and_associativity() {
+        let base = BaseRef {
+            repo_root: "/tmp/p1".into(),
+            git_oid: "0".repeat(40),
+        };
+        let mk = |ops: Vec<DeltaOp>, name: &str| {
+            Delta::new(
+                vec![],
+                base.clone(),
+                ops,
+                vec![],
+                Provenance::new(name, name),
+            )
+        };
+
+        // 1. [20-N11] Adjacent-line Tier-2 hunks MUST conflict
+        let ha = mk(
+            vec![DeltaOp {
+                path: "a.py".into(),
+                tier: OpTier::Anchored,
+                key: "hunk:1..2".into(),
+                op: OpKind::ReplaceAnchor {
+                    anchor_before: "".into(),
+                    target: "if ready:\n".into(),
+                    replacement: "if ready and safe:\n".into(),
+                    anchor_after: "    launch()\n".into(),
+                },
+            }],
+            "a",
+        );
+        let hb = mk(
+            vec![DeltaOp {
+                path: "a.py".into(),
+                tier: OpTier::Anchored,
+                key: "hunk:2..3".into(),
+                op: OpKind::ReplaceAnchor {
+                    anchor_before: "if ready:\n".into(),
+                    target: "    launch()\n".into(),
+                    replacement: "    abort()\n".into(),
+                    anchor_after: "".into(),
+                },
+            }],
+            "b",
+        );
+        assert!(!compose_deltas(&[&ha, &hb]).is_clean());
+
+        // 2. [20-N12] Container `ReplaceDecl C` vs member `AddDecl C::b` MUST conflict
+        let ca = mk(
+            vec![DeltaOp {
+                path: "c.ts".into(),
+                tier: OpTier::Structural,
+                key: "decl:C#body".into(),
+                op: OpKind::ReplaceDecl {
+                    symbol: "C".into(),
+                    base_hash: "111".into(),
+                    text: "export class C extends Base {}".into(),
+                },
+            }],
+            "ca",
+        );
+        let cb = mk(
+            vec![DeltaOp {
+                path: "c.ts".into(),
+                tier: OpTier::Structural,
+                key: "decl:C::b#body".into(),
+                op: OpKind::AddDecl {
+                    symbol: "C::b".into(),
+                    text: "b() {}".into(),
+                    after_symbol: None,
+                },
+            }],
+            "cb",
+        );
+        assert!(!compose_deltas(&[&ca, &cb]).is_clean());
+
+        // 3. [20-N5] Duplicate Rust `use` leaf identifier MUST conflict
+        let ra = mk(
+            vec![DeltaOp {
+                path: "lib.rs".into(),
+                tier: OpTier::Structural,
+                key: "import:rust_h1".into(),
+                op: OpKind::AddImport {
+                    module: "rust_h1".into(),
+                    symbol: None,
+                    text: "use std::collections::HashMap;".into(),
+                },
+            }],
+            "ra",
+        );
+        let rb = mk(
+            vec![DeltaOp {
+                path: "lib.rs".into(),
+                tier: OpTier::Structural,
+                key: "import:rust_h2".into(),
+                op: OpKind::AddImport {
+                    module: "rust_h2".into(),
+                    symbol: None,
+                    text: "use std::collections::{HashMap, HashSet};".into(),
+                },
+            }],
+            "rb",
+        );
+        assert!(!compose_deltas(&[&ra, &rb]).is_clean());
+
+        // 4. [20-N13] Canonical conflict IDs (`compose(a,b) == compose(b,a)`) AND associativity (`(a⊕b)⊕d == a⊕b⊕d`)
+        let mk_rep = |txt: &str, who: &str| {
+            mk(
+                vec![DeltaOp {
+                    path: "f.ts".into(),
+                    tier: OpTier::Structural,
+                    key: "decl:f#body".into(),
+                    op: OpKind::ReplaceDecl {
+                        symbol: "f".into(),
+                        base_hash: "aaa".into(),
+                        text: txt.into(),
+                    },
+                }],
+                who,
+            )
+        };
+        let d1 = mk_rep("fn f() { 1 }", "d1");
+        let d2 = mk_rep("fn f() { 2 }", "d2");
+        let d3 = mk_rep("fn f() { 3 }", "d3");
+        let ab = compose_deltas(&[&d1, &d2]);
+        let ba = compose_deltas(&[&d2, &d1]);
+        assert_eq!(ab.conflicts[0].id, ba.conflicts[0].id);
+        let ab_delta = Delta::new(
+            vec![d1.id.clone(), d2.id.clone()],
+            base.clone(),
+            ab.ops,
+            ab.conflicts,
+            Provenance::new("ab", "ab"),
+        );
+        let nested = compose_deltas(&[&ab_delta, &d3]);
+        let flat = compose_deltas(&[&d1, &d2, &d3]);
+        assert_eq!(nested.ops.len(), 0);
+        assert_eq!(nested.conflicts.len(), 1);
+        assert_eq!(nested.conflicts[0].sides.len(), 3);
+        assert_eq!(nested.conflicts[0].id, flat.conflicts[0].id);
+    }
 }

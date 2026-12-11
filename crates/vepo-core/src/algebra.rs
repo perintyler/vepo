@@ -14,6 +14,61 @@ fn decl_symbol_of(op: &OpKind) -> Option<&str> {
     }
 }
 
+/// Extract leaf imported symbol identifiers from Rust `use ...` or Python `from ... import ...` statements.
+fn extract_non_js_import_idents(stmt: &str) -> Vec<String> {
+    let trimmed = stmt.trim().trim_end_matches(';').trim();
+    let mut out = Vec::new();
+    if let Some(rest) = trimmed
+        .strip_prefix("use ")
+        .or_else(|| trimmed.strip_prefix("pub use "))
+    {
+        if let (Some(l), Some(r)) = (rest.find('{'), rest.rfind('}')) {
+            if l < r {
+                for part in rest[l + 1..r].split(',') {
+                    let p = part.trim();
+                    if p.is_empty() || p == "self" {
+                        continue;
+                    }
+                    let leaf = p
+                        .split(" as ")
+                        .last()
+                        .unwrap_or(p)
+                        .rsplit("::")
+                        .next()
+                        .unwrap_or("")
+                        .trim();
+                    if !leaf.is_empty() && leaf != "*" {
+                        out.push(leaf.to_string());
+                    }
+                }
+            }
+        } else {
+            let leaf = rest
+                .split(" as ")
+                .last()
+                .unwrap_or(rest)
+                .rsplit("::")
+                .next()
+                .unwrap_or("")
+                .trim();
+            if !leaf.is_empty() && leaf != "*" {
+                out.push(leaf.to_string());
+            }
+        }
+    } else if let Some(idx) = trimmed.find(" import ") {
+        let rhs = trimmed[idx + 8..]
+            .trim()
+            .trim_matches(|c| c == '(' || c == ')');
+        for part in rhs.split(',') {
+            let leaf = part.trim().split(" as ").last().unwrap_or("").trim();
+            if !leaf.is_empty() && leaf != "*" {
+                out.push(leaf.to_string());
+            }
+        }
+    }
+    out
+}
+
 /// Parse a Tier-2 hunk key (`hunk:<start>..<end>`) into `(start, end)`.
 fn parse_hunk_range(key: &str) -> Option<(usize, usize)> {
     let rest = key.strip_prefix("hunk:")?;
@@ -29,7 +84,8 @@ fn hunks_overlap(a: (usize, usize), b: (usize, usize)) -> bool {
     } else if b.0 == b.1 {
         b.0 >= a.0 && b.0 <= a.1
     } else {
-        a.0 < b.1 && b.0 < a.1
+        // Adjacent-line edits (`a.1 == b.0` or `b.1 == a.0`) conflict, matching `git merge-file`.
+        a.0 <= b.1 && b.0 <= a.1
     }
 }
 
@@ -376,8 +432,59 @@ pub fn compose_deltas_with_lca(deltas: &[&Delta], lca: Option<&Delta>) -> Compos
             }
         }
 
+        let mut container_ops_syms: BTreeSet<String> = BTreeSet::new();
+        for (_, op) in &entries {
+            if let OpKind::ReplaceDecl { symbol, .. } | OpKind::RemoveDecl { symbol, .. } = &op.op {
+                if !symbol.contains("::") {
+                    container_ops_syms.insert(symbol.clone());
+                }
+            }
+        }
         let mut conflicted_symbols: BTreeSet<String> = BTreeSet::new();
+        for csym in &container_ops_syms {
+            let prefix = format!("{csym}::");
+            let has_member = entries.iter().any(|(_, op)| {
+                decl_symbol_of(&op.op)
+                    .map(|s| s.starts_with(&prefix))
+                    .unwrap_or(false)
+            });
+            if has_member {
+                let involved: Vec<&(DeltaId, DeltaOp)> = entries
+                    .iter()
+                    .filter(|(_, op)| {
+                        decl_symbol_of(&op.op)
+                            .map(|s| s == csym.as_str() || s.starts_with(&prefix))
+                            .unwrap_or(false)
+                    })
+                    .collect();
+                let dids: BTreeSet<&DeltaId> = involved.iter().map(|(d, _)| d).collect();
+                if dids.len() > 1 {
+                    conflicted_symbols.insert(csym.clone());
+                    for (_, op) in &involved {
+                        if let Some(s) = decl_symbol_of(&op.op) {
+                            conflicted_symbols.insert(s.to_string());
+                        }
+                    }
+                    let sides = involved
+                        .into_iter()
+                        .map(|(delta_id, op)| ConflictSide {
+                            delta_id: delta_id.clone(),
+                            op: op.clone(),
+                        })
+                        .collect();
+                    conflicts.push(Conflict::new(
+                        path.clone(),
+                        format!("decl:{csym}"),
+                        format!("Container `{csym}` edit conflicts with concurrent member edit"),
+                        sides,
+                    ));
+                }
+            }
+        }
         for sym in &removed_symbols {
+            if conflicted_symbols.contains(sym) {
+                continue;
+            }
             let sym_entries: Vec<&(DeltaId, DeltaOp)> = entries
                 .iter()
                 .filter(|(_, op)| decl_symbol_of(&op.op) == Some(sym.as_str()))
@@ -417,9 +524,20 @@ pub fn compose_deltas_with_lca(deltas: &[&Delta], lca: Option<&Delta>) -> Compos
                 OpKind::AddImport {
                     module,
                     symbol: None,
-                    ..
+                    text,
+                } => {
+                    import_deltas_by_module
+                        .entry(module.clone())
+                        .or_default()
+                        .insert(did.clone());
+                    for ident in extract_non_js_import_idents(text) {
+                        import_adds_by_local
+                            .entry(ident)
+                            .or_default()
+                            .push((did.clone(), op.clone()));
+                    }
                 }
-                | OpKind::RemoveImport {
+                OpKind::RemoveImport {
                     module,
                     symbol: None,
                     ..
@@ -638,6 +756,14 @@ pub fn compose_deltas_with_lca(deltas: &[&Delta], lca: Option<&Delta>) -> Compos
                 } if conflicted_import_locals.contains(local) => {
                     continue;
                 }
+                OpKind::AddImport {
+                    symbol: None, text, ..
+                } if extract_non_js_import_idents(text)
+                    .iter()
+                    .any(|id| conflicted_import_locals.contains(id)) =>
+                {
+                    continue;
+                }
                 _ => {}
             }
             by_key
@@ -654,6 +780,21 @@ pub fn compose_deltas_with_lca(deltas: &[&Delta], lca: Option<&Delta>) -> Compos
                 }
             }
 
+            if let Some(pos) = conflicts
+                .iter()
+                .position(|c| c.path == *path && c.key == key)
+            {
+                let mut existing = conflicts.remove(pos);
+                let mut sides = existing.sides;
+                for (did, op) in distinct {
+                    if !sides.iter().any(|s| s.op == op) {
+                        sides.push(ConflictSide { delta_id: did, op });
+                    }
+                }
+                existing = Conflict::new(existing.path, existing.key, existing.reason, sides);
+                conflicts.push(existing);
+                continue;
+            }
             if distinct.len() == 1 {
                 merged_ops.push(distinct.into_iter().next().unwrap().1);
             } else {
