@@ -63,55 +63,7 @@ pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
             continue;
         };
 
-        let resp = match req.method.as_str() {
-            "initialize" => JsonRpcResp {
-                jsonrpc: "2.0",
-                id,
-                result: Some(json!({
-                    "protocolVersion": "2024-11-05",
-                    "capabilities": { "tools": {} },
-                    "serverInfo": { "name": "vepo", "version": env!("CARGO_PKG_VERSION") }
-                })),
-                error: None,
-            },
-            "tools/list" => JsonRpcResp {
-                jsonrpc: "2.0",
-                id,
-                result: Some(json!({ "tools": tool_definitions() })),
-                error: None,
-            },
-            "tools/call" => {
-                let name = req.params["name"].as_str().unwrap_or("");
-                let args = &req.params["arguments"];
-                match dispatch_tool(repo_root, &store, &mut cached_view, name, args) {
-                    Ok(val) => JsonRpcResp {
-                        jsonrpc: "2.0",
-                        id,
-                        result: Some(json!({
-                            "content": [{ "type": "text", "text": serde_json::to_string_pretty(&val).unwrap_or_default() }]
-                        })),
-                        error: None,
-                    },
-                    Err(msg) => JsonRpcResp {
-                        jsonrpc: "2.0",
-                        id,
-                        result: Some(json!({
-                            "isError": true,
-                            "content": [{ "type": "text", "text": msg }]
-                        })),
-                        error: None,
-                    },
-                }
-            }
-            other => JsonRpcResp {
-                jsonrpc: "2.0",
-                id,
-                result: None,
-                error: Some(
-                    json!({ "code": -32601, "message": format!("Unknown method: {other}") }),
-                ),
-            },
-        };
+        let resp = handle_rpc_request(repo_root, &store, &mut cached_view, id, &req.method, &req.params);
 
         writeln!(stdout, "{}", serde_json::to_string(&resp).unwrap())?;
         stdout.flush()?;
@@ -806,8 +758,19 @@ fn dispatch_tool<'a>(
                     return Ok(leased_val);
                 }
             }
+            let cfg = vepo_core::VepoConfig::load(repo_root);
+            let mut merged_readonly = cfg.readonly_paths.clone();
+            for p in readonly_paths {
+                if !merged_readonly.contains(&p) {
+                    merged_readonly.push(p);
+                }
+            }
             let opts = MountOpts {
-                readonly_paths,
+                readonly_paths: merged_readonly,
+                env_templates: cfg.env.clone(),
+                services: cfg.services.clone(),
+                sync_files: cfg.sync_files.clone(),
+                delta_name: Some(dref.to_string()),
                 ..Default::default()
             };
 
@@ -1084,4 +1047,180 @@ fn get_or_load_view<'a, 'b>(
         view,
     });
     Ok(&cache.as_ref().unwrap().view)
+}
+
+fn handle_rpc_request<'a>(
+    repo_root: &Path,
+    store: &'a VepoStore,
+    cached_view: &mut Option<CachedView<'a>>,
+    id: Value,
+    method: &str,
+    params: &Value,
+) -> JsonRpcResp {
+    match method {
+        "initialize" => JsonRpcResp {
+            jsonrpc: "2.0",
+            id,
+            result: Some(json!({
+                "protocolVersion": "2024-11-05",
+                "capabilities": { "tools": {} },
+                "serverInfo": { "name": "vepo", "version": env!("CARGO_PKG_VERSION") }
+            })),
+            error: None,
+        },
+        "ping" => JsonRpcResp {
+            jsonrpc: "2.0",
+            id,
+            result: Some(json!({})),
+            error: None,
+        },
+        "tools/list" => JsonRpcResp {
+            jsonrpc: "2.0",
+            id,
+            result: Some(json!({ "tools": tool_definitions() })),
+            error: None,
+        },
+        "tools/call" => {
+            let Some(name) = params.get("name").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) else {
+                return JsonRpcResp {
+                    jsonrpc: "2.0",
+                    id,
+                    result: None,
+                    error: Some(json!({
+                        "code": -32602,
+                        "message": "Invalid params: `name` must be a non-empty string"
+                    })),
+                };
+            };
+            let args = match params.get("arguments") {
+                None | Some(Value::Null) => &Value::Null,
+                Some(v @ Value::Object(_)) => v,
+                Some(_) => {
+                    return JsonRpcResp {
+                        jsonrpc: "2.0",
+                        id,
+                        result: None,
+                        error: Some(json!({
+                            "code": -32602,
+                            "message": "Invalid params: `arguments` must be an object"
+                        })),
+                    };
+                }
+            };
+            match dispatch_tool(repo_root, store, cached_view, name, args) {
+                Ok(val) => JsonRpcResp {
+                    jsonrpc: "2.0",
+                    id,
+                    result: Some(json!({
+                        "content": [{ "type": "text", "text": serde_json::to_string_pretty(&val).unwrap_or_default() }]
+                    })),
+                    error: None,
+                },
+                Err(msg) => JsonRpcResp {
+                    jsonrpc: "2.0",
+                    id,
+                    result: Some(json!({
+                        "isError": true,
+                        "content": [{ "type": "text", "text": msg }]
+                    })),
+                    error: None,
+                },
+            }
+        }
+        other => JsonRpcResp {
+            jsonrpc: "2.0",
+            id,
+            result: None,
+            error: Some(
+                json!({ "code": -32601, "message": format!("Unknown method: {other}") }),
+            ),
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::Command;
+
+    #[test]
+    fn mcp_ping_invalid_params_unknown_method_and_vepo_toml_loading() {
+        let dir = std::env::temp_dir().join(format!(
+            "vepo-mcp-ut-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(Command::new("git").arg("-C").arg(&dir).args(["init", "-q"]).status().unwrap().success());
+        Command::new("git").arg("-C").arg(&dir).args(["config", "user.email", "t@t.dev"]).status().unwrap();
+        Command::new("git").arg("-C").arg(&dir).args(["config", "user.name", "Test"]).status().unwrap();
+        std::fs::write(dir.join("app.txt"), "hello
+").unwrap();
+        std::fs::write(dir.join("vepo.toml"), r#"[env]
+CUSTOM_FROM_TOML = "slot-{{slot}}"
+"#).unwrap();
+        Command::new("git").arg("-C").arg(&dir).args(["add", "."]).status().unwrap();
+        Command::new("git").arg("-C").arg(&dir).args(["commit", "-q", "-m", "init"]).status().unwrap();
+
+        let store = VepoStore::init(&dir).unwrap();
+        let mut cache = None;
+
+        // 1. `ping` returns empty object result
+        let r_ping = handle_rpc_request(&dir, &store, &mut cache, json!(1), "ping", &json!({}));
+        assert!(r_ping.error.is_none());
+        assert_eq!(r_ping.result, Some(json!({})));
+
+        // 2. Missing `name` or non-object `arguments` returns -32602 Invalid params
+        let r_bad1 = handle_rpc_request(&dir, &store, &mut cache, json!(2), "tools/call", &json!({}));
+        assert_eq!(r_bad1.error.unwrap()["code"], -32602);
+        let r_bad2 = handle_rpc_request(
+            &dir,
+            &store,
+            &mut cache,
+            json!(3),
+            "tools/call",
+            &json!({"name": "vepo_list", "arguments": "not-an-object"}),
+        );
+        assert_eq!(r_bad2.error.unwrap()["code"], -32602);
+
+        // 3. Unknown method returns -32601
+        let r_unk = handle_rpc_request(&dir, &store, &mut cache, json!(4), "no/such", &json!({}));
+        assert_eq!(r_unk.error.unwrap()["code"], -32601);
+
+        // 4. `vepo_run` loads `vepo.toml` env templates
+        let head = vepo_git::current_head(&dir).unwrap();
+        store
+            .create_delta(
+                Some("d1"),
+                vec![],
+                vepo_core::BaseRef {
+                    repo_root: dir.display().to_string(),
+                    git_oid: head,
+                },
+                vec![],
+                vepo_core::Provenance::new("test", "init"),
+            )
+            .unwrap();
+        let r_run = handle_rpc_request(
+            &dir,
+            &store,
+            &mut cache,
+            json!(6),
+            "tools/call",
+            &json!({
+                "name": "vepo_run",
+                "arguments": {
+                    "delta": "d1",
+                    "capture": false,
+                    "command": ["cat", ".env"]
+                }
+            }),
+        );
+        let txt = r_run.result.unwrap()["content"][0]["text"].as_str().unwrap().to_string();
+        assert!(txt.contains("CUSTOM_FROM_TOML=slot-"), "expected vepo.toml .env in MCP run: {txt}");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

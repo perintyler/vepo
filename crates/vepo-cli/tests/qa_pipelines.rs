@@ -1037,3 +1037,50 @@ fn wave2_export_append_3way_resolve_side_and_symlinks() {
         "exported symlink must have Git mode 120000: {ls_tree}"
     );
 }
+
+#[test]
+fn wave3_multi_base_slots_get_distinct_indices() {
+    let dir = TempDir::new().unwrap();
+    let p = dir.path();
+
+    assert_eq!(run_cmd(p, "git", &["init", "-q"], None).0, 0);
+    run_cmd(p, "git", &["config", "user.email", "t@t.dev"], None);
+    run_cmd(p, "git", &["config", "user.name", "Test"], None);
+    fs::write(p.join("a.txt"), "v1\n").unwrap();
+    run_cmd(p, "git", &["add", "."], None);
+    run_cmd(p, "git", &["commit", "-q", "-m", "c1"], None);
+    let (_, c1, _) = run_cmd(p, "git", &["rev-parse", "HEAD"], None);
+    let c1 = c1.trim().to_string();
+
+    fs::write(p.join("a.txt"), "v2\n").unwrap();
+    run_cmd(p, "git", &["add", "."], None);
+    run_cmd(p, "git", &["commit", "-q", "-m", "c2"], None);
+
+    // Pin two concurrent slots on DIFFERENT base commits (c1 vs HEAD=c2)
+    let (rc1, out1, err1) = run_cmd(
+        p,
+        vepo_bin(),
+        &["slot", "create", "on-c1", "--base", &c1, "--json"],
+        None,
+    );
+    assert_eq!(rc1, 0, "slot create on-c1 failed: {err1}");
+    let j1: serde_json::Value = serde_json::from_str(&out1).unwrap();
+
+    let (rc2, out2, err2) = run_cmd(
+        p,
+        vepo_bin(),
+        &["slot", "create", "on-c2", "--json"],
+        None,
+    );
+    assert_eq!(rc2, 0, "slot create on-c2 failed: {err2}");
+    let j2: serde_json::Value = serde_json::from_str(&out2).unwrap();
+
+    assert_ne!(
+        j1["slot_index"], j2["slot_index"],
+        "concurrent slots on different bases MUST receive distinct slot_index / PORT_OFFSET: j1={j1}, j2={j2}"
+    );
+    assert_ne!(j1["compose_project"], j2["compose_project"]);
+
+    let _ = run_cmd(p, vepo_bin(), &["slot", "remove", "on-c1"], None);
+    let _ = run_cmd(p, vepo_bin(), &["slot", "remove", "on-c2"], None);
+}

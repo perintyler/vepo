@@ -508,8 +508,14 @@ impl MacWarmSkeletonProjector {
                 let _ = fs::write(&root_marker, self.repo_root.to_string_lossy().as_bytes());
             }
         }
+        let lock_dir = self
+            .pool_root
+            .parent()
+            .unwrap_or(&self.pool_root);
         for idx in 0..64 {
-            let lock_path = self.pool_root.join(format!("slot-{idx}.lock"));
+            // Repo-wide lock (across all base_oid pools) so concurrent slots on different base commits
+            // never collide on slot_index, VEPO_PORT_OFFSET, or COMPOSE_PROJECT_NAME [21-N8].
+            let lock_path = lock_dir.join(format!("slot-{idx}.lock"));
             let file = OpenOptions::new()
                 .create(true)
                 .read(true)
