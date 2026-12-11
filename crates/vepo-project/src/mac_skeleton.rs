@@ -146,7 +146,21 @@ impl MacWarmSkeletonProjector {
         let mut hasher = blake3::Hasher::new();
         let mut any = false;
         for rel in INPUTS {
-            if let Ok(bytes) = fs::read(repo_root.join(rel)) {
+            let bytes = if rel == "pnpm-lock.yaml" && repo_root.join(rel).is_file() {
+                let installed_lock = repo_root.join("node_modules/.pnpm/lock.yaml");
+                if let Ok(b) = fs::read(&installed_lock) {
+                    Some(b)
+                } else if repo_root.join("node_modules").is_dir() {
+                    // Host has `pnpm-lock.yaml` and `node_modules/`, but `node_modules/.pnpm/lock.yaml`
+                    // is missing — installed deps are stale/incomplete relative to the lockfile.
+                    return None;
+                } else {
+                    fs::read(repo_root.join(rel)).ok()
+                }
+            } else {
+                fs::read(repo_root.join(rel)).ok()
+            };
+            if let Some(bytes) = bytes {
                 any = true;
                 hasher.update(rel.as_bytes());
                 hasher.update(&[0]);
@@ -261,6 +275,21 @@ impl MacWarmSkeletonProjector {
             .ok()
             .map(|s| s.trim().to_string());
 
+        // Preserve a prior writable `node_modules/.pnpm` directory across `--keep-artifacts` runs
+        // when `--writable-deps` is not explicitly re-specified.
+        let slot_pnpm_is_real_dir = slot_nm
+            .join(".pnpm")
+            .symlink_metadata()
+            .map(|m| m.file_type().is_dir())
+            .unwrap_or(false);
+        if opts.keep_artifacts
+            && !opts.writable_deps
+            && prev_key.as_deref() == Some("writable")
+            && slot_pnpm_is_real_dir
+        {
+            return Ok(());
+        }
+
         // Check whether a pnpm workspace has a newly-merged package whose `node_modules` is missing
         // on the host (e.g. host hasn't re-run `pnpm install` since origin/master advanced).
         let missing_ws_nm = Self::has_missing_workspace_node_modules(slot_dir);
@@ -284,7 +313,7 @@ impl MacWarmSkeletonProjector {
                     && host_pnpm.is_dir()
                 {
                     let _ = fs::remove_file(&slot_pnpm);
-                    let _ = apfs_clonefile(&host_pnpm, &slot_pnpm);
+                    let _ = clone_or_copy_dir(&host_pnpm, &slot_pnpm);
                 }
                 let _ = fs::write(&dep_marker, "writable");
             } else {
@@ -294,6 +323,47 @@ impl MacWarmSkeletonProjector {
         }
 
         // Diverged deps path (lockfile/manifest changed relative to host, or host has no node_modules).
+        // When `--writable-deps` is requested, skip the automatic `--frozen-lockfile` pre-step so the
+        // user's command (`pnpm install --lockfile-only`, `pnpm add`, etc.) can update deps directly.
+        if opts.writable_deps {
+            let cache_dir = self.dep_cache_dir(&delta_key);
+            let cache_nm = cache_dir.join("node_modules");
+            let seed_src = if cache_nm.is_dir() {
+                Some(&cache_nm)
+            } else if host_nm.is_dir() {
+                Some(&host_nm)
+            } else {
+                None
+            };
+            if let Some(src) = seed_src {
+                if slot_nm.exists() || slot_nm.symlink_metadata().is_ok() {
+                    let _ = fs::remove_dir_all(&slot_nm);
+                    let _ = fs::remove_file(&slot_nm);
+                }
+                let _ = clone_or_copy_dir(src, &slot_nm);
+            }
+            let slot_pnpm = slot_nm.join(".pnpm");
+            if slot_pnpm
+                .symlink_metadata()
+                .map(|m| m.file_type().is_symlink())
+                .unwrap_or(false)
+            {
+                let real_pnpm = fs::canonicalize(&slot_pnpm)
+                    .ok()
+                    .filter(|p| p.is_dir())
+                    .or_else(|| {
+                        let hp = host_nm.join(".pnpm");
+                        hp.is_dir().then_some(hp)
+                    });
+                if let Some(src_pnpm) = real_pnpm {
+                    let _ = fs::remove_file(&slot_pnpm);
+                    let _ = clone_or_copy_dir(&src_pnpm, &slot_pnpm);
+                }
+            }
+            let _ = fs::write(&dep_marker, "writable");
+            return Ok(());
+        }
+
         if !missing_ws_nm && prev_key.as_deref() == Some(delta_key.as_str()) && slot_nm.is_dir() {
             return Ok(());
         }
@@ -1469,6 +1539,7 @@ impl MacWarmSkeletonProjector {
                 ".vepo-slot-applied",
                 ".vepo-slot-dep-key",
                 ".vepo-slot-cookie",
+                ".vepo-slot-intent-added",
             ];
             let Ok(rd) = fs::read_dir(dir) else {
                 return;
@@ -1740,11 +1811,15 @@ impl Projector for MacWarmSkeletonProjector {
 
         // 2. Project Delta source files incrementally: skip rewriting files whose bytes
         // already match the slot so `cargo`, `tsc`, and `vite` preserve mtimes for true warm builds!
+        let mut newly_added_paths: Vec<String> = Vec::new();
+        let use_git_base_for_new = self.base_oid.len() == 40;
         for raw_rel in view.touched_paths() {
             // Defense-in-depth: never allow a path outside slot_dir!
             let rel = validate_rel_path(&raw_rel)?;
             let dst = slot_dir.join(&rel);
+            let mut exists_in_delta = false;
             if let Some(sym_target) = view.symlink_target(&rel) {
+                exists_in_delta = true;
                 let unchanged = fs::read_link(&dst)
                     .map(|cur| cur.to_string_lossy() == sym_target)
                     .unwrap_or(false);
@@ -1761,6 +1836,7 @@ impl Projector for MacWarmSkeletonProjector {
                     fs::write(&dst, sym_target.as_bytes())?;
                 }
             } else if let Some((bytes, executable)) = view.read_file(&rel)? {
+                exists_in_delta = true;
                 let bytes_unchanged = dst.is_file()
                     && fs::read(&dst)
                         .map(|existing| existing == bytes)
@@ -1787,6 +1863,16 @@ impl Projector for MacWarmSkeletonProjector {
                 }
             } else if dst.exists() || dst.symlink_metadata().is_ok() {
                 let _ = fs::remove_file(&dst);
+            }
+            if exists_in_delta && use_git_base_for_new {
+                let in_base =
+                    vepo_direct::read_file_from_git_oid(&self.repo_root, &self.base_oid, &rel)
+                        .ok()
+                        .flatten()
+                        .is_some();
+                if !in_base {
+                    newly_added_paths.push(rel.clone());
+                }
             }
             new_applied_set.insert(rel.clone());
             applied_paths.push(rel);
@@ -1897,6 +1983,56 @@ impl Projector for MacWarmSkeletonProjector {
                     .stderr(std::process::Stdio::null())
                     .status();
             }
+        }
+
+        // Register newly added Delta files as intent-to-add in `slot_dir/.git/index` so tools like
+        // `git ls-files` see them (zero `git` spawns when no new files were added or left behind).
+        let intent_marker = slot_dir.join(".vepo-slot-intent-added");
+        let prev_intent: BTreeSet<String> = fs::read_to_string(&intent_marker)
+            .ok()
+            .map(|s| {
+                s.lines()
+                    .map(str::trim)
+                    .filter(|l| !l.is_empty())
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let new_intent_set: BTreeSet<String> = newly_added_paths.iter().cloned().collect();
+        let stale_intent: Vec<String> = prev_intent.difference(&new_intent_set).cloned().collect();
+        if (!stale_intent.is_empty() || !newly_added_paths.is_empty())
+            && slot_dir.join(".git/index").is_file()
+        {
+            if !stale_intent.is_empty() {
+                for chunk in stale_intent.chunks(256) {
+                    let _ = Command::new("git")
+                        .arg("-C")
+                        .arg(&slot_dir)
+                        .args(["update-index", "--force-remove", "--"])
+                        .args(chunk)
+                        .stdout(std::process::Stdio::null())
+                        .stderr(std::process::Stdio::null())
+                        .status();
+                }
+            }
+            if !newly_added_paths.is_empty() {
+                ensure_vepo_slot_git_excludes(&self.repo_root);
+                for chunk in newly_added_paths.chunks(256) {
+                    let _ = Command::new("git")
+                        .arg("-C")
+                        .arg(&slot_dir)
+                        .args(["add", "--intent-to-add", "--"])
+                        .args(chunk)
+                        .stdout(std::process::Stdio::null())
+                        .stderr(std::process::Stdio::null())
+                        .status();
+                }
+                let _ = fs::write(&intent_marker, newly_added_paths.join("\n"));
+            } else {
+                let _ = fs::remove_file(&intent_marker);
+            }
+        } else if intent_marker.exists() && newly_added_paths.is_empty() {
+            let _ = fs::remove_file(&intent_marker);
         }
 
         Ok(MountedCheckout {
@@ -2201,6 +2337,32 @@ impl Projector for MacWarmSkeletonProjector {
             );
         }
 
+        // Remove any intent-to-add index entries registered during `mount()` so `slot/.git/index`
+        // stays 100% clean for the next run (zero `git` spawns when no new files were added).
+        let intent_marker = slot_dir.join(".vepo-slot-intent-added");
+        if intent_marker.is_file() {
+            if let Ok(raw) = fs::read_to_string(&intent_marker) {
+                let paths: Vec<&str> = raw
+                    .lines()
+                    .map(str::trim)
+                    .filter(|l| !l.is_empty())
+                    .collect();
+                if !paths.is_empty() && slot_dir.join(".git/index").is_file() {
+                    for chunk in paths.chunks(256) {
+                        let _ = Command::new("git")
+                            .arg("-C")
+                            .arg(slot_dir)
+                            .args(["update-index", "--force-remove", "--"])
+                            .args(chunk)
+                            .stdout(std::process::Stdio::null())
+                            .stderr(std::process::Stdio::null())
+                            .status();
+                    }
+                }
+            }
+            let _ = fs::remove_file(&intent_marker);
+        }
+
         // Slot is now provably clean -> clear dirty marker before releasing flock!
         let _ = fs::remove_file(slot_dir.join(".vepo-slot-dirty"));
         drop(checkout.slot_lock);
@@ -2301,6 +2463,7 @@ fn discover_default_sync_files(repo_root: &Path) -> Vec<String> {
         ".env",
         ".env.local",
         ".dev.vars",
+        ".codex/hooks.json",
         "config/master.key",
         "config/credentials/development.key",
     ];
@@ -2737,6 +2900,7 @@ fn ensure_vepo_slot_git_excludes(repo_root: &Path) {
         ".vepo-slot-applied",
         ".vepo-slot-dep-key",
         ".vepo-slot-cookie",
+        ".vepo-slot-intent-added",
     ];
     let missing: Vec<&str> = markers
         .iter()
@@ -2983,6 +3147,169 @@ mod tests {
                 "config/master.key",
                 "tools/cli/.dev.vars",
             ]
+        );
+    }
+
+    #[test]
+    fn compute_dep_env_key_from_host_prefers_installed_pnpm_lock() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let cas = vepo_core::CasStore::open(root.join(".vepo-cas")).unwrap();
+
+        fs::write(root.join("package.json"), "{\"name\":\"app\"}\n").unwrap();
+        fs::write(
+            root.join("pnpm-lock.yaml"),
+            "lockfileVersion: '9.0'\nv: 2\n",
+        )
+        .unwrap();
+
+        // 1. Fresh host: `node_modules/.pnpm/lock.yaml` matches `pnpm-lock.yaml` -> matches view key (fast path).
+        fs::create_dir_all(root.join("node_modules/.pnpm")).unwrap();
+        fs::write(
+            root.join("node_modules/.pnpm/lock.yaml"),
+            "lockfileVersion: '9.0'\nv: 2\n",
+        )
+        .unwrap();
+        let view = VirtualView::new(root, &[], &cas);
+        let view_key = MacWarmSkeletonProjector::compute_dep_env_key_from_view(&view);
+        let host_key_fresh = MacWarmSkeletonProjector::compute_dep_env_key_from_host(root);
+        assert!(view_key.is_some());
+        assert_eq!(host_key_fresh, view_key);
+
+        // 2. Stale host: `node_modules/.pnpm/lock.yaml` is older than `pnpm-lock.yaml` -> keys diverge!
+        fs::write(
+            root.join("node_modules/.pnpm/lock.yaml"),
+            "lockfileVersion: '9.0'\nv: 1\n",
+        )
+        .unwrap();
+        let host_key_stale = MacWarmSkeletonProjector::compute_dep_env_key_from_host(root);
+        assert!(host_key_stale.is_some());
+        assert_ne!(host_key_stale, view_key);
+
+        // 3. Incomplete host: `node_modules/` exists with `pnpm-lock.yaml` but `.pnpm/lock.yaml` is missing -> None.
+        fs::remove_file(root.join("node_modules/.pnpm/lock.yaml")).unwrap();
+        let host_key_missing_lock = MacWarmSkeletonProjector::compute_dep_env_key_from_host(root);
+        assert_eq!(host_key_missing_lock, None);
+    }
+
+    #[test]
+    fn sync_slot_deps_writable_deps_skips_frozen_lockfile_when_pkg_changed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        let slot = tmp.path().join("slot");
+        fs::create_dir_all(repo.join("node_modules/.pnpm/pkg@1.0.0")).unwrap();
+        fs::create_dir_all(&slot).unwrap();
+
+        fs::write(
+            repo.join("package.json"),
+            "{\"name\":\"app\",\"dependencies\":{}}\n",
+        )
+        .unwrap();
+        fs::write(repo.join("pnpm-lock.yaml"), "lockfileVersion: '9.0'\n").unwrap();
+        fs::write(
+            repo.join("node_modules/.pnpm/lock.yaml"),
+            "lockfileVersion: '9.0'\n",
+        )
+        .unwrap();
+        fs::write(
+            repo.join("node_modules/.pnpm/pkg@1.0.0/index.js"),
+            "module.exports = 1;\n",
+        )
+        .unwrap();
+        fs::write(
+            slot.join("package.json"),
+            "{\"name\":\"app\",\"dependencies\":{\"new-dep\":\"1.0.0\"}}\n",
+        )
+        .unwrap();
+        fs::write(slot.join("pnpm-lock.yaml"), "lockfileVersion: '9.0'\n").unwrap();
+
+        let cas = vepo_core::CasStore::open(tmp.path().join("cas")).unwrap();
+        let new_pkg = b"{\"name\":\"app\",\"dependencies\":{\"new-dep\":\"1.0.0\"}}\n";
+        let blob_id = cas.put(new_pkg).unwrap();
+        let ops = vec![vepo_core::DeltaOp {
+            path: "package.json".to_string(),
+            tier: vepo_core::OpTier::Blob,
+            key: "file:*".to_string(),
+            op: vepo_core::OpKind::PutBlob {
+                blob: blob_id,
+                executable: false,
+                base_hash: None,
+            },
+        }];
+        let view = VirtualView::new(&repo, &ops, &cas);
+        let proj = MacWarmSkeletonProjector::new(&repo, "HEAD");
+
+        // Use a failing setup_cmd to prove `sync_slot_deps` skips running any pre-step under `writable_deps: true`.
+        let opts = MountOpts {
+            writable_deps: true,
+            setup_cmd: Some("exit 99".to_string()),
+            ..Default::default()
+        };
+        proj.sync_slot_deps(&slot, &view, &opts)
+            .expect("writable_deps should skip frozen-lockfile/setup_cmd pre-step");
+
+        assert_eq!(
+            fs::read_to_string(slot.join(".vepo-slot-dep-key"))
+                .unwrap()
+                .trim(),
+            "writable"
+        );
+        let slot_pnpm = slot.join("node_modules/.pnpm");
+        assert!(
+            slot_pnpm
+                .symlink_metadata()
+                .map(|m| m.file_type().is_dir())
+                .unwrap_or(false),
+            "slot node_modules/.pnpm should be a real writable directory"
+        );
+        assert!(slot_pnpm.join("pkg@1.0.0/index.js").is_file());
+    }
+
+    #[test]
+    fn sync_slot_deps_keep_artifacts_preserves_prior_writable_pnpm() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        let slot = tmp.path().join("slot");
+        fs::create_dir_all(repo.join("node_modules/.pnpm")).unwrap();
+        fs::create_dir_all(slot.join("node_modules/.pnpm/added-in-slot@2.0.0")).unwrap();
+
+        fs::write(repo.join("package.json"), "{\"name\":\"app\"}\n").unwrap();
+        fs::write(repo.join("pnpm-lock.yaml"), "lockfileVersion: '9.0'\n").unwrap();
+        fs::write(
+            repo.join("node_modules/.pnpm/lock.yaml"),
+            "lockfileVersion: '9.0'\n",
+        )
+        .unwrap();
+        fs::write(
+            slot.join("node_modules/.pnpm/added-in-slot@2.0.0/marker.txt"),
+            "kept\n",
+        )
+        .unwrap();
+        fs::write(slot.join(".vepo-slot-dep-key"), "writable").unwrap();
+
+        let cas = vepo_core::CasStore::open(tmp.path().join("cas")).unwrap();
+        let view = VirtualView::new(&repo, &[], &cas);
+        let proj = MacWarmSkeletonProjector::new(&repo, "HEAD");
+
+        let opts = MountOpts {
+            keep_artifacts: true,
+            writable_deps: false,
+            setup_cmd: Some("exit 99".to_string()),
+            ..Default::default()
+        };
+        proj.sync_slot_deps(&slot, &view, &opts)
+            .expect("keep_artifacts should preserve existing writable .pnpm dir");
+
+        assert!(
+            slot.join("node_modules/.pnpm/added-in-slot@2.0.0/marker.txt")
+                .is_file(),
+            "prior writable .pnpm contents must not be wiped"
+        );
+        assert_eq!(
+            fs::read_to_string(slot.join(".vepo-slot-dep-key"))
+                .unwrap()
+                .trim(),
+            "writable"
         );
     }
 }

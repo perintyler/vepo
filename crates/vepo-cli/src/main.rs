@@ -98,6 +98,9 @@ enum SlotCmd {
         /// Also drop the Delta ref after releasing the slot
         #[arg(long)]
         drop: bool,
+        /// Drop the Delta ref automatically if it has zero ops after final capture
+        #[arg(long)]
+        drop_empty: bool,
         /// Emit structured JSON
         #[arg(long)]
         json: bool,
@@ -197,8 +200,11 @@ enum Cmd {
     /// List all named Deltas
     #[command(hide = true)]
     List,
-    /// Delete a named Delta ref
-    Drop { target: String },
+    /// Delete one or more named Delta refs
+    Drop {
+        #[arg(required = true)]
+        targets: Vec<String>,
+    },
     /// Garbage-collect stale skeleton caches and orphaned per-Delta artifact directories
     #[command(hide = true)]
     Gc {
@@ -1502,12 +1508,27 @@ fn main() -> Result<()> {
                 std::thread::sleep(poll);
             }
         }
-        Cmd::Drop { target } => {
+        Cmd::Drop { targets } => {
             let store = VepoStore::open(&repo_root)?;
-            if store.delete_ref(&target)? {
-                println!("Dropped delta ref `{target}`.");
-            } else {
-                bail!("delta ref not found: `{target}`");
+            let mut missing = Vec::new();
+            for target in targets {
+                if store.delete_ref(&target)? {
+                    println!("Dropped delta ref `{target}`.");
+                } else {
+                    missing.push(target);
+                }
+            }
+            if !missing.is_empty() {
+                if missing.len() == 1 {
+                    bail!("delta ref not found: `{}`", missing[0]);
+                } else {
+                    let list = missing
+                        .iter()
+                        .map(|t| format!("`{t}`"))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    bail!("delta refs not found: {list}");
+                }
             }
         }
         Cmd::Gc {
@@ -3223,6 +3244,7 @@ fn main() -> Result<()> {
                 from_hook,
                 no_capture,
                 drop: drop_ref,
+                drop_empty,
                 json,
             } => {
                 let raw_target = resolve_slot_arg_or_hook(target, from_hook)?;
@@ -3239,9 +3261,17 @@ fn main() -> Result<()> {
                     bail!("no active slot found for `{raw_target}`");
                 };
                 let resp = lease::end_lease_resp(&effective_repo, &meta.delta, !no_capture)?;
+                let mut dropped = false;
                 if drop_ref {
                     let store = VepoStore::open(&effective_repo)?;
-                    let _ = store.delete_ref(&meta.delta);
+                    dropped = store.delete_ref(&meta.delta).unwrap_or(false);
+                } else if drop_empty {
+                    let store = VepoStore::open(&effective_repo)?;
+                    if let Ok(d) = store.resolve(&meta.delta) {
+                        if d.ops.is_empty() {
+                            dropped = store.delete_ref(&meta.delta).unwrap_or(false);
+                        }
+                    }
                 }
                 if json {
                     println!(
@@ -3251,13 +3281,13 @@ fn main() -> Result<()> {
                             "slot_index": resp.slot_index,
                             "lifted": resp.lifted,
                             "artifacts_ignored": resp.artifacts_ignored,
-                            "dropped": drop_ref,
+                            "dropped": dropped,
                         }))?
                     );
                 } else {
                     eprintln!(
                         "Removed slot `{}` (slot={}, lifted={}, artifacts_ignored={}, dropped={})",
-                        meta.delta, resp.slot_index, resp.lifted, resp.artifacts_ignored, drop_ref
+                        meta.delta, resp.slot_index, resp.lifted, resp.artifacts_ignored, dropped
                     );
                 }
             }

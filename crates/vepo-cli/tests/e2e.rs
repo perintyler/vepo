@@ -3477,3 +3477,91 @@ fn phase6_gitlink_submodule_read_python_isolated_import_and_wt_shim() {
         assert!(out_rm.status.success());
     }
 }
+
+#[test]
+fn e2e_git_ls_files_sees_new_delta_files_and_multi_drop() {
+    let dir = TempDir::new().unwrap();
+    let p = dir.path();
+
+    run_cmd(p, "git", &["init"], None);
+    run_cmd(p, "git", &["config", "user.name", "Test"], None);
+    run_cmd(p, "git", &["config", "user.email", "test@test.dev"], None);
+    fs::write(p.join("base.txt"), "hello\n").unwrap();
+    run_cmd(p, "git", &["add", "."], None);
+    run_cmd(p, "git", &["commit", "-m", "initial"], None);
+
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "delta-a"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "delta-b"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "delta-c"], None).0, 0);
+
+    // Add a brand-new file in `delta-a` that does NOT exist in `HEAD`.
+    let (rc_edit, _, err_edit) = run_cmd(
+        p,
+        vepo_bin(),
+        &["edit", "delta-a", "src/brand_new.txt", "--stdin"],
+        Some("new content\n"),
+    );
+    assert_eq!(rc_edit, 0, "edit failed: {err_edit}");
+
+    // `git ls-files` inside `vepo run delta-a` must include `src/brand_new.txt`.
+    let (rc_a, out_a, err_a) = run_cmd(
+        p,
+        vepo_bin(),
+        &["run", "--no-capture", "delta-a", "--", "git", "ls-files"],
+        None,
+    );
+    assert_eq!(rc_a, 0, "delta-a git ls-files failed: {err_a}");
+    let files_a: Vec<&str> = out_a.lines().collect();
+    assert!(
+        files_a.contains(&"base.txt") && files_a.contains(&"src/brand_new.txt"),
+        "expected git ls-files in delta-a to list base.txt and src/brand_new.txt, got: {files_a:?}"
+    );
+
+    // Subsequent run of `delta-b` on the same warm slot must NOT leak `src/brand_new.txt`.
+    let (rc_b, out_b, err_b) = run_cmd(
+        p,
+        vepo_bin(),
+        &["run", "--no-capture", "delta-b", "--", "git", "ls-files"],
+        None,
+    );
+    assert_eq!(rc_b, 0, "delta-b git ls-files failed: {err_b}");
+    let files_b: Vec<&str> = out_b.lines().collect();
+    assert!(
+        files_b.contains(&"base.txt") && !files_b.contains(&"src/brand_new.txt"),
+        "expected git ls-files in delta-b NOT to leak src/brand_new.txt, got: {files_b:?}"
+    );
+
+    // Multi-target `vepo drop delta-a delta-b delta-c` drops all three in one command.
+    let (rc_drop, out_drop, err_drop) = run_cmd(
+        p,
+        vepo_bin(),
+        &["drop", "delta-a", "delta-b", "delta-c"],
+        None,
+    );
+    assert_eq!(rc_drop, 0, "multi-drop failed: {err_drop}");
+    assert!(out_drop.contains("Dropped delta ref `delta-a`."));
+    assert!(out_drop.contains("Dropped delta ref `delta-b`."));
+    assert!(out_drop.contains("Dropped delta ref `delta-c`."));
+
+    let (rc_ls, out_ls, _) = run_cmd(p, vepo_bin(), &["list"], None);
+    assert_eq!(rc_ls, 0);
+    assert!(!out_ls.contains("delta-a"));
+    assert!(!out_ls.contains("delta-b"));
+    assert!(!out_ls.contains("delta-c"));
+
+    // Multi-target drop with a mix of valid + missing refs still drops valid refs and errors on missing.
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "keep-me"], None).0, 0);
+    let (rc_partial, out_partial, err_partial) = run_cmd(
+        p,
+        vepo_bin(),
+        &["drop", "nope-1", "keep-me", "nope-2"],
+        None,
+    );
+    assert_ne!(rc_partial, 0, "expected error for missing refs");
+    assert!(out_partial.contains("Dropped delta ref `keep-me`."));
+    assert!(
+        err_partial.contains("nope-1") && err_partial.contains("nope-2"),
+        "expected missing refs in error, got: {err_partial}"
+    );
+}

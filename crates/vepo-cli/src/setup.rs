@@ -143,7 +143,7 @@ for arg in "$@"; do
 done
 
 case "${1:-}" in
-  login|logout|mcp|completion|help)
+  login|logout|mcp|completion|help|doctor|features|update|plugin|agents|apply|a|archive|delete|unarchive|migrate-rollouts|migrate-nfs-db|cloud|debug|sandbox|app|app-server|exec-server|remote-control|queue)
     exec "$REAL_CODEX" "$@"
     ;;
 esac
@@ -158,9 +158,16 @@ SLOT="$("$VEPO" slot create "$TASK")"
 
 cleanup() {
   local rc=$?
-  if "$VEPO" slot remove "$TASK" >/dev/null; then
-    echo "[vepo] saved Codex session to delta '$TASK' (inspect: vepo diff $TASK · land: vepo land $TASK)" >&2
+  local rm_out=""
+  if rm_out="$("$VEPO" slot remove --drop-empty "$TASK" 2>&1)"; then
+    case "$rm_out" in
+      *"dropped=true"*) ;;
+      *)
+        echo "[vepo] saved Codex session to delta '$TASK' (inspect: vepo diff $TASK · land: vepo land $TASK)" >&2
+        ;;
+    esac
   else
+    [ -n "$rm_out" ] && echo "$rm_out" >&2
     echo "[vepo] WARNING: failed to capture/remove slot for delta '$TASK'; workspace preserved at '$SLOT'" >&2
     echo "[vepo] inspect or resolve edits there, then run: $VEPO slot remove '$TASK'" >&2
     if [ "$rc" -eq 0 ]; then
