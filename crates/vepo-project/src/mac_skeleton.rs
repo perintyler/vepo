@@ -50,15 +50,10 @@ fn try_flock_exclusive(_file: &File) -> bool {
     true
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "macos")]
 fn try_flock_shared(file: &File) -> bool {
     use std::os::unix::io::AsRawFd;
     unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) == 0 }
-}
-
-#[cfg(not(unix))]
-fn try_flock_shared(_file: &File) -> bool {
-    true
 }
 
 /// Native macOS Virtual Checkout Projector with a **`flock`-leased Warm Skeleton Pool**:

@@ -162,23 +162,24 @@ impl CasStore {
             let tmp_path = dst.with_extension(format!("tmp.{}.{seq}", std::process::id()));
             let needs_prefix = bytes.starts_with(&ZSTD_MAGIC) || bytes.starts_with(&RAW_MAGIC);
 
-            let mut cloned = false;
-            if !needs_prefix {
-                #[cfg(target_os = "macos")]
-                {
-                    use std::ffi::CString;
-                    use std::os::unix::ffi::OsStrExt;
-                    if let (Ok(src_c), Ok(tmp_c)) = (
-                        CString::new(src_path.as_os_str().as_bytes()),
-                        CString::new(tmp_path.as_os_str().as_bytes()),
-                    ) {
-                        // Safety: valid NUL-terminated C strings passed to macOS `clonefile(2)`.
-                        if unsafe { libc::clonefile(src_c.as_ptr(), tmp_c.as_ptr(), 0) } == 0 {
-                            cloned = true;
-                        }
-                    }
+            #[cfg(target_os = "macos")]
+            let cloned = if !needs_prefix {
+                use std::ffi::CString;
+                use std::os::unix::ffi::OsStrExt;
+                if let (Ok(src_c), Ok(tmp_c)) = (
+                    CString::new(src_path.as_os_str().as_bytes()),
+                    CString::new(tmp_path.as_os_str().as_bytes()),
+                ) {
+                    // Safety: valid NUL-terminated C strings passed to macOS `clonefile(2)`.
+                    unsafe { libc::clonefile(src_c.as_ptr(), tmp_c.as_ptr(), 0) == 0 }
+                } else {
+                    false
                 }
-            }
+            } else {
+                false
+            };
+            #[cfg(not(target_os = "macos"))]
+            let cloned = false;
 
             if !cloned {
                 let write_res = (|| -> io::Result<()> {

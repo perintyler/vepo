@@ -66,8 +66,8 @@ fn open_cached_gix_repo(repo_root: &Path) -> Option<gix::Repository> {
         }
     }
     let repo = gix::open_opts(repo_root, gix::open::Options::isolated())
-        .or_else(|_| gix::open(repo_root))
-        .ok()?;
+        .ok()
+        .or_else(|| gix::open(repo_root).ok())?;
     let sync = repo.clone().into_sync();
     if let Ok(mut guard) = cache.lock() {
         *guard = Some((repo_root.to_path_buf(), sync));
@@ -422,8 +422,10 @@ fn read_file_from_gix_repo(
                         Some(git_dir.join("modules").join(&sub_prefix)),
                     ];
                     for cand in candidates.into_iter().flatten() {
-                        if let Ok(sub_repo) = gix::open_opts(&cand, gix::open::Options::isolated())
-                            .or_else(|_| gix::open(&cand))
+                        if let Some(sub_repo) =
+                            gix::open_opts(&cand, gix::open::Options::isolated())
+                                .ok()
+                                .or_else(|| gix::open(&cand).ok())
                         {
                             if let Some(res) =
                                 read_file_from_gix_repo(&sub_repo, &sub_oid, &sub_rest)
