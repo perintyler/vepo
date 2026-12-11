@@ -890,7 +890,6 @@ fn bidirectional_live_mount_and_unmount() {
     );
 }
 
-
 #[test]
 fn field_notes_regressions_dist_secret_out_of_tree_pnpm_bin_and_cli_ux() {
     let tmp = setup_repo();
@@ -902,7 +901,10 @@ fn field_notes_regressions_dist_secret_out_of_tree_pnpm_bin_and_cli_ux() {
     fs::create_dir_all(p.join("node_modules/.bin")).unwrap();
     fs::write(p.join("node_modules/.bin/yaml"), "#!/bin/sh\necho ok\n").unwrap();
     assert_eq!(run_cmd(p, "git", &["add", ".gitignore"], None).0, 0);
-    assert_eq!(run_cmd(p, "git", &["commit", "-m", "add gitignore"], None).0, 0);
+    assert_eq!(
+        run_cmd(p, "git", &["commit", "-m", "add gitignore"], None).0,
+        0
+    );
 
     assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
     assert_eq!(run_cmd(p, vepo_bin(), &["new", "fn"], None).0, 0);
@@ -911,13 +913,13 @@ fn field_notes_regressions_dist_secret_out_of_tree_pnpm_bin_and_cli_ux() {
     //    - `node_modules/.bin/yaml` is writable (no Seatbelt EPERM!)
     //    - `pnpm_config_verify_deps_before_run=false` is auto-injected
     //    - `sdk/dist/bags/bag-http-secret.d.ts` is ignored as an artifact (NOT leaked into delta!)
-    let script = r#"
+    let script = r##"
 set -e
 test "$pnpm_config_verify_deps_before_run" = "false"
 echo "# rewritten shim" >> node_modules/.bin/yaml
 mkdir -p sdk/dist/bags
 echo "export declare const s: string;" > sdk/dist/bags/bag-http-secret.d.ts
-"#;
+"##;
     let (rc, out, err) = run_cmd(
         p,
         vepo_bin(),
@@ -934,7 +936,13 @@ echo "export declare const s: string;" > sdk/dist/bags/bag-http-secret.d.ts
 
     // `sdk/dist/bags/bag-http-secret.d.ts` must NOT be lifted into `fn`
     assert_ne!(
-        run_cmd(p, vepo_bin(), &["read", "fn", "sdk/dist/bags/bag-http-secret.d.ts"], None).0,
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["read", "fn", "sdk/dist/bags/bag-http-secret.d.ts"],
+            None
+        )
+        .0,
         0,
         "dist/*secret* file leaked into delta!"
     );
@@ -949,12 +957,8 @@ echo "export declare const s: string;" > sdk/dist/bags/bag-http-secret.d.ts
     assert_eq!(rc_lines, 0);
     assert_eq!(out_lines.trim(), "return a + b;");
 
-    let (rc_grep, out_grep, _) = run_cmd(
-        p,
-        vepo_bin(),
-        &["grep", "fn", "export", "src/lib.ts"],
-        None,
-    );
+    let (rc_grep, out_grep, _) =
+        run_cmd(p, vepo_bin(), &["grep", "fn", "export", "src/lib.ts"], None);
     assert_eq!(rc_grep, 0);
     assert!(out_grep.contains("src/lib.ts") && !out_grep.contains("src/obsolete.ts"));
 
@@ -962,7 +966,15 @@ echo "export declare const s: string;" > sdk/dist/bags/bag-http-secret.d.ts
         run_cmd(
             p,
             vepo_bin(),
-            &["edit", "fn", "src/lib.ts", "--replace", "return a + b;", "--with", "return a + b + 5;"],
+            &[
+                "edit",
+                "fn",
+                "src/lib.ts",
+                "--replace",
+                "return a + b;",
+                "--with",
+                "return a + b + 5;"
+            ],
             None,
         )
         .0,

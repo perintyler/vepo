@@ -461,7 +461,8 @@ impl<'a> VirtualView<'a> {
                     return true;
                 }
                 norm_filters.iter().any(|f| {
-                    p == f || (p.starts_with(f.as_str()) && p.as_bytes().get(f.len()) == Some(&b'/'))
+                    p == f
+                        || (p.starts_with(f.as_str()) && p.as_bytes().get(f.len()) == Some(&b'/'))
                 })
             })
             .collect();

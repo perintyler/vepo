@@ -79,8 +79,12 @@ impl MacWarmSkeletonProjector {
         let cache_base = std::env::var_os("VEPO_SKELETON_DIR")
             .map(PathBuf::from)
             .or_else(|| {
-                std::env::var_os("HOME")
-                    .map(|home| PathBuf::from(home).join(".cache").join("vepo").join("skeletons"))
+                std::env::var_os("HOME").map(|home| {
+                    PathBuf::from(home)
+                        .join(".cache")
+                        .join("vepo")
+                        .join("skeletons")
+                })
             })
             .unwrap_or_else(|| std::env::temp_dir().join("vepo-skeletons"));
         let pool_root = cache_base.join(repo_hash).join(short_oid);
