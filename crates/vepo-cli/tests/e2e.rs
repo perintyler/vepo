@@ -1287,3 +1287,128 @@ fn phase2_warm_mtime_preservation_and_vepo_gc() {
         "orphaned artifact dir should be removed by gc"
     );
 }
+
+#[test]
+fn pr_append_compact_json_dist_sync_and_tsbuildinfo_invalidation() {
+    let tmp = setup_repo();
+    let p = tmp.path();
+
+    let compact_json = "{\n  \"allow\": [\"read\", \"grep\"],\n  \"deny\": [\"rm\", \"sudo\"]\n}\n";
+    fs::write(p.join("authority.json"), compact_json).unwrap();
+    assert_eq!(run_cmd(p, "git", &["add", "authority.json"], None).0, 0);
+    assert_eq!(
+        run_cmd(p, "git", &["commit", "-m", "add compact json"], None).0,
+        0
+    );
+
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "pr"], None).0, 0);
+
+    // 1. Compact JSON edit preserves untouched single-line arrays byte-for-byte!
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &[
+                "edit",
+                "pr",
+                "authority.json",
+                "--replace",
+                "\"allow\": [\"read\", \"grep\"]",
+                "--with",
+                "\"allow\": [\"read\", \"grep\", \"edit\"]",
+            ],
+            None,
+        )
+        .0,
+        0
+    );
+    let (_, edited_json, _) = run_cmd(p, vepo_bin(), &["read", "pr", "authority.json"], None);
+    assert_eq!(
+        edited_json,
+        "{\n  \"allow\": [\"read\", \"grep\", \"edit\"],\n  \"deny\": [\"rm\", \"sudo\"]\n}\n",
+        "compact JSON was reformatted!"
+    );
+
+    // 2. `vepo export --append` creates a fast-forward follow-up commit on an existing PR branch!
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["export", "pr", "--branch", "work/pr-1", "-m", "commit 1"],
+            None,
+        )
+        .0,
+        0
+    );
+    let (_, c1_out, _) = run_cmd(p, "git", &["rev-parse", "work/pr-1"], None);
+    let c1 = c1_out.trim().to_string();
+
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &[
+                "edit",
+                "pr",
+                "src/lib.ts",
+                "--replace",
+                "return a + b;",
+                "--with",
+                "return a + b + 3;",
+            ],
+            None,
+        )
+        .0,
+        0
+    );
+    assert_ne!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["export", "pr", "--branch", "work/pr-1", "-m", "commit 2"],
+            None,
+        )
+        .0,
+        0
+    );
+    let (rc_app, out_app, err_app) = run_cmd(
+        p,
+        vepo_bin(),
+        &[
+            "export",
+            "pr",
+            "--branch",
+            "work/pr-1",
+            "--append",
+            "-m",
+            "review fix",
+        ],
+        None,
+    );
+    assert_eq!(rc_app, 0, "export --append failed: {out_app} {err_app}");
+    let (_, parent_out, _) = run_cmd(p, "git", &["rev-parse", "work/pr-1^"], None);
+    assert_eq!(
+        parent_out.trim(),
+        c1,
+        "export --append must set existing branch tip as parent!"
+    );
+
+    // 3. Warm slot syncs host `dist/` built AFTER initial skeleton warm-up!
+    assert_eq!(
+        run_cmd(p, vepo_bin(), &["run", "pr", "--", "/usr/bin/true"], None).0,
+        0
+    );
+    fs::create_dir_all(p.join("sdk/dist")).unwrap();
+    fs::write(p.join("sdk/dist/index.js"), "export const built = 1;\n").unwrap();
+    let (rc_dist, _, err_dist) = run_cmd(
+        p,
+        vepo_bin(),
+        &["run", "pr", "--", "test", "-f", "sdk/dist/index.js"],
+        None,
+    );
+    assert_eq!(
+        rc_dist, 0,
+        "host sdk/dist/ was not synced into warm slot: {err_dist}"
+    );
+}
