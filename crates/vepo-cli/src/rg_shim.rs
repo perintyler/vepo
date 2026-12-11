@@ -175,10 +175,9 @@ pub fn parse_rg_args(
                         let n: usize = v.parse().ok()?;
                         q.context_before = n;
                         q.context_after = n;
-                    } else if let Some(v) = a.strip_prefix("--regexp=") {
-                        patterns.push(v.to_string());
                     } else {
-                        return None;
+                        let v = a.strip_prefix("--regexp=")?;
+                        patterns.push(v.to_string());
                     }
                 }
             }
