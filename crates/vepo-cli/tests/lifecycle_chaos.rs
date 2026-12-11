@@ -1,0 +1,650 @@
+#![cfg(unix)]
+
+use std::fs;
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::fs::symlink;
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
+use tempfile::TempDir;
+
+fn vepo_bin() -> PathBuf {
+    PathBuf::from(env!("CARGO_BIN_EXE_vepo"))
+}
+
+/// Locate a real `rg` binary on the host (skipping any symlink pointing to `vepo`).
+fn find_real_rg() -> Option<PathBuf> {
+    if let Ok(explicit) = std::env::var("VEPO_REAL_RG") {
+        let p = PathBuf::from(explicit.trim());
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    if let Ok(path_var) = std::env::var("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            let cand = dir.join("rg");
+            if cand.is_file() {
+                let canon = fs::canonicalize(&cand).unwrap_or_else(|_| cand.clone());
+                if canon.file_name().and_then(|n| n.to_str()) != Some("vepo") {
+                    return Some(cand);
+                }
+            }
+        }
+    }
+    for fallback in ["/opt/homebrew/bin/rg", "/usr/local/bin/rg", "/usr/bin/rg"] {
+        let p = PathBuf::from(fallback);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    None
+}
+
+fn run_cmd(cwd: &Path, bin: &Path, args: &[&str], envs: &[(&str, &str)]) -> Output {
+    let mut cmd = Command::new(bin);
+    cmd.args(args).current_dir(cwd).stdin(Stdio::null());
+    for (k, v) in envs {
+        cmd.env(k, v);
+    }
+    cmd.output()
+        .unwrap_or_else(|e| panic!("failed to run {} {:?}: {e}", bin.display(), args))
+}
+
+fn run_ok_env(cwd: &Path, bin: &Path, args: &[&str], envs: &[(&str, &str)]) -> String {
+    let out = run_cmd(cwd, bin, args, envs);
+    assert!(
+        out.status.success(),
+        "{} {:?} failed (rc={:?})\nstdout:\n{}\nstderr:\n{}",
+        bin.display(),
+        args,
+        out.status.code(),
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr),
+    );
+    String::from_utf8_lossy(&out.stdout).to_string()
+}
+
+fn run_ok(cwd: &Path, bin: &Path, args: &[&str]) -> String {
+    run_ok_env(cwd, bin, args, &[])
+}
+
+fn parse_export(env_output: &str, key: &str) -> String {
+    let prefix = format!("export {key}=\"");
+    for line in env_output.lines() {
+        if let Some(rest) = line.strip_prefix(&prefix) {
+            if let Some(val) = rest.strip_suffix('"') {
+                return val.to_string();
+            }
+        }
+    }
+    panic!("missing `{key}` in `vepo slot env` output:\n{env_output}");
+}
+
+fn init_git_repo(repo: &Path) {
+    let git = Path::new("git");
+    run_ok(repo, git, &["init", "-q", "-b", "main"]);
+    run_ok(repo, git, &["config", "user.email", "chaos@vepo.dev"]);
+    run_ok(repo, git, &["config", "user.name", "Vepo Chaos"]);
+    run_ok(repo, git, &["add", "."]);
+    run_ok(repo, git, &["commit", "-q", "-m", "initial"]);
+}
+
+struct SlotGuard {
+    repo_root: PathBuf,
+    slot_name: String,
+    active: bool,
+}
+
+impl SlotGuard {
+    fn new(repo_root: PathBuf, slot_name: &str) -> Self {
+        Self {
+            repo_root,
+            slot_name: slot_name.to_string(),
+            active: true,
+        }
+    }
+
+    fn disarm(&mut self) {
+        self.active = false;
+    }
+}
+
+impl Drop for SlotGuard {
+    fn drop(&mut self) {
+        if self.active {
+            let _ = Command::new(vepo_bin())
+                .args(["slot", "remove", &self.slot_name, "--no-capture"])
+                .current_dir(&self.repo_root)
+                .stdin(Stdio::null())
+                .output();
+        }
+    }
+}
+
+fn collect_files_recursive(dir: &Path, out: &mut Vec<PathBuf>) {
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                collect_files_recursive(&p, out);
+            } else if p.is_file() {
+                out.push(p);
+            }
+        }
+    }
+}
+
+#[test]
+fn chaos_fsevents_overflow_fallback_preserves_edits_and_rg_parity() {
+    let tmp = TempDir::new().unwrap();
+    let repo = tmp.path().join("repo");
+    fs::create_dir_all(repo.join("src")).unwrap();
+
+    fs::write(
+        repo.join("src/keep.ts"),
+        "export const keepValue = 'original_before_overflow';\n",
+    )
+    .unwrap();
+    fs::write(
+        repo.join("src/to_delete.ts"),
+        "export const deletedMarker = 'overflow_marker_deleted';\n",
+    )
+    .unwrap();
+    init_git_repo(&repo);
+
+    let vepo = vepo_bin();
+    run_ok(&repo, &vepo, &["init"]);
+    run_ok_env(
+        &repo,
+        &vepo,
+        &["slot", "create", "overflow-qa"],
+        &[("VEPO_TEST_HOOKS", "1")],
+    );
+    let mut guard = SlotGuard::new(repo.clone(), "overflow-qa");
+
+    let env_out = run_ok(&repo, &vepo, &["slot", "env", "overflow-qa"]);
+    let slot_dir = PathBuf::from(parse_export(&env_out, "VEPO_SLOT_DIR"));
+    let lease_sock = PathBuf::from(parse_export(&env_out, "VEPO_LEASE_SOCK"));
+    assert!(
+        slot_dir.is_dir(),
+        "slot dir missing: {}",
+        slot_dir.display()
+    );
+    assert!(
+        lease_sock.exists(),
+        "lease socket missing: {}",
+        lease_sock.display()
+    );
+
+    // Modify an existing file, create a new file, and delete another file inside $SLOT.
+    let modified_content = "export const keepValue = 'overflow_marker_modified';\n";
+    let created_content = "export const createdValue = 'overflow_marker_created';\n";
+    fs::write(slot_dir.join("src/keep.ts"), modified_content).unwrap();
+    fs::write(slot_dir.join("src/created.ts"), created_content).unwrap();
+    fs::remove_file(slot_dir.join("src/to_delete.ts")).unwrap();
+
+    // Simulate an FSEvents overflow/drop via the VEPO_TEST_HOOKS=1 debug socket op.
+    {
+        let mut stream = UnixStream::connect(&lease_sock).unwrap_or_else(|e| {
+            panic!(
+                "failed to connect to lease socket {}: {e}",
+                lease_sock.display()
+            )
+        });
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        stream
+            .write_all(b"{\"op\":\"debug_force_rescan\"}\n")
+            .unwrap();
+        stream.flush().unwrap();
+        let mut resp_line = String::new();
+        BufReader::new(stream).read_line(&mut resp_line).unwrap();
+        let resp: serde_json::Value = serde_json::from_str(resp_line.trim())
+            .unwrap_or_else(|e| panic!("invalid debug_force_rescan response `{resp_line}`: {e}"));
+        assert_eq!(
+            resp.get("ok").and_then(|v| v.as_bool()),
+            Some(true),
+            "debug_force_rescan should return ok: true, got: {resp}"
+        );
+    }
+
+    // If real `rg` is installed, verify the `rg` symlink shim falls back cleanly and preserves parity.
+    if let Some(real_rg) = find_real_rg() {
+        let bin_dir = tmp.path().join("bin");
+        fs::create_dir_all(&bin_dir).unwrap();
+        let shim_rg = bin_dir.join("rg");
+        symlink(&vepo, &shim_rg).unwrap();
+
+        let log_path = tmp.path().join("rg_shim_overflow.jsonl");
+        let orig_path = std::env::var("PATH").unwrap_or_default();
+        let new_path = format!("{}:{orig_path}", bin_dir.display());
+
+        let rg_out = Command::new(&shim_rg)
+            .args(["-n", "overflow_marker"])
+            .current_dir(&slot_dir)
+            .stdin(Stdio::null())
+            .env("PATH", &new_path)
+            .env("VEPO_SLOT_DIR", &slot_dir)
+            .env("VEPO_LEASE_SOCK", &lease_sock)
+            .env("VEPO_REAL_RG", &real_rg)
+            .env("VEPO_RG_SHIM_LOG", &log_path)
+            .env_remove("VEPO_NO_RG_SHIM")
+            .output()
+            .expect("failed to execute rg shim");
+
+        assert!(
+            rg_out.status.success(),
+            "rg shim failed after debug_force_rescan (rc={:?})\nstdout:\n{}\nstderr:\n{}",
+            rg_out.status.code(),
+            String::from_utf8_lossy(&rg_out.stdout),
+            String::from_utf8_lossy(&rg_out.stderr),
+        );
+        let rg_stdout = String::from_utf8_lossy(&rg_out.stdout);
+        assert!(
+            rg_stdout.contains("overflow_marker_modified"),
+            "rg shim should find modified file content, got:\n{rg_stdout}"
+        );
+        assert!(
+            rg_stdout.contains("overflow_marker_created"),
+            "rg shim should find newly created file content, got:\n{rg_stdout}"
+        );
+        assert!(
+            !rg_stdout.contains("to_delete.ts") && !rg_stdout.contains("overflow_marker_deleted"),
+            "rg shim must omit deleted file, got:\n{rg_stdout}"
+        );
+
+        let log_raw = fs::read_to_string(&log_path).unwrap_or_else(|e| {
+            panic!(
+                "failed to read VEPO_RG_SHIM_LOG {}: {e}",
+                log_path.display()
+            )
+        });
+        let entries: Vec<serde_json::Value> = log_raw
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            .map(|l| serde_json::from_str(l).expect("valid jsonl log entry"))
+            .collect();
+        assert!(
+            entries.iter().any(|rec| {
+                rec.get("mode").and_then(|v| v.as_str()) == Some("fallback")
+                    && rec.get("reason").and_then(|v| v.as_str()) == Some("lease_fallback")
+            }),
+            "expected VEPO_RG_SHIM_LOG to record mode=fallback, reason=lease_fallback; got:\n{log_raw}"
+        );
+    }
+
+    // Remove the slot (capturing edits into the delta via git dirty scan fallback).
+    run_ok(&repo, &vepo, &["slot", "remove", "overflow-qa"]);
+    guard.disarm();
+
+    // Verify 100% of modify, create, and delete operations were lifted into the delta.
+    let read_keep = run_ok(&repo, &vepo, &["read", "overflow-qa", "src/keep.ts"]);
+    assert_eq!(read_keep, modified_content);
+
+    let read_created = run_ok(&repo, &vepo, &["read", "overflow-qa", "src/created.ts"]);
+    assert_eq!(read_created, created_content);
+
+    let read_deleted = run_cmd(
+        &repo,
+        &vepo,
+        &["read", "overflow-qa", "src/to_delete.ts"],
+        &[],
+    );
+    assert!(
+        !read_deleted.status.success(),
+        "deleted file src/to_delete.ts should not be readable in delta"
+    );
+
+    let diff_out = run_ok(&repo, &vepo, &["diff", "overflow-qa"]);
+    assert!(
+        diff_out.contains("src/keep.ts")
+            && diff_out.contains("src/created.ts")
+            && diff_out.contains("src/to_delete.ts"),
+        "vepo diff should reflect modify + create + delete, got:\n{diff_out}"
+    );
+}
+
+#[test]
+fn chaos_sigkill_lease_daemon_recovers_cleanly() {
+    let tmp = TempDir::new().unwrap();
+    let repo = tmp.path().join("repo");
+    fs::create_dir_all(repo.join("src")).unwrap();
+    fs::write(
+        repo.join("src/service.ts"),
+        "export function sigkillProbe() { return 'alive_in_repo'; }\n",
+    )
+    .unwrap();
+    init_git_repo(&repo);
+
+    let vepo = vepo_bin();
+    run_ok(&repo, &vepo, &["init"]);
+    run_ok(&repo, &vepo, &["slot", "create", "kill-qa"]);
+    let mut guard1 = SlotGuard::new(repo.clone(), "kill-qa");
+
+    let env_out = run_ok(&repo, &vepo, &["slot", "env", "kill-qa"]);
+    let slot_dir = PathBuf::from(parse_export(&env_out, "VEPO_SLOT_DIR"));
+    let lease_sock = PathBuf::from(parse_export(&env_out, "VEPO_LEASE_SOCK"));
+
+    let ls_json_raw = run_ok(&repo, &vepo, &["slot", "ls", "--json"]);
+    let ls_items: Vec<serde_json::Value> =
+        serde_json::from_str(&ls_json_raw).expect("valid JSON from `vepo slot ls --json`");
+    let pid = ls_items
+        .iter()
+        .find(|item| item.get("delta").and_then(|v| v.as_str()) == Some("kill-qa"))
+        .and_then(|item| item.get("pid").and_then(|v| v.as_u64()))
+        .unwrap_or_else(|| {
+            panic!("missing pid for kill-qa in `vepo slot ls --json`: {ls_json_raw}")
+        });
+    assert!(pid > 1, "unexpected lease daemon pid: {pid}");
+
+    // Hard-kill the lease daemon with SIGKILL.
+    let kill_rc = unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
+    assert_eq!(kill_rc, 0, "libc::kill({pid}, SIGKILL) failed");
+
+    // Wait briefly for the OS to reap/terminate the killed daemon.
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < deadline {
+        let alive = unsafe { libc::kill(pid as libc::pid_t, 0) } == 0;
+        if !alive {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    guard1.disarm();
+
+    // 1. `rg` shim must fail open to real `rg` cleanly without hanging or crashing.
+    if let Some(real_rg) = find_real_rg() {
+        let bin_dir = tmp.path().join("bin");
+        fs::create_dir_all(&bin_dir).unwrap();
+        let shim_rg = bin_dir.join("rg");
+        symlink(&vepo, &shim_rg).unwrap();
+
+        let log_path = tmp.path().join("rg_shim_sigkill.jsonl");
+        let orig_path = std::env::var("PATH").unwrap_or_default();
+        let new_path = format!("{}:{orig_path}", bin_dir.display());
+
+        let rg_out = Command::new(&shim_rg)
+            .args(["-n", "sigkillProbe"])
+            .current_dir(&slot_dir)
+            .stdin(Stdio::null())
+            .env("PATH", &new_path)
+            .env("VEPO_SLOT_DIR", &slot_dir)
+            .env("VEPO_LEASE_SOCK", &lease_sock)
+            .env("VEPO_REAL_RG", &real_rg)
+            .env("VEPO_RG_SHIM_LOG", &log_path)
+            .env_remove("VEPO_NO_RG_SHIM")
+            .output()
+            .expect("failed to execute rg shim after SIGKILL");
+
+        assert!(
+            rg_out.status.success(),
+            "rg shim should fail open cleanly after SIGKILL (rc={:?})\nstdout:\n{}\nstderr:\n{}",
+            rg_out.status.code(),
+            String::from_utf8_lossy(&rg_out.stdout),
+            String::from_utf8_lossy(&rg_out.stderr),
+        );
+        let rg_stdout = String::from_utf8_lossy(&rg_out.stdout);
+        assert!(
+            rg_stdout.contains("sigkillProbe"),
+            "rg shim fail-open should return match from real rg, got:\n{rg_stdout}"
+        );
+    }
+
+    // 2. `vepo slot ls` must not error and must not report the dead daemon as alive.
+    let ls_text = run_ok(&repo, &vepo, &["slot", "ls"]);
+    assert!(
+        !ls_text.contains("kill-qa"),
+        "dead daemon `kill-qa` should not be reported as active in `vepo slot ls`, got:\n{ls_text}"
+    );
+    let ls_json_after = run_ok(&repo, &vepo, &["slot", "ls", "--json"]);
+    let ls_items_after: Vec<serde_json::Value> =
+        serde_json::from_str(&ls_json_after).expect("valid JSON from `vepo slot ls --json`");
+    assert!(
+        !ls_items_after
+            .iter()
+            .any(|item| item.get("delta").and_then(|v| v.as_str()) == Some("kill-qa")),
+        "dead daemon `kill-qa` should not appear in `vepo slot ls --json`, got:\n{ls_json_after}"
+    );
+
+    // 3. Creating a new slot `kill-qa-2` succeeds cleanly without flock deadlock or dirty contamination.
+    let slot2_dir_str = run_ok(&repo, &vepo, &["slot", "create", "kill-qa-2"]);
+    let _guard2 = SlotGuard::new(repo.clone(), "kill-qa-2");
+    let slot2_dir = PathBuf::from(slot2_dir_str.trim());
+    assert!(
+        slot2_dir.is_dir(),
+        "new slot dir should exist: {}",
+        slot2_dir.display()
+    );
+    let git_status = run_ok(&slot2_dir, Path::new("git"), &["status", "--porcelain"]);
+    assert!(
+        git_status.trim().is_empty(),
+        "new slot kill-qa-2 should be clean without dirty contamination, got:\n{git_status}"
+    );
+}
+
+#[test]
+fn chaos_host_git_advances_while_slot_warm() {
+    let tmp = TempDir::new().unwrap();
+    let repo = tmp.path().join("repo");
+    fs::create_dir_all(repo.join("src")).unwrap();
+
+    let a_v1 = "export const a = 'v1';\n";
+    let b_v1 = "export const b = 'v1';\n";
+    fs::write(repo.join("src/a.ts"), a_v1).unwrap();
+    fs::write(repo.join("src/b.ts"), b_v1).unwrap();
+    init_git_repo(&repo);
+
+    let git = Path::new("git");
+    let c1 = run_ok(&repo, git, &["rev-parse", "HEAD"])
+        .trim()
+        .to_string();
+
+    let vepo = vepo_bin();
+    run_ok(&repo, &vepo, &["init"]);
+    let slot_dir_str = run_ok(&repo, &vepo, &["slot", "create", "behind-qa"]);
+    let mut guard = SlotGuard::new(repo.clone(), "behind-qa");
+    let slot_dir = PathBuf::from(slot_dir_str.trim());
+
+    // Edit `src/a.ts` inside the warm slot.
+    let a_slot_edit = "export const a = 'edited_in_slot';\n";
+    fs::write(slot_dir.join("src/a.ts"), a_slot_edit).unwrap();
+
+    // Advance the host repo to commit C2 modifying `src/b.ts` (simulating `git pull`).
+    let b_v2 = "export const b = 'v2_from_host_pull';\n";
+    fs::write(repo.join("src/b.ts"), b_v2).unwrap();
+    run_ok(&repo, git, &["add", "src/b.ts"]);
+    run_ok(&repo, git, &["commit", "-q", "-m", "advance host to C2"]);
+    let c2 = run_ok(&repo, git, &["rev-parse", "HEAD"])
+        .trim()
+        .to_string();
+    assert_ne!(c1, c2, "host HEAD should have advanced from C1 to C2");
+
+    // Verify isolation inside the warm slot before removal:
+    // - Vepo's lease metadata remains pinned to base_oid == C1.
+    // - The slot's `.git/index` and working tree for `src/b.ts` remain at C1.
+    // - On backends that detach slot `.git/HEAD` (e.g. Linux overlayfs), `git rev-parse HEAD` is C1.
+    //   (Note: on macOS `mac_skeleton`, `.git/HEAD` mirrors host's symbolic `ref: refs/heads/main`
+    //   through symlinked `.git/refs`, so `HEAD` follows the host branch while the slot's index,
+    //   working tree, and delta `base_oid` stay anchored at C1.)
+    let ls_json_raw = run_ok(&repo, &vepo, &["slot", "ls", "--json"]);
+    let ls_items: Vec<serde_json::Value> =
+        serde_json::from_str(&ls_json_raw).expect("valid JSON from `vepo slot ls --json`");
+    let slot_base_oid = ls_items
+        .iter()
+        .find(|item| item.get("delta").and_then(|v| v.as_str()) == Some("behind-qa"))
+        .and_then(|item| item.get("base_oid").and_then(|v| v.as_str()))
+        .unwrap_or_else(|| panic!("missing base_oid for behind-qa in: {ls_json_raw}"));
+    assert_eq!(
+        slot_base_oid, c1,
+        "warm slot lease base_oid must remain anchored at C1 while host advances"
+    );
+
+    let head_raw = fs::read_to_string(slot_dir.join(".git/HEAD")).unwrap_or_default();
+    if !head_raw.trim_start().starts_with("ref:") {
+        let slot_head = run_ok(&slot_dir, git, &["rev-parse", "HEAD"])
+            .trim()
+            .to_string();
+        assert_eq!(
+            slot_head, c1,
+            "detached warm slot HEAD must remain anchored at C1 while host advances"
+        );
+    }
+
+    let c1_b_blob = run_ok(&repo, git, &["rev-parse", &format!("{c1}:src/b.ts")])
+        .trim()
+        .to_string();
+    let slot_b_blob = run_ok(&slot_dir, git, &["rev-parse", ":src/b.ts"])
+        .trim()
+        .to_string();
+    assert_eq!(
+        slot_b_blob, c1_b_blob,
+        "warm slot .git/index for src/b.ts must remain anchored at C1"
+    );
+    assert_eq!(
+        fs::read_to_string(slot_dir.join("src/b.ts")).unwrap(),
+        b_v1,
+        "warm slot src/b.ts must still have C1 content"
+    );
+    assert_eq!(
+        fs::read_to_string(slot_dir.join("src/a.ts")).unwrap(),
+        a_slot_edit,
+        "warm slot src/a.ts must preserve the slot edit"
+    );
+
+    // Remove the slot (capturing the delta) and verify `vepo status` + `vepo rebase`.
+    run_ok(&repo, &vepo, &["slot", "remove", "behind-qa"]);
+    guard.disarm();
+
+    let status_out = run_ok(&repo, &vepo, &["status"]);
+    assert!(
+        status_out.contains("behind-qa"),
+        "vepo status should list behind-qa delta, got:\n{status_out}"
+    );
+
+    run_ok(&repo, &vepo, &["rebase", "behind-qa"]);
+
+    // Verify rebased delta preserves both `src/a.ts` (from delta) and `src/b.ts` (from C2).
+    let rebased_a = run_ok(&repo, &vepo, &["read", "behind-qa", "src/a.ts"]);
+    assert_eq!(
+        rebased_a, a_slot_edit,
+        "rebased delta must preserve src/a.ts edit"
+    );
+    let rebased_b = run_ok(&repo, &vepo, &["read", "behind-qa", "src/b.ts"]);
+    assert_eq!(
+        rebased_b, b_v2,
+        "rebased delta must reflect src/b.ts from C2"
+    );
+}
+
+#[test]
+fn chaos_corrupt_vtr7_and_vsym2_indices_rebuild_transparently() {
+    let tmp = TempDir::new().unwrap();
+    let repo = tmp.path().join("repo");
+    fs::create_dir_all(repo.join("src")).unwrap();
+    fs::write(
+        repo.join("src/billing.ts"),
+        "export function calculateTotal() { return 42; }\n",
+    )
+    .unwrap();
+    // VTR7 `.tri` index builds automatically for full-repo greps with >= 200 tracked files.
+    for i in 0..200 {
+        fs::write(
+            repo.join(format!("src/mod_{i:03}.ts")),
+            format!("export const modVal{i} = {i};\n"),
+        )
+        .unwrap();
+    }
+    init_git_repo(&repo);
+
+    let index_dir = tmp.path().join("index-cache");
+    fs::create_dir_all(&index_dir).unwrap();
+    let index_dir_str = index_dir.to_string_lossy().to_string();
+    let env = [("VEPO_INDEX_DIR", index_dir_str.as_str())];
+
+    let vepo = vepo_bin();
+    run_ok_env(&repo, &vepo, &["init"], &env);
+
+    // Warm VTR7 (.tri) and VSYM2 (.vsym2) indices.
+    let grep_warm = run_ok_env(&repo, &vepo, &["grep", "HEAD", "calculateTotal"], &env);
+    assert!(
+        grep_warm.contains("src/billing.ts"),
+        "warm vepo grep should match src/billing.ts, got:\n{grep_warm}"
+    );
+    let def_warm = run_ok_env(
+        &repo,
+        &vepo,
+        &["grep", "HEAD", "calculateTotal", "--def"],
+        &env,
+    );
+    assert!(
+        def_warm.contains("src/billing.ts"),
+        "warm vepo grep --def should match src/billing.ts, got:\n{def_warm}"
+    );
+
+    // Locate all `.tri`/`.vtr7` and `.vsym2` files under VEPO_INDEX_DIR (and `.vepo/` if any).
+    let mut index_files = Vec::new();
+    collect_files_recursive(&index_dir, &mut index_files);
+    collect_files_recursive(&repo.join(".vepo"), &mut index_files);
+
+    let mut tri_paths = Vec::new();
+    let mut vsym_paths = Vec::new();
+    for path in index_files {
+        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+        if ext == "tri" || ext == "vtr7" {
+            fs::write(&path, b"CORRUPT_HEADER_BYTES").unwrap();
+            tri_paths.push(path);
+        } else if ext == "vsym2" {
+            fs::write(&path, b"CORRUPT_HEADER_BYTES").unwrap();
+            vsym_paths.push(path);
+        }
+    }
+    assert!(
+        !tri_paths.is_empty(),
+        "expected at least one .tri/.vtr7 index file under {} to corrupt",
+        index_dir.display()
+    );
+    assert!(
+        !vsym_paths.is_empty(),
+        "expected at least one .vsym2 index file under {} to corrupt",
+        index_dir.display()
+    );
+
+    // Re-run both grep queries and assert transparent recovery/rebuild.
+    let grep_after = run_ok_env(&repo, &vepo, &["grep", "HEAD", "calculateTotal"], &env);
+    assert!(
+        grep_after.contains("src/billing.ts"),
+        "vepo grep must recover from corrupt VTR7 index and return src/billing.ts, got:\n{grep_after}"
+    );
+    let def_after = run_ok_env(
+        &repo,
+        &vepo,
+        &["grep", "HEAD", "calculateTotal", "--def"],
+        &env,
+    );
+    assert!(
+        def_after.contains("src/billing.ts"),
+        "vepo grep --def must recover from corrupt VSYM2 index and return src/billing.ts, got:\n{def_after}"
+    );
+
+    // Verify the corrupted VTR7 and VSYM2 files were transparently rebuilt on disk.
+    for path in &tri_paths {
+        let bytes = fs::read(path).unwrap();
+        assert!(
+            bytes.starts_with(b"VTR7"),
+            "expected {} to be rebuilt with VTR7 magic, got {} bytes",
+            path.display(),
+            bytes.len()
+        );
+    }
+    for path in &vsym_paths {
+        let bytes = fs::read(path).unwrap();
+        assert!(
+            bytes.starts_with(b"VSYM2"),
+            "expected {} to be rebuilt with VSYM2 magic, got {} bytes",
+            path.display(),
+            bytes.len()
+        );
+    }
+}

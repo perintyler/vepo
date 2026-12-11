@@ -31,6 +31,17 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
+      - name: Ensure ripgrep is installed for rg shim parity & contract tests
+        run: |
+          if ! command -v rg >/dev/null 2>&1; then
+            if [ "${{ runner.os }}" = "Linux" ]; then
+              sudo apt-get update && sudo apt-get install -y ripgrep
+            else
+              brew install ripgrep
+            fi
+          fi
+          rg --version
+
       - name: Allow unprivileged userns on Ubuntu runners
         if: runner.os == 'Linux'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true

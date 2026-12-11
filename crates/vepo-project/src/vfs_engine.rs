@@ -1460,4 +1460,40 @@ mod tests {
         assert_ne!(f2.ino, f.ino);
         assert_eq!(engine.read(f2.ino, 0, 64).unwrap(), b"v2-longer\n");
     }
+
+    #[test]
+    fn capture_writes_ignores_macos_volume_metadata() {
+        let (dir, cas) = setup_repo();
+        let view = VirtualView::new(dir.path(), &[], &cas);
+        let mut engine =
+            VfsEngine::new(dir.path(), "vepo-test", "d1", &view, None, false, vec![]).unwrap();
+
+        // Real user file
+        let real = engine.create_file(ROOT_INO, "keep.txt", 0o644).unwrap();
+        engine.write(real.ino, 0, b"user data\n").unwrap();
+
+        // macOS volume metadata & AppleDouble files that FSKit mounts receive from Finder/fseventsd
+        for name in [".DS_Store", "._keep.txt"] {
+            let meta = engine.create_file(ROOT_INO, name, 0o644).unwrap();
+            engine.write(meta.ino, 0, b"apple metadata").unwrap();
+        }
+        for dname in [
+            ".fseventsd",
+            ".Spotlight-V100",
+            ".Trashes",
+            ".TemporaryItems",
+        ] {
+            let d = engine.mkdir(ROOT_INO, dname, 0o755).unwrap();
+            let f = engine.create_file(d.ino, "meta.dat", 0o644).unwrap();
+            engine.write(f.ino, 0, b"system noise").unwrap();
+        }
+
+        let writes = engine.capture_writes();
+        let paths: Vec<&str> = writes.writes.iter().map(|w| w.path.as_str()).collect();
+        assert_eq!(
+            paths,
+            vec!["keep.txt"],
+            "macOS volume metadata must never leak into captured writes: {paths:?}"
+        );
+    }
 }

@@ -835,6 +835,16 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     ..Default::default()
                 },
             },
+            "debug_force_rescan" if std::env::var("VEPO_TEST_HOOKS").as_deref() == Ok("1") => {
+                if let Ok(mut j) = journal.lock() {
+                    j.needs_rescan = true;
+                }
+                LeaseResp {
+                    ok: true,
+                    slot_index: checkout.slot_index,
+                    ..Default::default()
+                }
+            }
             "checkpoint" => match do_checkpoint(&mut cur, &mut cur_ops_by_path) {
                 Ok((lifted, ignored)) => {
                     last_checkpoint = Instant::now();

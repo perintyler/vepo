@@ -27,61 +27,94 @@ pub struct RgQuery {
 /// Never returns: either prints indexed results from the active lease daemon (~1-2ms) and exits
 /// with exact `rg` status (`0`/`1`), or immediately `execvp`s the real `rg` binary on fallback.
 pub fn exec_or_run() -> ! {
+    let t0 = std::time::Instant::now();
     let raw_args: Vec<String> = std::env::args().skip(1).collect();
 
-    if should_bypass_env_or_tty(&raw_args) {
+    if let Some(reason) = should_bypass_env_or_tty(&raw_args) {
+        log_rg_shim_event("fallback", reason, t0, &raw_args);
         exec_real_rg(&raw_args);
     }
 
     let Some(sock_path) = std::env::var_os("VEPO_LEASE_SOCK").map(PathBuf::from) else {
+        log_rg_shim_event("fallback", "no_sock_env", t0, &raw_args);
         exec_real_rg(&raw_args);
     };
     let Some(slot_dir) = std::env::var_os("VEPO_SLOT_DIR").map(PathBuf::from) else {
+        log_rg_shim_event("fallback", "no_slot_env", t0, &raw_args);
         exec_real_rg(&raw_args);
     };
     if !sock_path.exists() {
+        log_rg_shim_event("fallback", "missing_sock", t0, &raw_args);
         exec_real_rg(&raw_args);
     }
 
     let Ok(cwd) = std::env::current_dir() else {
+        log_rg_shim_event("fallback", "no_cwd", t0, &raw_args);
         exec_real_rg(&raw_args);
     };
     let canon_slot = std::fs::canonicalize(&slot_dir).unwrap_or(slot_dir);
     let canon_cwd = std::fs::canonicalize(&cwd).unwrap_or(cwd);
     let Ok(rel_cwd_path) = canon_cwd.strip_prefix(&canon_slot) else {
+        log_rg_shim_event("fallback", "outside_slot", t0, &raw_args);
         exec_real_rg(&raw_args);
     };
     let cwd_rel = rel_cwd_path.to_string_lossy().replace('\\', "/");
 
     let Some(query) = parse_rg_args(&raw_args, &cwd_rel, &canon_slot, &canon_cwd) else {
+        log_rg_shim_event("fallback", "unsupported_args", t0, &raw_args);
         exec_real_rg(&raw_args);
     };
 
     if let Some((exit_code, stdout)) = send_rg_to_lease(&sock_path, &query) {
+        log_rg_shim_event("fast_path", "ok", t0, &raw_args);
         let mut out = std::io::stdout().lock();
         let _ = out.write_all(stdout.as_bytes());
         let _ = out.flush();
         std::process::exit(exit_code);
     }
 
+    log_rg_shim_event("fallback", "lease_fallback", t0, &raw_args);
     exec_real_rg(&raw_args);
 }
 
-fn should_bypass_env_or_tty(args: &[String]) -> bool {
+fn log_rg_shim_event(mode: &str, reason: &str, t0: std::time::Instant, args: &[String]) {
+    let Ok(log_path) = std::env::var("VEPO_RG_SHIM_LOG") else {
+        return;
+    };
+    if log_path.trim().is_empty() {
+        return;
+    }
+    let ms = t0.elapsed().as_secs_f64() * 1000.0;
+    let rec = serde_json::json!({
+        "mode": mode,
+        "reason": reason,
+        "ms": (ms * 100.0).round() / 100.0,
+        "args": args,
+    });
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&log_path)
+    {
+        let _ = writeln!(f, "{rec}");
+    }
+}
+
+fn should_bypass_env_or_tty(args: &[String]) -> Option<&'static str> {
     if std::env::var("VEPO_NO_RG_SHIM").as_deref() == Ok("1") {
-        return true;
+        return Some("bypass");
     }
     if args.is_empty() {
-        return true;
+        return Some("empty_args");
     }
     #[cfg(unix)]
     unsafe {
         // Humans on an interactive TTY get real `rg`'s colors, headings, and hyperlinks.
         if libc::isatty(libc::STDOUT_FILENO) != 0 {
-            return true;
+            return Some("tty");
         }
     }
-    false
+    None
 }
 
 /// Strict allowlist parser for common agent `rg` invocations.
