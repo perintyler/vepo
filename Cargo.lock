@@ -145,6 +145,7 @@ dependencies = [
  "cfg-if",
  "constant_time_eq",
  "cpufeatures",
+ "rayon-core",
 ]
 
 [[package]]
@@ -2102,6 +2103,8 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "chrono",
+ "libc",
+ "memmap2",
  "rusqlite",
  "serde",
  "serde_json",
@@ -2118,6 +2121,7 @@ version = "0.1.0"
 dependencies = [
  "gix",
  "ignore",
+ "memmap2",
  "rayon",
  "regex",
  "serde",

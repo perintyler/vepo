@@ -27,12 +27,55 @@ const ARTIFACT_PATTERNS: &[&str] = &[
     "/.nuxt/",
     "/.vite/",
     "/.turbo/",
+    ".build/",
+    ".wrangler/",
+    "/tmp/",
+    "/log/",
+    ".astro/",
+    ".terraform/",
+    "DerivedData/",
     ".pytest_cache/",
     "__pycache__/",
     "*.pyc",
     "*.tsbuildinfo",
     ".DS_Store",
 ];
+
+/// Returns `true` if a repo-relative path should be skipped by slot/mount filesystem watchers
+/// (internal vepo markers, VCS metadata, dependencies, and heavy ecosystem build/cache dirs).
+pub fn should_skip_watch_path(rel: &str) -> bool {
+    if rel.is_empty()
+        || rel == ".vepo-skeleton-ready"
+        || rel == ".vepo-slot-dirty"
+        || rel == ".vepo-slot-applied"
+        || rel == ".vepo-slot-dep-key"
+        || rel == ".vepo-slot-cookie"
+    {
+        return true;
+    }
+    const TOP_OR_NESTED_DIRS: &[&str] = &[
+        ".git",
+        ".vepo",
+        "node_modules",
+        "target",
+        ".build",
+        ".wrangler",
+        ".astro",
+        ".terraform",
+        "DerivedData",
+    ];
+    for dir in TOP_OR_NESTED_DIRS {
+        if rel == *dir
+            || rel.starts_with(&format!("{dir}/"))
+            || rel.contains(&format!("/{dir}/"))
+            || rel.ends_with(&format!("/{dir}"))
+        {
+            return true;
+        }
+    }
+    // Rails `tmp/` and `log/` are root-level runtime/log directories.
+    rel == "tmp" || rel.starts_with("tmp/") || rel == "log" || rel.starts_with("log/")
+}
 
 impl SplitPlaneClassifier {
     pub fn for_repo(repo_root: &Path) -> Self {
@@ -59,7 +102,18 @@ impl SplitPlaneClassifier {
             }
             let name = entry.file_name().to_string_lossy();
             if entry.file_type().is_dir() {
-                if matches!(name.as_ref(), ".git" | ".vepo" | "node_modules" | "target") {
+                if matches!(
+                    name.as_ref(),
+                    ".git"
+                        | ".vepo"
+                        | "node_modules"
+                        | "target"
+                        | ".build"
+                        | ".wrangler"
+                        | ".astro"
+                        | ".terraform"
+                        | "DerivedData"
+                ) {
                     walk.skip_current_dir();
                 }
                 continue;
@@ -139,5 +193,60 @@ impl SplitPlaneClassifier {
             cur = parent;
         }
         gi.matched(rel, is_dir).is_ignore()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    #[test]
+    fn ecosystem_artifacts_and_watch_skips_cover_swiftpm_wrangler_rails_astro_terraform_xcode() {
+        let dir = TempDir::new().unwrap();
+        let classifier = SplitPlaneClassifier::for_repo(dir.path());
+
+        let expected_artifacts = [
+            ".build/debug/App",
+            "Packages/Core/.build/release/Core",
+            ".wrangler/state/v3/d1/db.sqlite",
+            "apps/worker/.wrangler/tmp/dev.js",
+            "tmp/cache/bootsnap",
+            "log/development.log",
+            ".astro/types.d.ts",
+            "docs/.astro/data-store.json",
+            ".terraform/providers/registry.terraform.io/foo",
+            "infra/.terraform/terraform.tfstate",
+            "DerivedData/App/Build/Products/Debug/App",
+        ];
+        for p in expected_artifacts {
+            assert!(
+                classifier.is_artifact(p, false),
+                "expected `{p}` to be classified as artifact"
+            );
+            assert!(
+                should_skip_watch_path(p),
+                "expected `{p}` to be skipped by watch"
+            );
+        }
+
+        // Source files must NOT be treated as artifacts or skipped by watchers.
+        for src in [
+            "Sources/App/main.swift",
+            "Package.swift",
+            "wrangler.jsonc",
+            "app/models/user.rb",
+            "src/pages/index.astro",
+            "infra/main.tf",
+        ] {
+            assert!(
+                !classifier.is_artifact(src, false),
+                "source `{src}` must not be classified as artifact"
+            );
+            assert!(
+                !should_skip_watch_path(src),
+                "source `{src}` must not be skipped by watch"
+            );
+        }
     }
 }

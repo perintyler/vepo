@@ -8,7 +8,7 @@ pub use linux_overlay::LinuxOverlayProjector;
 pub use mac_skeleton::{hydrate_worktree, HydrateReport, MacWarmSkeletonProjector};
 pub use mac_vm::MacMicroVMProjector;
 pub use remote_overlay::RemoteOverlayProjector;
-pub use split_plane::SplitPlaneClassifier;
+pub use split_plane::{should_skip_watch_path, SplitPlaneClassifier};
 
 pub use plugin::PluginProjector;
 use serde::{Deserialize, Serialize};
@@ -73,6 +73,10 @@ pub struct MountOpts {
     pub pty: bool,
     /// Block outbound network access (allow localhost only) inside macOS Seatbelt / Linux netns.
     pub net_isolate: bool,
+    /// When true, skip pre/post `snapshot_source_tree` in `mount`/`unmount` (for read-only verification such as `vepo queue`).
+    pub readonly_slot: bool,
+    /// When true, skip OS sandboxing (macOS Seatbelt `sandbox-exec`) for this execution.
+    pub no_sandbox: bool,
 }
 
 impl Default for MountOpts {
@@ -95,6 +99,8 @@ impl Default for MountOpts {
             keep_artifacts: false,
             pty: false,
             net_isolate: false,
+            readonly_slot: false,
+            no_sandbox: false,
         }
     }
 }
@@ -125,6 +131,8 @@ pub struct MountedCheckout {
     /// Whether `exec()` should run under a real PTY / inherited TTY.
     pub pty: bool,
     pub net_isolate: bool,
+    /// Whether `exec()` should skip OS sandboxing (macOS Seatbelt `sandbox-exec`).
+    pub no_sandbox: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

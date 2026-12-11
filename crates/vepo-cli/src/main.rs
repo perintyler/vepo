@@ -107,6 +107,11 @@ enum SlotCmd {
         /// Delta name or path inside an active slot
         target: String,
     },
+    /// Print shell `export` lines (`CARGO_TARGET_DIR`, `GOCACHE`, `VEPO_SLOT`, `VEPO_SLOT_DIR`, `VEPO_PORT_OFFSET`) for an active slot
+    Env {
+        /// Delta name or path inside an active slot
+        name: String,
+    },
     /// List active warm slots
     Ls {
         /// Emit structured JSON array
@@ -131,7 +136,11 @@ enum OpCmd {
 #[derive(Subcommand)]
 enum Cmd {
     /// Initialize `.vepo/` store in the repository
-    Init,
+    Init {
+        /// Auto-detect repo ecosystems and local secret/config files and write `vepo.toml` (skips if `vepo.toml` already exists)
+        #[arg(long)]
+        detect: bool,
+    },
     /// Create a new named Delta anchored at current Git HEAD (or --base <ref|sha>)
     New {
         name: String,
@@ -202,6 +211,9 @@ enum Cmd {
         /// Drop Delta refs whose changes are already landed in HEAD before sweeping caches
         #[arg(long)]
         prune_landed: bool,
+        /// Emit structured JSON summary
+        #[arg(long)]
+        json: bool,
     },
     /// Show Delta DAG history
     #[command(hide = true)]
@@ -348,6 +360,9 @@ enum Cmd {
         /// Show compact per-file summary stats without full unified diff hunks
         #[arg(long)]
         stat: bool,
+        /// Materialize changed files (base vs delta) into temp dirs and launch an external diff tool (e.g. `iseediff` or `"diff -ru"`)
+        #[arg(long)]
+        tool: Option<String>,
     },
     /// Algebraically compose N Deltas into a new Delta (with first-class Conflicts)
     Compose {
@@ -405,6 +420,9 @@ enum Cmd {
         /// Isolate command from outbound network (macOS Seatbelt loopback-only; Linux `unshare -n`)
         #[arg(long)]
         net_isolate: bool,
+        /// Disable OS sandbox (macOS Seatbelt) for this command
+        #[arg(long)]
+        no_sandbox: bool,
         /// Subpath(s) to enforce read-only inside the sandbox (e.g. `--readonly tests`)
         #[arg(long)]
         readonly: Vec<String>,
@@ -703,20 +721,49 @@ fn select_projector(
     }
 }
 
+enum ReadCas {
+    Store(VepoStore),
+    Standalone(vepo_core::CasStore),
+}
+
+impl ReadCas {
+    fn cas(&self) -> &vepo_core::CasStore {
+        match self {
+            Self::Store(s) => s.cas(),
+            Self::Standalone(c) => c,
+        }
+    }
+}
+
 // Resolve a read-only target as either a vepo Delta ref/ID OR a Git revision (e.g. `HEAD`, branch, SHA),
 // working even in repositories that have not run `vepo init`.
-fn resolve_read_target(
-    repo_root: &Path,
-    target: &str,
-) -> Result<(Option<VepoStore>, vepo_core::CasStore, vepo_core::Delta)> {
-    if let Ok(store) = VepoStore::open(repo_root) {
+fn resolve_read_target(repo_root: &Path, target: &str) -> Result<(ReadCas, vepo_core::Delta)> {
+    if target == "HEAD" {
+        if let Ok(oid) = current_head(repo_root) {
+            if oid != "UNBORN" {
+                let cas =
+                    vepo_core::CasStore::open_readonly(std::env::temp_dir().join("vepo-ro-cas"));
+                let d = vepo_core::Delta::new(
+                    vec![],
+                    BaseRef {
+                        repo_root: repo_root.display().to_string(),
+                        git_oid: oid,
+                    },
+                    vec![],
+                    vec![],
+                    Provenance::new("git-ro", "read-only git rev HEAD"),
+                );
+                return Ok((ReadCas::Standalone(cas), d));
+            }
+        }
+    }
+    if let Ok(store) = VepoStore::open_readonly(repo_root) {
         if let Ok(d) = store.resolve(target) {
-            let cas = vepo_core::CasStore::open(store.vepo_dir().join("objects"))?;
-            return Ok((Some(store), cas, d));
+            return Ok((ReadCas::Store(store), d));
         }
     }
     if let Ok(oid) = resolve_commit(repo_root, target) {
-        let cas = vepo_core::CasStore::open(std::env::temp_dir().join("vepo-ro-cas"))?;
+        let cas = vepo_core::CasStore::open_readonly(std::env::temp_dir().join("vepo-ro-cas"));
         let d = vepo_core::Delta::new(
             vec![],
             BaseRef {
@@ -727,12 +774,267 @@ fn resolve_read_target(
             vec![],
             Provenance::new("git-ro", format!("read-only git rev {target}")),
         );
-        return Ok((None, cas, d));
+        return Ok((ReadCas::Standalone(cas), d));
     }
-    let store = VepoStore::open(repo_root)?;
+    let store = VepoStore::open_readonly(repo_root)?;
     let d = store.resolve(target)?;
-    let cas = vepo_core::CasStore::open(store.vepo_dir().join("objects"))?;
-    Ok((Some(store), cas, d))
+    Ok((ReadCas::Store(store), d))
+}
+
+fn read_git_user_from_config(cfg_path: &Path) -> (Option<String>, Option<String>) {
+    let Ok(raw) = fs::read_to_string(cfg_path) else {
+        return (None, None);
+    };
+    let mut in_user = false;
+    let mut name = None;
+    let mut email = None;
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with(';') {
+            continue;
+        }
+        if trimmed.starts_with('[') && trimmed.ends_with(']') {
+            let section = trimmed[1..trimmed.len() - 1].trim();
+            in_user = section.eq_ignore_ascii_case("user");
+            continue;
+        }
+        if in_user {
+            if let Some((k, v)) = trimmed.split_once('=') {
+                let key = k.trim();
+                let val = v.trim().trim_matches('"').to_string();
+                if val.is_empty() {
+                    continue;
+                }
+                if key.eq_ignore_ascii_case("name") && name.is_none() {
+                    name = Some(val);
+                } else if key.eq_ignore_ascii_case("email") && email.is_none() {
+                    email = Some(val);
+                }
+            }
+        }
+    }
+    (name, email)
+}
+
+fn resolve_git_common_dir(repo_root: &Path) -> Option<PathBuf> {
+    let dot_git = repo_root.join(".git");
+    if dot_git.is_dir() {
+        return Some(dot_git);
+    }
+    if dot_git.is_file() {
+        let raw = fs::read_to_string(&dot_git).ok()?;
+        let rest = raw.lines().next()?.trim().strip_prefix("gitdir:")?.trim();
+        let gd = Path::new(rest);
+        let git_dir = if gd.is_absolute() {
+            gd.to_path_buf()
+        } else {
+            repo_root.join(gd)
+        };
+        if let Ok(cd) = fs::read_to_string(git_dir.join("commondir")) {
+            let c = cd.trim();
+            if !c.is_empty() {
+                let cp = Path::new(c);
+                return Some(if cp.is_absolute() {
+                    cp.to_path_buf()
+                } else {
+                    git_dir.join(cp)
+                });
+            }
+        }
+        return Some(git_dir);
+    }
+    None
+}
+
+fn resolve_git_identity(repo_root: &Path) -> (String, String) {
+    let mut name = std::env::var("GIT_COMMITTER_NAME")
+        .ok()
+        .or_else(|| std::env::var("GIT_AUTHOR_NAME").ok())
+        .filter(|s| !s.trim().is_empty());
+    let mut email = std::env::var("GIT_COMMITTER_EMAIL")
+        .ok()
+        .or_else(|| std::env::var("GIT_AUTHOR_EMAIL").ok())
+        .filter(|s| !s.trim().is_empty());
+    if name.is_none() || email.is_none() {
+        if let Some(common_dir) = resolve_git_common_dir(repo_root) {
+            let (rn, re) = read_git_user_from_config(&common_dir.join("config"));
+            if name.is_none() {
+                name = rn;
+            }
+            if email.is_none() {
+                email = re;
+            }
+        }
+    }
+    if name.is_none() || email.is_none() {
+        if let Some(home) = std::env::var_os("HOME") {
+            let (gn, ge) = read_git_user_from_config(&PathBuf::from(home).join(".gitconfig"));
+            if name.is_none() {
+                name = gn;
+            }
+            if email.is_none() {
+                email = ge;
+            }
+        }
+    }
+    let clean = |s: String| s.replace(['\n', '\r', '<', '>'], " ");
+    (
+        clean(name.unwrap_or_else(|| "vepo".to_string())),
+        clean(email.unwrap_or_else(|| "vepo@local".to_string())),
+    )
+}
+
+fn fast_import_quote_path(path: &str) -> String {
+    if !path.starts_with('"')
+        && !path
+            .bytes()
+            .any(|b| matches!(b, b'"' | b'\\' | b'\n' | b'\r' | b'\t'))
+    {
+        return path.to_string();
+    }
+    let mut out = String::with_capacity(path.len() + 2);
+    out.push('"');
+    for ch in path.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// Fast 2-subprocess landing onto HEAD: creates the exact commit via a single `git fast-import`
+/// stream and fast-forwards HEAD + working tree via `git merge --ff-only <oid>`, cleaning up the
+/// temporary ref directly in pure Rust. Falls back to `export_to_branch` if `fast-import` fails.
+fn fast_land_onto_head(
+    repo_root: &Path,
+    view: &VirtualView<'_>,
+    base_oid: &str,
+    commit_msg: &str,
+) -> Result<String> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    let tmp_ref_suffix = format!("land-tmp-{}", std::process::id());
+    let tmp_ref = format!("refs/vepo/{tmp_ref_suffix}");
+    let (name, email) = resolve_git_identity(repo_root);
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+
+    let mut stream: Vec<u8> = Vec::with_capacity(4096);
+    writeln!(stream, "commit {tmp_ref}")?;
+    writeln!(stream, "mark :1")?;
+    writeln!(stream, "author {name} <{email}> {ts} +0000")?;
+    writeln!(stream, "committer {name} <{email}> {ts} +0000")?;
+    writeln!(stream, "data {}", commit_msg.len())?;
+    stream.extend_from_slice(commit_msg.as_bytes());
+    stream.push(b'\n');
+    writeln!(stream, "from {base_oid}")?;
+
+    for rel_path in view.touched_paths() {
+        let qpath = fast_import_quote_path(&rel_path);
+        if let Some(sym_target) = view.symlink_target(&rel_path) {
+            let b = sym_target.as_bytes();
+            writeln!(stream, "M 120000 inline {qpath}")?;
+            writeln!(stream, "data {}", b.len())?;
+            stream.extend_from_slice(b);
+            stream.push(b'\n');
+            continue;
+        }
+        match view.read_file(&rel_path)? {
+            None => {
+                writeln!(stream, "D {qpath}")?;
+            }
+            Some((bytes, executable)) => {
+                let mode = if executable { "100755" } else { "100644" };
+                writeln!(stream, "M {mode} inline {qpath}")?;
+                writeln!(stream, "data {}", bytes.len())?;
+                stream.extend_from_slice(&bytes);
+                stream.push(b'\n');
+            }
+        }
+    }
+    writeln!(stream, "get-mark :1")?;
+    writeln!(stream, "done")?;
+
+    let fi_res = (|| -> Result<String> {
+        let mut child = Command::new("git")
+            .arg("-C")
+            .arg(repo_root)
+            .args(["fast-import", "--quiet", "--force", "--done"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        if let Some(mut stdin) = child.stdin.take() {
+            stdin.write_all(&stream)?;
+        }
+        let out = child.wait_with_output()?;
+        if !out.status.success() {
+            bail!(
+                "git fast-import failed: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            );
+        }
+        let oid = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if oid.len() != 40 || !oid.bytes().all(|b| b.is_ascii_hexdigit()) {
+            bail!("unexpected fast-import commit oid: `{oid}`");
+        }
+        Ok(oid)
+    })();
+
+    let remove_tmp_ref = || {
+        if let Some(common_dir) = resolve_git_common_dir(repo_root) {
+            let _ = fs::remove_file(common_dir.join("refs").join("vepo").join(&tmp_ref_suffix));
+        }
+    };
+
+    match fi_res {
+        Ok(oid) => {
+            let merge_out = Command::new("git")
+                .arg("-C")
+                .arg(repo_root)
+                .args(["merge", "--ff-only", &oid])
+                .output()?;
+            remove_tmp_ref();
+            if !merge_out.status.success() {
+                bail!(
+                    "failed to fast-forward HEAD: {}",
+                    String::from_utf8_lossy(&merge_out.stderr).trim()
+                );
+            }
+            Ok(oid)
+        }
+        Err(_) => {
+            remove_tmp_ref();
+            let tmp_branch = format!("vepo/land-tmp-{}", std::process::id());
+            let oid = export_to_branch(repo_root, view, base_oid, &tmp_branch, commit_msg, true)?;
+            let merge_out = Command::new("git")
+                .arg("-C")
+                .arg(repo_root)
+                .args(["merge", "--ff-only", &tmp_branch])
+                .output()?;
+            let _ = Command::new("git")
+                .arg("-C")
+                .arg(repo_root)
+                .args(["branch", "-D", &tmp_branch])
+                .output();
+            if !merge_out.status.success() {
+                bail!(
+                    "failed to fast-forward HEAD: {}",
+                    String::from_utf8_lossy(&merge_out.stderr).trim()
+                );
+            }
+            Ok(oid)
+        }
+    }
 }
 
 // Pairwise conflict radar across active Deltas sharing a base commit.
@@ -827,9 +1129,22 @@ fn main() -> Result<()> {
     };
 
     match cli.cmd {
-        Cmd::Init => {
+        Cmd::Init { detect } => {
             VepoStore::init(&repo_root)?;
             println!("Initialized vepo store at {}/.vepo", repo_root.display());
+            if detect {
+                let toml_path = repo_root.join("vepo.toml");
+                if toml_path.exists() {
+                    println!(
+                        "Skipped writing {} (already exists).",
+                        toml_path.display()
+                    );
+                } else {
+                    let rendered = vepo_core::config::detect_default_config(&repo_root);
+                    fs::write(&toml_path, rendered)?;
+                    println!("Wrote detected config to {}", toml_path.display());
+                }
+            }
         }
         Cmd::New {
             name,
@@ -873,7 +1188,7 @@ fn main() -> Result<()> {
             println!("Forked `{from}` -> `{to}` ({})", d.id.short());
         }
         Cmd::Status { json } => {
-            let store = VepoStore::open(&repo_root)?;
+            let store = VepoStore::open_readonly(&repo_root)?;
             let head = current_head(&repo_root)?;
             let branch_out = std::process::Command::new("git")
                 .arg("-C")
@@ -1199,6 +1514,7 @@ fn main() -> Result<()> {
             dry_run,
             all,
             prune_landed,
+            json,
         } => {
             let store = VepoStore::open(&repo_root)?;
             let head = current_head(&repo_root)?;
@@ -1221,7 +1537,9 @@ fn main() -> Result<()> {
                                 });
                             if landed {
                                 if dry_run {
-                                    println!("  [dry-run] would drop landed delta `{name}`");
+                                    if !json {
+                                        println!("  [dry-run] would drop landed delta `{name}`");
+                                    }
                                 } else {
                                     let _ = store.delete_ref(name);
                                 }
@@ -1254,10 +1572,12 @@ fn main() -> Result<()> {
             let legacy_skel = store.vepo_dir().join("skeletons");
             if legacy_skel.exists() {
                 if dry_run {
-                    println!(
-                        "  [dry-run] would remove legacy skeleton dir {}",
-                        legacy_skel.display()
-                    );
+                    if !json {
+                        println!(
+                            "  [dry-run] would remove legacy skeleton dir {}",
+                            legacy_skel.display()
+                        );
+                    }
                     removed_skeletons += 1;
                 } else if fs::remove_dir_all(&legacy_skel).is_ok() {
                     removed_skeletons += 1;
@@ -1342,10 +1662,12 @@ fn main() -> Result<()> {
                                 }
                             };
                             if dry_run {
-                                println!(
-                                    "  [dry-run] would remove stale skeleton slot {}",
-                                    entry_path.display()
-                                );
+                                if !json {
+                                    println!(
+                                        "  [dry-run] would remove stale skeleton slot {}",
+                                        entry_path.display()
+                                    );
+                                }
                                 removed_skeletons += 1;
                             } else if fs::remove_dir_all(&entry_path).is_ok() {
                                 removed_skeletons += 1;
@@ -1358,10 +1680,12 @@ fn main() -> Result<()> {
                                 continue;
                             }
                             if dry_run {
-                                println!(
-                                    "  [dry-run] would remove stale skeleton pool {}",
-                                    entry_path.display()
-                                );
+                                if !json {
+                                    println!(
+                                        "  [dry-run] would remove stale skeleton pool {}",
+                                        entry_path.display()
+                                    );
+                                }
                                 removed_skeletons += 1;
                             } else if fs::remove_dir_all(&entry_path).is_ok() {
                                 removed_skeletons += 1;
@@ -1401,10 +1725,12 @@ fn main() -> Result<()> {
                                 continue;
                             }
                             if dry_run {
-                                println!(
-                                    "  [dry-run] would remove orphaned repo skeleton cache {}",
-                                    p.display()
-                                );
+                                if !json {
+                                    println!(
+                                        "  [dry-run] would remove orphaned repo skeleton cache {}",
+                                        p.display()
+                                    );
+                                }
                                 removed_skeletons += 1;
                             } else if fs::remove_dir_all(&p).is_ok() {
                                 removed_skeletons += 1;
@@ -1422,10 +1748,12 @@ fn main() -> Result<()> {
                         let name = entry.file_name().to_string_lossy().to_string();
                         if !live_deltas.contains(&name) {
                             if dry_run {
-                                println!(
-                                    "  [dry-run] would remove orphaned artifact dir {}",
-                                    entry.path().display()
-                                );
+                                if !json {
+                                    println!(
+                                        "  [dry-run] would remove orphaned artifact dir {}",
+                                        entry.path().display()
+                                    );
+                                }
                                 removed_artifacts += 1;
                             } else if fs::remove_dir_all(entry.path()).is_ok() {
                                 removed_artifacts += 1;
@@ -1456,10 +1784,13 @@ fn main() -> Result<()> {
                                 .unwrap_or(false);
                             if is_empty {
                                 if dry_run {
-                                    println!(
-                                        "  [dry-run] would remove empty skeleton dir {}",
-                                        p.display()
-                                    );
+                                    if !json {
+                                        println!(
+                                            "  [dry-run] would remove empty skeleton dir {}",
+                                            p.display()
+                                        );
+                                    }
+                                    removed_extra += 1;
                                 } else if fs::remove_dir(&p).is_ok() {
                                     removed_extra += 1;
                                 }
@@ -1471,7 +1802,9 @@ fn main() -> Result<()> {
                     let dir = cache_root.join(sub);
                     if dir.is_dir() {
                         if dry_run {
-                            println!("  [dry-run] would clear cache dir {}", dir.display());
+                            if !json {
+                                println!("  [dry-run] would clear cache dir {}", dir.display());
+                            }
                             removed_extra += 1;
                         } else if fs::remove_dir_all(&dir).is_ok() {
                             removed_extra += 1;
@@ -1479,12 +1812,85 @@ fn main() -> Result<()> {
                     }
                 }
             }
-            println!(
-                "{prefix} {removed_skeletons} stale skeleton dir(s), {removed_artifacts} orphaned artifact dir(s), {removed_extra} extra cache dir(s), {pruned_landed} landed delta(s) (skipped {skipped_busy_skeletons} busy)."
-            );
+
+            // 4. Prune stale `.tri` trigram indexes for this repo (keep only current HEAD's `.tri`).
+            let index_base = std::env::var_os("VEPO_INDEX_DIR")
+                .map(PathBuf::from)
+                .or_else(|| {
+                    std::env::var_os("HOME").map(|home| {
+                        PathBuf::from(home)
+                            .join(".cache")
+                            .join("vepo")
+                            .join("indexes")
+                    })
+                })
+                .unwrap_or_else(|| std::env::temp_dir().join("vepo-indexes"));
+            let repo_index_dir = index_base.join(&repo_hash);
+            let head_tri = format!("{}.tri", &head[..head.len().min(16)]);
+            let mut removed_indexes = 0usize;
+            let mut index_bytes_freed = 0u64;
+            if repo_index_dir.is_dir() {
+                if let Ok(entries) = fs::read_dir(&repo_index_dir) {
+                    for entry in entries.flatten() {
+                        let p = entry.path();
+                        if !p.is_file() {
+                            continue;
+                        }
+                        let fname = entry.file_name().to_string_lossy().to_string();
+                        if !fname.ends_with(".tri") || fname == head_tri {
+                            continue;
+                        }
+                        let sz = fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
+                        if dry_run {
+                            if !json {
+                                println!(
+                                    "  [dry-run] would remove stale trigram index {} ({sz} bytes)",
+                                    p.display()
+                                );
+                            }
+                            removed_indexes += 1;
+                            index_bytes_freed = index_bytes_freed.saturating_add(sz);
+                        } else if fs::remove_file(&p).is_ok() {
+                            removed_indexes += 1;
+                            index_bytes_freed = index_bytes_freed.saturating_add(sz);
+                        }
+                    }
+                }
+            }
+
+            // 5. Prune unreachable deltas, sweep unreferenced `.vepo/objects/` CAS blobs, and compact SQLite.
+            // On `--dry-run`, do NOT delete CAS blobs or run VACUUM.
+            let (pruned_deltas, pruned_blobs, store_bytes_freed) = if dry_run {
+                (0usize, 0usize, 0u64)
+            } else {
+                store.gc_prune_unreferenced()?
+            };
+            let freed_bytes = store_bytes_freed.saturating_add(index_bytes_freed);
+
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "dry_run": dry_run,
+                        "removed_skeletons": removed_skeletons,
+                        "removed_artifacts": removed_artifacts,
+                        "removed_extra": removed_extra,
+                        "pruned_landed": pruned_landed,
+                        "skipped_busy_skeletons": skipped_busy_skeletons,
+                        "pruned_deltas": pruned_deltas,
+                        "pruned_blobs": pruned_blobs,
+                        "removed_indexes": removed_indexes,
+                        "freed_bytes": freed_bytes,
+                    }))?
+                );
+            } else {
+                println!(
+                    "{prefix} {removed_skeletons} stale skeleton dir(s), {removed_artifacts} orphaned artifact dir(s), {removed_extra} extra cache dir(s), {pruned_landed} landed delta(s), {pruned_deltas} unreachable delta(s), {pruned_blobs} unreferenced blob(s), {removed_indexes} stale index(es) (freed {freed_bytes} bytes, skipped {skipped_busy_skeletons} busy)."
+                );
+            }
         }
         Cmd::List => {
-            let store = VepoStore::open(&repo_root)?;
+            let store = VepoStore::open_readonly(&repo_root)?;
             let refs = store.list_refs()?;
             if refs.is_empty() {
                 println!("(no deltas)");
@@ -1594,8 +2000,8 @@ fn main() -> Result<()> {
             lines,
             line_numbers,
         } => {
-            let (_store, cas, d) = resolve_read_target(&repo_root, &target)?;
-            let view = VirtualView::for_delta(&repo_root, &d, &cas);
+            let (read_cas, d) = resolve_read_target(&repo_root, &target)?;
+            let view = VirtualView::for_delta(&repo_root, &d, read_cas.cas());
             match view.read_file(&path)? {
                 Some((bytes, _)) => {
                     let text = String::from_utf8_lossy(&bytes);
@@ -1644,8 +2050,8 @@ fn main() -> Result<()> {
             max,
             ..
         } => {
-            let (_store, cas, d) = resolve_read_target(&repo_root, &target)?;
-            let view = VirtualView::for_delta(&repo_root, &d, &cas);
+            let (read_cas, d) = resolve_read_target(&repo_root, &target)?;
+            let view = VirtualView::for_delta(&repo_root, &d, read_cas.cas());
             let matches = view.grep_in_paths(&pattern, max, &paths)?;
             let count = matches.len();
             for m in matches {
@@ -1662,8 +2068,8 @@ fn main() -> Result<()> {
             }
         }
         Cmd::Symbols { target, path } => {
-            let (_store, cas, d) = resolve_read_target(&repo_root, &target)?;
-            let view = VirtualView::for_delta(&repo_root, &d, &cas);
+            let (read_cas, d) = resolve_read_target(&repo_root, &target)?;
+            let view = VirtualView::for_delta(&repo_root, &d, read_cas.cas());
             let file_bytes = view.read_file(&path)?.map(|(b, _)| b).unwrap_or_default();
             let byte_to_line = |off: usize| -> usize {
                 let capped = off.min(file_bytes.len());
@@ -1682,8 +2088,8 @@ fn main() -> Result<()> {
             }
         }
         Cmd::Ls { target, path } => {
-            let (_store, cas, d) = resolve_read_target(&repo_root, &target)?;
-            let view = VirtualView::for_delta(&repo_root, &d, &cas);
+            let (read_cas, d) = resolve_read_target(&repo_root, &target)?;
+            let view = VirtualView::for_delta(&repo_root, &d, read_cas.cas());
             let prefix = path
                 .as_deref()
                 .map(|p| p.trim_matches('/').to_string())
@@ -1811,46 +2217,58 @@ fn main() -> Result<()> {
                 return Ok(());
             }
             let path = path.context("`<path>` is required unless `--batch` is used")?;
-            let content = if let Some(needle) = replace {
-                let rep = with_text.context("`--replace` requires `--with <text>`")?;
-                let view = VirtualView::for_delta(&repo_root, &d, store.cas());
-                let (cur_bytes, _) = view
-                    .read_file(&path)?
-                    .with_context(|| format!("file not found in delta `{target}`: {path}"))?;
-                let cur_str = String::from_utf8(cur_bytes)
-                    .context("cannot use `--replace` on a non-UTF-8 binary file")?;
-                let count = cur_str.matches(&needle).count();
-                if count == 0 {
-                    bail!("`--replace` target text not found in {path}");
-                }
-                if count > 1 && !all {
-                    bail!("`--replace` matched {count} times in {path}; pass `--all` or include more context");
-                }
-                if all {
-                    cur_str.replace(&needle, &rep).into_bytes()
-                } else {
-                    cur_str.replacen(&needle, &rep, 1).into_bytes()
-                }
-            } else if let Some(src) = file {
-                fs::read(src)?
-            } else if stdin {
-                let mut buf = Vec::new();
-                std::io::stdin().read_to_end(&mut buf)?;
-                buf
+            let next = if let (None, Some(src)) = (&replace, &file) {
+                VirtualView::edit_file_from_path(
+                    &store,
+                    &repo_root,
+                    &d,
+                    Some(&target),
+                    &path,
+                    src,
+                    None,
+                    "cli",
+                    &message,
+                )?
             } else {
-                bail!("pass --replace <old> --with <new>, --file <path>, or --stdin");
+                let content = if let Some(needle) = replace {
+                    let rep = with_text.context("`--replace` requires `--with <text>`")?;
+                    let view = VirtualView::for_delta(&repo_root, &d, store.cas());
+                    let (cur_bytes, _) = view
+                        .read_file(&path)?
+                        .with_context(|| format!("file not found in delta `{target}`: {path}"))?;
+                    let cur_str = String::from_utf8(cur_bytes)
+                        .context("cannot use `--replace` on a non-UTF-8 binary file")?;
+                    let count = cur_str.matches(&needle).count();
+                    if count == 0 {
+                        bail!("`--replace` target text not found in {path}");
+                    }
+                    if count > 1 && !all {
+                        bail!("`--replace` matched {count} times in {path}; pass `--all` or include more context");
+                    }
+                    if all {
+                        cur_str.replace(&needle, &rep).into_bytes()
+                    } else {
+                        cur_str.replacen(&needle, &rep, 1).into_bytes()
+                    }
+                } else if stdin {
+                    let mut buf = Vec::new();
+                    std::io::stdin().read_to_end(&mut buf)?;
+                    buf
+                } else {
+                    bail!("pass --replace <old> --with <new>, --file <path>, or --stdin");
+                };
+                VirtualView::edit_file(
+                    &store,
+                    &repo_root,
+                    &d,
+                    Some(&target),
+                    &path,
+                    Some(&content),
+                    None,
+                    "cli",
+                    &message,
+                )?
             };
-            let next = VirtualView::edit_file(
-                &store,
-                &repo_root,
-                &d,
-                Some(&target),
-                &path,
-                Some(&content),
-                None,
-                "cli",
-                &message,
-            )?;
             println!(
                 "Updated `{target}` -> {} ({} total ops)",
                 next.id.short(),
@@ -2032,8 +2450,9 @@ fn main() -> Result<()> {
             paths,
             ops_only,
             stat,
+            tool,
         } => {
-            let store = VepoStore::open(&repo_root)?;
+            let store = VepoStore::open_readonly(&repo_root)?;
             let d = store.resolve(&target)?;
             let matches_filter = |p: &str| -> bool {
                 if paths.is_empty() {
@@ -2044,6 +2463,72 @@ fn main() -> Result<()> {
                     p == norm || p.starts_with(&format!("{norm}/"))
                 })
             };
+            if let Some(tool_cmd) = tool {
+                let parts: Vec<&str> = tool_cmd.split_whitespace().collect();
+                if parts.is_empty() {
+                    bail!("--tool requires a non-empty command");
+                }
+                let nanos = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_nanos())
+                    .unwrap_or(0);
+                let tmp_root = std::env::temp_dir().join(format!(
+                    "vepo-diff-{}-{}",
+                    std::process::id(),
+                    nanos
+                ));
+                struct CleanupDir(PathBuf);
+                impl Drop for CleanupDir {
+                    fn drop(&mut self) {
+                        let _ = fs::remove_dir_all(&self.0);
+                    }
+                }
+                let base_dir = tmp_root.join("base");
+                let delta_dir = tmp_root.join("delta");
+                fs::create_dir_all(&base_dir)?;
+                fs::create_dir_all(&delta_dir)?;
+                let _guard = CleanupDir(tmp_root);
+
+                let view = VirtualView::for_delta(&repo_root, &d, store.cas());
+                for path in view.touched_paths() {
+                    if !matches_filter(&path) {
+                        continue;
+                    }
+                    let Ok(clean) = vepo_core::validate_rel_path(&path) else {
+                        continue;
+                    };
+                    if let Some((bytes, _)) =
+                        vepo_direct::read_base_file(&repo_root, Some(&d.base.git_oid), &clean)?
+                    {
+                        let dst = base_dir.join(&clean);
+                        if let Some(p) = dst.parent() {
+                            fs::create_dir_all(p)?;
+                        }
+                        fs::write(&dst, &bytes)?;
+                    }
+                    if let Some((bytes, _)) = view.read_file(&clean)? {
+                        let dst = delta_dir.join(&clean);
+                        if let Some(p) = dst.parent() {
+                            fs::create_dir_all(p)?;
+                        }
+                        fs::write(&dst, &bytes)?;
+                    }
+                }
+                let status = std::process::Command::new(parts[0])
+                    .args(&parts[1..])
+                    .arg(&base_dir)
+                    .arg(&delta_dir)
+                    .status()
+                    .with_context(|| format!("failed to launch diff tool `{tool_cmd}`"))?;
+                if let Some(code) = status.code() {
+                    // Diff tools conventionally exit 0 (identical) or 1 (differences found);
+                    // propagate any higher error exit code.
+                    if code > 1 {
+                        std::process::exit(code);
+                    }
+                }
+                return Ok(());
+            }
             let filtered_ops: Vec<_> = d.ops.iter().filter(|op| matches_filter(&op.path)).collect();
             println!(
                 "Delta {} ({} ops, {} conflicts):",
@@ -2333,6 +2818,7 @@ fn main() -> Result<()> {
             remote_repo,
             sudo,
             net_isolate,
+            no_sandbox,
             readonly,
             env_file,
             on_mount,
@@ -2361,6 +2847,7 @@ fn main() -> Result<()> {
                     &target,
                     &command,
                     no_capture,
+                    no_sandbox,
                     manifest.as_deref(),
                 )? {
                     if exit_code != 0 {
@@ -2383,6 +2870,7 @@ fn main() -> Result<()> {
             }
             let store = VepoStore::open(&repo_root)?;
             let cfg = VepoConfig::load(&repo_root);
+            let effective_no_sandbox = no_sandbox || cfg.sandbox.as_deref() == Some("off");
             let (d, is_git_rev) = match store.resolve(&target) {
                 Ok(d) => (d, false),
                 Err(e) if no_capture => {
@@ -2436,6 +2924,8 @@ fn main() -> Result<()> {
                 keep_artifacts,
                 pty,
                 net_isolate,
+                readonly_slot: false,
+                no_sandbox: effective_no_sandbox,
             };
             let ref_update = if is_git_rev {
                 None
@@ -2779,6 +3269,59 @@ fn main() -> Result<()> {
                     bail!("no active slot found for `{target}`");
                 };
                 println!("{}", meta.slot_dir);
+            }
+            SlotCmd::Env { name } => {
+                let effective_repo = find_repo_root_from_slot_path(Path::new(&name))
+                    .or_else(|| find_repo_root_from_slot_path(&repo_root))
+                    .unwrap_or_else(|| repo_root.clone());
+                let Some(meta) = lease::resolve_slot_target(&effective_repo, &name)? else {
+                    bail!("no active slot found for `{name}`");
+                };
+                let canon_repo = fs::canonicalize(&effective_repo)
+                    .unwrap_or_else(|_| effective_repo.clone());
+                let repo_hash8 = &blake3::hash(canon_repo.to_string_lossy().as_bytes())
+                    .to_hex()
+                    .to_string()[..8];
+                let vepo_cache_home = std::env::var_os("HOME")
+                    .map(|h| PathBuf::from(h).join(".cache").join("vepo"))
+                    .unwrap_or_else(|| std::env::temp_dir().join("vepo-cache"));
+                let cargo_target_dir = std::env::var_os("HOME")
+                    .map(|h| {
+                        PathBuf::from(h)
+                            .join(".cache")
+                            .join("vepo")
+                            .join("cargo-target")
+                    })
+                    .unwrap_or_else(|| std::env::temp_dir().join("vepo-cargo-target"))
+                    .join(repo_hash8)
+                    .join(format!("slot-{}", meta.slot_index));
+                let gocache_dir = vepo_cache_home.join("go-build").join(repo_hash8);
+                let _ = fs::create_dir_all(&cargo_target_dir);
+                let _ = fs::create_dir_all(&gocache_dir);
+                let shell_escape = |s: &str| -> String {
+                    s.replace('\\', "\\\\")
+                        .replace('"', "\\\"")
+                        .replace('$', "\\$")
+                        .replace('`', "\\`")
+                };
+                let port_offset = meta.slot_index * 100;
+                println!(
+                    "export CARGO_TARGET_DIR=\"{}\"",
+                    shell_escape(&cargo_target_dir.display().to_string())
+                );
+                println!(
+                    "export GOCACHE=\"{}\"",
+                    shell_escape(&gocache_dir.display().to_string())
+                );
+                println!("export VEPO_SLOT=\"{}\"", meta.slot_index);
+                println!(
+                    "export VEPO_SLOT_DIR=\"{}\"",
+                    shell_escape(&meta.slot_dir)
+                );
+                println!("export VEPO_PORT_OFFSET=\"{port_offset}\"");
+                for (k, v) in &meta.services {
+                    println!("export {k}=\"{}\"", shell_escape(v));
+                }
             }
             SlotCmd::Ls { json } => {
                 let effective_repo =
@@ -3541,33 +4084,9 @@ fn main() -> Result<()> {
                     bail!("untracked file `{entry_path}` collides with a path in delta `{target}`; move or remove it before `vepo land`");
                 }
             }
-            let tmp_branch = format!("vepo/land-tmp-{}", std::process::id());
             let view = VirtualView::for_delta(&repo_root, &d, store.cas());
             let commit_msg = build_commit_message(&store, message.as_deref(), &target, &d, "Land");
-            let oid = export_to_branch(
-                &repo_root,
-                &view,
-                &d.base.git_oid,
-                &tmp_branch,
-                &commit_msg,
-                true,
-            )?;
-            let merge_out = std::process::Command::new("git")
-                .arg("-C")
-                .arg(&repo_root)
-                .args(["merge", "--ff-only", &tmp_branch])
-                .output()?;
-            let _ = std::process::Command::new("git")
-                .arg("-C")
-                .arg(&repo_root)
-                .args(["branch", "-D", &tmp_branch])
-                .output();
-            if !merge_out.status.success() {
-                bail!(
-                    "fast-forward merge failed: {}",
-                    String::from_utf8_lossy(&merge_out.stderr).trim()
-                );
-            }
+            let oid = fast_land_onto_head(&repo_root, &view, &d.base.git_oid, &commit_msg)?;
             let mut ref_deleted = false;
             if delete {
                 if store.get_ref_id(&target)? == Some(d.id.clone()) {
@@ -3600,19 +4119,49 @@ fn main() -> Result<()> {
             json,
             command,
         } => {
-            let verify = verify.or_else(|| {
-                if command.is_empty() {
-                    None
-                } else {
-                    Some(
-                        command
-                            .iter()
-                            .map(|a| format!("'{}'", a.replace('\'', "'\\''")))
-                            .collect::<Vec<_>>()
-                            .join(" "),
+            enum VerifyCmd {
+                Direct(String, Vec<String>),
+                Shell(String),
+            }
+            let has_shell_meta = |s: &str| -> bool {
+                s.chars().any(|c| {
+                    matches!(
+                        c,
+                        ' ' | '\t'
+                            | '\n'
+                            | '|'
+                            | '&'
+                            | ';'
+                            | '<'
+                            | '>'
+                            | '('
+                            | ')'
+                            | '$'
+                            | '`'
+                            | '"'
+                            | '\''
+                            | '*'
+                            | '?'
+                            | '['
+                            | ']'
+                            | '\\'
                     )
+                })
+            };
+            let verify_cmd: Option<VerifyCmd> = if let Some(vcmd) = verify {
+                Some(VerifyCmd::Shell(vcmd))
+            } else if !command.is_empty() {
+                if command.len() == 1 && has_shell_meta(&command[0]) {
+                    Some(VerifyCmd::Shell(command[0].clone()))
+                } else {
+                    Some(VerifyCmd::Direct(
+                        command[0].clone(),
+                        command[1..].to_vec(),
+                    ))
                 }
-            });
+            } else {
+                None
+            };
             let store = VepoStore::open(&repo_root)?;
             let cfg = VepoConfig::load(&repo_root);
             let pinned_head = current_head(&repo_root)?;
@@ -3642,6 +4191,9 @@ fn main() -> Result<()> {
                 false,
             )?;
             let verify_opts = MountOpts {
+                capture_writes: false,
+                readonly_slot: true,
+                no_sandbox: cfg.sandbox.as_deref() == Some("off"),
                 services: cfg.services.clone(),
                 sync_files: cfg.sync_files.clone(),
                 setup_cmd: cfg.setup_cmd.clone(),
@@ -3663,19 +4215,33 @@ fn main() -> Result<()> {
                     }
                     let ok = if cand.has_conflicts() {
                         false
-                    } else if let Some(ref vcmd) = verify {
-                        let outcome = run_in_virtual_checkout(
-                            projector.as_ref(),
-                            s,
-                            &repo_root,
-                            cand,
-                            None,
-                            "sh",
-                            &["-c".to_string(), vcmd.clone()],
-                            &BTreeMap::new(),
-                            &verify_opts,
-                            false,
-                        )?;
+                    } else if let Some(ref vcmd) = verify_cmd {
+                        let outcome = match vcmd {
+                            VerifyCmd::Direct(prog, args) => run_in_virtual_checkout(
+                                projector.as_ref(),
+                                s,
+                                &repo_root,
+                                cand,
+                                None,
+                                prog,
+                                args,
+                                &BTreeMap::new(),
+                                &verify_opts,
+                                false,
+                            )?,
+                            VerifyCmd::Shell(cmd_str) => run_in_virtual_checkout(
+                                projector.as_ref(),
+                                s,
+                                &repo_root,
+                                cand,
+                                None,
+                                "sh",
+                                &["-c".to_string(), cmd_str.clone()],
+                                &BTreeMap::new(),
+                                &verify_opts,
+                                false,
+                            )?,
+                        };
                         outcome.exec.exit_code == 0
                     } else {
                         true
@@ -3696,7 +4262,7 @@ fn main() -> Result<()> {
                 final_verified = Some(cand_all);
             } else {
                 // Parallel solo verification across warm flock-safe slots.
-                let solo_results: Vec<Result<bool>> = if verify.is_some() && deltas.len() > 1 {
+                let solo_results: Vec<Result<bool>> = if verify_cmd.is_some() && deltas.len() > 1 {
                     let next_idx = std::sync::atomic::AtomicUsize::new(0);
                     let slots: Vec<std::sync::Mutex<Option<Result<bool>>>> =
                         (0..deltas.len()).map(|_| std::sync::Mutex::new(None)).collect();
@@ -3708,7 +4274,7 @@ fn main() -> Result<()> {
                     std::thread::scope(|scope| {
                         for _ in 0..num_workers {
                             scope.spawn(|| {
-                                let worker_store = VepoStore::open(&repo_root);
+                                let worker_store = VepoStore::open_readonly(&repo_root);
                                 loop {
                                     let idx = next_idx
                                         .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -3893,32 +4459,8 @@ fn main() -> Result<()> {
                             &cur_head[..cur_head.len().min(12)]
                         );
                     }
-                    let tmp_branch = format!("vepo/queue-tmp-{}", std::process::id());
                     let view = VirtualView::for_delta(&repo_root, verified, store.cas());
-                    let oid = export_to_branch(
-                        &repo_root,
-                        &view,
-                        &pinned_head,
-                        &tmp_branch,
-                        &message,
-                        true,
-                    )?;
-                    let merge_out = std::process::Command::new("git")
-                        .arg("-C")
-                        .arg(&repo_root)
-                        .args(["merge", "--ff-only", &tmp_branch])
-                        .output()?;
-                    let _ = std::process::Command::new("git")
-                        .arg("-C")
-                        .arg(&repo_root)
-                        .args(["branch", "-D", &tmp_branch])
-                        .output();
-                    if !merge_out.status.success() {
-                        bail!(
-                            "failed to fast-forward HEAD: {}",
-                            String::from_utf8_lossy(&merge_out.stderr).trim()
-                        );
-                    }
+                    let oid = fast_land_onto_head(&repo_root, &view, &pinned_head, &message)?;
                     if delete {
                         for name in &accepted {
                             let pinned = pinned_ids.get(name).cloned();
@@ -3969,7 +4511,7 @@ fn main() -> Result<()> {
                     );
                 }
                 if let Some(oid) = &landed_oid {
-                    let label = if verify.is_some() {
+                    let label = if verify_cmd.is_some() {
                         "verified"
                     } else {
                         "unchecked"

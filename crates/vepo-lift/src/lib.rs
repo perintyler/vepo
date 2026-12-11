@@ -64,7 +64,10 @@ pub fn lift_file_with_mode(
             if base_bytes == edit_bytes && base_executable == executable {
                 return Ok(Vec::new());
             }
-            if base_executable != executable {
+            let is_large_or_binary = base_bytes.len() > 1_048_576
+                || edit_bytes.len() > 1_048_576
+                || edit_bytes[..edit_bytes.len().min(8192)].contains(&0u8);
+            if base_executable != executable || is_large_or_binary {
                 let blob = cas.put(edit_bytes)?;
                 let base_hash = Some(HashId::from_bytes(base_bytes).0);
                 return Ok(vec![DeltaOp {
@@ -115,50 +118,41 @@ pub fn lift_file_with_mode(
                 }
             }
 
-            // Try Tier 1: Tree-sitter CST lifter
+            // Try Tier 1: Tree-sitter CST lifter (single-pass base/edit parse + base-CST reuse)
+            let mut allow_tier2 = true;
             if let Some(lang) = LangKind::from_path(path) {
-                if let Some(ops) = ts_lift::lift_source(lang, path, base_bytes, edit_bytes) {
-                    if round_trips_exact(&ops) {
+                match ts_lift::lift_and_verify_source(lang, path, base_bytes, edit_bytes) {
+                    ts_lift::SourceLiftOutcome::ExactTier1(ops) => {
                         return Ok(ops);
                     }
-                }
-                // Try Hybrid Tier-1 + Tier-2: emit Tier-1 ops for changed decls/imports PLUS
-                // Tier-2 anchored hunks for remaining changed `others` spans (e.g. file-header comments
-                // or formatting/spacing), gated strictly by byte-exact round-trip verification!
-                if let Some(t1_ops) =
-                    ts_lift::lift_source_partial(lang, path, base_bytes, edit_bytes)
-                {
-                    if !t1_ops.is_empty() {
-                        if let Some(mid_bytes) = ts_lift::project_source(lang, base_bytes, &t1_ops)
-                        {
-                            if mid_bytes == edit_bytes {
-                                return Ok(t1_ops);
-                            }
-                            if let Some(t2_ops) =
-                                hunk_lift::lift_hunks(path, &mid_bytes, edit_bytes)
+                    ts_lift::SourceLiftOutcome::PartialTier1 {
+                        ops: t1_ops,
+                        mid_bytes,
+                    } => {
+                        if let Some(t2_ops) = hunk_lift::lift_hunks(path, &mid_bytes, edit_bytes) {
+                            if hunk_lift::project_hunks(&mid_bytes, &t2_ops).as_deref()
+                                == Some(edit_bytes)
                             {
                                 let mut combined = t1_ops;
                                 combined.extend(t2_ops);
-                                if round_trips_exact(&combined) {
-                                    return Ok(combined);
-                                }
+                                return Ok(combined);
                             }
                         }
+                    }
+                    ts_lift::SourceLiftOutcome::ValidSyntaxNoTier1 => {}
+                    ts_lift::SourceLiftOutcome::SyntaxError {
+                        base_valid,
+                        edit_valid,
+                    } => {
+                        // Only fall back to Tier-3 if the edit introduced a new syntax error.
+                        allow_tier2 = edit_valid || !base_valid;
                     }
                 }
             }
 
             // Try Tier 2: Content-addressed anchored hunks for unsupported languages AND for
             // supported languages with valid syntax (or where `base` already had a tree-sitter
-            // parse error such as `typeof import("...")` — only fall back to Tier-3 if the edit
-            // introduced a new syntax error).
-            let allow_tier2 = match LangKind::from_path(path) {
-                None => true,
-                Some(lang) => {
-                    ts_lift::has_valid_syntax(lang, edit_bytes)
-                        || !ts_lift::has_valid_syntax(lang, base_bytes)
-                }
-            };
+            // parse error such as `typeof import("...")`).
             if allow_tier2 {
                 if let Some(ops) = hunk_lift::lift_hunks(path, base_bytes, edit_bytes) {
                     if round_trips_exact(&ops) {
@@ -875,5 +869,36 @@ export function helperB(): number {
             .unwrap()
             .unwrap();
         assert_eq!(json_proj, json_edit);
+    }
+
+    #[test]
+    fn lift_size_and_binary_guard_short_circuits_to_tier3() {
+        let dir = TempDir::new().unwrap();
+        let cas = CasStore::open(dir.path()).unwrap();
+
+        // 1. > 1 MiB TypeScript file short-circuits directly to Tier-3 PutBlob
+        let base_big = b"export const x = 1;\n".repeat(60_000); // ~1.2 MB
+        let mut edit_big = base_big.clone();
+        edit_big.extend_from_slice(b"export const y = 2;\n");
+        assert!(base_big.len() > 1_048_576);
+        let ops = lift_file("src/huge.ts", Some(&base_big), Some(&edit_big), false, &cas).unwrap();
+        assert_eq!(ops.len(), 1);
+        assert_eq!(ops[0].tier, OpTier::Blob);
+        assert!(matches!(ops[0].op, OpKind::PutBlob { .. }));
+        let (proj, _) = project_file("src/huge.ts", Some(&base_big), false, &ops, &cas)
+            .unwrap()
+            .unwrap();
+        assert_eq!(proj, edit_big);
+
+        // 2. Binary file with NUL byte in first 8 KiB short-circuits directly to Tier-3 PutBlob
+        let base_bin = b"hello world\n";
+        let edit_bin = b"hello\x00world\n";
+        let bin_ops = lift_file("data.txt", Some(base_bin), Some(edit_bin), false, &cas).unwrap();
+        assert_eq!(bin_ops.len(), 1);
+        assert_eq!(bin_ops[0].tier, OpTier::Blob);
+        let (bin_proj, _) = project_file("data.txt", Some(base_bin), false, &bin_ops, &cas)
+            .unwrap()
+            .unwrap();
+        assert_eq!(bin_proj, edit_bin);
     }
 }

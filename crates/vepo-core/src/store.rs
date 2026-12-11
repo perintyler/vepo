@@ -89,8 +89,18 @@ impl VepoStore {
         }
         let cas = CasStore::open(vepo_dir.join("objects"))?;
         let db_path = vepo_dir.join("vepo.db");
-        let conn = Connection::open(&db_path)?;
-        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        let conn = Connection::open_with_flags(
+            &db_path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE
+                | rusqlite::OpenFlags::SQLITE_OPEN_CREATE
+                | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        conn.execute_batch(
+            "PRAGMA busy_timeout = 5000;
+             PRAGMA synchronous = NORMAL;
+             PRAGMA wal_autocheckpoint = 100;
+             PRAGMA foreign_keys = ON;",
+        )?;
         let uv: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap_or(0);
@@ -99,9 +109,6 @@ impl VepoStore {
             Self::migrate(&conn)?;
             let _ = conn.pragma_update(None, "user_version", 2);
         }
-        conn.pragma_update(None, "synchronous", "NORMAL")?;
-        conn.pragma_update(None, "wal_autocheckpoint", 100)?;
-        conn.pragma_update(None, "foreign_keys", "ON")?;
         Ok(Self {
             root: vepo_dir,
             conn,
@@ -118,9 +125,22 @@ impl VepoStore {
                 repo_root.as_ref().display().to_string(),
             ));
         }
-        let cas = CasStore::open(vepo_dir.join("objects"))?;
-        let conn = Connection::open(&db_path)?;
-        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        let objects_dir = vepo_dir.join("objects");
+        let cas = if objects_dir.is_dir() {
+            CasStore::open_readonly(objects_dir)
+        } else {
+            CasStore::open(objects_dir)?
+        };
+        let conn = Connection::open_with_flags(
+            &db_path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        conn.execute_batch(
+            "PRAGMA busy_timeout = 5000;
+             PRAGMA synchronous = NORMAL;
+             PRAGMA wal_autocheckpoint = 100;
+             PRAGMA foreign_keys = ON;",
+        )?;
         let uv: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap_or(0);
@@ -129,9 +149,32 @@ impl VepoStore {
             Self::migrate(&conn)?;
             let _ = conn.pragma_update(None, "user_version", 2);
         }
-        conn.pragma_update(None, "synchronous", "NORMAL")?;
-        conn.pragma_update(None, "wal_autocheckpoint", 100)?;
-        conn.pragma_update(None, "foreign_keys", "ON")?;
+        Ok(Self {
+            root: vepo_dir,
+            conn,
+            cas,
+        })
+    }
+
+    /// Open an existing `.vepo` store in read-only mode (fast path for `vepo grep`, `vepo read`, `vepo status`).
+    /// Accepts either a repository root (containing `.vepo/vepo.db`) or a `.vepo` directory directly.
+    pub fn open_readonly(vepo_dir_or_repo: impl AsRef<Path>) -> Result<Self, StoreError> {
+        let root_ref = vepo_dir_or_repo.as_ref();
+        let vepo_dir = if root_ref.join("vepo.db").exists() {
+            root_ref.to_path_buf()
+        } else {
+            root_ref.join(".vepo")
+        };
+        let db_path = vepo_dir.join("vepo.db");
+        if !db_path.exists() {
+            return Err(StoreError::NotInitialized(root_ref.display().to_string()));
+        }
+        let cas = CasStore::open_readonly(vepo_dir.join("objects"));
+        let conn = Connection::open_with_flags(
+            &db_path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
         Ok(Self {
             root: vepo_dir,
             conn,
@@ -318,18 +361,11 @@ impl VepoStore {
                     actual,
                 });
             }
-            let _ = self.conn.execute(
-                "INSERT INTO op_log (op_type, ref_name, old_delta_id, new_delta_id, detail, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![
-                    "cas_ref",
-                    ref_name,
-                    Some(expected_old.as_str()),
-                    Some(delta.id.as_str()),
-                    "cas_ref",
-                    now
-                ],
-            );
+            self.conn.execute(
+                "INSERT INTO op_log (timestamp, action, ref_name, old_delta_id, new_delta_id)
+                 VALUES (?1, 'update', ?2, ?3, ?4)",
+                params![now, ref_name, expected_old.as_str(), delta.id.as_str()],
+            )?;
             Ok(())
         })();
         match res {
@@ -393,7 +429,82 @@ impl VepoStore {
         }
     }
 
-    /// Create and optionally bind a named ref to a new Delta.
+    /// Persist a Delta and bind/update `ref_name` in a single SQLite transaction.
+    pub fn put_delta_and_set_ref(
+        &self,
+        delta: &Delta,
+        ref_name: &str,
+    ) -> Result<DeltaId, StoreError> {
+        for op in &delta.ops {
+            validate_rel_path(&op.path)?;
+            if let crate::types::OpKind::RenameFile { from } = &op.op {
+                validate_rel_path(from)?;
+            }
+        }
+        let base_json = serde_json::to_string(&delta.base)?;
+        let full_ops_json = serde_json::to_string(&delta.ops)?;
+        let ops_json = self
+            .try_encode_incremental_ops(delta, &full_ops_json)
+            .unwrap_or(full_ops_json);
+        let conflicts_json = serde_json::to_string(&delta.conflicts)?;
+        let prov_json = serde_json::to_string(&delta.provenance)?;
+        let created_at = delta.provenance.created_at.to_rfc3339();
+        let now = chrono::Utc::now().to_rfc3339();
+
+        self.conn.execute_batch("BEGIN IMMEDIATE")?;
+        let res: Result<(), StoreError> = (|| {
+            self.conn.execute(
+                "INSERT OR IGNORE INTO deltas (id, base_json, ops_json, conflicts_json, prov_json, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    delta.id.as_str(),
+                    base_json,
+                    ops_json,
+                    conflicts_json,
+                    prov_json,
+                    created_at
+                ],
+            )?;
+            for (ord, parent) in delta.parents.iter().enumerate() {
+                self.conn.execute(
+                    "INSERT OR IGNORE INTO delta_parents (delta_id, parent_id, ord) VALUES (?1, ?2, ?3)",
+                    params![delta.id.as_str(), parent.as_str(), ord as i64],
+                )?;
+            }
+            let old_id: Option<String> = self
+                .conn
+                .query_row(
+                    "SELECT delta_id FROM refs WHERE name = ?1",
+                    params![ref_name],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            self.conn.execute(
+                "INSERT INTO refs (name, delta_id, updated_at) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(name) DO UPDATE SET delta_id = excluded.delta_id, updated_at = excluded.updated_at",
+                params![ref_name, delta.id.as_str(), now],
+            )?;
+            let action = if old_id.is_some() { "set" } else { "create" };
+            self.conn.execute(
+                "INSERT INTO op_log (timestamp, action, ref_name, old_delta_id, new_delta_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![now, action, ref_name, old_id, delta.id.as_str()],
+            )?;
+            Ok(())
+        })();
+        match res {
+            Ok(()) => {
+                self.conn.execute_batch("COMMIT")?;
+                Ok(delta.id.clone())
+            }
+            Err(e) => {
+                let _ = self.conn.execute_batch("ROLLBACK");
+                Err(e)
+            }
+        }
+    }
+
+    /// Create and optionally bind a named ref to a new Delta (single transaction when named).
     pub fn create_delta(
         &self,
         name: Option<&str>,
@@ -403,9 +514,10 @@ impl VepoStore {
         provenance: Provenance,
     ) -> Result<Delta, StoreError> {
         let delta = Delta::new(parents, base, ops, Vec::new(), provenance);
-        self.put_delta(&delta)?;
         if let Some(ref_name) = name {
-            self.set_ref(ref_name, &delta.id)?;
+            self.put_delta_and_set_ref(&delta, ref_name)?;
+        } else {
+            self.put_delta(&delta)?;
         }
         Ok(delta)
     }
@@ -645,22 +757,53 @@ impl VepoStore {
         Ok(out)
     }
 
+    /// Single-query fast path to load a Delta by exact ref name (JOINs `refs` + `deltas`).
+    pub fn resolve_ref_delta(&self, name: &str) -> Result<Option<Delta>, StoreError> {
+        let row: Option<(String, String, String, String, String, Option<String>)> = self
+            .conn
+            .query_row(
+                "SELECT d.id, d.base_json, d.ops_json, d.conflicts_json, d.prov_json,
+                        (SELECT group_concat(parent_id, ',' ORDER BY ord ASC)
+                         FROM delta_parents WHERE delta_id = d.id)
+                 FROM refs r
+                 JOIN deltas d ON d.id = r.delta_id
+                 WHERE r.name = ?1",
+                params![name],
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                    ))
+                },
+            )
+            .optional()?;
+        let Some((id_str, base_json, ops_json, conflicts_json, prov_json, parents_csv)) = row
+        else {
+            return Ok(None);
+        };
+        self.hydrate_delta(
+            HashId(id_str),
+            &base_json,
+            &ops_json,
+            &conflicts_json,
+            &prov_json,
+            parents_csv.as_deref(),
+        )
+        .map(Some)
+    }
+
     /// Resolve a ref name, full DeltaId, or unique DeltaId prefix (escaping LIKE wildcards).
     pub fn resolve(&self, name_or_id: &str) -> Result<Delta, StoreError> {
         if name_or_id.is_empty() {
             return Err(StoreError::NotFound("<empty>".to_string()));
         }
-        // 1. Exact ref name
-        if let Some(delta_id) = self
-            .conn
-            .query_row(
-                "SELECT delta_id FROM refs WHERE name = ?1",
-                params![name_or_id],
-                |row| row.get::<_, String>(0),
-            )
-            .optional()?
-        {
-            return self.get_delta(&HashId(delta_id));
+        // 1. Exact ref name (single JOIN query)
+        if let Some(delta) = self.resolve_ref_delta(name_or_id)? {
+            return Ok(delta);
         }
 
         // 2. Exact DeltaId or unique escaped hex prefix
@@ -683,37 +826,61 @@ impl VepoStore {
     }
 
     pub fn get_delta(&self, id: &DeltaId) -> Result<Delta, StoreError> {
-        let row: Option<(String, String, String, String)> = self
+        let row: Option<(String, String, String, String, Option<String>)> = self
             .conn
             .query_row(
-                "SELECT base_json, ops_json, conflicts_json, prov_json FROM deltas WHERE id = ?1",
+                "SELECT base_json, ops_json, conflicts_json, prov_json,
+                        (SELECT group_concat(parent_id, ',' ORDER BY ord ASC)
+                         FROM delta_parents WHERE delta_id = deltas.id)
+                 FROM deltas WHERE id = ?1",
                 params![id.as_str()],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
             )
             .optional()?;
 
-        let (base_json, ops_json, conflicts_json, prov_json) =
+        let (base_json, ops_json, conflicts_json, prov_json, parents_csv) =
             row.ok_or_else(|| StoreError::NotFound(id.0.clone()))?;
 
-        let mut pstmt = self
-            .conn
-            .prepare("SELECT parent_id FROM delta_parents WHERE delta_id = ?1 ORDER BY ord ASC")?;
-        let parents: Vec<DeltaId> = pstmt
-            .query_map(params![id.as_str()], |r| Ok(HashId(r.get(0)?)))?
-            .collect::<Result<Vec<_>, _>>()?;
+        self.hydrate_delta(
+            id.clone(),
+            &base_json,
+            &ops_json,
+            &conflicts_json,
+            &prov_json,
+            parents_csv.as_deref(),
+        )
+    }
 
-        let ops: Vec<DeltaOp> = self.decode_ops_json(&ops_json)?;
+    fn hydrate_delta(
+        &self,
+        id: DeltaId,
+        base_json: &str,
+        ops_json: &str,
+        conflicts_json: &str,
+        prov_json: &str,
+        parents_csv: Option<&str>,
+    ) -> Result<Delta, StoreError> {
+        let parents: Vec<DeltaId> = match parents_csv {
+            Some(csv) if !csv.is_empty() => csv
+                .split(',')
+                .filter(|s| !s.is_empty())
+                .map(|s| HashId(s.to_string()))
+                .collect(),
+            _ => Vec::new(),
+        };
+
+        let ops: Vec<DeltaOp> = self.decode_ops_json(ops_json)?;
         for op in &ops {
             validate_rel_path(&op.path)?;
         }
 
         Ok(Delta {
-            id: id.clone(),
+            id,
             parents,
-            base: serde_json::from_str(&base_json)?,
+            base: serde_json::from_str(base_json)?,
             ops,
-            conflicts: serde_json::from_str(&conflicts_json)?,
-            provenance: serde_json::from_str(&prov_json)?,
+            conflicts: serde_json::from_str(conflicts_json)?,
+            provenance: serde_json::from_str(prov_json)?,
         })
     }
 
@@ -877,9 +1044,10 @@ impl VepoStore {
             current.conflicts.clone(),
             Provenance::new("vepo", format!("unrecord {path}::{key}")),
         );
-        self.put_delta(&next)?;
         if let Some(r) = update_ref {
-            self.set_ref(r, &next.id)?;
+            self.put_delta_and_set_ref(&next, r)?;
+        } else {
+            self.put_delta(&next)?;
         }
         Ok(next)
     }
@@ -985,9 +1153,10 @@ impl VepoStore {
             composed.conflicts,
             Provenance::new(author, msg),
         );
-        self.put_delta(&new_delta)?;
         if let Some(name) = output_ref {
-            self.set_ref(name, &new_delta.id)?;
+            self.put_delta_and_set_ref(&new_delta, name)?;
+        } else {
+            self.put_delta(&new_delta)?;
         }
         Ok(new_delta)
     }
@@ -1063,5 +1232,265 @@ impl VepoStore {
             )
             .optional()?;
         Ok(id.map(HashId))
+    }
+
+    /// Garbage-collect unreachable deltas and unreferenced CAS blobs.
+    ///
+    /// Walks all `DeltaId`s reachable from `refs` (via `delta_parents` and incremental ops
+    /// `base` chains), deletes unreachable `deltas`/`delta_parents` rows, sweeps any CAS blob
+    /// not referenced by remaining deltas, and compacts the SQLite WAL & database.
+    ///
+    /// Returns `(deltas_pruned, blobs_pruned, bytes_freed)`.
+    pub fn gc_prune_unreferenced(&self) -> Result<(usize, usize, u64), StoreError> {
+        use std::collections::{HashSet, VecDeque};
+
+        let mut reachable: HashSet<String> = HashSet::new();
+        let mut queue: VecDeque<String> = VecDeque::new();
+
+        {
+            let mut stmt = self.conn.prepare("SELECT delta_id FROM refs")?;
+            let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+            for row in rows {
+                let id = row?;
+                if reachable.insert(id.clone()) {
+                    queue.push_back(id);
+                }
+            }
+        }
+
+        {
+            let mut parent_stmt = self
+                .conn
+                .prepare("SELECT parent_id FROM delta_parents WHERE delta_id = ?1")?;
+            let mut ops_stmt = self
+                .conn
+                .prepare("SELECT ops_json FROM deltas WHERE id = ?1")?;
+
+            while let Some(cur) = queue.pop_front() {
+                let parents: Vec<String> = parent_stmt
+                    .query_map(params![cur.as_str()], |r| r.get(0))?
+                    .collect::<Result<Vec<_>, _>>()?;
+                for p in parents {
+                    if reachable.insert(p.clone()) {
+                        queue.push_back(p);
+                    }
+                }
+                if let Some(ops_json) = ops_stmt
+                    .query_row(params![cur.as_str()], |r| r.get::<_, String>(0))
+                    .optional()?
+                {
+                    if ops_json.starts_with('{') {
+                        if let Ok(patch) = serde_json::from_str::<IncrementalOpsPatch>(&ops_json) {
+                            if reachable.insert(patch.base.clone()) {
+                                queue.push_back(patch.base);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        let all_ids: Vec<String> = {
+            let mut stmt = self.conn.prepare("SELECT id FROM deltas")?;
+            let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+            rows.collect::<Result<Vec<_>, _>>()?
+        };
+        let unreachable: Vec<String> = all_ids
+            .into_iter()
+            .filter(|id| !reachable.contains(id))
+            .collect();
+        let deltas_pruned = unreachable.len();
+
+        if !unreachable.is_empty() {
+            self.conn.execute_batch("BEGIN IMMEDIATE")?;
+            let res: Result<(), StoreError> = (|| {
+                let mut del_parents = self
+                    .conn
+                    .prepare("DELETE FROM delta_parents WHERE delta_id = ?1")?;
+                let mut del_delta = self.conn.prepare("DELETE FROM deltas WHERE id = ?1")?;
+                for id in &unreachable {
+                    del_parents.execute(params![id.as_str()])?;
+                    del_delta.execute(params![id.as_str()])?;
+                }
+                Ok(())
+            })();
+            match res {
+                Ok(()) => self.conn.execute_batch("COMMIT")?,
+                Err(e) => {
+                    let _ = self.conn.execute_batch("ROLLBACK");
+                    return Err(e);
+                }
+            }
+        }
+
+        // Collect all BlobIds referenced by remaining deltas (ops_json + conflicts_json).
+        let mut referenced_blobs: HashSet<HashId> = HashSet::new();
+        {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT ops_json, conflicts_json FROM deltas")?;
+            let rows =
+                stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+            for row in rows {
+                let (ops_json, conflicts_json) = row?;
+                if ops_json.starts_with('{') {
+                    if let Ok(patch) = serde_json::from_str::<IncrementalOpsPatch>(&ops_json) {
+                        for op in patch.set.values().flatten() {
+                            if let crate::types::OpKind::PutBlob { blob, .. } = &op.op {
+                                referenced_blobs.insert(blob.clone());
+                            }
+                        }
+                    }
+                } else if let Ok(ops) = serde_json::from_str::<Vec<DeltaOp>>(&ops_json) {
+                    for op in ops {
+                        if let crate::types::OpKind::PutBlob { blob, .. } = op.op {
+                            referenced_blobs.insert(blob);
+                        }
+                    }
+                }
+                if conflicts_json.len() > 2 {
+                    if let Ok(conflicts) =
+                        serde_json::from_str::<Vec<crate::types::Conflict>>(&conflicts_json)
+                    {
+                        for c in conflicts {
+                            for side in c.sides {
+                                if let crate::types::OpKind::PutBlob { blob, .. } = side.op.op {
+                                    referenced_blobs.insert(blob);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        let (blobs_pruned, bytes_freed) = self.cas.sweep_unreferenced(&referenced_blobs)?;
+        self.conn
+            .execute_batch("PRAGMA wal_checkpoint(TRUNCATE); VACUUM;")?;
+        Ok((deltas_pruned, blobs_pruned, bytes_freed))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::types::{OpKind, OpTier};
+    use tempfile::TempDir;
+
+    fn test_base(dir: &Path) -> BaseRef {
+        BaseRef {
+            repo_root: dir.display().to_string(),
+            git_oid: "0123456789abcdef".to_string(),
+        }
+    }
+
+    #[test]
+    fn put_delta_and_cas_ref_logs_to_op_log_and_open_readonly_works() {
+        let dir = TempDir::new().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+        let d1 = store
+            .create_delta(
+                Some("agent-a"),
+                vec![],
+                test_base(dir.path()),
+                vec![],
+                Provenance::new("agent-a", "init"),
+            )
+            .unwrap();
+        let d2 = Delta::new(
+            vec![d1.id.clone()],
+            test_base(dir.path()),
+            vec![],
+            vec![],
+            Provenance::new("agent-a", "edit"),
+        );
+        store.put_delta_and_cas_ref(&d2, "agent-a", &d1.id).unwrap();
+
+        let logs = store.list_op_log(10, Some("agent-a")).unwrap();
+        assert_eq!(logs.len(), 2);
+        assert_eq!(logs[0].action, "update");
+        assert_eq!(logs[0].old_delta_id.as_deref(), Some(d1.id.as_str()));
+        assert_eq!(logs[0].new_delta_id.as_deref(), Some(d2.id.as_str()));
+
+        // open_readonly works with both repo_root and .vepo dir directly
+        let ro_repo = VepoStore::open_readonly(dir.path()).unwrap();
+        assert_eq!(ro_repo.get_ref_id("agent-a").unwrap(), Some(d2.id.clone()));
+        let ro_vepo = VepoStore::open_readonly(dir.path().join(".vepo")).unwrap();
+        assert_eq!(ro_vepo.get_ref_id("agent-a").unwrap(), Some(d2.id));
+    }
+
+    #[test]
+    fn gc_prune_unreferenced_prunes_orphan_deltas_and_blobs() {
+        let dir = TempDir::new().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+
+        let keep_blob = store.put_blob(b"keep this blob content").unwrap();
+        let orphan_blob = store
+            .put_blob(b"orphan blob that should be swept by gc")
+            .unwrap();
+
+        let keep_op = DeltaOp {
+            path: "keep.txt".to_string(),
+            tier: OpTier::Blob,
+            key: "file:*".to_string(),
+            op: OpKind::PutBlob {
+                blob: keep_blob.clone(),
+                executable: false,
+                base_hash: None,
+            },
+        };
+        let orphan_op = DeltaOp {
+            path: "orphan.txt".to_string(),
+            tier: OpTier::Blob,
+            key: "file:*".to_string(),
+            op: OpKind::PutBlob {
+                blob: orphan_blob.clone(),
+                executable: false,
+                base_hash: None,
+            },
+        };
+
+        // Create a reachable parent + child chain on ref "main-agent"
+        let parent = store
+            .create_delta(
+                None,
+                vec![],
+                test_base(dir.path()),
+                vec![keep_op],
+                Provenance::new("a", "parent"),
+            )
+            .unwrap();
+        let _child = store
+            .create_delta(
+                Some("main-agent"),
+                vec![parent.id.clone()],
+                test_base(dir.path()),
+                vec![],
+                Provenance::new("a", "child"),
+            )
+            .unwrap();
+
+        // Create an unreachable delta referencing orphan_blob
+        let orphan = store
+            .create_delta(
+                Some("temp-ref"),
+                vec![],
+                test_base(dir.path()),
+                vec![orphan_op],
+                Provenance::new("b", "orphan"),
+            )
+            .unwrap();
+        assert!(store.delete_ref("temp-ref").unwrap());
+
+        let (deltas_pruned, blobs_pruned, bytes_freed) = store.gc_prune_unreferenced().unwrap();
+        assert_eq!(deltas_pruned, 1);
+        assert_eq!(blobs_pruned, 1);
+        assert!(bytes_freed > 0);
+
+        // Reachable parent & blob survive; orphan delta & blob are gone
+        assert!(store.get_delta(&parent.id).is_ok());
+        assert!(store.cas().contains(&keep_blob));
+        assert!(store.get_delta(&orphan.id).is_err());
+        assert!(!store.cas().contains(&orphan_blob));
     }
 }

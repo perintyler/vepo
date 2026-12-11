@@ -903,10 +903,28 @@ fn module_from_import_key(key: &str) -> Option<&str> {
     }
 }
 
+/// Outcome of single-pass Tier-1 tree-sitter lifting + base-CST round-trip verification.
+pub enum SourceLiftOutcome {
+    /// Pure Tier-1 structural ops, already verified byte-exact against `edited`.
+    ExactTier1(Vec<DeltaOp>),
+    /// Partial Tier-1 ops + intermediate projected bytes (when unattached `others` also changed),
+    /// ready for hybrid Tier-1 + Tier-2 hunk lifting without re-parsing `base`.
+    PartialTier1 {
+        ops: Vec<DeltaOp>,
+        mid_bytes: Vec<u8>,
+    },
+    /// Both `base` and `edited` parsed cleanly, but no Tier-1 ops matched or verified exact.
+    ValidSyntaxNoTier1,
+    /// Either `base` or `edited` had a syntax error.
+    SyntaxError { base_valid: bool, edit_valid: bool },
+}
+
 /// Lift differences between `base` and `edited` source files into Tier-1 commutative structural ops.
 /// Returns `None` if syntax errors exist or unattached top-level statements changed (caller falls back to Tier 2/3).
 pub fn lift_source(lang: LangKind, path: &str, base: &[u8], edited: &[u8]) -> Option<Vec<DeltaOp>> {
-    lift_source_inner(lang, path, base, edited, false)
+    let b = extract_file(lang, base)?;
+    let e = extract_file(lang, edited)?;
+    lift_source_from_extracted(lang, path, &b, &e, edited, false)
 }
 
 /// Lift Tier-1 structural ops for changed imports and declarations even when unattached `others`
@@ -917,19 +935,62 @@ pub fn lift_source_partial(
     base: &[u8],
     edited: &[u8],
 ) -> Option<Vec<DeltaOp>> {
-    lift_source_inner(lang, path, base, edited, true)
+    let b = extract_file(lang, base)?;
+    let e = extract_file(lang, edited)?;
+    lift_source_from_extracted(lang, path, &b, &e, edited, true)
 }
 
-fn lift_source_inner(
+/// Parse `base` and `edited` at most once each, lift Tier-1 ops, and verify byte-exact
+/// round-trip projection by reusing the already-extracted `base` CST (avoiding a 3rd parse).
+pub fn lift_and_verify_source(
     lang: LangKind,
     path: &str,
     base: &[u8],
     edited: &[u8],
+) -> SourceLiftOutcome {
+    let b = extract_file(lang, base);
+    let e = extract_file(lang, edited);
+    let (base_valid, edit_valid) = (b.is_some(), e.is_some());
+    let (Some(b), Some(e)) = (b, e) else {
+        return SourceLiftOutcome::SyntaxError {
+            base_valid,
+            edit_valid,
+        };
+    };
+
+    if let Some(ops) = lift_source_from_extracted(lang, path, &b, &e, edited, false) {
+        if !ops.is_empty()
+            && project_source_with_base(lang, base, &b, &ops).as_deref() == Some(edited)
+        {
+            return SourceLiftOutcome::ExactTier1(ops);
+        }
+    }
+
+    if let Some(t1_ops) = lift_source_from_extracted(lang, path, &b, &e, edited, true) {
+        if !t1_ops.is_empty() {
+            if let Some(mid_bytes) = project_source_with_base(lang, base, &b, &t1_ops) {
+                if mid_bytes == edited {
+                    return SourceLiftOutcome::ExactTier1(t1_ops);
+                }
+                return SourceLiftOutcome::PartialTier1 {
+                    ops: t1_ops,
+                    mid_bytes,
+                };
+            }
+        }
+    }
+
+    SourceLiftOutcome::ValidSyntaxNoTier1
+}
+
+fn lift_source_from_extracted(
+    lang: LangKind,
+    path: &str,
+    b: &ExtractedFile,
+    e: &ExtractedFile,
+    edited: &[u8],
     allow_others_change: bool,
 ) -> Option<Vec<DeltaOp>> {
-    let b = extract_file(lang, base)?;
-    let e = extract_file(lang, edited)?;
-
     // If unattached top-level statements changed, bail out for pure Tier-1 (hybrid mode handles them via Tier-2).
     if !allow_others_change {
         let b_oth: Vec<&str> = b.others.iter().map(|s| s.text.as_str()).collect();
@@ -1379,7 +1440,16 @@ fn lift_source_inner(
 /// Replay Tier-1 structural ops onto `base` bytes (works even when `base` has drifted!).
 pub fn project_source(lang: LangKind, base: &[u8], ops: &[DeltaOp]) -> Option<Vec<u8>> {
     let extracted = extract_file(lang, base)?;
+    project_source_with_base(lang, base, &extracted, ops)
+}
 
+/// Replay Tier-1 structural ops onto `base` bytes reusing an already-extracted `base` CST.
+pub fn project_source_with_base(
+    lang: LangKind,
+    base: &[u8],
+    extracted: &ExtractedFile,
+    ops: &[DeltaOp],
+) -> Option<Vec<u8>> {
     // Collect byte-range edits (start, end, replacement) to apply in reverse byte order.
     let mut edits: Vec<(usize, usize, Vec<u8>)> = Vec::new();
     let mut new_imports: Vec<(Option<String>, String)> = Vec::new();

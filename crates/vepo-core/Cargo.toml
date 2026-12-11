@@ -4,6 +4,12 @@ workspace = true
 [dependencies.chrono]
 workspace = true
 
+[dependencies.libc]
+workspace = true
+
+[dependencies.memmap2]
+workspace = true
+
 [dependencies.rusqlite]
 workspace = true
 

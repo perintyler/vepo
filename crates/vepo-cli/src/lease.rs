@@ -55,6 +55,10 @@ pub struct LeaseResp {
     pub lifted: usize,
     #[serde(default)]
     pub artifacts_ignored: usize,
+    #[serde(default)]
+    pub seatbelt_profile: Option<String>,
+    #[serde(default)]
+    pub sandbox_off: bool,
 }
 
 struct DirtyJournal {
@@ -247,6 +251,21 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     opts.artifact_overlay_dir = vepo_project::find_artifact_cache_dir(&store, &cur);
     let checkout = projector.mount(&view, &opts)?;
     let service_lease = ServiceLease::start(repo_root, checkout.slot_index, &cfg.services)?;
+    let sandbox_off = cfg.sandbox.as_deref() == Some("off");
+    #[cfg(target_os = "macos")]
+    let cached_seatbelt_profile = if sandbox_off {
+        None
+    } else {
+        vepo_project::build_macos_seatbelt_profile(
+            repo_root,
+            &checkout.mount_path,
+            &cfg.readonly_paths,
+            false,
+        )
+        .ok()
+    };
+    #[cfg(not(target_os = "macos"))]
+    let cached_seatbelt_profile: Option<String> = None;
 
     let canon_repo = fs::canonicalize(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
     let repo_hash8 = &blake3::hash(canon_repo.to_string_lossy().as_bytes())
@@ -407,13 +426,22 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     let do_checkpoint = |cur: &mut Delta,
                          cur_ops_by_path: &mut BTreeMap<String, Vec<DeltaOp>>|
      -> Result<(usize, usize)> {
+        let initially_empty = journal
+            .lock()
+            .map(|j| j.dirty_paths.is_empty() && !j.needs_rescan)
+            .unwrap_or(false);
+        let cookie_timeout = if initially_empty {
+            Duration::from_millis(2)
+        } else {
+            Duration::from_millis(25)
+        };
         // Watchman-style cookie-file barrier: guarantees all preceding FSEvents/inotify
         // events have been delivered in ~1-3ms instead of a blind 25ms sleep!
         while cookie_rx.try_recv().is_ok() {}
         let seq = cookie_seq.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let cookie_path = checkout.mount_path.join(".vepo-slot-cookie");
         let _ = fs::write(&cookie_path, seq.to_le_bytes());
-        let _ = cookie_rx.recv_timeout(Duration::from_millis(25));
+        let _ = cookie_rx.recv_timeout(cookie_timeout);
         let _ = fs::remove_file(&cookie_path);
         let (dirty, rescan) = {
             let mut j = journal.lock().unwrap();
@@ -645,6 +673,8 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                         services: BTreeMap::new(),
                         lifted: 0,
                         artifacts_ignored: 0,
+                        seatbelt_profile: None,
+                        sandbox_off: false,
                     })?
                 );
                 continue;
@@ -664,6 +694,8 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 services: service_lease.env().clone(),
                 lifted: 0,
                 artifacts_ignored: 0,
+                seatbelt_profile: cached_seatbelt_profile.clone(),
+                sandbox_off,
             },
             "sync" => match do_sync(&mut cur, &mut cur_ops_by_path) {
                 Ok(()) => LeaseResp {
@@ -677,6 +709,8 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     services: service_lease.env().clone(),
                     lifted: 0,
                     artifacts_ignored: 0,
+                    seatbelt_profile: cached_seatbelt_profile.clone(),
+                    sandbox_off,
                 },
                 Err(e) => LeaseResp {
                     ok: false,
@@ -689,6 +723,8 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     services: BTreeMap::new(),
                     lifted: 0,
                     artifacts_ignored: 0,
+                    seatbelt_profile: None,
+                    sandbox_off: false,
                 },
             },
             "checkpoint" => match do_checkpoint(&mut cur, &mut cur_ops_by_path) {
@@ -703,6 +739,8 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     services: service_lease.env().clone(),
                     lifted,
                     artifacts_ignored: ignored,
+                    seatbelt_profile: None,
+                    sandbox_off,
                 },
                 Err(e) => LeaseResp {
                     ok: false,
@@ -715,6 +753,8 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     services: BTreeMap::new(),
                     lifted: 0,
                     artifacts_ignored: 0,
+                    seatbelt_profile: None,
+                    sandbox_off: false,
                 },
             },
             "end" => {
@@ -737,6 +777,8 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                             services: service_lease.env().clone(),
                             lifted,
                             artifacts_ignored: ignored,
+                            seatbelt_profile: None,
+                            sandbox_off,
                         }
                     }
                     Err(e) => LeaseResp {
@@ -750,6 +792,8 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                         services: service_lease.env().clone(),
                         lifted: 0,
                         artifacts_ignored: 0,
+                        seatbelt_profile: None,
+                        sandbox_off,
                     },
                 }
             }
@@ -764,6 +808,8 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 services: BTreeMap::new(),
                 lifted: 0,
                 artifacts_ignored: 0,
+                seatbelt_profile: None,
+                sandbox_off: false,
             },
         };
 
@@ -940,6 +986,7 @@ pub fn try_run_in_lease(
     target: &str,
     command: &[String],
     no_capture: bool,
+    no_sandbox: bool,
     manifest_path: Option<&Path>,
 ) -> Result<Option<i32>> {
     let sock = lease_sock_path(repo_root, target);
@@ -963,27 +1010,39 @@ pub fn try_run_in_lease(
     let base_oid = sync_resp.base_oid.unwrap_or_default();
     let compose_project = sync_resp.compose_project.unwrap_or_default();
     let port_offset = sync_resp.slot_index * 100;
+    let disable_sandbox = no_sandbox || sync_resp.sandbox_off;
 
-    #[cfg(target_os = "macos")]
-    let cfg = VepoConfig::load(repo_root);
     let mut cmd = {
         #[cfg(target_os = "macos")]
         {
-            let profile = vepo_project::build_macos_seatbelt_profile(
-                repo_root,
-                &slot_dir,
-                &cfg.readonly_paths,
-                false,
-            )?;
-            let mut c = Command::new("sandbox-exec");
-            c.arg("-p")
-                .arg(profile)
-                .arg(&command[0])
-                .args(&command[1..]);
-            c
+            if disable_sandbox {
+                let mut c = Command::new(&command[0]);
+                c.args(&command[1..]);
+                c
+            } else {
+                let profile = match sync_resp.seatbelt_profile {
+                    Some(p) => p,
+                    None => {
+                        let cfg = VepoConfig::load(repo_root);
+                        vepo_project::build_macos_seatbelt_profile(
+                            repo_root,
+                            &slot_dir,
+                            &cfg.readonly_paths,
+                            false,
+                        )?
+                    }
+                };
+                let mut c = Command::new("sandbox-exec");
+                c.arg("-p")
+                    .arg(profile)
+                    .arg(&command[0])
+                    .args(&command[1..]);
+                c
+            }
         }
         #[cfg(not(target_os = "macos"))]
         {
+            let _ = disable_sandbox;
             let mut c = Command::new(&command[0]);
             c.args(&command[1..]);
             c
@@ -991,7 +1050,6 @@ pub fn try_run_in_lease(
     };
 
     cmd.current_dir(&slot_dir)
-        .env("VEPO_IN_SANDBOX", "1")
         .env("VEPO_LEASE", "1")
         .env("VEPO_DELTA", target)
         .env("VEPO_DELTA_ID", &delta_id)
@@ -1000,6 +1058,9 @@ pub fn try_run_in_lease(
         .env("VEPO_PORT_OFFSET", port_offset.to_string())
         .env("COMPOSE_PROJECT_NAME", &compose_project)
         .env("pnpm_config_verify_deps_before_run", "false");
+    if !disable_sandbox {
+        cmd.env("VEPO_IN_SANDBOX", "1");
+    }
     for (k, v) in &sync_resp.services {
         cmd.env(k, v);
     }
@@ -1024,63 +1085,6 @@ pub fn try_run_in_lease(
     }
 
     let t_exec = Instant::now();
-    #[cfg(target_os = "macos")]
-    let status = {
-        use std::io::Read;
-        cmd.stdin(Stdio::inherit())
-            .stdout(Stdio::inherit())
-            .stderr(Stdio::piped());
-        let mut child = cmd.spawn()?;
-        let mut stderr_head = Vec::new();
-        if let Some(mut child_err) = child.stderr.take() {
-            let mut buf = [0u8; 8192];
-            let mut stderr = std::io::stderr();
-            while let Ok(n) = child_err.read(&mut buf) {
-                if n == 0 {
-                    break;
-                }
-                let _ = stderr.write_all(&buf[..n]);
-                let _ = stderr.flush();
-                if stderr_head.len() < 4096 {
-                    let take = (4096 - stderr_head.len()).min(n);
-                    stderr_head.extend_from_slice(&buf[..take]);
-                }
-            }
-        }
-        let st = child.wait()?;
-        if st.code() == Some(71)
-            && String::from_utf8_lossy(&stderr_head)
-                .contains("sandbox_apply: Operation not permitted")
-        {
-            eprintln!(
-                "[vepo sandbox] WARNING: outer kernel sandbox blocked nested sandbox-exec in lease; running inside slot without inner Seatbelt"
-            );
-            let mut fb = Command::new(&command[0]);
-            fb.args(&command[1..])
-                .current_dir(&slot_dir)
-                .stdin(Stdio::inherit())
-                .stdout(Stdio::inherit())
-                .stderr(Stdio::inherit())
-                .env("VEPO_LEASE", "1")
-                .env("VEPO_DELTA", target)
-                .env("VEPO_DELTA_ID", &delta_id)
-                .env("VEPO_BASE_OID", &base_oid)
-                .env("VEPO_SLOT", sync_resp.slot_index.to_string())
-                .env("VEPO_PORT_OFFSET", port_offset.to_string())
-                .env("COMPOSE_PROJECT_NAME", &compose_project)
-                .env("pnpm_config_verify_deps_before_run", "false");
-            for (k, v) in &sync_resp.services {
-                fb.env(k, v);
-            }
-            if let Some(mp) = manifest_path {
-                fb.env("VEPO_MANIFEST", mp);
-            }
-            fb.status()?
-        } else {
-            st
-        }
-    };
-    #[cfg(not(target_os = "macos"))]
     let status = cmd
         .stdin(Stdio::inherit())
         .stdout(Stdio::inherit())

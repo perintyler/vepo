@@ -67,7 +67,11 @@ PRIORITY_GROUPS: list[tuple[str, str, list[tuple[str, float]]]] = [
         "Scale, Disk & Memory Hygiene",
         [
             ("rollforward_3k_all_ms", 350.0),
+            ("large_write_10mb_text_ms", 35.0),
+            ("large_write_50mb_bin_ms", 45.0),
             ("disk_100d_500e_mb", 4.0),
+            ("cas_compression_ratio_text", 3.0),
+            ("gc_reclaim_unreferenced_pct", 95.0),
             ("rss_grep_3k_mb", 20.0),
         ],
     ),
@@ -87,6 +91,21 @@ PRIORITY_GROUPS: list[tuple[str, str, list[tuple[str, float]]]] = [
 TARGETS: dict[str, float] = {
     k: target for _, _, items in PRIORITY_GROUPS for k, target in items
 }
+
+HIGHER_IS_BETTER: set[str] = {
+    "cas_compression_ratio_text",
+    "gc_reclaim_unreferenced_pct",
+}
+
+
+def metric_unit(key: str) -> str:
+    if key.endswith("_mb"):
+        return "MB"
+    if key.endswith("_pct"):
+        return "%"
+    if "ratio" in key:
+        return "×"
+    return "ms"
 
 
 def default_vepo_bin() -> str:
@@ -169,15 +188,21 @@ def mcp_call(proc: subprocess.Popen[str], req_id: int, name: str, arguments: dic
     return resp, dt
 
 
-def dir_size_mb(path: Path) -> float:
+def dir_size_bytes(path: Path) -> int:
     total = 0
+    if not path.exists():
+        return 0
     for root, _, files in os.walk(path):
         for f in files:
             try:
                 total += os.path.getsize(os.path.join(root, f))
             except OSError:
                 pass
-    return total / (1024.0 * 1024.0)
+    return total
+
+
+def dir_size_mb(path: Path) -> float:
+    return dir_size_bytes(path) / (1024.0 * 1024.0)
 
 
 def run_benchmarks(vepo: str, scale_files: int) -> dict[str, float]:
@@ -571,6 +596,119 @@ def run_benchmarks(vepo: str, scale_files: int) -> dict[str, float]:
         assert "x + 10" in merged_txt and "y + 20" in merged_txt, f"unexpected merge output:\n{merged_txt}"
         metrics["merge_driver_file_ms"] = statistics.median(md_times)
 
+        # -----------------------------------------------------------------
+        # 8. P2: Large-Artifact Write Latency (10 MB JSON, 50 MB binary)
+        # -----------------------------------------------------------------
+        lrepo = root / "repo-large-writes"
+        lrepo.mkdir()
+        git_init(lrepo, env)
+        (lrepo / "README.md").write_text("# large write bench\n")
+        git_commit(lrepo, "init", env)
+        run([vepo, "init"], lrepo, env)
+        rc, _, err, _ = run([vepo, "new", "lw_txt"], lrepo, env)
+        assert rc == 0, err
+        rc, _, err, _ = run([vepo, "new", "lw_bin"], lrepo, env)
+        assert rc == 0, err
+
+        # Build a ~10 MB compressible JSON payload
+        record = '{"id":123456,"service":"vepo-worker","status":"ok","tags":["alpha","beta","gamma"],"payload":"abcdefghijklmnopqrstuvwxyz0123456789"}\n'
+        repeat_10mb = (10 * 1024 * 1024) // len(record)
+        json_body = record * repeat_10mb
+        tmp_json = root / "payload_10mb.json"
+        txt_times = []
+        for i in range(4):
+            tmp_json.write_text(f'{{"iter":{i}}}\n' + json_body)
+            rc, _, err, ms = run(
+                [vepo, "edit", "lw_txt", "data/payload.json", "--file", str(tmp_json)],
+                lrepo,
+                env,
+            )
+            assert rc == 0, f"10MB JSON edit failed: {err}"
+            if i > 0:  # skip warmup
+                txt_times.append(ms)
+        metrics["large_write_10mb_text_ms"] = statistics.median(txt_times)
+        tmp_json.unlink(missing_ok=True)
+
+        # Build a 50 MB incompressible binary payload
+        bin_buf = bytearray(os.urandom(50 * 1024 * 1024))
+        tmp_bin = root / "payload_50mb.bin"
+        bin_times = []
+        for i in range(4):
+            bin_buf[0:8] = i.to_bytes(8, "little")
+            tmp_bin.write_bytes(bin_buf)
+            rc, _, err, ms = run(
+                [vepo, "edit", "lw_bin", "assets/blob.bin", "--file", str(tmp_bin)],
+                lrepo,
+                env,
+            )
+            assert rc == 0, f"50MB binary edit failed: {err}"
+            if i > 0:  # skip warmup
+                bin_times.append(ms)
+        metrics["large_write_50mb_bin_ms"] = statistics.median(bin_times)
+        tmp_bin.unlink(missing_ok=True)
+        del bin_buf
+
+        # -----------------------------------------------------------------
+        # 9. P2: CAS Compression Ratio on Compressible Text
+        # -----------------------------------------------------------------
+        crepo = root / "repo-cas-ratio"
+        crepo.mkdir()
+        git_init(crepo, env)
+        (crepo / "README.md").write_text("# cas ratio bench\n")
+        git_commit(crepo, "init", env)
+        run([vepo, "init"], crepo, env)
+        rc, _, err, _ = run([vepo, "new", "cas_txt"], crepo, env)
+        assert rc == 0, err
+        repeat_2mb = (2 * 1024 * 1024) // len(record)
+        txt_2mb = (record * repeat_2mb).encode("utf-8")
+        tmp_cas = root / "cas_2mb.json"
+        tmp_cas.write_bytes(txt_2mb)
+        rc, _, err, _ = run(
+            [vepo, "edit", "cas_txt", "data/records.json", "--file", str(tmp_cas)],
+            crepo,
+            env,
+        )
+        assert rc == 0, f"cas ratio edit failed: {err}"
+        tmp_cas.unlink(missing_ok=True)
+        cas_disk_bytes = dir_size_bytes(crepo / ".vepo" / "objects")
+        metrics["cas_compression_ratio_text"] = (
+            len(txt_2mb) / cas_disk_bytes if cas_disk_bytes > 0 else 0.0
+        )
+
+        # -----------------------------------------------------------------
+        # 10. P2: GC Reclamation of 20 MB Unreferenced Blobs
+        # -----------------------------------------------------------------
+        grepo = root / "repo-gc-reclaim"
+        grepo.mkdir()
+        git_init(grepo, env)
+        (grepo / "README.md").write_text("# gc reclaim bench\n")
+        git_commit(grepo, "init", env)
+        run([vepo, "init"], grepo, env)
+        rc, _, err, _ = run([vepo, "new", "gc_ephemeral"], grepo, env)
+        assert rc == 0, err
+        tmp_gc = root / "gc_chunk_5mb.bin"
+        for i in range(4):
+            tmp_gc.write_bytes(os.urandom(5 * 1024 * 1024))
+            rc, _, err, _ = run(
+                [vepo, "edit", "gc_ephemeral", f"blobs/chunk_{i}.bin", "--file", str(tmp_gc)],
+                grepo,
+                env,
+            )
+            assert rc == 0, f"gc setup edit {i} failed: {err}"
+        tmp_gc.unlink(missing_ok=True)
+        objects_dir = grepo / ".vepo" / "objects"
+        before_gc_bytes = dir_size_bytes(objects_dir)
+        rc, _, err, _ = run([vepo, "drop", "gc_ephemeral"], grepo, env)
+        assert rc == 0, f"vepo drop failed: {err}"
+        rc, _, err, _ = run([vepo, "gc"], grepo, env)
+        assert rc == 0, f"vepo gc failed: {err}"
+        after_gc_bytes = dir_size_bytes(objects_dir)
+        if before_gc_bytes > 0:
+            reclaimed = max(0, before_gc_bytes - after_gc_bytes)
+            metrics["gc_reclaim_unreferenced_pct"] = (reclaimed / before_gc_bytes) * 100.0
+        else:
+            metrics["gc_reclaim_unreferenced_pct"] = 0.0
+
     return metrics
 
 
@@ -593,24 +731,27 @@ def main() -> int:
 
     passed = 0
     failed = 0
-    print(f"\n{'Metric':<26} {'Measured':>10} {'Target':>10} {'Status':>8} {'vs Base':>10}")
-    print("=" * 68)
+    print(f"\n{'Metric':<29} {'Measured':>10} {'Target':>12} {'Status':>8} {'vs Base':>10}")
+    print("=" * 73)
     print("\n[P0] Critical UX & Correctness Gates (enforced by cargo test --workspace)")
-    print("-" * 68)
+    print("-" * 73)
     for gate_key, desc in P0_CORRECTNESS_GATES:
-        print(f"{gate_key:<26} {'(test)':>10} {'GATE':>10} {'CHECK':>8}   {desc}")
+        print(f"{gate_key:<29} {'(test)':>10} {'GATE':>12} {'CHECK':>8}   {desc}")
 
     for prio, title, items in PRIORITY_GROUPS:
         print(f"\n[{prio}] {title}")
-        print("-" * 68)
+        print("-" * 73)
         for k, target in items:
-            unit = "MB" if k.endswith("_mb") else "ms"
+            unit = metric_unit(k)
+            higher = k in HIGHER_IS_BETTER
+            cmp_sym = ">=" if higher else "<="
+            tgt_str = f"{cmp_sym}{target:>6.2f} {unit:<2}"
             if k not in metrics:
                 failed += 1
-                print(f"{k:<26} {'MISSING':>10} {target:>7.2f} {unit:<2} {'FAIL':>8} {'–':>10}")
+                print(f"{k:<29} {'MISSING':>10} {tgt_str:>12} {'FAIL':>8} {'–':>10}")
                 continue
             val = metrics[k]
-            ok = val <= target
+            ok = (val >= target) if higher else (val <= target)
             if ok:
                 passed += 1
             else:
@@ -620,7 +761,7 @@ def main() -> int:
                 pct = ((val - base_metrics[k]) / base_metrics[k]) * 100.0
                 b_str = f"{pct:+.1f}%"
             st = "PASS" if ok else "FAIL"
-            print(f"{k:<26} {val:>7.2f} {unit:<2} {target:>7.2f} {unit:<2} {st:>8} {b_str:>10}")
+            print(f"{k:<29} {val:>7.2f} {unit:<2} {tgt_str:>12} {st:>8} {b_str:>10}")
 
     report = {
         "timestamp": datetime.now(timezone.utc).isoformat(),

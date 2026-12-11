@@ -14,6 +14,7 @@ enum CleanupAction {
     RemoveFile(PathBuf),
     KillChildAndDir(Child, PathBuf),
     DropPostgresDb { admin_url: String, db_name: String },
+    DropClickHouseDb { url: String, db_name: String },
 }
 
 /// RAII lease for declarative per-slot ephemeral services (`[services.*]` in `vepo.toml`).
@@ -193,9 +194,30 @@ impl ServiceLease {
                     };
                     lease.env.insert(svc.env_var.clone(), val);
                 }
+                "redis-db" => {
+                    let env_map = redis_env_for_slot(svc, slot_index);
+                    lease.env.extend(env_map);
+                }
+                "clickhouse-db" => {
+                    let db_name = clickhouse_db_name(slot_index);
+                    validate_pg_ident(&db_name)?;
+                    let ch_url = resolve_clickhouse_url(svc);
+                    let create_sql = format!("CREATE DATABASE IF NOT EXISTS {db_name}");
+                    exec_clickhouse_query(&ch_url, &create_sql).map_err(|e| {
+                        ProjectError::Backend(format!(
+                            "failed to create ClickHouse database `{db_name}` for service `{name}`: {e}"
+                        ))
+                    })?;
+                    lease.cleanups.push(CleanupAction::DropClickHouseDb {
+                        url: ch_url,
+                        db_name: db_name.clone(),
+                    });
+                    let env_map = clickhouse_env_for_slot(svc, slot_index, &db_name);
+                    lease.env.extend(env_map);
+                }
                 other => {
                     return Err(ProjectError::Backend(format!(
-                        "unsupported service mode `{other}` for service `{name}` (expected `cow-file`, `ephemeral-cmd`, or `template-db`)"
+                        "unsupported service mode `{other}` for service `{name}` (expected `cow-file`, `ephemeral-cmd`, `template-db`, `redis-db`, or `clickhouse-db`)"
                     )));
                 }
             }
@@ -229,6 +251,10 @@ impl Drop for ServiceLease {
                             &format!("DROP DATABASE IF EXISTS \"{db_name}\" WITH (FORCE);"),
                         ])
                         .output();
+                }
+                CleanupAction::DropClickHouseDb { url, db_name } => {
+                    let _ =
+                        exec_clickhouse_query(&url, &format!("DROP DATABASE IF EXISTS {db_name}"));
                 }
             }
         }
@@ -288,4 +314,260 @@ fn validate_pg_ident(ident: &str) -> Result<(), ProjectError> {
         )));
     }
     Ok(())
+}
+
+/// Format a Redis connection URL with `/<db_idx>`, replacing any existing database path segment
+/// while preserving authentication credentials and query parameters.
+pub fn format_redis_url(base_url: &str, db_idx: usize) -> String {
+    let (without_query, query) = match base_url.split_once('?') {
+        Some((l, r)) => (l, Some(r)),
+        None => (base_url, None),
+    };
+    let base_trimmed = without_query.trim_end_matches('/');
+    let host_part = if let Some(scheme_pos) = base_trimmed.find("://") {
+        let after_scheme = scheme_pos + 3;
+        if let Some(slash_rel) = base_trimmed[after_scheme..].find('/') {
+            &base_trimmed[..after_scheme + slash_rel]
+        } else {
+            base_trimmed
+        }
+    } else {
+        base_trimmed
+    };
+    match query {
+        Some(q) => format!("{host_part}/{db_idx}?{q}"),
+        None => format!("{host_part}/{db_idx}"),
+    }
+}
+
+/// Compute the isolated Redis environment variables (`REDIS_DB`, `REDIS_URL`, and optional custom `env_var`)
+/// for a given slot index (`db = slot_index % 16`).
+pub fn redis_env_for_slot(svc: &ServiceConfig, slot_index: usize) -> BTreeMap<String, String> {
+    let db_idx = slot_index % 16;
+    let db_str = db_idx.to_string();
+    let base_url = svc
+        .url
+        .clone()
+        .or_else(|| svc.admin_url.clone())
+        .or_else(|| std::env::var("REDIS_URL").ok())
+        .unwrap_or_else(|| "redis://127.0.0.1:6379".to_string());
+
+    let redis_url = match &svc.env_template {
+        Some(tpl) => tpl
+            .replace("{db}", &db_str)
+            .replace("{slot}", &slot_index.to_string()),
+        None => format_redis_url(&base_url, db_idx),
+    };
+
+    let mut env = BTreeMap::new();
+    env.insert("REDIS_DB".to_string(), db_str);
+    env.insert("REDIS_URL".to_string(), redis_url.clone());
+    if !svc.env_var.is_empty() && svc.env_var != "REDIS_URL" && svc.env_var != "REDIS_DB" {
+        env.insert(svc.env_var.clone(), redis_url);
+    }
+    env
+}
+
+/// Deterministic isolated ClickHouse database name for `slot_index` (`vepo_<slot>`).
+pub fn clickhouse_db_name(slot_index: usize) -> String {
+    format!("vepo_{slot_index}")
+}
+
+fn resolve_clickhouse_url(svc: &ServiceConfig) -> String {
+    svc.url
+        .clone()
+        .or_else(|| svc.admin_url.clone())
+        .or_else(|| std::env::var("CLICKHOUSE_URL").ok())
+        .unwrap_or_else(|| "http://127.0.0.1:8123".to_string())
+}
+
+/// Compute the isolated ClickHouse environment variables (`CLICKHOUSE_DATABASE` and optional custom `env_var`).
+pub fn clickhouse_env_for_slot(
+    svc: &ServiceConfig,
+    slot_index: usize,
+    db_name: &str,
+) -> BTreeMap<String, String> {
+    let val = match &svc.env_template {
+        Some(tpl) => tpl
+            .replace("{db}", db_name)
+            .replace("{slot}", &slot_index.to_string()),
+        None => db_name.to_string(),
+    };
+    let mut env = BTreeMap::new();
+    env.insert("CLICKHOUSE_DATABASE".to_string(), db_name.to_string());
+    if !svc.env_var.is_empty() && svc.env_var != "CLICKHOUSE_DATABASE" {
+        env.insert(svc.env_var.clone(), val);
+    } else if svc.env_template.is_some() {
+        env.insert("CLICKHOUSE_DATABASE".to_string(), val);
+    }
+    env
+}
+
+fn exec_clickhouse_query(url: &str, query: &str) -> Result<(), String> {
+    let is_http = url.starts_with("http://") || url.starts_with("https://");
+    let run_curl = || -> Result<(), String> {
+        let out = Command::new("curl")
+            .args(["-sfS", "--max-time", "5", "--data-binary", query, url])
+            .output()
+            .map_err(|e| format!("failed to invoke `curl`: {e}"))?;
+        if out.status.success() {
+            Ok(())
+        } else {
+            Err(format!(
+                "curl HTTP error: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            ))
+        }
+    };
+    let run_client = || -> Result<(), String> {
+        let out = Command::new("clickhouse-client")
+            .args(["--query", query])
+            .output()
+            .map_err(|e| format!("failed to invoke `clickhouse-client`: {e}"))?;
+        if out.status.success() {
+            Ok(())
+        } else {
+            Err(format!(
+                "clickhouse-client error: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            ))
+        }
+    };
+
+    if is_http {
+        run_curl().or_else(|curl_err| {
+            run_client().map_err(|cli_err| format!("{curl_err}; fallback: {cli_err}"))
+        })
+    } else {
+        run_client().or_else(|cli_err| {
+            run_curl().map_err(|curl_err| format!("{cli_err}; fallback: {curl_err}"))
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use tempfile::TempDir;
+    use vepo_core::VepoConfig;
+
+    fn load_cfg_from_toml(raw: &str) -> (TempDir, VepoConfig) {
+        let dir = TempDir::new().unwrap();
+        fs::write(dir.path().join("vepo.toml"), raw).unwrap();
+        let cfg = VepoConfig::load(dir.path());
+        (dir, cfg)
+    }
+
+    #[test]
+    fn redis_db_parses_config_and_assigns_slot_modulo_16() {
+        let raw = r#"
+[services.redis]
+mode = "redis-db"
+url = "redis://127.0.0.1:6379/0?timeout=5"
+"#;
+        let (dir, cfg) = load_cfg_from_toml(raw);
+
+        let lease0 = ServiceLease::start(dir.path(), 0, &cfg.services).unwrap();
+        assert_eq!(lease0.env().get("REDIS_DB").map(String::as_str), Some("0"));
+        assert_eq!(
+            lease0.env().get("REDIS_URL").map(String::as_str),
+            Some("redis://127.0.0.1:6379/0?timeout=5")
+        );
+
+        let lease3 = ServiceLease::start(dir.path(), 3, &cfg.services).unwrap();
+        assert_eq!(lease3.env().get("REDIS_DB").map(String::as_str), Some("3"));
+        assert_eq!(
+            lease3.env().get("REDIS_URL").map(String::as_str),
+            Some("redis://127.0.0.1:6379/3?timeout=5")
+        );
+
+        // Slot 17 wraps modulo 16 -> DB 1
+        let lease17 = ServiceLease::start(dir.path(), 17, &cfg.services).unwrap();
+        assert_eq!(lease17.env().get("REDIS_DB").map(String::as_str), Some("1"));
+        assert_eq!(
+            lease17.env().get("REDIS_URL").map(String::as_str),
+            Some("redis://127.0.0.1:6379/1?timeout=5")
+        );
+    }
+
+    #[test]
+    fn redis_db_supports_custom_env_var_and_template() {
+        let raw = r#"
+[services.cache]
+mode = "redis-db"
+env_var = "SIDEKIQ_REDIS_URL"
+env_template = "redis://cache.internal:6379/{db}"
+"#;
+        let (_dir, cfg) = load_cfg_from_toml(raw);
+        let env = redis_env_for_slot(&cfg.services["cache"], 5);
+        assert_eq!(env.get("REDIS_DB").map(String::as_str), Some("5"));
+        assert_eq!(
+            env.get("REDIS_URL").map(String::as_str),
+            Some("redis://cache.internal:6379/5")
+        );
+        assert_eq!(
+            env.get("SIDEKIQ_REDIS_URL").map(String::as_str),
+            Some("redis://cache.internal:6379/5")
+        );
+    }
+
+    #[test]
+    fn clickhouse_db_parses_config_and_generates_env() {
+        let raw = r#"
+[services.analytics]
+mode = "clickhouse-db"
+url = "http://127.0.0.1:8123"
+env_var = "CH_DB_NAME"
+"#;
+        let (_dir, cfg) = load_cfg_from_toml(raw);
+        let db = clickhouse_db_name(4);
+        assert_eq!(db, "vepo_4");
+        let env = clickhouse_env_for_slot(&cfg.services["analytics"], 4, &db);
+        assert_eq!(
+            env.get("CLICKHOUSE_DATABASE").map(String::as_str),
+            Some("vepo_4")
+        );
+        assert_eq!(env.get("CH_DB_NAME").map(String::as_str), Some("vepo_4"));
+    }
+
+    #[test]
+    fn clickhouse_db_creates_and_drops_database_via_http() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let mut queries = Vec::new();
+            for _ in 0..2 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut buf = [0u8; 4096];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let body = req
+                    .split_once("\r\n\r\n")
+                    .map(|(_, b)| b.trim().to_string())
+                    .unwrap_or_default();
+                queries.push(body);
+                let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+            }
+            queries
+        });
+
+        let raw =
+            format!("[services.ch]\nmode = \"clickhouse-db\"\nurl = \"http://127.0.0.1:{port}\"\n");
+        let (dir, cfg) = load_cfg_from_toml(&raw);
+
+        {
+            let lease = ServiceLease::start(dir.path(), 2, &cfg.services).unwrap();
+            assert_eq!(
+                lease.env().get("CLICKHOUSE_DATABASE").map(String::as_str),
+                Some("vepo_2")
+            );
+        }
+
+        let queries = server.join().unwrap();
+        assert_eq!(queries.len(), 2);
+        assert_eq!(queries[0], "CREATE DATABASE IF NOT EXISTS vepo_2");
+        assert_eq!(queries[1], "DROP DATABASE IF EXISTS vepo_2");
+    }
 }

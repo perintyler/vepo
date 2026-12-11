@@ -30,8 +30,96 @@ fn run_git(repo_root: &Path, args: &[&str], env: &[(&str, &str)]) -> Result<Stri
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
+fn is_hex_oid(s: &str) -> bool {
+    (s.len() == 40 || s.len() == 64) && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn resolve_git_dirs(repo_root: &Path) -> Option<(std::path::PathBuf, std::path::PathBuf)> {
+    let dot_git = repo_root.join(".git");
+    if dot_git.is_dir() {
+        return Some((dot_git.clone(), dot_git));
+    }
+    if dot_git.is_file() {
+        let raw = std::fs::read_to_string(&dot_git).ok()?;
+        let line = raw.lines().next()?.trim();
+        let rest = line.strip_prefix("gitdir:")?.trim();
+        if rest.is_empty() {
+            return None;
+        }
+        let gd = Path::new(rest);
+        let git_dir = if gd.is_absolute() {
+            gd.to_path_buf()
+        } else {
+            repo_root.join(gd)
+        };
+        let common_dir = std::fs::read_to_string(git_dir.join("commondir"))
+            .ok()
+            .and_then(|s| {
+                let c = s.trim();
+                if c.is_empty() {
+                    return None;
+                }
+                let cp = Path::new(c);
+                Some(if cp.is_absolute() {
+                    cp.to_path_buf()
+                } else {
+                    git_dir.join(cp)
+                })
+            })
+            .unwrap_or_else(|| git_dir.clone());
+        return Some((git_dir, common_dir));
+    }
+    None
+}
+
+fn lookup_packed_ref(common_dir: &Path, ref_name: &str) -> Option<String> {
+    let raw = std::fs::read_to_string(common_dir.join("packed-refs")).ok()?;
+    for line in raw.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') || line.starts_with('^') {
+            continue;
+        }
+        if let Some((oid, name)) = line.split_once(' ') {
+            if name.trim() == ref_name && is_hex_oid(oid) {
+                return Some(oid.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn current_head_pure_rust(repo_root: &Path) -> Option<String> {
+    let (git_dir, common_dir) = resolve_git_dirs(repo_root)?;
+    let mut cur = std::fs::read_to_string(git_dir.join("HEAD")).ok()?;
+    for _ in 0..8 {
+        let trimmed = cur.trim();
+        if is_hex_oid(trimmed) {
+            return Some(trimmed.to_string());
+        }
+        let ref_name = trimmed.strip_prefix("ref:")?.trim();
+        if ref_name.is_empty() {
+            return None;
+        }
+        // Check loose ref in git_dir first (worktree-local refs), then common_dir
+        let loose = std::fs::read_to_string(git_dir.join(ref_name))
+            .or_else(|_| std::fs::read_to_string(common_dir.join(ref_name)));
+        if let Ok(next) = loose {
+            cur = next;
+            continue;
+        }
+        if let Some(oid) = lookup_packed_ref(&common_dir, ref_name) {
+            return Some(oid);
+        }
+        return None;
+    }
+    None
+}
+
 /// Return current HEAD commit OID (or "UNBORN" only if the repo genuinely has no commits yet).
 pub fn current_head(repo_root: &Path) -> Result<String, GitError> {
+    if let Some(oid) = current_head_pure_rust(repo_root) {
+        return Ok(oid);
+    }
     let out = Command::new("git")
         .arg("-C")
         .arg(repo_root)

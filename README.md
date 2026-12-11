@@ -3,22 +3,22 @@
 [![CI](https://github.com/perintyler/vepo/actions/workflows/ci.yml/badge.svg)](https://github.com/perintyler/vepo/actions/workflows/ci.yml)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 
-**Instant, dependency-warm workspaces and AST-level merging for parallel coding agents.**
+**A faster, cleaner way to work with Git repositories — without cloning directories, juggling worktrees, or duplicating gigabytes of `node_modules`.**
 
-Run multiple agents on the same Git repo without slow worktrees, cold `node_modules` installs, or false line-based merge conflicts.
+Let a coding agent (or yourself) edit code, build, and run tests inside an instant, dependency-warm virtual view while your working tree stays untouched. Review the diff after the fact and land it when ready. Because changes live as kilobyte-sized semantic Deltas instead of copied folders, scaling from everyday single-agent work to parallel multi-agent swarms with AST-level merging comes for free.
 
 ## How it works
 
 vepo separates **change representation** from **execution**:
 
 - **Change representation** is a content-addressed DAG of semantic **Deltas** (Tree-sitter CST ops with anchored text/blob fallback). Deltas are kilobytes, compose algebraically across declarations/imports/JSON/TOML keys, and need no directory on disk.
-- **Execution** is an on-demand **virtual checkout** (`project(base, Δ…)` via APFS `clonefile(2)` warm slots on macOS or `overlayfs` on Linux) that splits source writes back into the delta and keeps build artifacts cached per delta.
+- **Execution** is an on-demand **virtual checkout** (`project(base, Δ…)` via APFS `clonefile(2)` warm slots on macOS or `overlayfs` on Linux) that keeps dependencies warm, splits source writes back into the delta, and caches build artifacts per delta.
 
 ## How it compares
 
 | | **vepo** | `git worktree` | Worktrunk | jj | Mergiraf |
 |---|:-:|:-:|:-:|:-:|:-:|
-| Isolated workspace per agent | ✅ | ✅ | ✅ | ✅ | — |
+| Isolated view without cloning | ✅ | ✅ | ✅ | ✅ | — |
 | Dependencies already warm | ✅ | — | ✅ | — | — |
 | Edit without a checkout | ✅ | — | — | — | — |
 | Code-aware merging | ✅ | — | — | ✅¹ | ✅ |
@@ -39,7 +39,17 @@ vepo separates **change representation** from **execution**:
 
 ## Example
 
-Two agents edit the same file (`math.py`). Plain `git merge` conflicts; `vepo` composes per declaration, verifies the combined tree, and lands it:
+**Everyday isolated loop** — run an agent or test suite against a virtual view without touching your working tree, then inspect the semantic diff and land it:
+
+```console
+$ vepo new fix-auth
+$ vepo run fix-auth --readonly tests/ -- pnpm test   # kernel-enforced read-only tests/
+$ vepo diff fix-auth --ops-only
+  [T1] src/auth.ts :: decl:verifyToken#body
+$ vepo land fix-auth                                  # apply cleanly to HEAD
+```
+
+**When multiple deltas touch the same file** (`math.py`), plain `git merge` conflicts; `vepo` composes per declaration, verifies the combined tree, and lands it:
 
 ```console
 $ vepo compose agent-a agent-b --as both
@@ -81,22 +91,23 @@ vepo setup all                                        # Codex CLI shim + hooks, 
 vepo setup cursor                                     # Also supports: codex-app, t3code, windsurf, zed, vscode, opencode, gemini
 ```
 
-**Or create an isolated, warm workspace for any agent (`vepo slot`):**
+**Give any agent an instant, dependency-warm workspace without touching your checkout (`vepo slot`):**
 
 ```bash
-SLOT=$(vepo slot create agent-a)
+SLOT=$(vepo slot create feat-a)
 codex -C "$SLOT" "Implement feature A"
-vepo slot remove agent-a
+vepo diff feat-a                                      # review changes before landing
+vepo slot remove feat-a
 ```
 
 **Or drive deltas directly:**
 
 ```bash
 vepo init
-vepo new agent-a && vepo new agent-b
-vepo run agent-a --readonly tests/ -- pnpm test       # kernel-enforced read-only tests/
-vepo try agent-a -- pnpm dev                          # live-synced local preview
-vepo queue --land --delete agent-a agent-b -- pnpm test
+vepo new feat-a
+vepo run feat-a --readonly tests/ -- pnpm test        # kernel-enforced read-only tests/
+vepo try feat-a -- pnpm dev                           # live-synced local preview
+vepo queue --land --delete feat-a feat-b -- pnpm test # verify & land one or many deltas
 vepo mcp                                              # expose all tools over MCP (stdio)
 ```
 

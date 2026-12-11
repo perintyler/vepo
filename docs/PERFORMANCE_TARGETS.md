@@ -43,7 +43,11 @@ Every target is verified automatically by [`scripts/perf_gate.py`](../scripts/pe
 | Metric / Gate Key | Workload / Scale | Current (`dbedef2`, M4) | Best-in-Class Anchor | Target (Gate Pass) | Stretch |
 |---|---|---:|---|---:|---:|
 | `rollforward_3k_all_ms` | Incremental roll-forward (all 3k files changed) | **989.8 ms** | `git reset --hard` (3k): ~2,300 ms | **≤ 350 ms** | ≤ 200 ms |
+| `large_write_10mb_text_ms` | Large-artifact write latency: `vepo edit` / capture of 10 MB JSON file (median) | *(measure)* | Fast-path Tier-3 CAS + zstd level 1 | **≤ 35 ms** | ≤ 20 ms |
+| `large_write_50mb_bin_ms` | Large-artifact write latency: `vepo edit` / capture of 50 MB incompressible binary (median) | *(measure)* | Entropy-gated uncompressed CAS write | **≤ 45 ms** | ≤ 25 ms |
 | `disk_100d_500e_mb` | `.vepo/` disk after 100 deltas / 500 edits | **1.07 MB** | Git packed objects (~0.5–1.5 MB) | **≤ 4.0 MB** | ≤ 1.5 MB |
+| `cas_compression_ratio_text` | Raw text bytes / on-disk `.vepo/objects/` bytes for compressible JSON/source blobs | *(measure)* | Git loose zlib (~3–4×) / zstd | **≥ 3.0×** | ≥ 4.5× |
+| `gc_reclaim_unreferenced_pct` | Create 20 MB of blobs in a delta, drop delta ref, run `vepo gc`, % unreferenced bytes reclaimed | *(measure)* | `git gc --prune=now`: 100% | **≥ 95%** | 100% |
 | `index_size_barry_mb` | `.tri` index size on 4.1k files | **25.4 MB** | `Zoekt` compressed shards | **≤ 10.0 MB** | ≤ 5.0 MB |
 | `rss_grep_3k_mb` | Peak RSS on warm `vepo grep` (3k files) | **8.25 MB** | `ripgrep`: 10–50 MB RSS | **≤ 20.0 MB** | ≤ 12.0 MB |
 

@@ -110,6 +110,7 @@ impl Projector for MacMicroVMProjector {
             stream_output: opts.stream_output,
             pty: opts.pty,
             net_isolate: opts.net_isolate,
+            no_sandbox: opts.no_sandbox,
         })
     }
 

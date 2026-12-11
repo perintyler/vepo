@@ -65,7 +65,9 @@ fn open_cached_gix_repo(repo_root: &Path) -> Option<gix::Repository> {
             }
         }
     }
-    let repo = gix::open(repo_root).ok()?;
+    let repo = gix::open_opts(repo_root, gix::open::Options::isolated())
+        .or_else(|_| gix::open(repo_root))
+        .ok()?;
     let sync = repo.clone().into_sync();
     if let Ok(mut guard) = cache.lock() {
         *guard = Some((repo_root.to_path_buf(), sync));
@@ -73,25 +75,231 @@ fn open_cached_gix_repo(repo_root: &Path) -> Option<gix::Repository> {
     Some(repo)
 }
 
-fn read_cached_trigram_bytes(idx_path: &Path) -> Option<std::sync::Arc<Vec<u8>>> {
+#[derive(Clone)]
+enum MappedTrigram {
+    Mmap(std::sync::Arc<memmap2::Mmap>),
+    Heap(std::sync::Arc<Vec<u8>>),
+}
+
+impl std::ops::Deref for MappedTrigram {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        match self {
+            Self::Mmap(m) => m,
+            Self::Heap(v) => v,
+        }
+    }
+}
+
+fn read_cached_trigram_bytes(idx_path: &Path) -> Option<MappedTrigram> {
     use std::sync::{Arc, Mutex, OnceLock};
-    type TriEntry = (PathBuf, Arc<Vec<u8>>);
+    type TriEntry = (PathBuf, MappedTrigram);
     static TRI_CACHE: OnceLock<Mutex<Option<TriEntry>>> = OnceLock::new();
     let cache = TRI_CACHE.get_or_init(|| Mutex::new(None));
     if let Ok(guard) = cache.lock() {
         if let Some((ref p, ref bytes)) = *guard {
             if p == idx_path && bytes.len() >= 4 && &bytes[0..4] == b"VTR4" {
-                return Some(Arc::clone(bytes));
+                return Some(bytes.clone());
             }
         }
     }
-    let raw = Arc::new(fs::read(idx_path).ok()?);
+    let mut file = fs::File::open(idx_path).ok()?;
+    let len = file.metadata().ok()?.len();
+    let raw = if len < 4 * 1024 * 1024 {
+        use std::io::Read;
+        let mut buf = Vec::with_capacity(len as usize);
+        file.read_to_end(&mut buf).ok()?;
+        MappedTrigram::Heap(Arc::new(buf))
+    } else {
+        // Safety: `.tri` files are written atomically via temp file + rename and never mutated in place.
+        match unsafe { memmap2::Mmap::map(&file) } {
+            Ok(m) => MappedTrigram::Mmap(Arc::new(m)),
+            Err(_) => {
+                use std::io::Read;
+                let mut buf = Vec::with_capacity(len as usize);
+                file.read_to_end(&mut buf).ok()?;
+                MappedTrigram::Heap(Arc::new(buf))
+            }
+        }
+    };
     if raw.len() >= 4 && &raw[0..4] == b"VTR4" {
         if let Ok(mut guard) = cache.lock() {
-            *guard = Some((idx_path.to_path_buf(), Arc::clone(&raw)));
+            *guard = Some((idx_path.to_path_buf(), raw.clone()));
         }
     }
     Some(raw)
+}
+
+fn walk_diff_trees(
+    repo: &gix::Repository,
+    prev_tree_id: Option<gix::ObjectId>,
+    next_tree_id: Option<gix::ObjectId>,
+    prefix: &str,
+    out: &mut Vec<(String, Option<(gix::ObjectId, gix::objs::tree::EntryMode)>)>,
+) -> Option<()> {
+    if prev_tree_id == next_tree_id {
+        return Some(());
+    }
+    let mut prev_map: BTreeMap<String, (gix::ObjectId, gix::objs::tree::EntryMode)> =
+        BTreeMap::new();
+    if let Some(pid) = prev_tree_id {
+        let tree = repo.find_object(pid).ok()?.try_into_tree().ok()?;
+        for entry_res in tree.iter() {
+            let entry = entry_res.ok()?;
+            let name = std::str::from_utf8(entry.filename()).ok()?.to_string();
+            prev_map.insert(name, (entry.oid().to_owned(), entry.mode()));
+        }
+    }
+    let mut next_map: BTreeMap<String, (gix::ObjectId, gix::objs::tree::EntryMode)> =
+        BTreeMap::new();
+    if let Some(nid) = next_tree_id {
+        let tree = repo.find_object(nid).ok()?.try_into_tree().ok()?;
+        for entry_res in tree.iter() {
+            let entry = entry_res.ok()?;
+            let name = std::str::from_utf8(entry.filename()).ok()?.to_string();
+            next_map.insert(name, (entry.oid().to_owned(), entry.mode()));
+        }
+    }
+
+    let mut all_names: BTreeSet<String> = BTreeSet::new();
+    all_names.extend(prev_map.keys().cloned());
+    all_names.extend(next_map.keys().cloned());
+
+    for name in all_names {
+        let path = if prefix.is_empty() {
+            name.clone()
+        } else {
+            format!("{prefix}/{name}")
+        };
+        match (prev_map.get(&name).copied(), next_map.get(&name).copied()) {
+            (Some((p_oid, p_mode)), None) => {
+                if p_mode.is_tree() {
+                    walk_diff_trees(repo, Some(p_oid), None, &path, out)?;
+                } else {
+                    out.push((path, None));
+                }
+            }
+            (None, Some((n_oid, n_mode))) => {
+                if n_mode.is_tree() {
+                    walk_diff_trees(repo, None, Some(n_oid), &path, out)?;
+                } else {
+                    out.push((path, Some((n_oid, n_mode))));
+                }
+            }
+            (Some((p_oid, p_mode)), Some((n_oid, n_mode))) => {
+                if p_oid == n_oid && p_mode == n_mode {
+                    continue;
+                }
+                match (p_mode.is_tree(), n_mode.is_tree()) {
+                    (true, true) => {
+                        walk_diff_trees(repo, Some(p_oid), Some(n_oid), &path, out)?;
+                    }
+                    (true, false) => {
+                        walk_diff_trees(repo, Some(p_oid), None, &path, out)?;
+                        out.push((path, Some((n_oid, n_mode))));
+                    }
+                    (false, true) => {
+                        out.push((path.clone(), None));
+                        walk_diff_trees(repo, None, Some(n_oid), &path, out)?;
+                    }
+                    (false, false) => {
+                        out.push((path, Some((n_oid, n_mode))));
+                    }
+                }
+            }
+            (None, None) => {}
+        }
+    }
+    Some(())
+}
+
+/// Diff two commit trees completely in-process via `gix`, skipping identical subtree OIDs in
+/// O(changed paths) and reading changed blob objects directly by OID (parallelized on large diffs).
+/// Returns `None` if either commit cannot be resolved via `gix`.
+pub fn diff_git_trees(
+    repo_root: &Path,
+    prev_oid: &str,
+    next_oid: &str,
+) -> Option<Vec<(String, Option<GitTreeEntry>)>> {
+    if prev_oid == next_oid {
+        return Some(Vec::new());
+    }
+    let repo = open_cached_gix_repo(repo_root)?;
+    let prev_id = gix::ObjectId::from_hex(prev_oid.as_bytes()).ok()?;
+    let next_id = gix::ObjectId::from_hex(next_oid.as_bytes()).ok()?;
+    let prev_tree = repo
+        .find_object(prev_id)
+        .ok()?
+        .try_into_commit()
+        .ok()?
+        .tree_id()
+        .ok()?
+        .detach();
+    let next_tree = repo
+        .find_object(next_id)
+        .ok()?
+        .try_into_commit()
+        .ok()?
+        .tree_id()
+        .ok()?
+        .detach();
+
+    let mut raw_diffs = Vec::new();
+    walk_diff_trees(&repo, Some(prev_tree), Some(next_tree), "", &mut raw_diffs)?;
+
+    let decode_entry = |local_repo: &gix::Repository,
+                        item: &(String, Option<(gix::ObjectId, gix::objs::tree::EntryMode)>)|
+     -> Option<(String, Option<GitTreeEntry>)> {
+        let (path, opt) = item;
+        let Some((oid, mode)) = *opt else {
+            return Some((path.clone(), None));
+        };
+        if mode.is_link() {
+            let blob = local_repo.find_object(oid).ok()?;
+            Some((
+                path.clone(),
+                Some(GitTreeEntry::Symlink {
+                    target: String::from_utf8_lossy(&blob.data).to_string(),
+                }),
+            ))
+        } else if mode.is_blob() {
+            let blob = local_repo.find_object(oid).ok()?;
+            Some((
+                path.clone(),
+                Some(GitTreeEntry::File {
+                    bytes: blob.data.to_vec(),
+                    executable: mode.is_executable(),
+                }),
+            ))
+        } else if mode.is_commit() {
+            Some((path.clone(), Some(GitTreeEntry::Submodule)))
+        } else {
+            Some((path.clone(), None))
+        }
+    };
+
+    if raw_diffs.len() < 64 {
+        let mut out = Vec::with_capacity(raw_diffs.len());
+        for item in &raw_diffs {
+            out.push(decode_entry(&repo, item)?);
+        }
+        return Some(out);
+    }
+
+    let sync_repo = repo.into_sync();
+    type DiffEntry = (String, Option<GitTreeEntry>);
+    let chunks: Option<Vec<Vec<DiffEntry>>> = raw_diffs
+        .par_chunks(64)
+        .map(|chunk| {
+            let local_repo = sync_repo.to_thread_local();
+            let mut part = Vec::with_capacity(chunk.len());
+            for item in chunk {
+                part.push(decode_entry(&local_repo, item)?);
+            }
+            Some(part)
+        })
+        .collect();
+    Some(chunks?.into_iter().flatten().collect())
 }
 
 pub fn read_entries_from_git_oid(
@@ -214,7 +422,9 @@ fn read_file_from_gix_repo(
                         Some(git_dir.join("modules").join(&sub_prefix)),
                     ];
                     for cand in candidates.into_iter().flatten() {
-                        if let Ok(sub_repo) = gix::open(&cand) {
+                        if let Ok(sub_repo) = gix::open_opts(&cand, gix::open::Options::isolated())
+                            .or_else(|_| gix::open(&cand))
+                        {
                             if let Some(res) =
                                 read_file_from_gix_repo(&sub_repo, &sub_oid, &sub_rest)
                             {
@@ -1363,6 +1573,82 @@ impl<'a> VirtualView<'a> {
         );
         if let Some(r) = ref_to_update {
             // Single-transaction atomic persist + compare-and-swap!
+            store.put_delta_and_cas_ref(&delta, r, &parent.id)?;
+        } else {
+            store.put_delta(&delta)?;
+        }
+        Ok(delta)
+    }
+
+    /// Zero-copy large-file edit path: for source files `> 1 MiB`, ingests directly via
+    /// `CasStore::put_file` (mmap + APFS `clonefile` or multi-threaded zstd) without reading
+    /// `base_bytes` into RAM, recording a single Tier-3 `OpKind::PutBlob` op.
+    /// For files `<= 1 MiB`, delegates to `VirtualView::edit_file` for full semantic lifting.
+    #[allow(clippy::too_many_arguments)]
+    pub fn edit_file_from_path(
+        store: &VepoStore,
+        repo_root: &Path,
+        parent: &Delta,
+        ref_to_update: Option<&str>,
+        rel_path: &str,
+        src_path: &Path,
+        executable: Option<bool>,
+        author: &str,
+        message: &str,
+    ) -> Result<Delta, DirectError> {
+        let meta = fs::metadata(src_path)?;
+        if meta.len() <= 1_048_576 {
+            let bytes = fs::read(src_path)?;
+            return Self::edit_file(
+                store,
+                repo_root,
+                parent,
+                ref_to_update,
+                rel_path,
+                Some(&bytes),
+                executable,
+                author,
+                message,
+            );
+        }
+
+        let rel_path = validate_rel_path(rel_path)?;
+        let existing_rename: Option<DeltaOp> = parent
+            .ops
+            .iter()
+            .find(|op| op.path == rel_path && matches!(op.op, OpKind::RenameFile { .. }))
+            .cloned();
+        let eff_exec = executable.unwrap_or_else(|| is_executable(src_path));
+        let blob = store.cas().put_file(src_path).map_err(StoreError::from)?;
+
+        let mut next_ops: Vec<DeltaOp> = parent
+            .ops
+            .iter()
+            .filter(|op| op.path != rel_path)
+            .cloned()
+            .collect();
+        if let Some(ren) = existing_rename {
+            next_ops.push(ren);
+        }
+        next_ops.push(DeltaOp {
+            path: rel_path,
+            tier: vepo_core::OpTier::Blob,
+            key: "file:*".to_string(),
+            op: OpKind::PutBlob {
+                blob,
+                executable: eff_exec,
+                base_hash: None,
+            },
+        });
+
+        let delta = Delta::new(
+            vec![parent.id.clone()],
+            parent.base.clone(),
+            next_ops,
+            parent.conflicts.clone(),
+            Provenance::new(author, message),
+        );
+        if let Some(r) = ref_to_update {
             store.put_delta_and_cas_ref(&delta, r, &parent.id)?;
         } else {
             store.put_delta(&delta)?;

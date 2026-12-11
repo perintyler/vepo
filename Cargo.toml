@@ -12,9 +12,10 @@ resolver = "2"
 
 [workspace.dependencies]
 anyhow = "1"
-blake3 = "1"
+blake3 = { version = "1", features = ["rayon"] }
 ignore = "0.4"
 libc = "0.2"
+memmap2 = "0.9"
 rayon = "1"
 regex = "1"
 similar = "2"
@@ -28,7 +29,7 @@ tree-sitter-python = "0.23"
 tree-sitter-rust = "0.23"
 tree-sitter-typescript = "0.23"
 walkdir = "2"
-zstd = "0.13"
+zstd = { version = "0.13", features = ["zstdmt"] }
 notify = "7"
 
 [workspace.dependencies.chrono]

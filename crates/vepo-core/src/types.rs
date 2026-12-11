@@ -62,7 +62,14 @@ pub struct HashId(pub String);
 
 impl HashId {
     pub fn from_bytes(data: &[u8]) -> Self {
-        Self(blake3::hash(data).to_hex().to_string())
+        let hash = if data.len() >= 256 * 1024 {
+            let mut hasher = blake3::Hasher::new();
+            hasher.update_rayon(data);
+            hasher.finalize()
+        } else {
+            blake3::hash(data)
+        };
+        Self(hash.to_hex().to_string())
     }
 
     pub fn short(&self) -> &str {

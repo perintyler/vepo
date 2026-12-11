@@ -50,6 +50,17 @@ fn try_flock_exclusive(_file: &File) -> bool {
     true
 }
 
+#[cfg(unix)]
+fn try_flock_shared(file: &File) -> bool {
+    use std::os::unix::io::AsRawFd;
+    unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) == 0 }
+}
+
+#[cfg(not(unix))]
+fn try_flock_shared(_file: &File) -> bool {
+    true
+}
+
 /// Native macOS Virtual Checkout Projector with a **`flock`-leased Warm Skeleton Pool**:
 /// - Pool lives under `<repo>/.vepo/skeletons/<base_oid>/slot-{0,1,2,...}`
 /// - Concurrent runs lease disjoint slots via `flock(LOCK_EX | LOCK_NB)`
@@ -156,31 +167,50 @@ impl MacWarmSkeletonProjector {
     }
 
     fn has_missing_workspace_node_modules(slot_dir: &Path) -> bool {
-        if !slot_dir.join("pnpm-workspace.yaml").is_file() {
+        let ws_path = slot_dir.join("pnpm-workspace.yaml");
+        let Ok(raw_yaml) = fs::read_to_string(&ws_path) else {
+            return false;
+        };
+        let (includes, excludes) = parse_pnpm_workspace_patterns(&raw_yaml);
+        if includes.is_empty() {
             return false;
         }
-        for top in ["packages", "apps", "engine", "libs", "sdk"] {
-            let base = slot_dir.join(top);
-            if !base.is_dir() {
+        const SKIP: &[&str] = &[
+            ".git",
+            ".vepo",
+            "node_modules",
+            "target",
+            "dist",
+            ".build",
+            ".next",
+            ".turbo",
+            "venv",
+            ".venv",
+            ".pnpm-store",
+            ".worktrees",
+        ];
+        let mut it = WalkDir::new(slot_dir).max_depth(6).into_iter();
+        while let Some(Ok(entry)) = it.next() {
+            let p = entry.path();
+            if p == slot_dir || !entry.file_type().is_dir() {
                 continue;
             }
-            if base.join("package.json").is_file()
-                && !base.join("node_modules").exists()
-                && Self::pkg_declares_deps(&base.join("package.json"))
+            let name = entry.file_name().to_string_lossy();
+            if SKIP.contains(&name.as_ref()) {
+                it.skip_current_dir();
+                continue;
+            }
+            let Ok(rel) = p.strip_prefix(slot_dir) else {
+                continue;
+            };
+            let rel_posix = rel.to_string_lossy().replace('\\', "/");
+            if includes.iter().any(|pat| glob_match(pat, &rel_posix))
+                && !excludes.iter().any(|pat| glob_match(pat, &rel_posix))
+                && p.join("package.json").is_file()
+                && !p.join("node_modules").exists()
+                && Self::pkg_declares_deps(&p.join("package.json"))
             {
                 return true;
-            }
-            if let Ok(rd) = fs::read_dir(&base) {
-                for entry in rd.flatten() {
-                    let sub = entry.path();
-                    if sub.is_dir()
-                        && sub.join("package.json").is_file()
-                        && !sub.join("node_modules").exists()
-                        && Self::pkg_declares_deps(&sub.join("package.json"))
-                    {
-                        return true;
-                    }
-                }
             }
         }
         false
@@ -420,67 +450,130 @@ impl MacWarmSkeletonProjector {
                         .map(|d| d.as_secs() >= 600)
                         .unwrap_or(true));
             if should_sweep {
-                let _ = fs::write(&sweep_stamp, b"1");
-                let max_bytes = max_gb.saturating_mul(1024 * 1024 * 1024);
-                let mut pools: Vec<(std::time::SystemTime, u64, PathBuf)> = Vec::new();
-                let mut total_bytes: u64 = 0;
-                if let Ok(repo_dirs) = fs::read_dir(cache_base) {
-                    for repo_entry in repo_dirs.flatten() {
-                        let rp = repo_entry.path();
-                        if !rp.is_dir() {
-                            continue;
-                        }
-                        if let Ok(oid_dirs) = fs::read_dir(&rp) {
-                            for oid_entry in oid_dirs.flatten() {
-                                let op = oid_entry.path();
-                                if !op.is_dir() {
+                use std::sync::atomic::{AtomicBool, Ordering};
+                static SWEEP_RUNNING: AtomicBool = AtomicBool::new(false);
+                if SWEEP_RUNNING
+                    .compare_exchange(false, true, Ordering::AcqRel, Ordering::Relaxed)
+                    .is_ok()
+                {
+                    let _ = fs::write(&sweep_stamp, b"1");
+                    let cache_base_owned = cache_base.to_path_buf();
+                    let pool_root_owned = self.pool_root.clone();
+                    let repo_hash_owned = self.repo_hash.clone();
+                    let repo_hash8_owned =
+                        blake3::hash(self.repo_root.to_string_lossy().as_bytes())
+                            .to_hex()
+                            .to_string()[..8]
+                            .to_string();
+                    let run_sweep = move || {
+                        let max_bytes = max_gb.saturating_mul(1024 * 1024 * 1024);
+                        let mut pools: Vec<(std::time::SystemTime, u64, PathBuf)> = Vec::new();
+                        let mut total_bytes: u64 = 0;
+                        if let Ok(repo_dirs) = fs::read_dir(&cache_base_owned) {
+                            for repo_entry in repo_dirs.flatten() {
+                                let rp = repo_entry.path();
+                                if !rp.is_dir() {
                                     continue;
                                 }
-                                let mtime = oid_entry
-                                    .metadata()
-                                    .and_then(|m| m.modified())
-                                    .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
-                                let sz = Self::dir_size_bytes(&op);
-                                total_bytes = total_bytes.saturating_add(sz);
-                                pools.push((mtime, sz, op));
-                            }
-                        }
-                    }
-                }
-                if total_bytes > max_bytes {
-                    pools.sort_by_key(|p| p.0);
-                    for (_, sz, pool_path) in pools {
-                        if total_bytes <= max_bytes {
-                            break;
-                        }
-                        if pool_path == self.pool_root || crate::is_skeleton_pool_busy(&pool_path) {
-                            continue;
-                        }
-                        let _slot_guard = if let (Some(parent), Some(name)) =
-                            (pool_path.parent(), pool_path.file_name())
-                        {
-                            let n = name.to_string_lossy();
-                            if n.starts_with("slot-") {
-                                let lp = parent.join(format!("{n}.lock"));
-                                match OpenOptions::new()
-                                    .create(true)
-                                    .read(true)
-                                    .write(true)
-                                    .truncate(false)
-                                    .open(&lp)
-                                {
-                                    Ok(f) if try_flock_exclusive(&f) => Some(f),
-                                    _ => continue,
+                                if let Ok(oid_dirs) = fs::read_dir(&rp) {
+                                    for oid_entry in oid_dirs.flatten() {
+                                        let op = oid_entry.path();
+                                        if !op.is_dir() {
+                                            continue;
+                                        }
+                                        let mtime = oid_entry
+                                            .metadata()
+                                            .and_then(|m| m.modified())
+                                            .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+                                        let sz = Self::dir_size_bytes(&op);
+                                        total_bytes = total_bytes.saturating_add(sz);
+                                        pools.push((mtime, sz, op));
+                                    }
                                 }
-                            } else {
-                                None
                             }
-                        } else {
-                            None
-                        };
-                        if fs::remove_dir_all(&pool_path).is_ok() {
-                            total_bytes = total_bytes.saturating_sub(sz);
                         }
+                        // Also include sibling `cargo-target/` and `dep-envs/` caches under `~/.cache/vepo/`
+                        // in the global LRU cap so stale Rust targets and dep envs don't grow unbounded.
+                        if let Some(vepo_cache_root) = cache_base_owned.parent() {
+                            for sub_name in ["cargo-target", "dep-envs"] {
+                                let sub_root = vepo_cache_root.join(sub_name);
+                                let Ok(repo_dirs) = fs::read_dir(&sub_root) else {
+                                    continue;
+                                };
+                                for repo_entry in repo_dirs.flatten() {
+                                    let rp = repo_entry.path();
+                                    if !rp.is_dir() {
+                                        continue;
+                                    }
+                                    let rname =
+                                        repo_entry.file_name().to_string_lossy().to_string();
+                                    // Skip current repo's active cargo-target/dep-envs directory.
+                                    if rname == repo_hash_owned || rname == repo_hash8_owned {
+                                        continue;
+                                    }
+                                    let Ok(entries) = fs::read_dir(&rp) else {
+                                        continue;
+                                    };
+                                    for e in entries.flatten() {
+                                        let ep = e.path();
+                                        if !ep.is_dir() {
+                                            continue;
+                                        }
+                                        let mtime = e
+                                            .metadata()
+                                            .and_then(|m| m.modified())
+                                            .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+                                        let sz = Self::dir_size_bytes(&ep);
+                                        total_bytes = total_bytes.saturating_add(sz);
+                                        pools.push((mtime, sz, ep));
+                                    }
+                                }
+                            }
+                        }
+                        if total_bytes > max_bytes {
+                            pools.sort_by_key(|p| p.0);
+                            for (_, sz, pool_path) in pools {
+                                if total_bytes <= max_bytes {
+                                    break;
+                                }
+                                if pool_path == pool_root_owned
+                                    || crate::is_skeleton_pool_busy(&pool_path)
+                                {
+                                    continue;
+                                }
+                                let _slot_guard = if let (Some(parent), Some(name)) =
+                                    (pool_path.parent(), pool_path.file_name())
+                                {
+                                    let n = name.to_string_lossy();
+                                    if n.starts_with("slot-") {
+                                        let lp = parent.join(format!("{n}.lock"));
+                                        match OpenOptions::new()
+                                            .create(true)
+                                            .read(true)
+                                            .write(true)
+                                            .truncate(false)
+                                            .open(&lp)
+                                        {
+                                            Ok(f) if try_flock_exclusive(&f) => Some(f),
+                                            _ => continue,
+                                        }
+                                    } else {
+                                        None
+                                    }
+                                } else {
+                                    None
+                                };
+                                if fs::remove_dir_all(&pool_path).is_ok() {
+                                    total_bytes = total_bytes.saturating_sub(sz);
+                                }
+                            }
+                        }
+                        SWEEP_RUNNING.store(false, Ordering::Release);
+                    };
+                    if explicit_cap.is_some() {
+                        run_sweep();
+                    } else {
+                        std::thread::spawn(run_sweep);
                     }
                 }
             }
@@ -562,55 +655,132 @@ impl MacWarmSkeletonProjector {
         ))
     }
 
-    /// Incrementally roll a clean warm slot from `prev_base` to `self.base_oid` via `git diff -z`
-    /// and a single in-process `gix` tree lookup. Returns `Ok(false)` to fall back to a full rebuild.
-    fn roll_forward_slot(&self, slot_dir: &Path, prev_base: &str) -> Result<bool, ProjectError> {
-        let diff_out = Command::new("git")
-            .arg("-C")
-            .arg(&self.repo_root)
-            .args([
-                "diff",
-                "-z",
-                "--name-only",
-                "--no-renames",
-                prev_base,
-                &self.base_oid,
-            ])
-            .output()?;
-        if !diff_out.status.success() {
-            return Ok(false);
-        }
-        let mut changed: Vec<String> = Vec::new();
-        for raw in diff_out.stdout.split(|&b| b == 0) {
-            if raw.is_empty() {
-                continue;
-            }
-            let rel = String::from_utf8_lossy(raw);
-            let Ok(clean) = validate_rel_path(rel.as_ref()) else {
-                return Ok(false);
-            };
-            changed.push(clean);
+    /// Incrementally roll a clean warm slot from `prev_base` to `self.base_oid` via single-pass
+    /// in-process `gix` tree diff (zero `git diff` subprocesses, zero `lookup_entry_by_path`).
+    /// Returns `Ok(None)` to fall back to a full rebuild, or `Ok(Some(pending_index_child))`
+    /// where `pending_index_child` is an optional in-flight `PendingIndexChild` handle
+    /// that the caller MUST wait on before executing commands in the slot.
+    fn roll_forward_slot(
+        &self,
+        slot_dir: &Path,
+        prev_base: &str,
+    ) -> Result<Option<Option<PendingIndexChild>>, ProjectError> {
+        let Some(raw_diff) =
+            vepo_direct::diff_git_trees(&self.repo_root, prev_base, &self.base_oid)
+        else {
+            return Ok(None);
+        };
+        // On macOS, when >250 files changed and the host repo's HEAD already matches `self.base_oid`,
+        // falling back to `ensure_slot_warm`'s O(1) APFS subtree `clonefile` from `repo_root`
+        // (~160-200ms) is 2-3x faster than writing hundreds/thousands of individual files (~385-550ms).
+        #[cfg(target_os = "macos")]
+        if raw_diff.len() > 250
+            && current_git_head_oid(&self.repo_root).as_deref() == Some(self.base_oid.as_str())
+        {
+            return Ok(None);
         }
         // Fall back to full cold rebuild only if the diff is massive (> 25,000 files).
-        if changed.len() > 25_000 {
-            return Ok(false);
+        if raw_diff.len() > 25_000 {
+            return Ok(None);
         }
-
-        let Some(entries) =
-            vepo_direct::read_entries_from_git_oid(&self.repo_root, &self.base_oid, &changed)
-        else {
-            return Ok(false);
-        };
-        if entries
-            .iter()
-            .any(|e| matches!(e, Some(vepo_direct::GitTreeEntry::Submodule)))
-        {
-            return Ok(false);
+        let mut changed: Vec<String> = Vec::with_capacity(raw_diff.len());
+        let mut entries: Vec<Option<vepo_direct::GitTreeEntry>> =
+            Vec::with_capacity(raw_diff.len());
+        for (rel, entry) in raw_diff {
+            if matches!(entry, Some(vepo_direct::GitTreeEntry::Submodule)) {
+                return Ok(None);
+            }
+            let Ok(clean) = validate_rel_path(&rel) else {
+                return Ok(None);
+            };
+            changed.push(clean);
+            entries.push(entry);
         }
 
         // Crash guard: mark slot dirty before mutating any file on disk.
         let dirty = slot_dir.join(".vepo-slot-dirty");
         fs::write(&dirty, b"rolling-forward")?;
+
+        // Overlap `.git/index` refresh with working-tree file writes:
+        // - For small diffs (`<= 32` paths), feed exact `(mode, blob_oid, path)` entries to
+        //   `git update-index --index-info` (~5-14ms instead of ~23-30ms for full `git read-tree`).
+        // - For larger diffs, spawn `git read-tree <base_oid>` concurrently so its latency hides
+        //   behind parallel working-tree writes.
+        let slot_git = slot_dir.join(".git");
+        let mut used_update_index = false;
+        let read_tree_child = if slot_git.is_dir() {
+            let _ = fs::write(slot_git.join("HEAD"), format!("{}\n", self.base_oid));
+            if !changed.is_empty() && slot_git.join("index").is_file() {
+                let can_use_index_info = changed.len() <= 32
+                    && changed.iter().all(|p| {
+                        !p.contains('"')
+                            && !p.contains('\t')
+                            && !p.contains('\n')
+                            && !p.contains('\r')
+                    });
+                if can_use_index_info {
+                    use std::io::Write;
+                    let mut buf = String::with_capacity(changed.len() * 80);
+                    for (rel, entry) in changed.iter().zip(entries.iter()) {
+                        match entry {
+                            Some(vepo_direct::GitTreeEntry::File { bytes, executable }) => {
+                                let mode = if *executable { "100755" } else { "100644" };
+                                let oid = git_blob_sha1_hex(bytes);
+                                buf.push_str(mode);
+                                buf.push(' ');
+                                buf.push_str(&oid);
+                                buf.push('\t');
+                                buf.push_str(rel);
+                                buf.push('\n');
+                            }
+                            Some(vepo_direct::GitTreeEntry::Symlink { target }) => {
+                                let oid = git_blob_sha1_hex(target.as_bytes());
+                                buf.push_str("120000 ");
+                                buf.push_str(&oid);
+                                buf.push('\t');
+                                buf.push_str(rel);
+                                buf.push('\n');
+                            }
+                            None => {
+                                buf.push_str("0 0000000000000000000000000000000000000000\t");
+                                buf.push_str(rel);
+                                buf.push('\n');
+                            }
+                            Some(vepo_direct::GitTreeEntry::Submodule) => unreachable!(),
+                        }
+                    }
+                    let mut child = Command::new("git")
+                        .arg("-C")
+                        .arg(slot_dir)
+                        .args(["update-index", "--index-info"])
+                        .stdin(std::process::Stdio::piped())
+                        .stdout(std::process::Stdio::null())
+                        .stderr(std::process::Stdio::null())
+                        .spawn()
+                        .ok();
+                    if let Some(ref mut ch) = child {
+                        if let Some(mut stdin) = ch.stdin.take() {
+                            let _ = stdin.write_all(buf.as_bytes());
+                        }
+                        used_update_index = true;
+                    }
+                    child
+                } else {
+                    Command::new("git")
+                        .arg("-C")
+                        .arg(slot_dir)
+                        .args(["read-tree", &self.base_oid])
+                        .stdout(std::process::Stdio::null())
+                        .stderr(std::process::Stdio::null())
+                        .spawn()
+                        .ok()
+                }
+            } else {
+                None
+            }
+        } else {
+            None
+        };
 
         // Pass A: Deletions first (handles file <-> directory swaps cleanly) + prune empty parent dirs.
         for (rel, entry) in changed.iter().zip(entries.iter()) {
@@ -636,7 +806,8 @@ impl MacWarmSkeletonProjector {
             }
         }
 
-        // Pass B: Additions & modifications (parallel in-place writes on APFS: 8x faster than sequential unlink+write!).
+        // Pass B: Additions & modifications.
+        // Group & create unique parent dirs up front so parallel writers never contend on `create_dir_all`.
         let mut parent_dirs: BTreeSet<PathBuf> = BTreeSet::new();
         for (rel, entry) in changed.iter().zip(entries.iter()) {
             if entry.is_some() {
@@ -648,10 +819,55 @@ impl MacWarmSkeletonProjector {
         for p in &parent_dirs {
             fs::create_dir_all(p)?;
         }
-        changed.par_iter().zip(entries.par_iter()).try_for_each(
-            |(rel, entry)| -> std::io::Result<()> {
+        let bulk = changed.len() >= 64;
+        if bulk {
+            changed.par_iter().zip(entries.par_iter()).try_for_each(
+                |(rel, entry)| -> std::io::Result<()> {
+                    let Some(e) = entry else {
+                        return Ok(());
+                    };
+                    let dst = slot_dir.join(rel);
+                    match e {
+                        vepo_direct::GitTreeEntry::File { bytes, executable } => {
+                            if fs::write(&dst, bytes).is_err() {
+                                if let Ok(meta) = fs::symlink_metadata(&dst) {
+                                    if meta.file_type().is_dir() {
+                                        let _ = fs::remove_dir_all(&dst);
+                                    } else {
+                                        let _ = fs::remove_file(&dst);
+                                    }
+                                }
+                                fs::write(&dst, bytes)?;
+                            }
+                            #[cfg(unix)]
+                            if *executable {
+                                use std::os::unix::fs::PermissionsExt;
+                                let _ =
+                                    fs::set_permissions(&dst, fs::Permissions::from_mode(0o755));
+                            }
+                        }
+                        vepo_direct::GitTreeEntry::Symlink { target } => {
+                            if let Ok(meta) = fs::symlink_metadata(&dst) {
+                                if meta.file_type().is_dir() {
+                                    let _ = fs::remove_dir_all(&dst);
+                                } else {
+                                    let _ = fs::remove_file(&dst);
+                                }
+                            }
+                            #[cfg(unix)]
+                            std::os::unix::fs::symlink(target, &dst)?;
+                            #[cfg(not(unix))]
+                            fs::write(&dst, target.as_bytes())?;
+                        }
+                        vepo_direct::GitTreeEntry::Submodule => unreachable!(),
+                    }
+                    Ok(())
+                },
+            )?;
+        } else {
+            for (rel, entry) in changed.iter().zip(entries.iter()) {
                 let Some(e) = entry else {
-                    return Ok(());
+                    continue;
                 };
                 let dst = slot_dir.join(rel);
                 match e {
@@ -691,9 +907,8 @@ impl MacWarmSkeletonProjector {
                     }
                     vepo_direct::GitTreeEntry::Submodule => unreachable!(),
                 }
-                Ok(())
-            },
-        )?;
+            }
+        }
 
         // Reconcile `.vepo-slot-applied`: remove any path updated by roll-forward.
         let applied_file = slot_dir.join(".vepo-slot-applied");
@@ -711,20 +926,6 @@ impl MacWarmSkeletonProjector {
                 } else {
                     let _ = fs::write(&applied_file, kept.join("\n"));
                 }
-            }
-        }
-
-        // Keep slot `.git/HEAD` & `.git/index` in sync with `self.base_oid` via `git read-tree`
-        // (18ms vs 839ms for `git reset -- <paths>`, and immune to ARG_MAX on large diffs!).
-        let slot_git = slot_dir.join(".git");
-        if slot_git.is_dir() {
-            let _ = fs::write(slot_git.join("HEAD"), format!("{}\n", self.base_oid));
-            if !changed.is_empty() && slot_git.join("index").is_file() {
-                let _ = Command::new("git")
-                    .arg("-C")
-                    .arg(slot_dir)
-                    .args(["read-tree", &self.base_oid])
-                    .output();
             }
         }
 
@@ -773,277 +974,355 @@ impl MacWarmSkeletonProjector {
             slot_dir.join(".vepo-skeleton-ready"),
             self.base_oid.as_bytes(),
         )?;
-        let _ = fs::remove_file(&dirty);
-        Ok(true)
+        // Note: if `read_tree_child` is still running, keep `.vepo-slot-dirty` until `mount()`
+        // finishes waiting on it (or clears it on `unmount()`), so a crash mid-index-update
+        // triggers a clean rebuild next time.
+        if read_tree_child.is_none() {
+            let _ = fs::remove_file(&dirty);
+        }
+        Ok(Some(read_tree_child.map(|c| (c, used_update_index))))
     }
 
     /// Ensure `slot_dir` is a clean Warm Skeleton at `self.base_oid`.
-    /// Returns `(is_cold_rebuild, elapsed_ms)`:
-    /// - Warm hit (exact base match): `(false, 0)`
-    /// - Incremental roll-forward: `(false, ~5-15ms)`
-    /// - Full cold rebuild: `(true, cold_ms)`
-    fn ensure_slot_warm(&self, slot_dir: &Path) -> Result<(bool, u128), ProjectError> {
+    /// Returns `(is_cold_rebuild, elapsed_ms, pending_index_child)`:
+    /// - Warm hit (exact base match): `(false, 0, None)`
+    /// - Incremental roll-forward: `(false, ~5-15ms, pending_index_child)`
+    /// - Full cold rebuild: `(true, cold_ms, None)`
+    fn ensure_slot_warm(
+        &self,
+        slot_dir: &Path,
+    ) -> Result<(bool, u128, Option<PendingIndexChild>), ProjectError> {
         let marker = slot_dir.join(".vepo-skeleton-ready");
         let dirty = slot_dir.join(".vepo-slot-dirty");
         if !dirty.exists() {
             if let Ok(prev_raw) = fs::read_to_string(&marker) {
                 let prev = prev_raw.trim();
                 if prev == self.base_oid {
-                    return Ok((false, 0));
+                    return Ok((false, 0, None));
                 }
                 if is_full_git_oid(prev) && is_full_git_oid(&self.base_oid) {
                     let t_rf = Instant::now();
-                    if self.roll_forward_slot(slot_dir, prev)? {
-                        return Ok((false, t_rf.elapsed().as_millis()));
+                    if let Some(pending) = self.roll_forward_slot(slot_dir, prev)? {
+                        return Ok((false, t_rf.elapsed().as_millis(), pending));
                     }
                 }
             }
         }
 
         let t0 = Instant::now();
+        // Fast sibling slot cloning on macOS: if another idle slot (e.g. `slot-0`) is already warm
+        // at the exact same `base_oid`, APFS `clonefile(2)` it into `slot_dir` in <15ms instead of
+        // walking and cloning the entire host repository (~150ms).
+        #[cfg(target_os = "macos")]
+        {
+            for idx in 0..8 {
+                let sibling = self.pool_root.join(format!("slot-{idx}"));
+                if sibling == slot_dir || !sibling.is_dir() {
+                    continue;
+                }
+                let sib_lock_path = self.pool_root.join(format!("slot-{idx}.lock"));
+                let Ok(sib_lock) = OpenOptions::new()
+                    .create(true)
+                    .read(true)
+                    .write(true)
+                    .truncate(false)
+                    .open(&sib_lock_path)
+                else {
+                    continue;
+                };
+                if !try_flock_shared(&sib_lock) {
+                    continue;
+                }
+                let sib_clean = !sibling.join(".vepo-slot-dirty").exists()
+                    && fs::read_to_string(sibling.join(".vepo-skeleton-ready"))
+                        .map(|s| s.trim() == self.base_oid)
+                        .unwrap_or(false);
+                if sib_clean {
+                    if slot_dir.exists() {
+                        let _ = fs::remove_dir_all(slot_dir);
+                    }
+                    if apfs_clonefile(&sibling, slot_dir).is_ok() {
+                        let _ = fs::remove_file(slot_dir.join(".vepo-slot-cookie"));
+                        drop(sib_lock);
+                        return Ok((false, t0.elapsed().as_millis(), None));
+                    }
+                }
+                drop(sib_lock);
+            }
+        }
+
         ensure_vepo_slot_git_excludes(&self.repo_root);
         self.auto_prune_stale_pools();
+
+        // O(1) rename old `slot_dir` to a sibling `.trash-*` path and reclaim it asynchronously
+        // via a detached `rm -rf` (falling back to `remove_dir_all_par` if spawn fails) so rebuilding
+        // a 3,000-file slot never blocks on APFS synchronous unlink latency (~200ms).
+        let mut sync_trash_dir: Option<PathBuf> = None;
         if slot_dir.exists() {
-            fs::remove_dir_all(slot_dir)?;
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            let candidate = self
+                .pool_root
+                .join(format!(".trash-{}-{}", std::process::id(), nanos));
+            if fs::rename(slot_dir, &candidate).is_ok() {
+                let spawned = Command::new("rm")
+                    .arg("-rf")
+                    .arg(&candidate)
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .spawn()
+                    .is_ok();
+                if !spawned {
+                    sync_trash_dir = Some(candidate);
+                }
+            } else {
+                remove_dir_all_par(slot_dir)?;
+            }
         }
         fs::create_dir_all(slot_dir)?;
 
-        let mut files_to_clone: Vec<PathBuf> = Vec::new();
-        let mut subtrees_to_clone: Vec<PathBuf> = Vec::new();
-        let mut nm_dirs: Vec<PathBuf> = Vec::new();
-        let mut dirs_to_create: BTreeSet<PathBuf> = BTreeSet::new();
+        std::thread::scope(|s| -> Result<(), ProjectError> {
+            let _h_trash = sync_trash_dir
+                .as_ref()
+                .map(|td| s.spawn(move || remove_dir_all_par(td)));
 
-        let skip_dirs = [
-            ".git",
-            ".vepo",
-            ".pnpm-store",
-            "venv",
-            ".venv",
-            ".worktrees",
-        ];
-
-        // Seed only tracked files from `base_oid` (+ cacheable pre-built workspace dist/build outputs)
-        // so undeclared untracked host source files can never satisfy verification [RB-3].
-        let tracked_at_base: Option<std::collections::HashSet<String>> =
-            if self.base_oid.len() == 40 {
-                Command::new("git")
-                    .arg("-C")
-                    .arg(&self.repo_root)
-                    .args(["ls-tree", "-r", "-z", "--name-only", &self.base_oid])
-                    .output()
-                    .ok()
-                    .filter(|o| o.status.success())
-                    .map(|o| {
-                        o.stdout
-                            .split(|&b| b == 0)
-                            .filter(|s| !s.is_empty())
-                            .map(|s| String::from_utf8_lossy(s).to_string())
-                            .collect()
-                    })
+            let h_ls_tree = if self.base_oid.len() == 40 {
+                Some(s.spawn(|| {
+                    Command::new("git")
+                        .arg("-C")
+                        .arg(&self.repo_root)
+                        .args(["ls-tree", "-r", "-z", "--name-only", &self.base_oid])
+                        .output()
+                        .ok()
+                        .filter(|o| o.status.success())
+                        .map(|o| {
+                            o.stdout
+                                .split(|&b| b == 0)
+                                .filter(|s| !s.is_empty())
+                                .map(|s| String::from_utf8_lossy(s).to_string())
+                                .collect::<std::collections::HashSet<String>>()
+                        })
+                }))
             } else {
                 None
             };
-        let classifier = SplitPlaneClassifier::for_repo(&self.repo_root);
+            let h_ls_files = if cfg!(target_os = "macos") && self.base_oid.len() == 40 {
+                Some(s.spawn(|| {
+                    Command::new("git")
+                        .arg("-C")
+                        .arg(&self.repo_root)
+                        .args(["ls-files", "--others", "--directory", "-z"])
+                        .output()
+                        .ok()
+                        .filter(|o| o.status.success())
+                        .map(|o| {
+                            let mut anc = std::collections::HashSet::new();
+                            for raw in o.stdout.split(|&b| b == 0) {
+                                if raw.is_empty() {
+                                    continue;
+                                }
+                                let s = String::from_utf8_lossy(raw);
+                                let p = Path::new(s.trim_end_matches('/'));
+                                anc.insert(p.to_path_buf());
+                                let mut cur = p.parent();
+                                while let Some(parent) = cur {
+                                    if parent.as_os_str().is_empty() {
+                                        break;
+                                    }
+                                    anc.insert(parent.to_path_buf());
+                                    cur = parent.parent();
+                                }
+                            }
+                            anc
+                        })
+                }))
+            } else {
+                None
+            };
+            let h_diff = if self.base_oid.len() == 40 {
+                Some(s.spawn(|| {
+                    Command::new("git")
+                        .arg("-C")
+                        .arg(&self.repo_root)
+                        .args(["diff", "-z", "--name-only", "--no-renames", &self.base_oid])
+                        .output()
+                        .ok()
+                        .filter(|o| o.status.success())
+                        .map(|o| o.stdout)
+                }))
+            } else {
+                None
+            };
 
-        // Identify directories containing any untracked/ignored entries so clean tracked subtrees
-        // can be cloned in a single O(1) APFS `clonefile(2)` syscall on macOS!
-        let dirty_ancestors: Option<std::collections::HashSet<PathBuf>> =
-            if cfg!(target_os = "macos") && tracked_at_base.is_some() {
-                Command::new("git")
-                    .arg("-C")
-                    .arg(&self.repo_root)
-                    .args(["ls-files", "--others", "--directory", "-z"])
-                    .output()
-                    .ok()
-                    .filter(|o| o.status.success())
-                    .map(|o| {
-                        let mut anc = std::collections::HashSet::new();
-                        for raw in o.stdout.split(|&b| b == 0) {
-                            if raw.is_empty() {
+            let tracked_at_base = h_ls_tree.and_then(|h| h.join().ok().flatten());
+            let dirty_ancestors = if tracked_at_base.is_some() {
+                h_ls_files.and_then(|h| h.join().ok().flatten())
+            } else {
+                None
+            };
+
+            let mut files_to_clone: Vec<PathBuf> = Vec::new();
+            let mut subtrees_to_clone: Vec<PathBuf> = Vec::new();
+            let mut nm_dirs: Vec<PathBuf> = Vec::new();
+            let mut dirs_to_create: BTreeSet<PathBuf> = BTreeSet::new();
+
+            let skip_dirs = [
+                ".git",
+                ".vepo",
+                ".pnpm-store",
+                "venv",
+                ".venv",
+                ".worktrees",
+            ];
+
+            let classifier = SplitPlaneClassifier::for_repo(&self.repo_root);
+
+            let mut it = WalkDir::new(&self.repo_root).into_iter();
+            while let Some(entry_res) = it.next() {
+                let entry = match entry_res {
+                    Ok(e) => e,
+                    Err(_) => continue,
+                };
+                let path = entry.path();
+                if path == self.repo_root {
+                    continue;
+                }
+                let name = entry.file_name().to_string_lossy();
+                if entry.file_type().is_dir() {
+                    if skip_dirs.contains(&name.as_ref()) {
+                        it.skip_current_dir();
+                        continue;
+                    }
+                    if name == "node_modules" {
+                        if let Ok(rel) = path.strip_prefix(&self.repo_root) {
+                            nm_dirs.push(rel.to_path_buf());
+                        }
+                        it.skip_current_dir();
+                        continue;
+                    }
+                    if let Ok(rel) = path.strip_prefix(&self.repo_root) {
+                        if let Some(ref dirty) = dirty_ancestors {
+                            if !dirty.contains(rel) {
+                                if let Some(parent) = rel.parent() {
+                                    if !parent.as_os_str().is_empty() {
+                                        dirs_to_create.insert(parent.to_path_buf());
+                                    }
+                                }
+                                subtrees_to_clone.push(rel.to_path_buf());
+                                it.skip_current_dir();
                                 continue;
                             }
-                            let s = String::from_utf8_lossy(raw);
-                            let p = Path::new(s.trim_end_matches('/'));
-                            anc.insert(p.to_path_buf());
-                            let mut cur = p.parent();
-                            while let Some(parent) = cur {
-                                if parent.as_os_str().is_empty() {
-                                    break;
-                                }
-                                anc.insert(parent.to_path_buf());
-                                cur = parent.parent();
-                            }
                         }
-                        anc
-                    })
-            } else {
-                None
-            };
-
-        let mut it = WalkDir::new(&self.repo_root).into_iter();
-        while let Some(entry_res) = it.next() {
-            let entry = match entry_res {
-                Ok(e) => e,
-                Err(_) => continue,
-            };
-            let path = entry.path();
-            if path == self.repo_root {
-                continue;
-            }
-            let name = entry.file_name().to_string_lossy();
-            if entry.file_type().is_dir() {
-                if skip_dirs.contains(&name.as_ref()) {
-                    it.skip_current_dir();
-                    continue;
-                }
-                if name == "node_modules" {
-                    if let Ok(rel) = path.strip_prefix(&self.repo_root) {
-                        nm_dirs.push(rel.to_path_buf());
+                        dirs_to_create.insert(rel.to_path_buf());
                     }
-                    it.skip_current_dir();
-                    continue;
-                }
-                if let Ok(rel) = path.strip_prefix(&self.repo_root) {
-                    if let Some(ref dirty) = dirty_ancestors {
-                        if !dirty.contains(rel) {
-                            if let Some(parent) = rel.parent() {
-                                if !parent.as_os_str().is_empty() {
-                                    dirs_to_create.insert(parent.to_path_buf());
-                                }
-                            }
-                            subtrees_to_clone.push(rel.to_path_buf());
-                            it.skip_current_dir();
+                } else if let Ok(rel) = path.strip_prefix(&self.repo_root) {
+                    // Never copy a linked worktree `.git` pointer file or stale host `*.tsbuildinfo`.
+                    if name == ".git" || name.ends_with(".tsbuildinfo") {
+                        continue;
+                    }
+                    if let Some(ref tracked) = tracked_at_base {
+                        let rel_posix = rel.to_string_lossy().replace('\\', "/");
+                        if !tracked.contains(&rel_posix)
+                            && !classifier.is_cacheable_build_artifact(&rel_posix)
+                        {
                             continue;
                         }
                     }
-                    dirs_to_create.insert(rel.to_path_buf());
-                }
-            } else if let Ok(rel) = path.strip_prefix(&self.repo_root) {
-                // Never copy a linked worktree `.git` pointer file or stale host `*.tsbuildinfo`.
-                if name == ".git" || name.ends_with(".tsbuildinfo") {
-                    continue;
-                }
-                if let Some(ref tracked) = tracked_at_base {
-                    let rel_posix = rel.to_string_lossy().replace('\\', "/");
-                    if !tracked.contains(&rel_posix)
-                        && !classifier.is_cacheable_build_artifact(&rel_posix)
-                    {
-                        continue;
+                    if let Some(p) = rel.parent() {
+                        if !p.as_os_str().is_empty() {
+                            dirs_to_create.insert(p.to_path_buf());
+                        }
                     }
+                    files_to_clone.push(rel.to_path_buf());
                 }
-                if let Some(p) = rel.parent() {
-                    if !p.as_os_str().is_empty() {
-                        dirs_to_create.insert(p.to_path_buf());
-                    }
-                }
-                files_to_clone.push(rel.to_path_buf());
             }
-        }
 
-        for d in &dirs_to_create {
-            fs::create_dir_all(slot_dir.join(d))?;
-        }
-        subtrees_to_clone.par_iter().for_each(|rel| {
-            let _ = apfs_clonefile(&self.repo_root.join(rel), &slot_dir.join(rel));
-        });
+            for d in &dirs_to_create {
+                fs::create_dir_all(slot_dir.join(d))?;
+            }
+            subtrees_to_clone.par_iter().for_each(|rel| {
+                let _ = apfs_clonefile(&self.repo_root.join(rel), &slot_dir.join(rel));
+            });
 
-        files_to_clone
-            .par_iter()
-            .try_for_each(|rel| -> std::io::Result<()> {
-                let src = self.repo_root.join(rel);
-                let dst = slot_dir.join(rel);
-                let meta = fs::symlink_metadata(&src)?;
-                if meta.file_type().is_symlink() {
-                    let target = fs::read_link(&src)?;
+            files_to_clone
+                .par_iter()
+                .try_for_each(|rel| -> std::io::Result<()> {
+                    let src = self.repo_root.join(rel);
+                    let dst = slot_dir.join(rel);
+                    let meta = fs::symlink_metadata(&src)?;
+                    if meta.file_type().is_symlink() {
+                        let target = fs::read_link(&src)?;
+                        #[cfg(unix)]
+                        std::os::unix::fs::symlink(target, &dst)?;
+                        Ok(())
+                    } else {
+                        apfs_clonefile(&src, &dst)
+                    }
+                })?;
+
+            for nm_rel in &nm_dirs {
+                self.project_node_modules(&self.repo_root.join(nm_rel), &slot_dir.join(nm_rel))?;
+            }
+
+            for venv_name in [".venv", "venv"] {
+                let src_v = self.repo_root.join(venv_name);
+                if src_v.is_dir() {
                     #[cfg(unix)]
-                    std::os::unix::fs::symlink(target, &dst)?;
-                    Ok(())
+                    let _ = std::os::unix::fs::symlink(&src_v, slot_dir.join(venv_name));
+                }
+            }
+
+            // Create a lightweight read-only-backed `.git/` inside the slot (~6 inodes, 0 bytes copied)
+            // in pure Rust (zero `git rev-parse` subprocesses) so BOTH ordinary clones AND linked
+            // Git worktrees get a real slot-owned `.git/` whose `HEAD` accurately reflects `self.base_oid`.
+            if let Some((host_git_dir, common_git)) = resolve_git_dirs(&self.repo_root) {
+                let slot_git = slot_dir.join(".git");
+                let _ = fs::create_dir_all(&slot_git);
+                for item in ["objects", "refs", "packed-refs", "config", "info", "hooks"] {
+                    let src_i = common_git.join(item);
+                    if src_i.exists() {
+                        #[cfg(unix)]
+                        let _ = std::os::unix::fs::symlink(&src_i, slot_git.join(item));
+                    }
+                }
+                let head_content = if self.base_oid.len() == 40 {
+                    format!("{}\n", self.base_oid)
                 } else {
-                    apfs_clonefile(&src, &dst)
-                }
-            })?;
-
-        for nm_rel in &nm_dirs {
-            self.project_node_modules(&self.repo_root.join(nm_rel), &slot_dir.join(nm_rel))?;
-        }
-
-        for venv_name in [".venv", "venv"] {
-            let src_v = self.repo_root.join(venv_name);
-            if src_v.is_dir() {
-                #[cfg(unix)]
-                let _ = std::os::unix::fs::symlink(&src_v, slot_dir.join(venv_name));
-            }
-        }
-
-        // Create a lightweight read-only-backed `.git/` inside the slot (~6 inodes, 0 bytes copied)
-        // using Git plumbing (`--git-common-dir` / `--git-dir`) so BOTH ordinary clones AND linked
-        // Git worktrees get a real slot-owned `.git/` whose `HEAD` accurately reflects `self.base_oid`.
-        let resolve_git_dir = |flag: &str| -> Option<PathBuf> {
-            let out = Command::new("git")
-                .arg("-C")
-                .arg(&self.repo_root)
-                .args(["rev-parse", flag])
-                .output()
-                .ok()?;
-            if !out.status.success() {
-                return None;
-            }
-            let raw = String::from_utf8_lossy(&out.stdout).trim().to_string();
-            if raw.is_empty() {
-                return None;
-            }
-            let p = PathBuf::from(&raw);
-            let abs = if p.is_absolute() {
-                p
-            } else {
-                self.repo_root.join(p)
-            };
-            Some(fs::canonicalize(&abs).unwrap_or(abs))
-        };
-        if let Some(common_git) = resolve_git_dir("--git-common-dir") {
-            let host_git_dir = resolve_git_dir("--git-dir").unwrap_or_else(|| common_git.clone());
-            let slot_git = slot_dir.join(".git");
-            let _ = fs::create_dir_all(&slot_git);
-            for item in ["objects", "refs", "packed-refs", "config", "info", "hooks"] {
-                let src_i = common_git.join(item);
-                if src_i.exists() {
-                    #[cfg(unix)]
-                    let _ = std::os::unix::fs::symlink(&src_i, slot_git.join(item));
+                    fs::read_to_string(host_git_dir.join("HEAD"))
+                        .unwrap_or_else(|_| "ref: refs/heads/main\n".into())
+                };
+                let _ = fs::write(slot_git.join("HEAD"), head_content);
+                let host_idx = host_git_dir.join("index");
+                if host_idx.is_file() {
+                    let _ = apfs_clonefile(&host_idx, &slot_git.join("index"));
                 }
             }
-            let head_content = if self.base_oid.len() == 40 {
-                format!("{}\n", self.base_oid)
-            } else {
-                fs::read_to_string(host_git_dir.join("HEAD"))
-                    .unwrap_or_else(|_| "ref: refs/heads/main\n".into())
-            };
-            let _ = fs::write(slot_git.join("HEAD"), head_content);
-            let host_idx = host_git_dir.join("index");
-            if host_idx.is_file() {
-                let _ = apfs_clonefile(&host_idx, &slot_git.join("index"));
-            }
-        }
 
-        // Hydrate any tracked paths that differ between the host working tree and `self.base_oid`
-        // (covers BOTH non-HEAD bases like `--base origin/master` AND dirty uncommitted host edits!).
-        if self.base_oid.len() == 40 {
-            self.hydrate_non_head_base(slot_dir)?;
-        }
+            // Hydrate any tracked paths that differ between the host working tree and `self.base_oid`
+            // (covers BOTH non-HEAD bases like `--base origin/master` AND dirty uncommitted host edits!),
+            // reusing the `git diff` output that already ran concurrently above.
+            if let Some(diff_stdout) = h_diff.and_then(|h| h.join().ok().flatten()) {
+                if !diff_stdout.is_empty() {
+                    self.hydrate_non_head_base_from_diff(slot_dir, &diff_stdout)?;
+                }
+            }
+
+            Ok(())
+        })?;
 
         fs::write(&marker, self.base_oid.as_bytes())?;
-        Ok((true, t0.elapsed().as_millis()))
+        Ok((true, t0.elapsed().as_millis(), None))
     }
 
-    fn hydrate_non_head_base(&self, slot_dir: &Path) -> Result<(), ProjectError> {
-        let out = Command::new("git")
-            .arg("-C")
-            .arg(&self.repo_root)
-            .args(["diff", "-z", "--name-only", "--no-renames", &self.base_oid])
-            .output()?;
-        if !out.status.success() {
-            return Ok(());
-        }
-        for raw in out.stdout.split(|&b| b == 0) {
+    fn hydrate_non_head_base_from_diff(
+        &self,
+        slot_dir: &Path,
+        diff_stdout: &[u8],
+    ) -> Result<(), ProjectError> {
+        for raw in diff_stdout.split(|&b| b == 0) {
             if raw.is_empty() {
                 continue;
             }
@@ -1118,9 +1397,68 @@ impl MacWarmSkeletonProjector {
         Ok(())
     }
 
+    /// APFS CoW-seed `cargo-target/slot-N` from `cargo-target/slot-0` or host `repo_root/target`
+    /// when initializing an empty/missing per-slot Rust target dir (~0 extra disk cost).
+    fn seed_cargo_target_dir(&self, slot_index: usize) {
+        #[cfg(target_os = "macos")]
+        {
+            if !self.repo_root.join("Cargo.toml").is_file() {
+                return;
+            }
+            let repo_hash8 = &blake3::hash(self.repo_root.to_string_lossy().as_bytes())
+                .to_hex()
+                .to_string()[..8];
+            let cargo_base = std::env::var_os("HOME")
+                .map(|h| {
+                    PathBuf::from(h)
+                        .join(".cache")
+                        .join("vepo")
+                        .join("cargo-target")
+                })
+                .unwrap_or_else(|| std::env::temp_dir().join("vepo-cargo-target"));
+            let repo_cargo = cargo_base.join(repo_hash8);
+            let slot_cargo = repo_cargo.join(format!("slot-{slot_index}"));
+            let is_empty_or_missing = !slot_cargo.is_dir()
+                || fs::read_dir(&slot_cargo)
+                    .map(|mut rd| rd.next().is_none())
+                    .unwrap_or(true);
+            if !is_empty_or_missing {
+                return;
+            }
+            let slot0_cargo = repo_cargo.join("slot-0");
+            let host_target = self.repo_root.join("target");
+            let is_nonempty_dir = |p: &Path| {
+                p.is_dir()
+                    && fs::read_dir(p)
+                        .map(|mut rd| rd.next().is_some())
+                        .unwrap_or(false)
+            };
+            let seed_src = if slot_index != 0 && is_nonempty_dir(&slot0_cargo) {
+                Some(slot0_cargo)
+            } else if is_nonempty_dir(&host_target) {
+                Some(host_target)
+            } else {
+                None
+            };
+            if let Some(src) = seed_src {
+                let _ = fs::create_dir_all(&repo_cargo);
+                if slot_cargo.exists() {
+                    let _ = fs::remove_dir(&slot_cargo);
+                }
+                if apfs_clonefile(&src, &slot_cargo).is_ok() {
+                    let _ = fs::remove_file(slot_cargo.join(".cargo-lock"));
+                }
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = slot_index;
+        }
+    }
+
     fn snapshot_source_tree(slot_dir: &Path) -> BTreeMap<String, (u64, i128)> {
         type SnapChunks = std::sync::Mutex<Vec<Vec<(String, (u64, i128))>>>;
-        fn walk_dir_par(slot_dir: &Path, dir: &Path, depth: usize, out: &SnapChunks) {
+        fn walk_dir_par(dir: &Path, rel_prefix: &str, depth: usize, out: &SnapChunks) {
             const SKIP: &[&str] = &[
                 ".git",
                 ".vepo",
@@ -1141,7 +1479,7 @@ impl MacWarmSkeletonProjector {
                 return;
             };
             let mut local = Vec::new();
-            let mut subdirs = Vec::new();
+            let mut subdirs: Vec<(PathBuf, String)> = Vec::new();
             for entry in rd.flatten() {
                 let name = entry.file_name();
                 let ns = name.to_string_lossy();
@@ -1153,13 +1491,21 @@ impl MacWarmSkeletonProjector {
                 };
                 if ft.is_dir() {
                     if !SKIP.contains(&ns.as_ref()) {
-                        subdirs.push(entry.path());
+                        let sub_rel = if rel_prefix.is_empty() {
+                            ns.into_owned()
+                        } else {
+                            let mut s = String::with_capacity(rel_prefix.len() + 1 + ns.len());
+                            s.push_str(rel_prefix);
+                            s.push('/');
+                            s.push_str(&ns);
+                            s
+                        };
+                        subdirs.push((entry.path(), sub_rel));
                     }
                     continue;
                 }
-                let p = entry.path();
                 if ft.is_file() {
-                    if let (Ok(rel), Ok(meta)) = (p.strip_prefix(slot_dir), entry.metadata()) {
+                    if let Ok(meta) = entry.metadata() {
                         let mtime = meta
                             .modified()
                             .ok()
@@ -1177,23 +1523,36 @@ impl MacWarmSkeletonProjector {
                         };
                         #[cfg(not(unix))]
                         let exec_bit: i128 = 0;
-                        local.push((
-                            rel.to_string_lossy().replace('\\', "/"),
-                            (meta.len(), (mtime << 2) | (exec_bit << 1)),
-                        ));
+                        let rel = if rel_prefix.is_empty() {
+                            ns.into_owned()
+                        } else {
+                            let mut s = String::with_capacity(rel_prefix.len() + 1 + ns.len());
+                            s.push_str(rel_prefix);
+                            s.push('/');
+                            s.push_str(&ns);
+                            s
+                        };
+                        local.push((rel, (meta.len(), (mtime << 2) | (exec_bit << 1))));
                     }
                 } else if ft.is_symlink() {
-                    if let (Ok(rel), Ok(target)) = (p.strip_prefix(slot_dir), fs::read_link(&p)) {
+                    let p = entry.path();
+                    if let Ok(target) = fs::read_link(&p) {
                         let h = blake3::hash(target.to_string_lossy().as_bytes());
                         let b = h.as_bytes();
                         let sig = i128::from_le_bytes([
                             b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10],
                             b[11], b[12], b[13], b[14], 0,
                         ]);
-                        local.push((
-                            rel.to_string_lossy().replace('\\', "/"),
-                            (u64::MAX, (sig << 2) | 1),
-                        ));
+                        let rel = if rel_prefix.is_empty() {
+                            ns.into_owned()
+                        } else {
+                            let mut s = String::with_capacity(rel_prefix.len() + 1 + ns.len());
+                            s.push_str(rel_prefix);
+                            s.push('/');
+                            s.push_str(&ns);
+                            s
+                        };
+                        local.push((rel, (u64::MAX, (sig << 2) | 1)));
                     }
                 }
             }
@@ -1202,19 +1561,19 @@ impl MacWarmSkeletonProjector {
                     g.push(local);
                 }
             }
-            if subdirs.len() > 1 && depth < 3 {
-                subdirs.par_iter().for_each(|sub| {
-                    walk_dir_par(slot_dir, sub, depth + 1, out);
+            if subdirs.len() > 1 && depth < 4 {
+                subdirs.par_iter().for_each(|(sub, sub_rel)| {
+                    walk_dir_par(sub, sub_rel, depth + 1, out);
                 });
             } else {
-                for sub in subdirs {
-                    walk_dir_par(slot_dir, &sub, depth + 1, out);
+                for (sub, sub_rel) in &subdirs {
+                    walk_dir_par(sub, sub_rel, depth + 1, out);
                 }
             }
         }
 
         let collected = std::sync::Mutex::new(Vec::new());
-        walk_dir_par(slot_dir, slot_dir, 0, &collected);
+        walk_dir_par(slot_dir, "", 0, &collected);
         let mut snap = BTreeMap::new();
         if let Ok(chunks) = collected.into_inner() {
             for chunk in chunks {
@@ -1234,7 +1593,8 @@ impl Projector for MacWarmSkeletonProjector {
         opts: &MountOpts,
     ) -> Result<MountedCheckout, ProjectError> {
         let (slot_index, slot_dir, slot_lock) = self.acquire_slot()?;
-        let (is_cold_rebuild, cold_ms) = self.ensure_slot_warm(&slot_dir)?;
+        let (is_cold_rebuild, cold_ms, mut pending_index_child) =
+            self.ensure_slot_warm(&slot_dir)?;
         let t0 = Instant::now();
 
         // If the host built workspace `dist/` directories (e.g. `sdk/dist`, `engine/*/dist`)
@@ -1274,22 +1634,48 @@ impl Projector for MacWarmSkeletonProjector {
                     it.skip_current_dir();
                 }
             }
-            // Refresh declared local config files (`sync_files` in `vepo.toml`) if host copy changed.
-            for raw_sync in &opts.sync_files {
-                let Ok(clean) = validate_rel_path(raw_sync) else {
-                    continue;
-                };
-                let src = self.repo_root.join(&clean);
-                let dst = slot_dir.join(&clean);
-                if src.is_file() {
-                    let unchanged = dst.is_file() && fs::read(&src).ok() == fs::read(&dst).ok();
-                    if !unchanged {
-                        let _ = fs::remove_file(&dst);
-                        if let Some(parent) = dst.parent() {
-                            let _ = fs::create_dir_all(parent);
-                        }
-                        let _ = apfs_clonefile(&src, &dst);
+        }
+
+        // APFS CoW-seed `CARGO_TARGET_DIR` for Rust repos if `cargo-target/slot-N` is empty/missing.
+        self.seed_cargo_target_dir(slot_index);
+
+        // Refresh declared `sync_files` (supporting globs like `**/.env`, `config/credentials/*.key`),
+        // or run an O(1) fast check for untracked local secret/config files when `sync_files` is empty.
+        let delta_touched: std::collections::HashSet<String> =
+            view.touched_paths().into_iter().collect();
+        let sync_paths: Vec<String> = if !opts.sync_files.is_empty() {
+            resolve_sync_file_paths(&self.repo_root, &opts.sync_files)
+        } else {
+            let use_git = self.base_oid.len() == 40;
+            discover_default_sync_files(&self.repo_root)
+                .into_iter()
+                .filter(|rel| {
+                    if delta_touched.contains(rel) {
+                        return false;
                     }
+                    if use_git
+                        && vepo_direct::read_file_from_git_oid(&self.repo_root, &self.base_oid, rel)
+                            .ok()
+                            .flatten()
+                            .is_some()
+                    {
+                        return false;
+                    }
+                    true
+                })
+                .collect()
+        };
+        for clean in &sync_paths {
+            let src = self.repo_root.join(clean);
+            let dst = slot_dir.join(clean);
+            if src.is_file() {
+                let unchanged = dst.is_file() && fs::read(&src).ok() == fs::read(&dst).ok();
+                if !unchanged {
+                    let _ = fs::remove_file(&dst);
+                    if let Some(parent) = dst.parent() {
+                        let _ = fs::create_dir_all(parent);
+                    }
+                    let _ = apfs_clonefile(&src, &dst);
                 }
             }
         }
@@ -1420,13 +1806,19 @@ impl Projector for MacWarmSkeletonProjector {
         });
         if let Some(env_content) = &rendered_env {
             let env_path = slot_dir.join(".env");
-            let unchanged = env_path.is_file()
-                && fs::read_to_string(&env_path)
-                    .map(|existing| existing == *env_content)
-                    .unwrap_or(false);
+            let existing = if env_path.is_file() {
+                fs::read_to_string(&env_path).ok()
+            } else {
+                None
+            };
+            let merged = match existing.as_deref() {
+                Some(prev) => merge_env_content(prev, env_content),
+                None => env_content.clone(),
+            };
+            let unchanged = existing.as_deref() == Some(merged.as_str());
             if !unchanged {
                 let _ = fs::remove_file(&env_path);
-                fs::write(&env_path, env_content)?;
+                fs::write(&env_path, &merged)?;
             }
             new_applied_set.insert(".env".to_string());
             applied_paths.push(".env".to_string());
@@ -1436,14 +1828,16 @@ impl Projector for MacWarmSkeletonProjector {
         let stale_prev: Vec<String> = prev_applied.difference(&new_applied_set).cloned().collect();
         if !stale_prev.is_empty() {
             // Invalidate `*.tsbuildinfo` across delta swaps so `tsc --build` never skips emitting `dist/`.
-            for entry in WalkDir::new(&slot_dir).max_depth(4).into_iter().flatten() {
-                if entry.file_type().is_file()
-                    && entry
-                        .file_name()
-                        .to_string_lossy()
-                        .ends_with(".tsbuildinfo")
-                {
-                    let _ = fs::remove_file(entry.path());
+            if slot_dir.join("tsconfig.json").exists() {
+                for entry in WalkDir::new(&slot_dir).max_depth(4).into_iter().flatten() {
+                    if entry.file_type().is_file()
+                        && entry
+                            .file_name()
+                            .to_string_lossy()
+                            .ends_with(".tsbuildinfo")
+                    {
+                        let _ = fs::remove_file(entry.path());
+                    }
                 }
             }
             let use_git_base = self.base_oid.len() == 40;
@@ -1487,12 +1881,28 @@ impl Projector for MacWarmSkeletonProjector {
         // Allow ephemeral writes inside the slot even under `--no-capture` / `vepo verify`
         // (needed by `pnpm` `_tmp_*`, `tsc` `.tsbuildinfo`, `cargo` `.cargo-lock`), while still
         // skipping lifting and reverting all slot writes cleanly on unmount.
-        let readonly_slot = false;
+        let readonly_slot = opts.readonly_slot;
         let pre_snapshot = if readonly_slot {
             BTreeMap::new()
         } else {
             Self::snapshot_source_tree(&slot_dir)
         };
+
+        // Wait for any in-flight `git update-index` / `git read-tree` from `roll_forward_slot`
+        // BEFORE returning the checkout to `exec()`, so `slot_dir/.git/index` is guaranteed
+        // consistent while its latency stayed overlapped with `mount()` + `snapshot_source_tree`.
+        if let Some((ref mut child, used_update_index)) = pending_index_child {
+            let ok = child.wait().map(|s| s.success()).unwrap_or(false);
+            if !ok && used_update_index {
+                let _ = Command::new("git")
+                    .arg("-C")
+                    .arg(&slot_dir)
+                    .args(["read-tree", &self.base_oid])
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .status();
+            }
+        }
 
         Ok(MountedCheckout {
             mount_path: slot_dir,
@@ -1511,6 +1921,7 @@ impl Projector for MacWarmSkeletonProjector {
             stream_output: opts.stream_output,
             pty: opts.pty,
             net_isolate: opts.net_isolate,
+            no_sandbox: opts.no_sandbox,
         })
     }
 
@@ -1525,7 +1936,15 @@ impl Projector for MacWarmSkeletonProjector {
         let t0 = Instant::now();
 
         #[cfg(target_os = "macos")]
-        let output = {
+        let output = if checkout.no_sandbox {
+            let _ = readonly_paths;
+            let mut cmd = Command::new(program);
+            cmd.args(args).current_dir(&checkout.mount_path);
+            for (k, v) in extra_env {
+                cmd.env(k, v);
+            }
+            crate::run_command_exec(&mut cmd, checkout.stream_output, checkout.pty)?
+        } else {
             let profile = crate::build_macos_seatbelt_profile(
                 &self.repo_root,
                 &checkout.mount_path,
@@ -1798,24 +2217,519 @@ fn is_full_git_oid(s: &str) -> bool {
     s.len() == 40 && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-/// Add vepo slot marker files to `.git/info/exclude` so `git status` inside a slot stays spotless [#7].
-fn ensure_vepo_slot_git_excludes(repo_root: &Path) {
-    let git_dir_out = Command::new("git")
-        .arg("-C")
-        .arg(repo_root)
-        .args(["rev-parse", "--git-common-dir"])
-        .output();
-    let git_dir = match git_dir_out {
-        Ok(o) if o.status.success() => {
-            let s = String::from_utf8_lossy(&o.stdout).trim().to_string();
-            let p = PathBuf::from(&s);
-            if p.is_absolute() {
-                p
-            } else {
-                repo_root.join(p)
+/// Compute the 40-hex Git blob SHA-1 OID for `data` (`"blob <len>\0" + data`) in pure Rust.
+fn git_blob_sha1_hex(data: &[u8]) -> String {
+    let header = format!("blob {}\0", data.len());
+    let total_len = (header.len() + data.len()) as u64;
+    let mut h0: u32 = 0x6745_2301;
+    let mut h1: u32 = 0xefcd_ab89;
+    let mut h2: u32 = 0x98ba_dcfe;
+    let mut h3: u32 = 0x1032_5476;
+    let mut h4: u32 = 0xc3d2_e1f0;
+
+    let mut block = [0u8; 64];
+    let mut blk_len = 0usize;
+
+    let process = |blk: &[u8; 64],
+                   h0: &mut u32,
+                   h1: &mut u32,
+                   h2: &mut u32,
+                   h3: &mut u32,
+                   h4: &mut u32| {
+        let mut w = [0u32; 80];
+        for i in 0..16 {
+            w[i] = u32::from_be_bytes([blk[i * 4], blk[i * 4 + 1], blk[i * 4 + 2], blk[i * 4 + 3]]);
+        }
+        for i in 16..80 {
+            w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
+        }
+        let (mut a, mut b, mut c, mut d, mut e) = (*h0, *h1, *h2, *h3, *h4);
+        for (i, &wi) in w.iter().enumerate() {
+            let (f, k) = match i {
+                0..=19 => ((b & c) | ((!b) & d), 0x5a82_7999u32),
+                20..=39 => (b ^ c ^ d, 0x6ed9_eba1u32),
+                40..=59 => ((b & c) | (b & d) | (c & d), 0x8f1b_bcdc_u32),
+                _ => (b ^ c ^ d, 0xca62_c1d6u32),
+            };
+            let temp = a
+                .rotate_left(5)
+                .wrapping_add(f)
+                .wrapping_add(e)
+                .wrapping_add(k)
+                .wrapping_add(wi);
+            e = d;
+            d = c;
+            c = b.rotate_left(30);
+            b = a;
+            a = temp;
+        }
+        *h0 = h0.wrapping_add(a);
+        *h1 = h1.wrapping_add(b);
+        *h2 = h2.wrapping_add(c);
+        *h3 = h3.wrapping_add(d);
+        *h4 = h4.wrapping_add(e);
+    };
+
+    for slice in [header.as_bytes(), data] {
+        let mut pos = 0;
+        while pos < slice.len() {
+            let take = (64 - blk_len).min(slice.len() - pos);
+            block[blk_len..blk_len + take].copy_from_slice(&slice[pos..pos + take]);
+            blk_len += take;
+            pos += take;
+            if blk_len == 64 {
+                process(&block, &mut h0, &mut h1, &mut h2, &mut h3, &mut h4);
+                blk_len = 0;
             }
         }
-        _ => return,
+    }
+
+    block[blk_len] = 0x80;
+    blk_len += 1;
+    if blk_len > 56 {
+        block[blk_len..64].fill(0);
+        process(&block, &mut h0, &mut h1, &mut h2, &mut h3, &mut h4);
+        blk_len = 0;
+    }
+    block[blk_len..56].fill(0);
+    block[56..64].copy_from_slice(&(total_len * 8).to_be_bytes());
+    process(&block, &mut h0, &mut h1, &mut h2, &mut h3, &mut h4);
+
+    format!("{h0:08x}{h1:08x}{h2:08x}{h3:08x}{h4:08x}")
+}
+
+/// O(1) default local secret/config file discovery when `opts.sync_files` is empty.
+/// Never runs a recursive `WalkDir` over the repository tree.
+fn discover_default_sync_files(repo_root: &Path) -> Vec<String> {
+    let mut found = BTreeSet::new();
+    const ROOT_CANDIDATES: &[&str] = &[
+        ".env",
+        ".env.local",
+        ".dev.vars",
+        "config/master.key",
+        "config/credentials/development.key",
+    ];
+    for rel in ROOT_CANDIDATES {
+        if repo_root.join(rel).is_file() {
+            found.insert((*rel).to_string());
+        }
+    }
+    let creds_dir = repo_root.join("config/credentials");
+    if let Ok(entries) = fs::read_dir(&creds_dir) {
+        for entry in entries.take(64).flatten() {
+            if entry.file_type().map(|t| t.is_file()).unwrap_or(false) {
+                let name = entry.file_name();
+                let name_str = name.to_string_lossy();
+                if name_str.ends_with(".key") {
+                    let rel = format!("config/credentials/{name_str}");
+                    if let Ok(clean) = validate_rel_path(&rel) {
+                        found.insert(clean);
+                    }
+                }
+            }
+        }
+    }
+    for parent in ["apps", "tools"] {
+        let parent_dir = repo_root.join(parent);
+        if let Ok(entries) = fs::read_dir(&parent_dir) {
+            for entry in entries.take(64).flatten() {
+                if !entry.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+                    continue;
+                }
+                let child = entry.file_name();
+                let child_str = child.to_string_lossy();
+                let child_path = entry.path();
+                for fname in [".env", ".env.local", ".dev.vars"] {
+                    if child_path.join(fname).is_file() {
+                        let rel = format!("{parent}/{child_str}/{fname}");
+                        if let Ok(clean) = validate_rel_path(&rel) {
+                            found.insert(clean);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    found.into_iter().collect()
+}
+
+fn seg_glob_match(pat: &str, text: &str) -> bool {
+    let pb = pat.as_bytes();
+    let tb = text.as_bytes();
+    let (mut pi, mut ti) = (0usize, 0usize);
+    let (mut star_pi, mut star_ti) = (None, 0usize);
+    while ti < tb.len() {
+        if pi < pb.len() && (pb[pi] == b'?' || pb[pi] == tb[ti]) {
+            pi += 1;
+            ti += 1;
+        } else if pi < pb.len() && pb[pi] == b'*' {
+            star_pi = Some(pi);
+            star_ti = ti;
+            pi += 1;
+        } else if let Some(sp) = star_pi {
+            pi = sp + 1;
+            star_ti += 1;
+            ti = star_ti;
+        } else {
+            return false;
+        }
+    }
+    while pi < pb.len() && pb[pi] == b'*' {
+        pi += 1;
+    }
+    pi == pb.len()
+}
+
+fn glob_match(pattern: &str, path: &str) -> bool {
+    let pat_segs: Vec<&str> = pattern
+        .trim_start_matches("./")
+        .trim_end_matches('/')
+        .split('/')
+        .filter(|s| !s.is_empty())
+        .collect();
+    let path_segs: Vec<&str> = path
+        .trim_start_matches("./")
+        .trim_end_matches('/')
+        .split('/')
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    fn rec(ps: &[&str], ts: &[&str], pi: usize, ti: usize) -> bool {
+        if pi == ps.len() {
+            return ti == ts.len();
+        }
+        if ps[pi] == "**" {
+            // `**` matches 0 segments or 1+ segments
+            if rec(ps, ts, pi + 1, ti) {
+                return true;
+            }
+            if ti < ts.len() && rec(ps, ts, pi, ti + 1) {
+                return true;
+            }
+            return false;
+        }
+        if ti < ts.len() && seg_glob_match(ps[pi], ts[ti]) {
+            return rec(ps, ts, pi + 1, ti + 1);
+        }
+        false
+    }
+
+    rec(&pat_segs, &path_segs, 0, 0)
+}
+
+fn strip_yaml_inline_comment(s: &str) -> &str {
+    let mut in_single = false;
+    let mut in_double = false;
+    for (i, ch) in s.char_indices() {
+        match ch {
+            '\'' if !in_double => in_single = !in_single,
+            '"' if !in_single => in_double = !in_double,
+            '#' if !in_single && !in_double => return s[..i].trim_end(),
+            _ => {}
+        }
+    }
+    s.trim_end()
+}
+
+fn clean_yaml_pattern(raw: &str) -> String {
+    let t = strip_yaml_inline_comment(raw).trim();
+    let unquoted = if (t.starts_with('\'') && t.ends_with('\'') && t.len() >= 2)
+        || (t.starts_with('"') && t.ends_with('"') && t.len() >= 2)
+    {
+        &t[1..t.len() - 1]
+    } else {
+        t
+    };
+    unquoted
+        .trim()
+        .trim_start_matches("./")
+        .trim_end_matches('/')
+        .to_string()
+}
+
+fn parse_pnpm_workspace_patterns(yaml: &str) -> (Vec<String>, Vec<String>) {
+    let mut includes = Vec::new();
+    let mut excludes = Vec::new();
+    let mut in_packages = false;
+    for line in yaml.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let indented = line.starts_with(' ') || line.starts_with('\t');
+        if !indented {
+            if let Some(rest) = trimmed.strip_prefix("packages:") {
+                in_packages = true;
+                let rest = strip_yaml_inline_comment(rest).trim();
+                if rest.starts_with('[') && rest.ends_with(']') {
+                    for item in rest[1..rest.len() - 1].split(',') {
+                        let p = clean_yaml_pattern(item);
+                        if let Some(neg) = p.strip_prefix('!') {
+                            if !neg.is_empty() {
+                                excludes.push(neg.to_string());
+                            }
+                        } else if !p.is_empty() {
+                            includes.push(p);
+                        }
+                    }
+                    in_packages = false;
+                }
+                continue;
+            }
+            if !trimmed.starts_with('-') {
+                in_packages = false;
+                continue;
+            }
+        }
+        if in_packages {
+            if let Some(item) = trimmed.strip_prefix('-') {
+                let p = clean_yaml_pattern(item);
+                if let Some(neg) = p.strip_prefix('!') {
+                    if !neg.is_empty() {
+                        excludes.push(neg.to_string());
+                    }
+                } else if !p.is_empty() {
+                    includes.push(p);
+                }
+            }
+        }
+    }
+    (includes, excludes)
+}
+
+fn resolve_sync_file_paths(repo_root: &Path, patterns: &[String]) -> Vec<String> {
+    let mut resolved = BTreeSet::new();
+    let mut globs: Vec<String> = Vec::new();
+    for raw in patterns {
+        let pat = raw.trim().trim_start_matches("./");
+        if pat.is_empty() {
+            continue;
+        }
+        if pat.contains('*') || pat.contains('?') {
+            globs.push(pat.to_string());
+        } else if let Ok(clean) = validate_rel_path(pat) {
+            if repo_root.join(&clean).is_file() {
+                resolved.insert(clean);
+            }
+        }
+    }
+    if !globs.is_empty() {
+        const SKIP: &[&str] = &[
+            ".git",
+            ".vepo",
+            "node_modules",
+            "target",
+            ".build",
+            ".pnpm-store",
+            ".worktrees",
+            "venv",
+            ".venv",
+        ];
+        let mut it = WalkDir::new(repo_root).into_iter();
+        while let Some(Ok(entry)) = it.next() {
+            let p = entry.path();
+            if p == repo_root {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy();
+            if entry.file_type().is_dir() {
+                if SKIP.contains(&name.as_ref()) {
+                    it.skip_current_dir();
+                }
+                continue;
+            }
+            if !entry.file_type().is_file() {
+                continue;
+            }
+            let Ok(rel) = p.strip_prefix(repo_root) else {
+                continue;
+            };
+            let rel_posix = rel.to_string_lossy().replace('\\', "/");
+            if globs.iter().any(|g| glob_match(g, &rel_posix)) {
+                if let Ok(clean) = validate_rel_path(&rel_posix) {
+                    resolved.insert(clean);
+                }
+            }
+        }
+    }
+    resolved.into_iter().collect()
+}
+
+fn extract_env_key(line: &str) -> Option<&str> {
+    let trimmed = line.trim_start();
+    if trimmed.is_empty() || trimmed.starts_with('#') {
+        return None;
+    }
+    let body = trimmed
+        .strip_prefix("export ")
+        .unwrap_or(trimmed)
+        .trim_start();
+    let (k, _) = body.split_once('=')?;
+    let key = k.trim();
+    if key.is_empty() {
+        None
+    } else {
+        Some(key)
+    }
+}
+
+fn merge_env_content(existing: &str, overrides: &str) -> String {
+    let mut override_order: Vec<(String, String)> = Vec::new();
+    let mut override_map: BTreeMap<String, String> = BTreeMap::new();
+    for line in overrides.lines() {
+        if let Some(k) = extract_env_key(line) {
+            let key = k.to_string();
+            if !override_map.contains_key(&key) {
+                override_order.push((key.clone(), line.to_string()));
+            }
+            override_map.insert(key, line.to_string());
+        }
+    }
+    let mut replaced: BTreeSet<String> = BTreeSet::new();
+    let mut out_lines: Vec<String> = Vec::new();
+    for line in existing.lines() {
+        if let Some(k) = extract_env_key(line) {
+            if let Some(new_line) = override_map.get(k) {
+                if !replaced.contains(k) {
+                    out_lines.push(new_line.clone());
+                    replaced.insert(k.to_string());
+                }
+                continue;
+            }
+        }
+        out_lines.push(line.to_string());
+    }
+    for (k, _) in override_order {
+        if !replaced.contains(&k) {
+            if let Some(val_line) = override_map.get(&k) {
+                out_lines.push(val_line.clone());
+            }
+        }
+    }
+    let mut out = out_lines.join("\n");
+    if !out.is_empty() && !out.ends_with('\n') {
+        out.push('\n');
+    }
+    out
+}
+
+/// In-flight `(git child, used_update_index)` handle for overlapping `.git/index` refresh
+/// with `mount()` and `snapshot_source_tree()`.
+type PendingIndexChild = (std::process::Child, bool);
+
+/// Remove a directory tree in parallel across top-level and second-level subdirectories.
+fn remove_dir_all_par(dir: &Path) -> std::io::Result<()> {
+    fn rm_par(path: &Path, depth: usize) -> std::io::Result<()> {
+        let Ok(rd) = fs::read_dir(path) else {
+            return fs::remove_dir_all(path);
+        };
+        let mut subdirs = Vec::new();
+        let mut files = Vec::new();
+        for entry in rd.flatten() {
+            let p = entry.path();
+            if entry.file_type().map(|ft| ft.is_dir()).unwrap_or(false) {
+                subdirs.push(p);
+            } else {
+                files.push(p);
+            }
+        }
+        for f in files {
+            let _ = fs::remove_file(f);
+        }
+        if depth < 2 && subdirs.len() > 1 {
+            subdirs.par_iter().for_each(|sub| {
+                let _ = fs::remove_dir_all(sub);
+            });
+        } else if depth < 2 && subdirs.len() == 1 {
+            let _ = rm_par(&subdirs[0], depth + 1);
+        } else {
+            for sub in subdirs {
+                let _ = fs::remove_dir_all(sub);
+            }
+        }
+        fs::remove_dir_all(path)
+    }
+    if !dir.exists() {
+        return Ok(());
+    }
+    rm_par(dir, 0)
+}
+
+/// Resolve `(git_dir, common_git_dir)` in pure Rust (zero `git rev-parse` subprocesses),
+/// supporting both ordinary `.git/` directories and linked Git worktree `.git` files.
+fn resolve_git_dirs(repo_root: &Path) -> Option<(PathBuf, PathBuf)> {
+    let dot_git = repo_root.join(".git");
+    if dot_git.is_dir() {
+        let canon = fs::canonicalize(&dot_git).unwrap_or(dot_git);
+        return Some((canon.clone(), canon));
+    }
+    if dot_git.is_file() {
+        let raw = fs::read_to_string(&dot_git).ok()?;
+        let rest = raw.lines().next()?.trim().strip_prefix("gitdir:")?.trim();
+        let gd = Path::new(rest);
+        let git_dir_raw = if gd.is_absolute() {
+            gd.to_path_buf()
+        } else {
+            repo_root.join(gd)
+        };
+        let git_dir = fs::canonicalize(&git_dir_raw).unwrap_or(git_dir_raw);
+        let common_dir = if let Ok(cd) = fs::read_to_string(git_dir.join("commondir")) {
+            let c = cd.trim();
+            if !c.is_empty() {
+                let cp = Path::new(c);
+                let abs = if cp.is_absolute() {
+                    cp.to_path_buf()
+                } else {
+                    git_dir.join(cp)
+                };
+                fs::canonicalize(&abs).unwrap_or(abs)
+            } else {
+                git_dir.clone()
+            }
+        } else {
+            git_dir.clone()
+        };
+        return Some((git_dir, common_dir));
+    }
+    None
+}
+
+/// Resolve current `HEAD` commit OID in pure Rust (zero `git` subprocesses).
+#[cfg(target_os = "macos")]
+fn current_git_head_oid(repo_root: &Path) -> Option<String> {
+    let (git_dir, common_dir) = resolve_git_dirs(repo_root)?;
+    let head = fs::read_to_string(git_dir.join("HEAD")).ok()?;
+    let trimmed = head.trim();
+    if is_full_git_oid(trimmed) {
+        return Some(trimmed.to_string());
+    }
+    let ref_name = trimmed.strip_prefix("ref:")?.trim();
+    if let Ok(raw) = fs::read_to_string(common_dir.join(ref_name)) {
+        let oid = raw.trim();
+        if is_full_git_oid(oid) {
+            return Some(oid.to_string());
+        }
+    }
+    if let Ok(packed) = fs::read_to_string(common_dir.join("packed-refs")) {
+        for line in packed.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') || line.starts_with('^') {
+                continue;
+            }
+            if let Some((oid, name)) = line.split_once(' ') {
+                if name.trim() == ref_name && is_full_git_oid(oid) {
+                    return Some(oid.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Add vepo slot marker files to `.git/info/exclude` so `git status` inside a slot stays spotless [#7].
+fn ensure_vepo_slot_git_excludes(repo_root: &Path) {
+    let Some((_, git_dir)) = resolve_git_dirs(repo_root) else {
+        return;
     };
     if !git_dir.is_dir() {
         return;
@@ -1984,10 +2898,7 @@ pub fn hydrate_worktree(
         }
     }
 
-    for raw_sync in sync_files {
-        let Ok(clean) = validate_rel_path(raw_sync) else {
-            continue;
-        };
+    for clean in resolve_sync_file_paths(&src_canon, sync_files) {
         let src = src_canon.join(&clean);
         let dst = dst_canon.join(&clean);
         if src.is_file() {
@@ -2007,4 +2918,76 @@ pub fn hydrate_worktree(
 
     report.elapsed_ms = t0.elapsed().as_millis();
     Ok(report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn git_blob_sha1_hex_matches_git_hash_object() {
+        // Known git hash-object outputs:
+        // printf '' | git hash-object --stdin
+        assert_eq!(
+            git_blob_sha1_hex(b""),
+            "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
+        );
+        // printf 'hello\n' | git hash-object --stdin
+        assert_eq!(
+            git_blob_sha1_hex(b"hello\n"),
+            "ce013625030ba8dba906f756967f9e9ca394464a"
+        );
+        // Multi-block input (>64 bytes)
+        let long = b"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n";
+        let out = Command::new("git")
+            .args(["hash-object", "--stdin"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .and_then(|mut ch| {
+                use std::io::Write;
+                ch.stdin.as_mut().unwrap().write_all(long)?;
+                ch.wait_with_output()
+            });
+        if let Ok(o) = out {
+            if o.status.success() {
+                let expected = String::from_utf8_lossy(&o.stdout).trim().to_string();
+                assert_eq!(git_blob_sha1_hex(long), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn discover_default_sync_files_is_shallow_o1() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        fs::write(root.join(".env"), "A=1\n").unwrap();
+        fs::write(root.join(".dev.vars"), "B=2\n").unwrap();
+        fs::create_dir_all(root.join("config/credentials")).unwrap();
+        fs::write(root.join("config/master.key"), "k1").unwrap();
+        fs::write(root.join("config/credentials/development.key"), "k2").unwrap();
+        fs::write(root.join("config/credentials/staging.key"), "k3").unwrap();
+        fs::write(root.join("config/credentials/readme.txt"), "ignore").unwrap();
+        fs::create_dir_all(root.join("apps/web")).unwrap();
+        fs::write(root.join("apps/web/.env.local"), "C=3\n").unwrap();
+        fs::create_dir_all(root.join("tools/cli")).unwrap();
+        fs::write(root.join("tools/cli/.dev.vars"), "D=4\n").unwrap();
+        // Deeply nested under packages/ should NOT be discovered by the O(1) default check
+        fs::create_dir_all(root.join("packages/pkg-0/src")).unwrap();
+        fs::write(root.join("packages/pkg-0/src/.env"), "DEEP=1\n").unwrap();
+
+        let found = discover_default_sync_files(root);
+        assert_eq!(
+            found,
+            vec![
+                ".dev.vars",
+                ".env",
+                "apps/web/.env.local",
+                "config/credentials/development.key",
+                "config/credentials/staging.key",
+                "config/master.key",
+                "tools/cli/.dev.vars",
+            ]
+        );
+    }
 }
