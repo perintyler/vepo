@@ -327,15 +327,32 @@ enum Cmd {
         #[command(subcommand)]
         sub: LeaseCmd,
     },
-    /// Run a long-lived dev server in a Virtual Checkout, live-syncing any `vepo edit`/`rewind`/`compose` changes into it
+    /// Run a long-lived dev server in a Virtual Checkout, live-syncing source edits AND dependency changes into it
     Serve {
         target: String,
         #[arg(long)]
         port: Option<u16>,
         #[arg(long, default_value_t = 100)]
         poll_ms: u64,
-        #[arg(last = true, required = true)]
+        #[arg(last = true)]
         command: Vec<String>,
+    },
+    /// One-command human handoff preview: prints diff/status summary, launches `preview_cmd` (or `-- <cmd>`), live-syncs edits, and shows accept/discard commands
+    Try {
+        target: String,
+        #[arg(long)]
+        port: Option<u16>,
+        #[arg(long, default_value_t = 100)]
+        poll_ms: u64,
+        #[arg(last = true)]
+        command: Vec<String>,
+    },
+    /// Apply a Delta's changes onto the current working tree as clean unstaged edits (for local IDE debugging)
+    Apply {
+        target: String,
+        /// Overwrite dirty working-tree files that collide with the Delta
+        #[arg(long)]
+        force: bool,
     },
     /// Re-anchor a Delta onto a newer Git commit (e.g. HEAD after `main` advances)
     Rebase {
@@ -1730,6 +1747,11 @@ fn main() -> Result<()> {
                 services: cfg.services.clone(),
                 sync_files: cfg.sync_files.clone(),
                 manifest_path: manifest,
+                stream_output: matches!(
+                    backend.as_str(),
+                    "auto" | "mac-skeleton" | "linux-overlay"
+                ),
+                setup_cmd: cfg.setup_cmd.clone(),
             };
             let projector = select_projector(
                 &repo_root,
@@ -1759,8 +1781,10 @@ fn main() -> Result<()> {
                 &opts,
                 !no_capture,
             )?;
-            print!("{}", outcome.exec.stdout);
-            eprint!("{}", outcome.exec.stderr);
+            if !opts.stream_output {
+                print!("{}", outcome.exec.stdout);
+                eprint!("{}", outcome.exec.stderr);
+            }
             let cold_part = if outcome.cold_ms > 0 {
                 format!("cold={}ms ", outcome.cold_ms)
             } else {
@@ -1813,24 +1837,118 @@ fn main() -> Result<()> {
                 lease::cmd_lease_ls(&repo_root)?;
             }
         },
+        Cmd::Apply { target, force } => {
+            let store = VepoStore::open(&repo_root)?;
+            let d = store.resolve(&target)?;
+            if d.has_conflicts() {
+                bail!(
+                    "cannot apply delta `{target}` with {} unresolved conflict(s)",
+                    d.conflicts.len()
+                );
+            }
+            let view = VirtualView::for_delta(&repo_root, &d, store.cas());
+            let touched = view.touched_paths();
+            if !force {
+                let st_out = std::process::Command::new("git")
+                    .arg("-C")
+                    .arg(&repo_root)
+                    .args(["status", "--porcelain"])
+                    .output()?;
+                let touched_set: std::collections::HashSet<&str> =
+                    touched.iter().map(String::as_str).collect();
+                for line in String::from_utf8_lossy(&st_out.stdout).lines() {
+                    if line.len() < 4 {
+                        continue;
+                    }
+                    let entry_path = line[3..].trim();
+                    if touched_set.contains(entry_path) {
+                        bail!(
+                            "working-tree file `{entry_path}` has local changes that collide with delta `{target}`; pass --force to overwrite"
+                        );
+                    }
+                }
+            }
+            let mut applied = 0usize;
+            for rel in &touched {
+                let clean = vepo_core::validate_rel_path(rel)?;
+                let dst = repo_root.join(&clean);
+                if let Some((bytes, exec)) = view.read_file(&clean)? {
+                    if let Some(parent) = dst.parent() {
+                        fs::create_dir_all(parent)?;
+                    }
+                    fs::write(&dst, &bytes)?;
+                    #[cfg(unix)]
+                    if exec {
+                        use std::os::unix::fs::PermissionsExt;
+                        let _ = fs::set_permissions(&dst, fs::Permissions::from_mode(0o755));
+                    }
+                } else if dst.exists() {
+                    let _ = fs::remove_file(&dst);
+                }
+                applied += 1;
+            }
+            println!(
+                "Applied `{target}` ({}) to working tree ({applied} file(s) as unstaged changes).",
+                d.id.short()
+            );
+        }
         Cmd::Serve {
             target,
             port,
             poll_ms,
             command,
+        }
+        | Cmd::Try {
+            target,
+            port,
+            poll_ms,
+            command,
         } => {
+            let is_try = matches!(std::env::args().nth(1).as_deref(), Some("try"));
             let store = VepoStore::open(&repo_root)?;
             let cfg = VepoConfig::load(&repo_root);
+            let eff_command: Vec<String> = if !command.is_empty() {
+                command
+            } else if let Some(ref pcmd) = cfg.preview_cmd {
+                vec!["sh".to_string(), "-c".to_string(), pcmd.clone()]
+            } else {
+                bail!("pass `-- <command>` or configure `preview_cmd = \"...\"` in vepo.toml");
+            };
             let mut cur = store.resolve(&target)?;
+            if is_try {
+                let head = current_head(&repo_root).unwrap_or_default();
+                let behind = if cur.base.git_oid != head {
+                    " [behind HEAD]"
+                } else {
+                    ""
+                };
+                let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+                for op in &cur.ops {
+                    *counts.entry(op.path.as_str()).or_insert(0) += 1;
+                }
+                eprintln!(
+                    "[vepo try] `{target}` ({}, {} file(s), {} conflict(s)){behind}",
+                    cur.id.short(),
+                    counts.len(),
+                    cur.conflicts.len()
+                );
+                for (path, n) in &counts {
+                    eprintln!("  {path:<50} | {n} op(s)");
+                }
+            }
             let projector = MacWarmSkeletonProjector::new(&repo_root, &cur.base.git_oid);
             let view = VirtualView::for_delta(&repo_root, &cur, store.cas());
             let mut opts = MountOpts {
                 capture_writes: true,
                 delta_name: Some(target.clone()),
+                env_templates: cfg.env.clone(),
+                sync_files: cfg.sync_files.clone(),
+                setup_cmd: cfg.setup_cmd.clone(),
                 ..Default::default()
             };
             opts.artifact_overlay_dir = vepo_project::find_artifact_cache_dir(&store, &cur);
             let checkout = projector.mount(&view, &opts)?;
+            let mut cur_dep_key = MacWarmSkeletonProjector::compute_dep_env_key_from_view(&view);
             let group_ops =
                 |ops: &[vepo_core::DeltaOp]| -> BTreeMap<String, Vec<vepo_core::DeltaOp>> {
                     let mut m: BTreeMap<String, Vec<vepo_core::DeltaOp>> = BTreeMap::new();
@@ -1850,48 +1968,51 @@ fn main() -> Result<()> {
                 eff_port
             );
 
-            let mut child_cmd = {
-                #[cfg(target_os = "macos")]
-                {
-                    if std::env::var("VEPO_IN_SANDBOX").is_ok() {
-                        let mut c = std::process::Command::new(&command[0]);
-                        c.args(&command[1..]);
-                        c
-                    } else {
-                        let profile = format!(
-                            "(version 1)\n(allow default)\n(deny file-write* (subpath \"{}\"))\n(allow file-write* (subpath \"{}\"))\n",
-                            repo_root.display(),
-                            checkout.mount_path.display()
-                        );
-                        let mut c = std::process::Command::new("sandbox-exec");
-                        c.arg("-p")
-                            .arg(profile)
-                            .arg(&command[0])
-                            .args(&command[1..])
-                            .env("VEPO_IN_SANDBOX", "1");
-                        c
-                    }
-                }
-                #[cfg(not(target_os = "macos"))]
-                {
-                    let mut c = std::process::Command::new(&command[0]);
-                    c.args(&command[1..]);
-                    c
-                }
-            };
             let _serve_services =
                 ServiceLease::start(&repo_root, checkout.slot_index, &cfg.services)?;
-            child_cmd
-                .current_dir(&checkout.mount_path)
-                .env("PORT", eff_port.to_string())
-                .env("VEPO_DELTA", &target)
-                .env("VEPO_SLOT", checkout.slot_index.to_string())
-                .env("VEPO_PORT_OFFSET", (checkout.slot_index * 100).to_string());
-            for (k, v) in _serve_services.env() {
-                child_cmd.env(k, v);
-            }
+            let spawn_server = || -> Result<std::process::Child> {
+                let mut child_cmd = {
+                    #[cfg(target_os = "macos")]
+                    {
+                        if std::env::var("VEPO_IN_SANDBOX").is_ok() {
+                            let mut c = std::process::Command::new(&eff_command[0]);
+                            c.args(&eff_command[1..]);
+                            c
+                        } else {
+                            let profile = format!(
+                                "(version 1)\n(allow default)\n(deny file-write* (subpath \"{}\"))\n(allow file-write* (subpath \"{}\"))\n",
+                                repo_root.display(),
+                                checkout.mount_path.display()
+                            );
+                            let mut c = std::process::Command::new("sandbox-exec");
+                            c.arg("-p")
+                                .arg(profile)
+                                .arg(&eff_command[0])
+                                .args(&eff_command[1..])
+                                .env("VEPO_IN_SANDBOX", "1");
+                            c
+                        }
+                    }
+                    #[cfg(not(target_os = "macos"))]
+                    {
+                        let mut c = std::process::Command::new(&eff_command[0]);
+                        c.args(&eff_command[1..]);
+                        c
+                    }
+                };
+                child_cmd
+                    .current_dir(&checkout.mount_path)
+                    .env("PORT", eff_port.to_string())
+                    .env("VEPO_DELTA", &target)
+                    .env("VEPO_SLOT", checkout.slot_index.to_string())
+                    .env("VEPO_PORT_OFFSET", (checkout.slot_index * 100).to_string());
+                for (k, v) in _serve_services.env() {
+                    child_cmd.env(k, v);
+                }
+                Ok(child_cmd.spawn()?)
+            };
 
-            let mut child = child_cmd.spawn()?;
+            let mut child = spawn_server()?;
             let poll_dur = std::time::Duration::from_millis(poll_ms);
 
             let exit_code = loop {
@@ -2003,6 +2124,32 @@ fn main() -> Result<()> {
                             }
                         }
 
+                        let new_dep_key =
+                            MacWarmSkeletonProjector::compute_dep_env_key_from_view(&latest_view);
+                        if new_dep_key != cur_dep_key {
+                            eprintln!(
+                                "[vepo serve] dependencies changed on `{target}` — syncing install and restarting server..."
+                            );
+                            let _ = child.kill();
+                            let _ = child.wait();
+                            match projector.sync_slot_deps(
+                                &checkout.mount_path,
+                                &latest_view,
+                                &opts,
+                            ) {
+                                Ok(()) => {
+                                    cur_dep_key = new_dep_key;
+                                    child = spawn_server()?;
+                                }
+                                Err(e) => {
+                                    eprintln!(
+                                        "[vepo serve] WARNING: dependency sync failed — preview is STALE: {e}"
+                                    );
+                                    child = spawn_server()?;
+                                }
+                            }
+                        }
+
                         let synced_count = to_sync.len() + to_revert.len();
                         eprintln!(
                             "[vepo serve] live-synced `{target}` -> {} ({} file(s) changed) in {}ms",
@@ -2017,6 +2164,11 @@ fn main() -> Result<()> {
             };
 
             projector.unmount(checkout)?;
+            if is_try {
+                eprintln!("[vepo try] Next steps:");
+                eprintln!("  Accept:  vepo land {target} --delete -m \"land {target}\"");
+                eprintln!("  Discard: vepo drop {target}");
+            }
             if exit_code != 0 {
                 std::process::exit(exit_code);
             }
@@ -2176,6 +2328,11 @@ fn main() -> Result<()> {
                 services: cfg.services.clone(),
                 sync_files: cfg.sync_files.clone(),
                 manifest_path: manifest,
+                stream_output: matches!(
+                    backend.as_str(),
+                    "auto" | "mac-skeleton" | "linux-overlay"
+                ),
+                setup_cmd: cfg.setup_cmd.clone(),
                 ..Default::default()
             };
             let outcome = run_in_virtual_checkout(
@@ -2190,8 +2347,10 @@ fn main() -> Result<()> {
                 &verify_opts,
                 false,
             )?;
-            print!("{}", outcome.exec.stdout);
-            eprint!("{}", outcome.exec.stderr);
+            if !verify_opts.stream_output {
+                print!("{}", outcome.exec.stdout);
+                eprint!("{}", outcome.exec.stderr);
+            }
             let cold_part = if outcome.cold_ms > 0 {
                 format!("cold={}ms ", outcome.cold_ms)
             } else {

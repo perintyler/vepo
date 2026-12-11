@@ -99,6 +99,212 @@ impl MacWarmSkeletonProjector {
         &self.pool_root
     }
 
+    // Compute a fast (<0.5ms) BLAKE3 identity key for JS/TS dependency inputs in `view`.
+    pub fn compute_dep_env_key_from_view(view: &VirtualView<'_>) -> Option<String> {
+        const INPUTS: [&str; 5] = [
+            "pnpm-lock.yaml",
+            "package-lock.json",
+            "yarn.lock",
+            "package.json",
+            "pnpm-workspace.yaml",
+        ];
+        let mut hasher = blake3::Hasher::new();
+        let mut any = false;
+        for rel in INPUTS {
+            if let Ok(Some((bytes, _))) = view.read_file(rel) {
+                any = true;
+                hasher.update(rel.as_bytes());
+                hasher.update(&[0]);
+                hasher.update(&bytes);
+                hasher.update(&[0]);
+            }
+        }
+        if any {
+            Some(hasher.finalize().to_hex().to_string()[..24].to_string())
+        } else {
+            None
+        }
+    }
+
+    // Compute the same BLAKE3 dependency identity key from the host working tree.
+    pub fn compute_dep_env_key_from_host(repo_root: &Path) -> Option<String> {
+        const INPUTS: [&str; 5] = [
+            "pnpm-lock.yaml",
+            "package-lock.json",
+            "yarn.lock",
+            "package.json",
+            "pnpm-workspace.yaml",
+        ];
+        let mut hasher = blake3::Hasher::new();
+        let mut any = false;
+        for rel in INPUTS {
+            if let Ok(bytes) = fs::read(repo_root.join(rel)) {
+                any = true;
+                hasher.update(rel.as_bytes());
+                hasher.update(&[0]);
+                hasher.update(&bytes);
+                hasher.update(&[0]);
+            }
+        }
+        if any {
+            Some(hasher.finalize().to_hex().to_string()[..24].to_string())
+        } else {
+            None
+        }
+    }
+
+    fn dep_cache_dir(&self, dep_key: &str) -> PathBuf {
+        let repo_hash = self
+            .pool_root
+            .parent()
+            .and_then(|p| p.file_name())
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_else(|| "repo".to_string());
+        let base = std::env::var_os("VEPO_DEP_CACHE_DIR")
+            .map(PathBuf::from)
+            .or_else(|| {
+                std::env::var_os("HOME").map(|home| {
+                    PathBuf::from(home)
+                        .join(".cache")
+                        .join("vepo")
+                        .join("dep-envs")
+                })
+            })
+            .unwrap_or_else(|| std::env::temp_dir().join("vepo-dep-envs"));
+        base.join(repo_hash).join(dep_key)
+    }
+
+    // Guarantee `slot_dir/node_modules` matches the Delta's declared dependency identity (`dep_env_key`).
+    pub fn sync_slot_deps(
+        &self,
+        slot_dir: &Path,
+        view: &VirtualView<'_>,
+        opts: &MountOpts,
+    ) -> Result<(), ProjectError> {
+        let Some(delta_key) = Self::compute_dep_env_key_from_view(view) else {
+            return Ok(());
+        };
+        let host_key = Self::compute_dep_env_key_from_host(&self.repo_root);
+        let host_nm = self.repo_root.join("node_modules");
+        let slot_nm = slot_dir.join("node_modules");
+        let dep_marker = slot_dir.join(".vepo-slot-dep-key");
+        let prev_key = fs::read_to_string(&dep_marker)
+            .ok()
+            .map(|s| s.trim().to_string());
+
+        // Fast path: Delta deps match host AND host has `node_modules`.
+        if host_key.as_deref() == Some(delta_key.as_str()) && host_nm.is_dir() {
+            if prev_key.as_deref() != Some(delta_key.as_str()) {
+                if slot_nm.exists() || slot_nm.symlink_metadata().is_ok() {
+                    let _ = fs::remove_dir_all(&slot_nm);
+                    let _ = fs::remove_file(&slot_nm);
+                }
+                self.project_node_modules(&host_nm, &slot_nm)?;
+            }
+            if opts.writable_deps {
+                let slot_pnpm = slot_nm.join(".pnpm");
+                let host_pnpm = host_nm.join(".pnpm");
+                if slot_pnpm
+                    .symlink_metadata()
+                    .map(|m| m.file_type().is_symlink())
+                    .unwrap_or(false)
+                    && host_pnpm.is_dir()
+                {
+                    let _ = fs::remove_file(&slot_pnpm);
+                    let _ = apfs_clonefile(&host_pnpm, &slot_pnpm);
+                }
+                let _ = fs::write(&dep_marker, "writable");
+            } else {
+                let _ = fs::write(&dep_marker, &delta_key);
+            }
+            return Ok(());
+        }
+
+        // Diverged deps path (lockfile/manifest changed relative to host, or host has no node_modules).
+        if prev_key.as_deref() == Some(delta_key.as_str()) && slot_nm.is_dir() {
+            return Ok(());
+        }
+
+        let cache_dir = self.dep_cache_dir(&delta_key);
+        let cache_nm = cache_dir.join("node_modules");
+        if cache_nm.is_dir() {
+            if slot_nm.exists() || slot_nm.symlink_metadata().is_ok() {
+                let _ = fs::remove_dir_all(&slot_nm);
+                let _ = fs::remove_file(&slot_nm);
+            }
+            apfs_clonefile(&cache_nm, &slot_nm)?;
+            let _ = fs::write(&dep_marker, &delta_key);
+            return Ok(());
+        }
+
+        // Determine install command: explicit `setup_cmd` from vepo.toml, or auto-detect from lockfile.
+        let install_cmd: Option<String> = opts.setup_cmd.clone().or_else(|| {
+            if !slot_dir.join("package.json").is_file() {
+                return None;
+            }
+            if slot_dir.join("pnpm-lock.yaml").is_file() {
+                Some("pnpm install --frozen-lockfile --prefer-offline".to_string())
+            } else if slot_dir.join("package-lock.json").is_file() {
+                Some("npm ci".to_string())
+            } else if slot_dir.join("yarn.lock").is_file() {
+                Some("yarn install --frozen-lockfile".to_string())
+            } else {
+                None
+            }
+        });
+        let Some(cmd_str) = install_cmd else {
+            return Ok(());
+        };
+
+        // Seed writable `slot/node_modules` from host (if present) so package manager only updates deltas.
+        if slot_nm.exists() || slot_nm.symlink_metadata().is_ok() {
+            let _ = fs::remove_dir_all(&slot_nm);
+            let _ = fs::remove_file(&slot_nm);
+        }
+        if host_nm.is_dir() {
+            let _ = apfs_clonefile(&host_nm, &slot_nm);
+        }
+
+        eprintln!(
+            "[vepo deps] dependencies differ from host — running private setup (`{cmd_str}`)..."
+        );
+        let out = Command::new("sh")
+            .args(["-c", &cmd_str])
+            .current_dir(slot_dir)
+            .env("pnpm_config_verify_deps_before_run", "false")
+            .output()?;
+        if !out.status.success() {
+            let _ = fs::remove_file(&dep_marker);
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            return Err(ProjectError::Backend(format!(
+                "private dependency setup (`{cmd_str}`) failed with exit {:?}: {}{}",
+                out.status.code(),
+                stderr.trim(),
+                if stderr.trim().is_empty() {
+                    stdout.trim()
+                } else {
+                    ""
+                }
+            )));
+        }
+
+        if slot_nm.is_dir() {
+            if let Some(parent) = cache_nm.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            let tmp_cache = cache_dir.join(format!("node_modules.tmp-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&tmp_cache);
+            if apfs_clonefile(&slot_nm, &tmp_cache).is_ok()
+                && fs::rename(&tmp_cache, &cache_nm).is_err()
+            {
+                let _ = fs::remove_dir_all(&tmp_cache);
+            }
+            let _ = fs::write(&dep_marker, &delta_key);
+        }
+        Ok(())
+    }
+
     // Best-effort bounded disk hygiene run ONLY on cold skeleton builds (0 ms on warm runs):
     // 1) Enforces an LRU cap of 3 base_oid pools per repo (never deleting active or busy pools).
     // 2) Sweeps orphaned sibling repo caches whose `.vepo-repo-root` no longer exists on disk.
@@ -458,6 +664,7 @@ impl MacWarmSkeletonProjector {
             if name == ".vepo-skeleton-ready"
                 || name == ".vepo-slot-dirty"
                 || name == ".vepo-slot-applied"
+                || name == ".vepo-slot-dep-key"
             {
                 continue;
             }
@@ -718,6 +925,9 @@ impl Projector for MacWarmSkeletonProjector {
             }
         }
 
+        // Ensure `slot_dir/node_modules` matches the Delta's declared dependency identity (`dep_env_key`).
+        self.sync_slot_deps(&slot_dir, view, opts)?;
+
         // Allow ephemeral writes inside the slot even under `--no-capture` / `vepo verify`
         // (needed by `pnpm` `_tmp_*`, `tsc` `.tsbuildinfo`, `cargo` `.cargo-lock`), while still
         // skipping lifting and reverting all slot writes cleanly on unmount.
@@ -742,6 +952,7 @@ impl Projector for MacWarmSkeletonProjector {
             readonly_slot,
             slot_lock: Some(slot_lock),
             captured_changed_paths: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            stream_output: opts.stream_output,
         })
     }
 
@@ -815,7 +1026,7 @@ impl Projector for MacWarmSkeletonProjector {
             for (k, v) in extra_env {
                 cmd.env(k, v);
             }
-            let out = cmd.output()?;
+            let out = crate::run_command_tee(&mut cmd, checkout.stream_output)?;
             // If an external Seatbelt sandbox (e.g. an outer agent harness) blocked nested `sandbox-exec`
             // (exit 71 / `sandbox_apply: Operation not permitted`), fall back cleanly to direct execution.
             if !nested
@@ -830,7 +1041,7 @@ impl Projector for MacWarmSkeletonProjector {
                 for (k, v) in extra_env {
                     fb.env(k, v);
                 }
-                fb.output()?
+                crate::run_command_tee(&mut fb, checkout.stream_output)?
             } else {
                 out
             }
@@ -844,7 +1055,7 @@ impl Projector for MacWarmSkeletonProjector {
             for (k, v) in extra_env {
                 cmd.env(k, v);
             }
-            cmd.output()?
+            crate::run_command_tee(&mut cmd, checkout.stream_output)?
         };
 
         Ok(ExecReport {

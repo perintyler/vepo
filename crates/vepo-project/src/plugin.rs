@@ -151,6 +151,7 @@ impl Projector for PluginProjector {
             readonly_slot: !opts.capture_writes,
             slot_lock: None,
             captured_changed_paths: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            stream_output: opts.stream_output,
         })
     }
 

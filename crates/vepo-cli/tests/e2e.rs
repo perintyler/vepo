@@ -2594,3 +2594,260 @@ fn dogfood_batch_edit_and_land_with_unrelated_untracked_file() {
         .unwrap()
         .contains("+ 42;"));
 }
+
+#[test]
+fn phase3a_streaming_apply_try_and_cross_slot_dep_identity_acceptance() {
+    let tmp = setup_repo();
+    let p = tmp.path();
+
+    // Seed offline vendor packages v1 and v2 + host node_modules at v1 + HTTP server
+    fs::create_dir_all(p.join("vendor/v1")).unwrap();
+    fs::create_dir_all(p.join("vendor/v2")).unwrap();
+    fs::create_dir_all(p.join("node_modules/demo-pkg")).unwrap();
+    fs::write(
+        p.join("vendor/v1/index.js"),
+        "module.exports = { version: '1.0.0' };\n",
+    )
+    .unwrap();
+    fs::write(
+        p.join("vendor/v2/index.js"),
+        "module.exports = { version: '2.0.0' };\n",
+    )
+    .unwrap();
+    fs::write(
+        p.join("node_modules/demo-pkg/index.js"),
+        "module.exports = { version: '1.0.0' };\n",
+    )
+    .unwrap();
+    fs::write(
+        p.join("package.json"),
+        "{\n  \"name\": \"dep-demo\",\n  \"dependencies\": {\n    \"demo-pkg\": \"1.0.0\"\n  }\n}\n",
+    )
+    .unwrap();
+    fs::write(
+        p.join("server.js"),
+        "const http = require('http');\nconst pkg = require('demo-pkg');\nconst port = Number(process.env.PORT || 3000);\nhttp.createServer((req, res) => { res.end(pkg.version); }).listen(port, '127.0.0.1');\n",
+    )
+    .unwrap();
+    fs::write(p.join(".gitignore"), "node_modules/\n").unwrap();
+    fs::write(
+        p.join("vepo.toml"),
+        "setup_cmd = \"node -e \\\"const fs=require('fs');const v=JSON.parse(fs.readFileSync('package.json','utf8')).dependencies['demo-pkg'].startsWith('2')?'v2':'v1';fs.mkdirSync('node_modules/demo-pkg',{recursive:true});fs.copyFileSync('vendor/'+v+'/index.js','node_modules/demo-pkg/index.js');\\\"\"\npreview_cmd = \"echo PREVIEW_OK\"\n",
+    )
+    .unwrap();
+    run_cmd(p, "git", &["add", "-A"], None);
+    run_cmd(
+        p,
+        "git",
+        &["commit", "-m", "add dep identity fixture"],
+        None,
+    );
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+
+    // 1. `vepo apply` drops unstaged changes into current checkout, and refuses dirty collision
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "ap"], None).0, 0);
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "ap", "applied.txt", "--stdin"],
+            Some("hello-apply\n")
+        )
+        .0,
+        0
+    );
+    let (rc_ap, _, err_ap) = run_cmd(p, vepo_bin(), &["apply", "ap"], None);
+    assert_eq!(rc_ap, 0, "vepo apply failed: {err_ap}");
+    assert_eq!(
+        fs::read_to_string(p.join("applied.txt")).unwrap(),
+        "hello-apply\n"
+    );
+    fs::remove_file(p.join("applied.txt")).unwrap();
+
+    // 2. Zero-arg `vepo try` uses `preview_cmd` from vepo.toml and prints next steps
+    let (rc_try, out_try, err_try) = run_cmd(p, vepo_bin(), &["try", "ap"], None);
+    assert_eq!(rc_try, 0, "vepo try failed: {err_try}");
+    assert!(
+        out_try.contains("PREVIEW_OK"),
+        "try output missing PREVIEW_OK: {out_try}"
+    );
+    assert!(
+        err_try.contains("[vepo try] Next steps:"),
+        "missing next steps: {err_try}"
+    );
+
+    // 3. Cross-slot dependency identity acceptance test (only if `node` is available)
+    if Command::new("node")
+        .arg("--version")
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+    {
+        assert_eq!(run_cmd(p, vepo_bin(), &["new", "feat"], None).0, 0);
+        assert_eq!(run_cmd(p, vepo_bin(), &["new", "sibling"], None).0, 0);
+        assert_eq!(
+            run_cmd(
+                p,
+                vepo_bin(),
+                &[
+                    "edit",
+                    "feat",
+                    "package.json",
+                    "--replace",
+                    "\"1.0.0\"",
+                    "--with",
+                    "\"2.0.0\""
+                ],
+                None,
+            )
+            .0,
+            0
+        );
+
+        let fetch_http = |port: u16| -> Option<String> {
+            use std::io::{Read, Write};
+            use std::net::TcpStream;
+            let mut s = TcpStream::connect(("127.0.0.1", port)).ok()?;
+            s.set_read_timeout(Some(std::time::Duration::from_secs(2)))
+                .ok()?;
+            s.write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+                .ok()?;
+            let mut buf = String::new();
+            s.read_to_string(&mut buf).ok()?;
+            buf.split("\r\n\r\n").nth(1).map(|b| b.trim().to_string())
+        };
+        let wait_http = |port: u16, expected: &str| -> String {
+            for _ in 0..80 {
+                if let Some(body) = fetch_http(port) {
+                    if body == expected {
+                        return body;
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            fetch_http(port).unwrap_or_else(|| "<no response>".into())
+        };
+
+        let port_a = 18310u16;
+        let port_b = 18311u16;
+
+        // Round 1: `feat` gets slot-0 (v2), `sibling` gets slot-1 (v1)
+        let mut srv_feat = Command::new(vepo_bin())
+            .current_dir(p)
+            .args([
+                "serve",
+                "feat",
+                "--port",
+                &port_a.to_string(),
+                "--poll-ms",
+                "50",
+                "--",
+                "node",
+                "server.js",
+            ])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        assert_eq!(wait_http(port_a, "2.0.0"), "2.0.0", "feat should load v2");
+
+        let mut srv_sib = Command::new(vepo_bin())
+            .current_dir(p)
+            .args([
+                "serve",
+                "sibling",
+                "--port",
+                &port_b.to_string(),
+                "--poll-ms",
+                "50",
+                "--",
+                "node",
+                "server.js",
+            ])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        assert_eq!(
+            wait_http(port_b, "1.0.0"),
+            "1.0.0",
+            "sibling should load v1"
+        );
+
+        // Stop both so we can swap slots!
+        let _ = srv_feat.kill();
+        let _ = srv_feat.wait();
+        let _ = srv_sib.kill();
+        let _ = srv_sib.wait();
+
+        // Round 2: Start `sibling` FIRST (lands in slot-0 where feat ran v2!) and `feat` SECOND (slot-1)!
+        let port_a2 = 18312u16;
+        let port_b2 = 18313u16;
+        let mut srv_sib2 = Command::new(vepo_bin())
+            .current_dir(p)
+            .args([
+                "serve",
+                "sibling",
+                "--port",
+                &port_b2.to_string(),
+                "--poll-ms",
+                "50",
+                "--",
+                "node",
+                "server.js",
+            ])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        assert_eq!(
+            wait_http(port_b2, "1.0.0"),
+            "1.0.0",
+            "sibling in slot-0 was contaminated by feat's v2!"
+        );
+
+        let mut srv_feat2 = Command::new(vepo_bin())
+            .current_dir(p)
+            .args([
+                "serve",
+                "feat",
+                "--port",
+                &port_a2.to_string(),
+                "--poll-ms",
+                "50",
+                "--",
+                "node",
+                "server.js",
+            ])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        assert_eq!(
+            wait_http(port_a2, "2.0.0"),
+            "2.0.0",
+            "feat in slot-1 failed to load v2 from keyed dep cache!"
+        );
+
+        // Round 3: Rewind `feat` back to v1 while preview is LIVE -> serve must reload deps and return 1.0.0!
+        assert_eq!(run_cmd(p, vepo_bin(), &["rewind", "feat", "1"], None).0, 0);
+        assert_eq!(
+            wait_http(port_a2, "1.0.0"),
+            "1.0.0",
+            "live serve did not reload deps to v1 after rewind!"
+        );
+
+        let _ = srv_sib2.kill();
+        let _ = srv_sib2.wait();
+        let _ = srv_feat2.kill();
+        let _ = srv_feat2.wait();
+
+        // Host must still have v1 untouched
+        assert!(
+            fs::read_to_string(p.join("node_modules/demo-pkg/index.js"))
+                .unwrap()
+                .contains("1.0.0"),
+            "host node_modules was mutated!"
+        );
+    }
+}

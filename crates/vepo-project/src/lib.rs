@@ -62,6 +62,10 @@ pub struct MountOpts {
     pub sync_files: Vec<String>,
     /// Optional explicit output path for the structured JSON runtime manifest.
     pub manifest_path: Option<PathBuf>,
+    /// Stream child stdout/stderr live to the terminal while still capturing bytes.
+    pub stream_output: bool,
+    /// Optional project-defined dependency setup command (from `vepo.toml`).
+    pub setup_cmd: Option<String>,
 }
 
 impl Default for MountOpts {
@@ -79,6 +83,8 @@ impl Default for MountOpts {
             services: BTreeMap::new(),
             sync_files: Vec::new(),
             manifest_path: None,
+            stream_output: false,
+            setup_cmd: None,
         }
     }
 }
@@ -104,6 +110,8 @@ pub struct MountedCheckout {
     /// Cached changed/deleted paths discovered during `capture_writes`, reused by `unmount`
     /// to avoid a redundant full-tree walk on the normal path.
     pub captured_changed_paths: std::sync::Arc<std::sync::Mutex<Option<Vec<String>>>>,
+    /// Whether `exec()` should tee child stdout/stderr live to the terminal.
+    pub stream_output: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -439,6 +447,64 @@ pub fn run_in_virtual_checkout(
     let outcome = body_res?;
     unmount_res?;
     Ok(outcome)
+}
+
+// Run a command, optionally teeing stdout/stderr live to the terminal while still capturing both.
+pub fn run_command_tee(
+    cmd: &mut std::process::Command,
+    stream: bool,
+) -> std::io::Result<std::process::Output> {
+    if !stream {
+        return cmd.output();
+    }
+    use std::io::{Read, Write};
+    use std::process::Stdio;
+    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = cmd.spawn()?;
+    let mut child_out = child.stdout.take();
+    let mut child_err = child.stderr.take();
+
+    let t_out = std::thread::spawn(move || -> Vec<u8> {
+        let mut captured = Vec::new();
+        if let Some(ref mut r) = child_out {
+            let mut buf = [0u8; 8192];
+            let mut stdout = std::io::stdout();
+            while let Ok(n) = r.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                let _ = stdout.write_all(&buf[..n]);
+                let _ = stdout.flush();
+                captured.extend_from_slice(&buf[..n]);
+            }
+        }
+        captured
+    });
+    let t_err = std::thread::spawn(move || -> Vec<u8> {
+        let mut captured = Vec::new();
+        if let Some(ref mut r) = child_err {
+            let mut buf = [0u8; 8192];
+            let mut stderr = std::io::stderr();
+            while let Ok(n) = r.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                let _ = stderr.write_all(&buf[..n]);
+                let _ = stderr.flush();
+                captured.extend_from_slice(&buf[..n]);
+            }
+        }
+        captured
+    });
+
+    let status = child.wait()?;
+    let stdout = t_out.join().unwrap_or_default();
+    let stderr = t_err.join().unwrap_or_default();
+    Ok(std::process::Output {
+        status,
+        stdout,
+        stderr,
+    })
 }
 
 // Returns true if any `slot-*.lock` inside `pool_dir` is currently held by a live `vepo` process.

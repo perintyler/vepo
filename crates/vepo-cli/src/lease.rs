@@ -823,7 +823,7 @@ pub fn try_run_in_lease(
     }
 
     let t_exec = Instant::now();
-    let output = cmd.output()?;
+    let output = vepo_project::run_command_tee(&mut cmd, true)?;
     let exec_ms = t_exec.elapsed().as_millis();
     let exit_code = output.status.code().unwrap_or(-1);
 
@@ -840,8 +840,7 @@ pub fn try_run_in_lease(
         (0, 0)
     };
 
-    print!("{}", String::from_utf8_lossy(&output.stdout));
-    eprint!("{}", String::from_utf8_lossy(&output.stderr));
+    let _ = (&output.stdout, &output.stderr);
     eprintln!(
         "[vepo] lease=slot-{} mount={}ms exec={}ms exit={} lifted={} artifacts_ignored={}",
         sync_resp.slot_index, mount_ms, exec_ms, exit_code, lifted, ignored

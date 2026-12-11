@@ -94,6 +94,7 @@ impl Projector for LinuxOverlayProjector {
             readonly_slot: false,
             slot_lock: Some(slot_lock),
             captured_changed_paths: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            stream_output: opts.stream_output,
         })
     }
 
@@ -168,7 +169,7 @@ impl Projector for LinuxOverlayProjector {
             cmd.env(k, v);
         }
 
-        let output = cmd.output()?;
+        let output = crate::run_command_tee(&mut cmd, checkout.stream_output)?;
         Ok(ExecReport {
             exit_code: output.status.code().unwrap_or(-1),
             stdout: String::from_utf8_lossy(&output.stdout).to_string(),

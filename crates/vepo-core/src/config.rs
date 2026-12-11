@@ -67,6 +67,12 @@ pub struct VepoConfig {
     /// Untracked/ignored local config files (e.g. `[".env", "local.ini"]`) to refresh from host on warm mount.
     #[serde(default)]
     pub sync_files: Vec<String>,
+    /// Optional project-defined dependency setup command run when a Delta's lockfile differs from host.
+    #[serde(default)]
+    pub setup_cmd: Option<String>,
+    /// Optional default preview command for zero-arg `vepo try <delta>` / `vepo serve <delta>`.
+    #[serde(default)]
+    pub preview_cmd: Option<String>,
 }
 
 fn default_backend() -> String {
@@ -85,6 +91,8 @@ impl Default for VepoConfig {
             remote: RemoteConfig::default(),
             services: BTreeMap::new(),
             sync_files: Vec::new(),
+            setup_cmd: None,
+            preview_cmd: None,
         }
     }
 }
