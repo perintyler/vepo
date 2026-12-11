@@ -214,6 +214,10 @@ pub fn run_in_virtual_checkout(
     eff_env
         .entry("VEPO_PORT_OFFSET".to_string())
         .or_insert_with(|| (checkout.slot_index * 100).to_string());
+    // Prevent `pnpm` from attempting to rewrite `.bin` shims due to relocated slot path.
+    eff_env
+        .entry("pnpm_config_verify_deps_before_run".to_string())
+        .or_insert_with(|| "false".to_string());
     if let Some(dname) = ref_to_update.or(opts.delta_name.as_deref()) {
         eff_env
             .entry("VEPO_DELTA".to_string())

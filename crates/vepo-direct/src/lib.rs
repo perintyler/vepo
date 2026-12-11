@@ -397,6 +397,15 @@ impl<'a> VirtualView<'a> {
     /// reader per worker thread, projects only delta-touched paths, and stops early in
     /// path-ordered batches as soon as `max_matches` is reached.
     pub fn grep(&self, pattern: &str, max_matches: usize) -> Result<Vec<GrepMatch>, DirectError> {
+        self.grep_in_paths(pattern, max_matches, &[])
+    }
+
+    pub fn grep_in_paths(
+        &self,
+        pattern: &str,
+        max_matches: usize,
+        path_filters: &[String],
+    ) -> Result<Vec<GrepMatch>, DirectError> {
         if max_matches == 0 {
             return Ok(Vec::new());
         }
@@ -440,7 +449,22 @@ impl<'a> VirtualView<'a> {
             }
         }
 
-        let entries: Vec<(String, Option<gix::ObjectId>)> = tree_entries.into_iter().collect();
+        let norm_filters: Vec<String> = path_filters
+            .iter()
+            .map(|f| f.trim_start_matches("./").trim_end_matches('/').to_string())
+            .filter(|f| !f.is_empty())
+            .collect();
+        let entries: Vec<(String, Option<gix::ObjectId>)> = tree_entries
+            .into_iter()
+            .filter(|(p, _)| {
+                if norm_filters.is_empty() {
+                    return true;
+                }
+                norm_filters.iter().any(|f| {
+                    p == f || (p.starts_with(f.as_str()) && p.as_bytes().get(f.len()) == Some(&b'/'))
+                })
+            })
+            .collect();
         let mut matches: Vec<GrepMatch> = Vec::new();
         let mut offset = 0usize;
 

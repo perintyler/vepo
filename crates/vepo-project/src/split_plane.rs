@@ -54,9 +54,19 @@ impl SplitPlaneClassifier {
         {
             return true;
         }
-        self.gitignore
-            .matched_path_or_any_parents(rel_path, is_dir)
-            .is_ignore()
+        // Git semantics: once ANY parent directory is ignored (e.g. `sdk/dist/`),
+        // files inside it can NEVER be re-included by a later `!` negation rule (e.g. `!*secret*`).
+        let mut cur = Path::new(rel_path);
+        while let Some(parent) = cur.parent() {
+            if parent.as_os_str().is_empty() {
+                break;
+            }
+            if self.gitignore.matched(parent, true).is_ignore() {
+                return true;
+            }
+            cur = parent;
+        }
+        self.gitignore.matched(rel_path, is_dir).is_ignore()
     }
 
     /// Returns `true` if an artifact should be persisted in the per-Delta Artifact Cache

@@ -68,7 +68,22 @@ impl MacWarmSkeletonProjector {
         let repo_root = fs::canonicalize(repo_root.as_ref())
             .unwrap_or_else(|_| repo_root.as_ref().to_path_buf());
         let short_oid = &base_oid[..base_oid.len().min(12)];
-        let pool_root = repo_root.join(".vepo").join("skeletons").join(short_oid);
+        // Store materialized skeletons OUT-OF-TREE so host test runners (`vitest`, `tsc`, `rg`)
+        // never double-discover source/test files inside `<repo>/.vepo/skeletons/`.
+        let mut h: u64 = 0xcbf29ce484222325;
+        for b in repo_root.to_string_lossy().as_bytes() {
+            h ^= *b as u64;
+            h = h.wrapping_mul(0x100000001b3);
+        }
+        let repo_hash = format!("{h:016x}");
+        let cache_base = std::env::var_os("VEPO_SKELETON_DIR")
+            .map(PathBuf::from)
+            .or_else(|| {
+                std::env::var_os("HOME")
+                    .map(|home| PathBuf::from(home).join(".cache").join("vepo").join("skeletons"))
+            })
+            .unwrap_or_else(|| std::env::temp_dir().join("vepo-skeletons"));
+        let pool_root = cache_base.join(repo_hash).join(short_oid);
         Self {
             repo_root,
             base_oid: base_oid.to_string(),
@@ -308,7 +323,9 @@ impl MacWarmSkeletonProjector {
                 continue;
             }
             let ft = entry.file_type()?;
-            if name_str.starts_with('@') && ft.is_dir() {
+            // Materialize `.bin` locally (cloning shims/symlinks) so `pnpm` never hits Seatbelt
+            // EPERM trying to rewrite shims through a symlink pointing back into `<repo_root>`.
+            if (name_str == ".bin" || name_str.starts_with('@')) && ft.is_dir() {
                 self.project_node_modules(&src_e, &dst_e)?;
                 continue;
             }
@@ -469,10 +486,10 @@ impl Projector for MacWarmSkeletonProjector {
             applied_paths.push(".env".to_string());
         }
 
-        // On macOS, when `!opts.capture_writes` (e.g. `vepo verify` / `--no-capture`),
-        // we kernel-lock the skeleton read-only via Seatbelt (allowing only ephemeral cache dirs),
-        // completely eliminating the 16k-file tree walk -> ~1-2 ms warm mount!
-        let readonly_slot = cfg!(target_os = "macos") && !opts.capture_writes;
+        // Allow ephemeral writes inside the slot even under `--no-capture` / `vepo verify`
+        // (needed by `pnpm` `_tmp_*`, `tsc` `.tsbuildinfo`, `cargo` `.cargo-lock`), while still
+        // skipping lifting and reverting all slot writes cleanly on unmount.
+        let readonly_slot = false;
         let pre_snapshot = if readonly_slot {
             BTreeMap::new()
         } else {

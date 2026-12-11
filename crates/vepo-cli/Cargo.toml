@@ -5,7 +5,13 @@ path = "src/main.rs"
 [dependencies.anyhow]
 workspace = true
 
+[dependencies.blake3]
+workspace = true
+
 [dependencies.clap]
+workspace = true
+
+[dependencies.notify]
 workspace = true
 
 [dependencies.serde_json]
@@ -32,10 +38,7 @@ path = "../vepo-mcp"
 [dependencies.vepo-project]
 path = "../vepo-project"
 
-[dependencies.blake3]
-workspace = true
-
-[dependencies.notify]
+[dependencies.libc]
 workspace = true
 
 [dev-dependencies.tempfile]

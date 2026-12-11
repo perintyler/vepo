@@ -284,9 +284,9 @@ fn adversarial_bug5_exec_bit_and_bug6_nocapture_slot_cleanup() {
         "Bug #5 regression: expected 100755, got: {tree_line}"
     );
 
-    // Bug #6: `--no-capture` (and `vepo verify`) kernel-locks the slot read-only on macOS
-    // (blocking writes to source files) AND guarantees the next run sees a 100% clean slot!
-    let (rc_dirty, _, _) = run_cmd(
+    // Bug #6: `--no-capture` allows ephemeral writes inside the slot (needed by pnpm/tsc/cargo),
+    // does NOT lift them into the Delta, AND guarantees the next run sees a 100% clean slot!
+    let (rc_dirty, _, err_dirty) = run_cmd(
         p,
         vepo_bin(),
         &[
@@ -300,13 +300,15 @@ fn adversarial_bug5_exec_bit_and_bug6_nocapture_slot_cleanup() {
         ],
         None,
     );
-    #[cfg(target_os = "macos")]
-    assert_ne!(
+    assert_eq!(
         rc_dirty, 0,
-        "macOS Seatbelt should block source writes during --no-capture / verify"
+        "--no-capture should allow ephemeral slot writes: {err_dirty}"
     );
-    #[cfg(not(target_os = "macos"))]
-    let _ = rc_dirty;
+    assert_ne!(
+        run_cmd(p, vepo_bin(), &["read", "d", "src/contaminated.txt"], None).0,
+        0,
+        "--no-capture must not lift ephemeral writes into the delta"
+    );
 
     let (rc_clean, _, err_clean) = run_cmd(
         p,
@@ -886,4 +888,93 @@ fn bidirectional_live_mount_and_unmount() {
         !mount_link.exists(),
         "mount symlink should be removed after unmount"
     );
+}
+
+
+#[test]
+fn field_notes_regressions_dist_secret_out_of_tree_pnpm_bin_and_cli_ux() {
+    let tmp = setup_repo();
+    let p = tmp.path();
+
+    // .gitignore with `dist/` followed by a `!` negation rule matching `*secret*`
+    // (reproduces the ADR 0004 leak of `sdk/dist/bags/bag-http-secret.d.ts`!)
+    fs::write(p.join(".gitignore"), "dist/\n!*secret*\n").unwrap();
+    fs::create_dir_all(p.join("node_modules/.bin")).unwrap();
+    fs::write(p.join("node_modules/.bin/yaml"), "#!/bin/sh\necho ok\n").unwrap();
+    assert_eq!(run_cmd(p, "git", &["add", ".gitignore"], None).0, 0);
+    assert_eq!(run_cmd(p, "git", &["commit", "-m", "add gitignore"], None).0, 0);
+
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "fn"], None).0, 0);
+
+    // 1. Inside `vepo run`:
+    //    - `node_modules/.bin/yaml` is writable (no Seatbelt EPERM!)
+    //    - `pnpm_config_verify_deps_before_run=false` is auto-injected
+    //    - `sdk/dist/bags/bag-http-secret.d.ts` is ignored as an artifact (NOT leaked into delta!)
+    let script = r#"
+set -e
+test "$pnpm_config_verify_deps_before_run" = "false"
+echo "# rewritten shim" >> node_modules/.bin/yaml
+mkdir -p sdk/dist/bags
+echo "export declare const s: string;" > sdk/dist/bags/bag-http-secret.d.ts
+"#;
+    let (rc, out, err) = run_cmd(
+        p,
+        vepo_bin(),
+        &["run", "fn", "--", "sh", "-c", script],
+        None,
+    );
+    assert_eq!(rc, 0, "vepo run failed: stdout={out} stderr={err}");
+
+    // Out-of-tree skeleton: `<repo>/.vepo/skeletons` must NOT exist!
+    assert!(
+        !p.join(".vepo/skeletons").exists(),
+        "skeletons must be stored out-of-tree to avoid host vitest double-discovery"
+    );
+
+    // `sdk/dist/bags/bag-http-secret.d.ts` must NOT be lifted into `fn`
+    assert_ne!(
+        run_cmd(p, vepo_bin(), &["read", "fn", "sdk/dist/bags/bag-http-secret.d.ts"], None).0,
+        0,
+        "dist/*secret* file leaked into delta!"
+    );
+
+    // 2. CLI UX: `vepo read --lines`, `vepo grep [paths...]`, `vepo diff --stat`, `vepo rewind <d> 1`
+    let (rc_lines, out_lines, _) = run_cmd(
+        p,
+        vepo_bin(),
+        &["read", "fn", "src/lib.ts", "--lines", "2:2"],
+        None,
+    );
+    assert_eq!(rc_lines, 0);
+    assert_eq!(out_lines.trim(), "return a + b;");
+
+    let (rc_grep, out_grep, _) = run_cmd(
+        p,
+        vepo_bin(),
+        &["grep", "fn", "export", "src/lib.ts"],
+        None,
+    );
+    assert_eq!(rc_grep, 0);
+    assert!(out_grep.contains("src/lib.ts") && !out_grep.contains("src/obsolete.ts"));
+
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "fn", "src/lib.ts", "--replace", "return a + b;", "--with", "return a + b + 5;"],
+            None,
+        )
+        .0,
+        0
+    );
+    let (rc_stat, out_stat, _) = run_cmd(p, vepo_bin(), &["diff", "fn", "--stat"], None);
+    assert_eq!(rc_stat, 0);
+    assert!(out_stat.contains("src/lib.ts") && out_stat.contains("1 file(s) changed"));
+
+    // Positional `vepo rewind fn 1`
+    let (rc_rew, _, err_rew) = run_cmd(p, vepo_bin(), &["rewind", "fn", "1"], None);
+    assert_eq!(rc_rew, 0, "positional rewind failed: {err_rew}");
+    let (_, after_rew, _) = run_cmd(p, vepo_bin(), &["read", "fn", "src/lib.ts"], None);
+    assert!(after_rew.contains("return a + b;"));
 }

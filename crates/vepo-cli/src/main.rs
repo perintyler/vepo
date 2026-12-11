@@ -82,11 +82,13 @@ enum Cmd {
         #[arg(short, long, default_value_t = 20)]
         limit: usize,
     },
-    /// O(1) rewind a named Delta ref N steps back
+    /// O(1) rewind a named Delta ref N steps back (accepts positional count or --steps)
     Rewind {
         target: String,
-        #[arg(short, long, default_value_t = 1)]
-        steps: usize,
+        /// Optional positional step count (e.g. `vepo rewind feat 2`)
+        steps_pos: Option<usize>,
+        #[arg(short, long)]
+        steps: Option<usize>,
     },
     /// Drop a single semantic operation by (path, key) from a Delta
     Unrecord {
@@ -94,12 +96,20 @@ enum Cmd {
         path: String,
         key: String,
     },
-    /// Zero-checkout read of a file in Base ⊕ Delta
-    Read { target: String, path: String },
-    /// Zero-checkout parallel regex grep across Base ⊕ Delta
+    /// Zero-checkout read of a file in Base ⊕ Delta (supports --lines <start>:<end>)
+    Read {
+        target: String,
+        path: String,
+        /// Optional 1-indexed inclusive line range (e.g. `--lines 10:50`)
+        #[arg(long)]
+        lines: Option<String>,
+    },
+    /// Zero-checkout parallel regex grep across Base ⊕ Delta (optionally scoped to paths)
     Grep {
         target: String,
         pattern: String,
+        /// Optional file or directory path filters (e.g. `vepo grep d "foo" src/api/`)
+        paths: Vec<String>,
         #[arg(short, long, default_value_t = 100)]
         max: usize,
     },
@@ -161,6 +171,9 @@ enum Cmd {
         target: String,
         #[arg(long)]
         ops_only: bool,
+        /// Show compact per-file summary stats without full unified diff hunks
+        #[arg(long)]
+        stat: bool,
     },
     /// Algebraically compose N Deltas into a new Delta (with first-class Conflicts)
     Compose {
@@ -353,6 +366,10 @@ fn select_projector(
 }
 
 fn main() -> Result<()> {
+    #[cfg(unix)]
+    unsafe {
+        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+    }
     let cli = Cli::parse();
     let repo_root = match cli.repo {
         Some(p) => fs::canonicalize(&p).unwrap_or(p),
@@ -698,9 +715,14 @@ fn main() -> Result<()> {
                 );
             }
         }
-        Cmd::Rewind { target, steps } => {
+        Cmd::Rewind {
+            target,
+            steps_pos,
+            steps,
+        } => {
+            let n = steps.or(steps_pos).unwrap_or(1);
             let store = VepoStore::open(&repo_root)?;
-            let d = store.rewind(&target, steps)?;
+            let d = store.rewind(&target, n)?;
             println!("Rewound `{target}` to {}", d.id.short());
         }
         Cmd::Unrecord { target, path, key } => {
@@ -712,24 +734,56 @@ fn main() -> Result<()> {
                 d.ops.len()
             );
         }
-        Cmd::Read { target, path } => {
+        Cmd::Read {
+            target,
+            path,
+            lines,
+        } => {
             let store = VepoStore::open(&repo_root)?;
             let d = store.resolve(&target)?;
             let view = VirtualView::for_delta(&repo_root, &d, store.cas());
             match view.read_file(&path)? {
-                Some((bytes, _)) => print!("{}", String::from_utf8_lossy(&bytes)),
+                Some((bytes, _)) => {
+                    let text = String::from_utf8_lossy(&bytes);
+                    if let Some(spec) = lines {
+                        let (s_str, e_str) = spec
+                            .split_once(':')
+                            .or_else(|| spec.split_once('-'))
+                            .with_context(|| {
+                                format!(
+                                    "invalid --lines range `{spec}` (expected start:end, e.g. 10:50)"
+                                )
+                            })?;
+                        let start: usize = s_str.parse().context("invalid start line")?;
+                        let end: usize = e_str.parse().context("invalid end line")?;
+                        if start == 0 || end < start {
+                            bail!("invalid --lines range `{spec}` (1-indexed, end >= start)");
+                        }
+                        for (idx, line) in text.lines().enumerate() {
+                            let ln = idx + 1;
+                            if ln >= start && ln <= end {
+                                println!("{line}");
+                            } else if ln > end {
+                                break;
+                            }
+                        }
+                    } else {
+                        print!("{text}");
+                    }
+                }
                 None => bail!("file not found in delta `{target}`: {path}"),
             }
         }
         Cmd::Grep {
             target,
             pattern,
+            paths,
             max,
         } => {
             let store = VepoStore::open(&repo_root)?;
             let d = store.resolve(&target)?;
             let view = VirtualView::for_delta(&repo_root, &d, store.cas());
-            for m in view.grep(&pattern, max)? {
+            for m in view.grep_in_paths(&pattern, max, &paths)? {
                 let tag = if m.from_delta { "[Δ]" } else { "   " };
                 println!("{tag} {}:{}: {}", m.path, m.line_number, m.line);
             }
@@ -971,7 +1025,11 @@ fn main() -> Result<()> {
             }
             projector.unmount(checkout)?;
         }
-        Cmd::Diff { target, ops_only } => {
+        Cmd::Diff {
+            target,
+            ops_only,
+            stat,
+        } => {
             let store = VepoStore::open(&repo_root)?;
             let d = store.resolve(&target)?;
             println!(
@@ -980,10 +1038,21 @@ fn main() -> Result<()> {
                 d.ops.len(),
                 d.conflicts.len()
             );
-            for op in &d.ops {
-                println!("  [T{}] {} :: {}", op.tier as u8, op.path, op.key);
+            if stat {
+                let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+                for op in &d.ops {
+                    *counts.entry(op.path.as_str()).or_insert(0) += 1;
+                }
+                for (path, n) in &counts {
+                    println!("  {path:<50} | {n} op(s)");
+                }
+                println!(" {} file(s) changed, {} op(s)", counts.len(), d.ops.len());
+            } else {
+                for op in &d.ops {
+                    println!("  [T{}] {} :: {}", op.tier as u8, op.path, op.key);
+                }
             }
-            if !ops_only {
+            if !ops_only && !stat {
                 let view = VirtualView::for_delta(&repo_root, &d, store.cas());
                 for path in view.touched_paths() {
                     let base_str =
