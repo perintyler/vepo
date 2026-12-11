@@ -900,6 +900,7 @@ pub fn lift_source(lang: LangKind, path: &str, base: &[u8], edited: &[u8]) -> Op
                                                 .short()
                                                 .to_string(),
                                                 text: em.body.text.clone(),
+                                                base_text: Some(bm.body.text.clone()),
                                             },
                                         });
                                     }
@@ -938,6 +939,7 @@ pub fn lift_source(lang: LangKind, path: &str, base: &[u8], edited: &[u8]) -> Op
                                 .short()
                                 .to_string(),
                             text: edecl.body.text.clone(),
+                            base_text: Some(bdecl.body.text.clone()),
                         },
                     });
                 }
@@ -983,6 +985,7 @@ pub fn project_source(lang: LangKind, base: &[u8], ops: &[DeltaOp]) -> Option<Ve
                 symbol,
                 base_hash,
                 text,
+                ..
             } => {
                 if let Some((container, member)) = symbol.split_once("::") {
                     let c = extracted.decls.get(container)?;

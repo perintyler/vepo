@@ -136,6 +136,9 @@ pub enum OpKind {
         symbol: String,
         base_hash: String,
         text: String,
+        /// Optional base declaration text enabling commutative/associative N-way line diff3 fallback.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        base_text: Option<String>,
     },
     /// Replace or set the leading docstring / JSDoc attached to a symbol.
     ReplaceDoc {

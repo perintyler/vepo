@@ -693,4 +693,77 @@ export function helperB(): number {
             .unwrap();
         assert_eq!(nb_proj, nb_edit, "ipynb lift must round-trip byte-exact!");
     }
+
+    #[test]
+    fn p1_2_same_function_disjoint_diff3_commutativity_associativity_and_adjacent_conflict() {
+        let dir = TempDir::new().unwrap();
+        let cas = CasStore::open(dir.path()).unwrap();
+
+        let base = b"export function parseURL(input: string) {\n  const a = 1;\n  const b = 2;\n  const c = 3;\n  const d = 4;\n  const e = 5;\n  return a + b + c + d + e;\n}\n";
+        let edit_a = b"export function parseURL(input: string) {\n  const a = 10; // p1\n  const b = 2;\n  const c = 3;\n  const d = 4;\n  const e = 5;\n  return a + b + c + d + e;\n}\n";
+        let edit_b = b"export function parseURL(input: string) {\n  const a = 1;\n  const b = 2;\n  const c = 3;\n  const d = 4;\n  const e = 50; // p2\n  return a + b + c + d + e;\n}\n";
+        let edit_c = b"export function parseURL(input: string) {\n  const a = 1;\n  const b = 2;\n  const c = 30; // p3\n  const d = 4;\n  const e = 5;\n  return a + b + c + d + e;\n}\n";
+        let edit_adj = b"export function parseURL(input: string) {\n  const a = 1;\n  const b = 20; // adjacent to a!\n  const c = 3;\n  const d = 4;\n  const e = 5;\n  return a + b + c + d + e;\n}\n";
+
+        let da = make_delta(
+            lift_file("src/parse.ts", Some(base), Some(edit_a), false, &cas).unwrap(),
+            "a",
+        );
+        let db = make_delta(
+            lift_file("src/parse.ts", Some(base), Some(edit_b), false, &cas).unwrap(),
+            "b",
+        );
+        let dc = make_delta(
+            lift_file("src/parse.ts", Some(base), Some(edit_c), false, &cas).unwrap(),
+            "c",
+        );
+        let dadj = make_delta(
+            lift_file("src/parse.ts", Some(base), Some(edit_adj), false, &cas).unwrap(),
+            "adj",
+        );
+
+        // 1. Disjoint edits inside the SAME function merge cleanly & commutatively with exact byte output!
+        let ab = compose_deltas(&[&da, &db]);
+        let ba = compose_deltas(&[&db, &da]);
+        assert!(
+            ab.is_clean(),
+            "disjoint lines in same function must merge cleanly: {:?}",
+            ab.conflicts
+        );
+        assert!(ba.is_clean());
+        let (p_ab, _) = project_file("src/parse.ts", Some(base), false, &ab.ops, &cas)
+            .unwrap()
+            .unwrap();
+        let (p_ba, _) = project_file("src/parse.ts", Some(base), false, &ba.ops, &cas)
+            .unwrap()
+            .unwrap();
+        let expected_ab = b"export function parseURL(input: string) {\n  const a = 10; // p1\n  const b = 2;\n  const c = 3;\n  const d = 4;\n  const e = 50; // p2\n  return a + b + c + d + e;\n}\n";
+        assert_eq!(p_ab, expected_ab);
+        assert_eq!(
+            p_ba, expected_ab,
+            "same-function diff3 must be commutative!"
+        );
+
+        // 2. 3-way associativity: `(a ⊕ b) ⊕ c == a ⊕ (b ⊕ c)`
+        let ab_d = make_delta(ab.ops, "ab");
+        let bc = compose_deltas(&[&db, &dc]);
+        let bc_d = make_delta(bc.ops, "bc");
+        let left = compose_deltas(&[&ab_d, &dc]);
+        let right = compose_deltas(&[&da, &bc_d]);
+        assert!(left.is_clean() && right.is_clean());
+        let (p_left, _) = project_file("src/parse.ts", Some(base), false, &left.ops, &cas)
+            .unwrap()
+            .unwrap();
+        let (p_right, _) = project_file("src/parse.ts", Some(base), false, &right.ops, &cas)
+            .unwrap()
+            .unwrap();
+        assert_eq!(p_left, p_right, "same-function diff3 must be associative!");
+
+        // 3. Adjacent lines inside the same function (`a` and `b`) MUST conflict (matching git merge-file)!
+        let adj_res = compose_deltas(&[&da, &dadj]);
+        assert!(
+            !adj_res.is_clean(),
+            "adjacent-line edits inside one function must conflict!"
+        );
+    }
 }

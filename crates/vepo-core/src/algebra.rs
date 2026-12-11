@@ -69,6 +69,145 @@ fn extract_non_js_import_idents(stmt: &str) -> Vec<String> {
     out
 }
 
+/// Commutative, associative N-way line diff3 merge for same-key `ReplaceDecl` ops sharing one `base_text`.
+/// Returns `Some(merged_op)` if every pair of edits from different sides is strictly non-overlapping and
+/// non-adjacent (matching `git merge-file`), else `None` to emit a first-class conflict.
+fn try_merge_replace_decls_nway(distinct: &[(DeltaId, DeltaOp)]) -> Option<DeltaOp> {
+    if distinct.len() < 2 {
+        return None;
+    }
+    let first = &distinct[0].1;
+    let (symbol, base_hash, base_text) = match &first.op {
+        OpKind::ReplaceDecl {
+            symbol,
+            base_hash,
+            base_text: Some(bt),
+            ..
+        } => (symbol.clone(), base_hash.clone(), bt.clone()),
+        _ => return None,
+    };
+    let mut side_texts: Vec<&str> = Vec::with_capacity(distinct.len());
+    for (_, op) in distinct {
+        match &op.op {
+            OpKind::ReplaceDecl {
+                symbol: s,
+                base_hash: bh,
+                text,
+                base_text: Some(bt),
+            } if s == &symbol && bh == &base_hash && bt == &base_text => {
+                side_texts.push(text.as_str());
+            }
+            _ => return None,
+        }
+    }
+
+    let base_lines: Vec<&str> = base_text.split_inclusive('\n').collect();
+    // Collect `(side_idx, old_start, old_end, replacement_string)` hunks per side.
+    let mut all_hunks: Vec<(usize, usize, usize, String)> = Vec::new();
+    for (side_idx, &stext) in side_texts.iter().enumerate() {
+        let diff = similar::TextDiff::from_lines(base_text.as_str(), stext);
+        for group in diff.grouped_ops(0) {
+            let mut old_start = usize::MAX;
+            let mut old_end = 0usize;
+            let mut new_buf = String::new();
+            let mut has_change = false;
+            for dop in group {
+                match dop {
+                    similar::DiffOp::Equal { old_index, len, .. } => {
+                        old_start = old_start.min(old_index);
+                        old_end = old_end.max(old_index + len);
+                        for line in &base_lines[old_index..old_index + len] {
+                            new_buf.push_str(line);
+                        }
+                    }
+                    similar::DiffOp::Delete {
+                        old_index, old_len, ..
+                    } => {
+                        has_change = true;
+                        old_start = old_start.min(old_index);
+                        old_end = old_end.max(old_index + old_len);
+                    }
+                    similar::DiffOp::Insert {
+                        old_index,
+                        new_index,
+                        new_len,
+                    } => {
+                        has_change = true;
+                        old_start = old_start.min(old_index);
+                        old_end = old_end.max(old_index);
+                        let new_lines: Vec<&str> = stext.split_inclusive('\n').collect();
+                        for line in &new_lines[new_index..new_index + new_len] {
+                            new_buf.push_str(line);
+                        }
+                    }
+                    similar::DiffOp::Replace {
+                        old_index,
+                        old_len,
+                        new_index,
+                        new_len,
+                    } => {
+                        has_change = true;
+                        old_start = old_start.min(old_index);
+                        old_end = old_end.max(old_index + old_len);
+                        let new_lines: Vec<&str> = stext.split_inclusive('\n').collect();
+                        for line in &new_lines[new_index..new_index + new_len] {
+                            new_buf.push_str(line);
+                        }
+                    }
+                }
+            }
+            if has_change && old_start != usize::MAX {
+                all_hunks.push((side_idx, old_start, old_end, new_buf));
+            }
+        }
+    }
+
+    // Deduplicate identical hunks from multiple sides (idempotent)
+    let mut unique_hunks: Vec<(usize, usize, usize, String)> = Vec::new();
+    for h in all_hunks {
+        if !unique_hunks
+            .iter()
+            .any(|u| u.1 == h.1 && u.2 == h.2 && u.3 == h.3)
+        {
+            unique_hunks.push(h);
+        }
+    }
+
+    // Check pairwise overlap/adjacency across different sides (commutative & associative!)
+    for i in 0..unique_hunks.len() {
+        for j in (i + 1)..unique_hunks.len() {
+            if unique_hunks[i].0 != unique_hunks[j].0
+                && hunks_overlap(
+                    (unique_hunks[i].1, unique_hunks[i].2),
+                    (unique_hunks[j].1, unique_hunks[j].2),
+                )
+            {
+                return None;
+            }
+        }
+    }
+
+    // Apply all surviving hunks in descending `old_start` order onto `base_lines`
+    unique_hunks.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| b.2.cmp(&a.2)));
+    let mut out_lines: Vec<String> = base_lines.iter().map(|s| (*s).to_string()).collect();
+    for (_, s, e, rep) in unique_hunks {
+        let rep_lines: Vec<String> = rep.split_inclusive('\n').map(|x| x.to_string()).collect();
+        out_lines.splice(s..e, rep_lines);
+    }
+    let merged_text: String = out_lines.concat();
+    Some(DeltaOp {
+        path: first.path.clone(),
+        tier: OpTier::Structural,
+        key: first.key.clone(),
+        op: OpKind::ReplaceDecl {
+            symbol,
+            base_hash,
+            text: merged_text,
+            base_text: Some(base_text),
+        },
+    })
+}
+
 /// Parse a Tier-2 hunk key (`hunk:<start>..<end>`) into `(start, end)`.
 fn parse_hunk_range(key: &str) -> Option<(usize, usize)> {
     let rest = key.strip_prefix("hunk:")?;
@@ -798,6 +937,13 @@ pub fn compose_deltas_with_lca(deltas: &[&Delta], lca: Option<&Delta>) -> Compos
             if distinct.len() == 1 {
                 merged_ops.push(distinct.into_iter().next().unwrap().1);
             } else {
+                // N-way base-relative diff3 fallback inside same-key `ReplaceDecl` (commutative & associative!):
+                // If all distinct ops are `ReplaceDecl` against the same `base_hash` + `base_text`,
+                // merge disjoint, non-adjacent line hunks cleanly (matching/beating `git merge`).
+                if let Some(merged_decl) = try_merge_replace_decls_nway(&distinct) {
+                    merged_ops.push(merged_decl);
+                    continue;
+                }
                 let reason = match (&distinct[0].1.op, &distinct[1].1.op) {
                     (OpKind::ReplaceDecl { symbol, .. }, OpKind::ReplaceDecl { .. }) => {
                         format!("Concurrent edits to declaration `{symbol}`")
