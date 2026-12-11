@@ -689,6 +689,7 @@ pub fn lift_source(lang: LangKind, path: &str, base: &[u8], edited: &[u8]) -> Op
             {
                 let mut b_specs: BTreeMap<String, String> = BTreeMap::new();
                 let mut e_specs: BTreeMap<String, String> = BTreeMap::new();
+                let mut e_specs_ordered: Vec<(String, String)> = Vec::new();
                 if let Some(v) = b_list {
                     if let Some((k, sp)) = v.first() {
                         handled_import_keys.insert((*k).clone());
@@ -704,12 +705,13 @@ pub fn lift_source(lang: LangKind, path: &str, base: &[u8], edited: &[u8]) -> Op
                         handled_import_keys.insert((*k).clone());
                         if let Some((_, _, specs, _)) = parse_js_named_import(&sp.text) {
                             for (loc, txt) in specs {
-                                e_specs.insert(loc, txt);
+                                e_specs.insert(loc.clone(), txt.clone());
+                                e_specs_ordered.push((loc, txt));
                             }
                         }
                     }
                 }
-                for (loc, txt) in &e_specs {
+                for (loc, txt) in &e_specs_ordered {
                     if b_specs.get(loc) != Some(txt) {
                         ops.push(DeltaOp {
                             path: path.to_string(),
@@ -775,20 +777,37 @@ pub fn lift_source(lang: LangKind, path: &str, base: &[u8], edited: &[u8]) -> Op
     for (sym, edecl) in &e.decls {
         match b.decls.get(sym) {
             None => {
-                let full = match &edecl.doc {
-                    Some(d) => format!("{}\n{}", d.text.trim_end_matches('\n'), edecl.body.text),
-                    None => edecl.body.text.clone(),
-                };
-                let after_symbol = e
+                let decl_start = edecl
+                    .doc
+                    .as_ref()
+                    .map(|d| d.start)
+                    .unwrap_or(edecl.body.start);
+                let prev_anchor = e
                     .decls
                     .iter()
                     .filter(|(other_sym, other_decl)| {
                         *other_sym != sym
                             && b.decls.contains_key(*other_sym)
-                            && other_decl.body.end <= edecl.body.start
+                            && other_decl.body.end <= decl_start
                     })
-                    .max_by_key(|(_, other_decl)| other_decl.body.end)
-                    .map(|(other_sym, _)| other_sym.clone());
+                    .max_by_key(|(_, other_decl)| other_decl.body.end);
+                let after_symbol = prev_anchor.map(|(other_sym, _)| other_sym.clone());
+                let raw_full = match &edecl.doc {
+                    Some(d) => format!("{}\n{}", d.text.trim_end_matches('\n'), edecl.body.text),
+                    None => edecl.body.text.clone(),
+                };
+                let full = if let Some((_, prev_decl)) = prev_anchor {
+                    let gap = edited
+                        .get(prev_decl.body.end..decl_start)
+                        .unwrap_or(b"\n\n");
+                    if !gap.is_empty() && gap.iter().all(|&c| c == b'\n' || c == b'\r') {
+                        format!("{}{}", String::from_utf8_lossy(gap), raw_full)
+                    } else {
+                        raw_full
+                    }
+                } else {
+                    raw_full
+                };
                 ops.push(DeltaOp {
                     path: path.to_string(),
                     tier: OpTier::Structural,
@@ -1103,7 +1122,12 @@ pub fn project_source(lang: LangKind, base: &[u8], ops: &[DeltaOp]) -> Option<Ve
             let (_, q, s, sm) = parse_js_named_import(&sp.text)?;
             (q, sm, s)
         } else {
-            ('\'', ";", Vec::new())
+            let default_q = extracted
+                .imports
+                .values()
+                .find_map(|(_, sp)| parse_js_named_import(&sp.text).map(|(_, q, _, _)| q))
+                .unwrap_or('\'');
+            (default_q, ";", Vec::new())
         };
         if let Some(rems) = spec_removes_by_mod.get(&module) {
             specs.retain(|(loc, _)| !rems.contains(loc));
@@ -1198,7 +1222,11 @@ pub fn project_source(lang: LangKind, base: &[u8], ops: &[DeltaOp]) -> Option<Ve
                 if let Some(ex_now) = extract_file(lang, &out) {
                     if let Some(prev_decl) = ex_now.decls.get(after_sym) {
                         let ins = prev_decl.body.end;
-                        let snippet = format!("\n\n{decl}");
+                        let snippet = if decl.starts_with('\n') || decl.starts_with('\r') {
+                            decl.clone()
+                        } else {
+                            format!("\n\n{decl}")
+                        };
                         out.splice(ins..ins, snippet.into_bytes());
                         inserted = true;
                     }

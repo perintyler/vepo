@@ -1,21 +1,50 @@
+[dependencies]
+toml_edit = "0.22"
+
+[dependencies.serde_json]
+workspace = true
+
+[dependencies.similar]
+workspace = true
+
+[dependencies.thiserror]
+workspace = true
+
+[dependencies.toml]
+workspace = true
+
+[dependencies.tree-sitter]
+workspace = true
+
+[dependencies.tree-sitter-go]
+workspace = true
+
+[dependencies.tree-sitter-javascript]
+workspace = true
+
+[dependencies.tree-sitter-python]
+workspace = true
+
+[dependencies.tree-sitter-rust]
+workspace = true
+
+[dependencies.tree-sitter-typescript]
+workspace = true
+
+[dependencies.vepo-core]
+path = "../vepo-core"
+
+[dev-dependencies.tempfile]
+workspace = true
+
 [package]
 name = "vepo-lift"
-version.workspace = true
-edition.workspace = true
-license.workspace = true
 
-[dependencies]
-serde_json.workspace = true
-similar.workspace = true
-thiserror.workspace = true
-toml.workspace = true
-tree-sitter.workspace = true
-tree-sitter-go.workspace = true
-tree-sitter-javascript.workspace = true
-tree-sitter-python.workspace = true
-tree-sitter-rust.workspace = true
-tree-sitter-typescript.workspace = true
-vepo-core = { path = "../vepo-core" }
+[package.edition]
+workspace = true
 
-[dev-dependencies]
-tempfile.workspace = true
+[package.license]
+workspace = true
+
+[package.version]
+workspace = true

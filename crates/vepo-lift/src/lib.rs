@@ -52,10 +52,19 @@ pub fn lift_file(
                 return Ok(Vec::new());
             }
 
+            let round_trips_exact = |ops: &[DeltaOp]| -> bool {
+                !ops.is_empty()
+                    && matches!(
+                        project_file(path, Some(base_bytes), executable, ops, cas),
+                        Ok(Some((projected, proj_exec)))
+                            if projected == edit_bytes && proj_exec == executable
+                    )
+            };
+
             // Try Tier 1: Jupyter Notebook (.ipynb) cell-ID lifter
             if path.ends_with(".ipynb") {
                 if let Some(ops) = ipynb_lift::lift_ipynb(path, base_bytes, edit_bytes) {
-                    if !ops.is_empty() {
+                    if round_trips_exact(&ops) {
                         return Ok(ops);
                     }
                 }
@@ -64,7 +73,7 @@ pub fn lift_file(
             // Try Tier 1: TOML structured lifter (Cargo.toml, pyproject.toml, etc.)
             if path.ends_with(".toml") {
                 if let Some(ops) = toml_lift::lift_toml(path, base_bytes, edit_bytes) {
-                    if !ops.is_empty() {
+                    if round_trips_exact(&ops) {
                         return Ok(ops);
                     }
                 }
@@ -73,7 +82,7 @@ pub fn lift_file(
             // Try Tier 1: JSON structured lifter
             if path.ends_with(".json") {
                 if let Some(ops) = json_lift::lift_json(path, base_bytes, edit_bytes) {
-                    if !ops.is_empty() {
+                    if round_trips_exact(&ops) {
                         return Ok(ops);
                     }
                 }
@@ -82,7 +91,7 @@ pub fn lift_file(
             // Try Tier 1: Tree-sitter CST lifter
             if let Some(lang) = LangKind::from_path(path) {
                 if let Some(ops) = ts_lift::lift_source(lang, path, base_bytes, edit_bytes) {
-                    if !ops.is_empty() {
+                    if round_trips_exact(&ops) {
                         return Ok(ops);
                     }
                 }
@@ -90,14 +99,14 @@ pub fn lift_file(
 
             // Try Tier 2: Content-addressed anchored hunks for unsupported languages AND for
             // supported languages with valid syntax whose edit touched an unrecognised top-level node
-            // (e.g. Python constants, Rust attributes/macros, TS `export default`, Go `var`).
+            // or failed Tier-1 byte-exact round-trip (e.g. decl reordering, comments, formatting).
             let allow_tier2 = match LangKind::from_path(path) {
                 None => true,
                 Some(lang) => ts_lift::has_valid_syntax(lang, edit_bytes),
             };
             if allow_tier2 {
                 if let Some(ops) = hunk_lift::lift_hunks(path, base_bytes, edit_bytes) {
-                    if !ops.is_empty() {
+                    if round_trips_exact(&ops) {
                         return Ok(ops);
                     }
                 }
@@ -305,9 +314,42 @@ export function helperB(): number {
         let dir = TempDir::new().unwrap();
         let cas = CasStore::open(dir.path()).unwrap();
 
-        let base = br#"{"z_first": 1, "name": "app", "dependencies": {"react": "^19"}, "scripts": {"test": "vitest"}}"#;
-        let edit_a = br#"{"z_first": 1, "name": "app", "dependencies": {"react": "^19", "lodash.merge": "^4.6.2"}, "scripts": {"test": "vitest", "lint": "eslint ."}}"#;
-        let edit_b = br#"{"z_first": 1, "name": "app", "dependencies": {"react": "^19"}, "scripts": {"test": "vitest", "build": "tsc"}}"#;
+        let base = br#"{
+  "z_first": 1,
+  "name": "app",
+  "dependencies": {
+    "react": "^19"
+  },
+  "scripts": {
+    "test": "vitest"
+  }
+}
+"#;
+        let edit_a = br#"{
+  "z_first": 1,
+  "name": "app",
+  "dependencies": {
+    "react": "^19",
+    "lodash.merge": "^4.6.2"
+  },
+  "scripts": {
+    "test": "vitest",
+    "lint": "eslint ."
+  }
+}
+"#;
+        let edit_b = br#"{
+  "z_first": 1,
+  "name": "app",
+  "dependencies": {
+    "react": "^19"
+  },
+  "scripts": {
+    "test": "vitest",
+    "build": "tsc"
+  }
+}
+"#;
 
         let da = make_delta(
             lift_file("package.json", Some(base), Some(edit_a), false, &cas).unwrap(),
@@ -469,9 +511,72 @@ export function helperB(): number {
         let cas = CasStore::open(dir.path()).unwrap();
 
         // Jupyter notebook: two ML agents edit different cells by ID -> 0 conflicts!
-        let nb_base = br#"{"nbformat":4,"nbformat_minor":5,"metadata":{},"cells":[{"id":"c1","cell_type":"code","source":["x = 1"]},{"id":"c2","cell_type":"code","source":["y = 2"]}]}"#;
-        let nb_a = br#"{"nbformat":4,"nbformat_minor":5,"metadata":{},"cells":[{"id":"c1","cell_type":"code","source":["x = 100"]},{"id":"c2","cell_type":"code","source":["y = 2"]}]}"#;
-        let nb_b = br#"{"nbformat":4,"nbformat_minor":5,"metadata":{},"cells":[{"id":"c1","cell_type":"code","source":["x = 1"]},{"id":"c2","cell_type":"code","source":["y = 200"]}]}"#;
+        let nb_base = br#"{
+  "nbformat": 4,
+  "nbformat_minor": 5,
+  "metadata": {},
+  "cells": [
+    {
+      "id": "c1",
+      "cell_type": "code",
+      "source": [
+        "x = 1"
+      ]
+    },
+    {
+      "id": "c2",
+      "cell_type": "code",
+      "source": [
+        "y = 2"
+      ]
+    }
+  ]
+}
+"#;
+        let nb_a = br#"{
+  "nbformat": 4,
+  "nbformat_minor": 5,
+  "metadata": {},
+  "cells": [
+    {
+      "id": "c1",
+      "cell_type": "code",
+      "source": [
+        "x = 100"
+      ]
+    },
+    {
+      "id": "c2",
+      "cell_type": "code",
+      "source": [
+        "y = 2"
+      ]
+    }
+  ]
+}
+"#;
+        let nb_b = br#"{
+  "nbformat": 4,
+  "nbformat_minor": 5,
+  "metadata": {},
+  "cells": [
+    {
+      "id": "c1",
+      "cell_type": "code",
+      "source": [
+        "x = 1"
+      ]
+    },
+    {
+      "id": "c2",
+      "cell_type": "code",
+      "source": [
+        "y = 200"
+      ]
+    }
+  ]
+}
+"#;
 
         let da = make_delta(
             lift_file("exp.ipynb", Some(nb_base), Some(nb_a), false, &cas).unwrap(),
@@ -513,5 +618,52 @@ export function helperB(): number {
             .unwrap();
         let ts = String::from_utf8(tproj).unwrap();
         assert!(ts.contains("rayon") && ts.contains("blake3"));
+    }
+
+    #[test]
+    fn p0_1_roundtrip_gate_preserves_python_js_order_toml_comments_and_ipynb_order() {
+        let dir = TempDir::new().unwrap();
+        let cas = CasStore::open(dir.path()).unwrap();
+
+        // 20-N1a: Python helper placed above main() must stay above main() byte-for-byte
+        let py_base =
+            b"def main():\n    print(\"hi\")\n\nif __name__ == \"__main__\":\n    main()\n";
+        let py_edit = b"def greet():\n    return \"hello\"\n\ndef main():\n    print(greet())\n\nif __name__ == \"__main__\":\n    main()\n";
+        let py_ops = lift_file("app.py", Some(py_base), Some(py_edit), false, &cas).unwrap();
+        let (py_proj, _) = project_file("app.py", Some(py_base), false, &py_ops, &cas)
+            .unwrap()
+            .unwrap();
+        assert_eq!(py_proj, py_edit, "Python lift must round-trip byte-exact!");
+
+        // 20-N1b: JS const added above its first use must not trigger TDZ reorder
+        let js_base = b"export const LIMIT = 10;\n";
+        let js_edit = b"export const BASE = 5;\nexport const LIMIT = BASE * 2;\n";
+        let js_ops = lift_file("cfg.js", Some(js_base), Some(js_edit), false, &cas).unwrap();
+        let (js_proj, _) = project_file("cfg.js", Some(js_base), false, &js_ops, &cas)
+            .unwrap()
+            .unwrap();
+        assert_eq!(js_proj, js_edit, "JS lift must round-trip byte-exact!");
+
+        // 20-N2: TOML comments, key order, and RFC3339 datetimes must survive byte-for-byte
+        let toml_base = b"# keep comment\n[package]\nname = \"a\"\nversion = \"0.1.0\"\n\n[metadata]\nreleased = 1979-05-27T07:32:00Z\n";
+        let toml_edit = b"# keep comment\n[package]\nname = \"a\"\nversion = \"0.2.0\"\n\n[metadata]\nreleased = 1979-05-27T07:32:00Z\n";
+        let toml_ops =
+            lift_file("Cargo.toml", Some(toml_base), Some(toml_edit), false, &cas).unwrap();
+        let (toml_proj, _) = project_file("Cargo.toml", Some(toml_base), false, &toml_ops, &cas)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            toml_proj, toml_edit,
+            "TOML lift must round-trip byte-exact!"
+        );
+
+        // 20-N14: ipynb cell inserted between c1 and c2 must preserve exact order and 1-space indent
+        let nb_base = b"{\n \"cells\": [\n  {\"id\": \"c1\", \"cell_type\": \"code\", \"source\": [\"x=1\"]},\n  {\"id\": \"c2\", \"cell_type\": \"code\", \"source\": [\"y=2\"]}\n ]\n}\n";
+        let nb_edit = b"{\n \"cells\": [\n  {\"id\": \"c1\", \"cell_type\": \"code\", \"source\": [\"x=1\"]},\n  {\"id\": \"c15\", \"cell_type\": \"code\", \"source\": [\"m=15\"]},\n  {\"id\": \"c2\", \"cell_type\": \"code\", \"source\": [\"y=2\"]}\n ]\n}\n";
+        let nb_ops = lift_file("nb.ipynb", Some(nb_base), Some(nb_edit), false, &cas).unwrap();
+        let (nb_proj, _) = project_file("nb.ipynb", Some(nb_base), false, &nb_ops, &cas)
+            .unwrap()
+            .unwrap();
+        assert_eq!(nb_proj, nb_edit, "ipynb lift must round-trip byte-exact!");
     }
 }
