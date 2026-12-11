@@ -94,7 +94,26 @@ impl MacWarmSkeletonProjector {
                 })
             })
             .unwrap_or_else(|| std::env::temp_dir().join("vepo-skeletons"));
-        let pool_root = cache_base.join(&repo_hash);
+        let repo_slug: String = repo_root
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("repo")
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                    c
+                } else {
+                    '-'
+                }
+            })
+            .collect();
+        let repo_slug = repo_slug.trim_matches('-');
+        let pool_dir_name = if repo_slug.is_empty() {
+            repo_hash.clone()
+        } else {
+            format!("{repo_slug}-{}", &repo_hash[..8])
+        };
+        let pool_root = cache_base.join(&pool_dir_name);
         Self {
             repo_root,
             base_oid: base_oid.to_string(),
@@ -795,7 +814,16 @@ impl MacWarmSkeletonProjector {
         let slot_git = slot_dir.join(".git");
         let mut used_update_index = false;
         let read_tree_child = if slot_git.is_dir() {
-            let _ = fs::write(slot_git.join("HEAD"), format!("{}\n", self.base_oid));
+            let head_matches_host =
+                current_git_head_oid(&self.repo_root).as_deref() == Some(self.base_oid.as_str());
+            let head_content = if head_matches_host {
+                resolve_git_dirs(&self.repo_root)
+                    .and_then(|(hgd, _)| fs::read_to_string(hgd.join("HEAD")).ok())
+                    .unwrap_or_else(|| format!("{}\n", self.base_oid))
+            } else {
+                format!("{}\n", self.base_oid)
+            };
+            let _ = fs::write(slot_git.join("HEAD"), head_content);
             if !changed.is_empty() && slot_git.join("index").is_file() {
                 let can_use_index_info = changed.len() <= 32
                     && changed.iter().all(|p| {
@@ -1359,7 +1387,10 @@ impl MacWarmSkeletonProjector {
                     }
                     if let Ok(rel) = path.strip_prefix(&self.repo_root) {
                         if let Some(ref tdirs) = tracked_dirs {
-                            if !tdirs.contains(rel) && name != "dist" {
+                            let rel_posix = rel.to_string_lossy().replace('\\', "/");
+                            let keep_generated_dir =
+                                name == "dist" || rel_posix == "app/javascript/routes";
+                            if !tdirs.contains(rel) && !keep_generated_dir {
                                 if !name.starts_with('.') && name != "tmp" && name != "log" {
                                     dirs_to_create.insert(rel.to_path_buf());
                                 }
@@ -1451,7 +1482,12 @@ impl MacWarmSkeletonProjector {
                         let _ = std::os::unix::fs::symlink(&src_i, slot_git.join(item));
                     }
                 }
-                let head_content = if self.base_oid.len() == 40 {
+                let host_head_matches = current_git_head_oid(&self.repo_root).as_deref()
+                    == Some(self.base_oid.as_str());
+                let head_content = if host_head_matches {
+                    fs::read_to_string(host_git_dir.join("HEAD"))
+                        .unwrap_or_else(|_| format!("{}\n", self.base_oid))
+                } else if self.base_oid.len() == 40 {
                     format!("{}\n", self.base_oid)
                 } else {
                     fs::read_to_string(host_git_dir.join("HEAD"))
@@ -1459,7 +1495,7 @@ impl MacWarmSkeletonProjector {
                 };
                 let _ = fs::write(slot_git.join("HEAD"), head_content);
                 let host_idx = host_git_dir.join("index");
-                if host_idx.is_file() {
+                if host_head_matches && host_idx.is_file() {
                     let _ = apfs_clonefile(&host_idx, &slot_git.join("index"));
                 }
             }
@@ -1467,10 +1503,26 @@ impl MacWarmSkeletonProjector {
             // Hydrate any tracked paths that differ between the host working tree and `self.base_oid`
             // (covers BOTH non-HEAD bases like `--base origin/master` AND dirty uncommitted host edits!),
             // reusing the `git diff` output that already ran concurrently above.
+            let mut need_index_reset =
+                current_git_head_oid(&self.repo_root).as_deref() != Some(self.base_oid.as_str());
             if let Some(diff_stdout) = h_diff.and_then(|h| h.join().ok().flatten()) {
                 if !diff_stdout.is_empty() {
                     self.hydrate_non_head_base_from_diff(slot_dir, &diff_stdout)?;
+                    need_index_reset = true;
                 }
+            }
+            // Whenever the host had staged/unstaged changes or a different HEAD, reset the slot's
+            // `.git/index` to `self.base_oid` so `git status --short --branch` inside the slot
+            // starts 100% clean (never leaking thousands of ghost `A`/`M`/`D` entries into agents).
+            let slot_git = slot_dir.join(".git");
+            if slot_git.is_dir() && (need_index_reset || !slot_git.join("index").is_file()) {
+                let _ = Command::new("git")
+                    .arg("--git-dir")
+                    .arg(&slot_git)
+                    .arg("--work-tree")
+                    .arg(slot_dir)
+                    .args(["read-tree", &self.base_oid])
+                    .output();
             }
 
             Ok(())
@@ -3434,5 +3486,93 @@ mod tests {
                 .trim(),
             "writable"
         );
+    }
+
+    #[test]
+    fn slot_git_status_is_clean_with_symbolic_branch_and_readable_pool_name() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("vantage-core");
+        fs::create_dir_all(repo.join("app/javascript/routes")).unwrap();
+        fs::write(repo.join(".gitignore"), "app/javascript/routes/\n").unwrap();
+        fs::write(repo.join("README.md"), "base\n").unwrap();
+        fs::write(
+            repo.join("app/javascript/app.ts"),
+            "export const app = 1;\n",
+        )
+        .unwrap();
+        fs::write(
+            repo.join("app/javascript/routes/index.js"),
+            "export const routes = {};\n",
+        )
+        .unwrap();
+
+        let run_git = |args: &[&str]| {
+            let out = Command::new("git")
+                .args(args)
+                .current_dir(&repo)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "git {:?} failed: {}",
+                args,
+                String::from_utf8_lossy(&out.stderr)
+            );
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        };
+        run_git(&["init", "-q", "-b", "feature/tokenomics"]);
+        run_git(&["config", "user.email", "qa@vepo.dev"]);
+        run_git(&["config", "user.name", "QA"]);
+        run_git(&["add", "."]);
+        run_git(&["commit", "-q", "-m", "init"]);
+        let head_oid = run_git(&["rev-parse", "HEAD"]);
+
+        // Dirty the host working tree AND stage a new file to simulate a real dirty branch
+        fs::write(repo.join("README.md"), "dirty-host-edit\n").unwrap();
+        fs::write(repo.join("staged_only.txt"), "staged\n").unwrap();
+        run_git(&["add", "staged_only.txt"]);
+
+        let cas = vepo_core::CasStore::open(tmp.path().join("cas")).unwrap();
+        let view = VirtualView::new(&repo, &[], &cas);
+        let proj = MacWarmSkeletonProjector::new(&repo, &head_oid);
+
+        // 1. Human-readable pool path includes repo basename (`vantage-core-<hash8>`)
+        let pool_name = proj
+            .pool_path()
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap();
+        assert!(
+            pool_name.starts_with("vantage-core-"),
+            "expected readable pool dir name, got `{pool_name}`"
+        );
+
+        let checkout = proj.mount(&view, &MountOpts::default()).unwrap();
+
+        // 2. `git status --short --branch` shows real symbolic branch and ZERO ghost entries!
+        let st = Command::new("git")
+            .args(["status", "--short", "--branch"])
+            .current_dir(&checkout.mount_path)
+            .output()
+            .unwrap();
+        assert!(st.status.success());
+        let st_out = String::from_utf8_lossy(&st.stdout);
+        let lines: Vec<&str> = st_out.lines().collect();
+        assert_eq!(
+            lines,
+            vec!["## feature/tokenomics"],
+            "slot git status must be 100% clean with symbolic branch, got:\n{st_out}"
+        );
+
+        // 3. Generated Rails JS routes helper was cloned into the slot
+        assert!(
+            checkout
+                .mount_path
+                .join("app/javascript/routes/index.js")
+                .is_file(),
+            "generated app/javascript/routes/index.js should be preserved in slot"
+        );
+
+        proj.unmount(checkout).unwrap();
     }
 }

@@ -193,6 +193,10 @@ impl SplitPlaneClassifier {
             || rel_path.contains("/dist/")
             || rel_path.starts_with("build/")
             || rel_path.contains("/build/")
+            || rel_path.starts_with("app/javascript/routes/")
+            || rel_path.ends_with("/routes.js")
+            || rel_path.ends_with("/routes.d.ts")
+            || rel_path.ends_with("/routes.ts")
             || rel_path.ends_with(".tsbuildinfo")
     }
 

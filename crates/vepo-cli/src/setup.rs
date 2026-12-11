@@ -171,7 +171,11 @@ else
   BASE_BRANCH="$(git -C "$REPO_ROOT" symbolic-ref --short HEAD 2>/dev/null || echo 'detached')"
   BASE_SHA="$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || echo 'unknown')"
 fi
-echo "[vepo] workspace ready: delta='$TASK' base=$BASE_BRANCH@$BASE_SHA" >&2
+echo "[vepo] workspace ready: delta='$TASK' base=$BASE_BRANCH@$BASE_SHA slot=$SLOT" >&2
+HOST_DIRTY="$(git -C "$REPO_ROOT" status --porcelain --untracked-files=no 2>/dev/null | wc -l | tr -d ' ')"
+if [ "${HOST_DIRTY:-0}" -gt 0 ]; then
+  echo "[vepo] note: host checkout has $HOST_DIRTY uncommitted tracked file(s); slot starts clean at $BASE_BRANCH@$BASE_SHA" >&2
+fi
 
 cleanup() {
   local rc=$?
