@@ -10,11 +10,13 @@ pub use mac_vm::MacMicroVMProjector;
 pub use remote_overlay::RemoteOverlayProjector;
 pub use split_plane::SplitPlaneClassifier;
 
+pub use plugin::PluginProjector;
 use serde::{Deserialize, Serialize};
+pub use services::ServiceLease;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use thiserror::Error;
-use vepo_core::{Delta, DeltaOp, PathError, Provenance, StoreError, VepoStore};
+use vepo_core::{Delta, DeltaOp, PathError, Provenance, ServiceConfig, StoreError, VepoStore};
 use vepo_direct::{read_base_file, DirectError, VirtualView};
 use vepo_lift::{lift_file, LiftError};
 
@@ -52,6 +54,8 @@ pub struct MountOpts {
     pub writable_deps: bool,
     /// Logical delta name (injected as `VEPO_DELTA`).
     pub delta_name: Option<String>,
+    /// Declarative per-slot ephemeral services (`[services.*]` in `vepo.toml`). Zero overhead when empty.
+    pub services: BTreeMap<String, ServiceConfig>,
 }
 
 impl Default for MountOpts {
@@ -65,6 +69,7 @@ impl Default for MountOpts {
             artifact_overlay_dir: None,
             writable_deps: false,
             delta_name: None,
+            services: BTreeMap::new(),
         }
     }
 }
@@ -208,6 +213,11 @@ pub fn run_in_virtual_checkout(
 
     // Guarantee `unmount()` ALWAYS executes even if exec, capture_writes, or lifting returns an error!
     let body_res: Result<RunOutcome, ProjectError> = (|| {
+        // Start declarative per-slot ephemeral services (0-overhead fast path when empty).
+        let _service_lease = ServiceLease::start(repo_root, checkout.slot_index, &opts.services)?;
+        for (k, v) in _service_lease.env() {
+            eff_env.insert(k.clone(), v.clone());
+        }
         if let Some(hook) = &opts.on_mount_hook {
             let _ = std::process::Command::new("sh")
                 .args(["-c", hook])
@@ -463,3 +473,7 @@ mod tests {
                 && matches!(op.op, vepo_core::OpKind::DeleteFile)));
     }
 }
+
+pub mod plugin;
+
+pub mod services;

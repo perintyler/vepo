@@ -15,6 +15,34 @@ pub struct RemoteConfig {
     pub repo: Option<String>,
 }
 
+fn default_ready_timeout_ms() -> u64 {
+    2000
+}
+
+/// Declarative per-slot ephemeral service configuration (`[services.<name>]` in `vepo.toml`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ServiceConfig {
+    /// Isolation mode: `"cow-file"`, `"ephemeral-cmd"`, or `"template-db"`.
+    pub mode: String,
+    /// Environment variable injected into the virtual checkout (e.g. `"DATABASE_URL"`, `"REDIS_URL"`).
+    pub env_var: String,
+    /// Optional value template supporting `{path}`, `{port}`, `{dir}`, `{db}`, `{slot}`.
+    pub env_template: Option<String>,
+    /// For `cow-file`: repo-relative path to the seeded file (e.g. `"data/dev.db"`).
+    pub path: Option<String>,
+    /// For `ephemeral-cmd`: shell command to start the service (supports `{port}`, `{dir}`, `{slot}`).
+    pub cmd: Option<String>,
+    /// For `ephemeral-cmd`: base TCP port (`effective_port = base_port + slot`).
+    pub base_port: Option<u16>,
+    /// For `ephemeral-cmd`: max ms to wait for TCP readiness (default: 2000).
+    #[serde(default = "default_ready_timeout_ms")]
+    pub ready_timeout_ms: u64,
+    /// For `template-db`: Postgres admin connection URL (e.g. `"postgres://localhost:5432/postgres"`).
+    pub admin_url: Option<String>,
+    /// For `template-db`: Postgres template database name to clone per slot.
+    pub template_db: Option<String>,
+}
+
 /// Optional repo-level configuration loaded from `<repo>/vepo.toml`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VepoConfig {
@@ -33,6 +61,9 @@ pub struct VepoConfig {
     pub lockfiles: BTreeMap<String, String>,
     #[serde(default)]
     pub remote: RemoteConfig,
+    /// Declarative per-slot ephemeral services (`[services.<name>]`). Zero overhead when empty.
+    #[serde(default)]
+    pub services: BTreeMap<String, ServiceConfig>,
 }
 
 fn default_backend() -> String {
@@ -49,6 +80,7 @@ impl Default for VepoConfig {
             hooks: HooksConfig::default(),
             lockfiles: BTreeMap::new(),
             remote: RemoteConfig::default(),
+            services: BTreeMap::new(),
         }
     }
 }

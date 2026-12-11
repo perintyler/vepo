@@ -497,3 +497,199 @@ fn ux_commands_status_drop_land_and_targeted_replace() {
         "land should refuse when delta is behind HEAD"
     );
 }
+
+#[test]
+fn services_cow_file_and_ephemeral_cmd_isolation() {
+    let tmp = setup_repo();
+    let p = tmp.path();
+
+    // Seed a local DB file and configure [services.*] in vepo.toml
+    fs::create_dir_all(p.join("data")).unwrap();
+    fs::write(p.join("data/dev.db"), "SEED_DB_V1").unwrap();
+    fs::write(
+        p.join("echo_srv.py"),
+        "import socket, sys\ns = socket.socket()\ns.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)\ns.bind(('127.0.0.1', int(sys.argv[1])))\ns.listen(5)\nwhile True:\n    c, _ = s.accept()\n    c.sendall(b'PONG')\n    c.close()\n",
+    )
+    .unwrap();
+    fs::write(
+        p.join("vepo.toml"),
+        r#"[services.sqlite]
+mode = "cow-file"
+path = "data/dev.db"
+env_var = "TEST_DB_PATH"
+
+[services.echo_tcp]
+mode = "ephemeral-cmd"
+cmd = "python3 echo_srv.py {port}"
+base_port = 19431
+ready_timeout_ms = 3000
+env_var = "TEST_SVC_PORT"
+env_template = "{port}"
+"#,
+    )
+    .unwrap();
+    assert_eq!(run_cmd(p, "git", &["add", "."], None).0, 0);
+    assert_eq!(
+        run_cmd(p, "git", &["commit", "-m", "add services"], None).0,
+        0
+    );
+
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "svc"], None).0, 0);
+
+    // Mutate the CoW DB copy AND connect to the ephemeral TCP service inside `vepo run`
+    let script = r#"
+set -e
+test -f "$TEST_DB_PATH"
+echo "MUTATED_IN_SLOT" > "$TEST_DB_PATH"
+python3 -c "import os, socket; s=socket.create_connection(('127.0.0.1', int(os.environ['TEST_SVC_PORT'])), 2); data=s.recv(16); assert data == b'PONG', data; s.close()"
+printf "%s" "$TEST_DB_PATH"
+"#;
+    let (rc, out, err) = run_cmd(
+        p,
+        vepo_bin(),
+        &["run", "svc", "--", "sh", "-c", script],
+        None,
+    );
+    assert_eq!(rc, 0, "services run failed: stdout={out} stderr={err}");
+
+    // Host DB must be untouched AND the ephemeral CoW copy must be cleaned up on drop!
+    assert_eq!(
+        fs::read_to_string(p.join("data/dev.db")).unwrap(),
+        "SEED_DB_V1"
+    );
+    let temp_db_path = out.trim();
+    assert!(
+        !Path::new(temp_db_path).exists(),
+        "ephemeral CoW DB copy was not cleaned up: {temp_db_path}"
+    );
+}
+
+#[test]
+fn plugin_projector_roundtrip_and_path_traversal_guard() {
+    let tmp = setup_repo();
+    let p = tmp.path();
+
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "plug"], None).0, 0);
+
+    // 1. Valid plugin that modifies src/lib.ts and returns it as a write -> auto-lifted into Delta!
+    let good_plugin = p.join("good_plugin.py");
+    fs::write(
+        &good_plugin,
+        r#"import base64, json, sys
+req = json.loads(sys.stdin.read())
+new_src = "export function calc(a: number, b: number): number {\n  return a + b + 42;\n}\n"
+resp = {
+    "exit_code": 0,
+    "stdout": f"plugin-ran:{req['program']}",
+    "stderr": "",
+    "writes": [{"path": "src/lib.ts", "content_b64": base64.b64encode(new_src.encode()).decode(), "executable": False}],
+    "deletes": [],
+}
+sys.stdout.write(json.dumps(resp))
+"#,
+    )
+    .unwrap();
+
+    let backend_arg = format!("plugin:python3 {}", good_plugin.display());
+    let (rc, out, err) = run_cmd(
+        p,
+        vepo_bin(),
+        &["run", "plug", "--backend", &backend_arg, "--", "echo", "hi"],
+        None,
+    );
+    assert_eq!(rc, 0, "plugin run failed: stdout={out} stderr={err}");
+    assert!(out.contains("plugin-ran:echo"), "unexpected stdout: {out}");
+
+    let (_, read_out, _) = run_cmd(p, vepo_bin(), &["read", "plug", "src/lib.ts"], None);
+    assert!(
+        read_out.contains("return a + b + 42;"),
+        "plugin write was not lifted into delta: {read_out}"
+    );
+
+    // 2. Malicious plugin returning `../../etc/evil` must be rejected by validate_rel_path!
+    let bad_plugin = p.join("bad_plugin.py");
+    fs::write(
+        &bad_plugin,
+        r#"import base64, json, sys
+_ = sys.stdin.read()
+resp = {
+    "exit_code": 0,
+    "stdout": "",
+    "stderr": "",
+    "writes": [{"path": "../../etc/evil", "content_b64": base64.b64encode(b"pwned").decode(), "executable": False}],
+    "deletes": [],
+}
+sys.stdout.write(json.dumps(resp))
+"#,
+    )
+    .unwrap();
+    let bad_arg = format!("plugin:python3 {}", bad_plugin.display());
+    let (rc_bad, _, _) = run_cmd(
+        p,
+        vepo_bin(),
+        &["run", "plug", "--backend", &bad_arg, "--", "echo", "hi"],
+        None,
+    );
+    assert_ne!(
+        rc_bad, 0,
+        "malicious plugin path traversal must be rejected"
+    );
+}
+
+#[test]
+fn control_plane_status_json_watch_ndjson_and_top() {
+    let tmp = setup_repo();
+    let p = tmp.path();
+
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "alpha"], None).0, 0);
+
+    // 1. `vepo status --json`
+    let (rc_st, out_st, err_st) = run_cmd(p, vepo_bin(), &["status", "--json"], None);
+    assert_eq!(rc_st, 0, "status --json failed: {err_st}");
+    let parsed: serde_json::Value = serde_json::from_str(&out_st).expect("valid JSON");
+    assert_eq!(parsed["branch"], "main");
+    assert_eq!(parsed["deltas"][0]["name"], "alpha");
+    assert_eq!(parsed["deltas"][0]["behind_head"], false);
+
+    // 2. `vepo top --once`
+    let (rc_top, out_top, err_top) = run_cmd(p, vepo_bin(), &["top", "--once"], None);
+    assert_eq!(rc_top, 0, "top --once failed: {err_top}");
+    assert!(out_top.contains("vepo top") && out_top.contains("alpha"));
+
+    // 3. `vepo watch --json` receives `snapshot` + `delta.created`
+    let watcher = Command::new(vepo_bin())
+        .current_dir(p)
+        .args([
+            "watch",
+            "--json",
+            "--interval-ms",
+            "40",
+            "--max-events",
+            "2",
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    std::thread::sleep(std::time::Duration::from_millis(120));
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "beta"], None).0, 0);
+
+    let w_out = watcher.wait_with_output().unwrap();
+    assert!(
+        w_out.status.success(),
+        "watch failed: {}",
+        String::from_utf8_lossy(&w_out.stderr)
+    );
+    let w_stdout = String::from_utf8_lossy(&w_out.stdout);
+    let lines: Vec<&str> = w_stdout.lines().collect();
+    assert_eq!(lines.len(), 2, "expected 2 NDJSON events, got: {w_stdout}");
+    let ev0: serde_json::Value = serde_json::from_str(lines[0]).unwrap();
+    let ev1: serde_json::Value = serde_json::from_str(lines[1]).unwrap();
+    assert_eq!(ev0["event"], "snapshot");
+    assert_eq!(ev1["event"], "delta.created");
+    assert_eq!(ev1["data"]["name"], "beta");
+}

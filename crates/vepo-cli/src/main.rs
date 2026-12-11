@@ -1,5 +1,5 @@
 use anyhow::{bail, Context, Result};
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{Parser, Subcommand};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Read;
@@ -9,7 +9,7 @@ use vepo_direct::VirtualView;
 use vepo_git::{current_head, export_to_branch};
 use vepo_project::{
     run_in_virtual_checkout, LinuxOverlayProjector, MacMicroVMProjector, MacWarmSkeletonProjector,
-    MountOpts, Projector, RemoteOverlayProjector,
+    MountOpts, PluginProjector, Projector, RemoteOverlayProjector, ServiceLease,
 };
 
 #[derive(Parser)]
@@ -27,15 +27,6 @@ struct Cli {
     cmd: Cmd,
 }
 
-#[derive(Copy, Clone, ValueEnum)]
-enum BackendChoice {
-    Auto,
-    MacSkeleton,
-    LinuxOverlay,
-    MacVm,
-    Remote,
-}
-
 #[derive(Subcommand)]
 enum Cmd {
     /// Initialize `.vepo/` store in the repository
@@ -49,7 +40,35 @@ enum Cmd {
     /// O(1) fork an existing Delta ref/ID into a new named ref
     Fork { from: String, to: String },
     /// Show one-glance overview of Git HEAD, active Deltas (including stale/behind-HEAD status), and slots
-    Status,
+    Status {
+        /// Output structured JSON for editors, dashboards, and orchestrators
+        #[arg(long)]
+        json: bool,
+    },
+    /// Stream real-time Delta/HEAD lifecycle events (NDJSON with --json, zero overhead on mutations)
+    Watch {
+        /// Output newline-delimited JSON events
+        #[arg(long)]
+        json: bool,
+        /// Polling interval in milliseconds
+        #[arg(long, default_value_t = 250)]
+        interval_ms: u64,
+        /// Emit initial snapshot and exit immediately
+        #[arg(long)]
+        once: bool,
+        /// Stop after emitting N events
+        #[arg(long)]
+        max_events: Option<usize>,
+    },
+    /// Lightweight terminal dashboard showing active Deltas, conflicts, and HEAD status
+    Top {
+        /// Refresh interval in milliseconds
+        #[arg(long, default_value_t = 500)]
+        interval_ms: u64,
+        /// Render a single frame and exit (useful for scripts/non-TTY)
+        #[arg(long)]
+        once: bool,
+    },
     /// List all named Deltas
     List,
     /// Delete a named Delta ref
@@ -164,8 +183,9 @@ enum Cmd {
     /// Execute a command inside an isolated ephemeral Virtual Checkout with Split-Plane Write-Back
     Run {
         target: String,
-        #[arg(long, value_enum, default_value_t = BackendChoice::Auto)]
-        backend: BackendChoice,
+        /// Backend: auto | mac-skeleton | linux-overlay | mac-vm | remote | plugin:<cmd>
+        #[arg(long, default_value = "auto")]
+        backend: String,
         #[arg(long)]
         vm: Option<String>,
         #[arg(long)]
@@ -211,8 +231,9 @@ enum Cmd {
     Verify {
         #[arg(required = true)]
         deltas: Vec<String>,
-        #[arg(long, value_enum, default_value_t = BackendChoice::Auto)]
-        backend: BackendChoice,
+        /// Backend: auto | mac-skeleton | linux-overlay | mac-vm | remote | plugin:<cmd>
+        #[arg(long, default_value = "auto")]
+        backend: String,
         #[arg(long)]
         vm: Option<String>,
         #[arg(last = true, required = true)]
@@ -245,7 +266,7 @@ enum Cmd {
 fn select_projector(
     repo_root: &Path,
     base_oid: &str,
-    choice: BackendChoice,
+    choice: &str,
     cfg: &VepoConfig,
     vm_name: Option<&str>,
     remote_host: Option<&str>,
@@ -253,34 +274,36 @@ fn select_projector(
     sudo: bool,
     net_isolate: bool,
 ) -> Result<Box<dyn Projector>> {
-    let effective = match choice {
-        BackendChoice::Auto => match cfg.backend.as_str() {
-            "linux-overlay" => BackendChoice::LinuxOverlay,
-            "mac-skeleton" => BackendChoice::MacSkeleton,
-            "mac-vm" => BackendChoice::MacVm,
-            "remote" => BackendChoice::Remote,
-            _ => BackendChoice::Auto,
-        },
-        other => other,
+    let effective = if choice == "auto" {
+        cfg.backend.as_str()
+    } else {
+        choice
     };
 
+    if let Some(plugin_cmd) = effective.strip_prefix("plugin:") {
+        if plugin_cmd.trim().is_empty() {
+            bail!("--backend plugin:<cmd> requires a non-empty command");
+        }
+        return Ok(Box::new(PluginProjector::new(
+            repo_root, base_oid, plugin_cmd,
+        )));
+    }
+
     match effective {
-        BackendChoice::LinuxOverlay => Ok(Box::new(LinuxOverlayProjector::new(
+        "linux-overlay" => Ok(Box::new(LinuxOverlayProjector::new(
             repo_root,
             sudo,
             net_isolate,
         ))),
-        BackendChoice::MacSkeleton => {
-            Ok(Box::new(MacWarmSkeletonProjector::new(repo_root, base_oid)))
-        }
-        BackendChoice::MacVm => {
+        "mac-skeleton" => Ok(Box::new(MacWarmSkeletonProjector::new(repo_root, base_oid))),
+        "mac-vm" => {
             let vm = vm_name
                 .map(str::to_string)
                 .or_else(MacMicroVMProjector::detect_running_lima_vm)
                 .context("no running Lima VM found; pass --vm <name>")?;
             Ok(Box::new(MacMicroVMProjector::new(repo_root, vm)))
         }
-        BackendChoice::Remote => {
+        "remote" => {
             let host = remote_host
                 .map(str::to_string)
                 .or_else(|| cfg.remote.host.clone())
@@ -291,7 +314,7 @@ fn select_projector(
                 .context("pass --remote-repo <path> or set [remote].repo in vepo.toml")?;
             Ok(Box::new(RemoteOverlayProjector::new(host, rrepo, sudo)))
         }
-        BackendChoice::Auto => {
+        "auto" => {
             if cfg!(target_os = "linux") {
                 Ok(Box::new(LinuxOverlayProjector::new(
                     repo_root,
@@ -308,6 +331,9 @@ fn select_projector(
                 Ok(Box::new(MacWarmSkeletonProjector::new(repo_root, base_oid)))
             }
         }
+        other => bail!(
+            "unknown backend `{other}` (expected auto, mac-skeleton, linux-overlay, mac-vm, remote, or plugin:<cmd>)"
+        ),
     }
 }
 
@@ -347,7 +373,7 @@ fn main() -> Result<()> {
             let d = store.fork(&from, &to)?;
             println!("Forked `{from}` -> `{to}` ({})", d.id.short());
         }
-        Cmd::Status => {
+        Cmd::Status { json } => {
             let store = VepoStore::open(&repo_root)?;
             let head = current_head(&repo_root)?;
             let branch_out = std::process::Command::new("git")
@@ -358,38 +384,235 @@ fn main() -> Result<()> {
             let branch = String::from_utf8_lossy(&branch_out.stdout)
                 .trim()
                 .to_string();
-            println!(
-                "Repo:   {} ({} @ {})",
-                repo_root.display(),
-                branch,
-                &head[..head.len().min(12)]
-            );
             let refs = store.list_refs()?;
-            if refs.is_empty() {
-                println!("Deltas: (none)");
-            } else {
-                println!("Deltas ({}):", refs.len());
+            if json {
+                let mut deltas_json = Vec::with_capacity(refs.len());
                 for (name, id) in refs {
                     let d = store.get_delta(&id)?;
-                    let behind = if d.base.git_oid != head {
-                        " [behind HEAD — run `vepo rebase`]"
-                    } else {
-                        ""
-                    };
-                    let conf = if d.has_conflicts() {
-                        format!(" [{} CONFLICTS]", d.conflicts.len())
-                    } else {
-                        String::new()
-                    };
-                    println!(
-                        "  {:<20} {}  ({} ops){}{}",
-                        name,
-                        id.short(),
-                        d.ops.len(),
-                        conf,
-                        behind
-                    );
+                    deltas_json.push(serde_json::json!({
+                        "name": name,
+                        "id": id.0,
+                        "short_id": id.short(),
+                        "base_oid": d.base.git_oid,
+                        "ops": d.ops.len(),
+                        "conflicts": d.conflicts.len(),
+                        "behind_head": d.base.git_oid != head,
+                    }));
                 }
+                let payload = serde_json::json!({
+                    "repo": repo_root.display().to_string(),
+                    "branch": branch,
+                    "head": head,
+                    "deltas": deltas_json,
+                });
+                println!("{}", serde_json::to_string_pretty(&payload)?);
+            } else {
+                println!(
+                    "Repo:   {} ({} @ {})",
+                    repo_root.display(),
+                    branch,
+                    &head[..head.len().min(12)]
+                );
+                if refs.is_empty() {
+                    println!("Deltas: (none)");
+                } else {
+                    println!("Deltas ({}):", refs.len());
+                    for (name, id) in refs {
+                        let d = store.get_delta(&id)?;
+                        let behind = if d.base.git_oid != head {
+                            " [behind HEAD — run `vepo rebase`]"
+                        } else {
+                            ""
+                        };
+                        let conf = if d.has_conflicts() {
+                            format!(" [{} CONFLICTS]", d.conflicts.len())
+                        } else {
+                            String::new()
+                        };
+                        println!(
+                            "  {:<20} {}  ({} ops){}{}",
+                            name,
+                            id.short(),
+                            d.ops.len(),
+                            conf,
+                            behind
+                        );
+                    }
+                }
+            }
+        }
+        Cmd::Watch {
+            json,
+            interval_ms,
+            once,
+            max_events,
+        } => {
+            let store = VepoStore::open(&repo_root)?;
+            let mut prev_head = current_head(&repo_root)?;
+            let mut prev_refs: BTreeMap<String, (String, usize, usize)> = BTreeMap::new();
+            let mut emitted: usize = 0;
+
+            let emit =
+                |event: &str, data: serde_json::Value, emitted: &mut usize| -> Result<bool> {
+                    let ts_ms = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_millis() as u64)
+                        .unwrap_or(0);
+                    if json {
+                        println!(
+                            "{}",
+                            serde_json::to_string(&serde_json::json!({
+                                "ts_ms": ts_ms,
+                                "event": event,
+                                "data": data,
+                            }))?
+                        );
+                    } else {
+                        println!("[{ts_ms}] {event}: {data}");
+                    }
+                    *emitted += 1;
+                    Ok(max_events.is_some_and(|m| *emitted >= m))
+                };
+
+            let mut init_list = Vec::new();
+            for (name, id) in store.list_refs()? {
+                let d = store.get_delta(&id)?;
+                prev_refs.insert(name.clone(), (id.0.clone(), d.ops.len(), d.conflicts.len()));
+                init_list.push(serde_json::json!({
+                    "name": name,
+                    "id": id.0,
+                    "ops": d.ops.len(),
+                    "conflicts": d.conflicts.len(),
+                    "behind_head": d.base.git_oid != prev_head,
+                }));
+            }
+            let stop = emit(
+                "snapshot",
+                serde_json::json!({ "head": prev_head, "deltas": init_list }),
+                &mut emitted,
+            )?;
+            if once || stop {
+                return Ok(());
+            }
+
+            let poll = std::time::Duration::from_millis(interval_ms);
+            loop {
+                std::thread::sleep(poll);
+                if let Ok(head) = current_head(&repo_root) {
+                    if head != prev_head {
+                        let done = emit(
+                            "head.changed",
+                            serde_json::json!({ "from": prev_head, "to": head }),
+                            &mut emitted,
+                        )?;
+                        prev_head = head;
+                        if done {
+                            break;
+                        }
+                    }
+                }
+                let cur_list = store.list_refs()?;
+                let mut cur_map: BTreeMap<String, (String, usize, usize)> = BTreeMap::new();
+                for (name, id) in cur_list {
+                    if let Ok(d) = store.get_delta(&id) {
+                        cur_map.insert(name, (id.0, d.ops.len(), d.conflicts.len()));
+                    }
+                }
+                for (name, (id, ops, conf)) in &cur_map {
+                    match prev_refs.get(name) {
+                        None => {
+                            if emit(
+                                "delta.created",
+                                serde_json::json!({ "name": name, "id": id, "ops": ops, "conflicts": conf }),
+                                &mut emitted,
+                            )? {
+                                return Ok(());
+                            }
+                        }
+                        Some((old_id, _, _)) if old_id != id => {
+                            if emit(
+                                "delta.updated",
+                                serde_json::json!({ "name": name, "from": old_id, "id": id, "ops": ops, "conflicts": conf }),
+                                &mut emitted,
+                            )? {
+                                return Ok(());
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                for name in prev_refs.keys() {
+                    if !cur_map.contains_key(name)
+                        && emit(
+                            "delta.dropped",
+                            serde_json::json!({ "name": name }),
+                            &mut emitted,
+                        )?
+                    {
+                        return Ok(());
+                    }
+                }
+                prev_refs = cur_map;
+            }
+        }
+        Cmd::Top { interval_ms, once } => {
+            let store = VepoStore::open(&repo_root)?;
+            let poll = std::time::Duration::from_millis(interval_ms);
+            loop {
+                let head = current_head(&repo_root)?;
+                let branch_out = std::process::Command::new("git")
+                    .arg("-C")
+                    .arg(&repo_root)
+                    .args(["rev-parse", "--abbrev-ref", "HEAD"])
+                    .output()?;
+                let branch = String::from_utf8_lossy(&branch_out.stdout)
+                    .trim()
+                    .to_string();
+                let refs = store.list_refs()?;
+                if !once {
+                    print!("\x1b[2J\x1b[H");
+                }
+                println!(
+                    "vepo top  |  {} ({} @ {})  |  {} delta(s)",
+                    repo_root.display(),
+                    branch,
+                    &head[..head.len().min(12)],
+                    refs.len()
+                );
+                println!("{}", "-".repeat(78));
+                println!(
+                    "{:<22} {:<14} {:>6} {:>10}  STATUS",
+                    "DELTA", "ID", "OPS", "CONFLICTS"
+                );
+                if refs.is_empty() {
+                    println!("(no active deltas — run `vepo new <name>`)");
+                } else {
+                    for (name, id) in refs {
+                        let d = store.get_delta(&id)?;
+                        let status = if d.has_conflicts() {
+                            "CONFLICTS"
+                        } else if d.base.git_oid != head {
+                            "behind HEAD"
+                        } else {
+                            "clean"
+                        };
+                        println!(
+                            "{:<22} {:<14} {:>6} {:>10}  {}",
+                            name,
+                            id.short(),
+                            d.ops.len(),
+                            d.conflicts.len(),
+                            status
+                        );
+                    }
+                }
+                if !once {
+                    println!("\n(refreshing every {}ms — Ctrl-C to exit)", interval_ms);
+                }
+                if once {
+                    break;
+                }
+                std::thread::sleep(poll);
             }
         }
         Cmd::Drop { target } => {
@@ -890,11 +1113,12 @@ fn main() -> Result<()> {
                 artifact_overlay_dir: None,
                 writable_deps,
                 delta_name: Some(target.clone()),
+                services: cfg.services.clone(),
             };
             let projector = select_projector(
                 &repo_root,
                 &d.base.git_oid,
-                backend,
+                &backend,
                 &cfg,
                 vm.as_deref(),
                 remote_host.as_deref(),
@@ -935,6 +1159,7 @@ fn main() -> Result<()> {
             command,
         } => {
             let store = VepoStore::open(&repo_root)?;
+            let cfg = VepoConfig::load(&repo_root);
             let mut cur = store.resolve(&target)?;
             let projector = MacWarmSkeletonProjector::new(&repo_root, &cur.base.git_oid);
             let view = VirtualView::for_delta(&repo_root, &cur, store.cas());
@@ -986,12 +1211,17 @@ fn main() -> Result<()> {
                     c
                 }
             };
+            let _serve_services =
+                ServiceLease::start(&repo_root, checkout.slot_index, &cfg.services)?;
             child_cmd
                 .current_dir(&checkout.mount_path)
                 .env("PORT", eff_port.to_string())
                 .env("VEPO_DELTA", &target)
                 .env("VEPO_SLOT", checkout.slot_index.to_string())
                 .env("VEPO_PORT_OFFSET", (checkout.slot_index * 100).to_string());
+            for (k, v) in _serve_services.env() {
+                child_cmd.env(k, v);
+            }
 
             let mut child = child_cmd.spawn()?;
             let poll_dur = std::time::Duration::from_millis(poll_ms);
@@ -1201,7 +1431,7 @@ fn main() -> Result<()> {
             let projector = select_projector(
                 &repo_root,
                 &composed.base.git_oid,
-                backend,
+                &backend,
                 &cfg,
                 vm.as_deref(),
                 None,
@@ -1209,6 +1439,10 @@ fn main() -> Result<()> {
                 false,
                 false,
             )?;
+            let verify_opts = MountOpts {
+                services: cfg.services.clone(),
+                ..Default::default()
+            };
             let outcome = run_in_virtual_checkout(
                 projector.as_ref(),
                 &store,
@@ -1218,7 +1452,7 @@ fn main() -> Result<()> {
                 &command[0],
                 &command[1..],
                 &BTreeMap::new(),
-                &MountOpts::default(),
+                &verify_opts,
                 false,
             )?;
             print!("{}", outcome.exec.stdout);
