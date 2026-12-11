@@ -83,15 +83,17 @@ def run(
     return p.returncode, p.stdout, p.stderr, (time.perf_counter() - t0) * 1000.0
 
 
-def measure_rss_mb(cmd: list[str], cwd: Path, env: dict[str, str]) -> float:
+def measure_rss_mb(
+    cmd: list[str], cwd: Path, env: dict[str, str], allowed_rcs: tuple[int, ...] = (0,)
+) -> float:
     if platform.system() == "Darwin":
         rc, _, err, _ = run(["/usr/bin/time", "-l", *cmd], cwd, env)
-        assert rc == 0, f"measure_rss_mb command failed (rc={rc}): {err}"
+        assert rc in allowed_rcs, f"measure_rss_mb command failed (rc={rc}): {err}"
         m = re.search(r"(\d+)\s+maximum resident set size", err)
         rss = int(m.group(1)) / (1024.0 * 1024.0) if m else 0.0
     else:
         rc, _, err, _ = run(["/usr/bin/time", "-v", *cmd], cwd, env)
-        assert rc == 0, f"measure_rss_mb command failed (rc={rc}): {err}"
+        assert rc in allowed_rcs, f"measure_rss_mb command failed (rc={rc}): {err}"
         m = re.search(r"Maximum resident set size \(kbytes\):\s*(\d+)", err)
         rss = int(m.group(1)) / 1024.0 if m else 0.0
     assert rss > 0.0, f"failed to measure RSS (got {rss}): {err}"
@@ -223,7 +225,9 @@ def run_benchmarks(vepo: str, scale_files: int) -> dict[str, float]:
             g_scoped.append(ms)
         metrics["cli_grep_3k_warm_ms"] = statistics.median(g_warm)
         metrics["cli_grep_3k_scoped_ms"] = statistics.median(g_scoped)
-        metrics["rss_grep_3k_mb"] = measure_rss_mb([vepo, "grep", "a0", "NONEXISTENT_TOKEN_ABC"], repo, env)
+        metrics["rss_grep_3k_mb"] = measure_rss_mb(
+            [vepo, "grep", "a0", "NONEXISTENT_TOKEN_ABC"], repo, env, allowed_rcs=(1,)
+        )
 
         for i in range(5):
             rc, _, err, ms = run(
