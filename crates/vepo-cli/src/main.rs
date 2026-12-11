@@ -439,6 +439,7 @@ enum Cmd {
 }
 
 #[allow(clippy::too_many_arguments)]
+/// Resolve the execution projector and return `(projector, supports_streaming)`.
 fn select_projector(
     repo_root: &Path,
     base_oid: &str,
@@ -449,7 +450,7 @@ fn select_projector(
     remote_repo: Option<&str>,
     sudo: bool,
     net_isolate: bool,
-) -> Result<Box<dyn Projector>> {
+) -> Result<(Box<dyn Projector>, bool)> {
     let effective = if choice == "auto" {
         cfg.backend.as_str()
     } else {
@@ -460,24 +461,26 @@ fn select_projector(
         if plugin_cmd.trim().is_empty() {
             bail!("--backend plugin:<cmd> requires a non-empty command");
         }
-        return Ok(Box::new(PluginProjector::new(
-            repo_root, base_oid, plugin_cmd,
-        )));
+        return Ok((
+            Box::new(PluginProjector::new(repo_root, base_oid, plugin_cmd)),
+            false,
+        ));
     }
 
     match effective {
-        "linux-overlay" => Ok(Box::new(LinuxOverlayProjector::new(
-            repo_root,
-            sudo,
-            net_isolate,
-        ))),
-        "mac-skeleton" => Ok(Box::new(MacWarmSkeletonProjector::new(repo_root, base_oid))),
+        "linux-overlay" => Ok((
+            Box::new(LinuxOverlayProjector::new(repo_root, sudo, net_isolate)),
+            true,
+        )),
+        "mac-skeleton" => Ok((
+            Box::new(MacWarmSkeletonProjector::new(repo_root, base_oid)),
+            true,
+        )),
         "mac-vm" => {
             let vm = vm_name
                 .map(str::to_string)
-                .or_else(MacMicroVMProjector::detect_running_lima_vm)
-                .context("no running Lima VM found; pass --vm <name>")?;
-            Ok(Box::new(MacMicroVMProjector::new(repo_root, vm)))
+                .context("`--backend mac-vm` requires an explicit `--vm <name>` (never auto-selects unrelated VMs)")?;
+            Ok((Box::new(MacMicroVMProjector::new(repo_root, vm)), false))
         }
         "remote" => {
             let host = remote_host
@@ -488,23 +491,23 @@ fn select_projector(
                 .map(str::to_string)
                 .or_else(|| cfg.remote.repo.clone())
                 .context("pass --remote-repo <path> or set [remote].repo in vepo.toml")?;
-            Ok(Box::new(RemoteOverlayProjector::new(host, rrepo, sudo)))
+            Ok((
+                Box::new(RemoteOverlayProjector::new(host, rrepo, sudo)),
+                false,
+            ))
         }
         "auto" => {
             if cfg!(target_os = "linux") {
-                Ok(Box::new(LinuxOverlayProjector::new(
-                    repo_root,
-                    sudo,
-                    net_isolate,
-                )))
-            } else if VepoConfig::has_hardcoded_path_ecosystem(repo_root) {
-                if let Some(vm) = MacMicroVMProjector::detect_running_lima_vm() {
-                    Ok(Box::new(MacMicroVMProjector::new(repo_root, vm)))
-                } else {
-                    Ok(Box::new(MacWarmSkeletonProjector::new(repo_root, base_oid)))
-                }
+                Ok((
+                    Box::new(LinuxOverlayProjector::new(repo_root, sudo, net_isolate)),
+                    true,
+                ))
             } else {
-                Ok(Box::new(MacWarmSkeletonProjector::new(repo_root, base_oid)))
+                // Never auto-select an arbitrary running Lima VM on macOS (prevents cross-project VM hijack & lost output).
+                Ok((
+                    Box::new(MacWarmSkeletonProjector::new(repo_root, base_oid)),
+                    true,
+                ))
             }
         }
         other => bail!(
@@ -1863,6 +1866,17 @@ fn main() -> Result<()> {
             };
             let mut eff_readonly = cfg.readonly_paths.clone();
             eff_readonly.extend(readonly);
+            let (projector, supports_streaming) = select_projector(
+                &repo_root,
+                &d.base.git_oid,
+                &backend,
+                &cfg,
+                vm.as_deref(),
+                remote_host.as_deref(),
+                remote_repo.as_deref(),
+                sudo,
+                net_isolate,
+            )?;
             let opts = MountOpts {
                 virtual_env_file,
                 env_templates,
@@ -1876,25 +1890,11 @@ fn main() -> Result<()> {
                 services: cfg.services.clone(),
                 sync_files: cfg.sync_files.clone(),
                 manifest_path: manifest,
-                stream_output: matches!(
-                    backend.as_str(),
-                    "auto" | "mac-skeleton" | "linux-overlay"
-                ),
+                stream_output: supports_streaming,
                 setup_cmd: cfg.setup_cmd.clone(),
                 keep_artifacts,
                 pty,
             };
-            let projector = select_projector(
-                &repo_root,
-                &d.base.git_oid,
-                &backend,
-                &cfg,
-                vm.as_deref(),
-                remote_host.as_deref(),
-                remote_repo.as_deref(),
-                sudo,
-                net_isolate,
-            )?;
             let ref_update = if is_git_rev {
                 None
             } else {
@@ -2472,7 +2472,7 @@ fn main() -> Result<()> {
                 std::process::exit(2);
             }
             let cfg = VepoConfig::load(&repo_root);
-            let projector = select_projector(
+            let (projector, supports_streaming) = select_projector(
                 &repo_root,
                 &composed.base.git_oid,
                 &backend,
@@ -2487,10 +2487,7 @@ fn main() -> Result<()> {
                 services: cfg.services.clone(),
                 sync_files: cfg.sync_files.clone(),
                 manifest_path: manifest,
-                stream_output: matches!(
-                    backend.as_str(),
-                    "auto" | "mac-skeleton" | "linux-overlay"
-                ),
+                stream_output: supports_streaming,
                 setup_cmd: cfg.setup_cmd.clone(),
                 ..Default::default()
             };

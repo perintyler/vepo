@@ -340,4 +340,32 @@ go 1.22
     let qv: serde_json::Value = serde_json::from_str(&out_q).unwrap();
     assert_eq!(qv["accepted"], serde_json::json!(["qa"]));
     assert_eq!(qv["incompatible"][0]["delta"], serde_json::json!("qb"));
+
+    // 5. P0-2 [30-§3]: default `--backend auto` with pyproject.toml + CMakeLists.txt never auto-hijacks Lima and always outputs stdout
+    fs::write(p.join("pyproject.toml"), "[project]\nname = \"pydemo\"\n").unwrap();
+    fs::write(
+        p.join("CMakeLists.txt"),
+        "cmake_minimum_required(VERSION 3.20)\n",
+    )
+    .unwrap();
+    let (rc_auto, out_auto, err_auto) = run_cmd(
+        p,
+        vepo_bin(),
+        &[
+            "run",
+            "--no-capture",
+            "d1",
+            "--",
+            "sh",
+            "-c",
+            "printf AUTO_OUT_OK",
+        ],
+        None,
+    );
+    assert_eq!(rc_auto, 0, "auto backend failed: {err_auto}");
+    assert_eq!(out_auto, "AUTO_OUT_OK");
+    assert!(
+        !p.join(".vepo/vm-stage").exists(),
+        "auto backend must never stage into Lima VM"
+    );
 }
