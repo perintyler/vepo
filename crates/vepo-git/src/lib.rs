@@ -68,13 +68,37 @@ pub fn export_to_branch(
     commit_message: &str,
     force: bool,
 ) -> Result<String, GitError> {
+    export_to_branch_opts(
+        repo_root,
+        view,
+        base_oid,
+        branch_name,
+        commit_message,
+        force,
+        false,
+    )
+}
+
+/// Export a `VirtualView` to a real Git branch with optional `--append` mode:
+/// when `append` is true and `branch_name` already exists, the new commit's parent is set to
+/// the branch's current tip so `git push` is a clean fast-forward (no force-push needed).
+
+pub fn export_to_branch_opts(
+    repo_root: &Path,
+    view: &VirtualView<'_>,
+    base_oid: &str,
+    branch_name: &str,
+    commit_message: &str,
+    force: bool,
+    append: bool,
+) -> Result<String, GitError> {
     let ref_name = format!("refs/heads/{branch_name}");
     // Check if branch already exists and moved past base_oid
     let existing_ref = run_git(repo_root, &["rev-parse", "--verify", &ref_name], &[]).ok();
     if let Some(ref existing_oid) = existing_ref {
-        if !force && existing_oid != base_oid {
+        if !force && !append && existing_oid != base_oid {
             return Err(GitError::GitCmd(format!(
-                "refusing to overwrite existing branch `{branch_name}` at {} (expected base {base_oid}); pass --force to override",
+                "refusing to overwrite existing branch `{branch_name}` at {} (expected base {base_oid}); pass --append for a fast-forward follow-up commit or --force to override",
                 &existing_oid[..existing_oid.len().min(12)]
             )));
         }
@@ -142,13 +166,18 @@ pub fn export_to_branch(
     }
 
     let tree_oid = run_git(repo_root, &["write-tree"], &env)?;
+    let parent_oid = if append {
+        existing_ref.as_deref().unwrap_or(base_oid)
+    } else {
+        base_oid
+    };
     let commit_oid = run_git(
         repo_root,
         &[
             "commit-tree",
             &tree_oid,
             "-p",
-            base_oid,
+            parent_oid,
             "-m",
             commit_message,
         ],

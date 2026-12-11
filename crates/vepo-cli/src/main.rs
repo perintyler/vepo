@@ -6,7 +6,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use vepo_core::{BaseRef, Provenance, VepoConfig, VepoStore};
 use vepo_direct::VirtualView;
-use vepo_git::{current_head, export_to_branch, resolve_commit};
+use vepo_git::{current_head, export_to_branch, export_to_branch_opts, resolve_commit};
 use vepo_project::{
     run_in_virtual_checkout, LinuxOverlayProjector, MacMicroVMProjector, MacWarmSkeletonProjector,
     MountOpts, PluginProjector, Projector, RemoteOverlayProjector, ServiceLease,
@@ -276,6 +276,9 @@ enum Cmd {
         branch: String,
         #[arg(short, long, default_value = "Export from vepo")]
         message: String,
+        /// Append a fast-forward follow-up commit on top of an existing branch tip (no force-push)
+        #[arg(long)]
+        append: bool,
         #[arg(long)]
         force: bool,
     },
