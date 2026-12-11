@@ -3,10 +3,10 @@
 `vepo` separates **Change Representation (Composable Semantic Deltas)** from **Execution Projection (Ephemeral Virtual Checkouts)**.
 
 Almost every existing tool in the ecosystem solves only **one half** of the parallel coding agent problem:
-1. **Change-layer tools** (`jj`, GitButler, Pijul, Mergiraf, Weave) improve branching, history, or merging—but still rely on physical checkouts or a single shared directory when running tests.
-2. **Execution-layer tools** (`git worktree`, CoW clones, `AgentFS`, `camelFS`, `container-use`, `moo`, E2B/Sprites/Modal) isolate filesystems or runtimes—but treat code as opaque bytes/Git commits, leaving you with line-based merge conflicts and full-checkout overhead for simple edits.
+1. **Change-layer tools** (`jj`, GitButler, Pijul, Mergiraf, Ataraxy Weave/`sem`/`land`) improve branching, history, or merging—but still rely on physical checkouts or a single shared directory when running tests.
+2. **Execution-layer tools** (`git worktree`, CoW clones, `AgentFS`, `camelFS`, `Docker Sandboxes`, Claude Code `sandbox-runtime`, `moo`, E2B/Sprites/Modal) isolate filesystems or runtimes—but treat code as opaque bytes/Git commits, leaving you with line-based merge conflicts and full-checkout overhead for simple edits.
 
-`vepo` unifies both halves in a single local-first primitive (CLI + 18-tool MCP server).
+`vepo` unifies both halves in a single local-first primitive (CLI + 18-tool MCP server), with `vepo verify` / `vepo queue` as the differentiating workflow: compose N agents' deltas, verify the exact candidate tree against tests, bisect incompatibilities, and land.
 
 ---
 
@@ -14,35 +14,30 @@ Almost every existing tool in the ecosystem solves only **one half** of the para
 
 | Approach / Tool | Category | Spawn Speed | Disk Overhead | Warm Build Cache / Deps | Zero-Checkout Direct Edits | Semantic / AST Merge | Native Local Speed | Kernel / Process / Port Isolation | Git-Native Export | Best At / Primary Limitation |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`vepo`** | **Semantic Delta + Ephemeral VFS** | **~0 ms** (Delta) / **~5 ms** (warm slot) / **26–39 ms** (5k-file leased run) / **~3 ms** (Linux overlay) | **~KB** (checkpointed CAS deltas + LRU-capped `VEPO_MAX_CACHE_GB` pools) | **Yes** (keyed `dep_env_key` `node_modules`, `--keep-artifacts`, per-slot `CARGO_TARGET_DIR`, Python `PYTHONPATH`) | **Yes** (`read` w/ BLAKE3 CAS, indexed `grep`, `symbols`, `edit --batch`, `mv`, `rm`, 18-tool MCP) | **Yes** (Tree-sitter CST + LCA sibling-revert + per-specifier JS/TS imports + JSON/TOML order-preserving + `.ipynb` + rename-following + Speculative Land Queue) | **Yes** (host native; optional `mac-vm` / `remote-overlay`) | **Partial–Strong** (Seatbelt `--readonly`, `[services.*]` ephemeral Postgres/Compose, `VEPO_PORT_OFFSET`, Linux net/mount ns; full VM via `mac-vm`) | **Yes** (`vepo land` / `export --append` via batched plumbing) | Unifies change representation and ephemeral execution with `op log`/`undo` and live `serve`/`mount` handoff. *Limit:* macOS cold-skeleton path-invariance for CMake/hardcoded paths needs FSKit or `--backend mac-vm`; pipe-only streaming (no PTY yet); no cloud GPU fleet. |
+| **`vepo`** | **Semantic Delta + Ephemeral VFS** | **~0 ms** (Delta) / **~5–18 ms** (warm slot) / **26–47 ms** (5k-file leased run) / **~3 ms** (Linux overlay) | **~KB** (checkpointed CAS deltas + LRU-capped `VEPO_MAX_CACHE_GB` pools) | **Yes** (keyed `dep_env_key` `node_modules`, `--keep-artifacts`, per-slot `CARGO_TARGET_DIR`, Python `PYTHONPATH`, Go/C++/Gradle caches) | **Yes** (`read` w/ BLAKE3 CAS, indexed `grep`, `symbols`, `edit --batch`, `mv`, `rm`, 18-tool MCP) | **Yes** (round-trip-gated Tree-sitter CST + N-way `diff3` inside `ReplaceDecl` + LCA sibling-revert + per-specifier JS/TS imports + lossless `toml_edit` TOML + `.ipynb` + rename-following + Speculative Land Queue) | **Yes** (host native; explicit `--backend mac-vm --vm <name>` or `remote`) | **Scoped local isolation** (macOS Seatbelt denies writes to `repo_root` + linked-worktree `.git` + `--readonly`, while `$HOME`/network stay host-accessible; Linux mount/net ns; full VM via explicit `--backend mac-vm`) | **Yes** (`vepo land` / `export --append --push` via batched plumbing) | Unifies change representation and ephemeral execution with `op log`/`undo` and live `serve`/`mount` handoff. *Limit:* macOS cold-skeleton path-invariance needs FSKit or explicit `--backend mac-vm`; no cloud GPU fleet. |
 | **`git worktree`** | Git Native | Seconds–minutes | High (untracked deps duplicated) | **No** (cold builds & reinstall per worktree) | No | No (line-based `ort`) | Yes | **None** (shared ports, DB, host FS) | Yes (native) | Zero extra dependencies. *Limit:* Cold builds, workspace sprawl, can't check out same branch twice, line-merge conflicts. |
-| **Recycled Worktree Pool** | Git Pattern | ~100 ms–2 s (branch switch) | High (N pre-warmed dirs) | **Yes** (reused) | No | No | Yes | **None** | Yes | Avoids `node_modules` metadata bottleneck. *Limit:* Fixed pool size, stale state leaks between runs, manual orchestration. |
-| **Worktrunk (`wt`) / Conductor / Superset (Paradev)** | Worktree Orchestrators / UI Layer | Seconds (worktree + hooks) | Medium–High (worktree per agent) | Hook-dependent | No | No | Yes | **Partial** (port allocation / env hooks) | Yes | Best UX for humans managing 5–20 CLI agents in parallel. *Limit:* Wraps `git worktree` underneath (disk/cold-build/line-merge limits remain). Higher-level UI/workflow layers can sit *on top* of `vepo` (see `scripts/vepo-wt`). |
-| **Raw CoW Clones** (`cp -c -R` / `--reflink`) | Filesystem CoW | 1–10 s (metadata-bound) | Low initially (grows on write) | **Yes** | No | No | Yes | **None** (copies `.env`, collides on DB/ports) | Manual (`git fetch` from sibling dir) | Fast warm Rust/C++ `target/` on APFS/Btrfs. *Limit:* Slow on huge `node_modules` file counts, breaks hardcoded paths (`.venv`), separate `.git`, no ext4 support. |
-| **Riftri / Parhel** | CoW-Backed Worktrees | Sub-second–seconds | Low | **Yes** (CoW deps) | No | No | Yes | **None** | Yes (linked worktree) | Combines shared `.git` with CoW untracked dirs. *Limit:* Still full checkouts on disk, no semantic merge, no sandbox/anti-cheat, metadata-bound on huge trees. |
-| **Turso `AgentFS`** | Agent VFS / CoW Overlay | Milliseconds | Low (SQLite/CoW upper layer) | **Yes** (lower layer) | Partial (VFS API) | **No** (raw file/byte diffs) | Yes | **FS Sandbox** (host untouched; no port/DB isolation) | Manual / external | Clean, auditable SQLite-backed CoW sandbox for arbitrary agent FS actions. *Limit:* Filesystem-only—no semantic change algebra, no multi-agent composition, no Git plumbing. |
+| **Worktrunk (`wt`)** | Worktree Orchestrator | Sub-second–seconds | Low–Medium | **Yes** (built-in reflink `copy-ignored`) | No | No | Yes | **Partial** (built-in `hash_port` + hooks) | Yes | Fast, ergonomic CLI worktree manager with built-in reflink copy and port hashing. *Limit:* Still physical worktrees on disk, line-based merges. |
+| **Paradev (formerly Superset) / Conductor / Orca / T3 Code / Herdr** | Agent Control-Plane UIs | Seconds (worktree + hooks) | Medium–High (worktree per agent) | Tool-dependent | No | No | Yes | **Partial** (port/env hooks) | Yes | Higher-level human GUI orchestration across 5–20 parallel agents (note: Conductor Cloud shut down after Meta deal). *Limit:* UI/workflow layers over `git worktree`—could sit *on top* of `vepo`. |
+| **Rift / Riftri / Parhel** | CoW-Backed Worktrees | Sub-second–seconds | Low | **Yes** (CoW deps) | No | No | Yes | **None** | Yes (linked worktree) | Combines shared `.git` with CoW untracked dirs. *Limit:* Still full checkouts on disk, no semantic merge or speculative land queue. |
+| **Turso `AgentFS`** | Agent VFS / CoW Overlay | Milliseconds | Low (SQLite/CoW upper layer) | **Yes** (lower layer) | Partial (VFS API) | **No** (raw file/byte diffs) | Yes | **FS Sandbox** (host untouched; no port/DB isolation) | Manual / external | Clean, auditable SQLite-backed CoW sandbox for arbitrary agent FS actions. *Limit:* Filesystem-only—no semantic change algebra or Git plumbing. |
 | **`camelFS` / `camelRun`** | Cloud Agent VFS (FUSE + OverlayFS) | Milliseconds | Low (CAS + CoW forks) | **Yes** | Partial | **No** (Git/blob level) | Linux / Cloud VM | **Strong** (VM + OverlayFS) | Yes | Cloud-native multi-tenant CoW lineage for parallel sub-agents. *Limit:* Cloud/Linux-centric; no AST/semantic delta composition. |
 | **Meta `EdenFS` + Sapling** | Monorepo VFS + VCS | Instant (virtual mount) | Minimal (lazy hydration) | N/A (monorepo infra) | No (POSIX mount) | No | Yes | **None** | Git-compatible (Sapling) | Handles 10M+ file monorepos effortlessly. *Limit:* Heavy FUSE/daemon infrastructure; built for Meta-scale monorepos, not lightweight multi-agent delta composition. |
-| **Jujutsu (`jj`)** | Next-Gen VCS | ~10–100 ms (workspaces) | Medium (full working copies) | **No** (like worktrees) | No (working copy is a commit) | **First-class conflicts** (line-based, non-blocking) | Yes | **None** | Yes (colocated Git) | Best-in-class undo (`jj undo`), revsets, auto-rebase, and first-class conflict objects. *Limit:* Relies on physical checkouts & line-based diffs; no ephemeral execution/sandbox layer. |
-| **GitButler (`but`)** | Virtual Branches over Git | Instant | **None** (1 working dir) | **Yes** (shared dir) | No | Hunk-level routing (not AST) | Yes | **None** (agents share 1 dir) | Yes (native Git) | Great for organizing concurrent edits into stacked branches in one folder. *Limit:* Cannot run parallel conflicting builds/tests simultaneously because all lanes share one physical working directory. |
+| **Jujutsu (`jj`)** | Next-Gen VCS | ~10–100 ms (workspaces) | Medium (full working copies) | **No** (like worktrees) | Partial (`jj file edit`, `jj run`) | **N-way conflict algebra + built-in Mergiraf** | Yes | **None** | Yes (colocated Git) | Best-in-class undo (`jj undo`), revsets, N-way first-class conflicts, and built-in Mergiraf structural merge. *Limit:* Relies on physical checkouts; no warm shared dep pool or execution sandbox. |
+| **GitButler (`but`, 0.23+)** | Virtual Branches + Worktrees over Git | Instant | Low–Medium (virtual lanes + worktree support) | **Yes** (shared dir) | No | Hunk-level routing (not AST) | Yes | **None** | Yes (native Git) | Great for organizing concurrent edits into stacked branches and worktrees. *Limit:* No AST/semantic merge or ephemeral sandbox execution. |
 | **Pijul** | Patch-Theory VCS | Fast | Medium | No | No | **Patch theory** (commuting text hunks) | Yes | **None** | **No** (non-Git) | Mathematically sound commuting patches. *Limit:* Not Git-compatible, text-level (not AST/CST), no virtual checkout or agent sandbox. |
-| **Mergiraf / Weave** | AST / Semantic Merge Drivers | N/A (merge-time only) | N/A | N/A | No (Weave has MCP entity claims) | **Yes** (Tree-sitter AST / entity-level) | Yes | **None** | Yes (Git merge driver) | Eliminates spurious Git merge conflicts for parallel branches; Weave adds entity-level CRDT claims + MCP. *Limit:* Merge-only—does not solve checkout, warm cache, or isolated execution. |
-| **Dagger `container-use`** | Containers + Worktrees + MCP | Seconds (container boot) | Medium–High | Cached container layers | No | No | Near-native (Linux) / VM-overhead (macOS) | **Strong** (container FS, network, processes, ports) | Yes (Git branches) | Full environment isolation (DBs, services, packages) with MCP out of the box. *Limit:* Docker daemon overhead, slower inner loop on macOS, line-based merges. |
+| **Mergiraf / Ataraxy (`Weave` / `sem` / `land`)** | AST / Semantic Merge Drivers | N/A (merge-time only) | N/A | N/A | Partial (Weave MCP entity claims) | **Yes** (Tree-sitter AST / entity-level) | Yes | **None** | Yes (Git merge driver) | Eliminates spurious Git merge conflicts for parallel branches; Ataraxy adds entity-level claims and landing tooling. *Limit:* Merge-layer only—does not solve checkout, warm cache, or isolated execution. |
+| **Docker Sandboxes / Claude Code `sandbox-runtime` / Dagger `container-use` *(archived 2026-12-03)*** | Container & OS Sandboxes | Sub-second–seconds | Medium–High | Cached layers | No | No | Native (Linux) / VM-overhead (macOS) | **Strong** (container/OS FS, network, processes, ports) | Yes (Git branches) | Strong process/network/filesystem sandboxing for untrusted tool execution. *Limit:* Slower inner loop on macOS, line-based merges; `container-use` is archived. |
 | **Local CoW MicroVMs (`moo`)** | MicroVM + CoW Snapshots | Sub-second fork | Low (CoW disk) | **Yes** (baked into VM snapshot) | No | No | Near-native (Apple Silicon HVF) | **Very Strong** (dedicated kernel, DB, ports, services) | Yes (tied to Git SHA) | Full-stack isolation (DB migrations + services + code) forked in <1s locally. *Limit:* Heavy image management, no zero-checkout mode or semantic merge. |
-| **E2B / Fly Sprites / Modal / Daytona** | Cloud MicroVMs / Sandboxes | ~150 ms–2 s (snapshot resume) | Remote (zero local disk) | **Yes** (pre-baked snapshots) | No (remote FS API) | No | Remote latency | **Strongest** (Firecracker / gVisor hardware isolation, GPUs on Modal/Daytona) | Manual (`git push`/patches) | Untrusted code execution at cloud scale, bursty billing (Sprites), RAM pause/resume (E2B), GPUs (Modal). *Limit:* Network latency, cloud cost, no local-first instant editing or semantic composition. |
+| **E2B / Fly Sprites / Modal / Daytona *(OSS archived)*** | Cloud Sandboxes & MicroVMs | ~150 ms–2 s (snapshot resume) | Remote (zero local disk) | **Yes** (pre-baked snapshots) | No (remote FS API) | No | Remote latency | **Strongest** (Firecracker hardware VMs; gVisor userspace kernel sandbox; GPUs on Modal) | Manual (`git push`/patches) | Untrusted code execution at cloud scale, bursty billing (Sprites), RAM pause/resume (E2B), GPUs (Modal). *Limit:* Network latency, cloud cost, no local-first instant editing or semantic composition. |
 
 ### Where Alternatives Still Beat `vepo`
-- **True zero-copy kernel VFS on macOS (`EdenFS` / `camelFS` / FSKit):** `vepo`'s `mac-skeleton` + `vepo lease` is fast once warm (5–40 ms), but cold builds on 50k+ file monorepos still materialize a skeleton directory and expose a slot path rather than `<repo_root>` (relevant for path-sensitive toolchains like CMake). Planned long-term fix: macOS 15.4+ FSKit (`docs/VFS_ARCHITECTURE.md`).
-- **Interactive PTY / TUI sessions:** `vepo run` streams stdout/stderr live via pipes, not a real PTY, so interactive `isatty()` TUIs (watch modes, debuggers) don't get full TTY ergonomics yet.
-- **Broader ecosystem tuning beyond JS/TS/Rust/Python:** Go, Java/Gradle, Swift/Xcode, C/C++ (CMake/ccache), and Ruby/Bundler build caches are not yet deeply exercised in QA pipelines.
-- **Untrusted / hostile code execution & cloud GPUs (intentional non-goal):** Firecracker cloud microVMs (**E2B**, **Fly Sprites**, **Modal**) provide hardware-level kernel isolation and GPU fleets that local primitives aren't meant to replace.
-- **Full OS/kernel-snapshot service stacks (`moo` / `container-use`):** `vepo`'s declarative `[services.*]` handles ephemeral Postgres/Compose/SQLite dev services well, but doesn't snapshot entire VM kernels + RAM.
+- **True zero-copy kernel VFS on macOS (`EdenFS` / `camelFS` / FSKit):** `vepo`'s `mac-skeleton` + `vepo lease` is fast once warm (5–47 ms), but cold builds on 50k+ file monorepos still materialize a skeleton directory and expose a slot path rather than `<repo_root>`. Planned long-term fix: macOS 15.4+ FSKit (`docs/VFS_ARCHITECTURE.md`).
+- **Host-wide isolation & untrusted code execution (`E2B`, `Sprites`, `Modal`, Docker Sandboxes, `moo`):** `vepo`'s macOS Seatbelt denies writes to `repo_root`, linked-worktree `.git`, and `--readonly` paths, while `$HOME` and network remain host-accessible. Untrusted code or full OS/RAM snapshots belong in VMs/containers.
+- **VCS revsets & ecosystem integration (`jj`):** `jj` has richer revset queries and native `git` colocation; `vepo` can integrate alongside `jj` rather than replace it.
 
 ---
 
 ## 2. Repeatable Benchmarks & Closed-Loop QA
-
-Reproduce head-to-head comparisons or the full 4-pipeline QA Scorecard at any time:
 
 ```bash
 # Head-to-head vs git worktree / CoW clone / full copy:
@@ -52,30 +47,16 @@ python3 scripts/compare.py --agents 4 --dep-files 2000
 python3 scripts/qa_pipeline.py --vepo ./target/release/vepo
 ```
 
-### Reference Closed-Loop QA Run (`8d95158`, Apple Silicon `arm64`, 12/12 PASS in 21s)
+### Reference Closed-Loop QA Run (`91749b2`, Apple Silicon `arm64`, 12/12 PASS)
 
 | Workload | Measured | Budget |
 | :--- | ---: | ---: |
-| Warm monorepo mount (`vepo run --no-capture`) | **4.0–5.0 ms** | 200 ms |
-| Atomic MCP `vepo_batch_edit` (2 files + BLAKE3 CAS) | **3.0–8.2 ms** | 150 ms |
-| Warm Rust `cargo test` across a new commit (`CARGO_TARGET_DIR`) | **123–139 ms** | 4,000 ms |
-| 5,000-file leased `cat` (`vepo lease`) | **25.8–39.2 ms** | 120 ms |
-| 5,000-file 4-agent parallel leased wave | **55.6–56.5 ms** | 300 ms |
-| 5,000-file indexed broad grep miss (trigram index) | **21.0–40.2 ms** | 40 ms |
-| 5,000-file scoped 1-file grep miss | **12.9–23.8 ms** | 40 ms |
-| 32-file batched Git export (`vepo export`) | **151–156 ms** | 500 ms |
+| Warm monorepo mount (`vepo run --no-capture`) | **13.0 ms** | 200 ms |
+| Atomic MCP `vepo_batch_edit` (2 files + BLAKE3 CAS) | **6.2–10.6 ms** | 150 ms |
+| Warm Rust `cargo test` across a new commit (`CARGO_TARGET_DIR`) | **139–395 ms** | 4,000 ms |
+| 5,000-file cold skeleton build | **796–929 ms** | 3,500 ms |
+| 5,000-file MCP leased `vepo_run` | **38.5 ms** | 80 ms |
+| 5,000-file CLI leased `cat` (`vepo lease`) | **25.8–47.4 ms** | 120 ms |
+| 5,000-file 4-agent parallel leased wave | **56.5–151.3 ms** | 300 ms |
+| 64 MiB `.pyc` write-back peak RSS | **11.6 MB** | 40 MB |
 | Post-GC `~/.cache/vepo/skeletons` disk delta | **0.0 MB** | — |
-
-### Reference Head-to-Head (`Darwin 24.0.0`, Apple Silicon `arm64`, 4 agents, 40 source files, 2,000 `node_modules` files, 8.3 MiB base repo)
-
-| Approach | Spawn All (4 agents) | Avg Spawn / Agent | Warm `node_modules` | Cold / Warm Exec | Disk Footprint (`du`) | Parallel Merge Conflicts (3 scenarios) | Avg Merge Time |
-| :--- | ---: | ---: | :--- | ---: | :--- | :---: | ---: |
-| **vepo** | **182.8 ms** | **45.7 ms** | **Yes (shallow symlink)** | 64.7 ms / 53.2 ms | **44 KiB deltas** (232 KiB w/ slot) | **0 / 3** | **18.0 ms** |
-| **git worktree** | 266.4 ms | 66.6 ms | No (missing `node_modules`) | 16.4 ms | 720 KiB (no deps) | **2 / 3** | 28.1 ms |
-| **CoW clone (`cp -c`)** | 3.98 s | 995.7 ms | Yes (cloned) | 33.2 ms | 33.1 MiB logical (shared blocks) | **2 / 3** | 42.7 ms |
-| **Full copy (`cp -R`)** | 11.57 s | 2.89 s | Yes (copied) | 22.1 ms | 33.1 MiB physical | **2 / 3** | 53.8 ms |
-
-**Merge Scenarios Tested:**
-1. **Same symbol, doc vs. body:** Agent A updates JSDoc on `processOrder`; Agent B updates its body (adjacent lines).
-2. **Same insertion point:** Agent A appends `helperA()`; Agent B appends `helperB()` at the end of `src/service.ts`.
-3. **Structured JSON:** Agent A adds `"lint"` to `package.json` `scripts`; Agent B adds `"bench"` to `package.json` `scripts`.
