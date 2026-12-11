@@ -115,10 +115,11 @@ fn is_executable(path: &Path) -> bool {
 }
 
 pub fn lease_sock_path(repo_root: &Path, target: &str) -> PathBuf {
-    repo_root
-        .join(".vepo")
-        .join("leases")
-        .join(format!("{}.sock", safe_lease_name(target)))
+    // Keep Unix domain socket path well under macOS's 104-byte SUN_LEN limit regardless of repo depth.
+    let canon = fs::canonicalize(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
+    let key = format!("{}\0{}", canon.to_string_lossy(), target);
+    let h = &blake3::hash(key.as_bytes()).to_hex().to_string()[..16];
+    PathBuf::from(format!("/tmp/vepo-l-{h}.sock"))
 }
 
 pub fn lease_meta_path(repo_root: &Path, target: &str) -> PathBuf {
