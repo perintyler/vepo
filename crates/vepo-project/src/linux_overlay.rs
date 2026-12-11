@@ -13,12 +13,6 @@ use walkdir::WalkDir;
 
 static OVERLAY_COUNTER: AtomicU64 = AtomicU64::new(0);
 
-/// Linux Kernel `overlayfs` + Private Mount Namespace Projector:
-/// - Places `upper/` and `work/` in `std::env::temp_dir()/vepo-overlays/` (NEVER inside `<repo>` lowerdir!)
-/// - Unique `(pid, atomic_seq)` run IDs prevent collisions across concurrent runs in one process
-/// - Materializes `DeleteFile` ops via `rm -f` inside the overlay mount (creating real kernel whiteouts)
-/// - Enforces `readonly_paths` inside the mount namespace via read-only bind mounts
-/// - O(changed) write capture straight from `upper/`
 pub struct LinuxOverlayProjector {
     repo_root: PathBuf,
     use_sudo: bool,
@@ -79,6 +73,7 @@ impl Projector for LinuxOverlayProjector {
             applied_paths.push(".env".to_string());
         }
 
+        let (slot_index, slot_lock) = acquire_linux_slot()?;
         Ok(MountedCheckout {
             mount_path: self.repo_root.clone(),
             canonical_path: self.repo_root.clone(),
@@ -89,9 +84,9 @@ impl Projector for LinuxOverlayProjector {
             work_dir: Some(work),
             cold_ms: 0,
             mount_ms: t0.elapsed().as_millis(),
-            slot_index: 0,
+            slot_index,
             readonly_slot: false,
-            slot_lock: None,
+            slot_lock: Some(slot_lock),
             captured_changed_paths: std::sync::Arc::new(std::sync::Mutex::new(None)),
         })
     }
@@ -238,4 +233,31 @@ impl Projector for LinuxOverlayProjector {
 
 pub(crate) fn shell_escape(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+fn acquire_linux_slot() -> Result<(usize, std::sync::Arc<fs::File>), ProjectError> {
+    let slots_dir = std::env::temp_dir().join("vepo-linux-slots");
+    fs::create_dir_all(&slots_dir)?;
+    for idx in 0..64 {
+        let lock_path = slots_dir.join(format!("slot-{idx}.lock"));
+        let file = fs::OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .truncate(false)
+            .open(&lock_path)?;
+        #[cfg(unix)]
+        let acquired = {
+            use std::os::unix::io::AsRawFd;
+            unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) == 0 }
+        };
+        #[cfg(not(unix))]
+        let acquired = true;
+        if acquired {
+            return Ok((idx, std::sync::Arc::new(file)));
+        }
+    }
+    Err(ProjectError::Backend(
+        "all 64 Linux overlay slots are currently busy".into(),
+    ))
 }

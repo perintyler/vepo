@@ -6,7 +6,7 @@ pub mod ts_lift;
 
 use thiserror::Error;
 use ts_lift::LangKind;
-use vepo_core::{CasError, CasStore, DeltaOp, OpKind, OpTier};
+use vepo_core::{CasError, CasStore, DeltaOp, HashId, OpKind, OpTier};
 
 #[derive(Debug, Error)]
 pub enum LiftError {
@@ -40,7 +40,11 @@ pub fn lift_file(
                 path: path.to_string(),
                 tier: OpTier::Blob,
                 key: "file:*".to_string(),
-                op: OpKind::PutBlob { blob, executable },
+                op: OpKind::PutBlob {
+                    blob,
+                    executable,
+                    base_hash: None,
+                },
             }])
         }
         (Some(base_bytes), Some(edit_bytes)) => {
@@ -84,8 +88,14 @@ pub fn lift_file(
                 }
             }
 
-            // Try Tier 2: Content-addressed anchored hunks (Markdown, TOML, YAML, SQL, CSS, shell, etc.)
-            if LangKind::from_path(path).is_none() {
+            // Try Tier 2: Content-addressed anchored hunks for unsupported languages AND for
+            // supported languages with valid syntax whose edit touched an unrecognised top-level node
+            // (e.g. Python constants, Rust attributes/macros, TS `export default`, Go `var`).
+            let allow_tier2 = match LangKind::from_path(path) {
+                None => true,
+                Some(lang) => ts_lift::has_valid_syntax(lang, edit_bytes),
+            };
+            if allow_tier2 {
                 if let Some(ops) = hunk_lift::lift_hunks(path, base_bytes, edit_bytes) {
                     if !ops.is_empty() {
                         return Ok(ops);
@@ -93,13 +103,18 @@ pub fn lift_file(
                 }
             }
 
-            // Graceful Tier-3 fallback (syntax error, binary, or unclassifiable top-level edit)
+            // Graceful Tier-3 fallback (syntax error or binary file) with `base_hash` guard
             let blob = cas.put(edit_bytes)?;
+            let base_hash = Some(HashId::from_bytes(base_bytes).0);
             Ok(vec![DeltaOp {
                 path: path.to_string(),
                 tier: OpTier::Blob,
                 key: "file:*".to_string(),
-                op: OpKind::PutBlob { blob, executable },
+                op: OpKind::PutBlob {
+                    blob,
+                    executable,
+                    base_hash,
+                },
             }])
         }
     }
@@ -122,7 +137,20 @@ pub fn project_file(
     for op in ops {
         match &op.op {
             OpKind::DeleteFile => return Ok(None),
-            OpKind::PutBlob { blob, executable } => {
+            OpKind::PutBlob {
+                blob,
+                executable,
+                base_hash,
+            } => {
+                // Guard against silent data loss during `vepo rebase`: if upstream modified
+                // the base file since this Tier-3 blob was created, fail closed -> Conflict!
+                if let (Some(expected), Some(actual_base)) = (base_hash.as_deref(), base) {
+                    if HashId::from_bytes(actual_base).0 != expected {
+                        return Err(LiftError::ProjectionFailed(format!(
+                            "{path} (base drifted for Tier-3 PutBlob)"
+                        )));
+                    }
+                }
                 let bytes = cas.get(blob)?;
                 return Ok(Some((bytes, *executable)));
             }
@@ -165,21 +193,34 @@ pub fn project_file(
         return Ok(Some((out, base_executable)));
     }
 
-    // Tier-2 Anchored hunk projection (Markdown, TOML, YAML, SQL, CSS, etc.)
-    if ops
+    // Support pure Tier-2, pure Tier-1 CST, AND mixed Tier-1 + Tier-2 compositions on the same file
+    // (e.g. Agent A edits a Python constant via Tier-2 hunk while Agent B adds a function via Tier-1 CST).
+    let tier1_ops: Vec<DeltaOp> = ops
         .iter()
-        .all(|o| matches!(o.op, OpKind::ReplaceAnchor { .. }))
-    {
-        let out = hunk_lift::project_hunks(base_bytes, ops)
-            .ok_or_else(|| LiftError::ProjectionFailed(path.to_string()))?;
-        return Ok(Some((out, base_executable)));
-    }
+        .filter(|o| o.tier == OpTier::Structural)
+        .cloned()
+        .collect();
+    let tier2_ops: Vec<DeltaOp> = ops
+        .iter()
+        .filter(|o| matches!(o.op, OpKind::ReplaceAnchor { .. }))
+        .cloned()
+        .collect();
 
-    // Tier-1 Tree-sitter CST projection
-    if let Some(lang) = LangKind::from_path(path) {
-        let out = ts_lift::project_source(lang, base_bytes, ops)
-            .ok_or_else(|| LiftError::ProjectionFailed(path.to_string()))?;
-        return Ok(Some((out, base_executable)));
+    if !tier1_ops.is_empty() || !tier2_ops.is_empty() {
+        let mut cur = base_bytes.to_vec();
+        if !tier1_ops.is_empty() {
+            if let Some(lang) = LangKind::from_path(path) {
+                cur = ts_lift::project_source(lang, &cur, &tier1_ops)
+                    .ok_or_else(|| LiftError::ProjectionFailed(path.to_string()))?;
+            } else {
+                return Err(LiftError::ProjectionFailed(path.to_string()));
+            }
+        }
+        if !tier2_ops.is_empty() {
+            cur = hunk_lift::project_hunks(&cur, &tier2_ops)
+                .ok_or_else(|| LiftError::ProjectionFailed(path.to_string()))?;
+        }
+        return Ok(Some((cur, base_executable)));
     }
 
     Err(LiftError::ProjectionFailed(path.to_string()))

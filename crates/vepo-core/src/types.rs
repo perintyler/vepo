@@ -122,6 +122,9 @@ pub enum OpKind {
     AddDecl {
         symbol: String,
         text: String,
+        /// Optional preceding sibling symbol so new declarations stay where authored instead of jumping to EOF.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after_symbol: Option<String>,
     },
     /// Remove a top-level declaration by symbol name.
     RemoveDecl {
@@ -162,6 +165,10 @@ pub enum OpKind {
     PutBlob {
         blob: BlobId,
         executable: bool,
+        /// Hash of the base file bytes this PutBlob replaced (None for brand-new files).
+        /// Checked during projection/rebase so upstream changes are never silently overwritten.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        base_hash: Option<String>,
     },
     DeleteFile,
     RenameFile {

@@ -149,6 +149,7 @@ mod tests {
                     op: OpKind::AddDecl {
                         symbol: "foo".into(),
                         text: "export function foo() {}".into(),
+                        after_symbol: None,
                     },
                 }],
                 Provenance::new("agent-a", "turn 1"),
@@ -169,6 +170,7 @@ mod tests {
                         op: OpKind::AddDecl {
                             symbol: "bar".into(),
                             text: "export function bar() {}".into(),
+                            after_symbol: None,
                         },
                     },
                 ],

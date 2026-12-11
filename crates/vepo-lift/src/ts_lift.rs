@@ -220,7 +220,7 @@ fn extract_container_members(
         (LangKind::TypeScript | LangKind::Tsx | LangKind::JavaScript, "class_declaration") => {
             target.child_by_field_name("body")
         }
-        (LangKind::Rust, "impl_item") => target.child_by_field_name("body"),
+        (LangKind::Rust, "impl_item" | "mod_item") => target.child_by_field_name("body"),
         (LangKind::Python, "class_definition") => target.child_by_field_name("body"),
         _ => None,
     };
@@ -246,6 +246,7 @@ fn extract_container_members(
 
     let mut members = BTreeMap::new();
     let mut pending_comments: Vec<(usize, usize)> = Vec::new();
+    let mut pending_attrs: Vec<(usize, usize)> = Vec::new();
     let mut complete = true;
 
     let mut cursor = body.walk();
@@ -257,7 +258,15 @@ fn extract_container_members(
         if matches!(kind, "{" | "}" | ";") {
             continue;
         }
+        if lang == LangKind::Rust && kind == "attribute_item" {
+            pending_attrs.push((s, e));
+            continue;
+        }
         if is_comment_kind(kind) {
+            if !pending_attrs.is_empty() {
+                pending_attrs.clear();
+                complete = false;
+            }
             if let Some(&(_, prev_end)) = pending_comments.last() {
                 let newlines = src[prev_end..s].iter().filter(|&&b| b == b'\n').count();
                 if newlines > 1 {
@@ -277,7 +286,10 @@ fn extract_container_members(
                 .child_by_field_name("name")
                 .and_then(|n| std::str::from_utf8(&src[n.start_byte()..n.end_byte()]).ok())
                 .map(str::to_string),
-            (LangKind::Rust, "function_item" | "const_item" | "type_item") => child
+            (
+                LangKind::Rust,
+                "function_item" | "const_item" | "type_item" | "struct_item" | "enum_item",
+            ) => child
                 .child_by_field_name("name")
                 .and_then(|n| std::str::from_utf8(&src[n.start_byte()..n.end_byte()]).ok())
                 .map(str::to_string),
@@ -294,9 +306,11 @@ fn extract_container_members(
         };
 
         if let Some(name) = member_name {
+            let eff_s = pending_attrs.first().map(|&(a_s, _)| a_s).unwrap_or(s);
+            pending_attrs.clear();
             let doc = if let Some(&(first_s, _)) = pending_comments.first() {
                 let last_e = pending_comments.last().unwrap().1;
-                let newlines = src[last_e..s].iter().filter(|&&b| b == b'\n').count();
+                let newlines = src[last_e..eff_s].iter().filter(|&&b| b == b'\n').count();
                 if newlines <= 1 {
                     pending_comments.clear();
                     std::str::from_utf8(&src[first_s..last_e])
@@ -319,14 +333,14 @@ fn extract_container_members(
                 complete = false;
                 continue;
             }
-            if let Ok(text) = std::str::from_utf8(&src[s..e]) {
+            if let Ok(text) = std::str::from_utf8(&src[eff_s..e]) {
                 members.insert(
                     name.clone(),
                     ExtractedMember {
                         name,
                         doc,
                         body: Span {
-                            start: s,
+                            start: eff_s,
                             end: e,
                             text: text.to_string(),
                         },
@@ -335,6 +349,7 @@ fn extract_container_members(
             }
         } else {
             pending_comments.clear();
+            pending_attrs.clear();
             complete = false;
         }
     }
@@ -346,7 +361,6 @@ fn extract_container_members(
     (header, insert_byte, members, complete)
 }
 
-/// Extract top-level imports, symbol-keyed declarations (with contiguous leading doc comments bound!),
 /// and unattached top-level nodes. Returns `None` if the CST has any syntax errors.
 pub fn extract_file(lang: LangKind, src: &[u8]) -> Option<ExtractedFile> {
     let mut parser = Parser::new();
@@ -361,8 +375,9 @@ pub fn extract_file(lang: LangKind, src: &[u8]) -> Option<ExtractedFile> {
     let mut decls = BTreeMap::new();
     let mut others = Vec::new();
 
-    // Buffer contiguous leading comments to bind them as `#doc` on the immediately following declaration.
+    // Buffer contiguous leading comments (`#doc`) and Rust `#[...]` attributes (`attribute_item`).
     let mut pending_comments: Vec<(usize, usize)> = Vec::new();
+    let mut pending_attrs: Vec<(usize, usize)> = Vec::new();
 
     let flush_comments = |pending: &mut Vec<(usize, usize)>, others: &mut Vec<Span>| {
         for (s, e) in pending.drain(..) {
@@ -382,7 +397,15 @@ pub fn extract_file(lang: LangKind, src: &[u8]) -> Option<ExtractedFile> {
         let s = child.start_byte();
         let e = child.end_byte();
 
+        if lang == LangKind::Rust && kind == "attribute_item" {
+            pending_attrs.push((s, e));
+            continue;
+        }
+
         if is_comment_kind(kind) {
+            if !pending_attrs.is_empty() {
+                flush_comments(&mut pending_attrs, &mut others);
+            }
             // Check if separated by a blank line from previous pending comment
             if let Some(&(_, prev_end)) = pending_comments.last() {
                 let between = &src[prev_end..s];
@@ -397,6 +420,7 @@ pub fn extract_file(lang: LangKind, src: &[u8]) -> Option<ExtractedFile> {
 
         if is_import_kind(lang, kind) {
             flush_comments(&mut pending_comments, &mut others);
+            flush_comments(&mut pending_attrs, &mut others);
             let text = std::str::from_utf8(&src[s..e]).ok()?.to_string();
             let module = extract_import_module(lang, child, src);
             let h = HashId::from_bytes(text.as_bytes());
@@ -416,10 +440,12 @@ pub fn extract_file(lang: LangKind, src: &[u8]) -> Option<ExtractedFile> {
         }
 
         if let Some(symbol) = extract_decl_name(lang, child, src) {
-            // Bind pending comments if contiguous (<= 1 newline before declaration)
+            let eff_s = pending_attrs.first().map(|&(a_s, _)| a_s).unwrap_or(s);
+            pending_attrs.clear();
+            // Bind pending comments if contiguous (<= 1 newline before declaration / attributes)
             let doc = if let Some(&(first_s, _)) = pending_comments.first() {
                 let last_e = pending_comments.last().unwrap().1;
-                let between = &src[last_e..s];
+                let between = &src[last_e..eff_s];
                 let newlines = between.iter().filter(|&&b| b == b'\n').count();
                 if newlines <= 1 {
                     pending_comments.clear();
@@ -437,7 +463,7 @@ pub fn extract_file(lang: LangKind, src: &[u8]) -> Option<ExtractedFile> {
                 None
             };
 
-            let text = std::str::from_utf8(&src[s..e]).ok()?.to_string();
+            let text = std::str::from_utf8(&src[eff_s..e]).ok()?.to_string();
             // Handle duplicate symbol names (e.g. TS overload signatures) safely by skipping Tier-1 collapse if duplicate
             if decls.contains_key(&symbol) {
                 return None;
@@ -450,7 +476,7 @@ pub fn extract_file(lang: LangKind, src: &[u8]) -> Option<ExtractedFile> {
                     symbol,
                     doc,
                     body: Span {
-                        start: s,
+                        start: eff_s,
                         end: e,
                         text,
                     },
@@ -535,6 +561,16 @@ pub fn lift_source(lang: LangKind, path: &str, base: &[u8], edited: &[u8]) -> Op
                     Some(d) => format!("{}\n{}", d.text, edecl.body.text),
                     None => edecl.body.text.clone(),
                 };
+                let after_symbol = e
+                    .decls
+                    .iter()
+                    .filter(|(other_sym, other_decl)| {
+                        *other_sym != sym
+                            && b.decls.contains_key(*other_sym)
+                            && other_decl.body.end <= edecl.body.start
+                    })
+                    .max_by_key(|(_, other_decl)| other_decl.body.end)
+                    .map(|(other_sym, _)| other_sym.clone());
                 ops.push(DeltaOp {
                     path: path.to_string(),
                     tier: OpTier::Structural,
@@ -542,6 +578,7 @@ pub fn lift_source(lang: LangKind, path: &str, base: &[u8], edited: &[u8]) -> Op
                     op: OpKind::AddDecl {
                         symbol: sym.clone(),
                         text: full,
+                        after_symbol,
                     },
                 });
             }
@@ -586,6 +623,7 @@ pub fn lift_source(lang: LangKind, path: &str, base: &[u8], edited: &[u8]) -> Op
                                         op: OpKind::AddDecl {
                                             symbol: qual,
                                             text: full,
+                                            after_symbol: None,
                                         },
                                     });
                                 }
@@ -692,7 +730,7 @@ pub fn project_source(lang: LangKind, base: &[u8], ops: &[DeltaOp]) -> Option<Ve
     // Collect byte-range edits (start, end, replacement) to apply in reverse byte order.
     let mut edits: Vec<(usize, usize, Vec<u8>)> = Vec::new();
     let mut new_imports: Vec<String> = Vec::new();
-    let mut new_decls: Vec<String> = Vec::new();
+    let mut new_decls: Vec<(Option<String>, String)> = Vec::new();
     // Member additions grouped by container symbol (e.g. "UserService" -> [method texts])
     let mut new_members: BTreeMap<String, Vec<String>> = BTreeMap::new();
 
@@ -792,14 +830,18 @@ pub fn project_source(lang: LangKind, base: &[u8], ops: &[DeltaOp]) -> Option<Ve
             OpKind::AddImport { text, .. } => {
                 new_imports.push(text.clone());
             }
-            OpKind::AddDecl { symbol, text } => {
+            OpKind::AddDecl {
+                symbol,
+                text,
+                after_symbol,
+            } => {
                 if let Some((container, _member)) = symbol.split_once("::") {
                     new_members
                         .entry(container.to_string())
                         .or_default()
                         .push(text.clone());
                 } else {
-                    new_decls.push(text.clone());
+                    new_decls.push((after_symbol.clone(), text.clone()));
                 }
             }
             _ => {}
@@ -861,17 +903,48 @@ pub fn project_source(lang: LangKind, base: &[u8], ops: &[DeltaOp]) -> Option<Ve
         out.splice(ins_pos..ins_pos, insert_bytes);
     }
 
-    // Append new declarations cleanly at EOF
+    // Insert new declarations at their anchored sibling position (`after_symbol`),
+    // falling back to EOF only when unanchored or when the anchor was removed.
     if !new_decls.is_empty() {
-        while out.ends_with(b"\n") {
-            out.pop();
+        let mut eof_decls: Vec<String> = Vec::new();
+        for (anchor, decl) in new_decls {
+            let mut inserted = false;
+            if let Some(ref after_sym) = anchor {
+                if let Some(ex_now) = extract_file(lang, &out) {
+                    if let Some(prev_decl) = ex_now.decls.get(after_sym) {
+                        let ins = prev_decl.body.end;
+                        let snippet = format!("\n\n{decl}");
+                        out.splice(ins..ins, snippet.into_bytes());
+                        inserted = true;
+                    }
+                }
+            }
+            if !inserted {
+                eof_decls.push(decl);
+            }
         }
-        for decl in &new_decls {
-            out.extend_from_slice(b"\n\n");
-            out.extend_from_slice(decl.as_bytes());
+        if !eof_decls.is_empty() {
+            while out.ends_with(b"\n") {
+                out.pop();
+            }
+            for decl in &eof_decls {
+                out.extend_from_slice(b"\n\n");
+                out.extend_from_slice(decl.as_bytes());
+            }
+            out.push(b'\n');
         }
-        out.push(b'\n');
     }
 
     Some(out)
+}
+
+pub fn has_valid_syntax(lang: LangKind, src: &[u8]) -> bool {
+    let mut parser = Parser::new();
+    if parser.set_language(&lang.ts_language()).is_err() {
+        return false;
+    }
+    parser
+        .parse(src, None)
+        .map(|t| !t.root_node().has_error())
+        .unwrap_or(false)
 }

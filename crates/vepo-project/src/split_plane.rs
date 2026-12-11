@@ -36,6 +36,31 @@ impl SplitPlaneClassifier {
         if gi.is_file() {
             let _ = builder.add(&gi);
         }
+        let info_exclude = repo_root.join(".git").join("info").join("exclude");
+        if info_exclude.is_file() {
+            let _ = builder.add(&info_exclude);
+        }
+        // Also load nested `.gitignore` files in monorepo sub-packages (skipping heavy dirs).
+        let mut walk = walkdir::WalkDir::new(repo_root).max_depth(4).into_iter();
+        while let Some(Ok(entry)) = walk.next() {
+            let p = entry.path();
+            if p == repo_root {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy();
+            if entry.file_type().is_dir() {
+                if matches!(
+                    name.as_ref(),
+                    ".git" | ".vepo" | "node_modules" | "target" | "dist" | "build"
+                ) {
+                    walk.skip_current_dir();
+                }
+                continue;
+            }
+            if name == ".gitignore" {
+                let _ = builder.add(p);
+            }
+        }
         for pat in ARTIFACT_PATTERNS {
             let _ = builder.add_line(None, pat);
         }

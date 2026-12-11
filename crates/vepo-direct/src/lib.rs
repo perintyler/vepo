@@ -557,7 +557,17 @@ impl<'a> VirtualView<'a> {
         message: &str,
     ) -> Result<Delta, DirectError> {
         let rel_path = validate_rel_path(rel_path)?;
-        let base_entry = read_base_file(repo_root, Some(&parent.base.git_oid), &rel_path)?;
+        // Preserve any existing `RenameFile { from }` op on `rel_path` (editing after `vepo mv`).
+        let existing_rename: Option<DeltaOp> = parent
+            .ops
+            .iter()
+            .find(|op| op.path == rel_path && matches!(op.op, OpKind::RenameFile { .. }))
+            .cloned();
+        let base_lookup_path = match existing_rename.as_ref().map(|o| &o.op) {
+            Some(OpKind::RenameFile { from }) => from.as_str(),
+            _ => rel_path.as_str(),
+        };
+        let base_entry = read_base_file(repo_root, Some(&parent.base.git_oid), base_lookup_path)?;
         let (base_bytes, base_exec) = match base_entry {
             Some((b, e)) => (Some(b), e),
             None => (None, false),
@@ -578,6 +588,11 @@ impl<'a> VirtualView<'a> {
             .filter(|op| op.path != rel_path)
             .cloned()
             .collect();
+        if let Some(ren) = existing_rename {
+            if new_content.is_some() {
+                next_ops.push(ren);
+            }
+        }
         next_ops.extend(lifted);
 
         let delta = Delta::new(

@@ -990,3 +990,221 @@ echo "export declare const s: string;" > sdk/dist/bags/bag-http-secret.d.ts
     let (_, after_rew, _) = run_cmd(p, vepo_bin(), &["read", "fn", "src/lib.ts"], None);
     assert!(after_rew.contains("return a + b;"));
 }
+
+#[test]
+fn analysis_phase1_git_merge_parity_rebase_guard_add_decl_anchor_and_mv_edit() {
+    let tmp = setup_repo();
+    let p = tmp.path();
+
+    // Seed lib.rs (with #[cfg(test)] mod tests) and app.py (with LIMIT and if __name__)
+    fs::write(
+        p.join("lib.rs"),
+        "pub struct A {\n    pub x: i32,\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn test_one() {\n        assert_eq!(1, 1);\n    }\n}\n",
+    )
+    .unwrap();
+    fs::write(
+        p.join("app.py"),
+        "LIMIT = 10\n\ndef one():\n    return 1\n\nif __name__ == \"__main__\":\n    print(one())\n",
+    )
+    .unwrap();
+    assert_eq!(run_cmd(p, "git", &["add", "."], None).0, 0);
+    assert_eq!(
+        run_cmd(p, "git", &["commit", "-m", "seed rs and py"], None).0,
+        0
+    );
+
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+
+    // --- 1A: lib.rs — Agent A adds `#[derive(Clone)] pub struct Extra`, Agent B adds a test in `mod tests` ---
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "rs-a"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "rs-b"], None).0, 0);
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &[
+                "edit",
+                "rs-a",
+                "lib.rs",
+                "--replace",
+                "pub struct A {\n    pub x: i32,\n}",
+                "--with",
+                "pub struct A {\n    pub x: i32,\n}\n\n#[derive(Clone)]\npub struct Extra {\n    pub z: i32,\n}",
+            ],
+            None,
+        )
+        .0,
+        0
+    );
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &[
+                "edit",
+                "rs-b",
+                "lib.rs",
+                "--replace",
+                "    #[test]\n    fn test_one() {\n        assert_eq!(1, 1);\n    }",
+                "--with",
+                "    #[test]\n    fn test_one() {\n        assert_eq!(1, 1);\n    }\n\n    #[test]\n    fn test_two() {\n        assert_eq!(2, 2);\n    }",
+            ],
+            None,
+        )
+        .0,
+        0
+    );
+    let (rc_rs, out_rs, err_rs) = run_cmd(
+        p,
+        vepo_bin(),
+        &["compose", "rs-a", "rs-b", "--as", "rs-merged"],
+        None,
+    );
+    assert_eq!(rc_rs, 0, "rs compose failed: {out_rs} {err_rs}");
+    assert!(
+        out_rs.contains("0 conflicts"),
+        "expected 0 conflicts for lib.rs: {out_rs}"
+    );
+    let (_, rs_proj, _) = run_cmd(p, vepo_bin(), &["read", "rs-merged", "lib.rs"], None);
+    assert!(
+        rs_proj.contains("#[derive(Clone)]")
+            && rs_proj.contains("pub struct Extra")
+            && rs_proj.contains("fn test_two()"),
+        "lib.rs merged output missing edits:\n{rs_proj}"
+    );
+    // 1C: Extra must stay BEFORE `#[cfg(test)] mod tests`, not jump to EOF!
+    assert!(
+        rs_proj.find("pub struct Extra").unwrap() < rs_proj.find("mod tests").unwrap(),
+        "1C regression: Extra jumped past mod tests:\n{rs_proj}"
+    );
+
+    // --- 1A + 1C: app.py — Agent A changes `LIMIT = 20`, Agent B adds `def two()` right after `def one()` ---
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "py-a"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "py-b"], None).0, 0);
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &[
+                "edit",
+                "py-a",
+                "app.py",
+                "--replace",
+                "LIMIT = 10",
+                "--with",
+                "LIMIT = 20"
+            ],
+            None,
+        )
+        .0,
+        0
+    );
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &[
+                "edit",
+                "py-b",
+                "app.py",
+                "--replace",
+                "def one():\n    return 1",
+                "--with",
+                "def one():\n    return 1\n\ndef two():\n    return 2",
+            ],
+            None,
+        )
+        .0,
+        0
+    );
+    let (rc_py, out_py, err_py) = run_cmd(
+        p,
+        vepo_bin(),
+        &["compose", "py-a", "py-b", "--as", "py-merged"],
+        None,
+    );
+    assert_eq!(rc_py, 0, "py compose failed: {out_py} {err_py}");
+    assert!(
+        out_py.contains("0 conflicts"),
+        "expected 0 conflicts for app.py: {out_py}"
+    );
+    let (_, py_proj, _) = run_cmd(p, vepo_bin(), &["read", "py-merged", "app.py"], None);
+    assert!(
+        py_proj.contains("LIMIT = 20") && py_proj.contains("def two():"),
+        "app.py merged output missing edits:\n{py_proj}"
+    );
+    assert!(
+        py_proj.find("def two():").unwrap() < py_proj.find("if __name__").unwrap(),
+        "1C regression: def two() jumped past if __name__:\n{py_proj}"
+    );
+
+    // --- 1D: `vepo mv` followed by `vepo edit` preserves RenameFile ---
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "mv-ed"], None).0, 0);
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["mv", "mv-ed", "src/lib.ts", "src/core.ts"],
+            None
+        )
+        .0,
+        0
+    );
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &[
+                "edit",
+                "mv-ed",
+                "src/core.ts",
+                "--replace",
+                "return a + b;",
+                "--with",
+                "return a + b + 7;"
+            ],
+            None,
+        )
+        .0,
+        0
+    );
+    let (_, diff_mv, _) = run_cmd(p, vepo_bin(), &["diff", "mv-ed", "--ops-only"], None);
+    assert!(
+        diff_mv.contains("file:rename"),
+        "1D regression: RenameFile dropped after edit:\n{diff_mv}"
+    );
+    let (_, core_content, _) = run_cmd(p, vepo_bin(), &["read", "mv-ed", "src/core.ts"], None);
+    assert!(core_content.contains("return a + b + 7;"));
+
+    // --- 1B: `vepo rebase` MUST NOT silently drop upstream changes on Tier-3 PutBlob ---
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "t3"], None).0, 0);
+    // Syntax error forces Tier-3 PutBlob
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "t3", "lib.rs", "--stdin"],
+            Some("pub struct A {\n    pub x: i32,\n// broken brace\n"),
+        )
+        .0,
+        0
+    );
+    // Upstream adds `pub y: i32` to `struct A`
+    fs::write(
+        p.join("lib.rs"),
+        "pub struct A {\n    pub x: i32,\n    pub y: i32,\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn test_one() {\n        assert_eq!(1, 1);\n    }\n}\n",
+    )
+    .unwrap();
+    assert_eq!(run_cmd(p, "git", &["add", "lib.rs"], None).0, 0);
+    assert_eq!(
+        run_cmd(p, "git", &["commit", "-m", "upstream adds y"], None).0,
+        0
+    );
+
+    let (rc_reb, out_reb, _) = run_cmd(p, vepo_bin(), &["rebase", "t3", "--onto", "HEAD"], None);
+    assert_eq!(rc_reb, 0);
+    assert!(
+        out_reb.contains("1 conflicts"),
+        "1B regression: rebase silently dropped upstream field y on Tier-3 PutBlob! out={out_reb}"
+    );
+}
