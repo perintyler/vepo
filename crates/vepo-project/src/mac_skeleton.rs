@@ -221,8 +221,69 @@ impl MacWarmSkeletonProjector {
             }
         }
 
+        // If this Delta is anchored at a non-HEAD commit (e.g. `vepo new --base origin/master`),
+        // hydrate only the tracked paths that differ between the host working tree and `self.base_oid`
+        // so the slot reflects `self.base_oid` faithfully while still sharing warm `node_modules`.
+        if !self.base_matches_head() {
+            self.hydrate_non_head_base(slot_dir)?;
+        }
+
         fs::write(&marker, b"ready")?;
         Ok(t0.elapsed().as_millis())
+    }
+
+    fn base_matches_head(&self) -> bool {
+        if self.base_oid.len() != 40 {
+            return true;
+        }
+        let Ok(out) = Command::new("git")
+            .arg("-C")
+            .arg(&self.repo_root)
+            .args(["rev-parse", "--verify", "HEAD"])
+            .output()
+        else {
+            return true;
+        };
+        if !out.status.success() {
+            return true;
+        }
+        String::from_utf8_lossy(&out.stdout).trim() == self.base_oid
+    }
+
+    fn hydrate_non_head_base(&self, slot_dir: &Path) -> Result<(), ProjectError> {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(&self.repo_root)
+            .args(["diff", "--name-only", &self.base_oid])
+            .output()?;
+        if !out.status.success() {
+            return Ok(());
+        }
+        for line in String::from_utf8_lossy(&out.stdout).lines() {
+            let rel = line.trim();
+            if rel.is_empty() {
+                continue;
+            }
+            let Ok(clean_rel) = validate_rel_path(rel) else {
+                continue;
+            };
+            let dst = slot_dir.join(&clean_rel);
+            let _ = fs::remove_file(&dst);
+            if let Ok(Some((bytes, exec))) =
+                vepo_direct::read_file_from_git_oid(&self.repo_root, &self.base_oid, &clean_rel)
+            {
+                if let Some(p) = dst.parent() {
+                    let _ = fs::create_dir_all(p);
+                }
+                fs::write(&dst, &bytes)?;
+                #[cfg(unix)]
+                if exec {
+                    use std::os::unix::fs::PermissionsExt;
+                    let _ = fs::set_permissions(&dst, fs::Permissions::from_mode(0o755));
+                }
+            }
+        }
+        Ok(())
     }
 
     fn project_node_modules(&self, src_nm: &Path, dst_nm: &Path) -> std::io::Result<()> {
@@ -622,18 +683,35 @@ impl Projector for MacWarmSkeletonProjector {
             }
         }
 
+        let use_git_base = !to_restore.is_empty() && !self.base_matches_head();
         for rel in to_restore {
             let Ok(clean_rel) = validate_rel_path(&rel) else {
                 continue;
             };
             let dst = slot_dir.join(&clean_rel);
-            let src = self.repo_root.join(&clean_rel);
             let _ = fs::remove_file(&dst);
-            if src.is_file() {
-                if let Some(p) = dst.parent() {
-                    let _ = fs::create_dir_all(p);
+            if use_git_base {
+                if let Ok(Some((bytes, exec))) =
+                    vepo_direct::read_file_from_git_oid(&self.repo_root, &self.base_oid, &clean_rel)
+                {
+                    if let Some(p) = dst.parent() {
+                        let _ = fs::create_dir_all(p);
+                    }
+                    let _ = fs::write(&dst, &bytes);
+                    #[cfg(unix)]
+                    if exec {
+                        use std::os::unix::fs::PermissionsExt;
+                        let _ = fs::set_permissions(&dst, fs::Permissions::from_mode(0o755));
+                    }
                 }
-                let _ = apfs_clonefile(&src, &dst);
+            } else {
+                let src = self.repo_root.join(&clean_rel);
+                if src.is_file() {
+                    if let Some(p) = dst.parent() {
+                        let _ = fs::create_dir_all(p);
+                    }
+                    let _ = apfs_clonefile(&src, &dst);
+                }
             }
         }
 

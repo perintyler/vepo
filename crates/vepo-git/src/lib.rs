@@ -156,6 +156,12 @@ pub fn export_to_branch(
     Ok(commit_oid)
 }
 
+// Resolve any Git revision (branch, remote ref like `origin/master`, tag, or SHA) to its 40-char commit OID.
+pub fn resolve_commit(repo_root: &Path, rev: &str) -> Result<String, GitError> {
+    let spec = format!("{rev}^{{commit}}");
+    run_git(repo_root, &["rev-parse", "--verify", &spec], &[])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

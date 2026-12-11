@@ -693,3 +693,103 @@ fn control_plane_status_json_watch_ndjson_and_top() {
     assert_eq!(ev1["event"], "delta.created");
     assert_eq!(ev1["data"]["name"], "beta");
 }
+
+#[test]
+fn new_with_explicit_base_ref_and_multi_base_isolation() {
+    let tmp = setup_repo();
+    let p = tmp.path();
+
+    let (_, c1_out, _) = run_cmd(p, "git", &["rev-parse", "HEAD"], None);
+    let c1 = c1_out.trim().to_string();
+
+    // Checkout a separate planning branch `planning` with different code + extra file
+    assert_eq!(
+        run_cmd(p, "git", &["checkout", "-b", "planning"], None).0,
+        0
+    );
+    fs::write(
+        p.join("src/lib.ts"),
+        "export function calc(a: number, b: number): number {\n  return a * b;\n}\n",
+    )
+    .unwrap();
+    fs::write(p.join("src/plan.ts"), "export const plan = true;\n").unwrap();
+    assert_eq!(run_cmd(p, "git", &["add", "."], None).0, 0);
+    assert_eq!(
+        run_cmd(p, "git", &["commit", "-m", "planning branch"], None).0,
+        0
+    );
+
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+
+    // Anchor `worker-main` at `main` (C1) while repo checkout remains on `planning` (C2)!
+    let (rc1, out1, err1) = run_cmd(
+        p,
+        vepo_bin(),
+        &["new", "worker-main", "--base", "main"],
+        None,
+    );
+    assert_eq!(rc1, 0, "vepo new --base main failed: {out1} {err1}");
+    assert!(out1.contains(&c1[..12]), "expected C1 in output: {out1}");
+
+    // Anchor `worker-plan` at current HEAD (planning)
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "worker-plan"], None).0, 0);
+
+    // Invalid --base ref must fail cleanly
+    assert_ne!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["new", "bad", "--base", "no-such-ref-xyz"],
+            None
+        )
+        .0,
+        0
+    );
+
+    // Direct mode reads from C1, NOT from HEAD/planning
+    let (_, read_main, _) = run_cmd(p, vepo_bin(), &["read", "worker-main", "src/lib.ts"], None);
+    assert!(
+        read_main.contains("return a + b;"),
+        "expected C1 content in worker-main: {read_main}"
+    );
+    let (rc_plan_absent, _, _) =
+        run_cmd(p, vepo_bin(), &["read", "worker-main", "src/plan.ts"], None);
+    assert_ne!(
+        rc_plan_absent, 0,
+        "src/plan.ts should not exist in worker-main anchored at C1"
+    );
+
+    // Virtual checkout (`vepo run`) for `worker-main` must hydrate C1 faithfully!
+    let check_c1 = format!(
+        "grep -q 'return a + b;' src/lib.ts && test ! -e src/plan.ts && test \"$(git rev-parse HEAD)\" = '{c1}'"
+    );
+    let (rc_run1, out_run1, err_run1) = run_cmd(
+        p,
+        vepo_bin(),
+        &["run", "worker-main", "--", "sh", "-c", &check_c1],
+        None,
+    );
+    assert_eq!(
+        rc_run1, 0,
+        "worker-main virtual checkout did not reflect C1: stdout={out_run1} stderr={err_run1}"
+    );
+
+    // Virtual checkout for `worker-plan` sees planning branch simultaneously
+    let (rc_run2, out_run2, err_run2) = run_cmd(
+        p,
+        vepo_bin(),
+        &[
+            "run",
+            "worker-plan",
+            "--",
+            "sh",
+            "-c",
+            "grep -q 'return a \\* b;' src/lib.ts && test -f src/plan.ts",
+        ],
+        None,
+    );
+    assert_eq!(
+        rc_run2, 0,
+        "worker-plan virtual checkout did not reflect planning branch: stdout={out_run2} stderr={err_run2}"
+    );
+}

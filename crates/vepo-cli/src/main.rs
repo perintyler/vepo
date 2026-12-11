@@ -6,7 +6,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use vepo_core::{BaseRef, Provenance, VepoConfig, VepoStore};
 use vepo_direct::VirtualView;
-use vepo_git::{current_head, export_to_branch};
+use vepo_git::{current_head, export_to_branch, resolve_commit};
 use vepo_project::{
     run_in_virtual_checkout, LinuxOverlayProjector, MacMicroVMProjector, MacWarmSkeletonProjector,
     MountOpts, PluginProjector, Projector, RemoteOverlayProjector, ServiceLease,
@@ -31,11 +31,14 @@ struct Cli {
 enum Cmd {
     /// Initialize `.vepo/` store in the repository
     Init,
-    /// Create a new named Delta anchored at current Git HEAD
+    /// Create a new named Delta anchored at current Git HEAD (or --base <ref|sha>)
     New {
         name: String,
         #[arg(short, long, default_value = "user")]
         author: String,
+        /// Optional Git revision (e.g. `origin/master`, branch, tag, or commit SHA) to anchor this Delta at
+        #[arg(short, long)]
+        base: Option<String>,
     },
     /// O(1) fork an existing Delta ref/ID into a new named ref
     Fork { from: String, to: String },
@@ -349,15 +352,19 @@ fn main() -> Result<()> {
             VepoStore::init(&repo_root)?;
             println!("Initialized vepo store at {}/.vepo", repo_root.display());
         }
-        Cmd::New { name, author } => {
+        Cmd::New { name, author, base } => {
             let store = VepoStore::open(&repo_root)?;
-            let head = current_head(&repo_root)?;
+            let base_oid = match base.as_deref() {
+                Some(rev) => resolve_commit(&repo_root, rev)
+                    .with_context(|| format!("failed to resolve --base `{rev}`"))?,
+                None => current_head(&repo_root)?,
+            };
             let d = store.create_delta(
                 Some(&name),
                 vec![],
                 BaseRef {
                     repo_root: repo_root.display().to_string(),
-                    git_oid: head.clone(),
+                    git_oid: base_oid.clone(),
                 },
                 vec![],
                 Provenance::new(author, format!("new delta {name}")),
@@ -365,7 +372,7 @@ fn main() -> Result<()> {
             println!(
                 "Created delta `{name}` ({}) anchored at {}",
                 d.id.short(),
-                &head[..head.len().min(12)]
+                &base_oid[..base_oid.len().min(12)]
             );
         }
         Cmd::Fork { from, to } => {

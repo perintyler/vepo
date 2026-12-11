@@ -5,7 +5,7 @@ use std::io::{self, BufRead, Write};
 use std::path::Path;
 use vepo_core::{BaseRef, Provenance, VepoStore};
 use vepo_direct::VirtualView;
-use vepo_git::{current_head, export_to_branch};
+use vepo_git::{current_head, export_to_branch, resolve_commit};
 use vepo_project::{
     run_in_virtual_checkout, LinuxOverlayProjector, MacWarmSkeletonProjector, MountOpts, Projector,
 };
@@ -121,12 +121,13 @@ fn tool_definitions() -> Value {
     json!([
         {
             "name": "vepo_delta_create",
-            "description": "Create a new named Delta anchored at HEAD (or fork an existing Delta).",
+            "description": "Create a new named Delta anchored at HEAD or an explicit Git ref/SHA (or fork an existing Delta).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "name": { "type": "string" },
-                    "from": { "type": "string", "description": "Optional existing delta ref/ID to fork" }
+                    "from": { "type": "string", "description": "Optional existing delta ref/ID to fork" },
+                    "base": { "type": "string", "description": "Optional Git ref/SHA (e.g. origin/master) to anchor the new Delta at" }
                 },
                 "required": ["name"]
             }
@@ -241,14 +242,17 @@ fn dispatch_tool(repo_root: &Path, name: &str, args: &Value) -> Result<Value, St
                 let d = store.fork(from, dname).map_err(|e| e.to_string())?;
                 return Ok(json!({ "name": dname, "delta_id": d.id.0 }));
             }
-            let head = current_head(repo_root).map_err(|e| e.to_string())?;
+            let base_oid = match args["base"].as_str() {
+                Some(rev) => resolve_commit(repo_root, rev).map_err(|e| e.to_string())?,
+                None => current_head(repo_root).map_err(|e| e.to_string())?,
+            };
             let d = store
                 .create_delta(
                     Some(dname),
                     vec![],
                     BaseRef {
                         repo_root: repo_root.display().to_string(),
-                        git_oid: head,
+                        git_oid: base_oid,
                     },
                     vec![],
                     Provenance::new("mcp", format!("create {dname}")),
