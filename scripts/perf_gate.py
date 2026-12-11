@@ -199,7 +199,8 @@ def run_benchmarks(vepo: str, scale_files: int) -> dict[str, float]:
             rc, _, err, ms = run([vepo, "slot", "sync", "a0"], repo, env)
             assert rc == 0, err
             sync_ts.append(ms)
-        run([vepo, "lease", "stop", "a0"], repo, env)
+        rc_end, _, err_end, _ = run([vepo, "lease", "end", "a0"], repo, env)
+        assert rc_end == 0, f"lease end failed: {err_end}" 
         metrics["lease_exec_cli_3k_ms"] = statistics.median(lease_cap)
         metrics["lease_exec_nocap_3k_ms"] = statistics.median(lease_nocap)
         metrics["slot_sync_clean_ms"] = statistics.median(sync_ts)

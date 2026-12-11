@@ -3587,25 +3587,45 @@ fn main() -> Result<()> {
                         solo_failed.push(name.clone());
                     }
                 }
-                for name in solo_ok {
-                    let mut trial = accepted.clone();
-                    trial.push(name.clone());
-                    let trial_refs: Vec<&str> = trial.iter().map(String::as_str).collect();
-                    let trial_delta = store.compose(&trial_refs, None, "vepo-queue")?;
-                    if verify_delta(&trial_delta)? {
-                        accepted = trial;
-                        final_verified = Some(trial_delta);
+                // Fast-path: if 1 delta passed solo, it is already verified; if >1 passed solo,
+                // test all solo-passing deltas together in ONE verification run before bisecting!
+                if solo_ok.len() == 1 {
+                    let only = solo_ok.remove(0);
+                    final_verified = Some(store.resolve(&only)?);
+                    accepted.push(only);
+                } else if solo_ok.len() > 1 {
+                    let ok_refs: Vec<&str> = solo_ok.iter().map(String::as_str).collect();
+                    let cand_ok = store.compose(&ok_refs, None, "vepo-queue")?;
+                    if verify_delta(&cand_ok)? {
+                        accepted = solo_ok;
+                        final_verified = Some(cand_ok);
                     } else {
-                        let reason = if trial_delta.has_conflicts() {
-                            format!("{} structural conflict(s)", trial_delta.conflicts.len())
-                        } else {
-                            "passed solo, failed combined verification".to_string()
-                        };
-                        incompatible.push(serde_json::json!({
-                            "delta": name,
-                            "with": accepted,
-                            "reason": reason,
-                        }));
+                        for name in solo_ok {
+                            if accepted.is_empty() {
+                                final_verified = Some(store.resolve(&name)?);
+                                accepted.push(name);
+                                continue;
+                            }
+                            let mut trial = accepted.clone();
+                            trial.push(name.clone());
+                            let trial_refs: Vec<&str> = trial.iter().map(String::as_str).collect();
+                            let trial_delta = store.compose(&trial_refs, None, "vepo-queue")?;
+                            if verify_delta(&trial_delta)? {
+                                accepted = trial;
+                                final_verified = Some(trial_delta);
+                            } else {
+                                let reason = if trial_delta.has_conflicts() {
+                                    format!("{} structural conflict(s)", trial_delta.conflicts.len())
+                                } else {
+                                    "passed solo, failed combined verification".to_string()
+                                };
+                                incompatible.push(serde_json::json!({
+                                    "delta": name,
+                                    "with": accepted,
+                                    "reason": reason,
+                                }));
+                            }
+                        }
                     }
                 }
             }

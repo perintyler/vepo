@@ -787,6 +787,7 @@ impl MacWarmSkeletonProjector {
         fs::create_dir_all(slot_dir)?;
 
         let mut files_to_clone: Vec<PathBuf> = Vec::new();
+        let mut subtrees_to_clone: Vec<PathBuf> = Vec::new();
         let mut nm_dirs: Vec<PathBuf> = Vec::new();
         let mut dirs_to_create: BTreeSet<PathBuf> = BTreeSet::new();
 
@@ -822,6 +823,41 @@ impl MacWarmSkeletonProjector {
             };
         let classifier = SplitPlaneClassifier::for_repo(&self.repo_root);
 
+        // Identify directories containing any untracked/ignored entries so clean tracked subtrees
+        // can be cloned in a single O(1) APFS `clonefile(2)` syscall on macOS!
+        let dirty_ancestors: Option<std::collections::HashSet<PathBuf>> =
+            if cfg!(target_os = "macos") && tracked_at_base.is_some() {
+                Command::new("git")
+                    .arg("-C")
+                    .arg(&self.repo_root)
+                    .args(["ls-files", "--others", "--directory", "-z"])
+                    .output()
+                    .ok()
+                    .filter(|o| o.status.success())
+                    .map(|o| {
+                        let mut anc = std::collections::HashSet::new();
+                        for raw in o.stdout.split(|&b| b == 0) {
+                            if raw.is_empty() {
+                                continue;
+                            }
+                            let s = String::from_utf8_lossy(raw);
+                            let p = Path::new(s.trim_end_matches('/'));
+                            anc.insert(p.to_path_buf());
+                            let mut cur = p.parent();
+                            while let Some(parent) = cur {
+                                if parent.as_os_str().is_empty() {
+                                    break;
+                                }
+                                anc.insert(parent.to_path_buf());
+                                cur = parent.parent();
+                            }
+                        }
+                        anc
+                    })
+            } else {
+                None
+            };
+
         let mut it = WalkDir::new(&self.repo_root).into_iter();
         while let Some(entry_res) = it.next() {
             let entry = match entry_res {
@@ -846,6 +882,18 @@ impl MacWarmSkeletonProjector {
                     continue;
                 }
                 if let Ok(rel) = path.strip_prefix(&self.repo_root) {
+                    if let Some(ref dirty) = dirty_ancestors {
+                        if !dirty.contains(rel) {
+                            if let Some(parent) = rel.parent() {
+                                if !parent.as_os_str().is_empty() {
+                                    dirs_to_create.insert(parent.to_path_buf());
+                                }
+                            }
+                            subtrees_to_clone.push(rel.to_path_buf());
+                            it.skip_current_dir();
+                            continue;
+                        }
+                    }
                     dirs_to_create.insert(rel.to_path_buf());
                 }
             } else if let Ok(rel) = path.strip_prefix(&self.repo_root) {
@@ -873,6 +921,9 @@ impl MacWarmSkeletonProjector {
         for d in &dirs_to_create {
             fs::create_dir_all(slot_dir.join(d))?;
         }
+        subtrees_to_clone.par_iter().for_each(|rel| {
+            let _ = apfs_clonefile(&self.repo_root.join(rel), &slot_dir.join(rel));
+        });
 
         files_to_clone
             .par_iter()

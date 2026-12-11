@@ -462,6 +462,13 @@ fn query_or_build_trigram_candidates(
     }
 
     let raw = read_cached_trigram_bytes(&idx_path)?;
+    query_trigram_bytes(&raw, query_trigrams)
+}
+
+fn query_trigram_bytes(
+    raw: &[u8],
+    query_trigrams: &[[u8; 3]],
+) -> Option<std::collections::HashSet<String>> {
     if raw.len() < 20 || &raw[0..4] != b"VTR2" {
         return None;
     }
@@ -881,12 +888,6 @@ impl<'a> VirtualView<'a> {
         }
         let re = Regex::new(pattern)?;
 
-        let main_repo = if can_use_git_base(&self.repo_root, self.base_oid.as_deref()) {
-            open_cached_gix_repo(&self.repo_root)
-        } else {
-            None
-        };
-
         let norm_filters: Vec<String> = path_filters
             .iter()
             .map(|f| f.trim_start_matches("./").trim_end_matches('/').to_string())
@@ -894,52 +895,55 @@ impl<'a> VirtualView<'a> {
             .collect();
 
         // Warm trigram fast-path: if a `.tri` index already exists for `base_oid`, intersect
-        // postings BEFORE walking the full Git tree (works for both broad and path-filtered grep!).
-        if let (Some(repo), Some(base_oid_str)) = (&main_repo, self.base_oid.as_deref()) {
-            let idx_path = trigram_index_path(&self.repo_root, base_oid_str);
-            if idx_path.is_file() {
+        // postings BEFORE opening `gix` or walking the Git tree (works for broad & scoped grep!).
+        let mut main_repo: Option<gix::Repository> = None;
+        if let Some(base_oid_str) = self.base_oid.as_deref() {
+            if base_oid_str.len() == 40 {
                 let q_tris = extract_query_trigrams(pattern);
                 if !q_tris.is_empty() {
-                    if let Some(cands) = query_or_build_trigram_candidates(
-                        &self.repo_root,
-                        base_oid_str,
-                        repo,
-                        &[],
-                        &q_tris,
-                    ) {
-                        let mut fast_paths: BTreeSet<String> = BTreeSet::new();
-                        for p in cands {
-                            if path_matches_filters(&p, &norm_filters) {
-                                fast_paths.insert(p);
-                            }
-                        }
-                        for (path, ops) in &self.ops_by_path {
-                            if !path_matches_filters(path, &norm_filters) {
-                                continue;
-                            }
-                            if ops.iter().any(|o| matches!(o.op, OpKind::DeleteFile)) {
-                                fast_paths.remove(path);
-                            } else {
-                                fast_paths.insert(path.clone());
-                            }
-                        }
-                        if fast_paths.is_empty() {
-                            return Ok(Vec::new());
-                        }
-                        let mut matches = Vec::new();
-                        for rel in fast_paths {
-                            if let Some(local) = self.scan_grep_entry(Some(repo), &rel, None, &re) {
-                                matches.extend(local);
-                                if matches.len() >= max_matches {
-                                    matches.truncate(max_matches);
-                                    return Ok(matches);
+                    let idx_path = trigram_index_path(&self.repo_root, base_oid_str);
+                    if let Some(raw) = read_cached_trigram_bytes(&idx_path) {
+                        if let Some(cands) = query_trigram_bytes(&raw, &q_tris) {
+                            let mut fast_paths: BTreeSet<String> = BTreeSet::new();
+                            for p in cands {
+                                if path_matches_filters(&p, &norm_filters) {
+                                    fast_paths.insert(p);
                                 }
                             }
+                            for (path, ops) in &self.ops_by_path {
+                                if !path_matches_filters(path, &norm_filters) {
+                                    continue;
+                                }
+                                if ops.iter().any(|o| matches!(o.op, OpKind::DeleteFile)) {
+                                    fast_paths.remove(path);
+                                } else {
+                                    fast_paths.insert(path.clone());
+                                }
+                            }
+                            if fast_paths.is_empty() {
+                                return Ok(Vec::new());
+                            }
+                            let repo = open_cached_gix_repo(&self.repo_root);
+                            let mut matches = Vec::new();
+                            for rel in fast_paths {
+                                if let Some(local) =
+                                    self.scan_grep_entry(repo.as_ref(), &rel, None, &re)
+                                {
+                                    matches.extend(local);
+                                    if matches.len() >= max_matches {
+                                        matches.truncate(max_matches);
+                                        return Ok(matches);
+                                    }
+                                }
+                            }
+                            return Ok(matches);
                         }
-                        return Ok(matches);
                     }
                 }
             }
+        }
+        if can_use_git_base(&self.repo_root, self.base_oid.as_deref()) {
+            main_repo = open_cached_gix_repo(&self.repo_root);
         }
 
         let mut tree_entries: BTreeMap<String, Option<gix::ObjectId>> = BTreeMap::new();
