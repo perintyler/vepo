@@ -30,7 +30,8 @@ vepo new agent-b --author claude-2
 # 3. Direct Mode (0-checkout read, grep, symbols, edit)
 vepo symbols agent-a src/lib.ts
 vepo grep agent-a "mergeBounds"
-vepo edit agent-a src/lib.ts --file /tmp/edited.ts -m "update mergeBounds"
+vepo edit agent-a src/lib.ts --replace "return a + b;" --with "return a + b + 1;" -m "update mergeBounds"
+vepo status
 
 # 4. Run commands in an ephemeral isolated Virtual Checkout (with Split-Plane Write-Back)
 #    Source writes are auto-lifted via Tree-sitter into the Delta; build artifacts are ignored.
@@ -45,8 +46,11 @@ vepo conflicts combined
 # 6. Speculative Multi-Agent Verifier (compose + mount + test without touching disk)
 vepo verify agent-a agent-b -- pnpm test
 
-# 7. Export clean Git branch without ever touching your working tree or .git/index
-vepo export combined --branch vepo/combined --message "Merge agent-a and agent-b"
+# 7. Land directly onto your current branch (or export to a separate branch without touching your working tree)
+vepo land combined --message "Merge agent-a and agent-b" --delete
+# Or export without touching your working tree:
+# vepo export combined --branch vepo/combined --message "Merge agent-a and agent-b"
+# Clean up unused Deltas with: vepo drop <delta>
 
 # 8. Start the built-in MCP server for coding agents
 vepo mcp
