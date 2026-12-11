@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# vepo-wt: Thin Worktrunk (`wt`) CLI compatibility shim powered by vepo.
+# Translates common `wt` commands into zero-checkout vepo Delta operations.
+set -euo pipefail
+
+VEPO_BIN="${VEPO_BIN:-$(command -v vepo || echo "$(cd "$(dirname "$0")/.." && pwd)/target/release/vepo")}"
+
+usage() {
+  cat <<'EOF'
+vepo-wt — Worktrunk-compatible CLI shim powered by vepo
+
+Usage:
+  vepo-wt switch -c <name> [--base <rev>]                Create a new isolated Delta
+  vepo-wt switch -x <agent> -c <name> -- [args...]       Create Delta and run agent inside it
+  vepo-wt list                                           Show active Deltas & conflict radar
+  vepo-wt merge <name> [-m <msg>]                        Rebase onto HEAD and land --delete
+  vepo-wt remove <name>                                  Drop a Delta ref
+EOF
+}
+
+cmd="${1:-}"
+shift || true
+
+case "$cmd" in
+  switch)
+    agent=""
+    name=""
+    base=""
+    agent_args=()
+    while [[ $# -gt 0 ]]; do
+      case "$1" in
+        -x|--exec) agent="$2"; shift 2 ;;
+        -c|--create) name="$2"; shift 2 ;;
+        --base) base="$2"; shift 2 ;;
+        --) shift; agent_args=("$@"); break ;;
+        *)
+          if [[ -z "$name" ]]; then name="$1"; fi
+          shift ;;
+      esac
+    done
+    [[ -n "$name" ]] || { usage; exit 2; }
+    if [[ -n "$base" ]]; then
+      "$VEPO_BIN" new "$name" --base "$base"
+    else
+      "$VEPO_BIN" new "$name"
+    fi
+    if [[ -n "$agent" ]]; then
+      "$VEPO_BIN" run "$name" -- "$agent" "${agent_args[@]}"
+    fi
+    ;;
+  list)
+    exec "$VEPO_BIN" status "$@"
+    ;;
+  merge)
+    name="${1:-}"
+    shift || true
+    [[ -n "$name" ]] || { usage; exit 2; }
+    "$VEPO_BIN" rebase "$name" --onto HEAD
+    exec "$VEPO_BIN" land "$name" --delete "$@"
+    ;;
+  remove|rm)
+    name="${1:-}"
+    [[ -n "$name" ]] || { usage; exit 2; }
+    exec "$VEPO_BIN" drop "$name"
+    ;;
+  ""|-h|--help)
+    usage
+    ;;
+  *)
+    echo "vepo-wt: unsupported subcommand '$cmd'" >&2
+    usage >&2
+    exit 2
+    ;;
+esac

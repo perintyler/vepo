@@ -255,6 +255,27 @@ pub fn run_in_virtual_checkout(
     eff_env
         .entry("pnpm_config_verify_deps_before_run".to_string())
         .or_insert_with(|| "false".to_string());
+    // For Python repos, prepend the slot's own source roots to `PYTHONPATH` so parallel workers
+    // import their own edited source instead of a host `.venv` editable `.pth` install.
+    if repo_root.join("pyproject.toml").is_file()
+        || repo_root.join("setup.py").is_file()
+        || repo_root.join(".venv").is_dir()
+    {
+        let mut py_roots = vec![checkout.mount_path.display().to_string()];
+        let slot_src = checkout.mount_path.join("src");
+        if slot_src.is_dir() {
+            py_roots.insert(0, slot_src.display().to_string());
+        }
+        let existing_py = eff_env
+            .get("PYTHONPATH")
+            .cloned()
+            .or_else(|| std::env::var("PYTHONPATH").ok())
+            .unwrap_or_default();
+        if !existing_py.is_empty() {
+            py_roots.push(existing_py);
+        }
+        eff_env.insert("PYTHONPATH".to_string(), py_roots.join(":"));
+    }
     if let Some(ref dname) = delta_label {
         eff_env
             .entry("VEPO_DELTA".to_string())

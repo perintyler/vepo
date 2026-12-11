@@ -56,19 +56,43 @@ fn read_file_from_gix_repo(
     let obj = repo.find_object(oid).ok()?;
     let commit = obj.try_into_commit().ok()?;
     let tree = commit.tree().ok()?;
-    match tree.lookup_entry_by_path(rel_path).ok()? {
-        Some(entry) => {
-            let mode = entry.mode();
-            if mode.is_blob() {
-                let executable = mode.is_executable();
-                let blob = entry.object().ok()?;
-                Some(Some((blob.data.to_vec(), executable)))
-            } else {
-                Some(None)
+    if let Some(entry) = tree.lookup_entry_by_path(rel_path).ok().flatten() {
+        let mode = entry.mode();
+        if mode.is_blob() {
+            let executable = mode.is_executable();
+            let blob = entry.object().ok()?;
+            return Some(Some((blob.data.to_vec(), executable)));
+        }
+        return Some(None);
+    }
+    // Check for mode-160000 gitlink (Git submodule) along any path prefix
+    let parts: Vec<&str> = rel_path.split('/').collect();
+    if parts.len() >= 2 {
+        for split in 1..parts.len() {
+            let sub_prefix = parts[..split].join("/");
+            let sub_rest = parts[split..].join("/");
+            if let Ok(Some(entry)) = tree.lookup_entry_by_path(&sub_prefix) {
+                if entry.mode().is_commit() {
+                    let sub_oid = entry.oid().to_hex().to_string();
+                    let workdir = repo.work_dir().map(Path::to_path_buf);
+                    let git_dir = repo.git_dir().to_path_buf();
+                    let candidates = [
+                        workdir.map(|w| w.join(&sub_prefix)),
+                        Some(git_dir.join("modules").join(&sub_prefix)),
+                    ];
+                    for cand in candidates.into_iter().flatten() {
+                        if let Ok(sub_repo) = gix::open(&cand) {
+                            if let Some(res) = read_file_from_gix_repo(&sub_repo, &sub_oid, &sub_rest) {
+                                return Some(res);
+                            }
+                        }
+                    }
+                    return Some(None);
+                }
             }
         }
-        None => Some(None),
     }
+    Some(None)
 }
 
 fn path_matches_filters(path: &str, filters: &[String]) -> bool {

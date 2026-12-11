@@ -3256,3 +3256,104 @@ fn phase4_per_specifier_imports_conflict_radar_and_flagship_land_queue() {
     assert!(p.join("bob.txt").is_file());
     assert!(!p.join("incompat.txt").exists());
 }
+
+#[test]
+fn phase6_gitlink_submodule_read_python_isolated_import_and_wt_shim() {
+    let tmp = setup_repo();
+    let p = tmp.path();
+
+    // 1. Git submodule (mode-160000 gitlink) read parity!
+    let sub_origin = TempDir::new().unwrap();
+    let sp = sub_origin.path();
+    run_cmd(sp, "git", &["init", "-b", "main"], None);
+    run_cmd(sp, "git", &["config", "user.email", "sub@test.local"], None);
+    run_cmd(sp, "git", &["config", "user.name", "sub"], None);
+    fs::write(sp.join("hello.txt"), "PINNED_SUBMODULE_V1\n").unwrap();
+    run_cmd(sp, "git", &["add", "."], None);
+    run_cmd(sp, "git", &["commit", "-m", "sub v1"], None);
+
+    let (rc_sub, _, err_sub) = run_cmd(
+        p,
+        "git",
+        &[
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            sp.to_str().unwrap(),
+            "submod",
+        ],
+        None,
+    );
+    assert_eq!(rc_sub, 0, "git submodule add failed: {err_sub}");
+    run_cmd(p, "git", &["commit", "-m", "add submodule"], None);
+
+    let (rc_sr, out_sr, err_sr) = run_cmd(p, vepo_bin(), &["read", "HEAD", "submod/hello.txt"], None);
+    assert_eq!(rc_sr, 0, "vepo read HEAD submod/hello.txt failed: {err_sr}");
+    assert_eq!(out_sr, "PINNED_SUBMODULE_V1\n");
+
+    // 2. Python slot-isolated source import (PYTHONPATH prepends slot_dir over host!)
+    fs::write(p.join("pyproject.toml"), "[project]\nname = \"mypkg\"\n").unwrap();
+    fs::create_dir_all(p.join("mypkg")).unwrap();
+    fs::write(p.join("mypkg/__init__.py"), "WHO = 'host'\n").unwrap();
+    run_cmd(p, "git", &["add", "pyproject.toml", "mypkg"], None);
+    run_cmd(p, "git", &["commit", "-m", "add python pkg"], None);
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+
+    if Command::new("python3").arg("--version").output().map(|o| o.status.success()).unwrap_or(false) {
+        assert_eq!(run_cmd(p, vepo_bin(), &["new", "py-a"], None).0, 0);
+        assert_eq!(run_cmd(p, vepo_bin(), &["new", "py-b"], None).0, 0);
+        assert_eq!(
+            run_cmd(p, vepo_bin(), &["edit", "py-a", "mypkg/__init__.py", "--stdin"], Some("WHO = 'from-a'\n")).0,
+            0
+        );
+        assert_eq!(
+            run_cmd(p, vepo_bin(), &["edit", "py-b", "mypkg/__init__.py", "--stdin"], Some("WHO = 'from-b'\n")).0,
+            0
+        );
+        let (rc_pa, out_pa, err_pa) = run_cmd(
+            p,
+            vepo_bin(),
+            &["run", "--no-capture", "py-a", "--", "python3", "-c", "import mypkg; print(mypkg.WHO)"],
+            None,
+        );
+        let (rc_pb, out_pb, err_pb) = run_cmd(
+            p,
+            vepo_bin(),
+            &["run", "--no-capture", "py-b", "--", "python3", "-c", "import mypkg; print(mypkg.WHO)"],
+            None,
+        );
+        assert_eq!(rc_pa, 0, "py-a run failed: {err_pa}");
+        assert_eq!(rc_pb, 0, "py-b run failed: {err_pb}");
+        assert_eq!(out_pa.trim(), "from-a");
+        assert_eq!(out_pb.trim(), "from-b");
+    }
+
+    // 3. Worktrunk shim (`scripts/vepo-wt`)
+    let wt_script = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../scripts/vepo-wt");
+    if wt_script.is_file() {
+        let out_sw = Command::new("bash")
+            .current_dir(p)
+            .env("VEPO_BIN", vepo_bin())
+            .args([wt_script.to_str().unwrap(), "switch", "-c", "wt-feat"])
+            .output()
+            .unwrap();
+        assert!(out_sw.status.success(), "vepo-wt switch failed: {}", String::from_utf8_lossy(&out_sw.stderr));
+        let out_ls = Command::new("bash")
+            .current_dir(p)
+            .env("VEPO_BIN", vepo_bin())
+            .args([wt_script.to_str().unwrap(), "list"])
+            .output()
+            .unwrap();
+        assert!(out_ls.status.success());
+        assert!(String::from_utf8_lossy(&out_ls.stdout).contains("wt-feat"));
+        let out_rm = Command::new("bash")
+            .current_dir(p)
+            .env("VEPO_BIN", vepo_bin())
+            .args([wt_script.to_str().unwrap(), "remove", "wt-feat"])
+            .output()
+            .unwrap();
+        assert!(out_rm.status.success());
+    }
+}
