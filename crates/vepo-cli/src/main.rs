@@ -345,13 +345,18 @@ enum Cmd {
     },
     /// Algebraically compose N Deltas into a new Delta (with first-class Conflicts)
     Compose {
+        /// Two or more Delta names or IDs to compose
         #[arg(required = true)]
         deltas: Vec<String>,
+        /// Store the composed Delta under this ref name
         #[arg(long = "as")]
         as_ref: Option<String>,
         /// Automatically drop conflicts on regenerable lockfiles (pnpm-lock.yaml, Cargo.lock, etc.)
         #[arg(long)]
         drop_lockfile_conflicts: bool,
+        /// Exit with code 2 when the composed Delta contains any unresolved conflicts
+        #[arg(long)]
+        fail_on_conflict: bool,
     },
     /// Inspect first-class conflicts on a Delta (human-readable by default, or `--json`)
     Conflicts {
@@ -1856,11 +1861,74 @@ fn main() -> Result<()> {
             deltas,
             as_ref,
             drop_lockfile_conflicts,
+            fail_on_conflict,
         } => {
             let store = VepoStore::open(&repo_root)?;
             let cfg = VepoConfig::load(&repo_root);
             let refs: Vec<&str> = deltas.iter().map(String::as_str).collect();
+            let input_deltas: Vec<vepo_core::Delta> = refs
+                .iter()
+                .map(|r| store.resolve(r))
+                .collect::<Result<Vec<_>, _>>()?;
             let mut composed = store.compose(&refs, as_ref.as_deref(), "cli")?;
+
+            // Projection-check backstop (#1): verify every path touched by 2+ input Deltas
+            // actually projects cleanly onto base (catches Tier-1 decl vs Tier-2 hunk overlap).
+            {
+                let mut touch_count: BTreeMap<String, usize> = BTreeMap::new();
+                for d in &input_deltas {
+                    let unique: std::collections::BTreeSet<&str> =
+                        d.ops.iter().map(|o| o.path.as_str()).collect();
+                    for p in unique {
+                        *touch_count.entry(p.to_string()).or_insert(0) += 1;
+                    }
+                }
+                let view = VirtualView::for_delta(&repo_root, &composed, store.cas());
+                let mut failed_paths: Vec<(String, String)> = Vec::new();
+                for (path, count) in &touch_count {
+                    if *count >= 2 {
+                        if let Err(e) = view.read_file(path) {
+                            failed_paths.push((path.clone(), e.to_string()));
+                        }
+                    }
+                }
+                if !failed_paths.is_empty() {
+                    let mut next_ops = composed.ops.clone();
+                    let mut next_conflicts = composed.conflicts.clone();
+                    for (path, err_msg) in failed_paths {
+                        next_ops.retain(|o| o.path != path);
+                        let mut sides = Vec::new();
+                        for d in &input_deltas {
+                            for op in d.ops.iter().filter(|o| o.path == path) {
+                                sides.push(vepo_core::ConflictSide {
+                                    delta_id: d.id.clone(),
+                                    op: op.clone(),
+                                });
+                            }
+                        }
+                        if !sides.is_empty() {
+                            next_conflicts.push(vepo_core::Conflict::new(
+                                path,
+                                "projection:*",
+                                format!("composed operations failed to project cleanly: {err_msg}"),
+                                sides,
+                            ));
+                        }
+                    }
+                    let checked = vepo_core::Delta::new(
+                        composed.parents.clone(),
+                        composed.base.clone(),
+                        next_ops,
+                        next_conflicts,
+                        composed.provenance.clone(),
+                    );
+                    store.put_delta(&checked)?;
+                    if let Some(r) = as_ref.as_deref() {
+                        store.set_ref(r, &checked.id)?;
+                    }
+                    composed = checked;
+                }
+            }
 
             if drop_lockfile_conflicts && composed.has_conflicts() {
                 let lockfiles = cfg.effective_lockfiles();
@@ -1919,6 +1987,9 @@ fn main() -> Result<()> {
                     c.key,
                     c.reason
                 );
+            }
+            if fail_on_conflict && composed.has_conflicts() {
+                std::process::exit(2);
             }
         }
         Cmd::Conflicts { target, json } => {
@@ -3268,6 +3339,8 @@ fn main() -> Result<()> {
                         "Landed verified tree -> HEAD ({})",
                         &oid[..oid.len().min(12)]
                     );
+                } else if !land && !accepted.is_empty() {
+                    println!("Not landed (dry-run; pass `--land` before `--` to land onto HEAD)");
                 }
             }
         }

@@ -377,7 +377,7 @@ impl MacWarmSkeletonProjector {
                     .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
                 others.push((mtime, p));
             }
-            others.sort_by(|a, b| b.0.cmp(&a.0));
+            others.sort_by_key(|o| std::cmp::Reverse(o.0));
             for (_, stale) in others.into_iter().skip(2) {
                 if !crate::is_skeleton_pool_busy(&stale) {
                     let _ = fs::remove_dir_all(&stale);
@@ -459,7 +459,7 @@ impl MacWarmSkeletonProjector {
                     }
                 }
                 if total_bytes > max_bytes {
-                    pools.sort_by(|a, b| a.0.cmp(&b.0));
+                    pools.sort_by_key(|p| p.0);
                     for (_, sz, pool_path) in pools {
                         if total_bytes <= max_bytes {
                             break;

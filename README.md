@@ -62,7 +62,7 @@ vepo diff combined
 vepo conflicts combined
 
 # Speculatively verify & land cleanly onto your branch (or export without touching your working tree)
-vepo queue agent-a agent-b -- pnpm test --land --delete
+vepo queue --land --delete agent-a agent-b -- pnpm test
 # Or export to a PR branch without touching your working tree:
 # vepo export combined --branch feat/combined --append --push
 

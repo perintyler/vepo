@@ -42,7 +42,7 @@ vepo slot remove agent-a
 vepo slot remove agent-b
 
 vepo compose agent-a agent-b --as combined
-vepo queue combined -- npm test --land --delete
+vepo queue --land --delete combined -- npm test
 ```
 
 ## 3. Live Checkpointing via `.codex/hooks.json`

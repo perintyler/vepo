@@ -177,7 +177,19 @@ impl ServiceLease {
                         Some(tpl) => tpl
                             .replace("{db}", &db_name)
                             .replace("{slot}", &slot_index.to_string()),
-                        None => db_name,
+                        None => {
+                            // Derive full connection URL from admin_url when env_template is omitted
+                            // (e.g. `postgres://user:pass@host:5432/postgres` -> `.../vepo_s0_...`).
+                            if let Some((prefix, _)) = admin_url.rsplit_once('/') {
+                                if prefix.contains("://") {
+                                    format!("{prefix}/{db_name}")
+                                } else {
+                                    db_name
+                                }
+                            } else {
+                                db_name
+                            }
+                        }
                     };
                     lease.env.insert(svc.env_var.clone(), val);
                 }

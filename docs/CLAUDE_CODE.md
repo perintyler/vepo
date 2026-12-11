@@ -39,5 +39,5 @@ Merge [`examples/claude/settings.json`](../examples/claude/settings.json) into `
 claude --worktree
 vepo status
 vepo compose claude-a claude-b --as combined
-vepo queue combined -- npm test --land --delete
+vepo queue --land --delete combined -- npm test
 ```
