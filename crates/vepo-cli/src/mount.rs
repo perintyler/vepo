@@ -96,6 +96,14 @@ pub fn cmd_mount(
         fs::create_dir_all(parent)?;
     }
 
+    let canonical_mount =
+        fs::canonicalize(&checkout.mount_path).unwrap_or_else(|_| checkout.mount_path.clone());
+    let (tx, rx) = mpsc::channel::<notify::Result<Event>>();
+    let mut watcher = notify::recommended_watcher(move |res| {
+        let _ = tx.send(res);
+    })?;
+    watcher.watch(&canonical_mount, RecursiveMode::Recursive)?;
+
     #[cfg(unix)]
     std::os::unix::fs::symlink(&checkout.mount_path, &link_path)
         .with_context(|| format!("failed to symlink mount at {}", link_path.display()))?;
@@ -115,14 +123,6 @@ pub fn cmd_mount(
         link_path.display()
     );
     let _ = std::io::stdout().flush();
-
-    let canonical_mount =
-        fs::canonicalize(&checkout.mount_path).unwrap_or_else(|_| checkout.mount_path.clone());
-    let (tx, rx) = mpsc::channel::<notify::Result<Event>>();
-    let mut watcher = notify::recommended_watcher(move |res| {
-        let _ = tx.send(res);
-    })?;
-    watcher.watch(&canonical_mount, RecursiveMode::Recursive)?;
 
     let classifier = SplitPlaneClassifier::for_repo(repo_root);
     let mut cur_ops_by_path = group_ops(&cur.ops);
