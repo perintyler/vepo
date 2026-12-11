@@ -505,25 +505,27 @@ fn dispatch_tool<'a>(
         "vepo_read" => {
             let dref = args["delta"].as_str().ok_or("missing `delta`")?;
             let path = args["path"].as_str().ok_or("missing `path`")?;
-            let read_res = {
-                let view = get_or_load_view(repo_root, store, cached_view, dref)?;
-                view.read_file(path).map_err(|e| e.to_string())?
-            };
-            let delta_id = cached_view
-                .as_ref()
-                .map(|c| c.delta_id.clone())
-                .unwrap_or_default();
-            match read_res {
-                Some((bytes, _)) => {
-                    let digest = blake3::hash(&bytes).to_hex().to_string();
-                    Ok(json!({
-                        "path": path,
-                        "exists": true,
-                        "delta_id": delta_id,
-                        "digest": digest,
-                        "content": String::from_utf8_lossy(&bytes)
-                    }))
-                }
+            let cv = get_or_load_cached(repo_root, store, cached_view, dref)?;
+            if !cv.file_cache.contains_key(path) {
+                let loaded =
+                    cv.view
+                        .read_file(path)
+                        .map_err(|e| e.to_string())?
+                        .map(|(bytes, _)| {
+                            let digest = blake3::hash(&bytes).to_hex().to_string();
+                            (bytes, digest)
+                        });
+                cv.file_cache.insert(path.to_string(), loaded);
+            }
+            let delta_id = cv.delta_id.as_str();
+            match cv.file_cache.get(path).and_then(|o| o.as_ref()) {
+                Some((bytes, digest)) => Ok(json!({
+                    "path": path,
+                    "exists": true,
+                    "delta_id": delta_id,
+                    "digest": digest,
+                    "content": String::from_utf8_lossy(bytes)
+                })),
                 None => Ok(json!({
                     "path": path,
                     "exists": false,
@@ -560,11 +562,15 @@ fn dispatch_tool<'a>(
                     ));
                 }
             }
-            let view = VirtualView::for_delta(repo_root, &d, store.cas());
-            let cur_bytes_opt = view
-                .read_file(path)
-                .map_err(|e| e.to_string())?
-                .map(|(b, _)| b);
+            let needs_cur = args["expected_digest"].is_string() || args["replace"].is_string();
+            let cur_bytes_opt = if needs_cur {
+                let view = VirtualView::for_delta(repo_root, &d, store.cas());
+                view.read_file(path)
+                    .map_err(|e| e.to_string())?
+                    .map(|(b, _)| b)
+            } else {
+                None
+            };
             if let Some(exp_dig) = args["expected_digest"].as_str() {
                 let actual_dig = cur_bytes_opt
                     .as_ref()
@@ -1053,6 +1059,39 @@ fn dispatch_tool<'a>(
 struct CachedView<'a> {
     delta_id: String,
     view: VirtualView<'a>,
+    file_cache: std::collections::HashMap<String, Option<(Vec<u8>, String)>>,
+}
+
+fn get_or_load_cached<'a, 'b>(
+    repo_root: &Path,
+    store: &'a VepoStore,
+    cache: &'b mut Option<CachedView<'a>>,
+    dref: &str,
+) -> Result<&'b mut CachedView<'a>, String> {
+    if let Ok(Some(ref_id)) = store.get_ref_id(dref) {
+        if cache.as_ref().is_some_and(|c| c.delta_id == ref_id.0) {
+            return Ok(cache.as_mut().unwrap());
+        }
+        let d = store.get_delta(&ref_id).map_err(|e| e.to_string())?;
+        let view = VirtualView::for_delta(repo_root, &d, store.cas());
+        *cache = Some(CachedView {
+            delta_id: d.id.0,
+            view,
+            file_cache: std::collections::HashMap::new(),
+        });
+        return Ok(cache.as_mut().unwrap());
+    }
+    let d = store.resolve(dref).map_err(|e| e.to_string())?;
+    if cache.as_ref().is_some_and(|c| c.delta_id == d.id.0) {
+        return Ok(cache.as_mut().unwrap());
+    }
+    let view = VirtualView::for_delta(repo_root, &d, store.cas());
+    *cache = Some(CachedView {
+        delta_id: d.id.0,
+        view,
+        file_cache: std::collections::HashMap::new(),
+    });
+    Ok(cache.as_mut().unwrap())
 }
 
 fn get_or_load_view<'a, 'b>(
@@ -1061,28 +1100,7 @@ fn get_or_load_view<'a, 'b>(
     cache: &'b mut Option<CachedView<'a>>,
     dref: &str,
 ) -> Result<&'b VirtualView<'a>, String> {
-    if let Ok(Some(ref_id)) = store.get_ref_id(dref) {
-        if cache.as_ref().is_some_and(|c| c.delta_id == ref_id.0) {
-            return Ok(&cache.as_ref().unwrap().view);
-        }
-        let d = store.get_delta(&ref_id).map_err(|e| e.to_string())?;
-        let view = VirtualView::for_delta(repo_root, &d, store.cas());
-        *cache = Some(CachedView {
-            delta_id: d.id.0,
-            view,
-        });
-        return Ok(&cache.as_ref().unwrap().view);
-    }
-    let d = store.resolve(dref).map_err(|e| e.to_string())?;
-    if cache.as_ref().is_some_and(|c| c.delta_id == d.id.0) {
-        return Ok(&cache.as_ref().unwrap().view);
-    }
-    let view = VirtualView::for_delta(repo_root, &d, store.cas());
-    *cache = Some(CachedView {
-        delta_id: d.id.0,
-        view,
-    });
-    Ok(&cache.as_ref().unwrap().view)
+    Ok(&get_or_load_cached(repo_root, store, cache, dref)?.view)
 }
 
 fn handle_rpc_request<'a>(

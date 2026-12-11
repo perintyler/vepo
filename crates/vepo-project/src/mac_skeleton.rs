@@ -1046,98 +1046,108 @@ impl MacWarmSkeletonProjector {
     }
 
     fn snapshot_source_tree(slot_dir: &Path) -> BTreeMap<String, (u64, i128)> {
-        let skip = [
-            ".git",
-            ".vepo",
-            "node_modules",
-            "target",
-            ".pnpm-store",
-            "venv",
-            ".venv",
-        ];
-        let markers = [
-            ".vepo-skeleton-ready",
-            ".vepo-slot-dirty",
-            ".vepo-slot-applied",
-            ".vepo-slot-dep-key",
-            ".vepo-slot-cookie",
-        ];
-        let top_entries: Vec<PathBuf> = fs::read_dir(slot_dir)
-            .ok()
-            .map(|rd| {
-                rd.flatten()
-                    .filter(|e| {
-                        let n = e.file_name();
-                        let ns = n.to_string_lossy();
-                        !skip.contains(&ns.as_ref()) && !markers.contains(&ns.as_ref())
-                    })
-                    .map(|e| e.path())
-                    .collect()
-            })
-            .unwrap_or_default();
-
-        let chunks: Vec<Vec<(String, (u64, i128))>> = top_entries
-            .par_iter()
-            .map(|root_p| {
-                let mut local = Vec::new();
-                let mut it = WalkDir::new(root_p).into_iter();
-                while let Some(Ok(entry)) = it.next() {
-                    let p = entry.path();
-                    let name = entry.file_name().to_string_lossy();
-                    if entry.file_type().is_dir() {
-                        if skip.contains(&name.as_ref()) {
-                            it.skip_current_dir();
-                        }
-                        continue;
+        type SnapChunks = std::sync::Mutex<Vec<Vec<(String, (u64, i128))>>>;
+        fn walk_dir_par(slot_dir: &Path, dir: &Path, depth: usize, out: &SnapChunks) {
+            const SKIP: &[&str] = &[
+                ".git",
+                ".vepo",
+                "node_modules",
+                "target",
+                ".pnpm-store",
+                "venv",
+                ".venv",
+            ];
+            const MARKERS: &[&str] = &[
+                ".vepo-skeleton-ready",
+                ".vepo-slot-dirty",
+                ".vepo-slot-applied",
+                ".vepo-slot-dep-key",
+                ".vepo-slot-cookie",
+            ];
+            let Ok(rd) = fs::read_dir(dir) else {
+                return;
+            };
+            let mut local = Vec::new();
+            let mut subdirs = Vec::new();
+            for entry in rd.flatten() {
+                let name = entry.file_name();
+                let ns = name.to_string_lossy();
+                if depth == 0 && MARKERS.contains(&ns.as_ref()) {
+                    continue;
+                }
+                let Ok(ft) = entry.file_type() else {
+                    continue;
+                };
+                if ft.is_dir() {
+                    if !SKIP.contains(&ns.as_ref()) {
+                        subdirs.push(entry.path());
                     }
-                    if entry.file_type().is_file() {
-                        if let (Ok(rel), Ok(meta)) = (p.strip_prefix(slot_dir), entry.metadata()) {
-                            let mtime = meta
-                                .modified()
-                                .ok()
-                                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                                .map(|d| d.as_nanos() as i128)
-                                .unwrap_or(0);
-                            #[cfg(unix)]
-                            let exec_bit: i128 = {
-                                use std::os::unix::fs::PermissionsExt;
-                                if meta.permissions().mode() & 0o111 != 0 {
-                                    1
-                                } else {
-                                    0
-                                }
-                            };
-                            #[cfg(not(unix))]
-                            let exec_bit: i128 = 0;
-                            local.push((
-                                rel.to_string_lossy().replace('\\', "/"),
-                                (meta.len(), (mtime << 2) | (exec_bit << 1)),
-                            ));
-                        }
-                    } else if entry.file_type().is_symlink() {
-                        if let (Ok(rel), Ok(target)) = (p.strip_prefix(slot_dir), fs::read_link(p))
-                        {
-                            let h = blake3::hash(target.to_string_lossy().as_bytes());
-                            let b = h.as_bytes();
-                            let sig = i128::from_le_bytes([
-                                b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10],
-                                b[11], b[12], b[13], b[14], 0,
-                            ]);
-                            local.push((
-                                rel.to_string_lossy().replace('\\', "/"),
-                                (u64::MAX, (sig << 2) | 1),
-                            ));
-                        }
+                    continue;
+                }
+                let p = entry.path();
+                if ft.is_file() {
+                    if let (Ok(rel), Ok(meta)) = (p.strip_prefix(slot_dir), entry.metadata()) {
+                        let mtime = meta
+                            .modified()
+                            .ok()
+                            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                            .map(|d| d.as_nanos() as i128)
+                            .unwrap_or(0);
+                        #[cfg(unix)]
+                        let exec_bit: i128 = {
+                            use std::os::unix::fs::PermissionsExt;
+                            if meta.permissions().mode() & 0o111 != 0 {
+                                1
+                            } else {
+                                0
+                            }
+                        };
+                        #[cfg(not(unix))]
+                        let exec_bit: i128 = 0;
+                        local.push((
+                            rel.to_string_lossy().replace('\\', "/"),
+                            (meta.len(), (mtime << 2) | (exec_bit << 1)),
+                        ));
+                    }
+                } else if ft.is_symlink() {
+                    if let (Ok(rel), Ok(target)) = (p.strip_prefix(slot_dir), fs::read_link(&p)) {
+                        let h = blake3::hash(target.to_string_lossy().as_bytes());
+                        let b = h.as_bytes();
+                        let sig = i128::from_le_bytes([
+                            b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10],
+                            b[11], b[12], b[13], b[14], 0,
+                        ]);
+                        local.push((
+                            rel.to_string_lossy().replace('\\', "/"),
+                            (u64::MAX, (sig << 2) | 1),
+                        ));
                     }
                 }
-                local
-            })
-            .collect();
+            }
+            if !local.is_empty() {
+                if let Ok(mut g) = out.lock() {
+                    g.push(local);
+                }
+            }
+            if subdirs.len() > 1 && depth < 3 {
+                subdirs.par_iter().for_each(|sub| {
+                    walk_dir_par(slot_dir, sub, depth + 1, out);
+                });
+            } else {
+                for sub in subdirs {
+                    walk_dir_par(slot_dir, &sub, depth + 1, out);
+                }
+            }
+        }
 
+        let collected = std::sync::Mutex::new(Vec::new());
+        walk_dir_par(slot_dir, slot_dir, 0, &collected);
         let mut snap = BTreeMap::new();
-        for chunk in chunks {
-            for (k, v) in chunk {
-                snap.insert(k, v);
+        if let Ok(chunks) = collected.into_inner() {
+            for chunk in chunks {
+                for (k, v) in chunk {
+                    snap.insert(k, v);
+                }
             }
         }
         snap

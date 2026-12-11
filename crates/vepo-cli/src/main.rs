@@ -2253,20 +2253,8 @@ fn main() -> Result<()> {
             manifest,
             command,
         } => {
-            // Refuse to execute a conflicted Delta (prevents running stale/base tree with exit 0).
-            if let Ok(st) = VepoStore::open(&repo_root) {
-                if let Ok(d_chk) = st.resolve(&target) {
-                    if d_chk.has_conflicts() {
-                        eprintln!(
-                            "Cannot run `{target}`: {} unresolved conflict(s) (run `vepo conflicts {target}` and `vepo resolve` first)",
-                            d_chk.conflicts.len()
-                        );
-                        std::process::exit(2);
-                    }
-                }
-            }
             // Fast-path: if an active lease exists for `target` (and no custom backend/readonly/env overrides),
-            // execute directly inside the leased slot with 0 full-tree snapshots!
+            // execute directly inside the leased slot with 0 full-tree snapshots and 0 redundant DB opens!
             if (backend == "auto" || backend == "mac-skeleton")
                 && readonly.is_empty()
                 && env_file.is_none()
@@ -2288,6 +2276,18 @@ fn main() -> Result<()> {
                         std::process::exit(exit_code);
                     }
                     return Ok(());
+                }
+            }
+            // Refuse to execute a conflicted Delta (prevents running stale/base tree with exit 0).
+            if let Ok(st) = VepoStore::open(&repo_root) {
+                if let Ok(d_chk) = st.resolve(&target) {
+                    if d_chk.has_conflicts() {
+                        eprintln!(
+                            "Cannot run `{target}`: {} unresolved conflict(s) (run `vepo conflicts {target}` and `vepo resolve` first)",
+                            d_chk.conflicts.len()
+                        );
+                        std::process::exit(2);
+                    }
                 }
             }
             let store = VepoStore::open(&repo_root)?;

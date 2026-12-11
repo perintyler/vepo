@@ -1149,10 +1149,11 @@ impl<'a> VirtualView<'a> {
             parent.conflicts.clone(),
             Provenance::new(author, message),
         );
-        store.put_delta(&delta)?;
         if let Some(r) = ref_to_update {
-            // Use compare-and-swap so concurrent writers on the same ref never silently clobber!
-            store.cas_ref(r, &parent.id, &delta.id)?;
+            // Single-transaction atomic persist + compare-and-swap!
+            store.put_delta_and_cas_ref(&delta, r, &parent.id)?;
+        } else {
+            store.put_delta(&delta)?;
         }
         Ok(delta)
     }

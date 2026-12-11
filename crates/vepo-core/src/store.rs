@@ -100,6 +100,7 @@ impl VepoStore {
             let _ = conn.pragma_update(None, "user_version", 2);
         }
         conn.pragma_update(None, "synchronous", "NORMAL")?;
+        conn.pragma_update(None, "wal_autocheckpoint", 100)?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
         Ok(Self {
             root: vepo_dir,
@@ -129,6 +130,7 @@ impl VepoStore {
             let _ = conn.pragma_update(None, "user_version", 2);
         }
         conn.pragma_update(None, "synchronous", "NORMAL")?;
+        conn.pragma_update(None, "wal_autocheckpoint", 100)?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
         Ok(Self {
             root: vepo_dir,
@@ -242,6 +244,94 @@ impl VepoStore {
             Ok(())
         })();
 
+        match res {
+            Ok(()) => {
+                self.conn.execute_batch("COMMIT")?;
+                Ok(delta.id.clone())
+            }
+            Err(e) => {
+                let _ = self.conn.execute_batch("ROLLBACK");
+                Err(e)
+            }
+        }
+    }
+
+    /// Persist a Delta and atomically compare-and-swap `ref_name` in ONE SQLite transaction.
+    pub fn put_delta_and_cas_ref(
+        &self,
+        delta: &Delta,
+        ref_name: &str,
+        expected_old: &DeltaId,
+    ) -> Result<DeltaId, StoreError> {
+        for op in &delta.ops {
+            validate_rel_path(&op.path)?;
+            if let crate::types::OpKind::RenameFile { from } = &op.op {
+                validate_rel_path(from)?;
+            }
+        }
+        let base_json = serde_json::to_string(&delta.base)?;
+        let full_ops_json = serde_json::to_string(&delta.ops)?;
+        let ops_json = self
+            .try_encode_incremental_ops(delta, &full_ops_json)
+            .unwrap_or(full_ops_json);
+        let conflicts_json = serde_json::to_string(&delta.conflicts)?;
+        let prov_json = serde_json::to_string(&delta.provenance)?;
+        let created_at = delta.provenance.created_at.to_rfc3339();
+        let now = chrono::Utc::now().to_rfc3339();
+
+        self.conn.execute_batch("BEGIN IMMEDIATE")?;
+        let res: Result<(), StoreError> = (|| {
+            self.conn.execute(
+                "INSERT OR IGNORE INTO deltas (id, base_json, ops_json, conflicts_json, prov_json, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    delta.id.as_str(),
+                    base_json,
+                    ops_json,
+                    conflicts_json,
+                    prov_json,
+                    created_at
+                ],
+            )?;
+            for (ord, parent) in delta.parents.iter().enumerate() {
+                self.conn.execute(
+                    "INSERT OR IGNORE INTO delta_parents (delta_id, parent_id, ord) VALUES (?1, ?2, ?3)",
+                    params![delta.id.as_str(), parent.as_str(), ord as i64],
+                )?;
+            }
+            let updated = self.conn.execute(
+                "UPDATE refs SET delta_id = ?1, updated_at = ?2 WHERE name = ?3 AND delta_id = ?4",
+                params![delta.id.as_str(), now, ref_name, expected_old.as_str()],
+            )?;
+            if updated == 0 {
+                let actual = self
+                    .conn
+                    .query_row(
+                        "SELECT delta_id FROM refs WHERE name = ?1",
+                        params![ref_name],
+                        |r| r.get::<_, String>(0),
+                    )
+                    .unwrap_or_else(|_| "<missing>".into());
+                return Err(StoreError::ConcurrentUpdate {
+                    name: ref_name.to_string(),
+                    expected: expected_old.0.clone(),
+                    actual,
+                });
+            }
+            let _ = self.conn.execute(
+                "INSERT INTO op_log (op_type, ref_name, old_delta_id, new_delta_id, detail, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    "cas_ref",
+                    ref_name,
+                    Some(expected_old.as_str()),
+                    Some(delta.id.as_str()),
+                    "cas_ref",
+                    now
+                ],
+            );
+            Ok(())
+        })();
         match res {
             Ok(()) => {
                 self.conn.execute_batch("COMMIT")?;
