@@ -181,6 +181,9 @@ enum Cmd {
         paths: Vec<String>,
         #[arg(short, long, default_value_t = 100)]
         max: usize,
+        /// Show line numbers (always enabled; accepted for POSIX grep/rg compatibility)
+        #[arg(short = 'n', long = "line-number")]
+        _line_number: bool,
     },
     /// Zero-checkout Tree-sitter symbol outline of a file in Base ⊕ Delta
     Symbols { target: String, path: String },
@@ -1233,6 +1236,7 @@ fn main() -> Result<()> {
             pattern,
             paths,
             max,
+            ..
         } => {
             let (_store, cas, d) = resolve_read_target(&repo_root, &target)?;
             let view = VirtualView::for_delta(&repo_root, &d, &cas);

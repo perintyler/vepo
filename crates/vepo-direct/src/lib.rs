@@ -71,10 +71,31 @@ fn read_file_from_gix_repo(
     }
 }
 
+fn path_matches_filters(path: &str, filters: &[String]) -> bool {
+    if filters.is_empty() {
+        return true;
+    }
+    filters.iter().any(|f| {
+        path == f || (path.starts_with(f.as_str()) && path.as_bytes().get(f.len()) == Some(&b'/'))
+    })
+}
+
+fn dir_may_match_filters(dir: &str, filters: &[String]) -> bool {
+    if filters.is_empty() {
+        return true;
+    }
+    filters.iter().any(|f| {
+        f == dir
+            || (f.starts_with(dir) && f.as_bytes().get(dir.len()) == Some(&b'/'))
+            || (dir.starts_with(f.as_str()) && dir.as_bytes().get(f.len()) == Some(&b'/'))
+    })
+}
+
 fn collect_gix_tree_blobs(
     repo: &gix::Repository,
     tree_id: gix::ObjectId,
     prefix: &str,
+    filters: &[String],
     out: &mut BTreeMap<String, Option<gix::ObjectId>>,
 ) -> Option<()> {
     let tree = repo.find_object(tree_id).ok()?.try_into_tree().ok()?;
@@ -88,12 +109,212 @@ fn collect_gix_tree_blobs(
         };
         let mode = entry.mode();
         if mode.is_tree() {
-            collect_gix_tree_blobs(repo, entry.oid().to_owned(), &path, out)?;
-        } else if mode.is_blob() {
+            if dir_may_match_filters(&path, filters) {
+                collect_gix_tree_blobs(repo, entry.oid().to_owned(), &path, filters, out)?;
+            }
+        } else if mode.is_blob() && path_matches_filters(&path, filters) {
             out.insert(path, Some(entry.oid().to_owned()));
         }
     }
     Some(())
+}
+
+// Extract literal 3-byte ASCII trigrams from a regex pattern for candidate-file pre-filtering.
+fn extract_query_trigrams(pattern: &str) -> Vec<[u8; 3]> {
+    let mut trigrams = Vec::new();
+    let mut run = Vec::new();
+    let bytes = pattern.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        let is_meta = matches!(
+            b,
+            b'.' | b'*'
+                | b'+'
+                | b'?'
+                | b'('
+                | b')'
+                | b'['
+                | b']'
+                | b'{'
+                | b'}'
+                | b'|'
+                | b'^'
+                | b'$'
+                | b'\\'
+        );
+        if is_meta {
+            // If `|` appears at top level, alternation invalidates single-run required trigrams.
+            if b == b'|' {
+                return Vec::new();
+            }
+            if matches!(b, b'?' | b'*') && !run.is_empty() {
+                run.pop();
+            }
+            if run.len() >= 3 {
+                for w in run.windows(3) {
+                    trigrams.push([w[0], w[1], w[2]]);
+                }
+            }
+            run.clear();
+            if b == b'\\' {
+                i += 2;
+                continue;
+            }
+        } else {
+            run.push(b);
+        }
+        i += 1;
+    }
+    if run.len() >= 3 {
+        for w in run.windows(3) {
+            trigrams.push([w[0], w[1], w[2]]);
+        }
+    }
+    trigrams.sort_unstable();
+    trigrams.dedup();
+    trigrams
+}
+
+fn trigram_index_path(repo_root: &Path, base_oid: &str) -> PathBuf {
+    let canon = fs::canonicalize(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in canon.to_string_lossy().as_bytes() {
+        h ^= *b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    let repo_hash = format!("{h:016x}");
+    let base = std::env::var_os("VEPO_INDEX_DIR")
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME").map(|home| {
+                PathBuf::from(home)
+                    .join(".cache")
+                    .join("vepo")
+                    .join("indexes")
+            })
+        })
+        .unwrap_or_else(|| std::env::temp_dir().join("vepo-indexes"));
+    base.join(repo_hash)
+        .join(format!("{}.tri", &base_oid[..base_oid.len().min(16)]))
+}
+
+fn query_or_build_trigram_candidates(
+    repo_root: &Path,
+    base_oid: &str,
+    repo: &gix::Repository,
+    entries: &[(String, Option<gix::ObjectId>)],
+    query_trigrams: &[[u8; 3]],
+) -> Option<std::collections::HashSet<String>> {
+    let idx_path = trigram_index_path(repo_root, base_oid);
+    if !idx_path.is_file() {
+        // Build compact binary trigram index lazily:
+        // [magic 4B "VTR1"][n_files u32][for each file: len u16 + utf8][n_tris u32][for each tri: 3B + count u32 + file_ids u32...]
+        let ts_repo = repo.clone().into_sync();
+        let file_tris: Vec<(u32, Vec<[u8; 3]>)> = entries
+            .par_iter()
+            .enumerate()
+            .filter_map(|(idx, (_, oid_opt))| {
+                let oid = (*oid_opt)?;
+                let tl = ts_repo.to_thread_local();
+                let obj = tl.find_object(oid).ok()?;
+                let bytes = obj.data.as_slice();
+                if bytes.len() > 2 * 1024 * 1024 || bytes.contains(&0) {
+                    return None;
+                }
+                let mut tris: Vec<[u8; 3]> = bytes.windows(3).map(|w| [w[0], w[1], w[2]]).collect();
+                tris.sort_unstable();
+                tris.dedup();
+                Some((idx as u32, tris))
+            })
+            .collect();
+        let mut postings: std::collections::HashMap<[u8; 3], Vec<u32>> =
+            std::collections::HashMap::new();
+        for (fid, tris) in file_tris {
+            for t in tris {
+                postings.entry(t).or_default().push(fid);
+            }
+        }
+        let mut buf: Vec<u8> = Vec::with_capacity(64 * 1024);
+        buf.extend_from_slice(b"VTR1");
+        buf.extend_from_slice(&(entries.len() as u32).to_le_bytes());
+        for (p, _) in entries {
+            let pb = p.as_bytes();
+            buf.extend_from_slice(&(pb.len() as u16).to_le_bytes());
+            buf.extend_from_slice(pb);
+        }
+        buf.extend_from_slice(&(postings.len() as u32).to_le_bytes());
+        for (tri, mut fids) in postings {
+            fids.sort_unstable();
+            buf.extend_from_slice(&tri);
+            buf.extend_from_slice(&(fids.len() as u32).to_le_bytes());
+            for fid in fids {
+                buf.extend_from_slice(&fid.to_le_bytes());
+            }
+        }
+        if let Some(parent) = idx_path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        let tmp_p = idx_path.with_extension(format!("tri.tmp-{}", std::process::id()));
+        if fs::write(&tmp_p, &buf).is_ok() {
+            let _ = fs::rename(&tmp_p, &idx_path);
+        }
+    }
+
+    let raw = fs::read(&idx_path).ok()?;
+    if raw.len() < 8 || &raw[0..4] != b"VTR1" {
+        return None;
+    }
+    let mut pos = 4usize;
+    let n_files = u32::from_le_bytes(raw.get(pos..pos + 4)?.try_into().ok()?) as usize;
+    pos += 4;
+    let mut paths = Vec::with_capacity(n_files);
+    for _ in 0..n_files {
+        let len = u16::from_le_bytes(raw.get(pos..pos + 2)?.try_into().ok()?) as usize;
+        pos += 2;
+        let s = std::str::from_utf8(raw.get(pos..pos + len)?)
+            .ok()?
+            .to_string();
+        pos += len;
+        paths.push(s);
+    }
+    let n_tris = u32::from_le_bytes(raw.get(pos..pos + 4)?.try_into().ok()?) as usize;
+    pos += 4;
+    let needed: std::collections::HashSet<[u8; 3]> = query_trigrams.iter().copied().collect();
+    let mut found_lists: Vec<Vec<u32>> = Vec::with_capacity(needed.len());
+    for _ in 0..n_tris {
+        let tri = [*raw.get(pos)?, *raw.get(pos + 1)?, *raw.get(pos + 2)?];
+        pos += 3;
+        let cnt = u32::from_le_bytes(raw.get(pos..pos + 4)?.try_into().ok()?) as usize;
+        pos += 4;
+        let byte_len = cnt * 4;
+        if needed.contains(&tri) {
+            let mut list = Vec::with_capacity(cnt);
+            for k in 0..cnt {
+                let off = pos + k * 4;
+                list.push(u32::from_le_bytes(raw.get(off..off + 4)?.try_into().ok()?));
+            }
+            found_lists.push(list);
+        }
+        pos += byte_len;
+    }
+    if found_lists.len() < needed.len() {
+        return Some(std::collections::HashSet::new());
+    }
+    found_lists.sort_by_key(|v| v.len());
+    let mut acc: std::collections::HashSet<u32> = found_lists[0].iter().copied().collect();
+    for list in &found_lists[1..] {
+        let set: std::collections::HashSet<u32> = list.iter().copied().collect();
+        acc.retain(|id| set.contains(id));
+        if acc.is_empty() {
+            break;
+        }
+    }
+    Some(
+        acc.into_iter()
+            .filter_map(|id| paths.get(id as usize).cloned())
+            .collect(),
+    )
 }
 
 pub fn read_file_from_git_oid(
@@ -417,6 +638,12 @@ impl<'a> VirtualView<'a> {
             None
         };
 
+        let norm_filters: Vec<String> = path_filters
+            .iter()
+            .map(|f| f.trim_start_matches("./").trim_end_matches('/').to_string())
+            .filter(|f| !f.is_empty())
+            .collect();
+
         let mut tree_entries: BTreeMap<String, Option<gix::ObjectId>> = BTreeMap::new();
         let mut used_gix_tree = false;
         if let (Some(repo), Some(base_oid_str)) = (&main_repo, self.base_oid.as_deref()) {
@@ -424,8 +651,14 @@ impl<'a> VirtualView<'a> {
                 if let Ok(obj) = repo.find_object(oid) {
                     if let Ok(commit) = obj.try_into_commit() {
                         if let Ok(tree_id) = commit.tree_id() {
-                            if collect_gix_tree_blobs(repo, tree_id.detach(), "", &mut tree_entries)
-                                .is_some()
+                            if collect_gix_tree_blobs(
+                                repo,
+                                tree_id.detach(),
+                                "",
+                                &norm_filters,
+                                &mut tree_entries,
+                            )
+                            .is_some()
                             {
                                 used_gix_tree = true;
                             }
@@ -437,6 +670,9 @@ impl<'a> VirtualView<'a> {
 
         if used_gix_tree {
             for (path, ops) in &self.ops_by_path {
+                if !path_matches_filters(path, &norm_filters) {
+                    continue;
+                }
                 if ops.iter().any(|o| matches!(o.op, OpKind::DeleteFile)) {
                     tree_entries.remove(path);
                 } else {
@@ -445,27 +681,32 @@ impl<'a> VirtualView<'a> {
             }
         } else {
             for p in self.list_files()? {
-                tree_entries.insert(p, None);
+                if path_matches_filters(&p, &norm_filters) {
+                    tree_entries.insert(p, None);
+                }
             }
         }
 
-        let norm_filters: Vec<String> = path_filters
-            .iter()
-            .map(|f| f.trim_start_matches("./").trim_end_matches('/').to_string())
-            .filter(|f| !f.is_empty())
-            .collect();
-        let entries: Vec<(String, Option<gix::ObjectId>)> = tree_entries
-            .into_iter()
-            .filter(|(p, _)| {
-                if norm_filters.is_empty() {
-                    return true;
+        let mut entries: Vec<(String, Option<gix::ObjectId>)> = tree_entries.into_iter().collect();
+
+        // Shared per-base_oid trigram pre-filter for broad full-repo searches (>= 200 files).
+        if norm_filters.is_empty() && entries.len() >= 200 {
+            if let (Some(repo), Some(base_oid_str)) = (&main_repo, self.base_oid.as_deref()) {
+                let q_tris = extract_query_trigrams(pattern);
+                if !q_tris.is_empty() {
+                    if let Some(cands) = query_or_build_trigram_candidates(
+                        &self.repo_root,
+                        base_oid_str,
+                        repo,
+                        &entries,
+                        &q_tris,
+                    ) {
+                        entries
+                            .retain(|(p, _)| cands.contains(p) || self.ops_by_path.contains_key(p));
+                    }
                 }
-                norm_filters.iter().any(|f| {
-                    p == f
-                        || (p.starts_with(f.as_str()) && p.as_bytes().get(f.len()) == Some(&b'/'))
-                })
-            })
-            .collect();
+            }
+        }
         let mut matches: Vec<GrepMatch> = Vec::new();
         let mut offset = 0usize;
 

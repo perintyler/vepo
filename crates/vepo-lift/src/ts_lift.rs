@@ -38,6 +38,63 @@ impl LangKind {
     }
 }
 
+// Extract top-level declaration spans `(symbol_name -> Span)` using a declarative Tree-sitter
+// `.scm` query (`@decl` and `@decl.name` captures). Gated on byte-exact round-trip verification.
+pub fn extract_decls_by_query(
+    language: &tree_sitter::Language,
+    query_scm: &str,
+    src: &[u8],
+) -> Option<BTreeMap<String, Span>> {
+    let mut parser = Parser::new();
+    parser.set_language(language).ok()?;
+    let tree = parser.parse(src, None)?;
+    if tree.root_node().has_error() {
+        return None;
+    }
+    let query = tree_sitter::Query::new(language, query_scm).ok()?;
+    let decl_idx = query.capture_index_for_name("decl")?;
+    let name_idx = query.capture_index_for_name("decl.name")?;
+    let mut cursor = tree_sitter::QueryCursor::new();
+    let mut out = BTreeMap::new();
+    use tree_sitter::StreamingIterator;
+    let mut matches = cursor.matches(&query, tree.root_node(), src);
+    while let Some(m) = matches.next() {
+        let mut decl_node = None;
+        let mut name_node = None;
+        for cap in m.captures {
+            if cap.index == decl_idx {
+                decl_node = Some(cap.node);
+            } else if cap.index == name_idx {
+                name_node = Some(cap.node);
+            }
+        }
+        if let (Some(dn), Some(nn)) = (decl_node, name_node) {
+            if let (Ok(sym), Ok(txt)) = (
+                std::str::from_utf8(&src[nn.start_byte()..nn.end_byte()]),
+                std::str::from_utf8(&src[dn.start_byte()..dn.end_byte()]),
+            ) {
+                out.insert(
+                    sym.to_string(),
+                    Span {
+                        start: dn.start_byte(),
+                        end: dn.end_byte(),
+                        text: txt.to_string(),
+                    },
+                );
+            }
+        }
+    }
+    Some(out)
+}
+
+/// Declarative Tree-sitter `.scm` query specification for adding new Tier-1 languages
+/// without writing custom AST walkers. Captures `@decl` + `@decl.name`.
+#[derive(Debug, Clone, Copy)]
+pub struct QueryLangSpec {
+    pub name: &'static str,
+    pub query_scm: &'static str,
+}
+
 #[derive(Debug, Clone)]
 pub struct Span {
     pub start: usize,

@@ -35,6 +35,16 @@ pub enum StoreError {
     BaseMismatch { left: String, right: String },
 }
 
+const OPS_CHECKPOINT_INTERVAL: u8 = 32;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct IncrementalOpsPatch {
+    base: String,
+    depth: u8,
+    set: std::collections::BTreeMap<String, Vec<DeltaOp>>,
+    del: Vec<String>,
+}
+
 /// A recorded ref transition in the append-only SQLite operation log (`vepo op log` / `vepo undo`).
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -188,7 +198,10 @@ impl VepoStore {
             }
         }
         let base_json = serde_json::to_string(&delta.base)?;
-        let ops_json = serde_json::to_string(&delta.ops)?;
+        let full_ops_json = serde_json::to_string(&delta.ops)?;
+        let ops_json = self
+            .try_encode_incremental_ops(delta, &full_ops_json)
+            .unwrap_or(full_ops_json);
         let conflicts_json = serde_json::to_string(&delta.conflicts)?;
         let prov_json = serde_json::to_string(&delta.provenance)?;
         let created_at = delta.provenance.created_at.to_rfc3339();
@@ -587,7 +600,7 @@ impl VepoStore {
             .query_map(params![id.as_str()], |r| Ok(HashId(r.get(0)?)))?
             .collect::<Result<Vec<_>, _>>()?;
 
-        let ops: Vec<DeltaOp> = serde_json::from_str(&ops_json)?;
+        let ops: Vec<DeltaOp> = self.decode_ops_json(&ops_json)?;
         for op in &ops {
             validate_rel_path(&op.path)?;
         }
@@ -600,6 +613,105 @@ impl VepoStore {
             conflicts: serde_json::from_str(&conflicts_json)?,
             provenance: serde_json::from_str(&prov_json)?,
         })
+    }
+
+    fn group_ops_by_path(ops: &[DeltaOp]) -> std::collections::BTreeMap<String, Vec<DeltaOp>> {
+        let mut m: std::collections::BTreeMap<String, Vec<DeltaOp>> =
+            std::collections::BTreeMap::new();
+        for op in ops {
+            m.entry(op.path.clone()).or_default().push(op.clone());
+        }
+        m
+    }
+
+    fn try_encode_incremental_ops(&self, delta: &Delta, full_json: &str) -> Option<String> {
+        if delta.parents.len() != 1 || delta.ops.len() < 4 {
+            return None;
+        }
+        let parent_id = &delta.parents[0];
+        let parent_raw: String = self
+            .conn
+            .query_row(
+                "SELECT ops_json FROM deltas WHERE id = ?1",
+                params![parent_id.as_str()],
+                |r| r.get(0),
+            )
+            .optional()
+            .ok()??;
+        let parent_depth: u8 = if parent_raw.starts_with('{') {
+            serde_json::from_str::<IncrementalOpsPatch>(&parent_raw)
+                .ok()
+                .map(|p| p.depth)
+                .unwrap_or(OPS_CHECKPOINT_INTERVAL)
+        } else {
+            0
+        };
+        if parent_depth + 1 >= OPS_CHECKPOINT_INTERVAL {
+            return None;
+        }
+        let parent_ops = self.decode_ops_json(&parent_raw).ok()?;
+        let parent_by_path = Self::group_ops_by_path(&parent_ops);
+        let child_by_path = Self::group_ops_by_path(&delta.ops);
+
+        let mut set = std::collections::BTreeMap::new();
+        let mut del = Vec::new();
+        for (p, cops) in &child_by_path {
+            if parent_by_path.get(p) != Some(cops) {
+                set.insert(p.clone(), cops.clone());
+            }
+        }
+        for p in parent_by_path.keys() {
+            if !child_by_path.contains_key(p) {
+                del.push(p.clone());
+            }
+        }
+        let patch = IncrementalOpsPatch {
+            base: parent_id.0.clone(),
+            depth: parent_depth + 1,
+            set,
+            del,
+        };
+        let encoded = serde_json::to_string(&patch).ok()?;
+        if encoded.len() < full_json.len() {
+            Some(encoded)
+        } else {
+            None
+        }
+    }
+
+    fn decode_ops_json(&self, ops_json: &str) -> Result<Vec<DeltaOp>, StoreError> {
+        if !ops_json.starts_with('{') {
+            return Ok(serde_json::from_str(ops_json)?);
+        }
+        let mut patches: Vec<IncrementalOpsPatch> = Vec::new();
+        let mut cur_json = ops_json.to_string();
+        let base_ops: Vec<DeltaOp> = loop {
+            if !cur_json.starts_with('{') {
+                break serde_json::from_str(&cur_json)?;
+            }
+            let patch: IncrementalOpsPatch = serde_json::from_str(&cur_json)?;
+            let next_base = patch.base.clone();
+            patches.push(patch);
+            cur_json = self
+                .conn
+                .query_row(
+                    "SELECT ops_json FROM deltas WHERE id = ?1",
+                    params![next_base],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .ok_or_else(|| StoreError::NotFound(next_base))?;
+        };
+        let mut by_path = Self::group_ops_by_path(&base_ops);
+        for patch in patches.into_iter().rev() {
+            for p in patch.del {
+                by_path.remove(&p);
+            }
+            for (p, ops) in patch.set {
+                by_path.insert(p, ops);
+            }
+        }
+        Ok(by_path.into_values().flatten().collect())
     }
 
     /// Walk linear/first-parent ancestry of a Delta (most recent first).

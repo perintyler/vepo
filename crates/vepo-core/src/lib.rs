@@ -303,4 +303,64 @@ mod tests {
             lca_us, cmp_ms, per_ref_us
         );
     }
+
+    #[test]
+    fn phase5_256_edit_incremental_checkpoint_storage_and_rewind_gate() {
+        let dir = TempDir::new().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+        let mut cur = store
+            .create_delta(
+                Some("deep"),
+                vec![],
+                sample_base(),
+                vec![],
+                Provenance::new("bench", "root"),
+            )
+            .unwrap();
+        let root_id = cur.id.clone();
+        let mut ops = Vec::new();
+        for i in 0..256 {
+            ops.push(DeltaOp {
+                path: format!("src/mod_{i:03}.ts"),
+                tier: OpTier::Structural,
+                key: format!("decl:fn_{i}#body"),
+                op: OpKind::AddDecl {
+                    symbol: format!("fn_{i}"),
+                    text: format!(
+                        "export function fn_{i}(x: number): number {{ return x + {i}; }}"
+                    ),
+                    after_symbol: None,
+                },
+            });
+            cur = store
+                .create_delta(
+                    Some("deep"),
+                    vec![cur.id.clone()],
+                    sample_base(),
+                    ops.clone(),
+                    Provenance::new("bench", format!("edit {i}")),
+                )
+                .unwrap();
+        }
+        let loaded_tip = store.resolve("deep").unwrap();
+        assert_eq!(loaded_tip.ops.len(), 256);
+
+        let db_bytes = std::fs::metadata(dir.path().join(".vepo/vepo.db"))
+            .unwrap()
+            .len();
+        assert!(
+            db_bytes < 1024 * 1024,
+            "256-edit SQLite DB exceeded 1 MiB O(N) gate: {db_bytes} bytes"
+        );
+
+        let t_rew = std::time::Instant::now();
+        let rewound = store.rewind("deep", 256).unwrap();
+        let rew_ms = t_rew.elapsed().as_millis();
+        assert_eq!(rewound.id, root_id);
+        eprintln!(
+            "[phase5 perf] 256-edit DB={} KiB (<1024 KiB gate), rewind 256={}ms",
+            db_bytes / 1024,
+            rew_ms
+        );
+    }
 }
