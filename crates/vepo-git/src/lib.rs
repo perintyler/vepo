@@ -89,6 +89,31 @@ pub fn export_to_branch_opts(
     force: bool,
     append: bool,
 ) -> Result<String, GitError> {
+    export_to_branch_with_lineage(
+        repo_root,
+        view,
+        base_oid,
+        branch_name,
+        commit_message,
+        force,
+        append,
+        None,
+        false,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn export_to_branch_with_lineage(
+    repo_root: &Path,
+    view: &VirtualView<'_>,
+    base_oid: &str,
+    branch_name: &str,
+    commit_message: &str,
+    force: bool,
+    append: bool,
+    delta_id: Option<&str>,
+    is_descendant_of_prev: bool,
+) -> Result<String, GitError> {
     let ref_name = format!("refs/heads/{branch_name}");
     // Check if branch already exists and moved past base_oid
     let existing_ref = run_git(repo_root, &["rev-parse", "--verify", &ref_name], &[]).ok();
@@ -106,7 +131,16 @@ pub fn export_to_branch_opts(
     std::fs::remove_file(tmp_index.path())?;
     let env = [("GIT_INDEX_FILE", idx_path.as_str())];
 
-    let seed_tree = if append {
+    let prev_export = read_export_marker(repo_root, branch_name);
+    let self_supersede = append
+        && is_descendant_of_prev
+        && existing_ref.as_deref().is_some_and(|tip| {
+            prev_export
+                .as_ref()
+                .is_some_and(|(prev_c, prev_b, _)| prev_c == tip && prev_b == base_oid)
+        });
+
+    let seed_tree = if append && !self_supersede {
         existing_ref.as_deref().unwrap_or(base_oid)
     } else {
         base_oid
@@ -117,10 +151,31 @@ pub fn export_to_branch_opts(
     let mut index_info_payload: Vec<u8> = Vec::new();
     let mut has_updates = false;
 
-    let diverged_tip = if append {
+    let diverged_tip = if append && !self_supersede {
         existing_ref.as_deref().filter(|tip| *tip != base_oid)
     } else {
         None
+    };
+    // If external commits were pushed AFTER our own previous export on this branch,
+    // use that previous export commit as the 3-way merge base instead of the older `base_oid`.
+    let merge_base_oid: &str = if let (Some(tip), Some((prev_c, prev_b, _))) =
+        (diverged_tip, prev_export.as_ref())
+    {
+        if is_descendant_of_prev && prev_b == base_oid
+            && Command::new("git")
+                .arg("-C")
+                .arg(repo_root)
+                .args(["merge-base", "--is-ancestor", prev_c, tip])
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false)
+        {
+            prev_c.as_str()
+        } else {
+            base_oid
+        }
+    } else {
+        base_oid
     };
 
     for rel_path in view.touched_paths() {
@@ -146,7 +201,7 @@ pub fn export_to_branch_opts(
             None => {
                 if let Some(tip_oid) = diverged_tip {
                     let base_entry =
-                        vepo_direct::read_file_from_git_oid(repo_root, base_oid, &rel_path)?;
+                        vepo_direct::read_file_from_git_oid(repo_root, merge_base_oid, &rel_path)?;
                     let tip_entry =
                         vepo_direct::read_file_from_git_oid(repo_root, tip_oid, &rel_path)?;
                     if tip_entry.is_some() && tip_entry != base_entry {
@@ -163,7 +218,7 @@ pub fn export_to_branch_opts(
             Some((mut bytes, mut executable)) => {
                 if let Some(tip_oid) = diverged_tip {
                     let base_entry =
-                        vepo_direct::read_file_from_git_oid(repo_root, base_oid, &rel_path)?;
+                        vepo_direct::read_file_from_git_oid(repo_root, merge_base_oid, &rel_path)?;
                     let tip_entry =
                         vepo_direct::read_file_from_git_oid(repo_root, tip_oid, &rel_path)?;
                     if tip_entry != base_entry {
@@ -278,8 +333,66 @@ pub fn export_to_branch_opts(
         run_git(repo_root, &["update-ref", &ref_name, &commit_oid], &[])?;
     }
 
+    write_export_marker(repo_root, branch_name, &commit_oid, base_oid, delta_id);
     let _ = std::fs::remove_file(&idx_path);
     Ok(commit_oid)
+}
+
+fn export_marker_path(repo_root: &Path, branch_name: &str) -> std::path::PathBuf {
+    let safe: String = branch_name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    repo_root
+        .join(".vepo")
+        .join("exports")
+        .join(format!("{safe}.state"))
+}
+
+pub fn read_export_marker(
+    repo_root: &Path,
+    branch_name: &str,
+) -> Option<(String, String, Option<String>)> {
+    let raw = std::fs::read_to_string(export_marker_path(repo_root, branch_name)).ok()?;
+    let mut lines = raw.lines();
+    let commit = lines.next()?.trim().to_string();
+    let base = lines.next()?.trim().to_string();
+    let delta_id = lines
+        .next()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    if commit.is_empty() || base.is_empty() {
+        return None;
+    }
+    Some((commit, base, delta_id))
+}
+
+fn write_export_marker(
+    repo_root: &Path,
+    branch_name: &str,
+    commit_oid: &str,
+    base_oid: &str,
+    delta_id: Option<&str>,
+) {
+    let vepo_dir = repo_root.join(".vepo");
+    if !vepo_dir.is_dir() {
+        return;
+    }
+    let p = export_marker_path(repo_root, branch_name);
+    if let Some(parent) = p.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let did = delta_id.unwrap_or("");
+    let _ = std::fs::write(&p, format!("{commit_oid}
+{base_oid}
+{did}
+"));
 }
 
 // Resolve any Git revision (branch, remote ref like `origin/master`, tag, or SHA) to its 40-char commit OID.

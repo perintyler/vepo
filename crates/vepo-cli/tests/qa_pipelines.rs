@@ -1124,3 +1124,88 @@ fn wave4_status_recognizes_already_landed_delta() {
     assert_eq!(j["deltas"][0]["landed"], true);
     assert_eq!(j["deltas"][0]["behind_head"], false);
 }
+
+#[test]
+fn export_append_iterative_same_delta_edits_same_function_without_false_conflict() {
+    let dir = TempDir::new().unwrap();
+    let p = dir.path();
+
+    assert_eq!(run_cmd(p, "git", &["init", "-q"], None).0, 0);
+    run_cmd(p, "git", &["config", "user.email", "t@t.dev"], None);
+    run_cmd(p, "git", &["config", "user.name", "Test"], None);
+    fs::write(p.join("fn.ts"), "export function calc() {
+  return 1;
+}
+").unwrap();
+    run_cmd(p, "git", &["add", "."], None);
+    run_cmd(p, "git", &["commit", "-q", "-m", "init"], None);
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+
+    // Round 1: export Delta `feat` to `pr-self`
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "feat"], None).0, 0);
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "feat", "fn.ts", "--replace", "return 1;", "--with", "return 2;"],
+            None,
+        )
+        .0,
+        0
+    );
+    let (rc1, _, err1) = run_cmd(
+        p,
+        vepo_bin(),
+        &["export", "feat", "--branch", "pr-self", "-m", "round 1"],
+        None,
+    );
+    assert_eq!(rc1, 0, "round 1 export failed: {err1}");
+    let (_, c1, _) = run_cmd(p, "git", &["rev-parse", "pr-self"], None);
+
+    // Round 2: edit the EXACT SAME LINE of the same function in `feat` and `export --append`
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "feat", "fn.ts", "--replace", "return 2;", "--with", "return 3;"],
+            None,
+        )
+        .0,
+        0
+    );
+    let (rc2, _, err2) = run_cmd(
+        p,
+        vepo_bin(),
+        &["export", "feat", "--branch", "pr-self", "--append", "-m", "round 2 review fix"],
+        None,
+    );
+    assert_eq!(
+        rc2, 0,
+        "iterative same-delta --append on same function must NOT falsely conflict: {err2}"
+    );
+    let (_, c2_parent, _) = run_cmd(p, "git", &["rev-parse", "pr-self^"], None);
+    assert_eq!(
+        c2_parent.trim(),
+        c1.trim(),
+        "round 2 commit must be a fast-forward child of round 1"
+    );
+    let (_, content_r2, _) = run_cmd(p, "git", &["show", "pr-self:fn.ts"], None);
+    assert!(content_r2.contains("return 3;"), "expected return 3: {content_r2}");
+
+    // Also verify `--replace` / `--with` accept values starting with `- ` (e.g. markdown bullets)
+    assert_eq!(
+        run_cmd(p, vepo_bin(), &["edit", "feat", "README.md", "--stdin"], Some("- old bullet
+")).0,
+        0
+    );
+    let (rc_md, _, err_md) = run_cmd(
+        p,
+        vepo_bin(),
+        &["edit", "feat", "README.md", "--replace", "- old bullet", "--with", "- new bullet"],
+        None,
+    );
+    assert_eq!(rc_md, 0, "--replace starting with `- ` must parse cleanly: {err_md}");
+    let (_, md_out, _) = run_cmd(p, vepo_bin(), &["read", "feat", "README.md"], None);
+    assert_eq!(md_out, "- new bullet
+");
+}

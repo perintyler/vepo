@@ -6,7 +6,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use vepo_core::{BaseRef, Provenance, VepoConfig, VepoStore};
 use vepo_direct::VirtualView;
-use vepo_git::{current_head, export_to_branch, export_to_branch_opts, resolve_commit};
+use vepo_git::{current_head, export_to_branch, resolve_commit};
 use vepo_project::{
     run_in_virtual_checkout, LinuxOverlayProjector, MacMicroVMProjector, MacWarmSkeletonProjector,
     MountOpts, PluginProjector, Projector, RemoteOverlayProjector, ServiceLease,
@@ -280,16 +280,16 @@ enum Cmd {
         #[arg(long)]
         stdin: bool,
         /// Targeted find-and-replace: exact text to replace in the current virtual file
-        #[arg(long)]
+        #[arg(long, allow_hyphen_values = true)]
         replace: Option<String>,
         /// Replacement text (used with --replace)
-        #[arg(long = "with")]
+        #[arg(long = "with", allow_hyphen_values = true)]
         with_text: Option<String>,
         /// Replace all occurrences (default: require unique match)
         #[arg(long)]
         all: bool,
         /// Apply a JSON array of edits (`-` for stdin or path to JSON file) as one atomic Delta revision
-        #[arg(long)]
+        #[arg(long, allow_hyphen_values = true)]
         batch: Option<String>,
         #[arg(short, long, default_value = "direct edit")]
         message: String,
@@ -2936,7 +2936,20 @@ fn main() -> Result<()> {
                 );
             }
             let view = VirtualView::for_delta(&repo_root, &d, store.cas());
-            let oid = export_to_branch_opts(
+            let is_descendant_of_prev = if append {
+                vepo_git::read_export_marker(&repo_root, &branch)
+                    .and_then(|(_, _, prev_did)| prev_did)
+                    .map(|prev_did| {
+                        prev_did == d.id.0
+                            || store
+                                .is_ancestor(&vepo_core::HashId(prev_did), &d.id)
+                                .unwrap_or(false)
+                    })
+                    .unwrap_or(false)
+            } else {
+                false
+            };
+            let oid = vepo_git::export_to_branch_with_lineage(
                 &repo_root,
                 &view,
                 &d.base.git_oid,
@@ -2944,6 +2957,8 @@ fn main() -> Result<()> {
                 &message,
                 force,
                 append,
+                Some(&d.id.0),
+                is_descendant_of_prev,
             )?;
             if push {
                 let mut pcmd = std::process::Command::new("git");
