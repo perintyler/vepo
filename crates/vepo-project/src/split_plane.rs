@@ -113,6 +113,21 @@ impl SplitPlaneClassifier {
                         | ".astro"
                         | ".terraform"
                         | "DerivedData"
+                        | "worktrees"
+                        | ".worktrees"
+                        | ".claude"
+                        | "tmp"
+                        | "log"
+                        | ".playwright-mcp"
+                        | ".ruby-lsp"
+                        | ".idea"
+                        | ".venv"
+                        | "venv"
+                        | ".pnpm-store"
+                        | ".next"
+                        | ".nuxt"
+                        | ".turbo"
+                        | "dist"
                 ) {
                     walk.skip_current_dir();
                 }

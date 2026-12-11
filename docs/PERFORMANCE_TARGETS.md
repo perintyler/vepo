@@ -32,6 +32,8 @@ Every target is verified automatically by [`scripts/perf_gate.py`](../scripts/pe
 | `lease_exec_nocap_3k_ms` | Leased `vepo run --no-capture` (CLI, 3k files) | **28.6 ms** | `sandbox-exec true` floor (~15 ms) | **≤ 25 ms** | ≤ 15 ms |
 | `cli_grep_4k_cold_ms` | CLI `vepo grep` cold (4.1k files, first query + `.tri` build) | ~306 ms | M4 `git grep` cold: **57.6 ms**; `rg` cold: **171–220 ms** | **≤ 150 ms** | ≤ 60 ms |
 | `cli_grep_3k_warm_ms` | CLI `vepo grep` warm miss (3k files, broad & scoped) | **9.8 / 10.2 ms** | M4 `git grep` warm: **49.5 ms**; `rg` warm: **53.6 ms**; `Zoekt`: 10–20 ms | **≤ 12 ms** | ≤ 10 ms |
+| `trigram_inc_update_5f_ms` | Merkle-incremental `VTR5` trigram update after 5-file commit (3k files) | *(measure)* | O(changed files) incremental shard patch | **≤ 15.0 ms** | ≤ 8.0 ms |
+| `cli_grep_2char_3k_ms` | CLI `vepo grep` 2-char literal `"zz"` via `VTR5` 64-bit bigram Bloom pre-filter (3k files) | *(measure)* | M4 `git grep` / `rg`: ~50 ms; `VTR5` bigram Bloom | **≤ 15.0 ms** | ≤ 10.0 ms |
 | `queue_4d_1bad_ms` | `vepo queue --land` (4 deltas, 1 bad) | 892.6 ms (3d serial) | Parallel warm slot waves + binary bisection | **≤ 350 ms** | ≤ 180 ms |
 | `merge_driver_file_ms` | Standalone `vepo merge-driver` per file | **8.4–10 ms** | M4 `git merge-file`: 7–11 ms; `Mergiraf`: 17–21 ms | **≤ 15 ms** | ≤ 10 ms |
 | `spawn_4_agents_ms` | 4 × `vepo new` | **84.3 ms** | `git worktree` ×4 (no deps): 169–749 ms | **≤ 60 ms** | ≤ 30 ms |
@@ -60,7 +62,11 @@ Every target is verified automatically by [`scripts/perf_gate.py`](../scripts/pe
 | `cli_edit_ts_ms` | CLI `vepo edit` (Tier-1 TS) | **17.5 ms** | macOS spawn floor (~7–9 ms) + Tree-sitter | **≤ 15.0 ms** | ≤ 10.0 ms |
 | `mcp_read_ms` | Persistent MCP `vepo_read` | **0.05 ms** | In-process cached view | **≤ 0.50 ms** | ≤ 0.20 ms |
 | `mcp_edit_ms` | Persistent MCP `vepo_edit` (Tier-1 TS) | **0.76 ms** | Cached Tree-sitter + 1 SQLite tx | **≤ 1.00 ms** | ≤ 0.60 ms |
-| `mcp_grep_ms` | Persistent MCP `vepo_grep` (3k warm `.tri`) | **0.50 ms** | Cached `VTR3` trigram intersection | **≤ 0.80 ms** | ≤ 0.30 ms |
+| `mcp_grep_ms` | Persistent MCP `vepo_grep` (3k warm `.tri`) | **0.50 ms** | Cached `VTR5` trigram intersection | **≤ 0.80 ms** | ≤ 0.30 ms |
+| `mcp_grep_2char_ms` | Persistent MCP `vepo_grep` 2-char literal `"zz"` (3k warm `VTR5` bigram Bloom) | *(measure)* | Cached `VTR5` 64-bit bigram Bloom pre-filter | **≤ 1.50 ms** | ≤ 0.60 ms |
+| `sym_lookup_mcp_ms` | Persistent MCP `vepo_find_symbol` (`query: "fn_0_0"`, 3k files) | *(measure)* | In-memory O(1) repo-wide symbol index | **≤ 0.20 ms** | ≤ 0.10 ms |
+| `read_symbol_mcp_ms` | Persistent MCP `vepo_read` (`symbol: "fn_0_0"`, 3k files) | *(measure)* | Direct symbol byte-range slice | **≤ 0.25 ms** | ≤ 0.12 ms |
+| `read_lines_large_mcp_ms` | Persistent MCP `vepo_read` (`start_line: 8000, end_line: 8050`, 10k-line file) | *(measure)* | O(1) line-offset index range slice | **≤ 0.20 ms** | ≤ 0.10 ms |
 | `mcp_compose_ms` | Persistent MCP `vepo_compose` | **0.14 ms** | Sub-ms algebraic compose | **≤ 0.50 ms** | ≤ 0.20 ms |
 
 ---

@@ -56,6 +56,8 @@ PRIORITY_GROUPS: list[tuple[str, str, list[tuple[str, float]]]] = [
             ("lease_exec_nocap_3k_ms", 25.0),
             ("cli_grep_3k_warm_ms", 12.0),
             ("cli_grep_3k_scoped_ms", 12.0),
+            ("trigram_inc_update_5f_ms", 15.0),
+            ("cli_grep_2char_3k_ms", 15.0),
             ("queue_bisect_3d_ms", 350.0),
             ("queue_4d_1bad_ms", 350.0),
             ("merge_driver_file_ms", 15.0),
@@ -83,6 +85,10 @@ PRIORITY_GROUPS: list[tuple[str, str, list[tuple[str, float]]]] = [
             ("mcp_read_ms", 0.50),
             ("mcp_edit_ms", 1.00),
             ("mcp_grep_ms", 0.80),
+            ("mcp_grep_2char_ms", 1.50),
+            ("sym_lookup_mcp_ms", 0.20),
+            ("read_symbol_mcp_ms", 0.25),
+            ("read_lines_large_mcp_ms", 0.20),
             ("mcp_compose_ms", 0.50),
         ],
     ),
@@ -207,7 +213,7 @@ def dir_size_mb(path: Path) -> float:
 
 def run_benchmarks(vepo: str, scale_files: int) -> dict[str, float]:
     metrics: dict[str, float] = {}
-    with tempfile.TemporaryDirectory(prefix="vepo-perf-gate-") as td:
+    with tempfile.TemporaryDirectory(prefix="vepo-perf-gate-", ignore_cleanup_errors=True) as td:
         root = Path(td)
         env = os.environ.copy()
         env["VEPO_SKELETON_DIR"] = str(root / "cache/skeletons")
@@ -283,8 +289,13 @@ def run_benchmarks(vepo: str, scale_files: int) -> dict[str, float]:
         for _ in range(5):
             _, _, _, ms = run([vepo, "grep", "a0", "NONEXISTENT_TOKEN_ABC", "packages/pkg-0"], repo, env)
             g_scoped.append(ms)
+        g_2char = []
+        for _ in range(5):
+            _, _, _, ms = run([vepo, "grep", "a0", "zz"], repo, env)
+            g_2char.append(ms)
         metrics["cli_grep_3k_warm_ms"] = statistics.median(g_warm)
         metrics["cli_grep_3k_scoped_ms"] = statistics.median(g_scoped)
+        metrics["cli_grep_2char_3k_ms"] = statistics.median(g_2char)
         metrics["rss_grep_3k_mb"] = measure_rss_mb(
             [vepo, "grep", "a0", "NONEXISTENT_TOKEN_ABC"], repo, env, allowed_rcs=(1,)
         )
@@ -299,12 +310,22 @@ def run_benchmarks(vepo: str, scale_files: int) -> dict[str, float]:
             edit_ts.append(ms)
         metrics["cli_edit_ts_ms"] = statistics.median(edit_ts)
 
-        # Persistent MCP benchmarks (read, edit, grep, compose)
+        # Persistent MCP benchmarks (read, edit, grep, 2-char grep, symbol lookup, read_symbol, read_lines_large, compose)
         run(
             [vepo, "edit", "a2", "packages/pkg-0/src/mod_0001.ts", "--stdin"],
             repo, env,
             stdin_data="export function fn_0_1(x: number): number {\n  return x + 999;\n}\n",
         )
+        large_10k = "".join(f"export const LINE_{i:05d} = {i};\n" for i in range(10000))
+        tmp_10k = root / "large_10k.ts"
+        tmp_10k.write_text(large_10k)
+        rc_10k, _, err_10k, _ = run(
+            [vepo, "edit", "a3", "packages/pkg-0/src/large_10k.ts", "--file", str(tmp_10k)],
+            repo,
+            env,
+        )
+        assert rc_10k == 0, err_10k
+        tmp_10k.unlink(missing_ok=True)
         proc = subprocess.Popen(
             [vepo, "mcp"],
             cwd=str(repo),
@@ -325,7 +346,16 @@ def run_benchmarks(vepo: str, scale_files: int) -> dict[str, float]:
             mcp_call(proc, 3, "vepo_grep", {"delta": "a1", "pattern": "NONEXISTENT_TOKEN_ABC"})
 
             req_id = 10
-            m_read, m_edit, m_grep, m_comp = [], [], [], []
+            m_read, m_edit, m_grep, m_grep_2char, m_sym_lookup, m_read_sym, m_read_lines, m_comp = (
+                [],
+                [],
+                [],
+                [],
+                [],
+                [],
+                [],
+                [],
+            )
             for _ in range(15):
                 _, ms = mcp_call(proc, req_id, "vepo_read", {"delta": "a1", "path": "packages/pkg-0/src/mod_0000.ts"})
                 req_id += 1
@@ -342,6 +372,34 @@ def run_benchmarks(vepo: str, scale_files: int) -> dict[str, float]:
                 _, ms = mcp_call(proc, req_id, "vepo_grep", {"delta": "a1", "pattern": "NONEXISTENT_TOKEN_ABC"})
                 req_id += 1
                 m_grep.append(ms)
+            # 2-char literal grep (1 warmup + median of 10)
+            mcp_call(proc, req_id, "vepo_grep", {"delta": "a1", "pattern": "zz"})
+            req_id += 1
+            for _ in range(10):
+                _, ms = mcp_call(proc, req_id, "vepo_grep", {"delta": "a1", "pattern": "zz"})
+                req_id += 1
+                m_grep_2char.append(ms)
+            # O(1) repo-wide symbol lookup (1 warmup + median of 15)
+            mcp_call(proc, req_id, "vepo_find_symbol", {"delta": "a1", "query": "fn_0_0"})
+            req_id += 1
+            for _ in range(15):
+                _, ms = mcp_call(proc, req_id, "vepo_find_symbol", {"delta": "a1", "query": "fn_0_0"})
+                req_id += 1
+                m_sym_lookup.append(ms)
+            # Single-symbol read (1 warmup + median of 15)
+            mcp_call(proc, req_id, "vepo_read", {"delta": "a1", "path": "packages/pkg-0/src/mod_0000.ts", "symbol": "fn_0_0"})
+            req_id += 1
+            for _ in range(15):
+                _, ms = mcp_call(proc, req_id, "vepo_read", {"delta": "a1", "path": "packages/pkg-0/src/mod_0000.ts", "symbol": "fn_0_0"})
+                req_id += 1
+                m_read_sym.append(ms)
+            # Large-file O(1) line-range read on 10,000-line file (1 warmup + median of 15)
+            mcp_call(proc, req_id, "vepo_read", {"delta": "a3", "path": "packages/pkg-0/src/large_10k.ts", "start_line": 8000, "end_line": 8050})
+            req_id += 1
+            for _ in range(15):
+                _, ms = mcp_call(proc, req_id, "vepo_read", {"delta": "a3", "path": "packages/pkg-0/src/large_10k.ts", "start_line": 8000, "end_line": 8050})
+                req_id += 1
+                m_read_lines.append(ms)
             for _ in range(10):
                 _, ms = mcp_call(proc, req_id, "vepo_compose", {"deltas": ["a1", "a2"], "as": "mc"})
                 req_id += 1
@@ -349,6 +407,10 @@ def run_benchmarks(vepo: str, scale_files: int) -> dict[str, float]:
             metrics["mcp_read_ms"] = statistics.median(m_read)
             metrics["mcp_edit_ms"] = statistics.median(m_edit)
             metrics["mcp_grep_ms"] = statistics.median(m_grep)
+            metrics["mcp_grep_2char_ms"] = statistics.median(m_grep_2char)
+            metrics["sym_lookup_mcp_ms"] = statistics.median(m_sym_lookup)
+            metrics["read_symbol_mcp_ms"] = statistics.median(m_read_sym)
+            metrics["read_lines_large_mcp_ms"] = statistics.median(m_read_lines)
             metrics["mcp_compose_ms"] = statistics.median(m_comp)
         finally:
             proc.terminate()
@@ -364,6 +426,12 @@ def run_benchmarks(vepo: str, scale_files: int) -> dict[str, float]:
         rc, _, err, rf5_ms = run([vepo, "run", "--no-capture", "rf5", "--", "/usr/bin/true"], repo, env)
         assert rc == 0, err
         metrics["rollforward_3k_5f_ms"] = rf5_ms
+        # Merkle-incremental VTR5 trigram update after 5-file commit
+        rc_tri, _, err_tri, tri_inc_ms = run(
+            [vepo, "grep", "rf5", "NONEXISTENT_TOKEN_ABC"], repo, env
+        )
+        assert rc_tri in (0, 1), f"incremental trigram grep failed: {err_tri}"
+        metrics["trigram_inc_update_5f_ms"] = tri_inc_ms
 
         # Incremental roll-forward: all 3,000 files changed
         for p_idx in range(pkgs):

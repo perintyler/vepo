@@ -262,19 +262,25 @@ enum Cmd {
         path: String,
         key: String,
     },
-    /// Zero-checkout read of a file in Base ⊕ Delta (supports --lines <start>:<end> and --line-numbers / -N)
+    /// Zero-checkout read of a file in Base ⊕ Delta (supports --lines, --symbol, --outline, and --line-numbers / -N)
     #[command(hide = true)]
     Read {
         target: String,
         path: String,
-        /// Optional 1-indexed inclusive line range (e.g. `-n 10:50` or `--lines 10:50`)
+        /// Optional 1-indexed inclusive line range (e.g. `-n 10:50` or `--lines 10-50`)
         #[arg(short = 'n', long)]
         lines: Option<String>,
+        /// Read only a single symbol's source lines with line numbers
+        #[arg(long)]
+        symbol: Option<String>,
+        /// Print a compact symbol outline (`L<start>-L<end>  <kind>  <signature>`)
+        #[arg(long)]
+        outline: bool,
         /// Prefix each output line with its 1-indexed line number (`<line>: <content>`)
         #[arg(short = 'N', long, alias = "number")]
         line_numbers: bool,
     },
-    /// Zero-checkout parallel regex grep across Base ⊕ Delta (optionally scoped to paths)
+    /// Zero-checkout parallel regex grep across Base ⊕ Delta (optionally scoped to paths or --def for symbol definitions)
     #[command(hide = true)]
     Grep {
         target: String,
@@ -283,6 +289,9 @@ enum Cmd {
         paths: Vec<String>,
         #[arg(short, long, default_value_t = 100)]
         max: usize,
+        /// Search symbol definitions repo-wide via O(1) symbol index
+        #[arg(long)]
+        def: bool,
         /// Show line numbers (always enabled; accepted for POSIX grep/rg compatibility)
         #[arg(short = 'n', long = "line-number")]
         _line_number: bool,
@@ -2019,49 +2028,75 @@ fn main() -> Result<()> {
             target,
             path,
             lines,
+            symbol,
+            outline,
             line_numbers,
         } => {
             let (read_cas, d) = resolve_read_target(&repo_root, &target)?;
             let view = VirtualView::for_delta(&repo_root, &d, read_cas.cas());
-            match view.read_file(&path)? {
-                Some((bytes, _)) => {
-                    let text = String::from_utf8_lossy(&bytes);
-                    if let Some(spec) = lines {
-                        let (s_str, e_str) = spec
-                            .split_once(':')
-                            .or_else(|| spec.split_once('-'))
-                            .with_context(|| {
-                                format!(
-                                    "invalid --lines range `{spec}` (expected start:end, e.g. 10:50)"
-                                )
-                            })?;
-                        let start: usize = s_str.parse().context("invalid start line")?;
-                        let end: usize = e_str.parse().context("invalid end line")?;
-                        if start == 0 || end < start {
-                            bail!("invalid --lines range `{spec}` (1-indexed, end >= start)");
+            if outline {
+                let syms = view.read_outline(&path)?;
+                for s in syms {
+                    println!(
+                        "L{}-L{}  {}  {}",
+                        s.start_line, s.end_line, s.kind, s.signature
+                    );
+                }
+            } else if let Some(sym) = symbol {
+                match view.read_symbol(&path, &sym)? {
+                    Some((content, start_line, _end_line)) => {
+                        for (idx, line) in content.lines().enumerate() {
+                            println!("{}: {line}", start_line + idx);
                         }
-                        for (idx, line) in text.lines().enumerate() {
-                            let ln = idx + 1;
-                            if ln >= start && ln <= end {
-                                if line_numbers {
-                                    println!("{ln}: {line}");
-                                } else {
-                                    println!("{line}");
-                                }
-                            } else if ln > end {
-                                break;
+                    }
+                    None => bail!("symbol `{sym}` not found in `{path}` on `{target}`"),
+                }
+            } else if let Some(spec) = lines {
+                let (s_str, e_str) = spec
+                    .split_once(':')
+                    .or_else(|| spec.split_once('-'))
+                    .with_context(|| {
+                        format!(
+                            "invalid --lines range `{spec}` (expected start:end or start-end, e.g. 10:50)"
+                        )
+                    })?;
+                let start: usize = s_str.parse().context("invalid start line")?;
+                let end: usize = e_str.parse().context("invalid end line")?;
+                if start == 0 || end < start {
+                    bail!("invalid --lines range `{spec}` (1-indexed, end >= start)");
+                }
+                match view.read_lines_range(&path, start, end)? {
+                    Some((slice, _total_lines)) => {
+                        if line_numbers {
+                            for (idx, line) in slice.lines().enumerate() {
+                                println!("{}: {line}", start + idx);
+                            }
+                        } else {
+                            use std::io::Write;
+                            let mut out = std::io::stdout();
+                            out.write_all(slice.as_bytes())?;
+                            if !slice.is_empty() && !slice.ends_with('\n') {
+                                out.write_all(b"\n")?;
                             }
                         }
-                    } else if line_numbers {
-                        for (idx, line) in text.lines().enumerate() {
-                            println!("{}: {line}", idx + 1);
-                        }
-                    } else {
-                        use std::io::Write;
-                        std::io::stdout().write_all(&bytes)?;
                     }
+                    None => bail!("file not found in `{target}`: {path}"),
                 }
-                None => bail!("file not found in `{target}`: {path}"),
+            } else {
+                match view.read_file(&path)? {
+                    Some((bytes, _)) => {
+                        if line_numbers {
+                            let text = String::from_utf8_lossy(&bytes);
+                            for (idx, line) in text.lines().enumerate() {
+                                println!("{}: {line}", idx + 1);
+                            }
+                        } else {
+                            use std::io::Write;
+                            std::io::stdout().write_all(&bytes)?;
+                        }
+                    }
+                    None => bail!("file not found in `{target}`: {path}"),
+                }
             }
         }
         Cmd::Grep {
@@ -2069,23 +2104,50 @@ fn main() -> Result<()> {
             pattern,
             paths,
             max,
+            def,
             ..
         } => {
             let (read_cas, d) = resolve_read_target(&repo_root, &target)?;
             let view = VirtualView::for_delta(&repo_root, &d, read_cas.cas());
-            let matches = view.grep_in_paths(&pattern, max, &paths)?;
-            let count = matches.len();
-            for m in matches {
-                let tag = if m.from_delta { "[Δ]" } else { "   " };
-                println!("{tag} {}:{}: {}", m.path, m.line_number, m.line);
-            }
-            if count >= max && max > 0 {
-                eprintln!(
-                    "[vepo grep] truncated at {max} matches — pass a path filter or --max <N> for more"
-                );
-            }
-            if count == 0 {
-                std::process::exit(1);
+            if def {
+                let hits = view.find_symbols(&pattern, &paths)?;
+                let total = hits.len();
+                let shown: Vec<_> = if max > 0 {
+                    hits.into_iter().take(max).collect()
+                } else {
+                    hits
+                };
+                let count = shown.len();
+                for h in shown {
+                    let tag = if h.from_delta { "[Δ]" } else { "   " };
+                    println!(
+                        "{tag} {}:{}: [{}] {}",
+                        h.path, h.start_line, h.kind, h.signature
+                    );
+                }
+                if max > 0 && total > max {
+                    eprintln!(
+                        "[vepo grep --def] truncated at {max} of {total} matches — pass a path filter or --max <N> for more"
+                    );
+                }
+                if count == 0 {
+                    std::process::exit(1);
+                }
+            } else {
+                let matches = view.grep_in_paths(&pattern, max, &paths)?;
+                let count = matches.len();
+                for m in matches {
+                    let tag = if m.from_delta { "[Δ]" } else { "   " };
+                    println!("{tag} {}:{}: {}", m.path, m.line_number, m.line);
+                }
+                if count >= max && max > 0 {
+                    eprintln!(
+                        "[vepo grep] truncated at {max} matches — pass a path filter or --max <N> for more"
+                    );
+                }
+                if count == 0 {
+                    std::process::exit(1);
+                }
             }
         }
         Cmd::Symbols { target, path } => {

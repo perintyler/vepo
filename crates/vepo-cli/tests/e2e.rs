@@ -181,7 +181,7 @@ fn cli_mcp_stdio_roundtrip() {
         .map(|l| serde_json::from_str(l).unwrap())
         .collect();
     assert_eq!(lines.len(), 3);
-    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 18);
+    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 19);
     assert!(lines[2]["result"]["content"][0]["text"]
         .as_str()
         .unwrap()

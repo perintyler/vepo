@@ -162,6 +162,9 @@ fi
 
 TASK="${VEPO_TASK:-codex-$(date +%Y%m%d-%H%M%S)-$$}"
 SLOT="$("$VEPO" slot create "$TASK")"
+BASE_BRANCH="$(git -C "$REPO_ROOT" symbolic-ref --short HEAD 2>/dev/null || echo 'detached')"
+BASE_SHA="$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || echo 'unknown')"
+echo "[vepo] workspace ready: delta='$TASK' base=$BASE_BRANCH@$BASE_SHA" >&2
 
 cleanup() {
   local rc=$?

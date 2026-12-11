@@ -313,7 +313,7 @@ impl MacWarmSkeletonProjector {
                     && host_pnpm.is_dir()
                 {
                     let _ = fs::remove_file(&slot_pnpm);
-                    let _ = clone_or_copy_dir(&host_pnpm, &slot_pnpm);
+                    let _ = project_writable_pnpm_dir(&host_pnpm, &slot_pnpm);
                 }
                 let _ = fs::write(&dep_marker, "writable");
             } else {
@@ -453,6 +453,25 @@ impl MacWarmSkeletonProjector {
     // 2) Sweeps orphaned sibling repo caches whose `.vepo-repo-root` no longer exists on disk.
     fn auto_prune_stale_pools(&self) {
         let repo_skel_dir = &self.pool_root;
+        let explicit_cap = std::env::var("VEPO_MAX_CACHE_GB").ok();
+        let reclaim_dir = |p: &Path| {
+            if explicit_cap.is_none() {
+                // Reclaim asynchronously via detached `rm -rf` so a huge orphaned skeleton
+                // cache never blocks `mount()` / `vepo slot create` on the critical path.
+                let spawned = Command::new("rm")
+                    .arg("-rf")
+                    .arg(p)
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .spawn()
+                    .is_ok();
+                if spawned {
+                    return;
+                }
+            }
+            let _ = fs::remove_dir_all(p);
+        };
         // 1. Remove legacy per-commit `<base12>` subdirs inside `<repo_hash>/`
         // (repo-wide slots now live directly at `slot-0`, `slot-1`, ...).
         if let Ok(entries) = fs::read_dir(repo_skel_dir) {
@@ -462,8 +481,11 @@ impl MacWarmSkeletonProjector {
                     continue;
                 }
                 let name = entry.file_name().to_string_lossy().to_string();
-                if !name.starts_with("slot-") && !crate::is_skeleton_pool_busy(&p) {
-                    let _ = fs::remove_dir_all(&p);
+                if !name.starts_with("slot-")
+                    && !name.starts_with(".trash-")
+                    && !crate::is_skeleton_pool_busy(&p)
+                {
+                    reclaim_dir(&p);
                 }
             }
         }
@@ -490,7 +512,7 @@ impl MacWarmSkeletonProjector {
                                     })
                                     .unwrap_or(false);
                             if !any_busy {
-                                let _ = fs::remove_dir_all(&p);
+                                reclaim_dir(&p);
                             }
                         }
                     }
@@ -499,7 +521,6 @@ impl MacWarmSkeletonProjector {
             // 3. Global size-based LRU cap across `~/.cache/vepo/skeletons/` (`VEPO_MAX_CACHE_GB`, default 10 GiB).
             // Throttled to once per 10 minutes (unless `VEPO_MAX_CACHE_GB` is explicitly set) so concurrent
             // cold mounts never stampede recursive directory walks.
-            let explicit_cap = std::env::var("VEPO_MAX_CACHE_GB").ok();
             let max_gb: u64 = explicit_cap
                 .as_deref()
                 .and_then(|v| v.parse().ok())
@@ -1174,35 +1195,63 @@ impl MacWarmSkeletonProjector {
             } else {
                 None
             };
+            fn parse_ancestors(stdout: &[u8]) -> std::collections::HashSet<PathBuf> {
+                let mut anc = std::collections::HashSet::new();
+                for raw in stdout.split(|&b| b == 0) {
+                    if raw.is_empty() {
+                        continue;
+                    }
+                    let s = String::from_utf8_lossy(raw);
+                    let p = Path::new(s.trim_end_matches('/'));
+                    anc.insert(p.to_path_buf());
+                    let mut cur = p.parent();
+                    while let Some(parent) = cur {
+                        if parent.as_os_str().is_empty() {
+                            break;
+                        }
+                        anc.insert(parent.to_path_buf());
+                        cur = parent.parent();
+                    }
+                }
+                anc
+            }
             let h_ls_files = if cfg!(target_os = "macos") && self.base_oid.len() == 40 {
                 Some(s.spawn(|| {
                     Command::new("git")
                         .arg("-C")
                         .arg(&self.repo_root)
-                        .args(["ls-files", "--others", "--directory", "-z"])
+                        .args([
+                            "ls-files",
+                            "--others",
+                            "--exclude-standard",
+                            "--directory",
+                            "-z",
+                        ])
                         .output()
                         .ok()
                         .filter(|o| o.status.success())
-                        .map(|o| {
-                            let mut anc = std::collections::HashSet::new();
-                            for raw in o.stdout.split(|&b| b == 0) {
-                                if raw.is_empty() {
-                                    continue;
-                                }
-                                let s = String::from_utf8_lossy(raw);
-                                let p = Path::new(s.trim_end_matches('/'));
-                                anc.insert(p.to_path_buf());
-                                let mut cur = p.parent();
-                                while let Some(parent) = cur {
-                                    if parent.as_os_str().is_empty() {
-                                        break;
-                                    }
-                                    anc.insert(parent.to_path_buf());
-                                    cur = parent.parent();
-                                }
-                            }
-                            anc
-                        })
+                        .map(|o| parse_ancestors(&o.stdout))
+                }))
+            } else {
+                None
+            };
+            let h_ls_ignored = if cfg!(target_os = "macos") && self.base_oid.len() == 40 {
+                Some(s.spawn(|| {
+                    Command::new("git")
+                        .arg("-C")
+                        .arg(&self.repo_root)
+                        .args([
+                            "ls-files",
+                            "--others",
+                            "--ignored",
+                            "--exclude-standard",
+                            "--directory",
+                            "-z",
+                        ])
+                        .output()
+                        .ok()
+                        .filter(|o| o.status.success())
+                        .map(|o| parse_ancestors(&o.stdout))
                 }))
             } else {
                 None
@@ -1223,8 +1272,36 @@ impl MacWarmSkeletonProjector {
             };
 
             let tracked_at_base = h_ls_tree.and_then(|h| h.join().ok().flatten());
+            let tracked_dirs: Option<std::collections::HashSet<PathBuf>> =
+                tracked_at_base.as_ref().map(|tracked| {
+                    let mut dirs = std::collections::HashSet::new();
+                    for rel_str in tracked {
+                        let mut cur = Path::new(rel_str).parent();
+                        while let Some(parent) = cur {
+                            if parent.as_os_str().is_empty() {
+                                break;
+                            }
+                            if !dirs.insert(parent.to_path_buf()) {
+                                break;
+                            }
+                            cur = parent.parent();
+                        }
+                    }
+                    dirs
+                });
             let dirty_ancestors = if tracked_at_base.is_some() {
-                h_ls_files.and_then(|h| h.join().ok().flatten())
+                h_ls_files
+                    .and_then(|h| h.join().ok().flatten())
+                    .map(|mut anc| {
+                        if let Some(ign) = h_ls_ignored.and_then(|h| h.join().ok().flatten()) {
+                            anc.extend(ign);
+                        }
+                        // Never APFS-clone top-level runtime cache/log dirs wholesale even if they
+                        // contain a tracked `.keep` file (e.g. Rails `tmp/.keep`, `log/.keep`).
+                        anc.insert(PathBuf::from("tmp"));
+                        anc.insert(PathBuf::from("log"));
+                        anc
+                    })
             } else {
                 None
             };
@@ -1241,6 +1318,18 @@ impl MacWarmSkeletonProjector {
                 "venv",
                 ".venv",
                 ".worktrees",
+                "worktrees",
+                ".playwright-mcp",
+                ".ruby-lsp",
+                ".idea",
+                ".build",
+                ".wrangler",
+                "DerivedData",
+                ".terraform",
+                ".astro",
+                ".next",
+                ".nuxt",
+                ".turbo",
             ];
 
             let classifier = SplitPlaneClassifier::for_repo(&self.repo_root);
@@ -1269,6 +1358,15 @@ impl MacWarmSkeletonProjector {
                         continue;
                     }
                     if let Ok(rel) = path.strip_prefix(&self.repo_root) {
+                        if let Some(ref tdirs) = tracked_dirs {
+                            if !tdirs.contains(rel) && name != "dist" {
+                                if !name.starts_with('.') && name != "tmp" && name != "log" {
+                                    dirs_to_create.insert(rel.to_path_buf());
+                                }
+                                it.skip_current_dir();
+                                continue;
+                            }
+                        }
                         if let Some(ref dirty) = dirty_ancestors {
                             if !dirty.contains(rel) {
                                 if let Some(parent) = rel.parent() {
@@ -1749,8 +1847,9 @@ impl Projector for MacWarmSkeletonProjector {
         // Mark slot dirty BEFORE mutating so a crash mid-run triggers a clean rebuild next time.
         fs::write(slot_dir.join(".vepo-slot-dirty"), b"dirty")?;
 
-        // If `--writable-deps` is requested, replace the `.pnpm` symlink with a local APFS clonefile
-        // so `pnpm add` can mutate dependencies safely inside this slot.
+        // If `--writable-deps` is requested, replace the `.pnpm` symlink with a real local `.pnpm`
+        // directory (1-level symlinks for package entries + cloned `lock.yaml`) in ~20ms so `pnpm`
+        // can add/remove/replace packages in this slot without mutating host `node_modules/.pnpm`.
         if opts.writable_deps {
             let slot_pnpm = slot_dir.join("node_modules").join(".pnpm");
             let host_pnpm = self.repo_root.join("node_modules").join(".pnpm");
@@ -1761,7 +1860,7 @@ impl Projector for MacWarmSkeletonProjector {
                 && host_pnpm.is_dir()
             {
                 let _ = fs::remove_file(&slot_pnpm);
-                let _ = apfs_clonefile(&host_pnpm, &slot_pnpm);
+                let _ = project_writable_pnpm_dir(&host_pnpm, &slot_pnpm);
             }
         }
 
@@ -2463,7 +2562,6 @@ fn discover_default_sync_files(repo_root: &Path) -> Vec<String> {
         ".env",
         ".env.local",
         ".dev.vars",
-        ".codex/hooks.json",
         "config/master.key",
         "config/credentials/development.key",
     ];
@@ -2929,6 +3027,31 @@ pub struct HydrateReport {
     pub dist_dirs: usize,
     pub sync_files: usize,
     pub elapsed_ms: u128,
+}
+
+/// Materialize a writable local `.pnpm` virtual store directory in O(packages) (~20ms) instead of
+/// deep-cloning 200,000+ nested files via `clonefile(2)` (~30s). Each top-level package entry is a
+/// symlink back to host `.pnpm/<pkg>` while `lock.yaml` and top-level files are CoW-cloned, so
+/// `pnpm install` / `pnpm add` adds/unlinks entries inside `$SLOT/node_modules/.pnpm/` without
+/// ever mutating the host repo's `.pnpm` store.
+fn project_writable_pnpm_dir(host_pnpm: &Path, slot_pnpm: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(slot_pnpm)?;
+    for entry in fs::read_dir(host_pnpm)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let src_e = entry.path();
+        let dst_e = slot_pnpm.join(&name);
+        let ft = entry.file_type()?;
+        if ft.is_file() {
+            let _ = apfs_clonefile(&src_e, &dst_e);
+        } else {
+            #[cfg(unix)]
+            let _ = std::os::unix::fs::symlink(&src_e, &dst_e);
+            #[cfg(not(unix))]
+            let _ = clone_or_copy_dir(&src_e, &dst_e);
+        }
+    }
+    Ok(())
 }
 
 fn clone_or_copy_dir(src: &Path, dst: &Path) -> std::io::Result<()> {

@@ -217,27 +217,46 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "vepo_read",
-            "description": "Zero-checkout read of a file in Base ⊕ Delta.",
+            "description": "Zero-checkout read of a file in Base ⊕ Delta (supports O(1) start_line/end_line slicing, single-symbol read, and compact symbol outline).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "delta": { "type": "string" },
-                    "path": { "type": "string" }
+                    "path": { "type": "string" },
+                    "start_line": { "type": "integer", "description": "Optional 1-indexed inclusive start line for O(1) line range slicing" },
+                    "end_line": { "type": "integer", "description": "Optional 1-indexed inclusive end line for O(1) line range slicing" },
+                    "symbol": { "type": "string", "description": "Optional symbol name to read only that symbol's source lines" },
+                    "outline": { "type": "boolean", "description": "If true, return compact symbol outline for the file instead of full content" }
                 },
                 "required": ["delta", "path"]
             }
         },
         {
             "name": "vepo_grep",
-            "description": "Zero-checkout parallel regex grep across Base ⊕ Delta.",
+            "description": "Zero-checkout parallel regex grep across Base ⊕ Delta (optionally scoped to paths or def_only for O(1) repo-wide symbol definitions).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "delta": { "type": "string" },
                     "pattern": { "type": "string" },
-                    "max_matches": { "type": "integer" }
+                    "max_matches": { "type": "integer" },
+                    "paths": { "type": "array", "items": { "type": "string" }, "description": "Optional file or directory path filters" },
+                    "def_only": { "type": "boolean", "description": "If true, search symbol definitions repo-wide via O(1) symbol index" }
                 },
                 "required": ["delta", "pattern"]
+            }
+        },
+        {
+            "name": "vepo_find_symbol",
+            "description": "Fast O(1) repo-wide symbol definition lookup across Base ⊕ Delta.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "delta": { "type": "string" },
+                    "query": { "type": "string" },
+                    "paths": { "type": "array", "items": { "type": "string" }, "description": "Optional file or directory path filters" }
+                },
+                "required": ["delta", "query"]
             }
         },
         {
@@ -506,6 +525,94 @@ fn dispatch_tool<'a>(
             let dref = args["delta"].as_str().ok_or("missing `delta`")?;
             let path = args["path"].as_str().ok_or("missing `path`")?;
             let cv = get_or_load_cached(repo_root, store, cached_view, dref)?;
+            if args["outline"].as_bool().unwrap_or(false) {
+                let syms = cv.view.read_outline(path).map_err(|e| e.to_string())?;
+                return Ok(json!({
+                    "path": path,
+                    "delta_id": cv.delta_id,
+                    "outline": syms
+                }));
+            }
+            if let Some(sym_name) = args["symbol"].as_str() {
+                let delta_id = cv.delta_id.clone();
+                if !cv.file_cache.contains_key(path) {
+                    let loaded = cv
+                        .view
+                        .read_file(path)
+                        .map_err(|e| e.to_string())?
+                        .map(|(bytes, _)| (bytes, None));
+                    cv.file_cache.insert(path.to_string(), loaded);
+                }
+                let Some((bytes, _)) = cv.file_cache.get(path).and_then(|o| o.as_ref()) else {
+                    return Ok(json!({
+                        "path": path,
+                        "symbol": sym_name,
+                        "exists": false,
+                        "delta_id": delta_id
+                    }));
+                };
+                return match cv
+                    .view
+                    .read_symbol_from_bytes(path, bytes, sym_name)
+                    .map_err(|e| e.to_string())?
+                {
+                    Some((content, start_line, end_line)) => Ok(json!({
+                        "path": path,
+                        "symbol": sym_name,
+                        "exists": true,
+                        "delta_id": delta_id,
+                        "start_line": start_line,
+                        "end_line": end_line,
+                        "content": content
+                    })),
+                    None => Ok(json!({
+                        "path": path,
+                        "symbol": sym_name,
+                        "exists": false,
+                        "delta_id": delta_id
+                    })),
+                };
+            }
+            let start_opt = args["start_line"].as_u64().map(|v| v as usize);
+            let end_opt = args["end_line"].as_u64().map(|v| v as usize);
+            if start_opt.is_some() || end_opt.is_some() {
+                let start_line = start_opt.unwrap_or(1).max(1);
+                let end_line = end_opt.unwrap_or(usize::MAX);
+                if end_line < start_line {
+                    return Err(format!(
+                        "invalid line range: end_line ({end_line}) < start_line ({start_line})"
+                    ));
+                }
+                let delta_id = cv.delta_id.clone();
+                if !cv.file_cache.contains_key(path) {
+                    let loaded = cv
+                        .view
+                        .read_file(path)
+                        .map_err(|e| e.to_string())?
+                        .map(|(bytes, _)| (bytes, None));
+                    cv.file_cache.insert(path.to_string(), loaded);
+                }
+                let Some((bytes, _)) = cv.file_cache.get(path).and_then(|o| o.as_ref()) else {
+                    return Ok(json!({
+                        "path": path,
+                        "exists": false,
+                        "delta_id": delta_id
+                    }));
+                };
+                let (content, total_lines) = cv
+                    .view
+                    .read_lines_range_from_bytes(path, bytes, start_line, end_line)
+                    .map_err(|e| e.to_string())?;
+                return Ok(json!({
+                    "path": path,
+                    "exists": true,
+                    "delta_id": delta_id,
+                    "start_line": start_line,
+                    "end_line": end_line.min(total_lines),
+                    "total_lines": total_lines,
+                    "content": content
+                }));
+            }
             if !cv.file_cache.contains_key(path) {
                 let loaded =
                     cv.view
@@ -513,19 +620,24 @@ fn dispatch_tool<'a>(
                         .map_err(|e| e.to_string())?
                         .map(|(bytes, _)| {
                             let digest = blake3::hash(&bytes).to_hex().to_string();
-                            (bytes, digest)
+                            (bytes, Some(digest))
                         });
                 cv.file_cache.insert(path.to_string(), loaded);
             }
             let delta_id = cv.delta_id.as_str();
-            match cv.file_cache.get(path).and_then(|o| o.as_ref()) {
-                Some((bytes, digest)) => Ok(json!({
-                    "path": path,
-                    "exists": true,
-                    "delta_id": delta_id,
-                    "digest": digest,
-                    "content": String::from_utf8_lossy(bytes)
-                })),
+            match cv.file_cache.get_mut(path).and_then(|o| o.as_mut()) {
+                Some((bytes, digest_opt)) => {
+                    let digest = digest_opt
+                        .get_or_insert_with(|| blake3::hash(bytes).to_hex().to_string())
+                        .as_str();
+                    Ok(json!({
+                        "path": path,
+                        "exists": true,
+                        "delta_id": delta_id,
+                        "digest": digest,
+                        "content": String::from_utf8_lossy(bytes)
+                    }))
+                }
                 None => Ok(json!({
                     "path": path,
                     "exists": false,
@@ -538,9 +650,46 @@ fn dispatch_tool<'a>(
             let dref = args["delta"].as_str().ok_or("missing `delta`")?;
             let pat = args["pattern"].as_str().ok_or("missing `pattern`")?;
             let max = args["max_matches"].as_u64().unwrap_or(100) as usize;
+            let paths: Vec<String> = args["paths"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
             let view = get_or_load_view(repo_root, store, cached_view, dref)?;
-            let matches = view.grep(pat, max).map_err(|e| e.to_string())?;
+            if args["def_only"].as_bool().unwrap_or(false) {
+                let mut hits = view.find_symbols(pat, &paths).map_err(|e| e.to_string())?;
+                if max > 0 && hits.len() > max {
+                    hits.truncate(max);
+                }
+                return Ok(json!({ "matches": hits }));
+            }
+            let matches = if paths.is_empty() {
+                view.grep(pat, max).map_err(|e| e.to_string())?
+            } else {
+                view.grep_in_paths(pat, max, &paths)
+                    .map_err(|e| e.to_string())?
+            };
             Ok(json!({ "matches": matches }))
+        }
+        "vepo_find_symbol" => {
+            let dref = args["delta"].as_str().ok_or("missing `delta`")?;
+            let query = args["query"].as_str().ok_or("missing `query`")?;
+            let paths: Vec<String> = args["paths"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let view = get_or_load_view(repo_root, store, cached_view, dref)?;
+            let hits = view
+                .find_symbols(query, &paths)
+                .map_err(|e| e.to_string())?;
+            Ok(json!({ "symbols": hits }))
         }
         "vepo_symbols" => {
             let dref = args["delta"].as_str().ok_or("missing `delta`")?;
@@ -1056,10 +1205,12 @@ fn dispatch_tool<'a>(
     }
 }
 
+type CachedFileEntry = Option<(Vec<u8>, Option<String>)>;
+
 struct CachedView<'a> {
     delta_id: String,
     view: VirtualView<'a>,
-    file_cache: std::collections::HashMap<String, Option<(Vec<u8>, String)>>,
+    file_cache: std::collections::HashMap<String, CachedFileEntry>,
 }
 
 fn get_or_load_cached<'a, 'b>(

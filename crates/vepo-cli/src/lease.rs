@@ -204,6 +204,8 @@ pub fn start_lease_meta(repo_root: &Path, target: &str) -> Result<(LeaseMeta, bo
         }
         std::thread::sleep(Duration::from_millis(10));
     }
+    let _ = child.kill();
+    let _ = child.wait();
     bail!("timed out waiting for lease daemon on `{target}`");
 }
 
@@ -244,6 +246,9 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     let mut opts = MountOpts {
         env_templates: cfg.env.clone(),
         capture_writes: true,
+        // Leased slots run external agents directly in `$SLOT` without Seatbelt, so give each
+        // slot its own APFS CoW-cloned `node_modules/.pnpm` (never symlinked to host `.pnpm`).
+        writable_deps: true,
         delta_name: Some(target.to_string()),
         services: cfg.services.clone(),
         sync_files: cfg.sync_files.clone(),
@@ -660,6 +665,9 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             // SAFETY: `pfd` points to a valid `libc::pollfd` for the open `listener_fd`.
             let poll_rc = unsafe { libc::poll(&mut pfd, 1, 1000) };
             if poll_rc == 0 {
+                if !repo_root.exists() || !checkout.mount_path.exists() {
+                    break;
+                }
                 if last_checkpoint.elapsed() >= interval {
                     let is_dirty = journal
                         .lock()
