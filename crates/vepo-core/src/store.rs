@@ -23,7 +23,7 @@ pub enum StoreError {
     InvalidPath(#[from] PathError),
     #[error("delta or ref not found: {0}")]
     NotFound(String),
-    #[error("vepo not initialized at {0}")]
+    #[error("vepo not initialized at {0} (run `vepo init`)")]
     NotInitialized(String),
     #[error("ref `{name}` changed concurrently (expected {expected}, found {actual})")]
     ConcurrentUpdate {

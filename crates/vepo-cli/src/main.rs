@@ -505,8 +505,9 @@ enum Cmd {
         target: String,
         #[arg(short, long)]
         branch: String,
-        #[arg(short, long, default_value = "Export from vepo")]
-        message: String,
+        /// Commit message (defaults to Delta provenance message + Vepo trailers)
+        #[arg(short, long)]
+        message: Option<String>,
         /// Append a fast-forward follow-up commit on top of an existing branch tip (no force-push)
         #[arg(long)]
         append: bool,
@@ -522,8 +523,9 @@ enum Cmd {
     /// One-shot land: export a clean Delta and fast-forward the current Git branch
     Land {
         target: String,
-        #[arg(short, long, default_value = "Land from vepo")]
-        message: String,
+        /// Commit message (defaults to Delta provenance message + Vepo trailers)
+        #[arg(short, long)]
+        message: Option<String>,
         /// Delete the named Delta ref after landing
         #[arg(long)]
         delete: bool,
@@ -747,7 +749,10 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
     let repo_root = match cli.repo {
         Some(p) => fs::canonicalize(&p).unwrap_or(p),
-        None => std::env::current_dir()?,
+        None => {
+            let cwd = std::env::current_dir()?;
+            discover_repo_root(&cwd).unwrap_or(cwd)
+        }
     };
 
     match cli.cmd {
@@ -761,6 +766,7 @@ fn main() -> Result<()> {
             base,
             force,
         } => {
+            validate_delta_name(&name)?;
             let store = VepoStore::open(&repo_root)?;
             if !force && store.get_ref_id(&name)?.is_some() {
                 bail!("delta ref `{name}` already exists; pass --force to replace it");
@@ -787,6 +793,7 @@ fn main() -> Result<()> {
             );
         }
         Cmd::Fork { from, to, force } => {
+            validate_delta_name(&to)?;
             let store = VepoStore::open(&repo_root)?;
             if !force && store.get_ref_id(&to)?.is_some() {
                 bail!("delta ref `{to}` already exists; pass --force to replace it");
@@ -811,7 +818,6 @@ fn main() -> Result<()> {
                 let d = store.get_delta(&id)?;
                 loaded.push((name, d));
             }
-            let radar = compute_conflict_radar(&store, &loaded);
             let is_landed = |d: &vepo_core::Delta| -> bool {
                 if d.base.git_oid == head || d.ops.is_empty() || d.has_conflicts() {
                     return false;
@@ -829,6 +835,12 @@ fn main() -> Result<()> {
                     delta_f == head_f
                 })
             };
+            let active_for_radar: Vec<(String, vepo_core::Delta)> = loaded
+                .iter()
+                .filter(|(_, d)| !is_landed(d))
+                .cloned()
+                .collect();
+            let radar = compute_conflict_radar(&store, &active_for_radar);
             if json {
                 let deltas_json: Vec<serde_json::Value> = loaded
                     .iter()
@@ -867,11 +879,11 @@ fn main() -> Result<()> {
                     println!("Deltas ({}):", loaded.len());
                     for (name, d) in &loaded {
                         let behind = if is_landed(d) {
-                            " [landed — safe to `vepo drop`]"
-                        } else if d.base.git_oid != head {
-                            " [behind HEAD — run `vepo rebase`]"
+                            " [landed — safe to `vepo drop`]".to_string()
+                        } else if d.base.git_oid != head && !d.ops.is_empty() {
+                            format!(" [behind HEAD — run `vepo rebase {name}`]")
                         } else {
-                            ""
+                            String::new()
                         };
                         let conf = if d.has_conflicts() {
                             format!(" [{} CONFLICTS]", d.conflicts.len())
@@ -2004,21 +2016,24 @@ fn main() -> Result<()> {
             } else if json {
                 println!("{}", serde_json::to_string_pretty(&d.conflicts)?);
             } else {
+                let ref_by_id: BTreeMap<String, String> = store
+                    .list_refs()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|(n, id)| (id.0, n))
+                    .collect();
                 for c in &d.conflicts {
                     println!("CONFLICT [{}] {} :: {}", c.id.short(), c.path, c.key);
                     println!("  Reason: {}", c.reason);
                     for (idx, side) in c.sides.iter().enumerate() {
-                        let summary = serde_json::to_string(&side.op.op).unwrap_or_default();
-                        let preview = if summary.len() > 140 {
-                            format!("{}...", &summary[..140])
-                        } else {
-                            summary
-                        };
-                        println!(
-                            "  [side {idx}] delta={}  {}",
-                            side.delta_id.short(),
-                            preview
-                        );
+                        let label = ref_by_id
+                            .get(&side.delta_id.0)
+                            .map(|n| format!("{n} ({})", side.delta_id.short()))
+                            .unwrap_or_else(|| side.delta_id.short().to_string());
+                        println!("  [side {idx}] {label}");
+                        for line in format_conflict_op_preview(&side.op.op) {
+                            println!("      {line}");
+                        }
                     }
                     println!(
                         "  Resolve: vepo resolve {target} {} --side <0..{}> | --drop",
@@ -2253,6 +2268,7 @@ fn main() -> Result<()> {
                 author,
                 json,
             } => {
+                validate_delta_name(&name)?;
                 let store = match VepoStore::open(&repo_root) {
                     Ok(s) => s,
                     Err(_) => VepoStore::init(&repo_root)?,
@@ -3033,12 +3049,13 @@ fn main() -> Result<()> {
             } else {
                 false
             };
+            let commit_msg = build_commit_message(message.as_deref(), &target, &d, "Export");
             let oid = vepo_git::export_to_branch_with_lineage(
                 &repo_root,
                 &view,
                 &d.base.git_oid,
                 &branch,
-                &message,
+                &commit_msg,
                 force,
                 append,
                 Some(&d.id.0),
@@ -3113,12 +3130,13 @@ fn main() -> Result<()> {
             }
             let tmp_branch = format!("vepo/land-tmp-{}", std::process::id());
             let view = VirtualView::for_delta(&repo_root, &d, store.cas());
+            let commit_msg = build_commit_message(message.as_deref(), &target, &d, "Land");
             let oid = export_to_branch(
                 &repo_root,
                 &view,
                 &d.base.git_oid,
                 &tmp_branch,
-                &message,
+                &commit_msg,
                 true,
             )?;
             let merge_out = std::process::Command::new("git")
@@ -3527,6 +3545,134 @@ fn resolve_slot_arg_or_hook(target: Option<String>, from_hook: bool) -> Result<O
         }
     }
     Ok(None)
+}
+
+/// Walk upward from `start` looking for `.vepo` first, then `.git` (like git/jj/cargo) [#4].
+fn discover_repo_root(start: &Path) -> Option<PathBuf> {
+    let canon = fs::canonicalize(start).unwrap_or_else(|_| start.to_path_buf());
+    for anc in canon.ancestors() {
+        if anc.join(".vepo").is_dir() {
+            return Some(anc.to_path_buf());
+        }
+    }
+    for anc in canon.ancestors() {
+        if anc.join(".git").exists() {
+            return Some(anc.to_path_buf());
+        }
+    }
+    None
+}
+
+/// Validate a Delta ref name against Git ref-name rules up front [#9].
+fn validate_delta_name(name: &str) -> Result<()> {
+    if name.is_empty()
+        || name.starts_with('-')
+        || name.starts_with('/')
+        || name.ends_with('/')
+        || name.ends_with('.')
+        || name.ends_with(".lock")
+        || name.contains("..")
+        || name.contains("@{")
+        || name.contains("//")
+        || name.chars().any(|c| {
+            c.is_whitespace()
+                || c.is_control()
+                || matches!(c, '~' | '^' | ':' | '?' | '*' | '[' | '\\')
+        })
+    {
+        bail!(
+            "invalid delta name `{name}`: must be a valid Git ref name (no spaces, `..`, `~^:?*[\\`, leading `-`, or `.lock`)"
+        );
+    }
+    Ok(())
+}
+
+/// Render a compact, human-readable preview of a conflicted op instead of truncated JSON [#5].
+fn format_conflict_op_preview(op: &vepo_core::OpKind) -> Vec<String> {
+    let snippet = |s: &str| -> Vec<String> {
+        let mut lines: Vec<String> = s.lines().take(5).map(|l| format!("+ {l}")).collect();
+        if s.lines().count() > 5 {
+            lines.push(format!("  ... ({} lines total)", s.lines().count()));
+        }
+        lines
+    };
+    match op {
+        vepo_core::OpKind::ReplaceDecl { symbol, text, .. } => {
+            let mut out = vec![format!("replace `{symbol}`:")];
+            out.extend(snippet(text));
+            out
+        }
+        vepo_core::OpKind::AddDecl { symbol, text, .. } => {
+            let mut out = vec![format!("add `{symbol}`:")];
+            out.extend(snippet(text));
+            out
+        }
+        vepo_core::OpKind::RemoveDecl { symbol, .. } => vec![format!("remove `{symbol}`")],
+        vepo_core::OpKind::ReplaceDoc { symbol, text, .. } => {
+            let mut out = vec![format!("doc `{symbol}`:")];
+            out.extend(snippet(text));
+            out
+        }
+        vepo_core::OpKind::AddImport { text, .. } => vec![format!("+ {text}")],
+        vepo_core::OpKind::RemoveImport { module, symbol, .. } => vec![format!(
+            "- import {:?} from `{module}`",
+            symbol.as_deref().unwrap_or("*")
+        )],
+        vepo_core::OpKind::SetKey {
+            key_path,
+            value_json,
+            ..
+        } => vec![format!("set `{key_path}` = {value_json}")],
+        vepo_core::OpKind::DeleteKey { key_path, .. } => vec![format!("delete `{key_path}`")],
+        vepo_core::OpKind::ReplaceAnchor {
+            target,
+            replacement,
+            ..
+        } => {
+            let mut out = Vec::new();
+            for l in target.lines().take(3) {
+                out.push(format!("- {l}"));
+            }
+            for l in replacement.lines().take(3) {
+                out.push(format!("+ {l}"));
+            }
+            out
+        }
+        vepo_core::OpKind::PutBlob {
+            blob, executable, ..
+        } => {
+            vec![format!("blob {} (exec={executable})", blob.short())]
+        }
+        vepo_core::OpKind::PutSymlink { target } => vec![format!("symlink -> {target}")],
+        vepo_core::OpKind::DeleteFile => vec!["delete file".to_string()],
+        vepo_core::OpKind::RenameFile { from } => vec![format!("rename from `{from}`")],
+    }
+}
+
+/// Build a commit message with Vepo-Delta / Vepo-Agent provenance trailers [#10].
+fn build_commit_message(
+    explicit: Option<&str>,
+    target: &str,
+    delta: &vepo_core::Delta,
+    default_prefix: &str,
+) -> String {
+    let base = match explicit {
+        Some(m) if !m.trim().is_empty() => m.trim().to_string(),
+        _ => {
+            let pmsg = delta.provenance.message.trim();
+            if !pmsg.is_empty() && !pmsg.starts_with("new delta ") && !pmsg.starts_with("slot ") {
+                pmsg.to_string()
+            } else {
+                format!("{default_prefix} `{target}` from vepo")
+            }
+        }
+    };
+    let mut trailers = vec![format!("Vepo-Delta: {target} ({})", delta.id.short())];
+    let author = delta.provenance.author.trim();
+    if !author.is_empty() && author != "user" && author != "cli" {
+        trailers.push(format!("Vepo-Agent: {author}"));
+    }
+    format!("{base}\n\n{}", trailers.join("\n"))
 }
 
 mod lease;

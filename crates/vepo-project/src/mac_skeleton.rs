@@ -531,6 +531,7 @@ impl MacWarmSkeletonProjector {
 
     /// Ensure `slot_dir` is a clean Warm Skeleton (rebuilds if missing or if `.vepo-slot-dirty` was left by a crash).
     fn ensure_slot_warm(&self, slot_dir: &Path) -> Result<u128, ProjectError> {
+        ensure_vepo_slot_git_excludes(&self.repo_root);
         let marker = slot_dir.join(".vepo-skeleton-ready");
         let dirty = slot_dir.join(".vepo-slot-dirty");
         if marker.exists() && !dirty.exists() {
@@ -1157,9 +1158,26 @@ impl Projector for MacWarmSkeletonProjector {
                 cmd.env(k, v);
             }
             let out = crate::run_command_exec(&mut cmd, checkout.stream_output, checkout.pty)?;
+            let se_err = String::from_utf8_lossy(&out.stderr);
             if out.status.code() == Some(71)
-                && (String::from_utf8_lossy(&out.stderr)
-                    .contains("sandbox_apply: Operation not permitted")
+                && se_err.contains("sandbox-exec: execvp(")
+                && (se_err.contains("No such file or directory")
+                    || se_err.contains("Permission denied"))
+            {
+                let code = if se_err.contains("Permission denied") {
+                    126
+                } else {
+                    127
+                };
+                return Ok(ExecReport {
+                    exit_code: code,
+                    stdout: String::from_utf8_lossy(&out.stdout).to_string(),
+                    stderr: format!("vepo: command not found: {program}\n"),
+                    duration_ms: t0.elapsed().as_millis(),
+                });
+            }
+            if out.status.code() == Some(71)
+                && (se_err.contains("sandbox_apply: Operation not permitted")
                     || String::from_utf8_lossy(&out.stdout)
                         .contains("sandbox_apply: Operation not permitted"))
             {
