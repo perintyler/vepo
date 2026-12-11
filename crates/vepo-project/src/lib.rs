@@ -541,6 +541,79 @@ fn shell_escape_os(s: &std::ffi::OsStr) -> String {
 }
 
 // Run a command, optionally teeing stdout/stderr live to the terminal while still capturing both.
+/// Escape a filesystem path for safe interpolation inside a macOS Seatbelt (SBPL) double-quoted literal.
+pub fn escape_sbpl_path(p: &Path) -> String {
+    p.to_string_lossy()
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+}
+
+/// Build the macOS Seatbelt profile that denies writes to `repo_root`, the resolved Git dir,
+/// and the Git common dir (closing the linked-worktree `.git/hooks` escape), while allowing
+/// writes inside `slot_dir` except for declared `readonly_paths`.
+pub fn build_macos_seatbelt_profile(
+    repo_root: &Path,
+    slot_dir: &Path,
+    readonly_paths: &[String],
+) -> Result<String, ProjectError> {
+    let canon_repo = std::fs::canonicalize(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
+    let canon_slot = std::fs::canonicalize(slot_dir).unwrap_or_else(|_| slot_dir.to_path_buf());
+    let mut profile = format!(
+        "(version 1)\n(allow default)\n(deny file-write* (subpath \"{}\"))\n",
+        escape_sbpl_path(&canon_repo)
+    );
+    if canon_repo != repo_root {
+        profile.push_str(&format!(
+            "(deny file-write* (subpath \"{}\"))\n",
+            escape_sbpl_path(repo_root)
+        ));
+    }
+    for flag in ["--git-common-dir", "--git-dir"] {
+        if let Ok(out) = std::process::Command::new("git")
+            .arg("-C")
+            .arg(repo_root)
+            .args(["rev-parse", flag])
+            .output()
+        {
+            if out.status.success() {
+                let raw = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                if !raw.is_empty() {
+                    let gpath = PathBuf::from(&raw);
+                    let abs = if gpath.is_absolute() {
+                        gpath
+                    } else {
+                        repo_root.join(gpath)
+                    };
+                    let canon_g = std::fs::canonicalize(&abs).unwrap_or(abs);
+                    profile.push_str(&format!(
+                        "(deny file-write* (subpath \"{}\"))\n",
+                        escape_sbpl_path(&canon_g)
+                    ));
+                }
+            }
+        }
+    }
+    profile.push_str(&format!(
+        "(allow file-write* (subpath \"{}\"))\n",
+        escape_sbpl_path(&canon_slot)
+    ));
+    if canon_slot != slot_dir {
+        profile.push_str(&format!(
+            "(allow file-write* (subpath \"{}\"))\n",
+            escape_sbpl_path(slot_dir)
+        ));
+    }
+    for ro in readonly_paths {
+        let clean_ro = vepo_core::validate_rel_path(ro)?;
+        let full_ro = canon_slot.join(&clean_ro);
+        profile.push_str(&format!(
+            "(deny file-write* (subpath \"{}\"))\n",
+            escape_sbpl_path(&full_ro)
+        ));
+    }
+    Ok(profile)
+}
+
 /// Execute `cmd` with optional interactive PTY / TTY passthrough (`pty`) or pipe-tee streaming (`stream`).
 pub fn run_command_exec(
     cmd: &mut std::process::Command,

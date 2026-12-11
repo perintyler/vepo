@@ -757,29 +757,21 @@ pub fn try_run_in_lease(
     let compose_project = sync_resp.compose_project.unwrap_or_default();
     let port_offset = sync_resp.slot_index * 100;
 
+    let cfg = VepoConfig::load(repo_root);
     let mut cmd = {
         #[cfg(target_os = "macos")]
         {
-            if std::env::var("VEPO_IN_SANDBOX").is_ok() {
-                let mut c = Command::new(&command[0]);
-                c.args(&command[1..]);
-                c
-            } else {
-                let canon_repo =
-                    fs::canonicalize(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
-                let canon_slot = fs::canonicalize(&slot_dir).unwrap_or_else(|_| slot_dir.clone());
-                let profile = format!(
-                    "(version 1)\n(allow default)\n(deny file-write* (subpath \"{}\"))\n(allow file-write* (subpath \"{}\"))\n",
-                    canon_repo.display(),
-                    canon_slot.display()
-                );
-                let mut c = Command::new("sandbox-exec");
-                c.arg("-p")
-                    .arg(profile)
-                    .arg(&command[0])
-                    .args(&command[1..]);
-                c
-            }
+            let profile = vepo_project::build_macos_seatbelt_profile(
+                repo_root,
+                &slot_dir,
+                &cfg.readonly_paths,
+            )?;
+            let mut c = Command::new("sandbox-exec");
+            c.arg("-p")
+                .arg(profile)
+                .arg(&command[0])
+                .args(&command[1..]);
+            c
         }
         #[cfg(not(target_os = "macos"))]
         {

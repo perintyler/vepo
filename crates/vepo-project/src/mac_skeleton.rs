@@ -1098,76 +1098,32 @@ impl Projector for MacWarmSkeletonProjector {
 
         #[cfg(target_os = "macos")]
         let output = {
-            let mut profile = if checkout.readonly_slot {
-                // Read-only slot mode (`vepo verify` / `--no-capture`):
-                // Deny writes to BOTH `<repo_root>` and `<slot_dir>`, allowing ONLY ephemeral cache subdirs!
-                let mut p = format!(
-                    "(version 1)\n(allow default)\n(deny file-write* (subpath \"{}\"))\n(deny file-write* (subpath \"{}\"))\n",
-                    self.repo_root.display(),
-                    checkout.mount_path.display()
-                );
-                for cache_rel in [
-                    "node_modules/.vite",
-                    "node_modules/.vite-temp",
-                    "node_modules/.cache",
-                    ".pytest_cache",
-                ] {
-                    let cache_path = checkout.mount_path.join(cache_rel);
-                    p.push_str(&format!(
-                        "(allow file-write* (subpath \"{}\"))\n",
-                        cache_path.display()
-                    ));
-                }
-                p
-            } else {
-                let mut p = format!(
-                    "(version 1)\n(allow default)\n(deny file-write* (subpath \"{}\"))\n(allow file-write* (subpath \"{}\"))\n",
-                    self.repo_root.display(),
-                    checkout.mount_path.display()
-                );
-                for ro in readonly_paths {
-                    let clean_ro = validate_rel_path(ro)?;
-                    let full_ro = checkout.mount_path.join(&clean_ro);
-                    p.push_str(&format!(
-                        "(deny file-write* (subpath \"{}\"))\n",
-                        full_ro.display()
-                    ));
-                }
-                p
-            };
-            let _ = &mut profile;
-            // macOS Seatbelt does not allow nested `sandbox-exec` (`sandbox_apply: Operation not permitted`).
-            // When already inside an outer vepo Seatbelt sandbox, run directly while still honoring slot isolation.
-            let nested = std::env::var("VEPO_IN_SANDBOX").is_ok();
-            let mut cmd = if nested {
-                let mut c = Command::new(program);
-                c.args(args);
-                c
-            } else {
-                let mut c = Command::new("sandbox-exec");
-                c.arg("-p")
-                    .arg(&profile)
-                    .arg(program)
-                    .args(args)
-                    .env("VEPO_IN_SANDBOX", "1");
-                c
-            };
-            cmd.current_dir(&checkout.mount_path);
+            let profile = crate::build_macos_seatbelt_profile(
+                &self.repo_root,
+                &checkout.mount_path,
+                readonly_paths,
+            )?;
+            let mut cmd = Command::new("sandbox-exec");
+            cmd.arg("-p")
+                .arg(&profile)
+                .arg(program)
+                .args(args)
+                .current_dir(&checkout.mount_path);
             for (k, v) in extra_env {
                 cmd.env(k, v);
             }
             let out = crate::run_command_exec(&mut cmd, checkout.stream_output, checkout.pty)?;
-            // If an external Seatbelt sandbox (e.g. an outer agent harness) blocked nested `sandbox-exec`
-            // (exit 71 / `sandbox_apply: Operation not permitted`), fall back cleanly to direct execution.
-            if !nested
-                && out.status.code() == Some(71)
-                && String::from_utf8_lossy(&out.stderr)
+            if out.status.code() == Some(71)
+                && (String::from_utf8_lossy(&out.stderr)
                     .contains("sandbox_apply: Operation not permitted")
+                    || String::from_utf8_lossy(&out.stdout)
+                        .contains("sandbox_apply: Operation not permitted"))
             {
+                eprintln!(
+                    "[vepo sandbox] WARNING: outer kernel sandbox blocked nested sandbox-exec; running inside slot without inner Seatbelt"
+                );
                 let mut fb = Command::new(program);
-                fb.args(args)
-                    .current_dir(&checkout.mount_path)
-                    .env("VEPO_IN_SANDBOX", "1");
+                fb.args(args).current_dir(&checkout.mount_path);
                 for (k, v) in extra_env {
                     fb.env(k, v);
                 }

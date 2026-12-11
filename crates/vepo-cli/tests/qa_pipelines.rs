@@ -449,3 +449,60 @@ fn p0_3_conflicts_survive_rebase_and_block_run_and_mcp_run() {
         0
     );
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn p0_4_seatbelt_blocks_linked_worktree_git_common_dir_and_env_bypass() {
+    let dir = TempDir::new().unwrap();
+    let main_repo = dir.path().join("main");
+    let wt_repo = dir.path().join("wt");
+    fs::create_dir_all(&main_repo).unwrap();
+
+    run_cmd(&main_repo, "git", &["init", "-b", "main"], None);
+    run_cmd(
+        &main_repo,
+        "git",
+        &["config", "user.email", "qa@vepo.local"],
+        None,
+    );
+    run_cmd(&main_repo, "git", &["config", "user.name", "QA"], None);
+    fs::write(main_repo.join("a.txt"), "a\n").unwrap();
+    run_cmd(&main_repo, "git", &["add", "."], None);
+    run_cmd(&main_repo, "git", &["commit", "-m", "init"], None);
+    assert_eq!(
+        run_cmd(
+            &main_repo,
+            "git",
+            &["worktree", "add", wt_repo.to_str().unwrap(), "-b", "wtb"],
+            None,
+        )
+        .0,
+        0
+    );
+
+    assert_eq!(run_cmd(&wt_repo, vepo_bin(), &["init"], None).0, 0);
+    assert_eq!(run_cmd(&wt_repo, vepo_bin(), &["new", "d"], None).0, 0);
+
+    let out = Command::new(vepo_bin())
+        .current_dir(&wt_repo)
+        .env("VEPO_IN_SANDBOX", "1")
+        .args([
+            "run",
+            "--no-capture",
+            "d",
+            "--",
+            "sh",
+            "-c",
+            "echo ESCAPED > .git/hooks/vepo-probe",
+        ])
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    if !stderr.contains("outer kernel sandbox blocked nested sandbox-exec") {
+        assert!(
+            !out.status.success(),
+            "linked-worktree .git/hooks write must be denied!"
+        );
+        assert!(!main_repo.join(".git/hooks/vepo-probe").exists());
+    }
+}
