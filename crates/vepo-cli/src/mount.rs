@@ -169,17 +169,9 @@ pub fn cmd_mount(
             }
 
             // --- Phase A: Disk -> Delta (auto-lift human editor saves) ---
+            // Note: Do NOT silently advance `cur = latest` here without syncing Phase B first,
+            // or a delayed inotify/FSEvents event would swallow external agent edits before Phase B writes them!
             if !dirty_disk_paths.is_empty() {
-                // Ensure we lift on top of the latest ref if an agent edited concurrently.
-                if let Ok(Some(latest_id)) = store.get_ref_id(target) {
-                    if latest_id != cur.id {
-                        if let Ok(latest) = store.get_delta(&latest_id) {
-                            cur = latest;
-                            cur_ops_by_path = group_ops(&cur.ops);
-                        }
-                    }
-                }
-
                 let mut next_ops = cur.ops.clone();
                 let mut lifted_paths = Vec::new();
 
