@@ -563,6 +563,17 @@ impl Projector for MacWarmSkeletonProjector {
         // 3. Restore any paths from the PREVIOUS delta in this slot that are no longer touched.
         let stale_prev: Vec<String> = prev_applied.difference(&new_applied_set).cloned().collect();
         if !stale_prev.is_empty() {
+            // Invalidate `*.tsbuildinfo` across delta swaps so `tsc --build` never skips emitting `dist/`.
+            for entry in WalkDir::new(&slot_dir).max_depth(4).into_iter().flatten() {
+                if entry.file_type().is_file()
+                    && entry
+                        .file_name()
+                        .to_string_lossy()
+                        .ends_with(".tsbuildinfo")
+                {
+                    let _ = fs::remove_file(entry.path());
+                }
+            }
             let use_git_base = !self.base_matches_head();
             for rel in stale_prev {
                 let Ok(clean_rel) = validate_rel_path(&rel) else {
