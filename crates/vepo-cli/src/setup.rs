@@ -19,6 +19,81 @@ fn default_shim_dir() -> Result<PathBuf> {
     Ok(home_dir()?.join(".local").join("bin"))
 }
 
+/// Resolve an absolute path to the `vepo` binary so macOS/Electron GUI apps
+/// (which strip interactive shell `$PATH`) can always invoke `vepo` reliably.
+pub fn resolve_vepo_bin() -> String {
+    if let Ok(p) = std::env::var("VEPO_BIN") {
+        if !p.trim().is_empty() {
+            return p;
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        let canon = fs::canonicalize(&exe).unwrap_or(exe);
+        return canon.to_string_lossy().to_string();
+    }
+    "vepo".to_string()
+}
+
+fn merge_json_object_key(
+    json_path: &Path,
+    parent_key: &str,
+    entry_key: &str,
+    value: Value,
+) -> Result<bool> {
+    let mut root: Value = if json_path.is_file() {
+        let raw = fs::read_to_string(json_path)
+            .with_context(|| format!("failed to read {}", json_path.display()))?;
+        if raw.trim().is_empty() {
+            json!({})
+        } else {
+            serde_json::from_str(&raw)
+                .with_context(|| format!("invalid JSON in {}", json_path.display()))?
+        }
+    } else {
+        json!({})
+    };
+    let obj = root
+        .as_object_mut()
+        .with_context(|| format!("{} must contain a JSON object", json_path.display()))?;
+    let section = obj
+        .entry(parent_key)
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+        .with_context(|| format!("`{parent_key}` must be a JSON object"))?;
+    let changed = section.get(entry_key) != Some(&value);
+    if changed {
+        section.insert(entry_key.to_string(), value);
+        if let Some(parent) = json_path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(
+            json_path,
+            format!("{}\n", serde_json::to_string_pretty(&root)?),
+        )?;
+    }
+    Ok(changed)
+}
+
+fn remove_json_object_key(json_path: &Path, parent_key: &str, entry_key: &str) -> Result<bool> {
+    if !json_path.is_file() {
+        return Ok(false);
+    }
+    let raw = fs::read_to_string(json_path)?;
+    let mut root: Value = serde_json::from_str(&raw)?;
+    let removed = root
+        .get_mut(parent_key)
+        .and_then(|s| s.as_object_mut())
+        .and_then(|m| m.remove(entry_key))
+        .is_some();
+    if removed {
+        fs::write(
+            json_path,
+            format!("{}\n", serde_json::to_string_pretty(&root)?),
+        )?;
+    }
+    Ok(removed)
+}
+
 fn codex_shim_script() -> &'static str {
     r#"#!/usr/bin/env bash
 # vepo-codex-shim — Transparent wrapper that runs Codex inside an isolated, warm vepo slot.
@@ -447,6 +522,525 @@ pub fn setup_merge_driver(repo_root: &Path, global: bool, uninstall: bool) -> Re
         "Git merge driver: configured ({}, {})",
         if global { "global" } else { "repo-local" },
         attrs_path.display()
+    );
+    Ok(())
+}
+
+/// Register `[mcp_servers.vepo]` in `~/.codex/config.toml` (shared by Codex CLI & Desktop App)
+/// and `.codex/environments/environment.toml` worktree hydration script.
+pub fn setup_codex_app(repo_root: &Path, global: bool, uninstall: bool) -> Result<()> {
+    let vepo_bin = resolve_vepo_bin();
+    let cfg_path = home_dir()?.join(".codex").join("config.toml");
+    let env_path = repo_root
+        .join(".codex")
+        .join("environments")
+        .join("environment.toml");
+
+    if uninstall {
+        if cfg_path.is_file() {
+            let raw = fs::read_to_string(&cfg_path)?;
+            if let Some(idx) = raw.find("[mcp_servers.vepo]") {
+                let rest = &raw[idx + "[mcp_servers.vepo]".len()..];
+                let end = rest
+                    .find("\n[")
+                    .map(|off| idx + "[mcp_servers.vepo]".len() + off + 1)
+                    .unwrap_or(raw.len());
+                let updated = format!("{}{}", raw[..idx].trim_end(), &raw[end..]);
+                fs::write(&cfg_path, updated)?;
+            }
+        }
+        if !global && env_path.is_file() {
+            let raw = fs::read_to_string(&env_path)?;
+            if raw.contains("# vepo-codex-env") {
+                fs::remove_file(&env_path)?;
+            }
+        }
+        println!("Codex Desktop App: removed vepo MCP / environment entries");
+        return Ok(());
+    }
+
+    // 1. Register `[mcp_servers.vepo]` with absolute binary path in ~/.codex/config.toml
+    if let Some(parent) = cfg_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let existing_cfg = fs::read_to_string(&cfg_path).unwrap_or_default();
+    if !existing_cfg.contains("[mcp_servers.vepo]") {
+        let mut updated = existing_cfg;
+        if !updated.is_empty() && !updated.ends_with('\n') {
+            updated.push('\n');
+        }
+        updated.push_str(&format!(
+            "\n[mcp_servers.vepo]\ncommand = {vepo_bin:?}\nargs = [\"mcp\"]\n"
+        ));
+        fs::write(&cfg_path, updated)?;
+        println!("Codex MCP: {} (installed)", cfg_path.display());
+    } else {
+        println!("Codex MCP: {} (already configured)", cfg_path.display());
+    }
+
+    // 2. Write `.codex/environments/environment.toml` for worktree hydration (unless --global)
+    if !global {
+        if let Some(parent) = env_path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let existing_env = fs::read_to_string(&env_path).unwrap_or_default();
+        if !existing_env.contains("hydrate") {
+            let snippet = format!("# vepo-codex-env\n[setup]\nscript = \"'{vepo_bin}' hydrate\"\n");
+            let mut updated = existing_env;
+            if !updated.is_empty() && !updated.ends_with('\n') {
+                updated.push('\n');
+            }
+            updated.push_str(&snippet);
+            fs::write(&env_path, updated)?;
+            println!(
+                "Codex App worktree setup: {} (installed)",
+                env_path.display()
+            );
+        } else {
+            println!(
+                "Codex App worktree setup: {} (already configured)",
+                env_path.display()
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Configure T3 Code `t3.json` with a `runOnWorktreeCreate` hydration script.
+pub fn setup_t3code(repo_root: &Path, uninstall: bool) -> Result<()> {
+    let t3_path = repo_root.join("t3.json");
+    let vepo_bin = resolve_vepo_bin();
+    let mut root: Value = if t3_path.is_file() {
+        let raw = fs::read_to_string(&t3_path)?;
+        if raw.trim().is_empty() {
+            json!({})
+        } else {
+            serde_json::from_str(&raw)?
+        }
+    } else if uninstall {
+        println!("T3 Code: {} (not present)", t3_path.display());
+        return Ok(());
+    } else {
+        json!({ "$schema": "https://t3.codes/schema/t3.json" })
+    };
+
+    let obj = root
+        .as_object_mut()
+        .context("t3.json must be a JSON object")?;
+    let scripts = obj
+        .entry("scripts")
+        .or_insert_with(|| json!([]))
+        .as_array_mut()
+        .context("t3.json `scripts` must be an array")?;
+
+    if uninstall {
+        let before = scripts.len();
+        scripts.retain(|s| s.get("id").and_then(|v| v.as_str()) != Some("vepo-hydrate"));
+        if scripts.len() != before {
+            fs::write(
+                &t3_path,
+                format!("{}\n", serde_json::to_string_pretty(&root)?),
+            )?;
+        }
+        println!("T3 Code: removed vepo-hydrate from {}", t3_path.display());
+        return Ok(());
+    }
+
+    let exists = scripts
+        .iter()
+        .any(|s| s.get("id").and_then(|v| v.as_str()) == Some("vepo-hydrate"));
+    if !exists {
+        scripts.push(json!({
+            "id": "vepo-hydrate",
+            "name": "Hydrate warm dependencies (vepo)",
+            "command": format!("'{vepo_bin}' hydrate"),
+            "runOnWorktreeCreate": true
+        }));
+        fs::write(
+            &t3_path,
+            format!("{}\n", serde_json::to_string_pretty(&root)?),
+        )?;
+        println!("T3 Code: {} (installed)", t3_path.display());
+    } else {
+        println!("T3 Code: {} (already configured)", t3_path.display());
+    }
+    Ok(())
+}
+
+/// Configure Cursor `.cursor/worktrees.json` (`setup-worktree-unix`) + MCP config.
+pub fn setup_cursor(repo_root: &Path, global: bool, uninstall: bool) -> Result<()> {
+    let vepo_bin = resolve_vepo_bin();
+    let mcp_path = if global {
+        home_dir()?.join(".cursor").join("mcp.json")
+    } else {
+        repo_root.join(".cursor").join("mcp.json")
+    };
+    let wt_path = repo_root.join(".cursor").join("worktrees.json");
+
+    if uninstall {
+        let _ = remove_json_object_key(&mcp_path, "mcpServers", "vepo")?;
+        if !global && wt_path.is_file() {
+            let raw = fs::read_to_string(&wt_path)?;
+            if let Ok(mut val) = serde_json::from_str::<Value>(&raw) {
+                if let Some(arr) = val
+                    .get_mut("setup-worktree-unix")
+                    .and_then(|v| v.as_array_mut())
+                {
+                    arr.retain(|item| !item.as_str().unwrap_or("").contains("hydrate"));
+                    fs::write(
+                        &wt_path,
+                        format!("{}\n", serde_json::to_string_pretty(&val)?),
+                    )?;
+                }
+            }
+        }
+        println!("Cursor: removed vepo MCP / worktree hydration");
+        return Ok(());
+    }
+
+    let c1 = merge_json_object_key(
+        &mcp_path,
+        "mcpServers",
+        "vepo",
+        json!({ "command": vepo_bin, "args": ["mcp"] }),
+    )?;
+    println!(
+        "Cursor MCP: {} ({})",
+        mcp_path.display(),
+        if c1 {
+            "installed"
+        } else {
+            "already configured"
+        }
+    );
+
+    if !global {
+        let mut wt: Value = if wt_path.is_file() {
+            serde_json::from_str(&fs::read_to_string(&wt_path)?).unwrap_or_else(|_| json!({}))
+        } else {
+            json!({})
+        };
+        let cmd_str = format!("'{vepo_bin}' hydrate --from \"$ROOT_WORKTREE_PATH\"");
+        let arr = wt
+            .as_object_mut()
+            .context(".cursor/worktrees.json must be a JSON object")?
+            .entry("setup-worktree-unix")
+            .or_insert_with(|| json!([]))
+            .as_array_mut()
+            .context("setup-worktree-unix must be an array")?;
+        let exists = arr
+            .iter()
+            .any(|v| v.as_str().map(|s| s.contains("hydrate")).unwrap_or(false));
+        if !exists {
+            arr.push(json!(cmd_str));
+            if let Some(parent) = wt_path.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::write(
+                &wt_path,
+                format!("{}\n", serde_json::to_string_pretty(&wt)?),
+            )?;
+            println!("Cursor worktrees: {} (installed)", wt_path.display());
+        } else {
+            println!(
+                "Cursor worktrees: {} (already configured)",
+                wt_path.display()
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Configure Windsurf / Cascade `.windsurf/hooks.json` (`post_setup_worktree`) + global MCP config.
+pub fn setup_windsurf(repo_root: &Path, global: bool, uninstall: bool) -> Result<()> {
+    let vepo_bin = resolve_vepo_bin();
+    let mcp_path = home_dir()?
+        .join(".codeium")
+        .join("windsurf")
+        .join("mcp_config.json");
+    let hooks_path = repo_root.join(".windsurf").join("hooks.json");
+    let hook_cmd = format!("'{vepo_bin}' hydrate --from \"$ROOT_WORKSPACE_PATH\"");
+
+    if uninstall {
+        let _ = remove_json_object_key(&mcp_path, "mcpServers", "vepo")?;
+        if !global {
+            let _ = remove_json_hook(&hooks_path, "post_setup_worktree", &hook_cmd)?;
+        }
+        println!("Windsurf: removed vepo MCP / worktree hook");
+        return Ok(());
+    }
+
+    let c1 = merge_json_object_key(
+        &mcp_path,
+        "mcpServers",
+        "vepo",
+        json!({ "command": vepo_bin, "args": ["mcp"] }),
+    )?;
+    println!(
+        "Windsurf MCP: {} ({})",
+        mcp_path.display(),
+        if c1 {
+            "installed"
+        } else {
+            "already configured"
+        }
+    );
+    if !global {
+        let c2 = merge_json_hook(&hooks_path, "post_setup_worktree", None, &hook_cmd)?;
+        println!(
+            "Windsurf hooks: {} ({})",
+            hooks_path.display(),
+            if c2 {
+                "installed"
+            } else {
+                "already configured"
+            }
+        );
+    }
+    Ok(())
+}
+
+/// Configure Zed global `context_servers` (bypasses worktree Restricted Mode) + `.zed/tasks.json` `create_worktree`.
+pub fn setup_zed(repo_root: &Path, global: bool, uninstall: bool) -> Result<()> {
+    let vepo_bin = resolve_vepo_bin();
+    let settings_path = home_dir()?
+        .join(".config")
+        .join("zed")
+        .join("settings.json");
+    let tasks_path = repo_root.join(".zed").join("tasks.json");
+
+    if uninstall {
+        let _ = remove_json_object_key(&settings_path, "context_servers", "vepo")?;
+        if !global && tasks_path.is_file() {
+            if let Ok(mut arr) =
+                serde_json::from_str::<Vec<Value>>(&fs::read_to_string(&tasks_path)?)
+            {
+                let before = arr.len();
+                arr.retain(|t| t.get("label").and_then(|l| l.as_str()) != Some("vepo hydrate"));
+                if arr.len() != before {
+                    fs::write(
+                        &tasks_path,
+                        format!("{}\n", serde_json::to_string_pretty(&arr)?),
+                    )?;
+                }
+            }
+        }
+        println!("Zed: removed vepo context_server / create_worktree task");
+        return Ok(());
+    }
+
+    let c1 = merge_json_object_key(
+        &settings_path,
+        "context_servers",
+        "vepo",
+        json!({ "command": vepo_bin, "args": ["mcp"] }),
+    )?;
+    println!(
+        "Zed context_servers: {} ({})",
+        settings_path.display(),
+        if c1 {
+            "installed"
+        } else {
+            "already configured"
+        }
+    );
+
+    if !global {
+        let mut tasks: Vec<Value> = if tasks_path.is_file() {
+            serde_json::from_str(&fs::read_to_string(&tasks_path)?).unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let exists = tasks
+            .iter()
+            .any(|t| t.get("label").and_then(|l| l.as_str()) == Some("vepo hydrate"));
+        if !exists {
+            tasks.push(json!({
+                "label": "vepo hydrate",
+                "command": vepo_bin,
+                "args": ["hydrate", "--from", "$ZED_MAIN_GIT_WORKTREE"],
+                "hooks": ["create_worktree"]
+            }));
+            if let Some(parent) = tasks_path.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::write(
+                &tasks_path,
+                format!("{}\n", serde_json::to_string_pretty(&tasks)?),
+            )?;
+            println!(
+                "Zed create_worktree task: {} (installed)",
+                tasks_path.display()
+            );
+        } else {
+            println!(
+                "Zed create_worktree task: {} (already configured)",
+                tasks_path.display()
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Configure VS Code / Copilot (`.vscode/mcp.json` + Git `post-checkout` hook for new linked worktrees).
+pub fn setup_vscode(repo_root: &Path, uninstall: bool) -> Result<()> {
+    let vepo_bin = resolve_vepo_bin();
+    let mcp_path = repo_root.join(".vscode").join("mcp.json");
+    let hook_marker = "# vepo-worktree-hydrate";
+
+    let post_checkout_path = Command::new("git")
+        .arg("-C")
+        .arg(repo_root)
+        .args(["rev-parse", "--git-common-dir"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| {
+            let raw = String::from_utf8_lossy(&o.stdout).trim().to_string();
+            let p = PathBuf::from(raw);
+            if p.is_absolute() {
+                p
+            } else {
+                repo_root.join(p)
+            }
+        })
+        .map(|g| g.join("hooks").join("post-checkout"));
+
+    if uninstall {
+        let _ = remove_json_object_key(&mcp_path, "servers", "vepo")?;
+        if let Some(ref hp) = post_checkout_path {
+            if hp.is_file() {
+                let raw = fs::read_to_string(hp)?;
+                if raw.contains(hook_marker) {
+                    let filtered: Vec<&str> = raw
+                        .lines()
+                        .filter(|l| {
+                            !l.contains(hook_marker)
+                                && !l.contains("vepo")
+                                && !l.contains("hydrate")
+                        })
+                        .collect();
+                    if filtered
+                        .iter()
+                        .all(|l| l.trim().is_empty() || l.starts_with("#!"))
+                    {
+                        let _ = fs::remove_file(hp);
+                    } else {
+                        fs::write(hp, format!("{}\n", filtered.join("\n")))?;
+                    }
+                }
+            }
+        }
+        println!("VS Code: removed vepo MCP / post-checkout hydrate hook");
+        return Ok(());
+    }
+
+    let c1 = merge_json_object_key(
+        &mcp_path,
+        "servers",
+        "vepo",
+        json!({ "type": "stdio", "command": vepo_bin, "args": ["mcp"] }),
+    )?;
+    println!(
+        "VS Code MCP: {} ({})",
+        mcp_path.display(),
+        if c1 {
+            "installed"
+        } else {
+            "already configured"
+        }
+    );
+
+    if let Some(hp) = post_checkout_path {
+        let existing = fs::read_to_string(&hp).unwrap_or_default();
+        if !existing.contains(hook_marker) {
+            if let Some(parent) = hp.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            let mut updated = if existing.is_empty() {
+                "#!/usr/bin/env bash\n".to_string()
+            } else {
+                existing
+            };
+            if !updated.ends_with('\n') {
+                updated.push('\n');
+            }
+            updated.push_str(&format!(
+                "{hook_marker}\nif [ \"${{3:-0}}\" = \"1\" ] && [ \"$(git rev-parse --git-dir)\" != \"$(git rev-parse --git-common-dir)\" ]; then '{vepo_bin}' hydrate >/dev/null 2>&1 || true; fi\n"
+            ));
+            fs::write(&hp, updated)?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(&hp, fs::Permissions::from_mode(0o755))?;
+            }
+            println!(
+                "Git post-checkout hydrate hook: {} (installed)",
+                hp.display()
+            );
+        } else {
+            println!(
+                "Git post-checkout hydrate hook: {} (already configured)",
+                hp.display()
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Configure OpenCode `opencode.json` (or `~/.config/opencode/opencode.json` with `--global`).
+pub fn setup_opencode(repo_root: &Path, global: bool, uninstall: bool) -> Result<()> {
+    let vepo_bin = resolve_vepo_bin();
+    let cfg_path = if global {
+        home_dir()?
+            .join(".config")
+            .join("opencode")
+            .join("opencode.json")
+    } else {
+        repo_root.join("opencode.json")
+    };
+    if uninstall {
+        let _ = remove_json_object_key(&cfg_path, "mcp", "vepo")?;
+        println!("OpenCode: removed vepo MCP from {}", cfg_path.display());
+        return Ok(());
+    }
+    let c = merge_json_object_key(
+        &cfg_path,
+        "mcp",
+        "vepo",
+        json!({ "type": "local", "command": [vepo_bin, "mcp"] }),
+    )?;
+    println!(
+        "OpenCode MCP: {} ({})",
+        cfg_path.display(),
+        if c { "installed" } else { "already configured" }
+    );
+    Ok(())
+}
+
+/// Configure Gemini CLI `.gemini/settings.json` (or `~/.gemini/settings.json` with `--global`).
+pub fn setup_gemini(repo_root: &Path, global: bool, uninstall: bool) -> Result<()> {
+    let vepo_bin = resolve_vepo_bin();
+    let cfg_path = if global {
+        home_dir()?.join(".gemini").join("settings.json")
+    } else {
+        repo_root.join(".gemini").join("settings.json")
+    };
+    if uninstall {
+        let _ = remove_json_object_key(&cfg_path, "mcpServers", "vepo")?;
+        println!("Gemini CLI: removed vepo MCP from {}", cfg_path.display());
+        return Ok(());
+    }
+    let c = merge_json_object_key(
+        &cfg_path,
+        "mcpServers",
+        "vepo",
+        json!({ "command": vepo_bin, "args": ["mcp"] }),
+    )?;
+    println!(
+        "Gemini CLI MCP: {} ({})",
+        cfg_path.display(),
+        if c { "installed" } else { "already configured" }
     );
     Ok(())
 }

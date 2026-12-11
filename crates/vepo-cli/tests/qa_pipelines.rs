@@ -1813,3 +1813,147 @@ fn setup_all_codex_shim_claude_hooks_and_git_merge_driver_roundtrip() {
     let attrs_after = fs::read_to_string(p.join(".git/info/attributes")).unwrap();
     assert!(!attrs_after.contains("merge=vepo"));
 }
+
+#[test]
+fn hydrate_cold_worktree_and_setup_gui_ide_targets() {
+    let dir = TempDir::new().unwrap();
+    let main_repo = dir.path().join("main-repo");
+    let wt_dir = dir.path().join("cold-wt");
+    let fake_home = dir.path().join("home");
+    fs::create_dir_all(&main_repo).unwrap();
+    fs::create_dir_all(&fake_home).unwrap();
+
+    assert_eq!(run_cmd(&main_repo, "git", &["init", "-q"], None).0, 0);
+    run_cmd(
+        &main_repo,
+        "git",
+        &["config", "user.email", "t@t.dev"],
+        None,
+    );
+    run_cmd(&main_repo, "git", &["config", "user.name", "Test"], None);
+    fs::write(
+        main_repo.join(".gitignore"),
+        "node_modules/\n**/dist/\nlocal.ini\n",
+    )
+    .unwrap();
+    fs::write(
+        main_repo.join("vepo.toml"),
+        "sync_files = [\"local.ini\"]\n",
+    )
+    .unwrap();
+    fs::write(main_repo.join("index.ts"), "export const x = 1;\n").unwrap();
+    run_cmd(&main_repo, "git", &["add", "."], None);
+    run_cmd(&main_repo, "git", &["commit", "-q", "-m", "init"], None);
+
+    // Warm host deps + dist + sync_file
+    fs::create_dir_all(main_repo.join("node_modules/pkg")).unwrap();
+    fs::write(
+        main_repo.join("node_modules/pkg/index.js"),
+        "module.exports=1;\n",
+    )
+    .unwrap();
+    fs::create_dir_all(main_repo.join("sdk/dist")).unwrap();
+    fs::write(main_repo.join("sdk/dist/out.js"), "compiled-sdk\n").unwrap();
+    fs::write(main_repo.join("local.ini"), "secret=42\n").unwrap();
+
+    // Create a cold linked Git worktree (no node_modules, no sdk/dist, no local.ini)
+    assert_eq!(
+        run_cmd(
+            &main_repo,
+            "git",
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                "feat-wt",
+                wt_dir.to_str().unwrap()
+            ],
+            None
+        )
+        .0,
+        0
+    );
+    assert!(!wt_dir.join("node_modules").exists());
+    assert!(!wt_dir.join("sdk/dist/out.js").exists());
+    assert!(!wt_dir.join("local.ini").exists());
+
+    // `vepo hydrate` auto-detects main_repo from --git-common-dir and hydrates all 3!
+    let (rc_h, out_h, err_h) = run_cmd(&wt_dir, vepo_bin(), &["hydrate"], None);
+    assert_eq!(rc_h, 0, "vepo hydrate failed: {out_h} {err_h}");
+    assert!(wt_dir.join("node_modules/pkg/index.js").exists());
+    assert_eq!(
+        fs::read_to_string(wt_dir.join("sdk/dist/out.js")).unwrap(),
+        "compiled-sdk\n"
+    );
+    assert_eq!(
+        fs::read_to_string(wt_dir.join("local.ini")).unwrap(),
+        "secret=42\n"
+    );
+
+    // Test all GUI/IDE setup targets with isolated HOME
+    for target in [
+        "codex-app",
+        "t3code",
+        "cursor",
+        "windsurf",
+        "zed",
+        "vscode",
+        "opencode",
+        "gemini",
+    ] {
+        let out = std::process::Command::new(vepo_bin())
+            .current_dir(&main_repo)
+            .env("HOME", &fake_home)
+            .args(["setup", target])
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "vepo setup {target} failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    assert!(main_repo
+        .join(".codex/environments/environment.toml")
+        .is_file());
+    assert!(fake_home.join(".codex/config.toml").is_file());
+    assert!(main_repo.join("t3.json").is_file());
+    assert!(main_repo.join(".cursor/worktrees.json").is_file());
+    assert!(main_repo.join(".cursor/mcp.json").is_file());
+    assert!(main_repo.join(".windsurf/hooks.json").is_file());
+    assert!(fake_home
+        .join(".codeium/windsurf/mcp_config.json")
+        .is_file());
+    assert!(fake_home.join(".config/zed/settings.json").is_file());
+    assert!(main_repo.join(".zed/tasks.json").is_file());
+    assert!(main_repo.join(".vscode/mcp.json").is_file());
+    assert!(main_repo.join(".git/hooks/post-checkout").is_file());
+    assert!(main_repo.join("opencode.json").is_file());
+    assert!(main_repo.join(".gemini/settings.json").is_file());
+
+    // Verify uninstall works cleanly for all targets
+    for target in [
+        "codex-app",
+        "t3code",
+        "cursor",
+        "windsurf",
+        "zed",
+        "vscode",
+        "opencode",
+        "gemini",
+    ] {
+        let out = std::process::Command::new(vepo_bin())
+            .current_dir(&main_repo)
+            .env("HOME", &fake_home)
+            .args(["setup", target, "--uninstall"])
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "vepo setup {target} --uninstall failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+}

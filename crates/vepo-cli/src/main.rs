@@ -460,11 +460,11 @@ enum Cmd {
         #[command(subcommand)]
         sub: SlotCmd,
     },
-    /// One-command zero-workflow-change setup for Codex, Claude Code, and Git AST merge-driver (`vepo setup codex|claude|merge-driver|all`)
+    /// One-command zero-workflow-change setup for Codex, Claude Code, Cursor, Windsurf, Zed, T3 Code, VS Code, OpenCode, Gemini CLI, and Git AST merge-driver
     Setup {
-        /// Target to configure: `codex`, `claude`, `merge-driver`, or `all`
+        /// Target: `codex`, `codex-app`, `claude`, `t3code`, `cursor`, `windsurf`, `zed`, `vscode`, `opencode`, `gemini`, `merge-driver`, or `all`
         target: String,
-        /// Install globally in `$HOME` (`~/.codex`, `~/.claude`, `~/.gitconfig`) instead of repo-local
+        /// Install globally in `$HOME` where supported instead of repo-local
         #[arg(long)]
         global: bool,
         /// Custom directory for the transparent `codex` shim (default: `~/.local/bin`)
@@ -476,6 +476,21 @@ enum Cmd {
         /// Remove vepo hooks / shim / merge-driver entries
         #[arg(long)]
         uninstall: bool,
+    },
+    /// Fast, idempotent hydration of a GUI-created cold Git worktree (`node_modules`, `dist/`, `vepo.toml` `sync_files`) from the main checkout
+    Hydrate {
+        /// Main repository root to hydrate from (auto-detected via `git rev-parse --git-common-dir` if omitted)
+        #[arg(long)]
+        from: Option<PathBuf>,
+        /// Target worktree directory to hydrate (defaults to current working directory / `-C`)
+        #[arg(long)]
+        target: Option<PathBuf>,
+        /// Clone `node_modules/.pnpm` writable instead of symlinking
+        #[arg(long)]
+        writable_deps: bool,
+        /// Re-hydrate existing `node_modules` / `dist/` / `sync_files`
+        #[arg(long)]
+        force: bool,
     },
     /// Run a long-lived dev server in a Virtual Checkout, live-syncing source edits AND dependency changes into it
     Serve {
@@ -2418,7 +2433,15 @@ fn main() -> Result<()> {
                 no_shim,
                 uninstall,
             )?,
+            "codex-app" => setup::setup_codex_app(&repo_root, global, uninstall)?,
             "claude" => setup::setup_claude(&repo_root, global, uninstall)?,
+            "t3code" => setup::setup_t3code(&repo_root, uninstall)?,
+            "cursor" => setup::setup_cursor(&repo_root, global, uninstall)?,
+            "windsurf" => setup::setup_windsurf(&repo_root, global, uninstall)?,
+            "zed" => setup::setup_zed(&repo_root, global, uninstall)?,
+            "vscode" => setup::setup_vscode(&repo_root, uninstall)?,
+            "opencode" => setup::setup_opencode(&repo_root, global, uninstall)?,
+            "gemini" => setup::setup_gemini(&repo_root, global, uninstall)?,
             "merge-driver" => setup::setup_merge_driver(&repo_root, global, uninstall)?,
             "all" => {
                 setup::setup_codex(
@@ -2430,11 +2453,58 @@ fn main() -> Result<()> {
                 )?;
                 setup::setup_claude(&repo_root, global, uninstall)?;
                 setup::setup_merge_driver(&repo_root, global, uninstall)?;
+                println!(
+                    "GUI/IDE hydration targets also available: codex-app, t3code, cursor, windsurf, zed, vscode, opencode, gemini"
+                );
             }
             other => bail!(
-                "unknown setup target `{other}` (expected: `codex`, `claude`, `merge-driver`, or `all`)"
+                "unknown setup target `{other}` (expected: codex, codex-app, claude, t3code, cursor, windsurf, zed, vscode, opencode, gemini, merge-driver, or all)"
             ),
         },
+        Cmd::Hydrate {
+            from,
+            target,
+            writable_deps,
+            force,
+        } => {
+            let target_dir = target.unwrap_or_else(|| repo_root.clone());
+            let source_repo = if let Some(f) = from {
+                f
+            } else {
+                let out = std::process::Command::new("git")
+                    .arg("-C")
+                    .arg(&target_dir)
+                    .args(["rev-parse", "--git-common-dir"])
+                    .output()?;
+                if !out.status.success() {
+                    bail!("pass `--from <main-repo>` or run `vepo hydrate` inside a linked Git worktree");
+                }
+                let raw = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                let common = PathBuf::from(&raw);
+                let abs_common = if common.is_absolute() {
+                    common
+                } else {
+                    target_dir.join(common)
+                };
+                let canon_common = fs::canonicalize(&abs_common).unwrap_or(abs_common);
+                canon_common
+                    .parent()
+                    .map(Path::to_path_buf)
+                    .context("could not infer main repository root from --git-common-dir")?
+            };
+            let cfg = VepoConfig::load(&source_repo);
+            let rep = vepo_project::hydrate_worktree(
+                &source_repo,
+                &target_dir,
+                &cfg.sync_files,
+                writable_deps,
+                force,
+            )?;
+            println!(
+                "[vepo hydrate] {} node_modules, {} dist, {} sync_files in {}ms",
+                rep.node_modules, rep.dist_dirs, rep.sync_files, rep.elapsed_ms
+            );
+        }
         Cmd::Slot { sub } => match sub {
             SlotCmd::Create {
                 name,

@@ -381,7 +381,7 @@ impl Projector for LinuxOverlayProjector {
             }
         }
 
-        let (slot_index, slot_lock) = acquire_linux_slot()?;
+        let (slot_index, slot_lock) = acquire_linux_slot(&self.repo_root)?;
         let rendered_env = opts.virtual_env_file.clone().or_else(|| {
             vepo_core::VepoConfig::render_env_map(
                 &opts.env_templates,
@@ -621,8 +621,11 @@ pub(crate) fn shell_escape(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
-fn acquire_linux_slot() -> Result<(usize, std::sync::Arc<fs::File>), ProjectError> {
-    let slots_dir = std::env::temp_dir().join("vepo-linux-slots");
+fn acquire_linux_slot(repo_root: &Path) -> Result<(usize, std::sync::Arc<fs::File>), ProjectError> {
+    let repo_hash = &blake3::hash(repo_root.to_string_lossy().as_bytes()).to_hex()[..16];
+    let slots_dir = std::env::temp_dir()
+        .join("vepo-linux-slots")
+        .join(repo_hash);
     fs::create_dir_all(&slots_dir)?;
     for idx in 0..64 {
         let lock_path = slots_dir.join(format!("slot-{idx}.lock"));

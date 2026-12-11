@@ -67,10 +67,11 @@ ln -sf "$(pwd)/target/release/vepo" ~/.local/bin/vepo
 
 ## Usage
 
-**Zero-workflow-change setup for Codex, Claude Code, and Git AST merges:**
+**Zero-workflow-change setup for CLI, TUI, and GUI coding agents:**
 
 ```bash
-vepo setup all                                        # Codex shim + hooks, Claude Code hooks, Git merge-driver
+vepo setup all                                        # Codex CLI shim + hooks, Claude Code hooks, Git AST merge-driver
+vepo setup cursor                                     # Also supports: codex-app, t3code, windsurf, zed, vscode, opencode, gemini
 ```
 
 **Or create an isolated, warm workspace for any agent (`vepo slot`):**

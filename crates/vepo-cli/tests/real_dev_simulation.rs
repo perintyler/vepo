@@ -134,7 +134,10 @@ fn real_multi_turn_two_agent_development_simulation() {
         out_b.contains("DELTA=agent-a"),
         "VEPO_DELTA missing: {out_b}"
     );
-    assert!(out_b.contains("SLOT=0"), "VEPO_SLOT missing: {out_b}");
+    assert!(
+        out_b.contains("SLOT=") && out_b.contains("OFFSET="),
+        "VEPO_SLOT/OFFSET missing: {out_b}"
+    );
 
     // Second separate `vepo run` consumes the cached `packages/sdk/dist/math.mjs`!
     let (rc_t, out_t, err_t) = run_cmd(

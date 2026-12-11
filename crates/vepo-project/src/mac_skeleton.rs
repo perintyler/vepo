@@ -1721,3 +1721,162 @@ fn ensure_vepo_slot_git_excludes(repo_root: &Path) {
         let _ = fs::write(&exclude, updated);
     }
 }
+
+#[derive(Debug, Clone, Default)]
+pub struct HydrateReport {
+    pub node_modules: usize,
+    pub dist_dirs: usize,
+    pub sync_files: usize,
+    pub elapsed_ms: u128,
+}
+
+fn clone_or_copy_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        if apfs_clonefile(src, dst).is_ok() {
+            return Ok(());
+        }
+    }
+    fs::create_dir_all(dst)?;
+    for entry in WalkDir::new(src).into_iter().flatten() {
+        let p = entry.path();
+        let Ok(rel) = p.strip_prefix(src) else {
+            continue;
+        };
+        if rel.as_os_str().is_empty() {
+            continue;
+        }
+        let target = dst.join(rel);
+        let ft = entry.file_type();
+        if ft.is_dir() {
+            fs::create_dir_all(&target)?;
+        } else if ft.is_symlink() {
+            let link = fs::read_link(p)?;
+            #[cfg(unix)]
+            let _ = std::os::unix::fs::symlink(link, &target);
+            #[cfg(not(unix))]
+            let _ = fs::write(&target, link.to_string_lossy().as_bytes());
+        } else if ft.is_file() {
+            if let Some(parent) = target.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            let _ = apfs_clonefile(p, &target);
+        }
+    }
+    Ok(())
+}
+
+/// Fast, idempotent hydration of a GUI-created cold Git worktree (Codex Desktop, T3 Code,
+/// Cursor, Windsurf, Zed, VS Code Copilot) from `source_repo`:
+/// - Projects `node_modules` (shallow symlinks + local `.bin`/`@scope` clones)
+/// - CoW-clones pre-built workspace `dist/` directories (depth <= 3)
+/// - Copies/clones declared `sync_files` from `vepo.toml`
+pub fn hydrate_worktree(
+    source_repo: &Path,
+    target_dir: &Path,
+    sync_files: &[String],
+    writable_deps: bool,
+    force: bool,
+) -> Result<HydrateReport, ProjectError> {
+    let t0 = Instant::now();
+    let src_canon = fs::canonicalize(source_repo).unwrap_or_else(|_| source_repo.to_path_buf());
+    let dst_canon = fs::canonicalize(target_dir).unwrap_or_else(|_| target_dir.to_path_buf());
+    if src_canon == dst_canon {
+        return Ok(HydrateReport {
+            elapsed_ms: t0.elapsed().as_millis(),
+            ..Default::default()
+        });
+    }
+
+    let helper = MacWarmSkeletonProjector::new(&src_canon, "HEAD");
+    let mut report = HydrateReport::default();
+
+    let mut it = WalkDir::new(&src_canon).max_depth(3).into_iter();
+    while let Some(Ok(entry)) = it.next() {
+        let p = entry.path();
+        if p == src_canon || !entry.file_type().is_dir() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy();
+        if matches!(
+            name.as_ref(),
+            ".git" | ".vepo" | "target" | ".pnpm-store" | ".worktrees"
+        ) {
+            it.skip_current_dir();
+            continue;
+        }
+        if name == "node_modules" {
+            if let Ok(rel) = p.strip_prefix(&src_canon) {
+                let dst_nm = dst_canon.join(rel);
+                if force && (dst_nm.exists() || dst_nm.symlink_metadata().is_ok()) {
+                    let _ = fs::remove_dir_all(&dst_nm);
+                    let _ = fs::remove_file(&dst_nm);
+                }
+                if !dst_nm.exists() && dst_nm.symlink_metadata().is_err() {
+                    if let Some(parent) = dst_nm.parent() {
+                        let _ = fs::create_dir_all(parent);
+                    }
+                    if helper.project_node_modules(p, &dst_nm).is_ok() {
+                        if writable_deps {
+                            let dst_pnpm = dst_nm.join(".pnpm");
+                            let src_pnpm = p.join(".pnpm");
+                            if dst_pnpm
+                                .symlink_metadata()
+                                .map(|m| m.file_type().is_symlink())
+                                .unwrap_or(false)
+                                && src_pnpm.is_dir()
+                            {
+                                let _ = fs::remove_file(&dst_pnpm);
+                                let _ = clone_or_copy_dir(&src_pnpm, &dst_pnpm);
+                            }
+                        }
+                        report.node_modules += 1;
+                    }
+                }
+            }
+            it.skip_current_dir();
+            continue;
+        }
+        if name == "dist" {
+            if let Ok(rel) = p.strip_prefix(&src_canon) {
+                let dst_dist = dst_canon.join(rel);
+                if force && (dst_dist.exists() || dst_dist.symlink_metadata().is_ok()) {
+                    let _ = fs::remove_dir_all(&dst_dist);
+                }
+                if !dst_dist.exists() && dst_dist.symlink_metadata().is_err() {
+                    if let Some(parent) = dst_dist.parent() {
+                        let _ = fs::create_dir_all(parent);
+                    }
+                    if clone_or_copy_dir(p, &dst_dist).is_ok() {
+                        report.dist_dirs += 1;
+                    }
+                }
+            }
+            it.skip_current_dir();
+        }
+    }
+
+    for raw_sync in sync_files {
+        let Ok(clean) = validate_rel_path(raw_sync) else {
+            continue;
+        };
+        let src = src_canon.join(&clean);
+        let dst = dst_canon.join(&clean);
+        if src.is_file() {
+            if force && (dst.exists() || dst.symlink_metadata().is_ok()) {
+                let _ = fs::remove_file(&dst);
+            }
+            if !dst.exists() {
+                if let Some(parent) = dst.parent() {
+                    let _ = fs::create_dir_all(parent);
+                }
+                if apfs_clonefile(&src, &dst).is_ok() {
+                    report.sync_files += 1;
+                }
+            }
+        }
+    }
+
+    report.elapsed_ms = t0.elapsed().as_millis();
+    Ok(report)
+}
