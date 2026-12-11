@@ -87,6 +87,9 @@ pub struct VepoConfig {
     /// Sandbox mode on macOS/Linux: `"default"`, `"fs-only"`, or `"off"` (disables Seatbelt for GUI/Playwright repos).
     #[serde(default)]
     pub sandbox: Option<String>,
+    /// Optional default base revision (e.g. `"origin/main"` or `"main"`) used when `--base` and `VEPO_BASE` are unset.
+    #[serde(default)]
+    pub default_base: Option<String>,
 }
 
 fn default_backend() -> String {
@@ -108,6 +111,7 @@ impl Default for VepoConfig {
             setup_cmd: None,
             preview_cmd: None,
             sandbox: None,
+            default_base: None,
         }
     }
 }
@@ -361,6 +365,18 @@ pub fn detect_default_config(repo_root: &Path) -> String {
 mod tests {
     use super::*;
     use tempfile::TempDir;
+
+    #[test]
+    fn parses_default_base() {
+        let raw = r#"
+default_base = "origin/main"
+"#;
+        let cfg: VepoConfig = toml::from_str(raw).unwrap();
+        assert_eq!(cfg.default_base.as_deref(), Some("origin/main"));
+
+        let empty: VepoConfig = toml::from_str("").unwrap();
+        assert_eq!(empty.default_base, None);
+    }
 
     #[test]
     fn parses_sandbox_mode_and_service_urls() {

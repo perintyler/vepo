@@ -221,10 +221,50 @@ trap cleanup EXIT
 
 eval "$("$VEPO" slot env "$TASK" 2>/dev/null || true)"
 
+# Auto-trust the slot path in ~/.codex/config.toml when the owning repo is already trusted
+# (or VEPO_CODEX_AUTO_TRUST is explicitly non-zero; set VEPO_CODEX_AUTO_TRUST=0 to disable).
+if [ "${VEPO_CODEX_AUTO_TRUST:-1}" != "0" ]; then
+  CODEX_CFG="${CODEX_HOME:-$HOME/.codex}/config.toml"
+  REPO_TRUSTED=0
+  if [ -f "$CODEX_CFG" ] && awk -v p="[projects.\"$REPO_ROOT\"]" '
+    $0 == p { in_sec=1; next }
+    /^\[/ { in_sec=0 }
+    in_sec && /trust_level[[:space:]]*=[[:space:]]*"trusted"/ { found=1; exit }
+    END { exit(found ? 0 : 1) }
+  ' "$CODEX_CFG" 2>/dev/null; then
+    REPO_TRUSTED=1
+  fi
+  if [ "$REPO_TRUSTED" -eq 1 ] || [ "${VEPO_CODEX_AUTO_TRUST:-0}" != "0" ]; then
+    if [ ! -f "$CODEX_CFG" ] || ! grep -Fq "[projects.\"$SLOT\"]" "$CODEX_CFG" 2>/dev/null; then
+      mkdir -p "$(dirname "$CODEX_CFG")" 2>/dev/null || true
+      printf '\n[projects."%s"]\ntrust_level = "trusted"\n' "$SLOT" >> "$CODEX_CFG" 2>/dev/null || true
+    fi
+  fi
+fi
+
+# Gently nudge Codex toward vepo MCP search/read tools unless the caller already passed developer_instructions.
+HAS_DEV_INSTR=0
+for arg in "$@"; do
+  case "$arg" in
+    *developer_instructions*)
+      HAS_DEV_INSTR=1
+      ;;
+  esac
+done
+DEV_INSTR='developer_instructions="Prefer vepo MCP tools (vepo_grep, vepo_find_symbol, vepo_read) for fast indexed repo search and symbol/outline reads; fall back to rg for untracked/node_modules files."'
+
 if [ "$IS_RESUME" -eq 1 ]; then
-  "$REAL_CODEX" "$@"
+  if [ "$HAS_DEV_INSTR" -eq 0 ] && [ "${VEPO_CODEX_NO_MCP_HINT:-0}" != "1" ]; then
+    "$REAL_CODEX" -c "$DEV_INSTR" "$@"
+  else
+    "$REAL_CODEX" "$@"
+  fi
 else
-  "$REAL_CODEX" -C "$SLOT" "$@"
+  if [ "$HAS_DEV_INSTR" -eq 0 ] && [ "${VEPO_CODEX_NO_MCP_HINT:-0}" != "1" ]; then
+    "$REAL_CODEX" -C "$SLOT" -c "$DEV_INSTR" "$@"
+  else
+    "$REAL_CODEX" -C "$SLOT" "$@"
+  fi
 fi
 "#
 }

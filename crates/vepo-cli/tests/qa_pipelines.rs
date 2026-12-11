@@ -2153,6 +2153,9 @@ if [ "${1:-}" != "-C" ]; then
 fi
 SLOT="$2"
 shift 2
+while [ "${1:-}" = "-c" ] || [ "${1:-}" = "--config" ]; do
+  shift 2
+done
 SUB="${1:-}"
 ACTION="${2:-}"
 if [ "$SUB" = "exec" ] && [ "$ACTION" = "fail-zero-op" ]; then
@@ -2386,5 +2389,233 @@ fi
     assert!(
         landed_math.contains("return a + b + 1;") && landed_math.contains("return a * b * 2;"),
         "landed math.ts missing edits from parallel sessions:\n{landed_math}"
+    );
+}
+
+#[test]
+fn codex_seamlessness_default_base_auto_trust_and_gc_dual_sweep() {
+    let dir = TempDir::new().unwrap();
+    let repo_dir = dir.path().join("my-repo");
+    fs::create_dir_all(&repo_dir).unwrap();
+    let p = repo_dir.as_path();
+    let canon_p = fs::canonicalize(p).unwrap();
+
+    // Create a git repo with two commits: `base-branch` at c1, `HEAD` at c2.
+    assert_eq!(run_cmd(p, "git", &["init", "-q", "-b", "main"], None).0, 0);
+    assert_eq!(
+        run_cmd(p, "git", &["config", "user.email", "qa@vepo.dev"], None).0,
+        0
+    );
+    assert_eq!(run_cmd(p, "git", &["config", "user.name", "QA"], None).0, 0);
+    fs::write(p.join("file.txt"), "v1\n").unwrap();
+    assert_eq!(run_cmd(p, "git", &["add", "."], None).0, 0);
+    assert_eq!(run_cmd(p, "git", &["commit", "-q", "-m", "c1"], None).0, 0);
+    assert_eq!(run_cmd(p, "git", &["branch", "base-branch"], None).0, 0);
+    let c1_oid = run_cmd(p, "git", &["rev-parse", "base-branch"], None)
+        .1
+        .trim()
+        .to_string();
+
+    fs::write(p.join("file.txt"), "v2\n").unwrap();
+    fs::write(p.join("vepo.toml"), "default_base = \"base-branch\"\n").unwrap();
+    assert_eq!(run_cmd(p, "git", &["add", "."], None).0, 0);
+    assert_eq!(run_cmd(p, "git", &["commit", "-q", "-m", "c2"], None).0, 0);
+    let c2_oid = run_cmd(p, "git", &["rev-parse", "HEAD"], None)
+        .1
+        .trim()
+        .to_string();
+    assert_ne!(c1_oid, c2_oid);
+
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+
+    // 1. `vepo new` and `vepo slot create` use `default_base` from vepo.toml when `--base` & `VEPO_BASE` are unset
+    let (rc_new, out_new, err_new) = run_cmd(p, vepo_bin(), &["new", "from-default-base"], None);
+    assert_eq!(rc_new, 0, "vepo new failed: {out_new} {err_new}");
+    assert!(
+        out_new.contains(&c1_oid[..12]),
+        "expected vepo new to anchor at default_base {}, got: {out_new}",
+        &c1_oid[..12]
+    );
+
+    let (rc_sc, out_sc, err_sc) = run_cmd(
+        p,
+        vepo_bin(),
+        &["slot", "create", "slot-default-base", "--json"],
+        None,
+    );
+    assert_eq!(rc_sc, 0, "vepo slot create failed: {out_sc} {err_sc}");
+    let sc_json: serde_json::Value = serde_json::from_str(&out_sc).unwrap();
+    assert_eq!(
+        sc_json.get("base_oid").and_then(|v| v.as_str()),
+        Some(c1_oid.as_str()),
+        "expected slot create to anchor at default_base"
+    );
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["slot", "remove", "--drop-empty", "slot-default-base"],
+            None
+        )
+        .0,
+        0
+    );
+
+    // Explicit `--base HEAD` overrides `default_base`
+    let (rc_ovr, out_ovr, err_ovr) = run_cmd(
+        p,
+        vepo_bin(),
+        &["new", "override-base", "--base", "HEAD"],
+        None,
+    );
+    assert_eq!(rc_ovr, 0, "vepo new --base failed: {out_ovr} {err_ovr}");
+    assert!(
+        out_ovr.contains(&c2_oid[..12]),
+        "expected explicit --base HEAD ({}), got: {out_ovr}",
+        &c2_oid[..12]
+    );
+
+    // 2. Codex shim auto-trusts `$SLOT` in CODEX_HOME/config.toml & injects developer_instructions
+    let fake_home = TempDir::new().unwrap();
+    let codex_home = fake_home.path().join(".codex");
+    fs::create_dir_all(&codex_home).unwrap();
+    let codex_cfg = codex_home.join("config.toml");
+    fs::write(
+        &codex_cfg,
+        format!(
+            "[projects.\"{}\"]\ntrust_level = \"trusted\"\n",
+            canon_p.display()
+        ),
+    )
+    .unwrap();
+
+    let shim_dir = TempDir::new().unwrap();
+    let (rc_setup, _, err_setup) = run_cmd(
+        p,
+        vepo_bin(),
+        &[
+            "setup",
+            "codex",
+            "--shim-dir",
+            shim_dir.path().to_str().unwrap(),
+        ],
+        None,
+    );
+    assert_eq!(rc_setup, 0, "setup codex failed: {err_setup}");
+    let shim = shim_dir.path().join("codex");
+    let args_log = fake_home.path().join("codex-args.log");
+    let stub = shim_dir.path().join("real-codex");
+    fs::write(
+        &stub,
+        format!(
+            "#!/usr/bin/env bash\nset -euo pipefail\nprintf '%s\\n' \"$*\" >> '{}'\n",
+            args_log.display()
+        ),
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    let out_shim = Command::new(&shim)
+        .current_dir(&canon_p)
+        .env("HOME", fake_home.path())
+        .env("CODEX_HOME", &codex_home)
+        .env("VEPO_BIN", vepo_bin())
+        .env("VEPO_REAL_CODEX", &stub)
+        .args(["exec", "noop"])
+        .output()
+        .unwrap();
+    assert!(
+        out_shim.status.success(),
+        "codex shim failed: {}",
+        String::from_utf8_lossy(&out_shim.stderr)
+    );
+    let cfg_after = fs::read_to_string(&codex_cfg).unwrap();
+    let expected_slot = format!(
+        "[projects.\"{}/slot-0\"]",
+        fake_home
+            .path()
+            .join(".vepo")
+            .join(canon_p.file_name().unwrap())
+            .display()
+    );
+    assert!(
+        cfg_after.contains(&expected_slot),
+        "expected slot to be auto-trusted in config.toml (`{expected_slot}`), got:\n{cfg_after}"
+    );
+    let logged_args = fs::read_to_string(&args_log).unwrap();
+    assert!(
+        logged_args.contains("developer_instructions="),
+        "expected developer_instructions hint in codex args, got: {logged_args}"
+    );
+
+    // Re-running with explicit developer_instructions must NOT duplicate trust entry or inject a second hint
+    let out_shim2 = Command::new(&shim)
+        .current_dir(&canon_p)
+        .env("HOME", fake_home.path())
+        .env("CODEX_HOME", &codex_home)
+        .env("VEPO_BIN", vepo_bin())
+        .env("VEPO_REAL_CODEX", &stub)
+        .args(["-c", "developer_instructions=\"custom\"", "exec", "noop"])
+        .output()
+        .unwrap();
+    assert!(out_shim2.status.success());
+    let cfg_after2 = fs::read_to_string(&codex_cfg).unwrap();
+    assert_eq!(
+        cfg_after2.matches(&expected_slot).count(),
+        1,
+        "slot trust section must be idempotent"
+    );
+    let logged_lines: Vec<String> = fs::read_to_string(&args_log)
+        .unwrap()
+        .lines()
+        .map(str::to_string)
+        .collect();
+    assert_eq!(logged_lines.len(), 2);
+    assert!(
+        !logged_lines[1].contains("vepo_grep"),
+        "shim must not inject developer_instructions when user passed one: {}",
+        logged_lines[1]
+    );
+
+    // 3. `vepo gc --all` sweeps orphaned caches in BOTH `~/.vepo/` and legacy `~/.cache/vepo/skeletons/`
+    let orphan_new = fake_home.path().join(".vepo/dead-repo");
+    let orphan_legacy = fake_home
+        .path()
+        .join(".cache/vepo/skeletons/dead-repo-12345678");
+    fs::create_dir_all(&orphan_new).unwrap();
+    fs::create_dir_all(&orphan_legacy).unwrap();
+    fs::write(
+        orphan_new.join(".vepo-repo-root"),
+        "/nonexistent/dead/repo-a",
+    )
+    .unwrap();
+    fs::write(
+        orphan_legacy.join(".vepo-repo-root"),
+        "/nonexistent/dead/repo-b",
+    )
+    .unwrap();
+
+    let gc_out = Command::new(vepo_bin())
+        .current_dir(&canon_p)
+        .env("HOME", fake_home.path())
+        .args(["gc", "--all"])
+        .output()
+        .unwrap();
+    assert!(
+        gc_out.status.success(),
+        "vepo gc --all failed: {}",
+        String::from_utf8_lossy(&gc_out.stderr)
+    );
+    assert!(
+        !orphan_new.exists(),
+        "orphan in ~/.vepo/ should be swept by gc --all"
+    );
+    assert!(
+        !orphan_legacy.exists(),
+        "orphan in ~/.cache/vepo/skeletons/ should be swept by gc --all"
     );
 }

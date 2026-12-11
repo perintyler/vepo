@@ -1201,11 +1201,8 @@ fn main() -> Result<()> {
             if !force && store.get_ref_id(&name)?.is_some() {
                 bail!("delta ref `{name}` already exists; pass --force to replace it");
             }
-            let base_oid = match base.as_deref() {
-                Some(rev) => resolve_commit(&repo_root, rev)
-                    .with_context(|| format!("failed to resolve --base `{rev}`"))?,
-                None => current_head(&repo_root)?,
-            };
+            let cfg = vepo_core::VepoConfig::load(&repo_root);
+            let base_oid = resolve_effective_base(&repo_root, base.as_deref(), &cfg)?;
             let d = store.create_delta(
                 Some(&name),
                 vec![],
@@ -1651,20 +1648,54 @@ fn main() -> Result<()> {
                 h = h.wrapping_mul(0x100000001b3);
             }
             let repo_hash = format!("{h:016x}");
-            let cache_base = std::env::var_os("VEPO_SKELETON_DIR")
-                .map(PathBuf::from)
-                .or_else(|| {
-                    std::env::var_os("HOME").map(|home| {
-                        PathBuf::from(home)
-                            .join(".cache")
-                            .join("vepo")
-                            .join("skeletons")
-                    })
-                })
-                .unwrap_or_else(|| std::env::temp_dir().join("vepo-skeletons"));
-            let repo_skel_dir = cache_base.join(&repo_hash);
-            if repo_skel_dir.is_dir() {
-                if let Ok(entries) = fs::read_dir(&repo_skel_dir) {
+            let skeleton_bases: Vec<PathBuf> =
+                if let Some(dir) = std::env::var_os("VEPO_SKELETON_DIR") {
+                    vec![PathBuf::from(dir)]
+                } else if let Some(home) = std::env::var_os("HOME") {
+                    let home = PathBuf::from(home);
+                    vec![
+                        home.join(".vepo"),
+                        home.join(".cache").join("vepo").join("skeletons"),
+                    ]
+                } else {
+                    vec![std::env::temp_dir().join("vepo-skeletons")]
+                };
+            let active_pool = vepo_project::MacWarmSkeletonProjector::new(&canon, "")
+                .pool_path()
+                .to_path_buf();
+            let mut repo_skel_dirs: Vec<PathBuf> = Vec::new();
+            if active_pool.is_dir() {
+                repo_skel_dirs.push(active_pool.clone());
+            }
+            for base in &skeleton_bases {
+                if !base.is_dir() {
+                    continue;
+                }
+                if let Ok(entries) = fs::read_dir(base) {
+                    for entry in entries.flatten() {
+                        let p = entry.path();
+                        if !p.is_dir() || repo_skel_dirs.contains(&p) {
+                            continue;
+                        }
+                        let name = entry.file_name().to_string_lossy().to_string();
+                        let matches_marker = fs::read_to_string(p.join(".vepo-repo-root"))
+                            .ok()
+                            .map(|raw| {
+                                let t = raw.trim();
+                                !t.is_empty()
+                                    && (fs::canonicalize(t)
+                                        .unwrap_or_else(|_| PathBuf::from(t))
+                                        == canon)
+                            })
+                            .unwrap_or(false);
+                        if name == repo_hash || matches_marker {
+                            repo_skel_dirs.push(p);
+                        }
+                    }
+                }
+            }
+            for repo_skel_dir in &repo_skel_dirs {
+                if let Ok(entries) = fs::read_dir(repo_skel_dir) {
                     for entry in entries.flatten() {
                         let entry_path = entry.path();
                         if !entry_path.is_dir() {
@@ -1754,45 +1785,53 @@ fn main() -> Result<()> {
                 }
             }
 
-            // 2b. When `--all` is passed, sweep orphaned repo caches across `~/.cache/vepo/skeletons/`
-            if all && cache_base.is_dir() {
-                if let Ok(entries) = fs::read_dir(&cache_base) {
-                    for entry in entries.flatten() {
-                        let p = entry.path();
-                        if !p.is_dir() || p == repo_skel_dir {
-                            continue;
-                        }
-                        let marker = p.join(".vepo-repo-root");
-                        let is_orphan = if let Ok(raw) = fs::read_to_string(&marker) {
-                            !Path::new(raw.trim()).exists()
-                        } else {
-                            false
-                        };
-                        if is_orphan {
-                            let any_busy = vepo_project::is_skeleton_pool_busy(&p)
-                                || fs::read_dir(&p)
-                                    .ok()
-                                    .map(|rd| {
-                                        rd.flatten().any(|sub| {
-                                            sub.path().is_dir()
-                                                && vepo_project::is_skeleton_pool_busy(&sub.path())
-                                        })
-                                    })
-                                    .unwrap_or(false);
-                            if any_busy {
-                                skipped_busy_skeletons += 1;
+            // 2b. When `--all` is passed, sweep orphaned repo caches across BOTH `~/.vepo/`
+            // and legacy `~/.cache/vepo/skeletons/` (or `VEPO_SKELETON_DIR`).
+            if all {
+                for cache_base in &skeleton_bases {
+                    if !cache_base.is_dir() {
+                        continue;
+                    }
+                    if let Ok(entries) = fs::read_dir(cache_base) {
+                        for entry in entries.flatten() {
+                            let p = entry.path();
+                            if !p.is_dir() || repo_skel_dirs.contains(&p) {
                                 continue;
                             }
-                            if dry_run {
-                                if !json {
-                                    println!(
-                                        "  [dry-run] would remove orphaned repo skeleton cache {}",
-                                        p.display()
-                                    );
+                            let marker = p.join(".vepo-repo-root");
+                            let is_orphan = if let Ok(raw) = fs::read_to_string(&marker) {
+                                !Path::new(raw.trim()).exists()
+                            } else {
+                                false
+                            };
+                            if is_orphan {
+                                let any_busy = vepo_project::is_skeleton_pool_busy(&p)
+                                    || fs::read_dir(&p)
+                                        .ok()
+                                        .map(|rd| {
+                                            rd.flatten().any(|sub| {
+                                                sub.path().is_dir()
+                                                    && vepo_project::is_skeleton_pool_busy(
+                                                        &sub.path(),
+                                                    )
+                                            })
+                                        })
+                                        .unwrap_or(false);
+                                if any_busy {
+                                    skipped_busy_skeletons += 1;
+                                    continue;
                                 }
-                                removed_skeletons += 1;
-                            } else if fs::remove_dir_all(&p).is_ok() {
-                                removed_skeletons += 1;
+                                if dry_run {
+                                    if !json {
+                                        println!(
+                                            "  [dry-run] would remove orphaned repo skeleton cache {}",
+                                            p.display()
+                                        );
+                                    }
+                                    removed_skeletons += 1;
+                                } else if fs::remove_dir_all(&p).is_ok() {
+                                    removed_skeletons += 1;
+                                }
                             }
                         }
                     }
@@ -1829,29 +1868,34 @@ fn main() -> Result<()> {
             };
             let mut removed_extra = 0usize;
             if all {
-                let skels_root = cache_base.clone();
-                let cache_root = skels_root
-                    .parent()
-                    .map(Path::to_path_buf)
-                    .unwrap_or_else(|| skels_root.clone());
-                if let Ok(entries) = fs::read_dir(&skels_root) {
-                    for entry in entries.flatten() {
-                        let p = entry.path();
-                        if p.is_dir() && !p.join(".vepo-repo-root").is_file() {
-                            let is_empty = fs::read_dir(&p)
-                                .map(|mut rd| rd.next().is_none())
-                                .unwrap_or(false);
-                            if is_empty {
-                                if dry_run {
-                                    if !json {
-                                        println!(
-                                            "  [dry-run] would remove empty skeleton dir {}",
-                                            p.display()
-                                        );
+                let cache_root = if let Some(dir) = std::env::var_os("VEPO_SKELETON_DIR") {
+                    let p = PathBuf::from(dir);
+                    p.parent().map(Path::to_path_buf).unwrap_or(p)
+                } else if let Some(home) = std::env::var_os("HOME") {
+                    PathBuf::from(home).join(".cache").join("vepo")
+                } else {
+                    std::env::temp_dir().join("vepo-cache")
+                };
+                for skels_root in &skeleton_bases {
+                    if let Ok(entries) = fs::read_dir(skels_root) {
+                        for entry in entries.flatten() {
+                            let p = entry.path();
+                            if p.is_dir() && !p.join(".vepo-repo-root").is_file() {
+                                let is_empty = fs::read_dir(&p)
+                                    .map(|mut rd| rd.next().is_none())
+                                    .unwrap_or(false);
+                                if is_empty {
+                                    if dry_run {
+                                        if !json {
+                                            println!(
+                                                "  [dry-run] would remove empty skeleton dir {}",
+                                                p.display()
+                                            );
+                                        }
+                                        removed_extra += 1;
+                                    } else if fs::remove_dir(&p).is_ok() {
+                                        removed_extra += 1;
                                     }
-                                    removed_extra += 1;
-                                } else if fs::remove_dir(&p).is_ok() {
-                                    removed_extra += 1;
                                 }
                             }
                         }
@@ -3365,11 +3409,8 @@ fn main() -> Result<()> {
                     }
                     store.fork(src, &name)?;
                 } else {
-                    let base_oid = match base.as_deref() {
-                        Some(rev) => resolve_commit(&repo_root, rev)
-                            .with_context(|| format!("failed to resolve --base `{rev}`"))?,
-                        None => current_head(&repo_root)?,
-                    };
+                    let cfg = vepo_core::VepoConfig::load(&repo_root);
+                    let base_oid = resolve_effective_base(&repo_root, base.as_deref(), &cfg)?;
                     store.create_delta(
                         Some(&name),
                         vec![],
@@ -4793,7 +4834,8 @@ fn main() -> Result<()> {
             }
         }
         Cmd::Mcp => {
-            vepo_mcp::serve_stdio(&repo_root)?;
+            let effective_repo = find_repo_root_from_slot_path(&repo_root).unwrap_or(repo_root);
+            vepo_mcp::serve_stdio(&effective_repo)?;
         }
         Cmd::MergeDriver {
             base,
@@ -4938,9 +4980,40 @@ fn main() -> Result<()> {
     Ok(())
 }
 
+/// Resolve the effective base commit OID for `vepo new` / `vepo slot create`:
+/// precedence is explicit `--base` > `VEPO_BASE` env var > `vepo.toml` `default_base` > `HEAD`.
+fn resolve_effective_base(
+    repo_root: &Path,
+    explicit_base: Option<&str>,
+    cfg: &vepo_core::VepoConfig,
+) -> Result<String> {
+    if let Some(rev) = explicit_base {
+        return resolve_commit(repo_root, rev)
+            .with_context(|| format!("failed to resolve --base `{rev}`"));
+    }
+    if let Ok(raw) = std::env::var("VEPO_BASE") {
+        let rev = raw.trim();
+        if !rev.is_empty() {
+            return resolve_commit(repo_root, rev)
+                .with_context(|| format!("failed to resolve VEPO_BASE `{rev}`"));
+        }
+    }
+    if let Some(rev) = cfg
+        .default_base
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        return resolve_commit(repo_root, rev)
+            .with_context(|| format!("failed to resolve vepo.toml default_base `{rev}`"));
+    }
+    Ok(current_head(repo_root)?)
+}
+
 /// Walk ancestors of `path` looking for a `.vepo-repo-root` marker written inside
-/// `~/.cache/vepo/skeletons/<repo-hash>/`. This allows `vepo slot sync/remove --from-hook`
-/// invoked from inside a slot directory to automatically discover its owning repository.
+/// `~/.vepo/<repo>/` (or legacy `~/.cache/vepo/skeletons/<repo>/`). This allows `vepo mcp`
+/// and `vepo slot sync/remove --from-hook` invoked from inside a slot directory to
+/// automatically discover its owning repository.
 fn find_repo_root_from_slot_path(path: &Path) -> Option<PathBuf> {
     let start = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     for anc in start.ancestors() {

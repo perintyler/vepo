@@ -75,8 +75,9 @@ impl MacWarmSkeletonProjector {
         let repo_root = fs::canonicalize(repo_root.as_ref())
             .unwrap_or_else(|_| repo_root.as_ref().to_path_buf());
         // Store materialized skeletons OUT-OF-TREE in a single repo-wide pool
-        // (`~/.cache/vepo/skeletons/<repo_hash>/slot-N`) so advancing HEAD rolls slots forward
-        // incrementally instead of rebuilding all files per commit!
+        // (`~/.vepo/<repo>/slot-N`, falling back to `~/.vepo/<repo>-<hash4>/slot-N` on name
+        // collision) so advancing HEAD rolls slots forward incrementally instead of rebuilding
+        // all files per commit!
         let mut h: u64 = 0xcbf29ce484222325;
         for b in repo_root.to_string_lossy().as_bytes() {
             h ^= *b as u64;
@@ -85,15 +86,18 @@ impl MacWarmSkeletonProjector {
         let repo_hash = format!("{h:016x}");
         let cache_base = std::env::var_os("VEPO_SKELETON_DIR")
             .map(PathBuf::from)
-            .or_else(|| {
-                std::env::var_os("HOME").map(|home| {
-                    PathBuf::from(home)
-                        .join(".cache")
-                        .join("vepo")
-                        .join("skeletons")
-                })
-            })
+            .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".vepo")))
             .unwrap_or_else(|| std::env::temp_dir().join("vepo-skeletons"));
+        let pool_root = Self::resolve_pool_root_in(&cache_base, &repo_root, &repo_hash);
+        Self {
+            repo_root,
+            base_oid: base_oid.to_string(),
+            repo_hash,
+            pool_root,
+        }
+    }
+
+    fn resolve_pool_root_in(cache_base: &Path, repo_root: &Path, repo_hash: &str) -> PathBuf {
         let repo_slug: String = repo_root
             .file_name()
             .and_then(|n| n.to_str())
@@ -108,17 +112,26 @@ impl MacWarmSkeletonProjector {
             })
             .collect();
         let repo_slug = repo_slug.trim_matches('-');
-        let pool_dir_name = if repo_slug.is_empty() {
-            repo_hash.clone()
+        if repo_slug.is_empty() {
+            return cache_base.join(repo_hash);
+        }
+        let primary = cache_base.join(repo_slug);
+        let marker = primary.join(".vepo-repo-root");
+        let collides = if let Ok(raw) = fs::read_to_string(&marker) {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                false
+            } else {
+                let existing = fs::canonicalize(trimmed).unwrap_or_else(|_| PathBuf::from(trimmed));
+                existing != repo_root
+            }
         } else {
-            format!("{repo_slug}-{}", &repo_hash[..8])
+            false
         };
-        let pool_root = cache_base.join(&pool_dir_name);
-        Self {
-            repo_root,
-            base_oid: base_oid.to_string(),
-            repo_hash,
-            pool_root,
+        if collides {
+            cache_base.join(format!("{repo_slug}-{}", &repo_hash[..4]))
+        } else {
+            primary
         }
     }
 
@@ -577,7 +590,7 @@ impl MacWarmSkeletonProjector {
                         if let Ok(repo_dirs) = fs::read_dir(&cache_base_owned) {
                             for repo_entry in repo_dirs.flatten() {
                                 let rp = repo_entry.path();
-                                if !rp.is_dir() {
+                                if !rp.is_dir() || !rp.join(".vepo-repo-root").is_file() {
                                     continue;
                                 }
                                 if let Ok(oid_dirs) = fs::read_dir(&rp) {
@@ -599,7 +612,13 @@ impl MacWarmSkeletonProjector {
                         }
                         // Also include sibling `cargo-target/` and `dep-envs/` caches under `~/.cache/vepo/`
                         // in the global LRU cap so stale Rust targets and dep envs don't grow unbounded.
-                        if let Some(vepo_cache_root) = cache_base_owned.parent() {
+                        let vepo_cache_root = if std::env::var_os("VEPO_SKELETON_DIR").is_some() {
+                            cache_base_owned.parent().map(Path::to_path_buf)
+                        } else {
+                            std::env::var_os("HOME")
+                                .map(|h| PathBuf::from(h).join(".cache").join("vepo"))
+                        };
+                        if let Some(vepo_cache_root) = vepo_cache_root {
                             for sub_name in ["cargo-target", "dep-envs"] {
                                 let sub_root = vepo_cache_root.join(sub_name);
                                 let Ok(repo_dirs) = fs::read_dir(&sub_root) else {
@@ -1143,6 +1162,16 @@ impl MacWarmSkeletonProjector {
             if let Ok(prev_raw) = fs::read_to_string(&marker) {
                 let prev = prev_raw.trim();
                 if prev == self.base_oid {
+                    if slot_dir
+                        .join(".git/info")
+                        .symlink_metadata()
+                        .map(|m| m.file_type().is_symlink())
+                        .unwrap_or(false)
+                    {
+                        if let Some((_, common_git)) = resolve_git_dirs(&self.repo_root) {
+                            ensure_slot_git_info_excludes(&slot_dir.join(".git"), &common_git);
+                        }
+                    }
                     return Ok((false, 0, None));
                 }
                 if is_full_git_oid(prev) && is_full_git_oid(&self.base_oid) {
@@ -1188,6 +1217,9 @@ impl MacWarmSkeletonProjector {
                     }
                     if apfs_clonefile(&sibling, slot_dir).is_ok() {
                         let _ = fs::remove_file(slot_dir.join(".vepo-slot-cookie"));
+                        if let Some((_, common_git)) = resolve_git_dirs(&self.repo_root) {
+                            ensure_slot_git_info_excludes(&slot_dir.join(".git"), &common_git);
+                        }
                         drop(sib_lock);
                         return Ok((false, t0.elapsed().as_millis(), None));
                     }
@@ -1196,7 +1228,6 @@ impl MacWarmSkeletonProjector {
             }
         }
 
-        ensure_vepo_slot_git_excludes(&self.repo_root);
         self.auto_prune_stale_pools();
 
         // O(1) rename old `slot_dir` to a sibling `.trash-*` path and reclaim it asynchronously
@@ -1506,13 +1537,14 @@ impl MacWarmSkeletonProjector {
             if let Some((host_git_dir, common_git)) = resolve_git_dirs(&self.repo_root) {
                 let slot_git = slot_dir.join(".git");
                 let _ = fs::create_dir_all(&slot_git);
-                for item in ["objects", "refs", "packed-refs", "config", "info", "hooks"] {
+                for item in ["objects", "refs", "packed-refs", "config", "hooks"] {
                     let src_i = common_git.join(item);
                     if src_i.exists() {
                         #[cfg(unix)]
                         let _ = std::os::unix::fs::symlink(&src_i, slot_git.join(item));
                     }
                 }
+                ensure_slot_git_info_excludes(&slot_git, &common_git);
                 let host_head_matches = current_git_head_oid(&self.repo_root).as_deref()
                     == Some(self.base_oid.as_str());
                 let head_content = if host_head_matches {
@@ -2199,7 +2231,9 @@ impl Projector for MacWarmSkeletonProjector {
                 }
             }
             if !added_intent.is_empty() {
-                ensure_vepo_slot_git_excludes(&self.repo_root);
+                if let Some((_, common_git)) = resolve_git_dirs(&self.repo_root) {
+                    ensure_slot_git_info_excludes(&slot_dir.join(".git"), &common_git);
+                }
                 for chunk in added_intent.chunks(256) {
                     let _ = Command::new("git")
                         .arg("-C")
@@ -3196,33 +3230,59 @@ fn current_git_head_oid(repo_root: &Path) -> Option<String> {
     None
 }
 
-/// Add vepo slot marker files to `.git/info/exclude` so `git status` inside a slot stays spotless [#7].
-fn ensure_vepo_slot_git_excludes(repo_root: &Path) {
-    let Some((_, git_dir)) = resolve_git_dirs(repo_root) else {
-        return;
-    };
-    if !git_dir.is_dir() {
+/// Create a real slot-owned `.git/info` directory (never mutating the host repo's `.git/info/exclude`),
+/// seeding `info/exclude` from `common_git/info/exclude` if present, symlinking any sibling `info/*`
+/// entries (such as `info/attributes`), and excluding vepo slot markers & `.worktrees/` so `git status`
+/// inside a slot stays spotless.
+fn ensure_slot_git_info_excludes(slot_git: &Path, common_git: &Path) {
+    if !slot_git.is_dir() {
         return;
     }
-    let exclude = git_dir.join("info").join("exclude");
-    let existing = fs::read_to_string(&exclude).unwrap_or_default();
+    let slot_info = slot_git.join("info");
+    if slot_info
+        .symlink_metadata()
+        .map(|m| m.file_type().is_symlink())
+        .unwrap_or(false)
+    {
+        let _ = fs::remove_file(&slot_info);
+    }
+    if fs::create_dir_all(&slot_info).is_err() {
+        return;
+    }
+    let host_info = common_git.join("info");
+    if host_info.is_dir() {
+        if let Ok(entries) = fs::read_dir(&host_info) {
+            for entry in entries.flatten() {
+                let name = entry.file_name();
+                if name == "exclude" {
+                    continue;
+                }
+                let dst = slot_info.join(&name);
+                if !dst.exists() && dst.symlink_metadata().is_err() {
+                    #[cfg(unix)]
+                    let _ = std::os::unix::fs::symlink(entry.path(), &dst);
+                }
+            }
+        }
+    }
+    let exclude = slot_info.join("exclude");
+    let existing = if exclude.is_file() {
+        fs::read_to_string(&exclude).unwrap_or_default()
+    } else {
+        fs::read_to_string(host_info.join("exclude")).unwrap_or_default()
+    };
     let markers = [
         ".vepo-skeleton-ready",
-        ".vepo-slot-dirty",
-        ".vepo-slot-applied",
-        ".vepo-slot-dep-key",
-        ".vepo-slot-cookie",
-        ".vepo-slot-intent-added",
+        ".vepo-slot-*",
+        ".vepo-repo-root",
+        ".worktrees/",
     ];
     let missing: Vec<&str> = markers
         .iter()
         .copied()
         .filter(|m| !existing.lines().any(|l| l.trim() == *m))
         .collect();
-    if !missing.is_empty() {
-        if let Some(parent) = exclude.parent() {
-            let _ = fs::create_dir_all(parent);
-        }
+    if !missing.is_empty() || !exclude.is_file() {
         let mut updated = existing;
         if !updated.is_empty() && !updated.ends_with('\n') {
             updated.push('\n');
@@ -3698,18 +3758,38 @@ mod tests {
         let view = VirtualView::new(&repo, &[], &cas);
         let proj = MacWarmSkeletonProjector::new(&repo, &head_oid);
 
-        // 1. Human-readable pool path includes repo basename (`vantage-core-<hash8>`)
+        // 1. Human-readable pool path uses clean repo basename (`vantage-core`)
         let pool_name = proj
             .pool_path()
             .file_name()
             .and_then(|s| s.to_str())
             .unwrap();
-        assert!(
-            pool_name.starts_with("vantage-core-"),
-            "expected readable pool dir name, got `{pool_name}`"
+        assert_eq!(
+            pool_name, "vantage-core",
+            "expected clean repo basename pool dir, got `{pool_name}`"
         );
 
         let checkout = proj.mount(&view, &MountOpts::default()).unwrap();
+
+        // Simulate untracked `.worktrees/` and `.vepo-slot-*` markers inside the slot
+        fs::create_dir_all(checkout.mount_path.join(".worktrees/wt-1")).unwrap();
+        fs::write(checkout.mount_path.join(".worktrees/wt-1/file.txt"), "x\n").unwrap();
+        fs::write(checkout.mount_path.join(".vepo-slot-custom"), "y\n").unwrap();
+        fs::write(checkout.mount_path.join(".vepo-repo-root"), "z\n").unwrap();
+
+        // Verify slot `.git/info` is a real directory (not a symlink) and host exclude is untouched
+        let slot_info = checkout.mount_path.join(".git/info");
+        assert!(
+            slot_info
+                .symlink_metadata()
+                .map(|m| m.file_type().is_dir())
+                .unwrap_or(false),
+            "slot .git/info must be a real directory, not a symlink"
+        );
+        let slot_exclude = fs::read_to_string(slot_info.join("exclude")).unwrap();
+        assert!(slot_exclude.contains(".worktrees/"));
+        assert!(slot_exclude.contains(".vepo-slot-*"));
+        assert!(slot_exclude.contains(".vepo-repo-root"));
 
         // 2. `git status --short --branch` shows real symbolic branch and ZERO ghost entries!
         let st = Command::new("git")
@@ -3736,5 +3816,72 @@ mod tests {
         );
 
         proj.unmount(checkout).unwrap();
+    }
+
+    #[test]
+    fn pool_root_uses_clean_repo_name_and_falls_back_to_hash4_on_collision() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cache_base = tmp.path().join("vepo-root");
+        let repo_a = tmp.path().join("org-a/core");
+        let repo_b = tmp.path().join("org-b/core");
+        fs::create_dir_all(&repo_a).unwrap();
+        fs::create_dir_all(&repo_b).unwrap();
+        let canon_a = fs::canonicalize(&repo_a).unwrap();
+        let canon_b = fs::canonicalize(&repo_b).unwrap();
+
+        // 1. Fresh cache base -> clean `<cache_base>/core`
+        let p_a = MacWarmSkeletonProjector::resolve_pool_root_in(
+            &cache_base,
+            &canon_a,
+            "1111aaaa2222bbbb",
+        );
+        assert_eq!(p_a, cache_base.join("core"));
+
+        // 2. Same repo already owns `<cache_base>/core` -> reuses `<cache_base>/core`
+        fs::create_dir_all(&p_a).unwrap();
+        fs::write(
+            p_a.join(".vepo-repo-root"),
+            canon_a.to_string_lossy().as_bytes(),
+        )
+        .unwrap();
+        let p_a_again = MacWarmSkeletonProjector::resolve_pool_root_in(
+            &cache_base,
+            &canon_a,
+            "1111aaaa2222bbbb",
+        );
+        assert_eq!(p_a_again, cache_base.join("core"));
+
+        // 3. Different repo with the same basename -> falls back to `<cache_base>/core-<hash4>`
+        let p_b = MacWarmSkeletonProjector::resolve_pool_root_in(
+            &cache_base,
+            &canon_b,
+            "abcd9999efgh0000",
+        );
+        assert_eq!(p_b, cache_base.join("core-abcd"));
+    }
+
+    #[test]
+    fn slot_git_info_exclude_copies_host_exclude_and_preserves_host() {
+        let tmp = tempfile::tempdir().unwrap();
+        let host_git = tmp.path().join("host.git");
+        let slot_git = tmp.path().join("slot.git");
+        fs::create_dir_all(host_git.join("info")).unwrap();
+        fs::create_dir_all(&slot_git).unwrap();
+        fs::write(host_git.join("info/exclude"), "*.host-custom\n").unwrap();
+        fs::write(host_git.join("info/attributes"), "*.rs merge=vepo\n").unwrap();
+
+        ensure_slot_git_info_excludes(&slot_git, &host_git);
+
+        let slot_exclude = fs::read_to_string(slot_git.join("info/exclude")).unwrap();
+        assert!(slot_exclude.contains("*.host-custom"));
+        assert!(slot_exclude.contains(".worktrees/"));
+        assert!(slot_exclude.contains(".vepo-slot-*"));
+        assert!(slot_exclude.contains(".vepo-repo-root"));
+        assert!(slot_exclude.contains(".vepo-skeleton-ready"));
+        assert!(slot_git.join("info/attributes").exists());
+
+        // Host exclude must NOT be modified
+        let host_exclude = fs::read_to_string(host_git.join("info/exclude")).unwrap();
+        assert_eq!(host_exclude, "*.host-custom\n");
     }
 }
