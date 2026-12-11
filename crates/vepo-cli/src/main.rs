@@ -39,9 +39,18 @@ enum Cmd {
         /// Optional Git revision (e.g. `origin/master`, branch, tag, or commit SHA) to anchor this Delta at
         #[arg(short, long)]
         base: Option<String>,
+        /// Replace an existing Delta ref of the same name
+        #[arg(long)]
+        force: bool,
     },
     /// O(1) fork an existing Delta ref/ID into a new named ref
-    Fork { from: String, to: String },
+    Fork {
+        from: String,
+        to: String,
+        /// Replace an existing Delta ref of the same name
+        #[arg(long)]
+        force: bool,
+    },
     /// Show one-glance overview of Git HEAD, active Deltas (including stale/behind-HEAD status), and slots
     Status {
         /// Output structured JSON for editors, dashboards, and orchestrators
@@ -77,7 +86,11 @@ enum Cmd {
     /// Delete a named Delta ref
     Drop { target: String },
     /// Garbage-collect stale skeleton caches and orphaned per-Delta artifact directories
-    Gc,
+    Gc {
+        /// Preview what would be removed without deleting anything
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Show Delta DAG history
     Log {
         target: String,
@@ -228,6 +241,9 @@ enum Cmd {
         no_capture: bool,
         #[arg(long)]
         writable_deps: bool,
+        /// Optional path to write the structured JSON runtime manifest (also exposed via $VEPO_MANIFEST)
+        #[arg(long)]
+        manifest: Option<PathBuf>,
         #[arg(last = true, required = true)]
         command: Vec<String>,
     },
@@ -268,6 +284,9 @@ enum Cmd {
         backend: String,
         #[arg(long)]
         vm: Option<String>,
+        /// Optional path to write the structured JSON runtime manifest (also exposed via $VEPO_MANIFEST)
+        #[arg(long)]
+        manifest: Option<PathBuf>,
         #[arg(last = true, required = true)]
         command: Vec<String>,
     },
@@ -388,8 +407,16 @@ fn main() -> Result<()> {
             VepoStore::init(&repo_root)?;
             println!("Initialized vepo store at {}/.vepo", repo_root.display());
         }
-        Cmd::New { name, author, base } => {
+        Cmd::New {
+            name,
+            author,
+            base,
+            force,
+        } => {
             let store = VepoStore::open(&repo_root)?;
+            if !force && store.get_ref_id(&name)?.is_some() {
+                bail!("delta ref `{name}` already exists; pass --force to replace it");
+            }
             let base_oid = match base.as_deref() {
                 Some(rev) => resolve_commit(&repo_root, rev)
                     .with_context(|| format!("failed to resolve --base `{rev}`"))?,
@@ -411,8 +438,11 @@ fn main() -> Result<()> {
                 &base_oid[..base_oid.len().min(12)]
             );
         }
-        Cmd::Fork { from, to } => {
+        Cmd::Fork { from, to, force } => {
             let store = VepoStore::open(&repo_root)?;
+            if !force && store.get_ref_id(&to)?.is_some() {
+                bail!("delta ref `{to}` already exists; pass --force to replace it");
+            }
             let d = store.fork(&from, &to)?;
             println!("Forked `{from}` -> `{to}` ({})", d.id.short());
         }
@@ -685,7 +715,7 @@ fn main() -> Result<()> {
                 bail!("delta ref not found: `{target}`");
             }
         }
-        Cmd::Gc => {
+        Cmd::Gc { dry_run } => {
             let store = VepoStore::open(&repo_root)?;
             let head = current_head(&repo_root)?;
             let refs = store.list_refs()?;
@@ -702,15 +732,24 @@ fn main() -> Result<()> {
             }
 
             let mut removed_skeletons = 0usize;
+            let mut skipped_busy_skeletons = 0usize;
             let mut removed_artifacts = 0usize;
 
             // 1. Remove legacy in-tree `.vepo/skeletons/` if present
             let legacy_skel = store.vepo_dir().join("skeletons");
-            if legacy_skel.exists() && fs::remove_dir_all(&legacy_skel).is_ok() {
-                removed_skeletons += 1;
+            if legacy_skel.exists() {
+                if dry_run {
+                    println!(
+                        "  [dry-run] would remove legacy skeleton dir {}",
+                        legacy_skel.display()
+                    );
+                    removed_skeletons += 1;
+                } else if fs::remove_dir_all(&legacy_skel).is_ok() {
+                    removed_skeletons += 1;
+                }
             }
 
-            // 2. Prune stale out-of-tree skeleton bases for this repo
+            // 2. Prune stale out-of-tree skeleton bases for this repo (skipping actively leased pools)
             let canon = fs::canonicalize(&repo_root).unwrap_or_else(|_| repo_root.clone());
             let mut h: u64 = 0xcbf29ce484222325;
             for b in canon.to_string_lossy().as_bytes() {
@@ -734,8 +773,20 @@ fn main() -> Result<()> {
                 if let Ok(entries) = fs::read_dir(&repo_skel_dir) {
                     for entry in entries.flatten() {
                         let name = entry.file_name().to_string_lossy().to_string();
-                        if !live_bases.contains(&name) && fs::remove_dir_all(entry.path()).is_ok() {
-                            removed_skeletons += 1;
+                        if !live_bases.contains(&name) {
+                            if vepo_project::is_skeleton_pool_busy(&entry.path()) {
+                                skipped_busy_skeletons += 1;
+                                continue;
+                            }
+                            if dry_run {
+                                println!(
+                                    "  [dry-run] would remove stale skeleton pool {}",
+                                    entry.path().display()
+                                );
+                                removed_skeletons += 1;
+                            } else if fs::remove_dir_all(entry.path()).is_ok() {
+                                removed_skeletons += 1;
+                            }
                         }
                     }
                 }
@@ -747,16 +798,28 @@ fn main() -> Result<()> {
                 if let Ok(entries) = fs::read_dir(&art_dir) {
                     for entry in entries.flatten() {
                         let name = entry.file_name().to_string_lossy().to_string();
-                        if !live_deltas.contains(&name) && fs::remove_dir_all(entry.path()).is_ok()
-                        {
-                            removed_artifacts += 1;
+                        if !live_deltas.contains(&name) {
+                            if dry_run {
+                                println!(
+                                    "  [dry-run] would remove orphaned artifact dir {}",
+                                    entry.path().display()
+                                );
+                                removed_artifacts += 1;
+                            } else if fs::remove_dir_all(entry.path()).is_ok() {
+                                removed_artifacts += 1;
+                            }
                         }
                     }
                 }
             }
 
+            let prefix = if dry_run {
+                "GC dry-run: would remove"
+            } else {
+                "GC complete: removed"
+            };
             println!(
-                "GC complete: removed {removed_skeletons} stale skeleton dir(s), {removed_artifacts} orphaned artifact dir(s)."
+                "{prefix} {removed_skeletons} stale skeleton dir(s), {removed_artifacts} orphaned artifact dir(s) (skipped {skipped_busy_skeletons} busy)."
             );
         }
         Cmd::List => {
@@ -1299,6 +1362,7 @@ fn main() -> Result<()> {
             on_teardown,
             no_capture,
             writable_deps,
+            manifest,
             command,
         } => {
             let store = VepoStore::open(&repo_root)?;
@@ -1321,6 +1385,8 @@ fn main() -> Result<()> {
                 writable_deps,
                 delta_name: Some(target.clone()),
                 services: cfg.services.clone(),
+                sync_files: cfg.sync_files.clone(),
+                manifest_path: manifest,
             };
             let projector = select_projector(
                 &repo_root,
@@ -1699,6 +1765,7 @@ fn main() -> Result<()> {
             deltas,
             backend,
             vm,
+            manifest,
             command,
         } => {
             let store = VepoStore::open(&repo_root)?;
@@ -1734,6 +1801,8 @@ fn main() -> Result<()> {
             )?;
             let verify_opts = MountOpts {
                 services: cfg.services.clone(),
+                sync_files: cfg.sync_files.clone(),
+                manifest_path: manifest,
                 ..Default::default()
             };
             let outcome = run_in_virtual_checkout(

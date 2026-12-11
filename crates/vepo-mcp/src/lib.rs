@@ -243,6 +243,17 @@ fn dispatch_tool<'a>(
     match name {
         "vepo_delta_create" => {
             let dname = args["name"].as_str().ok_or("missing `name`")?;
+            let force = args["force"].as_bool().unwrap_or(false);
+            if !force
+                && store
+                    .get_ref_id(dname)
+                    .map_err(|e| e.to_string())?
+                    .is_some()
+            {
+                return Err(format!(
+                    "delta ref `{dname}` already exists; pass `force: true` to replace it"
+                ));
+            }
             if let Some(from) = args["from"].as_str() {
                 let d = store.fork(from, dname).map_err(|e| e.to_string())?;
                 return Ok(json!({ "name": dname, "delta_id": d.id.0 }));

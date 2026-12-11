@@ -1878,3 +1878,191 @@ fn review_2007_all_seven_correctness_regressions() {
         "diff path filter failed: {out_df}"
     );
 }
+
+#[test]
+fn assessment_2018_linked_worktree_ref_guard_manifest_sync_and_gc() {
+    let tmp = setup_repo();
+    let p = tmp.path();
+    let base_v1 = run_cmd(p, "git", &["rev-parse", "HEAD"], None)
+        .1
+        .trim()
+        .to_string();
+
+    // Advance main to v2
+    fs::write(p.join("src/v2.ts"), "export const v = 2;\n").unwrap();
+    run_cmd(p, "git", &["add", "src/v2.ts"], None);
+    run_cmd(p, "git", &["commit", "-m", "v2"], None);
+    let head_v2 = run_cmd(p, "git", &["rev-parse", "HEAD"], None)
+        .1
+        .trim()
+        .to_string();
+    assert_ne!(base_v1, head_v2);
+
+    // 1. Linked worktree `.git` pointer file: a delta pinned to older `base_v1` inside a
+    //    linked worktree MUST report `base_v1` (NOT `head_v2`) from `git rev-parse HEAD`!
+    let wt_dir = TempDir::new().unwrap();
+    let wt_path = wt_dir.path().join("linked-wt");
+    let (rc_wt, _, err_wt) = run_cmd(
+        p,
+        "git",
+        &[
+            "worktree",
+            "add",
+            "-b",
+            "wt-branch",
+            wt_path.to_str().unwrap(),
+            "HEAD",
+        ],
+        None,
+    );
+    assert_eq!(rc_wt, 0, "git worktree add failed: {err_wt}");
+    assert!(
+        wt_path.join(".git").is_file(),
+        "expected linked worktree .git pointer file"
+    );
+
+    assert_eq!(run_cmd(&wt_path, vepo_bin(), &["init"], None).0, 0);
+    assert_eq!(
+        run_cmd(
+            &wt_path,
+            vepo_bin(),
+            &["new", "pinned-old", "--base", &base_v1],
+            None,
+        )
+        .0,
+        0
+    );
+    let (rc_gh, out_gh, err_gh) = run_cmd(
+        &wt_path,
+        vepo_bin(),
+        &[
+            "run",
+            "--no-capture",
+            "pinned-old",
+            "--",
+            "git",
+            "rev-parse",
+            "HEAD",
+        ],
+        None,
+    );
+    assert_eq!(
+        rc_gh, 0,
+        "git rev-parse HEAD inside linked-wt slot failed: {err_gh}"
+    );
+    assert_eq!(
+        out_gh.trim(),
+        base_v1,
+        "linked worktree slot reported wrong HEAD (leaked host worktree HEAD {head_v2})!"
+    );
+
+    // 2. `vepo new` and `vepo fork` refuse occupied ref names without `--force`
+    let (rc_dup_new, _, _) = run_cmd(&wt_path, vepo_bin(), &["new", "pinned-old"], None);
+    assert_ne!(
+        rc_dup_new, 0,
+        "vepo new must refuse occupied ref without --force"
+    );
+    assert_eq!(
+        run_cmd(
+            &wt_path,
+            vepo_bin(),
+            &["new", "pinned-old", "--force"],
+            None,
+        )
+        .0,
+        0
+    );
+    assert_eq!(run_cmd(&wt_path, vepo_bin(), &["new", "other"], None).0, 0);
+    let (rc_dup_fork, _, _) = run_cmd(&wt_path, vepo_bin(), &["fork", "pinned-old", "other"], None);
+    assert_ne!(
+        rc_dup_fork, 0,
+        "vepo fork must refuse occupied ref without --force"
+    );
+    assert_eq!(
+        run_cmd(
+            &wt_path,
+            vepo_bin(),
+            &["fork", "pinned-old", "other", "--force"],
+            None,
+        )
+        .0,
+        0
+    );
+
+    // 3. `COMPOSE_PROJECT_NAME`, `VEPO_DELTA_ID`, `VEPO_BASE_OID`, and `--manifest` JSON
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "mf"], None).0, 0);
+    let manifest_out = p.join(".vepo/test-manifest.json");
+    let (rc_mf, out_mf, err_mf) = run_cmd(
+        p,
+        vepo_bin(),
+        &[
+            "run",
+            "--no-capture",
+            "--manifest",
+            manifest_out.to_str().unwrap(),
+            "mf",
+            "--",
+            "sh",
+            "-c",
+            "printf '%s|%s|%s' \"$COMPOSE_PROJECT_NAME\" \"$VEPO_BASE_OID\" \"$VEPO_MANIFEST\"",
+        ],
+        None,
+    );
+    assert_eq!(rc_mf, 0, "manifest run failed: {err_mf}");
+    let parts: Vec<&str> = out_mf.split('|').collect();
+    assert_eq!(parts.len(), 3);
+    assert!(parts[0].starts_with("vepo-") && parts[0].contains("-slot-"));
+    assert_eq!(parts[1], head_v2);
+    assert_eq!(parts[2], manifest_out.to_str().unwrap());
+    let mf_json: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&manifest_out).unwrap()).unwrap();
+    assert_eq!(mf_json["delta_name"], "mf");
+    assert_eq!(mf_json["base_oid"], head_v2);
+    assert_eq!(mf_json["compose_project"], parts[0]);
+
+    // 4. Warm-slot `sync_files` refreshes host local config changes without capturing them
+    fs::write(p.join("vepo.toml"), "sync_files = [\"local.ini\"]\n").unwrap();
+    fs::write(p.join("local.ini"), "mode=alpha\n").unwrap();
+    let (rc_s1, out_s1, err_s1) = run_cmd(
+        p,
+        vepo_bin(),
+        &["run", "mf", "--", "cat", "local.ini"],
+        None,
+    );
+    assert_eq!(rc_s1, 0, "sync run 1 failed: {err_s1}");
+    assert_eq!(out_s1, "mode=alpha\n");
+    fs::write(p.join("local.ini"), "mode=beta\n").unwrap();
+    let (rc_s2, out_s2, err_s2) = run_cmd(
+        p,
+        vepo_bin(),
+        &["run", "mf", "--", "cat", "local.ini"],
+        None,
+    );
+    assert_eq!(rc_s2, 0, "sync run 2 failed: {err_s2}");
+    assert_eq!(
+        out_s2, "mode=beta\n",
+        "warm slot did not refresh sync_files local.ini!"
+    );
+
+    // 5. `vepo gc --dry-run` reports without deleting, then `vepo gc` deletes
+    let orphan_art = p.join(".vepo/artifacts/deadbeef0000");
+    fs::create_dir_all(&orphan_art).unwrap();
+    fs::write(orphan_art.join("x"), "1").unwrap();
+    let (rc_gd, out_gd, err_gd) = run_cmd(p, vepo_bin(), &["gc", "--dry-run"], None);
+    assert_eq!(rc_gd, 0, "gc --dry-run failed: {err_gd}");
+    assert!(
+        out_gd.contains("GC dry-run: would remove"),
+        "unexpected dry-run output: {out_gd}"
+    );
+    assert!(
+        orphan_art.exists(),
+        "gc --dry-run deleted orphan artifact dir!"
+    );
+    let (rc_gc, _, err_gc) = run_cmd(p, vepo_bin(), &["gc"], None);
+    assert_eq!(rc_gc, 0, "gc failed: {err_gc}");
+    assert!(
+        !orphan_art.exists(),
+        "gc failed to remove orphan artifact dir!"
+    );
+}

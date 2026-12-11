@@ -58,6 +58,10 @@ pub struct MountOpts {
     pub delta_name: Option<String>,
     /// Declarative per-slot ephemeral services (`[services.*]` in `vepo.toml`). Zero overhead when empty.
     pub services: BTreeMap<String, ServiceConfig>,
+    /// Local config files (`sync_files` in `vepo.toml`) refreshed from host on warm mount and excluded from source capture.
+    pub sync_files: Vec<String>,
+    /// Optional explicit output path for the structured JSON runtime manifest.
+    pub manifest_path: Option<PathBuf>,
 }
 
 impl Default for MountOpts {
@@ -73,6 +77,8 @@ impl Default for MountOpts {
             writable_deps: false,
             delta_name: None,
             services: BTreeMap::new(),
+            sync_files: Vec::new(),
+            manifest_path: None,
         }
     }
 }
@@ -209,23 +215,45 @@ pub fn run_in_virtual_checkout(
     let cold_ms = checkout.cold_ms;
     let mount_ms = checkout.mount_ms;
 
-    // Auto-inject deterministic per-slot isolation env vars (`VEPO_DELTA`, `VEPO_SLOT`, `VEPO_PORT_OFFSET`)
+    // Auto-inject deterministic per-slot isolation env vars (`VEPO_DELTA`, `VEPO_DELTA_ID`,
+    // `VEPO_BASE_OID`, `VEPO_SLOT`, `VEPO_PORT_OFFSET`, `COMPOSE_PROJECT_NAME`).
+    let canon_repo = std::fs::canonicalize(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
+    let repo_hash8 = &blake3::hash(canon_repo.to_string_lossy().as_bytes())
+        .to_hex()
+        .to_string()[..8];
+    let compose_project = format!("vepo-{repo_hash8}-slot-{}", checkout.slot_index);
+    let port_offset = checkout.slot_index * 100;
+    let delta_label = ref_to_update
+        .or(opts.delta_name.as_deref())
+        .map(str::to_string);
+
     let mut eff_env = extra_env.clone();
     eff_env
         .entry("VEPO_SLOT".to_string())
         .or_insert_with(|| checkout.slot_index.to_string());
     eff_env
         .entry("VEPO_PORT_OFFSET".to_string())
-        .or_insert_with(|| (checkout.slot_index * 100).to_string());
+        .or_insert_with(|| port_offset.to_string());
+    eff_env
+        .entry("VEPO_DELTA_ID".to_string())
+        .or_insert_with(|| delta.id.0.clone());
+    eff_env
+        .entry("VEPO_BASE_OID".to_string())
+        .or_insert_with(|| delta.base.git_oid.clone());
+    eff_env
+        .entry("COMPOSE_PROJECT_NAME".to_string())
+        .or_insert_with(|| compose_project.clone());
     // Prevent `pnpm` from attempting to rewrite `.bin` shims due to relocated slot path.
     eff_env
         .entry("pnpm_config_verify_deps_before_run".to_string())
         .or_insert_with(|| "false".to_string());
-    if let Some(dname) = ref_to_update.or(opts.delta_name.as_deref()) {
+    if let Some(ref dname) = delta_label {
         eff_env
             .entry("VEPO_DELTA".to_string())
-            .or_insert_with(|| dname.to_string());
+            .or_insert_with(|| dname.clone());
     }
+
+    let mut auto_manifest_to_clean: Option<PathBuf> = None;
 
     // Guarantee `unmount()` ALWAYS executes even if exec, capture_writes, or lifting returns an error!
     let body_res: Result<RunOutcome, ProjectError> = (|| {
@@ -233,6 +261,42 @@ pub fn run_in_virtual_checkout(
         let _service_lease = ServiceLease::start(repo_root, checkout.slot_index, &opts.services)?;
         for (k, v) in _service_lease.env() {
             eff_env.insert(k.clone(), v.clone());
+        }
+
+        // Write structured runtime manifest so agents, test runners, and preview tools can verify
+        // exact revision, slot, Compose project, and active service endpoints.
+        let manifest_path = if let Some(explicit) = &opts.manifest_path {
+            explicit.clone()
+        } else {
+            let dir = store.vepo_dir().join("manifests");
+            let _ = std::fs::create_dir_all(&dir);
+            let p = dir.join(format!(
+                "slot-{}-{}.json",
+                checkout.slot_index,
+                std::process::id()
+            ));
+            auto_manifest_to_clean = Some(p.clone());
+            p
+        };
+        if let Some(parent) = manifest_path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let manifest_json = serde_json::json!({
+            "repo_root": canon_repo.display().to_string(),
+            "delta_name": delta_label,
+            "delta_id": delta.id.0,
+            "base_oid": delta.base.git_oid,
+            "slot_index": checkout.slot_index,
+            "mount_path": checkout.mount_path.display().to_string(),
+            "port_offset": port_offset,
+            "compose_project": eff_env.get("COMPOSE_PROJECT_NAME").cloned().unwrap_or(compose_project),
+            "services": _service_lease.env(),
+        });
+        if let Ok(raw) = serde_json::to_string_pretty(&manifest_json) {
+            let _ = std::fs::write(&manifest_path, raw);
+            eff_env
+                .entry("VEPO_MANIFEST".to_string())
+                .or_insert_with(|| manifest_path.display().to_string());
         }
         if let Some(hook) = &opts.on_mount_hook {
             let _ = std::process::Command::new("sh")
@@ -257,6 +321,10 @@ pub fn run_in_virtual_checkout(
             let mut next_ops: Vec<DeltaOp> = delta.ops.clone();
 
             for w in raw_writes.writes {
+                if opts.sync_files.iter().any(|s| s == &w.path) {
+                    artifact_files_ignored.push(w.path);
+                    continue;
+                }
                 if classifier.is_artifact(&w.path, false) {
                     if classifier.is_cacheable_build_artifact(&w.path) {
                         if let Some(bytes) = w.content {
@@ -365,9 +433,48 @@ pub fn run_in_virtual_checkout(
     })();
 
     let unmount_res = projector.unmount(checkout);
+    if let Some(p) = auto_manifest_to_clean {
+        let _ = std::fs::remove_file(p);
+    }
     let outcome = body_res?;
     unmount_res?;
     Ok(outcome)
+}
+
+// Returns true if any `slot-*.lock` inside `pool_dir` is currently held by a live `vepo` process.
+
+pub fn is_skeleton_pool_busy(pool_dir: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::io::AsRawFd;
+        let Ok(entries) = std::fs::read_dir(pool_dir) else {
+            return false;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with("slot-") && name.ends_with(".lock") {
+                if let Ok(f) = std::fs::OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .open(entry.path())
+                {
+                    let rc = unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+                    if rc != 0 {
+                        return true;
+                    }
+                    unsafe {
+                        libc::flock(f.as_raw_fd(), libc::LOCK_UN);
+                    }
+                }
+            }
+        }
+        false
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = pool_dir;
+        false
+    }
 }
 
 #[cfg(test)]

@@ -64,6 +64,9 @@ pub struct VepoConfig {
     /// Declarative per-slot ephemeral services (`[services.<name>]`). Zero overhead when empty.
     #[serde(default)]
     pub services: BTreeMap<String, ServiceConfig>,
+    /// Untracked/ignored local config files (e.g. `[".env", "local.ini"]`) to refresh from host on warm mount.
+    #[serde(default)]
+    pub sync_files: Vec<String>,
 }
 
 fn default_backend() -> String {
@@ -81,6 +84,7 @@ impl Default for VepoConfig {
             lockfiles: BTreeMap::new(),
             remote: RemoteConfig::default(),
             services: BTreeMap::new(),
+            sync_files: Vec::new(),
         }
     }
 }

@@ -173,8 +173,8 @@ impl MacWarmSkeletonProjector {
                     dirs_to_create.insert(rel.to_path_buf());
                 }
             } else if let Ok(rel) = path.strip_prefix(&self.repo_root) {
-                // Never copy stale host `*.tsbuildinfo` into a fresh slot.
-                if name.ends_with(".tsbuildinfo") {
+                // Never copy a linked worktree `.git` pointer file or stale host `*.tsbuildinfo`.
+                if name == ".git" || name.ends_with(".tsbuildinfo") {
                     continue;
                 }
                 if let Some(p) = rel.parent() {
@@ -219,14 +219,36 @@ impl MacWarmSkeletonProjector {
         }
 
         // Create a lightweight read-only-backed `.git/` inside the slot (~6 inodes, 0 bytes copied)
-        // so `git rev-parse HEAD`, `git log`, `git status`, `git diff`, and `changesets` work natively
-        // while Seatbelt keeps host `.git/objects` and `.git/refs` kernel-protected read-only!
-        let host_git = self.repo_root.join(".git");
-        if host_git.is_dir() {
+        // using Git plumbing (`--git-common-dir` / `--git-dir`) so BOTH ordinary clones AND linked
+        // Git worktrees get a real slot-owned `.git/` whose `HEAD` accurately reflects `self.base_oid`.
+        let resolve_git_dir = |flag: &str| -> Option<PathBuf> {
+            let out = Command::new("git")
+                .arg("-C")
+                .arg(&self.repo_root)
+                .args(["rev-parse", flag])
+                .output()
+                .ok()?;
+            if !out.status.success() {
+                return None;
+            }
+            let raw = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            if raw.is_empty() {
+                return None;
+            }
+            let p = PathBuf::from(&raw);
+            let abs = if p.is_absolute() {
+                p
+            } else {
+                self.repo_root.join(p)
+            };
+            Some(fs::canonicalize(&abs).unwrap_or(abs))
+        };
+        if let Some(common_git) = resolve_git_dir("--git-common-dir") {
+            let host_git_dir = resolve_git_dir("--git-dir").unwrap_or_else(|| common_git.clone());
             let slot_git = slot_dir.join(".git");
             let _ = fs::create_dir_all(&slot_git);
             for item in ["objects", "refs", "packed-refs", "config", "info", "hooks"] {
-                let src_i = host_git.join(item);
+                let src_i = common_git.join(item);
                 if src_i.exists() {
                     #[cfg(unix)]
                     let _ = std::os::unix::fs::symlink(&src_i, slot_git.join(item));
@@ -235,11 +257,11 @@ impl MacWarmSkeletonProjector {
             let head_content = if self.base_oid.len() == 40 {
                 format!("{}\n", self.base_oid)
             } else {
-                fs::read_to_string(host_git.join("HEAD"))
+                fs::read_to_string(host_git_dir.join("HEAD"))
                     .unwrap_or_else(|_| "ref: refs/heads/main\n".into())
             };
             let _ = fs::write(slot_git.join("HEAD"), head_content);
-            let host_idx = host_git.join("index");
+            let host_idx = host_git_dir.join("index");
             if host_idx.is_file() {
                 let _ = apfs_clonefile(&host_idx, &slot_git.join("index"));
             }
@@ -429,6 +451,24 @@ impl Projector for MacWarmSkeletonProjector {
                         }
                     }
                     it.skip_current_dir();
+                }
+            }
+            // Refresh declared local config files (`sync_files` in `vepo.toml`) if host copy changed.
+            for raw_sync in &opts.sync_files {
+                let Ok(clean) = validate_rel_path(raw_sync) else {
+                    continue;
+                };
+                let src = self.repo_root.join(&clean);
+                let dst = slot_dir.join(&clean);
+                if src.is_file() {
+                    let unchanged = dst.is_file() && fs::read(&src).ok() == fs::read(&dst).ok();
+                    if !unchanged {
+                        let _ = fs::remove_file(&dst);
+                        if let Some(parent) = dst.parent() {
+                            let _ = fs::create_dir_all(parent);
+                        }
+                        let _ = apfs_clonefile(&src, &dst);
+                    }
                 }
             }
         }
