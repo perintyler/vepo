@@ -159,6 +159,12 @@ enum Cmd {
     },
     /// Zero-checkout Tree-sitter symbol outline of a file in Base ⊕ Delta
     Symbols { target: String, path: String },
+    /// Zero-checkout file listing of Base ⊕ Delta (or any Git rev like HEAD), optionally under a directory
+    Ls {
+        target: String,
+        /// Optional directory prefix filter (e.g. `src/api`)
+        path: Option<String>,
+    },
     /// Zero-checkout file edit (auto-lifted into Tier-1 commutative ops)
     Edit {
         target: String,
@@ -418,6 +424,38 @@ fn select_projector(
             "unknown backend `{other}` (expected auto, mac-skeleton, linux-overlay, mac-vm, remote, or plugin:<cmd>)"
         ),
     }
+}
+
+// Resolve a read-only target as either a vepo Delta ref/ID OR a Git revision (e.g. `HEAD`, branch, SHA),
+// working even in repositories that have not run `vepo init`.
+fn resolve_read_target(
+    repo_root: &Path,
+    target: &str,
+) -> Result<(Option<VepoStore>, vepo_core::CasStore, vepo_core::Delta)> {
+    if let Ok(store) = VepoStore::open(repo_root) {
+        if let Ok(d) = store.resolve(target) {
+            let cas = vepo_core::CasStore::open(store.vepo_dir().join("objects"))?;
+            return Ok((Some(store), cas, d));
+        }
+    }
+    if let Ok(oid) = resolve_commit(repo_root, target) {
+        let cas = vepo_core::CasStore::open(std::env::temp_dir().join("vepo-ro-cas"))?;
+        let d = vepo_core::Delta::new(
+            vec![],
+            BaseRef {
+                repo_root: repo_root.display().to_string(),
+                git_oid: oid,
+            },
+            vec![],
+            vec![],
+            Provenance::new("git-ro", format!("read-only git rev {target}")),
+        );
+        return Ok((None, cas, d));
+    }
+    let store = VepoStore::open(repo_root)?;
+    let d = store.resolve(target)?;
+    let cas = vepo_core::CasStore::open(store.vepo_dir().join("objects"))?;
+    Ok((Some(store), cas, d))
 }
 
 fn main() -> Result<()> {
@@ -961,9 +999,8 @@ fn main() -> Result<()> {
             path,
             lines,
         } => {
-            let store = VepoStore::open(&repo_root)?;
-            let d = store.resolve(&target)?;
-            let view = VirtualView::for_delta(&repo_root, &d, store.cas());
+            let (_store, cas, d) = resolve_read_target(&repo_root, &target)?;
+            let view = VirtualView::for_delta(&repo_root, &d, &cas);
             match view.read_file(&path)? {
                 Some((bytes, _)) => {
                     let text = String::from_utf8_lossy(&bytes);
@@ -993,7 +1030,7 @@ fn main() -> Result<()> {
                         print!("{text}");
                     }
                 }
-                None => bail!("file not found in delta `{target}`: {path}"),
+                None => bail!("file not found in `{target}`: {path}"),
             }
         }
         Cmd::Grep {
@@ -1002,24 +1039,45 @@ fn main() -> Result<()> {
             paths,
             max,
         } => {
-            let store = VepoStore::open(&repo_root)?;
-            let d = store.resolve(&target)?;
-            let view = VirtualView::for_delta(&repo_root, &d, store.cas());
-            for m in view.grep_in_paths(&pattern, max, &paths)? {
+            let (_store, cas, d) = resolve_read_target(&repo_root, &target)?;
+            let view = VirtualView::for_delta(&repo_root, &d, &cas);
+            let matches = view.grep_in_paths(&pattern, max, &paths)?;
+            let count = matches.len();
+            for m in matches {
                 let tag = if m.from_delta { "[Δ]" } else { "   " };
                 println!("{tag} {}:{}: {}", m.path, m.line_number, m.line);
             }
+            if count >= max && max > 0 {
+                eprintln!(
+                    "[vepo grep] truncated at {max} matches — pass a path filter or --max <N> for more"
+                );
+            }
         }
         Cmd::Symbols { target, path } => {
-            let store = VepoStore::open(&repo_root)?;
-            let d = store.resolve(&target)?;
-            let view = VirtualView::for_delta(&repo_root, &d, store.cas());
+            let (_store, cas, d) = resolve_read_target(&repo_root, &target)?;
+            let view = VirtualView::for_delta(&repo_root, &d, &cas);
             for s in view.symbols(&path)? {
                 let doc = if s.has_doc { " (doc)" } else { "" };
                 println!(
                     "{:<32} bytes {}..{}{}",
                     s.symbol, s.start_byte, s.end_byte, doc
                 );
+            }
+        }
+        Cmd::Ls { target, path } => {
+            let (_store, cas, d) = resolve_read_target(&repo_root, &target)?;
+            let view = VirtualView::for_delta(&repo_root, &d, &cas);
+            let prefix = path
+                .as_deref()
+                .map(|p| p.trim_matches('/').to_string())
+                .filter(|p| !p.is_empty());
+            for f in view.list_files()? {
+                if let Some(ref pre) = prefix {
+                    if f != *pre && !f.starts_with(&format!("{pre}/")) {
+                        continue;
+                    }
+                }
+                println!("{f}");
             }
         }
         Cmd::Edit {
@@ -1445,7 +1503,24 @@ fn main() -> Result<()> {
         } => {
             let store = VepoStore::open(&repo_root)?;
             let cfg = VepoConfig::load(&repo_root);
-            let d = store.resolve(&target)?;
+            let (d, is_git_rev) = match store.resolve(&target) {
+                Ok(d) => (d, false),
+                Err(e) if no_capture => {
+                    let oid = resolve_commit(&repo_root, &target).map_err(|_| e)?;
+                    let d = vepo_core::Delta::new(
+                        vec![],
+                        BaseRef {
+                            repo_root: repo_root.display().to_string(),
+                            git_oid: oid,
+                        },
+                        vec![],
+                        vec![],
+                        Provenance::new("git-ro", format!("run --no-capture on {target}")),
+                    );
+                    (d, true)
+                }
+                Err(e) => return Err(e.into()),
+            };
             let (virtual_env_file, env_templates) = match env_file {
                 Some(p) => (Some(fs::read_to_string(p)?), BTreeMap::new()),
                 None => (None, cfg.env.clone()),
@@ -1477,12 +1552,17 @@ fn main() -> Result<()> {
                 sudo,
                 net_isolate,
             )?;
+            let ref_update = if is_git_rev {
+                None
+            } else {
+                Some(target.as_str())
+            };
             let outcome = run_in_virtual_checkout(
                 projector.as_ref(),
                 &store,
                 &repo_root,
                 &d,
-                Some(&target),
+                ref_update,
                 &command[0],
                 &command[1..],
                 &BTreeMap::new(),
@@ -1505,6 +1585,17 @@ fn main() -> Result<()> {
                 outcome.artifact_files_ignored.len(),
             );
             if outcome.exec.exit_code != 0 {
+                if !writable_deps
+                    && (outcome
+                        .exec
+                        .stderr
+                        .contains("ERR_PNPM_PACKAGE_MANAGER_CREATE_SLOT_DIR")
+                        || outcome.exec.stderr.contains("ERR_PNPM_CMD_SHIM_WRITE_SHIM"))
+                {
+                    eprintln!(
+                        "[vepo hint] pnpm tried to mutate read-only node_modules/.pnpm — re-run with --writable-deps"
+                    );
+                }
                 std::process::exit(outcome.exec.exit_code);
             }
         }

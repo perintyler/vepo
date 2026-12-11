@@ -2329,3 +2329,86 @@ fn phase1_lca_sibling_revert_symmetry_and_selective_op_log_undo() {
         "undoing a stale op_id without --force must fail CAS check"
     );
 }
+
+#[test]
+fn field_report_json_key_order_grep_truncation_ls_and_ro_head_without_init() {
+    let tmp = setup_repo();
+    let p = tmp.path();
+
+    // Sorted JSON manifest (like workspace-entries.json)
+    fs::write(
+        p.join("workspace-entries.json"),
+        "{\n  \"alpha\": 1,\n  \"zeta\": 2\n}\n",
+    )
+    .unwrap();
+    run_cmd(p, "git", &["add", "workspace-entries.json"], None);
+    run_cmd(p, "git", &["commit", "-m", "add sorted json"], None);
+
+    // 1. Read-only HEAD target works BEFORE `vepo init` for read, grep, symbols, and ls!
+    let (rc_r, out_r, err_r) = run_cmd(
+        p,
+        vepo_bin(),
+        &["read", "HEAD", "workspace-entries.json"],
+        None,
+    );
+    assert_eq!(rc_r, 0, "vepo read HEAD without init failed: {err_r}");
+    assert!(out_r.contains("\"alpha\": 1"));
+
+    let (rc_ls, out_ls, err_ls) = run_cmd(p, vepo_bin(), &["ls", "HEAD", "src"], None);
+    assert_eq!(rc_ls, 0, "vepo ls HEAD src without init failed: {err_ls}");
+    assert!(out_ls.contains("src/lib.ts") && !out_ls.contains("workspace-entries.json"));
+
+    let (rc_g, _, err_g) = run_cmd(
+        p,
+        vepo_bin(),
+        &["grep", "HEAD", "export", "--max", "1"],
+        None,
+    );
+    assert_eq!(rc_g, 0, "vepo grep HEAD failed: {err_g}");
+    assert!(
+        err_g.contains("[vepo grep] truncated at 1 matches"),
+        "expected truncation footer on stderr, got: {err_g}"
+    );
+
+    // 2. JSON middle-key insertion preserves alphabetical order (does NOT append to end!)
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "sorted"], None).0, 0);
+    let edited_json = "{\n  \"alpha\": 1,\n  \"middle\": 3,\n  \"zeta\": 2\n}\n";
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "sorted", "workspace-entries.json", "--stdin"],
+            Some(edited_json),
+        )
+        .0,
+        0
+    );
+    let (_, read_back, _) = run_cmd(
+        p,
+        vepo_bin(),
+        &["read", "sorted", "workspace-entries.json"],
+        None,
+    );
+    assert_eq!(
+        read_back, edited_json,
+        "JSON middle-key insertion broke alphabetical order:\n{read_back}"
+    );
+
+    // 3. `vepo run --no-capture HEAD` works directly on a Git branch/rev
+    let (rc_run, out_run, err_run) = run_cmd(
+        p,
+        vepo_bin(),
+        &[
+            "run",
+            "--no-capture",
+            "HEAD",
+            "--",
+            "cat",
+            "workspace-entries.json",
+        ],
+        None,
+    );
+    assert_eq!(rc_run, 0, "vepo run --no-capture HEAD failed: {err_run}");
+    assert!(out_run.contains("\"alpha\": 1"));
+}

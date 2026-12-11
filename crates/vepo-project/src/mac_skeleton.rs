@@ -433,10 +433,17 @@ impl Projector for MacWarmSkeletonProjector {
                     continue;
                 }
                 let name = entry.file_name().to_string_lossy();
-                if matches!(
-                    name.as_ref(),
-                    ".git" | ".vepo" | "node_modules" | "target" | ".pnpm-store"
-                ) {
+                if name == "node_modules" {
+                    if let Ok(rel) = p.strip_prefix(&self.repo_root) {
+                        let dst_nm = slot_dir.join(rel);
+                        if !dst_nm.exists() {
+                            let _ = self.project_node_modules(p, &dst_nm);
+                        }
+                    }
+                    it.skip_current_dir();
+                    continue;
+                }
+                if matches!(name.as_ref(), ".git" | ".vepo" | "target" | ".pnpm-store") {
                     it.skip_current_dir();
                     continue;
                 }

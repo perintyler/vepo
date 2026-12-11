@@ -784,26 +784,26 @@ impl VepoStore {
         if ids.len() < 2 {
             return Ok(None);
         }
-        let mut stmt = self
-            .conn
-            .prepare("SELECT parent_id FROM delta_parents WHERE delta_id = ?1")?;
+        let mut stmt = self.conn.prepare(
+            "WITH RECURSIVE anc(id, dist) AS (
+                 SELECT ?1, 0
+                 UNION ALL
+                 SELECT dp.parent_id, anc.dist + 1
+                 FROM delta_parents dp
+                 JOIN anc ON dp.delta_id = anc.id
+             )
+             SELECT id, MIN(dist) FROM anc GROUP BY id",
+        )?;
         let mut maps: Vec<std::collections::HashMap<String, usize>> = Vec::with_capacity(ids.len());
         for id in ids {
             let mut dist: std::collections::HashMap<String, usize> =
                 std::collections::HashMap::new();
-            let mut queue = std::collections::VecDeque::new();
-            dist.insert(id.0.clone(), 0);
-            queue.push_back((id.0.clone(), 0usize));
-            while let Some((cur, d)) = queue.pop_front() {
-                let parents: Vec<String> = stmt
-                    .query_map(params![cur], |r| r.get(0))?
-                    .collect::<Result<Vec<_>, _>>()?;
-                for p in parents {
-                    if !dist.contains_key(&p) {
-                        dist.insert(p.clone(), d + 1);
-                        queue.push_back((p, d + 1));
-                    }
-                }
+            let rows = stmt.query_map(params![id.as_str()], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? as usize))
+            })?;
+            for row in rows {
+                let (anc_id, d) = row?;
+                dist.insert(anc_id, d);
             }
             maps.push(dist);
         }

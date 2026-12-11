@@ -39,6 +39,18 @@ pub fn lift_json(path: &str, base: &[u8], edited: &[u8]) -> Option<Vec<DeltaOp>>
     }
     let mut ops = Vec::new();
     diff_json_object(path, "", &base_val, &edit_val, &mut ops);
+    // Preserve exact key ordering for sorted manifests (e.g. `workspace-entries.json`):
+    // if replaying Tier-1 ops would append a newly-inserted key at the end instead of its
+    // edited position, fall back to Tier-2 anchored hunks for byte-exact output.
+    if base_str.contains('\n') && !ops.is_empty() {
+        if let Some(replayed) = project_json(base, &ops) {
+            let rep_str = std::str::from_utf8(&replayed).unwrap_or("");
+            let edit_str = std::str::from_utf8(edited).unwrap_or("");
+            if rep_str.trim() != edit_str.trim() {
+                return None;
+            }
+        }
+    }
     Some(ops)
 }
 
