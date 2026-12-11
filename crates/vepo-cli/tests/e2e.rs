@@ -115,8 +115,15 @@ fn cli_conflict_resolve_and_zero_checkout_rm_export() {
     assert_eq!(rc_c, 0);
     let parsed: serde_json::Value = serde_json::from_str(&conf_json).unwrap();
     let cid = parsed[0]["id"].as_str().unwrap();
+    let side_idx = parsed[0]["sides"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|s| s.to_string().contains("return a - b;"))
+        .expect("expected side containing `return a - b;`")
+        .to_string();
 
-    let (rc_r, res_out, _) = run_cmd(p, vepo_bin(), &["resolve", "ab", cid, "--side", "1"], None);
+    let (rc_r, res_out, _) = run_cmd(p, vepo_bin(), &["resolve", "ab", cid, "--side", &side_idx], None);
     assert_eq!(rc_r, 0);
     assert!(res_out.contains("0 remaining conflicts"));
 

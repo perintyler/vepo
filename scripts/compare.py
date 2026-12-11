@@ -557,10 +557,41 @@ def render_markdown(results: list[dict], meta: dict) -> str:
             "2. **Same insertion point:** Agent A appends `helperA()`; Agent B appends `helperB()` at the end of `src/service.ts`.",
             "3. **Structured JSON:** Agent A adds `\"lint\"` to `package.json` `scripts`; Agent B adds `\"bench\"` to `package.json` `scripts`.",
             "",
+            "",
+            "### Optional External Semantic-Merge Baselines",
+            *[
+                f"- **{name}**: {status}"
+                for name, status in meta.get("external_baselines", {}).items()
+            ],
+            "",
             "_Generated reproducibly by `python3 scripts/compare.py`._",
         ]
     )
     return "\n".join(lines) + "\n"
+
+
+def probe_external_baselines(tmp_root: Path) -> dict:
+    """Optionally probe locally installed mergiraf / weave / jj without requiring them [00-SUMMARY #8]."""
+    out = {}
+    for tool in ("mergiraf", "weave", "jj"):
+        found = shutil.which(tool)
+        if not found:
+            out[tool] = "not installed (skipped)"
+            continue
+        if tool == "mergiraf":
+            f_base = tmp_root / "ext_base.ts"
+            f_ours = tmp_root / "ext_ours.ts"
+            f_theirs = tmp_root / "ext_theirs.ts"
+            f_base.write_text(BASE_SERVICE_TS)
+            f_ours.write_text(BASE_SERVICE_TS + "\nexport function helperA() { return 1; }\n")
+            f_theirs.write_text(BASE_SERVICE_TS + "\nexport function helperB() { return 2; }\n")
+            r, ms = run([found, "merge", str(f_base), str(f_ours), str(f_theirs)], tmp_root)
+            out[tool] = f"installed (`{found}`); same-insertion TS merge rc={r.returncode} in {fmt_ms(ms)}"
+        else:
+            r, ms = run([found, "--version"], tmp_root)
+            ver = (r.stdout or r.stderr).strip().splitlines()[0] if (r.stdout or r.stderr).strip() else "ok"
+            out[tool] = f"installed (`{ver}`)"
+    return out
 
 
 def main():
@@ -596,6 +627,7 @@ def main():
             "src_files": args.src_files,
             "dep_files": args.dep_files,
             "base_repo_kb": base_kb,
+            "external_baselines": probe_external_baselines(tmp_root),
         }
 
         if args.json:

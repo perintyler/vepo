@@ -804,10 +804,27 @@ fn main() -> Result<()> {
                 loaded.push((name, d));
             }
             let radar = compute_conflict_radar(&store, &loaded);
+            let is_landed = |d: &vepo_core::Delta| -> bool {
+                if d.base.git_oid == head || d.ops.is_empty() || d.has_conflicts() {
+                    return false;
+                }
+                let view = VirtualView::for_delta(&repo_root, d, store.cas());
+                let touched = view.touched_paths();
+                if touched.is_empty() {
+                    return false;
+                }
+                touched.iter().all(|rel| {
+                    let delta_f = view.read_file(rel).ok().flatten();
+                    let head_f =
+                        vepo_direct::read_file_from_git_oid(&repo_root, &head, rel).ok().flatten();
+                    delta_f == head_f
+                })
+            };
             if json {
                 let deltas_json: Vec<serde_json::Value> = loaded
                     .iter()
                     .map(|(name, d)| {
+                        let landed = is_landed(d);
                         serde_json::json!({
                             "name": name,
                             "id": d.id.0,
@@ -815,7 +832,8 @@ fn main() -> Result<()> {
                             "base_oid": d.base.git_oid,
                             "ops": d.ops.len(),
                             "conflicts": d.conflicts.len(),
-                            "behind_head": d.base.git_oid != head,
+                            "behind_head": d.base.git_oid != head && !landed,
+                            "landed": landed,
                         })
                     })
                     .collect();
@@ -839,7 +857,9 @@ fn main() -> Result<()> {
                 } else {
                     println!("Deltas ({}):", loaded.len());
                     for (name, d) in &loaded {
-                        let behind = if d.base.git_oid != head {
+                        let behind = if is_landed(d) {
+                            " [landed — safe to `vepo drop`]"
+                        } else if d.base.git_oid != head {
                             " [behind HEAD — run `vepo rebase`]"
                         } else {
                             ""

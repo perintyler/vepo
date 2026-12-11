@@ -19,6 +19,10 @@ fn run_cmd(
         .args(args)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    if std::env::var_os("VEPO_CACHE_DIR").is_none() {
+        let test_cache = std::env::temp_dir().join(format!("vepo-qa-cache-{}", std::process::id()));
+        cmd.env("VEPO_CACHE_DIR", test_cache);
+    }
     if stdin_data.is_some() {
         cmd.stdin(Stdio::piped());
     }
@@ -1083,4 +1087,40 @@ fn wave3_multi_base_slots_get_distinct_indices() {
 
     let _ = run_cmd(p, vepo_bin(), &["slot", "remove", "on-c1"], None);
     let _ = run_cmd(p, vepo_bin(), &["slot", "remove", "on-c2"], None);
+}
+
+#[test]
+fn wave4_status_recognizes_already_landed_delta() {
+    let dir = TempDir::new().unwrap();
+    let p = dir.path();
+
+    assert_eq!(run_cmd(p, "git", &["init", "-q"], None).0, 0);
+    run_cmd(p, "git", &["config", "user.email", "t@t.dev"], None);
+    run_cmd(p, "git", &["config", "user.name", "Test"], None);
+    fs::write(p.join("hello.txt"), "v1
+").unwrap();
+    run_cmd(p, "git", &["add", "."], None);
+    run_cmd(p, "git", &["commit", "-q", "-m", "init"], None);
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "feat"], None).0, 0);
+    assert_eq!(
+        run_cmd(p, vepo_bin(), &["edit", "feat", "hello.txt", "--stdin"], Some("v2
+")).0,
+        0
+    );
+    // Land WITHOUT `--delete`, leaving ref `feat` pointing at the old base commit
+    assert_eq!(run_cmd(p, vepo_bin(), &["land", "feat", "-m", "land feat"], None).0, 0);
+
+    let (rc_s, out_s, _) = run_cmd(p, vepo_bin(), &["status"], None);
+    assert_eq!(rc_s, 0);
+    assert!(
+        out_s.contains("[landed — safe to `vepo drop`]"),
+        "status must recognize already-landed delta: {out_s}"
+    );
+    let (rc_j, out_j, _) = run_cmd(p, vepo_bin(), &["status", "--json"], None);
+    assert_eq!(rc_j, 0);
+    let j: serde_json::Value = serde_json::from_str(&out_j).unwrap();
+    assert_eq!(j["deltas"][0]["landed"], true);
+    assert_eq!(j["deltas"][0]["behind_head"], false);
 }
