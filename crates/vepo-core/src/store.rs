@@ -91,10 +91,16 @@ impl VepoStore {
         let db_path = vepo_dir.join("vepo.db");
         let conn = Connection::open(&db_path)?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
-        conn.pragma_update(None, "journal_mode", "WAL")?;
+        let uv: i64 = conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap_or(0);
+        if uv < 2 {
+            conn.pragma_update(None, "journal_mode", "WAL")?;
+            Self::migrate(&conn)?;
+            let _ = conn.pragma_update(None, "user_version", 2);
+        }
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
-        Self::migrate(&conn)?;
         Ok(Self {
             root: vepo_dir,
             conn,
@@ -114,10 +120,16 @@ impl VepoStore {
         let cas = CasStore::open(vepo_dir.join("objects"))?;
         let conn = Connection::open(&db_path)?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
-        conn.pragma_update(None, "journal_mode", "WAL")?;
+        let uv: i64 = conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap_or(0);
+        if uv < 2 {
+            conn.pragma_update(None, "journal_mode", "WAL")?;
+            Self::migrate(&conn)?;
+            let _ = conn.pragma_update(None, "user_version", 2);
+        }
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
-        Self::migrate(&conn)?;
         Ok(Self {
             root: vepo_dir,
             conn,

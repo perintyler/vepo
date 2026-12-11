@@ -54,42 +54,125 @@ pub enum GitTreeEntry {
 
 /// Read a batch of paths from `base_oid` through ONE in-process `gix` tree handle (zero subprocesses).
 /// Returns `None` if the repo/commit cannot be opened via `gix`.
+fn open_cached_gix_repo(repo_root: &Path) -> Option<gix::Repository> {
+    use std::sync::{Mutex, OnceLock};
+    static CACHE: OnceLock<Mutex<Option<(PathBuf, gix::ThreadSafeRepository)>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(None));
+    if let Ok(guard) = cache.lock() {
+        if let Some((ref p, ref sync_repo)) = *guard {
+            if p == repo_root {
+                return Some(sync_repo.to_thread_local());
+            }
+        }
+    }
+    let repo = gix::open(repo_root).ok()?;
+    let sync = repo.clone().into_sync();
+    if let Ok(mut guard) = cache.lock() {
+        *guard = Some((repo_root.to_path_buf(), sync));
+    }
+    Some(repo)
+}
+
+fn read_cached_trigram_bytes(idx_path: &Path) -> Option<std::sync::Arc<Vec<u8>>> {
+    use std::sync::{Arc, Mutex, OnceLock};
+    type TriEntry = (PathBuf, Arc<Vec<u8>>);
+    static TRI_CACHE: OnceLock<Mutex<Option<TriEntry>>> = OnceLock::new();
+    let cache = TRI_CACHE.get_or_init(|| Mutex::new(None));
+    if let Ok(guard) = cache.lock() {
+        if let Some((ref p, ref bytes)) = *guard {
+            if p == idx_path {
+                return Some(Arc::clone(bytes));
+            }
+        }
+    }
+    let raw = Arc::new(fs::read(idx_path).ok()?);
+    if let Ok(mut guard) = cache.lock() {
+        *guard = Some((idx_path.to_path_buf(), Arc::clone(&raw)));
+    }
+    Some(raw)
+}
+
 pub fn read_entries_from_git_oid(
     repo_root: &Path,
     base_oid: &str,
     paths: &[String],
 ) -> Option<Vec<Option<GitTreeEntry>>> {
-    let repo = gix::open(repo_root).ok()?;
+    let repo = open_cached_gix_repo(repo_root)?;
     let oid = gix::ObjectId::from_hex(base_oid.as_bytes()).ok()?;
-    let commit = repo.find_object(oid).ok()?.try_into_commit().ok()?;
-    let tree = commit.tree().ok()?;
-    let mut out = Vec::with_capacity(paths.len());
-    for rel in paths {
-        let entry = match tree.lookup_entry_by_path(rel).ok().flatten() {
-            None => None,
-            Some(e) => {
-                let mode = e.mode();
-                if mode.is_link() {
-                    let blob = e.object().ok()?;
-                    Some(GitTreeEntry::Symlink {
-                        target: String::from_utf8_lossy(&blob.data).to_string(),
-                    })
-                } else if mode.is_blob() {
-                    let blob = e.object().ok()?;
-                    Some(GitTreeEntry::File {
-                        bytes: blob.data.to_vec(),
-                        executable: mode.is_executable(),
-                    })
-                } else if mode.is_commit() {
-                    Some(GitTreeEntry::Submodule)
-                } else {
-                    None
+    let tree_id = repo
+        .find_object(oid)
+        .ok()?
+        .try_into_commit()
+        .ok()?
+        .tree_id()
+        .ok()?
+        .detach();
+    if paths.len() < 64 {
+        let tree = repo.find_object(tree_id).ok()?.try_into_tree().ok()?;
+        let mut out = Vec::with_capacity(paths.len());
+        for rel in paths {
+            let entry = match tree.lookup_entry_by_path(rel).ok().flatten() {
+                None => None,
+                Some(e) => {
+                    let mode = e.mode();
+                    if mode.is_link() {
+                        let blob = e.object().ok()?;
+                        Some(GitTreeEntry::Symlink {
+                            target: String::from_utf8_lossy(&blob.data).to_string(),
+                        })
+                    } else if mode.is_blob() {
+                        let blob = e.object().ok()?;
+                        Some(GitTreeEntry::File {
+                            bytes: blob.data.to_vec(),
+                            executable: mode.is_executable(),
+                        })
+                    } else if mode.is_commit() {
+                        Some(GitTreeEntry::Submodule)
+                    } else {
+                        None
+                    }
                 }
-            }
-        };
-        out.push(entry);
+            };
+            out.push(entry);
+        }
+        return Some(out);
     }
-    Some(out)
+    let sync_repo = repo.into_sync();
+    let chunks: Option<Vec<Vec<Option<GitTreeEntry>>>> = paths
+        .par_chunks(64)
+        .map(|chunk| {
+            let local_repo = sync_repo.to_thread_local();
+            let tree = local_repo.find_object(tree_id).ok()?.try_into_tree().ok()?;
+            let mut part = Vec::with_capacity(chunk.len());
+            for rel in chunk {
+                let entry = match tree.lookup_entry_by_path(rel).ok().flatten() {
+                    None => None,
+                    Some(e) => {
+                        let mode = e.mode();
+                        if mode.is_link() {
+                            let blob = e.object().ok()?;
+                            Some(GitTreeEntry::Symlink {
+                                target: String::from_utf8_lossy(&blob.data).to_string(),
+                            })
+                        } else if mode.is_blob() {
+                            let blob = e.object().ok()?;
+                            Some(GitTreeEntry::File {
+                                bytes: blob.data.to_vec(),
+                                executable: mode.is_executable(),
+                            })
+                        } else if mode.is_commit() {
+                            Some(GitTreeEntry::Submodule)
+                        } else {
+                            None
+                        }
+                    }
+                };
+                part.push(entry);
+            }
+            Some(part)
+        })
+        .collect();
+    Some(chunks?.into_iter().flatten().collect())
 }
 
 /// Read a single file's exact bytes and executable bit from a Git commit OID (`base_oid`)
@@ -378,7 +461,7 @@ fn query_or_build_trigram_candidates(
         }
     }
 
-    let raw = fs::read(&idx_path).ok()?;
+    let raw = read_cached_trigram_bytes(&idx_path)?;
     if raw.len() < 20 || &raw[0..4] != b"VTR2" {
         return None;
     }
@@ -474,7 +557,7 @@ pub fn read_file_from_git_oid(
     base_oid: &str,
     rel_path: &str,
 ) -> Result<Option<(Vec<u8>, bool)>, DirectError> {
-    if let Ok(repo) = gix::open(repo_root) {
+    if let Some(repo) = open_cached_gix_repo(repo_root) {
         if let Some(res) = read_file_from_gix_repo(&repo, base_oid, rel_path) {
             return Ok(res);
         }
@@ -799,7 +882,7 @@ impl<'a> VirtualView<'a> {
         let re = Regex::new(pattern)?;
 
         let main_repo = if can_use_git_base(&self.repo_root, self.base_oid.as_deref()) {
-            gix::open(&self.repo_root).ok()
+            open_cached_gix_repo(&self.repo_root)
         } else {
             None
         };
@@ -809,6 +892,55 @@ impl<'a> VirtualView<'a> {
             .map(|f| f.trim_start_matches("./").trim_end_matches('/').to_string())
             .filter(|f| !f.is_empty())
             .collect();
+
+        // Warm trigram fast-path: if a `.tri` index already exists for `base_oid`, intersect
+        // postings BEFORE walking the full Git tree (works for both broad and path-filtered grep!).
+        if let (Some(repo), Some(base_oid_str)) = (&main_repo, self.base_oid.as_deref()) {
+            let idx_path = trigram_index_path(&self.repo_root, base_oid_str);
+            if idx_path.is_file() {
+                let q_tris = extract_query_trigrams(pattern);
+                if !q_tris.is_empty() {
+                    if let Some(cands) = query_or_build_trigram_candidates(
+                        &self.repo_root,
+                        base_oid_str,
+                        repo,
+                        &[],
+                        &q_tris,
+                    ) {
+                        let mut fast_paths: BTreeSet<String> = BTreeSet::new();
+                        for p in cands {
+                            if path_matches_filters(&p, &norm_filters) {
+                                fast_paths.insert(p);
+                            }
+                        }
+                        for (path, ops) in &self.ops_by_path {
+                            if !path_matches_filters(path, &norm_filters) {
+                                continue;
+                            }
+                            if ops.iter().any(|o| matches!(o.op, OpKind::DeleteFile)) {
+                                fast_paths.remove(path);
+                            } else {
+                                fast_paths.insert(path.clone());
+                            }
+                        }
+                        if fast_paths.is_empty() {
+                            return Ok(Vec::new());
+                        }
+                        let mut matches = Vec::new();
+                        for rel in fast_paths {
+                            if let Some(local) = self.scan_grep_entry(Some(repo), &rel, None, &re) {
+                                matches.extend(local);
+                                if matches.len() >= max_matches {
+                                    matches.truncate(max_matches);
+                                    return Ok(matches);
+                                }
+                            }
+                        }
+                        return Ok(matches);
+                    }
+                }
+            }
+        }
 
         let mut tree_entries: BTreeMap<String, Option<gix::ObjectId>> = BTreeMap::new();
         let mut used_gix_tree = false;

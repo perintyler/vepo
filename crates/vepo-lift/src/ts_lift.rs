@@ -419,10 +419,38 @@ fn extract_container_members(
 }
 
 /// and unattached top-level nodes. Returns `None` if the CST has any syntax errors.
+fn parse_with_cached_parser(lang: LangKind, src: &[u8]) -> Option<tree_sitter::Tree> {
+    use std::cell::RefCell;
+    thread_local! {
+        static PARSERS: RefCell<[(Option<Parser>, bool); 5]> = const {
+            RefCell::new([(None, false), (None, false), (None, false), (None, false), (None, false)])
+        };
+    }
+    let idx = match lang {
+        LangKind::TypeScript => 0,
+        LangKind::Tsx => 1,
+        LangKind::JavaScript => 2,
+        LangKind::Rust => 3,
+        LangKind::Python => 4,
+        LangKind::Go => {
+            let mut p = Parser::new();
+            p.set_language(&lang.ts_language()).ok()?;
+            return p.parse(src, None);
+        }
+    };
+    PARSERS.with(|cell| {
+        let mut slots = cell.borrow_mut();
+        if slots[idx].0.is_none() {
+            let mut p = Parser::new();
+            p.set_language(&lang.ts_language()).ok()?;
+            slots[idx] = (Some(p), true);
+        }
+        slots[idx].0.as_mut()?.parse(src, None)
+    })
+}
+
 pub fn extract_file(lang: LangKind, src: &[u8]) -> Option<ExtractedFile> {
-    let mut parser = Parser::new();
-    parser.set_language(&lang.ts_language()).ok()?;
-    let tree = parser.parse(src, None)?;
+    let tree = parse_with_cached_parser(lang, src)?;
     let root = tree.root_node();
     if root.has_error() {
         return None;
@@ -1263,12 +1291,7 @@ pub fn project_source(lang: LangKind, base: &[u8], ops: &[DeltaOp]) -> Option<Ve
 }
 
 pub fn has_valid_syntax(lang: LangKind, src: &[u8]) -> bool {
-    let mut parser = Parser::new();
-    if parser.set_language(&lang.ts_language()).is_err() {
-        return false;
-    }
-    parser
-        .parse(src, None)
+    parse_with_cached_parser(lang, src)
         .map(|t| !t.root_node().has_error())
         .unwrap_or(false)
 }
