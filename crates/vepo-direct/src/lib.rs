@@ -80,14 +80,16 @@ fn read_cached_trigram_bytes(idx_path: &Path) -> Option<std::sync::Arc<Vec<u8>>>
     let cache = TRI_CACHE.get_or_init(|| Mutex::new(None));
     if let Ok(guard) = cache.lock() {
         if let Some((ref p, ref bytes)) = *guard {
-            if p == idx_path {
+            if p == idx_path && bytes.len() >= 4 && &bytes[0..4] == b"VTR3" {
                 return Some(Arc::clone(bytes));
             }
         }
     }
     let raw = Arc::new(fs::read(idx_path).ok()?);
-    if let Ok(mut guard) = cache.lock() {
-        *guard = Some((idx_path.to_path_buf(), Arc::clone(&raw)));
+    if raw.len() >= 4 && &raw[0..4] == b"VTR3" {
+        if let Ok(mut guard) = cache.lock() {
+            *guard = Some((idx_path.to_path_buf(), Arc::clone(&raw)));
+        }
     }
     Some(raw)
 }
@@ -276,61 +278,158 @@ fn collect_gix_tree_blobs(
     Some(())
 }
 
-// Extract literal 3-byte ASCII trigrams from a regex pattern for candidate-file pre-filtering.
+fn pop_last_utf8_char(run: &mut Vec<u8>) {
+    while let Some(&last) = run.last() {
+        run.pop();
+        if (last & 0xC0) != 0x80 {
+            break;
+        }
+    }
+}
+
+// Extract literal 3-byte trigrams from a regex pattern for candidate-file pre-filtering.
+// Soundness invariant: every returned trigram MUST appear in any string matched by `pattern`.
 fn extract_query_trigrams(pattern: &str) -> Vec<[u8; 3]> {
     if pattern.contains("(?") {
         return Vec::new();
     }
     let mut trigrams = Vec::new();
     let mut run = Vec::new();
+    let mut group_starts: Vec<usize> = Vec::new();
     let bytes = pattern.as_bytes();
     let mut i = 0;
+
+    let flush_run = |run: &mut Vec<u8>, trigrams: &mut Vec<[u8; 3]>| {
+        if run.len() >= 3 {
+            for w in run.windows(3) {
+                trigrams.push([w[0], w[1], w[2]]);
+            }
+        }
+        run.clear();
+    };
+
     while i < bytes.len() {
         let b = bytes[i];
-        let is_meta = matches!(
-            b,
-            b'.' | b'*'
-                | b'+'
-                | b'?'
-                | b'('
-                | b')'
-                | b'['
-                | b']'
-                | b'{'
-                | b'}'
-                | b'|'
-                | b'^'
-                | b'$'
-                | b'\\'
-        );
-        if is_meta {
-            // If `|` appears at top level, alternation invalidates single-run required trigrams.
-            if b == b'|' {
+        match b {
+            b'|' => {
+                // Alternation invalidates single-run required trigrams.
                 return Vec::new();
             }
-            if matches!(b, b'?' | b'*') && !run.is_empty() {
-                run.pop();
-            }
-            if run.len() >= 3 {
-                for w in run.windows(3) {
-                    trigrams.push([w[0], w[1], w[2]]);
+            b'[' => {
+                flush_run(&mut run, &mut trigrams);
+                i += 1;
+                let mut depth = 1usize;
+                if i < bytes.len() && bytes[i] == b'^' {
+                    i += 1;
                 }
-            }
-            run.clear();
-            if b == b'\\' {
-                i += 2;
+                if i < bytes.len() && bytes[i] == b']' {
+                    i += 1;
+                }
+                while i < bytes.len() && depth > 0 {
+                    match bytes[i] {
+                        b'\\' => {
+                            i += 2;
+                        }
+                        b'[' => {
+                            depth += 1;
+                            i += 1;
+                        }
+                        b']' => {
+                            depth -= 1;
+                            i += 1;
+                        }
+                        _ => {
+                            i += 1;
+                        }
+                    }
+                }
                 continue;
             }
-        } else {
-            run.push(b);
+            b'\\' => {
+                // Conservatively flush `run` on any escape so regex escapes (\d, \w, \s, \b, \xNN, etc.)
+                // never produce false trigrams.
+                flush_run(&mut run, &mut trigrams);
+                i += 1;
+                if i < bytes.len() {
+                    let esc = bytes[i];
+                    i += 1;
+                    if matches!(esc, b'x' | b'u' | b'U' | b'p' | b'P') {
+                        if i < bytes.len() && bytes[i] == b'{' {
+                            while i < bytes.len() && bytes[i] != b'}' {
+                                i += 1;
+                            }
+                            if i < bytes.len() {
+                                i += 1;
+                            }
+                        } else if esc == b'x' {
+                            for _ in 0..2 {
+                                if i < bytes.len() && bytes[i].is_ascii_hexdigit() {
+                                    i += 1;
+                                }
+                            }
+                        } else if esc == b'u' {
+                            for _ in 0..4 {
+                                if i < bytes.len() && bytes[i].is_ascii_hexdigit() {
+                                    i += 1;
+                                }
+                            }
+                        } else if esc == b'U' {
+                            for _ in 0..8 {
+                                if i < bytes.len() && bytes[i].is_ascii_hexdigit() {
+                                    i += 1;
+                                }
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
+            b'?' | b'*' => {
+                pop_last_utf8_char(&mut run);
+                flush_run(&mut run, &mut trigrams);
+                i += 1;
+                continue;
+            }
+            b'{' => {
+                pop_last_utf8_char(&mut run);
+                flush_run(&mut run, &mut trigrams);
+                i += 1;
+                while i < bytes.len() && bytes[i] != b'}' {
+                    i += 1;
+                }
+                if i < bytes.len() {
+                    i += 1;
+                }
+                continue;
+            }
+            b'(' => {
+                flush_run(&mut run, &mut trigrams);
+                group_starts.push(trigrams.len());
+                i += 1;
+                continue;
+            }
+            b')' => {
+                flush_run(&mut run, &mut trigrams);
+                if let Some(start) = group_starts.pop() {
+                    if matches!(bytes.get(i + 1), Some(b'?') | Some(b'*') | Some(b'{')) {
+                        trigrams.truncate(start);
+                    }
+                }
+                i += 1;
+                continue;
+            }
+            b'.' | b'+' | b'^' | b'$' | b']' | b'}' => {
+                flush_run(&mut run, &mut trigrams);
+                i += 1;
+                continue;
+            }
+            _ => {
+                run.push(b);
+                i += 1;
+            }
         }
-        i += 1;
     }
-    if run.len() >= 3 {
-        for w in run.windows(3) {
-            trigrams.push([w[0], w[1], w[2]]);
-        }
-    }
+    flush_run(&mut run, &mut trigrams);
     trigrams.sort_unstable();
     trigrams.dedup();
     trigrams
@@ -373,46 +472,70 @@ fn query_or_build_trigram_candidates(
                 use std::io::Read;
                 let mut magic = [0u8; 4];
                 f.read_exact(&mut magic)?;
-                Ok(magic != *b"VTR2")
+                Ok(magic != *b"VTR3")
             })
             .unwrap_or(true);
     if need_build {
-        // VTR2 compact binary trigram index (O(log N) binary-search directory, zero path decoding on miss):
-        // Header (20B): [magic "VTR2"][n_files u32][file_offsets_off u32][n_tris u32][tri_dir_off u32]
+        // VTR3 compact binary trigram index (O(log N) binary-search directory, zero path decoding on miss):
+        // Header (28B): [magic "VTR3"][n_files u32][file_offsets_off u32][n_tris u32][tri_dir_off u32][n_unindexed u32][unindexed_off u32]
         // File table:   [n_files * u32 offsets into file_blob][file_blob: (len u16, utf8)*]
         // Tri dir:      [n_tris * 12B sorted by tri: (tri 3B, pad 1B, posting_off u32, count u32)]
         // Postings:     [sorted u32 file IDs...]
+        // Unindexed:    [n_unindexed * sorted u32 file IDs always unioned into query results]
+        enum IndexedFile {
+            Indexed(u32, Vec<[u8; 3]>),
+            Unindexed(u32),
+            Binary,
+        }
         let ts_repo = repo.clone().into_sync();
-        let file_tris: Vec<(u32, Vec<[u8; 3]>)> = entries
+        let file_results: Vec<IndexedFile> = entries
             .par_iter()
             .enumerate()
-            .filter_map(|(idx, (_, oid_opt))| {
-                let oid = (*oid_opt)?;
+            .map(|(idx, (_, oid_opt))| {
+                let Some(oid) = *oid_opt else {
+                    return IndexedFile::Unindexed(idx as u32);
+                };
                 let tl = ts_repo.to_thread_local();
-                let obj = tl.find_object(oid).ok()?;
+                let Ok(obj) = tl.find_object(oid) else {
+                    return IndexedFile::Unindexed(idx as u32);
+                };
                 let bytes = obj.data.as_slice();
-                if bytes.len() > 2 * 1024 * 1024 || bytes.contains(&0) {
-                    return None;
+                if bytes.contains(&0) {
+                    return IndexedFile::Binary;
+                }
+                if bytes.len() > 2 * 1024 * 1024 {
+                    return IndexedFile::Unindexed(idx as u32);
                 }
                 let mut tris: Vec<[u8; 3]> = bytes.windows(3).map(|w| [w[0], w[1], w[2]]).collect();
                 tris.sort_unstable();
                 tris.dedup();
-                Some((idx as u32, tris))
+                IndexedFile::Indexed(idx as u32, tris)
             })
             .collect();
         let mut postings_map: std::collections::HashMap<[u8; 3], Vec<u32>> =
             std::collections::HashMap::new();
-        for (fid, tris) in file_tris {
-            for t in tris {
-                postings_map.entry(t).or_default().push(fid);
+        let mut unindexed_file_ids: Vec<u32> = Vec::new();
+        for res in file_results {
+            match res {
+                IndexedFile::Indexed(fid, tris) => {
+                    for t in tris {
+                        postings_map.entry(t).or_default().push(fid);
+                    }
+                }
+                IndexedFile::Unindexed(fid) => {
+                    unindexed_file_ids.push(fid);
+                }
+                IndexedFile::Binary => {}
             }
         }
+        unindexed_file_ids.sort_unstable();
         let mut sorted_tris: Vec<([u8; 3], Vec<u32>)> = postings_map.into_iter().collect();
         sorted_tris.sort_unstable_by_key(|(tri, _)| *tri);
 
         let n_files = entries.len() as u32;
         let n_tris = sorted_tris.len() as u32;
-        let file_offsets_off = 20u32;
+        let n_unindexed = unindexed_file_ids.len() as u32;
+        let file_offsets_off = 28u32;
         let file_blob_start = file_offsets_off + n_files * 4;
         let mut file_offsets: Vec<u32> = Vec::with_capacity(entries.len());
         let mut file_blob: Vec<u8> = Vec::with_capacity(entries.len() * 24);
@@ -438,19 +561,26 @@ fn query_or_build_trigram_candidates(
                 postings_blob.extend_from_slice(&fid.to_le_bytes());
             }
         }
+        let unindexed_off = postings_start + postings_blob.len() as u32;
 
-        let mut buf: Vec<u8> = Vec::with_capacity(postings_start as usize + postings_blob.len());
-        buf.extend_from_slice(b"VTR2");
+        let mut buf: Vec<u8> =
+            Vec::with_capacity(unindexed_off as usize + unindexed_file_ids.len() * 4);
+        buf.extend_from_slice(b"VTR3");
         buf.extend_from_slice(&n_files.to_le_bytes());
         buf.extend_from_slice(&file_offsets_off.to_le_bytes());
         buf.extend_from_slice(&n_tris.to_le_bytes());
         buf.extend_from_slice(&tri_dir_off.to_le_bytes());
+        buf.extend_from_slice(&n_unindexed.to_le_bytes());
+        buf.extend_from_slice(&unindexed_off.to_le_bytes());
         for off in file_offsets {
             buf.extend_from_slice(&off.to_le_bytes());
         }
         buf.extend_from_slice(&file_blob);
         buf.extend_from_slice(&tri_dir);
         buf.extend_from_slice(&postings_blob);
+        for fid in unindexed_file_ids {
+            buf.extend_from_slice(&fid.to_le_bytes());
+        }
 
         if let Some(parent) = idx_path.parent() {
             let _ = fs::create_dir_all(parent);
@@ -459,6 +589,7 @@ fn query_or_build_trigram_candidates(
         if fs::write(&tmp_p, &buf).is_ok() {
             let _ = fs::rename(&tmp_p, &idx_path);
         }
+        return query_trigram_bytes(&buf, query_trigrams);
     }
 
     let raw = read_cached_trigram_bytes(&idx_path)?;
@@ -469,19 +600,34 @@ fn query_trigram_bytes(
     raw: &[u8],
     query_trigrams: &[[u8; 3]],
 ) -> Option<std::collections::HashSet<String>> {
-    if raw.len() < 20 || &raw[0..4] != b"VTR2" {
+    if raw.len() < 28 || &raw[0..4] != b"VTR3" {
         return None;
     }
     let n_files = u32::from_le_bytes(raw[4..8].try_into().ok()?) as usize;
     let file_offsets_off = u32::from_le_bytes(raw[8..12].try_into().ok()?) as usize;
     let n_tris = u32::from_le_bytes(raw[12..16].try_into().ok()?) as usize;
     let tri_dir_off = u32::from_le_bytes(raw[16..20].try_into().ok()?) as usize;
-    if tri_dir_off + n_tris * 12 > raw.len() {
+    let n_unindexed = u32::from_le_bytes(raw[20..24].try_into().ok()?) as usize;
+    let unindexed_off = u32::from_le_bytes(raw[24..28].try_into().ok()?) as usize;
+    if tri_dir_off + n_tris * 12 > raw.len() || unindexed_off + n_unindexed * 4 > raw.len() {
         return None;
     }
 
+    let read_list = |off: usize, cnt: usize| -> Option<Vec<u32>> {
+        if off + cnt * 4 > raw.len() {
+            return None;
+        }
+        let mut out = Vec::with_capacity(cnt);
+        for k in 0..cnt {
+            let p = off + k * 4;
+            out.push(u32::from_le_bytes(raw[p..p + 4].try_into().ok()?));
+        }
+        Some(out)
+    };
+
     // O(log N) binary search per query trigram directly on raw bytes — 0 file strings decoded on miss!
     let mut posting_ranges: Vec<(usize, usize)> = Vec::with_capacity(query_trigrams.len());
+    let mut all_found = true;
     for &qt in query_trigrams {
         let mut lo = 0usize;
         let mut hi = n_tris;
@@ -501,45 +647,49 @@ fn query_trigram_bytes(
                 std::cmp::Ordering::Greater => hi = mid,
             }
         }
-        let Some(range) = found else {
-            return Some(std::collections::HashSet::new());
-        };
-        posting_ranges.push(range);
+        if let Some(range) = found {
+            posting_ranges.push(range);
+        } else {
+            all_found = false;
+            break;
+        }
     }
 
-    // Intersect smallest posting list first
-    posting_ranges.sort_unstable_by_key(|&(_, cnt)| cnt);
-    let read_list = |off: usize, cnt: usize| -> Option<Vec<u32>> {
-        if off + cnt * 4 > raw.len() {
-            return None;
-        }
-        let mut out = Vec::with_capacity(cnt);
-        for k in 0..cnt {
-            let p = off + k * 4;
-            out.push(u32::from_le_bytes(raw[p..p + 4].try_into().ok()?));
-        }
-        Some(out)
-    };
-    let mut acc = read_list(posting_ranges[0].0, posting_ranges[0].1)?;
-    for &(off, cnt) in &posting_ranges[1..] {
-        let next = read_list(off, cnt)?;
-        let mut merged = Vec::with_capacity(acc.len().min(next.len()));
-        let (mut i, mut j) = (0usize, 0usize);
-        while i < acc.len() && j < next.len() {
-            match acc[i].cmp(&next[j]) {
-                std::cmp::Ordering::Equal => {
-                    merged.push(acc[i]);
-                    i += 1;
-                    j += 1;
+    let mut acc: Vec<u32> = if all_found && !posting_ranges.is_empty() {
+        // Intersect smallest posting list first
+        posting_ranges.sort_unstable_by_key(|&(_, cnt)| cnt);
+        let mut cur = read_list(posting_ranges[0].0, posting_ranges[0].1)?;
+        for &(off, cnt) in &posting_ranges[1..] {
+            let next = read_list(off, cnt)?;
+            let mut merged = Vec::with_capacity(cur.len().min(next.len()));
+            let (mut i, mut j) = (0usize, 0usize);
+            while i < cur.len() && j < next.len() {
+                match cur[i].cmp(&next[j]) {
+                    std::cmp::Ordering::Equal => {
+                        merged.push(cur[i]);
+                        i += 1;
+                        j += 1;
+                    }
+                    std::cmp::Ordering::Less => i += 1,
+                    std::cmp::Ordering::Greater => j += 1,
                 }
-                std::cmp::Ordering::Less => i += 1,
-                std::cmp::Ordering::Greater => j += 1,
+            }
+            cur = merged;
+            if cur.is_empty() {
+                break;
             }
         }
-        acc = merged;
-        if acc.is_empty() {
-            return Some(std::collections::HashSet::new());
-        }
+        cur
+    } else {
+        Vec::new()
+    };
+
+    // Always union unindexed file IDs (e.g. > 2 MiB text files) so they are never dropped.
+    if n_unindexed > 0 {
+        acc.extend(read_list(unindexed_off, n_unindexed)?);
+    }
+    if acc.is_empty() {
+        return Some(std::collections::HashSet::new());
     }
 
     // Decode ONLY the surviving candidate file paths in O(1) each
@@ -1363,5 +1513,109 @@ mod tests {
             "bad"
         )
         .is_err());
+    }
+
+    #[test]
+    fn extract_query_trigrams_handles_char_classes_quantifiers_and_escapes() {
+        // Character class `[abc]at` must NOT require `abc`, `bca`, or `cat`
+        let tris = extract_query_trigrams("[abc]at");
+        assert!(
+            tris.is_empty(),
+            "expected empty trigrams for [abc]at, got {tris:?}"
+        );
+
+        // Leading `]` / `^]` and escaped `\]` inside `[...]`
+        assert_eq!(extract_query_trigrams("foo[]a]bar"), vec![*b"bar", *b"foo"]);
+        assert_eq!(
+            extract_query_trigrams("foo[^]a]bar"),
+            vec![*b"bar", *b"foo"]
+        );
+        assert_eq!(
+            extract_query_trigrams(r"foo[a\]b]bar"),
+            vec![*b"bar", *b"foo"]
+        );
+
+        // `foo[abc]bar` only extracts `foo` and `bar`
+        assert_eq!(
+            extract_query_trigrams("foo[abc]bar"),
+            vec![*b"bar", *b"foo"]
+        );
+
+        // `ab?cde` pops optional `b` and only extracts `cde`
+        assert_eq!(extract_query_trigrams("ab?cde"), vec![*b"cde"]);
+        assert_eq!(extract_query_trigrams("ab*cde"), vec![*b"cde"]);
+        assert_eq!(extract_query_trigrams("ab{0,2}cde"), vec![*b"cde"]);
+        assert_eq!(extract_query_trigrams("abcd?efg"), vec![*b"abc", *b"efg"]);
+
+        // Optional group `(foo)?bar` must not require `foo`
+        assert_eq!(extract_query_trigrams("(foo)?bar"), vec![*b"bar"]);
+
+        // Escapes never produce false trigrams
+        assert_eq!(extract_query_trigrams(r"foo\dbar"), vec![*b"bar", *b"foo"]);
+        assert_eq!(extract_query_trigrams(r"\x41foo"), vec![*b"foo"]);
+
+        // Top-level alternation falls back to exhaustive scan
+        assert!(extract_query_trigrams("foo|bar").is_empty());
+    }
+
+    #[test]
+    fn vtr3_query_always_unions_unindexed_files() {
+        // Build a minimal VTR3 index with 2 files:
+        //   0: "small.txt" (indexed with trigram "foo")
+        //   1: "huge.txt"  (unindexed, e.g. > 2 MiB)
+        let files = ["small.txt", "huge.txt"];
+        let n_files = files.len() as u32;
+        let file_offsets_off = 28u32;
+        let file_blob_start = file_offsets_off + n_files * 4;
+        let mut file_offsets = Vec::new();
+        let mut file_blob = Vec::new();
+        for p in files {
+            file_offsets.push(file_blob_start + file_blob.len() as u32);
+            let pb = p.as_bytes();
+            file_blob.extend_from_slice(&(pb.len() as u16).to_le_bytes());
+            file_blob.extend_from_slice(pb);
+        }
+        let tri_dir_off = file_blob_start + file_blob.len() as u32;
+        let n_tris = 1u32;
+        let postings_start = tri_dir_off + n_tris * 12;
+        let mut tri_dir = Vec::new();
+        tri_dir.extend_from_slice(b"foo");
+        tri_dir.push(0);
+        tri_dir.extend_from_slice(&postings_start.to_le_bytes());
+        tri_dir.extend_from_slice(&1u32.to_le_bytes());
+        let postings_blob = 0u32.to_le_bytes();
+        let unindexed_off = postings_start + postings_blob.len() as u32;
+        let n_unindexed = 1u32;
+
+        let mut buf = Vec::new();
+        buf.extend_from_slice(b"VTR3");
+        buf.extend_from_slice(&n_files.to_le_bytes());
+        buf.extend_from_slice(&file_offsets_off.to_le_bytes());
+        buf.extend_from_slice(&n_tris.to_le_bytes());
+        buf.extend_from_slice(&tri_dir_off.to_le_bytes());
+        buf.extend_from_slice(&n_unindexed.to_le_bytes());
+        buf.extend_from_slice(&unindexed_off.to_le_bytes());
+        for off in file_offsets {
+            buf.extend_from_slice(&off.to_le_bytes());
+        }
+        buf.extend_from_slice(&file_blob);
+        buf.extend_from_slice(&tri_dir);
+        buf.extend_from_slice(&postings_blob);
+        buf.extend_from_slice(&1u32.to_le_bytes()); // huge.txt
+
+        // Query matching "foo" returns both small.txt and huge.txt
+        let hit = query_trigram_bytes(&buf, &[*b"foo"]).unwrap();
+        assert!(hit.contains("small.txt"));
+        assert!(hit.contains("huge.txt"));
+
+        // Query missing from trigram directory STILL returns huge.txt
+        let miss = query_trigram_bytes(&buf, &[*b"zzz"]).unwrap();
+        assert!(!miss.contains("small.txt"));
+        assert!(miss.contains("huge.txt"));
+
+        // Old VTR2 magic is rejected so caller rebuilds
+        let mut vtr2 = buf.clone();
+        vtr2[0..4].copy_from_slice(b"VTR2");
+        assert!(query_trigram_bytes(&vtr2, &[*b"foo"]).is_none());
     }
 }

@@ -804,7 +804,9 @@ fn main() -> Result<()> {
         Some(p) => fs::canonicalize(&p).unwrap_or(p),
         None => {
             let cwd = std::env::current_dir()?;
-            discover_repo_root(&cwd).unwrap_or(cwd)
+            find_repo_root_from_slot_path(&cwd)
+                .or_else(|| discover_repo_root(&cwd))
+                .unwrap_or(cwd)
         }
     };
 
@@ -1267,22 +1269,83 @@ fn main() -> Result<()> {
             if repo_skel_dir.is_dir() {
                 if let Ok(entries) = fs::read_dir(&repo_skel_dir) {
                     for entry in entries.flatten() {
-                        if !entry.path().is_dir() {
+                        let entry_path = entry.path();
+                        if !entry_path.is_dir() {
                             continue;
                         }
                         let name = entry.file_name().to_string_lossy().to_string();
+                        if name.starts_with("slot-") {
+                            if vepo_project::is_skeleton_pool_busy(&entry_path) {
+                                skipped_busy_skeletons += 1;
+                                continue;
+                            }
+                            let ready_base =
+                                fs::read_to_string(entry_path.join(".vepo-skeleton-ready"))
+                                    .ok()
+                                    .map(|s| {
+                                        let t = s.trim();
+                                        t[..t.len().min(12)].to_string()
+                                    });
+                            if ready_base
+                                .as_deref()
+                                .map(|b| live_bases.contains(b))
+                                .unwrap_or(false)
+                            {
+                                continue;
+                            }
+                            let lock_path = repo_skel_dir.join(format!("{name}.lock"));
+                            #[cfg(unix)]
+                            let _slot_guard = {
+                                use std::os::unix::io::AsRawFd;
+                                match fs::OpenOptions::new()
+                                    .create(true)
+                                    .read(true)
+                                    .write(true)
+                                    .truncate(false)
+                                    .open(&lock_path)
+                                {
+                                    Ok(f) => {
+                                        let rc = unsafe {
+                                            libc::flock(
+                                                f.as_raw_fd(),
+                                                libc::LOCK_EX | libc::LOCK_NB,
+                                            )
+                                        };
+                                        if rc != 0 {
+                                            skipped_busy_skeletons += 1;
+                                            continue;
+                                        }
+                                        Some(f)
+                                    }
+                                    Err(_) => {
+                                        skipped_busy_skeletons += 1;
+                                        continue;
+                                    }
+                                }
+                            };
+                            if dry_run {
+                                println!(
+                                    "  [dry-run] would remove stale skeleton slot {}",
+                                    entry_path.display()
+                                );
+                                removed_skeletons += 1;
+                            } else if fs::remove_dir_all(&entry_path).is_ok() {
+                                removed_skeletons += 1;
+                            }
+                            continue;
+                        }
                         if !live_bases.contains(&name) {
-                            if vepo_project::is_skeleton_pool_busy(&entry.path()) {
+                            if vepo_project::is_skeleton_pool_busy(&entry_path) {
                                 skipped_busy_skeletons += 1;
                                 continue;
                             }
                             if dry_run {
                                 println!(
                                     "  [dry-run] would remove stale skeleton pool {}",
-                                    entry.path().display()
+                                    entry_path.display()
                                 );
                                 removed_skeletons += 1;
-                            } else if fs::remove_dir_all(entry.path()).is_ok() {
+                            } else if fs::remove_dir_all(&entry_path).is_ok() {
                                 removed_skeletons += 1;
                             }
                         }
@@ -1305,15 +1368,16 @@ fn main() -> Result<()> {
                             false
                         };
                         if is_orphan {
-                            let any_busy = fs::read_dir(&p)
-                                .ok()
-                                .map(|rd| {
-                                    rd.flatten().any(|sub| {
-                                        sub.path().is_dir()
-                                            && vepo_project::is_skeleton_pool_busy(&sub.path())
+                            let any_busy = vepo_project::is_skeleton_pool_busy(&p)
+                                || fs::read_dir(&p)
+                                    .ok()
+                                    .map(|rd| {
+                                        rd.flatten().any(|sub| {
+                                            sub.path().is_dir()
+                                                && vepo_project::is_skeleton_pool_busy(&sub.path())
+                                        })
                                     })
-                                })
-                                .unwrap_or(false);
+                                    .unwrap_or(false);
                             if any_busy {
                                 skipped_busy_skeletons += 1;
                                 continue;
@@ -1643,14 +1707,16 @@ fn main() -> Result<()> {
                 }
                 let mut cur_ops = d.ops.clone();
                 let mut file_cache: BTreeMap<String, Option<Vec<u8>>> = BTreeMap::new();
-                for item in &items {
+                for (idx, item) in items.iter().enumerate() {
                     let p = item["path"]
                         .as_str()
-                        .context("each `--batch` item requires a `path` string")?;
+                        .with_context(|| format!("batch edit[{idx}] requires a `path` string"))?;
                     let clean_p = vepo_core::validate_rel_path(p)?;
                     let new_bytes: Vec<u8> = if let Some(needle) = item["replace"].as_str() {
                         let rep = item["with"].as_str().with_context(|| {
-                            format!("batch item for `{clean_p}` with `replace` requires `with`")
+                            format!(
+                                "batch edit[{idx}] for `{clean_p}` with `replace` requires `with`"
+                            )
                         })?;
                         let replace_all = item["all"].as_bool().unwrap_or(false);
                         let cur_bytes = if let Some(cached) = file_cache.get(&clean_p) {
@@ -1660,16 +1726,23 @@ fn main() -> Result<()> {
                             view.read_file(&clean_p)?.map(|(b, _)| b)
                         }
                         .with_context(|| {
-                            format!("file not found in delta `{target}`: {clean_p}")
+                            format!(
+                                "batch edit[{idx}]: file not found in delta `{target}`: {clean_p}"
+                            )
                         })?;
-                        let cur_str = String::from_utf8(cur_bytes)
-                            .context("cannot use `replace` on a non-UTF-8 binary file")?;
+                        let cur_str = String::from_utf8(cur_bytes).with_context(|| {
+                            format!(
+                                "batch edit[{idx}]: cannot use `replace` on a non-UTF-8 binary file `{clean_p}`"
+                            )
+                        })?;
                         let count = cur_str.matches(needle).count();
                         if count == 0 {
-                            bail!("batch `replace` target text not found in {clean_p}");
+                            bail!("batch edit[{idx}]: `replace` target text not found in {clean_p}");
                         }
                         if count > 1 && !replace_all {
-                            bail!("batch `replace` matched {count} times in {clean_p}; set `\"all\": true`");
+                            bail!(
+                                "batch edit[{idx}]: `replace` matched {count} times in {clean_p}; set `\"all\": true`"
+                            );
                         }
                         if replace_all {
                             cur_str.replace(needle, rep).into_bytes()
@@ -1680,7 +1753,7 @@ fn main() -> Result<()> {
                         c.as_bytes().to_vec()
                     } else {
                         bail!(
-                            "batch item for `{clean_p}` must specify `replace`+`with` or `content`"
+                            "batch edit[{idx}] for `{clean_p}` must specify `replace`+`with` or `content`"
                         );
                     };
                     file_cache.insert(clean_p, Some(new_bytes));
@@ -2539,6 +2612,17 @@ fn main() -> Result<()> {
                             "cannot create slot for conflicted delta `{name}` ({} unresolved conflict(s))",
                             existing.conflicts.len()
                         );
+                    }
+                    if let Some(rev) = base.as_deref() {
+                        let requested_oid = resolve_commit(&repo_root, rev)
+                            .with_context(|| format!("failed to resolve --base `{rev}`"))?;
+                        if requested_oid != existing.base.git_oid {
+                            bail!(
+                                "delta `{name}` already exists anchored at {}, which differs from --base `{rev}` ({}); rebase `{name}` or omit --base",
+                                &existing.base.git_oid[..existing.base.git_oid.len().min(12)],
+                                &requested_oid[..requested_oid.len().min(12)]
+                            );
+                        }
                     }
                 } else if let Some(src) = from.as_deref() {
                     let src_d = store.resolve(src)?;
@@ -3545,43 +3629,58 @@ fn main() -> Result<()> {
                 setup_cmd: cfg.setup_cmd.clone(),
                 ..Default::default()
             };
-            let verify_delta = |cand: &vepo_core::Delta| -> Result<bool> {
-                if cand.has_conflicts() {
-                    return Ok(false);
-                }
-                let Some(ref vcmd) = verify else {
-                    return Ok(true);
-                };
-                let outcome = run_in_virtual_checkout(
-                    projector.as_ref(),
-                    &store,
-                    &repo_root,
-                    cand,
-                    None,
-                    "sh",
-                    &["-c".to_string(), vcmd.clone()],
-                    &BTreeMap::new(),
-                    &verify_opts,
-                    false,
-                )?;
-                Ok(outcome.exec.exit_code == 0)
+            let mut verify_cache: std::collections::HashMap<Vec<String>, bool> =
+                std::collections::HashMap::new();
+            let pinned_id_strs = |names: &[String]| -> Vec<&str> {
+                names.iter().map(|n| pinned_ids[n].0.as_str()).collect()
             };
+            let mut verify_candidate =
+                |names: &[String], cand: &vepo_core::Delta| -> Result<bool> {
+                    let mut key: Vec<String> =
+                        names.iter().map(|n| pinned_ids[n].0.clone()).collect();
+                    key.sort();
+                    key.dedup();
+                    if let Some(&cached) = verify_cache.get(&key) {
+                        return Ok(cached);
+                    }
+                    let ok = if cand.has_conflicts() {
+                        false
+                    } else if let Some(ref vcmd) = verify {
+                        let outcome = run_in_virtual_checkout(
+                            projector.as_ref(),
+                            &store,
+                            &repo_root,
+                            cand,
+                            None,
+                            "sh",
+                            &["-c".to_string(), vcmd.clone()],
+                            &BTreeMap::new(),
+                            &verify_opts,
+                            false,
+                        )?;
+                        outcome.exec.exit_code == 0
+                    } else {
+                        true
+                    };
+                    verify_cache.insert(key, ok);
+                    Ok(ok)
+                };
 
             let mut accepted: Vec<String> = Vec::new();
             let mut solo_failed: Vec<String> = Vec::new();
             let mut incompatible: Vec<serde_json::Value> = Vec::new();
             let mut final_verified: Option<vepo_core::Delta> = None;
 
-            let all_refs: Vec<&str> = deltas.iter().map(String::as_str).collect();
-            let cand_all = store.compose(&all_refs, None, "vepo-queue")?;
-            if verify_delta(&cand_all)? {
+            let all_ids = pinned_id_strs(&deltas);
+            let cand_all = store.compose(&all_ids, None, "vepo-queue")?;
+            if verify_candidate(&deltas, &cand_all)? {
                 accepted = deltas.clone();
                 final_verified = Some(cand_all);
             } else {
                 let mut solo_ok: Vec<String> = Vec::new();
                 for name in &deltas {
-                    let d = store.resolve(name)?;
-                    if verify_delta(&d)? {
+                    let d = store.get_delta(&pinned_ids[name])?;
+                    if verify_candidate(std::slice::from_ref(name), &d)? {
                         solo_ok.push(name.clone());
                     } else {
                         solo_failed.push(name.clone());
@@ -3591,26 +3690,26 @@ fn main() -> Result<()> {
                 // test all solo-passing deltas together in ONE verification run before bisecting!
                 if solo_ok.len() == 1 {
                     let only = solo_ok.remove(0);
-                    final_verified = Some(store.resolve(&only)?);
+                    final_verified = Some(store.get_delta(&pinned_ids[&only])?);
                     accepted.push(only);
                 } else if solo_ok.len() > 1 {
-                    let ok_refs: Vec<&str> = solo_ok.iter().map(String::as_str).collect();
-                    let cand_ok = store.compose(&ok_refs, None, "vepo-queue")?;
-                    if verify_delta(&cand_ok)? {
+                    let ok_ids = pinned_id_strs(&solo_ok);
+                    let cand_ok = store.compose(&ok_ids, None, "vepo-queue")?;
+                    if verify_candidate(&solo_ok, &cand_ok)? {
                         accepted = solo_ok;
                         final_verified = Some(cand_ok);
                     } else {
                         for name in solo_ok {
                             if accepted.is_empty() {
-                                final_verified = Some(store.resolve(&name)?);
+                                final_verified = Some(store.get_delta(&pinned_ids[&name])?);
                                 accepted.push(name);
                                 continue;
                             }
                             let mut trial = accepted.clone();
                             trial.push(name.clone());
-                            let trial_refs: Vec<&str> = trial.iter().map(String::as_str).collect();
-                            let trial_delta = store.compose(&trial_refs, None, "vepo-queue")?;
-                            if verify_delta(&trial_delta)? {
+                            let trial_ids = pinned_id_strs(&trial);
+                            let trial_delta = store.compose(&trial_ids, None, "vepo-queue")?;
+                            if verify_candidate(&trial, &trial_delta)? {
                                 accepted = trial;
                                 final_verified = Some(trial_delta);
                             } else {
@@ -3717,13 +3816,21 @@ fn main() -> Result<()> {
                     );
                 }
                 if let Some(oid) = &landed_oid {
+                    let label = if verify.is_some() {
+                        "verified"
+                    } else {
+                        "unchecked"
+                    };
                     println!(
-                        "Landed verified tree -> HEAD ({})",
+                        "Landed {label} tree -> HEAD ({})",
                         &oid[..oid.len().min(12)]
                     );
                 } else if !land && !accepted.is_empty() {
                     println!("Not landed (dry-run; pass `--land` before `--` to land onto HEAD)");
                 }
+            }
+            if accepted.is_empty() {
+                std::process::exit(1);
             }
         }
         Cmd::Mcp => {
@@ -3877,7 +3984,7 @@ fn main() -> Result<()> {
 /// invoked from inside a slot directory to automatically discover its owning repository.
 fn find_repo_root_from_slot_path(path: &Path) -> Option<PathBuf> {
     let start = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    for anc in start.ancestors().take(12) {
+    for anc in start.ancestors() {
         let marker = anc.join(".vepo-repo-root");
         if marker.is_file() {
             if let Ok(raw) = fs::read_to_string(&marker) {

@@ -1957,3 +1957,146 @@ fn hydrate_cold_worktree_and_setup_gui_ide_targets() {
         );
     }
 }
+
+#[test]
+fn review_07_all_five_findings_regressions() {
+    let dir = TempDir::new().unwrap();
+    let p = dir.path();
+
+    assert_eq!(run_cmd(p, "git", &["init", "-b", "main", "-q"], None).0, 0);
+    run_cmd(p, "git", &["config", "user.email", "r07@vepo.local"], None);
+    run_cmd(p, "git", &["config", "user.name", "Review07"], None);
+    fs::write(p.join("a.txt"), "orig-a\n").unwrap();
+    fs::write(p.join("b.txt"), "orig-b\n").unwrap();
+    fs::write(p.join("animal.txt"), "cat\n").unwrap();
+    // > 2.1 MiB text file with a unique marker at the end (Finding #3)
+    let mut big = "x".repeat(2_200_000);
+    big.push_str("\nUNIQUE_BIG_FILE_MARKER_R07\n");
+    fs::write(p.join("big.txt"), &big).unwrap();
+    // Cross the 200-file trigram indexing threshold (Finding #3)
+    fs::create_dir_all(p.join("pad")).unwrap();
+    for i in 0..210 {
+        fs::write(p.join(format!("pad/f{i:03}.txt")), format!("pad {i}\n")).unwrap();
+    }
+    run_cmd(p, "git", &["add", "."], None);
+    run_cmd(p, "git", &["commit", "-q", "-m", "C1"], None);
+    let (_, c1, _) = run_cmd(p, "git", &["rev-parse", "HEAD"], None);
+    let c1 = c1.trim().to_string();
+
+    fs::write(p.join("c2.txt"), "second commit\n").unwrap();
+    run_cmd(p, "git", &["add", "."], None);
+    run_cmd(p, "git", &["commit", "-q", "-m", "C2"], None);
+
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+
+    // --- Finding #1: Disjoint direct edit + slot disk edit both survive `slot remove` ---
+    let (rc_sc, out_sc, err_sc) = run_cmd(p, vepo_bin(), &["slot", "create", "race-d"], None);
+    assert_eq!(rc_sc, 0, "slot create failed: {err_sc}");
+    let slot_path = std::path::PathBuf::from(out_sc.trim());
+
+    // Direct edit advances `race-d` on a.txt
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "race-d", "a.txt", "--stdin"],
+            Some("direct-a\n")
+        )
+        .0,
+        0
+    );
+    // Editor mutates b.txt on disk inside the live slot
+    fs::write(slot_path.join("b.txt"), "disk-b\n").unwrap();
+
+    // --- Finding #2: `vepo gc --dry-run` must NOT select the active leased slot ---
+    let (rc_gc, out_gc, err_gc) = run_cmd(p, vepo_bin(), &["gc", "--dry-run"], None);
+    assert_eq!(rc_gc, 0, "gc --dry-run failed: {err_gc}");
+    assert!(
+        !out_gc.contains(&slot_path.to_string_lossy().to_string()),
+        "gc --dry-run selected active leased slot {}: {out_gc}",
+        slot_path.display()
+    );
+
+    // --- Finding #5: `vepo status` works from inside the slot cwd ---
+    let (rc_st, out_st, err_st) = run_cmd(&slot_path, vepo_bin(), &["status"], None);
+    assert_eq!(
+        rc_st, 0,
+        "vepo status from inside slot cwd failed: out={out_st} err={err_st}"
+    );
+    assert!(
+        out_st.contains("race-d"),
+        "vepo status from slot cwd did not show race-d: {out_st}"
+    );
+
+    // --- Finding #5: Contradictory `--base` on existing slot must be rejected ---
+    let (rc_bad_base, _, _) = run_cmd(
+        p,
+        vepo_bin(),
+        &["slot", "create", "race-d", "--base", &c1],
+        None,
+    );
+    assert_ne!(
+        rc_bad_base, 0,
+        "contradictory --base on existing slot must be rejected"
+    );
+
+    // Close slot — BOTH direct-a and disk-b MUST survive!
+    let (rc_rm, _, err_rm) = run_cmd(p, vepo_bin(), &["slot", "remove", "race-d"], None);
+    assert_eq!(rc_rm, 0, "slot remove failed: {err_rm}");
+    let (_, ra, _) = run_cmd(p, vepo_bin(), &["read", "race-d", "a.txt"], None);
+    let (_, rb, _) = run_cmd(p, vepo_bin(), &["read", "race-d", "b.txt"], None);
+    assert_eq!(ra.trim(), "direct-a", "direct edit was lost!");
+    assert_eq!(rb.trim(), "disk-b", "disk edit was lost on slot remove!");
+
+    // --- Finding #5: `feat/test` and `feat_test` must not collide in `slot ls` ---
+    let (rc_s1, out_s1, err_s1) = run_cmd(p, vepo_bin(), &["slot", "create", "feat/test"], None);
+    assert_eq!(rc_s1, 0, "slot create feat/test failed: {err_s1}");
+    let (rc_s2, out_s2, err_s2) = run_cmd(p, vepo_bin(), &["slot", "create", "feat_test"], None);
+    assert_eq!(rc_s2, 0, "slot create feat_test failed: {err_s2}");
+    assert_ne!(out_s1.trim(), out_s2.trim());
+    let (rc_ls, out_ls, _) = run_cmd(p, vepo_bin(), &["slot", "ls", "--json"], None);
+    assert_eq!(rc_ls, 0);
+    assert!(
+        out_ls.contains("\"feat/test\"") && out_ls.contains("\"feat_test\""),
+        "slot ls dropped colliding ref name: {out_ls}"
+    );
+    let _ = run_cmd(p, vepo_bin(), &["slot", "remove", "feat/test"], None);
+    let _ = run_cmd(p, vepo_bin(), &["slot", "remove", "feat_test"], None);
+
+    // --- Finding #3: Indexed grep finds `[abc]at` AND >2 MiB file marker (broad & scoped) ---
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "g"], None).0, 0);
+    // Warm the VTR3 index
+    let _ = run_cmd(p, vepo_bin(), &["grep", "g", "WARM_INDEX_MISS_XYZ"], None);
+    let (rc_g1, out_g1, err_g1) = run_cmd(p, vepo_bin(), &["grep", "g", "[abc]at"], None);
+    assert_eq!(rc_g1, 0, "broad [abc]at missed: {err_g1}");
+    assert!(out_g1.contains("animal.txt"), "out={out_g1}");
+    let (rc_g2, out_g2, _) = run_cmd(p, vepo_bin(), &["grep", "g", "[abc]at", "animal.txt"], None);
+    assert_eq!(rc_g2, 0);
+    assert!(out_g2.contains("animal.txt"), "out={out_g2}");
+    let (rc_g3, out_g3, err_g3) = run_cmd(
+        p,
+        vepo_bin(),
+        &["grep", "g", "UNIQUE_BIG_FILE_MARKER_R07"],
+        None,
+    );
+    assert_eq!(rc_g3, 0, "broad >2MiB grep missed: {err_g3}");
+    assert!(out_g3.contains("big.txt"), "out={out_g3}");
+    let (rc_g4, out_g4, _) = run_cmd(
+        p,
+        vepo_bin(),
+        &["grep", "g", "UNIQUE_BIG_FILE_MARKER_R07", "big.txt"],
+        None,
+    );
+    assert_eq!(rc_g4, 0);
+    assert!(out_g4.contains("big.txt"), "out={out_g4}");
+
+    // --- Finding #4: All-failing `vepo queue --land` exits non-zero ---
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "qfail"], None).0, 0);
+    let (rc_qf, _, _) = run_cmd(
+        p,
+        vepo_bin(),
+        &["queue", "--land", "qfail", "--", "false"],
+        None,
+    );
+    assert_ne!(rc_qf, 0, "all-failing queue --land must exit non-zero");
+}

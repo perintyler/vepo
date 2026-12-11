@@ -157,8 +157,16 @@ TASK="${VEPO_TASK:-codex-$(date +%Y%m%d-%H%M%S)-$$}"
 SLOT="$("$VEPO" slot create "$TASK")"
 
 cleanup() {
-  "$VEPO" slot remove "$TASK" >/dev/null 2>&1 || true
-  echo "[vepo] saved Codex session to delta '$TASK' (inspect: vepo diff $TASK · land: vepo land $TASK)" >&2
+  local rc=$?
+  if "$VEPO" slot remove "$TASK" >/dev/null; then
+    echo "[vepo] saved Codex session to delta '$TASK' (inspect: vepo diff $TASK · land: vepo land $TASK)" >&2
+  else
+    echo "[vepo] WARNING: failed to capture/remove slot for delta '$TASK'; workspace preserved at '$SLOT'" >&2
+    echo "[vepo] inspect or resolve edits there, then run: $VEPO slot remove '$TASK'" >&2
+    if [ "$rc" -eq 0 ]; then
+      exit 1
+    fi
+  fi
 }
 trap cleanup EXIT
 

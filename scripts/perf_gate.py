@@ -86,15 +86,16 @@ def run(
 def measure_rss_mb(cmd: list[str], cwd: Path, env: dict[str, str]) -> float:
     if platform.system() == "Darwin":
         rc, _, err, _ = run(["/usr/bin/time", "-l", *cmd], cwd, env)
+        assert rc == 0, f"measure_rss_mb command failed (rc={rc}): {err}"
         m = re.search(r"(\d+)\s+maximum resident set size", err)
-        if m:
-            return int(m.group(1)) / (1024.0 * 1024.0)
+        rss = int(m.group(1)) / (1024.0 * 1024.0) if m else 0.0
     else:
         rc, _, err, _ = run(["/usr/bin/time", "-v", *cmd], cwd, env)
+        assert rc == 0, f"measure_rss_mb command failed (rc={rc}): {err}"
         m = re.search(r"Maximum resident set size \(kbytes\):\s*(\d+)", err)
-        if m:
-            return int(m.group(1)) / 1024.0
-    return 0.0
+        rss = int(m.group(1)) / 1024.0 if m else 0.0
+    assert rss > 0.0, f"failed to measure RSS (got {rss}): {err}"
+    return rss
 
 
 def git_init(repo: Path, env: dict[str, str]) -> None:
@@ -122,7 +123,13 @@ def mcp_call(proc: subprocess.Popen[str], req_id: int, name: str, arguments: dic
     proc.stdin.flush()
     line = proc.stdout.readline()
     dt = (time.perf_counter() - t0) * 1000.0
-    return json.loads(line), dt
+    assert line, f"MCP server closed stdout unexpectedly on {name} (id={req_id})"
+    resp = json.loads(line)
+    assert "error" not in resp, f"MCP JSON-RPC error on {name}: {resp}"
+    result = resp.get("result")
+    assert isinstance(result, dict), f"MCP missing result on {name}: {resp}"
+    assert result.get("isError") is not True, f"MCP tool error on {name}: {resp}"
+    return resp, dt
 
 
 def dir_size_mb(path: Path) -> float:
@@ -402,13 +409,17 @@ def main() -> int:
     print(f"\n{'Metric':<26} {'Measured':>10} {'Target':>10} {'Status':>8} {'vs Base':>10}")
     print("-" * 68)
     for k, target in TARGETS.items():
-        val = metrics.get(k, 0.0)
+        unit = "MB" if k.endswith("_mb") else "ms"
+        if k not in metrics:
+            failed += 1
+            print(f"{k:<26} {'MISSING':>10} {target:>7.2f} {unit:<2} {'FAIL':>8} {'–':>10}")
+            continue
+        val = metrics[k]
         ok = val <= target
         if ok:
             passed += 1
         else:
             failed += 1
-        unit = "MB" if k.endswith("_mb") else "ms"
         b_str = "–"
         if k in base_metrics and base_metrics[k] > 0:
             pct = ((val - base_metrics[k]) / base_metrics[k]) * 100.0

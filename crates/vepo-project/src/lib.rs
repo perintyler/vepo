@@ -768,31 +768,47 @@ pub fn run_command_tee(
     })
 }
 
-// Returns true if any `slot-*.lock` inside `pool_dir` is currently held by a live `vepo` process.
+#[cfg(unix)]
+fn is_lock_file_busy(lock_path: &Path) -> bool {
+    use std::os::unix::io::AsRawFd;
+    if let Ok(f) = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(lock_path)
+    {
+        let rc = unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+        if rc != 0 {
+            return true;
+        }
+        unsafe {
+            libc::flock(f.as_raw_fd(), libc::LOCK_UN);
+        }
+    }
+    false
+}
 
+/// Returns true if `pool_dir` is currently leased by a live `vepo` process:
+/// checks both (a) a sibling `<dir_name>.lock` (for repo-wide `slot-N` dirs) and
+/// (b) any `slot-*.lock` directly inside `pool_dir` (for `<repo_hash>/` or legacy pool dirs).
 pub fn is_skeleton_pool_busy(pool_dir: &Path) -> bool {
     #[cfg(unix)]
     {
-        use std::os::unix::io::AsRawFd;
+        if let (Some(parent), Some(name)) = (pool_dir.parent(), pool_dir.file_name()) {
+            let sibling_lock = parent.join(format!("{}.lock", name.to_string_lossy()));
+            if sibling_lock.is_file() && is_lock_file_busy(&sibling_lock) {
+                return true;
+            }
+        }
         let Ok(entries) = std::fs::read_dir(pool_dir) else {
             return false;
         };
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().to_string();
-            if name.starts_with("slot-") && name.ends_with(".lock") {
-                if let Ok(f) = std::fs::OpenOptions::new()
-                    .read(true)
-                    .write(true)
-                    .open(entry.path())
-                {
-                    let rc = unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
-                    if rc != 0 {
-                        return true;
-                    }
-                    unsafe {
-                        libc::flock(f.as_raw_fd(), libc::LOCK_UN);
-                    }
-                }
+            if name.starts_with("slot-")
+                && name.ends_with(".lock")
+                && is_lock_file_busy(&entry.path())
+            {
+                return true;
             }
         }
         false

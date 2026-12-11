@@ -456,6 +456,28 @@ impl MacWarmSkeletonProjector {
                         if pool_path == self.pool_root || crate::is_skeleton_pool_busy(&pool_path) {
                             continue;
                         }
+                        let _slot_guard = if let (Some(parent), Some(name)) =
+                            (pool_path.parent(), pool_path.file_name())
+                        {
+                            let n = name.to_string_lossy();
+                            if n.starts_with("slot-") {
+                                let lp = parent.join(format!("{n}.lock"));
+                                match OpenOptions::new()
+                                    .create(true)
+                                    .read(true)
+                                    .write(true)
+                                    .truncate(false)
+                                    .open(&lp)
+                                {
+                                    Ok(f) if try_flock_exclusive(&f) => Some(f),
+                                    _ => continue,
+                                }
+                            } else {
+                                None
+                            }
+                        } else {
+                            None
+                        };
                         if fs::remove_dir_all(&pool_path).is_ok() {
                             total_bytes = total_bytes.saturating_sub(sz);
                         }

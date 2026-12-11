@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use vepo_core::{validate_rel_path, Delta, DeltaOp, Provenance, VepoConfig, VepoStore};
+use vepo_core::{validate_rel_path, Delta, DeltaOp, Provenance, StoreError, VepoConfig, VepoStore};
 use vepo_direct::VirtualView;
 use vepo_project::{
     MacWarmSkeletonProjector, MountOpts, Projector, ServiceLease, SplitPlaneClassifier,
@@ -63,19 +63,6 @@ struct DirtyJournal {
     needs_rescan: bool,
 }
 
-fn safe_lease_name(target: &str) -> String {
-    target
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect()
-}
-
 fn should_skip_watch_path(rel: &str) -> bool {
     rel.is_empty()
         || rel == ".vepo-skeleton-ready"
@@ -125,10 +112,11 @@ pub fn lease_sock_path(repo_root: &Path, target: &str) -> PathBuf {
 }
 
 pub fn lease_meta_path(repo_root: &Path, target: &str) -> PathBuf {
+    let h = blake3::hash(target.as_bytes()).to_hex();
     repo_root
         .join(".vepo")
         .join("leases")
-        .join(format!("{}.json", safe_lease_name(target)))
+        .join(format!("{}.json", &h[..16]))
 }
 
 #[cfg(unix)]
@@ -436,107 +424,197 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         };
 
         let mut candidate_paths: BTreeSet<String> = dirty;
-        if rescan {
-            let raw = projector.capture_writes(&checkout)?;
-            for w in raw.writes {
-                candidate_paths.insert(w.path);
+        let run_result: Result<(usize, usize)> = (|| {
+            if rescan {
+                let raw = projector.capture_writes(&checkout)?;
+                for w in raw.writes {
+                    candidate_paths.insert(w.path);
+                }
+                for a in raw.ignored_artifacts {
+                    candidate_paths.insert(a);
+                }
             }
-            for a in raw.ignored_artifacts {
-                candidate_paths.insert(a);
-            }
-        }
 
-        if candidate_paths.is_empty() {
-            return Ok((0, 0));
-        }
+            if candidate_paths.is_empty() {
+                return Ok((0, 0));
+            }
 
-        let mut next_ops = cur.ops.clone();
-        let mut lifted_count = 0usize;
-        let mut ignored_count = 0usize;
+            let mut lifted_ops_by_path: BTreeMap<String, Vec<DeltaOp>> = BTreeMap::new();
+            let mut ignored_count = 0usize;
 
-        for rel in candidate_paths {
-            let Ok(clean) = validate_rel_path(&rel) else {
-                continue;
-            };
-            if opts.sync_files.iter().any(|s| s == &clean) {
-                ignored_count += 1;
-                continue;
-            }
-            let base_entry =
-                vepo_direct::read_base_file(repo_root, Some(&cur.base.git_oid), &clean)?;
-            let is_tracked = base_entry.is_some() || cur.ops.iter().any(|o| o.path == clean);
-            if !is_tracked && classifier.is_artifact(&clean, false) {
-                ignored_count += 1;
-                continue;
-            }
-            let full = checkout.mount_path.join(&clean);
-            let sym_meta = fs::symlink_metadata(&full).ok();
-            if sym_meta.as_ref().is_some_and(|m| m.file_type().is_dir()) {
-                continue;
-            }
-            let cur_view = VirtualView::for_delta(repo_root, cur, store.cas());
-            if sym_meta
-                .as_ref()
-                .is_some_and(|m| m.file_type().is_symlink())
-            {
-                let target_str = fs::read_link(&full)?.to_string_lossy().to_string();
-                if cur_view.symlink_target(&clean).as_deref() == Some(target_str.as_str()) {
+            for rel in &candidate_paths {
+                let Ok(clean) = validate_rel_path(rel) else {
+                    continue;
+                };
+                if opts.sync_files.iter().any(|s| s == &clean) {
+                    ignored_count += 1;
                     continue;
                 }
-                next_ops.retain(|op| op.path != clean);
-                next_ops.push(DeltaOp {
-                    path: clean.clone(),
-                    tier: vepo_core::OpTier::Blob,
-                    key: "file:*".to_string(),
-                    op: vepo_core::OpKind::PutSymlink { target: target_str },
-                });
-                lifted_count += 1;
-                continue;
+                let base_entry =
+                    vepo_direct::read_base_file(repo_root, Some(&cur.base.git_oid), &clean)?;
+                let is_tracked = base_entry.is_some() || cur.ops.iter().any(|o| o.path == clean);
+                if !is_tracked && classifier.is_artifact(&clean, false) {
+                    ignored_count += 1;
+                    continue;
+                }
+                let full = checkout.mount_path.join(&clean);
+                let sym_meta = fs::symlink_metadata(&full).ok();
+                if sym_meta.as_ref().is_some_and(|m| m.file_type().is_dir()) {
+                    continue;
+                }
+                let cur_view = VirtualView::for_delta(repo_root, cur, store.cas());
+                if sym_meta
+                    .as_ref()
+                    .is_some_and(|m| m.file_type().is_symlink())
+                {
+                    let target_str = fs::read_link(&full)?.to_string_lossy().to_string();
+                    if cur_view.symlink_target(&clean).as_deref() == Some(target_str.as_str()) {
+                        continue;
+                    }
+                    lifted_ops_by_path.insert(
+                        clean.clone(),
+                        vec![DeltaOp {
+                            path: clean.clone(),
+                            tier: vepo_core::OpTier::Blob,
+                            key: "file:*".to_string(),
+                            op: vepo_core::OpKind::PutSymlink { target: target_str },
+                        }],
+                    );
+                    continue;
+                }
+                let disk_entry = if sym_meta.as_ref().is_some_and(|m| m.file_type().is_file()) {
+                    Some((fs::read(&full)?, is_executable(&full)))
+                } else {
+                    None
+                };
+                let cur_entry = cur_view.read_file(&clean)?;
+                if disk_entry == cur_entry && cur_view.symlink_target(&clean).is_none() {
+                    continue;
+                }
+                let (base_bytes, base_exec) = match base_entry {
+                    Some((b, e)) => (Some(b), e),
+                    None => (None, false),
+                };
+                let (disk_bytes, disk_exec) = match disk_entry {
+                    Some((b, e)) => (Some(b), e),
+                    None => (None, false),
+                };
+                let lifted = vepo_lift::lift_file_with_mode(
+                    &clean,
+                    base_bytes.as_deref(),
+                    disk_bytes.as_deref(),
+                    base_exec,
+                    disk_exec,
+                    store.cas(),
+                )?;
+                lifted_ops_by_path.insert(clean.clone(), lifted);
             }
-            let disk_entry = if sym_meta.as_ref().is_some_and(|m| m.file_type().is_file()) {
-                Some((fs::read(&full)?, is_executable(&full)))
-            } else {
-                None
-            };
-            let cur_entry = cur_view.read_file(&clean)?;
-            if disk_entry == cur_entry && cur_view.symlink_target(&clean).is_none() {
-                continue;
-            }
-            let (base_bytes, base_exec) = match base_entry {
-                Some((b, e)) => (Some(b), e),
-                None => (None, false),
-            };
-            let (disk_bytes, disk_exec) = match disk_entry {
-                Some((b, e)) => (Some(b), e),
-                None => (None, false),
-            };
-            let lifted = vepo_lift::lift_file_with_mode(
-                &clean,
-                base_bytes.as_deref(),
-                disk_bytes.as_deref(),
-                base_exec,
-                disk_exec,
-                store.cas(),
-            )?;
-            next_ops.retain(|op| op.path != clean);
-            next_ops.extend(lifted);
-            lifted_count += 1;
-        }
 
-        if lifted_count > 0 {
-            let next = Delta::new(
-                vec![cur.id.clone()],
-                cur.base.clone(),
-                next_ops,
-                cur.conflicts.clone(),
-                Provenance::new("vepo-lease", format!("checkpoint `{target}`")),
-            );
-            store.put_delta(&next)?;
-            store.cas_ref(target, &cur.id, &next.id)?;
-            *cur_ops_by_path = group_ops(&next.ops);
-            *cur = next;
+            let lifted_count = lifted_ops_by_path.len();
+            if lifted_count > 0 {
+                let apply_lifted = |base_ops: &[DeltaOp]| -> Vec<DeltaOp> {
+                    let mut out: Vec<DeltaOp> = base_ops
+                        .iter()
+                        .filter(|op| !lifted_ops_by_path.contains_key(&op.path))
+                        .cloned()
+                        .collect();
+                    for ops in lifted_ops_by_path.values() {
+                        out.extend(ops.iter().cloned());
+                    }
+                    out
+                };
+
+                let next = Delta::new(
+                    vec![cur.id.clone()],
+                    cur.base.clone(),
+                    apply_lifted(&cur.ops),
+                    cur.conflicts.clone(),
+                    Provenance::new("vepo-lease", format!("checkpoint `{target}`")),
+                );
+                store.put_delta(&next)?;
+                match store.cas_ref(target, &cur.id, &next.id) {
+                    Ok(()) => {
+                        *cur_ops_by_path = group_ops(&next.ops);
+                        *cur = next;
+                    }
+                    Err(StoreError::ConcurrentUpdate { .. }) => {
+                        let mut rebased_ok = false;
+                        for _attempt in 0..4 {
+                            let latest = store.resolve(target)?;
+                            if latest.base.git_oid != cur.base.git_oid {
+                                bail!(
+                                    "ref `{target}` changed base commit concurrently ({} -> {}); slot edits preserved at {}",
+                                    &cur.base.git_oid[..cur.base.git_oid.len().min(12)],
+                                    &latest.base.git_oid[..latest.base.git_oid.len().min(12)],
+                                    checkout.mount_path.display()
+                                );
+                            }
+                            let latest_ops_by_path = group_ops(&latest.ops);
+                            let mut overlapping: Vec<String> = Vec::new();
+                            for path in lifted_ops_by_path.keys() {
+                                if cur_ops_by_path.get(path) != latest_ops_by_path.get(path) {
+                                    overlapping.push(path.clone());
+                                }
+                            }
+                            if !overlapping.is_empty() {
+                                bail!(
+                                    "ref `{target}` changed concurrently on overlapping path(s): {} (slot edits preserved at {}; inspect/resolve before closing)",
+                                    overlapping.join(", "),
+                                    checkout.mount_path.display()
+                                );
+                            }
+                            let parents = if latest.id == cur.id {
+                                vec![latest.id.clone()]
+                            } else {
+                                vec![latest.id.clone(), cur.id.clone()]
+                            };
+                            let rebased = Delta::new(
+                                parents,
+                                latest.base.clone(),
+                                apply_lifted(&latest.ops),
+                                latest.conflicts.clone(),
+                                Provenance::new(
+                                    "vepo-lease",
+                                    format!("checkpoint `{target}` (rebased)"),
+                                ),
+                            );
+                            store.put_delta(&rebased)?;
+                            match store.cas_ref(target, &latest.id, &rebased.id) {
+                                Ok(()) => {
+                                    *cur_ops_by_path = group_ops(&rebased.ops);
+                                    *cur = rebased;
+                                    rebased_ok = true;
+                                    break;
+                                }
+                                Err(StoreError::ConcurrentUpdate { .. }) => continue,
+                                Err(e) => return Err(e.into()),
+                            }
+                        }
+                        if !rebased_ok {
+                            bail!(
+                                "ref `{target}` changed concurrently too many times during checkpoint (slot edits preserved at {})",
+                                checkout.mount_path.display()
+                            );
+                        }
+                    }
+                    Err(e) => return Err(e.into()),
+                }
+            }
+            Ok((lifted_count, ignored_count))
+        })();
+
+        if let Err(e) = run_result {
+            if let Ok(mut j) = journal.lock() {
+                for p in candidate_paths {
+                    j.dirty_paths.insert(p);
+                }
+                if rescan {
+                    j.needs_rescan = true;
+                }
+            }
+            return Err(e);
         }
-        Ok((lifted_count, ignored_count))
+        run_result
     };
 
     for stream_res in listener.incoming() {
@@ -640,23 +718,39 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 },
             },
             "end" => {
-                let (lifted, ignored) = if req.capture {
-                    do_checkpoint(&mut cur, &mut cur_ops_by_path).unwrap_or((0, 0))
+                let cp_res = if req.capture {
+                    do_checkpoint(&mut cur, &mut cur_ops_by_path)
                 } else {
-                    (0, 0)
+                    Ok((0, 0))
                 };
-                should_exit = true;
-                LeaseResp {
-                    ok: true,
-                    error: None,
-                    delta_id: Some(cur.id.0.clone()),
-                    base_oid: Some(cur.base.git_oid.clone()),
-                    slot_index: checkout.slot_index,
-                    slot_dir: Some(checkout.mount_path.display().to_string()),
-                    compose_project: Some(compose_project.clone()),
-                    services: service_lease.env().clone(),
-                    lifted,
-                    artifacts_ignored: ignored,
+                match cp_res {
+                    Ok((lifted, ignored)) => {
+                        should_exit = true;
+                        LeaseResp {
+                            ok: true,
+                            error: None,
+                            delta_id: Some(cur.id.0.clone()),
+                            base_oid: Some(cur.base.git_oid.clone()),
+                            slot_index: checkout.slot_index,
+                            slot_dir: Some(checkout.mount_path.display().to_string()),
+                            compose_project: Some(compose_project.clone()),
+                            services: service_lease.env().clone(),
+                            lifted,
+                            artifacts_ignored: ignored,
+                        }
+                    }
+                    Err(e) => LeaseResp {
+                        ok: false,
+                        error: Some(e.to_string()),
+                        delta_id: Some(cur.id.0.clone()),
+                        base_oid: Some(cur.base.git_oid.clone()),
+                        slot_index: checkout.slot_index,
+                        slot_dir: Some(checkout.mount_path.display().to_string()),
+                        compose_project: Some(compose_project.clone()),
+                        services: service_lease.env().clone(),
+                        lifted: 0,
+                        artifacts_ignored: 0,
+                    },
                 }
             }
             other => LeaseResp {
@@ -811,6 +905,12 @@ pub fn resolve_slot_target(repo_root: &Path, target_or_path: &str) -> Result<Opt
 
 pub fn cmd_lease_end(repo_root: &Path, target: &str, no_capture: bool) -> Result<()> {
     let resp = end_lease_resp(repo_root, target, !no_capture)?;
+    if !resp.ok {
+        bail!(
+            "lease error: {}",
+            resp.error.unwrap_or_else(|| "unknown error".into())
+        );
+    }
     println!(
         "Released lease `{target}` (slot={}, lifted={}, artifacts_ignored={})",
         resp.slot_index, resp.lifted, resp.artifacts_ignored
