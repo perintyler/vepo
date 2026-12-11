@@ -2759,8 +2759,15 @@ fn phase3a_streaming_apply_try_and_cross_slot_dep_identity_acceptance() {
             fetch_http(port).unwrap_or_else(|| "<no response>".into())
         };
 
-        let port_a = 18310u16;
-        let port_b = 18311u16;
+        let free_port = || -> u16 {
+            std::net::TcpListener::bind("127.0.0.1:0")
+                .unwrap()
+                .local_addr()
+                .unwrap()
+                .port()
+        };
+        let port_a = free_port();
+        let port_b = free_port();
 
         // Round 1: `feat` gets slot-0 (v2), `sibling` gets slot-1 (v1)
         let mut srv_feat = Command::new(vepo_bin())
@@ -2812,8 +2819,8 @@ fn phase3a_streaming_apply_try_and_cross_slot_dep_identity_acceptance() {
         let _ = srv_sib.wait();
 
         // Round 2: Start `sibling` FIRST (lands in slot-0 where feat ran v2!) and `feat` SECOND (slot-1)!
-        let port_a2 = 18312u16;
-        let port_b2 = 18313u16;
+        let port_a2 = free_port();
+        let port_b2 = free_port();
         let mut srv_sib2 = Command::new(vepo_bin())
             .current_dir(p)
             .args([

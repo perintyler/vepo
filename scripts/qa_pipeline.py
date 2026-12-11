@@ -39,6 +39,7 @@ BUDGETS_MS = {
     "c_cargo_warm_ms": 4000.0,
     "c_5k_cold_ms": 3500.0,
     "c_5k_lease_cat_ms": 120.0,
+    "c_5k_mcp_lease_run_ms": 80.0,
     "c_5k_wave4_ms": 300.0,
     "c_5k_grep_broad_miss_ms": 40.0,
     "c_5k_grep_scoped_miss_ms": 40.0,
@@ -548,6 +549,8 @@ def run_pipeline_c(vepo: str, metrics: dict[str, float]) -> list[CheckResult]:
         t0 = time.perf_counter()
         friction = []
         cache_root = Path.home() / ".cache/vepo/skeletons"
+        # Establish a clean baseline before measuring QA run disk delta
+        run([vepo, "gc", "--all"], Path.cwd())
         disk_before_mb = dir_size_mb(cache_root)
 
         # Measure cold skeleton build time on w0 before starting 4 leased workers
@@ -572,6 +575,28 @@ def run_pipeline_c(vepo: str, metrics: dict[str, float]) -> list[CheckResult]:
                 assert rc == 0
                 cat_times.append(dt)
             metrics["c_5k_lease_cat_ms"] = statistics.median(cat_times)
+
+            # MCP `vepo_run` reusing active lease `w0` (zero CLI spawn + zero tree scan!)
+            mcp_p = subprocess.Popen([vepo, "mcp"], cwd=str(repo), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+            try:
+                assert mcp_p.stdin and mcp_p.stdout
+                mcp_times = []
+                for rid in range(1, 4):
+                    req = json.dumps({"jsonrpc": "2.0", "id": rid, "method": "tools/call", "params": {"name": "vepo_run", "arguments": {"delta": "w0", "command": ["cat", "pkg_00/mod_000.ts"], "capture": False}}})
+                    mt0 = time.perf_counter()
+                    mcp_p.stdin.write(req + "\n")
+                    mcp_p.stdin.flush()
+                    resp = json.loads(mcp_p.stdout.readline())
+                    mcp_times.append((time.perf_counter() - mt0) * 1000.0)
+                    txt = resp.get("result", {}).get("content", [{}])[0].get("text", "{}")
+                    parsed = json.loads(txt)
+                    if not parsed.get("leased"):
+                        friction.append(f"MCP vepo_run did not reuse active lease: {parsed}")
+                metrics["c_5k_mcp_lease_run_ms"] = statistics.median(mcp_times)
+            finally:
+                if mcp_p.stdin:
+                    mcp_p.stdin.close()
+                mcp_p.wait(timeout=5)
 
             # 4-agent parallel leased wave
             wt0 = time.perf_counter()

@@ -173,6 +173,18 @@ server.listen(port, "127.0.0.1");
         0
     );
 
+    let free_port = || -> u16 {
+        std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port()
+    };
+    let port_blue = free_port();
+    let port_green = free_port();
+    let port_blue_s = port_blue.to_string();
+    let port_green_s = port_green.to_string();
+
     // Launch TWO parallel `vepo serve` dev servers simultaneously on the SAME repo!
     let _srv_blue = ChildGuard(
         Command::new(vepo_bin())
@@ -181,7 +193,7 @@ server.listen(port, "127.0.0.1");
                 "serve",
                 "ui-blue",
                 "--port",
-                "18931",
+                &port_blue_s,
                 "--poll-ms",
                 "50",
                 "--",
@@ -201,7 +213,7 @@ server.listen(port, "127.0.0.1");
                 "serve",
                 "ui-green",
                 "--port",
-                "18932",
+                &port_green_s,
                 "--poll-ms",
                 "50",
                 "--",
@@ -215,8 +227,8 @@ server.listen(port, "127.0.0.1");
     );
 
     // 1. Both live servers serve their distinct Deltas concurrently!
-    let resp_blue = wait_for_http(18931, "Blue Feature", Duration::from_secs(5));
-    let resp_green = wait_for_http(18932, "Green Feature", Duration::from_secs(5));
+    let resp_blue = wait_for_http(port_blue, "Blue Feature", Duration::from_secs(5));
+    let resp_green = wait_for_http(port_green, "Green Feature", Duration::from_secs(5));
     assert!(resp_blue.contains("color: blue"));
     assert!(resp_blue.contains("X-Vepo-Delta: ui-blue"));
     assert!(resp_green.contains("color: green"));
@@ -234,11 +246,11 @@ server.listen(port, "127.0.0.1");
         0
     );
 
-    let resp_blue_v2 = wait_for_http(18931, "Blue Feature v2 LIVE", Duration::from_secs(3));
+    let resp_blue_v2 = wait_for_http(port_blue, "Blue Feature v2 LIVE", Duration::from_secs(3));
     assert!(resp_blue_v2.contains("color: blue"));
 
     // Green server is completely unaffected!
-    let resp_green_still = wait_for_http(18932, "Green Feature", Duration::from_secs(2));
+    let resp_green_still = wait_for_http(port_green, "Green Feature", Duration::from_secs(2));
     assert!(!resp_green_still.contains("v2 LIVE"));
 
     // Host repo on disk STILL has `<h1>Base App</h1>` and 100% clean git status!

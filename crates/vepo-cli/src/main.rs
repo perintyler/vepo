@@ -2140,7 +2140,35 @@ fn main() -> Result<()> {
                 for (k, v) in _serve_services.env() {
                     child_cmd.env(k, v);
                 }
+                #[cfg(unix)]
+                {
+                    use std::os::unix::process::CommandExt;
+                    unsafe {
+                        child_cmd.pre_exec(|| {
+                            libc::setpgid(0, 0);
+                            Ok(())
+                        });
+                    }
+                }
                 Ok(child_cmd.spawn()?)
+            };
+
+            let kill_pg = |c: &mut std::process::Child| {
+                #[cfg(unix)]
+                {
+                    let pid = c.id() as libc::pid_t;
+                    if pid > 0 {
+                        unsafe {
+                            libc::kill(-pid, libc::SIGTERM);
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(30));
+                        unsafe {
+                            libc::kill(-pid, libc::SIGKILL);
+                        }
+                    }
+                }
+                let _ = c.kill();
+                let _ = c.wait();
             };
 
             let mut child = spawn_server()?;
@@ -2261,8 +2289,7 @@ fn main() -> Result<()> {
                             eprintln!(
                                 "[vepo serve] dependencies changed on `{target}` — syncing install and restarting server..."
                             );
-                            let _ = child.kill();
-                            let _ = child.wait();
+                            kill_pg(&mut child);
                             match projector.sync_slot_deps(
                                 &checkout.mount_path,
                                 &latest_view,
@@ -2294,6 +2321,7 @@ fn main() -> Result<()> {
                 }
             };
 
+            kill_pg(&mut child);
             projector.unmount(checkout)?;
             if is_try {
                 eprintln!("[vepo try] Next steps:");

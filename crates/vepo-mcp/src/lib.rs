@@ -120,6 +120,102 @@ pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(unix)]
+fn try_mcp_run_in_lease(
+    repo_root: &Path,
+    target: &str,
+    cmd: &[String],
+    capture: bool,
+) -> Result<Option<Value>, String> {
+    use std::io::BufReader;
+    use std::os::unix::net::UnixStream;
+    let canon = std::fs::canonicalize(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
+    let key = format!("{}\0{}", canon.to_string_lossy(), target);
+    let h = blake3::hash(key.as_bytes()).to_hex().to_string();
+    let sock = std::path::PathBuf::from(format!("/tmp/vepo-l-{}.sock", &h[..16]));
+    if !sock.exists() {
+        return Ok(None);
+    }
+    let send = |op: &str, cap: bool| -> Option<Value> {
+        let mut s = UnixStream::connect(&sock).ok()?;
+        let line = serde_json::to_string(&json!({ "op": op, "capture": cap })).ok()?;
+        s.write_all(line.as_bytes()).ok()?;
+        s.write_all(b"\n").ok()?;
+        s.flush().ok()?;
+        let mut resp_line = String::new();
+        BufReader::new(s).read_line(&mut resp_line).ok()?;
+        let v: Value = serde_json::from_str(resp_line.trim()).ok()?;
+        if v["ok"].as_bool() == Some(true) {
+            Some(v)
+        } else {
+            None
+        }
+    };
+    let t_sync = std::time::Instant::now();
+    let Some(sync_v) = send("sync", false) else {
+        return Ok(None);
+    };
+    let mount_ms = t_sync.elapsed().as_millis();
+    let slot_dir = sync_v["slot_dir"]
+        .as_str()
+        .ok_or("lease missing slot_dir")?;
+    let slot_index = sync_v["slot_index"].as_u64().unwrap_or(0);
+    let delta_id = sync_v["delta_id"].as_str().unwrap_or("");
+    let base_oid = sync_v["base_oid"].as_str().unwrap_or("");
+    let compose_project = sync_v["compose_project"].as_str().unwrap_or("");
+
+    let t_exec = std::time::Instant::now();
+    let mut c = std::process::Command::new(&cmd[0]);
+    c.args(&cmd[1..])
+        .current_dir(slot_dir)
+        .env("VEPO_DELTA", target)
+        .env("VEPO_DELTA_ID", delta_id)
+        .env("VEPO_BASE_OID", base_oid)
+        .env("VEPO_SLOT", slot_index.to_string())
+        .env("VEPO_PORT_OFFSET", (slot_index * 100).to_string())
+        .env("COMPOSE_PROJECT_NAME", compose_project)
+        .env("pnpm_config_verify_deps_before_run", "false");
+    if let Some(svcs) = sync_v["services"].as_object() {
+        for (k, v) in svcs {
+            if let Some(vs) = v.as_str() {
+                c.env(k, vs);
+            }
+        }
+    }
+    let out = c.output().map_err(|e| e.to_string())?;
+    let exec_ms = t_exec.elapsed().as_millis();
+    let chk = send("checkpoint", capture);
+    let new_did = chk
+        .as_ref()
+        .and_then(|v| v["delta_id"].as_str())
+        .map(str::to_string);
+    Ok(Some(json!({
+        "exec": {
+            "exit_code": out.status.code().unwrap_or(-1),
+            "stdout": String::from_utf8_lossy(&out.stdout),
+            "stderr": String::from_utf8_lossy(&out.stderr),
+            "duration_ms": exec_ms,
+        },
+        "cold_ms": 0,
+        "mount_ms": mount_ms,
+        "leased": true,
+        "slot_index": slot_index,
+        "source_files_lifted": [],
+        "artifact_files_ignored": [],
+        "new_delta_id": new_did,
+    })))
+}
+
+#[cfg(not(unix))]
+fn try_mcp_run_in_lease(
+    _repo_root: &Path,
+    _target: &str,
+    _cmd: &[String],
+    _capture: bool,
+) -> Result<Option<Value>, String> {
+    Ok(None)
+}
+
 fn tool_definitions() -> Value {
     json!([
         {
@@ -696,6 +792,13 @@ fn dispatch_tool<'a>(
                 })
                 .unwrap_or_default();
 
+            // Fast-path: if an active `vepo lease` exists for `dref` and no readonly_paths override is set,
+            // execute directly inside the leased slot with 0 full-tree snapshots!
+            if readonly_paths.is_empty() {
+                if let Some(leased_val) = try_mcp_run_in_lease(repo_root, dref, &cmd, capture)? {
+                    return Ok(leased_val);
+                }
+            }
             let d = store.resolve(dref).map_err(|e| e.to_string())?;
             let opts = MountOpts {
                 readonly_paths,

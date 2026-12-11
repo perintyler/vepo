@@ -233,9 +233,21 @@ fn query_or_build_trigram_candidates(
     query_trigrams: &[[u8; 3]],
 ) -> Option<std::collections::HashSet<String>> {
     let idx_path = trigram_index_path(repo_root, base_oid);
-    if !idx_path.is_file() {
-        // Build compact binary trigram index lazily:
-        // [magic 4B "VTR1"][n_files u32][for each file: len u16 + utf8][n_tris u32][for each tri: 3B + count u32 + file_ids u32...]
+    let need_build = !idx_path.is_file()
+        || fs::File::open(&idx_path)
+            .and_then(|mut f| {
+                use std::io::Read;
+                let mut magic = [0u8; 4];
+                f.read_exact(&mut magic)?;
+                Ok(magic != *b"VTR2")
+            })
+            .unwrap_or(true);
+    if need_build {
+        // VTR2 compact binary trigram index (O(log N) binary-search directory, zero path decoding on miss):
+        // Header (20B): [magic "VTR2"][n_files u32][file_offsets_off u32][n_tris u32][tri_dir_off u32]
+        // File table:   [n_files * u32 offsets into file_blob][file_blob: (len u16, utf8)*]
+        // Tri dir:      [n_tris * 12B sorted by tri: (tri 3B, pad 1B, posting_off u32, count u32)]
+        // Postings:     [sorted u32 file IDs...]
         let ts_repo = repo.clone().into_sync();
         let file_tris: Vec<(u32, Vec<[u8; 3]>)> = entries
             .par_iter()
@@ -254,30 +266,58 @@ fn query_or_build_trigram_candidates(
                 Some((idx as u32, tris))
             })
             .collect();
-        let mut postings: std::collections::HashMap<[u8; 3], Vec<u32>> =
+        let mut postings_map: std::collections::HashMap<[u8; 3], Vec<u32>> =
             std::collections::HashMap::new();
         for (fid, tris) in file_tris {
             for t in tris {
-                postings.entry(t).or_default().push(fid);
+                postings_map.entry(t).or_default().push(fid);
             }
         }
-        let mut buf: Vec<u8> = Vec::with_capacity(64 * 1024);
-        buf.extend_from_slice(b"VTR1");
-        buf.extend_from_slice(&(entries.len() as u32).to_le_bytes());
+        let mut sorted_tris: Vec<([u8; 3], Vec<u32>)> = postings_map.into_iter().collect();
+        sorted_tris.sort_unstable_by_key(|(tri, _)| *tri);
+
+        let n_files = entries.len() as u32;
+        let n_tris = sorted_tris.len() as u32;
+        let file_offsets_off = 20u32;
+        let file_blob_start = file_offsets_off + n_files * 4;
+        let mut file_offsets: Vec<u32> = Vec::with_capacity(entries.len());
+        let mut file_blob: Vec<u8> = Vec::with_capacity(entries.len() * 24);
         for (p, _) in entries {
+            file_offsets.push(file_blob_start + file_blob.len() as u32);
             let pb = p.as_bytes();
-            buf.extend_from_slice(&(pb.len() as u16).to_le_bytes());
-            buf.extend_from_slice(pb);
+            file_blob.extend_from_slice(&(pb.len() as u16).to_le_bytes());
+            file_blob.extend_from_slice(pb);
         }
-        buf.extend_from_slice(&(postings.len() as u32).to_le_bytes());
-        for (tri, mut fids) in postings {
+        let tri_dir_off = file_blob_start + file_blob.len() as u32;
+        let postings_start = tri_dir_off + n_tris * 12;
+
+        let mut postings_blob: Vec<u8> = Vec::with_capacity(sorted_tris.len() * 16);
+        let mut tri_dir: Vec<u8> = Vec::with_capacity(sorted_tris.len() * 12);
+        for (tri, mut fids) in sorted_tris {
             fids.sort_unstable();
-            buf.extend_from_slice(&tri);
-            buf.extend_from_slice(&(fids.len() as u32).to_le_bytes());
+            let p_off = postings_start + postings_blob.len() as u32;
+            tri_dir.extend_from_slice(&tri);
+            tri_dir.push(0);
+            tri_dir.extend_from_slice(&p_off.to_le_bytes());
+            tri_dir.extend_from_slice(&(fids.len() as u32).to_le_bytes());
             for fid in fids {
-                buf.extend_from_slice(&fid.to_le_bytes());
+                postings_blob.extend_from_slice(&fid.to_le_bytes());
             }
         }
+
+        let mut buf: Vec<u8> = Vec::with_capacity(postings_start as usize + postings_blob.len());
+        buf.extend_from_slice(b"VTR2");
+        buf.extend_from_slice(&n_files.to_le_bytes());
+        buf.extend_from_slice(&file_offsets_off.to_le_bytes());
+        buf.extend_from_slice(&n_tris.to_le_bytes());
+        buf.extend_from_slice(&tri_dir_off.to_le_bytes());
+        for off in file_offsets {
+            buf.extend_from_slice(&off.to_le_bytes());
+        }
+        buf.extend_from_slice(&file_blob);
+        buf.extend_from_slice(&tri_dir);
+        buf.extend_from_slice(&postings_blob);
+
         if let Some(parent) = idx_path.parent() {
             let _ = fs::create_dir_all(parent);
         }
@@ -288,59 +328,94 @@ fn query_or_build_trigram_candidates(
     }
 
     let raw = fs::read(&idx_path).ok()?;
-    if raw.len() < 8 || &raw[0..4] != b"VTR1" {
+    if raw.len() < 20 || &raw[0..4] != b"VTR2" {
         return None;
     }
-    let mut pos = 4usize;
-    let n_files = u32::from_le_bytes(raw.get(pos..pos + 4)?.try_into().ok()?) as usize;
-    pos += 4;
-    let mut paths = Vec::with_capacity(n_files);
-    for _ in 0..n_files {
-        let len = u16::from_le_bytes(raw.get(pos..pos + 2)?.try_into().ok()?) as usize;
-        pos += 2;
-        let s = std::str::from_utf8(raw.get(pos..pos + len)?)
-            .ok()?
-            .to_string();
-        pos += len;
-        paths.push(s);
+    let n_files = u32::from_le_bytes(raw[4..8].try_into().ok()?) as usize;
+    let file_offsets_off = u32::from_le_bytes(raw[8..12].try_into().ok()?) as usize;
+    let n_tris = u32::from_le_bytes(raw[12..16].try_into().ok()?) as usize;
+    let tri_dir_off = u32::from_le_bytes(raw[16..20].try_into().ok()?) as usize;
+    if tri_dir_off + n_tris * 12 > raw.len() {
+        return None;
     }
-    let n_tris = u32::from_le_bytes(raw.get(pos..pos + 4)?.try_into().ok()?) as usize;
-    pos += 4;
-    let needed: std::collections::HashSet<[u8; 3]> = query_trigrams.iter().copied().collect();
-    let mut found_lists: Vec<Vec<u32>> = Vec::with_capacity(needed.len());
-    for _ in 0..n_tris {
-        let tri = [*raw.get(pos)?, *raw.get(pos + 1)?, *raw.get(pos + 2)?];
-        pos += 3;
-        let cnt = u32::from_le_bytes(raw.get(pos..pos + 4)?.try_into().ok()?) as usize;
-        pos += 4;
-        let byte_len = cnt * 4;
-        if needed.contains(&tri) {
-            let mut list = Vec::with_capacity(cnt);
-            for k in 0..cnt {
-                let off = pos + k * 4;
-                list.push(u32::from_le_bytes(raw.get(off..off + 4)?.try_into().ok()?));
+
+    // O(log N) binary search per query trigram directly on raw bytes — 0 file strings decoded on miss!
+    let mut posting_ranges: Vec<(usize, usize)> = Vec::with_capacity(query_trigrams.len());
+    for &qt in query_trigrams {
+        let mut lo = 0usize;
+        let mut hi = n_tris;
+        let mut found: Option<(usize, usize)> = None;
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            let rec = tri_dir_off + mid * 12;
+            let tri = [raw[rec], raw[rec + 1], raw[rec + 2]];
+            match tri.cmp(&qt) {
+                std::cmp::Ordering::Equal => {
+                    let p_off = u32::from_le_bytes(raw[rec + 4..rec + 8].try_into().ok()?) as usize;
+                    let cnt = u32::from_le_bytes(raw[rec + 8..rec + 12].try_into().ok()?) as usize;
+                    found = Some((p_off, cnt));
+                    break;
+                }
+                std::cmp::Ordering::Less => lo = mid + 1,
+                std::cmp::Ordering::Greater => hi = mid,
             }
-            found_lists.push(list);
         }
-        pos += byte_len;
+        let Some(range) = found else {
+            return Some(std::collections::HashSet::new());
+        };
+        posting_ranges.push(range);
     }
-    if found_lists.len() < needed.len() {
-        return Some(std::collections::HashSet::new());
-    }
-    found_lists.sort_by_key(|v| v.len());
-    let mut acc: std::collections::HashSet<u32> = found_lists[0].iter().copied().collect();
-    for list in &found_lists[1..] {
-        let set: std::collections::HashSet<u32> = list.iter().copied().collect();
-        acc.retain(|id| set.contains(id));
+
+    // Intersect smallest posting list first
+    posting_ranges.sort_unstable_by_key(|&(_, cnt)| cnt);
+    let read_list = |off: usize, cnt: usize| -> Option<Vec<u32>> {
+        if off + cnt * 4 > raw.len() {
+            return None;
+        }
+        let mut out = Vec::with_capacity(cnt);
+        for k in 0..cnt {
+            let p = off + k * 4;
+            out.push(u32::from_le_bytes(raw[p..p + 4].try_into().ok()?));
+        }
+        Some(out)
+    };
+    let mut acc = read_list(posting_ranges[0].0, posting_ranges[0].1)?;
+    for &(off, cnt) in &posting_ranges[1..] {
+        let next = read_list(off, cnt)?;
+        let mut merged = Vec::with_capacity(acc.len().min(next.len()));
+        let (mut i, mut j) = (0usize, 0usize);
+        while i < acc.len() && j < next.len() {
+            match acc[i].cmp(&next[j]) {
+                std::cmp::Ordering::Equal => {
+                    merged.push(acc[i]);
+                    i += 1;
+                    j += 1;
+                }
+                std::cmp::Ordering::Less => i += 1,
+                std::cmp::Ordering::Greater => j += 1,
+            }
+        }
+        acc = merged;
         if acc.is_empty() {
-            break;
+            return Some(std::collections::HashSet::new());
         }
     }
-    Some(
-        acc.into_iter()
-            .filter_map(|id| paths.get(id as usize).cloned())
-            .collect(),
-    )
+
+    // Decode ONLY the surviving candidate file paths in O(1) each
+    let mut out = std::collections::HashSet::with_capacity(acc.len());
+    for id in acc {
+        let idx = id as usize;
+        if idx >= n_files {
+            continue;
+        }
+        let o_pos = file_offsets_off + idx * 4;
+        let f_off = u32::from_le_bytes(raw.get(o_pos..o_pos + 4)?.try_into().ok()?) as usize;
+        let len = u16::from_le_bytes(raw.get(f_off..f_off + 2)?.try_into().ok()?) as usize;
+        if let Ok(s) = std::str::from_utf8(raw.get(f_off + 2..f_off + 2 + len)?) {
+            out.insert(s.to_string());
+        }
+    }
+    Some(out)
 }
 
 pub fn read_file_from_git_oid(
