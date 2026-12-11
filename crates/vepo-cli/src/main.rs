@@ -1144,6 +1144,9 @@ fn main() -> Result<()> {
                     "[vepo grep] truncated at {max} matches — pass a path filter or --max <N> for more"
                 );
             }
+            if count == 0 {
+                std::process::exit(1);
+            }
         }
         Cmd::Symbols { target, path } => {
             let (_store, cas, d) = resolve_read_target(&repo_root, &target)?;

@@ -169,7 +169,7 @@ fn cli_mcp_stdio_roundtrip() {
         .map(|l| serde_json::from_str(l).unwrap())
         .collect();
     assert_eq!(lines.len(), 3);
-    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 9);
+    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 17);
     assert!(lines[2]["result"]["content"][0]["text"]
         .as_str()
         .unwrap()
@@ -2850,4 +2850,192 @@ fn phase3a_streaming_apply_try_and_cross_slot_dep_identity_acceptance() {
             "host node_modules was mutated!"
         );
     }
+}
+
+#[test]
+fn phase3b_mcp_read_digest_cas_verify_resolve_and_posix_grep_exit() {
+    let tmp = setup_repo();
+    let p = tmp.path();
+
+    // 1. POSIX grep exit codes: 0 on match, 1 on 0 matches
+    assert_eq!(run_cmd(p, vepo_bin(), &["grep", "HEAD", "calc"], None).0, 0);
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["grep", "HEAD", "DEFINITELY_NOT_FOUND_XYZ"],
+            None
+        )
+        .0,
+        1,
+        "vepo grep must exit 1 on 0 matches (POSIX grep standard)"
+    );
+
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "shared"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "other"], None).0, 0);
+
+    // 2. Drive full MCP read -> stale-digest rejection -> re-read -> edit -> compose -> conflict -> verify -> resolve -> verify
+    let mut mcp = Command::new(vepo_bin())
+        .current_dir(p)
+        .arg("mcp")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = mcp.stdin.take().unwrap();
+    let mut reader = std::io::BufReader::new(mcp.stdout.take().unwrap());
+
+    let mut call = |id: u64, tool: &str, args: serde_json::Value| -> (bool, serde_json::Value) {
+        let req = serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": "tools/call",
+            "params": { "name": tool, "arguments": args }
+        });
+        writeln!(stdin, "{}", req).unwrap();
+        stdin.flush().unwrap();
+        let mut line = String::new();
+        std::io::BufRead::read_line(&mut reader, &mut line).unwrap();
+        let resp: serde_json::Value = serde_json::from_str(line.trim()).unwrap();
+        let is_err = resp["result"]["isError"].as_bool().unwrap_or(false);
+        let text = resp["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap_or("{}");
+        let parsed =
+            serde_json::from_str(text).unwrap_or_else(|_| serde_json::json!({ "text": text }));
+        (is_err, parsed)
+    };
+
+    // Agent A reads src/lib.ts and gets its BLAKE3 digest
+    let (err1, r1) = call(
+        1,
+        "vepo_read",
+        serde_json::json!({ "delta": "shared", "path": "src/lib.ts" }),
+    );
+    assert!(!err1);
+    let digest_a = r1["digest"].as_str().unwrap().to_string();
+    assert_eq!(digest_a.len(), 64);
+
+    // Agent B concurrently edits src/lib.ts on `shared`
+    let (err2, _) = call(
+        2,
+        "vepo_edit",
+        serde_json::json!({
+            "delta": "shared",
+            "path": "src/lib.ts",
+            "replace": "return a + b;",
+            "with": "return a + b + 1;"
+        }),
+    );
+    assert!(!err2);
+
+    // Agent A submits a stale edit with old `expected_digest` -> MUST fail with STALE_READ!
+    let (err3, r3) = call(
+        3,
+        "vepo_edit",
+        serde_json::json!({
+            "delta": "shared",
+            "path": "src/lib.ts",
+            "content": "stale overwrite\n",
+            "expected_digest": digest_a
+        }),
+    );
+    assert!(err3, "stale expected_digest edit must be rejected: {r3}");
+    assert!(
+        r3.to_string().contains("STALE_READ"),
+        "expected STALE_READ error: {r3}"
+    );
+
+    // Agent A re-reads, gets fresh digest, and succeeds
+    let (_, r4) = call(
+        4,
+        "vepo_read",
+        serde_json::json!({ "delta": "shared", "path": "src/lib.ts" }),
+    );
+    let fresh_digest = r4["digest"].as_str().unwrap().to_string();
+    let (err5, _) = call(
+        5,
+        "vepo_edit",
+        serde_json::json!({
+            "delta": "shared",
+            "path": "src/lib.ts",
+            "replace": "return a + b + 1;",
+            "with": "return a + b + 2;",
+            "expected_digest": fresh_digest
+        }),
+    );
+    assert!(!err5);
+
+    // Create conflicting edit on `other`, compose, verify fails fast, resolve, then verify passes!
+    let (err6, _) = call(
+        6,
+        "vepo_edit",
+        serde_json::json!({
+            "delta": "other",
+            "path": "src/lib.ts",
+            "replace": "return a + b;",
+            "with": "return a * b;"
+        }),
+    );
+    assert!(!err6);
+
+    let (err7, r7) = call(
+        7,
+        "vepo_compose",
+        serde_json::json!({
+            "deltas": ["shared", "other"],
+            "as_ref": "merged"
+        }),
+    );
+    assert!(!err7);
+    assert_eq!(r7["clean"], false);
+    let cid = r7["conflicts"][0]["id"].as_str().unwrap().to_string();
+
+    let (err8, r8) = call(
+        8,
+        "vepo_verify",
+        serde_json::json!({
+            "deltas": ["merged"],
+            "command": ["/usr/bin/true"]
+        }),
+    );
+    assert!(!err8);
+    assert_eq!(r8["verified"], false);
+    assert_eq!(r8["reason"], "conflicts");
+
+    let (err9, r9) = call(
+        9,
+        "vepo_resolve",
+        serde_json::json!({
+            "delta": "merged",
+            "conflict_id": cid,
+            "side": 0
+        }),
+    );
+    assert!(!err9);
+    assert_eq!(r9["remaining_conflicts"], 0);
+
+    let (err10, r10) = call(
+        10,
+        "vepo_verify",
+        serde_json::json!({
+            "deltas": ["merged"],
+            "command": ["/usr/bin/true"]
+        }),
+    );
+    assert!(!err10);
+    assert_eq!(r10["verified"], true);
+
+    let (err11, r11) = call(11, "vepo_diff", serde_json::json!({ "delta": "merged" }));
+    assert!(!err11);
+    assert_eq!(r11["conflicts_count"], 0);
+
+    let (err12, r12) = call(12, "vepo_status", serde_json::json!({}));
+    assert!(!err12);
+    assert!(r12["deltas"].as_array().unwrap().len() >= 3);
+
+    drop(stdin);
+    let _ = mcp.wait();
 }

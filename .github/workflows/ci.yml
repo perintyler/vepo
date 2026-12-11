@@ -33,3 +33,46 @@ jobs:
 
       - name: Test workspace
         run: cargo test --workspace
+
+  runtime-isolation-linux:
+    name: Linux Runtime Isolation (Postgres + Compose + OverlayFS)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: vepo
+          POSTGRES_DB: template_seed
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+      - name: Build vepo release binary
+        run: cargo build --release
+      - name: Verify COMPOSE_PROJECT_NAME & Postgres template-db parallel isolation
+        run: |
+          sudo apt-get update && sudo apt-get install -y postgresql-client
+          PGPASSWORD=vepo psql -h 127.0.0.1 -U postgres -d template_seed -c "CREATE TABLE items (id serial primary key, v text);"
+          TMP=$(mktemp -d)
+          cd "$TMP"
+          git init -b main && git config user.email ci@vepo.local && git config user.name ci
+          cat > vepo.toml <<'EOF'
+          [services.db]
+          mode = "template-db"
+          env_var = "DATABASE_URL"
+          admin_url = "postgres://postgres:vepo@127.0.0.1:5432/postgres"
+          template_db = "template_seed"
+          EOF
+          git add . && git commit -m init
+          "$GITHUB_WORKSPACE/target/release/vepo" init
+          "$GITHUB_WORKSPACE/target/release/vepo" new a
+          "$GITHUB_WORKSPACE/target/release/vepo" new b
+          "$GITHUB_WORKSPACE/target/release/vepo" run --no-capture a -- sh -c 'psql "$DATABASE_URL" -c "INSERT INTO items(v) VALUES ($$from_a$$);" && echo "$COMPOSE_PROJECT_NAME"'
+          "$GITHUB_WORKSPACE/target/release/vepo" run --no-capture b -- sh -c 'test "$(psql "$DATABASE_URL" -tAc "SELECT count(*) FROM items;")" = "0"'

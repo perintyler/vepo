@@ -5,7 +5,7 @@ use std::io::{self, BufRead, Write};
 use std::path::Path;
 use vepo_core::{BaseRef, Provenance, VepoStore};
 use vepo_direct::VirtualView;
-use vepo_git::{current_head, export_to_branch, resolve_commit};
+use vepo_git::{current_head, resolve_commit};
 use vepo_project::{
     run_in_virtual_checkout, LinuxOverlayProjector, MacWarmSkeletonProjector, MountOpts, Projector,
 };
@@ -225,9 +225,102 @@ fn tool_definitions() -> Value {
                 "properties": {
                     "delta": { "type": "string" },
                     "branch": { "type": "string" },
-                    "message": { "type": "string" }
+                    "message": { "type": "string" },
+                    "append": { "type": "boolean" },
+                    "force": { "type": "boolean" }
                 },
                 "required": ["delta", "branch"]
+            }
+        },
+        {
+            "name": "vepo_status",
+            "description": "Show Git HEAD, active Deltas, op/conflict counts, and behind-HEAD status.",
+            "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "vepo_diff",
+            "description": "Inspect lifted semantic ops and unified diff for a Delta (optionally scoped to paths).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "delta": { "type": "string" },
+                    "paths": { "type": "array", "items": { "type": "string" } }
+                },
+                "required": ["delta"]
+            }
+        },
+        {
+            "name": "vepo_conflicts",
+            "description": "Inspect first-class structural conflicts on a Delta.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "delta": { "type": "string" } },
+                "required": ["delta"]
+            }
+        },
+        {
+            "name": "vepo_resolve",
+            "description": "Resolve a first-class conflict on a Delta by choosing `side` index or `drop: true`.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "delta": { "type": "string" },
+                    "conflict_id": { "type": "string" },
+                    "side": { "type": "integer" },
+                    "drop": { "type": "boolean" }
+                },
+                "required": ["delta", "conflict_id"]
+            }
+        },
+        {
+            "name": "vepo_verify",
+            "description": "Compose one or more Deltas, fail fast if conflicts exist, and run a verification command in an isolated Virtual Checkout.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "deltas": { "type": "array", "items": { "type": "string" } },
+                    "command": { "type": "array", "items": { "type": "string" } }
+                },
+                "required": ["deltas", "command"]
+            }
+        },
+        {
+            "name": "vepo_rm",
+            "description": "Mark a file deleted in a Delta without touching host disk.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "delta": { "type": "string" },
+                    "path": { "type": "string" },
+                    "message": { "type": "string" }
+                },
+                "required": ["delta", "path"]
+            }
+        },
+        {
+            "name": "vepo_mv",
+            "description": "Rename/move a file in a Delta (edits from other Deltas automatically follow the rename).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "delta": { "type": "string" },
+                    "from": { "type": "string" },
+                    "to": { "type": "string" },
+                    "message": { "type": "string" }
+                },
+                "required": ["delta", "from", "to"]
+            }
+        },
+        {
+            "name": "vepo_rewind",
+            "description": "O(1) rewind a named Delta ref N steps back.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "delta": { "type": "string" },
+                    "steps": { "type": "integer" }
+                },
+                "required": ["delta"]
             }
         }
     ])
@@ -304,14 +397,31 @@ fn dispatch_tool<'a>(
         "vepo_read" => {
             let dref = args["delta"].as_str().ok_or("missing `delta`")?;
             let path = args["path"].as_str().ok_or("missing `path`")?;
-            let view = get_or_load_view(repo_root, store, cached_view, dref)?;
-            match view.read_file(path).map_err(|e| e.to_string())? {
-                Some((bytes, _)) => Ok(json!({
+            let read_res = {
+                let view = get_or_load_view(repo_root, store, cached_view, dref)?;
+                view.read_file(path).map_err(|e| e.to_string())?
+            };
+            let delta_id = cached_view
+                .as_ref()
+                .map(|c| c.delta_id.clone())
+                .unwrap_or_default();
+            match read_res {
+                Some((bytes, _)) => {
+                    let digest = blake3::hash(&bytes).to_hex().to_string();
+                    Ok(json!({
+                        "path": path,
+                        "exists": true,
+                        "delta_id": delta_id,
+                        "digest": digest,
+                        "content": String::from_utf8_lossy(&bytes)
+                    }))
+                }
+                None => Ok(json!({
                     "path": path,
-                    "exists": true,
-                    "content": String::from_utf8_lossy(&bytes)
+                    "exists": false,
+                    "delta_id": delta_id,
+                    "digest": null
                 })),
-                None => Ok(json!({ "path": path, "exists": false })),
             }
         }
         "vepo_grep" => {
@@ -332,16 +442,67 @@ fn dispatch_tool<'a>(
         "vepo_edit" => {
             let dref = args["delta"].as_str().ok_or("missing `delta`")?;
             let path = args["path"].as_str().ok_or("missing `path`")?;
-            let content = args["content"].as_str().ok_or("missing `content`")?;
             let msg = args["message"].as_str().unwrap_or("mcp edit");
             let d = store.resolve(dref).map_err(|e| e.to_string())?;
+            if let Some(exp_did) = args["expected_delta_id"].as_str() {
+                if d.id.0 != exp_did {
+                    return Err(format!(
+                        "STALE_READ: delta `{dref}` moved (expected delta_id {exp_did}, found {})",
+                        d.id.0
+                    ));
+                }
+            }
+            let view = VirtualView::for_delta(repo_root, &d, store.cas());
+            let cur_bytes_opt = view
+                .read_file(path)
+                .map_err(|e| e.to_string())?
+                .map(|(b, _)| b);
+            if let Some(exp_dig) = args["expected_digest"].as_str() {
+                let actual_dig = cur_bytes_opt
+                    .as_ref()
+                    .map(|b| blake3::hash(b).to_hex().to_string())
+                    .unwrap_or_else(|| "<missing>".into());
+                if actual_dig != exp_dig {
+                    return Err(format!(
+                        "STALE_READ: file `{path}` on `{dref}` changed since read (expected digest {exp_dig}, found {actual_dig})"
+                    ));
+                }
+            }
+            let new_bytes: Vec<u8> = if let Some(needle) = args["replace"].as_str() {
+                let rep = args["with"].as_str().ok_or("`replace` requires `with`")?;
+                let all = args["all"].as_bool().unwrap_or(false);
+                let cur_bytes = cur_bytes_opt
+                    .ok_or_else(|| format!("file not found in delta `{dref}`: {path}"))?;
+                let cur_str = String::from_utf8(cur_bytes).map_err(|e| e.to_string())?;
+                let count = cur_str.matches(needle).count();
+                if count == 0 {
+                    return Err(format!("`replace` target text not found in {path}"));
+                }
+                if count > 1 && !all {
+                    return Err(format!(
+                        "`replace` matched {count} times in {path}; pass `all: true`"
+                    ));
+                }
+                if all {
+                    cur_str.replace(needle, rep).into_bytes()
+                } else {
+                    cur_str.replacen(needle, rep, 1).into_bytes()
+                }
+            } else {
+                args["content"]
+                    .as_str()
+                    .ok_or("missing `content` (or `replace`+`with`)")?
+                    .as_bytes()
+                    .to_vec()
+            };
+            let new_digest = blake3::hash(&new_bytes).to_hex().to_string();
             let next = VirtualView::edit_file(
                 store,
                 repo_root,
                 &d,
                 Some(dref),
                 path,
-                Some(content.as_bytes()),
+                Some(&new_bytes),
                 None,
                 "mcp",
                 msg,
@@ -349,6 +510,7 @@ fn dispatch_tool<'a>(
             .map_err(|e| e.to_string())?;
             Ok(json!({
                 "delta_id": next.id.0,
+                "digest": new_digest,
                 "ops_count": next.ops.len(),
                 "ops_for_path": next.ops.iter().filter(|o| o.path == path).collect::<Vec<_>>()
             }))
@@ -428,9 +590,206 @@ fn dispatch_tool<'a>(
                 ));
             }
             let view = VirtualView::for_delta(repo_root, &d, store.cas());
-            let oid = export_to_branch(repo_root, &view, &d.base.git_oid, branch, msg, force)
-                .map_err(|e| e.to_string())?;
+            let append = args["append"].as_bool().unwrap_or(false);
+            let oid = vepo_git::export_to_branch_opts(
+                repo_root,
+                &view,
+                &d.base.git_oid,
+                branch,
+                msg,
+                force,
+                append,
+            )
+            .map_err(|e| e.to_string())?;
             Ok(json!({ "branch": branch, "commit_oid": oid }))
+        }
+        "vepo_status" => {
+            let head = current_head(repo_root).unwrap_or_default();
+            let refs = store.list_refs().map_err(|e| e.to_string())?;
+            let mut deltas = Vec::with_capacity(refs.len());
+            for (n, id) in refs {
+                let d = store.get_delta(&id).map_err(|e| e.to_string())?;
+                deltas.push(json!({
+                    "name": n,
+                    "delta_id": id.0,
+                    "base_oid": d.base.git_oid,
+                    "ops": d.ops.len(),
+                    "conflicts": d.conflicts.len(),
+                    "behind_head": d.base.git_oid != head,
+                }));
+            }
+            Ok(json!({ "repo": repo_root.display().to_string(), "head": head, "deltas": deltas }))
+        }
+        "vepo_diff" => {
+            let dref = args["delta"].as_str().ok_or("missing `delta`")?;
+            let filter: Vec<String> = args["paths"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let d = store.resolve(dref).map_err(|e| e.to_string())?;
+            let view = VirtualView::for_delta(repo_root, &d, store.cas());
+            let mut diffs = Vec::new();
+            for path in view.touched_paths() {
+                if !filter.is_empty()
+                    && !filter.iter().any(|f| {
+                        path == *f || path.starts_with(&format!("{}/", f.trim_end_matches('/')))
+                    })
+                {
+                    continue;
+                }
+                let base_str = vepo_direct::read_base_file(repo_root, Some(&d.base.git_oid), &path)
+                    .map_err(|e| e.to_string())?
+                    .map(|(b, _)| String::from_utf8_lossy(&b).to_string())
+                    .unwrap_or_default();
+                let new_str = view
+                    .read_file(&path)
+                    .map_err(|e| e.to_string())?
+                    .map(|(b, _)| String::from_utf8_lossy(&b).to_string())
+                    .unwrap_or_default();
+                let diff = similar::TextDiff::from_lines(&base_str, &new_str);
+                let unified = format!("{}", diff.unified_diff().context_radius(3));
+                diffs.push(json!({ "path": path, "unified_diff": unified }));
+            }
+            Ok(json!({
+                "delta_id": d.id.0,
+                "ops_count": d.ops.len(),
+                "conflicts_count": d.conflicts.len(),
+                "diffs": diffs
+            }))
+        }
+        "vepo_conflicts" => {
+            let dref = args["delta"].as_str().ok_or("missing `delta`")?;
+            let d = store.resolve(dref).map_err(|e| e.to_string())?;
+            Ok(json!({ "delta_id": d.id.0, "conflicts": d.conflicts }))
+        }
+        "vepo_resolve" => {
+            let dref = args["delta"].as_str().ok_or("missing `delta`")?;
+            let cid = args["conflict_id"]
+                .as_str()
+                .ok_or("missing `conflict_id`")?;
+            let drop_it = args["drop"].as_bool().unwrap_or(false);
+            let d = store.resolve(dref).map_err(|e| e.to_string())?;
+            let conflict = d
+                .conflicts
+                .iter()
+                .find(|c| c.id.as_str() == cid || c.id.short() == cid)
+                .ok_or("conflict ID not found on delta")?;
+            let chosen_op = if drop_it {
+                None
+            } else if let Some(idx) = args["side"].as_u64() {
+                let s = conflict
+                    .sides
+                    .get(idx as usize)
+                    .ok_or("side index out of range")?;
+                Some(s.op.clone())
+            } else {
+                return Err("pass `side` index or `drop: true`".into());
+            };
+            let resolved = vepo_core::resolve_conflict(
+                &d,
+                cid,
+                chosen_op,
+                Provenance::new("mcp", format!("resolve conflict {cid}")),
+            )
+            .ok_or("failed to resolve conflict")?;
+            store.put_delta(&resolved).map_err(|e| e.to_string())?;
+            store
+                .set_ref(dref, &resolved.id)
+                .map_err(|e| e.to_string())?;
+            Ok(json!({
+                "delta_id": resolved.id.0,
+                "remaining_conflicts": resolved.conflicts.len()
+            }))
+        }
+        "vepo_verify" => {
+            let arr = args["deltas"].as_array().ok_or("missing `deltas`")?;
+            let refs: Vec<&str> = arr.iter().filter_map(|v| v.as_str()).collect();
+            let cmd_arr = args["command"].as_array().ok_or("missing `command`")?;
+            let cmd: Vec<String> = cmd_arr
+                .iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect();
+            if cmd.is_empty() {
+                return Err("`command` cannot be empty".into());
+            }
+            let composed = store
+                .compose(&refs, None, "mcp-verify")
+                .map_err(|e| e.to_string())?;
+            if composed.has_conflicts() {
+                return Ok(json!({
+                    "verified": false,
+                    "reason": "conflicts",
+                    "delta_id": composed.id.0,
+                    "conflicts": composed.conflicts
+                }));
+            }
+            let projector: Box<dyn Projector> = if cfg!(target_os = "linux") {
+                Box::new(LinuxOverlayProjector::new(repo_root, false, false))
+            } else {
+                Box::new(MacWarmSkeletonProjector::new(
+                    repo_root,
+                    &composed.base.git_oid,
+                ))
+            };
+            let outcome = run_in_virtual_checkout(
+                projector.as_ref(),
+                store,
+                repo_root,
+                &composed,
+                None,
+                &cmd[0],
+                &cmd[1..],
+                &BTreeMap::new(),
+                &MountOpts::default(),
+                false,
+            )
+            .map_err(|e| e.to_string())?;
+            Ok(json!({
+                "verified": outcome.exec.exit_code == 0,
+                "delta_id": composed.id.0,
+                "exit_code": outcome.exec.exit_code,
+                "stdout": outcome.exec.stdout,
+                "stderr": outcome.exec.stderr
+            }))
+        }
+        "vepo_rm" => {
+            let dref = args["delta"].as_str().ok_or("missing `delta`")?;
+            let path = args["path"].as_str().ok_or("missing `path`")?;
+            let msg = args["message"].as_str().unwrap_or("mcp rm");
+            let d = store.resolve(dref).map_err(|e| e.to_string())?;
+            let next = VirtualView::edit_file(
+                store,
+                repo_root,
+                &d,
+                Some(dref),
+                path,
+                None,
+                None,
+                "mcp",
+                msg,
+            )
+            .map_err(|e| e.to_string())?;
+            Ok(json!({ "delta_id": next.id.0, "ops_count": next.ops.len() }))
+        }
+        "vepo_mv" => {
+            let dref = args["delta"].as_str().ok_or("missing `delta`")?;
+            let from = args["from"].as_str().ok_or("missing `from`")?;
+            let to = args["to"].as_str().ok_or("missing `to`")?;
+            let msg = args["message"].as_str().unwrap_or("mcp mv");
+            let d = store.resolve(dref).map_err(|e| e.to_string())?;
+            let next = VirtualView::rename_file(store, &d, Some(dref), from, to, "mcp", msg)
+                .map_err(|e| e.to_string())?;
+            Ok(json!({ "delta_id": next.id.0, "ops_count": next.ops.len() }))
+        }
+        "vepo_rewind" => {
+            let dref = args["delta"].as_str().ok_or("missing `delta`")?;
+            let steps = args["steps"].as_u64().unwrap_or(1) as usize;
+            let d = store.rewind(dref, steps).map_err(|e| e.to_string())?;
+            Ok(json!({ "delta_id": d.id.0, "ops_count": d.ops.len() }))
         }
         other => Err(format!("Unknown tool: {other}")),
     }

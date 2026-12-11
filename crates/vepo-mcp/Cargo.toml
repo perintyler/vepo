@@ -1,14 +1,38 @@
+[dependencies.serde]
+workspace = true
+
+[dependencies.serde_json]
+workspace = true
+
+[dependencies.thiserror]
+workspace = true
+
+[dependencies.vepo-core]
+path = "../vepo-core"
+
+[dependencies.vepo-direct]
+path = "../vepo-direct"
+
+[dependencies.vepo-git]
+path = "../vepo-git"
+
+[dependencies.vepo-project]
+path = "../vepo-project"
+
+[dependencies.blake3]
+workspace = true
+
+[dependencies.similar]
+workspace = true
+
 [package]
 name = "vepo-mcp"
-version.workspace = true
-edition.workspace = true
-license.workspace = true
 
-[dependencies]
-serde.workspace = true
-serde_json.workspace = true
-thiserror.workspace = true
-vepo-core = { path = "../vepo-core" }
-vepo-direct = { path = "../vepo-direct" }
-vepo-git = { path = "../vepo-git" }
-vepo-project = { path = "../vepo-project" }
+[package.edition]
+workspace = true
+
+[package.license]
+workspace = true
+
+[package.version]
+workspace = true
