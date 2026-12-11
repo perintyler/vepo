@@ -200,11 +200,16 @@ impl Projector for PluginProjector {
                 ProjectError::Backend(format!("failed to spawn plugin `{}`: {e}", self.plugin_cmd))
             })?;
 
-        if let Some(mut stdin) = child.stdin.take() {
-            stdin.write_all(&payload)?;
-        }
+        let writer = child.stdin.take().map(|mut stdin| {
+            std::thread::spawn(move || {
+                let _ = stdin.write_all(&payload);
+            })
+        });
 
         let out = child.wait_with_output()?;
+        if let Some(h) = writer {
+            let _ = h.join();
+        }
         if !out.status.success() {
             return Err(ProjectError::Backend(format!(
                 "projector plugin `{}` exited with {}: {}",

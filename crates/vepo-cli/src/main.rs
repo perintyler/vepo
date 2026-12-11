@@ -268,8 +268,13 @@ enum Cmd {
         #[arg(long)]
         drop_lockfile_conflicts: bool,
     },
-    /// Inspect first-class conflicts on a Delta
-    Conflicts { target: String },
+    /// Inspect first-class conflicts on a Delta (human-readable by default, or `--json`)
+    Conflicts {
+        target: String,
+        /// Output raw JSON conflict objects
+        #[arg(long)]
+        json: bool,
+    },
     /// Resolve a first-class conflict on a Delta by choosing side index (0, 1, ...) or --drop
     Resolve {
         target: String,
@@ -285,29 +290,40 @@ enum Cmd {
         /// Backend: auto | mac-skeleton | linux-overlay | mac-vm | remote | plugin:<cmd>
         #[arg(long, default_value = "auto")]
         backend: String,
+        /// Explicit Lima VM name (required with `--backend mac-vm`)
         #[arg(long)]
         vm: Option<String>,
+        /// SSH target `user@host` (with `--backend remote`)
         #[arg(long)]
         remote_host: Option<String>,
+        /// Repository path on the remote SSH host (with `--backend remote`)
         #[arg(long)]
         remote_repo: Option<String>,
+        /// Run Linux overlay mount via `sudo` (when unprivileged userns is disabled)
         #[arg(long)]
         sudo: bool,
+        /// Isolate command in a private network namespace (Linux only)
         #[arg(long)]
         net_isolate: bool,
+        /// Subpath(s) to enforce read-only inside the sandbox (e.g. `--readonly tests`)
         #[arg(long)]
         readonly: Vec<String>,
+        /// Project an explicit `.env` file into the virtual checkout only
         #[arg(long)]
         env_file: Option<PathBuf>,
+        /// Shell hook executed after mounting the slot (receives `$VEPO_MOUNT_PATH`)
         #[arg(long)]
         on_mount: Option<String>,
+        /// Shell hook executed before unmounting the slot
         #[arg(long)]
         on_teardown: Option<String>,
+        /// Skip lifting source writes back into the Delta (read-only verification mode)
         #[arg(long)]
         no_capture: bool,
         /// With `--no-capture`, still persist cacheable build artifacts (`dist/`, `*.tsbuildinfo`) for reuse
         #[arg(long)]
         keep_artifacts: bool,
+        /// Clone `node_modules/.pnpm` writable inside the slot (for `pnpm add` / lockfile updates)
         #[arg(long)]
         writable_deps: bool,
         /// Allocate/inherit an interactive PTY so `isatty(1)` is true (for watch modes, TUIs, colored prompts)
@@ -1013,6 +1029,9 @@ fn main() -> Result<()> {
             if repo_skel_dir.is_dir() {
                 if let Ok(entries) = fs::read_dir(&repo_skel_dir) {
                     for entry in entries.flatten() {
+                        if !entry.path().is_dir() {
+                            continue;
+                        }
                         let name = entry.file_name().to_string_lossy().to_string();
                         if !live_bases.contains(&name) {
                             if vepo_project::is_skeleton_pool_busy(&entry.path()) {
@@ -1276,11 +1295,20 @@ fn main() -> Result<()> {
         Cmd::Symbols { target, path } => {
             let (_store, cas, d) = resolve_read_target(&repo_root, &target)?;
             let view = VirtualView::for_delta(&repo_root, &d, &cas);
-            for s in view.symbols(&path)? {
+            let file_bytes = view.read_file(&path)?.map(|(b, _)| b).unwrap_or_default();
+            let byte_to_line = |off: usize| -> usize {
+                let capped = off.min(file_bytes.len());
+                file_bytes[..capped].iter().filter(|&&b| b == b'\n').count() + 1
+            };
+            let mut syms = view.symbols(&path)?;
+            syms.sort_by_key(|s| (s.start_byte, s.end_byte));
+            for s in syms {
                 let doc = if s.has_doc { " (doc)" } else { "" };
+                let l1 = byte_to_line(s.start_byte);
+                let l2 = byte_to_line(s.end_byte.saturating_sub(1).max(s.start_byte));
                 println!(
-                    "{:<32} bytes {}..{}{}",
-                    s.symbol, s.start_byte, s.end_byte, doc
+                    "{:<32} L{}..L{} (bytes {}..{}){}",
+                    s.symbol, l1, l2, s.start_byte, s.end_byte, doc
                 );
             }
         }
@@ -1752,13 +1780,40 @@ fn main() -> Result<()> {
                 );
             }
         }
-        Cmd::Conflicts { target } => {
+        Cmd::Conflicts { target, json } => {
             let store = VepoStore::open(&repo_root)?;
             let d = store.resolve(&target)?;
             if d.conflicts.is_empty() {
-                println!("No conflicts on `{target}`.");
-            } else {
+                if json {
+                    println!("[]");
+                } else {
+                    println!("No conflicts on `{target}`.");
+                }
+            } else if json {
                 println!("{}", serde_json::to_string_pretty(&d.conflicts)?);
+            } else {
+                for c in &d.conflicts {
+                    println!("CONFLICT [{}] {} :: {}", c.id.short(), c.path, c.key);
+                    println!("  Reason: {}", c.reason);
+                    for (idx, side) in c.sides.iter().enumerate() {
+                        let summary = serde_json::to_string(&side.op.op).unwrap_or_default();
+                        let preview = if summary.len() > 140 {
+                            format!("{}...", &summary[..140])
+                        } else {
+                            summary
+                        };
+                        println!(
+                            "  [side {idx}] delta={}  {}",
+                            side.delta_id.short(),
+                            preview
+                        );
+                    }
+                    println!(
+                        "  Resolve: vepo resolve {target} {} --side <0..{}> | --drop",
+                        c.id.short(),
+                        c.sides.len().saturating_sub(1)
+                    );
+                }
             }
         }
         Cmd::Resolve {
@@ -2116,21 +2171,40 @@ fn main() -> Result<()> {
 
             let _serve_services =
                 ServiceLease::start(&repo_root, checkout.slot_index, &cfg.services)?;
+            #[cfg(target_os = "macos")]
+            let outer_sandboxed = std::process::Command::new("sandbox-exec")
+                .args(["-p", "(version 1)(allow default)", "/usr/bin/true"])
+                .output()
+                .map(|o| {
+                    o.status.code() == Some(71)
+                        && String::from_utf8_lossy(&o.stderr)
+                            .contains("sandbox_apply: Operation not permitted")
+                })
+                .unwrap_or(false);
             let spawn_server = || -> Result<std::process::Child> {
                 let mut child_cmd = {
                     #[cfg(target_os = "macos")]
                     {
-                        let profile = vepo_project::build_macos_seatbelt_profile(
-                            &repo_root,
-                            &checkout.mount_path,
-                            &cfg.readonly_paths,
-                        )?;
-                        let mut c = std::process::Command::new("sandbox-exec");
-                        c.arg("-p")
-                            .arg(profile)
-                            .arg(&eff_command[0])
-                            .args(&eff_command[1..]);
-                        c
+                        if outer_sandboxed {
+                            eprintln!(
+                                "[vepo sandbox] WARNING: outer kernel sandbox blocked nested sandbox-exec in serve; running inside slot without inner Seatbelt"
+                            );
+                            let mut c = std::process::Command::new(&eff_command[0]);
+                            c.args(&eff_command[1..]);
+                            c
+                        } else {
+                            let profile = vepo_project::build_macos_seatbelt_profile(
+                                &repo_root,
+                                &checkout.mount_path,
+                                &cfg.readonly_paths,
+                            )?;
+                            let mut c = std::process::Command::new("sandbox-exec");
+                            c.arg("-p")
+                                .arg(profile)
+                                .arg(&eff_command[0])
+                                .args(&eff_command[1..]);
+                            c
+                        }
                     }
                     #[cfg(not(target_os = "macos"))]
                     {

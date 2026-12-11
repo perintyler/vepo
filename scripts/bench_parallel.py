@@ -18,7 +18,7 @@ def measure(command, cwd, env, content=None):
         command, cwd=cwd, env=env, input=content, text=True,
         capture_output=True, timeout=180,
     )
-    if result.returncode:
+    if result.returncode and not (len(command) >= 2 and command[1] == "grep" and result.returncode == 1):
         raise RuntimeError(f"{command} exited {result.returncode}: {result.stderr.strip()}")
     return (perf_counter() - start) * 1000, result.stdout
 

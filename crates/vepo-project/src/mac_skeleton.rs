@@ -1155,8 +1155,19 @@ impl Projector for MacWarmSkeletonProjector {
             crate::run_command_exec(&mut cmd, checkout.stream_output, checkout.pty)?
         };
 
+        #[cfg(unix)]
+        let exit_code = {
+            use std::os::unix::process::ExitStatusExt;
+            output
+                .status
+                .code()
+                .or_else(|| output.status.signal().map(|s| 128 + s))
+                .unwrap_or(-1)
+        };
+        #[cfg(not(unix))]
+        let exit_code = output.status.code().unwrap_or(-1);
         Ok(ExecReport {
-            exit_code: output.status.code().unwrap_or(-1),
+            exit_code,
             stdout: String::from_utf8_lossy(&output.stdout).to_string(),
             stderr: String::from_utf8_lossy(&output.stderr).to_string(),
             duration_ms: t0.elapsed().as_millis(),

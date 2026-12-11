@@ -111,7 +111,7 @@ fn cli_conflict_resolve_and_zero_checkout_rm_export() {
     );
 
     // Inspect conflict JSON and resolve choosing side 1 (`a - b`)
-    let (rc_c, conf_json, _) = run_cmd(p, vepo_bin(), &["conflicts", "ab"], None);
+    let (rc_c, conf_json, _) = run_cmd(p, vepo_bin(), &["conflicts", "ab", "--json"], None);
     assert_eq!(rc_c, 0);
     let parsed: serde_json::Value = serde_json::from_str(&conf_json).unwrap();
     let cid = parsed[0]["id"].as_str().unwrap();

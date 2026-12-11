@@ -45,7 +45,11 @@ case "$cmd" in
       "$VEPO_BIN" new "$name"
     fi
     if [[ -n "$agent" ]]; then
-      "$VEPO_BIN" run "$name" -- "$agent" "${agent_args[@]}"
+      if [[ ${#agent_args[@]} -gt 0 ]]; then
+        "$VEPO_BIN" run "$name" -- "$agent" "${agent_args[@]}"
+      else
+        "$VEPO_BIN" run "$name" -- "$agent"
+      fi
     fi
     ;;
   list)
