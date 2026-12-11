@@ -477,8 +477,9 @@ mod tests {
     fn multi_pattern_fixed_strings_clears_fixed_flag_and_escapes_regex() {
         let tmp = tempfile::tempdir().unwrap();
         let slot = std::fs::canonicalize(tmp.path()).unwrap();
+        std::fs::create_dir_all(slot.join("src")).unwrap();
 
-        let args: Vec<String> = ["-F", "-e", "foo", "-e", "bar"]
+        let args: Vec<String> = ["-F", "-e", "foo", "-e", "bar", "src"]
             .iter()
             .map(|s| s.to_string())
             .collect();
@@ -486,7 +487,7 @@ mod tests {
         assert!(!q.fixed_strings);
         assert_eq!(q.pattern, "(?:foo)|(?:bar)");
 
-        let meta_args: Vec<String> = ["-F", "-e", "a.b", "-e", "c+d"]
+        let meta_args: Vec<String> = ["-F", "-e", "a.b", "-e", "c+d", "src"]
             .iter()
             .map(|s| s.to_string())
             .collect();
