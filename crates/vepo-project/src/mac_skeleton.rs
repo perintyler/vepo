@@ -173,6 +173,10 @@ impl MacWarmSkeletonProjector {
                     dirs_to_create.insert(rel.to_path_buf());
                 }
             } else if let Ok(rel) = path.strip_prefix(&self.repo_root) {
+                // Never copy stale host `*.tsbuildinfo` into a fresh slot.
+                if name.ends_with(".tsbuildinfo") {
+                    continue;
+                }
                 if let Some(p) = rel.parent() {
                     if !p.as_os_str().is_empty() {
                         dirs_to_create.insert(p.to_path_buf());
@@ -415,6 +419,38 @@ impl Projector for MacWarmSkeletonProjector {
         let (slot_index, slot_dir, slot_lock) = self.acquire_slot()?;
         let cold_ms = self.ensure_slot_warm(&slot_dir)?;
         let t0 = Instant::now();
+
+        // If the host built workspace `dist/` directories (e.g. `sdk/dist`, `engine/*/dist`)
+        // AFTER this skeleton was warmed, APFS-clone any missing `dist/` dir into the slot.
+        if cold_ms == 0 {
+            let mut it = WalkDir::new(&self.repo_root).max_depth(3).into_iter();
+            while let Some(Ok(entry)) = it.next() {
+                let p = entry.path();
+                if p == self.repo_root || !entry.file_type().is_dir() {
+                    continue;
+                }
+                let name = entry.file_name().to_string_lossy();
+                if matches!(
+                    name.as_ref(),
+                    ".git" | ".vepo" | "node_modules" | "target" | ".pnpm-store"
+                ) {
+                    it.skip_current_dir();
+                    continue;
+                }
+                if name == "dist" {
+                    if let Ok(rel) = p.strip_prefix(&self.repo_root) {
+                        let dst_dist = slot_dir.join(rel);
+                        if !dst_dist.exists() {
+                            if let Some(parent) = dst_dist.parent() {
+                                let _ = fs::create_dir_all(parent);
+                            }
+                            let _ = apfs_clonefile(p, &dst_dist);
+                        }
+                    }
+                    it.skip_current_dir();
+                }
+            }
+        }
 
         // Mark slot dirty BEFORE mutating so a crash mid-run triggers a clean rebuild next time.
         fs::write(slot_dir.join(".vepo-slot-dirty"), b"dirty")?;

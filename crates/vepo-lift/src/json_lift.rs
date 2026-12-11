@@ -29,6 +29,14 @@ pub fn lift_json(path: &str, base: &[u8], edited: &[u8]) -> Option<Vec<DeltaOp>>
     if !base_val.is_object() || !edit_val.is_object() {
         return None;
     }
+    // Preserve custom/compact JSON formatting: only use Tier-1 JSON re-serialization when the
+    // base file already matches `serde_json::to_string_pretty`; otherwise return `None` so
+    // Tier-2 anchored hunks preserve untouched lines byte-for-byte.
+    let base_str = std::str::from_utf8(base).ok()?;
+    let canonical_pretty = serde_json::to_string_pretty(&base_val).ok()?;
+    if base_str.trim() != canonical_pretty.trim() {
+        return None;
+    }
     let mut ops = Vec::new();
     diff_json_object(path, "", &base_val, &edit_val, &mut ops);
     Some(ops)

@@ -79,10 +79,7 @@ pub fn export_to_branch(
     )
 }
 
-/// Export a `VirtualView` to a real Git branch with optional `--append` mode:
-/// when `append` is true and `branch_name` already exists, the new commit's parent is set to
-/// the branch's current tip so `git push` is a clean fast-forward (no force-push needed).
-
+// Export a `VirtualView` to a real Git branch with optional `--append` mode.
 pub fn export_to_branch_opts(
     repo_root: &Path,
     view: &VirtualView<'_>,

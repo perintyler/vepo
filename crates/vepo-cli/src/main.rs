@@ -1750,6 +1750,7 @@ fn main() -> Result<()> {
             target,
             branch,
             message,
+            append,
             force,
         } => {
             let store = VepoStore::open(&repo_root)?;
@@ -1761,8 +1762,15 @@ fn main() -> Result<()> {
                 );
             }
             let view = VirtualView::for_delta(&repo_root, &d, store.cas());
-            let oid =
-                export_to_branch(&repo_root, &view, &d.base.git_oid, &branch, &message, force)?;
+            let oid = export_to_branch_opts(
+                &repo_root,
+                &view,
+                &d.base.git_oid,
+                &branch,
+                &message,
+                force,
+                append,
+            )?;
             println!(
                 "Exported `{target}` -> branch `{branch}` ({}) without touching working tree",
                 &oid[..oid.len().min(12)]
