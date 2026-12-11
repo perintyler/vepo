@@ -111,6 +111,7 @@ impl Projector for MacMicroVMProjector {
             pty: opts.pty,
             net_isolate: opts.net_isolate,
             no_sandbox: opts.no_sandbox,
+            direct_seatbelt: false,
         })
     }
 

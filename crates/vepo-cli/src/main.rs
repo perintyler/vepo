@@ -3038,6 +3038,8 @@ fn main() -> Result<()> {
                 net_isolate,
                 readonly_slot: false,
                 no_sandbox: effective_no_sandbox,
+                skip_pre_snapshot: false,
+                direct_seatbelt: true,
             };
             let ref_update = if is_git_rev {
                 None
@@ -4429,66 +4431,89 @@ fn main() -> Result<()> {
                 capture_writes: false,
                 readonly_slot: true,
                 no_sandbox: cfg.sandbox.as_deref() == Some("off"),
+                direct_seatbelt: true,
                 services: cfg.services.clone(),
                 sync_files: cfg.sync_files.clone(),
                 setup_cmd: cfg.setup_cmd.clone(),
                 ..Default::default()
+            };
+            let verify_opts_parallel = MountOpts {
+                direct_seatbelt: false,
+                ..verify_opts.clone()
             };
             let verify_cache: std::sync::Mutex<std::collections::HashMap<Vec<String>, bool>> =
                 std::sync::Mutex::new(std::collections::HashMap::new());
             let pinned_id_strs = |names: &[String]| -> Vec<&str> {
                 names.iter().map(|n| pinned_ids[n].0.as_str()).collect()
             };
+            let verify_candidate_with_opts = |s: &VepoStore,
+                                              names: &[String],
+                                              cand: &vepo_core::Delta,
+                                              opts: &MountOpts|
+             -> Result<bool> {
+                let mut key: Vec<String> =
+                    names.iter().map(|n| pinned_ids[n].0.clone()).collect();
+                key.sort();
+                key.dedup();
+                if let Some(&cached) = verify_cache.lock().unwrap().get(&key) {
+                    return Ok(cached);
+                }
+                let ok = if cand.has_conflicts() {
+                    false
+                } else if let Some(ref vcmd) = verify_cmd {
+                    let outcome = match vcmd {
+                        VerifyCmd::Direct(prog, args) => run_in_virtual_checkout(
+                            projector.as_ref(),
+                            s,
+                            &repo_root,
+                            cand,
+                            None,
+                            prog,
+                            args,
+                            &BTreeMap::new(),
+                            opts,
+                            false,
+                        )?,
+                        VerifyCmd::Shell(cmd_str) => run_in_virtual_checkout(
+                            projector.as_ref(),
+                            s,
+                            &repo_root,
+                            cand,
+                            None,
+                            "sh",
+                            &["-c".to_string(), cmd_str.clone()],
+                            &BTreeMap::new(),
+                            opts,
+                            false,
+                        )?,
+                    };
+                    outcome.exec.exit_code == 0
+                } else {
+                    true
+                };
+                verify_cache.lock().unwrap().insert(key, ok);
+                Ok(ok)
+            };
             let verify_candidate =
                 |s: &VepoStore, names: &[String], cand: &vepo_core::Delta| -> Result<bool> {
-                    let mut key: Vec<String> =
-                        names.iter().map(|n| pinned_ids[n].0.clone()).collect();
-                    key.sort();
-                    key.dedup();
-                    if let Some(&cached) = verify_cache.lock().unwrap().get(&key) {
-                        return Ok(cached);
-                    }
-                    let ok = if cand.has_conflicts() {
-                        false
-                    } else if let Some(ref vcmd) = verify_cmd {
-                        let outcome = match vcmd {
-                            VerifyCmd::Direct(prog, args) => run_in_virtual_checkout(
-                                projector.as_ref(),
-                                s,
-                                &repo_root,
-                                cand,
-                                None,
-                                prog,
-                                args,
-                                &BTreeMap::new(),
-                                &verify_opts,
-                                false,
-                            )?,
-                            VerifyCmd::Shell(cmd_str) => run_in_virtual_checkout(
-                                projector.as_ref(),
-                                s,
-                                &repo_root,
-                                cand,
-                                None,
-                                "sh",
-                                &["-c".to_string(), cmd_str.clone()],
-                                &BTreeMap::new(),
-                                &verify_opts,
-                                false,
-                            )?,
-                        };
-                        outcome.exec.exit_code == 0
-                    } else {
-                        true
-                    };
-                    verify_cache.lock().unwrap().insert(key, ok);
-                    Ok(ok)
+                    verify_candidate_with_opts(s, names, cand, &verify_opts)
                 };
 
             let mut accepted: Vec<String> = Vec::new();
             let mut solo_failed: Vec<String> = Vec::new();
             let mut incompatible: Vec<serde_json::Value> = Vec::new();
             let mut final_verified: Option<vepo_core::Delta> = None;
+
+            // If a clean warm slot already exists, clone sibling slots BEFORE Wave 1 so
+            // `cand_all`'s newly-added intent-to-add files don't pollute sibling slots.
+            if verify_cmd.is_some() && deltas.len() > 1 {
+                let prewarm_n = std::thread::available_parallelism()
+                    .map(|n| n.get())
+                    .unwrap_or(4)
+                    .min(deltas.len())
+                    .max(1);
+                projector.prewarm_slots(prewarm_n);
+            }
 
             let all_ids = pinned_id_strs(&deltas);
             let cand_all = store.compose(&all_ids, None, "vepo-queue")?;
@@ -4506,6 +4531,9 @@ fn main() -> Result<()> {
                         .unwrap_or(4)
                         .min(deltas.len())
                         .max(1);
+                    // Pre-warm worker slots via O(1) APFS sibling clone from warm slot-0 BEFORE
+                    // worker threads acquire exclusive slot locks (prevents concurrent cold rebuilds).
+                    projector.prewarm_slots(num_workers);
                     std::thread::scope(|scope| {
                         for _ in 0..num_workers {
                             scope.spawn(|| {
@@ -4522,10 +4550,11 @@ fn main() -> Result<()> {
                                             .get_delta(&pinned_ids[name])
                                             .map_err(anyhow::Error::from)
                                             .and_then(|d| {
-                                                verify_candidate(
+                                                verify_candidate_with_opts(
                                                     ws,
                                                     std::slice::from_ref(name),
                                                     &d,
+                                                    &verify_opts_parallel,
                                                 )
                                             }),
                                         Err(e) => Err(anyhow::anyhow!("{e}")),

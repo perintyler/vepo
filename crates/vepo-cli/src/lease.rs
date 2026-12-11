@@ -179,7 +179,8 @@ pub fn start_lease_meta(repo_root: &Path, target: &str) -> Result<(LeaseMeta, bo
         .spawn()
         .context("failed to spawn lease daemon")?;
 
-    let deadline = Instant::now() + Duration::from_secs(30);
+    let started = Instant::now();
+    let deadline = started + Duration::from_secs(30);
     while Instant::now() < deadline {
         if sock.exists()
             && send_lease_req(
@@ -202,7 +203,17 @@ pub fn start_lease_meta(repo_root: &Path, target: &str) -> Result<(LeaseMeta, bo
             }
             bail!("lease daemon exited early ({status}): {}", err.trim());
         }
-        std::thread::sleep(Duration::from_millis(10));
+        let elapsed_ms = started.elapsed().as_millis();
+        let sleep_ms = if elapsed_ms < 25 {
+            1
+        } else if elapsed_ms < 80 {
+            2
+        } else if elapsed_ms < 250 {
+            5
+        } else {
+            10
+        };
+        std::thread::sleep(Duration::from_millis(sleep_ms));
     }
     let _ = child.kill();
     let _ = child.wait();
@@ -252,6 +263,9 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         delta_name: Some(target.to_string()),
         services: cfg.services.clone(),
         sync_files: cfg.sync_files.clone(),
+        // Lease daemons track writes via FSEvents and fall back to `git status` on overflow,
+        // avoiding a synchronous full-tree `stat` walk across thousands of files on startup.
+        skip_pre_snapshot: true,
         ..Default::default()
     };
     opts.artifact_overlay_dir = vepo_project::find_artifact_cache_dir(&store, &cur);
@@ -337,8 +351,6 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     fs::create_dir_all(&leases_dir)?;
     let sock_path = lease_sock_path(repo_root, target);
     let meta_path = lease_meta_path(repo_root, target);
-    let _ = fs::remove_file(&sock_path);
-    let listener = UnixListener::bind(&sock_path)?;
 
     let meta = LeaseMeta {
         delta: target.to_string(),
@@ -352,6 +364,8 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         services: service_lease.env().clone(),
     };
     fs::write(&meta_path, serde_json::to_string_pretty(&meta)?)?;
+    let _ = fs::remove_file(&sock_path);
+    let listener = UnixListener::bind(&sock_path)?;
 
     let classifier = SplitPlaneClassifier::for_repo(repo_root);
     let mut cur_ops_by_path = group_ops(&cur.ops);
@@ -440,7 +454,6 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         let cookie_path = checkout.mount_path.join(".vepo-slot-cookie");
         let _ = fs::write(&cookie_path, seq.to_le_bytes());
         let cookie_arrived = cookie_rx.recv_timeout(Duration::from_millis(50)).is_ok();
-        let _ = fs::remove_file(&cookie_path);
         let (dirty, rescan) = {
             let mut j = journal.lock().unwrap();
             let d = std::mem::take(&mut j.dirty_paths);
@@ -452,12 +465,33 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         let mut candidate_paths: BTreeSet<String> = dirty;
         let run_result: Result<(usize, usize)> = (|| {
             if rescan {
-                let raw = projector.capture_writes(&checkout)?;
-                for w in raw.writes {
-                    candidate_paths.insert(w.path);
-                }
-                for a in raw.ignored_artifacts {
-                    candidate_paths.insert(a);
+                if checkout.pre_snapshot.is_empty()
+                    && checkout.mount_path.join(".git/index").is_file()
+                {
+                    if let Some(git_dirty) = scan_slot_dirty_paths_git(&checkout.mount_path) {
+                        for p in git_dirty {
+                            candidate_paths.insert(p);
+                        }
+                        for p in cur_ops_by_path.keys() {
+                            candidate_paths.insert(p.clone());
+                        }
+                    } else {
+                        let raw = projector.capture_writes(&checkout)?;
+                        for w in raw.writes {
+                            candidate_paths.insert(w.path);
+                        }
+                        for a in raw.ignored_artifacts {
+                            candidate_paths.insert(a);
+                        }
+                    }
+                } else {
+                    let raw = projector.capture_writes(&checkout)?;
+                    for w in raw.writes {
+                        candidate_paths.insert(w.path);
+                    }
+                    for a in raw.ignored_artifacts {
+                        candidate_paths.insert(a);
+                    }
                 }
             }
 
@@ -654,6 +688,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     };
     let mut last_checkpoint = Instant::now();
     let listener_fd = listener.as_raw_fd();
+    let mut final_end_reply: Option<(std::os::unix::net::UnixStream, String)> = None;
 
     loop {
         if let Some(interval) = autosave_interval {
@@ -804,6 +839,55 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     sandbox_off: false,
                 },
             },
+            "sync_all" => match do_checkpoint(&mut cur, &mut cur_ops_by_path) {
+                Ok((lifted, ignored)) => {
+                    last_checkpoint = Instant::now();
+                    match do_sync(&mut cur, &mut cur_ops_by_path) {
+                        Ok(()) => LeaseResp {
+                            ok: true,
+                            error: None,
+                            delta_id: Some(cur.id.0.clone()),
+                            base_oid: Some(cur.base.git_oid.clone()),
+                            slot_index: checkout.slot_index,
+                            slot_dir: Some(checkout.mount_path.display().to_string()),
+                            compose_project: Some(compose_project.clone()),
+                            services: service_lease.env().clone(),
+                            lifted,
+                            artifacts_ignored: ignored,
+                            seatbelt_profile: None,
+                            sandbox_off,
+                        },
+                        Err(e) => LeaseResp {
+                            ok: false,
+                            error: Some(e.to_string()),
+                            delta_id: None,
+                            base_oid: None,
+                            slot_index: checkout.slot_index,
+                            slot_dir: None,
+                            compose_project: None,
+                            services: BTreeMap::new(),
+                            lifted: 0,
+                            artifacts_ignored: 0,
+                            seatbelt_profile: None,
+                            sandbox_off: false,
+                        },
+                    }
+                }
+                Err(e) => LeaseResp {
+                    ok: false,
+                    error: Some(e.to_string()),
+                    delta_id: None,
+                    base_oid: None,
+                    slot_index: checkout.slot_index,
+                    slot_dir: None,
+                    compose_project: None,
+                    services: BTreeMap::new(),
+                    lifted: 0,
+                    artifacts_ignored: 0,
+                    seatbelt_profile: None,
+                    sandbox_off: false,
+                },
+            },
             "end" => {
                 let cp_res = if req.capture {
                     do_checkpoint(&mut cur, &mut cur_ops_by_path)
@@ -860,20 +944,38 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             },
         };
 
-        let _ = writeln!(stream, "{}", serde_json::to_string(&resp)?);
-        let _ = stream.flush();
-
+        let payload = serde_json::to_string(&resp)?;
         if should_exit {
+            // Defer replying until AFTER `projector.unmount()` releases the slot flock so
+            // callers (e.g. `vepo slot remove` followed immediately by `vepo slot create`)
+            // observe a clean, unlocked warm slot with zero race condition.
+            final_end_reply = Some((stream, payload));
             break;
         }
+        let _ = writeln!(stream, "{payload}");
+        let _ = stream.flush();
     }
 
     drop(watcher);
-    // Pass exact touched paths to unmount (or None if FSEvents requested a full rescan!)
+    let _ = fs::remove_file(checkout.mount_path.join(".vepo-slot-cookie"));
+    // Pass exact touched paths to unmount (or git-status fallback if FSEvents requested a rescan!)
     if let Ok(j) = journal.lock() {
         if let Ok(mut guard) = checkout.captured_changed_paths.lock() {
             if j.needs_rescan {
-                *guard = None;
+                if checkout.pre_snapshot.is_empty()
+                    && checkout.mount_path.join(".git/index").is_file()
+                {
+                    if let Some(mut git_dirty) = scan_slot_dirty_paths_git(&checkout.mount_path) {
+                        for p in &j.all_touched_paths {
+                            git_dirty.push(p.clone());
+                        }
+                        *guard = Some(git_dirty);
+                    } else {
+                        *guard = None;
+                    }
+                } else {
+                    *guard = None;
+                }
             } else {
                 *guard = Some(j.all_touched_paths.iter().cloned().collect());
             }
@@ -883,7 +985,49 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     let _ = fs::remove_file(&meta_path);
     drop(service_lease);
     projector.unmount(checkout)?;
+    if let Some((mut stream, payload)) = final_end_reply {
+        let _ = writeln!(stream, "{payload}");
+        let _ = stream.flush();
+    }
     Ok(())
+}
+
+/// Fast fallback dirty-path discovery for leased slots when FSEvents overflows and
+/// `skip_pre_snapshot` was enabled.
+#[cfg(unix)]
+fn scan_slot_dirty_paths_git(slot_dir: &Path) -> Option<Vec<String>> {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(slot_dir)
+        .args(["status", "--porcelain", "-z", "--untracked-files=all"])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let mut paths = Vec::new();
+    let mut it = out.stdout.split(|&b| b == 0).peekable();
+    while let Some(rec) = it.next() {
+        if rec.len() < 4 {
+            continue;
+        }
+        let xy = &rec[0..2];
+        let path_bytes = &rec[3..];
+        let rel = String::from_utf8_lossy(path_bytes).to_string();
+        if !should_skip_watch_path(&rel) {
+            paths.push(rel);
+        }
+        // Renames/copies emit a second NUL-terminated source path entry.
+        if xy[0] == b'R' || xy[0] == b'C' || xy[1] == b'R' || xy[1] == b'C' {
+            if let Some(orig) = it.next() {
+                let orig_rel = String::from_utf8_lossy(orig).to_string();
+                if !should_skip_watch_path(&orig_rel) {
+                    paths.push(orig_rel);
+                }
+            }
+        }
+    }
+    Some(paths)
 }
 
 #[cfg(not(unix))]
@@ -915,6 +1059,15 @@ pub fn cmd_lease_checkpoint(repo_root: &Path, target: &str) -> Result<()> {
 /// Lift dirty slot edits into the Delta and project any external Delta edits back into the slot.
 pub fn sync_lease_resp(repo_root: &Path, target: &str) -> Result<LeaseResp> {
     let sock = lease_sock_path(repo_root, target);
+    if let Ok(resp) = send_lease_req(
+        &sock,
+        &LeaseReq {
+            op: "sync_all".into(),
+            capture: true,
+        },
+    ) {
+        return Ok(resp);
+    }
     let cp = send_lease_req(
         &sock,
         &LeaseReq {
@@ -1079,11 +1232,9 @@ pub fn try_run_in_lease(
                         )?
                     }
                 };
-                let mut c = Command::new("sandbox-exec");
-                c.arg("-p")
-                    .arg(profile)
-                    .arg(&command[0])
-                    .args(&command[1..]);
+                let mut c = Command::new(&command[0]);
+                c.args(&command[1..]);
+                vepo_project::apply_macos_seatbelt_pre_exec(&mut c, profile)?;
                 c
             }
         }

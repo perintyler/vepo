@@ -147,8 +147,12 @@ for arg in "$@"; do
   esac
 done
 
-# Allowlist: only wrap interactive TUI, `exec`/`e`/`review`, flags, or freeform prompts containing whitespace.
+# Allowlist: wrap interactive TUI, `exec`/`e`/`review`, `resume`, flags, or freeform prompts containing whitespace.
+IS_RESUME=0
 case "${1:-}" in
+  resume)
+    IS_RESUME=1
+    ;;
   ""|exec|e|review|-*|*[[:space:]]*)
     ;;
   *)
@@ -161,7 +165,18 @@ if ! command -v "$VEPO" >/dev/null 2>&1; then
   exec "$REAL_CODEX" "$@"
 fi
 
-TASK="${VEPO_TASK:-codex-$(date +%Y%m%d-%H%M%S)-$$}"
+if [ "$IS_RESUME" -eq 1 ]; then
+  LAST_TASK=""
+  if [ -f "$REPO_ROOT/.vepo/codex-last-task" ]; then
+    LAST_TASK="$(cat "$REPO_ROOT/.vepo/codex-last-task" 2>/dev/null || true)"
+  fi
+  TASK="${VEPO_TASK:-$LAST_TASK}"
+  if [ -z "$TASK" ] || ! "$VEPO" -C "$REPO_ROOT" diff "$TASK" --ops-only >/dev/null 2>&1; then
+    exec "$REAL_CODEX" "$@"
+  fi
+else
+  TASK="${VEPO_TASK:-codex-$(date +%Y%m%d-%H%M%S)-$$}"
+fi
 if [ -n "${VEPO_BASE:-}" ]; then
   SLOT="$("$VEPO" slot create "$TASK" --base "$VEPO_BASE")"
   BASE_BRANCH="$VEPO_BASE"
@@ -185,6 +200,7 @@ cleanup() {
     case "$rm_out" in
       *"dropped=true"*) ;;
       *)
+        printf '%s\n' "$TASK" > "$REPO_ROOT/.vepo/codex-last-task" 2>/dev/null || true
         echo "[vepo] saved Codex session to delta '$TASK' (inspect: vepo diff $TASK · land: vepo land $TASK)" >&2
         ;;
     esac
@@ -205,7 +221,11 @@ trap cleanup EXIT
 
 eval "$("$VEPO" slot env "$TASK" 2>/dev/null || true)"
 
-"$REAL_CODEX" -C "$SLOT" "$@"
+if [ "$IS_RESUME" -eq 1 ]; then
+  "$REAL_CODEX" "$@"
+else
+  "$REAL_CODEX" -C "$SLOT" "$@"
+fi
 "#
 }
 

@@ -709,14 +709,20 @@ impl MacWarmSkeletonProjector {
         total
     }
 
-    fn acquire_slot(&self) -> Result<(usize, PathBuf, Arc<File>), ProjectError> {
+    fn acquire_slot(
+        &self,
+        delta_touched: &std::collections::HashSet<String>,
+    ) -> Result<(usize, PathBuf, Arc<File>), ProjectError> {
         fs::create_dir_all(&self.pool_root)?;
         let root_marker = self.pool_root.join(".vepo-repo-root");
         if !root_marker.exists() {
             let _ = fs::write(&root_marker, self.repo_root.to_string_lossy().as_bytes());
         }
-        // Pass 1 (base affinity): prefer an unlocked warm slot already at `self.base_oid`
-        // for an exact 0ms warm hit when alternating between `--base A` and `--base B`.
+        // Pass 1 (base + intent-to-add affinity): prefer an unlocked warm slot at `self.base_oid`
+        // whose `.vepo-slot-intent-added` set is a subset of `delta_touched` (avoiding redundant
+        // `git update-index --force-remove` + `git add --intent-to-add` spawns across deltas).
+        let mut compatible_clean: Option<(usize, PathBuf, Arc<File>)> = None;
+        let mut incompatible_warm: Option<(usize, PathBuf, Arc<File>)> = None;
         for idx in 0..64 {
             let slot_dir = self.pool_root.join(format!("slot-{idx}"));
             let marker = slot_dir.join(".vepo-skeleton-ready");
@@ -737,9 +743,34 @@ impl MacWarmSkeletonProjector {
                 .write(true)
                 .truncate(false)
                 .open(&lock_path)?;
-            if try_flock_exclusive(&file) {
-                return Ok((idx, slot_dir, Arc::new(file)));
+            if !try_flock_exclusive(&file) {
+                continue;
             }
+            let intent_marker = slot_dir.join(".vepo-slot-intent-added");
+            let slot_intents: Vec<String> = fs::read_to_string(&intent_marker)
+                .ok()
+                .map(|s| {
+                    s.lines()
+                        .map(str::trim)
+                        .filter(|l| !l.is_empty())
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default();
+            let intent_compatible = slot_intents.iter().all(|p| delta_touched.contains(p));
+            if intent_compatible {
+                if !slot_intents.is_empty() || delta_touched.is_empty() {
+                    return Ok((idx, slot_dir, Arc::new(file)));
+                }
+                if compatible_clean.is_none() {
+                    compatible_clean = Some((idx, slot_dir, Arc::new(file)));
+                }
+            } else if incompatible_warm.is_none() {
+                incompatible_warm = Some((idx, slot_dir, Arc::new(file)));
+            }
+        }
+        if let Some(best) = compatible_clean.or(incompatible_warm) {
+            return Ok(best);
         }
         // Pass 2: take the first unlocked slot (to roll forward incrementally or cold-build).
         for idx in 0..64 {
@@ -1808,7 +1839,9 @@ impl Projector for MacWarmSkeletonProjector {
         view: &VirtualView<'_>,
         opts: &MountOpts,
     ) -> Result<MountedCheckout, ProjectError> {
-        let (slot_index, slot_dir, slot_lock) = self.acquire_slot()?;
+        let delta_touched: std::collections::HashSet<String> =
+            view.touched_paths().into_iter().collect();
+        let (slot_index, slot_dir, slot_lock) = self.acquire_slot(&delta_touched)?;
         let (is_cold_rebuild, cold_ms, mut pending_index_child) =
             self.ensure_slot_warm(&slot_dir)?;
         let t0 = Instant::now();
@@ -1857,8 +1890,6 @@ impl Projector for MacWarmSkeletonProjector {
 
         // Refresh declared `sync_files` (supporting globs like `**/.env`, `config/credentials/*.key`),
         // or run an O(1) fast check for untracked local secret/config files when `sync_files` is empty.
-        let delta_touched: std::collections::HashSet<String> =
-            view.touched_paths().into_iter().collect();
         let sync_paths: Vec<String> = if !opts.sync_files.is_empty() {
             resolve_sync_file_paths(&self.repo_root, &opts.sync_files)
         } else {
@@ -2114,7 +2145,7 @@ impl Projector for MacWarmSkeletonProjector {
         // (needed by `pnpm` `_tmp_*`, `tsc` `.tsbuildinfo`, `cargo` `.cargo-lock`), while still
         // skipping lifting and reverting all slot writes cleanly on unmount.
         let readonly_slot = opts.readonly_slot;
-        let pre_snapshot = if readonly_slot {
+        let pre_snapshot = if readonly_slot || opts.skip_pre_snapshot {
             BTreeMap::new()
         } else {
             Self::snapshot_source_tree(&slot_dir)
@@ -2151,7 +2182,8 @@ impl Projector for MacWarmSkeletonProjector {
             .unwrap_or_default();
         let new_intent_set: BTreeSet<String> = newly_added_paths.iter().cloned().collect();
         let stale_intent: Vec<String> = prev_intent.difference(&new_intent_set).cloned().collect();
-        if (!stale_intent.is_empty() || !newly_added_paths.is_empty())
+        let added_intent: Vec<String> = new_intent_set.difference(&prev_intent).cloned().collect();
+        if (!stale_intent.is_empty() || !added_intent.is_empty())
             && slot_dir.join(".git/index").is_file()
         {
             if !stale_intent.is_empty() {
@@ -2166,9 +2198,9 @@ impl Projector for MacWarmSkeletonProjector {
                         .status();
                 }
             }
-            if !newly_added_paths.is_empty() {
+            if !added_intent.is_empty() {
                 ensure_vepo_slot_git_excludes(&self.repo_root);
-                for chunk in newly_added_paths.chunks(256) {
+                for chunk in added_intent.chunks(256) {
                     let _ = Command::new("git")
                         .arg("-C")
                         .arg(&slot_dir)
@@ -2178,6 +2210,8 @@ impl Projector for MacWarmSkeletonProjector {
                         .stderr(std::process::Stdio::null())
                         .status();
                 }
+            }
+            if !newly_added_paths.is_empty() {
                 let _ = fs::write(&intent_marker, newly_added_paths.join("\n"));
             } else {
                 let _ = fs::remove_file(&intent_marker);
@@ -2204,6 +2238,7 @@ impl Projector for MacWarmSkeletonProjector {
             pty: opts.pty,
             net_isolate: opts.net_isolate,
             no_sandbox: opts.no_sandbox,
+            direct_seatbelt: opts.direct_seatbelt,
         })
     }
 
@@ -2226,6 +2261,39 @@ impl Projector for MacWarmSkeletonProjector {
                 cmd.env(k, v);
             }
             crate::run_command_exec(&mut cmd, checkout.stream_output, checkout.pty)?
+        } else if checkout.direct_seatbelt {
+            let profile = crate::build_macos_seatbelt_profile(
+                &self.repo_root,
+                &checkout.mount_path,
+                readonly_paths,
+                checkout.net_isolate,
+            )?;
+            let mut cmd = Command::new(program);
+            cmd.args(args).current_dir(&checkout.mount_path);
+            for (k, v) in extra_env {
+                cmd.env(k, v);
+            }
+            crate::apply_macos_seatbelt_pre_exec(&mut cmd, profile)?;
+            match crate::run_command_exec(&mut cmd, checkout.stream_output, checkout.pty) {
+                Ok(out) => out,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    return Ok(ExecReport {
+                        exit_code: 127,
+                        stdout: String::new(),
+                        stderr: format!("vepo: command not found: {program}\n"),
+                        duration_ms: t0.elapsed().as_millis(),
+                    });
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+                    return Ok(ExecReport {
+                        exit_code: 126,
+                        stdout: String::new(),
+                        stderr: format!("vepo: command not found: {program}\n"),
+                        duration_ms: t0.elapsed().as_millis(),
+                    });
+                }
+                Err(e) => return Err(e.into()),
+            }
         } else {
             let profile = crate::build_macos_seatbelt_profile(
                 &self.repo_root,
@@ -2488,18 +2556,23 @@ impl Projector for MacWarmSkeletonProjector {
             );
         }
 
-        // Remove any intent-to-add index entries registered during `mount()` so `slot/.git/index`
-        // stays 100% clean for the next run (zero `git` spawns when no new files were added).
+        // Remove intent-to-add index entries ONLY for paths that were reverted/deleted during
+        // unmount; retained paths stay tracked in `.vepo-slot-intent-added` so subsequent mounts
+        // on the same delta (or sibling-cloned slots) skip redundant `git` subprocess spawns.
         let intent_marker = slot_dir.join(".vepo-slot-intent-added");
         if intent_marker.is_file() {
             if let Ok(raw) = fs::read_to_string(&intent_marker) {
-                let paths: Vec<&str> = raw
-                    .lines()
-                    .map(str::trim)
-                    .filter(|l| !l.is_empty())
-                    .collect();
-                if !paths.is_empty() && slot_dir.join(".git/index").is_file() {
-                    for chunk in paths.chunks(256) {
+                let mut to_remove_intent: Vec<&str> = Vec::new();
+                let mut retained_intent: Vec<&str> = Vec::new();
+                for line in raw.lines().map(str::trim).filter(|l| !l.is_empty()) {
+                    if to_restore.contains(line) {
+                        to_remove_intent.push(line);
+                    } else {
+                        retained_intent.push(line);
+                    }
+                }
+                if !to_remove_intent.is_empty() && slot_dir.join(".git/index").is_file() {
+                    for chunk in to_remove_intent.chunks(256) {
                         let _ = Command::new("git")
                             .arg("-C")
                             .arg(slot_dir)
@@ -2510,14 +2583,103 @@ impl Projector for MacWarmSkeletonProjector {
                             .status();
                     }
                 }
+                if retained_intent.is_empty() {
+                    let _ = fs::remove_file(&intent_marker);
+                } else if !to_remove_intent.is_empty() {
+                    let _ = fs::write(&intent_marker, retained_intent.join("\n"));
+                }
             }
-            let _ = fs::remove_file(&intent_marker);
         }
 
         // Slot is now provably clean -> clear dirty marker before releasing flock!
         let _ = fs::remove_file(slot_dir.join(".vepo-slot-dirty"));
         drop(checkout.slot_lock);
         Ok(())
+    }
+
+    fn prewarm_slots(&self, count: usize) {
+        #[cfg(target_os = "macos")]
+        {
+            if count <= 1 {
+                return;
+            }
+            let target_count = count.min(16);
+            // Find an unlocked clean warm slot already at `self.base_oid` to serve as APFS clone source.
+            let mut src_slot: Option<(usize, PathBuf, File)> = None;
+            for idx in 0..8 {
+                let candidate = self.pool_root.join(format!("slot-{idx}"));
+                if !candidate.is_dir() {
+                    continue;
+                }
+                let lock_path = self.pool_root.join(format!("slot-{idx}.lock"));
+                let Ok(lock) = OpenOptions::new()
+                    .create(true)
+                    .read(true)
+                    .write(true)
+                    .truncate(false)
+                    .open(&lock_path)
+                else {
+                    continue;
+                };
+                if !try_flock_shared(&lock) {
+                    continue;
+                }
+                let is_clean = !candidate.join(".vepo-slot-dirty").exists()
+                    && fs::read_to_string(candidate.join(".vepo-skeleton-ready"))
+                        .map(|s| s.trim() == self.base_oid)
+                        .unwrap_or(false);
+                if is_clean {
+                    src_slot = Some((idx, candidate, lock));
+                    break;
+                }
+            }
+            let Some((src_idx, src_dir, _src_lock)) = src_slot else {
+                return;
+            };
+            // Clone into up to `target_count` warm slots via O(1) APFS `clonefile(2)`.
+            let mut warm_count = 1usize;
+            for idx in 0..16 {
+                if warm_count >= target_count {
+                    break;
+                }
+                if idx == src_idx {
+                    continue;
+                }
+                let dst_dir = self.pool_root.join(format!("slot-{idx}"));
+                let lock_path = self.pool_root.join(format!("slot-{idx}.lock"));
+                let Ok(dst_lock) = OpenOptions::new()
+                    .create(true)
+                    .read(true)
+                    .write(true)
+                    .truncate(false)
+                    .open(&lock_path)
+                else {
+                    continue;
+                };
+                if !try_flock_exclusive(&dst_lock) {
+                    continue;
+                }
+                let already_warm = !dst_dir.join(".vepo-slot-dirty").exists()
+                    && fs::read_to_string(dst_dir.join(".vepo-skeleton-ready"))
+                        .map(|s| s.trim() == self.base_oid)
+                        .unwrap_or(false);
+                if already_warm {
+                    warm_count += 1;
+                    continue;
+                }
+                if dst_dir.exists() {
+                    let _ = fs::remove_dir_all(&dst_dir);
+                }
+                if apfs_clonefile(&src_dir, &dst_dir).is_ok() {
+                    let _ = fs::remove_file(dst_dir.join(".vepo-slot-cookie"));
+                    warm_count += 1;
+                }
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = count;
+        }
     }
 }
 

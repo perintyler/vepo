@@ -84,6 +84,12 @@ pub struct MountOpts {
     pub readonly_slot: bool,
     /// When true, skip OS sandboxing (macOS Seatbelt `sandbox-exec`) for this execution.
     pub no_sandbox: bool,
+    /// When true, skip synchronous `snapshot_source_tree` during `mount()` (used by lease daemons
+    /// that track writes via FSEvents and fall back to `git status` on overflow).
+    pub skip_pre_snapshot: bool,
+    /// When true on macOS (single-threaded callers only), apply the Seatbelt profile directly via
+    /// `sandbox_init` in `pre_exec` instead of spawning `/usr/bin/sandbox-exec`.
+    pub direct_seatbelt: bool,
 }
 
 impl Default for MountOpts {
@@ -108,6 +114,8 @@ impl Default for MountOpts {
             net_isolate: false,
             readonly_slot: false,
             no_sandbox: false,
+            skip_pre_snapshot: false,
+            direct_seatbelt: false,
         }
     }
 }
@@ -140,6 +148,9 @@ pub struct MountedCheckout {
     pub net_isolate: bool,
     /// Whether `exec()` should skip OS sandboxing (macOS Seatbelt `sandbox-exec`).
     pub no_sandbox: bool,
+    /// Whether `exec()` on macOS may apply Seatbelt directly via `sandbox_init` in `pre_exec`
+    /// (safe for single-threaded callers; avoids spawning `/usr/bin/sandbox-exec`).
+    pub direct_seatbelt: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -191,6 +202,9 @@ pub trait Projector {
     ) -> Result<ExecReport, ProjectError>;
     fn capture_writes(&self, checkout: &MountedCheckout) -> Result<RawWriteSet, ProjectError>;
     fn unmount(&self, checkout: MountedCheckout) -> Result<(), ProjectError>;
+    /// Optional hint to pre-warm `count` slots (e.g., O(1) APFS sibling clones before parallel
+    /// verification waves) so worker threads don't contend on cold builds.
+    fn prewarm_slots(&self, _count: usize) {}
 }
 
 /// Locate the most recent cached artifact directory for `delta` (walking its first-parent chain).
@@ -667,6 +681,69 @@ pub fn build_macos_seatbelt_profile(
         profile.push_str("(deny network*)\n(allow network* (local ip))\n");
     }
     Ok(profile)
+}
+
+/// Apply a macOS Seatbelt profile directly in the forked child via `sandbox_init` (`pre_exec`),
+/// avoiding the ~12-18ms `/usr/bin/sandbox-exec` process spawn while enforcing the exact same
+/// kernel Seatbelt profile.
+///
+/// SAFETY: Callers MUST only use this from single-threaded processes (or when no other threads
+/// are running), because `sandbox_init` may allocate inside `libsystem_sandbox` after `fork()`.
+#[cfg(target_os = "macos")]
+pub fn apply_macos_seatbelt_pre_exec(
+    cmd: &mut std::process::Command,
+    profile: String,
+) -> Result<(), ProjectError> {
+    use std::ffi::CString;
+    use std::os::unix::process::CommandExt;
+
+    extern "C" {
+        fn sandbox_init(
+            profile: *const libc::c_char,
+            flags: u64,
+            errorbuf: *mut *mut libc::c_char,
+        ) -> libc::c_int;
+        fn sandbox_free_error(errorbuf: *mut libc::c_char);
+    }
+
+    let c_profile = CString::new(profile)
+        .map_err(|e| ProjectError::Backend(format!("invalid seatbelt profile: {e}")))?;
+    // SAFETY: `c_profile` is owned by the closure and lives until `execve`. Callers ensure
+    // single-threaded invocation before `fork()`.
+    unsafe {
+        cmd.pre_exec(move || {
+            let mut errbuf: *mut libc::c_char = std::ptr::null_mut();
+            let rc = sandbox_init(c_profile.as_ptr(), 0, &mut errbuf);
+            if rc == 0 {
+                return Ok(());
+            }
+            let mut is_nested = false;
+            let mut err_msg = String::from("sandbox_init failed");
+            if !errbuf.is_null() {
+                if let Ok(s) = std::ffi::CStr::from_ptr(errbuf).to_str() {
+                    if s.contains("Operation not permitted") {
+                        is_nested = true;
+                    }
+                    err_msg = format!("sandbox_init failed: {s}");
+                }
+                sandbox_free_error(errbuf);
+            }
+            if is_nested {
+                let warn = b"[vepo sandbox] WARNING: outer kernel sandbox blocked nested sandbox_init; running inside slot without inner Seatbelt\n";
+                let _ = libc::write(
+                    libc::STDERR_FILENO,
+                    warn.as_ptr() as *const libc::c_void,
+                    warn.len(),
+                );
+                return Ok(());
+            }
+            Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                err_msg,
+            ))
+        });
+    }
+    Ok(())
 }
 
 /// Execute `cmd` with optional interactive PTY / TTY passthrough (`pty`) or pipe-tee streaming (`stream`).
