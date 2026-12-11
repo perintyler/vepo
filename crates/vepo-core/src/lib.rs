@@ -509,4 +509,25 @@ mod tests {
         assert_eq!(nested.conflicts[0].sides.len(), 3);
         assert_eq!(nested.conflicts[0].id, flat.conflicts[0].id);
     }
+
+    #[test]
+    fn p1_3_cas_is_thread_safe_and_verifies_hash() {
+        let dir = TempDir::new().unwrap();
+        let cas = CasStore::open(dir.path()).unwrap();
+        let handles: Vec<_> = (0..8)
+            .map(|t| {
+                let c = cas.clone();
+                std::thread::spawn(move || {
+                    for i in 0..50 {
+                        let payload = format!("shared-blob-{i}-{}", t % 2);
+                        let id = c.put(payload.as_bytes()).unwrap();
+                        assert_eq!(c.get(&id).unwrap(), payload.as_bytes());
+                    }
+                })
+            })
+            .collect();
+        for h in handles {
+            h.join().unwrap();
+        }
+    }
 }

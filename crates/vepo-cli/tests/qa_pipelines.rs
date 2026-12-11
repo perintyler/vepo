@@ -569,3 +569,92 @@ fn p0_5_tracked_under_build_chmod_and_nested_gitignore_roots() {
         "chmod +x lost on export: {ls_tree}"
     );
 }
+
+#[test]
+fn p1_3_chained_mv_add_add_rebase_and_split_collision_guard() {
+    let dir = TempDir::new().unwrap();
+    let p = dir.path();
+
+    run_cmd(p, "git", &["init", "-b", "main"], None);
+    run_cmd(p, "git", &["config", "user.email", "qa@vepo.local"], None);
+    run_cmd(p, "git", &["config", "user.name", "QA"], None);
+    fs::write(p.join("a.txt"), "hello chained mv\n").unwrap();
+    fs::write(p.join("app.py"), "def base():\n    return 0\n").unwrap();
+    run_cmd(p, "git", &["add", "."], None);
+    run_cmd(p, "git", &["commit", "-m", "C1"], None);
+
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "m"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "keep"], None).0, 0);
+
+    // 1. [20-N7] Chained `mv a.txt b.txt; mv b.txt c.txt` must preserve content in read & export!
+    assert_eq!(
+        run_cmd(p, vepo_bin(), &["mv", "m", "a.txt", "b.txt"], None).0,
+        0
+    );
+    assert_eq!(
+        run_cmd(p, vepo_bin(), &["mv", "m", "b.txt", "c.txt"], None).0,
+        0
+    );
+    let (rc_r, out_r, err_r) = run_cmd(p, vepo_bin(), &["read", "m", "c.txt"], None);
+    assert_eq!(rc_r, 0, "chained mv read failed: {err_r}");
+    assert_eq!(out_r, "hello chained mv\n");
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["export", "m", "--branch", "exp-mv", "-m", "mv"],
+            None
+        )
+        .0,
+        0
+    );
+    let (rc_show, out_show, _) = run_cmd(p, "git", &["show", "exp-mv:c.txt"], None);
+    assert_eq!(rc_show, 0);
+    assert_eq!(out_show, "hello chained mv\n");
+
+    // 2. [20-prior-split] `split --into keep` must refuse to overwrite existing ref `keep`
+    assert_ne!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &[
+                "split",
+                "m",
+                "--into",
+                "keep",
+                "--op",
+                "c.txt::file:rename:a.txt"
+            ],
+            None
+        )
+        .0,
+        0
+    );
+
+    // 3. [20-N4] Add/add on same function during rebase MUST emit a rebase conflict (not duplicate!)
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "add-d"], None).0, 0);
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "add-d", "app.py", "--stdin"],
+            Some("def base():\n    return 0\n\ndef util():\n    return \"mine\"\n"),
+        )
+        .0,
+        0
+    );
+    fs::write(
+        p.join("app.py"),
+        "def base():\n    return 0\n\ndef util():\n    return \"upstream\"\n",
+    )
+    .unwrap();
+    run_cmd(p, "git", &["add", "."], None);
+    run_cmd(p, "git", &["commit", "-m", "C2 upstream adds util"], None);
+    let (rc_reb, out_reb, _) = run_cmd(p, vepo_bin(), &["rebase", "add-d", "--onto", "HEAD"], None);
+    assert_eq!(rc_reb, 0);
+    assert!(
+        out_reb.contains("1 conflicts"),
+        "add/add rebase must report conflict instead of duplicating: {out_reb}"
+    );
+}

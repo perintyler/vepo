@@ -1,8 +1,12 @@
 use crate::types::{BlobId, HashId};
 use std::fs;
 use std::io;
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use thiserror::Error;
+
+static CAS_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Error)]
 pub enum CasError {
@@ -10,6 +14,8 @@ pub enum CasError {
     Io(#[from] io::Error),
     #[error("blob not found: {0}")]
     NotFound(String),
+    #[error("blob integrity mismatch for {expected} (got {actual})")]
+    Corrupt { expected: String, actual: String },
 }
 
 /// Content-addressed blob store backed by BLAKE3 hashes and zstd compression.
@@ -44,10 +50,18 @@ impl CasStore {
             fs::create_dir_all(parent)?;
         }
         let compressed = zstd::encode_all(data, 3)?;
-        // Atomic write via temp file in same directory + rename
-        let tmp_path = path.with_extension(format!("tmp.{}", std::process::id()));
-        fs::write(&tmp_path, &compressed)?;
-        fs::rename(&tmp_path, &path)?;
+        let seq = CAS_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let tmp_path = path.with_extension(format!("tmp.{}.{seq}", std::process::id()));
+        let mut f = fs::File::create(&tmp_path)?;
+        f.write_all(&compressed)?;
+        f.sync_all()?;
+        drop(f);
+        if let Err(e) = fs::rename(&tmp_path, &path) {
+            let _ = fs::remove_file(&tmp_path);
+            if !path.exists() {
+                return Err(e.into());
+            }
+        }
         Ok(id)
     }
 
@@ -59,6 +73,13 @@ impl CasStore {
         }
         let compressed = fs::read(&path)?;
         let raw = zstd::decode_all(compressed.as_slice())?;
+        let actual = HashId::from_bytes(&raw);
+        if actual != *id {
+            return Err(CasError::Corrupt {
+                expected: id.0.clone(),
+                actual: actual.0,
+            });
+        }
         Ok(raw)
     }
 

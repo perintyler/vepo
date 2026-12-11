@@ -121,11 +121,18 @@ pub fn project_json(base: &[u8], ops: &[DeltaOp]) -> Option<Vec<u8>> {
                 value_json,
                 base_value_json,
             } => {
-                if let Some(exp_str) = base_value_json {
-                    let exp_val: Value = serde_json::from_str(exp_str).ok()?;
-                    let cur_val = get_pointer(&root, key_path);
-                    if cur_val != Some(&exp_val) {
-                        return None;
+                match base_value_json {
+                    Some(exp_str) => {
+                        let exp_val: Value = serde_json::from_str(exp_str).ok()?;
+                        let cur_val = get_pointer(&root, key_path);
+                        if cur_val != Some(&exp_val) {
+                            return None;
+                        }
+                    }
+                    None => {
+                        if get_pointer(&root, key_path).is_some() {
+                            return None;
+                        }
                     }
                 }
                 let val: Value = serde_json::from_str(value_json).ok()?;

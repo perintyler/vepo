@@ -1097,12 +1097,20 @@ pub fn project_source(lang: LangKind, base: &[u8], ops: &[DeltaOp]) -> Option<Ve
                 text,
                 after_symbol,
             } => {
-                if let Some((container, _member)) = symbol.split_once("::") {
+                if let Some((container, member)) = symbol.split_once("::") {
+                    if let Some(c) = extracted.decls.get(container) {
+                        if c.members.contains_key(member) {
+                            return None;
+                        }
+                    }
                     new_members
                         .entry(container.to_string())
                         .or_default()
                         .push(text.clone());
                 } else {
+                    if extracted.decls.contains_key(symbol) {
+                        return None;
+                    }
                     new_decls.push((after_symbol.clone(), text.clone()));
                 }
             }

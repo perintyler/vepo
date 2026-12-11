@@ -1493,6 +1493,9 @@ fn main() -> Result<()> {
         }
         Cmd::Split { target, into, ops } => {
             let store = VepoStore::open(&repo_root)?;
+            if store.get_ref_id(&into)?.is_some() {
+                bail!("delta ref `{into}` already exists; drop it or choose a different `--into` name");
+            }
             let d = store.resolve(&target)?;
             let wanted: std::collections::BTreeSet<String> = ops.into_iter().collect();
             let mut extracted = Vec::new();

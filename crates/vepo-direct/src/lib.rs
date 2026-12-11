@@ -967,9 +967,20 @@ impl<'a> VirtualView<'a> {
         let from = validate_rel_path(from_path)?;
         let to = validate_rel_path(to_path)?;
 
+        let existing_orig = parent.ops.iter().find_map(|op| {
+            if op.path == from {
+                if let OpKind::RenameFile { from: orig } = &op.op {
+                    return Some(orig.clone());
+                }
+            }
+            None
+        });
+        let orig_from = existing_orig.unwrap_or_else(|| from.clone());
+
         let mut next_ops: Vec<DeltaOp> = parent
             .ops
             .iter()
+            .filter(|op| !(op.path == from && matches!(op.op, OpKind::RenameFile { .. })))
             .map(|op| {
                 if op.path == from {
                     let mut moved = op.clone();
@@ -981,18 +992,25 @@ impl<'a> VirtualView<'a> {
             })
             .collect();
 
-        next_ops.push(DeltaOp {
-            path: from.clone(),
-            tier: vepo_core::OpTier::Blob,
-            key: "file:*".to_string(),
-            op: OpKind::DeleteFile,
-        });
-        next_ops.push(DeltaOp {
-            path: to,
-            tier: vepo_core::OpTier::Structural,
-            key: format!("file:rename:{from}"),
-            op: OpKind::RenameFile { from },
-        });
+        if !next_ops
+            .iter()
+            .any(|op| op.path == orig_from && matches!(op.op, OpKind::DeleteFile))
+        {
+            next_ops.push(DeltaOp {
+                path: orig_from.clone(),
+                tier: vepo_core::OpTier::Blob,
+                key: "file:*".to_string(),
+                op: OpKind::DeleteFile,
+            });
+        }
+        if orig_from != to {
+            next_ops.push(DeltaOp {
+                path: to,
+                tier: vepo_core::OpTier::Structural,
+                key: format!("file:rename:{orig_from}"),
+                op: OpKind::RenameFile { from: orig_from },
+            });
+        }
 
         let delta = Delta::new(
             vec![parent.id.clone()],
