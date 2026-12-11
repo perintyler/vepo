@@ -428,23 +428,24 @@ def run_pipeline_b(vepo: str, metrics: dict[str, float]) -> list[CheckResult]:
         rc_q, out_q, err_q, _ = run(
             [
                 vepo, "queue", "q-good1", "q-bad", "q-good2",
-                "--verify", "--land", "--delete", "--json", "--",
-                "sh", "-c", "test ! -f src/bad.ts",
+                "--verify", "test ! -f src/bad.ts",
+                "--land", "--delete", "--json",
             ],
             repo,
         )
         q_json = json.loads(out_q) if out_q.strip().startswith("{") else {}
-        landed = q_json.get("landed", [])
-        rejected = [r.get("delta") for r in q_json.get("rejected", [])]
+        accepted = q_json.get("accepted", [])
+        solo_failed = q_json.get("solo_failed", [])
+        landed_oid = q_json.get("landed_oid")
         # Verify op log + undo on a fresh drop
         run([vepo, "new", "undo-me"], repo)
         run([vepo, "drop", "undo-me"], repo)
         rc_undo, _, err_undo, _ = run([vepo, "undo"], repo)
         rc_read_undo, _, _, _ = run([vepo, "read", "undo-me", "src/flag.ts"], repo)
-        ok_b3 = rc_q == 0 and set(landed) == {"q-good1", "q-good2"} and "q-bad" in rejected and rc_undo == 0 and rc_read_undo == 0
+        ok_b3 = rc_q == 0 and set(accepted) == {"q-good1", "q-good2"} and "q-bad" in solo_failed and bool(landed_oid) and rc_undo == 0 and rc_read_undo == 0
         if not ok_b3:
-            friction.append(f"B3 queue/undo failed: rc_q={rc_q} landed={landed} rejected={rejected} err_q={err_q.strip()} undo={rc_undo}/{rc_read_undo} {err_undo}")
-        results.append(CheckResult("B", "speculative_land_queue_bisection_and_op_undo", ok_b3, (time.perf_counter() - t0) * 1000, f"landed={landed} rejected={rejected}", friction))
+            friction.append(f"B3 queue/undo failed: rc_q={rc_q} accepted={accepted} solo_failed={solo_failed} landed_oid={landed_oid} err_q={err_q.strip()} undo={rc_undo}/{rc_read_undo} {err_undo}")
+        results.append(CheckResult("B", "speculative_land_queue_bisection_and_op_undo", ok_b3, (time.perf_counter() - t0) * 1000, f"accepted={accepted} solo_failed={solo_failed}", friction))
 
     return results
 
