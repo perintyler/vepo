@@ -28,14 +28,25 @@ vepo separates **change representation** from **execution**:
 
 ## Benchmarks
 
-| | Create 4 workspaces | vs. vepo | Merge conflicts | Avg merge | Warm deps |
-|---|---:|---:|:-:|---:|:-:|
-| **vepo** | **0.12 s** | **1.0×** | **0 / 3** | **22 ms** | ✅ |
-| `git worktree` | 2.08 s | 17× | 2 / 3 | 101 ms | — |
-| CoW clone (`cp -c`) | 6.86 s | 58× | 2 / 3 | 55 ms | ✅ |
-| Full copy (`cp -R`) | 9.15 s | 77× | 2 / 3 | 77 ms | ✅ |
+| | Create 4 workspaces | vs. vepo | Disk (`du`) | Merge conflicts | Avg merge | Warm deps |
+|---|---:|---:|---:|:-:|---:|:-:|
+| **vepo** | **49 ms** | **1.0×** | **56 KiB** | **0 / 3** | **12 ms** | ✅ |
+| `git worktree` | 182 ms | 3.7× | 720 KiB¹ | 2 / 3 | 28 ms | — |
+| CoW clone (`cp -c`) | 3.16 s | 64× | 33.1 MiB² | 2 / 3 | 68 ms | ✅ |
+| Full copy (`cp -R`) | 5.65 s | 114× | 33.1 MiB | 2 / 3 | 38 ms | ✅ |
 
-<sub>4 parallel agents · 2,000-file `node_modules` · Apple M4, macOS 15.0, vepo v0.1.0 · [methodology & disk footprint](docs/COMPARISON.md) · [reproduce](scripts/compare.py)</sub>
+<sub>4 workspaces · 2,000-file `node_modules` (8.3 MiB base repo) · ¹ excludes `node_modules` · ² logical size (APFS shared blocks) · [methodology](docs/COMPARISON.md) · [reproduce](scripts/compare.py)</sub>
+
+**Everyday single-repo operations** (3,000-file TypeScript monorepo):
+
+| Operation | Measured | Notes |
+|---|---:|---|
+| Warm isolated run (`vepo run`) | **40 ms** | `19.7 ms` leased `--no-capture` · deps stay warm |
+| Code search (`vepo grep`) | **8.0 ms** | `0.27 ms` over persistent MCP (`VTR4` trigram index) |
+| Large artifact write | **13.7 ms** / **20.8 ms** | 10 MB JSON (~730 MB/s) · 50 MB binary (~2.4 GB/s via `clonefile`) |
+| Storage & reclamation | **1.19 MB** | 100 deltas / 500 edits · `100%` unreferenced CAS reclaimed by `vepo gc` |
+
+<sub>Apple M4, macOS 15.0, vepo v0.1.0 · [all 27 performance gates](docs/PERFORMANCE_TARGETS.md) · [reproduce](scripts/perf_gate.py)</sub>
 
 ## Example
 
