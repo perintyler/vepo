@@ -397,6 +397,25 @@ enum Cmd {
         #[arg(long)]
         delete: bool,
     },
+    /// Speculative multi-Delta land queue: compose, verify exact candidate tree against pinned HEAD, bisect incompatibilities, and optionally land
+    Queue {
+        #[arg(required = true)]
+        deltas: Vec<String>,
+        /// Verification shell command (e.g. `pnpm test` or `cargo test`) run against candidate composed trees
+        #[arg(long)]
+        verify: Option<String>,
+        /// Land the exact verified candidate tree onto current HEAD if HEAD has not moved
+        #[arg(long)]
+        land: bool,
+        /// Delete landed Delta refs after landing
+        #[arg(long)]
+        delete: bool,
+        #[arg(short, long, default_value = "Land verified queue from vepo")]
+        message: String,
+        /// Output structured JSON report
+        #[arg(long)]
+        json: bool,
+    },
     /// Start the `vepo` MCP server over stdio
     Mcp,
 }
@@ -508,6 +527,65 @@ fn resolve_read_target(
     Ok((Some(store), cas, d))
 }
 
+// Pairwise conflict radar across active Deltas sharing a base commit.
+// Pre-filters by touched-path intersection so disjoint Deltas cost O(1).
+fn compute_conflict_radar(
+    store: &VepoStore,
+    loaded: &[(String, vepo_core::Delta)],
+) -> Vec<serde_json::Value> {
+    let paths: Vec<std::collections::HashSet<&str>> = loaded
+        .iter()
+        .map(|(_, d)| d.ops.iter().map(|o| o.path.as_str()).collect())
+        .collect();
+    let mut warnings = Vec::new();
+    for i in 0..loaded.len() {
+        for j in (i + 1)..loaded.len() {
+            let (name_a, da) = &loaded[i];
+            let (name_b, db) = &loaded[j];
+            if da.id == db.id || da.base.git_oid != db.base.git_oid {
+                continue;
+            }
+            if paths[i].is_disjoint(&paths[j]) {
+                continue;
+            }
+            if store.is_ancestor(&da.id, &db.id).unwrap_or(false)
+                || store.is_ancestor(&db.id, &da.id).unwrap_or(false)
+            {
+                continue;
+            }
+            let lca = store
+                .find_lca_id(&[da.id.clone(), db.id.clone()])
+                .ok()
+                .flatten()
+                .and_then(|id| store.get_delta(&id).ok());
+            let composed = vepo_core::compose_deltas_with_lca(&[da, db], lca.as_ref());
+            let existing_ids: std::collections::HashSet<&str> = da
+                .conflicts
+                .iter()
+                .chain(db.conflicts.iter())
+                .map(|c| c.id.as_str())
+                .collect();
+            let new_confs: Vec<&vepo_core::Conflict> = composed
+                .conflicts
+                .iter()
+                .filter(|c| !existing_ids.contains(c.id.as_str()))
+                .collect();
+            if !new_confs.is_empty() {
+                let keys: Vec<String> = new_confs
+                    .iter()
+                    .map(|c| format!("{}::{}", c.path, c.key))
+                    .collect();
+                warnings.push(serde_json::json!({
+                    "deltas": [name_a, name_b],
+                    "conflicts": new_confs.len(),
+                    "keys": keys,
+                }));
+            }
+        }
+    }
+    warnings
+}
+
 fn main() -> Result<()> {
     #[cfg(unix)]
     unsafe {
@@ -575,25 +653,33 @@ fn main() -> Result<()> {
                 .trim()
                 .to_string();
             let refs = store.list_refs()?;
+            let mut loaded: Vec<(String, vepo_core::Delta)> = Vec::with_capacity(refs.len());
+            for (name, id) in refs {
+                let d = store.get_delta(&id)?;
+                loaded.push((name, d));
+            }
+            let radar = compute_conflict_radar(&store, &loaded);
             if json {
-                let mut deltas_json = Vec::with_capacity(refs.len());
-                for (name, id) in refs {
-                    let d = store.get_delta(&id)?;
-                    deltas_json.push(serde_json::json!({
-                        "name": name,
-                        "id": id.0,
-                        "short_id": id.short(),
-                        "base_oid": d.base.git_oid,
-                        "ops": d.ops.len(),
-                        "conflicts": d.conflicts.len(),
-                        "behind_head": d.base.git_oid != head,
-                    }));
-                }
+                let deltas_json: Vec<serde_json::Value> = loaded
+                    .iter()
+                    .map(|(name, d)| {
+                        serde_json::json!({
+                            "name": name,
+                            "id": d.id.0,
+                            "short_id": d.id.short(),
+                            "base_oid": d.base.git_oid,
+                            "ops": d.ops.len(),
+                            "conflicts": d.conflicts.len(),
+                            "behind_head": d.base.git_oid != head,
+                        })
+                    })
+                    .collect();
                 let payload = serde_json::json!({
                     "repo": repo_root.display().to_string(),
                     "branch": branch,
                     "head": head,
                     "deltas": deltas_json,
+                    "radar": radar,
                 });
                 println!("{}", serde_json::to_string_pretty(&payload)?);
             } else {
@@ -603,12 +689,11 @@ fn main() -> Result<()> {
                     branch,
                     &head[..head.len().min(12)]
                 );
-                if refs.is_empty() {
+                if loaded.is_empty() {
                     println!("Deltas: (none)");
                 } else {
-                    println!("Deltas ({}):", refs.len());
-                    for (name, id) in refs {
-                        let d = store.get_delta(&id)?;
+                    println!("Deltas ({}):", loaded.len());
+                    for (name, d) in &loaded {
                         let behind = if d.base.git_oid != head {
                             " [behind HEAD — run `vepo rebase`]"
                         } else {
@@ -622,11 +707,29 @@ fn main() -> Result<()> {
                         println!(
                             "  {:<20} {}  ({} ops){}{}",
                             name,
-                            id.short(),
+                            d.id.short(),
                             d.ops.len(),
                             conf,
                             behind
                         );
+                    }
+                    if !radar.is_empty() {
+                        println!("Conflict Radar ({} overlapping pair(s)):", radar.len());
+                        for w in &radar {
+                            let pair = w["deltas"].as_array().unwrap();
+                            let keys: Vec<&str> = w["keys"]
+                                .as_array()
+                                .unwrap()
+                                .iter()
+                                .filter_map(|v| v.as_str())
+                                .collect();
+                            println!(
+                                "  WARNING: `{}` <-> `{}` conflict on {}",
+                                pair[0].as_str().unwrap_or("?"),
+                                pair[1].as_str().unwrap_or("?"),
+                                keys.join(", ")
+                            );
+                        }
                     }
                 }
             }
@@ -2476,6 +2579,188 @@ fn main() -> Result<()> {
                 &oid[..oid.len().min(12)],
                 if delete { " [ref deleted]" } else { "" }
             );
+        }
+        Cmd::Queue {
+            deltas,
+            verify,
+            land,
+            delete,
+            message,
+            json,
+        } => {
+            let store = VepoStore::open(&repo_root)?;
+            let cfg = VepoConfig::load(&repo_root);
+            let pinned_head = current_head(&repo_root)?;
+
+            for name in &deltas {
+                let d = store.resolve(name)?;
+                if d.base.git_oid != pinned_head {
+                    bail!(
+                        "delta `{name}` is anchored at {}, but HEAD is {}; rebase onto HEAD first",
+                        &d.base.git_oid[..d.base.git_oid.len().min(12)],
+                        &pinned_head[..pinned_head.len().min(12)]
+                    );
+                }
+            }
+
+            let projector = MacWarmSkeletonProjector::new(&repo_root, &pinned_head);
+            let verify_opts = MountOpts {
+                services: cfg.services.clone(),
+                sync_files: cfg.sync_files.clone(),
+                setup_cmd: cfg.setup_cmd.clone(),
+                ..Default::default()
+            };
+            let verify_delta = |cand: &vepo_core::Delta| -> Result<bool> {
+                if cand.has_conflicts() {
+                    return Ok(false);
+                }
+                let Some(ref vcmd) = verify else {
+                    return Ok(true);
+                };
+                let outcome = run_in_virtual_checkout(
+                    &projector,
+                    &store,
+                    &repo_root,
+                    cand,
+                    None,
+                    "sh",
+                    &["-c".to_string(), vcmd.clone()],
+                    &BTreeMap::new(),
+                    &verify_opts,
+                    false,
+                )?;
+                Ok(outcome.exec.exit_code == 0)
+            };
+
+            let mut accepted: Vec<String> = Vec::new();
+            let mut solo_failed: Vec<String> = Vec::new();
+            let mut incompatible: Vec<serde_json::Value> = Vec::new();
+            let mut final_verified: Option<vepo_core::Delta> = None;
+
+            let all_refs: Vec<&str> = deltas.iter().map(String::as_str).collect();
+            let cand_all = store.compose(&all_refs, None, "vepo-queue")?;
+            if verify_delta(&cand_all)? {
+                accepted = deltas.clone();
+                final_verified = Some(cand_all);
+            } else {
+                let mut solo_ok: Vec<String> = Vec::new();
+                for name in &deltas {
+                    let d = store.resolve(name)?;
+                    if verify_delta(&d)? {
+                        solo_ok.push(name.clone());
+                    } else {
+                        solo_failed.push(name.clone());
+                    }
+                }
+                for name in solo_ok {
+                    let mut trial = accepted.clone();
+                    trial.push(name.clone());
+                    let trial_refs: Vec<&str> = trial.iter().map(String::as_str).collect();
+                    let trial_delta = store.compose(&trial_refs, None, "vepo-queue")?;
+                    if verify_delta(&trial_delta)? {
+                        accepted = trial;
+                        final_verified = Some(trial_delta);
+                    } else {
+                        let reason = if trial_delta.has_conflicts() {
+                            format!("{} structural conflict(s)", trial_delta.conflicts.len())
+                        } else {
+                            "passed solo, failed combined verification".to_string()
+                        };
+                        incompatible.push(serde_json::json!({
+                            "delta": name,
+                            "with": accepted,
+                            "reason": reason,
+                        }));
+                    }
+                }
+            }
+
+            let mut landed_oid: Option<String> = None;
+            if land {
+                if let Some(ref verified) = final_verified {
+                    let cur_head = current_head(&repo_root)?;
+                    if cur_head != pinned_head {
+                        bail!(
+                            "HEAD moved during queue verification ({} -> {}); refusing to land unverified tree",
+                            &pinned_head[..pinned_head.len().min(12)],
+                            &cur_head[..cur_head.len().min(12)]
+                        );
+                    }
+                    let tmp_branch = format!("vepo/queue-tmp-{}", std::process::id());
+                    let view = VirtualView::for_delta(&repo_root, verified, store.cas());
+                    let oid = export_to_branch(
+                        &repo_root,
+                        &view,
+                        &pinned_head,
+                        &tmp_branch,
+                        &message,
+                        true,
+                    )?;
+                    let merge_out = std::process::Command::new("git")
+                        .arg("-C")
+                        .arg(&repo_root)
+                        .args(["merge", "--ff-only", &tmp_branch])
+                        .output()?;
+                    let _ = std::process::Command::new("git")
+                        .arg("-C")
+                        .arg(&repo_root)
+                        .args(["branch", "-D", &tmp_branch])
+                        .output();
+                    if !merge_out.status.success() {
+                        bail!(
+                            "failed to fast-forward HEAD: {}",
+                            String::from_utf8_lossy(&merge_out.stderr).trim()
+                        );
+                    }
+                    if delete {
+                        for name in &accepted {
+                            let _ = store.delete_ref(name);
+                        }
+                    }
+                    landed_oid = Some(oid);
+                }
+            }
+
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "pinned_head": pinned_head,
+                        "accepted": accepted,
+                        "solo_failed": solo_failed,
+                        "incompatible": incompatible,
+                        "landed_oid": landed_oid,
+                    }))?
+                );
+            } else {
+                println!(
+                    "Queue summary (pinned {}): accepted=[{}] solo_failed=[{}] incompatible={}",
+                    &pinned_head[..pinned_head.len().min(12)],
+                    accepted.join(", "),
+                    solo_failed.join(", "),
+                    incompatible.len()
+                );
+                for inc in &incompatible {
+                    println!(
+                        "  INCOMPATIBLE `{}` with [{}]: {}",
+                        inc["delta"].as_str().unwrap_or("?"),
+                        inc["with"]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .filter_map(|v| v.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                        inc["reason"].as_str().unwrap_or("?")
+                    );
+                }
+                if let Some(oid) = &landed_oid {
+                    println!(
+                        "Landed verified tree -> HEAD ({})",
+                        &oid[..oid.len().min(12)]
+                    );
+                }
+            }
         }
         Cmd::Mcp => {
             vepo_mcp::serve_stdio(&repo_root)?;

@@ -3039,3 +3039,220 @@ fn phase3b_mcp_read_digest_cas_verify_resolve_and_posix_grep_exit() {
     drop(stdin);
     let _ = mcp.wait();
 }
+
+#[test]
+fn phase4_per_specifier_imports_conflict_radar_and_flagship_land_queue() {
+    let tmp = setup_repo();
+    let p = tmp.path();
+
+    fs::write(
+        p.join("src/imp.ts"),
+        "import { a } from './mod';\n\nexport function run() {\n  return a;\n}\n",
+    )
+    .unwrap();
+    fs::write(p.join("flag.txt"), "off\n").unwrap();
+    run_cmd(p, "git", &["add", "-A"], None);
+    run_cmd(p, "git", &["commit", "-m", "add phase4 fixtures"], None);
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+
+    // 1. Per-specifier JS/TS imports: parallel named + type + aliased imports commute with 0 conflicts!
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "imp-a"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "imp-b"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "imp-c"], None).0, 0);
+
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &[
+                "edit",
+                "imp-a",
+                "src/imp.ts",
+                "--replace",
+                "import { a } from './mod';",
+                "--with",
+                "import { a, b, type Foo } from './mod';",
+            ],
+            None,
+        )
+        .0,
+        0
+    );
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &[
+                "edit",
+                "imp-b",
+                "src/imp.ts",
+                "--replace",
+                "import { a } from './mod';",
+                "--with",
+                "import { a, c as aliasC } from './mod';",
+            ],
+            None,
+        )
+        .0,
+        0
+    );
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &[
+                "edit",
+                "imp-c",
+                "src/imp.ts",
+                "--replace",
+                "import { a } from './mod';",
+                "--with",
+                "import { a } from './mod';\nimport { d as aliasC } from './other';",
+            ],
+            None,
+        )
+        .0,
+        0
+    );
+
+    let (rc_ab, out_ab, err_ab) = run_cmd(
+        p,
+        vepo_bin(),
+        &["compose", "imp-a", "imp-b", "--as", "imp-ok"],
+        None,
+    );
+    assert_eq!(rc_ab, 0, "per-specifier compose failed: {err_ab}");
+    assert!(
+        out_ab.contains("0 conflicts"),
+        "expected 0 conflicts: {out_ab}"
+    );
+    let (_, merged_imp, _) = run_cmd(p, vepo_bin(), &["read", "imp-ok", "src/imp.ts"], None);
+    assert!(
+        merged_imp.contains("b")
+            && merged_imp.contains("type Foo")
+            && merged_imp.contains("c as aliasC"),
+        "merged per-specifier import missing specifiers:\n{merged_imp}"
+    );
+
+    // Competing local name `aliasC` across imp-b and imp-c MUST conflict!
+    let (rc_bc, out_bc, _) = run_cmd(
+        p,
+        vepo_bin(),
+        &["compose", "imp-b", "imp-c", "--as", "imp-bad"],
+        None,
+    );
+    assert_eq!(rc_bc, 0);
+    assert!(
+        out_bc.contains("1 conflicts"),
+        "competing local name must conflict: {out_bc}"
+    );
+
+    // 2. Live conflict radar in `vepo status --json` detects `imp-b` <-> `imp-c`!
+    let (rc_st, out_st, err_st) = run_cmd(p, vepo_bin(), &["status", "--json"], None);
+    assert_eq!(rc_st, 0, "status --json failed: {err_st}");
+    let st_json: serde_json::Value = serde_json::from_str(&out_st).unwrap();
+    let radar = st_json["radar"].as_array().unwrap();
+    assert!(
+        radar.iter().any(|w| {
+            let pair = w["deltas"].as_array().unwrap();
+            (pair[0] == "imp-b" && pair[1] == "imp-c") || (pair[0] == "imp-c" && pair[1] == "imp-b")
+        }),
+        "conflict radar missed imp-b <-> imp-c: {radar:?}"
+    );
+
+    // 3. Flagship Milestone: two agents fork shared work, Alice reverts flag, Bob adds file,
+    //    third agent `incompat` passes solo but fails when combined with Alice; `vepo queue --land`
+    //    bisects out `incompat` and lands the exact verified Alice+Bob tree!
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "shared-parent"], None).0, 0);
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "shared-parent", "flag.txt", "--stdin"],
+            Some("on\n")
+        )
+        .0,
+        0
+    );
+    assert_eq!(
+        run_cmd(p, vepo_bin(), &["fork", "shared-parent", "q-alice"], None).0,
+        0
+    );
+    assert_eq!(
+        run_cmd(p, vepo_bin(), &["fork", "shared-parent", "q-bob"], None).0,
+        0
+    );
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "q-alice", "flag.txt", "--stdin"],
+            Some("off\n")
+        )
+        .0,
+        0
+    );
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "q-alice", "alice.txt", "--stdin"],
+            Some("ok\n")
+        )
+        .0,
+        0
+    );
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "q-bob", "bob.txt", "--stdin"],
+            Some("ok\n")
+        )
+        .0,
+        0
+    );
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "q-incompat"], None).0, 0);
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "q-incompat", "incompat.txt", "--stdin"],
+            Some("boom\n")
+        )
+        .0,
+        0
+    );
+
+    // Verifier passes any solo delta, fails iff BOTH alice.txt and incompat.txt exist together!
+    let verify_cmd = "if [ -f alice.txt ] && [ -f incompat.txt ]; then exit 1; fi; true";
+    let (rc_q, out_q, err_q) = run_cmd(
+        p,
+        vepo_bin(),
+        &[
+            "queue",
+            "q-alice",
+            "q-bob",
+            "q-incompat",
+            "--verify",
+            verify_cmd,
+            "--land",
+            "--delete",
+            "--json",
+        ],
+        None,
+    );
+    assert_eq!(rc_q, 0, "vepo queue failed: {err_q}");
+    let q_json: serde_json::Value = serde_json::from_str(&out_q).unwrap();
+    assert_eq!(q_json["accepted"], serde_json::json!(["q-alice", "q-bob"]));
+    assert_eq!(q_json["solo_failed"], serde_json::json!([]));
+    assert_eq!(q_json["incompatible"].as_array().unwrap().len(), 1);
+    assert_eq!(q_json["incompatible"][0]["delta"], "q-incompat");
+    assert!(q_json["landed_oid"].is_string());
+
+    // Exact verified tree landed on main: flag=off (Alice's revert preserved!), alice.txt + bob.txt present, incompat.txt absent!
+    assert_eq!(fs::read_to_string(p.join("flag.txt")).unwrap(), "off\n");
+    assert!(p.join("alice.txt").is_file());
+    assert!(p.join("bob.txt").is_file());
+    assert!(!p.join("incompat.txt").exists());
+}

@@ -490,13 +490,6 @@ impl MacWarmSkeletonProjector {
             }
         }
 
-        // For Rust repos with a warm host `target/` directory, APFS CoW-clone `target/` (1 syscall,
-        // 0 initial extra disk blocks) so new commits don't pay a full 30s cold Cargo recompile.
-        let host_cargo_target = self.repo_root.join("target");
-        if self.repo_root.join("Cargo.toml").is_file() && host_cargo_target.is_dir() {
-            let _ = apfs_clonefile(&host_cargo_target, &slot_dir.join("target"));
-        }
-
         // Create a lightweight read-only-backed `.git/` inside the slot (~6 inodes, 0 bytes copied)
         // using Git plumbing (`--git-common-dir` / `--git-dir`) so BOTH ordinary clones AND linked
         // Git worktrees get a real slot-owned `.git/` whose `HEAD` accurately reflects `self.base_oid`.

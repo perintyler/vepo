@@ -409,15 +409,34 @@ pub fn compose_deltas_with_lca(deltas: &[&Delta], lca: Option<&Delta>) -> Compos
             }
         }
 
-        // --- Cross-key safety check 2: multiple deltas editing imports for the same module ---
+        // --- Cross-key safety check 2: whole-statement same-module imports AND competing local import names ---
         let mut import_deltas_by_module: BTreeMap<String, BTreeSet<DeltaId>> = BTreeMap::new();
+        let mut import_adds_by_local: BTreeMap<String, Vec<(DeltaId, DeltaOp)>> = BTreeMap::new();
         for (did, op) in &entries {
             match &op.op {
-                OpKind::AddImport { module, .. } | OpKind::RemoveImport { module, .. } => {
+                OpKind::AddImport {
+                    module,
+                    symbol: None,
+                    ..
+                }
+                | OpKind::RemoveImport {
+                    module,
+                    symbol: None,
+                    ..
+                } => {
                     import_deltas_by_module
                         .entry(module.clone())
                         .or_default()
                         .insert(did.clone());
+                }
+                OpKind::AddImport {
+                    symbol: Some(local),
+                    ..
+                } => {
+                    import_adds_by_local
+                        .entry(local.clone())
+                        .or_default()
+                        .push((did.clone(), op.clone()));
                 }
                 _ => {}
             }
@@ -428,12 +447,19 @@ pub fn compose_deltas_with_lca(deltas: &[&Delta], lca: Option<&Delta>) -> Compos
                 let mod_entries: Vec<&(DeltaId, DeltaOp)> = entries
                     .iter()
                     .filter(|(_, op)| match &op.op {
-                        OpKind::AddImport { module: m, .. }
-                        | OpKind::RemoveImport { module: m, .. } => m == module,
+                        OpKind::AddImport {
+                            module: m,
+                            symbol: None,
+                            ..
+                        }
+                        | OpKind::RemoveImport {
+                            module: m,
+                            symbol: None,
+                            ..
+                        } => m == module,
                         _ => false,
                     })
                     .collect();
-                // If all deltas made the exact same import change, allow deduplication; otherwise conflict!
                 let first_op = &mod_entries[0].1;
                 let all_identical = mod_entries.iter().all(|(_, op)| op == first_op);
                 if !all_identical {
@@ -449,6 +475,30 @@ pub fn compose_deltas_with_lca(deltas: &[&Delta], lca: Option<&Delta>) -> Compos
                         path.clone(),
                         format!("import:{module}"),
                         format!("Concurrent modifications to imports from module `{module}`"),
+                        sides,
+                    ));
+                }
+            }
+        }
+        let mut conflicted_import_locals: BTreeSet<String> = BTreeSet::new();
+        for (local, ops_for_local) in &import_adds_by_local {
+            let unique_deltas: BTreeSet<&DeltaId> = ops_for_local.iter().map(|(d, _)| d).collect();
+            if unique_deltas.len() > 1 {
+                let first_op = &ops_for_local[0].1;
+                let all_identical = ops_for_local.iter().all(|(_, o)| o == first_op);
+                if !all_identical {
+                    conflicted_import_locals.insert(local.clone());
+                    let sides = ops_for_local
+                        .iter()
+                        .map(|(delta_id, op)| ConflictSide {
+                            delta_id: delta_id.clone(),
+                            op: op.clone(),
+                        })
+                        .collect();
+                    conflicts.push(Conflict::new(
+                        path.clone(),
+                        format!("import:local:{local}"),
+                        format!("Competing concurrent import bindings for local name `{local}`"),
                         sides,
                     ));
                 }
@@ -570,9 +620,22 @@ pub fn compose_deltas_with_lca(deltas: &[&Delta], lca: Option<&Delta>) -> Compos
                 }
             }
             match &op.op {
-                OpKind::AddImport { module, .. } | OpKind::RemoveImport { module, .. }
-                    if conflicted_import_modules.contains(module) =>
-                {
+                OpKind::AddImport {
+                    module,
+                    symbol: None,
+                    ..
+                }
+                | OpKind::RemoveImport {
+                    module,
+                    symbol: None,
+                    ..
+                } if conflicted_import_modules.contains(module) => {
+                    continue;
+                }
+                OpKind::AddImport {
+                    symbol: Some(local),
+                    ..
+                } if conflicted_import_locals.contains(local) => {
                     continue;
                 }
                 _ => {}

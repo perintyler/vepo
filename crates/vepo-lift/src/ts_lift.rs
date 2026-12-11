@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use tree_sitter::{Language, Node, Parser};
 use vepo_core::{DeltaOp, HashId, OpKind, OpTier};
 
@@ -508,6 +508,83 @@ pub fn extract_file(lang: LangKind, src: &[u8]) -> Option<ExtractedFile> {
     })
 }
 
+fn render_js_named_import(
+    module: &str,
+    quote: char,
+    semi: &str,
+    specs: &[(String, String)],
+) -> String {
+    let all_type = !specs.is_empty() && specs.iter().all(|(_, t)| t.starts_with("type "));
+    if all_type {
+        let joined = specs
+            .iter()
+            .map(|(_, t)| t.strip_prefix("type ").unwrap_or(t).trim())
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!("import type {{ {joined} }} from {quote}{module}{quote}{semi}")
+    } else {
+        let joined = specs
+            .iter()
+            .map(|(_, t)| t.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!("import {{ {joined} }} from {quote}{module}{quote}{semi}")
+    }
+}
+
+fn parse_js_named_import(text: &str) -> Option<ParsedJsNamedImport> {
+    let trimmed = text.trim();
+    let rest = trimmed.strip_prefix("import ")?.trim_start();
+    let (is_type_only, after_type) = if let Some(r) = rest.strip_prefix("type ") {
+        (true, r.trim_start())
+    } else {
+        (false, rest)
+    };
+    if !after_type.starts_with('{') {
+        return None;
+    }
+    let close_brace = after_type.find('}')?;
+    let inner = &after_type[1..close_brace];
+    let after_brace = after_type[(close_brace + 1)..].trim_start();
+    let after_from = after_brace.strip_prefix("from")?.trim_start();
+    let quote = after_from.chars().next()?;
+    if quote != '\'' && quote != '"' {
+        return None;
+    }
+    let semi = if trimmed.ends_with(';') { ";" } else { "" };
+    let mut specs = Vec::new();
+    for part in inner.split(',') {
+        let item = part.trim();
+        if item.is_empty() {
+            continue;
+        }
+        let (spec_is_type, body) = if let Some(b) = item.strip_prefix("type ") {
+            (true, b.trim())
+        } else {
+            (is_type_only, item)
+        };
+        let local = if let Some((_, alias)) = body.split_once(" as ") {
+            alias.trim().to_string()
+        } else {
+            body.trim().to_string()
+        };
+        if local.is_empty() {
+            return None;
+        }
+        let norm_text = if spec_is_type {
+            format!("type {body}")
+        } else {
+            body.to_string()
+        };
+        specs.push((local, norm_text));
+    }
+    Some((is_type_only, quote, specs, semi))
+}
+
+// Parse a pure named JS/TS import (`import [type] { a, b as c, type T } from './mod';`)
+// into `(is_type_only, quote, Vec<(local_name, specifier_text)>, semi)`.
+type ParsedJsNamedImport = (bool, char, Vec<(String, String)>, &'static str);
+
 /// Lift differences between `base` and `edited` source files into Tier-1 commutative structural ops.
 /// Returns `None` if syntax errors exist or unattached top-level statements changed (caller falls back to Tier 2/3).
 pub fn lift_source(lang: LangKind, path: &str, base: &[u8], edited: &[u8]) -> Option<Vec<DeltaOp>> {
@@ -523,9 +600,93 @@ pub fn lift_source(lang: LangKind, path: &str, base: &[u8], edited: &[u8]) -> Op
 
     let mut ops = Vec::new();
 
-    // 1. Imports (commutative set semantics)
+    // 1. Imports (per-specifier commutative lifting for JS/TS named imports; statement-level otherwise)
+    let is_js_ts = matches!(
+        lang,
+        LangKind::TypeScript | LangKind::Tsx | LangKind::JavaScript
+    );
+    let mut handled_import_keys: BTreeSet<String> = BTreeSet::new();
+    if is_js_ts {
+        let mut b_named_by_mod: BTreeMap<String, Vec<(&String, &Span)>> = BTreeMap::new();
+        let mut e_named_by_mod: BTreeMap<String, Vec<(&String, &Span)>> = BTreeMap::new();
+        for (k, (m, sp)) in &b.imports {
+            if parse_js_named_import(&sp.text).is_some() {
+                b_named_by_mod.entry(m.clone()).or_default().push((k, sp));
+            }
+        }
+        for (k, (m, sp)) in &e.imports {
+            if parse_js_named_import(&sp.text).is_some() {
+                e_named_by_mod.entry(m.clone()).or_default().push((k, sp));
+            }
+        }
+        let all_mods: BTreeSet<String> = b_named_by_mod
+            .keys()
+            .chain(e_named_by_mod.keys())
+            .cloned()
+            .collect();
+        for module in all_mods {
+            let b_list = b_named_by_mod.get(&module);
+            let e_list = e_named_by_mod.get(&module);
+            if b_list.map(|v| v.len()).unwrap_or(0) <= 1
+                && e_list.map(|v| v.len()).unwrap_or(0) <= 1
+            {
+                let mut b_specs: BTreeMap<String, String> = BTreeMap::new();
+                let mut e_specs: BTreeMap<String, String> = BTreeMap::new();
+                if let Some(v) = b_list {
+                    if let Some((k, sp)) = v.first() {
+                        handled_import_keys.insert((*k).clone());
+                        if let Some((_, _, specs, _)) = parse_js_named_import(&sp.text) {
+                            for (loc, txt) in specs {
+                                b_specs.insert(loc, txt);
+                            }
+                        }
+                    }
+                }
+                if let Some(v) = e_list {
+                    if let Some((k, sp)) = v.first() {
+                        handled_import_keys.insert((*k).clone());
+                        if let Some((_, _, specs, _)) = parse_js_named_import(&sp.text) {
+                            for (loc, txt) in specs {
+                                e_specs.insert(loc, txt);
+                            }
+                        }
+                    }
+                }
+                for (loc, txt) in &e_specs {
+                    if b_specs.get(loc) != Some(txt) {
+                        ops.push(DeltaOp {
+                            path: path.to_string(),
+                            tier: OpTier::Structural,
+                            key: format!("import:{module}::{loc}"),
+                            op: OpKind::AddImport {
+                                module: module.clone(),
+                                symbol: Some(loc.clone()),
+                                text: txt.clone(),
+                            },
+                        });
+                    }
+                }
+                for (loc, txt) in &b_specs {
+                    if !e_specs.contains_key(loc) {
+                        ops.push(DeltaOp {
+                            path: path.to_string(),
+                            tier: OpTier::Structural,
+                            key: format!("import:{module}::{loc}"),
+                            op: OpKind::RemoveImport {
+                                module: module.clone(),
+                                symbol: Some(loc.clone()),
+                                base_hash: Some(
+                                    HashId::from_bytes(txt.as_bytes()).short().to_string(),
+                                ),
+                            },
+                        });
+                    }
+                }
+            }
+        }
+    }
     for (k, (module, span)) in &e.imports {
-        if !b.imports.contains_key(k) {
+        if !handled_import_keys.contains(k) && !b.imports.contains_key(k) {
             ops.push(DeltaOp {
                 path: path.to_string(),
                 tier: OpTier::Structural,
@@ -539,7 +700,7 @@ pub fn lift_source(lang: LangKind, path: &str, base: &[u8], edited: &[u8]) -> Op
         }
     }
     for (k, (module, span)) in &b.imports {
-        if !e.imports.contains_key(k) {
+        if !handled_import_keys.contains(k) && !e.imports.contains_key(k) {
             ops.push(DeltaOp {
                 path: path.to_string(),
                 tier: OpTier::Structural,
@@ -734,6 +895,8 @@ pub fn project_source(lang: LangKind, base: &[u8], ops: &[DeltaOp]) -> Option<Ve
     // Collect byte-range edits (start, end, replacement) to apply in reverse byte order.
     let mut edits: Vec<(usize, usize, Vec<u8>)> = Vec::new();
     let mut new_imports: Vec<String> = Vec::new();
+    let mut spec_adds_by_mod: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
+    let mut spec_removes_by_mod: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     let mut new_decls: Vec<(Option<String>, String)> = Vec::new();
     // Member additions grouped by container symbol (e.g. "UserService" -> [method texts])
     let mut new_members: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -822,8 +985,13 @@ pub fn project_source(lang: LangKind, base: &[u8], ops: &[DeltaOp]) -> Option<Ve
                     edits.push((start, end, Vec::new()));
                 }
             }
-            OpKind::RemoveImport { .. } => {
-                if let Some((_, span)) = extracted.imports.get(&op.key) {
+            OpKind::RemoveImport { module, symbol, .. } => {
+                if let Some(loc) = symbol {
+                    spec_removes_by_mod
+                        .entry(module.clone())
+                        .or_default()
+                        .insert(loc.clone());
+                } else if let Some((_, span)) = extracted.imports.get(&op.key) {
                     let mut end = span.end;
                     if base.get(end) == Some(&b'\n') {
                         end += 1;
@@ -831,8 +999,19 @@ pub fn project_source(lang: LangKind, base: &[u8], ops: &[DeltaOp]) -> Option<Ve
                     edits.push((span.start, end, Vec::new()));
                 }
             }
-            OpKind::AddImport { text, .. } => {
-                new_imports.push(text.clone());
+            OpKind::AddImport {
+                module,
+                symbol,
+                text,
+            } => {
+                if let Some(loc) = symbol {
+                    spec_adds_by_mod
+                        .entry(module.clone())
+                        .or_default()
+                        .push((loc.clone(), text.clone()));
+                } else {
+                    new_imports.push(text.clone());
+                }
             }
             OpKind::AddDecl {
                 symbol,
@@ -849,6 +1028,51 @@ pub fn project_source(lang: LangKind, base: &[u8], ops: &[DeltaOp]) -> Option<Ve
                 }
             }
             _ => {}
+        }
+    }
+
+    // Project per-specifier JS/TS import additions & removals onto existing or new named import statements.
+    let touched_spec_mods: BTreeSet<String> = spec_adds_by_mod
+        .keys()
+        .chain(spec_removes_by_mod.keys())
+        .cloned()
+        .collect();
+    for module in touched_spec_mods {
+        let existing = extracted
+            .imports
+            .values()
+            .find(|(m, sp)| m == &module && parse_js_named_import(&sp.text).is_some());
+        let (quote, semi, mut specs) = if let Some((_, sp)) = existing {
+            let (_, q, s, sm) = parse_js_named_import(&sp.text)?;
+            (q, sm, s)
+        } else {
+            ('\'', ";", Vec::new())
+        };
+        if let Some(rems) = spec_removes_by_mod.get(&module) {
+            specs.retain(|(loc, _)| !rems.contains(loc));
+        }
+        if let Some(adds) = spec_adds_by_mod.get(&module) {
+            for (loc, txt) in adds {
+                if let Some(slot) = specs.iter_mut().find(|(l, _)| l == loc) {
+                    slot.1 = txt.clone();
+                } else {
+                    specs.push((loc.clone(), txt.clone()));
+                }
+            }
+        }
+        if let Some((_, sp)) = existing {
+            if specs.is_empty() {
+                let mut end = sp.end;
+                if base.get(end) == Some(&b'\n') {
+                    end += 1;
+                }
+                edits.push((sp.start, end, Vec::new()));
+            } else {
+                let rendered = render_js_named_import(&module, quote, semi, &specs);
+                edits.push((sp.start, sp.end, rendered.into_bytes()));
+            }
+        } else if !specs.is_empty() {
+            new_imports.push(render_js_named_import(&module, quote, semi, &specs));
         }
     }
 
