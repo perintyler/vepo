@@ -123,7 +123,12 @@ fn cli_conflict_resolve_and_zero_checkout_rm_export() {
         .expect("expected side containing `return a - b;`")
         .to_string();
 
-    let (rc_r, res_out, _) = run_cmd(p, vepo_bin(), &["resolve", "ab", cid, "--side", &side_idx], None);
+    let (rc_r, res_out, _) = run_cmd(
+        p,
+        vepo_bin(),
+        &["resolve", "ab", cid, "--side", &side_idx],
+        None,
+    );
     assert_eq!(rc_r, 0);
     assert!(res_out.contains("0 remaining conflicts"));
 

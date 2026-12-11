@@ -751,7 +751,10 @@ fn slot_primitive_hooks_parallel_compose_and_codex_launcher() {
     assert_eq!(rc_b, 0, "slot create agent-b failed: {err_b}");
     let slot_b = PathBuf::from(out_b.trim());
     assert!(slot_b.is_dir());
-    assert_ne!(slot_a, slot_b, "parallel slots must get distinct directories");
+    assert_ne!(
+        slot_a, slot_b,
+        "parallel slots must get distinct directories"
+    );
 
     fs::write(
         slot_b.join("src/utils.ts"),
@@ -965,14 +968,29 @@ fn wave2_export_append_3way_resolve_side_and_symlinks() {
         run_cmd(
             p,
             vepo_bin(),
-            &["edit", "d1", "notes.txt", "--replace", "line5", "--with", "line5-delta"],
+            &[
+                "edit",
+                "d1",
+                "notes.txt",
+                "--replace",
+                "line5",
+                "--with",
+                "line5-delta"
+            ],
             None,
         )
         .0,
         0
     );
-    assert_eq!(run_cmd(p, "git", &["checkout", "-q", "-b", "pr-1"], None).0, 0);
-    fs::write(p.join("notes.txt"), "line1-branch\nline2\nline3\nline4\nline5\n").unwrap();
+    assert_eq!(
+        run_cmd(p, "git", &["checkout", "-q", "-b", "pr-1"], None).0,
+        0
+    );
+    fs::write(
+        p.join("notes.txt"),
+        "line1-branch\nline2\nline3\nline4\nline5\n",
+    )
+    .unwrap();
     run_cmd(p, "git", &["add", "notes.txt"], None);
     run_cmd(p, "git", &["commit", "-q", "-m", "branch edit line1"], None);
     assert_eq!(run_cmd(p, "git", &["checkout", "-q", "-"], None).0, 0);
@@ -980,7 +998,15 @@ fn wave2_export_append_3way_resolve_side_and_symlinks() {
     let (rc_app, _, err_app) = run_cmd(
         p,
         vepo_bin(),
-        &["export", "d1", "--branch", "pr-1", "--append", "-m", "append delta"],
+        &[
+            "export",
+            "d1",
+            "--branch",
+            "pr-1",
+            "--append",
+            "-m",
+            "append delta",
+        ],
         None,
     );
     assert_eq!(rc_app, 0, "disjoint 3-way --append must succeed: {err_app}");
@@ -996,7 +1022,15 @@ fn wave2_export_append_3way_resolve_side_and_symlinks() {
         run_cmd(
             p,
             vepo_bin(),
-            &["edit", "d2", "notes.txt", "--replace", "line1", "--with", "line1-conflict"],
+            &[
+                "edit",
+                "d2",
+                "notes.txt",
+                "--replace",
+                "line1",
+                "--with",
+                "line1-conflict"
+            ],
             None,
         )
         .0,
@@ -1005,11 +1039,19 @@ fn wave2_export_append_3way_resolve_side_and_symlinks() {
     let (rc_conf, _, err_conf) = run_cmd(
         p,
         vepo_bin(),
-        &["export", "d2", "--branch", "pr-1", "--append", "-m", "conflict"],
+        &[
+            "export", "d2", "--branch", "pr-1", "--append", "-m", "conflict",
+        ],
         None,
     );
-    assert_ne!(rc_conf, 0, "conflicting --append must fail instead of clobbering");
-    assert!(err_conf.contains("append conflict"), "expected conflict msg: {err_conf}");
+    assert_ne!(
+        rc_conf, 0,
+        "conflicting --append must fail instead of clobbering"
+    );
+    assert!(
+        err_conf.contains("append conflict"),
+        "expected conflict msg: {err_conf}"
+    );
 
     // 2. [20-N8] Symlink capture in `vepo run` -> materialize in next `vepo run` -> export mode `120000`
     assert_eq!(run_cmd(p, vepo_bin(), &["new", "sym-d"], None).0, 0);
@@ -1031,7 +1073,14 @@ fn wave2_export_append_3way_resolve_side_and_symlinks() {
     let (rc_exp, _, err_exp) = run_cmd(
         p,
         vepo_bin(),
-        &["export", "sym-d", "--branch", "sym-branch", "-m", "add symlink"],
+        &[
+            "export",
+            "sym-d",
+            "--branch",
+            "sym-branch",
+            "-m",
+            "add symlink",
+        ],
         None,
     );
     assert_eq!(rc_exp, 0, "export symlink failed: {err_exp}");
@@ -1070,12 +1119,7 @@ fn wave3_multi_base_slots_get_distinct_indices() {
     assert_eq!(rc1, 0, "slot create on-c1 failed: {err1}");
     let j1: serde_json::Value = serde_json::from_str(&out1).unwrap();
 
-    let (rc2, out2, err2) = run_cmd(
-        p,
-        vepo_bin(),
-        &["slot", "create", "on-c2", "--json"],
-        None,
-    );
+    let (rc2, out2, err2) = run_cmd(p, vepo_bin(), &["slot", "create", "on-c2", "--json"], None);
     assert_eq!(rc2, 0, "slot create on-c2 failed: {err2}");
     let j2: serde_json::Value = serde_json::from_str(&out2).unwrap();
 
@@ -1097,20 +1141,35 @@ fn wave4_status_recognizes_already_landed_delta() {
     assert_eq!(run_cmd(p, "git", &["init", "-q"], None).0, 0);
     run_cmd(p, "git", &["config", "user.email", "t@t.dev"], None);
     run_cmd(p, "git", &["config", "user.name", "Test"], None);
-    fs::write(p.join("hello.txt"), "v1
-").unwrap();
+    fs::write(
+        p.join("hello.txt"),
+        "v1
+",
+    )
+    .unwrap();
     run_cmd(p, "git", &["add", "."], None);
     run_cmd(p, "git", &["commit", "-q", "-m", "init"], None);
     assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
 
     assert_eq!(run_cmd(p, vepo_bin(), &["new", "feat"], None).0, 0);
     assert_eq!(
-        run_cmd(p, vepo_bin(), &["edit", "feat", "hello.txt", "--stdin"], Some("v2
-")).0,
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "feat", "hello.txt", "--stdin"],
+            Some(
+                "v2
+"
+            )
+        )
+        .0,
         0
     );
     // Land WITHOUT `--delete`, leaving ref `feat` pointing at the old base commit
-    assert_eq!(run_cmd(p, vepo_bin(), &["land", "feat", "-m", "land feat"], None).0, 0);
+    assert_eq!(
+        run_cmd(p, vepo_bin(), &["land", "feat", "-m", "land feat"], None).0,
+        0
+    );
 
     let (rc_s, out_s, _) = run_cmd(p, vepo_bin(), &["status"], None);
     assert_eq!(rc_s, 0);
@@ -1133,10 +1192,14 @@ fn export_append_iterative_same_delta_edits_same_function_without_false_conflict
     assert_eq!(run_cmd(p, "git", &["init", "-q"], None).0, 0);
     run_cmd(p, "git", &["config", "user.email", "t@t.dev"], None);
     run_cmd(p, "git", &["config", "user.name", "Test"], None);
-    fs::write(p.join("fn.ts"), "export function calc() {
+    fs::write(
+        p.join("fn.ts"),
+        "export function calc() {
   return 1;
 }
-").unwrap();
+",
+    )
+    .unwrap();
     run_cmd(p, "git", &["add", "."], None);
     run_cmd(p, "git", &["commit", "-q", "-m", "init"], None);
     assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
@@ -1147,7 +1210,15 @@ fn export_append_iterative_same_delta_edits_same_function_without_false_conflict
         run_cmd(
             p,
             vepo_bin(),
-            &["edit", "feat", "fn.ts", "--replace", "return 1;", "--with", "return 2;"],
+            &[
+                "edit",
+                "feat",
+                "fn.ts",
+                "--replace",
+                "return 1;",
+                "--with",
+                "return 2;"
+            ],
             None,
         )
         .0,
@@ -1167,7 +1238,15 @@ fn export_append_iterative_same_delta_edits_same_function_without_false_conflict
         run_cmd(
             p,
             vepo_bin(),
-            &["edit", "feat", "fn.ts", "--replace", "return 2;", "--with", "return 3;"],
+            &[
+                "edit",
+                "feat",
+                "fn.ts",
+                "--replace",
+                "return 2;",
+                "--with",
+                "return 3;"
+            ],
             None,
         )
         .0,
@@ -1176,7 +1255,15 @@ fn export_append_iterative_same_delta_edits_same_function_without_false_conflict
     let (rc2, _, err2) = run_cmd(
         p,
         vepo_bin(),
-        &["export", "feat", "--branch", "pr-self", "--append", "-m", "round 2 review fix"],
+        &[
+            "export",
+            "feat",
+            "--branch",
+            "pr-self",
+            "--append",
+            "-m",
+            "round 2 review fix",
+        ],
         None,
     );
     assert_eq!(
@@ -1190,24 +1277,49 @@ fn export_append_iterative_same_delta_edits_same_function_without_false_conflict
         "round 2 commit must be a fast-forward child of round 1"
     );
     let (_, content_r2, _) = run_cmd(p, "git", &["show", "pr-self:fn.ts"], None);
-    assert!(content_r2.contains("return 3;"), "expected return 3: {content_r2}");
+    assert!(
+        content_r2.contains("return 3;"),
+        "expected return 3: {content_r2}"
+    );
 
     // Also verify `--replace` / `--with` accept values starting with `- ` (e.g. markdown bullets)
     assert_eq!(
-        run_cmd(p, vepo_bin(), &["edit", "feat", "README.md", "--stdin"], Some("- old bullet
-")).0,
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "feat", "README.md", "--stdin"],
+            Some(
+                "- old bullet
+"
+            )
+        )
+        .0,
         0
     );
     let (rc_md, _, err_md) = run_cmd(
         p,
         vepo_bin(),
-        &["edit", "feat", "README.md", "--replace", "- old bullet", "--with", "- new bullet"],
+        &[
+            "edit",
+            "feat",
+            "README.md",
+            "--replace",
+            "- old bullet",
+            "--with",
+            "- new bullet",
+        ],
         None,
     );
-    assert_eq!(rc_md, 0, "--replace starting with `- ` must parse cleanly: {err_md}");
+    assert_eq!(
+        rc_md, 0,
+        "--replace starting with `- ` must parse cleanly: {err_md}"
+    );
     let (_, md_out, _) = run_cmd(p, vepo_bin(), &["read", "feat", "README.md"], None);
-    assert_eq!(md_out, "- new bullet
-");
+    assert_eq!(
+        md_out,
+        "- new bullet
+"
+    );
 
     // Verify `vepo read --line-numbers` / `-N` with `--lines`
     let (rc_ln, out_ln, err_ln) = run_cmd(
@@ -1217,7 +1329,10 @@ fn export_append_iterative_same_delta_edits_same_function_without_false_conflict
         None,
     );
     assert_eq!(rc_ln, 0, "read --line-numbers failed: {err_ln}");
-    assert_eq!(out_ln, "2:   return 3;
+    assert_eq!(
+        out_ln,
+        "2:   return 3;
 3: }
-");
+"
+    );
 }

@@ -158,25 +158,25 @@ pub fn export_to_branch_with_lineage(
     };
     // If external commits were pushed AFTER our own previous export on this branch,
     // use that previous export commit as the 3-way merge base instead of the older `base_oid`.
-    let merge_base_oid: &str = if let (Some(tip), Some((prev_c, prev_b, _))) =
-        (diverged_tip, prev_export.as_ref())
-    {
-        if is_descendant_of_prev && prev_b == base_oid
-            && Command::new("git")
-                .arg("-C")
-                .arg(repo_root)
-                .args(["merge-base", "--is-ancestor", prev_c, tip])
-                .status()
-                .map(|s| s.success())
-                .unwrap_or(false)
-        {
-            prev_c.as_str()
+    let merge_base_oid: &str =
+        if let (Some(tip), Some((prev_c, prev_b, _))) = (diverged_tip, prev_export.as_ref()) {
+            if is_descendant_of_prev
+                && prev_b == base_oid
+                && Command::new("git")
+                    .arg("-C")
+                    .arg(repo_root)
+                    .args(["merge-base", "--is-ancestor", prev_c, tip])
+                    .status()
+                    .map(|s| s.success())
+                    .unwrap_or(false)
+            {
+                prev_c.as_str()
+            } else {
+                base_oid
+            }
         } else {
             base_oid
-        }
-    } else {
-        base_oid
-    };
+        };
 
     for rel_path in view.touched_paths() {
         has_updates = true;
@@ -389,10 +389,15 @@ fn write_export_marker(
         let _ = std::fs::create_dir_all(parent);
     }
     let did = delta_id.unwrap_or("");
-    let _ = std::fs::write(&p, format!("{commit_oid}
+    let _ = std::fs::write(
+        &p,
+        format!(
+            "{commit_oid}
 {base_oid}
 {did}
-"));
+"
+        ),
+    );
 }
 
 // Resolve any Git revision (branch, remote ref like `origin/master`, tag, or SHA) to its 40-char commit OID.

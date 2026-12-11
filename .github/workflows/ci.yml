@@ -58,6 +58,7 @@ jobs:
         run: cargo build --release
       - name: Verify COMPOSE_PROJECT_NAME & Postgres template-db parallel isolation
         run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           sudo apt-get update && sudo apt-get install -y postgresql-client
           PGPASSWORD=vepo psql -h 127.0.0.1 -U postgres -d template_seed -c "CREATE TABLE items (id serial primary key, v text);"
           TMP=$(mktemp -d)

@@ -818,8 +818,9 @@ fn main() -> Result<()> {
                 }
                 touched.iter().all(|rel| {
                     let delta_f = view.read_file(rel).ok().flatten();
-                    let head_f =
-                        vepo_direct::read_file_from_git_oid(&repo_root, &head, rel).ok().flatten();
+                    let head_f = vepo_direct::read_file_from_git_oid(&repo_root, &head, rel)
+                        .ok()
+                        .flatten();
                     delta_f == head_f
                 })
             };
@@ -3298,9 +3299,8 @@ fn main() -> Result<()> {
                 repo_root: repo_root.display().to_string(),
                 git_oid: "0000000000000000000000000000000000000000".into(),
             };
-            let cas = vepo_core::CasStore::open(
-                std::env::temp_dir().join("vepo-merge-driver-cas"),
-            )?;
+            let cas =
+                vepo_core::CasStore::open(std::env::temp_dir().join("vepo-merge-driver-cas"))?;
             let ops_ours = vepo_lift::lift_file(
                 &logical_path,
                 Some(&base_bytes),
@@ -3343,7 +3343,16 @@ fn main() -> Result<()> {
                 }
             }
             let gm = std::process::Command::new("git")
-                .args(["merge-file", "-p", "-L", "ours", "-L", "base", "-L", "theirs"])
+                .args([
+                    "merge-file",
+                    "-p",
+                    "-L",
+                    "ours",
+                    "-L",
+                    "base",
+                    "-L",
+                    "theirs",
+                ])
                 .arg(&ours)
                 .arg(&base)
                 .arg(&theirs)
@@ -3354,16 +3363,22 @@ fn main() -> Result<()> {
                 }
                 Err(_) => {
                     let mut fallback = Vec::new();
-                    fallback.extend_from_slice(b"<<<<<<< ours
-");
+                    fallback.extend_from_slice(
+                        b"<<<<<<< ours
+",
+                    );
                     fallback.extend_from_slice(&ours_bytes);
-                    fallback.extend_from_slice(b"
+                    fallback.extend_from_slice(
+                        b"
 =======
-");
+",
+                    );
                     fallback.extend_from_slice(&theirs_bytes);
-                    fallback.extend_from_slice(b"
+                    fallback.extend_from_slice(
+                        b"
 >>>>>>> theirs
-");
+",
+                    );
                     fs::write(dest, fallback)?;
                 }
             }

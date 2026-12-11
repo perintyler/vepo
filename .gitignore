@@ -1,5 +1,6 @@
 /target
 .vepo/
+.notes/
 .DS_Store
 *.swp
 qa_reports/

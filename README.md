@@ -2,65 +2,100 @@
 
 **Composable Semantic Deltas + Ephemeral Virtual Checkouts for Coding Agents.**
 
-`vepo` separates **Change Representation (Deltas)** from **Execution Projection (Virtual Checkouts)**—so coding agents can author, search, fork, rewind, and compose changes in O(1) without checking out worktrees, and materialize native-speed isolated POSIX checkouts on demand when compilers, test runners, or servers need a directory.
-
-See [GOAL.md](GOAL.md), [ARCHITECTURE.md](ARCHITECTURE.md), the [ecosystem comparison & head-to-head benchmark](docs/COMPARISON.md) (`python3 scripts/compare.py`), and the empirical benchmarks in [`research/`](research/).
+`vepo` separates **Change Representation (Deltas)** from **Execution Projection (Virtual Checkouts)**—so coding agents can author, search, fork, rewind, and compose changes in O(1) without checking out Git worktrees, and materialize native-speed isolated POSIX checkouts on demand when compilers, test runners, or dev servers need a directory.
 
 ---
 
-## Install / Build
+## Install
 
 ```bash
 cargo build --release
-# Binary at: ./target/release/vepo
+mkdir -p ~/.local/bin
+ln -sf "$(pwd)/target/release/vepo" ~/.local/bin/vepo
+```
+
+Optional harness launchers:
+```bash
+ln -sf "$(pwd)/scripts/vepo-codex" ~/.local/bin/vepo-codex
+ln -sf "$(pwd)/scripts/vepo-wt"    ~/.local/bin/vepo-wt
 ```
 
 ---
 
 ## Quickstart
 
+### 1. Warm Slots for Coding Agents (Codex, Claude Code, Worktrunk)
+Give any coding agent an isolated, dependency-warm directory (`node_modules`, Cargo/Python/Go caches, per-slot service ports) with native file/shell tool speed—then compose parallel agents semantically:
+
 ```bash
-# 1. Initialize vepo inside any Git repo
+# OpenAI Codex CLI (interactive or headless `codex exec`)
+vepo-codex feat-auth -- "Add JWT refresh token rotation"
+
+# Or use the harness-agnostic `vepo slot` primitive directly:
+SLOT=$(vepo slot create agent-a)
+codex -C "$SLOT" "Implement feature A"
+vepo slot remove agent-a
+```
+
+See the dedicated integration guides:
+- **[OpenAI Codex CLI](docs/CODEX.md)** (`vepo slot`, `scripts/vepo-codex`, `.codex/hooks.json`)
+- **[Claude Code](docs/CLAUDE_CODE.md)** (`WorktreeCreate` / `WorktreeRemove` hook backend)
+- **[Worktrunk (`wt`) & Git / `jj` Merge Driver](docs/WORKTRUNK.md)** (`vepo-wt` + `vepo merge-driver`)
+
+### 2. Core Delta Workflow (Zero-Checkout Authoring, Composition, Verification & Landing)
+
+```bash
+# Initialize inside any Git repository
 vepo init
 
-# 2. Create two parallel agent Deltas (O(1), zero disk checkout)
-vepo new agent-a --author claude-1
-vepo new agent-b --author claude-2
+# Create two parallel Deltas (O(1), zero disk checkout; supports --base <ref|sha>)
+vepo new agent-a --author codex-1
+vepo new agent-b --author codex-2
 
-# 3. Direct Mode (0-checkout read, grep, symbols, edit)
-vepo symbols agent-a src/lib.ts
-vepo grep agent-a "mergeBounds"
-vepo edit agent-a src/lib.ts --replace "return a + b;" --with "return a + b + 1;" -m "update mergeBounds"
-vepo status
-
-# 4. Run commands in an ephemeral isolated Virtual Checkout (with Split-Plane Write-Back)
-#    Source writes are auto-lifted via Tree-sitter into the Delta; build artifacts are ignored.
+# Run commands in an isolated ephemeral Virtual Checkout (Split-Plane Write-Back)
 vepo run agent-a -- pnpm test
-vepo run agent-a --readonly tests/ -- ./run-fix.sh   # Anti-cheat: tests/ is kernel read-only!
+vepo run agent-a --readonly tests/ -- ./run-fix.sh   # Anti-cheat: tests/ is kernel read-only
 
-# 5. Algebraically compose N parallel Deltas (commutative Tier-1 ops, first-class Conflicts)
+# Algebraically compose N parallel Deltas (commutative Tier-1 AST/JSON/TOML ops + N-way diff3)
 vepo compose agent-a agent-b --as combined
 vepo diff combined
 vepo conflicts combined
 
-# 6. Speculative Multi-Agent Verifier (compose + mount + test without touching disk)
-vepo verify agent-a agent-b -- pnpm test
+# Speculatively verify & land cleanly onto your branch (or export without touching your working tree)
+vepo queue agent-a agent-b -- pnpm test --land --delete
+# Or export to a PR branch without touching your working tree:
+# vepo export combined --branch feat/combined --append --push
 
-# 7. Land directly onto your current branch (or export to a separate branch without touching your working tree)
-vepo land combined --message "Merge agent-a and agent-b" --delete
-# Or export without touching your working tree:
-# vepo export combined --branch vepo/combined --message "Merge agent-a and agent-b"
-# Clean up unused Deltas with: vepo drop <delta>
+# One-command human handoff preview with live edit sync
+vepo try combined -- pnpm dev
 
-# 8. Start the built-in MCP server for coding agents
+# Built-in MCP server over stdio
 vepo mcp
 ```
 
+Run `vepo --help` for the curated core commands, or `vepo help-all` for the full command list (including Direct Mode `read`/`grep`/`symbols`/`edit`, mounts, leases, history, and `op log`).
+
 ---
 
-## Backends (`--backend`)
+## Execution Backends (`--backend`)
 
 - `auto` — `linux-overlay` on Linux, `mac-skeleton` on macOS.
-- `mac-skeleton` — Parallel Rust `clonefile(2)` Warm Skeleton + shallow `node_modules` (`.pnpm` → 1 symlink) + macOS Seatbelt (`sandbox-exec`) write-guard. ~2 ms delta swap.
-- `linux-overlay` — Kernel `overlayfs` + private mount namespace (`unshare -m`, optional `--net-isolate`). ~3 ms O(1) cold mount at the exact canonical repo path.
-- `mac-vm` — VirtioFS + in-guest Linux kernel `overlayfs` via Lima (`--vm <name>`) for full canonical path invariance (Python `.venv`, CMake) on macOS.
+- `mac-skeleton` — Parallel Rust APFS `clonefile(2)` Warm Skeleton + shallow `node_modules` projection + macOS Seatbelt (`sandbox-exec`) write-guard.
+- `linux-overlay` — Kernel `overlayfs` + private mount namespace (`unshare -m`, optional `--net-isolate`).
+- `mac-vm` — Explicit VirtioFS + in-guest Linux kernel `overlayfs` via Lima (`--backend mac-vm --vm <name>`).
+
+---
+
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [GOAL.md](GOAL.md) | Core thesis and problem statement |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Delta DAG, 3-tier lifter, algebra, and projector architecture |
+| [docs/COMPARISON.md](docs/COMPARISON.md) | Ecosystem comparison matrix & repeatable benchmarks (`python3 scripts/compare.py`) |
+| [docs/CODEX.md](docs/CODEX.md) | OpenAI Codex CLI warm slots & live `.codex/hooks.json` checkpointing |
+| [docs/CLAUDE_CODE.md](docs/CLAUDE_CODE.md) | Claude Code `WorktreeCreate` / `WorktreeRemove` hook integration |
+| [docs/WORKTRUNK.md](docs/WORKTRUNK.md) | Worktrunk (`wt`) shim & Git / `jj` `vepo merge-driver` setup |
+| [docs/AGENT_HOOKS.md](docs/AGENT_HOOKS.md) | General agent hook & MCP integration patterns |
+| [docs/VFS_ARCHITECTURE.md](docs/VFS_ARCHITECTURE.md) | Long-term macOS 15.4+ FSKit / Linux FUSE VFS design |
+| [research/](research/) | Empirical benchmarks & design notes |

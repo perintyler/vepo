@@ -508,10 +508,7 @@ impl MacWarmSkeletonProjector {
                 let _ = fs::write(&root_marker, self.repo_root.to_string_lossy().as_bytes());
             }
         }
-        let lock_dir = self
-            .pool_root
-            .parent()
-            .unwrap_or(&self.pool_root);
+        let lock_dir = self.pool_root.parent().unwrap_or(&self.pool_root);
         for idx in 0..64 {
             // Repo-wide lock (across all base_oid pools) so concurrent slots on different base commits
             // never collide on slot_index, VEPO_PORT_OFFSET, or COMPOSE_PROJECT_NAME [21-N8].
@@ -839,8 +836,8 @@ impl MacWarmSkeletonProjector {
                     let h = blake3::hash(target.to_string_lossy().as_bytes());
                     let b = h.as_bytes();
                     let sig = i128::from_le_bytes([
-                        b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
-                        b[8], b[9], b[10], b[11], b[12], b[13], b[14], 0,
+                        b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11],
+                        b[12], b[13], b[14], 0,
                     ]);
                     snap.insert(
                         rel.to_string_lossy().replace('\\', "/"),

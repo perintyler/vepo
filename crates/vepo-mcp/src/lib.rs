@@ -63,7 +63,14 @@ pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
             continue;
         };
 
-        let resp = handle_rpc_request(repo_root, &store, &mut cached_view, id, &req.method, &req.params);
+        let resp = handle_rpc_request(
+            repo_root,
+            &store,
+            &mut cached_view,
+            id,
+            &req.method,
+            &req.params,
+        );
 
         writeln!(stdout, "{}", serde_json::to_string(&resp).unwrap())?;
         stdout.flush()?;
@@ -1081,7 +1088,11 @@ fn handle_rpc_request<'a>(
             error: None,
         },
         "tools/call" => {
-            let Some(name) = params.get("name").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) else {
+            let Some(name) = params
+                .get("name")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+            else {
                 return JsonRpcResp {
                     jsonrpc: "2.0",
                     id,
@@ -1131,9 +1142,7 @@ fn handle_rpc_request<'a>(
             jsonrpc: "2.0",
             id,
             result: None,
-            error: Some(
-                json!({ "code": -32601, "message": format!("Unknown method: {other}") }),
-            ),
+            error: Some(json!({ "code": -32601, "message": format!("Unknown method: {other}") })),
         },
     }
 }
@@ -1153,16 +1162,50 @@ mod tests {
                 .as_nanos()
         ));
         std::fs::create_dir_all(&dir).unwrap();
-        assert!(Command::new("git").arg("-C").arg(&dir).args(["init", "-q"]).status().unwrap().success());
-        Command::new("git").arg("-C").arg(&dir).args(["config", "user.email", "t@t.dev"]).status().unwrap();
-        Command::new("git").arg("-C").arg(&dir).args(["config", "user.name", "Test"]).status().unwrap();
-        std::fs::write(dir.join("app.txt"), "hello
-").unwrap();
-        std::fs::write(dir.join("vepo.toml"), r#"[env]
+        assert!(Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(["init", "-q"])
+            .status()
+            .unwrap()
+            .success());
+        Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(["config", "user.email", "t@t.dev"])
+            .status()
+            .unwrap();
+        Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(["config", "user.name", "Test"])
+            .status()
+            .unwrap();
+        std::fs::write(
+            dir.join("app.txt"),
+            "hello
+",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("vepo.toml"),
+            r#"[env]
 CUSTOM_FROM_TOML = "slot-{{slot}}"
-"#).unwrap();
-        Command::new("git").arg("-C").arg(&dir).args(["add", "."]).status().unwrap();
-        Command::new("git").arg("-C").arg(&dir).args(["commit", "-q", "-m", "init"]).status().unwrap();
+"#,
+        )
+        .unwrap();
+        Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(["add", "."])
+            .status()
+            .unwrap();
+        Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(["commit", "-q", "-m", "init"])
+            .status()
+            .unwrap();
 
         let store = VepoStore::init(&dir).unwrap();
         let mut cache = None;
@@ -1173,7 +1216,8 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
         assert_eq!(r_ping.result, Some(json!({})));
 
         // 2. Missing `name` or non-object `arguments` returns -32602 Invalid params
-        let r_bad1 = handle_rpc_request(&dir, &store, &mut cache, json!(2), "tools/call", &json!({}));
+        let r_bad1 =
+            handle_rpc_request(&dir, &store, &mut cache, json!(2), "tools/call", &json!({}));
         assert_eq!(r_bad1.error.unwrap()["code"], -32602);
         let r_bad2 = handle_rpc_request(
             &dir,
@@ -1218,8 +1262,14 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
                 }
             }),
         );
-        let txt = r_run.result.unwrap()["content"][0]["text"].as_str().unwrap().to_string();
-        assert!(txt.contains("CUSTOM_FROM_TOML=slot-"), "expected vepo.toml .env in MCP run: {txt}");
+        let txt = r_run.result.unwrap()["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(
+            txt.contains("CUSTOM_FROM_TOML=slot-"),
+            "expected vepo.toml .env in MCP run: {txt}"
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }
