@@ -127,6 +127,29 @@ impl LinuxOverlayProjector {
                 }
             }
 
+            // 1b. Hide undeclared untracked non-ignored host files via overlay whiteout [RB-3]
+            //     so untracked host source files never leak into verification slots.
+            let untracked_out = Command::new("git")
+                .arg("-C")
+                .arg(&self.repo_root)
+                .args(["ls-files", "--others", "--exclude-standard", "-z"])
+                .output();
+            if let Ok(out) = untracked_out {
+                if out.status.success() {
+                    for raw in out.stdout.split(|&b| b == 0) {
+                        if raw.is_empty() {
+                            continue;
+                        }
+                        let rel = String::from_utf8_lossy(raw);
+                        if let Ok(clean) = validate_rel_path(rel.as_ref()) {
+                            if !touched_set.contains(&clean) {
+                                base_whiteouts.push(clean);
+                            }
+                        }
+                    }
+                }
+            }
+
             // 2. Pin `.git/HEAD` to `self.base_oid` inside `base_lower` (including linked worktrees).
             let host_git = self.repo_root.join(".git");
             if host_git.is_dir() {
@@ -209,6 +232,68 @@ impl LinuxOverlayProjector {
 
         Ok((created_any, base_whiteouts))
     }
+
+    fn has_missing_workspace_node_modules(&self, base_lower: &Path, upper: &Path) -> bool {
+        let has_ws = self.repo_root.join("pnpm-workspace.yaml").is_file()
+            || base_lower.join("pnpm-workspace.yaml").is_file()
+            || upper.join("pnpm-workspace.yaml").is_file();
+        if !has_ws {
+            return false;
+        }
+        let check_pkg = |pkg_json: &Path, rel_dir: &Path| -> bool {
+            let Ok(raw) = fs::read_to_string(pkg_json) else {
+                return false;
+            };
+            let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else {
+                return false;
+            };
+            let has_deps = ["dependencies", "devDependencies"].iter().any(|k| {
+                val.get(*k)
+                    .and_then(|v| v.as_object())
+                    .map(|o| !o.is_empty())
+                    .unwrap_or(false)
+            });
+            if !has_deps {
+                return false;
+            }
+            let nm_exists = self.repo_root.join(rel_dir).join("node_modules").exists()
+                || base_lower.join(rel_dir).join("node_modules").exists()
+                || upper.join(rel_dir).join("node_modules").exists();
+            !nm_exists
+        };
+        for root in [&self.repo_root, base_lower, upper] {
+            if !root.is_dir() {
+                continue;
+            }
+            for entry in WalkDir::new(root)
+                .min_depth(2)
+                .max_depth(3)
+                .into_iter()
+                .flatten()
+            {
+                if !entry.file_type().is_file() || entry.file_name() != "package.json" {
+                    continue;
+                }
+                let p = entry.path();
+                if p.components().any(|c| {
+                    matches!(
+                        c.as_os_str().to_str(),
+                        Some("node_modules" | ".git" | ".vepo" | "target" | "dist")
+                    )
+                }) {
+                    continue;
+                }
+                if let Some(parent) = p.parent() {
+                    if let Ok(rel_dir) = parent.strip_prefix(root) {
+                        if check_pkg(p, rel_dir) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        false
+    }
 }
 
 fn set_deterministic_mtime(path: &Path, content: &[u8]) {
@@ -283,6 +368,11 @@ impl Projector for LinuxOverlayProjector {
                 base_tmp.join("base_whiteouts.txt"),
                 base_whiteouts.join("\n"),
             )?;
+        }
+        if let Some(ref setup_cmd) = opts.setup_cmd {
+            if self.has_missing_workspace_node_modules(&base_lower, &upper) {
+                fs::write(base_tmp.join("setup_cmd.txt"), setup_cmd)?;
+            }
         }
 
         let (slot_index, slot_lock) = acquire_linux_slot()?;
@@ -370,6 +460,16 @@ impl Projector for LinuxOverlayProjector {
             }
         }
 
+        // Run project `setup_cmd` inside the overlay if a workspace package is missing `node_modules`.
+        if let Some(bt) = base_tmp {
+            if let Ok(setup_cmd) = fs::read_to_string(bt.join("setup_cmd.txt")) {
+                let trimmed = setup_cmd.trim();
+                if !trimmed.is_empty() {
+                    setup.push_str(&format!(" && sh -c {}", shell_escape(trimmed)));
+                }
+            }
+        }
+
         // Enforce readonly_paths via read-only bind mounts inside the private mount namespace!
         for ro in readonly_paths {
             let clean = validate_rel_path(ro)?;
@@ -407,7 +507,7 @@ impl Projector for LinuxOverlayProjector {
             cmd.env(k, v);
         }
 
-        let output = crate::run_command_tee(&mut cmd, checkout.stream_output)?;
+        let output = crate::run_command_exec(&mut cmd, checkout.stream_output, checkout.pty)?;
         Ok(ExecReport {
             exit_code: output.status.code().unwrap_or(-1),
             stdout: String::from_utf8_lossy(&output.stdout).to_string(),
