@@ -76,6 +76,8 @@ enum Cmd {
     List,
     /// Delete a named Delta ref
     Drop { target: String },
+    /// Garbage-collect stale skeleton caches and orphaned per-Delta artifact directories
+    Gc,
     /// Show Delta DAG history
     Log {
         target: String,
@@ -677,6 +679,80 @@ fn main() -> Result<()> {
             } else {
                 bail!("delta ref not found: `{target}`");
             }
+        }
+        Cmd::Gc => {
+            let store = VepoStore::open(&repo_root)?;
+            let head = current_head(&repo_root)?;
+            let refs = store.list_refs()?;
+            let mut live_bases: std::collections::HashSet<String> =
+                std::collections::HashSet::new();
+            let mut live_deltas: std::collections::HashSet<String> =
+                std::collections::HashSet::new();
+            live_bases.insert(head[..head.len().min(12)].to_string());
+            for (_, id) in &refs {
+                live_deltas.insert(id.0.clone());
+                if let Ok(d) = store.get_delta(id) {
+                    live_bases.insert(d.base.git_oid[..d.base.git_oid.len().min(12)].to_string());
+                }
+            }
+
+            let mut removed_skeletons = 0usize;
+            let mut removed_artifacts = 0usize;
+
+            // 1. Remove legacy in-tree `.vepo/skeletons/` if present
+            let legacy_skel = store.vepo_dir().join("skeletons");
+            if legacy_skel.exists() && fs::remove_dir_all(&legacy_skel).is_ok() {
+                removed_skeletons += 1;
+            }
+
+            // 2. Prune stale out-of-tree skeleton bases for this repo
+            let canon = fs::canonicalize(&repo_root).unwrap_or_else(|_| repo_root.clone());
+            let mut h: u64 = 0xcbf29ce484222325;
+            for b in canon.to_string_lossy().as_bytes() {
+                h ^= *b as u64;
+                h = h.wrapping_mul(0x100000001b3);
+            }
+            let repo_hash = format!("{h:016x}");
+            let cache_base = std::env::var_os("VEPO_SKELETON_DIR")
+                .map(PathBuf::from)
+                .or_else(|| {
+                    std::env::var_os("HOME").map(|home| {
+                        PathBuf::from(home)
+                            .join(".cache")
+                            .join("vepo")
+                            .join("skeletons")
+                    })
+                })
+                .unwrap_or_else(|| std::env::temp_dir().join("vepo-skeletons"));
+            let repo_skel_dir = cache_base.join(&repo_hash);
+            if repo_skel_dir.is_dir() {
+                if let Ok(entries) = fs::read_dir(&repo_skel_dir) {
+                    for entry in entries.flatten() {
+                        let name = entry.file_name().to_string_lossy().to_string();
+                        if !live_bases.contains(&name) && fs::remove_dir_all(entry.path()).is_ok() {
+                            removed_skeletons += 1;
+                        }
+                    }
+                }
+            }
+
+            // 3. Prune orphaned `.vepo/artifacts/<delta_id>` directories
+            let art_dir = store.vepo_dir().join("artifacts");
+            if art_dir.is_dir() {
+                if let Ok(entries) = fs::read_dir(&art_dir) {
+                    for entry in entries.flatten() {
+                        let name = entry.file_name().to_string_lossy().to_string();
+                        if !live_deltas.contains(&name) && fs::remove_dir_all(entry.path()).is_ok()
+                        {
+                            removed_artifacts += 1;
+                        }
+                    }
+                }
+            }
+
+            println!(
+                "GC complete: removed {removed_skeletons} stale skeleton dir(s), {removed_artifacts} orphaned artifact dir(s)."
+            );
         }
         Cmd::List => {
             let store = VepoStore::open(&repo_root)?;

@@ -375,7 +375,10 @@ impl MacWarmSkeletonProjector {
                 continue;
             }
             let name = entry.file_name().to_string_lossy();
-            if name == ".vepo-skeleton-ready" || name == ".vepo-slot-dirty" {
+            if name == ".vepo-skeleton-ready"
+                || name == ".vepo-slot-dirty"
+                || name == ".vepo-slot-applied"
+            {
                 continue;
             }
             if entry.file_type().is_dir() {
@@ -432,6 +435,19 @@ impl Projector for MacWarmSkeletonProjector {
             }
         }
 
+        // Load any previously projected paths left in this slot for incremental swap.
+        let applied_marker = slot_dir.join(".vepo-slot-applied");
+        let prev_applied: BTreeSet<String> = fs::read_to_string(&applied_marker)
+            .ok()
+            .map(|s| {
+                s.lines()
+                    .map(str::trim)
+                    .filter(|l| !l.is_empty())
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+
         let mut applied_paths = Vec::new();
 
         // 1. Overlay any cached per-Delta build artifacts (e.g. `dist/`) via zero-copy clonefile!
@@ -461,33 +477,89 @@ impl Projector for MacWarmSkeletonProjector {
             }
         }
 
-        // 2. Project Delta source files (overriding base and any artifacts)
+        // 2. Project Delta source files incrementally: skip rewriting files whose bytes
+        // already match the slot so `cargo`, `tsc`, and `vite` preserve mtimes for true warm builds!
+        let mut new_applied_set: BTreeSet<String> = BTreeSet::new();
         for raw_rel in view.touched_paths() {
             // Defense-in-depth: never allow a path outside slot_dir!
             let rel = validate_rel_path(&raw_rel)?;
             let dst = slot_dir.join(&rel);
-            if dst.exists() || dst.symlink_metadata().is_ok() {
+            if let Some((bytes, executable)) = view.read_file(&rel)? {
+                let unchanged = dst.is_file()
+                    && fs::read(&dst)
+                        .map(|existing| existing == bytes)
+                        .unwrap_or(false);
+                if !unchanged {
+                    if dst.exists() || dst.symlink_metadata().is_ok() {
+                        let _ = fs::remove_file(&dst);
+                    }
+                    if let Some(parent) = dst.parent() {
+                        fs::create_dir_all(parent)?;
+                    }
+                    fs::write(&dst, &bytes)?;
+                    #[cfg(unix)]
+                    if executable {
+                        use std::os::unix::fs::PermissionsExt;
+                        let _ = fs::set_permissions(&dst, fs::Permissions::from_mode(0o755));
+                    }
+                }
+            } else if dst.exists() || dst.symlink_metadata().is_ok() {
                 let _ = fs::remove_file(&dst);
             }
-            if let Some((bytes, executable)) = view.read_file(&rel)? {
-                if let Some(parent) = dst.parent() {
-                    fs::create_dir_all(parent)?;
-                }
-                fs::write(&dst, &bytes)?;
-                #[cfg(unix)]
-                if executable {
-                    use std::os::unix::fs::PermissionsExt;
-                    let _ = fs::set_permissions(&dst, fs::Permissions::from_mode(0o755));
-                }
-            }
+            new_applied_set.insert(rel.clone());
             applied_paths.push(rel);
         }
 
         if let Some(env_content) = &opts.virtual_env_file {
             let env_path = slot_dir.join(".env");
-            let _ = fs::remove_file(&env_path);
-            fs::write(&env_path, env_content)?;
+            let unchanged = env_path.is_file()
+                && fs::read_to_string(&env_path)
+                    .map(|existing| existing == *env_content)
+                    .unwrap_or(false);
+            if !unchanged {
+                let _ = fs::remove_file(&env_path);
+                fs::write(&env_path, env_content)?;
+            }
+            new_applied_set.insert(".env".to_string());
             applied_paths.push(".env".to_string());
+        }
+
+        // 3. Restore any paths from the PREVIOUS delta in this slot that are no longer touched.
+        let stale_prev: Vec<String> = prev_applied.difference(&new_applied_set).cloned().collect();
+        if !stale_prev.is_empty() {
+            let use_git_base = !self.base_matches_head();
+            for rel in stale_prev {
+                let Ok(clean_rel) = validate_rel_path(&rel) else {
+                    continue;
+                };
+                let dst = slot_dir.join(&clean_rel);
+                let _ = fs::remove_file(&dst);
+                if use_git_base {
+                    if let Ok(Some((bytes, exec))) = vepo_direct::read_file_from_git_oid(
+                        &self.repo_root,
+                        &self.base_oid,
+                        &clean_rel,
+                    ) {
+                        if let Some(p) = dst.parent() {
+                            let _ = fs::create_dir_all(p);
+                        }
+                        let _ = fs::write(&dst, &bytes);
+                        #[cfg(unix)]
+                        if exec {
+                            use std::os::unix::fs::PermissionsExt;
+                            let _ = fs::set_permissions(&dst, fs::Permissions::from_mode(0o755));
+                        }
+                    }
+                } else {
+                    let src = self.repo_root.join(&clean_rel);
+                    if src.is_file() {
+                        if let Some(p) = dst.parent() {
+                            let _ = fs::create_dir_all(p);
+                        }
+                        let _ = apfs_clonefile(&src, &dst);
+                    }
+                }
+            }
         }
 
         // Allow ephemeral writes inside the slot even under `--no-capture` / `vepo verify`
@@ -700,7 +772,8 @@ impl Projector for MacWarmSkeletonProjector {
 
     fn unmount(&self, checkout: MountedCheckout) -> Result<(), ProjectError> {
         let slot_dir = &checkout.mount_path;
-        let mut to_restore: BTreeSet<String> = checkout.applied_paths.into_iter().collect();
+        let applied_set: BTreeSet<String> = checkout.applied_paths.into_iter().collect();
+        let mut to_restore: BTreeSet<String> = BTreeSet::new();
 
         if !checkout.readonly_slot {
             let cached = checkout
@@ -759,6 +832,26 @@ impl Projector for MacWarmSkeletonProjector {
                     let _ = apfs_clonefile(&src, &dst);
                 }
             }
+        }
+
+        // Persist remaining projected Delta paths so the next run on the same Delta preserves
+        // file mtimes (zero needless `cargo`/`tsc`/`vite` recompilation!). Any restored path
+        // is removed from the retained set.
+        let retained: Vec<&str> = applied_set
+            .iter()
+            .filter(|p| !to_restore.contains(*p))
+            .map(String::as_str)
+            .collect();
+        if retained.is_empty() {
+            let _ = fs::remove_file(slot_dir.join(".vepo-slot-applied"));
+        } else {
+            let _ = fs::write(
+                slot_dir.join(".vepo-slot-applied"),
+                retained.join(
+                    "
+",
+                ),
+            );
         }
 
         // Slot is now provably clean -> clear dirty marker before releasing flock!

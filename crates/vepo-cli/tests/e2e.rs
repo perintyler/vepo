@@ -1208,3 +1208,82 @@ fn analysis_phase1_git_merge_parity_rebase_guard_add_decl_anchor_and_mv_edit() {
         "1B regression: rebase silently dropped upstream field y on Tier-3 PutBlob! out={out_reb}"
     );
 }
+
+#[test]
+fn phase2_warm_mtime_preservation_and_vepo_gc() {
+    let tmp = setup_repo();
+    let p = tmp.path();
+
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "warm"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "other"], None).0, 0);
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &[
+                "edit",
+                "warm",
+                "src/lib.ts",
+                "--replace",
+                "return a + b;",
+                "--with",
+                "return a + b + 42;",
+            ],
+            None,
+        )
+        .0,
+        0
+    );
+
+    // Run 1 & Run 2 on the same delta: `src/lib.ts` mtime MUST stay identical (no rebuild trigger!)
+    let mtime_cmd = "python3 -c \"import os; print(os.stat('src/lib.ts').st_mtime_ns)\"";
+    let (rc1, m1, err1) = run_cmd(
+        p,
+        vepo_bin(),
+        &["run", "warm", "--", "sh", "-c", mtime_cmd],
+        None,
+    );
+    assert_eq!(rc1, 0, "run 1 failed: {err1}");
+    std::thread::sleep(std::time::Duration::from_millis(25));
+    let (rc2, m2, err2) = run_cmd(
+        p,
+        vepo_bin(),
+        &["run", "warm", "--", "sh", "-c", mtime_cmd],
+        None,
+    );
+    assert_eq!(rc2, 0, "run 2 failed: {err2}");
+    assert_eq!(
+        m1.trim(),
+        m2.trim(),
+        "Phase 2 regression: file mtime changed between consecutive runs on the same delta!"
+    );
+
+    // Switching to `other` on the same slot MUST cleanly restore `src/lib.ts` to base (no leakage!)
+    let (rc3, out3, err3) = run_cmd(
+        p,
+        vepo_bin(),
+        &["run", "other", "--", "cat", "src/lib.ts"],
+        None,
+    );
+    assert_eq!(rc3, 0, "run other failed: {err3}");
+    assert!(
+        out3.contains("return a + b;") && !out3.contains("+ 42"),
+        "cross-delta leak into `other`: {out3}"
+    );
+
+    // `vepo gc` cleans orphaned artifact dirs cleanly
+    let orphan = p.join(".vepo/artifacts/deadbeef0000");
+    fs::create_dir_all(&orphan).unwrap();
+    fs::write(orphan.join("junk.js"), b"x").unwrap();
+    let (rc_gc, out_gc, err_gc) = run_cmd(p, vepo_bin(), &["gc"], None);
+    assert_eq!(rc_gc, 0, "vepo gc failed: {err_gc}");
+    assert!(
+        out_gc.contains("1 orphaned artifact"),
+        "unexpected gc output: {out_gc}"
+    );
+    assert!(
+        !orphan.exists(),
+        "orphaned artifact dir should be removed by gc"
+    );
+}
