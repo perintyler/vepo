@@ -614,7 +614,12 @@ fn select_projector(
 
     match effective {
         "linux-overlay" => Ok((
-            Box::new(LinuxOverlayProjector::new(repo_root, sudo, net_isolate)),
+            Box::new(LinuxOverlayProjector::new(
+                repo_root,
+                base_oid,
+                sudo,
+                net_isolate,
+            )),
             true,
         )),
         "mac-skeleton" => Ok((
@@ -644,7 +649,12 @@ fn select_projector(
         "auto" => {
             if cfg!(target_os = "linux") {
                 Ok((
-                    Box::new(LinuxOverlayProjector::new(repo_root, sudo, net_isolate)),
+                    Box::new(LinuxOverlayProjector::new(
+                        repo_root,
+                        base_oid,
+                        sudo,
+                        net_isolate,
+                    )),
                     true,
                 ))
             } else {

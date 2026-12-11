@@ -7,24 +7,28 @@
 
 Run multiple agents on the same Git repo without slow worktrees, cold `node_modules` installs, or false line-based merge conflicts.
 
+## How it compares
+
+| | **vepo** | `git worktree` | Worktrunk | jj | Mergiraf |
+|---|:-:|:-:|:-:|:-:|:-:|
+| Isolated workspace per agent | ✅ | ✅ | ✅ | ✅ | — |
+| Dependencies already warm | ✅ | — | ✅ | — | — |
+| Edit without a checkout | ✅ | — | — | — | — |
+| Code-aware merging | ✅ | — | — | ✅¹ | ✅ |
+| Speculative merge queue | ✅ | — | — | — | — |
+
+<sub>¹ Via Mergiraf integration.</sub>
+
 ## Benchmarks
 
-4 parallel agents, 2,000 `node_modules` files, Apple Silicon ([reproduce](scripts/compare.py)):
+| | Create 4 workspaces | vs. vepo | Merge conflicts | Avg merge | Warm deps |
+|---|---:|---:|:-:|---:|:-:|
+| **vepo** | **0.12 s** | **1.0×** | **0 / 3** | **22 ms** | ✅ |
+| `git worktree` | 2.08 s | 17× | 2 / 3 | 101 ms | — |
+| CoW clone (`cp -c`) | 6.86 s | 58× | 2 / 3 | 55 ms | ✅ |
+| Full copy (`cp -R`) | 9.15 s | 77× | 2 / 3 | 77 ms | ✅ |
 
-| Approach | Create 4 Workspaces | Warm `node_modules` | Merge Conflicts (3 scenarios) | Avg Merge | Workspace Disk |
-|---|---:|:---:|:---:|---:|---|
-| **vepo** | **119 ms** | ✓ | **0 / 3** | **21.5 ms** | 56 KiB deltas + shared APFS slot pool |
-| `git worktree` | 2.08 s | ✗ | 2 / 3 | 101.0 ms | 720 KiB (no deps) |
-| CoW clone (`cp -c`) | 6.86 s | ✓ | 2 / 3 | 55.3 ms | 33.1 MiB logical |
-| Full copy (`cp -R`) | 9.15 s | ✓ | 2 / 3 | 77.0 ms | 33.1 MiB physical |
-
-| | `git worktree` | Worktrunk | jj | Mergiraf | **vepo** |
-|---|:-:|:-:|:-:|:-:|:-:|
-| Isolated workspace per agent | ✓ | ✓ | ✓ | – | ✓ |
-| Dependencies already warm | – | ✓ | – | – | ✓ |
-| Edit without a checkout | – | – | – | – | ✓ |
-| Code-aware merging | – | – | via Mergiraf | ✓ | ✓ |
-| Speculative merge queue | – | – | – | – | ✓ |
+<sub>4 parallel agents · 2,000-file `node_modules` · Apple M4, macOS 15.0, vepo v0.1.0 · [methodology & disk footprint](docs/COMPARISON.md) · [reproduce](scripts/compare.py)</sub>
 
 ## Example
 

@@ -409,7 +409,12 @@ pub fn run_in_virtual_checkout(
         let mut deleted_cacheable_artifacts: Vec<String> = Vec::new();
         let mut new_delta_id = None;
 
-        if capture_to_delta || opts.keep_artifacts {
+        // Under `--no-capture`, still persist cacheable build artifacts (`dist/`, `*.tsbuildinfo`)
+        // for named Deltas while lifting 0 source files (`lifted=0`), so iterative test runs
+        // don't need to rebuild upstream workspace `dist/` on every invocation.
+        let preserve_artifacts =
+            opts.keep_artifacts || (!capture_to_delta && ref_to_update.is_some());
+        if capture_to_delta || preserve_artifacts {
             let raw_writes = projector.capture_writes(&checkout)?;
             artifact_files_ignored.extend(raw_writes.ignored_artifacts);
             let classifier = SplitPlaneClassifier::for_repo(repo_root);

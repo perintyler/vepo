@@ -801,7 +801,12 @@ fn dispatch_tool<'a>(
             };
 
             let projector: Box<dyn Projector> = if cfg!(target_os = "linux") {
-                Box::new(LinuxOverlayProjector::new(repo_root, false, false))
+                Box::new(LinuxOverlayProjector::new(
+                    repo_root,
+                    &d.base.git_oid,
+                    false,
+                    false,
+                ))
             } else {
                 Box::new(MacWarmSkeletonProjector::new(repo_root, &d.base.git_oid))
             };
@@ -973,7 +978,12 @@ fn dispatch_tool<'a>(
                 }));
             }
             let projector: Box<dyn Projector> = if cfg!(target_os = "linux") {
-                Box::new(LinuxOverlayProjector::new(repo_root, false, false))
+                Box::new(LinuxOverlayProjector::new(
+                    repo_root,
+                    &composed.base.git_oid,
+                    false,
+                    false,
+                ))
             } else {
                 Box::new(MacWarmSkeletonProjector::new(
                     repo_root,

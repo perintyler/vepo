@@ -1,12 +1,12 @@
 use crate::{
     ExecReport, MountOpts, MountedCheckout, ProjectError, Projector, RawWrite, RawWriteSet,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant, SystemTime};
 use vepo_core::validate_rel_path;
 use vepo_direct::VirtualView;
 use walkdir::WalkDir;
@@ -15,19 +15,211 @@ static OVERLAY_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 pub struct LinuxOverlayProjector {
     repo_root: PathBuf,
+    base_oid: String,
     use_sudo: bool,
     isolate_network: bool,
 }
 
 impl LinuxOverlayProjector {
-    pub fn new(repo_root: impl AsRef<Path>, use_sudo: bool, isolate_network: bool) -> Self {
+    pub fn new(
+        repo_root: impl AsRef<Path>,
+        base_oid: impl Into<String>,
+        use_sudo: bool,
+        isolate_network: bool,
+    ) -> Self {
         let repo_root = fs::canonicalize(repo_root.as_ref())
             .unwrap_or_else(|_| repo_root.as_ref().to_path_buf());
         Self {
             repo_root,
+            base_oid: base_oid.into(),
             use_sudo,
             isolate_network,
         }
+    }
+
+    fn is_full_git_oid(s: &str) -> bool {
+        s.len() == 40 && s.bytes().all(|b| b.is_ascii_hexdigit())
+    }
+
+    /// Populate `base_lower` with:
+    /// 1) Tracked files that differ between the host working tree and `self.base_oid`
+    ///    (covers both `--base <rev>` and dirty uncommitted host edits),
+    /// 2) Isolated `.git/HEAD` pinned to `self.base_oid` (including linked worktrees),
+    /// 3) Any cached per-Delta build artifacts (`opts.artifact_overlay_dir`).
+    ///
+    /// Returns `(has_base_lower, base_whiteouts)` where `base_whiteouts` are host files
+    /// that do not exist in `self.base_oid` and must be hidden via whiteout in the overlay.
+    fn populate_base_lower(
+        &self,
+        base_lower: &Path,
+        touched_set: &HashSet<String>,
+        opts: &MountOpts,
+    ) -> Result<(bool, Vec<String>), ProjectError> {
+        let mut created_any = false;
+        let mut base_whiteouts = Vec::new();
+
+        if Self::is_full_git_oid(&self.base_oid) {
+            // 1. Hydrate tracked paths that differ between host working tree and `self.base_oid`.
+            let diff_out = Command::new("git")
+                .arg("-C")
+                .arg(&self.repo_root)
+                .args(["diff", "-z", "--name-only", "--no-renames", &self.base_oid])
+                .output();
+            if let Ok(out) = diff_out {
+                if out.status.success() {
+                    let mut diff_paths: Vec<String> = Vec::new();
+                    for raw in out.stdout.split(|&b| b == 0) {
+                        if raw.is_empty() {
+                            continue;
+                        }
+                        let rel = String::from_utf8_lossy(raw);
+                        if let Ok(clean) = validate_rel_path(rel.as_ref()) {
+                            if !touched_set.contains(&clean) {
+                                diff_paths.push(clean);
+                            }
+                        }
+                    }
+                    if !diff_paths.is_empty() {
+                        let entries = vepo_direct::read_entries_from_git_oid(
+                            &self.repo_root,
+                            &self.base_oid,
+                            &diff_paths,
+                        )
+                        .unwrap_or_default();
+                        for (rel, entry) in diff_paths.iter().zip(entries.into_iter()) {
+                            match entry {
+                                Some(vepo_direct::GitTreeEntry::File { bytes, executable }) => {
+                                    let dst = base_lower.join(rel);
+                                    if let Some(parent) = dst.parent() {
+                                        fs::create_dir_all(parent)?;
+                                    }
+                                    fs::write(&dst, &bytes)?;
+                                    #[cfg(unix)]
+                                    {
+                                        use std::os::unix::fs::PermissionsExt;
+                                        let mode = if executable { 0o755 } else { 0o644 };
+                                        let _ = fs::set_permissions(
+                                            &dst,
+                                            fs::Permissions::from_mode(mode),
+                                        );
+                                    }
+                                    set_deterministic_mtime(&dst, &bytes);
+                                    created_any = true;
+                                }
+                                Some(vepo_direct::GitTreeEntry::Symlink { target }) => {
+                                    let dst = base_lower.join(rel);
+                                    if let Some(parent) = dst.parent() {
+                                        fs::create_dir_all(parent)?;
+                                    }
+                                    #[cfg(unix)]
+                                    std::os::unix::fs::symlink(&target, &dst)?;
+                                    #[cfg(not(unix))]
+                                    fs::write(&dst, target.as_bytes())?;
+                                    created_any = true;
+                                }
+                                Some(vepo_direct::GitTreeEntry::Submodule) => {}
+                                None => {
+                                    base_whiteouts.push(rel.clone());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2. Pin `.git/HEAD` to `self.base_oid` inside `base_lower` (including linked worktrees).
+            let host_git = self.repo_root.join(".git");
+            if host_git.is_dir() {
+                let lower_git = base_lower.join(".git");
+                fs::create_dir_all(&lower_git)?;
+                fs::write(lower_git.join("HEAD"), format!("{}\n", self.base_oid))?;
+                created_any = true;
+            } else if host_git.is_file() {
+                let resolve_git_dir = |flag: &str| -> Option<PathBuf> {
+                    let out = Command::new("git")
+                        .arg("-C")
+                        .arg(&self.repo_root)
+                        .args(["rev-parse", flag])
+                        .output()
+                        .ok()?;
+                    if !out.status.success() {
+                        return None;
+                    }
+                    let raw = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                    if raw.is_empty() {
+                        return None;
+                    }
+                    let p = PathBuf::from(raw);
+                    let abs = if p.is_absolute() {
+                        p
+                    } else {
+                        self.repo_root.join(p)
+                    };
+                    Some(fs::canonicalize(&abs).unwrap_or(abs))
+                };
+                if let Some(common_git) = resolve_git_dir("--git-common-dir") {
+                    let host_git_dir =
+                        resolve_git_dir("--git-dir").unwrap_or_else(|| common_git.clone());
+                    let lower_git = base_lower.join(".git");
+                    fs::create_dir_all(&lower_git)?;
+                    for item in ["objects", "refs", "packed-refs", "config", "info", "hooks"] {
+                        let src_i = common_git.join(item);
+                        if src_i.exists() {
+                            #[cfg(unix)]
+                            let _ = std::os::unix::fs::symlink(&src_i, lower_git.join(item));
+                        }
+                    }
+                    fs::write(lower_git.join("HEAD"), format!("{}\n", self.base_oid))?;
+                    let host_idx = host_git_dir.join("index");
+                    if host_idx.is_file() {
+                        let _ = fs::copy(&host_idx, lower_git.join("index"));
+                    }
+                    created_any = true;
+                }
+            }
+        }
+
+        // 3. Overlay cached per-Delta build artifacts (e.g. `dist/`) in `base_lower` so they are
+        //    readable without polluting `upper` unless modified.
+        if let Some(art_dir) = &opts.artifact_overlay_dir {
+            if art_dir.is_dir() {
+                for entry in WalkDir::new(art_dir).into_iter().flatten() {
+                    if !entry.file_type().is_file() {
+                        continue;
+                    }
+                    let Ok(rel_p) = entry.path().strip_prefix(art_dir) else {
+                        continue;
+                    };
+                    let rel_str = rel_p.to_string_lossy().replace('\\', "/");
+                    let Ok(clean_rel) = validate_rel_path(&rel_str) else {
+                        continue;
+                    };
+                    if touched_set.contains(&clean_rel) {
+                        continue;
+                    }
+                    let dst = base_lower.join(&clean_rel);
+                    if let Some(parent) = dst.parent() {
+                        fs::create_dir_all(parent)?;
+                    }
+                    let _ = fs::copy(entry.path(), &dst);
+                    created_any = true;
+                }
+            }
+        }
+
+        Ok((created_any, base_whiteouts))
+    }
+}
+
+fn set_deterministic_mtime(path: &Path, content: &[u8]) {
+    let h = blake3::hash(content);
+    let b = h.as_bytes();
+    let secs =
+        1_700_000_000u64 + (u64::from_le_bytes([b[0], b[1], b[2], b[3], 0, 0, 0, 0]) % 100_000_000);
+    let nanos = u32::from_le_bytes([b[4], b[5], b[6], b[7]]) % 1_000_000_000;
+    let t = SystemTime::UNIX_EPOCH + Duration::new(secs, nanos);
+    if let Ok(f) = fs::OpenOptions::new().write(true).open(path) {
+        let _ = f.set_modified(t);
     }
 }
 
@@ -40,19 +232,31 @@ impl Projector for LinuxOverlayProjector {
         let t0 = Instant::now();
         let seq = OVERLAY_COUNTER.fetch_add(1, Ordering::Relaxed);
         let run_id = format!("ovl-{}-{seq}", std::process::id());
-        // Always place upper/work OUTSIDE repo_root lowerdir (required by Linux overlayfs!)
+        // Always place upper/work/base_lower OUTSIDE repo_root lowerdir (required by Linux overlayfs!)
         let base_tmp = std::env::temp_dir().join("vepo-overlays").join(run_id);
         let upper = base_tmp.join("upper");
         let work = base_tmp.join("work");
+        let base_lower = base_tmp.join("base_lower");
         fs::create_dir_all(&upper)?;
         fs::create_dir_all(&work)?;
 
         let mut applied_paths = Vec::new();
         let mut deleted_paths = Vec::new();
+        let mut touched_set = HashSet::new();
         for raw_rel in view.touched_paths() {
             let rel = validate_rel_path(&raw_rel)?;
+            touched_set.insert(rel.clone());
             let dst = upper.join(&rel);
-            if let Some((bytes, executable)) = view.read_file(&rel)? {
+            if let Some(sym_target) = view.symlink_target(&rel) {
+                if let Some(parent) = dst.parent() {
+                    fs::create_dir_all(parent)?;
+                }
+                #[cfg(unix)]
+                std::os::unix::fs::symlink(&sym_target, &dst)?;
+                #[cfg(not(unix))]
+                fs::write(&dst, sym_target.as_bytes())?;
+                applied_paths.push(rel);
+            } else if let Some((bytes, executable)) = view.read_file(&rel)? {
                 if let Some(parent) = dst.parent() {
                     fs::create_dir_all(parent)?;
                 }
@@ -62,10 +266,23 @@ impl Projector for LinuxOverlayProjector {
                     use std::os::unix::fs::PermissionsExt;
                     let _ = fs::set_permissions(&dst, fs::Permissions::from_mode(0o755));
                 }
+                set_deterministic_mtime(&dst, &bytes);
                 applied_paths.push(rel);
             } else {
                 deleted_paths.push(rel);
             }
+        }
+
+        let (has_base_lower, base_whiteouts) =
+            self.populate_base_lower(&base_lower, &touched_set, opts)?;
+        if !has_base_lower && base_lower.exists() {
+            let _ = fs::remove_dir_all(&base_lower);
+        }
+        if !base_whiteouts.is_empty() {
+            fs::write(
+                base_tmp.join("base_whiteouts.txt"),
+                base_whiteouts.join("\n"),
+            )?;
         }
 
         let (slot_index, slot_lock) = acquire_linux_slot()?;
@@ -117,21 +334,40 @@ impl Projector for LinuxOverlayProjector {
             .work_dir
             .as_ref()
             .ok_or_else(|| ProjectError::Backend("missing work_dir".into()))?;
+        let base_tmp = upper.parent();
+        let base_lower = base_tmp.map(|p| p.join("base_lower"));
+        let lowerdir_spec = match &base_lower {
+            Some(bl) if bl.is_dir() => format!(
+                "{}:{}",
+                shell_escape(&bl.to_string_lossy()),
+                shell_escape(&self.repo_root.to_string_lossy())
+            ),
+            _ => shell_escape(&self.repo_root.to_string_lossy()),
+        };
 
         let mut setup = format!(
-            "mount -t overlay overlay -o lowerdir={repo},upperdir={upper},workdir={work} {repo} && cd {repo}",
+            "mount -t overlay overlay -o lowerdir={lower},upperdir={upper},workdir={work} {repo} && cd {repo}",
+            lower = lowerdir_spec,
             repo = shell_escape(&self.repo_root.to_string_lossy()),
             upper = shell_escape(&upper.to_string_lossy()),
             work = shell_escape(&work.to_string_lossy()),
         );
-        if self.isolate_network {
+        if self.isolate_network || checkout.net_isolate {
             setup = format!("ip link set lo up 2>/dev/null || true; {setup}");
         }
 
-        // Materialize DeleteFile ops inside the mounted overlay (creates proper kernel whiteouts!)
+        // Materialize DeleteFile ops AND post-base host whiteouts inside the mounted overlay!
         for del in &checkout.deleted_paths {
             let clean = validate_rel_path(del)?;
             setup.push_str(&format!(" && rm -f {}", shell_escape(&clean)));
+        }
+        if let Some(bt) = base_tmp {
+            if let Ok(raw) = fs::read_to_string(bt.join("base_whiteouts.txt")) {
+                for line in raw.lines().map(str::trim).filter(|l| !l.is_empty()) {
+                    let clean = validate_rel_path(line)?;
+                    setup.push_str(&format!(" && rm -rf {}", shell_escape(&clean)));
+                }
+            }
         }
 
         // Enforce readonly_paths via read-only bind mounts inside the private mount namespace!
@@ -157,7 +393,7 @@ impl Projector for LinuxOverlayProjector {
             cmd.arg("-r");
         }
         cmd.arg("-m");
-        if self.isolate_network {
+        if self.isolate_network || checkout.net_isolate {
             cmd.arg("-n");
         }
         cmd.arg("sh")
@@ -188,6 +424,18 @@ impl Projector for LinuxOverlayProjector {
             });
         };
 
+        let base_whiteouts: HashSet<String> = upper
+            .parent()
+            .and_then(|bt| fs::read_to_string(bt.join("base_whiteouts.txt")).ok())
+            .map(|raw| {
+                raw.lines()
+                    .map(str::trim)
+                    .filter(|l| !l.is_empty())
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+
         let mut writes = Vec::new();
         for entry in WalkDir::new(upper).into_iter().flatten() {
             let p = entry.path();
@@ -198,18 +446,39 @@ impl Projector for LinuxOverlayProjector {
                 continue;
             };
             let rel_str = rel.to_string_lossy().replace('\\', "/");
+            if rel_str == ".git"
+                || rel_str.starts_with(".git/")
+                || rel_str == ".vepo"
+                || rel_str.starts_with(".vepo/")
+            {
+                continue;
+            }
 
             #[cfg(unix)]
             {
                 use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
                 if let Ok(meta) = fs::symlink_metadata(p) {
                     if meta.file_type().is_char_device() && meta.rdev() == 0 {
+                        if base_whiteouts.contains(&rel_str) {
+                            continue;
+                        }
                         writes.push(RawWrite {
                             path: rel_str,
                             content: None,
                             executable: false,
                             symlink_target: None,
                         });
+                        continue;
+                    }
+                    if meta.file_type().is_symlink() {
+                        if let Ok(target) = fs::read_link(p) {
+                            writes.push(RawWrite {
+                                path: rel_str,
+                                content: None,
+                                executable: false,
+                                symlink_target: Some(target.to_string_lossy().to_string()),
+                            });
+                        }
                         continue;
                     }
                     if meta.file_type().is_file() {
