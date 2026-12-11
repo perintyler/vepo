@@ -4,7 +4,7 @@
 
 `vepo` separates **Change Representation (Deltas)** from **Execution Projection (Virtual Checkouts)**—so coding agents can author, search, fork, rewind, and compose changes in O(1) without checking out worktrees, and materialize native-speed isolated POSIX checkouts on demand when compilers, test runners, or servers need a directory.
 
-See [GOAL.md](GOAL.md), [ARCHITECTURE.md](ARCHITECTURE.md), and the empirical benchmarks in [`research/`](research/).
+See [GOAL.md](GOAL.md), [ARCHITECTURE.md](ARCHITECTURE.md), the [ecosystem comparison & head-to-head benchmark](docs/COMPARISON.md) (`python3 scripts/compare.py`), and the empirical benchmarks in [`research/`](research/).
 
 ---
 
