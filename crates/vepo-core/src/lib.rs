@@ -4,10 +4,10 @@ pub mod config;
 pub mod store;
 pub mod types;
 
-pub use algebra::{compose_deltas, resolve_conflict};
+pub use algebra::{compose_deltas, compose_deltas_with_lca, resolve_conflict};
 pub use cas::{CasError, CasStore};
 pub use config::{HooksConfig, RemoteConfig, ServiceConfig, VepoConfig};
-pub use store::{StoreError, VepoStore};
+pub use store::{OpLogEntry, StoreError, VepoStore};
 pub use types::{
     validate_rel_path, BaseRef, BlobId, ComposeResult, Conflict, ConflictSide, Delta, DeltaId,
     DeltaOp, HashId, MaterializedFile, OpKind, OpTier, PathError, Provenance,
@@ -194,5 +194,113 @@ mod tests {
         // Rewind agent-a 1 step back to d1
         let rewound = store.rewind("agent-a", 1).unwrap();
         assert_eq!(rewound.id, d1.id);
+    }
+
+    #[test]
+    fn phase1_lca_256_deep_and_6000_hunk_perf_gate() {
+        let dir = TempDir::new().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+
+        // Build a 128-deep shared stem, then fork two 128-deep sibling branches (256 hops apart)
+        let mut cur = store
+            .create_delta(
+                Some("stem"),
+                vec![],
+                sample_base(),
+                vec![],
+                Provenance::new("bench", "root"),
+            )
+            .unwrap();
+        for i in 0..128 {
+            cur = store
+                .create_delta(
+                    None,
+                    vec![cur.id.clone()],
+                    sample_base(),
+                    vec![],
+                    Provenance::new("bench", format!("stem-{i}")),
+                )
+                .unwrap();
+        }
+        let lca_expected = cur.id.clone();
+
+        let mut a = cur.clone();
+        let mut b = cur.clone();
+        for i in 0..128 {
+            a = store
+                .create_delta(
+                    None,
+                    vec![a.id.clone()],
+                    sample_base(),
+                    vec![],
+                    Provenance::new("a", format!("a-{i}")),
+                )
+                .unwrap();
+            b = store
+                .create_delta(
+                    None,
+                    vec![b.id.clone()],
+                    sample_base(),
+                    vec![],
+                    Provenance::new("b", format!("b-{i}")),
+                )
+                .unwrap();
+        }
+
+        let t_lca = std::time::Instant::now();
+        let found = store.find_lca_id(&[a.id.clone(), b.id.clone()]).unwrap();
+        let lca_us = t_lca.elapsed().as_micros();
+        assert_eq!(found, Some(lca_expected));
+
+        // 6,000-hunk disjoint Markdown compose (3,000 per sibling)
+        let mk_hunks = |offset: usize| -> Vec<DeltaOp> {
+            (0..3000)
+                .map(|i| {
+                    let line = i * 4 + offset;
+                    DeltaOp {
+                        path: "README.md".into(),
+                        tier: OpTier::Anchored,
+                        key: format!("hunk:{}..{}", line, line + 1),
+                        op: OpKind::ReplaceAnchor {
+                            anchor_before: String::new(),
+                            target: "old\n".into(),
+                            anchor_after: String::new(),
+                            replacement: format!("new-{line}\n"),
+                        },
+                    }
+                })
+                .collect()
+        };
+        let da = Delta::new(
+            vec![],
+            sample_base(),
+            mk_hunks(0),
+            vec![],
+            Provenance::new("a", "3000 hunks"),
+        );
+        let db = Delta::new(
+            vec![],
+            sample_base(),
+            mk_hunks(2),
+            vec![],
+            Provenance::new("b", "3000 hunks"),
+        );
+        let t_cmp = std::time::Instant::now();
+        let res = compose_deltas_with_lca(&[&da, &db], None);
+        let cmp_ms = t_cmp.elapsed().as_millis();
+        assert!(res.conflicts.is_empty());
+        assert_eq!(res.ops.len(), 6000);
+
+        // Measure 50 set_ref/op_log writes
+        let t_ref = std::time::Instant::now();
+        for _ in 0..50 {
+            store.set_ref("stem", &a.id).unwrap();
+        }
+        let per_ref_us = t_ref.elapsed().as_micros() / 50;
+
+        eprintln!(
+            "[phase1 perf] 256-hop LCA={}us, 6000-hunk compose={}ms, set_ref+oplog={}us/op",
+            lca_us, cmp_ms, per_ref_us
+        );
     }
 }

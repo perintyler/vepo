@@ -558,7 +558,7 @@ pub fn lift_source(lang: LangKind, path: &str, base: &[u8], edited: &[u8]) -> Op
         match b.decls.get(sym) {
             None => {
                 let full = match &edecl.doc {
-                    Some(d) => format!("{}\n{}", d.text, edecl.body.text),
+                    Some(d) => format!("{}\n{}", d.text.trim_end_matches('\n'), edecl.body.text),
                     None => edecl.body.text.clone(),
                 };
                 let after_symbol = e
@@ -613,7 +613,11 @@ pub fn lift_source(lang: LangKind, path: &str, base: &[u8], edited: &[u8]) -> Op
                             match bdecl.members.get(mname) {
                                 None => {
                                     let full = match &em.doc {
-                                        Some(d) => format!("{}\n  {}", d.text, em.body.text),
+                                        Some(d) => format!(
+                                            "{}\n  {}",
+                                            d.text.trim_end_matches('\n'),
+                                            em.body.text
+                                        ),
                                         None => em.body.text.clone(),
                                     };
                                     member_ops.push(DeltaOp {

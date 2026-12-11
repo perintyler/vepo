@@ -28,6 +28,19 @@ struct Cli {
 }
 
 #[derive(Subcommand)]
+enum OpCmd {
+    /// List recent ref transitions (newest first)
+    Log {
+        #[arg(short, long, default_value_t = 20)]
+        limit: usize,
+        #[arg(long = "ref")]
+        ref_name: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Subcommand)]
 enum Cmd {
     /// Initialize `.vepo/` store in the repository
     Init,
@@ -96,6 +109,22 @@ enum Cmd {
         target: String,
         #[arg(short, long, default_value_t = 20)]
         limit: usize,
+    },
+    /// Inspect the repo-wide ref operation log (`vepo op log`)
+    Op {
+        #[command(subcommand)]
+        sub: OpCmd,
+    },
+    /// Selectively undo a ref operation (drop, rebase, compose, edit) via compare-and-swap
+    Undo {
+        /// Optional specific operation ID from `vepo op log` (defaults to latest)
+        op_id: Option<i64>,
+        /// Undo only the latest operation for a specific ref name
+        #[arg(long = "ref")]
+        ref_name: Option<String>,
+        /// Force undo even if the ref moved again after the target operation
+        #[arg(long)]
+        force: bool,
     },
     /// O(1) rewind a named Delta ref N steps back (accepts positional count or --steps)
     Rewind {
@@ -858,6 +887,55 @@ fn main() -> Result<()> {
                     d.provenance.message
                 );
             }
+        }
+        Cmd::Op { sub } => match sub {
+            OpCmd::Log {
+                limit,
+                ref_name,
+                json,
+            } => {
+                let store = VepoStore::open(&repo_root)?;
+                let entries = store.list_op_log(limit, ref_name.as_deref())?;
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&entries)?);
+                } else if entries.is_empty() {
+                    println!("(no operations recorded)");
+                } else {
+                    for e in entries {
+                        let old_s = e
+                            .old_delta_id
+                            .as_deref()
+                            .map(|s| &s[..s.len().min(12)])
+                            .unwrap_or("<none>");
+                        let new_s = e
+                            .new_delta_id
+                            .as_deref()
+                            .map(|s| &s[..s.len().min(12)])
+                            .unwrap_or("<deleted>");
+                        println!(
+                            "#{:<4} {}  {:<6}  {:<18}  {} -> {}",
+                            e.id, e.timestamp, e.action, e.ref_name, old_s, new_s
+                        );
+                    }
+                }
+            }
+        },
+        Cmd::Undo {
+            op_id,
+            ref_name,
+            force,
+        } => {
+            let store = VepoStore::open(&repo_root)?;
+            let undone = store.undo_op(op_id, ref_name.as_deref(), force)?;
+            let restored = undone
+                .old_delta_id
+                .as_deref()
+                .map(|s| &s[..s.len().min(12)])
+                .unwrap_or("<deleted>");
+            println!(
+                "Undid op #{} ({} `{}`): restored to {}",
+                undone.id, undone.action, undone.ref_name, restored
+            );
         }
         Cmd::Rewind {
             target,

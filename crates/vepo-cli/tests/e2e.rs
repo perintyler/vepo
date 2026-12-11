@@ -2066,3 +2066,266 @@ fn assessment_2018_linked_worktree_ref_guard_manifest_sync_and_gc() {
         "gc failed to remove orphan artifact dir!"
     );
 }
+
+#[test]
+fn phase1_lca_sibling_revert_symmetry_and_selective_op_log_undo() {
+    let tmp = setup_repo();
+    let p = tmp.path();
+
+    fs::write(p.join("flag.txt"), "off\n").unwrap();
+    fs::write(
+        p.join("cfg.json"),
+        "{\n  \"enabled\": false,\n  \"name\": \"base\"\n}\n",
+    )
+    .unwrap();
+    run_cmd(p, "git", &["add", "-A"], None);
+    run_cmd(p, "git", &["commit", "-m", "add flag and cfg"], None);
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+
+    // Parent changes flag off->on (Tier 2/3) and cfg.json enabled false->true (Tier 1)
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "parent"], None).0, 0);
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "parent", "flag.txt", "--stdin"],
+            Some("on\n")
+        )
+        .0,
+        0
+    );
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &[
+                "edit",
+                "parent",
+                "cfg.json",
+                "--replace",
+                "\"enabled\": false",
+                "--with",
+                "\"enabled\": true"
+            ],
+            None,
+        )
+        .0,
+        0
+    );
+
+    // Alice and Bob fork parent: Alice reverts BOTH changes back to base; Bob adds unrelated.txt
+    assert_eq!(
+        run_cmd(p, vepo_bin(), &["fork", "parent", "alice"], None).0,
+        0
+    );
+    assert_eq!(
+        run_cmd(p, vepo_bin(), &["fork", "parent", "bob"], None).0,
+        0
+    );
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "alice", "flag.txt", "--stdin"],
+            Some("off\n")
+        )
+        .0,
+        0
+    );
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &[
+                "edit",
+                "alice",
+                "cfg.json",
+                "--replace",
+                "\"enabled\": true",
+                "--with",
+                "\"enabled\": false"
+            ],
+            None,
+        )
+        .0,
+        0
+    );
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "bob", "unrelated.txt", "--stdin"],
+            Some("bob-file\n")
+        )
+        .0,
+        0
+    );
+
+    // Composing in EITHER order MUST report 0 conflicts and preserve Alice's reverts + Bob's file!
+    let (rc_ab, out_ab, err_ab) = run_cmd(
+        p,
+        vepo_bin(),
+        &["compose", "alice", "bob", "--as", "ab"],
+        None,
+    );
+    assert_eq!(rc_ab, 0, "compose alice bob failed: {err_ab}");
+    assert!(
+        out_ab.contains("0 conflicts"),
+        "expected 0 conflicts for alice+bob: {out_ab}"
+    );
+
+    let (rc_ba, out_ba, err_ba) = run_cmd(
+        p,
+        vepo_bin(),
+        &["compose", "bob", "alice", "--as", "ba"],
+        None,
+    );
+    assert_eq!(rc_ba, 0, "compose bob alice failed: {err_ba}");
+    assert!(
+        out_ba.contains("0 conflicts"),
+        "expected 0 conflicts for bob+alice: {out_ba}"
+    );
+
+    for target in ["ab", "ba"] {
+        let (_, flag_v, _) = run_cmd(p, vepo_bin(), &["read", target, "flag.txt"], None);
+        let (_, cfg_v, _) = run_cmd(p, vepo_bin(), &["read", target, "cfg.json"], None);
+        let (_, unrel_v, _) = run_cmd(p, vepo_bin(), &["read", target, "unrelated.txt"], None);
+        assert_eq!(flag_v, "off\n", "{target} resurrected parent's flag=on!");
+        assert!(
+            cfg_v.contains("\"enabled\": false"),
+            "{target} resurrected parent's cfg.json enabled=true: {cfg_v}"
+        );
+        assert_eq!(unrel_v, "bob-file\n", "{target} lost bob's unrelated.txt!");
+    }
+
+    // 3-sibling fan-out: Dave also forks parent and adds dave.txt
+    assert_eq!(
+        run_cmd(p, vepo_bin(), &["fork", "parent", "dave"], None).0,
+        0
+    );
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "dave", "dave.txt", "--stdin"],
+            Some("dave-file\n")
+        )
+        .0,
+        0
+    );
+    let (rc_3, out_3, _) = run_cmd(
+        p,
+        vepo_bin(),
+        &["compose", "bob", "dave", "alice", "--as", "tri"],
+        None,
+    );
+    assert_eq!(rc_3, 0);
+    assert!(
+        out_3.contains("0 conflicts"),
+        "3-sibling compose failed: {out_3}"
+    );
+    assert_eq!(
+        run_cmd(p, vepo_bin(), &["read", "tri", "flag.txt"], None).1,
+        "off\n"
+    );
+    assert_eq!(
+        run_cmd(p, vepo_bin(), &["read", "tri", "unrelated.txt"], None).1,
+        "bob-file\n"
+    );
+    assert_eq!(
+        run_cmd(p, vepo_bin(), &["read", "tri", "dave.txt"], None).1,
+        "dave-file\n"
+    );
+
+    // Divergent revert vs modify: Charlie forks parent and changes flag.txt to debug
+    assert_eq!(
+        run_cmd(p, vepo_bin(), &["fork", "parent", "charlie"], None).0,
+        0
+    );
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "charlie", "flag.txt", "--stdin"],
+            Some("debug\n")
+        )
+        .0,
+        0
+    );
+    let (rc_ac, out_ac, _) = run_cmd(
+        p,
+        vepo_bin(),
+        &["compose", "alice", "charlie", "--as", "ac"],
+        None,
+    );
+    let (rc_ca, out_ca, _) = run_cmd(
+        p,
+        vepo_bin(),
+        &["compose", "charlie", "alice", "--as", "ca"],
+        None,
+    );
+    assert_eq!(rc_ac, 0);
+    assert_eq!(rc_ca, 0);
+    assert!(
+        out_ac.contains("1 conflicts"),
+        "alice+charlie must conflict: {out_ac}"
+    );
+    assert!(
+        out_ca.contains("1 conflicts"),
+        "charlie+alice must conflict: {out_ca}"
+    );
+
+    // --- `vepo op log` and selective `vepo undo` ---
+    assert_eq!(run_cmd(p, vepo_bin(), &["drop", "bob"], None).0, 0);
+    // Another agent makes later edits on `dave`
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "dave", "dave2.txt", "--stdin"],
+            Some("later\n")
+        )
+        .0,
+        0
+    );
+    let (rc_log, out_log, err_log) = run_cmd(
+        p,
+        vepo_bin(),
+        &["op", "log", "--ref", "bob", "--json"],
+        None,
+    );
+    assert_eq!(rc_log, 0, "op log failed: {err_log}");
+    let entries: Vec<serde_json::Value> = serde_json::from_str(&out_log).unwrap();
+    assert_eq!(entries[0]["action"], "delete");
+    assert_eq!(entries[0]["ref_name"], "bob");
+
+    // Selective undo restores `bob` without disturbing `dave`'s later work!
+    let (rc_u, _, err_u) = run_cmd(p, vepo_bin(), &["undo", "--ref", "bob"], None);
+    assert_eq!(rc_u, 0, "undo --ref bob failed: {err_u}");
+    assert_eq!(
+        run_cmd(p, vepo_bin(), &["read", "bob", "unrelated.txt"], None).1,
+        "bob-file\n"
+    );
+    assert_eq!(
+        run_cmd(p, vepo_bin(), &["read", "dave", "dave2.txt"], None).1,
+        "later\n"
+    );
+
+    // CAS guard on stale op_id: advance `bob` further, then undoing an older op_id without --force MUST fail
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "bob", "bob2.txt", "--stdin"],
+            Some("v2\n")
+        )
+        .0,
+        0
+    );
+    let old_op_id = entries[1]["id"].as_i64().unwrap().to_string();
+    let (rc_stale, _, _) = run_cmd(p, vepo_bin(), &["undo", &old_op_id], None);
+    assert_ne!(
+        rc_stale, 0,
+        "undoing a stale op_id without --force must fail CAS check"
+    );
+}

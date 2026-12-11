@@ -46,6 +46,13 @@ fn hunks_overlap(a: (usize, usize), b: (usize, usize)) -> bool {
 /// - Incompatible ops on the same `(path, key)` OR Tier-3 whole-file collisions emit a
 ///   first-class `Conflict` object without corrupting any files.
 pub fn compose_deltas(deltas: &[&Delta]) -> ComposeResult {
+    compose_deltas_with_lca(deltas, None)
+}
+
+// LCA-aware 3-way algebraic composition of `N` sibling Deltas that share a common ancestor `lca`.
+// When `lca` is `Some` and non-empty, each sibling's contribution is evaluated relative to `lca`.
+
+pub fn compose_deltas_with_lca(deltas: &[&Delta], lca: Option<&Delta>) -> ComposeResult {
     let mut conflicts: Vec<Conflict> = Vec::new();
     let mut seen_conflict_ids: BTreeSet<String> = BTreeSet::new();
     // Preserve any unresolved conflicts already present on input deltas!
@@ -126,6 +133,194 @@ pub fn compose_deltas(deltas: &[&Delta]) -> ComposeResult {
     }
 
     let mut merged_ops: Vec<DeltaOp> = Vec::new();
+
+    // --- LCA-aware 3-way reduction for paths inherited from a shared ancestor ---
+    if let Some(ancestor) = lca.filter(|a| !a.ops.is_empty()) {
+        let mut lca_by_path: BTreeMap<String, Vec<&DeltaOp>> = BTreeMap::new();
+        for op in &ancestor.ops {
+            if let Some(new_path) = active_rename_map.get(&op.path) {
+                if !matches!(op.op, OpKind::DeleteFile) {
+                    lca_by_path.entry(new_path.clone()).or_default().push(op);
+                    continue;
+                }
+            }
+            lca_by_path.entry(op.path.clone()).or_default().push(op);
+        }
+
+        let canonical_ops = |ops: &[DeltaOp]| -> Vec<DeltaOp> {
+            let mut v = ops.to_vec();
+            v.sort_by(|a, b| a.key.cmp(&b.key));
+            v
+        };
+
+        for (path, lca_ops_raw) in lca_by_path {
+            let lca_ops: Vec<DeltaOp> = {
+                let mut v: Vec<DeltaOp> = lca_ops_raw.iter().map(|o| (*o).clone()).collect();
+                v.sort_by(|a, b| a.key.cmp(&b.key));
+                v
+            };
+
+            // Group each input delta's non-rename ops on `path`
+            let path_entries = by_path.get(&path).cloned().unwrap_or_default();
+            let all_structural = lca_ops.iter().all(|o| o.tier == OpTier::Structural)
+                && path_entries.iter().all(|(_, o)| {
+                    o.tier == OpTier::Structural || matches!(o.op, OpKind::RenameFile { .. })
+                });
+
+            if all_structural {
+                let mut resolved_keys: BTreeSet<String> = BTreeSet::new();
+                let mut drop_unchanged_for_key: BTreeMap<String, BTreeSet<DeltaId>> =
+                    BTreeMap::new();
+
+                for lca_op in &lca_ops {
+                    let k = &lca_op.key;
+                    let mut changed: Vec<(DeltaId, Option<DeltaOp>)> = Vec::new();
+                    let mut unchanged_ids: BTreeSet<DeltaId> = BTreeSet::new();
+                    for d in deltas {
+                        let d_op = path_entries
+                            .iter()
+                            .find(|(did, o)| did == &d.id && &o.key == k)
+                            .map(|(_, o)| o.clone());
+                        if d_op.as_ref() == Some(lca_op) {
+                            unchanged_ids.insert(d.id.clone());
+                        } else {
+                            changed.push((d.id.clone(), d_op));
+                        }
+                    }
+
+                    if changed.is_empty() {
+                        merged_ops.push(lca_op.clone());
+                        resolved_keys.insert(k.clone());
+                    } else {
+                        let first_state = &changed[0].1;
+                        if changed.iter().all(|(_, st)| st == first_state) {
+                            if let Some(new_op) = first_state {
+                                merged_ops.push(new_op.clone());
+                            }
+                            // If `first_state` is None, all changed siblings reverted `k` to base -> omit!
+                            resolved_keys.insert(k.clone());
+                        } else {
+                            let has_revert = changed.iter().any(|(_, st)| st.is_none());
+                            if has_revert {
+                                let mut sides: Vec<ConflictSide> = changed
+                                    .into_iter()
+                                    .filter_map(|(did, st)| {
+                                        st.map(|op| ConflictSide { delta_id: did, op })
+                                    })
+                                    .collect();
+                                sides.sort_by(|a, b| a.delta_id.0.cmp(&b.delta_id.0));
+                                conflicts.push(Conflict::new(
+                                    path.clone(),
+                                    k.clone(),
+                                    format!(
+                                        "Concurrent revert and modification of `{k}` relative to shared ancestor"
+                                    ),
+                                    sides,
+                                ));
+                                resolved_keys.insert(k.clone());
+                            } else {
+                                drop_unchanged_for_key.insert(k.clone(), unchanged_ids);
+                            }
+                        }
+                    }
+                }
+
+                if let Some(entries) = by_path.get_mut(&path) {
+                    entries.retain(|(did, op)| {
+                        if resolved_keys.contains(&op.key) {
+                            return false;
+                        }
+                        if let Some(un_ids) = drop_unchanged_for_key.get(&op.key) {
+                            if un_ids.contains(did) {
+                                return false;
+                            }
+                        }
+                        true
+                    });
+                    if entries.is_empty() {
+                        by_path.remove(&path);
+                    }
+                }
+            } else {
+                // Tier-2 / Tier-3 / mixed path inherited from LCA: compare per-sibling whole-path op sets.
+                let mut changed: Vec<(DeltaId, Vec<DeltaOp>)> = Vec::new();
+                let mut unchanged_ids: BTreeSet<DeltaId> = BTreeSet::new();
+                for d in deltas {
+                    let d_ops: Vec<DeltaOp> = path_entries
+                        .iter()
+                        .filter(|(did, o)| {
+                            did == &d.id && !matches!(o.op, OpKind::RenameFile { .. })
+                        })
+                        .map(|(_, o)| o.clone())
+                        .collect();
+                    let canon = canonical_ops(&d_ops);
+                    if canon == lca_ops {
+                        unchanged_ids.insert(d.id.clone());
+                    } else {
+                        changed.push((d.id.clone(), canon));
+                    }
+                }
+
+                if changed.is_empty() {
+                    merged_ops.extend(lca_ops);
+                    if let Some(entries) = by_path.get_mut(&path) {
+                        entries.retain(|(_, o)| matches!(o.op, OpKind::RenameFile { .. }));
+                        if entries.is_empty() {
+                            by_path.remove(&path);
+                        }
+                    }
+                } else {
+                    let first_ops = &changed[0].1;
+                    if changed.iter().all(|(_, ops)| ops == first_ops) {
+                        // All changed siblings agree (including empty = reverted to Git base!)
+                        merged_ops.extend(first_ops.clone());
+                        if let Some(entries) = by_path.get_mut(&path) {
+                            entries.retain(|(_, o)| matches!(o.op, OpKind::RenameFile { .. }));
+                            if entries.is_empty() {
+                                by_path.remove(&path);
+                            }
+                        }
+                    } else if changed.iter().any(|(_, ops)| ops.is_empty()) {
+                        let mut sides: Vec<ConflictSide> = changed
+                            .into_iter()
+                            .flat_map(|(did, ops)| {
+                                ops.into_iter().map(move |op| ConflictSide {
+                                    delta_id: did.clone(),
+                                    op,
+                                })
+                            })
+                            .collect();
+                        sides.sort_by(|a, b| {
+                            a.delta_id
+                                .0
+                                .cmp(&b.delta_id.0)
+                                .then_with(|| a.op.key.cmp(&b.op.key))
+                        });
+                        conflicts.push(Conflict::new(
+                            path.clone(),
+                            "file:*",
+                            format!(
+                                "Concurrent revert and modification of `{path}` relative to shared ancestor"
+                            ),
+                            sides,
+                        ));
+                        if let Some(entries) = by_path.get_mut(&path) {
+                            entries.retain(|(_, o)| matches!(o.op, OpKind::RenameFile { .. }));
+                            if entries.is_empty() {
+                                by_path.remove(&path);
+                            }
+                        }
+                    } else if let Some(entries) = by_path.get_mut(&path) {
+                        // Multiple siblings modified `path` differently relative to LCA: drop stale LCA copies.
+                        entries.retain(|(did, o)| {
+                            matches!(o.op, OpKind::RenameFile { .. })
+                                || !unchanged_ids.contains(did)
+                        });
+                    }
+                }
+            }
+        }
+    }
 
     for (path, entries) in by_path {
         // Pull out any `RenameFile` ops on `path` first — they coexist cleanly with Tier-1/Tier-2 edits!

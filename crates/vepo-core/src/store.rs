@@ -1,9 +1,10 @@
-use crate::algebra::compose_deltas;
+use crate::algebra::compose_deltas_with_lca;
 use crate::cas::{CasError, CasStore};
 use crate::types::{
     validate_rel_path, BaseRef, BlobId, Delta, DeltaId, DeltaOp, HashId, PathError, Provenance,
 };
 use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 use thiserror::Error;
@@ -32,6 +33,18 @@ pub enum StoreError {
     },
     #[error("cannot compose deltas with different base commits ({left} vs {right})")]
     BaseMismatch { left: String, right: String },
+}
+
+/// A recorded ref transition in the append-only SQLite operation log (`vepo op log` / `vepo undo`).
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OpLogEntry {
+    pub id: i64,
+    pub timestamp: String,
+    pub action: String,
+    pub ref_name: String,
+    pub old_delta_id: Option<String>,
+    pub new_delta_id: Option<String>,
 }
 
 /// Persistent SQLite WAL + BLAKE3 CAS Delta Store living under `<repo>/.vepo/`.
@@ -94,6 +107,7 @@ impl VepoStore {
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
+        Self::migrate(&conn)?;
         Ok(Self {
             root: vepo_dir,
             conn,
@@ -135,6 +149,16 @@ impl VepoStore {
                 dir_path    TEXT NOT NULL,
                 updated_at  TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS op_log (
+                id           INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp    TEXT NOT NULL,
+                action       TEXT NOT NULL,
+                ref_name     TEXT NOT NULL,
+                old_delta_id TEXT,
+                new_delta_id TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_op_log_ref ON op_log(ref_name, id DESC);
             "#,
         )
     }
@@ -213,27 +237,45 @@ impl VepoStore {
         new_id: &DeltaId,
     ) -> Result<(), StoreError> {
         let now = chrono::Utc::now().to_rfc3339();
-        let updated = self.conn.execute(
-            "UPDATE refs SET delta_id = ?1, updated_at = ?2 WHERE name = ?3 AND delta_id = ?4",
-            params![new_id.as_str(), now, name, expected_old.as_str()],
-        )?;
-        if updated == 0 {
-            let actual = self
-                .conn
-                .query_row(
-                    "SELECT delta_id FROM refs WHERE name = ?1",
-                    params![name],
-                    |r| r.get::<_, String>(0),
-                )
-                .optional()?
-                .unwrap_or_else(|| "<missing>".to_string());
-            return Err(StoreError::ConcurrentUpdate {
-                name: name.to_string(),
-                expected: expected_old.short().to_string(),
-                actual: actual[..actual.len().min(12)].to_string(),
-            });
+        self.conn.execute_batch("BEGIN IMMEDIATE")?;
+        let res: Result<(), StoreError> = (|| {
+            let updated = self.conn.execute(
+                "UPDATE refs SET delta_id = ?1, updated_at = ?2 WHERE name = ?3 AND delta_id = ?4",
+                params![new_id.as_str(), now, name, expected_old.as_str()],
+            )?;
+            if updated == 0 {
+                let actual = self
+                    .conn
+                    .query_row(
+                        "SELECT delta_id FROM refs WHERE name = ?1",
+                        params![name],
+                        |r| r.get::<_, String>(0),
+                    )
+                    .optional()?
+                    .unwrap_or_else(|| "<missing>".to_string());
+                return Err(StoreError::ConcurrentUpdate {
+                    name: name.to_string(),
+                    expected: expected_old.short().to_string(),
+                    actual: actual[..actual.len().min(12)].to_string(),
+                });
+            }
+            self.conn.execute(
+                "INSERT INTO op_log (timestamp, action, ref_name, old_delta_id, new_delta_id)
+                 VALUES (?1, 'update', ?2, ?3, ?4)",
+                params![now, name, expected_old.as_str(), new_id.as_str()],
+            )?;
+            Ok(())
+        })();
+        match res {
+            Ok(()) => {
+                self.conn.execute_batch("COMMIT")?;
+                Ok(())
+            }
+            Err(e) => {
+                let _ = self.conn.execute_batch("ROLLBACK");
+                Err(e)
+            }
         }
-        Ok(())
     }
 
     /// Create and optionally bind a named ref to a new Delta.
@@ -263,19 +305,214 @@ impl VepoStore {
     /// Bind or update a named ref (e.g. "agent-a", "compose-ab") to a DeltaId.
     pub fn set_ref(&self, name: &str, delta_id: &DeltaId) -> Result<(), StoreError> {
         let now = chrono::Utc::now().to_rfc3339();
-        self.conn.execute(
-            "INSERT INTO refs (name, delta_id, updated_at) VALUES (?1, ?2, ?3)
-             ON CONFLICT(name) DO UPDATE SET delta_id = excluded.delta_id, updated_at = excluded.updated_at",
-            params![name, delta_id.as_str(), now],
-        )?;
-        Ok(())
+        self.conn.execute_batch("BEGIN IMMEDIATE")?;
+        let res: Result<(), StoreError> = (|| {
+            let old_id: Option<String> = self
+                .conn
+                .query_row(
+                    "SELECT delta_id FROM refs WHERE name = ?1",
+                    params![name],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            self.conn.execute(
+                "INSERT INTO refs (name, delta_id, updated_at) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(name) DO UPDATE SET delta_id = excluded.delta_id, updated_at = excluded.updated_at",
+                params![name, delta_id.as_str(), now],
+            )?;
+            let action = if old_id.is_some() { "set" } else { "create" };
+            self.conn.execute(
+                "INSERT INTO op_log (timestamp, action, ref_name, old_delta_id, new_delta_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![now, action, name, old_id, delta_id.as_str()],
+            )?;
+            Ok(())
+        })();
+        match res {
+            Ok(()) => {
+                self.conn.execute_batch("COMMIT")?;
+                Ok(())
+            }
+            Err(e) => {
+                let _ = self.conn.execute_batch("ROLLBACK");
+                Err(e)
+            }
+        }
     }
 
     pub fn delete_ref(&self, name: &str) -> Result<bool, StoreError> {
-        let rows = self
-            .conn
-            .execute("DELETE FROM refs WHERE name = ?1", params![name])?;
-        Ok(rows > 0)
+        let now = chrono::Utc::now().to_rfc3339();
+        self.conn.execute_batch("BEGIN IMMEDIATE")?;
+        let res: Result<bool, StoreError> = (|| {
+            let old_id: Option<String> = self
+                .conn
+                .query_row(
+                    "SELECT delta_id FROM refs WHERE name = ?1",
+                    params![name],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let rows = self
+                .conn
+                .execute("DELETE FROM refs WHERE name = ?1", params![name])?;
+            if rows > 0 {
+                self.conn.execute(
+                    "INSERT INTO op_log (timestamp, action, ref_name, old_delta_id, new_delta_id)
+                     VALUES (?1, 'delete', ?2, ?3, NULL)",
+                    params![now, name, old_id],
+                )?;
+            }
+            Ok(rows > 0)
+        })();
+        match res {
+            Ok(deleted) => {
+                self.conn.execute_batch("COMMIT")?;
+                Ok(deleted)
+            }
+            Err(e) => {
+                let _ = self.conn.execute_batch("ROLLBACK");
+                Err(e)
+            }
+        }
+    }
+
+    /// List recent ref transitions from the append-only operation log (newest first).
+    pub fn list_op_log(
+        &self,
+        limit: usize,
+        ref_filter: Option<&str>,
+    ) -> Result<Vec<OpLogEntry>, StoreError> {
+        let mut out = Vec::new();
+        if let Some(rname) = ref_filter {
+            let mut stmt = self.conn.prepare(
+                "SELECT id, timestamp, action, ref_name, old_delta_id, new_delta_id
+                 FROM op_log WHERE ref_name = ?1 ORDER BY id DESC LIMIT ?2",
+            )?;
+            let rows = stmt.query_map(params![rname, limit as i64], |r| {
+                Ok(OpLogEntry {
+                    id: r.get(0)?,
+                    timestamp: r.get(1)?,
+                    action: r.get(2)?,
+                    ref_name: r.get(3)?,
+                    old_delta_id: r.get(4)?,
+                    new_delta_id: r.get(5)?,
+                })
+            })?;
+            for row in rows {
+                out.push(row?);
+            }
+        } else {
+            let mut stmt = self.conn.prepare(
+                "SELECT id, timestamp, action, ref_name, old_delta_id, new_delta_id
+                 FROM op_log ORDER BY id DESC LIMIT ?1",
+            )?;
+            let rows = stmt.query_map(params![limit as i64], |r| {
+                Ok(OpLogEntry {
+                    id: r.get(0)?,
+                    timestamp: r.get(1)?,
+                    action: r.get(2)?,
+                    ref_name: r.get(3)?,
+                    old_delta_id: r.get(4)?,
+                    new_delta_id: r.get(5)?,
+                })
+            })?;
+            for row in rows {
+                out.push(row?);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Selectively undo a specific operation log entry (by ID, latest for `--ref`, or latest overall).
+    /// Uses compare-and-swap against `entry.new_delta_id` unless `force` is true so concurrent work
+    /// by another agent on the same ref is never silently overwritten.
+    pub fn undo_op(
+        &self,
+        op_id: Option<i64>,
+        ref_filter: Option<&str>,
+        force: bool,
+    ) -> Result<OpLogEntry, StoreError> {
+        let entry: OpLogEntry = if let Some(id) = op_id {
+            self.conn
+                .query_row(
+                    "SELECT id, timestamp, action, ref_name, old_delta_id, new_delta_id
+                     FROM op_log WHERE id = ?1",
+                    params![id],
+                    |r| {
+                        Ok(OpLogEntry {
+                            id: r.get(0)?,
+                            timestamp: r.get(1)?,
+                            action: r.get(2)?,
+                            ref_name: r.get(3)?,
+                            old_delta_id: r.get(4)?,
+                            new_delta_id: r.get(5)?,
+                        })
+                    },
+                )
+                .optional()?
+                .ok_or_else(|| StoreError::NotFound(format!("op_log entry #{id}")))?
+        } else {
+            self.list_op_log(1, ref_filter)?
+                .into_iter()
+                .next()
+                .ok_or_else(|| StoreError::NotFound("no operations to undo".into()))?
+        };
+
+        let now = chrono::Utc::now().to_rfc3339();
+        self.conn.execute_batch("BEGIN IMMEDIATE")?;
+        let res: Result<OpLogEntry, StoreError> = (|| {
+            let current: Option<String> = self
+                .conn
+                .query_row(
+                    "SELECT delta_id FROM refs WHERE name = ?1",
+                    params![entry.ref_name],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if !force && current != entry.new_delta_id {
+                return Err(StoreError::ConcurrentUpdate {
+                    name: entry.ref_name.clone(),
+                    expected: entry
+                        .new_delta_id
+                        .as_deref()
+                        .map(|s| s[..s.len().min(12)].to_string())
+                        .unwrap_or_else(|| "<deleted>".into()),
+                    actual: current
+                        .as_deref()
+                        .map(|s| s[..s.len().min(12)].to_string())
+                        .unwrap_or_else(|| "<deleted>".into()),
+                });
+            }
+            match &entry.old_delta_id {
+                Some(old_id) => {
+                    self.conn.execute(
+                        "INSERT INTO refs (name, delta_id, updated_at) VALUES (?1, ?2, ?3)
+                         ON CONFLICT(name) DO UPDATE SET delta_id = excluded.delta_id, updated_at = excluded.updated_at",
+                        params![entry.ref_name, old_id, now],
+                    )?;
+                }
+                None => {
+                    self.conn
+                        .execute("DELETE FROM refs WHERE name = ?1", params![entry.ref_name])?;
+                }
+            }
+            self.conn.execute(
+                "INSERT INTO op_log (timestamp, action, ref_name, old_delta_id, new_delta_id)
+                 VALUES (?1, 'undo', ?2, ?3, ?4)",
+                params![now, entry.ref_name, current, entry.old_delta_id],
+            )?;
+            Ok(entry.clone())
+        })();
+        match res {
+            Ok(e) => {
+                self.conn.execute_batch("COMMIT")?;
+                Ok(e)
+            }
+            Err(e) => {
+                let _ = self.conn.execute_batch("ROLLBACK");
+                Err(e)
+            }
+        }
     }
 
     /// List all named refs and their target DeltaIds.
@@ -517,8 +754,13 @@ impl VepoStore {
             }
             return Ok(winner);
         }
+        let minimal_ids: Vec<DeltaId> = minimal.iter().map(|d| d.id.clone()).collect();
+        let lca = match self.find_lca_id(&minimal_ids)? {
+            Some(lca_id) => Some(self.get_delta(&lca_id)?),
+            None => None,
+        };
         let delta_refs: Vec<&Delta> = minimal.iter().collect();
-        let composed = compose_deltas(&delta_refs);
+        let composed = compose_deltas_with_lca(&delta_refs, lca.as_ref());
         let parents: Vec<DeltaId> = resolved.iter().map(|d| d.id.clone()).collect();
         let base = resolved[0].base.clone();
         let msg = format!("compose({})", refs_or_ids.join(" + "));
@@ -534,6 +776,63 @@ impl VepoStore {
             self.set_ref(name, &new_delta.id)?;
         }
         Ok(new_delta)
+    }
+
+    /// Find the Lowest Common Ancestor (LCA) of `ids` in the SQLite `delta_parents` DAG
+    /// without deserializing any intermediate Delta JSON payloads.
+    pub fn find_lca_id(&self, ids: &[DeltaId]) -> Result<Option<DeltaId>, StoreError> {
+        if ids.len() < 2 {
+            return Ok(None);
+        }
+        let mut stmt = self
+            .conn
+            .prepare("SELECT parent_id FROM delta_parents WHERE delta_id = ?1")?;
+        let mut maps: Vec<std::collections::HashMap<String, usize>> = Vec::with_capacity(ids.len());
+        for id in ids {
+            let mut dist: std::collections::HashMap<String, usize> =
+                std::collections::HashMap::new();
+            let mut queue = std::collections::VecDeque::new();
+            dist.insert(id.0.clone(), 0);
+            queue.push_back((id.0.clone(), 0usize));
+            while let Some((cur, d)) = queue.pop_front() {
+                let parents: Vec<String> = stmt
+                    .query_map(params![cur], |r| r.get(0))?
+                    .collect::<Result<Vec<_>, _>>()?;
+                for p in parents {
+                    if !dist.contains_key(&p) {
+                        dist.insert(p.clone(), d + 1);
+                        queue.push_back((p, d + 1));
+                    }
+                }
+            }
+            maps.push(dist);
+        }
+
+        let mut best: Option<(usize, String)> = None;
+        for (cand, d0) in &maps[0] {
+            let mut total = *d0;
+            let mut all_have = true;
+            for m in &maps[1..] {
+                if let Some(dk) = m.get(cand) {
+                    total += *dk;
+                } else {
+                    all_have = false;
+                    break;
+                }
+            }
+            if all_have {
+                let replace = match &best {
+                    None => true,
+                    Some((best_d, best_id)) => {
+                        total < *best_d || (total == *best_d && cand < best_id)
+                    }
+                };
+                if replace {
+                    best = Some((total, cand.clone()));
+                }
+            }
+        }
+        Ok(best.map(|(_, id)| HashId(id)))
     }
 
     // Fast O(1) ref-ID lookup without loading or deserializing the Delta JSON payload.
