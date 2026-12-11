@@ -177,6 +177,9 @@ pub enum OpKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         base_hash: Option<String>,
     },
+    PutSymlink {
+        target: String,
+    },
     DeleteFile,
     RenameFile {
         from: String,

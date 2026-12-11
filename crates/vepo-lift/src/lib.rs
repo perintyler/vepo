@@ -173,6 +173,7 @@ pub fn project_file(
     for op in ops {
         match &op.op {
             OpKind::DeleteFile => return Ok(None),
+            OpKind::PutSymlink { target } => return Ok(Some((target.as_bytes().to_vec(), false))),
             OpKind::PutBlob {
                 blob,
                 executable,

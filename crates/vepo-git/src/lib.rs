@@ -117,16 +117,94 @@ pub fn export_to_branch_opts(
     let mut index_info_payload: Vec<u8> = Vec::new();
     let mut has_updates = false;
 
+    let diverged_tip = if append {
+        existing_ref.as_deref().filter(|tip| *tip != base_oid)
+    } else {
+        None
+    };
+
     for rel_path in view.touched_paths() {
         has_updates = true;
+        if let Some(sym_target) = view.symlink_target(&rel_path) {
+            let bytes = sym_target.as_bytes();
+            let blob_oid = if let Some(ref repo) = gix_repo {
+                match repo.write_blob(bytes) {
+                    Ok(id) => id.to_string(),
+                    Err(_) => hash_object_subprocess(repo_root, bytes)?,
+                }
+            } else {
+                hash_object_subprocess(repo_root, bytes)?
+            };
+            index_info_payload.extend_from_slice(b"120000 ");
+            index_info_payload.extend_from_slice(blob_oid.as_bytes());
+            index_info_payload.push(b'\t');
+            index_info_payload.extend_from_slice(rel_path.as_bytes());
+            index_info_payload.push(0);
+            continue;
+        }
         match view.read_file(&rel_path)? {
             None => {
+                if let Some(tip_oid) = diverged_tip {
+                    let base_entry =
+                        vepo_direct::read_file_from_git_oid(repo_root, base_oid, &rel_path)?;
+                    let tip_entry =
+                        vepo_direct::read_file_from_git_oid(repo_root, tip_oid, &rel_path)?;
+                    if tip_entry.is_some() && tip_entry != base_entry {
+                        return Err(GitError::GitCmd(format!(
+                            "append conflict on `{rel_path}`: deleted by Delta but modified on target branch tip"
+                        )));
+                    }
+                }
                 index_info_payload
                     .extend_from_slice(b"0 0000000000000000000000000000000000000000\t");
                 index_info_payload.extend_from_slice(rel_path.as_bytes());
                 index_info_payload.push(0);
             }
-            Some((bytes, executable)) => {
+            Some((mut bytes, mut executable)) => {
+                if let Some(tip_oid) = diverged_tip {
+                    let base_entry =
+                        vepo_direct::read_file_from_git_oid(repo_root, base_oid, &rel_path)?;
+                    let tip_entry =
+                        vepo_direct::read_file_from_git_oid(repo_root, tip_oid, &rel_path)?;
+                    if tip_entry != base_entry {
+                        match (&base_entry, &tip_entry) {
+                            (Some((b_bytes, _)), Some((t_bytes, t_exec))) => {
+                                if t_bytes != &bytes {
+                                    let f_base = NamedTempFile::new()?;
+                                    let f_tip = NamedTempFile::new()?;
+                                    let f_delta = NamedTempFile::new()?;
+                                    std::fs::write(f_base.path(), b_bytes)?;
+                                    std::fs::write(f_tip.path(), t_bytes)?;
+                                    std::fs::write(f_delta.path(), &bytes)?;
+                                    let gm = Command::new("git")
+                                        .args(["merge-file", "-p"])
+                                        .arg(f_tip.path())
+                                        .arg(f_base.path())
+                                        .arg(f_delta.path())
+                                        .output()?;
+                                    if !gm.status.success() {
+                                        return Err(GitError::GitCmd(format!(
+                                            "append conflict on `{rel_path}`: diverged branch tip and Delta both modified overlapping lines"
+                                        )));
+                                    }
+                                    bytes = gm.stdout;
+                                    executable = executable || *t_exec;
+                                }
+                            }
+                            (None, Some((t_bytes, _))) if t_bytes != &bytes => {
+                                return Err(GitError::GitCmd(format!(
+                                    "append conflict on `{rel_path}`: added differently on both branch tip and Delta"
+                                )));
+                            }
+                            (Some(_), None) => {
+                                return Err(GitError::GitCmd(format!(
+                                    "append conflict on `{rel_path}`: deleted on branch tip but modified by Delta"
+                                )));
+                            }
+                            _ => {}
+                        }
+                    }
+                }
                 let blob_oid = if let Some(ref repo) = gix_repo {
                     match repo.write_blob(&bytes) {
                         Ok(id) => id.to_string(),

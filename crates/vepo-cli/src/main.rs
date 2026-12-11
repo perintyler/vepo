@@ -1937,24 +1937,19 @@ fn main() -> Result<()> {
                 .iter()
                 .find(|c| c.id.as_str() == conflict_id || c.id.short() == conflict_id)
                 .context("conflict ID not found on delta")?;
-            let chosen_op = if drop {
-                None
+            let prov = Provenance::new("cli", format!("resolve conflict {conflict_id}"));
+            let resolved = if drop {
+                vepo_core::resolve_conflict(&d, &conflict_id, None, prov)
+                    .context("failed to resolve conflict")?
             } else if let Some(idx) = side {
-                let s = conflict
-                    .sides
-                    .get(idx)
-                    .with_context(|| format!("side index {idx} out of range"))?;
-                Some(s.op.clone())
+                if idx >= conflict.sides.len() {
+                    bail!("side index {idx} out of range");
+                }
+                vepo_core::resolve_conflict_side(&d, &conflict_id, idx, prov)
+                    .context("failed to resolve conflict")?
             } else {
                 bail!("pass --side <index> or --drop");
             };
-            let resolved = vepo_core::resolve_conflict(
-                &d,
-                &conflict_id,
-                chosen_op,
-                Provenance::new("cli", format!("resolve conflict {conflict_id}")),
-            )
-            .context("failed to resolve conflict")?;
             store.put_delta(&resolved)?;
             store.set_ref(&target, &resolved.id)?;
             println!(

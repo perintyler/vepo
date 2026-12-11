@@ -689,16 +689,17 @@ impl MacWarmSkeletonProjector {
         let out = Command::new("git")
             .arg("-C")
             .arg(&self.repo_root)
-            .args(["diff", "--name-only", &self.base_oid])
+            .args(["diff", "-z", "--name-only", "--no-renames", &self.base_oid])
             .output()?;
         if !out.status.success() {
             return Ok(());
         }
-        for line in String::from_utf8_lossy(&out.stdout).lines() {
-            let rel = line.trim();
-            if rel.is_empty() {
+        for raw in out.stdout.split(|&b| b == 0) {
+            if raw.is_empty() {
                 continue;
             }
+            let rel = String::from_utf8_lossy(raw);
+            let rel = rel.as_ref();
             let Ok(clean_rel) = validate_rel_path(rel) else {
                 continue;
             };
@@ -824,7 +825,20 @@ impl MacWarmSkeletonProjector {
                     let exec_bit: i128 = 0;
                     snap.insert(
                         rel.to_string_lossy().replace('\\', "/"),
-                        (meta.len(), (mtime << 1) | exec_bit),
+                        (meta.len(), (mtime << 2) | (exec_bit << 1)),
+                    );
+                }
+            } else if entry.file_type().is_symlink() {
+                if let (Ok(rel), Ok(target)) = (p.strip_prefix(slot_dir), fs::read_link(p)) {
+                    let h = blake3::hash(target.to_string_lossy().as_bytes());
+                    let b = h.as_bytes();
+                    let sig = i128::from_le_bytes([
+                        b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
+                        b[8], b[9], b[10], b[11], b[12], b[13], b[14], 0,
+                    ]);
+                    snap.insert(
+                        rel.to_string_lossy().replace('\\', "/"),
+                        (u64::MAX, (sig << 2) | 1),
                     );
                 }
             }
@@ -969,7 +983,23 @@ impl Projector for MacWarmSkeletonProjector {
             // Defense-in-depth: never allow a path outside slot_dir!
             let rel = validate_rel_path(&raw_rel)?;
             let dst = slot_dir.join(&rel);
-            if let Some((bytes, executable)) = view.read_file(&rel)? {
+            if let Some(sym_target) = view.symlink_target(&rel) {
+                let unchanged = fs::read_link(&dst)
+                    .map(|cur| cur.to_string_lossy() == sym_target)
+                    .unwrap_or(false);
+                if !unchanged {
+                    if dst.exists() || dst.symlink_metadata().is_ok() {
+                        let _ = fs::remove_file(&dst);
+                    }
+                    if let Some(parent) = dst.parent() {
+                        fs::create_dir_all(parent)?;
+                    }
+                    #[cfg(unix)]
+                    std::os::unix::fs::symlink(&sym_target, &dst)?;
+                    #[cfg(not(unix))]
+                    fs::write(&dst, sym_target.as_bytes())?;
+                }
+            } else if let Some((bytes, executable)) = view.read_file(&rel)? {
                 let unchanged = dst.is_file()
                     && fs::read(&dst)
                         .map(|existing| existing == bytes)
@@ -1205,22 +1235,36 @@ impl Projector for MacWarmSkeletonProjector {
                     }
                 }
                 let full = checkout.mount_path.join(rel);
-                let bytes = fs::read(&full)?;
-                #[cfg(unix)]
-                let executable = {
-                    use std::os::unix::fs::PermissionsExt;
-                    fs::metadata(&full)
-                        .map(|m| m.permissions().mode() & 0o111 != 0)
-                        .unwrap_or(false)
-                };
-                #[cfg(not(unix))]
-                let executable = false;
+                let is_symlink = fs::symlink_metadata(&full)
+                    .map(|m| m.file_type().is_symlink())
+                    .unwrap_or(false);
+                if is_symlink {
+                    let target = fs::read_link(&full)?.to_string_lossy().to_string();
+                    writes.push(RawWrite {
+                        path: rel.clone(),
+                        content: None,
+                        executable: false,
+                        symlink_target: Some(target),
+                    });
+                } else {
+                    let bytes = fs::read(&full)?;
+                    #[cfg(unix)]
+                    let executable = {
+                        use std::os::unix::fs::PermissionsExt;
+                        fs::metadata(&full)
+                            .map(|m| m.permissions().mode() & 0o111 != 0)
+                            .unwrap_or(false)
+                    };
+                    #[cfg(not(unix))]
+                    let executable = false;
 
-                writes.push(RawWrite {
-                    path: rel.clone(),
-                    content: Some(bytes),
-                    executable,
-                });
+                    writes.push(RawWrite {
+                        path: rel.clone(),
+                        content: Some(bytes),
+                        executable,
+                        symlink_target: None,
+                    });
+                }
             }
         }
 
@@ -1237,6 +1281,7 @@ impl Projector for MacWarmSkeletonProjector {
                     path: rel.clone(),
                     content: None,
                     executable: false,
+                    symlink_target: None,
                 });
             }
         }

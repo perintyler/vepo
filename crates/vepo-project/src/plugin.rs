@@ -237,6 +237,7 @@ impl Projector for PluginProjector {
                 path: clean,
                 content: Some(bytes),
                 executable: w.executable,
+                symlink_target: None,
             });
         }
         for d in resp.deletes {
@@ -245,6 +246,7 @@ impl Projector for PluginProjector {
                 path: clean,
                 content: None,
                 executable: false,
+                symlink_target: None,
             });
         }
 

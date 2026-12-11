@@ -207,6 +207,7 @@ impl Projector for LinuxOverlayProjector {
                             path: rel_str,
                             content: None,
                             executable: false,
+                            symlink_target: None,
                         });
                         continue;
                     }
@@ -217,6 +218,7 @@ impl Projector for LinuxOverlayProjector {
                             path: rel_str,
                             content: Some(bytes),
                             executable,
+                            symlink_target: None,
                         });
                     }
                 }

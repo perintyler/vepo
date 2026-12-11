@@ -999,3 +999,38 @@ pub fn resolve_conflict(
         provenance,
     ))
 }
+
+/// Resolve a conflict by selecting a side index and keeping ALL ops from that side's
+/// `delta_id` in the conflict (whole-delta grouping, 20-N10).
+pub fn resolve_conflict_side(
+    delta: &Delta,
+    conflict_id: &str,
+    side_index: usize,
+    provenance: crate::types::Provenance,
+) -> Option<Delta> {
+    let idx = delta
+        .conflicts
+        .iter()
+        .position(|c| c.id.as_str() == conflict_id || c.id.short() == conflict_id)?;
+    let conflict = &delta.conflicts[idx];
+    let chosen = conflict.sides.get(side_index)?;
+    let chosen_delta_id = &chosen.delta_id;
+
+    let mut new_conflicts = delta.conflicts.clone();
+    new_conflicts.remove(idx);
+
+    let mut new_ops = delta.ops.clone();
+    for s in &conflict.sides {
+        if &s.delta_id == chosen_delta_id {
+            new_ops.push(s.op.clone());
+        }
+    }
+
+    Some(Delta::new(
+        vec![delta.id.clone()],
+        delta.base.clone(),
+        new_ops,
+        new_conflicts,
+        provenance,
+    ))
+}

@@ -940,3 +940,100 @@ fn wave1_merge_driver_curated_help_and_worktrunk_slot_shim() {
     let init_s = String::from_utf8_lossy(&out_init.stdout);
     assert!(init_s.contains("wt()") && init_s.contains("cd \"$dir\""));
 }
+
+#[test]
+fn wave2_export_append_3way_resolve_side_and_symlinks() {
+    let dir = TempDir::new().unwrap();
+    let p = dir.path();
+
+    assert_eq!(run_cmd(p, "git", &["init", "-q"], None).0, 0);
+    run_cmd(p, "git", &["config", "user.email", "t@t.dev"], None);
+    run_cmd(p, "git", &["config", "user.name", "Test"], None);
+    fs::write(p.join("notes.txt"), "line1\nline2\nline3\nline4\nline5\n").unwrap();
+    fs::write(p.join("target.txt"), "hello-symlink\n").unwrap();
+    run_cmd(p, "git", &["add", "."], None);
+    run_cmd(p, "git", &["commit", "-q", "-m", "init"], None);
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+
+    // 1. [20-N6] `export --append` 3-way merge on diverged branch tip:
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "d1"], None).0, 0);
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "d1", "notes.txt", "--replace", "line5", "--with", "line5-delta"],
+            None,
+        )
+        .0,
+        0
+    );
+    assert_eq!(run_cmd(p, "git", &["checkout", "-q", "-b", "pr-1"], None).0, 0);
+    fs::write(p.join("notes.txt"), "line1-branch\nline2\nline3\nline4\nline5\n").unwrap();
+    run_cmd(p, "git", &["add", "notes.txt"], None);
+    run_cmd(p, "git", &["commit", "-q", "-m", "branch edit line1"], None);
+    assert_eq!(run_cmd(p, "git", &["checkout", "-q", "-"], None).0, 0);
+
+    let (rc_app, _, err_app) = run_cmd(
+        p,
+        vepo_bin(),
+        &["export", "d1", "--branch", "pr-1", "--append", "-m", "append delta"],
+        None,
+    );
+    assert_eq!(rc_app, 0, "disjoint 3-way --append must succeed: {err_app}");
+    let (_, merged_branch, _) = run_cmd(p, "git", &["show", "pr-1:notes.txt"], None);
+    assert!(
+        merged_branch.contains("line1-branch") && merged_branch.contains("line5-delta"),
+        "3-way --append must preserve BOTH branch and delta edits: {merged_branch}"
+    );
+
+    // Conflicting --append on same line must FAIL instead of clobbering!
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "d2"], None).0, 0);
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "d2", "notes.txt", "--replace", "line1", "--with", "line1-conflict"],
+            None,
+        )
+        .0,
+        0
+    );
+    let (rc_conf, _, err_conf) = run_cmd(
+        p,
+        vepo_bin(),
+        &["export", "d2", "--branch", "pr-1", "--append", "-m", "conflict"],
+        None,
+    );
+    assert_ne!(rc_conf, 0, "conflicting --append must fail instead of clobbering");
+    assert!(err_conf.contains("append conflict"), "expected conflict msg: {err_conf}");
+
+    // 2. [20-N8] Symlink capture in `vepo run` -> materialize in next `vepo run` -> export mode `120000`
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "sym-d"], None).0, 0);
+    let (rc_ln, _, err_ln) = run_cmd(
+        p,
+        vepo_bin(),
+        &["run", "sym-d", "--", "ln", "-s", "target.txt", "link.txt"],
+        None,
+    );
+    assert_eq!(rc_ln, 0, "ln -s in vepo run failed: {err_ln}");
+    let (rc_chk, out_chk, err_chk) = run_cmd(
+        p,
+        vepo_bin(),
+        &["run", "--no-capture", "sym-d", "--", "readlink", "link.txt"],
+        None,
+    );
+    assert_eq!(rc_chk, 0, "readlink in next vepo run failed: {err_chk}");
+    assert_eq!(out_chk.trim(), "target.txt");
+    let (rc_exp, _, err_exp) = run_cmd(
+        p,
+        vepo_bin(),
+        &["export", "sym-d", "--branch", "sym-branch", "-m", "add symlink"],
+        None,
+    );
+    assert_eq!(rc_exp, 0, "export symlink failed: {err_exp}");
+    let (_, ls_tree, _) = run_cmd(p, "git", &["ls-tree", "sym-branch", "link.txt"], None);
+    assert!(
+        ls_tree.starts_with("120000 "),
+        "exported symlink must have Git mode 120000: {ls_tree}"
+    );
+}

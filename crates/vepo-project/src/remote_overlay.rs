@@ -213,6 +213,7 @@ impl Projector for RemoteOverlayProjector {
                         path: rel.to_string(),
                         content: Some(cat.stdout),
                         executable: false,
+                        symlink_target: None,
                     });
                 }
             }

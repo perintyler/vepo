@@ -4,7 +4,7 @@ pub mod config;
 pub mod store;
 pub mod types;
 
-pub use algebra::{compose_deltas, compose_deltas_with_lca, resolve_conflict};
+pub use algebra::{compose_deltas, compose_deltas_with_lca, resolve_conflict, resolve_conflict_side};
 pub use cas::{CasError, CasStore};
 pub use config::{HooksConfig, RemoteConfig, ServiceConfig, VepoConfig};
 pub use store::{OpLogEntry, StoreError, VepoStore};

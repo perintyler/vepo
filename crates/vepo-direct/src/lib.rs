@@ -537,6 +537,20 @@ impl<'a> VirtualView<'a> {
         self.base_oid.as_deref()
     }
 
+    /// Returns `Some(target)` if `rel_path` is projected as a symlink (`OpKind::PutSymlink`) in this view.
+    pub fn symlink_target(&self, rel_path: &str) -> Option<String> {
+        let ops = self.ops_by_path.get(rel_path)?;
+        let mut target: Option<String> = None;
+        for op in ops {
+            match &op.op {
+                vepo_core::OpKind::PutSymlink { target: t } => target = Some(t.clone()),
+                vepo_core::OpKind::DeleteFile | vepo_core::OpKind::PutBlob { .. } => target = None,
+                _ => {}
+            }
+        }
+        target
+    }
+
     pub fn touched_paths(&self) -> Vec<String> {
         self.ops_by_path.keys().cloned().collect()
     }

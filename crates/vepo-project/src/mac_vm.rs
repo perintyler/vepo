@@ -222,6 +222,7 @@ impl Projector for MacMicroVMProjector {
                         path: rel.to_string(),
                         content: Some(cat.stdout),
                         executable: false,
+                        symlink_target: None,
                     });
                 }
             }

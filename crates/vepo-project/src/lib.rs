@@ -136,6 +136,7 @@ pub struct RawWrite {
     pub path: String,
     pub content: Option<Vec<u8>>,
     pub executable: bool,
+    pub symlink_target: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -431,18 +432,27 @@ pub fn run_in_virtual_checkout(
                 if !capture_to_delta {
                     continue;
                 }
-                let (base_bytes, base_exec) = match base_entry {
-                    Some((b, e)) => (Some(b), e),
-                    None => (None, false),
+                let lifted = if let Some(sym_target) = w.symlink_target {
+                    vec![DeltaOp {
+                        path: w.path.clone(),
+                        tier: vepo_core::OpTier::Blob,
+                        key: "file:*".to_string(),
+                        op: vepo_core::OpKind::PutSymlink { target: sym_target },
+                    }]
+                } else {
+                    let (base_bytes, base_exec) = match base_entry {
+                        Some((b, e)) => (Some(b), e),
+                        None => (None, false),
+                    };
+                    lift_file_with_mode(
+                        &w.path,
+                        base_bytes.as_deref(),
+                        w.content.as_deref(),
+                        base_exec,
+                        w.executable,
+                        store.cas(),
+                    )?
                 };
-                let lifted = lift_file_with_mode(
-                    &w.path,
-                    base_bytes.as_deref(),
-                    w.content.as_deref(),
-                    base_exec,
-                    w.executable,
-                    store.cas(),
-                )?;
                 next_ops.retain(|op| op.path != w.path);
                 next_ops.extend(lifted);
                 source_files_lifted.push(w.path);
