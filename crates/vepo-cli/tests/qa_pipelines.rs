@@ -1746,6 +1746,10 @@ fn setup_all_codex_shim_claude_hooks_and_git_merge_driver_roundtrip() {
         None,
     );
     assert_eq!(rc1, 0, "vepo setup all failed: {out1} {err1}");
+    assert!(
+        out1.contains("vepo setup codex --global"),
+        "expected --global hook trust tip in setup output: {out1}"
+    );
     assert!(p.join(".codex/hooks.json").is_file());
     assert!(p.join(".claude/settings.json").is_file());
     assert!(shim_dir.path().join("codex").is_file());
@@ -1765,8 +1769,9 @@ fn setup_all_codex_shim_claude_hooks_and_git_merge_driver_roundtrip() {
     assert_eq!(rc_idem, 0);
     assert!(out_idem.contains("already configured"), "idem: {out_idem}");
 
-    // 3. Running the transparent `codex` shim with a stub real codex edits inside a vepo slot,
-    //    captures into Delta `shim-task`, and leaves host working tree untouched!
+    // 3. Running the transparent `codex` shim in an initialized repo with a stub real codex
+    //    edits inside a vepo slot, captures into Delta `shim-task`, and leaves host working tree untouched!
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
     let stub = shim_dir.path().join("real-codex");
     fs::write(
         &stub,
@@ -2099,4 +2104,287 @@ fn review_07_all_five_findings_regressions() {
         None,
     );
     assert_ne!(rc_qf, 0, "all-failing queue --land must exit non-zero");
+}
+
+#[test]
+fn codex_shim_hardening_allowlist_optin_drop_empty_and_parallel_sessions() {
+    let dir = TempDir::new().unwrap();
+    let p = dir.path();
+    let shim_dir = TempDir::new().unwrap();
+
+    assert_eq!(run_cmd(p, "git", &["init", "-b", "main", "-q"], None).0, 0);
+    run_cmd(p, "git", &["config", "user.email", "t@t.dev"], None);
+    run_cmd(p, "git", &["config", "user.name", "Test"], None);
+    let orig_math = "export function add(a: number, b: number) {\n  return a + b;\n}\n\nexport function mul(a: number, b: number) {\n  return a * b;\n}\n";
+    fs::write(p.join("math.ts"), orig_math).unwrap();
+    run_cmd(p, "git", &["add", "."], None);
+    run_cmd(p, "git", &["commit", "-q", "-m", "init"], None);
+
+    // Install codex shim (repo is NOT `vepo init`ed yet)
+    let shim_str = shim_dir.path().to_str().unwrap();
+    let (rc_setup, out_setup, err_setup) = run_cmd(
+        p,
+        vepo_bin(),
+        &["setup", "codex", "--shim-dir", shim_str],
+        None,
+    );
+    assert_eq!(rc_setup, 0, "setup codex failed: {out_setup} {err_setup}");
+    assert!(
+        out_setup.contains("vepo setup codex --global"),
+        "expected --global tip: {out_setup}"
+    );
+    let shim = shim_dir.path().join("codex");
+    assert!(shim.is_file());
+
+    // Stub `real-codex` that distinguishes pass-through vs `-C <slot>` wrapped invocations:
+    // - If first arg is not `-C`: prints `PASSTHROUGH:<args>` and exits 0
+    // - If `-C <slot> exec fail-zero-op`: touches nothing and exits 7
+    // - If `-C <slot> exec auto-init`: writes `auto.txt` in slot
+    // - If `-C <slot> exec edit-add`: edits `add()` in `$SLOT/math.ts`
+    // - If `-C <slot> exec edit-mul`: edits `mul()` in `$SLOT/math.ts`
+    let stub = shim_dir.path().join("real-codex");
+    fs::write(
+        &stub,
+        r#"#!/usr/bin/env bash
+set -euo pipefail
+if [ "${1:-}" != "-C" ]; then
+  echo "PASSTHROUGH:$*"
+  exit 0
+fi
+SLOT="$2"
+shift 2
+SUB="${1:-}"
+ACTION="${2:-}"
+if [ "$SUB" = "exec" ] && [ "$ACTION" = "fail-zero-op" ]; then
+  exit 7
+elif [ "$SUB" = "exec" ] && [ "$ACTION" = "auto-init" ]; then
+  printf 'auto-init-ok\n' > "$SLOT/auto.txt"
+elif [ "$SUB" = "exec" ] && [ "$ACTION" = "edit-add" ]; then
+  sleep 0.15
+  cat > "$SLOT/math.ts" <<'EOF'
+export function add(a: number, b: number) {
+  return a + b + 1;
+}
+
+export function mul(a: number, b: number) {
+  return a * b;
+}
+EOF
+elif [ "$SUB" = "exec" ] && [ "$ACTION" = "edit-mul" ]; then
+  sleep 0.15
+  cat > "$SLOT/math.ts" <<'EOF'
+export function add(a: number, b: number) {
+  return a + b;
+}
+
+export function mul(a: number, b: number) {
+  return a * b * 2;
+}
+EOF
+fi
+"#,
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    let test_cache = std::env::temp_dir().join(format!("vepo-qa-cache-{}", std::process::id()));
+
+    // 1. Uninitialized git repo: shim passes through without creating `.vepo/`
+    assert!(!p.join(".vepo").exists());
+    let out_uninit = Command::new(&shim)
+        .current_dir(p)
+        .env("VEPO_BIN", vepo_bin())
+        .env("VEPO_REAL_CODEX", &stub)
+        .env("VEPO_CACHE_DIR", &test_cache)
+        .args(["exec", "auto-init"])
+        .output()
+        .unwrap();
+    assert!(
+        out_uninit.status.success(),
+        "uninit passthrough failed: {}",
+        String::from_utf8_lossy(&out_uninit.stderr)
+    );
+    let stdout_uninit = String::from_utf8_lossy(&out_uninit.stdout);
+    assert!(
+        stdout_uninit.contains("PASSTHROUGH:exec auto-init"),
+        "expected passthrough in uninitialized repo, got: {stdout_uninit}"
+    );
+    assert!(
+        !p.join(".vepo").exists(),
+        "shim must NOT create .vepo/ in an uninitialized repo by default"
+    );
+
+    // 2. With `VEPO_AUTO_INIT=1`, shim DOES wrap and initialize `.vepo/`
+    let out_auto = Command::new(&shim)
+        .current_dir(p)
+        .env("VEPO_BIN", vepo_bin())
+        .env("VEPO_REAL_CODEX", &stub)
+        .env("VEPO_CACHE_DIR", &test_cache)
+        .env("VEPO_AUTO_INIT", "1")
+        .env("VEPO_TASK", "auto-init-task")
+        .args(["exec", "auto-init"])
+        .output()
+        .unwrap();
+    assert!(
+        out_auto.status.success(),
+        "VEPO_AUTO_INIT=1 failed: {}",
+        String::from_utf8_lossy(&out_auto.stderr)
+    );
+    assert!(p.join(".vepo").is_dir(), "expected .vepo/ to be created");
+    let (rc_auto_read, out_auto_read, _) =
+        run_cmd(p, vepo_bin(), &["read", "auto-init-task", "auto.txt"], None);
+    assert_eq!(rc_auto_read, 0);
+    assert_eq!(out_auto_read.trim(), "auto-init-ok");
+    assert_eq!(
+        run_cmd(p, vepo_bin(), &["drop", "auto-init-task"], None).0,
+        0
+    );
+
+    // 3. Allowlist: utility & unknown single-word subcommands pass straight through without slots or deltas
+    for args in [
+        vec!["doctor"],
+        vec!["features", "list"],
+        vec!["resume"],
+        vec!["unknown-future-subcmd"],
+    ] {
+        let out = Command::new(&shim)
+            .current_dir(p)
+            .env("VEPO_BIN", vepo_bin())
+            .env("VEPO_REAL_CODEX", &stub)
+            .env("VEPO_CACHE_DIR", &test_cache)
+            .env("VEPO_TASK", "should-not-exist")
+            .args(&args)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "allowlist passthrough {:?} failed: {}",
+            args,
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            stdout.contains(&format!("PASSTHROUGH:{}", args.join(" "))),
+            "expected passthrough for {:?}, got: {stdout}",
+            args
+        );
+    }
+    let (_, list_after_allow, _) = run_cmd(p, vepo_bin(), &["list"], None);
+    assert!(
+        !list_after_allow.contains("should-not-exist"),
+        "passthrough subcommands must not create deltas: {list_after_allow}"
+    );
+
+    // 4. Failed / 0-op `codex exec`: propagates exact non-zero exit code (7), auto-drops 0-op delta,
+    //    and writes friction log entry when `VEPO_SHIM_LOG` is set
+    let shim_log = dir.path().join("shim.log");
+    let out_fail = Command::new(&shim)
+        .current_dir(p)
+        .env("VEPO_BIN", vepo_bin())
+        .env("VEPO_REAL_CODEX", &stub)
+        .env("VEPO_CACHE_DIR", &test_cache)
+        .env("VEPO_TASK", "fail-zero-task")
+        .env("VEPO_SHIM_LOG", &shim_log)
+        .args(["exec", "fail-zero-op"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        out_fail.status.code(),
+        Some(7),
+        "failed codex exec must propagate exact exit code 7, stderr: {}",
+        String::from_utf8_lossy(&out_fail.stderr)
+    );
+    let (_, list_after_fail, _) = run_cmd(p, vepo_bin(), &["list"], None);
+    assert!(
+        !list_after_fail.contains("fail-zero-task"),
+        "0-op delta must be auto-dropped: {list_after_fail}"
+    );
+    let log_contents = fs::read_to_string(&shim_log).unwrap();
+    assert!(
+        log_contents.contains("task=fail-zero-task rc=7 rm_rc=0"),
+        "unexpected VEPO_SHIM_LOG content: {log_contents}"
+    );
+
+    // 5. Two concurrent shimmed `codex exec` sessions editing different functions in `math.ts`
+    //    -> both captured cleanly -> `vepo compose` (0 conflicts) -> `vepo land`!
+    let child_a = Command::new(&shim)
+        .current_dir(p)
+        .env("VEPO_BIN", vepo_bin())
+        .env("VEPO_REAL_CODEX", &stub)
+        .env("VEPO_CACHE_DIR", &test_cache)
+        .env("VEPO_TASK", "sess-a")
+        .args(["exec", "edit-add"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let child_b = Command::new(&shim)
+        .current_dir(p)
+        .env("VEPO_BIN", vepo_bin())
+        .env("VEPO_REAL_CODEX", &stub)
+        .env("VEPO_CACHE_DIR", &test_cache)
+        .env("VEPO_TASK", "sess-b")
+        .args(["exec", "edit-mul"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    let out_a = child_a.wait_with_output().unwrap();
+    let out_b = child_b.wait_with_output().unwrap();
+    assert!(
+        out_a.status.success(),
+        "concurrent sess-a failed: {}",
+        String::from_utf8_lossy(&out_a.stderr)
+    );
+    assert!(
+        out_b.status.success(),
+        "concurrent sess-b failed: {}",
+        String::from_utf8_lossy(&out_b.stderr)
+    );
+
+    // Host math.ts must still be untouched before landing
+    assert_eq!(fs::read_to_string(p.join("math.ts")).unwrap(), orig_math);
+
+    // No leaked active slots
+    let (rc_ls, out_ls, _) = run_cmd(p, vepo_bin(), &["slot", "ls", "--json"], None);
+    assert_eq!(rc_ls, 0);
+    assert_eq!(out_ls.trim(), "[]", "leaked active slots: {out_ls}");
+
+    // Compose both deltas -> 0 conflicts -> land!
+    let (rc_comp, out_comp, err_comp) = run_cmd(
+        p,
+        vepo_bin(),
+        &[
+            "compose",
+            "sess-a",
+            "sess-b",
+            "--as",
+            "sess-merged",
+            "--fail-on-conflict",
+        ],
+        None,
+    );
+    assert_eq!(rc_comp, 0, "compose failed: {out_comp} {err_comp}");
+    assert!(
+        out_comp.contains("0 conflicts"),
+        "expected 0 conflicts: {out_comp}"
+    );
+    let (rc_land, out_land, err_land) = run_cmd(
+        p,
+        vepo_bin(),
+        &["land", "sess-merged", "-m", "land parallel codex sessions"],
+        None,
+    );
+    assert_eq!(rc_land, 0, "land failed: {out_land} {err_land}");
+
+    let landed_math = fs::read_to_string(p.join("math.ts")).unwrap();
+    assert!(
+        landed_math.contains("return a + b + 1;") && landed_math.contains("return a * b * 2;"),
+        "landed math.ts missing edits from parallel sessions:\n{landed_math}"
+    );
 }

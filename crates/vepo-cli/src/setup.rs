@@ -129,8 +129,12 @@ if [ -z "$REAL_CODEX" ]; then
   exit 127
 fi
 
-# Pass through untouched when disabled, outside a git repo, or for meta/explicit-cwd flags.
-if [ "${VEPO_NO_SHIM:-0}" = "1" ] || ! git rev-parse --show-toplevel >/dev/null 2>&1; then
+# Pass through untouched when disabled, outside a git repo, or repo has not opted in via `vepo init`.
+REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+if [ "${VEPO_NO_SHIM:-0}" = "1" ] || [ -z "$REPO_ROOT" ]; then
+  exec "$REAL_CODEX" "$@"
+fi
+if [ ! -d "$REPO_ROOT/.vepo" ] && [ "${VEPO_AUTO_INIT:-0}" != "1" ]; then
   exec "$REAL_CODEX" "$@"
 fi
 
@@ -142,8 +146,11 @@ for arg in "$@"; do
   esac
 done
 
+# Allowlist: only wrap interactive TUI, `exec`/`e`/`review`, flags, or freeform prompts containing whitespace.
 case "${1:-}" in
-  login|logout|mcp|completion|help|doctor|features|update|plugin|agents|apply|a|archive|delete|unarchive|migrate-rollouts|migrate-nfs-db|cloud|debug|sandbox|app|app-server|exec-server|remote-control|queue)
+  ""|exec|e|review|-*|*[[:space:]]*)
+    ;;
+  *)
     exec "$REAL_CODEX" "$@"
     ;;
 esac
@@ -159,6 +166,7 @@ SLOT="$("$VEPO" slot create "$TASK")"
 cleanup() {
   local rc=$?
   local rm_out=""
+  local rm_rc=0
   if rm_out="$("$VEPO" slot remove --drop-empty "$TASK" 2>&1)"; then
     case "$rm_out" in
       *"dropped=true"*) ;;
@@ -167,12 +175,16 @@ cleanup() {
         ;;
     esac
   else
+    rm_rc=$?
     [ -n "$rm_out" ] && echo "$rm_out" >&2
     echo "[vepo] WARNING: failed to capture/remove slot for delta '$TASK'; workspace preserved at '$SLOT'" >&2
     echo "[vepo] inspect or resolve edits there, then run: $VEPO slot remove '$TASK'" >&2
-    if [ "$rc" -eq 0 ]; then
-      exit 1
-    fi
+  fi
+  if [ -n "${VEPO_SHIM_LOG:-}" ]; then
+    printf '%s repo=%s task=%s rc=%s rm_rc=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$REPO_ROOT" "$TASK" "$rc" "$rm_rc" >> "$VEPO_SHIM_LOG" 2>/dev/null || true
+  fi
+  if [ "$rm_rc" -ne 0 ] && [ "$rc" -eq 0 ]; then
+    exit 1
   fi
 }
 trap cleanup EXIT
@@ -346,6 +358,11 @@ pub fn setup_codex(
             "already configured"
         }
     );
+    if !global {
+        println!(
+            "Tip: run `vepo setup codex --global` to install hooks in ~/.codex/hooks.json and avoid Codex's per-slot hook trust prompt."
+        );
+    }
 
     if !no_shim {
         if let Some(parent) = shim_path.parent() {

@@ -233,6 +233,7 @@ pub fn cmd_lease_start(repo_root: &Path, target: &str, foreground: bool) -> Resu
 
 #[cfg(unix)]
 fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
+    use std::os::unix::io::AsRawFd;
     use std::os::unix::net::UnixListener;
 
     let store = VepoStore::open(repo_root)?;
@@ -637,8 +638,51 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         run_result
     };
 
-    for stream_res in listener.incoming() {
-        let Ok(mut stream) = stream_res else {
+    let autosave_secs: u64 = std::env::var("VEPO_LEASE_AUTOSAVE_SECS")
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or(15);
+    let autosave_interval = if autosave_secs == 0 {
+        None
+    } else {
+        Some(Duration::from_secs(autosave_secs))
+    };
+    let mut last_checkpoint = Instant::now();
+    let listener_fd = listener.as_raw_fd();
+
+    loop {
+        if let Some(interval) = autosave_interval {
+            let mut pfd = libc::pollfd {
+                fd: listener_fd,
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            // SAFETY: `pfd` points to a valid `libc::pollfd` for the open `listener_fd`.
+            let poll_rc = unsafe { libc::poll(&mut pfd, 1, 1000) };
+            if poll_rc == 0 {
+                if last_checkpoint.elapsed() >= interval {
+                    let is_dirty = journal
+                        .lock()
+                        .map(|j| !j.dirty_paths.is_empty() || j.needs_rescan)
+                        .unwrap_or(false);
+                    if is_dirty {
+                        let _ = do_checkpoint(&mut cur, &mut cur_ops_by_path);
+                        last_checkpoint = Instant::now();
+                    }
+                }
+                continue;
+            } else if poll_rc < 0 {
+                let err = std::io::Error::last_os_error();
+                if err.kind() == std::io::ErrorKind::Interrupted {
+                    continue;
+                }
+                break;
+            } else if (pfd.revents & libc::POLLNVAL) != 0 {
+                break;
+            }
+        }
+
+        let Ok((mut stream, _)) = listener.accept() else {
             continue;
         };
         let mut line = String::new();
@@ -720,20 +764,23 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 },
             },
             "checkpoint" => match do_checkpoint(&mut cur, &mut cur_ops_by_path) {
-                Ok((lifted, ignored)) => LeaseResp {
-                    ok: true,
-                    error: None,
-                    delta_id: Some(cur.id.0.clone()),
-                    base_oid: Some(cur.base.git_oid.clone()),
-                    slot_index: checkout.slot_index,
-                    slot_dir: Some(checkout.mount_path.display().to_string()),
-                    compose_project: Some(compose_project.clone()),
-                    services: service_lease.env().clone(),
-                    lifted,
-                    artifacts_ignored: ignored,
-                    seatbelt_profile: None,
-                    sandbox_off,
-                },
+                Ok((lifted, ignored)) => {
+                    last_checkpoint = Instant::now();
+                    LeaseResp {
+                        ok: true,
+                        error: None,
+                        delta_id: Some(cur.id.0.clone()),
+                        base_oid: Some(cur.base.git_oid.clone()),
+                        slot_index: checkout.slot_index,
+                        slot_dir: Some(checkout.mount_path.display().to_string()),
+                        compose_project: Some(compose_project.clone()),
+                        services: service_lease.env().clone(),
+                        lifted,
+                        artifacts_ignored: ignored,
+                        seatbelt_profile: None,
+                        sandbox_off,
+                    }
+                }
                 Err(e) => LeaseResp {
                     ok: false,
                     error: Some(e.to_string()),
