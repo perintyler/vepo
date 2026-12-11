@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# vepo-codex — Launch OpenAI Codex CLI inside an isolated, warm vepo slot.
+#
+# Usage:
+#   vepo-codex <task> [--base <ref>] [--from <delta>] [--exec] [--keep-slot] [-- <codex args...>]
+#
+# Examples:
+#   vepo-codex feat-auth -- "Add JWT refresh token rotation"
+#   vepo-codex fix-ci --base origin/main --exec -- "Fix the failing unit test"
+#   vepo-codex agent-a --from shared-refactor -- "Implement part A"
+#
+# Environment:
+#   VEPO_BIN   Path to vepo binary (default: vepo on PATH)
+#   CODEX_BIN  Path to codex binary (default: codex on PATH)
+
+set -euo pipefail
+
+VEPO="${VEPO_BIN:-vepo}"
+CODEX="${CODEX_BIN:-codex}"
+
+usage() {
+  cat <<'EOF'
+Usage: vepo-codex <task> [options] [-- <codex args...>]
+
+Options:
+  --base <ref>     Anchor a newly created Delta at <ref> (default: HEAD)
+  --from <delta>   Fork an existing Delta instead of starting from a clean base
+  --exec           Run `codex exec` (non-interactive headless mode)
+  --keep-slot      Keep the warm slot active after Codex exits (default: capture & release)
+  -h, --help       Show this help
+EOF
+}
+
+if [ $# -lt 1 ]; then
+  usage >&2
+  exit 2
+fi
+
+if [ "$1" = "-h" ] || [ "$1" = "--help" ]; then
+  usage
+  exit 0
+fi
+
+TASK="$1"
+shift
+
+BASE_REF=""
+FROM_DELTA=""
+EXEC_MODE=0
+KEEP_SLOT=0
+CODEX_ARGS=()
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --base)
+      BASE_REF="$2"
+      shift 2
+      ;;
+    --from)
+      FROM_DELTA="$2"
+      shift 2
+      ;;
+    --exec)
+      EXEC_MODE=1
+      shift
+      ;;
+    --keep-slot)
+      KEEP_SLOT=1
+      shift
+      ;;
+    --)
+      shift
+      CODEX_ARGS=("$@")
+      break
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      CODEX_ARGS+=("$1")
+      shift
+      ;;
+  esac
+done
+
+CREATE_ARGS=("slot" "create" "$TASK")
+if [ -n "$BASE_REF" ]; then
+  CREATE_ARGS+=("--base" "$BASE_REF")
+fi
+if [ -n "$FROM_DELTA" ]; then
+  CREATE_ARGS+=("--from" "$FROM_DELTA")
+fi
+
+SLOT_DIR="$("$VEPO" "${CREATE_ARGS[@]}")"
+echo "[vepo-codex] task=$TASK slot=$SLOT_DIR" >&2
+
+cleanup() {
+  local rc=$?
+  if [ "$KEEP_SLOT" -eq 0 ]; then
+    "$VEPO" slot remove "$TASK" >&2 || true
+  else
+    "$VEPO" slot sync "$TASK" >&2 || true
+    echo "[vepo-codex] slot kept alive at $SLOT_DIR (run \`$VEPO slot remove $TASK\` when done)" >&2
+  fi
+  echo "[vepo-codex] next: \`$VEPO diff $TASK\` | \`$VEPO verify $TASK -- <cmd>\` | \`$VEPO land $TASK --delete\`" >&2
+  exit "$rc"
+}
+trap cleanup EXIT
+
+if [ "$EXEC_MODE" -eq 1 ]; then
+  if [ "${#CODEX_ARGS[@]}" -gt 0 ]; then
+    "$CODEX" exec -C "$SLOT_DIR" "${CODEX_ARGS[@]}"
+  else
+    "$CODEX" exec -C "$SLOT_DIR"
+  fi
+else
+  if [ "${#CODEX_ARGS[@]}" -gt 0 ]; then
+    "$CODEX" -C "$SLOT_DIR" "${CODEX_ARGS[@]}"
+  else
+    "$CODEX" -C "$SLOT_DIR"
+  fi
+fi

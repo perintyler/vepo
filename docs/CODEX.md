@@ -1,0 +1,95 @@
+# Using `vepo` with OpenAI Codex CLI
+
+`vepo slot` is a harness-agnostic warm workspace primitive that gives Codex CLI an isolated, dependency-warm directory (`node_modules`, Cargo/Python/Go caches, per-slot service ports) **without** `git worktree` checkout overhead or re-installing dependencies. Codex uses its native file and shell tools directly inside the slot, and `vepo` lifts edits back into a semantic Delta for conflict-free composition, verification, and landing.
+
+## 1. Quick Start (`vepo slot` Primitive)
+
+```bash
+# 1. Create (or reuse) a Delta and warm slot — stdout is ONLY the slot path
+SLOT=$(vepo slot create feat-auth)
+
+# 2. Point Codex at the slot (interactive or headless `codex exec`)
+codex -C "$SLOT" "Add JWT refresh token rotation and unit tests"
+
+# 3. Capture edits back into Delta `feat-auth` and release the warm slot
+vepo slot remove feat-auth
+
+# 4. Inspect, verify, and land cleanly on your host checkout
+vepo diff feat-auth
+vepo land feat-auth --delete
+```
+
+Or use the included one-command launcher [`scripts/vepo-codex`](../scripts/vepo-codex):
+
+```bash
+./scripts/vepo-codex feat-auth -- "Add JWT refresh token rotation"
+./scripts/vepo-codex fix-ci --base origin/main --exec -- "Fix the failing unit test"
+```
+
+## 2. Parallel Codex Agents with Semantic Merge
+
+Run multiple Codex instances concurrently against the same repository (even forked from a shared parent Delta), then compose them semantically:
+
+```bash
+SLOT_A=$(vepo slot create agent-a)
+SLOT_B=$(vepo slot create agent-b)
+
+codex exec -C "$SLOT_A" "Add export helper foo() in src/utils.ts" &
+codex exec -C "$SLOT_B" "Add export helper bar() in src/utils.ts" &
+wait
+
+vepo slot remove agent-a
+vepo slot remove agent-b
+
+vepo compose agent-a agent-b --as combined
+vepo queue combined -- npm test --land --delete
+```
+
+## 3. Live Checkpointing via `.codex/hooks.json`
+
+Copy [`examples/codex/hooks.json`](../examples/codex/hooks.json) to `.codex/hooks.json` in your repository (and approve it with `/hooks` in Codex) to automatically checkpoint Codex's edits into the Delta after edits/commands and at session end:
+
+```json
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "apply_patch|shell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "vepo slot sync --from-hook"
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "vepo slot sync --from-hook"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+How `--from-hook` works:
+- Reads Codex's hook JSON (`{"cwd": "/path/to/slot-0", ...}`) from stdin.
+- Automatically locates the owning repository via the `.vepo-repo-root` marker in the slot's cache tree (no `-C <repo>` needed).
+- If `cwd` is **not** a `vepo` slot (for example, a normal non-vepo Codex session), it exits `0` quietly.
+
+## 4. `vepo slot` Command Reference
+
+| Command | Purpose |
+|---|---|
+| `vepo slot create <name> [--base <ref>] [--from <delta>] [--json]` | Create/reuse Delta + warm slot; prints **only** the slot directory path to stdout |
+| `vepo slot sync [<name\|path>] [--from-hook] [--json]` | Lift slot edits into the Delta and project external Delta edits back into the slot |
+| `vepo slot remove [<name\|path>] [--from-hook] [--no-capture] [--drop] [--json]` | Final-capture edits into the Delta and release the warm slot (accepts Delta name or slot path) |
+| `vepo slot path <name>` | Print the active slot directory path for `<name>` |
+| `vepo slot ls [--json]` | List all active warm slots |
+
+*(Note: The exact same `vepo slot create` / `vepo slot remove --from-hook` contract also works as a Claude Code `WorktreeCreate` / `WorktreeRemove` hook.)*

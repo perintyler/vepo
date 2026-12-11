@@ -157,10 +157,36 @@ fn send_lease_req(_sock_path: &Path, _req: &LeaseReq) -> Result<LeaseResp> {
     bail!("leased execution requires Unix domain sockets")
 }
 
-/// Start a leased warm execution slot for `target` (background daemon by default).
-pub fn cmd_lease_start(repo_root: &Path, target: &str, foreground: bool) -> Result<()> {
+/// Ensure a background lease daemon is running for `target` and return `(meta, already_active)`.
+pub fn start_lease_meta(repo_root: &Path, target: &str) -> Result<(LeaseMeta, bool)> {
     let sock = lease_sock_path(repo_root, target);
-    if !foreground {
+    if sock.exists()
+        && send_lease_req(
+            &sock,
+            &LeaseReq {
+                op: "ping".into(),
+                capture: false,
+            },
+        )
+        .is_ok()
+    {
+        let meta_raw = fs::read_to_string(lease_meta_path(repo_root, target))?;
+        let meta: LeaseMeta = serde_json::from_str(&meta_raw)?;
+        return Ok((meta, true));
+    }
+    let exe = std::env::current_exe().context("cannot resolve current vepo binary")?;
+    let mut child = Command::new(exe)
+        .arg("-C")
+        .arg(repo_root)
+        .args(["lease", "start", target, "--foreground"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .context("failed to spawn lease daemon")?;
+
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while Instant::now() < deadline {
         if sock.exists()
             && send_lease_req(
                 &sock,
@@ -173,56 +199,39 @@ pub fn cmd_lease_start(repo_root: &Path, target: &str, foreground: bool) -> Resu
         {
             let meta_raw = fs::read_to_string(lease_meta_path(repo_root, target))?;
             let meta: LeaseMeta = serde_json::from_str(&meta_raw)?;
+            return Ok((meta, false));
+        }
+        if let Ok(Some(status)) = child.try_wait() {
+            let mut err = String::new();
+            if let Some(mut se) = child.stderr.take() {
+                let _ = std::io::Read::read_to_string(&mut se, &mut err);
+            }
+            bail!("lease daemon exited early ({status}): {}", err.trim());
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    bail!("timed out waiting for lease daemon on `{target}`");
+}
+
+/// Start a leased warm execution slot for `target` (background daemon by default).
+pub fn cmd_lease_start(repo_root: &Path, target: &str, foreground: bool) -> Result<()> {
+    if !foreground {
+        let (meta, existed) = start_lease_meta(repo_root, target)?;
+        if existed {
             println!(
                 "Lease already active for `{target}` (slot={}, pid={}, path={})",
                 meta.slot_index, meta.pid, meta.slot_dir
             );
-            return Ok(());
+        } else {
+            println!(
+                "Leased `{target}` ({}) on slot {} (pid={}, path={})",
+                &meta.delta_id[..meta.delta_id.len().min(12)],
+                meta.slot_index,
+                meta.pid,
+                meta.slot_dir
+            );
         }
-        let exe = std::env::current_exe().context("cannot resolve current vepo binary")?;
-        let mut child = Command::new(exe)
-            .arg("-C")
-            .arg(repo_root)
-            .args(["lease", "start", target, "--foreground"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn()
-            .context("failed to spawn lease daemon")?;
-
-        let deadline = Instant::now() + Duration::from_secs(30);
-        while Instant::now() < deadline {
-            if sock.exists()
-                && send_lease_req(
-                    &sock,
-                    &LeaseReq {
-                        op: "ping".into(),
-                        capture: false,
-                    },
-                )
-                .is_ok()
-            {
-                let meta_raw = fs::read_to_string(lease_meta_path(repo_root, target))?;
-                let meta: LeaseMeta = serde_json::from_str(&meta_raw)?;
-                println!(
-                    "Leased `{target}` ({}) on slot {} (pid={}, path={})",
-                    &meta.delta_id[..meta.delta_id.len().min(12)],
-                    meta.slot_index,
-                    meta.pid,
-                    meta.slot_dir
-                );
-                return Ok(());
-            }
-            if let Ok(Some(status)) = child.try_wait() {
-                let mut err = String::new();
-                if let Some(mut se) = child.stderr.take() {
-                    let _ = std::io::Read::read_to_string(&mut se, &mut err);
-                }
-                bail!("lease daemon exited early ({status}): {}", err.trim());
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        bail!("timed out waiting for lease daemon on `{target}`");
+        return Ok(());
     }
 
     run_lease_daemon(repo_root, target)
@@ -672,29 +681,47 @@ pub fn cmd_lease_checkpoint(repo_root: &Path, target: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn cmd_lease_end(repo_root: &Path, target: &str, no_capture: bool) -> Result<()> {
+/// Lift dirty slot edits into the Delta and project any external Delta edits back into the slot.
+pub fn sync_lease_resp(repo_root: &Path, target: &str) -> Result<LeaseResp> {
     let sock = lease_sock_path(repo_root, target);
-    let resp = send_lease_req(
+    let cp = send_lease_req(
+        &sock,
+        &LeaseReq {
+            op: "checkpoint".into(),
+            capture: true,
+        },
+    )?;
+    let mut synced = send_lease_req(
+        &sock,
+        &LeaseReq {
+            op: "sync".into(),
+            capture: false,
+        },
+    )?;
+    synced.lifted = cp.lifted;
+    synced.artifacts_ignored = cp.artifacts_ignored;
+    Ok(synced)
+}
+
+/// End an active lease and return its final response.
+pub fn end_lease_resp(repo_root: &Path, target: &str, capture: bool) -> Result<LeaseResp> {
+    let sock = lease_sock_path(repo_root, target);
+    send_lease_req(
         &sock,
         &LeaseReq {
             op: "end".into(),
-            capture: !no_capture,
+            capture,
         },
-    )?;
-    println!(
-        "Released lease `{target}` (slot={}, lifted={}, artifacts_ignored={})",
-        resp.slot_index, resp.lifted, resp.artifacts_ignored
-    );
-    Ok(())
+    )
 }
 
-pub fn cmd_lease_ls(repo_root: &Path) -> Result<()> {
+/// Return all currently alive lease metadata records for `repo_root`.
+pub fn list_active_leases(repo_root: &Path) -> Result<Vec<LeaseMeta>> {
     let dir = repo_root.join(".vepo").join("leases");
     if !dir.is_dir() {
-        println!("(no active leases)");
-        return Ok(());
+        return Ok(Vec::new());
     }
-    let mut found = 0usize;
+    let mut out = Vec::new();
     for entry in fs::read_dir(&dir)?.flatten() {
         let p = entry.path();
         if p.extension().and_then(|s| s.to_str()) != Some("json") {
@@ -711,17 +738,53 @@ pub fn cmd_lease_ls(repo_root: &Path) -> Result<()> {
                 )
                 .is_ok();
                 if alive {
-                    println!(
-                        "{:<20} slot={}  pid={}  {}",
-                        meta.delta, meta.slot_index, meta.pid, meta.slot_dir
-                    );
-                    found += 1;
+                    out.push(meta);
                 }
             }
         }
     }
-    if found == 0 {
+    out.sort_by(|a, b| a.delta.cmp(&b.delta));
+    Ok(out)
+}
+
+/// Resolve an active slot by Delta name OR by a path equal to / inside its `slot_dir`.
+pub fn resolve_slot_target(repo_root: &Path, target_or_path: &str) -> Result<Option<LeaseMeta>> {
+    let leases = list_active_leases(repo_root)?;
+    if let Some(m) = leases.iter().find(|m| m.delta == target_or_path) {
+        return Ok(Some(m.clone()));
+    }
+    let candidate = Path::new(target_or_path);
+    let canon_cand = fs::canonicalize(candidate).unwrap_or_else(|_| candidate.to_path_buf());
+    for m in leases {
+        let slot_p = Path::new(&m.slot_dir);
+        let canon_slot = fs::canonicalize(slot_p).unwrap_or_else(|_| slot_p.to_path_buf());
+        if canon_cand == canon_slot || canon_cand.starts_with(&canon_slot) {
+            return Ok(Some(m));
+        }
+    }
+    Ok(None)
+}
+
+pub fn cmd_lease_end(repo_root: &Path, target: &str, no_capture: bool) -> Result<()> {
+    let resp = end_lease_resp(repo_root, target, !no_capture)?;
+    println!(
+        "Released lease `{target}` (slot={}, lifted={}, artifacts_ignored={})",
+        resp.slot_index, resp.lifted, resp.artifacts_ignored
+    );
+    Ok(())
+}
+
+pub fn cmd_lease_ls(repo_root: &Path) -> Result<()> {
+    let leases = list_active_leases(repo_root)?;
+    if leases.is_empty() {
         println!("(no active leases)");
+        return Ok(());
+    }
+    for meta in leases {
+        println!(
+            "{:<20} slot={}  pid={}  {}",
+            meta.delta, meta.slot_index, meta.pid, meta.slot_dir
+        );
     }
     Ok(())
 }

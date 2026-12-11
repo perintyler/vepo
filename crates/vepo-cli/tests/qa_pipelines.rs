@@ -658,3 +658,188 @@ fn p1_3_chained_mv_add_add_rebase_and_split_collision_guard() {
         "add/add rebase must report conflict instead of duplicating: {out_reb}"
     );
 }
+
+#[test]
+fn slot_primitive_hooks_parallel_compose_and_codex_launcher() {
+    use std::path::PathBuf;
+
+    let dir = TempDir::new().unwrap();
+    let p = dir.path();
+
+    // Fresh Git repo WITHOUT running `vepo init` — `vepo slot create` must auto-init!
+    assert_eq!(run_cmd(p, "git", &["init", "-q"], None).0, 0);
+    run_cmd(p, "git", &["config", "user.email", "t@t.dev"], None);
+    run_cmd(p, "git", &["config", "user.name", "Test"], None);
+    fs::create_dir_all(p.join("src")).unwrap();
+    fs::write(
+        p.join("src/utils.ts"),
+        "export function base() {\n  return 0;\n}\n",
+    )
+    .unwrap();
+    run_cmd(p, "git", &["add", "."], None);
+    run_cmd(p, "git", &["commit", "-q", "-m", "init"], None);
+
+    // 1. `vepo slot create agent-a` prints ONLY the slot directory path to stdout
+    let (rc_a, out_a, err_a) = run_cmd(p, vepo_bin(), &["slot", "create", "agent-a"], None);
+    assert_eq!(rc_a, 0, "slot create agent-a failed: {err_a}");
+    let slot_a = PathBuf::from(out_a.trim());
+    assert!(slot_a.is_dir(), "slot_a must be a directory: {out_a}");
+    assert_eq!(
+        out_a.lines().count(),
+        1,
+        "slot create stdout must be a single bare path line: {out_a:?}"
+    );
+
+    // `vepo slot path` & `vepo slot ls --json` report the active slot
+    let (rc_p, out_p, _) = run_cmd(p, vepo_bin(), &["slot", "path", "agent-a"], None);
+    assert_eq!(rc_p, 0);
+    assert_eq!(out_p.trim(), slot_a.to_string_lossy());
+
+    let (rc_ls, out_ls, _) = run_cmd(p, vepo_bin(), &["slot", "ls", "--json"], None);
+    assert_eq!(rc_ls, 0);
+    assert!(
+        out_ls.contains("\"delta\": \"agent-a\""),
+        "ls json: {out_ls}"
+    );
+
+    // 2. Edit inside slot_a, then run `vepo slot sync --from-hook` FROM INSIDE slot_a/src
+    //    with Codex-style JSON stdin `{"cwd": "<slot_a>/src"}` (no `-C <repo>`!)
+    fs::write(
+        slot_a.join("src/utils.ts"),
+        "export function base() {\n  return 0;\n}\n\nexport function foo() {\n  return 1;\n}\n",
+    )
+    .unwrap();
+    let hook_payload_a = serde_json::json!({
+        "cwd": slot_a.join("src").to_string_lossy(),
+        "hook_event_name": "PostToolUse"
+    })
+    .to_string();
+    let (rc_sync, _, err_sync) = run_cmd(
+        &slot_a.join("src"),
+        vepo_bin(),
+        &["slot", "sync", "--from-hook"],
+        Some(&hook_payload_a),
+    );
+    assert_eq!(rc_sync, 0, "slot sync --from-hook failed: {err_sync}");
+
+    // Confirm the edit was lifted into Delta `agent-a`
+    let (rc_ra, out_ra, _) = run_cmd(p, vepo_bin(), &["read", "agent-a", "src/utils.ts"], None);
+    assert_eq!(rc_ra, 0);
+    assert!(
+        out_ra.contains("export function foo()"),
+        "expected foo(): {out_ra}"
+    );
+
+    // Non-slot cwd in --from-hook must exit 0 quietly
+    let (rc_noop, _, err_noop) = run_cmd(
+        p,
+        vepo_bin(),
+        &["slot", "sync", "--from-hook"],
+        Some(r#"{"cwd": "/tmp"}"#),
+    );
+    assert_eq!(
+        rc_noop, 0,
+        "non-slot hook should be a quiet no-op: {err_noop}"
+    );
+
+    // 3. Parallel slot `agent-b` adds disjoint function `bar()` in the same file
+    let (rc_b, out_b, err_b) = run_cmd(p, vepo_bin(), &["slot", "create", "agent-b"], None);
+    assert_eq!(rc_b, 0, "slot create agent-b failed: {err_b}");
+    let slot_b = PathBuf::from(out_b.trim());
+    assert!(slot_b.is_dir());
+    assert_ne!(slot_a, slot_b, "parallel slots must get distinct directories");
+
+    fs::write(
+        slot_b.join("src/utils.ts"),
+        "export function base() {\n  return 0;\n}\n\nexport function bar() {\n  return 2;\n}\n",
+    )
+    .unwrap();
+
+    // Remove slot_b via `--from-hook` using `worktree_path` (Claude Code contract)
+    let hook_remove_b = serde_json::json!({
+        "worktree_path": slot_b.to_string_lossy()
+    })
+    .to_string();
+    let (rc_rmb, _, err_rmb) = run_cmd(
+        &slot_b,
+        vepo_bin(),
+        &["slot", "remove", "--from-hook"],
+        Some(&hook_remove_b),
+    );
+    assert_eq!(rc_rmb, 0, "slot remove --from-hook failed: {err_rmb}");
+
+    // Remove slot_a by Delta name
+    let (rc_rma, _, err_rma) = run_cmd(p, vepo_bin(), &["slot", "remove", "agent-a"], None);
+    assert_eq!(rc_rma, 0, "slot remove agent-a failed: {err_rma}");
+
+    // Compose agent-a + agent-b -> zero conflicts, both functions present!
+    let (rc_comp, out_comp, err_comp) = run_cmd(
+        p,
+        vepo_bin(),
+        &["compose", "agent-a", "agent-b", "--as", "combined"],
+        None,
+    );
+    assert_eq!(rc_comp, 0, "compose failed: {out_comp} {err_comp}");
+    assert!(
+        out_comp.contains("0 conflicts"),
+        "expected 0 conflicts: {out_comp}"
+    );
+    let (rc_rc, out_rc, _) = run_cmd(p, vepo_bin(), &["read", "combined", "src/utils.ts"], None);
+    assert_eq!(rc_rc, 0);
+    assert!(out_rc.contains("export function foo()") && out_rc.contains("export function bar()"));
+
+    // 4. End-to-end test of `scripts/vepo-codex` with a stub `CODEX_BIN`
+    let stub_codex = p.join("stub-codex.sh");
+    fs::write(
+        &stub_codex,
+        r#"#!/usr/bin/env bash
+set -euo pipefail
+DIR=""
+while [ $# -gt 0 ]; do
+  if [ "$1" = "-C" ]; then DIR="$2"; shift 2; else shift; fi
+done
+printf 'export function codexHelper() {\n  return 42;\n}\n' > "$DIR/src/codex.ts"
+"#,
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&stub_codex, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let launcher = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join("scripts/vepo-codex");
+    let out_codex = Command::new("bash")
+        .arg(&launcher)
+        .args(["codex-task", "--exec", "--", "add helper"])
+        .current_dir(p)
+        .env("VEPO_BIN", vepo_bin())
+        .env("CODEX_BIN", &stub_codex)
+        .output()
+        .unwrap();
+    assert!(
+        out_codex.status.success(),
+        "vepo-codex failed:\nSTDOUT: {}\nSTDERR: {}",
+        String::from_utf8_lossy(&out_codex.stdout),
+        String::from_utf8_lossy(&out_codex.stderr)
+    );
+    let (rc_cx, out_cx, _) = run_cmd(p, vepo_bin(), &["read", "codex-task", "src/codex.ts"], None);
+    assert_eq!(rc_cx, 0);
+    assert!(
+        out_cx.contains("codexHelper"),
+        "expected codexHelper: {out_cx}"
+    );
+
+    // Ensure no active slots leaked
+    let (rc_end_ls, out_end_ls, _) = run_cmd(p, vepo_bin(), &["slot", "ls", "--json"], None);
+    assert_eq!(rc_end_ls, 0);
+    assert_eq!(
+        out_end_ls.trim(),
+        "[]",
+        "all slots must be released: {out_end_ls}"
+    );
+}

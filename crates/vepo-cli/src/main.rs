@@ -50,6 +50,68 @@ enum LeaseCmd {
 }
 
 #[derive(Subcommand)]
+enum SlotCmd {
+    /// Create (or reuse) a Delta and warm execution slot, printing ONLY the slot directory path to stdout.
+    /// Designed as a harness-agnostic workspace primitive for Codex (`codex -C "$(vepo slot create <name>)"`),
+    /// Claude Code (`WorktreeCreate`), and custom orchestrators.
+    Create {
+        /// Delta / slot name
+        name: String,
+        /// Base git commit/ref to anchor a newly created Delta (default: HEAD)
+        #[arg(long)]
+        base: Option<String>,
+        /// Fork an existing Delta instead of creating a fresh empty Delta
+        #[arg(long)]
+        from: Option<String>,
+        /// Author tag recorded in Delta provenance
+        #[arg(long, default_value = "agent")]
+        author: String,
+        /// Emit structured JSON metadata instead of a bare slot path
+        #[arg(long)]
+        json: bool,
+    },
+    /// Checkpoint slot edits into the Delta and project any external Delta edits back into the slot
+    Sync {
+        /// Delta name or slot directory path (optional when --from-hook is set)
+        target: Option<String>,
+        /// Read Codex/Claude hook JSON (`cwd` / `worktree_path`) from stdin; exits 0 quietly if not a vepo slot
+        #[arg(long)]
+        from_hook: bool,
+        /// Emit structured JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Final-capture edits from a slot into its Delta and release the warm slot back to the pool
+    Remove {
+        /// Delta name or slot directory path (optional when --from-hook is set)
+        target: Option<String>,
+        /// Read Codex/Claude hook JSON (`worktree_path` / `cwd`) from stdin; exits 0 quietly if not a vepo slot
+        #[arg(long)]
+        from_hook: bool,
+        /// Skip final write capture before releasing the slot
+        #[arg(long)]
+        no_capture: bool,
+        /// Also drop the Delta ref after releasing the slot
+        #[arg(long)]
+        drop: bool,
+        /// Emit structured JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print the active slot directory path for a Delta (exits non-zero if no slot is active)
+    Path {
+        /// Delta name or path inside an active slot
+        target: String,
+    },
+    /// List active warm slots
+    Ls {
+        /// Emit structured JSON array
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Subcommand)]
 enum OpCmd {
     /// List recent ref transitions (newest first)
     Log {
@@ -351,6 +413,11 @@ enum Cmd {
     Lease {
         #[command(subcommand)]
         sub: LeaseCmd,
+    },
+    /// Harness-agnostic warm workspace slot primitive (`vepo slot create|sync|remove|path|ls`) for Codex, Claude Code, and scripts
+    Slot {
+        #[command(subcommand)]
+        sub: SlotCmd,
     },
     /// Run a long-lived dev server in a Virtual Checkout, live-syncing source edits AND dependency changes into it
     Serve {
@@ -2038,6 +2105,195 @@ fn main() -> Result<()> {
                 lease::cmd_lease_ls(&repo_root)?;
             }
         },
+        Cmd::Slot { sub } => match sub {
+            SlotCmd::Create {
+                name,
+                base,
+                from,
+                author,
+                json,
+            } => {
+                let store = match VepoStore::open(&repo_root) {
+                    Ok(s) => s,
+                    Err(_) => VepoStore::init(&repo_root)?,
+                };
+                if let Some(existing_id) = store.get_ref_id(&name)? {
+                    let existing = store.get_delta(&existing_id)?;
+                    if existing.has_conflicts() {
+                        bail!(
+                            "cannot create slot for conflicted delta `{name}` ({} unresolved conflict(s))",
+                            existing.conflicts.len()
+                        );
+                    }
+                } else if let Some(src) = from.as_deref() {
+                    let src_d = store.resolve(src)?;
+                    if src_d.has_conflicts() {
+                        bail!(
+                            "cannot fork conflicted delta `{src}` into slot `{name}` ({} unresolved conflict(s))",
+                            src_d.conflicts.len()
+                        );
+                    }
+                    store.fork(src, &name)?;
+                } else {
+                    let base_oid = match base.as_deref() {
+                        Some(rev) => resolve_commit(&repo_root, rev)
+                            .with_context(|| format!("failed to resolve --base `{rev}`"))?,
+                        None => current_head(&repo_root)?,
+                    };
+                    store.create_delta(
+                        Some(&name),
+                        vec![],
+                        BaseRef {
+                            repo_root: repo_root.display().to_string(),
+                            git_oid: base_oid,
+                        },
+                        vec![],
+                        Provenance::new(author, format!("slot {name}")),
+                    )?;
+                }
+                let (meta, existed) = lease::start_lease_meta(&repo_root, &name)?;
+                if json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&serde_json::json!({
+                            "delta": meta.delta,
+                            "delta_id": meta.delta_id,
+                            "base_oid": meta.base_oid,
+                            "slot_index": meta.slot_index,
+                            "path": meta.slot_dir,
+                            "pid": meta.pid,
+                            "reused": existed,
+                            "compose_project": meta.compose_project,
+                            "services": meta.services,
+                        }))?
+                    );
+                } else {
+                    // Bare path on stdout so `codex -C "$(vepo slot create <name>)"`
+                    // and Claude Code `WorktreeCreate` hooks consume it directly.
+                    println!("{}", meta.slot_dir);
+                }
+            }
+            SlotCmd::Sync {
+                target,
+                from_hook,
+                json,
+            } => {
+                let raw_target = resolve_slot_arg_or_hook(target, from_hook)?;
+                let Some(raw_target) = raw_target else {
+                    return Ok(());
+                };
+                let effective_repo = find_repo_root_from_slot_path(Path::new(&raw_target))
+                    .or_else(|| find_repo_root_from_slot_path(&repo_root))
+                    .unwrap_or_else(|| repo_root.clone());
+                let Some(meta) = lease::resolve_slot_target(&effective_repo, &raw_target)? else {
+                    if from_hook {
+                        return Ok(());
+                    }
+                    bail!("no active slot found for `{raw_target}`");
+                };
+                let resp = lease::sync_lease_resp(&effective_repo, &meta.delta)?;
+                if json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&serde_json::json!({
+                            "delta": meta.delta,
+                            "delta_id": resp.delta_id,
+                            "slot_index": resp.slot_index,
+                            "path": meta.slot_dir,
+                            "lifted": resp.lifted,
+                            "artifacts_ignored": resp.artifacts_ignored,
+                        }))?
+                    );
+                } else {
+                    eprintln!(
+                        "Synced slot `{}` (slot={}, lifted={}, artifacts_ignored={})",
+                        meta.delta, resp.slot_index, resp.lifted, resp.artifacts_ignored
+                    );
+                }
+            }
+            SlotCmd::Remove {
+                target,
+                from_hook,
+                no_capture,
+                drop: drop_ref,
+                json,
+            } => {
+                let raw_target = resolve_slot_arg_or_hook(target, from_hook)?;
+                let Some(raw_target) = raw_target else {
+                    return Ok(());
+                };
+                let effective_repo = find_repo_root_from_slot_path(Path::new(&raw_target))
+                    .or_else(|| find_repo_root_from_slot_path(&repo_root))
+                    .unwrap_or_else(|| repo_root.clone());
+                let Some(meta) = lease::resolve_slot_target(&effective_repo, &raw_target)? else {
+                    if from_hook {
+                        return Ok(());
+                    }
+                    bail!("no active slot found for `{raw_target}`");
+                };
+                let resp = lease::end_lease_resp(&effective_repo, &meta.delta, !no_capture)?;
+                if drop_ref {
+                    let store = VepoStore::open(&effective_repo)?;
+                    let _ = store.delete_ref(&meta.delta);
+                }
+                if json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&serde_json::json!({
+                            "delta": meta.delta,
+                            "slot_index": resp.slot_index,
+                            "lifted": resp.lifted,
+                            "artifacts_ignored": resp.artifacts_ignored,
+                            "dropped": drop_ref,
+                        }))?
+                    );
+                } else {
+                    eprintln!(
+                        "Removed slot `{}` (slot={}, lifted={}, artifacts_ignored={}, dropped={})",
+                        meta.delta, resp.slot_index, resp.lifted, resp.artifacts_ignored, drop_ref
+                    );
+                }
+            }
+            SlotCmd::Path { target } => {
+                let effective_repo = find_repo_root_from_slot_path(Path::new(&target))
+                    .or_else(|| find_repo_root_from_slot_path(&repo_root))
+                    .unwrap_or_else(|| repo_root.clone());
+                let Some(meta) = lease::resolve_slot_target(&effective_repo, &target)? else {
+                    bail!("no active slot found for `{target}`");
+                };
+                println!("{}", meta.slot_dir);
+            }
+            SlotCmd::Ls { json } => {
+                let effective_repo =
+                    find_repo_root_from_slot_path(&repo_root).unwrap_or_else(|| repo_root.clone());
+                let leases = lease::list_active_leases(&effective_repo)?;
+                if json {
+                    let items: Vec<serde_json::Value> = leases
+                        .iter()
+                        .map(|m| {
+                            serde_json::json!({
+                                "delta": m.delta,
+                                "delta_id": m.delta_id,
+                                "base_oid": m.base_oid,
+                                "slot_index": m.slot_index,
+                                "path": m.slot_dir,
+                                "pid": m.pid,
+                            })
+                        })
+                        .collect();
+                    println!("{}", serde_json::to_string_pretty(&items)?);
+                } else if leases.is_empty() {
+                    println!("(no active slots)");
+                } else {
+                    for meta in leases {
+                        println!(
+                            "{:<20} slot={}  pid={}  {}",
+                            meta.delta, meta.slot_index, meta.pid, meta.slot_dir
+                        );
+                    }
+                }
+            }
+        },
         Cmd::Apply { target, force } => {
             let store = VepoStore::open(&repo_root)?;
             let d = store.resolve(&target)?;
@@ -2937,6 +3193,55 @@ fn main() -> Result<()> {
     }
 
     Ok(())
+}
+
+/// Walk ancestors of `path` looking for a `.vepo-repo-root` marker written inside
+/// `~/.cache/vepo/skeletons/<repo-hash>/`. This allows `vepo slot sync/remove --from-hook`
+/// invoked from inside a slot directory to automatically discover its owning repository.
+fn find_repo_root_from_slot_path(path: &Path) -> Option<PathBuf> {
+    let start = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    for anc in start.ancestors().take(12) {
+        let marker = anc.join(".vepo-repo-root");
+        if marker.is_file() {
+            if let Ok(raw) = fs::read_to_string(&marker) {
+                let trimmed = raw.trim();
+                if !trimmed.is_empty() {
+                    let p = PathBuf::from(trimmed);
+                    if p.is_dir() {
+                        return Some(p);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Resolve a slot target either from an explicit CLI argument or from Codex/Claude hook JSON on stdin.
+/// Returns `Ok(None)` when `--from-hook` is set and stdin contains no recognized path.
+fn resolve_slot_arg_or_hook(target: Option<String>, from_hook: bool) -> Result<Option<String>> {
+    if let Some(t) = target {
+        return Ok(Some(t));
+    }
+    if !from_hook {
+        bail!("missing <target> (pass a Delta name / slot path, or --from-hook to read hook JSON from stdin)");
+    }
+    let mut buf = String::new();
+    std::io::Read::read_to_string(&mut std::io::stdin(), &mut buf)?;
+    let trimmed = buf.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    if let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed) {
+        for key in ["worktree_path", "slot_path", "cwd"] {
+            if let Some(s) = val.get(key).and_then(|v| v.as_str()) {
+                if !s.is_empty() {
+                    return Ok(Some(s.to_string()));
+                }
+            }
+        }
+    }
+    Ok(None)
 }
 
 mod lease;

@@ -1,0 +1,25 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "apply_patch|shell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "vepo slot sync --from-hook"
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "vepo slot sync --from-hook"
+          }
+        ]
+      }
+    ]
+  }
+}
