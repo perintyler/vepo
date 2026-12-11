@@ -66,6 +66,9 @@ pub struct MountOpts {
     pub stream_output: bool,
     /// Optional project-defined dependency setup command (from `vepo.toml`).
     pub setup_cmd: Option<String>,
+    /// When true alongside `--no-capture`, still persist cacheable build artifacts (`dist/`, `*.tsbuildinfo`)
+    /// into `.vepo/artifacts/<delta_id>/` while lifting zero source files (`lifted=0`).
+    pub keep_artifacts: bool,
 }
 
 impl Default for MountOpts {
@@ -85,6 +88,7 @@ impl Default for MountOpts {
             manifest_path: None,
             stream_output: false,
             setup_cmd: None,
+            keep_artifacts: false,
         }
     }
 }
@@ -366,7 +370,7 @@ pub fn run_in_virtual_checkout(
         let mut deleted_cacheable_artifacts: Vec<String> = Vec::new();
         let mut new_delta_id = None;
 
-        if capture_to_delta {
+        if capture_to_delta || opts.keep_artifacts {
             let raw_writes = projector.capture_writes(&checkout)?;
             artifact_files_ignored.extend(raw_writes.ignored_artifacts);
             let classifier = SplitPlaneClassifier::for_repo(repo_root);
@@ -386,6 +390,9 @@ pub fn run_in_virtual_checkout(
                         }
                     }
                     artifact_files_ignored.push(w.path);
+                    continue;
+                }
+                if !capture_to_delta {
                     continue;
                 }
                 let base_entry = read_base_file(repo_root, Some(&delta.base.git_oid), &w.path)?;

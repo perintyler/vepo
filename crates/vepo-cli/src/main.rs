@@ -305,6 +305,9 @@ enum Cmd {
         on_teardown: Option<String>,
         #[arg(long)]
         no_capture: bool,
+        /// With `--no-capture`, still persist cacheable build artifacts (`dist/`, `*.tsbuildinfo`) for reuse
+        #[arg(long)]
+        keep_artifacts: bool,
         #[arg(long)]
         writable_deps: bool,
         /// Optional path to write the structured JSON runtime manifest (also exposed via $VEPO_MANIFEST)
@@ -1792,6 +1795,7 @@ fn main() -> Result<()> {
             on_mount,
             on_teardown,
             no_capture,
+            keep_artifacts,
             writable_deps,
             manifest,
             command,
@@ -1862,6 +1866,7 @@ fn main() -> Result<()> {
                     "auto" | "mac-skeleton" | "linux-overlay"
                 ),
                 setup_cmd: cfg.setup_cmd.clone(),
+                keep_artifacts,
             };
             let projector = select_projector(
                 &repo_root,

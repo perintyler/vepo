@@ -153,6 +153,53 @@ impl MacWarmSkeletonProjector {
         }
     }
 
+    fn has_missing_workspace_node_modules(slot_dir: &Path) -> bool {
+        if !slot_dir.join("pnpm-workspace.yaml").is_file() {
+            return false;
+        }
+        for top in ["packages", "apps", "engine", "libs", "sdk"] {
+            let base = slot_dir.join(top);
+            if !base.is_dir() {
+                continue;
+            }
+            if base.join("package.json").is_file()
+                && !base.join("node_modules").exists()
+                && Self::pkg_declares_deps(&base.join("package.json"))
+            {
+                return true;
+            }
+            if let Ok(rd) = fs::read_dir(&base) {
+                for entry in rd.flatten() {
+                    let sub = entry.path();
+                    if sub.is_dir()
+                        && sub.join("package.json").is_file()
+                        && !sub.join("node_modules").exists()
+                        && Self::pkg_declares_deps(&sub.join("package.json"))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    fn pkg_declares_deps(pkg_json: &Path) -> bool {
+        let Ok(raw) = fs::read_to_string(pkg_json) else {
+            return false;
+        };
+        let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else {
+            return false;
+        };
+        let has_obj = |k: &str| {
+            val.get(k)
+                .and_then(|v| v.as_object())
+                .map(|o| !o.is_empty())
+                .unwrap_or(false)
+        };
+        has_obj("dependencies") || has_obj("devDependencies")
+    }
+
     fn dep_cache_dir(&self, dep_key: &str) -> PathBuf {
         let repo_hash = self
             .pool_root
@@ -192,8 +239,12 @@ impl MacWarmSkeletonProjector {
             .ok()
             .map(|s| s.trim().to_string());
 
-        // Fast path: Delta deps match host AND host has `node_modules`.
-        if host_key.as_deref() == Some(delta_key.as_str()) && host_nm.is_dir() {
+        // Check whether a pnpm workspace has a newly-merged package whose `node_modules` is missing
+        // on the host (e.g. host hasn't re-run `pnpm install` since origin/master advanced).
+        let missing_ws_nm = Self::has_missing_workspace_node_modules(slot_dir);
+
+        // Fast path: Delta deps match host AND host has `node_modules` AND no workspace package is missing deps.
+        if host_key.as_deref() == Some(delta_key.as_str()) && host_nm.is_dir() && !missing_ws_nm {
             if prev_key.as_deref() != Some(delta_key.as_str()) {
                 if slot_nm.exists() || slot_nm.symlink_metadata().is_ok() {
                     let _ = fs::remove_dir_all(&slot_nm);
