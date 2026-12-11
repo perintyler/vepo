@@ -13,5 +13,9 @@ Because leased slots already eliminate per-command tree scanning for CLI/agent e
 
 ## Target Backend Interfaces (macOS + Linux Only)
 - **Linux (`fuse-overlay`):** Combine `fuser` (read-only virtual lower backed by `VirtualView`) with kernel OverlayFS upper/work dirs inside an unprivileged mount namespace (`unshare -r -m`).
-- **macOS 15.4+ (`FSKit`):** Package a thin Swift `FSUnaryFileSystem` extension bridging `FSItem` lookup/read/write calls over XPC/Unix socket to `vepo-direct::VirtualView` + `vepo-lift::lift_file`, implementing `vepo_project::Projector` seamlessly alongside `MacWarmSkeletonProjector` and `LinuxOverlayProjector`.
+- **macOS 15.4+ (`FSKit`):** Implemented via:
+  - Pure-Rust three-tier CoW `VfsEngine` (`crates/vepo-project/src/vfs_engine.rs`) with `ROOT_INO = 2` (matching `FSItem.Identifier.rootDirectory`), zero-copy host passthrough for `node_modules`/`.venv`, O(dirty) write capture, and live in-place `switch_delta`.
+  - Binary-framed Unix domain socket server `VfsSocketServer` (`crates/vepo-project/src/vfs_server.rs`) with `Hello` token auth.
+  - `MacFSKitProjector` (`crates/vepo-project/src/mac_fskit.rs`) using a 64 KiB `VEPOFS01` synthetic block device (`hdiutil attach -nomount` + `mount -F -t vepo`), wired as `--backend mac-fskit` plus `vepo fskit status|ls|switch`.
+  - Swift `FSUnaryFileSystem` extension + host app (`macos/VepoFS/README.md`) targeting macOS 15.4+ SDK (Xcode 16.3+).
 - **Out of Scope:** Native Windows / WSL2 (focusing 100% on first-class macOS and Linux ergonomics).

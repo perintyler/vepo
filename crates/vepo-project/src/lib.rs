@@ -1,10 +1,17 @@
 pub mod linux_overlay;
+pub mod mac_fskit;
 pub mod mac_skeleton;
 pub mod mac_vm;
 pub mod remote_overlay;
 pub mod split_plane;
+pub mod vfs_engine;
+pub mod vfs_server;
 
 pub use linux_overlay::LinuxOverlayProjector;
+pub use mac_fskit::{
+    decode_superblock_image, detect_fskit_status, encode_superblock_image, FskitDiagnostics,
+    FskitMountRecord, MacFSKitProjector, VepoSuperblock,
+};
 pub use mac_skeleton::{hydrate_worktree, HydrateReport, MacWarmSkeletonProjector};
 pub use mac_vm::MacMicroVMProjector;
 pub use remote_overlay::RemoteOverlayProjector;

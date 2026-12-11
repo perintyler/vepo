@@ -8,8 +8,9 @@ use vepo_core::{BaseRef, Provenance, VepoConfig, VepoStore};
 use vepo_direct::VirtualView;
 use vepo_git::{current_head, export_to_branch, resolve_commit};
 use vepo_project::{
-    run_in_virtual_checkout, LinuxOverlayProjector, MacMicroVMProjector, MacWarmSkeletonProjector,
-    MountOpts, PluginProjector, Projector, RemoteOverlayProjector, ServiceLease,
+    detect_fskit_status, run_in_virtual_checkout, FskitMountRecord, LinuxOverlayProjector,
+    MacFSKitProjector, MacMicroVMProjector, MacWarmSkeletonProjector, MountOpts, PluginProjector,
+    Projector, RemoteOverlayProjector, ServiceLease,
 };
 
 #[derive(Parser)]
@@ -26,6 +27,27 @@ struct Cli {
 
     #[command(subcommand)]
     cmd: Cmd,
+}
+
+#[derive(Subcommand)]
+enum FskitCmd {
+    /// Inspect macOS 15.4+ FSKit runtime, Xcode SDK, and VepoFS extension readiness
+    Status {
+        #[arg(long)]
+        json: bool,
+    },
+    /// List active macOS FSKit mounts in this repository
+    Ls,
+    /// Instantly switch a live FSKit mount to another Delta in-place (without reopening editors)
+    Switch {
+        /// Mount ID (from `vepo fskit ls`) or path to a `.sock` / mount record JSON
+        mount: String,
+        /// Target Delta ref or ID to project
+        target: String,
+        /// Discard uncaptured in-memory writes on the mount before switching
+        #[arg(long)]
+        discard_upper: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -482,6 +504,12 @@ enum Cmd {
     /// Cleanly unmount a pinned `vepo mount <target>` session and release its slot
     #[command(hide = true)]
     Unmount { target: String },
+    /// Inspect and control macOS 15.4+ FSKit zero-copy VFS mounts (`vepo fskit status|ls|switch`)
+    #[command(hide = true)]
+    Fskit {
+        #[command(subcommand)]
+        sub: FskitCmd,
+    },
     /// Manage leased warm execution slots (`vepo lease start|checkpoint|end|ls`) for sub-15ms repeated runs
     #[command(hide = true)]
     Lease {
@@ -691,6 +719,7 @@ fn select_projector(
             Box::new(MacWarmSkeletonProjector::new(repo_root, base_oid)),
             true,
         )),
+        "mac-fskit" => Ok((Box::new(MacFSKitProjector::new(repo_root)), false)),
         "mac-vm" => {
             let vm = vm_name
                 .map(str::to_string)
@@ -731,7 +760,7 @@ fn select_projector(
             }
         }
         other => bail!(
-            "unknown backend `{other}` (expected auto, mac-skeleton, linux-overlay, mac-vm, remote, or plugin:<cmd>)"
+            "unknown backend `{other}` (expected auto, mac-skeleton, mac-fskit, linux-overlay, mac-vm, remote, or plugin:<cmd>)"
         ),
     }
 }
@@ -3069,6 +3098,115 @@ fn main() -> Result<()> {
         Cmd::Unmount { target } => {
             mount::cmd_unmount(&repo_root, &target)?;
         }
+        Cmd::Fskit { sub } => match sub {
+            FskitCmd::Status { json } => {
+                let diag = detect_fskit_status();
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&diag)?);
+                } else {
+                    println!("macOS FSKit status:");
+                    println!(
+                        "  os:        {} (supported={})",
+                        diag.os_version.as_deref().unwrap_or("non-macos"),
+                        diag.os_supported
+                    );
+                    println!("  framework: {}", diag.framework_present);
+                    println!(
+                        "  sdk:       {} (supported={})",
+                        diag.sdk_version.as_deref().unwrap_or("unknown"),
+                        diag.sdk_supported
+                    );
+                    println!(
+                        "  extension: {} ({})",
+                        diag.extension_registered,
+                        diag.extension_path.as_deref().unwrap_or("not installed")
+                    );
+                    println!("  ready:     {}", diag.ready_to_mount);
+                    println!("  next:      {}", diag.next_step);
+                }
+            }
+            FskitCmd::Ls => {
+                let mounts_dir = repo_root.join(".vepo/fskit/mounts");
+                let mut found = 0usize;
+                if let Ok(rd) = fs::read_dir(&mounts_dir) {
+                    for entry in rd.flatten() {
+                        let p = entry.path();
+                        if p.extension().and_then(|e| e.to_str()) == Some("json") {
+                            if let Ok(raw) = fs::read(&p) {
+                                if let Ok(rec) = serde_json::from_slice::<FskitMountRecord>(&raw) {
+                                    println!(
+                                        "{}  delta={}  mount={}  dev={}",
+                                        rec.mount_id,
+                                        rec.delta_id,
+                                        rec.mount_point.display(),
+                                        rec.dev_node
+                                    );
+                                    found += 1;
+                                }
+                            }
+                        }
+                    }
+                }
+                if found == 0 {
+                    println!("No active FSKit mounts.");
+                }
+            }
+            FskitCmd::Switch {
+                mount,
+                target,
+                discard_upper,
+            } => {
+                #[cfg(unix)]
+                {
+                    use vepo_project::vfs_server::{VfsRequest, VfsResponse, VfsSocketClient};
+                    let rec_path = repo_root
+                        .join(".vepo/fskit/mounts")
+                        .join(format!("{mount}.json"));
+                    let (sock_path, auth_token) = if rec_path.is_file() {
+                        let rec: FskitMountRecord = serde_json::from_slice(&fs::read(&rec_path)?)?;
+                        (rec.socket_path, rec.auth_token)
+                    } else if Path::new(&mount).extension().and_then(|e| e.to_str()) == Some("json")
+                    {
+                        let rec: FskitMountRecord = serde_json::from_slice(&fs::read(&mount)?)?;
+                        (rec.socket_path, rec.auth_token)
+                    } else {
+                        (PathBuf::from(&mount), String::new())
+                    };
+                    let mut client = VfsSocketClient::connect(&sock_path, &auth_token)
+                        .with_context(|| {
+                            format!("failed to connect to FSKit socket {}", sock_path.display())
+                        })?;
+                    let (resp, _) = client.call(
+                        &VfsRequest::SwitchDelta {
+                            target: target.clone(),
+                            discard_upper,
+                        },
+                        &[],
+                    )?;
+                    match resp {
+                        VfsResponse::OkSwitchDelta(rep) => {
+                            println!(
+                                "Switched FSKit mount `{mount}` -> `{}` (gen={}, applied={}, deleted={}, upper={})",
+                                rep.delta_id,
+                                rep.generation,
+                                rep.applied_files,
+                                rep.deleted_files,
+                                rep.preserved_upper_entries
+                            );
+                        }
+                        VfsResponse::Error { errno, message } => {
+                            bail!("FSKit switch failed (errno={errno}): {message}");
+                        }
+                        other => bail!("unexpected FSKit switch response: {other:?}"),
+                    }
+                }
+                #[cfg(not(unix))]
+                {
+                    let _ = (mount, target, discard_upper);
+                    bail!("vepo fskit switch is only supported on macOS/Unix");
+                }
+            }
+        },
         Cmd::Lease { sub } => match sub {
             LeaseCmd::Start { target, foreground } => {
                 lease::cmd_lease_start(&repo_root, &target, foreground)?;
