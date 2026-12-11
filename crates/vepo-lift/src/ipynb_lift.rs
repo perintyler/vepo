@@ -53,6 +53,7 @@ pub fn lift_ipynb(path: &str, base: &[u8], edited: &[u8]) -> Option<Vec<DeltaOp>
                     op: OpKind::SetKey {
                         key_path: format!("/cells/{id}"),
                         value_json: serde_json::to_string(e_cell).ok()?,
+                        base_value_json: None,
                     },
                 });
             }
@@ -64,6 +65,7 @@ pub fn lift_ipynb(path: &str, base: &[u8], edited: &[u8]) -> Option<Vec<DeltaOp>
                     op: OpKind::SetKey {
                         key_path: format!("/cells/{id}"),
                         value_json: serde_json::to_string(e_cell).ok()?,
+                        base_value_json: serde_json::to_string(b_cell).ok(),
                     },
                 });
             }
@@ -79,6 +81,7 @@ pub fn lift_ipynb(path: &str, base: &[u8], edited: &[u8]) -> Option<Vec<DeltaOp>
                 key: format!("ipynb:cell:{id}"),
                 op: OpKind::DeleteKey {
                     key_path: format!("/cells/{id}"),
+                    base_value_json: b_map.get(id).and_then(|v| serde_json::to_string(v).ok()),
                 },
             });
         }
@@ -101,6 +104,7 @@ pub fn project_ipynb(base: &[u8], ops: &[DeltaOp]) -> Option<Vec<u8>> {
             OpKind::SetKey {
                 key_path,
                 value_json,
+                ..
             } => {
                 let cell_id = key_path.strip_prefix("/cells/")?;
                 let new_cell: Value = serde_json::from_str(value_json).ok()?;
@@ -115,7 +119,7 @@ pub fn project_ipynb(base: &[u8], ops: &[DeltaOp]) -> Option<Vec<u8>> {
                     cells.push(new_cell);
                 }
             }
-            OpKind::DeleteKey { key_path } => {
+            OpKind::DeleteKey { key_path, .. } => {
                 let cell_id = key_path.strip_prefix("/cells/")?;
                 cells.retain(|c| {
                     c.get("id")

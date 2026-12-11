@@ -59,6 +59,7 @@ fn diff_json_object(path: &str, prefix: &str, base: &Value, edit: &Value, ops: &
                     op: OpKind::SetKey {
                         key_path,
                         value_json: serde_json::to_string(ev).unwrap_or_default(),
+                        base_value_json: None,
                     },
                 });
             }
@@ -66,7 +67,7 @@ fn diff_json_object(path: &str, prefix: &str, base: &Value, edit: &Value, ops: &
             Some(bv) if bv.is_object() && ev.is_object() => {
                 diff_json_object(path, &key_path, bv, ev, ops);
             }
-            Some(_) => {
+            Some(bv) => {
                 ops.push(DeltaOp {
                     path: path.to_string(),
                     tier: OpTier::Structural,
@@ -74,13 +75,14 @@ fn diff_json_object(path: &str, prefix: &str, base: &Value, edit: &Value, ops: &
                     op: OpKind::SetKey {
                         key_path,
                         value_json: serde_json::to_string(ev).unwrap_or_default(),
+                        base_value_json: Some(serde_json::to_string(bv).unwrap_or_default()),
                     },
                 });
             }
         }
     }
 
-    for k in b_map.keys() {
+    for (k, bv) in b_map {
         if !e_map.contains_key(k) {
             let escaped = escape_pointer_token(k);
             let key_path = format!("{prefix}/{escaped}");
@@ -88,7 +90,10 @@ fn diff_json_object(path: &str, prefix: &str, base: &Value, edit: &Value, ops: &
                 path: path.to_string(),
                 tier: OpTier::Structural,
                 key: format!("json:{key_path}"),
-                op: OpKind::DeleteKey { key_path },
+                op: OpKind::DeleteKey {
+                    key_path,
+                    base_value_json: Some(serde_json::to_string(bv).unwrap_or_default()),
+                },
             });
         }
     }
@@ -102,11 +107,29 @@ pub fn project_json(base: &[u8], ops: &[DeltaOp]) -> Option<Vec<u8>> {
             OpKind::SetKey {
                 key_path,
                 value_json,
+                base_value_json,
             } => {
+                if let Some(exp_str) = base_value_json {
+                    let exp_val: Value = serde_json::from_str(exp_str).ok()?;
+                    let cur_val = get_pointer(&root, key_path);
+                    if cur_val != Some(&exp_val) {
+                        return None;
+                    }
+                }
                 let val: Value = serde_json::from_str(value_json).ok()?;
                 set_pointer(&mut root, key_path, val)?;
             }
-            OpKind::DeleteKey { key_path } => {
+            OpKind::DeleteKey {
+                key_path,
+                base_value_json,
+            } => {
+                if let Some(exp_str) = base_value_json {
+                    let exp_val: Value = serde_json::from_str(exp_str).ok()?;
+                    let cur_val = get_pointer(&root, key_path);
+                    if cur_val != Some(&exp_val) {
+                        return None;
+                    }
+                }
                 delete_pointer(&mut root, key_path);
             }
             _ => {}
@@ -115,6 +138,15 @@ pub fn project_json(base: &[u8], ops: &[DeltaOp]) -> Option<Vec<u8>> {
     let mut out = serde_json::to_string_pretty(&root).ok()?;
     out.push('\n');
     Some(out.into_bytes())
+}
+
+fn get_pointer<'a>(root: &'a Value, key_path: &str) -> Option<&'a Value> {
+    let parts = parse_pointer(key_path)?;
+    let mut cur = root;
+    for part in &parts {
+        cur = cur.as_object()?.get(part)?;
+    }
+    Some(cur)
 }
 
 fn set_pointer(root: &mut Value, key_path: &str, val: Value) -> Option<()> {

@@ -40,6 +40,8 @@ pub enum ProjectError {
 pub struct MountOpts {
     /// Optional synthesized `.env` content projected only inside the virtual checkout.
     pub virtual_env_file: Option<String>,
+    /// Optional `[env]` templates rendered AFTER slot allocation using the real `slot_index`.
+    pub env_templates: BTreeMap<String, String>,
     /// Subpaths to enforce read-only during execution (e.g. `tests/` anti-cheat mode).
     pub readonly_paths: Vec<String>,
     /// Optional shell hook run after mount (receives `VEPO_MOUNT_PATH`).
@@ -62,6 +64,7 @@ impl Default for MountOpts {
     fn default() -> Self {
         Self {
             virtual_env_file: None,
+            env_templates: BTreeMap::new(),
             readonly_paths: Vec::new(),
             on_mount_hook: None,
             on_teardown_hook: None,
@@ -244,6 +247,7 @@ pub fn run_in_virtual_checkout(
         let mut source_files_lifted = Vec::new();
         let mut artifact_files_ignored = Vec::new();
         let mut cacheable_artifacts: Vec<(String, Vec<u8>)> = Vec::new();
+        let mut deleted_cacheable_artifacts: Vec<String> = Vec::new();
         let mut new_delta_id = None;
 
         if capture_to_delta {
@@ -257,6 +261,8 @@ pub fn run_in_virtual_checkout(
                     if classifier.is_cacheable_build_artifact(&w.path) {
                         if let Some(bytes) = w.content {
                             cacheable_artifacts.push((w.path.clone(), bytes));
+                        } else {
+                            deleted_cacheable_artifacts.push(w.path.clone());
                         }
                     }
                     artifact_files_ignored.push(w.path);
@@ -281,7 +287,7 @@ pub fn run_in_virtual_checkout(
                     vec![delta.id.clone()],
                     delta.base.clone(),
                     next_ops,
-                    Vec::new(),
+                    delta.conflicts.clone(),
                     Provenance::new("vepo-run", format!("exec: {program} {}", args.join(" "))),
                 );
                 store.put_delta(&next_delta)?;
@@ -295,11 +301,35 @@ pub fn run_in_virtual_checkout(
             };
 
             // Persist cacheable build artifacts (`dist/`, `build/`, `*.tsbuildinfo`) under `.vepo/artifacts/<delta_id>/`
-            if !cacheable_artifacts.is_empty() {
+            if !cacheable_artifacts.is_empty() || !deleted_cacheable_artifacts.is_empty() {
                 let art_dir = store
                     .vepo_dir()
                     .join("artifacts")
                     .join(&target_artifact_delta_id);
+                let _ = std::fs::create_dir_all(&art_dir);
+                if target_artifact_delta_id != delta.id.0 {
+                    if let Some(prev_art_dir) = &mount_opts.artifact_overlay_dir {
+                        if prev_art_dir.is_dir() && prev_art_dir != &art_dir {
+                            for entry in walkdir::WalkDir::new(prev_art_dir).into_iter().flatten() {
+                                if !entry.file_type().is_file() {
+                                    continue;
+                                }
+                                if let Ok(rel_p) = entry.path().strip_prefix(prev_art_dir) {
+                                    let dst = art_dir.join(rel_p);
+                                    if let Some(p) = dst.parent() {
+                                        let _ = std::fs::create_dir_all(p);
+                                    }
+                                    let _ = std::fs::copy(entry.path(), &dst);
+                                }
+                            }
+                        }
+                    }
+                }
+                for rel in &deleted_cacheable_artifacts {
+                    if let Ok(clean) = vepo_core::validate_rel_path(rel) {
+                        let _ = std::fs::remove_file(art_dir.join(&clean));
+                    }
+                }
                 for (rel, bytes) in cacheable_artifacts {
                     if let Ok(clean) = vepo_core::validate_rel_path(&rel) {
                         let dst = art_dir.join(&clean);

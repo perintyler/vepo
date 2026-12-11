@@ -433,6 +433,38 @@ impl VepoStore {
         Ok(next)
     }
 
+    /// Returns true if `ancestor` is an ancestor of (or equal to) `descendant` in the Delta DAG.
+    pub fn is_ancestor(
+        &self,
+        ancestor: &DeltaId,
+        descendant: &DeltaId,
+    ) -> Result<bool, StoreError> {
+        if ancestor == descendant {
+            return Ok(true);
+        }
+        let mut visited: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut queue: std::collections::VecDeque<String> = std::collections::VecDeque::new();
+        queue.push_back(descendant.0.clone());
+        visited.insert(descendant.0.clone());
+        let mut stmt = self
+            .conn
+            .prepare("SELECT parent_id FROM delta_parents WHERE delta_id = ?1")?;
+        while let Some(cur) = queue.pop_front() {
+            let parents: Vec<String> = stmt
+                .query_map(params![cur], |r| r.get(0))?
+                .collect::<Result<Vec<_>, _>>()?;
+            for p in parents {
+                if p == ancestor.0 {
+                    return Ok(true);
+                }
+                if visited.insert(p.clone()) {
+                    queue.push_back(p);
+                }
+            }
+        }
+        Ok(false)
+    }
+
     /// Compose `N` Deltas (by ref or ID) into a new persistent Delta node, optionally naming it.
     pub fn compose(
         &self,
@@ -456,7 +488,36 @@ impl VepoStore {
                 });
             }
         }
-        let delta_refs: Vec<&Delta> = resolved.iter().collect();
+        // Fast-forward stacked ancestry: drop any input that is already an ancestor of another input.
+        let mut minimal: Vec<Delta> = Vec::with_capacity(resolved.len());
+        for (i, d) in resolved.iter().enumerate() {
+            let mut subsumed = false;
+            for (j, other) in resolved.iter().enumerate() {
+                if i == j {
+                    continue;
+                }
+                if d.id == other.id {
+                    if j < i {
+                        subsumed = true;
+                        break;
+                    }
+                } else if self.is_ancestor(&d.id, &other.id)? {
+                    subsumed = true;
+                    break;
+                }
+            }
+            if !subsumed {
+                minimal.push(d.clone());
+            }
+        }
+        if minimal.len() == 1 {
+            let winner = minimal.remove(0);
+            if let Some(name) = output_ref {
+                self.set_ref(name, &winner.id)?;
+            }
+            return Ok(winner);
+        }
+        let delta_refs: Vec<&Delta> = minimal.iter().collect();
         let composed = compose_deltas(&delta_refs);
         let parents: Vec<DeltaId> = resolved.iter().map(|d| d.id.clone()).collect();
         let base = resolved[0].base.clone();

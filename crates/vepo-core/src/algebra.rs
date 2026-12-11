@@ -47,6 +47,15 @@ fn hunks_overlap(a: (usize, usize), b: (usize, usize)) -> bool {
 ///   first-class `Conflict` object without corrupting any files.
 pub fn compose_deltas(deltas: &[&Delta]) -> ComposeResult {
     let mut conflicts: Vec<Conflict> = Vec::new();
+    let mut seen_conflict_ids: BTreeSet<String> = BTreeSet::new();
+    // Preserve any unresolved conflicts already present on input deltas!
+    for d in deltas {
+        for c in &d.conflicts {
+            if seen_conflict_ids.insert(c.id.0.clone()) {
+                conflicts.push(c.clone());
+            }
+        }
+    }
 
     // --- Pre-pass: Rename/Move Tracking (`RenameFile { from }` on path `to`) ---
     // If Agent A renames `from -> to` and Agent B edits `from`, Agent B's ops automatically
@@ -307,10 +316,57 @@ pub fn compose_deltas(deltas: &[&Delta]) -> ComposeResult {
         hunk_conflicts.sort_by_key(|(a, b, _)| (*a, *b));
         conflicts.extend(hunk_conflicts.into_iter().map(|(_, _, c)| c));
 
+        // --- Cross-key safety check 4: overlapping JSON Pointer prefixes (e.g. DeleteKey("/group") vs SetKey("/group/flag")) ---
+        let mut conflicted_json_keys: BTreeSet<String> = BTreeSet::new();
+        let json_deletes: Vec<(&DeltaId, &DeltaOp, &str)> = entries
+            .iter()
+            .filter_map(|(did, op)| match &op.op {
+                OpKind::DeleteKey { key_path, .. } => Some((did, op, key_path.as_str())),
+                _ => None,
+            })
+            .collect();
+        for (del_did, del_op, del_ptr) in &json_deletes {
+            let prefix = format!("{del_ptr}/");
+            for (other_did, other_op) in &entries {
+                if other_did == *del_did {
+                    continue;
+                }
+                let other_ptr = match &other_op.op {
+                    OpKind::SetKey { key_path, .. } | OpKind::DeleteKey { key_path, .. } => {
+                        Some(key_path.as_str())
+                    }
+                    _ => None,
+                };
+                if let Some(optr) = other_ptr {
+                    if optr.starts_with(&prefix) {
+                        conflicted_json_keys.insert(del_op.key.clone());
+                        conflicted_json_keys.insert(other_op.key.clone());
+                        conflicts.push(Conflict::new(
+                            path.clone(),
+                            format!("key:{del_ptr}"),
+                            format!(
+                                "Parent/child JSON conflict: `{del_ptr}` deleted while `{optr}` was modified"
+                            ),
+                            vec![
+                                ConflictSide {
+                                    delta_id: (*del_did).clone(),
+                                    op: (*del_op).clone(),
+                                },
+                                ConflictSide {
+                                    delta_id: other_did.clone(),
+                                    op: other_op.clone(),
+                                },
+                            ],
+                        ));
+                    }
+                }
+            }
+        }
+
         // Remaining Tier-1/Tier-2 ops: group by semantic key.
         let mut by_key: BTreeMap<String, Vec<(DeltaId, DeltaOp)>> = BTreeMap::new();
         for (delta_id, op) in entries {
-            if conflicted_hunk_keys.contains(&op.key) {
+            if conflicted_hunk_keys.contains(&op.key) || conflicted_json_keys.contains(&op.key) {
                 continue;
             }
             if let Some(sym) = decl_symbol_of(&op.op) {

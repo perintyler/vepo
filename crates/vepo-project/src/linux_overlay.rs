@@ -68,12 +68,18 @@ impl Projector for LinuxOverlayProjector {
             }
         }
 
-        if let Some(env_content) = &opts.virtual_env_file {
+        let (slot_index, slot_lock) = acquire_linux_slot()?;
+        let rendered_env = opts.virtual_env_file.clone().or_else(|| {
+            vepo_core::VepoConfig::render_env_map(
+                &opts.env_templates,
+                slot_index,
+                opts.delta_name.as_deref().unwrap_or("delta"),
+            )
+        });
+        if let Some(env_content) = &rendered_env {
             fs::write(upper.join(".env"), env_content)?;
             applied_paths.push(".env".to_string());
         }
-
-        let (slot_index, slot_lock) = acquire_linux_slot()?;
         Ok(MountedCheckout {
             mount_path: self.repo_root.clone(),
             canonical_path: self.repo_root.clone(),

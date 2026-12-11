@@ -102,8 +102,8 @@ enum Cmd {
     Read {
         target: String,
         path: String,
-        /// Optional 1-indexed inclusive line range (e.g. `--lines 10:50`)
-        #[arg(long)]
+        /// Optional 1-indexed inclusive line range (e.g. `-n 10:50` or `--lines 10:50`)
+        #[arg(short = 'n', long)]
         lines: Option<String>,
     },
     /// Zero-checkout parallel regex grep across Base ⊕ Delta (optionally scoped to paths)
@@ -171,6 +171,8 @@ enum Cmd {
     /// Inspect lifted operations and unified diff for a Delta
     Diff {
         target: String,
+        /// Optional file or directory path filters
+        paths: Vec<String>,
         #[arg(long)]
         ops_only: bool,
         /// Show compact per-file summary stats without full unified diff hunks
@@ -1085,7 +1087,7 @@ fn main() -> Result<()> {
                             vec![cur.id.clone()],
                             cur.base.clone(),
                             next_ops,
-                            Vec::new(),
+                            cur.conflicts.clone(),
                             Provenance::new("vepo-open", format!("IDE save in {editor}")),
                         );
                         store.put_delta(&next)?;
@@ -1106,34 +1108,52 @@ fn main() -> Result<()> {
         }
         Cmd::Diff {
             target,
+            paths,
             ops_only,
             stat,
         } => {
             let store = VepoStore::open(&repo_root)?;
             let d = store.resolve(&target)?;
+            let matches_filter = |p: &str| -> bool {
+                if paths.is_empty() {
+                    return true;
+                }
+                paths.iter().any(|f| {
+                    let norm = f.trim_end_matches('/');
+                    p == norm || p.starts_with(&format!("{norm}/"))
+                })
+            };
+            let filtered_ops: Vec<_> = d.ops.iter().filter(|op| matches_filter(&op.path)).collect();
             println!(
                 "Delta {} ({} ops, {} conflicts):",
                 d.id.short(),
-                d.ops.len(),
+                filtered_ops.len(),
                 d.conflicts.len()
             );
             if stat {
                 let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
-                for op in &d.ops {
+                for op in &filtered_ops {
                     *counts.entry(op.path.as_str()).or_insert(0) += 1;
                 }
                 for (path, n) in &counts {
                     println!("  {path:<50} | {n} op(s)");
                 }
-                println!(" {} file(s) changed, {} op(s)", counts.len(), d.ops.len());
+                println!(
+                    " {} file(s) changed, {} op(s)",
+                    counts.len(),
+                    filtered_ops.len()
+                );
             } else {
-                for op in &d.ops {
+                for op in &filtered_ops {
                     println!("  [T{}] {} :: {}", op.tier as u8, op.path, op.key);
                 }
             }
             if !ops_only && !stat {
                 let view = VirtualView::for_delta(&repo_root, &d, store.cas());
                 for path in view.touched_paths() {
+                    if !matches_filter(&path) {
+                        continue;
+                    }
                     let base_str =
                         vepo_direct::read_base_file(&repo_root, Some(&d.base.git_oid), &path)?
                             .map(|(b, _)| String::from_utf8_lossy(&b).to_string())
@@ -1284,14 +1304,15 @@ fn main() -> Result<()> {
             let store = VepoStore::open(&repo_root)?;
             let cfg = VepoConfig::load(&repo_root);
             let d = store.resolve(&target)?;
-            let virtual_env_file = match env_file {
-                Some(p) => Some(fs::read_to_string(p)?),
-                None => cfg.render_virtual_env(0, &target),
+            let (virtual_env_file, env_templates) = match env_file {
+                Some(p) => (Some(fs::read_to_string(p)?), BTreeMap::new()),
+                None => (None, cfg.env.clone()),
             };
             let mut eff_readonly = cfg.readonly_paths.clone();
             eff_readonly.extend(readonly);
             let opts = MountOpts {
                 virtual_env_file,
+                env_templates,
                 readonly_paths: eff_readonly,
                 on_mount_hook: on_mount.or_else(|| cfg.hooks.on_mount.clone()),
                 on_teardown_hook: on_teardown.or_else(|| cfg.hooks.on_teardown.clone()),

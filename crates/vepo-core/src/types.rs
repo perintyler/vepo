@@ -143,14 +143,18 @@ pub enum OpKind {
         base_hash: Option<String>,
         text: String,
     },
-    /// Set a key in a structured config file (JSON/TOML/YAML) by dotted key path.
+    /// Set a key in a structured config file (JSON/TOML/YAML) by RFC 6901 JSON Pointer.
     SetKey {
         key_path: String,
         value_json: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        base_value_json: Option<String>,
     },
-    /// Delete a key in a structured config file by dotted key path.
+    /// Delete a key in a structured config file by RFC 6901 JSON Pointer.
     DeleteKey {
         key_path: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        base_value_json: Option<String>,
     },
 
     // --- Tier 2: Content-Addressed Anchored Hunk ---

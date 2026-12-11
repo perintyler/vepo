@@ -662,7 +662,7 @@ fn control_plane_status_json_watch_ndjson_and_top() {
     assert!(out_top.contains("vepo top") && out_top.contains("alpha"));
 
     // 3. `vepo watch --json` receives `snapshot` + `delta.created`
-    let watcher = Command::new(vepo_bin())
+    let mut watcher = Command::new(vepo_bin())
         .current_dir(p)
         .args([
             "watch",
@@ -677,23 +677,22 @@ fn control_plane_status_json_watch_ndjson_and_top() {
         .spawn()
         .unwrap();
 
-    std::thread::sleep(std::time::Duration::from_millis(120));
+    let mut reader = std::io::BufReader::new(watcher.stdout.take().unwrap());
+    let mut line0 = String::new();
+    std::io::BufRead::read_line(&mut reader, &mut line0).unwrap();
+    let ev0: serde_json::Value = serde_json::from_str(line0.trim()).unwrap();
+    assert_eq!(ev0["event"], "snapshot");
+
     assert_eq!(run_cmd(p, vepo_bin(), &["new", "beta"], None).0, 0);
 
-    let w_out = watcher.wait_with_output().unwrap();
-    assert!(
-        w_out.status.success(),
-        "watch failed: {}",
-        String::from_utf8_lossy(&w_out.stderr)
-    );
-    let w_stdout = String::from_utf8_lossy(&w_out.stdout);
-    let lines: Vec<&str> = w_stdout.lines().collect();
-    assert_eq!(lines.len(), 2, "expected 2 NDJSON events, got: {w_stdout}");
-    let ev0: serde_json::Value = serde_json::from_str(lines[0]).unwrap();
-    let ev1: serde_json::Value = serde_json::from_str(lines[1]).unwrap();
-    assert_eq!(ev0["event"], "snapshot");
+    let mut line1 = String::new();
+    std::io::BufRead::read_line(&mut reader, &mut line1).unwrap();
+    let ev1: serde_json::Value = serde_json::from_str(line1.trim()).unwrap();
     assert_eq!(ev1["event"], "delta.created");
     assert_eq!(ev1["data"]["name"], "beta");
+
+    let status = watcher.wait().unwrap();
+    assert!(status.success(), "watch failed with status {status}");
 }
 
 #[test]
@@ -1410,5 +1409,472 @@ fn pr_append_compact_json_dist_sync_and_tsbuildinfo_invalidation() {
     assert_eq!(
         rc_dist, 0,
         "host sdk/dist/ was not synced into warm slot: {err_dist}"
+    );
+}
+
+#[test]
+fn review_2007_all_seven_correctness_regressions() {
+    let tmp = setup_repo();
+    let p = tmp.path();
+
+    // Seed fixtures for JSON, dirty-host, and append tests
+    fs::write(
+        p.join("cfg.json"),
+        "{\n  \"group\": {\n    \"flag\": false,\n    \"other\": 1\n  },\n  \"count\": 1\n}\n",
+    )
+    .unwrap();
+    fs::write(p.join("dirty.txt"), "COMMITTED_BASE\n").unwrap();
+    fs::write(p.join(".gitignore"), "dist/\n").unwrap();
+    run_cmd(p, "git", &["add", "-A"], None);
+    run_cmd(
+        p,
+        "git",
+        &["commit", "-m", "add review regression fixtures"],
+        None,
+    );
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+
+    // --- Bug #1: Conflicted ref verify refusal + conflict preservation across unrelated edits ---
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "c1"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "c2"], None).0, 0);
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &[
+                "edit",
+                "c1",
+                "src/lib.ts",
+                "--replace",
+                "return a + b;",
+                "--with",
+                "return a + b + 1;"
+            ],
+            None,
+        )
+        .0,
+        0
+    );
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &[
+                "edit",
+                "c2",
+                "src/lib.ts",
+                "--replace",
+                "return a + b;",
+                "--with",
+                "return a + b + 2;"
+            ],
+            None,
+        )
+        .0,
+        0
+    );
+    let (rc_cmp, out_cmp, _) = run_cmd(
+        p,
+        vepo_bin(),
+        &["compose", "c1", "c2", "--as", "conflicted"],
+        None,
+    );
+    assert_eq!(rc_cmp, 0);
+    assert!(
+        out_cmp.contains("1 conflicts"),
+        "expected 1 conflict: {out_cmp}"
+    );
+
+    // `vepo verify` on a single conflicted ref MUST refuse with exit code 2
+    let (rc_ver, _, err_ver) = run_cmd(
+        p,
+        vepo_bin(),
+        &["verify", "conflicted", "--", "/usr/bin/true"],
+        None,
+    );
+    assert_eq!(
+        rc_ver, 2,
+        "vepo verify must reject conflicted ref with exit 2: {err_ver}"
+    );
+
+    // An unrelated edit on `conflicted` MUST preserve existing conflicts!
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "conflicted", "unrelated.txt", "--stdin"],
+            Some("hello\n")
+        )
+        .0,
+        0
+    );
+    let (rc_ver2, _, _) = run_cmd(
+        p,
+        vepo_bin(),
+        &["verify", "conflicted", "--", "/usr/bin/true"],
+        None,
+    );
+    assert_eq!(
+        rc_ver2, 2,
+        "unrelated edit must NOT drop existing conflicts!"
+    );
+    let (rc_exp_bad, _, _) = run_cmd(
+        p,
+        vepo_bin(),
+        &[
+            "export",
+            "conflicted",
+            "--branch",
+            "should-fail",
+            "-m",
+            "fail",
+        ],
+        None,
+    );
+    assert_ne!(
+        rc_exp_bad, 0,
+        "export must still refuse conflicted delta after unrelated edit"
+    );
+
+    // --- Bug #2: Stacked parent + child compose fast-forwards without false conflict ---
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "stack-parent"], None).0, 0);
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "stack-parent", "stack.txt", "--stdin"],
+            Some("v1\n")
+        )
+        .0,
+        0
+    );
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["fork", "stack-parent", "stack-child"],
+            None
+        )
+        .0,
+        0
+    );
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "stack-child", "stack.txt", "--stdin"],
+            Some("v2\n")
+        )
+        .0,
+        0
+    );
+    let (rc_st, out_st, err_st) = run_cmd(
+        p,
+        vepo_bin(),
+        &[
+            "compose",
+            "stack-parent",
+            "stack-child",
+            "--as",
+            "stack-merged",
+        ],
+        None,
+    );
+    assert_eq!(rc_st, 0, "stacked compose failed: {err_st}");
+    assert!(
+        out_st.contains("0 conflicts"),
+        "stacked compose must fast-forward cleanly: {out_st}"
+    );
+    let (_, stack_val, _) = run_cmd(p, vepo_bin(), &["read", "stack-merged", "stack.txt"], None);
+    assert_eq!(stack_val, "v2\n");
+
+    // --- Bug #3a: JSON DeleteKey(/group) vs SetKey(/group/flag) overlapping pointer conflict ---
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "j-del"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "j-set"], None).0, 0);
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "j-del", "cfg.json", "--stdin"],
+            Some("{\n  \"count\": 1\n}\n")
+        )
+        .0,
+        0
+    );
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &[
+                "edit",
+                "j-set",
+                "cfg.json",
+                "--replace",
+                "\"flag\": false",
+                "--with",
+                "\"flag\": true"
+            ],
+            None,
+        )
+        .0,
+        0
+    );
+    let (rc_j, out_j, _) = run_cmd(
+        p,
+        vepo_bin(),
+        &["compose", "j-del", "j-set", "--as", "j-merged"],
+        None,
+    );
+    assert_eq!(rc_j, 0);
+    assert!(
+        out_j.contains("1 conflicts"),
+        "DeleteKey(/group) vs SetKey(/group/flag) must conflict: {out_j}"
+    );
+
+    // --- Bug #3b: JSON same-key rebase drift (1->2 vs upstream 1->3) must conflict ---
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "j-reb"], None).0, 0);
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &[
+                "edit",
+                "j-reb",
+                "cfg.json",
+                "--replace",
+                "\"count\": 1",
+                "--with",
+                "\"count\": 2"
+            ],
+            None,
+        )
+        .0,
+        0
+    );
+    let orig_head = run_cmd(p, "git", &["rev-parse", "HEAD"], None)
+        .1
+        .trim()
+        .to_string();
+    fs::write(
+        p.join("cfg.json"),
+        "{\n  \"group\": {\n    \"flag\": false,\n    \"other\": 1\n  },\n  \"count\": 3\n}\n",
+    )
+    .unwrap();
+    run_cmd(p, "git", &["add", "cfg.json"], None);
+    run_cmd(p, "git", &["commit", "-m", "upstream count=3"], None);
+    let (rc_reb, out_reb, err_reb) =
+        run_cmd(p, vepo_bin(), &["rebase", "j-reb", "--onto", "HEAD"], None);
+    assert_eq!(rc_reb, 0, "rebase failed: {err_reb}");
+    assert!(
+        out_reb.contains("1 conflicts"),
+        "JSON rebase drift 1->2 onto 1->3 must conflict: {out_reb}"
+    );
+    // Reset HEAD back to orig_head for remaining checks
+    run_cmd(p, "git", &["reset", "--hard", &orig_head], None);
+
+    // --- Bug #4: Dirty host tracked file must NOT leak into mac-skeleton slot ---
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "clean-slot"], None).0, 0);
+    fs::write(p.join("dirty.txt"), "HOST_DIRTY_UNCOMMITTED\n").unwrap();
+    let (rc_d1, out_d1, err_d1) = run_cmd(
+        p,
+        vepo_bin(),
+        &["run", "clean-slot", "--", "cat", "dirty.txt"],
+        None,
+    );
+    assert_eq!(rc_d1, 0, "run 1 failed: {err_d1}");
+    assert_eq!(
+        out_d1, "COMMITTED_BASE\n",
+        "dirty host tracked file leaked into slot!"
+    );
+    // Restore dirty.txt on host
+    run_cmd(p, "git", &["checkout", "--", "dirty.txt"], None);
+
+    // --- Bug #5: Repeated dist/out artifact persistence across 4 runs + delete does not resurrect ---
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "art-delta"], None).0, 0);
+    let (rc_a1, _, err_a1) = run_cmd(
+        p,
+        vepo_bin(),
+        &[
+            "run",
+            "art-delta",
+            "--",
+            "sh",
+            "-c",
+            "mkdir -p dist && printf v1 > dist/out.js",
+        ],
+        None,
+    );
+    assert_eq!(rc_a1, 0, "art run 1 failed: {err_a1}");
+    for run_num in 2..=4 {
+        let (rc_a, out_a, err_a) = run_cmd(
+            p,
+            vepo_bin(),
+            &["run", "art-delta", "--", "cat", "dist/out.js"],
+            None,
+        );
+        assert_eq!(
+            rc_a, 0,
+            "art run {run_num} failed (artifact disappeared!): {err_a}"
+        );
+        assert_eq!(out_a, "v1", "art run {run_num} wrong content");
+    }
+    // Deleting dist/out.js must not resurrect on the next run
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["run", "art-delta", "--", "rm", "dist/out.js"],
+            None
+        )
+        .0,
+        0
+    );
+    let (rc_gone, _, _) = run_cmd(
+        p,
+        vepo_bin(),
+        &["run", "art-delta", "--", "test", "-f", "dist/out.js"],
+        None,
+    );
+    assert_ne!(
+        rc_gone, 0,
+        "deleted dist/out.js resurrected from artifact cache!"
+    );
+
+    // --- Bug #6: Concurrent `{{slot}}` .env rendering gets distinct slot IDs ---
+    fs::write(p.join("vepo.toml"), "[env]\nSLOT_PORT = \"50{{slot}}\"\n").unwrap();
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "env-a"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "env-b"], None).0, 0);
+    let p_a = p.to_path_buf();
+    let p_b = p.to_path_buf();
+    let t_a = std::thread::spawn(move || {
+        run_cmd(
+            &p_a,
+            vepo_bin(),
+            &[
+                "run",
+                "--no-capture",
+                "env-a",
+                "--",
+                "sh",
+                "-c",
+                "sleep 0.3 && cat .env",
+            ],
+            None,
+        )
+    });
+    let t_b = std::thread::spawn(move || {
+        run_cmd(
+            &p_b,
+            vepo_bin(),
+            &[
+                "run",
+                "--no-capture",
+                "env-b",
+                "--",
+                "sh",
+                "-c",
+                "sleep 0.3 && cat .env",
+            ],
+            None,
+        )
+    });
+    let (rc_ea, out_ea, err_ea) = t_a.join().unwrap();
+    let (rc_eb, out_eb, err_eb) = t_b.join().unwrap();
+    assert_eq!(rc_ea, 0, "env-a failed: {err_ea}");
+    assert_eq!(rc_eb, 0, "env-b failed: {err_eb}");
+    assert_ne!(
+        out_ea.trim(),
+        out_eb.trim(),
+        "concurrent runs rendered identical {{slot}} in .env: `{out_ea}` vs `{out_eb}`"
+    );
+
+    // --- Bug #7: `export --append` with independent Delta B preserves Delta A's file ---
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "app-a"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "app-b"], None).0, 0);
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "app-a", "only_a.txt", "--stdin"],
+            Some("from-a\n")
+        )
+        .0,
+        0
+    );
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "app-b", "only_b.txt", "--stdin"],
+            Some("from-b\n")
+        )
+        .0,
+        0
+    );
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["export", "app-a", "--branch", "pr-indep", "-m", "commit A"],
+            None
+        )
+        .0,
+        0
+    );
+    let (rc_ab, _, err_ab) = run_cmd(
+        p,
+        vepo_bin(),
+        &[
+            "export", "app-b", "--branch", "pr-indep", "--append", "-m", "commit B",
+        ],
+        None,
+    );
+    assert_eq!(rc_ab, 0, "export --append failed: {err_ab}");
+    let (rc_sa, out_sa, _) = run_cmd(p, "git", &["show", "pr-indep:only_a.txt"], None);
+    let (rc_sb, out_sb, _) = run_cmd(p, "git", &["show", "pr-indep:only_b.txt"], None);
+    assert_eq!(
+        rc_sa, 0,
+        "export --append dropped Delta A's file only_a.txt!"
+    );
+    assert_eq!(
+        rc_sb, 0,
+        "export --append missing Delta B's file only_b.txt!"
+    );
+    assert_eq!(out_sa, "from-a\n");
+    assert_eq!(out_sb, "from-b\n");
+
+    // --- CLI UX: `vepo read -n 1:1` and `vepo diff <d> [path]` ---
+    let (rc_rn, out_rn, err_rn) = run_cmd(
+        p,
+        vepo_bin(),
+        &["read", "app-a", "only_a.txt", "-n", "1:1"],
+        None,
+    );
+    assert_eq!(rc_rn, 0, "vepo read -n failed: {err_rn}");
+    assert!(
+        out_rn.contains("from-a"),
+        "unexpected read -n output: {out_rn}"
+    );
+
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "app-a", "other_a.txt", "--stdin"],
+            Some("other\n")
+        )
+        .0,
+        0
+    );
+    let (rc_df, out_df, err_df) = run_cmd(
+        p,
+        vepo_bin(),
+        &["diff", "app-a", "only_a.txt", "--stat"],
+        None,
+    );
+    assert_eq!(rc_df, 0, "vepo diff <path> failed: {err_df}");
+    assert!(
+        out_df.contains("only_a.txt") && !out_df.contains("other_a.txt"),
+        "diff path filter failed: {out_df}"
     );
 }

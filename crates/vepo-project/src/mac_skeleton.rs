@@ -245,33 +245,14 @@ impl MacWarmSkeletonProjector {
             }
         }
 
-        // If this Delta is anchored at a non-HEAD commit (e.g. `vepo new --base origin/master`),
-        // hydrate only the tracked paths that differ between the host working tree and `self.base_oid`
-        // so the slot reflects `self.base_oid` faithfully while still sharing warm `node_modules`.
-        if !self.base_matches_head() {
+        // Hydrate any tracked paths that differ between the host working tree and `self.base_oid`
+        // (covers BOTH non-HEAD bases like `--base origin/master` AND dirty uncommitted host edits!).
+        if self.base_oid.len() == 40 {
             self.hydrate_non_head_base(slot_dir)?;
         }
 
         fs::write(&marker, b"ready")?;
         Ok(t0.elapsed().as_millis())
-    }
-
-    fn base_matches_head(&self) -> bool {
-        if self.base_oid.len() != 40 {
-            return true;
-        }
-        let Ok(out) = Command::new("git")
-            .arg("-C")
-            .arg(&self.repo_root)
-            .args(["rev-parse", "--verify", "HEAD"])
-            .output()
-        else {
-            return true;
-        };
-        if !out.status.success() {
-            return true;
-        }
-        String::from_utf8_lossy(&out.stdout).trim() == self.base_oid
     }
 
     fn hydrate_non_head_base(&self, slot_dir: &Path) -> Result<(), ProjectError> {
@@ -485,6 +466,7 @@ impl Projector for MacWarmSkeletonProjector {
             .unwrap_or_default();
 
         let mut applied_paths = Vec::new();
+        let mut new_applied_set: BTreeSet<String> = BTreeSet::new();
 
         // 1. Overlay any cached per-Delta build artifacts (e.g. `dist/`) via zero-copy clonefile!
         if let Some(art_dir) = &opts.artifact_overlay_dir {
@@ -508,6 +490,7 @@ impl Projector for MacWarmSkeletonProjector {
                         let _ = fs::create_dir_all(parent);
                     }
                     let _ = apfs_clonefile(entry.path(), &dst);
+                    new_applied_set.insert(clean_rel.clone());
                     applied_paths.push(clean_rel);
                 }
             }
@@ -515,7 +498,6 @@ impl Projector for MacWarmSkeletonProjector {
 
         // 2. Project Delta source files incrementally: skip rewriting files whose bytes
         // already match the slot so `cargo`, `tsc`, and `vite` preserve mtimes for true warm builds!
-        let mut new_applied_set: BTreeSet<String> = BTreeSet::new();
         for raw_rel in view.touched_paths() {
             // Defense-in-depth: never allow a path outside slot_dir!
             let rel = validate_rel_path(&raw_rel)?;
@@ -546,7 +528,14 @@ impl Projector for MacWarmSkeletonProjector {
             applied_paths.push(rel);
         }
 
-        if let Some(env_content) = &opts.virtual_env_file {
+        let rendered_env = opts.virtual_env_file.clone().or_else(|| {
+            vepo_core::VepoConfig::render_env_map(
+                &opts.env_templates,
+                slot_index,
+                opts.delta_name.as_deref().unwrap_or("delta"),
+            )
+        });
+        if let Some(env_content) = &rendered_env {
             let env_path = slot_dir.join(".env");
             let unchanged = env_path.is_file()
                 && fs::read_to_string(&env_path)
@@ -574,7 +563,7 @@ impl Projector for MacWarmSkeletonProjector {
                     let _ = fs::remove_file(entry.path());
                 }
             }
-            let use_git_base = !self.base_matches_head();
+            let use_git_base = self.base_oid.len() == 40;
             for rel in stale_prev {
                 let Ok(clean_rel) = validate_rel_path(&rel) else {
                     continue;
@@ -849,7 +838,7 @@ impl Projector for MacWarmSkeletonProjector {
             }
         }
 
-        let use_git_base = !to_restore.is_empty() && !self.base_matches_head();
+        let use_git_base = !to_restore.is_empty() && self.base_oid.len() == 40;
         for rel in &to_restore {
             let Ok(clean_rel) = validate_rel_path(rel) else {
                 continue;

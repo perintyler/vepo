@@ -127,18 +127,26 @@ impl VepoConfig {
         map
     }
 
-    /// Render the `[env]` templates into a `.env` file body for a specific slot and delta name.
+    /// Render an arbitrary `[env]` template map into a `.env` file body for a specific slot and delta name.
     /// Supports `{{slot}}`, `{{port_offset}}`, `{{delta}}`, and `{{BASE + slot}}` (e.g. `{{3000 + slot}}`).
-    pub fn render_virtual_env(&self, slot: usize, delta: &str) -> Option<String> {
-        if self.env.is_empty() {
+    pub fn render_env_map(
+        env: &BTreeMap<String, String>,
+        slot: usize,
+        delta: &str,
+    ) -> Option<String> {
+        if env.is_empty() {
             return None;
         }
         let mut out = String::new();
-        for (k, v) in &self.env {
+        for (k, v) in env {
             let rendered = expand_template(v, slot, delta);
             out.push_str(&format!("{k}={rendered}\n"));
         }
         Some(out)
+    }
+
+    pub fn render_virtual_env(&self, slot: usize, delta: &str) -> Option<String> {
+        Self::render_env_map(&self.env, slot, delta)
     }
 }
 

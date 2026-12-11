@@ -200,7 +200,7 @@ def bench_vepo(vepo_bin: str, base_repo: Path, agents: int, tmp_root: Path) -> d
 
     # Disk footprint of .vepo/ (deltas + skeleton)
     vepo_dir_kb = dir_size_kb(repo / ".vepo")
-    delta_only_kb = dir_size_kb(repo / ".vepo" / "cas") + (
+    delta_only_kb = dir_size_kb(repo / ".vepo" / "objects") + (
         (repo / ".vepo" / "vepo.db").stat().st_size // 1024
         if (repo / ".vepo" / "vepo.db").exists()
         else 0

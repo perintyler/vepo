@@ -599,7 +599,7 @@ impl<'a> VirtualView<'a> {
             vec![parent.id.clone()],
             parent.base.clone(),
             next_ops,
-            Vec::new(),
+            parent.conflicts.clone(),
             Provenance::new(author, message),
         );
         store.put_delta(&delta)?;
@@ -656,7 +656,7 @@ impl<'a> VirtualView<'a> {
             vec![parent.id.clone()],
             parent.base.clone(),
             next_ops,
-            Vec::new(),
+            parent.conflicts.clone(),
             Provenance::new(author, message),
         );
         store.put_delta(&delta)?;

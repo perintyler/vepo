@@ -106,7 +106,12 @@ pub fn export_to_branch_opts(
     std::fs::remove_file(tmp_index.path())?;
     let env = [("GIT_INDEX_FILE", idx_path.as_str())];
 
-    run_git(repo_root, &["read-tree", base_oid], &env)?;
+    let seed_tree = if append {
+        existing_ref.as_deref().unwrap_or(base_oid)
+    } else {
+        base_oid
+    };
+    run_git(repo_root, &["read-tree", seed_tree], &env)?;
 
     let gix_repo = gix::open(repo_root).ok();
     let mut index_info_payload: Vec<u8> = Vec::new();
