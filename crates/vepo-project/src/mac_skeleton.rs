@@ -361,7 +361,92 @@ impl MacWarmSkeletonProjector {
                     }
                 }
             }
+            // 3. Global size-based LRU cap across `~/.cache/vepo/skeletons/` (`VEPO_MAX_CACHE_GB`, default 10 GiB).
+            // Throttled to once per 10 minutes (unless `VEPO_MAX_CACHE_GB` is explicitly set) so concurrent
+            // cold mounts never stampede recursive directory walks.
+            let explicit_cap = std::env::var("VEPO_MAX_CACHE_GB").ok();
+            let max_gb: u64 = explicit_cap
+                .as_deref()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(10);
+            let sweep_stamp = cache_base.join(".last-size-sweep");
+            let should_sweep = max_gb > 0
+                && (explicit_cap.is_some()
+                    || sweep_stamp
+                        .metadata()
+                        .and_then(|m| m.modified())
+                        .ok()
+                        .and_then(|t| t.elapsed().ok())
+                        .map(|d| d.as_secs() >= 600)
+                        .unwrap_or(true));
+            if should_sweep {
+                let _ = fs::write(&sweep_stamp, b"1");
+                let max_bytes = max_gb.saturating_mul(1024 * 1024 * 1024);
+                let mut pools: Vec<(std::time::SystemTime, u64, PathBuf)> = Vec::new();
+                let mut total_bytes: u64 = 0;
+                if let Ok(repo_dirs) = fs::read_dir(cache_base) {
+                    for repo_entry in repo_dirs.flatten() {
+                        let rp = repo_entry.path();
+                        if !rp.is_dir() {
+                            continue;
+                        }
+                        if let Ok(oid_dirs) = fs::read_dir(&rp) {
+                            for oid_entry in oid_dirs.flatten() {
+                                let op = oid_entry.path();
+                                if !op.is_dir() {
+                                    continue;
+                                }
+                                let mtime = oid_entry
+                                    .metadata()
+                                    .and_then(|m| m.modified())
+                                    .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+                                let sz = Self::dir_size_bytes(&op);
+                                total_bytes = total_bytes.saturating_add(sz);
+                                pools.push((mtime, sz, op));
+                            }
+                        }
+                    }
+                }
+                if total_bytes > max_bytes {
+                    pools.sort_by(|a, b| a.0.cmp(&b.0));
+                    for (_, sz, pool_path) in pools {
+                        if total_bytes <= max_bytes {
+                            break;
+                        }
+                        if pool_path == self.pool_root || crate::is_skeleton_pool_busy(&pool_path) {
+                            continue;
+                        }
+                        if fs::remove_dir_all(&pool_path).is_ok() {
+                            total_bytes = total_bytes.saturating_sub(sz);
+                        }
+                    }
+                }
+            }
         }
+    }
+
+    fn dir_size_bytes(dir: &Path) -> u64 {
+        let mut total = 0u64;
+        let mut stack = vec![dir.to_path_buf()];
+        while let Some(cur) = stack.pop() {
+            let Ok(rd) = fs::read_dir(&cur) else {
+                continue;
+            };
+            for entry in rd.flatten() {
+                let Ok(meta) = entry.path().symlink_metadata() else {
+                    continue;
+                };
+                if meta.file_type().is_symlink() {
+                    continue;
+                }
+                if meta.is_dir() {
+                    stack.push(entry.path());
+                } else {
+                    total = total.saturating_add(meta.len());
+                }
+            }
+        }
+        total
     }
 
     fn acquire_slot(&self) -> Result<(usize, PathBuf, Arc<File>), ProjectError> {

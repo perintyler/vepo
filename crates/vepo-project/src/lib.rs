@@ -276,6 +276,29 @@ pub fn run_in_virtual_checkout(
         }
         eff_env.insert("PYTHONPATH".to_string(), py_roots.join(":"));
     }
+    // For Rust repos, share a persistent per-(repo, slot) `CARGO_TARGET_DIR` outside the skeleton
+    // so incremental Cargo builds survive across new base commits with zero APFS target/ cloning.
+    if repo_root.join("Cargo.toml").is_file()
+        && !eff_env.contains_key("CARGO_TARGET_DIR")
+        && std::env::var_os("CARGO_TARGET_DIR").is_none()
+    {
+        let cargo_base = std::env::var_os("HOME")
+            .map(|h| {
+                PathBuf::from(h)
+                    .join(".cache")
+                    .join("vepo")
+                    .join("cargo-target")
+            })
+            .unwrap_or_else(|| std::env::temp_dir().join("vepo-cargo-target"));
+        let cargo_dir = cargo_base
+            .join(repo_hash8)
+            .join(format!("slot-{}", checkout.slot_index));
+        let _ = std::fs::create_dir_all(&cargo_dir);
+        eff_env.insert(
+            "CARGO_TARGET_DIR".to_string(),
+            cargo_dir.display().to_string(),
+        );
+    }
     if let Some(ref dname) = delta_label {
         eff_env
             .entry("VEPO_DELTA".to_string())

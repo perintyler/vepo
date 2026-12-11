@@ -169,7 +169,7 @@ fn cli_mcp_stdio_roundtrip() {
         .map(|l| serde_json::from_str(l).unwrap())
         .collect();
     assert_eq!(lines.len(), 3);
-    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 17);
+    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 18);
     assert!(lines[2]["result"]["content"][0]["text"]
         .as_str()
         .unwrap()
@@ -2593,6 +2593,37 @@ fn dogfood_batch_edit_and_land_with_unrelated_untracked_file() {
     assert!(fs::read_to_string(p.join("src/lib.ts"))
         .unwrap()
         .contains("+ 42;"));
+
+    // 3. Rust repos automatically receive a persistent per-slot `CARGO_TARGET_DIR`
+    fs::write(
+        p.join("Cargo.toml"),
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n",
+    )
+    .unwrap();
+    let out_c = Command::new(vepo_bin())
+        .current_dir(p)
+        .env_remove("CARGO_TARGET_DIR")
+        .args([
+            "run",
+            "--no-capture",
+            "HEAD",
+            "--",
+            "sh",
+            "-c",
+            "printf '%s' \"$CARGO_TARGET_DIR\"",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out_c.status.success(),
+        "cargo env check failed: {}",
+        String::from_utf8_lossy(&out_c.stderr)
+    );
+    let out_cargo = String::from_utf8_lossy(&out_c.stdout);
+    assert!(
+        out_cargo.contains("cargo-target") && out_cargo.contains("slot-"),
+        "expected per-slot CARGO_TARGET_DIR, got: {out_cargo}"
+    );
 }
 
 #[test]
@@ -3036,6 +3067,39 @@ fn phase3b_mcp_read_digest_cas_verify_resolve_and_posix_grep_exit() {
     assert!(!err12);
     assert!(r12["deltas"].as_array().unwrap().len() >= 3);
 
+    // Atomic `vepo_batch_edit` with stale-digest rejection + multi-file commit
+    let (err13, r13) = call(
+        13,
+        "vepo_batch_edit",
+        serde_json::json!({
+            "delta": "shared",
+            "edits": [
+                { "path": "src/lib.ts", "content": "bad
+        ", "expected_digest": digest_a }
+            ]
+        }),
+    );
+    assert!(err13 && r13.to_string().contains("STALE_READ"));
+
+    let (err14, r14) = call(
+        14,
+        "vepo_batch_edit",
+        serde_json::json!({
+            "delta": "shared",
+            "edits": [
+                { "path": "src/batch_a.ts", "content": "export const a = 1;
+        " },
+                { "path": "src/batch_b.ts", "content": "export const b = 2;
+        " }
+            ],
+            "message": "mcp atomic batch"
+        }),
+    );
+    assert!(!err14, "vepo_batch_edit failed: {r14}");
+    assert_eq!(r14["edits_applied"], 2);
+    assert!(r14["digests"]["src/batch_a.ts"].as_str().is_some());
+    assert!(r14["digests"]["src/batch_b.ts"].as_str().is_some());
+
     drop(stdin);
     let _ = mcp.wait();
 }
@@ -3288,7 +3352,8 @@ fn phase6_gitlink_submodule_read_python_isolated_import_and_wt_shim() {
     assert_eq!(rc_sub, 0, "git submodule add failed: {err_sub}");
     run_cmd(p, "git", &["commit", "-m", "add submodule"], None);
 
-    let (rc_sr, out_sr, err_sr) = run_cmd(p, vepo_bin(), &["read", "HEAD", "submod/hello.txt"], None);
+    let (rc_sr, out_sr, err_sr) =
+        run_cmd(p, vepo_bin(), &["read", "HEAD", "submod/hello.txt"], None);
     assert_eq!(rc_sr, 0, "vepo read HEAD submod/hello.txt failed: {err_sr}");
     assert_eq!(out_sr, "PINNED_SUBMODULE_V1\n");
 
@@ -3300,27 +3365,60 @@ fn phase6_gitlink_submodule_read_python_isolated_import_and_wt_shim() {
     run_cmd(p, "git", &["commit", "-m", "add python pkg"], None);
     assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
 
-    if Command::new("python3").arg("--version").output().map(|o| o.status.success()).unwrap_or(false) {
+    if Command::new("python3")
+        .arg("--version")
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+    {
         assert_eq!(run_cmd(p, vepo_bin(), &["new", "py-a"], None).0, 0);
         assert_eq!(run_cmd(p, vepo_bin(), &["new", "py-b"], None).0, 0);
         assert_eq!(
-            run_cmd(p, vepo_bin(), &["edit", "py-a", "mypkg/__init__.py", "--stdin"], Some("WHO = 'from-a'\n")).0,
+            run_cmd(
+                p,
+                vepo_bin(),
+                &["edit", "py-a", "mypkg/__init__.py", "--stdin"],
+                Some("WHO = 'from-a'\n")
+            )
+            .0,
             0
         );
         assert_eq!(
-            run_cmd(p, vepo_bin(), &["edit", "py-b", "mypkg/__init__.py", "--stdin"], Some("WHO = 'from-b'\n")).0,
+            run_cmd(
+                p,
+                vepo_bin(),
+                &["edit", "py-b", "mypkg/__init__.py", "--stdin"],
+                Some("WHO = 'from-b'\n")
+            )
+            .0,
             0
         );
         let (rc_pa, out_pa, err_pa) = run_cmd(
             p,
             vepo_bin(),
-            &["run", "--no-capture", "py-a", "--", "python3", "-c", "import mypkg; print(mypkg.WHO)"],
+            &[
+                "run",
+                "--no-capture",
+                "py-a",
+                "--",
+                "python3",
+                "-c",
+                "import mypkg; print(mypkg.WHO)",
+            ],
             None,
         );
         let (rc_pb, out_pb, err_pb) = run_cmd(
             p,
             vepo_bin(),
-            &["run", "--no-capture", "py-b", "--", "python3", "-c", "import mypkg; print(mypkg.WHO)"],
+            &[
+                "run",
+                "--no-capture",
+                "py-b",
+                "--",
+                "python3",
+                "-c",
+                "import mypkg; print(mypkg.WHO)",
+            ],
             None,
         );
         assert_eq!(rc_pa, 0, "py-a run failed: {err_pa}");
@@ -3330,8 +3428,7 @@ fn phase6_gitlink_submodule_read_python_isolated_import_and_wt_shim() {
     }
 
     // 3. Worktrunk shim (`scripts/vepo-wt`)
-    let wt_script = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../scripts/vepo-wt");
+    let wt_script = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/vepo-wt");
     if wt_script.is_file() {
         let out_sw = Command::new("bash")
             .current_dir(p)
@@ -3339,7 +3436,11 @@ fn phase6_gitlink_submodule_read_python_isolated_import_and_wt_shim() {
             .args([wt_script.to_str().unwrap(), "switch", "-c", "wt-feat"])
             .output()
             .unwrap();
-        assert!(out_sw.status.success(), "vepo-wt switch failed: {}", String::from_utf8_lossy(&out_sw.stderr));
+        assert!(
+            out_sw.status.success(),
+            "vepo-wt switch failed: {}",
+            String::from_utf8_lossy(&out_sw.stderr)
+        );
         let out_ls = Command::new("bash")
             .current_dir(p)
             .env("VEPO_BIN", vepo_bin())

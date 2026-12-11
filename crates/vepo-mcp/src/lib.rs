@@ -186,9 +186,42 @@ fn tool_definitions() -> Value {
                     "delta": { "type": "string" },
                     "path": { "type": "string" },
                     "content": { "type": "string" },
+                    "replace": { "type": "string" },
+                    "with": { "type": "string" },
+                    "all": { "type": "boolean" },
+                    "expected_digest": { "type": "string" },
+                    "expected_delta_id": { "type": "string" },
                     "message": { "type": "string" }
                 },
-                "required": ["delta", "path", "content"]
+                "required": ["delta", "path"]
+            }
+        },
+        {
+            "name": "vepo_batch_edit",
+            "description": "Atomically apply multiple file edits (replace+with or full content, with optional per-file expected_digest CAS) in a single Delta revision.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "delta": { "type": "string" },
+                    "edits": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "path": { "type": "string" },
+                                "replace": { "type": "string" },
+                                "with": { "type": "string" },
+                                "all": { "type": "boolean" },
+                                "content": { "type": "string" },
+                                "expected_digest": { "type": "string" }
+                            },
+                            "required": ["path"]
+                        }
+                    },
+                    "expected_delta_id": { "type": "string" },
+                    "message": { "type": "string" }
+                },
+                "required": ["delta", "edits"]
             }
         },
         {
@@ -513,6 +546,120 @@ fn dispatch_tool<'a>(
                 "digest": new_digest,
                 "ops_count": next.ops.len(),
                 "ops_for_path": next.ops.iter().filter(|o| o.path == path).collect::<Vec<_>>()
+            }))
+        }
+        "vepo_batch_edit" => {
+            let dref = args["delta"].as_str().ok_or("missing `delta`")?;
+            let edits = args["edits"].as_array().ok_or("missing `edits` array")?;
+            if edits.is_empty() {
+                return Err("`edits` array cannot be empty".into());
+            }
+            let msg = args["message"].as_str().unwrap_or("mcp batch edit");
+            let d = store.resolve(dref).map_err(|e| e.to_string())?;
+            if let Some(exp_did) = args["expected_delta_id"].as_str() {
+                if d.id.0 != exp_did {
+                    return Err(format!(
+                        "STALE_READ: delta `{dref}` moved (expected delta_id {exp_did}, found {})",
+                        d.id.0
+                    ));
+                }
+            }
+            let view = VirtualView::for_delta(repo_root, &d, store.cas());
+            let mut cur_ops = d.ops.clone();
+            let mut file_cache: BTreeMap<String, Option<Vec<u8>>> = BTreeMap::new();
+            for item in edits {
+                let raw_p = item["path"]
+                    .as_str()
+                    .ok_or("each edit item requires a `path` string")?;
+                let clean_p = vepo_core::validate_rel_path(raw_p).map_err(|e| e.to_string())?;
+                let cur_bytes_opt = if let Some(cached) = file_cache.get(&clean_p) {
+                    cached.clone()
+                } else {
+                    view.read_file(&clean_p)
+                        .map_err(|e| e.to_string())?
+                        .map(|(b, _)| b)
+                };
+                if let Some(exp_dig) = item["expected_digest"].as_str() {
+                    let actual_dig = cur_bytes_opt
+                        .as_ref()
+                        .map(|b| blake3::hash(b).to_hex().to_string())
+                        .unwrap_or_else(|| "<missing>".into());
+                    if actual_dig != exp_dig {
+                        return Err(format!(
+                            "STALE_READ: file `{clean_p}` on `{dref}` changed since read (expected digest {exp_dig}, found {actual_dig})"
+                        ));
+                    }
+                }
+                let new_bytes: Vec<u8> = if let Some(needle) = item["replace"].as_str() {
+                    let rep = item["with"].as_str().ok_or_else(|| {
+                        format!("edit item for `{clean_p}` with `replace` requires `with`")
+                    })?;
+                    let all = item["all"].as_bool().unwrap_or(false);
+                    let cur_bytes = cur_bytes_opt
+                        .ok_or_else(|| format!("file not found in delta `{dref}`: {clean_p}"))?;
+                    let cur_str = String::from_utf8(cur_bytes).map_err(|e| e.to_string())?;
+                    let count = cur_str.matches(needle).count();
+                    if count == 0 {
+                        return Err(format!("`replace` target text not found in {clean_p}"));
+                    }
+                    if count > 1 && !all {
+                        return Err(format!(
+                            "`replace` matched {count} times in {clean_p}; pass `all: true`"
+                        ));
+                    }
+                    if all {
+                        cur_str.replace(needle, rep).into_bytes()
+                    } else {
+                        cur_str.replacen(needle, rep, 1).into_bytes()
+                    }
+                } else if let Some(c) = item["content"].as_str() {
+                    c.as_bytes().to_vec()
+                } else {
+                    return Err(format!(
+                        "edit item for `{clean_p}` must specify `replace`+`with` or `content`"
+                    ));
+                };
+                file_cache.insert(clean_p, Some(new_bytes));
+            }
+            let mut digests: BTreeMap<String, String> = BTreeMap::new();
+            for (clean_p, new_opt) in file_cache {
+                if let Some(ref b) = new_opt {
+                    digests.insert(clean_p.clone(), blake3::hash(b).to_hex().to_string());
+                }
+                let base_entry =
+                    vepo_direct::read_base_file(repo_root, Some(&d.base.git_oid), &clean_p)
+                        .map_err(|e| e.to_string())?;
+                let (base_bytes, base_exec) = match base_entry {
+                    Some((b, e)) => (Some(b), e),
+                    None => (None, false),
+                };
+                let lifted = vepo_lift::lift_file(
+                    &clean_p,
+                    base_bytes.as_deref(),
+                    new_opt.as_deref(),
+                    base_exec,
+                    store.cas(),
+                )
+                .map_err(|e| e.to_string())?;
+                cur_ops.retain(|op| op.path != clean_p);
+                cur_ops.extend(lifted);
+            }
+            let next = vepo_core::Delta::new(
+                vec![d.id.clone()],
+                d.base.clone(),
+                cur_ops,
+                d.conflicts.clone(),
+                Provenance::new("mcp", msg),
+            );
+            store.put_delta(&next).map_err(|e| e.to_string())?;
+            store
+                .cas_ref(dref, &d.id, &next.id)
+                .map_err(|e| e.to_string())?;
+            Ok(json!({
+                "delta_id": next.id.0,
+                "edits_applied": edits.len(),
+                "ops_count": next.ops.len(),
+                "digests": digests
             }))
         }
         "vepo_compose" => {

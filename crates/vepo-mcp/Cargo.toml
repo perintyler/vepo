@@ -1,7 +1,13 @@
+[dependencies.blake3]
+workspace = true
+
 [dependencies.serde]
 workspace = true
 
 [dependencies.serde_json]
+workspace = true
+
+[dependencies.similar]
 workspace = true
 
 [dependencies.thiserror]
@@ -19,11 +25,8 @@ path = "../vepo-git"
 [dependencies.vepo-project]
 path = "../vepo-project"
 
-[dependencies.blake3]
-workspace = true
-
-[dependencies.similar]
-workspace = true
+[dependencies.vepo-lift]
+path = "../vepo-lift"
 
 [package]
 name = "vepo-mcp"

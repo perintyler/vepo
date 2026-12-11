@@ -82,7 +82,9 @@ fn read_file_from_gix_repo(
                     ];
                     for cand in candidates.into_iter().flatten() {
                         if let Ok(sub_repo) = gix::open(&cand) {
-                            if let Some(res) = read_file_from_gix_repo(&sub_repo, &sub_oid, &sub_rest) {
+                            if let Some(res) =
+                                read_file_from_gix_repo(&sub_repo, &sub_oid, &sub_rest)
+                            {
                                 return Some(res);
                             }
                         }

@@ -2159,12 +2159,15 @@ dependencies = [
 name = "vepo-mcp"
 version = "0.1.0"
 dependencies = [
+ "blake3",
  "serde",
  "serde_json",
+ "similar",
  "thiserror",
  "vepo-core",
  "vepo-direct",
  "vepo-git",
+ "vepo-lift",
  "vepo-project",
 ]
 
