@@ -1,3 +1,4 @@
+#[cfg(target_os = "macos")]
 use crate::vfs_engine::VfsEngine;
 #[cfg(unix)]
 use crate::vfs_server::VfsSocketServer;
@@ -7,6 +8,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+#[cfg(target_os = "macos")]
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -19,6 +21,7 @@ pub const SUPERBLOCK_IMAGE_SIZE: usize = 64 * 1024;
 pub const FSKIT_EXTENSION_BUNDLE_ID: &str = "com.vepo.fs.extension";
 pub const FSKIT_FS_TYPE: &str = "vepo";
 
+#[cfg(target_os = "macos")]
 static FSKIT_MOUNT_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -219,6 +222,7 @@ struct ActiveFskitMount {
 /// Zero-copy persistent VFS mount backed by `VfsEngine` over a Unix domain socket and a
 /// 64 KiB `VEPOFS01` synthetic block device attached via `hdiutil` + `mount -F -t vepo`.
 pub struct MacFSKitProjector {
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     repo_root: PathBuf,
     #[cfg(unix)]
     active: Arc<Mutex<HashMap<PathBuf, ActiveFskitMount>>>,
@@ -235,6 +239,7 @@ impl MacFSKitProjector {
         }
     }
 
+    #[cfg(target_os = "macos")]
     fn resolve_socket_dir(&self) -> PathBuf {
         if let Ok(custom) = std::env::var("VEPO_FSKIT_SOCKET_DIR") {
             if !custom.trim().is_empty() {
@@ -256,6 +261,7 @@ impl MacFSKitProjector {
         self.repo_root.join(".vepo").join("fskit").join("sockets")
     }
 
+    #[cfg(target_os = "macos")]
     fn attach_raw_image(img_path: &Path) -> Result<String, ProjectError> {
         let out = Command::new("hdiutil")
             .args([
@@ -294,6 +300,7 @@ impl MacFSKitProjector {
             .output();
     }
 
+    #[cfg(target_os = "macos")]
     fn generate_auth_token(mount_id: &str) -> String {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -313,9 +320,9 @@ impl Projector for MacFSKitProjector {
         #[cfg(not(target_os = "macos"))]
         {
             let _ = (view, opts);
-            return Err(ProjectError::Backend(
+            Err(ProjectError::Backend(
                 "mac-fskit backend requires macOS 15.4+".to_string(),
-            ));
+            ))
         }
 
         #[cfg(target_os = "macos")]
