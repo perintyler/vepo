@@ -299,14 +299,56 @@ pub fn compose_deltas_with_lca(deltas: &[&Delta], lca: Option<&Delta>) -> Compos
         }
     }
 
+    // Also enforce at most ONE source per destination (`one.txt -> winner.txt` vs `two.txt -> winner.txt`) [RB-1]
+    let mut by_dest: BTreeMap<String, Vec<(DeltaId, String, DeltaOp)>> = BTreeMap::new();
+    for (from, targets) in &renames {
+        if conflicted_renames.contains(from) {
+            continue;
+        }
+        for (did, to, op) in targets {
+            by_dest
+                .entry(to.clone())
+                .or_default()
+                .push((did.clone(), from.clone(), op.clone()));
+        }
+    }
+    let mut conflicted_rename_dests: BTreeSet<String> = BTreeSet::new();
+    for (to, entries) in &by_dest {
+        let unique_sources: BTreeSet<&str> =
+            entries.iter().map(|(_, from, _)| from.as_str()).collect();
+        if unique_sources.len() > 1 {
+            conflicted_rename_dests.insert(to.clone());
+            for (_, from, _) in entries {
+                active_rename_map.remove(from);
+                conflicted_renames.insert(from.clone());
+            }
+            let sides = entries
+                .iter()
+                .map(|(did, _, op)| ConflictSide {
+                    delta_id: did.clone(),
+                    op: op.clone(),
+                })
+                .collect();
+            conflicts.push(Conflict::new(
+                to.clone(),
+                "file:rename:dest",
+                format!("Conflicting concurrent renames onto destination `{to}`"),
+                sides,
+            ));
+        }
+    }
+
     let mut by_path: BTreeMap<String, Vec<(DeltaId, DeltaOp)>> = BTreeMap::new();
     for d in deltas {
         for op in &d.ops {
-            // Skip conflicting rename ops (already recorded as Conflict)
+            // Skip conflicting rename ops and their paired source deletes (already recorded as Conflict)
             if let OpKind::RenameFile { from } = &op.op {
-                if conflicted_renames.contains(from) {
+                if conflicted_renames.contains(from) || conflicted_rename_dests.contains(&op.path) {
                     continue;
                 }
+            }
+            if matches!(op.op, OpKind::DeleteFile) && conflicted_renames.contains(&op.path) {
+                continue;
             }
             // Rewrite non-DeleteFile ops on a renamed `from` path so they follow the file to `to`!
             if let Some(new_path) = active_rename_map.get(&op.path) {

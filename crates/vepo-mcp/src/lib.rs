@@ -85,6 +85,7 @@ fn try_mcp_run_in_lease(
     target: &str,
     cmd: &[String],
     capture: bool,
+    readonly_paths: &[String],
 ) -> Result<Option<Value>, String> {
     use std::io::BufReader;
     use std::os::unix::net::UnixStream;
@@ -124,9 +125,28 @@ fn try_mcp_run_in_lease(
     let compose_project = sync_v["compose_project"].as_str().unwrap_or("");
 
     let t_exec = std::time::Instant::now();
-    let mut c = std::process::Command::new(&cmd[0]);
-    c.args(&cmd[1..])
-        .current_dir(slot_dir)
+    let mut c = {
+        #[cfg(target_os = "macos")]
+        {
+            let profile = vepo_project::build_macos_seatbelt_profile(
+                repo_root,
+                Path::new(slot_dir),
+                readonly_paths,
+            )
+            .map_err(|e| e.to_string())?;
+            let mut sc = std::process::Command::new("sandbox-exec");
+            sc.arg("-p").arg(profile).arg(&cmd[0]).args(&cmd[1..]);
+            sc
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = readonly_paths;
+            let mut sc = std::process::Command::new(&cmd[0]);
+            sc.args(&cmd[1..]);
+            sc
+        }
+    };
+    c.current_dir(slot_dir)
         .env("VEPO_DELTA", target)
         .env("VEPO_DELTA_ID", delta_id)
         .env("VEPO_BASE_OID", base_oid)
@@ -143,11 +163,9 @@ fn try_mcp_run_in_lease(
     }
     let out = c.output().map_err(|e| e.to_string())?;
     let exec_ms = t_exec.elapsed().as_millis();
-    let chk = send("checkpoint", capture);
-    let new_did = chk
-        .as_ref()
-        .and_then(|v| v["delta_id"].as_str())
-        .map(str::to_string);
+    let chk = send("checkpoint", capture)
+        .ok_or_else(|| format!("lease checkpoint failed for `{target}`"))?;
+    let new_did = chk["delta_id"].as_str().map(str::to_string);
     Ok(Some(json!({
         "exec": {
             "exit_code": out.status.code().unwrap_or(-1),
@@ -171,6 +189,7 @@ fn try_mcp_run_in_lease(
     _target: &str,
     _cmd: &[String],
     _capture: bool,
+    _readonly_paths: &[String],
 ) -> Result<Option<Value>, String> {
     Ok(None)
 }
@@ -758,19 +777,18 @@ fn dispatch_tool<'a>(
                     d.conflicts.len()
                 ));
             }
-            // Fast-path: if an active `vepo lease` exists for `dref` and no readonly_paths override is set,
-            // execute directly inside the leased slot with 0 full-tree snapshots!
-            if readonly_paths.is_empty() {
-                if let Some(leased_val) = try_mcp_run_in_lease(repo_root, dref, &cmd, capture)? {
-                    return Ok(leased_val);
-                }
-            }
             let cfg = vepo_core::VepoConfig::load(repo_root);
             let mut merged_readonly = cfg.readonly_paths.clone();
             for p in readonly_paths {
                 if !merged_readonly.contains(&p) {
                     merged_readonly.push(p);
                 }
+            }
+            // Fast-path: execute inside active lease with merged vepo.toml + request readonly_paths [RB-6]
+            if let Some(leased_val) =
+                try_mcp_run_in_lease(repo_root, dref, &cmd, capture, &merged_readonly)?
+            {
+                return Ok(leased_val);
             }
             let opts = MountOpts {
                 readonly_paths: merged_readonly,

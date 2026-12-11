@@ -444,34 +444,64 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             let Ok(clean) = validate_rel_path(&rel) else {
                 continue;
             };
-            if opts.sync_files.iter().any(|s| s == &clean) || classifier.is_artifact(&clean, false)
-            {
+            if opts.sync_files.iter().any(|s| s == &clean) {
+                ignored_count += 1;
+                continue;
+            }
+            let base_entry =
+                vepo_direct::read_base_file(repo_root, Some(&cur.base.git_oid), &clean)?;
+            let is_tracked = base_entry.is_some() || cur.ops.iter().any(|o| o.path == clean);
+            if !is_tracked && classifier.is_artifact(&clean, false) {
                 ignored_count += 1;
                 continue;
             }
             let full = checkout.mount_path.join(&clean);
-            if full.is_dir() {
+            let sym_meta = fs::symlink_metadata(&full).ok();
+            if sym_meta.as_ref().is_some_and(|m| m.file_type().is_dir()) {
                 continue;
             }
-            let disk_bytes = if full.is_file() {
-                Some(fs::read(&full)?)
+            let cur_view = VirtualView::for_delta(repo_root, cur, store.cas());
+            if sym_meta
+                .as_ref()
+                .is_some_and(|m| m.file_type().is_symlink())
+            {
+                let target_str = fs::read_link(&full)?.to_string_lossy().to_string();
+                if cur_view.symlink_target(&clean).as_deref() == Some(target_str.as_str()) {
+                    continue;
+                }
+                next_ops.retain(|op| op.path != clean);
+                next_ops.push(DeltaOp {
+                    path: clean.clone(),
+                    tier: vepo_core::OpTier::Blob,
+                    key: "file:*".to_string(),
+                    op: vepo_core::OpKind::PutSymlink { target: target_str },
+                });
+                lifted_count += 1;
+                continue;
+            }
+            let disk_entry = if sym_meta.as_ref().is_some_and(|m| m.file_type().is_file()) {
+                Some((fs::read(&full)?, is_executable(&full)))
             } else {
                 None
             };
-            let exec = disk_bytes.is_some() && is_executable(&full);
-            let cur_view = VirtualView::for_delta(repo_root, cur, store.cas());
-            let cur_bytes = cur_view.read_file(&clean)?.map(|(b, _)| b);
-            if disk_bytes == cur_bytes {
+            let cur_entry = cur_view.read_file(&clean)?;
+            if disk_entry == cur_entry && cur_view.symlink_target(&clean).is_none() {
                 continue;
             }
-            let base_bytes =
-                vepo_direct::read_base_file(repo_root, Some(&cur.base.git_oid), &clean)?
-                    .map(|(b, _)| b);
-            let lifted = vepo_lift::lift_file(
+            let (base_bytes, base_exec) = match base_entry {
+                Some((b, e)) => (Some(b), e),
+                None => (None, false),
+            };
+            let (disk_bytes, disk_exec) = match disk_entry {
+                Some((b, e)) => (Some(b), e),
+                None => (None, false),
+            };
+            let lifted = vepo_lift::lift_file_with_mode(
                 &clean,
                 base_bytes.as_deref(),
                 disk_bytes.as_deref(),
-                exec,
+                base_exec,
+                disk_exec,
                 store.cas(),
             )?;
             next_ops.retain(|op| op.path != clean);

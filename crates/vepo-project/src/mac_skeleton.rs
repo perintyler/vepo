@@ -558,6 +558,29 @@ impl MacWarmSkeletonProjector {
             ".worktrees",
         ];
 
+        // Seed only tracked files from `base_oid` (+ cacheable pre-built workspace dist/build outputs)
+        // so undeclared untracked host source files can never satisfy verification [RB-3].
+        let tracked_at_base: Option<std::collections::HashSet<String>> =
+            if self.base_oid.len() == 40 {
+                Command::new("git")
+                    .arg("-C")
+                    .arg(&self.repo_root)
+                    .args(["ls-tree", "-r", "-z", "--name-only", &self.base_oid])
+                    .output()
+                    .ok()
+                    .filter(|o| o.status.success())
+                    .map(|o| {
+                        o.stdout
+                            .split(|&b| b == 0)
+                            .filter(|s| !s.is_empty())
+                            .map(|s| String::from_utf8_lossy(s).to_string())
+                            .collect()
+                    })
+            } else {
+                None
+            };
+        let classifier = SplitPlaneClassifier::for_repo(&self.repo_root);
+
         let mut it = WalkDir::new(&self.repo_root).into_iter();
         while let Some(entry_res) = it.next() {
             let entry = match entry_res {
@@ -588,6 +611,14 @@ impl MacWarmSkeletonProjector {
                 // Never copy a linked worktree `.git` pointer file or stale host `*.tsbuildinfo`.
                 if name == ".git" || name.ends_with(".tsbuildinfo") {
                     continue;
+                }
+                if let Some(ref tracked) = tracked_at_base {
+                    let rel_posix = rel.to_string_lossy().replace('\\', "/");
+                    if !tracked.contains(&rel_posix)
+                        && !classifier.is_cacheable_build_artifact(&rel_posix)
+                    {
+                        continue;
+                    }
                 }
                 if let Some(p) = rel.parent() {
                     if !p.as_os_str().is_empty() {
@@ -1004,11 +1035,11 @@ impl Projector for MacWarmSkeletonProjector {
                     fs::write(&dst, sym_target.as_bytes())?;
                 }
             } else if let Some((bytes, executable)) = view.read_file(&rel)? {
-                let unchanged = dst.is_file()
+                let bytes_unchanged = dst.is_file()
                     && fs::read(&dst)
                         .map(|existing| existing == bytes)
                         .unwrap_or(false);
-                if !unchanged {
+                if !bytes_unchanged {
                     if dst.exists() || dst.symlink_metadata().is_ok() {
                         let _ = fs::remove_file(&dst);
                     }
@@ -1016,10 +1047,16 @@ impl Projector for MacWarmSkeletonProjector {
                         fs::create_dir_all(parent)?;
                     }
                     fs::write(&dst, &bytes)?;
-                    #[cfg(unix)]
-                    if executable {
-                        use std::os::unix::fs::PermissionsExt;
-                        let _ = fs::set_permissions(&dst, fs::Permissions::from_mode(0o755));
+                }
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let cur_exec = fs::metadata(&dst)
+                        .map(|m| m.permissions().mode() & 0o111 != 0)
+                        .unwrap_or(false);
+                    if cur_exec != executable {
+                        let mode = if executable { 0o755 } else { 0o644 };
+                        let _ = fs::set_permissions(&dst, fs::Permissions::from_mode(mode));
                     }
                 }
             } else if dst.exists() || dst.symlink_metadata().is_ok() {

@@ -2985,24 +2985,74 @@ fn main() -> Result<()> {
             let mut conflicts = d.conflicts.clone();
 
             for (path, ops) in by_path {
+                let old_base =
+                    vepo_direct::read_base_file(&repo_root, Some(&d.base.git_oid), &path)?;
                 let new_base = vepo_direct::read_base_file(&repo_root, Some(&new_oid), &path)?;
-                let (nb_bytes, nb_exec) = match new_base {
-                    Some((b, e)) => (Some(b), e),
+                let (ob_bytes, ob_exec) = match &old_base {
+                    Some((b, e)) => (Some(b.as_slice()), *e),
                     None => (None, false),
                 };
+                let (nb_bytes, nb_exec) = match &new_base {
+                    Some((b, e)) => (Some(b.as_slice()), *e),
+                    None => (None, false),
+                };
+                let desired_on_old =
+                    vepo_lift::project_file(&path, ob_bytes, ob_exec, &ops, store.cas())
+                        .ok()
+                        .flatten();
 
-                match vepo_lift::project_file(
-                    &path,
-                    nb_bytes.as_deref(),
-                    nb_exec,
-                    &ops,
-                    store.cas(),
-                ) {
+                // [RB-4a] Add/add guard: absent at old base, added differently upstream and in Delta
+                if old_base.is_none() && new_base.is_some() && desired_on_old != new_base {
+                    let sides = ops
+                        .into_iter()
+                        .map(|op| vepo_core::ConflictSide {
+                            delta_id: d.id.clone(),
+                            op,
+                        })
+                        .collect();
+                    conflicts.push(vepo_core::Conflict::new(
+                        path,
+                        "rebase:add-add",
+                        format!(
+                            "rebase conflict: file was added differently upstream ({}) and in delta",
+                            &new_oid[..new_oid.len().min(12)]
+                        ),
+                        sides,
+                    ));
+                    continue;
+                }
+                // [RB-4b] Delete/modify guard: deleted in Delta, modified upstream
+                if old_base.is_some()
+                    && desired_on_old.is_none()
+                    && new_base.is_some()
+                    && new_base != old_base
+                {
+                    let sides = ops
+                        .into_iter()
+                        .map(|op| vepo_core::ConflictSide {
+                            delta_id: d.id.clone(),
+                            op,
+                        })
+                        .collect();
+                    conflicts.push(vepo_core::Conflict::new(
+                        path,
+                        "rebase:delete-modify",
+                        format!(
+                            "rebase conflict: file deleted in delta was modified upstream ({})",
+                            &new_oid[..new_oid.len().min(12)]
+                        ),
+                        sides,
+                    ));
+                    continue;
+                }
+
+                match vepo_lift::project_file(&path, nb_bytes, nb_exec, &ops, store.cas()) {
                     Ok(Some((projected, exec))) => {
-                        let relifted = vepo_lift::lift_file(
+                        let relifted = vepo_lift::lift_file_with_mode(
                             &path,
-                            nb_bytes.as_deref(),
+                            nb_bytes,
                             Some(&projected),
+                            nb_exec,
                             exec,
                             store.cas(),
                         )?;
@@ -3283,13 +3333,27 @@ fn main() -> Result<()> {
                     String::from_utf8_lossy(&merge_out.stderr).trim()
                 );
             }
+            let mut ref_deleted = false;
             if delete {
-                let _ = store.delete_ref(&target);
+                if store.get_ref_id(&target)? == Some(d.id.clone()) {
+                    let _ = store.delete_ref(&target);
+                    ref_deleted = true;
+                } else {
+                    eprintln!(
+                        "Warning: retained `{target}` because it was updated to a newer revision during land"
+                    );
+                }
             }
             println!(
                 "Landed `{target}` -> HEAD ({}){}",
                 &oid[..oid.len().min(12)],
-                if delete { " [ref deleted]" } else { "" }
+                if ref_deleted {
+                    " [ref deleted]"
+                } else if delete {
+                    " [ref retained — moved during land]"
+                } else {
+                    ""
+                }
             );
         }
         Cmd::Queue {
@@ -3318,6 +3382,7 @@ fn main() -> Result<()> {
             let cfg = VepoConfig::load(&repo_root);
             let pinned_head = current_head(&repo_root)?;
 
+            let mut pinned_ids: BTreeMap<String, vepo_core::HashId> = BTreeMap::new();
             for name in &deltas {
                 let d = store.resolve(name)?;
                 if d.base.git_oid != pinned_head {
@@ -3327,6 +3392,7 @@ fn main() -> Result<()> {
                         &pinned_head[..pinned_head.len().min(12)]
                     );
                 }
+                pinned_ids.insert(name.clone(), d.id.clone());
             }
 
             let projector = MacWarmSkeletonProjector::new(&repo_root, &pinned_head);
@@ -3440,7 +3506,14 @@ fn main() -> Result<()> {
                     }
                     if delete {
                         for name in &accepted {
-                            let _ = store.delete_ref(name);
+                            let pinned = pinned_ids.get(name).cloned();
+                            if store.get_ref_id(name)? == pinned {
+                                let _ = store.delete_ref(name);
+                            } else {
+                                eprintln!(
+                                    "Warning: retained `{name}` because it was updated during queue verification"
+                                );
+                            }
                         }
                     }
                     landed_oid = Some(oid);
