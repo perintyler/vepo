@@ -1,25 +1,57 @@
-[package]
-name = "vepo-cli"
-version.workspace = true
-edition.workspace = true
-license.workspace = true
-
 [[bin]]
 name = "vepo"
 path = "src/main.rs"
 
-[dependencies]
-anyhow.workspace = true
-clap.workspace = true
-serde_json.workspace = true
-similar.workspace = true
-vepo-core = { path = "../vepo-core" }
-vepo-direct = { path = "../vepo-direct" }
-vepo-git = { path = "../vepo-git" }
-vepo-lift = { path = "../vepo-lift" }
-vepo-mcp = { path = "../vepo-mcp" }
-vepo-project = { path = "../vepo-project" }
+[dependencies.anyhow]
+workspace = true
 
-[dev-dependencies]
-tempfile.workspace = true
-toml.workspace = true
+[dependencies.clap]
+workspace = true
+
+[dependencies.serde_json]
+workspace = true
+
+[dependencies.similar]
+workspace = true
+
+[dependencies.vepo-core]
+path = "../vepo-core"
+
+[dependencies.vepo-direct]
+path = "../vepo-direct"
+
+[dependencies.vepo-git]
+path = "../vepo-git"
+
+[dependencies.vepo-lift]
+path = "../vepo-lift"
+
+[dependencies.vepo-mcp]
+path = "../vepo-mcp"
+
+[dependencies.vepo-project]
+path = "../vepo-project"
+
+[dependencies.blake3]
+workspace = true
+
+[dependencies.notify]
+workspace = true
+
+[dev-dependencies.tempfile]
+workspace = true
+
+[dev-dependencies.toml]
+workspace = true
+
+[package]
+name = "vepo-cli"
+
+[package.edition]
+workspace = true
+
+[package.license]
+workspace = true
+
+[package.version]
+workspace = true

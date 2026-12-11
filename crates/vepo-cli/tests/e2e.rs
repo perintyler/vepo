@@ -793,3 +793,97 @@ fn new_with_explicit_base_ref_and_multi_base_isolation() {
         "worker-plan virtual checkout did not reflect planning branch: stdout={out_run2} stderr={err_run2}"
     );
 }
+
+#[test]
+fn bidirectional_live_mount_and_unmount() {
+    let tmp = setup_repo();
+    let p = tmp.path();
+
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "feat"], None).0, 0);
+
+    let mut mount_child = Command::new(vepo_bin())
+        .current_dir(p)
+        .args(["mount", "feat", "--poll-ms", "40"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    let mount_link = p.join(".vepo/mounts/feat");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !mount_link.join("src/lib.ts").is_file() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    assert!(
+        mount_link.join("src/lib.ts").is_file(),
+        "mounted src/lib.ts did not appear"
+    );
+
+    // 1. Disk -> Delta (simulate human Cmd+S in VS Code)
+    fs::write(
+        mount_link.join("src/lib.ts"),
+        "export function calc(a: number, b: number): number {\n  return a + b + 99;\n}\n",
+    )
+    .unwrap();
+    // Also write an ignored build artifact to verify Split-Plane skips lifting it
+    fs::write(mount_link.join("ignored.pyc"), b"junk").unwrap();
+
+    let lift_deadline = std::time::Instant::now() + std::time::Duration::from_secs(4);
+    let mut lifted_ok = false;
+    while std::time::Instant::now() < lift_deadline {
+        let (_, content, _) = run_cmd(p, vepo_bin(), &["read", "feat", "src/lib.ts"], None);
+        if content.contains("return a + b + 99;") {
+            lifted_ok = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(40));
+    }
+    assert!(
+        lifted_ok,
+        "human save in live mount was not auto-lifted into delta"
+    );
+    assert_ne!(
+        run_cmd(p, vepo_bin(), &["read", "feat", "ignored.pyc"], None).0,
+        0,
+        "ignored .pyc artifact must not be lifted into delta"
+    );
+
+    // 2. Delta -> Disk (simulate concurrent agent `vepo edit`)
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "feat", "src/agent_added.ts", "--stdin"],
+            Some("export const fromAgent = 7;\n"),
+        )
+        .0,
+        0
+    );
+    let sync_deadline = std::time::Instant::now() + std::time::Duration::from_secs(4);
+    let mut synced_ok = false;
+    while std::time::Instant::now() < sync_deadline {
+        if let Ok(text) = fs::read_to_string(mount_link.join("src/agent_added.ts")) {
+            if text.contains("fromAgent = 7") {
+                synced_ok = true;
+                break;
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(40));
+    }
+    assert!(
+        synced_ok,
+        "agent edit was not live-synced into mounted directory"
+    );
+
+    // 3. Clean unmount via `vepo unmount feat`
+    let (rc_unm, out_unm, err_unm) = run_cmd(p, vepo_bin(), &["unmount", "feat"], None);
+    assert_eq!(rc_unm, 0, "unmount failed: {out_unm} {err_unm}");
+
+    let status = mount_child.wait().unwrap();
+    assert!(status.success(), "mount process did not exit cleanly");
+    assert!(
+        !mount_link.exists(),
+        "mount symlink should be removed after unmount"
+    );
+}

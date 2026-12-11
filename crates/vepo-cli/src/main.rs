@@ -214,6 +214,18 @@ enum Cmd {
         #[arg(last = true, required = true)]
         command: Vec<String>,
     },
+    /// Pin a bidirectional live mount for VS Code / Cursor / Zed / Neovim (auto-lifts saves & syncs agent edits)
+    Mount {
+        target: String,
+        /// Optional custom symlink path (defaults to `.vepo/mounts/<target>`)
+        #[arg(long)]
+        path: Option<PathBuf>,
+        /// Delta poll interval in milliseconds
+        #[arg(long, default_value_t = 150)]
+        poll_ms: u64,
+    },
+    /// Cleanly unmount a pinned `vepo mount <target>` session and release its slot
+    Unmount { target: String },
     /// Run a long-lived dev server in a Virtual Checkout, live-syncing any `vepo edit`/`rewind`/`compose` changes into it
     Serve {
         target: String,
@@ -1183,6 +1195,16 @@ fn main() -> Result<()> {
                 std::process::exit(outcome.exec.exit_code);
             }
         }
+        Cmd::Mount {
+            target,
+            path,
+            poll_ms,
+        } => {
+            mount::cmd_mount(&repo_root, &target, path, poll_ms)?;
+        }
+        Cmd::Unmount { target } => {
+            mount::cmd_unmount(&repo_root, &target)?;
+        }
         Cmd::Serve {
             target,
             port,
@@ -1669,3 +1691,5 @@ fn main() -> Result<()> {
 
     Ok(())
 }
+
+mod mount;
