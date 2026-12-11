@@ -2543,3 +2543,54 @@ fn phase2_leased_execution_checkpoint_clean_next_lease_and_gc_all() {
         "unexpected gc --all output: {out_gc}"
     );
 }
+
+#[test]
+fn dogfood_batch_edit_and_land_with_unrelated_untracked_file() {
+    let tmp = setup_repo();
+    let p = tmp.path();
+
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "b"], None).0, 0);
+
+    // 1. Atomic multi-file `--batch -` edit (1 revision for 2 files + chained replace on same file!)
+    let batch_json = r#"[
+        {"path": "src/lib.ts", "replace": "return a + b;", "with": "return a + b + 10;"},
+        {"path": "src/lib.ts", "replace": "+ 10;", "with": "+ 42;"},
+        {"path": "src/new_batch.ts", "content": "export const batched = true;\n"}
+    ]"#;
+    let (rc_b, out_b, err_b) = run_cmd(
+        p,
+        vepo_bin(),
+        &["edit", "b", "--batch", "-", "-m", "atomic batch"],
+        Some(batch_json),
+    );
+    assert_eq!(rc_b, 0, "vepo edit --batch failed: {err_b}");
+    assert!(
+        out_b.contains("3 batch edit(s)"),
+        "unexpected batch output: {out_b}"
+    );
+    assert!(run_cmd(p, vepo_bin(), &["read", "b", "src/lib.ts"], None)
+        .1
+        .contains("+ 42;"));
+    assert_eq!(
+        run_cmd(p, vepo_bin(), &["read", "b", "src/new_batch.ts"], None).1,
+        "export const batched = true;\n"
+    );
+
+    // 2. Unrelated untracked file does NOT block `vepo land --delete`!
+    fs::write(p.join("unrelated_scratch.py"), "# scratch\n").unwrap();
+    let (rc_land, _, err_land) = run_cmd(
+        p,
+        vepo_bin(),
+        &["land", "b", "--delete", "-m", "land batch"],
+        None,
+    );
+    assert_eq!(
+        rc_land, 0,
+        "vepo land should allow unrelated untracked file: {err_land}"
+    );
+    assert!(p.join("unrelated_scratch.py").exists());
+    assert!(fs::read_to_string(p.join("src/lib.ts"))
+        .unwrap()
+        .contains("+ 42;"));
+}

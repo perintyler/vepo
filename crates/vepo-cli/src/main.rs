@@ -190,10 +190,10 @@ enum Cmd {
         /// Optional directory prefix filter (e.g. `src/api`)
         path: Option<String>,
     },
-    /// Zero-checkout file edit (auto-lifted into Tier-1 commutative ops)
+    /// Zero-checkout file edit (auto-lifted into Tier-1 commutative ops; supports `--batch <file|->`)
     Edit {
         target: String,
-        path: String,
+        path: Option<String>,
         #[arg(long)]
         file: Option<PathBuf>,
         #[arg(long)]
@@ -207,6 +207,9 @@ enum Cmd {
         /// Replace all occurrences (default: require unique match)
         #[arg(long)]
         all: bool,
+        /// Apply a JSON array of edits (`-` for stdin or path to JSON file) as one atomic Delta revision
+        #[arg(long)]
+        batch: Option<String>,
         #[arg(short, long, default_value = "direct edit")]
         message: String,
     },
@@ -1160,10 +1163,103 @@ fn main() -> Result<()> {
             replace,
             with_text,
             all,
+            batch,
             message,
         } => {
             let store = VepoStore::open(&repo_root)?;
             let d = store.resolve(&target)?;
+            if let Some(batch_src) = batch {
+                let raw_json = if batch_src == "-" {
+                    let mut buf = String::new();
+                    std::io::stdin().read_to_string(&mut buf)?;
+                    buf
+                } else {
+                    fs::read_to_string(&batch_src)?
+                };
+                let items: Vec<serde_json::Value> = serde_json::from_str(&raw_json)
+                    .context("`--batch` expects a JSON array of edit objects")?;
+                if items.is_empty() {
+                    bail!("`--batch` array is empty");
+                }
+                let mut cur_ops = d.ops.clone();
+                let mut file_cache: BTreeMap<String, Option<Vec<u8>>> = BTreeMap::new();
+                for item in &items {
+                    let p = item["path"]
+                        .as_str()
+                        .context("each `--batch` item requires a `path` string")?;
+                    let clean_p = vepo_core::validate_rel_path(p)?;
+                    let new_bytes: Vec<u8> = if let Some(needle) = item["replace"].as_str() {
+                        let rep = item["with"].as_str().with_context(|| {
+                            format!("batch item for `{clean_p}` with `replace` requires `with`")
+                        })?;
+                        let replace_all = item["all"].as_bool().unwrap_or(false);
+                        let cur_bytes = if let Some(cached) = file_cache.get(&clean_p) {
+                            cached.clone()
+                        } else {
+                            let view = VirtualView::for_delta(&repo_root, &d, store.cas());
+                            view.read_file(&clean_p)?.map(|(b, _)| b)
+                        }
+                        .with_context(|| {
+                            format!("file not found in delta `{target}`: {clean_p}")
+                        })?;
+                        let cur_str = String::from_utf8(cur_bytes)
+                            .context("cannot use `replace` on a non-UTF-8 binary file")?;
+                        let count = cur_str.matches(needle).count();
+                        if count == 0 {
+                            bail!("batch `replace` target text not found in {clean_p}");
+                        }
+                        if count > 1 && !replace_all {
+                            bail!("batch `replace` matched {count} times in {clean_p}; set `\"all\": true`");
+                        }
+                        if replace_all {
+                            cur_str.replace(needle, rep).into_bytes()
+                        } else {
+                            cur_str.replacen(needle, rep, 1).into_bytes()
+                        }
+                    } else if let Some(c) = item["content"].as_str() {
+                        c.as_bytes().to_vec()
+                    } else {
+                        bail!(
+                            "batch item for `{clean_p}` must specify `replace`+`with` or `content`"
+                        );
+                    };
+                    file_cache.insert(clean_p, Some(new_bytes));
+                }
+                for (clean_p, new_opt) in file_cache {
+                    let base_entry =
+                        vepo_direct::read_base_file(&repo_root, Some(&d.base.git_oid), &clean_p)?;
+                    let (base_bytes, base_exec) = match base_entry {
+                        Some((b, e)) => (Some(b), e),
+                        None => (None, false),
+                    };
+                    let lifted = vepo_lift::lift_file(
+                        &clean_p,
+                        base_bytes.as_deref(),
+                        new_opt.as_deref(),
+                        base_exec,
+                        store.cas(),
+                    )?;
+                    cur_ops.retain(|op| op.path != clean_p);
+                    cur_ops.extend(lifted);
+                }
+                let next = vepo_core::Delta::new(
+                    vec![d.id.clone()],
+                    d.base.clone(),
+                    cur_ops,
+                    d.conflicts.clone(),
+                    Provenance::new("cli", message),
+                );
+                store.put_delta(&next)?;
+                store.cas_ref(&target, &d.id, &next.id)?;
+                println!(
+                    "Updated `{target}` -> {} ({} batch edit(s), {} total ops)",
+                    next.id.short(),
+                    items.len(),
+                    next.ops.len()
+                );
+                return Ok(());
+            }
+            let path = path.context("`<path>` is required unless `--batch` is used")?;
             let content = if let Some(needle) = replace {
                 let rep = with_text.context("`--replace` requires `--with <text>`")?;
                 let view = VirtualView::for_delta(&repo_root, &d, store.cas());
@@ -2169,8 +2265,20 @@ fn main() -> Result<()> {
                 .arg(&repo_root)
                 .args(["status", "--porcelain"])
                 .output()?;
-            if !String::from_utf8_lossy(&st_out.stdout).trim().is_empty() {
-                bail!("working tree is dirty; commit or stash local changes before `vepo land`");
+            let delta_paths: std::collections::HashSet<&str> =
+                d.ops.iter().map(|o| o.path.as_str()).collect();
+            for line in String::from_utf8_lossy(&st_out.stdout).lines() {
+                if line.len() < 4 {
+                    continue;
+                }
+                let code = &line[..2];
+                let entry_path = line[3..].trim();
+                if code != "??" {
+                    bail!("working tree has uncommitted tracked changes ({entry_path}); commit or stash before `vepo land`");
+                }
+                if delta_paths.contains(entry_path) {
+                    bail!("untracked file `{entry_path}` collides with a path in delta `{target}`; move or remove it before `vepo land`");
+                }
             }
             let tmp_branch = format!("vepo/land-tmp-{}", std::process::id());
             let view = VirtualView::for_delta(&repo_root, &d, store.cas());
