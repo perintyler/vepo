@@ -803,7 +803,7 @@ impl Projector for MacWarmSkeletonProjector {
         }
 
         let use_git_base = !to_restore.is_empty() && !self.base_matches_head();
-        for rel in to_restore {
+        for rel in &to_restore {
             let Ok(clean_rel) = validate_rel_path(&rel) else {
                 continue;
             };
