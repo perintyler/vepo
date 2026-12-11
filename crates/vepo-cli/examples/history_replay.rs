@@ -46,12 +46,28 @@ fn semantically_equal(path: &str, expected: &[u8], actual: &[u8]) -> bool {
             let d1: BTreeMap<&str, (&str, Option<&str>)> = e1
                 .decls
                 .iter()
-                .map(|(k, v)| (k.as_str(), (v.body.text.as_str(), v.doc.as_ref().map(|d| d.text.as_str()))))
+                .map(|(k, v)| {
+                    (
+                        k.as_str(),
+                        (
+                            v.body.text.as_str(),
+                            v.doc.as_ref().map(|d| d.text.as_str()),
+                        ),
+                    )
+                })
                 .collect();
             let d2: BTreeMap<&str, (&str, Option<&str>)> = e2
                 .decls
                 .iter()
-                .map(|(k, v)| (k.as_str(), (v.body.text.as_str(), v.doc.as_ref().map(|d| d.text.as_str()))))
+                .map(|(k, v)| {
+                    (
+                        k.as_str(),
+                        (
+                            v.body.text.as_str(),
+                            v.doc.as_ref().map(|d| d.text.as_str()),
+                        ),
+                    )
+                })
                 .collect();
             if imp1 == imp2 && d1 == d2 {
                 return true;
@@ -95,7 +111,14 @@ fn main() {
         };
         let diff_out = git(
             repo,
-            &["diff-tree", "--no-commit-id", "--name-only", "-r", parent, sha],
+            &[
+                "diff-tree",
+                "--no-commit-id",
+                "--name-only",
+                "-r",
+                parent,
+                sha,
+            ],
         );
         for rel in diff_out.lines().filter(|l| !l.is_empty()) {
             if vepo_core::validate_rel_path(rel).is_err() {
@@ -141,7 +164,11 @@ fn main() {
                 }
                 Ok(Some((proj_b, proj_e))) => {
                     let Some(tb) = targ_b else {
-                        roundtrip_failures.push(format!("UNEXPECTED CONTENT {} {}", &sha[..8], rel));
+                        roundtrip_failures.push(format!(
+                            "UNEXPECTED CONTENT {} {}",
+                            &sha[..8],
+                            rel
+                        ));
                         continue;
                     };
                     if proj_b == tb && proj_e == targ_e {
@@ -152,9 +179,18 @@ fn main() {
                         let reason = if proj_e != targ_e {
                             format!("exec bit {proj_e} != {targ_e}")
                         } else {
-                            format!("bytes differ (expected {}B, got {}B, tier={:?})", tb.len(), proj_b.len(), ops.first().map(|o| o.tier))
+                            format!(
+                                "bytes differ (expected {}B, got {}B, tier={:?})",
+                                tb.len(),
+                                proj_b.len(),
+                                ops.first().map(|o| o.tier)
+                            )
                         };
-                        roundtrip_failures.push(format!("MISMATCH {} {}: {reason}", &sha[..8], rel));
+                        roundtrip_failures.push(format!(
+                            "MISMATCH {} {}: {reason}",
+                            &sha[..8],
+                            rel
+                        ));
                     }
                 }
                 Err(e) => {
@@ -183,7 +219,17 @@ fn main() {
         merges_tested += 1;
 
         let build_delta = |side: &str, name: &str| -> Delta {
-            let files = git(repo, &["diff-tree", "--no-commit-id", "--name-only", "-r", &mb, side]);
+            let files = git(
+                repo,
+                &[
+                    "diff-tree",
+                    "--no-commit-id",
+                    "--name-only",
+                    "-r",
+                    &mb,
+                    side,
+                ],
+            );
             let mut ops = Vec::new();
             for rel in files.lines().filter(|l| !l.is_empty()) {
                 if vepo_core::validate_rel_path(rel).is_err() {
@@ -229,11 +275,15 @@ fn main() {
         }
 
         // Check every cleanly composed file for syntax corruption!
-        let conflicted_paths: BTreeSet<&str> = ab.conflicts.iter().map(|c| c.path.as_str()).collect();
+        let conflicted_paths: BTreeSet<&str> =
+            ab.conflicts.iter().map(|c| c.path.as_str()).collect();
         let mut ops_by_path: BTreeMap<&str, Vec<_>> = BTreeMap::new();
         for op in &ab.ops {
             if !conflicted_paths.contains(op.path.as_str()) {
-                ops_by_path.entry(op.path.as_str()).or_default().push(op.clone());
+                ops_by_path
+                    .entry(op.path.as_str())
+                    .or_default()
+                    .push(op.clone());
             }
         }
         for (path, ops) in ops_by_path {
@@ -257,7 +307,11 @@ fn main() {
                             .and_then(|(b, _)| vepo_lift::ts_lift::extract_file(lang, &b))
                             .is_some();
                         if p1_ok && p2_ok {
-                            syntax_corruptions.push(format!("SYNTAX CORRUPT merge {} {}", &sha[..8], path));
+                            syntax_corruptions.push(format!(
+                                "SYNTAX CORRUPT merge {} {}",
+                                &sha[..8],
+                                path
+                            ));
                         }
                     }
                 }
@@ -265,7 +319,11 @@ fn main() {
         }
     }
 
-    println!("=== REAL GIT HISTORY REPLAY: {} (last {} commits) ===", repo_str, commits.len());
+    println!(
+        "=== REAL GIT HISTORY REPLAY: {} (last {} commits) ===",
+        repo_str,
+        commits.len()
+    );
     println!("Files replayed:   {total_files} (Tier1={tier1_files}, Tier2={tier2_files}, Tier3={tier3_files})");
     println!("Round-trip exact: {roundtrip_exact} | semantic(JSON/TOML): {roundtrip_semantic} | FAILURES: {}", roundtrip_failures.len());
     for f in roundtrip_failures.iter().take(20) {

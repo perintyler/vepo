@@ -507,7 +507,8 @@ impl Projector for MacWarmSkeletonProjector {
             // (exit 71 / `sandbox_apply: Operation not permitted`), fall back cleanly to direct execution.
             if !nested
                 && out.status.code() == Some(71)
-                && String::from_utf8_lossy(&out.stderr).contains("sandbox_apply: Operation not permitted")
+                && String::from_utf8_lossy(&out.stderr)
+                    .contains("sandbox_apply: Operation not permitted")
             {
                 let mut fb = Command::new(program);
                 fb.args(args)

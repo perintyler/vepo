@@ -1969,6 +1969,7 @@ dependencies = [
  "serde_json",
  "similar",
  "tempfile",
+ "toml",
  "vepo-core",
  "vepo-direct",
  "vepo-git",

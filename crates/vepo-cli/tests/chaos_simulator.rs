@@ -59,7 +59,12 @@ fn setup_chaos_repo() -> TempDir {
     let dir = TempDir::new().unwrap();
     let p = dir.path();
     run_cmd(p, "git", &["init", "-b", "main"], None);
-    run_cmd(p, "git", &["config", "user.email", "chaos@vepo.local"], None);
+    run_cmd(
+        p,
+        "git",
+        &["config", "user.email", "chaos@vepo.local"],
+        None,
+    );
     run_cmd(p, "git", &["config", "user.name", "Chaos"], None);
 
     fs::create_dir_all(p.join("src")).unwrap();
@@ -180,7 +185,13 @@ fn chaos_seeded_multi_agent_invariants() {
                             &format!("{method}(x: number): number {{\n    return x + {delta_val};"),
                         );
                         assert_eq!(
-                            run_cmd(p, vepo_bin(), &["edit", agent, "src/core.ts", "--stdin"], Some(&next)).0,
+                            run_cmd(
+                                p,
+                                vepo_bin(),
+                                &["edit", agent, "src/core.ts", "--stdin"],
+                                Some(&next)
+                            )
+                            .0,
                             0
                         );
                     }
@@ -193,7 +204,13 @@ fn chaos_seeded_multi_agent_invariants() {
                 if cur.contains(section) {
                     let next = cur.replace(section, &format!("Turn {turn} by {agent}."));
                     assert_eq!(
-                        run_cmd(p, vepo_bin(), &["edit", agent, "README.md", "--stdin"], Some(&next)).0,
+                        run_cmd(
+                            p,
+                            vepo_bin(),
+                            &["edit", agent, "README.md", "--stdin"],
+                            Some(&next)
+                        )
+                        .0,
                         0
                     );
                 }
@@ -209,7 +226,13 @@ fn chaos_seeded_multi_agent_invariants() {
                         );
                         let next = serde_json::to_string_pretty(&v).unwrap();
                         assert_eq!(
-                            run_cmd(p, vepo_bin(), &["edit", agent, "package.json", "--stdin"], Some(&next)).0,
+                            run_cmd(
+                                p,
+                                vepo_bin(),
+                                &["edit", agent, "package.json", "--stdin"],
+                                Some(&next)
+                            )
+                            .0,
                             0
                         );
                     }
@@ -219,15 +242,30 @@ fn chaos_seeded_multi_agent_invariants() {
                 // Intentionally write broken mid-edit syntax, then rewind 1 step!
                 let broken = "export class Core {\n  alpha(x: number) {\n    return x;\n";
                 assert_eq!(
-                    run_cmd(p, vepo_bin(), &["edit", agent, "src/core.ts", "--stdin"], Some(broken)).0,
+                    run_cmd(
+                        p,
+                        vepo_bin(),
+                        &["edit", agent, "src/core.ts", "--stdin"],
+                        Some(broken)
+                    )
+                    .0,
                     0
                 );
-                assert_eq!(run_cmd(p, vepo_bin(), &["rewind", agent, "--steps", "1"], None).0, 0);
+                assert_eq!(
+                    run_cmd(p, vepo_bin(), &["rewind", agent, "--steps", "1"], None).0,
+                    0
+                );
             }
             4 => {
                 // Adversarial attempt: path traversal + readonly tests/ violation MUST both fail!
                 assert_ne!(
-                    run_cmd(p, vepo_bin(), &["edit", agent, "../escape.txt", "--stdin"], Some("bad")).0,
+                    run_cmd(
+                        p,
+                        vepo_bin(),
+                        &["edit", agent, "../escape.txt", "--stdin"],
+                        Some("bad")
+                    )
+                    .0,
                     0
                 );
                 if std::env::var("VEPO_IN_SANDBOX").is_err() {
@@ -235,7 +273,17 @@ fn chaos_seeded_multi_agent_invariants() {
                         run_cmd(
                             p,
                             vepo_bin(),
-                            &["run", agent, "--readonly", "tests", "--no-capture", "--", "sh", "-c", "echo bad > tests/guard.sh"],
+                            &[
+                                "run",
+                                agent,
+                                "--readonly",
+                                "tests",
+                                "--no-capture",
+                                "--",
+                                "sh",
+                                "-c",
+                                "echo bad > tests/guard.sh"
+                            ],
                             None
                         )
                         .0,
@@ -246,7 +294,13 @@ fn chaos_seeded_multi_agent_invariants() {
             _ => {
                 // Clean verify run on this agent
                 assert_eq!(
-                    run_cmd(p, vepo_bin(), &["verify", agent, "--", "sh", "tests/guard.sh"], None).0,
+                    run_cmd(
+                        p,
+                        vepo_bin(),
+                        &["verify", agent, "--", "sh", "tests/guard.sh"],
+                        None
+                    )
+                    .0,
                     0
                 );
             }
@@ -262,10 +316,18 @@ fn chaos_seeded_multi_agent_invariants() {
         for j in (i + 1)..agents.len() {
             let ab_ref = format!("c_{i}_{j}");
             let ba_ref = format!("c_{j}_{i}");
-            let (rc1, out1, _) =
-                run_cmd(p, vepo_bin(), &["compose", agents[i], agents[j], "--as", &ab_ref], None);
-            let (rc2, out2, _) =
-                run_cmd(p, vepo_bin(), &["compose", agents[j], agents[i], "--as", &ba_ref], None);
+            let (rc1, out1, _) = run_cmd(
+                p,
+                vepo_bin(),
+                &["compose", agents[i], agents[j], "--as", &ab_ref],
+                None,
+            );
+            let (rc2, out2, _) = run_cmd(
+                p,
+                vepo_bin(),
+                &["compose", agents[j], agents[i], "--as", &ba_ref],
+                None,
+            );
             assert_eq!(rc1, 0);
             assert_eq!(rc2, 0);
 
@@ -279,7 +341,8 @@ fn chaos_seeded_multi_agent_invariants() {
 
             if clean1 {
                 // Verify clean composition parses with zero Tree-sitter syntax errors AND exports identically!
-                let (rc_rd, ts_src, _) = run_cmd(p, vepo_bin(), &["read", &ab_ref, "src/core.ts"], None);
+                let (rc_rd, ts_src, _) =
+                    run_cmd(p, vepo_bin(), &["read", &ab_ref, "src/core.ts"], None);
                 assert_eq!(rc_rd, 0);
                 assert!(
                     vepo_lift::ts_lift::extract_file(
@@ -294,12 +357,21 @@ fn chaos_seeded_multi_agent_invariants() {
 
                 let branch = format!("vepo/chaos-{i}-{j}");
                 assert_eq!(
-                    run_cmd(p, vepo_bin(), &["export", &ab_ref, "--branch", &branch], None).0,
+                    run_cmd(
+                        p,
+                        vepo_bin(),
+                        &["export", &ab_ref, "--branch", &branch],
+                        None
+                    )
+                    .0,
                     0
                 );
                 let (_, exp_src, _) =
                     run_cmd(p, "git", &["show", &format!("{branch}:src/core.ts")], None);
-                assert_eq!(exp_src, ts_src, "exported file differed from VirtualView::read_file");
+                assert_eq!(
+                    exp_src, ts_src,
+                    "exported file differed from VirtualView::read_file"
+                );
             }
         }
     }
