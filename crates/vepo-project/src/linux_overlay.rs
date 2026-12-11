@@ -142,7 +142,13 @@ impl LinuxOverlayProjector {
                         }
                         let rel = String::from_utf8_lossy(raw);
                         if let Ok(clean) = validate_rel_path(rel.as_ref()) {
-                            if !touched_set.contains(&clean) {
+                            let is_sync = opts.sync_files.iter().any(|s| s == &clean);
+                            let is_dist = clean.starts_with("dist/")
+                                || clean.contains("/dist/")
+                                || clean.starts_with("build/")
+                                || clean.contains("/build/")
+                                || clean.ends_with(".tsbuildinfo");
+                            if !touched_set.contains(&clean) && !is_sync && !is_dist {
                                 base_whiteouts.push(clean);
                             }
                         }
