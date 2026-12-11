@@ -16,6 +16,29 @@ vepo queue --land agent-a agent-b -- pnpm test   # compose both deltas, test the
 
 ---
 
+## How it compares
+
+| | `git worktree` | Worktrunk | jj | Mergiraf | **vepo** |
+|---|:-:|:-:|:-:|:-:|:-:|
+| Isolated workspace per agent | ✓ | ✓ | ✓ | – | ✓ |
+| Dependencies already warm | – | ✓ | – | – | ✓ |
+| Edit without a checkout | – | – | – | – | ✓ |
+| Code-aware merging | – | – | via Mergiraf | ✓ | ✓ |
+| Test the combined result before landing | – | – | – | – | ✓ |
+
+### Measured head-to-head (`4` parallel agents, `2,000` `node_modules` files, Apple Silicon)
+
+| Approach | Spawn All (4 agents) | Warm `node_modules` | Parallel Merge Conflicts (3 scenarios) | Avg Merge Time | Delta / Workspace Disk |
+|---|---:|:---:|:---:|---:|---|
+| **vepo** | **119 ms** | ✓ (shallow symlink) | **0 / 3** | **21.5 ms** | 56 KiB deltas (+ shared APFS slot cache) |
+| `git worktree` | 2.08 s | ✗ (needs reinstall) | 2 / 3 | 101.0 ms | 720 KiB (no deps) |
+| CoW clone (`cp -c`) | 6.86 s | ✓ (cloned) | 2 / 3 | 55.3 ms | 33.1 MiB logical (shared blocks) |
+| Full copy (`cp -R`) | 9.15 s | ✓ (copied) | 2 / 3 | 77.0 ms | 33.1 MiB physical |
+
+*Scenarios: adjacent JSDoc + body edits on the same function, two new functions appended to the same file, and two new `package.json` scripts. Reproduce locally with `python3 scripts/compare.py --agents 4 --dep-files 2000`. Full ecosystem matrix in [docs/COMPARISON.md](docs/COMPARISON.md).*
+
+**Where vepo isn't the right tool:** it isn't a security sandbox for untrusted code. On macOS it blocks writes to your repo, but `$HOME` and the network stay reachable, so use a VM or container (E2B, Docker, `--backend mac-vm`) for that. On very large monorepos (50k+ files), the first, cold checkout on macOS still takes noticeable time to build.
+
 ## The problem
 
 Coding agents like Claude Code and Codex can work for a long time without supervision, so it's natural to run several in parallel. In practice that goes wrong in two places:
@@ -68,29 +91,6 @@ Landed verified tree -> HEAD (c5cc3f7ac631)
 ```
 
 Git sees overlapping lines. vepo sees four independent operations on four declarations (`[T1]` marks a structural, Tree-sitter-level operation), so they commute. Your working tree isn't touched until the verified tree lands.
-
-## How it compares
-
-| | `git worktree` | Worktrunk | jj | Mergiraf | **vepo** |
-|---|:-:|:-:|:-:|:-:|:-:|
-| Isolated workspace per agent | ✓ | ✓ | ✓ | – | ✓ |
-| Dependencies already warm | – | ✓ | – | – | ✓ |
-| Edit without a checkout | – | – | – | – | ✓ |
-| Code-aware merging | – | – | via Mergiraf | ✓ | ✓ |
-| Test the combined result before landing | – | – | – | – | ✓ |
-
-### Measured head-to-head (`4` parallel agents, `2,000` `node_modules` files, Apple Silicon)
-
-| Approach | Spawn All (4 agents) | Warm `node_modules` | Parallel Merge Conflicts (3 scenarios) | Avg Merge Time | Delta / Workspace Disk |
-|---|---:|:---:|:---:|---:|---|
-| **vepo** | **119 ms** | ✓ (shallow symlink) | **0 / 3** | **21.5 ms** | 56 KiB deltas (+ shared APFS slot cache) |
-| `git worktree` | 2.08 s | ✗ (needs reinstall) | 2 / 3 | 101.0 ms | 720 KiB (no deps) |
-| CoW clone (`cp -c`) | 6.86 s | ✓ (cloned) | 2 / 3 | 55.3 ms | 33.1 MiB logical (shared blocks) |
-| Full copy (`cp -R`) | 9.15 s | ✓ (copied) | 2 / 3 | 77.0 ms | 33.1 MiB physical |
-
-*Scenarios: adjacent JSDoc + body edits on the same function, two new functions appended to the same file, and two new `package.json` scripts. Reproduce locally with `python3 scripts/compare.py --agents 4 --dep-files 2000`. Full ecosystem matrix in [docs/COMPARISON.md](docs/COMPARISON.md).*
-
-**Where vepo isn't the right tool:** it isn't a security sandbox for untrusted code. On macOS it blocks writes to your repo, but `$HOME` and the network stay reachable, so use a VM or container (E2B, Docker, `--backend mac-vm`) for that. On very large monorepos (50k+ files), the first, cold checkout on macOS still takes noticeable time to build.
 
 ## What you get
 
