@@ -89,10 +89,7 @@ fn try_mcp_run_in_lease(
 ) -> Result<Option<Value>, String> {
     use std::io::BufReader;
     use std::os::unix::net::UnixStream;
-    let canon = std::fs::canonicalize(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
-    let key = format!("{}\0{}", canon.to_string_lossy(), target);
-    let h = blake3::hash(key.as_bytes()).to_hex().to_string();
-    let sock = std::path::PathBuf::from(format!("/tmp/vepo-l-{}.sock", &h[..16]));
+    let sock = vepo_project::lease_client::lease_sock_path(repo_root, target);
     if !sock.exists() {
         return Ok(None);
     }
@@ -256,7 +253,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "vepo_find_files",
-            "description": "Fast O(1) indexed file path search across Base ⊕ Delta from mmap'd VTR7 file table (zero git subprocess). Supports glob, case-insensitive query substring, and path_prefix.",
+            "description": "Search indexed paths with delta changes. Warm queries scan the mmap VTR7 file table (zero git subprocess). Supports glob, case-insensitive query substring, and path_prefix.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -832,61 +829,9 @@ fn dispatch_tool<'a>(
                 max_per_file: 5,
                 ..Default::default()
             };
-            let ref_hits = view.grep_with_options(sym, &opts).unwrap_or_default();
-            let is_test_path = |p: &str| {
-                p.contains("/tests/")
-                    || p.starts_with("tests/")
-                    || p.contains("/__tests__/")
-                    || p.contains("_test.")
-                    || p.contains(".test.")
-                    || p.contains(".spec.")
-            };
-
-            let mut src_refs = Vec::new();
-            let mut test_refs = Vec::new();
+            let ref_result = view.grep_with_options(sym, &opts);
             let mut test_files = std::collections::BTreeSet::new();
-            for hit in ref_hits {
-                let filtered: Vec<_> = hit
-                    .lines
-                    .into_iter()
-                    .filter(|l| {
-                        !defs.iter().any(|d| {
-                            d.path == hit.path
-                                && l.line_number >= d.start_line
-                                && l.line_number <= d.end_line
-                        })
-                    })
-                    .collect();
-                if filtered.is_empty() {
-                    continue;
-                }
-                if is_test_path(&hit.path) {
-                    test_files.insert(hit.path.clone());
-                    test_refs.push((hit.path, filtered));
-                } else {
-                    src_refs.push((hit.path, filtered));
-                }
-            }
-
-            out.push_str(&format!("\n=== SRC REFS ({} files) ===\n", src_refs.len()));
-            for (p, lines) in src_refs.into_iter().take(15) {
-                out.push_str(&format!("## {p}\n"));
-                for l in lines {
-                    out.push_str(&format!("  {}: {}\n", l.line_number, l.text.trim()));
-                }
-            }
-            if !test_refs.is_empty() {
-                out.push_str(&format!(
-                    "\n=== TEST REFS ({} files) ===\n",
-                    test_refs.len()
-                ));
-                for (p, lines) in test_refs.into_iter().take(10) {
-                    out.push_str(&format!("## {p}\n"));
-                    for l in lines {
-                        out.push_str(&format!("  {}: {}\n", l.line_number, l.text.trim()));
-                    }
-                }
-            }
+            format_context_refs(&mut out, ref_result, &defs, &mut test_files);
             if let Some(primary) = defs.first() {
                 if let Some(stem) = Path::new(&primary.path)
                     .file_stem()
@@ -1458,34 +1403,74 @@ fn resolve_default_delta(args: &Value) -> String {
         .unwrap_or_else(|| "HEAD".to_string())
 }
 
-/// If a live lease daemon is running for `(repo_root, dref)`, trigger a fast FSEvents-journal
-/// checkpoint so ordinary shell edits inside the active slot are immediately searchable via MCP.
-#[cfg(unix)]
-fn try_checkpoint_active_lease(repo_root: &Path, dref: &str) {
-    use std::io::BufReader;
-    use std::os::unix::net::UnixStream;
-    let canon = std::fs::canonicalize(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
-    let key = format!("{}\0{}", canon.to_string_lossy(), dref);
-    let h = blake3::hash(key.as_bytes()).to_hex().to_string();
-    let sock = std::path::PathBuf::from(format!("/tmp/vepo-l-{}.sock", &h[..16]));
-    if !sock.exists() {
-        return;
+fn is_test_path(p: &str) -> bool {
+    p.contains("/tests/")
+        || p.starts_with("tests/")
+        || p.contains("/__tests__/")
+        || p.contains("_test.")
+        || p.contains(".test.")
+        || p.contains(".spec.")
+}
+
+fn format_context_refs<E>(
+    out: &mut String,
+    ref_result: Result<Vec<vepo_direct::GrepFileHit>, E>,
+    defs: &[vepo_direct::RepoSymbolHit],
+    test_files: &mut std::collections::BTreeSet<String>,
+) {
+    let ref_hits = match ref_result {
+        Ok(hits) => hits,
+        Err(_) => {
+            out.push_str("\n=== REFS: References unavailable. Retry vepo_grep. ===\n");
+            return;
+        }
+    };
+
+    let mut src_refs = Vec::new();
+    let mut test_refs = Vec::new();
+    for hit in ref_hits {
+        let filtered: Vec<_> = hit
+            .lines
+            .into_iter()
+            .filter(|l| {
+                !defs.iter().any(|d| {
+                    d.path == hit.path
+                        && l.line_number >= d.start_line
+                        && l.line_number <= d.end_line
+                })
+            })
+            .collect();
+        if filtered.is_empty() {
+            continue;
+        }
+        if is_test_path(&hit.path) {
+            test_files.insert(hit.path.clone());
+            test_refs.push((hit.path, filtered));
+        } else {
+            src_refs.push((hit.path, filtered));
+        }
     }
-    if let Ok(mut s) = UnixStream::connect(&sock) {
-        let _ = s.set_read_timeout(Some(std::time::Duration::from_millis(500)));
-        let _ = s.set_write_timeout(Some(std::time::Duration::from_millis(200)));
-        if s.write_all(b"{\"op\":\"checkpoint\",\"capture\":true}\n")
-            .is_ok()
-            && s.flush().is_ok()
-        {
-            let mut resp = String::new();
-            let _ = BufReader::new(s).read_line(&mut resp);
+
+    out.push_str(&format!("\n=== SRC REFS ({} files) ===\n", src_refs.len()));
+    for (p, lines) in src_refs.into_iter().take(15) {
+        out.push_str(&format!("## {p}\n"));
+        for l in lines {
+            out.push_str(&format!("  {}: {}\n", l.line_number, l.text.trim()));
+        }
+    }
+    if !test_refs.is_empty() {
+        out.push_str(&format!(
+            "\n=== TEST REFS ({} files) ===\n",
+            test_refs.len()
+        ));
+        for (p, lines) in test_refs.into_iter().take(10) {
+            out.push_str(&format!("## {p}\n"));
+            for l in lines {
+                out.push_str(&format!("  {}: {}\n", l.line_number, l.text.trim()));
+            }
         }
     }
 }
-
-#[cfg(not(unix))]
-fn try_checkpoint_active_lease(_repo_root: &Path, _dref: &str) {}
 
 fn get_or_load_cached<'a, 'b>(
     repo_root: &Path,
@@ -1493,65 +1478,78 @@ fn get_or_load_cached<'a, 'b>(
     cache: &'b mut Option<CachedView<'a>>,
     dref: &str,
 ) -> Result<&'b mut CachedView<'a>, String> {
-    // Sync any dirty shell edits from an active leased slot before resolving the Delta ref.
-    try_checkpoint_active_lease(repo_root, dref);
+    let is_born_git_head =
+        dref == "HEAD" && matches!(current_head(repo_root), Ok(ref oid) if oid != "UNBORN");
 
-    if let Ok(Some(ref_id)) = store.get_ref_id(dref) {
-        if cache.as_ref().is_some_and(|c| c.delta_id == ref_id.0) {
-            return Ok(cache.as_mut().unwrap());
+    // Sync any dirty shell edits from an active leased slot before resolving non-Git-HEAD targets.
+    if !is_born_git_head {
+        match vepo_project::lease_client::checkpoint_active_lease(
+            repo_root,
+            dref,
+            std::time::Duration::from_millis(2000),
+        ) {
+            vepo_project::lease_client::LeaseCheckpointOutcome::NoActiveLease
+            | vepo_project::lease_client::LeaseCheckpointOutcome::Ok { .. } => {}
+            vepo_project::lease_client::LeaseCheckpointOutcome::Failed(detail) => {
+                return Err(format!(
+                    "Live checkpoint failed. Inspect the slot or retry before relying on these results. ({detail})"
+                ));
+            }
+            vepo_project::lease_client::LeaseCheckpointOutcome::TimedOut => {
+                return Err(
+                    "Live checkpoint failed. Inspect the slot or retry before relying on these results. (timed out)"
+                        .to_string(),
+                );
+            }
         }
-        let d = store.get_delta(&ref_id).map_err(|e| e.to_string())?;
-        let view = VirtualView::for_delta(repo_root, &d, store.cas());
-        *cache = Some(CachedView {
-            delta_id: d.id.0,
-            view,
-            file_cache: std::collections::HashMap::new(),
-        });
-        return Ok(cache.as_mut().unwrap());
     }
-    if let Ok(d) = store.resolve(dref) {
-        if cache.as_ref().is_some_and(|c| c.delta_id == d.id.0) {
-            return Ok(cache.as_mut().unwrap());
+
+    match vepo_git::read_target::resolve_read_target(repo_root, Some(store), dref) {
+        Ok(vepo_git::read_target::ResolvedReadTarget::Delta(d)) => {
+            if cache.as_ref().is_some_and(|c| c.delta_id == d.id.0) {
+                return Ok(cache.as_mut().unwrap());
+            }
+            let view = VirtualView::for_delta(repo_root, &d, store.cas());
+            *cache = Some(CachedView {
+                delta_id: d.id.0,
+                view,
+                file_cache: std::collections::HashMap::new(),
+            });
+            Ok(cache.as_mut().unwrap())
         }
-        let view = VirtualView::for_delta(repo_root, &d, store.cas());
-        *cache = Some(CachedView {
-            delta_id: d.id.0,
-            view,
-            file_cache: std::collections::HashMap::new(),
-        });
-        return Ok(cache.as_mut().unwrap());
-    }
-    // Support Git revisions (`HEAD`, branch names, tags, and raw commit SHAs) directly.
-    if let Ok(oid) = resolve_commit(repo_root, dref) {
-        let cache_key = format!("git:{oid}");
-        if cache.as_ref().is_some_and(|c| c.delta_id == cache_key) {
-            return Ok(cache.as_mut().unwrap());
+        Ok(vepo_git::read_target::ResolvedReadTarget::GitCommit(oid)) => {
+            let cache_key = format!("git:{oid}");
+            if cache.as_ref().is_some_and(|c| c.delta_id == cache_key) {
+                return Ok(cache.as_mut().unwrap());
+            }
+            let d = vepo_core::Delta::new(
+                vec![],
+                BaseRef {
+                    repo_root: repo_root.display().to_string(),
+                    git_oid: oid,
+                },
+                vec![],
+                vec![],
+                Provenance::new("git-ro", format!("read-only git rev {dref}")),
+            );
+            let view = VirtualView::for_delta(repo_root, &d, store.cas());
+            *cache = Some(CachedView {
+                delta_id: cache_key,
+                view,
+                file_cache: std::collections::HashMap::new(),
+            });
+            Ok(cache.as_mut().unwrap())
         }
-        let d = vepo_core::Delta::new(
-            vec![],
-            BaseRef {
-                repo_root: repo_root.display().to_string(),
-                git_oid: oid,
-            },
-            vec![],
-            vec![],
-            Provenance::new("git-ro", format!("read-only git rev {dref}")),
-        );
-        let view = VirtualView::for_delta(repo_root, &d, store.cas());
-        *cache = Some(CachedView {
-            delta_id: cache_key,
-            view,
-            file_cache: std::collections::HashMap::new(),
-        });
-        return Ok(cache.as_mut().unwrap());
+        Err(_) => {
+            let env_delta = std::env::var("VEPO_DELTA").unwrap_or_default();
+            let env_task = std::env::var("VEPO_TASK").unwrap_or_default();
+            let env_slot = std::env::var("VEPO_SLOT_DIR").unwrap_or_default();
+            Err(format!(
+                "delta or git ref not found: `{dref}` (repo={}, VEPO_DELTA={env_delta:?}, VEPO_TASK={env_task:?}, VEPO_SLOT_DIR={env_slot:?})",
+                repo_root.display()
+            ))
+        }
     }
-    let env_delta = std::env::var("VEPO_DELTA").unwrap_or_default();
-    let env_task = std::env::var("VEPO_TASK").unwrap_or_default();
-    let env_slot = std::env::var("VEPO_SLOT_DIR").unwrap_or_default();
-    Err(format!(
-        "delta or git ref not found: `{dref}` (repo={}, VEPO_DELTA={env_delta:?}, VEPO_TASK={env_task:?}, VEPO_SLOT_DIR={env_slot:?})",
-        repo_root.display()
-    ))
 }
 
 fn get_or_load_view<'a, 'b>(
@@ -1920,5 +1918,287 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
             .contains("CollapsedTagKeys.vue"));
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn read_target_head_collision_ordinary_delta_and_raw_git_sha() {
+        let dir = std::env::temp_dir().join(format!(
+            "vepo-mcp-target-prec-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(["init", "-q"])
+            .status()
+            .unwrap()
+            .success());
+        Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(["config", "user.email", "t@t.dev"])
+            .status()
+            .unwrap();
+        Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(["config", "user.name", "Test"])
+            .status()
+            .unwrap();
+        std::fs::write(dir.join("file.txt"), "from git head\n").unwrap();
+        Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(["add", "."])
+            .status()
+            .unwrap();
+        Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(["commit", "-q", "-m", "init"])
+            .status()
+            .unwrap();
+
+        let store = VepoStore::init(&dir).unwrap();
+        let head_sha = vepo_git::current_head(&dir).unwrap();
+
+        // Create a Delta literally named "HEAD" that modifies file.txt
+        let d_head = store
+            .create_delta(
+                Some("HEAD"),
+                vec![],
+                BaseRef {
+                    repo_root: dir.display().to_string(),
+                    git_oid: head_sha.clone(),
+                },
+                vec![],
+                Provenance::new("test", "init HEAD delta"),
+            )
+            .unwrap();
+        VirtualView::edit_file(
+            &store,
+            &dir,
+            &d_head,
+            Some("HEAD"),
+            "file.txt",
+            Some(b"from delta named HEAD\n"),
+            None,
+            "test",
+            "shadow attempt",
+        )
+        .unwrap();
+
+        // Create an ordinary named Delta "feat"
+        let d_feat = store
+            .create_delta(
+                Some("feat"),
+                vec![],
+                BaseRef {
+                    repo_root: dir.display().to_string(),
+                    git_oid: head_sha.clone(),
+                },
+                vec![],
+                Provenance::new("test", "init feat"),
+            )
+            .unwrap();
+        VirtualView::edit_file(
+            &store,
+            &dir,
+            &d_feat,
+            Some("feat"),
+            "file.txt",
+            Some(b"from feat delta\n"),
+            None,
+            "test",
+            "edit feat",
+        )
+        .unwrap();
+
+        let mut cache = None;
+
+        // 1. "HEAD" MUST resolve to born Git HEAD, NOT the Delta named "HEAD"
+        let r_head = handle_rpc_request(
+            &dir,
+            &store,
+            &mut cache,
+            json!(1),
+            "tools/call",
+            &json!({
+                "name": "vepo_read",
+                "arguments": { "delta": "HEAD", "path": "file.txt" }
+            }),
+        );
+        let head_body: Value = serde_json::from_str(
+            r_head.result.unwrap()["content"][0]["text"]
+                .as_str()
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(head_body["content"], "from git head\n");
+        assert_eq!(head_body["delta_id"], format!("git:{head_sha}"));
+
+        // 2. Ordinary Delta "feat" resolves to the Delta
+        let r_feat = handle_rpc_request(
+            &dir,
+            &store,
+            &mut cache,
+            json!(2),
+            "tools/call",
+            &json!({
+                "name": "vepo_read",
+                "arguments": { "delta": "feat", "path": "file.txt" }
+            }),
+        );
+        let feat_body: Value = serde_json::from_str(
+            r_feat.result.unwrap()["content"][0]["text"]
+                .as_str()
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(feat_body["content"], "from feat delta\n");
+
+        // 3. Raw Git SHA resolves to Git commit
+        let r_sha = handle_rpc_request(
+            &dir,
+            &store,
+            &mut cache,
+            json!(3),
+            "tools/call",
+            &json!({
+                "name": "vepo_read",
+                "arguments": { "delta": head_sha, "path": "file.txt" }
+            }),
+        );
+        let sha_body: Value = serde_json::from_str(
+            r_sha.result.unwrap()["content"][0]["text"]
+                .as_str()
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(sha_body["content"], "from git head\n");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn context_refs_distinguishes_empty_matches_from_search_error() {
+        let mut out_empty = String::from("=== DEF: foo (fn) src/lib.rs:1-3 ===\n");
+        let mut tests_empty = std::collections::BTreeSet::new();
+        format_context_refs::<&str>(&mut out_empty, Ok(vec![]), &[], &mut tests_empty);
+        assert!(out_empty.contains("=== DEF: foo (fn) src/lib.rs:1-3 ==="));
+        assert!(out_empty.contains("=== SRC REFS (0 files) ==="));
+        assert!(!out_empty.contains("References unavailable"));
+
+        let mut out_err = String::from("=== DEF: foo (fn) src/lib.rs:1-3 ===\n");
+        let mut tests_err = std::collections::BTreeSet::new();
+        format_context_refs(&mut out_err, Err("index read error"), &[], &mut tests_err);
+        assert!(out_err.contains("=== DEF: foo (fn) src/lib.rs:1-3 ==="));
+        assert!(out_err.contains("\n=== REFS: References unavailable. Retry vepo_grep. ===\n"));
+        assert!(!out_err.contains("=== SRC REFS"));
+        assert!(!out_err.contains("=== TEST REFS"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn mcp_read_fails_explicitly_when_live_lease_checkpoint_fails() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::os::unix::net::UnixListener;
+
+        let dir = std::env::temp_dir().join(format!(
+            "vepo-mcp-lease-fail-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(["init", "-q"])
+            .status()
+            .unwrap()
+            .success());
+        Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(["config", "user.email", "t@t.dev"])
+            .status()
+            .unwrap();
+        Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(["config", "user.name", "Test"])
+            .status()
+            .unwrap();
+        std::fs::write(dir.join("file.txt"), "hello\n").unwrap();
+        Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(["add", "."])
+            .status()
+            .unwrap();
+        Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(["commit", "-q", "-m", "init"])
+            .status()
+            .unwrap();
+
+        let store = VepoStore::init(&dir).unwrap();
+        let head_sha = vepo_git::current_head(&dir).unwrap();
+        store
+            .create_delta(
+                Some("leased-feat"),
+                vec![],
+                BaseRef {
+                    repo_root: dir.display().to_string(),
+                    git_oid: head_sha,
+                },
+                vec![],
+                Provenance::new("test", "init"),
+            )
+            .unwrap();
+
+        let sock = vepo_project::lease_client::lease_sock_path(&dir, "leased-feat");
+        let _ = std::fs::remove_file(&sock);
+        let listener = UnixListener::bind(&sock).unwrap();
+        let handle = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut line = String::new();
+            let _ = BufReader::new(&stream).read_line(&mut line);
+            stream
+                .write_all(b"{\"ok\":false,\"error\":\"slot dirty lock\"}\n")
+                .unwrap();
+        });
+
+        let mut cache = None;
+        let resp = handle_rpc_request(
+            &dir,
+            &store,
+            &mut cache,
+            json!(1),
+            "tools/call",
+            &json!({
+                "name": "vepo_read",
+                "arguments": { "delta": "leased-feat", "path": "file.txt" }
+            }),
+        );
+        handle.join().unwrap();
+        let _ = std::fs::remove_file(&sock);
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let res = resp.result.unwrap();
+        assert_eq!(res["isError"], true);
+        let text = res["content"][0]["text"].as_str().unwrap();
+        assert!(
+            text.contains("Live checkpoint failed. Inspect the slot or retry before relying on these results."),
+            "unexpected error text: {text}"
+        );
+        assert!(text.contains("slot dirty lock"), "missing detail: {text}");
     }
 }

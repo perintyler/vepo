@@ -445,45 +445,129 @@ fn exec_clickhouse_query(url: &str, query: &str) -> Result<(), String> {
     }
 }
 
-/// Parse a single Docker Compose `ports:` string entry (e.g. `"5432:5432"`, `"127.0.0.1:6379:6379/tcp"`)
-/// and shift its numeric host port by `port_offset`. Returns `None` if the entry already uses a
-/// `${...}` env var or has no explicit numeric host port.
-fn offset_compose_port_spec(raw: &str, port_offset: usize) -> Option<String> {
-    let trimmed = raw
-        .trim()
-        .trim_start_matches('-')
-        .trim()
-        .trim_matches(|c| c == '"' || c == '\'');
-    if trimmed.is_empty() || trimmed.contains("${") || trimmed.contains('$') {
-        return None;
+enum ComposePortShift {
+    Shifted {
+        entry: String,
+        base_host_port: u16,
+        shifted_host_port: u16,
+    },
+    Overflow {
+        base_host_port: u16,
+        attempted_port: usize,
+        original: String,
+    },
+    Unsupported {
+        reason: &'static str,
+        original: String,
+        is_long_syntax: bool,
+    },
+}
+
+fn is_compose_long_syntax_key(s: &str) -> bool {
+    const KEYS: &[&str] = &[
+        "target:",
+        "published:",
+        "host_ip:",
+        "protocol:",
+        "mode:",
+        "name:",
+        "app_protocol:",
+    ];
+    KEYS.iter().any(|k| s.starts_with(k))
+}
+
+/// Best-effort offsets for numeric short-form Compose ports and Wrangler defaults or TOML.
+fn offset_compose_port_spec(raw: &str, port_offset: usize) -> ComposePortShift {
+    let stripped = raw.trim().trim_start_matches('-').trim();
+    let trimmed = stripped.trim_matches(|c| c == '"' || c == '\'');
+    if trimmed.is_empty()
+        || trimmed.starts_with('{')
+        || trimmed.contains(": ")
+        || trimmed.ends_with(':')
+        || is_compose_long_syntax_key(trimmed)
+    {
+        return ComposePortShift::Unsupported {
+            reason: "long-syntax port mapping",
+            original: trimmed.to_string(),
+            is_long_syntax: true,
+        };
+    }
+    if trimmed.contains("${") || trimmed.contains('$') {
+        return ComposePortShift::Unsupported {
+            reason: "variable interpolation",
+            original: trimmed.to_string(),
+            is_long_syntax: false,
+        };
     }
     let (body, proto) = match trimmed.split_once('/') {
         Some((b, p)) => (b, Some(p)),
         None => (trimmed, None),
     };
+    if body.contains('-') {
+        return ComposePortShift::Unsupported {
+            reason: "port range",
+            original: trimmed.to_string(),
+            is_long_syntax: false,
+        };
+    }
     let parts: Vec<&str> = body.split(':').collect();
-    let shifted = match parts.as_slice() {
-        [host_p, cont_p] => {
-            let hp: u16 = host_p.parse().ok()?;
-            let new_hp = hp.checked_add(port_offset as u16)?;
-            format!("{new_hp}:{cont_p}")
+    let (prefix, host_p, cont_p) = match parts.as_slice() {
+        [host_p, cont_p] if !cont_p.is_empty() => (None, *host_p, *cont_p),
+        [ip, host_p, cont_p] if !ip.is_empty() && !cont_p.is_empty() => {
+            (Some(*ip), *host_p, *cont_p)
         }
-        [ip, host_p, cont_p] => {
-            let hp: u16 = host_p.parse().ok()?;
-            let new_hp = hp.checked_add(port_offset as u16)?;
-            format!("{ip}:{new_hp}:{cont_p}")
+        _ => {
+            return ComposePortShift::Unsupported {
+                reason: "unsupported port syntax",
+                original: trimmed.to_string(),
+                is_long_syntax: false,
+            };
         }
-        _ => return None,
     };
-    Some(match proto {
+    let Ok(hp) = host_p.parse::<u16>() else {
+        return ComposePortShift::Unsupported {
+            reason: "unsupported port syntax",
+            original: trimmed.to_string(),
+            is_long_syntax: false,
+        };
+    };
+    let attempted = usize::from(hp).saturating_add(port_offset);
+    if attempted > usize::from(u16::MAX) {
+        return ComposePortShift::Overflow {
+            base_host_port: hp,
+            attempted_port: attempted,
+            original: trimmed.to_string(),
+        };
+    }
+    let new_hp = attempted as u16;
+    let shifted = match prefix {
+        Some(ip) => format!("{ip}:{new_hp}:{cont_p}"),
+        None => format!("{new_hp}:{cont_p}"),
+    };
+    let entry = match proto {
         Some(p) => format!("{shifted}/{p}"),
         None => shifted,
-    })
+    };
+    ComposePortShift::Shifted {
+        entry,
+        base_host_port: hp,
+        shifted_host_port: new_hp,
+    }
 }
 
-/// Extract service -> shifted `ports:` entries from a `docker-compose.yml` / `compose.yml`.
-fn parse_compose_shifted_ports(yaml: &str, port_offset: usize) -> BTreeMap<String, Vec<String>> {
+/// Best-effort offsets for numeric short-form Compose ports and Wrangler defaults or TOML.
+fn parse_compose_shifted_ports(
+    yaml: &str,
+    port_offset: usize,
+) -> (BTreeMap<String, Vec<String>>, Vec<String>) {
     let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut warnings: Vec<String> = Vec::new();
+    let mut shifted_ports: Vec<(String, u16, u16)> = Vec::new();
+    let mut shifted_services: std::collections::BTreeSet<String> =
+        std::collections::BTreeSet::new();
+    let mut long_syntax_services: std::collections::BTreeSet<String> =
+        std::collections::BTreeSet::new();
+
     let mut in_services = false;
     let mut services_indent: Option<usize> = None;
     let mut cur_service: Option<String> = None;
@@ -531,24 +615,84 @@ fn parse_compose_shifted_ports(yaml: &str, port_offset: usize) -> BTreeMap<Strin
                 in_ports = false;
             } else if trimmed.starts_with('-') {
                 let item = trimmed.trim_start_matches('-').trim();
-                let entry = offset_compose_port_spec(item, port_offset)
-                    .unwrap_or_else(|| item.trim_matches(|c| c == '"' || c == '\'').to_string());
-                out.entry(svc.clone()).or_default().push(entry);
+                match offset_compose_port_spec(item, port_offset) {
+                    ComposePortShift::Shifted {
+                        entry,
+                        base_host_port,
+                        shifted_host_port,
+                    } => {
+                        out.entry(svc.clone()).or_default().push(entry);
+                        shifted_services.insert(svc.clone());
+                        shifted_ports.push((svc.clone(), base_host_port, shifted_host_port));
+                    }
+                    ComposePortShift::Overflow {
+                        base_host_port,
+                        attempted_port,
+                        original,
+                    } => {
+                        warnings.push(format!(
+                            "compose service '{svc}' port {base_host_port} + offset {port_offset} ({attempted_port}) overflows 65535; keeping original '{original}'"
+                        ));
+                        out.entry(svc.clone()).or_default().push(original);
+                    }
+                    ComposePortShift::Unsupported {
+                        reason,
+                        original,
+                        is_long_syntax,
+                    } => {
+                        if is_long_syntax {
+                            if long_syntax_services.insert(svc.clone()) {
+                                warnings.push(format!(
+                                    "compose service '{svc}' uses unsupported {reason} in ports; skipping port offset override"
+                                ));
+                            }
+                        } else {
+                            warnings.push(format!(
+                                "compose service '{svc}' port '{original}' uses unsupported {reason}; leaving unshifted"
+                            ));
+                            out.entry(svc.clone()).or_default().push(original);
+                        }
+                    }
+                }
             }
         }
     }
-    out
+
+    out.retain(|svc, _| shifted_services.contains(svc) && !long_syntax_services.contains(svc));
+
+    for i in 0..shifted_ports.len() {
+        let (ref svc_a, base_a, shifted_a) = shifted_ports[i];
+        for (svc_b, base_b, shifted_b) in &shifted_ports[(i + 1)..] {
+            if shifted_a == *shifted_b {
+                warnings.push(format!(
+                    "compose port collision: '{svc_a}' and '{svc_b}' both map to host port {shifted_a}"
+                ));
+            } else if shifted_a == *base_b {
+                warnings.push(format!(
+                    "compose port overlap: '{svc_a}' shifted port {shifted_a} collides with '{svc_b}' base port {base_b}"
+                ));
+            } else if *shifted_b == base_a {
+                warnings.push(format!(
+                    "compose port overlap: '{svc_b}' shifted port {shifted_b} collides with '{svc_a}' base port {base_a}"
+                ));
+            } else if base_a.abs_diff(*base_b) == 100 {
+                warnings.push(format!(
+                    "compose port overlap across adjacent slots: '{svc_a}' (base {base_a}) and '{svc_b}' (base {base_b}) differ by 100"
+                ));
+            }
+        }
+    }
+
+    (out, warnings)
 }
 
-/// Auto-generate slot-local Docker Compose (`!override` ports via `COMPOSE_FILE`) and Cloudflare
-/// Wrangler (`VEPO_WRANGLER_PORT` / `WRANGLER_DEV_PORT` / `INSPECTOR_PORT`) port-offset overrides
-/// so hardcoded ports (`5432`, `6379`, `8123`, `8787`, etc.) never collide across parallel slots.
-/// Zero overhead when `slot_index == 0` or neither Compose nor Wrangler files are present.
-pub fn prepare_port_offset_overrides(
+/// Best-effort offsets for numeric short-form Compose ports and Wrangler defaults or TOML.
+fn prepare_port_offset_overrides_with_warnings(
     repo_root: &Path,
     slot_index: usize,
-) -> BTreeMap<String, String> {
-    let mut env = BTreeMap::new();
+) -> (Vec<(String, String)>, Vec<String>) {
+    let mut env = Vec::new();
+    let mut warnings = Vec::new();
     let port_offset = slot_index * 100;
 
     // 1. Docker Compose port-offset override (out-of-tree under `.vepo/compose-overrides/`)
@@ -565,7 +709,8 @@ pub fn prepare_port_offset_overrides(
             .find(|p| p.is_file())
         {
             if let Ok(raw) = fs::read_to_string(&base_compose) {
-                let shifted = parse_compose_shifted_ports(&raw, port_offset);
+                let (shifted, compose_warnings) = parse_compose_shifted_ports(&raw, port_offset);
+                warnings.extend(compose_warnings);
                 if !shifted.is_empty() {
                     let mut override_yaml = String::from(
                         "# Auto-generated by vepo to prevent parallel slot port collisions\nservices:\n",
@@ -580,10 +725,10 @@ pub fn prepare_port_offset_overrides(
                     if fs::create_dir_all(&dir).is_ok() {
                         let override_path = dir.join(format!("slot-{slot_index}.yml"));
                         if fs::write(&override_path, override_yaml).is_ok() {
-                            env.insert(
+                            env.push((
                                 "COMPOSE_FILE".to_string(),
                                 format!("{}:{}", base_compose.display(), override_path.display()),
-                            );
+                            ));
                         }
                     }
                 }
@@ -615,15 +760,52 @@ pub fn prepare_port_offset_overrides(
                     }
                 }
             }
+        } else if slot_index > 0 {
+            let json_name = if wrangler_json.is_file() {
+                "wrangler.json"
+            } else {
+                "wrangler.jsonc"
+            };
+            warnings.push(format!(
+                "{json_name} is not parsed for custom dev ports; applying default Wrangler port offsets (base 8787/9229)"
+            ));
         }
-        let eff_port = base_port.saturating_add(port_offset as u16);
-        let eff_inspector = base_inspector.saturating_add(port_offset as u16);
-        env.insert("VEPO_WRANGLER_PORT".to_string(), eff_port.to_string());
-        env.insert("WRANGLER_DEV_PORT".to_string(), eff_port.to_string());
-        env.insert("INSPECTOR_PORT".to_string(), eff_inspector.to_string());
+        let attempted_port = usize::from(base_port).saturating_add(port_offset);
+        let eff_port = if attempted_port > usize::from(u16::MAX) {
+            warnings.push(format!(
+                "wrangler port {base_port} + offset {port_offset} ({attempted_port}) overflows 65535; clamping to 65535"
+            ));
+            u16::MAX
+        } else {
+            attempted_port as u16
+        };
+        let attempted_inspector = usize::from(base_inspector).saturating_add(port_offset);
+        let eff_inspector = if attempted_inspector > usize::from(u16::MAX) {
+            warnings.push(format!(
+                "wrangler inspector_port {base_inspector} + offset {port_offset} ({attempted_inspector}) overflows 65535; clamping to 65535"
+            ));
+            u16::MAX
+        } else {
+            attempted_inspector as u16
+        };
+        env.push(("VEPO_WRANGLER_PORT".to_string(), eff_port.to_string()));
+        env.push(("WRANGLER_DEV_PORT".to_string(), eff_port.to_string()));
+        env.push(("INSPECTOR_PORT".to_string(), eff_inspector.to_string()));
     }
 
-    env
+    (env, warnings)
+}
+
+/// Best-effort offsets for numeric short-form Compose ports and Wrangler defaults or TOML.
+pub fn prepare_port_offset_overrides(
+    repo_root: &Path,
+    slot_index: usize,
+) -> BTreeMap<String, String> {
+    let (overrides, warnings) = prepare_port_offset_overrides_with_warnings(repo_root, slot_index);
+    for w in warnings {
+        eprintln!("[vepo] warning: {w}");
+    }
+    overrides.into_iter().collect()
 }
 
 #[cfg(test)]
@@ -784,5 +966,156 @@ env_var = "CH_DB_NAME"
             Some("8987")
         );
         assert_eq!(env.get("INSPECTOR_PORT").map(String::as_str), Some("9429"));
+    }
+
+    #[test]
+    fn slot_zero_skips_compose_override_and_emits_no_warnings() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("docker-compose.yml"),
+            "services:\n  web:\n    ports:\n      - \"3000:3000\"\n  api:\n    ports:\n      - \"3100:3100\"\n",
+        )
+        .unwrap();
+        fs::write(dir.path().join("wrangler.json"), "{\"name\":\"api\"}\n").unwrap();
+
+        let (overrides, warnings) = prepare_port_offset_overrides_with_warnings(dir.path(), 0);
+        let env: BTreeMap<String, String> = overrides.into_iter().collect();
+
+        assert!(
+            !env.contains_key("COMPOSE_FILE"),
+            "slot 0 should not create a Compose override"
+        );
+        assert_eq!(
+            env.get("VEPO_WRANGLER_PORT").map(String::as_str),
+            Some("8787")
+        );
+        assert!(
+            warnings.is_empty(),
+            "slot 0 should not emit warnings, got: {warnings:?}"
+        );
+    }
+
+    #[test]
+    fn adjacent_slot_compose_port_overlap_emits_warning() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("docker-compose.yml"),
+            "services:\n  web:\n    ports:\n      - \"3000:3000\"\n  api:\n    ports:\n      - \"3100:3100\"\n",
+        )
+        .unwrap();
+
+        let (overrides, warnings) = prepare_port_offset_overrides_with_warnings(dir.path(), 1);
+        let env: BTreeMap<String, String> = overrides.into_iter().collect();
+        assert!(env.contains_key("COMPOSE_FILE"));
+        assert!(
+            warnings
+                .iter()
+                .any(|w| w.contains("overlap") && w.contains("3100")),
+            "expected overlap warning mentioning 3100, got: {warnings:?}"
+        );
+    }
+
+    #[test]
+    fn unsupported_compose_port_syntax_emits_warnings() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("docker-compose.yml"),
+            concat!(
+                "services:\n",
+                "  env_svc:\n",
+                "    ports:\n",
+                "      - \"${PORT}:3000\"\n",
+                "  range_svc:\n",
+                "    ports:\n",
+                "      - \"8000-8010:8000-8010\"\n",
+                "  long_svc:\n",
+                "    ports:\n",
+                "      - target: 80\n",
+                "        published: 8080\n",
+            ),
+        )
+        .unwrap();
+
+        let (overrides, warnings) = prepare_port_offset_overrides_with_warnings(dir.path(), 1);
+        assert!(
+            overrides.is_empty(),
+            "no override should be emitted when no ports were shifted"
+        );
+        assert!(
+            warnings
+                .iter()
+                .any(|w| w.contains("env_svc") && w.contains("variable interpolation")),
+            "expected variable interpolation warning, got: {warnings:?}"
+        );
+        assert!(
+            warnings
+                .iter()
+                .any(|w| w.contains("range_svc") && w.contains("port range")),
+            "expected port range warning, got: {warnings:?}"
+        );
+        assert!(
+            warnings
+                .iter()
+                .any(|w| w.contains("long_svc") && w.contains("long-syntax")),
+            "expected long-syntax warning, got: {warnings:?}"
+        );
+    }
+
+    #[test]
+    fn compose_and_wrangler_port_overflow_emits_warnings() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("docker-compose.yml"),
+            "services:\n  high:\n    ports:\n      - \"65500:80\"\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.path().join("wrangler.toml"),
+            "name = \"api\"\n[dev]\nport = 65500\ninspector_port = 65500\n",
+        )
+        .unwrap();
+
+        let (overrides, warnings) = prepare_port_offset_overrides_with_warnings(dir.path(), 1);
+        let env: BTreeMap<String, String> = overrides.into_iter().collect();
+        assert_eq!(
+            env.get("VEPO_WRANGLER_PORT").map(String::as_str),
+            Some("65535")
+        );
+        assert!(
+            warnings
+                .iter()
+                .any(|w| w.contains("high") && w.contains("overflows 65535")),
+            "expected compose overflow warning, got: {warnings:?}"
+        );
+        assert!(
+            warnings
+                .iter()
+                .any(|w| w.contains("wrangler port") && w.contains("overflows 65535")),
+            "expected wrangler port overflow warning, got: {warnings:?}"
+        );
+    }
+
+    #[test]
+    fn wrangler_json_on_nonzero_slot_emits_default_offset_warning() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("wrangler.json"), "{\"name\":\"api\"}\n").unwrap();
+
+        let (overrides, warnings) = prepare_port_offset_overrides_with_warnings(dir.path(), 1);
+        let env: BTreeMap<String, String> = overrides.into_iter().collect();
+        assert_eq!(
+            env.get("VEPO_WRANGLER_PORT").map(String::as_str),
+            Some("8887")
+        );
+        assert_eq!(
+            env.get("WRANGLER_DEV_PORT").map(String::as_str),
+            Some("8887")
+        );
+        assert_eq!(env.get("INSPECTOR_PORT").map(String::as_str), Some("9329"));
+        assert!(
+            warnings
+                .iter()
+                .any(|w| w.contains("wrangler.json") && w.contains("default")),
+            "expected wrangler.json warning, got: {warnings:?}"
+        );
     }
 }

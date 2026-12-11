@@ -2,7 +2,7 @@ use std::fs;
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tempfile::TempDir;
 
 fn vepo_bin() -> &'static str {
@@ -105,26 +105,49 @@ fn chaos_sigkill_mid_run_recovers_dirty_slot_cleanly() {
     assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
     assert_eq!(run_cmd(p, vepo_bin(), &["new", "victim"], None).0, 0);
 
-    // Spawn a `vepo run` that creates a dirty file inside the slot, then sleeps so we can SIGKILL it!
+    // Spawn a `vepo run` that creates a dirty file inside the slot, writes a ready marker
+    // outside the slot, and then sleeps so we can deterministically SIGKILL it after the write.
+    let ready_dir = TempDir::new().unwrap();
+    let ready_file = ready_dir.path().join("child.ready");
     let mut child = Command::new(vepo_bin())
         .current_dir(p)
+        .env("VEPO_CHAOS_READY_FILE", &ready_file)
         .args([
             "run",
             "victim",
             "--",
             "sh",
             "-c",
-            "echo CRASH_LEFTOVER > src/crash_leftover.txt && sleep 30",
+            "echo CRASH_LEFTOVER > src/crash_leftover.txt && printf ready > \"$VEPO_CHAOS_READY_FILE\" && sleep 30",
         ])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
         .expect("spawn victim");
 
-    // Wait briefly for the slot to be mounted and `crash_leftover.txt` written
-    std::thread::sleep(Duration::from_millis(250));
-    let _ = child.kill(); // SIGKILL!
-    let _ = child.wait();
+    // Wait deterministically for the child to signal that `crash_leftover.txt` was written.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !ready_file.exists() {
+        if let Some(status) = child.try_wait().expect("poll victim") {
+            panic!("victim exited before writing ready marker (status={status})");
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!(
+                "timed out waiting for victim ready marker {}",
+                ready_file.display()
+            );
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+
+    child.kill().expect("SIGKILL victim");
+    let status = child.wait().expect("wait victim");
+    assert!(
+        !status.success(),
+        "killed victim process must report non-success status, got: {status}"
+    );
 
     // Next run MUST NOT deadlock AND MUST NOT see `src/crash_leftover.txt`!
     let (rc, out, err) = run_cmd(

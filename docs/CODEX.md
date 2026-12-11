@@ -93,3 +93,9 @@ How `--from-hook` works:
 | `vepo slot ls [--json]` | List all active warm slots |
 
 *(Note: The exact same `vepo slot create` / `vepo slot remove --from-hook` contract also works as a Claude Code `WorktreeCreate` / `WorktreeRemove` hook.)*
+
+## 5. Session Resume, Ref Resolution, and Projector Notes
+
+- **Resuming sessions (`A02`):** `.vepo/codex-last-task` is repository-wide and does not pair individual Codex conversations. If you run multiple Codex sessions in the same repository, set `VEPO_TASK=<delta>` to select a specific Delta on resume.
+- **Ref precedence (`A06`):** `HEAD` selects the Git commit when present. Use the Delta ID to read a Delta named `HEAD`.
+- **Slot vs. run projector selection (`A09`):** Unix slots use the warm skeleton projector. Automatic backend selection for a separate `vepo run` may choose Linux OverlayFS.

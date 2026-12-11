@@ -2,15 +2,17 @@
 
 This document defines the priority-ordered correctness, UX, performance, scale, disk, and memory targets for `vepo`, anchored to local Apple M4 measurements (`git worktree`, `Worktrunk 0.84`, `Riftri 0.7.1`, `Mergiraf 0.20`, `ripgrep`, `git grep`) and published baselines (`jj`, `Watchman`, `Sapling/EdenFS`, `Zoekt`, `Ataraxy Weave`, `SwarmOps`).
 
+> **Note on historical measurements:** Values listed under `Historical (dbedef2, M4)` were measured on an Apple M4 against commit `dbedef2` using earlier index versions (`VTR3`/`VTR5`/`VSYM1`). Current builds use `VTR7` (trigram/bigram index) and `VSYM2` (symbol/outline index).
+
 Every target is verified automatically by [`scripts/perf_gate.py`](../scripts/perf_gate.py) and `cargo test --workspace` against a release build (`target/release/vepo`).
 
 ---
 
 ## P0 — Critical UX & Correctness Gates (Hard Blockers)
 
-| Metric / Gate Key | Workload / Scale | Current (`dbedef2`, M4) | Best-in-Class Anchor | Target (Gate Pass) | Stretch |
+| Metric / Gate Key | Workload / Scale | Historical (`dbedef2`, M4) | Best-in-Class Anchor | Target (Gate Pass) | Stretch |
 |---|---|---:|---|---:|---:|
-| `grep_parity_correctness` | Regex (`[abc]at`), >2 MiB files, broad & scoped grep | **PASS** (`VTR3`) | `git grep` / `rg`: 100% recall | **100% parity** | 100% |
+| `grep_parity_correctness` | Regex (`[abc]at`), >2 MiB files, broad & scoped grep | **PASS** (historical `VTR3`; current `VTR7`) | `git grep` / `rg`: 100% recall | **100% parity** | 100% |
 | `slot_lifecycle_safety` | Disjoint concurrent edits on close, `gc --dry-run` on live slot, `feat/test` vs `feat_test`, slot-cwd discovery | **PASS** (`review_07`) | `git worktree` / `jj` workspace durability | **0 lost edits, 0 live-slot GC** | 0 |
 | `queue_exit_and_bisect_ops` | `vepo queue --land` (4 deltas, 1 bad; + all-fail case) | Non-zero exit PASS; bisect checks TBD | Optimal binary bisect: ≤ 5 checks; `SwarmOps` | **≤ 5 checks** & non-zero exit on all-fail | ≤ 4 checks |
 | `ast_structural_coverage_pct` | Real-world TS/JS/JSON commits (`history_replay` on Barry 114 commits, 1,260 modified supported files) | **28.3%** (356/1,260) | `Mergiraf`: 84.1% real-world; `Weave`: 100% 31-case suite | **≥ 75%** real-world Tier-1 coverage (100% byte-exact) | ≥ 85% |
@@ -19,10 +21,10 @@ Every target is verified automatically by [`scripts/perf_gate.py`](../scripts/pe
 
 ## P1 — Daily Inner Loop & Parallel Swarms
 
-| Metric / Gate Key | Workload / Scale | Current (`dbedef2`, M4) | Best-in-Class Anchor | Target (Gate Pass) | Stretch |
+| Metric / Gate Key | Workload / Scale | Historical (`dbedef2`, M4) | Best-in-Class Anchor | Target (Gate Pass) | Stretch |
 |---|---|---:|---|---:|---:|
-| `cold_slot_wave_4x_ms` | 4-agent concurrent `slot create` cold (2k TS + 2k deps) | ~1,046 ms (pre-subtree CoW) | M4 `git wt` plain: **749 ms**; `git wt`+deps: **869–1,958 ms**; `Worktrunk`: **2,320 ms**; `Riftri`: **3,101 ms** | **≤ 750 ms** | ≤ 450 ms |
-| `warm_slot_wave_4x_ms` | 4-agent concurrent `slot create` warm (2k TS + 2k deps) | **80.5 ms** | M4 `git wt` shared deps: **869 ms** | **≤ 100 ms** | ≤ 60 ms |
+| `cold_slot_wave_4x_ms` | 4-agent concurrent `slot create` cold (up to 2,000 TS files, no dependency fixture) | ~1,046 ms (pre-subtree CoW) | M4 `git wt` plain: **749 ms**; `git wt`+deps: **869–1,958 ms**; `Worktrunk`: **2,320 ms**; `Riftri`: **3,101 ms** | **≤ 750 ms** | ≤ 450 ms |
+| `warm_slot_wave_4x_ms` | 4-agent concurrent `slot create` warm (up to 2,000 TS files, no dependency fixture) | **80.5 ms** | M4 `git wt` shared deps: **869 ms** | **≤ 100 ms** | ≤ 60 ms |
 | `cold_slot_3k_ms` / `hydrate_3k_ms` | Cold slot build / `vepo hydrate` (3k files) | **181.5 ms** | M4 `git worktree add` (3k): **637 ms**; APFS `clonefile` | **≤ 400 ms** | ≤ 200 ms |
 | `warm_slot_3k_ms` | Single unleased warm `vepo run` (3k files) | **53.9 ms** | Pure-Rust snapshot + APFS CoW reuse | **≤ 50 ms** | ≤ 25 ms |
 | `rollforward_3k_5f_ms` | Incremental roll-forward (5 changed files @ 3k) | **73.7 ms** | `git read-tree` + parallel writes | **≤ 60 ms** | ≤ 25 ms |
@@ -32,8 +34,8 @@ Every target is verified automatically by [`scripts/perf_gate.py`](../scripts/pe
 | `lease_exec_nocap_3k_ms` | Leased `vepo run --no-capture` (CLI, 3k files) | **28.6 ms** | `sandbox-exec true` floor (~15 ms) | **≤ 25 ms** | ≤ 15 ms |
 | `cli_grep_4k_cold_ms` | CLI `vepo grep` cold (4.1k files, first query + `.tri` build) | ~306 ms | M4 `git grep` cold: **57.6 ms**; `rg` cold: **171–220 ms** | **≤ 150 ms** | ≤ 60 ms |
 | `cli_grep_3k_warm_ms` | CLI `vepo grep` warm miss (3k files, broad & scoped) | **9.8 / 10.2 ms** | M4 `git grep` warm: **49.5 ms**; `rg` warm: **53.6 ms**; `Zoekt`: 10–20 ms | **≤ 12 ms** | ≤ 10 ms |
-| `trigram_inc_update_5f_ms` | Merkle-incremental `VTR5` trigram update after 5-file commit (3k files) | *(measure)* | O(changed files) incremental shard patch | **≤ 15.0 ms** | ≤ 8.0 ms |
-| `cli_grep_2char_3k_ms` | CLI `vepo grep` 2-char literal `"zz"` via `VTR5` 64-bit bigram Bloom pre-filter (3k files) | *(measure)* | M4 `git grep` / `rg`: ~50 ms; `VTR5` bigram Bloom | **≤ 15.0 ms** | ≤ 10.0 ms |
+| `trigram_inc_update_5f_ms` | Merkle-incremental `VTR7` trigram update after 5-file commit (3k files; historical `VTR5`) | *(measure)* | O(changed files) incremental shard patch | **≤ 15.0 ms** | ≤ 8.0 ms |
+| `cli_grep_2char_3k_ms` | CLI `vepo grep` 2-char literal `"zz"` via `VTR7` 64-bit bigram Bloom pre-filter (3k files; historical `VTR5`) | *(measure)* | M4 `git grep` / `rg`: ~50 ms; `VTR7` bigram Bloom | **≤ 15.0 ms** | ≤ 10.0 ms |
 | `queue_4d_1bad_ms` | `vepo queue --land` (4 deltas, 1 bad) | 892.6 ms (3d serial) | Parallel warm slot waves + binary bisection | **≤ 350 ms** | ≤ 180 ms |
 | `merge_driver_file_ms` | Standalone `vepo merge-driver` per file | **8.4–10 ms** | M4 `git merge-file`: 7–11 ms; `Mergiraf`: 17–21 ms | **≤ 15 ms** | ≤ 10 ms |
 | `spawn_4_agents_ms` | 4 × `vepo new` | **84.3 ms** | `git worktree` ×4 (no deps): 169–749 ms | **≤ 60 ms** | ≤ 30 ms |
@@ -42,7 +44,7 @@ Every target is verified automatically by [`scripts/perf_gate.py`](../scripts/pe
 
 ## P2 — Scale, Disk & Memory Hygiene
 
-| Metric / Gate Key | Workload / Scale | Current (`dbedef2`, M4) | Best-in-Class Anchor | Target (Gate Pass) | Stretch |
+| Metric / Gate Key | Workload / Scale | Historical (`dbedef2`, M4) | Best-in-Class Anchor | Target (Gate Pass) | Stretch |
 |---|---|---:|---|---:|---:|
 | `rollforward_3k_all_ms` | Incremental roll-forward (all 3k files changed) | **989.8 ms** | `git reset --hard` (3k): ~2,300 ms | **≤ 350 ms** | ≤ 200 ms |
 | `large_write_10mb_text_ms` | Large-artifact write latency: `vepo edit` / capture of 10 MB JSON file (median) | *(measure)* | Fast-path Tier-3 CAS + zstd level 1 | **≤ 35 ms** | ≤ 20 ms |
@@ -57,15 +59,15 @@ Every target is verified automatically by [`scripts/perf_gate.py`](../scripts/pe
 
 ## P3 — Micro-Latency Guardrails (Non-Flaky Ceilings)
 
-| Metric / Gate Key | Workload / Scale | Current (`dbedef2`, M4) | Best-in-Class Anchor | Target (Gate Pass) | Stretch |
+| Metric / Gate Key | Workload / Scale | Historical (`dbedef2`, M4) | Best-in-Class Anchor | Target (Gate Pass) | Stretch |
 |---|---|---:|---|---:|---:|
 | `cli_edit_ts_ms` | CLI `vepo edit` (Tier-1 TS) | **17.5 ms** | macOS spawn floor (~7–9 ms) + Tree-sitter | **≤ 15.0 ms** | ≤ 10.0 ms |
 | `mcp_read_ms` | Persistent MCP `vepo_read` | **0.05 ms** | In-process cached view | **≤ 0.50 ms** | ≤ 0.20 ms |
 | `mcp_edit_ms` | Persistent MCP `vepo_edit` (Tier-1 TS) | **0.76 ms** | Cached Tree-sitter + 1 SQLite tx | **≤ 1.00 ms** | ≤ 0.60 ms |
-| `mcp_grep_ms` | Persistent MCP `vepo_grep` (3k warm `.tri`) | **0.50 ms** | Cached `VTR5` trigram intersection | **≤ 0.80 ms** | ≤ 0.30 ms |
-| `mcp_grep_2char_ms` | Persistent MCP `vepo_grep` 2-char literal `"zz"` (3k warm `VTR5` bigram Bloom) | *(measure)* | Cached `VTR5` 64-bit bigram Bloom pre-filter | **≤ 1.50 ms** | ≤ 0.60 ms |
-| `sym_lookup_mcp_ms` | Persistent MCP `vepo_find_symbol` (`query: "fn_0_0"`, 3k files) | *(measure)* | In-memory O(1) repo-wide symbol index | **≤ 0.20 ms** | ≤ 0.10 ms |
-| `read_symbol_mcp_ms` | Persistent MCP `vepo_read` (`symbol: "fn_0_0"`, 3k files) | *(measure)* | Direct symbol byte-range slice | **≤ 0.25 ms** | ≤ 0.12 ms |
+| `mcp_grep_ms` | Persistent MCP `vepo_grep` (3k warm `.tri`, current `VTR7`; historical `VTR5`) | **0.50 ms** | Cached `VTR7` trigram intersection | **≤ 0.80 ms** | ≤ 0.30 ms |
+| `mcp_grep_2char_ms` | Persistent MCP `vepo_grep` 2-char literal `"zz"` (3k warm `VTR7` bigram Bloom; historical `VTR5`) | *(measure)* | Cached `VTR7` 64-bit bigram Bloom pre-filter | **≤ 1.50 ms** | ≤ 0.60 ms |
+| `sym_lookup_mcp_ms` | Persistent MCP `vepo_find_symbol` (`query: "fn_0_0"`, 3k files, `VSYM2`) | *(measure)* | In-memory O(1) repo-wide symbol index (`VSYM2`) | **≤ 0.20 ms** | ≤ 0.10 ms |
+| `read_symbol_mcp_ms` | Persistent MCP `vepo_read` (`symbol: "fn_0_0"`, 3k files, `VSYM2`) | *(measure)* | Direct symbol byte-range slice (`VSYM2`) | **≤ 0.25 ms** | ≤ 0.12 ms |
 | `read_lines_large_mcp_ms` | Persistent MCP `vepo_read` (`start_line: 8000, end_line: 8050`, 10k-line file) | *(measure)* | O(1) line-offset index range slice | **≤ 0.20 ms** | ≤ 0.10 ms |
 | `mcp_compose_ms` | Persistent MCP `vepo_compose` | **0.14 ms** | Sub-ms algebraic compose | **≤ 0.50 ms** | ≤ 0.20 ms |
 

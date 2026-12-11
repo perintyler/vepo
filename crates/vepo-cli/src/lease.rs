@@ -67,12 +67,25 @@ pub struct LeaseResp {
     pub rg_exit: Option<i32>,
     #[serde(default)]
     pub rg_fallback: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_autosave_unix: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_autosave_error: Option<String>,
 }
 
 struct DirtyJournal {
     dirty_paths: BTreeSet<String>,
     all_touched_paths: BTreeSet<String>,
     needs_rescan: bool,
+    rescan_gen: u64,
+    had_incomplete_scan: bool,
+}
+
+fn now_unix_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 fn should_skip_watch_path(rel: &str) -> bool {
@@ -178,13 +191,20 @@ pub fn start_lease_meta(repo_root: &Path, target: &str) -> Result<(LeaseMeta, bo
         return Ok((meta, true));
     }
     let exe = std::env::current_exe().context("cannot resolve current vepo binary")?;
+    let err_log_path = lease_meta_path(repo_root, target).with_extension("stderr.log");
+    if let Some(parent) = err_log_path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let stderr_stdio = fs::File::create(&err_log_path)
+        .map(Stdio::from)
+        .unwrap_or_else(|_| Stdio::null());
     let mut child = Command::new(exe)
         .arg("-C")
         .arg(repo_root)
         .args(["lease", "start", target, "--foreground"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::piped())
+        .stderr(stderr_stdio)
         .spawn()
         .context("failed to spawn lease daemon")?;
 
@@ -207,10 +227,7 @@ pub fn start_lease_meta(repo_root: &Path, target: &str) -> Result<(LeaseMeta, bo
             return Ok((meta, false));
         }
         if let Ok(Some(status)) = child.try_wait() {
-            let mut err = String::new();
-            if let Some(mut se) = child.stderr.take() {
-                let _ = std::io::Read::read_to_string(&mut se, &mut err);
-            }
+            let err = fs::read_to_string(&err_log_path).unwrap_or_default();
             bail!("lease daemon exited early ({status}): {}", err.trim());
         }
         let elapsed_ms = started.elapsed().as_millis();
@@ -309,6 +326,8 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         dirty_paths: BTreeSet::new(),
         all_touched_paths: BTreeSet::new(),
         needs_rescan: false,
+        rescan_gen: 0,
+        had_incomplete_scan: false,
     }));
 
     let j_clone = Arc::clone(&journal);
@@ -323,6 +342,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             Ok(ev) => {
                 if ev.need_rescan() {
                     j.needs_rescan = true;
+                    j.rescan_gen = j.rescan_gen.wrapping_add(1);
                 }
                 if matches!(
                     ev.kind,
@@ -352,6 +372,8 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             }
             Err(_) => {
                 j.needs_rescan = true;
+                j.rescan_gen = j.rescan_gen.wrapping_add(1);
+                j.had_incomplete_scan = true;
             }
         }
     })?;
@@ -480,43 +502,61 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         let cookie_path = checkout.mount_path.join(".vepo-slot-cookie");
         let _ = fs::write(&cookie_path, seq.to_le_bytes());
         let cookie_arrived = cookie_rx.recv_timeout(Duration::from_millis(50)).is_ok();
-        let (dirty, rescan) = {
+        let (dirty, rescan, seen_rescan_gen) = {
             let mut j = journal.lock().unwrap();
             let d = std::mem::take(&mut j.dirty_paths);
             let r = j.needs_rescan || !cookie_arrived;
-            j.needs_rescan = false;
-            (d, r)
+            let gen = j.rescan_gen;
+            (d, r, gen)
         };
 
         let mut candidate_paths: BTreeSet<String> = dirty;
         let run_result: Result<(usize, usize)> = (|| {
             if rescan {
+                let mut discovered: Vec<String> = Vec::new();
                 if checkout.pre_snapshot.is_empty()
                     && checkout.mount_path.join(".git/index").is_file()
                 {
                     if let Some(git_dirty) = scan_slot_dirty_paths_git(&checkout.mount_path) {
                         for p in git_dirty {
+                            discovered.push(p.clone());
                             candidate_paths.insert(p);
                         }
                         for p in cur_ops_by_path.keys() {
+                            discovered.push(p.clone());
                             candidate_paths.insert(p.clone());
                         }
                     } else {
+                        if let Ok(mut j) = journal.lock() {
+                            j.had_incomplete_scan = true;
+                        }
                         let raw = projector.capture_writes(&checkout)?;
                         for w in raw.writes {
+                            discovered.push(w.path.clone());
                             candidate_paths.insert(w.path);
                         }
                         for a in raw.ignored_artifacts {
+                            discovered.push(a.clone());
                             candidate_paths.insert(a);
                         }
                     }
                 } else {
                     let raw = projector.capture_writes(&checkout)?;
                     for w in raw.writes {
+                        discovered.push(w.path.clone());
                         candidate_paths.insert(w.path);
                     }
                     for a in raw.ignored_artifacts {
+                        discovered.push(a.clone());
                         candidate_paths.insert(a);
+                    }
+                }
+                if let Ok(mut j) = journal.lock() {
+                    for p in &discovered {
+                        j.all_touched_paths.insert(p.clone());
+                    }
+                    if j.rescan_gen == seen_rescan_gen {
+                        j.needs_rescan = false;
                     }
                 }
             }
@@ -617,9 +657,8 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     cur.conflicts.clone(),
                     Provenance::new("vepo-lease", format!("checkpoint `{target}`")),
                 );
-                store.put_delta(&next)?;
-                match store.cas_ref(target, &cur.id, &next.id) {
-                    Ok(()) => {
+                match store.put_delta_and_cas_ref(&next, target, &cur.id) {
+                    Ok(_) => {
                         *cur_ops_by_path = group_ops(&next.ops);
                         *cur = next;
                     }
@@ -664,9 +703,8 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                                     format!("checkpoint `{target}` (rebased)"),
                                 ),
                             );
-                            store.put_delta(&rebased)?;
-                            match store.cas_ref(target, &latest.id, &rebased.id) {
-                                Ok(()) => {
+                            match store.put_delta_and_cas_ref(&rebased, target, &latest.id) {
+                                Ok(_) => {
                                     *cur_ops_by_path = group_ops(&rebased.ops);
                                     *cur = rebased;
                                     rebased_ok = true;
@@ -696,6 +734,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 }
                 if rescan {
                     j.needs_rescan = true;
+                    j.rescan_gen = j.rescan_gen.wrapping_add(1);
                 }
             }
             return Err(e);
@@ -713,34 +752,74 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         Some(Duration::from_secs(autosave_secs))
     };
     let mut last_checkpoint = Instant::now();
+    let mut last_autosave_unix: Option<u64> = None;
+    let mut last_autosave_error: Option<String> = None;
     let mut last_head_check = Instant::now();
     let mut last_warmed_head = vepo_git::current_head(repo_root).ok();
     let listener_fd = listener.as_raw_fd();
     let mut final_end_reply: Option<(std::os::unix::net::UnixStream, String)> = None;
 
+    let maybe_autosave = |cur: &mut Delta,
+                          cur_ops_by_path: &mut BTreeMap<String, Vec<DeltaOp>>,
+                          last_checkpoint: &mut Instant,
+                          last_autosave_unix: &mut Option<u64>,
+                          last_autosave_error: &mut Option<String>| {
+        let Some(interval) = autosave_interval else {
+            return;
+        };
+        if last_checkpoint.elapsed() < interval {
+            return;
+        }
+        let is_dirty = journal
+            .lock()
+            .map(|j| !j.dirty_paths.is_empty() || j.needs_rescan)
+            .unwrap_or(false);
+        if is_dirty {
+            match do_checkpoint(cur, cur_ops_by_path) {
+                Ok(_) => {
+                    *last_autosave_unix = Some(now_unix_secs());
+                    *last_autosave_error = None;
+                }
+                Err(e) => {
+                    *last_autosave_error = Some(e.to_string());
+                }
+            }
+            *last_checkpoint = Instant::now();
+        }
+    };
+
     loop {
         if let Some(interval) = autosave_interval {
+            let is_dirty = journal
+                .lock()
+                .map(|j| !j.dirty_paths.is_empty() || j.needs_rescan)
+                .unwrap_or(false);
+            let poll_timeout_ms = if is_dirty {
+                interval
+                    .saturating_sub(last_checkpoint.elapsed())
+                    .as_millis()
+                    .min(1000) as libc::c_int
+            } else {
+                1000
+            };
             let mut pfd = libc::pollfd {
                 fd: listener_fd,
                 events: libc::POLLIN,
                 revents: 0,
             };
             // SAFETY: `pfd` points to a valid `libc::pollfd` for the open `listener_fd`.
-            let poll_rc = unsafe { libc::poll(&mut pfd, 1, 1000) };
+            let poll_rc = unsafe { libc::poll(&mut pfd, 1, poll_timeout_ms) };
             if poll_rc == 0 {
                 if !repo_root.exists() || !checkout.mount_path.exists() {
                     break;
                 }
-                if last_checkpoint.elapsed() >= interval {
-                    let is_dirty = journal
-                        .lock()
-                        .map(|j| !j.dirty_paths.is_empty() || j.needs_rescan)
-                        .unwrap_or(false);
-                    if is_dirty {
-                        let _ = do_checkpoint(&mut cur, &mut cur_ops_by_path);
-                        last_checkpoint = Instant::now();
-                    }
-                }
+                maybe_autosave(
+                    &mut cur,
+                    &mut cur_ops_by_path,
+                    &mut last_checkpoint,
+                    &mut last_autosave_unix,
+                    &mut last_autosave_error,
+                );
                 if last_head_check.elapsed() >= Duration::from_secs(5) {
                     last_head_check = Instant::now();
                     if let Ok(head_oid) = vepo_git::current_head(repo_root) {
@@ -788,10 +867,19 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         let Ok((mut stream, _)) = listener.accept() else {
             continue;
         };
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+        let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
         let mut line = String::new();
         {
             let mut reader = BufReader::new(&stream);
             if reader.read_line(&mut line).is_err() {
+                maybe_autosave(
+                    &mut cur,
+                    &mut cur_ops_by_path,
+                    &mut last_checkpoint,
+                    &mut last_autosave_unix,
+                    &mut last_autosave_error,
+                );
                 continue;
             }
         }
@@ -817,6 +905,13 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                         ..Default::default()
                     })?
                 );
+                maybe_autosave(
+                    &mut cur,
+                    &mut cur_ops_by_path,
+                    &mut last_checkpoint,
+                    &mut last_autosave_unix,
+                    &mut last_autosave_error,
+                );
                 continue;
             }
         };
@@ -836,6 +931,8 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 artifacts_ignored: 0,
                 seatbelt_profile: cached_seatbelt_profile.clone(),
                 sandbox_off,
+                last_autosave_unix,
+                last_autosave_error: last_autosave_error.clone(),
                 ..Default::default()
             },
             "sync" => match do_sync(&mut cur, &mut cur_ops_by_path) {
@@ -852,6 +949,8 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     artifacts_ignored: 0,
                     seatbelt_profile: cached_seatbelt_profile.clone(),
                     sandbox_off,
+                    last_autosave_unix,
+                    last_autosave_error: last_autosave_error.clone(),
                     ..Default::default()
                 },
                 Err(e) => LeaseResp {
@@ -873,6 +972,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             "debug_force_rescan" if std::env::var("VEPO_TEST_HOOKS").as_deref() == Ok("1") => {
                 if let Ok(mut j) = journal.lock() {
                     j.needs_rescan = true;
+                    j.rescan_gen = j.rescan_gen.wrapping_add(1);
                 }
                 LeaseResp {
                     ok: true,
@@ -883,6 +983,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             "checkpoint" => match do_checkpoint(&mut cur, &mut cur_ops_by_path) {
                 Ok((lifted, ignored)) => {
                     last_checkpoint = Instant::now();
+                    last_autosave_error = None;
                     LeaseResp {
                         ok: true,
                         error: None,
@@ -896,6 +997,8 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                         artifacts_ignored: ignored,
                         seatbelt_profile: None,
                         sandbox_off,
+                        last_autosave_unix,
+                        last_autosave_error: last_autosave_error.clone(),
                         ..Default::default()
                     }
                 }
@@ -918,6 +1021,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             "sync_all" => match do_checkpoint(&mut cur, &mut cur_ops_by_path) {
                 Ok((lifted, ignored)) => {
                     last_checkpoint = Instant::now();
+                    last_autosave_error = None;
                     match do_sync(&mut cur, &mut cur_ops_by_path) {
                         Ok(()) => LeaseResp {
                             ok: true,
@@ -932,6 +1036,8 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                             artifacts_ignored: ignored,
                             seatbelt_profile: None,
                             sandbox_off,
+                            last_autosave_unix,
+                            last_autosave_error: last_autosave_error.clone(),
                             ..Default::default()
                         },
                         Err(e) => LeaseResp {
@@ -1056,28 +1162,24 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         }
         let _ = writeln!(stream, "{payload}");
         let _ = stream.flush();
+
+        maybe_autosave(
+            &mut cur,
+            &mut cur_ops_by_path,
+            &mut last_checkpoint,
+            &mut last_autosave_unix,
+            &mut last_autosave_error,
+        );
     }
 
     drop(watcher);
     let _ = fs::remove_file(checkout.mount_path.join(".vepo-slot-cookie"));
-    // Pass exact touched paths to unmount (or git-status fallback if FSEvents requested a rescan!)
+    // Pass exact touched paths to unmount, or `None` (forcing a full unmount scan) if
+    // a rescan is still pending or any scan/watcher error occurred.
     if let Ok(j) = journal.lock() {
         if let Ok(mut guard) = checkout.captured_changed_paths.lock() {
-            if j.needs_rescan {
-                if checkout.pre_snapshot.is_empty()
-                    && checkout.mount_path.join(".git/index").is_file()
-                {
-                    if let Some(mut git_dirty) = scan_slot_dirty_paths_git(&checkout.mount_path) {
-                        for p in &j.all_touched_paths {
-                            git_dirty.push(p.clone());
-                        }
-                        *guard = Some(git_dirty);
-                    } else {
-                        *guard = None;
-                    }
-                } else {
-                    *guard = None;
-                }
+            if j.needs_rescan || j.had_incomplete_scan {
+                *guard = None;
             } else {
                 *guard = Some(j.all_touched_paths.iter().cloned().collect());
             }
@@ -1086,7 +1188,22 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     let _ = fs::remove_file(&sock_path);
     let _ = fs::remove_file(&meta_path);
     drop(service_lease);
-    projector.unmount(checkout)?;
+    let slot_index = checkout.slot_index;
+    if let Err(e) = projector.unmount(checkout) {
+        if let Some((mut stream, _payload)) = final_end_reply {
+            let err_resp = LeaseResp {
+                ok: false,
+                error: Some(format!("unmount failed: {e}")),
+                slot_index,
+                ..Default::default()
+            };
+            if let Ok(err_payload) = serde_json::to_string(&err_resp) {
+                let _ = writeln!(stream, "{err_payload}");
+                let _ = stream.flush();
+            }
+        }
+        return Err(e.into());
+    }
     if let Some((mut stream, payload)) = final_end_reply {
         let _ = writeln!(stream, "{payload}");
         let _ = stream.flush();

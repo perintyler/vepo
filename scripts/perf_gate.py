@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import hashlib
 import json
 import os
 import platform
@@ -102,6 +103,23 @@ HIGHER_IS_BETTER: set[str] = {
     "cas_compression_ratio_text",
     "gc_reclaim_unreferenced_pct",
 }
+
+SCALE_PROFILES: dict[str, int] = {
+    "standard": 3000,
+    "large": 10000,
+    "monorepo": 25000,
+}
+
+
+def file_sha256(path: str) -> str | None:
+    p = Path(path)
+    if not p.is_file():
+        return None
+    h = hashlib.sha256()
+    with p.open("rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
 
 
 def metric_unit(key: str) -> str:
@@ -211,7 +229,11 @@ def dir_size_mb(path: Path) -> float:
     return dir_size_bytes(path) / (1024.0 * 1024.0)
 
 
-def run_benchmarks(vepo: str, scale_files: int) -> dict[str, float]:
+def run_benchmarks(
+    vepo: str,
+    scale_files: int,
+    run_meta: dict[str, Any] | None = None,
+) -> dict[str, float]:
     metrics: dict[str, float] = {}
     with tempfile.TemporaryDirectory(prefix="vepo-perf-gate-", ignore_cleanup_errors=True) as td:
         root = Path(td)
@@ -539,26 +561,53 @@ def run_benchmarks(vepo: str, scale_files: int) -> dict[str, float]:
             rc, _, err, _ = run([vepo, "slot", "create", name], wrepo, env)
             return rc, err
 
-        t0 = time.perf_counter()
-        with ThreadPoolExecutor(max_workers=4) as ex:
-            futs = [ex.submit(_slot_create, f"w{i}") for i in range(4)]
-            results = [f.result() for f in futs]
-        metrics["cold_slot_wave_4x_ms"] = (time.perf_counter() - t0) * 1000.0
-        for rc, err in results:
-            assert rc == 0, f"cold slot wave failed: {err}"
+        cold_names = [f"w{i}" for i in range(4)]
+        cold_released = False
+        try:
+            t0 = time.perf_counter()
+            with ThreadPoolExecutor(max_workers=4) as ex:
+                futs = [ex.submit(_slot_create, name) for name in cold_names]
+                results = [f.result() for f in futs]
+            metrics["cold_slot_wave_4x_ms"] = (time.perf_counter() - t0) * 1000.0
+            for rc, err in results:
+                assert rc == 0, f"cold slot wave failed: {err}"
 
-        # Release all 4 slots back to the warm pool, then re-acquire 4 concurrently
-        for i in range(4):
-            rc, _, err, _ = run([vepo, "slot", "remove", "--no-capture", f"w{i}"], wrepo, env)
-            assert rc == 0, f"slot remove failed: {err}"
+            # Release all 4 slots back to the warm pool, then re-acquire 4 concurrently
+            for name in cold_names:
+                rc, _, err, _ = run([vepo, "slot", "remove", "--no-capture", name], wrepo, env)
+                assert rc == 0, f"slot remove failed: {err}"
+            cold_released = True
+        finally:
+            if not cold_released:
+                for name in cold_names:
+                    run([vepo, "slot", "remove", "--no-capture", name], wrepo, env)
 
-        t0 = time.perf_counter()
-        with ThreadPoolExecutor(max_workers=4) as ex:
-            futs = [ex.submit(_slot_create, f"rw{i}") for i in range(4)]
-            results = [f.result() for f in futs]
-        metrics["warm_slot_wave_4x_ms"] = (time.perf_counter() - t0) * 1000.0
-        for rc, err in results:
-            assert rc == 0, f"warm slot wave failed: {err}"
+        warm_names = [f"rw{i}" for i in range(4)]
+        try:
+            t0 = time.perf_counter()
+            with ThreadPoolExecutor(max_workers=4) as ex:
+                futs = [ex.submit(_slot_create, name) for name in warm_names]
+                results = [f.result() for f in futs]
+            metrics["warm_slot_wave_4x_ms"] = (time.perf_counter() - t0) * 1000.0
+            for rc, err in results:
+                assert rc == 0, f"warm slot wave failed: {err}"
+        finally:
+            for name in warm_names:
+                run([vepo, "slot", "remove", "--no-capture", name], wrepo, env)
+
+        if run_meta is not None:
+            run_meta.update({
+                "scale_files_requested": scale_files,
+                "scale_files_actual": pkgs * per_pkg,
+                "wave_files_actual": w_pkgs * w_per_pkg,
+                "wave_dep_files": 0,
+                "cache_state": {
+                    "isolated_temp_dirs": True,
+                    "skeleton_dir": "temp",
+                    "dep_cache_dir": "temp",
+                    "index_dir": "temp",
+                },
+            })
 
         # -----------------------------------------------------------------
         # 5. P1: `vepo status` with 30 active deltas
@@ -783,19 +832,37 @@ def run_benchmarks(vepo: str, scale_files: int) -> dict[str, float]:
 def main() -> int:
     ap = argparse.ArgumentParser(description="vepo closed-loop performance gate")
     ap.add_argument("--vepo", default=default_vepo_bin())
-    ap.add_argument("--scale-files", type=int, default=3000)
+    ap.add_argument("--scale-files", type=int, default=None, help="Override synthetic fixture file count (default: profile value, 3000 for standard)")
+    ap.add_argument(
+        "--scale-profile",
+        choices=sorted(SCALE_PROFILES.keys()),
+        default="standard",
+        help="Opt-in scale profile scaffold (standard=3000, large=10000, monorepo=25000; standard budgets unchanged)",
+    )
     ap.add_argument("--baseline", type=Path, default=None)
     ap.add_argument("--save-baseline", type=Path, default=None)
     ap.add_argument("--out-dir", type=Path, default=REPO_ROOT / ".notes/perf")
     args = ap.parse_args()
 
+    scale_files = args.scale_files if args.scale_files is not None else SCALE_PROFILES[args.scale_profile]
+    if args.scale_profile != "standard":
+        print(
+            f"NOTE: Running opt-in --scale-profile={args.scale_profile} scaffold (files={scale_files}); "
+            "standard target budgets are unchanged.",
+            file=sys.stderr,
+        )
+
     _, sha, _, _ = run(["git", "rev-parse", "--short", "HEAD"], REPO_ROOT, os.environ.copy())
-    print(f"=== vepo Performance Gate (bin={args.vepo}, commit={sha.strip()}, files={args.scale_files}) ===")
-    metrics = run_benchmarks(args.vepo, args.scale_files)
+    print(f"=== vepo Performance Gate (bin={args.vepo}, commit={sha.strip()}, files={scale_files}, profile={args.scale_profile}) ===")
+    run_meta: dict[str, Any] = {}
+    metrics = run_benchmarks(args.vepo, scale_files, run_meta=run_meta)
 
     base_metrics: dict[str, float] = {}
-    if args.baseline and args.baseline.is_file():
-        base_metrics = json.loads(args.baseline.read_text()).get("metrics", {})
+    if args.baseline:
+        if args.baseline.is_file():
+            base_metrics = json.loads(args.baseline.read_text()).get("metrics", {})
+        else:
+            print(f"WARNING: --baseline file not found: {args.baseline}", file=sys.stderr)
 
     passed = 0
     failed = 0
@@ -831,6 +898,7 @@ def main() -> int:
             st = "PASS" if ok else "FAIL"
             print(f"{k:<29} {val:>7.2f} {unit:<2} {tgt_str:>12} {st:>8} {b_str:>10}")
 
+    resolved_vepo = str(Path(args.vepo).resolve()) if Path(args.vepo).exists() else args.vepo
     report = {
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "git_sha": sha.strip(),
@@ -839,6 +907,12 @@ def main() -> int:
         "total": len(TARGETS),
         "metrics": {k: round(v, 3) for k, v in metrics.items()},
         "targets": TARGETS,
+        "metadata": {
+            "vepo_bin": resolved_vepo,
+            "vepo_bin_sha256": file_sha256(args.vepo),
+            "scale_profile": args.scale_profile,
+            **run_meta,
+        },
     }
     args.out_dir.mkdir(parents=True, exist_ok=True)
     (args.out_dir / "latest.json").write_text(json.dumps(report, indent=2) + "\n")

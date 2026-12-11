@@ -2619,3 +2619,33 @@ fn codex_seamlessness_default_base_auto_trust_and_gc_dual_sweep() {
         "orphan in ~/.cache/vepo/skeletons/ should be swept by gc --all"
     );
 }
+
+#[test]
+fn doc_04_setup_help_and_help_all_inventory_match_dispatch() {
+    let dir = TempDir::new().unwrap();
+    let p = dir.path();
+
+    let (rc_help, out_help, err_help) = run_cmd(p, vepo_bin(), &["setup", "--help"], None);
+    assert_eq!(rc_help, 0, "vepo setup --help failed: {err_help}");
+    assert!(
+        out_help.contains("`rg`") && out_help.contains("`codex` or `rg` shim"),
+        "vepo setup --help should mention `rg` and `` `codex` or `rg` shim ``, got:\n{out_help}"
+    );
+
+    let (rc_bad, out_bad, err_bad) = run_cmd(p, vepo_bin(), &["setup", "nope"], None);
+    assert_ne!(rc_bad, 0, "vepo setup nope must fail");
+    let combined_bad = format!("{out_bad}\n{err_bad}");
+    assert!(
+        combined_bad.contains("rg"),
+        "vepo setup nope error should mention `rg`, got:\n{combined_bad}"
+    );
+
+    let (rc_all, out_all, err_all) = run_cmd(p, vepo_bin(), &["help-all"], None);
+    assert_eq!(rc_all, 0, "vepo help-all failed: {err_all}");
+    for cmd_name in ["setup", "hydrate", "fskit"] {
+        assert!(
+            out_all.contains(cmd_name),
+            "vepo help-all should list `{cmd_name}`, got:\n{out_all}"
+        );
+    }
+}

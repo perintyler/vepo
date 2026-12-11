@@ -286,10 +286,12 @@ pub fn parse_rg_args(
         q.pattern = if patterns.len() == 1 {
             patterns.pop().unwrap()
         } else {
+            let was_fixed = q.fixed_strings;
+            q.fixed_strings = false;
             patterns
                 .into_iter()
                 .map(|p| {
-                    if q.fixed_strings {
+                    if was_fixed {
                         let escaped: String = p
                             .chars()
                             .flat_map(|c| {
@@ -361,7 +363,14 @@ pub fn parse_rg_args(
 #[cfg(unix)]
 fn send_rg_to_lease(sock_path: &Path, query: &RgQuery) -> Option<(i32, String)> {
     use std::os::unix::net::UnixStream;
+    use std::time::Duration;
     let mut stream = UnixStream::connect(sock_path).ok()?;
+    stream
+        .set_write_timeout(Some(Duration::from_millis(250)))
+        .ok()?;
+    stream
+        .set_read_timeout(Some(Duration::from_millis(500)))
+        .ok()?;
     let req = serde_json::json!({
         "op": if query.files_list { "files" } else { "rg" },
         "capture": false,
@@ -462,5 +471,28 @@ mod tests {
             .map(|s| s.to_string())
             .collect();
         assert!(parse_rg_args(&nm, "", &slot, &slot).is_none());
+    }
+
+    #[test]
+    fn multi_pattern_fixed_strings_clears_fixed_flag_and_escapes_regex() {
+        let tmp = tempfile::tempdir().unwrap();
+        let slot = std::fs::canonicalize(tmp.path()).unwrap();
+
+        let args: Vec<String> = ["-F", "-e", "foo", "-e", "bar"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let q = parse_rg_args(&args, "", &slot, &slot).expect("should parse -F -e foo -e bar");
+        assert!(!q.fixed_strings);
+        assert_eq!(q.pattern, "(?:foo)|(?:bar)");
+
+        let meta_args: Vec<String> = ["-F", "-e", "a.b", "-e", "c+d"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let q_meta =
+            parse_rg_args(&meta_args, "", &slot, &slot).expect("should escape regex metachars");
+        assert!(!q_meta.fixed_strings);
+        assert_eq!(q_meta.pattern, r"(?:a\.b)|(?:c\+d)");
     }
 }

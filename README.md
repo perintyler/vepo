@@ -3,22 +3,24 @@
 [![CI](https://github.com/perintyler/vepo/actions/workflows/ci.yml/badge.svg)](https://github.com/perintyler/vepo/actions/workflows/ci.yml)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 
-**Work with Git repositories without cloning directories, juggling worktrees, or duplicating `node_modules`.**
+**Save edits as a Delta. Open a Slot to run tools. Compose Deltas before testing.**
 
-Run a coding agent (or your own commands) inside an instant, dependency-warm virtual view while your working tree stays untouched. Review the diff afterward and land it when ready. Because changes live as kilobyte-sized semantic Deltas instead of copied folders, the same workflow scales from a single agent to parallel multi-agent runs with AST-level merging.
+Work with Git repositories without cloning directories, juggling worktrees, or duplicating `node_modules`. Run a coding agent (or your own commands) inside an instant, dependency-warm virtual view while your host working tree stays untouched. Review the diff afterward and land it when ready. Because changes live as kilobyte-sized semantic Deltas instead of copied folders, the same workflow scales from a single agent to parallel multi-agent runs with AST-level merging.
 
 ## How it works
 
 vepo separates **change representation** from **execution**:
 
 - **Change representation:** A content-addressed DAG of semantic **Deltas** (Tree-sitter CST operations with anchored text and blob fallback). Deltas are kilobytes, compose algebraically across declarations, imports, and JSON/TOML keys, and require no directory on disk.
-- **Execution:** An on-demand **virtual checkout** (`project(base, Δ…)` via APFS `clonefile(2)` warm slots on macOS or `overlayfs` on Linux) that keeps dependencies warm, captures source writes back into the delta, and caches build artifacts per delta.
+- **Execution:** An on-demand **Slot** (`project(base, Δ…)` via APFS `clonefile(2)` warm slots on macOS or `overlayfs` on Linux) that keeps dependencies warm, captures source writes back into the Delta, and caches build artifacts per Delta. Run auto uses Linux Overlay or macOS skeleton. FSKit is explicit. Linux FUSE is a target. See [docs/VFS_ARCHITECTURE.md](docs/VFS_ARCHITECTURE.md).
 
 ## How it compares
 
+Directory separation provides a separate working tree per agent; it is not VM isolation.
+
 | | **vepo** | `git worktree` | Worktrunk | jj | Mergiraf |
 |---|:-:|:-:|:-:|:-:|:-:|
-| Isolated view without cloning | ✅ | ✅ | ✅ | ✅ | - |
+| Separate working view without cloning | ✅ | ✅ | ✅ | ✅ | - |
 | Dependencies already warm | ✅ | - | ✅ | - | - |
 | Edit without a checkout | ✅ | - | - | - | - |
 | Code-aware merging | ✅ | - | - | ✅¹ | ✅ |
@@ -28,26 +30,28 @@ vepo separates **change representation** from **execution**:
 
 ## Benchmarks
 
-| | Create 4 workspaces | vs. vepo | Disk (`du`) | Merge conflicts | Avg merge | Warm deps |
-|---|---:|---:|---:|:-:|---:|:-:|
-| **vepo** | **49 ms** | **1.0×** | **56 KiB** | **0 / 3** | **12 ms** | ✅ |
-| `git worktree` | 182 ms | 3.7× | 720 KiB¹ | 2 / 3 | 28 ms | - |
-| CoW clone (`cp -c`) | 3.16 s | 64× | 33.1 MiB² | 2 / 3 | 68 ms | ✅ |
-| Full copy (`cp -R`) | 5.65 s | 114× | 33.1 MiB | 2 / 3 | 38 ms | ✅ |
+Historical comparison measurements (Apple M4, macOS 15.8, vepo v0.1.0). Note that `vepo` creates four Delta refs (`delta_create`), while peers create four checked-out directories (`worktree_add` / copy); disk for `vepo` counts `Objects + database only` (excluding shared warm slot cache):
 
-<sub>4 workspaces · 2,000-file `node_modules` (8.3 MiB base repo) · ¹ excludes `node_modules` · ² logical size (APFS shared blocks) · [methodology](docs/COMPARISON.md) · [reproduce](scripts/compare.py)</sub>
+| | Create four Delta refs (vepo) or directories (peers) | Disk (Objects + database only for vepo; `du` for peers) | Merge conflicts | Avg merge | Warm deps |
+|---|---:|---:|:-:|---:|:-:|
+| **vepo** | **49 ms** | **56 KiB** | **0 / 3** | **12 ms** | ✅ |
+| `git worktree` | 182 ms | 720 KiB¹ | 2 / 3 | 28 ms | - |
+| CoW clone (`cp -c`) | 3.16 s | 33.1 MiB² | 2 / 3 | 68 ms | ✅ |
+| Full copy (`cp -R`) | 5.65 s | 33.1 MiB | 2 / 3 | 38 ms | ✅ |
 
-**Everyday single-repo operations** (3,000-file TypeScript monorepo):
+<sub>4 agents · 2,000-file `node_modules` (8.3 MiB base repo) · ¹ excludes `node_modules` · ² logical size (APFS shared blocks) · [methodology](docs/COMPARISON.md) · [reproduce](scripts/compare.py)</sub>
 
-| Operation | Measured | Notes |
+**Everyday single-repo operations** (historical Apple M4 measurements on a 3,000-file TypeScript monorepo; current index formats use `VTR7` and `VSYM2`):
+
+| Operation | Measured (historical) | Notes |
 |---|---:|---|
 | Warm isolated run (`vepo run`) | **40 ms** | `19.7 ms` leased `--no-capture`, deps stay warm |
-| Code search (`vepo grep`) | **8.0 ms** | `0.27 ms` over persistent MCP (`VTR6` Bloom trigram index, `--def` symbol jump) |
-| Symbol & range reads (`vepo read`) | **0.02–0.04 ms** | Persistent `VSYM1` symbol/outline index (`--symbol`, `--outline`, `--lines`) |
+| Code search (`vepo grep`) | **8.0 ms** | `0.27 ms` over persistent MCP (historical `VTR6` Bloom trigram index; current format is `VTR7`, `--def` symbol jump) |
+| Symbol & range reads (`vepo read`) | **0.02-0.04 ms** | Historical `VSYM1` symbol/outline index; current format is `VSYM2` (`--symbol`, `--outline`, `--lines`) |
 | Large artifact write | **13.7 ms** / **20.8 ms** | 10 MB JSON (~730 MB/s), 50 MB binary (~2.4 GB/s via `clonefile`) |
 | Storage & reclamation | **1.19 MB** | 100 deltas / 500 edits, `100%` unreferenced CAS reclaimed by `vepo gc` |
 
-<sub>Apple M4, macOS 15.8, vepo v0.1.0 · [all 33 performance gates](docs/PERFORMANCE_TARGETS.md) · [reproduce](scripts/perf_gate.py)</sub>
+<sub>Historical measurements on Apple M4, macOS 15.8, vepo v0.1.0 · [all 33 performance gates](docs/PERFORMANCE_TARGETS.md) · [reproduce](scripts/perf_gate.py) · [release verification evidence](docs/RELEASE_EVIDENCE.md)</sub>
 
 ## Example
 
@@ -56,11 +60,13 @@ vepo separates **change representation** from **execution**:
 ```console
 $ vepo new fix-auth
 $ vepo run fix-auth -- codex "fix token expiry in src/auth.ts"
-$ vepo run fix-auth --readonly tests/ -- pnpm test   # kernel-enforced read-only tests/
+$ vepo run fix-auth --readonly tests/ -- pnpm test   # Request read-only protection for existing tests/ (see platform requirements)
 $ vepo diff fix-auth --ops-only
   [T1] src/auth.ts :: decl:verifyToken#body
 $ vepo land fix-auth                                  # apply cleanly to HEAD
 ```
+
+Platform requirements for `--readonly`: Linux requires a working mount namespace. On macOS the skeleton uses Seatbelt when enabled. If nested Seatbelt is unavailable, vepo can warn and continue without its inner policy. Kernel enforcement depends on how you launch the command.
 
 **When multiple deltas touch the same file** (`math.py`), plain `git merge` conflicts. `vepo` composes per declaration, verifies the combined tree, and lands it:
 
@@ -97,28 +103,36 @@ ln -sf "$(pwd)/target/release/vepo" ~/.local/bin/vepo
 
 ## Usage
 
-**Integrate with existing CLI, TUI, and GUI coding agents:**
+**Per-repository opt-in and agent setup:**
+
+Initialize `vepo` in each repository you want to opt in, then install your agent harness integration:
 
 ```bash
-vepo setup all                                        # Codex CLI shim + hooks, Claude Code hooks, Git AST merge-driver
-vepo setup cursor                                     # Also supports: codex-app, t3code, windsurf, zed, vscode, opencode, gemini
+vepo init                                             # opt in per repository (or `vepo init --detect`)
+vepo setup codex                                      # Codex CLI shim + hooks; verify `[vepo] workspace ready` banner on launch
+vepo setup claude                                     # Claude Code WorktreeCreate / WorktreeRemove events
+vepo setup rg                                         # optional separate ripgrep parity shim
+vepo setup cursor                                     # Also supports: all, codex-app, t3code, windsurf, zed, vscode, opencode, gemini
 ```
 
-**Give any agent an instant, dependency-warm workspace without touching your checkout (`vepo slot`):**
+When launching Codex via the shim, check for the `[vepo] workspace ready` banner to confirm you are running inside a Slot. To bypass the shim explicitly for a single command, pass `-C <dir>` or set `VEPO_NO_SHIM=1`.
+
+**Give any agent an instant, dependency-warm Slot without touching your checkout (`vepo slot`):**
 
 ```bash
 SLOT=$(vepo slot create feat-a)
 codex -C "$SLOT" "Implement feature A"
-vepo diff feat-a --tool delta                         # inspect with your preferred difftool
-vepo slot remove feat-a
+vepo slot remove feat-a && vepo diff feat-a --tool delta
 ```
+
+Autosave is best effort. Checkpoint before ending a session. Uncheckpointed edits can be discarded after a crash.
 
 **Or drive deltas directly:**
 
 ```bash
 vepo init --detect                                    # detect .env, workspaces, and services into vepo.toml
 vepo new feat-a
-vepo run feat-a --readonly tests/ -- pnpm test        # kernel-enforced read-only tests/
+vepo run feat-a --readonly tests/ -- pnpm test        # Request read-only protection for existing tests/ (see platform requirements)
 vepo try feat-a -- pnpm dev                           # live-synced local preview
 vepo queue --land --delete feat-a feat-b -- pnpm test # verify and land one or many deltas
 vepo mcp                                              # expose all tools over MCP (stdio)
@@ -131,6 +145,7 @@ Run `vepo --help` for core commands, or `vepo help-all` for Direct Mode (`read`,
 - [ARCHITECTURE.md](ARCHITECTURE.md): Delta DAG, three-tier lifter, composition algebra, and projectors
 - [docs/COMPARISON.md](docs/COMPARISON.md): Full ecosystem comparison and benchmark methodology
 - [docs/PERFORMANCE_TARGETS.md](docs/PERFORMANCE_TARGETS.md): All 33 performance, large-artifact, and disk targets
+- [docs/RELEASE_EVIDENCE.md](docs/RELEASE_EVIDENCE.md): What was verified for this revision (CI jobs, runner/backend matrix, OS enforcement scope)
 - [docs/CODEX.md](docs/CODEX.md) · [docs/CLAUDE_CODE.md](docs/CLAUDE_CODE.md) · [docs/WORKTRUNK.md](docs/WORKTRUNK.md): Harness integrations
 - [docs/AGENT_HOOKS.md](docs/AGENT_HOOKS.md): Hooks, MCP, and `vepo merge-driver`
 - [docs/VFS_ARCHITECTURE.md](docs/VFS_ARCHITECTURE.md): macOS 15.4+ FSKit and Linux FUSE VFS architecture

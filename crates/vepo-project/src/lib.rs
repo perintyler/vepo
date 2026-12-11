@@ -1,3 +1,4 @@
+pub mod lease_client;
 pub mod linux_overlay;
 pub mod mac_fskit;
 pub mod mac_skeleton;

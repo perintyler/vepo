@@ -9,7 +9,7 @@ pub use algebra::{
 };
 pub use cas::{CasError, CasStore};
 pub use config::{HooksConfig, RemoteConfig, ServiceConfig, VepoConfig};
-pub use store::{OpLogEntry, StoreError, VepoStore};
+pub use store::{GcGuard, OpLogEntry, StoreError, VepoStore};
 pub use types::{
     validate_rel_path, BaseRef, BlobId, ComposeResult, Conflict, ConflictSide, Delta, DeltaId,
     DeltaOp, HashId, MaterializedFile, OpKind, OpTier, PathError, Provenance,

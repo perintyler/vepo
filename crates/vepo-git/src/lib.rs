@@ -1,3 +1,5 @@
+pub mod read_target;
+
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -258,11 +260,6 @@ pub fn export_to_branch_with_parents(
         }
     }
 
-    let tmp_index = NamedTempFile::new()?;
-    let idx_path = tmp_index.path().to_string_lossy().to_string();
-    std::fs::remove_file(tmp_index.path())?;
-    let env = [("GIT_INDEX_FILE", idx_path.as_str())];
-
     let prev_export = read_export_marker(repo_root, branch_name);
     let self_supersede = append
         && is_descendant_of_prev
@@ -273,6 +270,52 @@ pub fn export_to_branch_with_parents(
         });
 
     let base_is_merge_parent = resolved_extra_parents.iter().any(|p| p == base_oid);
+    let touched_paths: Vec<String> = view.touched_paths().into_iter().collect();
+    if append && base_is_merge_parent && !self_supersede {
+        if let Some(tip) = existing_ref.as_deref().filter(|tip| *tip != base_oid) {
+            let diff_out = Command::new("git")
+                .arg("-C")
+                .arg(repo_root)
+                .args(["diff", "--name-only", "-z", base_oid, tip])
+                .output()?;
+            if !diff_out.status.success() {
+                return Err(GitError::GitCmd(
+                    String::from_utf8_lossy(&diff_out.stderr).trim().to_string(),
+                ));
+            }
+            let touched_set: std::collections::HashSet<&str> =
+                touched_paths.iter().map(|s| s.as_str()).collect();
+            let omitted: Vec<String> = diff_out
+                .stdout
+                .split(|&b| b == 0)
+                .filter(|s| !s.is_empty())
+                .map(|s| String::from_utf8_lossy(s).into_owned())
+                .filter(|p| !touched_set.contains(p.as_str()))
+                .collect();
+            if !omitted.is_empty() {
+                let sample: Vec<&str> = omitted.iter().take(5).map(|s| s.as_str()).collect();
+                let suffix = if omitted.len() > 5 {
+                    format!(" (and {} more)", omitted.len() - 5)
+                } else {
+                    String::new()
+                };
+                return Err(GitError::GitCmd(format!(
+                    "refusing `--append --merge-parent {}` on branch `{branch_name}`: seeding from base would omit {} first-parent file(s) from tip {} not present in this delta ({}{}); rebase or integrate the branch tip onto the base first",
+                    &base_oid[..base_oid.len().min(12)],
+                    omitted.len(),
+                    &tip[..tip.len().min(12)],
+                    sample.join(", "),
+                    suffix,
+                )));
+            }
+        }
+    }
+
+    let tmp_index = NamedTempFile::new()?;
+    let idx_path = tmp_index.path().to_string_lossy().to_string();
+    std::fs::remove_file(tmp_index.path())?;
+    let env = [("GIT_INDEX_FILE", idx_path.as_str())];
+
     let seed_tree = if append && !self_supersede && !base_is_merge_parent {
         existing_ref.as_deref().unwrap_or(base_oid)
     } else {
@@ -311,7 +354,7 @@ pub fn export_to_branch_with_parents(
             base_oid
         };
 
-    for rel_path in view.touched_paths() {
+    for rel_path in touched_paths {
         has_updates = true;
         if let Some(sym_target) = view.symlink_target(&rel_path) {
             let bytes = sym_target.as_bytes();
@@ -622,5 +665,368 @@ mod tests {
         let exported = run_git(root, &["show", "vepo/feat:lib.ts"], &[]).unwrap();
         assert!(exported.contains("export function two()"));
         assert!(!exported.contains("SECRET LOCAL WIP"));
+    }
+
+    fn init_test_repo() -> (TempDir, String) {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        run_git(root, &["init", "-b", "main"], &[]).unwrap();
+        run_git(root, &["config", "user.email", "vepo@test.local"], &[]).unwrap();
+        run_git(root, &["config", "user.name", "vepo"], &[]).unwrap();
+        fs::write(root.join("base.txt"), "base v1\n").unwrap();
+        run_git(root, &["add", "base.txt"], &[]).unwrap();
+        run_git(root, &["commit", "-m", "initial"], &[]).unwrap();
+        let base_oid = current_head(root).unwrap();
+        (dir, base_oid)
+    }
+
+    fn commit_parents(root: &Path, oid: &str) -> Vec<String> {
+        let out = run_git(root, &["rev-list", "--parents", "-n", "1", oid], &[]).unwrap();
+        out.split_whitespace()
+            .skip(1)
+            .map(ToString::to_string)
+            .collect()
+    }
+
+    #[test]
+    fn append_merge_parent_base_rejects_omitted_tip_files_and_preserves_ref() {
+        let (dir, base_oid) = init_test_repo();
+        let root = dir.path();
+
+        // Independently advance target branch with a disjoint file.
+        run_git(root, &["checkout", "-b", "vepo/feat"], &[]).unwrap();
+        fs::write(root.join("tip_only.txt"), "from branch tip\n").unwrap();
+        run_git(root, &["add", "tip_only.txt"], &[]).unwrap();
+        run_git(root, &["commit", "-m", "tip commit"], &[]).unwrap();
+        let tip_oid = current_head(root).unwrap();
+        run_git(root, &["checkout", "main"], &[]).unwrap();
+
+        let store = VepoStore::init(root).unwrap();
+        let d0 = store
+            .create_delta(
+                Some("feat"),
+                vec![],
+                BaseRef {
+                    repo_root: root.display().to_string(),
+                    git_oid: base_oid.clone(),
+                },
+                vec![],
+                Provenance::new("agent", "init"),
+            )
+            .unwrap();
+        let d1 = VirtualView::edit_file(
+            &store,
+            root,
+            &d0,
+            Some("feat"),
+            "delta_only.txt",
+            Some(b"from delta\n"),
+            None,
+            "agent",
+            "add delta_only.txt",
+        )
+        .unwrap();
+
+        let view = VirtualView::for_delta(root, &d1, store.cas());
+        let err = export_to_branch_with_parents(
+            root,
+            &view,
+            &base_oid,
+            "vepo/feat",
+            "append with base merge parent",
+            false,
+            true,
+            Some(d1.id.as_str()),
+            false,
+            std::slice::from_ref(&base_oid),
+        )
+        .expect_err(
+            "must reject ambiguous --append --merge-parent <base_oid> that would drop tip_only.txt",
+        );
+
+        let msg = err.to_string();
+        assert!(
+            msg.contains("--append --merge-parent") && msg.contains("tip_only.txt"),
+            "unexpected error message: {msg}"
+        );
+
+        // Branch ref must remain untouched at tip_oid.
+        let ref_after = run_git(root, &["rev-parse", "refs/heads/vepo/feat"], &[]).unwrap();
+        assert_eq!(ref_after, tip_oid);
+    }
+
+    #[test]
+    fn append_merge_parent_base_allows_covered_tip_diff_and_self_supersede() {
+        let (dir, base_oid) = init_test_repo();
+        let root = dir.path();
+
+        // Case 1: tip only modifies base.txt, which is also touched by the delta.
+        run_git(root, &["checkout", "-b", "vepo/covered"], &[]).unwrap();
+        fs::write(root.join("base.txt"), "tip version\n").unwrap();
+        run_git(root, &["add", "base.txt"], &[]).unwrap();
+        run_git(root, &["commit", "-m", "tip modifies base.txt"], &[]).unwrap();
+        let tip_oid = current_head(root).unwrap();
+        run_git(root, &["checkout", "main"], &[]).unwrap();
+
+        let store = VepoStore::init(root).unwrap();
+        let d0 = store
+            .create_delta(
+                Some("covered"),
+                vec![],
+                BaseRef {
+                    repo_root: root.display().to_string(),
+                    git_oid: base_oid.clone(),
+                },
+                vec![],
+                Provenance::new("agent", "init"),
+            )
+            .unwrap();
+        let d1 = VirtualView::edit_file(
+            &store,
+            root,
+            &d0,
+            Some("covered"),
+            "base.txt",
+            Some(b"delta version\n"),
+            None,
+            "agent",
+            "update base.txt",
+        )
+        .unwrap();
+
+        let view1 = VirtualView::for_delta(root, &d1, store.cas());
+        let c1 = export_to_branch_with_parents(
+            root,
+            &view1,
+            &base_oid,
+            "vepo/covered",
+            "covered append merge",
+            false,
+            true,
+            Some(d1.id.as_str()),
+            false,
+            std::slice::from_ref(&base_oid),
+        )
+        .unwrap();
+        assert_eq!(commit_parents(root, &c1), vec![tip_oid, base_oid.clone()]);
+        assert_eq!(
+            run_git(root, &["show", "vepo/covered:base.txt"], &[]).unwrap(),
+            "delta version"
+        );
+
+        // Case 2: self_supersede (exporting descendant delta on same base with export marker).
+        let d2 = VirtualView::edit_file(
+            &store,
+            root,
+            &d1,
+            Some("covered"),
+            "extra.txt",
+            Some(b"second delta\n"),
+            None,
+            "agent",
+            "add extra.txt",
+        )
+        .unwrap();
+        let view2 = VirtualView::for_delta(root, &d2, store.cas());
+        let c2 = export_to_branch_with_parents(
+            root,
+            &view2,
+            &base_oid,
+            "vepo/covered",
+            "self supersede append merge",
+            false,
+            true,
+            Some(d2.id.as_str()),
+            true,
+            std::slice::from_ref(&base_oid),
+        )
+        .unwrap();
+        assert_eq!(commit_parents(root, &c2), vec![c1, base_oid]);
+        assert_eq!(
+            run_git(root, &["show", "vepo/covered:extra.txt"], &[]).unwrap(),
+            "second delta"
+        );
+    }
+
+    #[test]
+    fn duplicate_merge_parent_matching_first_parent_is_deduplicated() {
+        let (dir, base_oid) = init_test_repo();
+        let root = dir.path();
+
+        let store = VepoStore::init(root).unwrap();
+        let d0 = store
+            .create_delta(
+                Some("dedup"),
+                vec![],
+                BaseRef {
+                    repo_root: root.display().to_string(),
+                    git_oid: base_oid.clone(),
+                },
+                vec![],
+                Provenance::new("agent", "init"),
+            )
+            .unwrap();
+        let d1 = VirtualView::edit_file(
+            &store,
+            root,
+            &d0,
+            Some("dedup"),
+            "file.txt",
+            Some(b"hello\n"),
+            None,
+            "agent",
+            "add file.txt",
+        )
+        .unwrap();
+
+        let view = VirtualView::for_delta(root, &d1, store.cas());
+        let c1 = export_to_branch_with_parents(
+            root,
+            &view,
+            &base_oid,
+            "vepo/dedup",
+            "dedup first parent",
+            false,
+            false,
+            Some(d1.id.as_str()),
+            false,
+            &[base_oid.clone(), base_oid.clone()],
+        )
+        .unwrap();
+
+        assert_eq!(commit_parents(root, &c1), vec![base_oid]);
+    }
+
+    #[test]
+    fn non_append_merge_parent_records_exact_parent_order_and_preserves_delta_tree() {
+        let (dir, base_oid) = init_test_repo();
+        let root = dir.path();
+
+        // Create an unrelated side commit to use as --merge-parent.
+        run_git(root, &["checkout", "-b", "side"], &[]).unwrap();
+        fs::write(root.join("side.txt"), "from side\n").unwrap();
+        run_git(root, &["add", "side.txt"], &[]).unwrap();
+        run_git(root, &["commit", "-m", "side commit"], &[]).unwrap();
+        let other_oid = current_head(root).unwrap();
+        run_git(root, &["checkout", "main"], &[]).unwrap();
+
+        let store = VepoStore::init(root).unwrap();
+        let d0 = store
+            .create_delta(
+                Some("merge-order"),
+                vec![],
+                BaseRef {
+                    repo_root: root.display().to_string(),
+                    git_oid: base_oid.clone(),
+                },
+                vec![],
+                Provenance::new("agent", "init"),
+            )
+            .unwrap();
+        let d1 = VirtualView::edit_file(
+            &store,
+            root,
+            &d0,
+            Some("merge-order"),
+            "delta.txt",
+            Some(b"delta content\n"),
+            None,
+            "agent",
+            "add delta.txt",
+        )
+        .unwrap();
+
+        let view = VirtualView::for_delta(root, &d1, store.cas());
+        let commit_oid = export_to_branch_with_parents(
+            root,
+            &view,
+            &base_oid,
+            "vepo/merge-order",
+            "non-append merge parent",
+            false,
+            false,
+            Some(d1.id.as_str()),
+            false,
+            std::slice::from_ref(&other_oid),
+        )
+        .unwrap();
+
+        assert_eq!(commit_parents(root, &commit_oid), vec![base_oid, other_oid]);
+        assert_eq!(
+            run_git(root, &["show", "vepo/merge-order:delta.txt"], &[]).unwrap(),
+            "delta content"
+        );
+        assert_eq!(
+            run_git(root, &["show", "vepo/merge-order:base.txt"], &[]).unwrap(),
+            "base v1"
+        );
+        assert!(
+            run_git(root, &["show", "vepo/merge-order:side.txt"], &[]).is_err(),
+            "non-append export should preserve delta tree (base ⊕ delta), not pull side.txt"
+        );
+    }
+
+    #[test]
+    fn ordinary_append_on_diverged_branch_preserves_disjoint_first_parent_files() {
+        let (dir, base_oid) = init_test_repo();
+        let root = dir.path();
+
+        run_git(root, &["checkout", "-b", "vepo/append"], &[]).unwrap();
+        fs::write(root.join("tip_only.txt"), "keep me\n").unwrap();
+        run_git(root, &["add", "tip_only.txt"], &[]).unwrap();
+        run_git(root, &["commit", "-m", "independent tip commit"], &[]).unwrap();
+        let tip_oid = current_head(root).unwrap();
+        run_git(root, &["checkout", "main"], &[]).unwrap();
+
+        let store = VepoStore::init(root).unwrap();
+        let d0 = store
+            .create_delta(
+                Some("append"),
+                vec![],
+                BaseRef {
+                    repo_root: root.display().to_string(),
+                    git_oid: base_oid.clone(),
+                },
+                vec![],
+                Provenance::new("agent", "init"),
+            )
+            .unwrap();
+        let d1 = VirtualView::edit_file(
+            &store,
+            root,
+            &d0,
+            Some("append"),
+            "delta_only.txt",
+            Some(b"from delta\n"),
+            None,
+            "agent",
+            "add delta_only.txt",
+        )
+        .unwrap();
+
+        let view = VirtualView::for_delta(root, &d1, store.cas());
+        let commit_oid = export_to_branch_with_parents(
+            root,
+            &view,
+            &base_oid,
+            "vepo/append",
+            "ordinary append on diverged branch",
+            false,
+            true,
+            Some(d1.id.as_str()),
+            false,
+            &[],
+        )
+        .unwrap();
+
+        assert_eq!(commit_parents(root, &commit_oid), vec![tip_oid]);
+        assert_eq!(
+            run_git(root, &["show", "vepo/append:tip_only.txt"], &[]).unwrap(),
+            "keep me"
+        );
+        assert_eq!(
+            run_git(root, &["show", "vepo/append:delta_only.txt"], &[]).unwrap(),
+            "from delta"
+        );
     }
 }

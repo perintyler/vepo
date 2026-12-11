@@ -426,4 +426,59 @@ mod tests {
         let empty_id = cas.put_file(&empty_path).unwrap();
         assert_eq!(cas.get(&empty_id).unwrap(), b"");
     }
+
+    #[test]
+    fn data_04_cas_deduplicates_and_detects_on_disk_corruption() {
+        let dir = TempDir::new().unwrap();
+        let cas = CasStore::open(dir.path().join("objects")).unwrap();
+
+        // (a) Two puts of identical bytes yield the exact same BlobId and a single readable object.
+        let payload = b"vepo content-addressed integrity verification payload";
+        let id1 = cas.put(payload).unwrap();
+        let id2 = cas.put(payload).unwrap();
+        assert_eq!(id1, id2);
+        assert_eq!(cas.get(&id1).unwrap(), payload);
+
+        let blob_path = cas.blob_path(&id1);
+        let fanout_entries: Vec<_> = fs::read_dir(blob_path.parent().unwrap())
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(
+            fanout_entries.len(),
+            1,
+            "identical puts must produce a single CAS object on disk"
+        );
+
+        // (b) Mutating stored bytes on disk causes get() to return Err (integrity/decode failure).
+        let mut corrupted = fs::read(&blob_path).unwrap();
+        assert!(!corrupted.is_empty());
+        let last = corrupted.len() - 1;
+        corrupted[last] ^= 0xFF;
+        fs::write(&blob_path, &corrupted).unwrap();
+        assert!(
+            cas.get(&id1).is_err(),
+            "mutated CAS object must fail integrity/decode verification"
+        );
+
+        // Also verify corruption detection on a VRAW-prefixed (incompressible) object -> CasError::Corrupt.
+        let mut rng_state: u64 = 0xCAFE_BABE_1234_5678;
+        let mut raw_payload = vec![0u8; 70 * 1024];
+        for b in &mut raw_payload {
+            rng_state = rng_state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            *b = (rng_state >> 33) as u8;
+        }
+        let raw_id = cas.put(&raw_payload).unwrap();
+        let raw_path = cas.blob_path(&raw_id);
+        let mut raw_corrupted = fs::read(&raw_path).unwrap();
+        let last_raw = raw_corrupted.len() - 1;
+        raw_corrupted[last_raw] ^= 0x01;
+        fs::write(&raw_path, &raw_corrupted).unwrap();
+        assert!(
+            matches!(cas.get(&raw_id), Err(CasError::Corrupt { .. })),
+            "mutated VRAW CAS object must return CasError::Corrupt"
+        );
+    }
 }

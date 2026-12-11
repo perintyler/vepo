@@ -2545,35 +2545,87 @@ impl Projector for MacWarmSkeletonProjector {
         }
 
         let use_git_base = !to_restore.is_empty() && self.base_oid.len() == 40;
+        let mut restore_errors: Vec<String> = Vec::new();
         for rel in &to_restore {
             let Ok(clean_rel) = validate_rel_path(rel) else {
                 continue;
             };
             let dst = slot_dir.join(&clean_rel);
-            let _ = fs::remove_file(&dst);
-            if use_git_base {
-                if let Ok(Some((bytes, exec))) =
-                    vepo_direct::read_file_from_git_oid(&self.repo_root, &self.base_oid, &clean_rel)
-                {
-                    if let Some(p) = dst.parent() {
-                        let _ = fs::create_dir_all(p);
+            if let Err(e) = fs::remove_file(&dst) {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    if fs::symlink_metadata(&dst).is_ok_and(|m| m.is_dir()) {
+                        if let Err(de) = fs::remove_dir_all(&dst) {
+                            restore_errors.push(format!("{clean_rel}: remove dir failed: {de}"));
+                            continue;
+                        }
+                    } else {
+                        restore_errors.push(format!("{clean_rel}: remove failed: {e}"));
+                        continue;
                     }
-                    let _ = fs::write(&dst, &bytes);
-                    #[cfg(unix)]
-                    if exec {
-                        use std::os::unix::fs::PermissionsExt;
-                        let _ = fs::set_permissions(&dst, fs::Permissions::from_mode(0o755));
+                }
+            }
+            if use_git_base {
+                match vepo_direct::read_file_from_git_oid(
+                    &self.repo_root,
+                    &self.base_oid,
+                    &clean_rel,
+                ) {
+                    Ok(Some((bytes, exec))) => {
+                        if let Some(p) = dst.parent() {
+                            if let Err(e) = fs::create_dir_all(p) {
+                                restore_errors
+                                    .push(format!("{clean_rel}: create parent dir failed: {e}"));
+                                continue;
+                            }
+                        }
+                        if let Err(e) = fs::write(&dst, &bytes) {
+                            restore_errors.push(format!("{clean_rel}: write failed: {e}"));
+                            continue;
+                        }
+                        #[cfg(unix)]
+                        if exec {
+                            use std::os::unix::fs::PermissionsExt;
+                            if let Err(e) =
+                                fs::set_permissions(&dst, fs::Permissions::from_mode(0o755))
+                            {
+                                restore_errors.push(format!("{clean_rel}: chmod failed: {e}"));
+                                continue;
+                            }
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(e) => {
+                        restore_errors.push(format!("{clean_rel}: read base blob failed: {e}"));
+                        continue;
                     }
                 }
             } else {
                 let src = self.repo_root.join(&clean_rel);
                 if src.is_file() {
                     if let Some(p) = dst.parent() {
-                        let _ = fs::create_dir_all(p);
+                        if let Err(e) = fs::create_dir_all(p) {
+                            restore_errors
+                                .push(format!("{clean_rel}: create parent dir failed: {e}"));
+                            continue;
+                        }
                     }
-                    let _ = apfs_clonefile(&src, &dst);
+                    if let Err(e) = apfs_clonefile(&src, &dst) {
+                        restore_errors.push(format!("{clean_rel}: clonefile failed: {e}"));
+                        continue;
+                    }
                 }
             }
+        }
+
+        if !restore_errors.is_empty() {
+            // Keep `.vepo-slot-dirty` in place so a contaminated slot is never reused as clean.
+            drop(checkout.slot_lock);
+            return Err(ProjectError::Backend(format!(
+                "slot unmount failed to restore {} path(s) in {}: {}",
+                restore_errors.len(),
+                slot_dir.display(),
+                restore_errors.join("; ")
+            )));
         }
 
         // Persist remaining projected Delta paths so the next run on the same Delta preserves

@@ -39,11 +39,13 @@ fn find_real_rg() -> Option<PathBuf> {
     None
 }
 
-fn run_ok(cwd: &Path, bin: &Path, args: &[&str]) -> String {
-    let out = Command::new(bin)
-        .args(args)
-        .current_dir(cwd)
-        .stdin(Stdio::null())
+fn run_ok_env(cwd: &Path, bin: &Path, args: &[&str], envs: &[(&str, &str)]) -> String {
+    let mut cmd = Command::new(bin);
+    cmd.args(args).current_dir(cwd).stdin(Stdio::null());
+    for (k, v) in envs {
+        cmd.env(k, v);
+    }
+    let out = cmd
         .output()
         .unwrap_or_else(|e| panic!("failed to run {} {:?}: {e}", bin.display(), args));
     assert!(
@@ -56,6 +58,23 @@ fn run_ok(cwd: &Path, bin: &Path, args: &[&str]) -> String {
         String::from_utf8_lossy(&out.stderr),
     );
     String::from_utf8_lossy(&out.stdout).to_string()
+}
+
+fn run_ok(cwd: &Path, bin: &Path, args: &[&str]) -> String {
+    run_ok_env(cwd, bin, args, &[])
+}
+
+fn read_delta_ref_id(repo: &Path, vepo: &Path, slot_name: &str) -> String {
+    let out = run_ok(repo, vepo, &["list"]);
+    for line in out.lines() {
+        let mut parts = line.split_whitespace();
+        if parts.next() == Some(slot_name) {
+            if let Some(id) = parts.next() {
+                return id.to_string();
+            }
+        }
+    }
+    panic!("delta `{slot_name}` not found in `vepo list` output:\n{out}");
 }
 
 fn parse_export(env_output: &str, key: &str) -> String {
@@ -185,6 +204,9 @@ impl RgHarness {
 #[test]
 fn rg_shim_byte_for_byte_parity_including_live_dirty_overlay_and_fallbacks() {
     let Some(real_rg) = find_real_rg() else {
+        if std::env::var("CI").is_ok() {
+            panic!("rg_shim_parity requires real `rg` on PATH (or VEPO_REAL_RG) when CI is set");
+        }
         eprintln!("skipping rg_shim_parity: real `rg` not installed on host");
         return;
     };
@@ -250,11 +272,16 @@ fn rg_shim_byte_for_byte_parity_including_live_dirty_overlay_and_fallbacks() {
     run_ok(&repo, git, &["add", "."]);
     run_ok(&repo, git, &["commit", "-q", "-m", "initial"]);
 
-    // `vepo init` + `vepo slot create`
+    // `vepo init` + `vepo slot create` (with autosave disabled so we can verify `rg` never publishes a Delta)
     let vepo = vepo_bin();
     run_ok(&repo, &vepo, &["init"]);
     let slot_name = "rg-parity-slot";
-    let slot_dir_str = run_ok(&repo, &vepo, &["slot", "create", slot_name]);
+    let slot_dir_str = run_ok_env(
+        &repo,
+        &vepo,
+        &["slot", "create", slot_name],
+        &[("VEPO_LEASE_AUTOSAVE_SECS", "0")],
+    );
     let _guard = SlotGuard {
         repo_root: repo.clone(),
         slot_name: slot_name.to_string(),
@@ -319,6 +346,7 @@ fn rg_shim_byte_for_byte_parity_including_live_dirty_overlay_and_fallbacks() {
 
     // 2. Live uncheckpointed dirty overlay: edit + create + delete + gitignored + binary
     //    (NO `vepo lease checkpoint`!)
+    let ref_id_before_dirty_rg = read_delta_ref_id(&repo, &vepo, slot_name);
     fs::write(
         slot_dir.join("src/alpha.rs"),
         "fn header() {}\n\
@@ -400,4 +428,18 @@ fn rg_shim_byte_for_byte_parity_including_live_dirty_overlay_and_fallbacks() {
     // 3. Fallback cases: `-U` multiline and explicit `node_modules` search
     harness.assert_fallback_parity(&slot_dir, &["-U", "-n", "multi_start\\n.*multi_end"]);
     harness.assert_fallback_parity(&slot_dir, &["-n", "pkg_symbol", "node_modules"]);
+
+    // Verify `rg` searches over pending dirty edits did NOT publish a new durable Delta revision.
+    let ref_id_after_dirty_rg = read_delta_ref_id(&repo, &vepo, slot_name);
+    assert_eq!(
+        ref_id_before_dirty_rg, ref_id_after_dirty_rg,
+        "dirty rg searches must not publish a Delta when VEPO_LEASE_AUTOSAVE_SECS=0"
+    );
+
+    eprintln!(
+        "rg_shim_parity: PASS (accelerated clean={} + dirty={}, fallback=2, ref_id_unchanged={})",
+        clean_cases.len(),
+        dirty_cases.len(),
+        ref_id_after_dirty_rg
+    );
 }

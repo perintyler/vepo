@@ -155,7 +155,13 @@ def cow_copy_cmd(src: Path, dst: Path) -> list[str]:
     return ["cp", "--reflink=auto", "-R", str(src), str(dst)]
 
 
-def bench_vepo(vepo_bin: str, base_repo: Path, agents: int, tmp_root: Path) -> dict:
+def bench_vepo(
+    vepo_bin: str,
+    base_repo: Path,
+    agents: int,
+    tmp_root: Path,
+    readiness: bool = False,
+) -> dict:
     repo = tmp_root / "repo-vepo"
     r, _ = run(cow_copy_cmd(base_repo, repo), tmp_root)
     if r.returncode != 0:
@@ -312,8 +318,23 @@ def bench_vepo(vepo_bin: str, base_repo: Path, agents: int, tmp_root: Path) -> d
     if r.returncode != 0 or "0 conflicts" not in r.stdout:
         conflicts += 1
 
-    return {
+    readiness_ms = None
+    if readiness:
+        r_slot = f"readiness-0"
+        t0 = time.perf_counter()
+        try:
+            r_sc, _ = run([vepo_bin, "slot", "create", r_slot], repo)
+            assert r_sc.returncode == 0, f"vepo readiness slot create failed: {r_sc.stderr}"
+            slot_path = Path(r_sc.stdout.strip())
+            r_chk, _ = run(["sh", "-c", "test -f node_modules/pkg0/index.js"], slot_path)
+            assert r_chk.returncode == 0, f"vepo readiness dep check failed: {r_chk.stderr}"
+            readiness_ms = (time.perf_counter() - t0) * 1000.0
+        finally:
+            run([vepo_bin, "slot", "remove", "--no-capture", r_slot], repo)
+
+    out = {
         "name": "vepo",
+        "spawn_op": "delta_create",
         "spawn_total_ms": sum(spawn_times),
         "spawn_avg_ms": sum(spawn_times) / agents,
         "edit_avg_ms": sum(edit_times) / agents,
@@ -321,11 +342,15 @@ def bench_vepo(vepo_bin: str, base_repo: Path, agents: int, tmp_root: Path) -> d
         "cold_run_ms": cold_run_ms,
         "warm_run_ms": warm_run_ms,
         "disk_kb": delta_only_kb,
-        "disk_note": f"{fmt_kb(delta_only_kb)} deltas ({fmt_kb(vepo_dir_kb)} w/ slot)",
+        "disk_scope": "objects+db",
+        "disk_note": f"{fmt_kb(delta_only_kb)} objects+db ({fmt_kb(vepo_dir_kb)} w/ slot)",
         "merge_conflicts": conflicts,
         "merge_total": 3,
         "merge_avg_ms": sum(merge_times) / len(merge_times),
     }
+    if readiness_ms is not None:
+        out["readiness_ms"] = readiness_ms
+    return out
 
 
 def run_git_merge_scenarios(repo: Path) -> tuple[int, float]:
@@ -416,6 +441,7 @@ def bench_worktree(base_repo: Path, agents: int, tmp_root: Path) -> dict:
 
     return {
         "name": "git worktree",
+        "spawn_op": "worktree_add",
         "spawn_total_ms": sum(spawn_times),
         "spawn_avg_ms": sum(spawn_times) / agents,
         "edit_avg_ms": edit_avg_ms,
@@ -423,6 +449,7 @@ def bench_worktree(base_repo: Path, agents: int, tmp_root: Path) -> dict:
         "cold_run_ms": run_ms,
         "warm_run_ms": run_ms,
         "disk_kb": disk_kb,
+        "disk_scope": "worktrees_no_deps",
         "disk_note": f"{fmt_kb(disk_kb)} (no deps)",
         "merge_conflicts": conflicts,
         "merge_total": 3,
@@ -461,6 +488,7 @@ def bench_cow_clone(base_repo: Path, agents: int, tmp_root: Path) -> dict:
     label = "CoW clone (`cp -c`)" if platform.system() == "Darwin" else "CoW clone (`--reflink`)"
     return {
         "name": label,
+        "spawn_op": "cow_clone",
         "spawn_total_ms": sum(spawn_times),
         "spawn_avg_ms": sum(spawn_times) / agents,
         "edit_avg_ms": edit_avg_ms,
@@ -468,6 +496,7 @@ def bench_cow_clone(base_repo: Path, agents: int, tmp_root: Path) -> dict:
         "cold_run_ms": run_ms,
         "warm_run_ms": run_ms,
         "disk_kb": disk_kb,
+        "disk_scope": "logical_shared_blocks",
         "disk_note": f"{fmt_kb(disk_kb)} logical (shared blocks)",
         "merge_conflicts": conflicts,
         "merge_total": 3,
@@ -503,6 +532,7 @@ def bench_full_copy(base_repo: Path, agents: int, tmp_root: Path) -> dict:
 
     return {
         "name": "Full copy (`cp -R`)",
+        "spawn_op": "full_copy",
         "spawn_total_ms": sum(spawn_times),
         "spawn_avg_ms": sum(spawn_times) / agents,
         "edit_avg_ms": edit_avg_ms,
@@ -510,6 +540,7 @@ def bench_full_copy(base_repo: Path, agents: int, tmp_root: Path) -> dict:
         "cold_run_ms": run_ms,
         "warm_run_ms": run_ms,
         "disk_kb": disk_kb,
+        "disk_scope": "physical_copy",
         "disk_note": f"{fmt_kb(disk_kb)} physical",
         "merge_conflicts": conflicts,
         "merge_total": 3,
@@ -518,6 +549,11 @@ def bench_full_copy(base_repo: Path, agents: int, tmp_root: Path) -> dict:
 
 
 def render_markdown(results: list[dict], meta: dict) -> str:
+    extra_meta = ""
+    if meta.get("mode"):
+        extra_meta += f" · **Mode:** {meta['mode']}"
+    if meta.get("corpus"):
+        extra_meta += f" · **Corpus:** `{meta['corpus']}`"
     lines = [
         "# `vepo` Head-to-Head Benchmark Matrix",
         "",
@@ -525,12 +561,12 @@ def render_markdown(results: list[dict], meta: dict) -> str:
         f"**Agents:** {meta['agents']} · "
         f"**Source files:** {meta['src_files']} · "
         f"**`node_modules` files:** {meta['dep_files']} · "
-        f"**Base repo size:** {fmt_kb(meta['base_repo_kb'])}",
+        f"**Base repo size:** {fmt_kb(meta['base_repo_kb'])}{extra_meta}",
         "",
-        "| Approach | Spawn All ({n} agents) | Avg Spawn / Agent | Warm `node_modules` | Cold / Warm Exec | Disk Footprint (`du`) | Parallel Merge Conflicts (3 scenarios) | Avg Merge Time |".format(
+        "| Approach | Spawn Op | Create {n} Delta refs (vepo) / dirs (peers) | Avg / Agent | Warm `node_modules` | Cold / Warm Exec | Disk (`objects+db` for vepo; `du` for peers) | Parallel Merge Conflicts (3 scenarios) | Avg Merge Time |".format(
             n=meta["agents"]
         ),
-        "| :--- | ---: | ---: | :--- | ---: | :--- | :---: | ---: |",
+        "| :--- | :--- | ---: | ---: | :--- | ---: | :--- | :---: | ---: |",
     ]
     for r in results:
         exec_cell = (
@@ -541,6 +577,7 @@ def render_markdown(results: list[dict], meta: dict) -> str:
         conf_cell = f"**{r['merge_conflicts']} / {r['merge_total']}**"
         lines.append(
             f"| **{r['name']}** "
+            f"| `{r.get('spawn_op', 'unknown')}` "
             f"| {fmt_ms(r['spawn_total_ms'])} "
             f"| {fmt_ms(r['spawn_avg_ms'])} "
             f"| {r['warm_deps']} "
@@ -549,6 +586,15 @@ def render_markdown(results: list[dict], meta: dict) -> str:
             f"| {conf_cell} "
             f"| {fmt_ms(r['merge_avg_ms'])} |"
         )
+    if meta.get("mode") == "readiness":
+        lines.extend(["", "### Workspace Readiness Scaffold (`--readiness`)"])
+        for r in results:
+            if "readiness_ms" in r:
+                lines.append(f"- **{r['name']}** (`slot create` + dep check): {fmt_ms(r['readiness_ms'])}")
+            else:
+                lines.append(
+                    f"- **{r['name']}** (`{r.get('spawn_op', 'spawn')}`): {fmt_ms(r['spawn_avg_ms'])} (warm deps: {r['warm_deps']})"
+                )
     lines.extend(
         [
             "",
@@ -600,6 +646,17 @@ def main():
     parser.add_argument("--src-files", type=int, default=40, help="Number of synthetic TS source files (default: 40)")
     parser.add_argument("--dep-files", type=int, default=2000, help="Number of files in node_modules (default: 2000)")
     parser.add_argument("--vepo-bin", default=default_vepo_bin(), help="Path to vepo binary")
+    parser.add_argument(
+        "--readiness",
+        action="store_true",
+        help="Opt-in workspace-readiness benchmark scaffold (measures slot readiness alongside legacy comparison)",
+    )
+    parser.add_argument(
+        "--corpus",
+        type=Path,
+        default=None,
+        help="Opt-in external repository/corpus path scaffold (records corpus metadata; uses compatible repo if provided)",
+    )
     parser.add_argument("--json", action="store_true", help="Output raw JSON instead of Markdown")
     parser.add_argument("--markdown", type=Path, default=None, help="Also write Markdown table to this file")
     args = parser.parse_args()
@@ -608,14 +665,34 @@ def main():
         print(f"vepo binary not found at {args.vepo_bin}. Run `cargo build --release` first.", file=sys.stderr)
         sys.exit(1)
 
+    if args.corpus is not None and not args.corpus.is_dir():
+        print(f"corpus path not found or not a directory: {args.corpus}", file=sys.stderr)
+        sys.exit(1)
+
     tmp_root = Path(tempfile.mkdtemp(prefix="vepo-compare-"))
     try:
         base_repo = tmp_root / "base-repo"
-        create_synthetic_repo(base_repo, args.src_files, args.dep_files)
+        corpus_meta = None
+        if args.corpus is not None:
+            corpus_resolved = args.corpus.resolve()
+            corpus_meta = str(corpus_resolved)
+            if (corpus_resolved / ".git").exists() and (corpus_resolved / "src" / "service.ts").exists():
+                r_cp, _ = run(cow_copy_cmd(corpus_resolved, base_repo), tmp_root)
+                if r_cp.returncode != 0:
+                    shutil.copytree(corpus_resolved, base_repo)
+            else:
+                print(
+                    f"NOTE: --corpus scaffold received {corpus_resolved} (missing synthetic benchmark targets); "
+                    "running synthetic fixture with corpus metadata recorded.",
+                    file=sys.stderr,
+                )
+                create_synthetic_repo(base_repo, args.src_files, args.dep_files)
+        else:
+            create_synthetic_repo(base_repo, args.src_files, args.dep_files)
         base_kb = dir_size_kb(base_repo)
 
         results = [
-            bench_vepo(args.vepo_bin, base_repo, args.agents, tmp_root),
+            bench_vepo(args.vepo_bin, base_repo, args.agents, tmp_root, readiness=args.readiness),
             bench_worktree(base_repo, args.agents, tmp_root),
             bench_cow_clone(base_repo, args.agents, tmp_root),
             bench_full_copy(base_repo, args.agents, tmp_root),
@@ -629,6 +706,10 @@ def main():
             "base_repo_kb": base_kb,
             "external_baselines": probe_external_baselines(tmp_root),
         }
+        if args.readiness:
+            meta["mode"] = "readiness"
+        if corpus_meta is not None:
+            meta["corpus"] = corpus_meta
 
         if args.json:
             print(json.dumps({"meta": meta, "results": results}, indent=2))

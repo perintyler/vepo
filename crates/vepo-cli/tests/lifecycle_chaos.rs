@@ -304,6 +304,163 @@ fn chaos_fsevents_overflow_fallback_preserves_edits_and_rg_parity() {
             && diff_out.contains("src/to_delete.ts"),
         "vepo diff should reflect modify + create + delete, got:\n{diff_out}"
     );
+
+    // AP-04 / DATA-02: Opening a fresh clean peer delta after overflow-qa must reuse a clean slot
+    // without leaking `src/created.ts` from the overflowed session.
+    let peer_slot_dir = PathBuf::from(
+        run_ok(
+            &repo,
+            &vepo,
+            &["slot", "create", "clean-peer-after-overflow"],
+        )
+        .trim()
+        .to_string(),
+    );
+    let mut peer_guard = SlotGuard::new(repo.clone(), "clean-peer-after-overflow");
+    assert!(
+        !peer_slot_dir.join("src/created.ts").exists(),
+        "reused clean peer slot must not contain src/created.ts from overflow-qa"
+    );
+    run_ok(
+        &repo,
+        &vepo,
+        &[
+            "slot",
+            "remove",
+            "clean-peer-after-overflow",
+            "--no-capture",
+        ],
+    );
+    peer_guard.disarm();
+}
+
+#[test]
+fn a04_capture_overlap_retains_slot_and_allows_retry() {
+    let tmp = TempDir::new().unwrap();
+    let repo = tmp.path().join("repo");
+    fs::create_dir_all(repo.join("src")).unwrap();
+    let original_content = "export const sharedValue = 'base_v1';\n";
+    fs::write(repo.join("src/shared.ts"), original_content).unwrap();
+    init_git_repo(&repo);
+
+    let vepo = vepo_bin();
+    run_ok(&repo, &vepo, &["init"]);
+    let slot_dir = PathBuf::from(
+        run_ok_env(
+            &repo,
+            &vepo,
+            &["slot", "create", "overlap-qa"],
+            &[("VEPO_LEASE_AUTOSAVE_SECS", "0")],
+        )
+        .trim()
+        .to_string(),
+    );
+    let mut guard = SlotGuard::new(repo.clone(), "overlap-qa");
+
+    let env_out = run_ok(&repo, &vepo, &["slot", "env", "overlap-qa"]);
+    let lease_sock = PathBuf::from(parse_export(&env_out, "VEPO_LEASE_SOCK"));
+
+    // Edit `src/shared.ts` inside the slot AND concurrently edit `src/shared.ts` in the same delta via `vepo edit`.
+    let slot_local_content = "export const sharedValue = 'slot_local_v2';\n";
+    fs::write(slot_dir.join("src/shared.ts"), slot_local_content).unwrap();
+    run_ok(
+        &repo,
+        &vepo,
+        &[
+            "edit",
+            "overlap-qa",
+            "src/shared.ts",
+            "--replace",
+            "base_v1",
+            "--with",
+            "concurrent_direct_v2",
+        ],
+    );
+
+    // `vepo slot remove` MUST fail on overlapping capture while keeping the slot + daemon alive and local edits intact.
+    let remove_attempt = run_cmd(&repo, &vepo, &["slot", "remove", "overlap-qa"], &[]);
+    assert!(
+        !remove_attempt.status.success(),
+        "vepo slot remove must fail on concurrent overlapping edit"
+    );
+    let remove_err = String::from_utf8_lossy(&remove_attempt.stderr);
+    assert!(
+        remove_err.contains("overlapping") && remove_err.contains("src/shared.ts"),
+        "expected overlap error mentioning src/shared.ts, got:\n{remove_err}"
+    );
+
+    // Slot directory, local edits, and lease daemon must all remain intact and reachable.
+    assert_eq!(
+        fs::read_to_string(slot_dir.join("src/shared.ts")).unwrap(),
+        slot_local_content,
+        "local slot edit must remain intact after failed overlap capture"
+    );
+    {
+        let mut stream = UnixStream::connect(&lease_sock)
+            .expect("lease daemon must remain reachable after overlap failure");
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        stream.write_all(b"{\"op\":\"ping\"}\n").unwrap();
+        stream.flush().unwrap();
+        let mut resp_line = String::new();
+        BufReader::new(stream).read_line(&mut resp_line).unwrap();
+        let resp: serde_json::Value = serde_json::from_str(resp_line.trim()).unwrap();
+        assert_eq!(
+            resp.get("ok").and_then(|v| v.as_bool()),
+            Some(true),
+            "lease daemon ping should succeed after overlap failure, got: {resp}"
+        );
+    }
+
+    // Sync the lease daemon to the latest ref revision, write the resolved merged content, and retry `vepo slot remove`.
+    {
+        let mut stream = UnixStream::connect(&lease_sock)
+            .expect("lease daemon must accept sync to resolve overlap");
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        stream.write_all(b"{\"op\":\"sync\"}\n").unwrap();
+        stream.flush().unwrap();
+        let mut resp_line = String::new();
+        BufReader::new(stream).read_line(&mut resp_line).unwrap();
+        let resp: serde_json::Value = serde_json::from_str(resp_line.trim()).unwrap();
+        assert_eq!(
+            resp.get("ok").and_then(|v| v.as_bool()),
+            Some(true),
+            "lease daemon sync should succeed, got: {resp}"
+        );
+    }
+    let resolved_content = "export const sharedValue = 'resolved_merged_v3';\n";
+    fs::write(slot_dir.join("src/shared.ts"), resolved_content).unwrap();
+
+    run_ok(&repo, &vepo, &["slot", "remove", "overlap-qa"]);
+    guard.disarm();
+
+    let delta_after = run_ok(&repo, &vepo, &["read", "overlap-qa", "src/shared.ts"]);
+    assert_eq!(
+        delta_after, resolved_content,
+        "retried slot remove must capture the resolved edit into the delta"
+    );
+
+    // Confirm a fresh clean slot opens cleanly with original base content.
+    let clean_slot_dir = PathBuf::from(
+        run_ok(&repo, &vepo, &["slot", "create", "clean-after-overlap"])
+            .trim()
+            .to_string(),
+    );
+    let mut clean_guard = SlotGuard::new(repo.clone(), "clean-after-overlap");
+    assert_eq!(
+        fs::read_to_string(clean_slot_dir.join("src/shared.ts")).unwrap(),
+        original_content,
+        "fresh clean slot must have original base content after overlap retry"
+    );
+    run_ok(
+        &repo,
+        &vepo,
+        &["slot", "remove", "clean-after-overlap", "--no-capture"],
+    );
+    clean_guard.disarm();
 }
 
 #[test]

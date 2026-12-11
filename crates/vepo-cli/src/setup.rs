@@ -166,6 +166,37 @@ if ! command -v "$VEPO" >/dev/null 2>&1; then
 fi
 
 if [ "$IS_RESUME" -eq 1 ]; then
+  HAS_EXPLICIT_RESUME_ID=0
+  SKIP_NEXT=0
+  AFTER_DD=0
+  for arg in "${@:2}"; do
+    if [ "$SKIP_NEXT" -eq 1 ]; then
+      SKIP_NEXT=0
+      continue
+    fi
+    if [ "$AFTER_DD" -eq 1 ]; then
+      HAS_EXPLICIT_RESUME_ID=1
+      break
+    fi
+    case "$arg" in
+      --)
+        AFTER_DD=1
+        ;;
+      -c|--config|-m|--model|-p|--profile)
+        SKIP_NEXT=1
+        ;;
+      --last|-l|--all|-*)
+        ;;
+      *)
+        HAS_EXPLICIT_RESUME_ID=1
+        break
+        ;;
+    esac
+  done
+  if [ "$HAS_EXPLICIT_RESUME_ID" -eq 1 ] && [ -z "${VEPO_TASK:-}" ]; then
+    echo "[vepo] Choose VEPO_TASK for this session or bypass with VEPO_NO_SHIM=1." >&2
+    exit 2
+  fi
   LAST_TASK=""
   if [ -f "$REPO_ROOT/.vepo/codex-last-task" ]; then
     LAST_TASK="$(cat "$REPO_ROOT/.vepo/codex-last-task" 2>/dev/null || true)"
@@ -177,19 +208,16 @@ if [ "$IS_RESUME" -eq 1 ]; then
 else
   TASK="${VEPO_TASK:-codex-$(date +%Y%m%d-%H%M%S)-$$}"
 fi
+HEAD_FULL="$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null || true)"
+HEAD_SHORT="$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || true)"
 if [ -n "${VEPO_BASE:-}" ]; then
   SLOT="$("$VEPO" slot create "$TASK" --base "$VEPO_BASE")"
   BASE_BRANCH="$VEPO_BASE"
-  BASE_SHA="$(git -C "$REPO_ROOT" rev-parse --short "$VEPO_BASE" 2>/dev/null || echo 'unknown')"
+  BASE_SHA="$(git -C "$REPO_ROOT" rev-parse --short "$VEPO_BASE" 2>/dev/null || true)"
 else
   SLOT="$("$VEPO" slot create "$TASK")"
   BASE_BRANCH="$(git -C "$REPO_ROOT" symbolic-ref --short HEAD 2>/dev/null || echo 'detached')"
-  BASE_SHA="$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || echo 'unknown')"
-fi
-echo "[vepo] workspace ready: delta='$TASK' base=$BASE_BRANCH@$BASE_SHA slot=$SLOT" >&2
-HOST_DIRTY="$(git -C "$REPO_ROOT" status --porcelain --untracked-files=no 2>/dev/null | wc -l | tr -d ' ')"
-if [ "${HOST_DIRTY:-0}" -gt 0 ]; then
-  echo "[vepo] note: host checkout has $HOST_DIRTY uncommitted tracked file(s); slot starts clean at $BASE_BRANCH@$BASE_SHA" >&2
+  BASE_SHA="$HEAD_SHORT"
 fi
 
 cleanup() {
@@ -219,7 +247,52 @@ cleanup() {
 }
 trap cleanup EXIT
 
-eval "$("$VEPO" slot env "$TASK" 2>/dev/null || true)"
+SLOT_ENV_ERR_FILE="$(mktemp "${TMPDIR:-/tmp}/vepo-slot-env.XXXXXX" 2>/dev/null || true)"
+SLOT_ENV_OUT=""
+SLOT_ENV_RC=0
+if [ -n "$SLOT_ENV_ERR_FILE" ]; then
+  if SLOT_ENV_OUT="$("$VEPO" slot env "$TASK" 2>"$SLOT_ENV_ERR_FILE")"; then
+    eval "$SLOT_ENV_OUT"
+  else
+    SLOT_ENV_RC=$?
+    SLOT_ENV_ERR="$(cat "$SLOT_ENV_ERR_FILE" 2>/dev/null || true)"
+    echo "[vepo] warning: slot env failed for '$TASK': ${SLOT_ENV_ERR:-exit $SLOT_ENV_RC}" >&2
+  fi
+  rm -f "$SLOT_ENV_ERR_FILE" 2>/dev/null || true
+else
+  if SLOT_ENV_OUT="$("$VEPO" slot env "$TASK" 2>&1)"; then
+    eval "$SLOT_ENV_OUT"
+  else
+    SLOT_ENV_RC=$?
+    echo "[vepo] warning: slot env failed for '$TASK': ${SLOT_ENV_OUT:-exit $SLOT_ENV_RC}" >&2
+  fi
+fi
+
+SHORT_BASE=""
+BASE_FULL=""
+if [ -n "${VEPO_BASE_OID:-}" ]; then
+  BASE_FULL="$(git -C "$REPO_ROOT" rev-parse "$VEPO_BASE_OID" 2>/dev/null || printf '%s' "$VEPO_BASE_OID")"
+  SHORT_BASE="$(git -C "$REPO_ROOT" rev-parse --short "$VEPO_BASE_OID" 2>/dev/null || printf '%s' "${VEPO_BASE_OID:0:7}")"
+elif [ -n "$BASE_SHA" ]; then
+  SHORT_BASE="$BASE_SHA"
+fi
+
+if [ -n "${VEPO_BASE_OID:-}" ] && [ -n "$HEAD_FULL" ] && [ "$BASE_FULL" != "$HEAD_FULL" ]; then
+  BASE_DESC="Saved base $SHORT_BASE · current HEAD ${HEAD_SHORT:-unknown}"
+elif [ -n "$SHORT_BASE" ]; then
+  BASE_DESC="$BASE_BRANCH@$SHORT_BASE"
+else
+  BASE_DESC="Base unknown"
+fi
+
+if [ "$IS_RESUME" -eq 1 ]; then
+  echo "[vepo] Resuming task $TASK in $SLOT. Set VEPO_TASK to select another Delta." >&2
+fi
+echo "[vepo] workspace ready: delta='$TASK' base=$BASE_DESC slot=$SLOT" >&2
+HOST_DIRTY="$(git -C "$REPO_ROOT" status --porcelain --untracked-files=no 2>/dev/null | wc -l | tr -d ' ')"
+if [ "${HOST_DIRTY:-0}" -gt 0 ]; then
+  echo "[vepo] note: host checkout has $HOST_DIRTY uncommitted tracked file(s); slot starts clean at $BASE_DESC" >&2
+fi
 
 # Auto-trust the slot path in ~/.codex/config.toml when the owning repo is already trusted
 # (or VEPO_CODEX_AUTO_TRUST is explicitly non-zero; set VEPO_CODEX_AUTO_TRUST=0 to disable).
@@ -863,6 +936,21 @@ pub fn setup_t3code(repo_root: &Path, uninstall: bool) -> Result<()> {
     Ok(())
 }
 
+fn is_vepo_cursor_hydrate_cmd(cmd: &str, expected_cmd: &str) -> bool {
+    let trimmed = cmd.trim();
+    trimmed == expected_cmd
+        || trimmed == "vepo hydrate"
+        || trimmed == "vepo hydrate --from \"$ROOT_WORKTREE_PATH\""
+        || trimmed == "'vepo' hydrate --from \"$ROOT_WORKTREE_PATH\""
+}
+
+fn parse_cursor_worktrees_json(wt_path: &Path) -> Result<Value> {
+    let raw = fs::read_to_string(wt_path)
+        .context("Cannot read worktree settings. Fix JSON and retry.")?;
+    serde_json::from_str::<Value>(&raw)
+        .context("Cannot read worktree settings. Fix JSON and retry.")
+}
+
 /// Configure Cursor `.cursor/worktrees.json` (`setup-worktree-unix`) + MCP config.
 pub fn setup_cursor(repo_root: &Path, global: bool, uninstall: bool) -> Result<()> {
     let vepo_bin = resolve_vepo_bin();
@@ -872,20 +960,53 @@ pub fn setup_cursor(repo_root: &Path, global: bool, uninstall: bool) -> Result<(
         repo_root.join(".cursor").join("mcp.json")
     };
     let wt_path = repo_root.join(".cursor").join("worktrees.json");
+    let expected_cmd = format!("'{vepo_bin}' hydrate --from \"$ROOT_WORKTREE_PATH\"");
 
     if uninstall {
-        let _ = remove_json_object_key(&mcp_path, "mcpServers", "vepo")?;
-        if !global && wt_path.is_file() {
-            let raw = fs::read_to_string(&wt_path)?;
-            if let Ok(mut val) = serde_json::from_str::<Value>(&raw) {
-                if let Some(arr) = val
-                    .get_mut("setup-worktree-unix")
-                    .and_then(|v| v.as_array_mut())
-                {
-                    arr.retain(|item| !item.as_str().unwrap_or("").contains("hydrate"));
+        // Strictly parse both files before writing either.
+        let mut mcp_root: Option<Value> = if mcp_path.is_file() {
+            let raw = fs::read_to_string(&mcp_path)
+                .with_context(|| format!("failed to read {}", mcp_path.display()))?;
+            let val: Value = serde_json::from_str(&raw)
+                .with_context(|| format!("invalid JSON in {}", mcp_path.display()))?;
+            Some(val)
+        } else {
+            None
+        };
+        let mut wt_root: Option<Value> = if !global && wt_path.is_file() {
+            Some(parse_cursor_worktrees_json(&wt_path)?)
+        } else {
+            None
+        };
+
+        if let Some(ref mut root) = mcp_root {
+            let removed = root
+                .get_mut("mcpServers")
+                .and_then(|s| s.as_object_mut())
+                .and_then(|m| m.remove("vepo"))
+                .is_some();
+            if removed {
+                fs::write(
+                    &mcp_path,
+                    format!("{}\n", serde_json::to_string_pretty(root)?),
+                )?;
+            }
+        }
+        if let Some(ref mut val) = wt_root {
+            if let Some(arr) = val
+                .get_mut("setup-worktree-unix")
+                .and_then(|v| v.as_array_mut())
+            {
+                let before_len = arr.len();
+                arr.retain(|item| {
+                    item.as_str()
+                        .map(|s| !is_vepo_cursor_hydrate_cmd(s, &expected_cmd))
+                        .unwrap_or(true)
+                });
+                if arr.len() != before_len {
                     fs::write(
                         &wt_path,
-                        format!("{}\n", serde_json::to_string_pretty(&val)?),
+                        format!("{}\n", serde_json::to_string_pretty(val)?),
                     )?;
                 }
             }
@@ -894,41 +1015,85 @@ pub fn setup_cursor(repo_root: &Path, global: bool, uninstall: bool) -> Result<(
         return Ok(());
     }
 
-    let c1 = merge_json_object_key(
-        &mcp_path,
-        "mcpServers",
-        "vepo",
-        json!({ "command": vepo_bin, "args": ["mcp"] }),
-    )?;
+    // Strictly parse and validate BOTH `.cursor/mcp.json` and `.cursor/worktrees.json`
+    // BEFORE writing either file.
+    let mcp_entry = json!({ "command": vepo_bin, "args": ["mcp"] });
+    let mut mcp_root: Value = if mcp_path.is_file() {
+        let raw = fs::read_to_string(&mcp_path)
+            .with_context(|| format!("failed to read {}", mcp_path.display()))?;
+        if raw.trim().is_empty() {
+            json!({})
+        } else {
+            serde_json::from_str(&raw)
+                .with_context(|| format!("invalid JSON in {}", mcp_path.display()))?
+        }
+    } else {
+        json!({})
+    };
+    let mcp_changed = {
+        let obj = mcp_root
+            .as_object_mut()
+            .with_context(|| format!("{} must contain a JSON object", mcp_path.display()))?;
+        let section = obj
+            .entry("mcpServers")
+            .or_insert_with(|| json!({}))
+            .as_object_mut()
+            .context("`mcpServers` must be a JSON object")?;
+        let changed = section.get("vepo") != Some(&mcp_entry);
+        if changed {
+            section.insert("vepo".to_string(), mcp_entry);
+        }
+        changed
+    };
+
+    let wt_update: Option<(Value, bool)> = if !global {
+        let mut wt: Value = if wt_path.is_file() {
+            parse_cursor_worktrees_json(&wt_path)?
+        } else {
+            json!({})
+        };
+        let arr = wt
+            .as_object_mut()
+            .context("Cannot read worktree settings. Fix JSON and retry.")?
+            .entry("setup-worktree-unix")
+            .or_insert_with(|| json!([]))
+            .as_array_mut()
+            .context("Cannot read worktree settings. Fix JSON and retry.")?;
+        let exists = arr.iter().any(|v| {
+            v.as_str()
+                .map(|s| is_vepo_cursor_hydrate_cmd(s, &expected_cmd))
+                .unwrap_or(false)
+        });
+        if !exists {
+            arr.push(json!(expected_cmd));
+        }
+        Some((wt, !exists))
+    } else {
+        None
+    };
+
+    // Both files validated cleanly — now perform writes.
+    if mcp_changed {
+        if let Some(parent) = mcp_path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(
+            &mcp_path,
+            format!("{}\n", serde_json::to_string_pretty(&mcp_root)?),
+        )?;
+    }
     println!(
         "Cursor MCP: {} ({})",
         mcp_path.display(),
-        if c1 {
+        if mcp_changed {
             "installed"
         } else {
             "already configured"
         }
     );
 
-    if !global {
-        let mut wt: Value = if wt_path.is_file() {
-            serde_json::from_str(&fs::read_to_string(&wt_path)?).unwrap_or_else(|_| json!({}))
-        } else {
-            json!({})
-        };
-        let cmd_str = format!("'{vepo_bin}' hydrate --from \"$ROOT_WORKTREE_PATH\"");
-        let arr = wt
-            .as_object_mut()
-            .context(".cursor/worktrees.json must be a JSON object")?
-            .entry("setup-worktree-unix")
-            .or_insert_with(|| json!([]))
-            .as_array_mut()
-            .context("setup-worktree-unix must be an array")?;
-        let exists = arr
-            .iter()
-            .any(|v| v.as_str().map(|s| s.contains("hydrate")).unwrap_or(false));
-        if !exists {
-            arr.push(json!(cmd_str));
+    if let Some((wt, wt_changed)) = wt_update {
+        if wt_changed {
             if let Some(parent) = wt_path.parent() {
                 fs::create_dir_all(parent)?;
             }
@@ -1312,4 +1477,271 @@ pub fn setup_rg(shim_dir: Option<&Path>, uninstall: bool) -> Result<()> {
         vepo_bin.display()
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cursor_setup_rejects_malformed_worktrees_without_touching_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cursor_dir = tmp.path().join(".cursor");
+        fs::create_dir_all(&cursor_dir).unwrap();
+
+        let mcp_path = cursor_dir.join("mcp.json");
+        let wt_path = cursor_dir.join("worktrees.json");
+        let orig_mcp = "{\n  \"mcpServers\": {\n    \"other\": {\"command\": \"echo\"}\n  }\n}\n";
+        let malformed_wt = "{ \"setup-worktree-unix\": [\"npm run hydrate-cache\", ";
+        fs::write(&mcp_path, orig_mcp).unwrap();
+        fs::write(&wt_path, malformed_wt).unwrap();
+
+        let err = setup_cursor(tmp.path(), false, false).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("Cannot read worktree settings. Fix JSON and retry."),
+            "unexpected error: {err:#}"
+        );
+        assert_eq!(fs::read_to_string(&mcp_path).unwrap(), orig_mcp);
+        assert_eq!(fs::read_to_string(&wt_path).unwrap(), malformed_wt);
+
+        // Uninstall also refuses to modify either file when worktrees.json is malformed.
+        let err_un = setup_cursor(tmp.path(), false, true).unwrap_err();
+        assert!(
+            err_un
+                .to_string()
+                .contains("Cannot read worktree settings. Fix JSON and retry."),
+            "unexpected uninstall error: {err_un:#}"
+        );
+        assert_eq!(fs::read_to_string(&mcp_path).unwrap(), orig_mcp);
+        assert_eq!(fs::read_to_string(&wt_path).unwrap(), malformed_wt);
+    }
+
+    #[test]
+    fn cursor_setup_preserves_custom_hydrate_command_across_installs_and_uninstall() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cursor_dir = tmp.path().join(".cursor");
+        fs::create_dir_all(&cursor_dir).unwrap();
+
+        let wt_path = cursor_dir.join("worktrees.json");
+        fs::write(
+            &wt_path,
+            "{\n  \"setup-worktree-unix\": [\n    \"npm run hydrate-cache\"\n  ]\n}\n",
+        )
+        .unwrap();
+
+        // First install adds vepo hydrate alongside the custom command.
+        setup_cursor(tmp.path(), false, false).unwrap();
+        let after_first: Value =
+            serde_json::from_str(&fs::read_to_string(&wt_path).unwrap()).unwrap();
+        let arr1 = after_first["setup-worktree-unix"].as_array().unwrap();
+        assert_eq!(arr1.len(), 2);
+        assert_eq!(arr1[0].as_str(), Some("npm run hydrate-cache"));
+
+        // Second install is idempotent and keeps both entries without duplicating.
+        setup_cursor(tmp.path(), false, false).unwrap();
+        let after_second: Value =
+            serde_json::from_str(&fs::read_to_string(&wt_path).unwrap()).unwrap();
+        let arr2 = after_second["setup-worktree-unix"].as_array().unwrap();
+        assert_eq!(arr2.len(), 2);
+        assert_eq!(arr2[0].as_str(), Some("npm run hydrate-cache"));
+
+        // Uninstall removes only the vepo hydrate command; custom command survives.
+        setup_cursor(tmp.path(), false, true).unwrap();
+        let after_uninstall: Value =
+            serde_json::from_str(&fs::read_to_string(&wt_path).unwrap()).unwrap();
+        let arr3 = after_uninstall["setup-worktree-unix"].as_array().unwrap();
+        assert_eq!(arr3, &vec![json!("npm run hydrate-cache")]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn codex_shim_resume_env_diagnostics_and_base_banner() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        let bin_dir = tmp.path().join("bin");
+        let slot_dir = tmp.path().join("slot");
+        fs::create_dir_all(repo.join(".vepo")).unwrap();
+        fs::create_dir_all(&bin_dir).unwrap();
+        fs::create_dir_all(&slot_dir).unwrap();
+
+        // Initialize a real git repo with 2 commits so HEAD and an older commit differ.
+        let run_git = |args: &[&str]| {
+            let st = Command::new("git")
+                .args(args)
+                .current_dir(&repo)
+                .env("GIT_AUTHOR_NAME", "test")
+                .env("GIT_AUTHOR_EMAIL", "test@example.com")
+                .env("GIT_COMMITTER_NAME", "test")
+                .env("GIT_COMMITTER_EMAIL", "test@example.com")
+                .status()
+                .unwrap();
+            assert!(st.success(), "git {args:?} failed");
+        };
+        run_git(&["init", "-b", "main"]);
+        fs::write(repo.join("a.txt"), "one\n").unwrap();
+        run_git(&["add", "a.txt"]);
+        run_git(&["commit", "-m", "c1"]);
+        let base_oid = String::from_utf8(
+            Command::new("git")
+                .args(["rev-parse", "HEAD"])
+                .current_dir(&repo)
+                .output()
+                .unwrap()
+                .stdout,
+        )
+        .unwrap()
+        .trim()
+        .to_string();
+        let short_base = String::from_utf8(
+            Command::new("git")
+                .args(["rev-parse", "--short", &base_oid])
+                .current_dir(&repo)
+                .output()
+                .unwrap()
+                .stdout,
+        )
+        .unwrap()
+        .trim()
+        .to_string();
+
+        fs::write(repo.join("a.txt"), "two\n").unwrap();
+        run_git(&["add", "a.txt"]);
+        run_git(&["commit", "-m", "c2"]);
+        let short_head = String::from_utf8(
+            Command::new("git")
+                .args(["rev-parse", "--short", "HEAD"])
+                .current_dir(&repo)
+                .output()
+                .unwrap()
+                .stdout,
+        )
+        .unwrap()
+        .trim()
+        .to_string();
+        // Dirty host checkout to trigger host-dirty warning.
+        fs::write(repo.join("a.txt"), "dirty\n").unwrap();
+
+        let shim = bin_dir.join("codex");
+        fs::write(&shim, codex_shim_script()).unwrap();
+        fs::set_permissions(&shim, fs::Permissions::from_mode(0o755)).unwrap();
+
+        // Syntax check with bash -n.
+        let syn = Command::new("bash")
+            .args(["-n"])
+            .arg(&shim)
+            .status()
+            .unwrap();
+        assert!(syn.success(), "codex shim failed bash -n");
+
+        let real_codex = tmp.path().join("real-codex");
+        fs::write(&real_codex, "#!/usr/bin/env bash\necho REAL_CODEX \"$@\"\n").unwrap();
+        fs::set_permissions(&real_codex, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let fake_vepo = tmp.path().join("fake-vepo");
+        fs::write(
+            &fake_vepo,
+            format!(
+                r#"#!/usr/bin/env bash
+if [ "$1" = "-C" ]; then shift 2; fi
+case "$1" in
+  diff) exit 0 ;;
+  slot)
+    case "$2" in
+      create) echo "{}" ;;
+      env)
+        if [ "${{FAKE_SLOT_ENV_FAIL:-0}}" = "1" ]; then
+          echo "boom env error" >&2
+          exit 1
+        fi
+        echo "export VEPO_BASE_OID={base_oid}"
+        ;;
+      remove) echo "dropped=true" ;;
+    esac
+    ;;
+esac
+"#,
+                slot_dir.display()
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&fake_vepo, fs::Permissions::from_mode(0o755)).unwrap();
+
+        // 1. Explicit resume session ID without VEPO_TASK exits 2 with guidance.
+        let out1 = Command::new(&shim)
+            .args(["resume", "sess-123"])
+            .current_dir(&repo)
+            .env("VEPO_REAL_CODEX", &real_codex)
+            .env("VEPO_BIN", &fake_vepo)
+            .env("VEPO_CODEX_AUTO_TRUST", "0")
+            .env_remove("VEPO_TASK")
+            .output()
+            .unwrap();
+        assert_eq!(out1.status.code(), Some(2));
+        let err1 = String::from_utf8_lossy(&out1.stderr);
+        assert!(
+            err1.contains(
+                "[vepo] Choose VEPO_TASK for this session or bypass with VEPO_NO_SHIM=1."
+            ),
+            "stderr was: {err1}"
+        );
+
+        // 2. Resume with --last and codex-last-task prints resuming notice + saved base vs HEAD.
+        fs::write(repo.join(".vepo/codex-last-task"), "my-delta\n").unwrap();
+        let out2 = Command::new(&shim)
+            .args(["resume", "--last"])
+            .current_dir(&repo)
+            .env("VEPO_REAL_CODEX", &real_codex)
+            .env("VEPO_BIN", &fake_vepo)
+            .env("VEPO_CODEX_AUTO_TRUST", "0")
+            .env_remove("VEPO_TASK")
+            .output()
+            .unwrap();
+        assert!(
+            out2.status.success(),
+            "stderr: {}",
+            String::from_utf8_lossy(&out2.stderr)
+        );
+        let err2 = String::from_utf8_lossy(&out2.stderr);
+        assert!(
+            err2.contains(&format!(
+                "[vepo] Resuming task my-delta in {}. Set VEPO_TASK to select another Delta.",
+                slot_dir.display()
+            )),
+            "stderr was: {err2}"
+        );
+        let expected_base = format!("Saved base {short_base} · current HEAD {short_head}");
+        assert!(
+            err2.contains(&format!("base={expected_base}")),
+            "ready banner missing saved base: {err2}"
+        );
+        assert!(
+            err2.contains(&format!("slot starts clean at {expected_base}")),
+            "host-dirty warning missing saved base: {err2}"
+        );
+
+        // 3. Failing `vepo slot env` emits a visible warning instead of swallowing stderr.
+        let out3 = Command::new(&shim)
+            .args(["exec", "hi"])
+            .current_dir(&repo)
+            .env("VEPO_REAL_CODEX", &real_codex)
+            .env("VEPO_BIN", &fake_vepo)
+            .env("VEPO_CODEX_AUTO_TRUST", "0")
+            .env("VEPO_TASK", "diag-task")
+            .env("FAKE_SLOT_ENV_FAIL", "1")
+            .output()
+            .unwrap();
+        assert!(
+            out3.status.success(),
+            "stderr: {}",
+            String::from_utf8_lossy(&out3.stderr)
+        );
+        let err3 = String::from_utf8_lossy(&out3.stderr);
+        assert!(
+            err3.contains("[vepo] warning: slot env failed for 'diag-task': boom env error"),
+            "stderr was: {err3}"
+        );
+    }
 }

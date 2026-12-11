@@ -526,12 +526,12 @@ enum Cmd {
     },
     /// One-command zero-workflow-change setup for Codex, Claude Code, Cursor, Windsurf, Zed, T3 Code, VS Code, OpenCode, Gemini CLI, and Git AST merge-driver
     Setup {
-        /// Target: `codex`, `codex-app`, `claude`, `t3code`, `cursor`, `windsurf`, `zed`, `vscode`, `opencode`, `gemini`, `merge-driver`, or `all`
+        /// Target: `codex`, `codex-app`, `claude`, `t3code`, `cursor`, `windsurf`, `zed`, `vscode`, `opencode`, `gemini`, `rg`, `merge-driver`, or `all`
         target: String,
         /// Install globally in `$HOME` where supported instead of repo-local
         #[arg(long)]
         global: bool,
-        /// Custom directory for the transparent `codex` shim (default: `~/.local/bin`)
+        /// Custom directory for the transparent `codex` or `rg` shim (default: `~/.local/bin`)
         #[arg(long)]
         shim_dir: Option<PathBuf>,
         /// Skip installing the transparent `codex` CLI shim (hooks only)
@@ -618,7 +618,7 @@ enum Cmd {
         /// Append a fast-forward follow-up commit on top of an existing branch tip (no force-push)
         #[arg(long)]
         append: bool,
-        /// Additional Git parent commit/ref to include, creating a 2-parent merge commit (e.g. `--merge-parent origin/master`)
+        /// Additional Git parent commit/ref to include, creating a 2-parent merge commit (e.g. `--merge-parent origin/master`). Adds ancestry only. Integrate the other parent's changes before exporting.
         #[arg(long)]
         merge_parent: Option<String>,
         #[arg(long)]
@@ -786,49 +786,34 @@ impl ReadCas {
 }
 
 // Resolve a read-only target as either a vepo Delta ref/ID OR a Git revision (e.g. `HEAD`, branch, SHA),
-// working even in repositories that have not run `vepo init`.
+// working even in repositories that have not run `vepo init`. Uses the shared `vepo_git::read_target`
+// resolver so CLI and MCP always agree on `HEAD` precedence.
 fn resolve_read_target(repo_root: &Path, target: &str) -> Result<(ReadCas, vepo_core::Delta)> {
-    if target == "HEAD" {
-        if let Ok(oid) = current_head(repo_root) {
-            if oid != "UNBORN" {
-                let cas =
-                    vepo_core::CasStore::open_readonly(std::env::temp_dir().join("vepo-ro-cas"));
-                let d = vepo_core::Delta::new(
-                    vec![],
-                    BaseRef {
-                        repo_root: repo_root.display().to_string(),
-                        git_oid: oid,
-                    },
-                    vec![],
-                    vec![],
-                    Provenance::new("git-ro", "read-only git rev HEAD"),
-                );
-                return Ok((ReadCas::Standalone(cas), d));
-            }
+    let store_opt = VepoStore::open_readonly(repo_root).ok();
+    match vepo_git::read_target::resolve_read_target(repo_root, store_opt.as_ref(), target) {
+        Ok(vepo_git::read_target::ResolvedReadTarget::GitCommit(oid)) => {
+            let cas = vepo_core::CasStore::open_readonly(std::env::temp_dir().join("vepo-ro-cas"));
+            let d = vepo_core::Delta::new(
+                vec![],
+                BaseRef {
+                    repo_root: repo_root.display().to_string(),
+                    git_oid: oid,
+                },
+                vec![],
+                vec![],
+                Provenance::new("git-ro", format!("read-only git rev {target}")),
+            );
+            Ok((ReadCas::Standalone(cas), d))
         }
-    }
-    if let Ok(store) = VepoStore::open_readonly(repo_root) {
-        if let Ok(d) = store.resolve(target) {
-            return Ok((ReadCas::Store(store), d));
+        Ok(vepo_git::read_target::ResolvedReadTarget::Delta(d)) => {
+            let store = match store_opt {
+                Some(s) => s,
+                None => VepoStore::open_readonly(repo_root)?,
+            };
+            Ok((ReadCas::Store(store), d))
         }
+        Err(msg) => bail!("{msg}"),
     }
-    if let Ok(oid) = resolve_commit(repo_root, target) {
-        let cas = vepo_core::CasStore::open_readonly(std::env::temp_dir().join("vepo-ro-cas"));
-        let d = vepo_core::Delta::new(
-            vec![],
-            BaseRef {
-                repo_root: repo_root.display().to_string(),
-                git_oid: oid,
-            },
-            vec![],
-            vec![],
-            Provenance::new("git-ro", format!("read-only git rev {target}")),
-        );
-        return Ok((ReadCas::Standalone(cas), d));
-    }
-    let store = VepoStore::open_readonly(repo_root)?;
-    let d = store.resolve(target)?;
-    Ok((ReadCas::Store(store), d))
 }
 
 fn read_git_user_from_config(cfg_path: &Path) -> (Option<String>, Option<String>) {
@@ -1587,6 +1572,11 @@ fn main() -> Result<()> {
             json,
         } => {
             let store = VepoStore::open(&repo_root)?;
+            let gc_guard = if dry_run {
+                None
+            } else {
+                Some(store.acquire_gc_lock()?)
+            };
             let head = current_head(&repo_root)?;
             let mut refs = store.list_refs()?;
             let mut pruned_landed = 0usize;
@@ -1596,24 +1586,38 @@ fn main() -> Result<()> {
                         if d.base.git_oid != head && !d.ops.is_empty() && !d.has_conflicts() {
                             let view = VirtualView::for_delta(&repo_root, &d, store.cas());
                             let touched = view.touched_paths();
-                            let landed = !touched.is_empty()
-                                && touched.iter().all(|rel| {
-                                    view.read_file(rel).ok().flatten()
-                                        == vepo_direct::read_file_from_git_oid(
-                                            &repo_root, &head, rel,
-                                        )
-                                        .ok()
-                                        .flatten()
-                                });
+                            let mut landed = !touched.is_empty();
+                            for rel in &touched {
+                                let delta_bytes = match view.read_file(rel) {
+                                    Ok(v) => v,
+                                    Err(_) => {
+                                        landed = false;
+                                        break;
+                                    }
+                                };
+                                let head_bytes = match vepo_direct::read_file_from_git_oid(
+                                    &repo_root, &head, rel,
+                                ) {
+                                    Ok(v) => v,
+                                    Err(_) => {
+                                        landed = false;
+                                        break;
+                                    }
+                                };
+                                if delta_bytes != head_bytes {
+                                    landed = false;
+                                    break;
+                                }
+                            }
                             if landed {
                                 if dry_run {
                                     if !json {
                                         println!("  [dry-run] would drop landed delta `{name}`");
                                     }
-                                } else {
-                                    let _ = store.delete_ref(name);
+                                    pruned_landed += 1;
+                                } else if store.delete_ref_if_matches(name, id)? {
+                                    pruned_landed += 1;
                                 }
-                                pruned_landed += 1;
                             }
                         }
                     }
@@ -1977,11 +1981,12 @@ fn main() -> Result<()> {
 
             // 5. Prune unreachable deltas, sweep unreferenced `.vepo/objects/` CAS blobs, and compact SQLite.
             // On `--dry-run`, do NOT delete CAS blobs or run VACUUM.
-            let (pruned_deltas, pruned_blobs, store_bytes_freed) = if dry_run {
-                (0usize, 0usize, 0u64)
-            } else {
-                store.gc_prune_unreferenced()?
-            };
+            let (pruned_deltas, pruned_blobs, store_bytes_freed) =
+                if let Some(ref guard) = gc_guard {
+                    store.gc_prune_unreferenced_locked(false, guard)?
+                } else {
+                    (0usize, 0usize, 0u64)
+                };
             let freed_bytes = store_bytes_freed.saturating_add(index_bytes_freed);
 
             if json {
@@ -3322,7 +3327,7 @@ fn main() -> Result<()> {
                 );
             }
             other => bail!(
-                "unknown setup target `{other}` (expected: codex, codex-app, claude, t3code, cursor, windsurf, zed, vscode, opencode, gemini, merge-driver, or all)"
+                "unknown setup target `{other}` (expected: codex, codex-app, claude, t3code, cursor, windsurf, zed, vscode, opencode, gemini, rg, merge-driver, or all)"
             ),
         },
         Cmd::Hydrate {
@@ -3521,29 +3526,38 @@ fn main() -> Result<()> {
                 };
                 let resp = lease::end_lease_resp(&effective_repo, &meta.delta, !no_capture)?;
                 let mut dropped = false;
+                let mut drop_note: Option<&'static str> = None;
                 if drop_ref {
                     let store = VepoStore::open(&effective_repo)?;
-                    dropped = store.delete_ref(&meta.delta).unwrap_or(false);
+                    dropped = store.delete_ref(&meta.delta)?;
                 } else if drop_empty {
                     let store = VepoStore::open(&effective_repo)?;
                     if let Ok(d) = store.resolve(&meta.delta) {
                         if d.ops.is_empty() {
-                            dropped = store.delete_ref(&meta.delta).unwrap_or(false);
+                            dropped = store.delete_ref_if_matches(&meta.delta, &d.id)?;
+                            if !dropped {
+                                drop_note =
+                                    Some("Task advanced during cleanup. Kept current changes.");
+                            }
                         }
                     }
                 }
                 if json {
-                    println!(
-                        "{}",
-                        serde_json::to_string_pretty(&serde_json::json!({
-                            "delta": meta.delta,
-                            "slot_index": resp.slot_index,
-                            "lifted": resp.lifted,
-                            "artifacts_ignored": resp.artifacts_ignored,
-                            "dropped": dropped,
-                        }))?
-                    );
+                    let mut payload = serde_json::json!({
+                        "delta": meta.delta,
+                        "slot_index": resp.slot_index,
+                        "lifted": resp.lifted,
+                        "artifacts_ignored": resp.artifacts_ignored,
+                        "dropped": dropped,
+                    });
+                    if let Some(note) = drop_note {
+                        payload["note"] = serde_json::json!(note);
+                    }
+                    println!("{}", serde_json::to_string_pretty(&payload)?);
                 } else {
+                    if let Some(note) = drop_note {
+                        eprintln!("[vepo] {note}");
+                    }
                     eprintln!(
                         "Removed slot `{}` (slot={}, lifted={}, artifacts_ignored={}, dropped={})",
                         meta.delta, resp.slot_index, resp.lifted, resp.artifacts_ignored, dropped
@@ -3603,6 +3617,7 @@ fn main() -> Result<()> {
                     shell_escape(&gocache_dir.display().to_string())
                 );
                 println!("export VEPO_DELTA=\"{}\"", shell_escape(&meta.delta));
+                println!("export VEPO_BASE_OID=\"{}\"", shell_escape(&meta.base_oid));
                 println!("export VEPO_SLOT=\"{}\"", meta.slot_index);
                 println!(
                     "export VEPO_SLOT_DIR=\"{}\"",
@@ -4985,14 +5000,14 @@ fn main() -> Result<()> {
             println!("vepo — All Subcommands");
             println!();
             println!("Core Workflow:");
-            println!("  init, new, slot, status, diff, run, compose, conflicts, resolve,");
-            println!("  verify, queue, land, export, drop, try, serve, mcp, merge-driver");
+            println!("  init, setup, new, slot, hydrate, status, diff, run, compose, conflicts,");
+            println!("  resolve, verify, queue, land, export, drop, try, serve, mcp, merge-driver");
             println!();
             println!("Direct Mode (zero-checkout file ops):");
             println!("  read, ls, edit, rm, mv, grep, symbols");
             println!();
             println!("Sessions, Mounts & Leases:");
-            println!("  open, mount, unmount, lease, apply, top, watch");
+            println!("  open, mount, unmount, fskit, lease, apply, top, watch");
             println!();
             println!("History, Branching & Maintenance:");
             println!("  fork, list, log, rewind, unrecord, split, rebase, undo, gc, op");
