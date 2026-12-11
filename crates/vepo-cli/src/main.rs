@@ -1505,7 +1505,8 @@ fn main() -> Result<()> {
                             println!("{}: {line}", idx + 1);
                         }
                     } else {
-                        print!("{text}");
+                        use std::io::Write;
+                        std::io::stdout().write_all(&bytes)?;
                     }
                 }
                 None => bail!("file not found in `{target}`: {path}"),
@@ -3650,8 +3651,18 @@ fn main() -> Result<()> {
                 .arg(&theirs)
                 .output();
             match gm {
-                Ok(out) => {
+                Ok(out) if out.status.success() => {
                     fs::write(dest, &out.stdout)?;
+                    return Ok(());
+                }
+                Ok(out) => {
+                    // Only overwrite `dest` if git merge-file produced non-empty conflict output
+                    // (preserves `ours` intact on binary files or fatal errors!).
+                    if !out.stdout.is_empty() {
+                        fs::write(dest, &out.stdout)?;
+                    } else if dest != &ours {
+                        fs::write(dest, &ours_bytes)?;
+                    }
                 }
                 Err(_) => {
                     let mut fallback = Vec::new();

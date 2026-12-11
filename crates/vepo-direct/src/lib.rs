@@ -147,6 +147,9 @@ fn collect_gix_tree_blobs(
 
 // Extract literal 3-byte ASCII trigrams from a regex pattern for candidate-file pre-filtering.
 fn extract_query_trigrams(pattern: &str) -> Vec<[u8; 3]> {
+    if pattern.contains("(?") {
+        return Vec::new();
+    }
     let mut trigrams = Vec::new();
     let mut run = Vec::new();
     let bytes = pattern.as_bytes();
@@ -783,6 +786,13 @@ impl<'a> VirtualView<'a> {
             }
         }
 
+        let base_tree_entries: Vec<(String, Option<gix::ObjectId>)> =
+            if used_gix_tree && norm_filters.is_empty() {
+                tree_entries.iter().map(|(k, v)| (k.clone(), *v)).collect()
+            } else {
+                Vec::new()
+            };
+
         if used_gix_tree {
             for (path, ops) in &self.ops_by_path {
                 if !path_matches_filters(path, &norm_filters) {
@@ -804,8 +814,9 @@ impl<'a> VirtualView<'a> {
 
         let mut entries: Vec<(String, Option<gix::ObjectId>)> = tree_entries.into_iter().collect();
 
-        // Shared per-base_oid trigram pre-filter for broad full-repo searches (>= 200 files).
-        if norm_filters.is_empty() && entries.len() >= 200 {
+        // Shared per-base_oid trigram pre-filter for broad full-repo searches (>= 200 files),
+        // always built from the immutable base tree (never filtered by a Delta's deletes).
+        if norm_filters.is_empty() && base_tree_entries.len() >= 200 {
             if let (Some(repo), Some(base_oid_str)) = (&main_repo, self.base_oid.as_deref()) {
                 let q_tris = extract_query_trigrams(pattern);
                 if !q_tris.is_empty() {
@@ -813,7 +824,7 @@ impl<'a> VirtualView<'a> {
                         &self.repo_root,
                         base_oid_str,
                         repo,
-                        &entries,
+                        &base_tree_entries,
                         &q_tris,
                     ) {
                         entries
@@ -980,6 +991,19 @@ impl<'a> VirtualView<'a> {
     ) -> Result<Delta, DirectError> {
         let from = validate_rel_path(from_path)?;
         let to = validate_rel_path(to_path)?;
+        if from == to {
+            return Err(DirectError::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!("cannot rename `{from}` onto itself"),
+            )));
+        }
+        let view = VirtualView::for_delta(&parent.base.repo_root, parent, store.cas());
+        if view.read_file(&from)?.is_none() && view.symlink_target(&from).is_none() {
+            return Err(DirectError::Io(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                format!("cannot rename missing source `{from}`"),
+            )));
+        }
 
         let existing_orig = parent.ops.iter().find_map(|op| {
             if op.path == from {

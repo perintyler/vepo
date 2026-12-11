@@ -1464,8 +1464,11 @@ fn ensure_vepo_slot_git_excludes(repo_root: &Path) {
                 repo_root.join(p)
             }
         }
-        _ => repo_root.join(".git"),
+        _ => return,
     };
+    if !git_dir.is_dir() {
+        return;
+    }
     let exclude = git_dir.join("info").join("exclude");
     let existing = fs::read_to_string(&exclude).unwrap_or_default();
     let markers = [

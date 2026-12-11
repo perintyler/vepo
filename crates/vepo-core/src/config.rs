@@ -102,8 +102,14 @@ impl VepoConfig {
     pub fn load(repo_root: &Path) -> Self {
         let p = repo_root.join("vepo.toml");
         if let Ok(raw) = fs::read_to_string(&p) {
-            if let Ok(cfg) = toml::from_str::<VepoConfig>(&raw) {
-                return cfg;
+            match toml::from_str::<VepoConfig>(&raw) {
+                Ok(cfg) => return cfg,
+                Err(e) => {
+                    eprintln!(
+                        "[vepo] WARNING: failed to parse {}: {e} (falling back to defaults)",
+                        p.display()
+                    );
+                }
             }
         }
         Self::default()

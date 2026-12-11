@@ -64,7 +64,9 @@ case "$cmd" in
     name="${1:-}"
     shift || true
     [[ -n "$name" ]] || { usage; exit 2; }
-    "$VEPO_BIN" slot remove "$name" >/dev/null 2>&1 || true
+    if "$VEPO_BIN" slot path "$name" >/dev/null 2>&1; then
+      "$VEPO_BIN" slot remove "$name"
+    fi
     "$VEPO_BIN" rebase "$name" --onto HEAD
     exec "$VEPO_BIN" land "$name" --delete "$@"
     ;;

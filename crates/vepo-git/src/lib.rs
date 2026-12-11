@@ -115,6 +115,16 @@ pub fn export_to_branch_with_lineage(
     is_descendant_of_prev: bool,
 ) -> Result<String, GitError> {
     let ref_name = format!("refs/heads/{branch_name}");
+    if !force {
+        if let Ok(wt_out) = run_git(repo_root, &["worktree", "list", "--porcelain"], &[]) {
+            let needle = format!("branch {ref_name}");
+            if wt_out.lines().any(|l| l.trim() == needle) {
+                return Err(GitError::GitCmd(format!(
+                    "refusing to export onto checked-out branch `{branch_name}` (would desync working tree/index); use `vepo land` or pass --force"
+                )));
+            }
+        }
+    }
     // Check if branch already exists and moved past base_oid
     let existing_ref = run_git(repo_root, &["rev-parse", "--verify", &ref_name], &[]).ok();
     if let Some(ref existing_oid) = existing_ref {

@@ -1510,3 +1510,144 @@ fn ux_review_subdir_name_validation_diff_null_trailers_exit127_and_slot_from_hoo
         "conflicts should show ref names & readable preview: {out_conf}"
     );
 }
+
+#[test]
+fn review_3ce2b2f_release_blockers_and_wave_b_regressions() {
+    let dir = TempDir::new().unwrap();
+    let p = dir.path();
+
+    assert_eq!(run_cmd(p, "git", &["init", "-q", "-b", "main"], None).0, 0);
+    run_cmd(p, "git", &["config", "user.email", "t@t.dev"], None);
+    run_cmd(p, "git", &["config", "user.name", "Test"], None);
+    fs::create_dir_all(p.join("build")).unwrap();
+    fs::write(p.join("build/check.txt"), "orig\n").unwrap();
+    fs::write(p.join("tool.sh"), "#!/bin/sh\necho hi\n").unwrap();
+    fs::write(p.join("one.txt"), "one\n").unwrap();
+    fs::write(p.join("two.txt"), "two\n").unwrap();
+    fs::write(p.join(".gitignore"), "build/\n").unwrap();
+    run_cmd(
+        p,
+        "git",
+        &[
+            "add",
+            "-f",
+            "build/check.txt",
+            "tool.sh",
+            "one.txt",
+            "two.txt",
+            ".gitignore",
+        ],
+        None,
+    );
+    run_cmd(p, "git", &["commit", "-q", "-m", "base"], None);
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+
+    // RB-2: Slot checkpoint captures tracked edit under `build/` AND `chmod +x`
+    let (rc_s, out_s, err_s) = run_cmd(p, vepo_bin(), &["slot", "create", "slot-rb2"], None);
+    assert_eq!(rc_s, 0, "slot create failed: {err_s}");
+    let slot_p = std::path::PathBuf::from(out_s.trim());
+    fs::write(slot_p.join("build/check.txt"), "updated\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(slot_p.join("tool.sh"), fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    assert_eq!(
+        run_cmd(p, vepo_bin(), &["slot", "remove", "slot-rb2"], None).0,
+        0
+    );
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["export", "slot-rb2", "--branch", "rb2-out"],
+            None
+        )
+        .0,
+        0
+    );
+    let (_, bchk, _) = run_cmd(p, "git", &["show", "rb2-out:build/check.txt"], None);
+    assert_eq!(
+        bchk, "updated\n",
+        "tracked build/ edit must survive slot remove"
+    );
+    let (_, mode_out, _) = run_cmd(p, "git", &["ls-tree", "rb2-out", "tool.sh"], None);
+    assert!(
+        mode_out.starts_with("100755 "),
+        "chmod +x must survive slot remove: {mode_out}"
+    );
+
+    // RB-3: Untracked host helper must NOT leak into cold verification slot
+    fs::write(p.join("untracked_helper.txt"), "secret\n").unwrap();
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "rb3-d"], None).0, 0);
+    let (rc_u, _, _) = run_cmd(
+        p,
+        vepo_bin(),
+        &[
+            "verify",
+            "rb3-d",
+            "--",
+            "test",
+            "-f",
+            "untracked_helper.txt",
+        ],
+        None,
+    );
+    assert_ne!(
+        rc_u, 0,
+        "untracked host file must not leak into verification slot"
+    );
+    let _ = fs::remove_file(p.join("untracked_helper.txt"));
+
+    // Wave B: Self-rename and missing-source rename rejected
+    assert_ne!(
+        run_cmd(p, vepo_bin(), &["mv", "rb3-d", "one.txt", "one.txt"], None).0,
+        0
+    );
+    assert_ne!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["mv", "rb3-d", "missing.txt", "two.txt"],
+            None
+        )
+        .0,
+        0
+    );
+
+    // Wave B: Export onto checked-out `main` refused without --force
+    let (rc_co, _, err_co) = run_cmd(
+        p,
+        vepo_bin(),
+        &["export", "slot-rb2", "--branch", "main"],
+        None,
+    );
+    assert_ne!(rc_co, 0, "export onto checked-out branch must be refused");
+    assert!(err_co.contains("checked-out branch"), "err: {err_co}");
+
+    // Wave B: Binary `vepo merge-driver` preserves `ours` instead of truncating to 0 bytes
+    let b_base = p.join("b_base.bin");
+    let b_ours = p.join("b_ours.bin");
+    let b_theirs = p.join("b_theirs.bin");
+    fs::write(&b_base, b"\x00base\xff").unwrap();
+    fs::write(&b_ours, b"\x00ours\xff").unwrap();
+    fs::write(&b_theirs, b"\x00theirs\xff").unwrap();
+    let (rc_bm, _, _) = run_cmd(
+        p,
+        vepo_bin(),
+        &[
+            "merge-driver",
+            b_base.to_str().unwrap(),
+            b_ours.to_str().unwrap(),
+            b_theirs.to_str().unwrap(),
+            "blob.bin",
+        ],
+        None,
+    );
+    assert_eq!(rc_bm, 1);
+    assert_eq!(
+        fs::read(&b_ours).unwrap(),
+        b"\x00ours\xff",
+        "binary merge-driver must not truncate ours"
+    );
+}
