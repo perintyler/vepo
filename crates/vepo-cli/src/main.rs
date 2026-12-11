@@ -310,6 +310,9 @@ enum Cmd {
         keep_artifacts: bool,
         #[arg(long)]
         writable_deps: bool,
+        /// Allocate/inherit an interactive PTY so `isatty(1)` is true (for watch modes, TUIs, colored prompts)
+        #[arg(long)]
+        pty: bool,
         /// Optional path to write the structured JSON runtime manifest (also exposed via $VEPO_MANIFEST)
         #[arg(long)]
         manifest: Option<PathBuf>,
@@ -393,6 +396,12 @@ enum Cmd {
         append: bool,
         #[arg(long)]
         force: bool,
+        /// Push the exported branch to the Git remote immediately after exporting
+        #[arg(long)]
+        push: bool,
+        /// Git remote name used with `--push` (defaults to `origin`)
+        #[arg(long, default_value = "origin")]
+        remote: String,
     },
     /// One-shot land: export a clean Delta and fast-forward the current Git branch
     Land {
@@ -421,6 +430,9 @@ enum Cmd {
         /// Output structured JSON report
         #[arg(long)]
         json: bool,
+        /// Optional trailing verification command (`-- <cmd>...`), equivalent to `--verify "<cmd>"`
+        #[arg(last = true)]
+        command: Vec<String>,
     },
     /// Start the `vepo` MCP server over stdio
     Mcp,
@@ -1797,6 +1809,7 @@ fn main() -> Result<()> {
             no_capture,
             keep_artifacts,
             writable_deps,
+            pty,
             manifest,
             command,
         } => {
@@ -1808,6 +1821,8 @@ fn main() -> Result<()> {
                 && on_mount.is_none()
                 && on_teardown.is_none()
                 && !writable_deps
+                && !keep_artifacts
+                && !pty
             {
                 if let Some(exit_code) = lease::try_run_in_lease(
                     &repo_root,
@@ -1867,6 +1882,7 @@ fn main() -> Result<()> {
                 ),
                 setup_cmd: cfg.setup_cmd.clone(),
                 keep_artifacts,
+                pty,
             };
             let projector = select_projector(
                 &repo_root,
@@ -2489,6 +2505,8 @@ fn main() -> Result<()> {
             message,
             append,
             force,
+            push,
+            remote,
         } => {
             let store = VepoStore::open(&repo_root)?;
             let d = store.resolve(&target)?;
@@ -2508,10 +2526,31 @@ fn main() -> Result<()> {
                 force,
                 append,
             )?;
-            println!(
-                "Exported `{target}` -> branch `{branch}` ({}) without touching working tree",
-                &oid[..oid.len().min(12)]
-            );
+            if push {
+                let mut pcmd = std::process::Command::new("git");
+                pcmd.arg("-C").arg(&repo_root).arg("push");
+                if force && !append {
+                    pcmd.arg("--force-with-lease");
+                }
+                pcmd.arg(&remote).arg(&branch);
+                let out = pcmd.output()?;
+                if !out.status.success() {
+                    bail!(
+                        "exported `{branch}` ({}) but `git push {remote} {branch}` failed: {}",
+                        &oid[..oid.len().min(12)],
+                        String::from_utf8_lossy(&out.stderr).trim()
+                    );
+                }
+                println!(
+                    "Exported `{target}` -> branch `{branch}` ({}) and pushed to `{remote}` without touching working tree",
+                    &oid[..oid.len().min(12)]
+                );
+            } else {
+                println!(
+                    "Exported `{target}` -> branch `{branch}` ({}) without touching working tree",
+                    &oid[..oid.len().min(12)]
+                );
+            }
         }
         Cmd::Land {
             target,
@@ -2596,7 +2635,21 @@ fn main() -> Result<()> {
             delete,
             message,
             json,
+            command,
         } => {
+            let verify = verify.or_else(|| {
+                if command.is_empty() {
+                    None
+                } else {
+                    Some(
+                        command
+                            .iter()
+                            .map(|a| format!("'{}'", a.replace('\'', "'\\''")))
+                            .collect::<Vec<_>>()
+                            .join(" "),
+                    )
+                }
+            });
             let store = VepoStore::open(&repo_root)?;
             let cfg = VepoConfig::load(&repo_root);
             let pinned_head = current_head(&repo_root)?;

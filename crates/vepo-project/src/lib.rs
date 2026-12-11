@@ -69,6 +69,8 @@ pub struct MountOpts {
     /// When true alongside `--no-capture`, still persist cacheable build artifacts (`dist/`, `*.tsbuildinfo`)
     /// into `.vepo/artifacts/<delta_id>/` while lifting zero source files (`lifted=0`).
     pub keep_artifacts: bool,
+    /// When true, allocate/inherit a real interactive PTY so `isatty(1)` is true for TUIs and watch modes.
+    pub pty: bool,
 }
 
 impl Default for MountOpts {
@@ -89,6 +91,7 @@ impl Default for MountOpts {
             stream_output: false,
             setup_cmd: None,
             keep_artifacts: false,
+            pty: false,
         }
     }
 }
@@ -116,6 +119,8 @@ pub struct MountedCheckout {
     pub captured_changed_paths: std::sync::Arc<std::sync::Mutex<Option<Vec<String>>>>,
     /// Whether `exec()` should tee child stdout/stderr live to the terminal.
     pub stream_output: bool,
+    /// Whether `exec()` should run under a real PTY / inherited TTY.
+    pub pty: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -302,6 +307,35 @@ pub fn run_in_virtual_checkout(
             "CARGO_TARGET_DIR".to_string(),
             cargo_dir.display().to_string(),
         );
+    }
+    // Ecosystem build-cache parity: persist Go, C/C++ (ccache), and Gradle caches outside skeletons
+    // so incremental builds survive across new base commits and parallel slots.
+    let vepo_cache_home = std::env::var_os("HOME")
+        .map(|h| PathBuf::from(h).join(".cache").join("vepo"))
+        .unwrap_or_else(|| std::env::temp_dir().join("vepo-cache"));
+    if repo_root.join("go.mod").is_file()
+        && !eff_env.contains_key("GOCACHE")
+        && std::env::var_os("GOCACHE").is_none()
+    {
+        let go_dir = vepo_cache_home.join("go-build").join(repo_hash8);
+        let _ = std::fs::create_dir_all(&go_dir);
+        eff_env.insert("GOCACHE".to_string(), go_dir.display().to_string());
+    }
+    if (repo_root.join("CMakeLists.txt").is_file() || repo_root.join("Makefile").is_file())
+        && !eff_env.contains_key("CCACHE_DIR")
+        && std::env::var_os("CCACHE_DIR").is_none()
+    {
+        let cc_dir = vepo_cache_home.join("ccache").join(repo_hash8);
+        let _ = std::fs::create_dir_all(&cc_dir);
+        eff_env.insert("CCACHE_DIR".to_string(), cc_dir.display().to_string());
+    }
+    if (repo_root.join("build.gradle").is_file() || repo_root.join("build.gradle.kts").is_file())
+        && !eff_env.contains_key("GRADLE_USER_HOME")
+        && std::env::var_os("GRADLE_USER_HOME").is_none()
+    {
+        let gr_dir = vepo_cache_home.join("gradle").join(repo_hash8);
+        let _ = std::fs::create_dir_all(&gr_dir);
+        eff_env.insert("GRADLE_USER_HOME".to_string(), gr_dir.display().to_string());
     }
     if let Some(ref dname) = delta_label {
         eff_env
@@ -500,7 +534,73 @@ pub fn run_in_virtual_checkout(
     Ok(outcome)
 }
 
+#[cfg(all(unix, not(target_os = "macos")))]
+fn shell_escape_os(s: &std::ffi::OsStr) -> String {
+    let raw = s.to_string_lossy();
+    format!("'{}'", raw.replace('\'', "'\\''"))
+}
+
 // Run a command, optionally teeing stdout/stderr live to the terminal while still capturing both.
+/// Execute `cmd` with optional interactive PTY / TTY passthrough (`pty`) or pipe-tee streaming (`stream`).
+pub fn run_command_exec(
+    cmd: &mut std::process::Command,
+    stream: bool,
+    pty: bool,
+) -> std::io::Result<std::process::Output> {
+    if !pty {
+        return run_command_tee(cmd, stream);
+    }
+    #[cfg(unix)]
+    {
+        use std::process::Stdio;
+        let stdout_is_tty = unsafe { libc::isatty(libc::STDOUT_FILENO) != 0 };
+        if stdout_is_tty {
+            cmd.stdin(Stdio::inherit())
+                .stdout(Stdio::inherit())
+                .stderr(Stdio::inherit());
+            let status = cmd.status()?;
+            return Ok(std::process::Output {
+                status,
+                stdout: Vec::new(),
+                stderr: Vec::new(),
+            });
+        }
+        // Piped/headless caller explicitly requested `--pty`: wrap via `script` so the child gets a real PTY (`isatty(1) == 1`).
+        let prog = cmd.get_program().to_os_string();
+        let args: Vec<std::ffi::OsString> = cmd.get_args().map(|a| a.to_os_string()).collect();
+        let mut pty_cmd = std::process::Command::new("script");
+        pty_cmd.stdin(Stdio::null());
+        #[cfg(target_os = "macos")]
+        {
+            pty_cmd.arg("-q").arg("/dev/null").arg(&prog).args(&args);
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let mut joined = shell_escape_os(&prog);
+            for a in &args {
+                joined.push(' ');
+                joined.push_str(&shell_escape_os(a));
+            }
+            pty_cmd.arg("-qec").arg(joined).arg("/dev/null");
+        }
+        if let Some(cwd) = cmd.get_current_dir() {
+            pty_cmd.current_dir(cwd);
+        }
+        for (k, v) in cmd.get_envs() {
+            if let Some(val) = v {
+                pty_cmd.env(k, val);
+            } else {
+                pty_cmd.env_remove(k);
+            }
+        }
+        run_command_tee(&mut pty_cmd, stream)
+    }
+    #[cfg(not(unix))]
+    {
+        run_command_tee(cmd, stream)
+    }
+}
+
 pub fn run_command_tee(
     cmd: &mut std::process::Command,
     stream: bool,

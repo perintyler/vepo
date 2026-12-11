@@ -168,3 +168,176 @@ fn qa_w10_w13_keep_artifacts_and_missing_workspace_node_modules() {
     assert_eq!(out_ws, "ok");
     assert!(!p.join("packages/new-pkg/node_modules").exists());
 }
+
+#[test]
+fn qa_pty_queue_varargs_export_push_and_ecosystem_cache_parity() {
+    let dir = TempDir::new().unwrap();
+    let p = dir.path();
+
+    run_cmd(p, "git", &["init", "-b", "main"], None);
+    run_cmd(p, "git", &["config", "user.email", "qa@vepo.local"], None);
+    run_cmd(p, "git", &["config", "user.name", "QA"], None);
+    fs::write(
+        p.join("go.mod"),
+        "module example.com/demo
+
+go 1.22
+",
+    )
+    .unwrap();
+    fs::write(
+        p.join("Makefile"),
+        "all:
+	@true
+",
+    )
+    .unwrap();
+    fs::write(
+        p.join("build.gradle.kts"),
+        "plugins {}
+",
+    )
+    .unwrap();
+    run_cmd(p, "git", &["add", "."], None);
+    run_cmd(p, "git", &["commit", "-m", "initial"], None);
+
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "d1"], None).0, 0);
+
+    // 1. `--pty` allocates a real TTY even under piped capture
+    let (rc_pty, out_pty, err_pty) = run_cmd(
+        p,
+        vepo_bin(),
+        &[
+            "run",
+            "--no-capture",
+            "--pty",
+            "d1",
+            "--",
+            "sh",
+            "-c",
+            "test -t 1 && echo IS_TTY_OK",
+        ],
+        None,
+    );
+    assert_eq!(rc_pty, 0, "--pty failed: out={out_pty:?} err={err_pty:?}");
+    assert!(
+        out_pty.contains("IS_TTY_OK"),
+        "expected TTY output: {out_pty}"
+    );
+
+    // 2. Ecosystem cache parity (GOCACHE, CCACHE_DIR, GRADLE_USER_HOME)
+    let out_env = Command::new(vepo_bin())
+        .current_dir(p)
+        .env_remove("GOCACHE")
+        .env_remove("CCACHE_DIR")
+        .env_remove("GRADLE_USER_HOME")
+        .args([
+            "run",
+            "--no-capture",
+            "d1",
+            "--",
+            "sh",
+            "-c",
+            "printf \'%s|%s|%s\' \"$GOCACHE\" \"$CCACHE_DIR\" \"$GRADLE_USER_HOME\"",
+        ])
+        .output()
+        .unwrap();
+    assert!(out_env.status.success());
+    let env_str = String::from_utf8_lossy(&out_env.stdout);
+    assert!(env_str.contains("go-build"), "missing GOCACHE: {env_str}");
+    assert!(env_str.contains("ccache"), "missing CCACHE_DIR: {env_str}");
+    assert!(
+        env_str.contains("gradle"),
+        "missing GRADLE_USER_HOME: {env_str}"
+    );
+
+    // 3. `vepo export --push` pushes to a local bare remote
+    let bare = TempDir::new().unwrap();
+    run_cmd(bare.path(), "git", &["init", "--bare"], None);
+    run_cmd(
+        p,
+        "git",
+        &["remote", "add", "origin", bare.path().to_str().unwrap()],
+        None,
+    );
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "d1", "hello.txt", "--stdin"],
+            Some(
+                "hi
+"
+            )
+        )
+        .0,
+        0
+    );
+    let (rc_push, _, err_push) = run_cmd(
+        p,
+        vepo_bin(),
+        &[
+            "export",
+            "d1",
+            "--branch",
+            "pr/d1",
+            "--push",
+            "-m",
+            "push test",
+        ],
+        None,
+    );
+    assert_eq!(rc_push, 0, "export --push failed: {err_push}");
+    let (rc_ref, _, _) = run_cmd(bare.path(), "git", &["rev-parse", "refs/heads/pr/d1"], None);
+    assert_eq!(rc_ref, 0, "pushed branch not found on bare remote");
+
+    // 4. `vepo queue` trailing `-- <cmd>...` syntax with A+B semantic incompatibility bisection
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "qa"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "qb"], None).0, 0);
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "qa", "a.txt", "--stdin"],
+            Some(
+                "a
+"
+            )
+        )
+        .0,
+        0
+    );
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "qb", "b.txt", "--stdin"],
+            Some(
+                "b
+"
+            )
+        )
+        .0,
+        0
+    );
+    let (rc_q, out_q, err_q) = run_cmd(
+        p,
+        vepo_bin(),
+        &[
+            "queue",
+            "qa",
+            "qb",
+            "--json",
+            "--",
+            "sh",
+            "-c",
+            "! (test -f a.txt && test -f b.txt)",
+        ],
+        None,
+    );
+    assert_eq!(rc_q, 0, "queue -- failed: {err_q}");
+    let qv: serde_json::Value = serde_json::from_str(&out_q).unwrap();
+    assert_eq!(qv["accepted"], serde_json::json!(["qa"]));
+    assert_eq!(qv["incompatible"][0]["delta"], serde_json::json!("qb"));
+}

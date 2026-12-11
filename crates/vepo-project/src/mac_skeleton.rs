@@ -1082,6 +1082,7 @@ impl Projector for MacWarmSkeletonProjector {
             slot_lock: Some(slot_lock),
             captured_changed_paths: std::sync::Arc::new(std::sync::Mutex::new(None)),
             stream_output: opts.stream_output,
+            pty: opts.pty,
         })
     }
 
@@ -1155,7 +1156,7 @@ impl Projector for MacWarmSkeletonProjector {
             for (k, v) in extra_env {
                 cmd.env(k, v);
             }
-            let out = crate::run_command_tee(&mut cmd, checkout.stream_output)?;
+            let out = crate::run_command_exec(&mut cmd, checkout.stream_output, checkout.pty)?;
             // If an external Seatbelt sandbox (e.g. an outer agent harness) blocked nested `sandbox-exec`
             // (exit 71 / `sandbox_apply: Operation not permitted`), fall back cleanly to direct execution.
             if !nested
@@ -1170,7 +1171,7 @@ impl Projector for MacWarmSkeletonProjector {
                 for (k, v) in extra_env {
                     fb.env(k, v);
                 }
-                crate::run_command_tee(&mut fb, checkout.stream_output)?
+                crate::run_command_exec(&mut fb, checkout.stream_output, checkout.pty)?
             } else {
                 out
             }
@@ -1184,7 +1185,7 @@ impl Projector for MacWarmSkeletonProjector {
             for (k, v) in extra_env {
                 cmd.env(k, v);
             }
-            crate::run_command_tee(&mut cmd, checkout.stream_output)?
+            crate::run_command_exec(&mut cmd, checkout.stream_output, checkout.pty)?
         };
 
         Ok(ExecReport {

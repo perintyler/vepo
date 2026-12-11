@@ -37,11 +37,13 @@ BUDGETS_MS = {
     "a_warm_mount_ms": 200.0,
     "b_mcp_batch_edit_ms": 150.0,
     "c_cargo_warm_ms": 4000.0,
+    "c_5k_cold_ms": 3500.0,
     "c_5k_lease_cat_ms": 120.0,
     "c_5k_wave4_ms": 300.0,
     "c_5k_grep_broad_miss_ms": 40.0,
     "c_5k_grep_scoped_miss_ms": 40.0,
     "c_5k_export_32_ms": 500.0,
+    "c_pyc_peak_rss_mb": 40.0,
 }
 
 
@@ -235,18 +237,23 @@ def run_pipeline_a(vepo: str, metrics: dict[str, float]) -> list[CheckResult]:
             ok_a2 = rc_b == 0 and "lifted=0" in err_b
         results.append(CheckResult("A", "no_capture_keep_artifacts_and_zero_leak", ok_a2, (time.perf_counter() - t0) * 1000, f"warm_mount={metrics.get('a_warm_mount_ms', -1)}ms", friction))
 
-        # A3: Multi-round vepo export --append (zero force-push, linear history)
+        # A3: Multi-round vepo export --append --push (zero force-push, linear history, bare remote push)
         t0 = time.perf_counter()
         friction = []
-        rc_e1, _, err_e1, _ = run([vepo, "export", "wave1-feat", "--branch", "pr/wave1", "-m", "round 1"], repo)
+        bare = repo.parent / f"{repo.name}-origin.git"
+        run(["git", "init", "--bare", str(bare)], repo)
+        run(["git", "remote", "add", "origin", str(bare)], repo)
+        rc_e1, _, err_e1, _ = run([vepo, "export", "wave1-feat", "--branch", "pr/wave1", "--push", "-m", "round 1"], repo)
         run([vepo, "edit", "wave1-feat", "packages/sdk/src/index.mjs", "--stdin"], repo, stdin_data="export const version = 'v2-round2';\n")
-        rc_e2, _, err_e2, _ = run([vepo, "export", "wave1-feat", "--branch", "pr/wave1", "--append", "-m", "round 2"], repo)
+        rc_e2, _, err_e2, _ = run([vepo, "export", "wave1-feat", "--branch", "pr/wave1", "--append", "--push", "-m", "round 2"], repo)
         _, cnt_out, _, _ = run(["git", "rev-list", "--count", f"{c1}..pr/wave1"], repo)
+        rc_rem, rem_sha, _, _ = run(["git", "--git-dir", str(bare), "rev-parse", "refs/heads/pr/wave1"], repo)
         clean, dirty_msg = host_is_clean(repo)
-        ok_a3 = rc_e1 == 0 and rc_e2 == 0 and cnt_out.strip() == "2" and clean
+        ok_a3 = rc_e1 == 0 and rc_e2 == 0 and rc_rem == 0 and len(rem_sha.strip()) == 40 and cnt_out.strip() == "2" and clean
         if not ok_a3:
-            friction.append(f"A3 failed: rc1={rc_e1} rc2={rc_e2} commits={cnt_out.strip()} clean={clean} {err_e1} {err_e2} {dirty_msg}")
-        results.append(CheckResult("A", "multi_round_export_append_linear_history", ok_a3, (time.perf_counter() - t0) * 1000, f"commits={cnt_out.strip()}", friction))
+            friction.append(f"A3 failed: rc1={rc_e1} rc2={rc_e2} rem={rc_rem} commits={cnt_out.strip()} clean={clean} {err_e1} {err_e2} {dirty_msg}")
+        shutil.rmtree(bare, ignore_errors=True)
+        results.append(CheckResult("A", "multi_round_export_append_and_push", ok_a3, (time.perf_counter() - t0) * 1000, f"commits={cnt_out.strip()} pushed=ok", friction))
 
         # A4: Live vepo serve HMR
         if has_node:
@@ -411,15 +418,16 @@ def run_pipeline_b(vepo: str, metrics: dict[str, float]) -> list[CheckResult]:
                 friction.append(f"B2 LCA/import symmetry failed: ab={ab} ba={ba} flag={ab_flag} imp={ab_imp}")
             results.append(CheckResult("B", "lca_sibling_revert_and_per_specifier_imports", ok_b2, (time.perf_counter() - t0) * 1000, "clean=true both orders", friction))
 
-            # B3: Speculative Land Queue with incompatible pair bisection + op log undo
+            # B3: Speculative Land Queue with BOTH solo-failure AND A+B semantic incompatibility bisection (via trailing `-- <cmd>`) + op log undo
             t0 = time.perf_counter()
             friction = []
             mcp_call("vepo_delta_create", {"name": "q-good1"})
             mcp_call("vepo_delta_create", {"name": "q-bad"})
-            mcp_call("vepo_delta_create", {"name": "q-good2"})
+            mcp_call("vepo_delta_create", {"name": "q-incompat"})
             mcp_call("vepo_edit", {"delta": "q-good1", "path": "src/g1.ts", "content": "export const g1 = 1;\n"})
             mcp_call("vepo_edit", {"delta": "q-bad", "path": "src/bad.ts", "content": "BROKEN_MARKER\n"})
-            mcp_call("vepo_edit", {"delta": "q-good2", "path": "src/g2.ts", "content": "export const g2 = 2;\n"})
+            # q-incompat passes solo, q-good1 passes solo, but BOTH together fail the semantic invariant!
+            mcp_call("vepo_edit", {"delta": "q-incompat", "path": "src/incompat.ts", "content": "export const inc = 1;\n"})
         finally:
             if mcp.stdin:
                 mcp.stdin.close()
@@ -427,25 +435,34 @@ def run_pipeline_b(vepo: str, metrics: dict[str, float]) -> list[CheckResult]:
 
         rc_q, out_q, err_q, _ = run(
             [
-                vepo, "queue", "q-good1", "q-bad", "q-good2",
-                "--verify", "test ! -f src/bad.ts",
-                "--land", "--delete", "--json",
+                vepo, "queue", "q-good1", "q-bad", "q-incompat",
+                "--land", "--delete", "--json", "--",
+                "sh", "-c", "test ! -f src/bad.ts && ! (test -f src/g1.ts && test -f src/incompat.ts)",
             ],
             repo,
         )
         q_json = json.loads(out_q) if out_q.strip().startswith("{") else {}
         accepted = q_json.get("accepted", [])
         solo_failed = q_json.get("solo_failed", [])
+        incompat = [x.get("delta") if isinstance(x, dict) else x for x in q_json.get("incompatible", [])]
         landed_oid = q_json.get("landed_oid")
         # Verify op log + undo on a fresh drop
         run([vepo, "new", "undo-me"], repo)
         run([vepo, "drop", "undo-me"], repo)
         rc_undo, _, err_undo, _ = run([vepo, "undo"], repo)
         rc_read_undo, _, _, _ = run([vepo, "read", "undo-me", "src/flag.ts"], repo)
-        ok_b3 = rc_q == 0 and set(accepted) == {"q-good1", "q-good2"} and "q-bad" in solo_failed and bool(landed_oid) and rc_undo == 0 and rc_read_undo == 0
+        ok_b3 = (
+            rc_q == 0
+            and accepted == ["q-good1"]
+            and "q-bad" in solo_failed
+            and "q-incompat" in incompat
+            and bool(landed_oid)
+            and rc_undo == 0
+            and rc_read_undo == 0
+        )
         if not ok_b3:
-            friction.append(f"B3 queue/undo failed: rc_q={rc_q} accepted={accepted} solo_failed={solo_failed} landed_oid={landed_oid} err_q={err_q.strip()} undo={rc_undo}/{rc_read_undo} {err_undo}")
-        results.append(CheckResult("B", "speculative_land_queue_bisection_and_op_undo", ok_b3, (time.perf_counter() - t0) * 1000, f"accepted={accepted} solo_failed={solo_failed}", friction))
+            friction.append(f"B3 queue/undo failed: rc_q={rc_q} accepted={accepted} solo_failed={solo_failed} incompat={incompat} landed_oid={landed_oid} err_q={err_q.strip()} undo={rc_undo}/{rc_read_undo} {err_undo}")
+        results.append(CheckResult("B", "speculative_land_queue_bisection_and_op_undo", ok_b3, (time.perf_counter() - t0) * 1000, f"accepted={accepted} solo_failed={solo_failed} incompat={incompat}", friction))
 
     return results
 
@@ -533,8 +550,17 @@ def run_pipeline_c(vepo: str, metrics: dict[str, float]) -> list[CheckResult]:
         cache_root = Path.home() / ".cache/vepo/skeletons"
         disk_before_mb = dir_size_mb(cache_root)
 
+        # Measure cold skeleton build time on w0 before starting 4 leased workers
+        run([vepo, "new", "w0"], repo)
+        rc_cold, _, err_cold, cold_wall_ms = run([vepo, "run", "--no-capture", "w0", "--", "/usr/bin/true"], repo)
+        cold_reported = parse_vepo_metric(err_cold, "cold")
+        metrics["c_5k_cold_ms"] = cold_reported if cold_reported is not None else cold_wall_ms
+        if rc_cold != 0:
+            friction.append(f"5k cold run failed: {err_cold.strip()}")
+
         # Start 4 leased workers
-        for i in range(4):
+        run([vepo, "lease", "start", "w0"], repo)
+        for i in range(1, 4):
             run([vepo, "new", f"w{i}"], repo)
             run([vepo, "lease", "start", f"w{i}"], repo)
 
@@ -559,14 +585,35 @@ def run_pipeline_c(vepo: str, metrics: dict[str, float]) -> list[CheckResult]:
             for i in range(4):
                 run([vepo, "lease", "end", f"w{i}"], repo)
 
-        # Indexed broad grep (warm index on 1st call, measure 2nd call)
+        # Indexed broad & scoped grep (warm index on 1st call, median of 3 warm runs)
         run([vepo, "grep", "w0", "DEFINITELY_NOT_PRESENT_999"], repo)
-        rc_gb, _, _, gb_ms = run([vepo, "grep", "w0", "DEFINITELY_NOT_PRESENT_999"], repo)
-        rc_gs, _, _, gs_ms = run([vepo, "grep", "w0", "DEFINITELY_NOT_PRESENT_999", "pkg_00/mod_000.ts"], repo)
+        gb_samples, gs_samples = [], []
+        for _ in range(3):
+            rc_gb, _, _, dt_b = run([vepo, "grep", "w0", "DEFINITELY_NOT_PRESENT_999"], repo)
+            rc_gs, _, _, dt_s = run([vepo, "grep", "w0", "DEFINITELY_NOT_PRESENT_999", "pkg_00/mod_000.ts"], repo)
+            if rc_gb != 1 or rc_gs != 1:
+                friction.append(f"POSIX grep miss expected exit 1, got broad={rc_gb} scoped={rc_gs}")
+            gb_samples.append(dt_b)
+            gs_samples.append(dt_s)
+        gb_ms = statistics.median(gb_samples)
+        gs_ms = statistics.median(gs_samples)
         metrics["c_5k_grep_broad_miss_ms"] = gb_ms
         metrics["c_5k_grep_scoped_miss_ms"] = gs_ms
-        if rc_gb != 1 or rc_gs != 1:
-            friction.append(f"POSIX grep miss expected exit 1, got broad={rc_gb} scoped={rc_gs}")
+
+        # 64 MiB ignored .pyc capture RSS guard (must classify before reading bytes -> low peak RSS)
+        if sys.platform == "darwin" and Path("/usr/bin/time").is_file():
+            rc_rss, _, err_rss, _ = run(
+                ["/usr/bin/time", "-l", vepo, "run", "w0", "--", "sh", "-c", "dd if=/dev/zero of=huge.pyc bs=1048576 count=64 2>/dev/null"],
+                repo,
+            )
+            if rc_rss == 0:
+                for ln in err_rss.splitlines():
+                    if "maximum resident set size" in ln:
+                        try:
+                            rss_bytes = int(ln.strip().split()[0])
+                            metrics["c_pyc_peak_rss_mb"] = round(rss_bytes / (1024.0 * 1024.0), 1)
+                        except ValueError:
+                            pass
 
         # Batched export of 32 edited files
         batch_32 = [{"path": f"pkg_00/mod_{i:03d}.ts", "content": f"export const edited_{i} = true;\n"} for i in range(32)]
@@ -668,14 +715,15 @@ def run_pipeline_d(vepo: str, repo_root: Path, metrics: dict[str, float]) -> lis
                 mnt.kill()
 
         rc_try, out_try, err_try, _ = run([vepo, "try", "d1"], repo)
+        rc_pty, out_pty, err_pty, _ = run([vepo, "run", "--no-capture", "--pty", "d1", "--", "sh", "-c", "test -t 1 && echo PTY_OK"], repo)
         wt_shim = repo_root / "scripts/vepo-wt"
         rc_wt1, _, err_wt1, _ = run([str(wt_shim), "switch", "-c", "wt-demo"], repo, env={"VEPO_BIN": vepo})
         rc_wt2, out_wt2, _, _ = run([str(wt_shim), "list"], repo, env={"VEPO_BIN": vepo})
         rc_wt3, _, _, _ = run([str(wt_shim), "remove", "wt-demo"], repo, env={"VEPO_BIN": vepo})
-        ok_d2 = mounted_ok and lifted_ok and rc_try == 0 and "TRY_OK:d1" in out_try and rc_wt1 == 0 and "wt-demo" in out_wt2 and rc_wt3 == 0
+        ok_d2 = mounted_ok and lifted_ok and rc_try == 0 and "TRY_OK:d1" in out_try and rc_pty == 0 and "PTY_OK" in out_pty and rc_wt1 == 0 and "wt-demo" in out_wt2 and rc_wt3 == 0
         if not ok_d2:
-            friction.append(f"D2 handoff failed: mount={mounted_ok} lift={lifted_ok} try={rc_try}/{out_try.strip()!r} wt={rc_wt1}/{rc_wt2}/{rc_wt3} {err_try} {err_wt1}")
-        results.append(CheckResult("D", "bidirectional_mount_try_and_wt_shim", ok_d2, (time.perf_counter() - t0) * 1000, "mount+try+wt ok", friction))
+            friction.append(f"D2 handoff failed: mount={mounted_ok} lift={lifted_ok} try={rc_try}/{out_try.strip()!r} pty={rc_pty}/{out_pty.strip()!r} wt={rc_wt1}/{rc_wt2}/{rc_wt3} {err_try} {err_pty} {err_wt1}")
+        results.append(CheckResult("D", "bidirectional_mount_pty_try_and_wt_shim", ok_d2, (time.perf_counter() - t0) * 1000, "mount+pty+try+wt ok", friction))
 
     return results
 
@@ -716,7 +764,7 @@ def render_scorecard(
     for k in sorted(metrics.keys()):
         val = metrics[k]
         unit = "MB" if k.endswith("_mb") else "ms"
-        bud = f"{BUDGETS_MS[k]:.0f} ms" if k in BUDGETS_MS else "—"
+        bud = f"{BUDGETS_MS[k]:.0f} {unit}" if k in BUDGETS_MS else "—"
         if k in prev_metrics:
             pv = prev_metrics[k]
             diff = val - pv
@@ -784,7 +832,8 @@ def main() -> int:
     budget_breaches: list[str] = []
     for k, limit in BUDGETS_MS.items():
         if k in metrics and metrics[k] > limit:
-            budget_breaches.append(f"BUDGET BREACH: `{k}` = {metrics[k]:.1f}ms > {limit:.0f}ms")
+            u = "MB" if k.endswith("_mb") else "ms"
+            budget_breaches.append(f"BUDGET BREACH: `{k}` = {metrics[k]:.1f}{u} > {limit:.0f}{u}")
 
     md = render_scorecard(sha, ts, results, metrics, prev_metrics, budget_breaches)
     payload = {
