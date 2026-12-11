@@ -333,7 +333,9 @@ impl Projector for LinuxOverlayProjector {
 
         let mut applied_paths = Vec::new();
         let mut deleted_paths = Vec::new();
+        let mut intent_added_paths = Vec::new();
         let mut touched_set = HashSet::new();
+        let use_git_base = self.base_oid.len() == 40;
         for raw_rel in view.touched_paths() {
             let rel = validate_rel_path(&raw_rel)?;
             touched_set.insert(rel.clone());
@@ -346,6 +348,14 @@ impl Projector for LinuxOverlayProjector {
                 std::os::unix::fs::symlink(&sym_target, &dst)?;
                 #[cfg(not(unix))]
                 fs::write(&dst, sym_target.as_bytes())?;
+                if use_git_base
+                    && vepo_direct::read_file_from_git_oid(&self.repo_root, &self.base_oid, &rel)
+                        .ok()
+                        .flatten()
+                        .is_none()
+                {
+                    intent_added_paths.push(rel.clone());
+                }
                 applied_paths.push(rel);
             } else if let Some((bytes, executable)) = view.read_file(&rel)? {
                 if let Some(parent) = dst.parent() {
@@ -358,6 +368,14 @@ impl Projector for LinuxOverlayProjector {
                     let _ = fs::set_permissions(&dst, fs::Permissions::from_mode(0o755));
                 }
                 set_deterministic_mtime(&dst, &bytes);
+                if use_git_base
+                    && vepo_direct::read_file_from_git_oid(&self.repo_root, &self.base_oid, &rel)
+                        .ok()
+                        .flatten()
+                        .is_none()
+                {
+                    intent_added_paths.push(rel.clone());
+                }
                 applied_paths.push(rel);
             } else {
                 deleted_paths.push(rel);
@@ -368,6 +386,12 @@ impl Projector for LinuxOverlayProjector {
             self.populate_base_lower(&base_lower, &touched_set, opts)?;
         if !has_base_lower && base_lower.exists() {
             let _ = fs::remove_dir_all(&base_lower);
+        }
+        if !intent_added_paths.is_empty() {
+            fs::write(
+                base_tmp.join("intent_added.txt"),
+                intent_added_paths.join("\n"),
+            )?;
         }
         if !base_whiteouts.is_empty() {
             fs::write(
@@ -463,6 +487,19 @@ impl Projector for LinuxOverlayProjector {
                 for line in raw.lines().map(str::trim).filter(|l| !l.is_empty()) {
                     let clean = validate_rel_path(line)?;
                     setup.push_str(&format!(" && rm -rf {}", shell_escape(&clean)));
+                }
+            }
+            if let Ok(raw) = fs::read_to_string(bt.join("intent_added.txt")) {
+                let mut add_args = String::new();
+                for line in raw.lines().map(str::trim).filter(|l| !l.is_empty()) {
+                    let clean = validate_rel_path(line)?;
+                    add_args.push(' ');
+                    add_args.push_str(&shell_escape(&clean));
+                }
+                if !add_args.is_empty() {
+                    setup.push_str(&format!(
+                        " && (git add --intent-to-add --{add_args} >/dev/null 2>&1 || true)"
+                    ));
                 }
             }
         }

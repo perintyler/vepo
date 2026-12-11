@@ -426,27 +426,19 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     let do_checkpoint = |cur: &mut Delta,
                          cur_ops_by_path: &mut BTreeMap<String, Vec<DeltaOp>>|
      -> Result<(usize, usize)> {
-        let initially_empty = journal
-            .lock()
-            .map(|j| j.dirty_paths.is_empty() && !j.needs_rescan)
-            .unwrap_or(false);
-        let cookie_timeout = if initially_empty {
-            Duration::from_millis(2)
-        } else {
-            Duration::from_millis(25)
-        };
         // Watchman-style cookie-file barrier: guarantees all preceding FSEvents/inotify
-        // events have been delivered in ~1-3ms instead of a blind 25ms sleep!
+        // events have been delivered in ~1-3ms on fast hosts, while safely falling back
+        // to a full rescan if a busy VM delays FSEvents past 50ms.
         while cookie_rx.try_recv().is_ok() {}
         let seq = cookie_seq.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let cookie_path = checkout.mount_path.join(".vepo-slot-cookie");
         let _ = fs::write(&cookie_path, seq.to_le_bytes());
-        let _ = cookie_rx.recv_timeout(cookie_timeout);
+        let cookie_arrived = cookie_rx.recv_timeout(Duration::from_millis(50)).is_ok();
         let _ = fs::remove_file(&cookie_path);
         let (dirty, rescan) = {
             let mut j = journal.lock().unwrap();
             let d = std::mem::take(&mut j.dirty_paths);
-            let r = j.needs_rescan;
+            let r = j.needs_rescan || !cookie_arrived;
             j.needs_rescan = false;
             (d, r)
         };
