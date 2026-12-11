@@ -14,7 +14,7 @@ Merge [`examples/claude/settings.json`](../examples/claude/settings.json) into `
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -c 'import json,os,subprocess,sys; d=json.load(sys.stdin); name=d.get(\"name\") or f\"claude-{os.getpid()}\"; print(subprocess.check_output([\"vepo\",\"slot\",\"create\",name], text=True).strip())'"
+            "command": "vepo slot create --from-hook"
           }
         ]
       }

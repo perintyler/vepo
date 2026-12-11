@@ -1409,3 +1409,51 @@ impl Projector for MacWarmSkeletonProjector {
         Ok(())
     }
 }
+
+/// Add vepo slot marker files to `.git/info/exclude` so `git status` inside a slot stays spotless [#7].
+fn ensure_vepo_slot_git_excludes(repo_root: &Path) {
+    let git_dir_out = Command::new("git")
+        .arg("-C")
+        .arg(repo_root)
+        .args(["rev-parse", "--git-common-dir"])
+        .output();
+    let git_dir = match git_dir_out {
+        Ok(o) if o.status.success() => {
+            let s = String::from_utf8_lossy(&o.stdout).trim().to_string();
+            let p = PathBuf::from(&s);
+            if p.is_absolute() {
+                p
+            } else {
+                repo_root.join(p)
+            }
+        }
+        _ => repo_root.join(".git"),
+    };
+    let exclude = git_dir.join("info").join("exclude");
+    let existing = fs::read_to_string(&exclude).unwrap_or_default();
+    let markers = [
+        ".vepo-skeleton-ready",
+        ".vepo-slot-dirty",
+        ".vepo-slot-applied",
+        ".vepo-slot-dep-key",
+    ];
+    let missing: Vec<&str> = markers
+        .iter()
+        .copied()
+        .filter(|m| !existing.lines().any(|l| l.trim() == *m))
+        .collect();
+    if !missing.is_empty() {
+        if let Some(parent) = exclude.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        let mut updated = existing;
+        if !updated.is_empty() && !updated.ends_with('\n') {
+            updated.push('\n');
+        }
+        for m in missing {
+            updated.push_str(m);
+            updated.push('\n');
+        }
+        let _ = fs::write(&exclude, updated);
+    }
+}

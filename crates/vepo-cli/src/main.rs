@@ -56,8 +56,11 @@ enum SlotCmd {
     /// Designed as a harness-agnostic workspace primitive for Codex (`codex -C "$(vepo slot create <name>)"`),
     /// Claude Code (`WorktreeCreate`), and custom orchestrators.
     Create {
-        /// Delta / slot name
-        name: String,
+        /// Delta / slot name (optional when --from-hook is set)
+        name: Option<String>,
+        /// Read Claude Code `WorktreeCreate` JSON (`name`) from stdin (falls back to `slot-<pid>`)
+        #[arg(long)]
+        from_hook: bool,
         /// Base git commit/ref to anchor a newly created Delta (default: HEAD)
         #[arg(long)]
         base: Option<String>,
@@ -193,9 +196,12 @@ enum Cmd {
         /// Preview what would be removed without deleting anything
         #[arg(long)]
         dry_run: bool,
-        /// Also sweep orphaned skeleton caches across ALL repos in `~/.cache/vepo/skeletons/`
+        /// Also sweep orphaned skeleton caches, empty dirs, and stale cargo-target/dep-envs under `~/.cache/vepo/`
         #[arg(long)]
         all: bool,
+        /// Drop Delta refs whose changes are already landed in HEAD before sweeping caches
+        #[arg(long)]
+        prune_landed: bool,
     },
     /// Show Delta DAG history
     #[command(hide = true)]
@@ -367,10 +373,14 @@ enum Cmd {
     },
     /// Resolve a first-class conflict on a Delta by choosing side index (0, 1, ...) or --drop
     Resolve {
+        /// Delta name or ID containing the conflict
         target: String,
+        /// Full or short conflict ID (from `vepo conflicts <target>`)
         conflict_id: String,
+        /// Keep the operations from this 0-based side index
         #[arg(long)]
         side: Option<usize>,
+        /// Drop all competing operations on this conflict
         #[arg(long)]
         drop: bool,
     },
@@ -492,6 +502,7 @@ enum Cmd {
         /// Backend: auto | mac-skeleton | linux-overlay | mac-vm | remote | plugin:<cmd>
         #[arg(long, default_value = "auto")]
         backend: String,
+        /// Lima VM instance name when using `--backend mac-vm`
         #[arg(long)]
         vm: Option<String>,
         /// Optional path to write the structured JSON runtime manifest (also exposed via $VEPO_MANIFEST)
@@ -1121,10 +1132,45 @@ fn main() -> Result<()> {
                 bail!("delta ref not found: `{target}`");
             }
         }
-        Cmd::Gc { dry_run, all } => {
+        Cmd::Gc {
+            dry_run,
+            all,
+            prune_landed,
+        } => {
             let store = VepoStore::open(&repo_root)?;
             let head = current_head(&repo_root)?;
-            let refs = store.list_refs()?;
+            let mut refs = store.list_refs()?;
+            let mut pruned_landed = 0usize;
+            if prune_landed {
+                for (name, id) in &refs {
+                    if let Ok(d) = store.get_delta(id) {
+                        if d.base.git_oid != head && !d.ops.is_empty() && !d.has_conflicts() {
+                            let view = VirtualView::for_delta(&repo_root, &d, store.cas());
+                            let touched = view.touched_paths();
+                            let landed = !touched.is_empty()
+                                && touched.iter().all(|rel| {
+                                    view.read_file(rel).ok().flatten()
+                                        == vepo_direct::read_file_from_git_oid(
+                                            &repo_root, &head, rel,
+                                        )
+                                        .ok()
+                                        .flatten()
+                                });
+                            if landed {
+                                if dry_run {
+                                    println!("  [dry-run] would drop landed delta `{name}`");
+                                } else {
+                                    let _ = store.delete_ref(name);
+                                }
+                                pruned_landed += 1;
+                            }
+                        }
+                    }
+                }
+                if !dry_run && pruned_landed > 0 {
+                    refs = store.list_refs()?;
+                }
+            }
             let mut live_bases: std::collections::HashSet<String> =
                 std::collections::HashSet::new();
             let mut live_deltas: std::collections::HashSet<String> =
@@ -1269,8 +1315,47 @@ fn main() -> Result<()> {
             } else {
                 "GC complete: removed"
             };
+            let mut removed_extra = 0usize;
+            if all {
+                let skels_root = cache_base.clone();
+                let cache_root = skels_root
+                    .parent()
+                    .map(Path::to_path_buf)
+                    .unwrap_or_else(|| skels_root.clone());
+                if let Ok(entries) = fs::read_dir(&skels_root) {
+                    for entry in entries.flatten() {
+                        let p = entry.path();
+                        if p.is_dir() && !p.join(".vepo-repo-root").is_file() {
+                            let is_empty = fs::read_dir(&p)
+                                .map(|mut rd| rd.next().is_none())
+                                .unwrap_or(false);
+                            if is_empty {
+                                if dry_run {
+                                    println!(
+                                        "  [dry-run] would remove empty skeleton dir {}",
+                                        p.display()
+                                    );
+                                } else if fs::remove_dir(&p).is_ok() {
+                                    removed_extra += 1;
+                                }
+                            }
+                        }
+                    }
+                }
+                for sub in ["cargo-target", "dep-envs"] {
+                    let dir = cache_root.join(sub);
+                    if dir.is_dir() {
+                        if dry_run {
+                            println!("  [dry-run] would clear cache dir {}", dir.display());
+                            removed_extra += 1;
+                        } else if fs::remove_dir_all(&dir).is_ok() {
+                            removed_extra += 1;
+                        }
+                    }
+                }
+            }
             println!(
-                "{prefix} {removed_skeletons} stale skeleton dir(s), {removed_artifacts} orphaned artifact dir(s) (skipped {skipped_busy_skeletons} busy)."
+                "{prefix} {removed_skeletons} stale skeleton dir(s), {removed_artifacts} orphaned artifact dir(s), {removed_extra} extra cache dir(s), {pruned_landed} landed delta(s) (skipped {skipped_busy_skeletons} busy)."
             );
         }
         Cmd::List => {
@@ -1855,17 +1940,45 @@ fn main() -> Result<()> {
                     if !matches_filter(&path) {
                         continue;
                     }
-                    let base_str =
-                        vepo_direct::read_base_file(&repo_root, Some(&d.base.git_oid), &path)?
-                            .map(|(b, _)| String::from_utf8_lossy(&b).to_string())
-                            .unwrap_or_default();
-                    let new_str = view
-                        .read_file(&path)?
+                    let base_opt =
+                        vepo_direct::read_base_file(&repo_root, Some(&d.base.git_oid), &path)?;
+                    let new_opt = view.read_file(&path)?;
+                    let base_hdr = if base_opt.is_some() {
+                        format!("a/{path}")
+                    } else {
+                        "/dev/null".to_string()
+                    };
+                    let new_hdr = if new_opt.is_some() {
+                        format!("b/{path}")
+                    } else {
+                        "/dev/null".to_string()
+                    };
+                    let base_str = base_opt
+                        .map(|(b, _)| String::from_utf8_lossy(&b).to_string())
+                        .unwrap_or_default();
+                    let new_str = new_opt
                         .map(|(b, _)| String::from_utf8_lossy(&b).to_string())
                         .unwrap_or_default();
                     let diff = similar::TextDiff::from_lines(&base_str, &new_str);
-                    println!("\n--- a/{path}\n+++ b/{path}");
-                    print!("{}", diff.unified_diff().context_radius(3));
+                    let use_color = std::io::IsTerminal::is_terminal(&std::io::stdout())
+                        && std::env::var_os("NO_COLOR").is_none();
+                    println!("\n--- {base_hdr}\n+++ {new_hdr}");
+                    let rendered = diff.unified_diff().context_radius(3).to_string();
+                    if use_color {
+                        for line in rendered.lines() {
+                            if line.starts_with('+') {
+                                println!("\x1b[32m{line}\x1b[0m");
+                            } else if line.starts_with('-') {
+                                println!("\x1b[31m{line}\x1b[0m");
+                            } else if line.starts_with("@@") {
+                                println!("\x1b[36m{line}\x1b[0m");
+                            } else {
+                                println!("{line}");
+                            }
+                        }
+                    } else {
+                        print!("{rendered}");
+                    }
                 }
             }
         }
@@ -2263,11 +2376,25 @@ fn main() -> Result<()> {
         Cmd::Slot { sub } => match sub {
             SlotCmd::Create {
                 name,
+                from_hook,
                 base,
                 from,
                 author,
                 json,
             } => {
+                let name = if let Some(n) = name {
+                    n
+                } else if from_hook {
+                    let mut buf = String::new();
+                    std::io::Read::read_to_string(&mut std::io::stdin(), &mut buf)?;
+                    serde_json::from_str::<serde_json::Value>(buf.trim())
+                        .ok()
+                        .and_then(|v| v.get("name").and_then(|s| s.as_str()).map(str::to_string))
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or_else(|| format!("slot-{}", std::process::id()))
+                } else {
+                    bail!("missing <name> (pass a Delta/slot name or --from-hook)");
+                };
                 validate_delta_name(&name)?;
                 let store = match VepoStore::open(&repo_root) {
                     Ok(s) => s,
@@ -3049,7 +3176,8 @@ fn main() -> Result<()> {
             } else {
                 false
             };
-            let commit_msg = build_commit_message(message.as_deref(), &target, &d, "Export");
+            let commit_msg =
+                build_commit_message(&store, message.as_deref(), &target, &d, "Export");
             let oid = vepo_git::export_to_branch_with_lineage(
                 &repo_root,
                 &view,
@@ -3130,7 +3258,7 @@ fn main() -> Result<()> {
             }
             let tmp_branch = format!("vepo/land-tmp-{}", std::process::id());
             let view = VirtualView::for_delta(&repo_root, &d, store.cas());
-            let commit_msg = build_commit_message(message.as_deref(), &target, &d, "Land");
+            let commit_msg = build_commit_message(&store, message.as_deref(), &target, &d, "Land");
             let oid = export_to_branch(
                 &repo_root,
                 &view,
@@ -3651,6 +3779,7 @@ fn format_conflict_op_preview(op: &vepo_core::OpKind) -> Vec<String> {
 
 /// Build a commit message with Vepo-Delta / Vepo-Agent provenance trailers [#10].
 fn build_commit_message(
+    store: &VepoStore,
     explicit: Option<&str>,
     target: &str,
     delta: &vepo_core::Delta,
@@ -3667,9 +3796,31 @@ fn build_commit_message(
             }
         }
     };
+    let is_generic = |a: &str| {
+        a.is_empty()
+            || matches!(
+                a,
+                "user" | "cli" | "vepo-run" | "vepo-lease" | "vepo-direct"
+            )
+    };
+    let mut agent_author: Option<String> = None;
+    let mut cur = delta.clone();
+    for _ in 0..64 {
+        let a = cur.provenance.author.trim();
+        if !is_generic(a) {
+            agent_author = Some(a.to_string());
+            break;
+        }
+        let Some(pid) = cur.parents.first() else {
+            break;
+        };
+        let Ok(parent) = store.get_delta(pid) else {
+            break;
+        };
+        cur = parent;
+    }
     let mut trailers = vec![format!("Vepo-Delta: {target} ({})", delta.id.short())];
-    let author = delta.provenance.author.trim();
-    if !author.is_empty() && author != "user" && author != "cli" {
+    if let Some(author) = agent_author {
         trailers.push(format!("Vepo-Agent: {author}"));
     }
     format!("{base}\n\n{}", trailers.join("\n"))

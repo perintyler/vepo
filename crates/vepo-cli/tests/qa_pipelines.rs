@@ -1336,3 +1336,177 @@ fn export_append_iterative_same_delta_edits_same_function_without_false_conflict
 "
     );
 }
+
+#[test]
+fn ux_review_subdir_name_validation_diff_null_trailers_exit127_and_slot_from_hook() {
+    let dir = TempDir::new().unwrap();
+    let p = dir.path();
+
+    assert_eq!(run_cmd(p, "git", &["init", "-q"], None).0, 0);
+    run_cmd(p, "git", &["config", "user.email", "t@t.dev"], None);
+    run_cmd(p, "git", &["config", "user.name", "Test"], None);
+    fs::create_dir_all(p.join("src/nested")).unwrap();
+    fs::write(p.join("src/nested/app.py"), "def greet():\n    return 1\n").unwrap();
+    run_cmd(p, "git", &["add", "."], None);
+    run_cmd(p, "git", &["commit", "-q", "-m", "init"], None);
+
+    // #4: Uninitialized error mentions `vepo init`
+    let (rc_uninit, _, err_uninit) = run_cmd(p, vepo_bin(), &["status"], None);
+    assert_ne!(rc_uninit, 0);
+    assert!(
+        err_uninit.contains("vepo init"),
+        "expected hint: {err_uninit}"
+    );
+
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+
+    // #4: Subdirectory discovery (`cd src/nested && vepo status`)
+    let (rc_sub, out_sub, err_sub) = run_cmd(&p.join("src/nested"), vepo_bin(), &["status"], None);
+    assert_eq!(rc_sub, 0, "subdir status failed: {err_sub}");
+    assert!(
+        out_sub.contains("Deltas:"),
+        "subdir status output: {out_sub}"
+    );
+
+    // #9: Invalid Delta name rejected up front
+    let (rc_bad, _, err_bad) = run_cmd(p, vepo_bin(), &["new", "a/b c"], None);
+    assert_ne!(rc_bad, 0, "space in delta name must fail");
+    assert!(err_bad.contains("invalid delta name"), "err: {err_bad}");
+
+    // #12: New file diff header shows `--- /dev/null`
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["new", "feat-a", "--author", "codex-1"],
+            None
+        )
+        .0,
+        0
+    );
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "feat-a", "NOTES.md", "--stdin"],
+            Some("hello\n")
+        )
+        .0,
+        0
+    );
+    let (rc_diff, out_diff, _) = run_cmd(p, vepo_bin(), &["diff", "feat-a"], None);
+    assert_eq!(rc_diff, 0);
+    assert!(
+        out_diff.contains("--- /dev/null\n+++ b/NOTES.md"),
+        "new file diff must use --- /dev/null: {out_diff}"
+    );
+
+    // #8: Missing command in `vepo run` exits 127 (not 71)
+    let (rc_127, _, err_127) = run_cmd(
+        p,
+        vepo_bin(),
+        &[
+            "run",
+            "--no-capture",
+            "feat-a",
+            "--",
+            "nonexistent-vepo-cmd-xyz",
+        ],
+        None,
+    );
+    assert_eq!(
+        rc_127, 127,
+        "missing command must exit 127, got {rc_127}: {err_127}"
+    );
+
+    // #10: `vepo land` includes Vepo-Delta and Vepo-Agent trailers
+    assert_eq!(
+        run_cmd(p, vepo_bin(), &["land", "feat-a", "--delete"], None).0,
+        0
+    );
+    let (_, log_msg, _) = run_cmd(p, "git", &["log", "-1", "--pretty=%B"], None);
+    assert!(
+        log_msg.contains("Vepo-Delta: feat-a") && log_msg.contains("Vepo-Agent: codex-1"),
+        "expected provenance trailers: {log_msg}"
+    );
+
+    // #15: `vepo slot create --from-hook` reads Claude `WorktreeCreate` JSON without python
+    let (rc_sc, out_sc, err_sc) = run_cmd(
+        p,
+        vepo_bin(),
+        &["slot", "create", "--from-hook"],
+        Some(r#"{"name": "claude-hook-slot"}"#),
+    );
+    assert_eq!(rc_sc, 0, "slot create --from-hook failed: {err_sc}");
+    let slot_dir = std::path::PathBuf::from(out_sc.trim());
+    assert!(slot_dir.is_dir());
+
+    // #7: `git status --porcelain` inside slot has NO `.vepo-*` noise
+    let (_, slot_gs, _) = run_cmd(&slot_dir, "git", &["status", "--porcelain"], None);
+    assert!(
+        !slot_gs.contains(".vepo-"),
+        "slot git status must not show .vepo-* markers: {slot_gs}"
+    );
+
+    let (rc_sr, _, err_sr) = run_cmd(
+        &slot_dir,
+        vepo_bin(),
+        &["slot", "remove", "--from-hook", "--drop"],
+        Some(&serde_json::json!({"worktree_path": slot_dir.to_string_lossy()}).to_string()),
+    );
+    assert_eq!(rc_sr, 0, "slot remove --from-hook failed: {err_sr}");
+
+    // #16: `vepo compose --fail-on-conflict` exits 2 on conflict
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "c1"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "c2"], None).0, 0);
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &[
+                "edit",
+                "c1",
+                "src/nested/app.py",
+                "--replace",
+                "return 1",
+                "--with",
+                "return 2"
+            ],
+            None
+        )
+        .0,
+        0
+    );
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &[
+                "edit",
+                "c2",
+                "src/nested/app.py",
+                "--replace",
+                "return 1",
+                "--with",
+                "return 3"
+            ],
+            None
+        )
+        .0,
+        0
+    );
+    let (rc_fc, _, _) = run_cmd(
+        p,
+        vepo_bin(),
+        &["compose", "c1", "c2", "--as", "c12", "--fail-on-conflict"],
+        None,
+    );
+    assert_eq!(rc_fc, 2, "compose --fail-on-conflict must exit 2");
+    // #5: Human-readable conflict output shows ref names (`c1` / `c2`) instead of raw JSON
+    let (rc_conf, out_conf, _) = run_cmd(p, vepo_bin(), &["conflicts", "c12"], None);
+    assert_eq!(rc_conf, 0);
+    assert!(
+        out_conf.contains("c1 (") && out_conf.contains("c2 (") && !out_conf.contains("{\"kind\":"),
+        "conflicts should show ref names & readable preview: {out_conf}"
+    );
+}
