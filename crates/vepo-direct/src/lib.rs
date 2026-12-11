@@ -1,6 +1,9 @@
+pub mod query_plan;
+
+use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use ignore::WalkBuilder;
+use query_plan::{build_query_plan, FastByteMatcher, QueryPlan};
 use rayon::prelude::*;
-use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::fs;
@@ -27,6 +30,58 @@ pub enum DirectError {
     Store(#[from] StoreError),
     #[error("invalid regex: {0}")]
     Regex(#[from] regex::Error),
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct GrepOptions {
+    pub ignore_case: bool,
+    pub fixed_strings: bool,
+    pub word_regexp: bool,
+    pub context_before: usize,
+    pub context_after: usize,
+    pub files_only: bool,
+    pub count_only: bool,
+    pub max_matches: usize,
+    pub max_per_file: usize,
+    pub path_filters: Vec<String>,
+    pub globs: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GrepFileHit {
+    pub path: String,
+    pub from_delta: bool,
+    pub match_count: usize,
+    pub lines: Vec<GrepContextLine>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GrepContextLine {
+    pub line_number: usize,
+    pub text: String,
+    pub is_match: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FindFilesResult {
+    pub total_matched: usize,
+    pub truncated: bool,
+    pub files: Vec<(String, bool)>,
+}
+
+const MAX_INDEXABLE_TEXT_BYTES: usize = 16 * 1024 * 1024;
+const MAX_MINIFIED_LINE_LEN: usize = 1024;
+const MINIFIED_WINDOW_BYTES: usize = 512;
+
+fn is_binary_prefix(bytes: &[u8]) -> bool {
+    memchr::memchr(0, &bytes[..bytes.len().min(8192)]).is_some()
+}
+
+#[inline]
+fn fold_tri(w: &[u8]) -> u32 {
+    ((w[0].to_ascii_lowercase() as u32) << 16)
+        | ((w[1].to_ascii_lowercase() as u32) << 8)
+        | (w[2].to_ascii_lowercase() as u32)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -109,7 +164,7 @@ type TriEntry = (PathBuf, MappedTrigram);
 static TRI_CACHE: OnceLock<Mutex<Option<TriEntry>>> = OnceLock::new();
 
 fn cache_trigram_bytes(idx_path: &Path, raw: MappedTrigram) {
-    if raw.len() >= 4 && &raw[0..4] == b"VTR6" {
+    if raw.len() >= 4 && &raw[0..4] == b"VTR7" {
         let cache = TRI_CACHE.get_or_init(|| Mutex::new(None));
         if let Ok(mut guard) = cache.lock() {
             *guard = Some((idx_path.to_path_buf(), raw));
@@ -121,7 +176,7 @@ fn read_cached_trigram_bytes(idx_path: &Path) -> Option<MappedTrigram> {
     let cache = TRI_CACHE.get_or_init(|| Mutex::new(None));
     if let Ok(guard) = cache.lock() {
         if let Some((ref p, ref bytes)) = *guard {
-            if p == idx_path && bytes.len() >= 4 && &bytes[0..4] == b"VTR6" {
+            if p == idx_path && bytes.len() >= 4 && &bytes[0..4] == b"VTR7" {
                 return Some(bytes.clone());
             }
         }
@@ -145,7 +200,7 @@ fn read_cached_trigram_bytes(idx_path: &Path) -> Option<MappedTrigram> {
             }
         }
     };
-    if raw.len() < 4 || &raw[0..4] != b"VTR6" {
+    if raw.len() < 4 || &raw[0..4] != b"VTR7" {
         return None;
     }
     cache_trigram_bytes(idx_path, raw.clone());
@@ -512,6 +567,7 @@ fn collect_gix_tree_blobs(
     Some(())
 }
 
+#[cfg(test)]
 fn pop_last_utf8_char(run: &mut Vec<u8>) {
     while let Some(&last) = run.last() {
         run.pop();
@@ -523,6 +579,7 @@ fn pop_last_utf8_char(run: &mut Vec<u8>) {
 
 // Extract literal byte runs that MUST appear in any string matched by `pattern`.
 // Soundness invariant: every returned run MUST appear verbatim in any match of `pattern`.
+#[cfg(test)]
 fn extract_required_literal_runs(pattern: &str) -> Vec<Vec<u8>> {
     if pattern.contains("(?") {
         return Vec::new();
@@ -666,6 +723,7 @@ fn extract_required_literal_runs(pattern: &str) -> Vec<Vec<u8>> {
 
 // Extract literal 3-byte trigrams from a regex pattern for candidate-file pre-filtering.
 // Soundness invariant: every returned trigram MUST appear in any string matched by `pattern`.
+#[cfg(test)]
 fn extract_query_trigrams(pattern: &str) -> Vec<[u8; 3]> {
     let mut trigrams = Vec::new();
     for run in extract_required_literal_runs(pattern) {
@@ -682,6 +740,7 @@ fn extract_query_trigrams(pattern: &str) -> Vec<[u8; 3]> {
 
 // Extract literal 2-byte bigrams from a regex pattern for 1024-bit Bloom pre-filtering
 // (used when `extract_query_trigrams` is empty, e.g. 2-char literals like `"zz"` or `"fn"`).
+#[cfg(test)]
 fn extract_query_bigrams(pattern: &str) -> Vec<(u8, u8)> {
     let mut bigrams = Vec::new();
     for run in extract_required_literal_runs(pattern) {
@@ -831,7 +890,7 @@ fn serialize_vtr6(
 
     let mut buf: Vec<u8> =
         Vec::with_capacity(unindexed_off as usize + unindexed_file_ids.len() * 4);
-    buf.extend_from_slice(b"VTR6");
+    buf.extend_from_slice(b"VTR7");
     buf.extend_from_slice(&n_files.to_le_bytes());
     buf.extend_from_slice(&file_offsets_off.to_le_bytes());
     buf.extend_from_slice(&blooms_off.to_le_bytes());
@@ -889,30 +948,29 @@ fn build_vtr6_cold(repo: &gix::Repository, entries: &[(String, Option<gix::Objec
     let file_results: Vec<IndexedFile> = entries
         .par_iter()
         .enumerate()
-        .map(|(idx, (_, oid_opt))| {
-            let Some(oid) = *oid_opt else {
-                return IndexedFile::Unindexed(idx as u32);
-            };
-            let tl = ts_repo.to_thread_local();
-            let Ok(obj) = tl.find_object(oid) else {
-                return IndexedFile::Unindexed(idx as u32);
-            };
-            let bytes = obj.data.as_slice();
-            if bytes.contains(&0) {
-                return IndexedFile::Binary;
-            }
-            if bytes.len() > 2 * 1024 * 1024 {
-                return IndexedFile::Unindexed(idx as u32);
-            }
-            let bloom = compute_file_bigram_bloom(bytes);
-            let mut tris: Vec<u32> = bytes
-                .windows(3)
-                .map(|w| ((w[0] as u32) << 16) | ((w[1] as u32) << 8) | (w[2] as u32))
-                .collect();
-            tris.sort_unstable();
-            tris.dedup();
-            IndexedFile::Indexed(idx as u32, bloom, tris)
-        })
+        .map_init(
+            || ts_repo.to_thread_local(),
+            |tl, (idx, (_, oid_opt))| {
+                let Some(oid) = *oid_opt else {
+                    return IndexedFile::Unindexed(idx as u32);
+                };
+                let Ok(obj) = tl.find_object(oid) else {
+                    return IndexedFile::Unindexed(idx as u32);
+                };
+                let bytes = obj.data.as_slice();
+                if is_binary_prefix(bytes) {
+                    return IndexedFile::Binary;
+                }
+                if bytes.len() > MAX_INDEXABLE_TEXT_BYTES {
+                    return IndexedFile::Unindexed(idx as u32);
+                }
+                let bloom = compute_file_bigram_bloom(bytes);
+                let mut tris: Vec<u32> = bytes.windows(3).map(fold_tri).collect();
+                tris.sort_unstable();
+                tris.dedup();
+                IndexedFile::Indexed(idx as u32, bloom, tris)
+            },
+        )
         .collect();
 
     let total_pairs: usize = file_results
@@ -1048,10 +1106,7 @@ fn try_build_vtr6_incremental_inplace(
     }
 
     let extract_sorted_tris = |bytes: &[u8]| -> Vec<u32> {
-        let mut tris: Vec<u32> = bytes
-            .windows(3)
-            .map(|w| ((w[0] as u32) << 16) | ((w[1] as u32) << 8) | (w[2] as u32))
-            .collect();
+        let mut tris: Vec<u32> = bytes.windows(3).map(fold_tri).collect();
         tris.sort_unstable();
         tris.dedup();
         tris
@@ -1071,16 +1126,16 @@ fn try_build_vtr6_incremental_inplace(
         } else {
             let old_obj = entry.object().ok()?;
             let old_bytes = old_obj.data.as_slice();
-            if old_bytes.contains(&0) || old_bytes.len() > 2 * 1024 * 1024 {
+            if is_binary_prefix(old_bytes) || old_bytes.len() > MAX_INDEXABLE_TEXT_BYTES {
                 Vec::new()
             } else {
                 extract_sorted_tris(old_bytes)
             }
         };
 
-        let (new_bloom, new_tris, new_unidx) = if new_bytes.contains(&0) {
+        let (new_bloom, new_tris, new_unidx) = if is_binary_prefix(new_bytes) {
             ([0u64; 16], Vec::new(), false)
-        } else if new_bytes.len() > 2 * 1024 * 1024 {
+        } else if new_bytes.len() > MAX_INDEXABLE_TEXT_BYTES {
             ([0u64; 16], Vec::new(), true)
         } else {
             (
@@ -1292,7 +1347,7 @@ fn try_build_vtr6_incremental_inplace(
     let n_unindexed = new_unindexed.len() as u32;
 
     let mut buf: Vec<u8> = Vec::with_capacity(unindexed_off as usize + new_unindexed.len() * 4);
-    buf.extend_from_slice(b"VTR6");
+    buf.extend_from_slice(b"VTR7");
     buf.extend_from_slice(&n_files.to_le_bytes());
     buf.extend_from_slice(&file_offsets_off.to_le_bytes());
     buf.extend_from_slice(&blooms_off.to_le_bytes());
@@ -1329,7 +1384,7 @@ fn build_vtr6_incremental(
     base_oid: &str,
     parent_raw: &[u8],
 ) -> Option<Vec<u8>> {
-    if parent_raw.len() < 32 || &parent_raw[0..4] != b"VTR6" {
+    if parent_raw.len() < 32 || &parent_raw[0..4] != b"VTR7" {
         return None;
     }
     let diffs = diff_git_trees(repo_root, parent_hex, base_oid)?;
@@ -1443,17 +1498,14 @@ fn build_vtr6_incremental(
         } else {
             let (path, bytes) = changed_files[ci];
             new_paths.push(path.to_string());
-            if bytes.contains(&0) {
+            if is_binary_prefix(bytes) {
                 new_blooms.push([0u64; 16]);
-            } else if bytes.len() > 2 * 1024 * 1024 {
+            } else if bytes.len() > MAX_INDEXABLE_TEXT_BYTES {
                 new_blooms.push([0u64; 16]);
                 new_unindexed.push(new_id);
             } else {
                 new_blooms.push(compute_file_bigram_bloom(bytes));
-                let mut tris: Vec<u32> = bytes
-                    .windows(3)
-                    .map(|w| ((w[0] as u32) << 16) | ((w[1] as u32) << 8) | (w[2] as u32))
-                    .collect();
+                let mut tris: Vec<u32> = bytes.windows(3).map(fold_tri).collect();
                 tris.sort_unstable();
                 tris.dedup();
                 for t in tris {
@@ -1733,28 +1785,30 @@ fn decode_vtr_paths(
 }
 
 fn query_trigram_bytes(raw: &[u8], query_trigrams: &[[u8; 3]]) -> Option<HashSet<String>> {
-    let (n_files, file_offsets_off, n_tris, tri_dir_off, n_unindexed, unindexed_off) =
-        if raw.len() >= 32 && (&raw[0..4] == b"VTR6" || &raw[0..4] == b"VTR5") {
-            (
-                u32::from_le_bytes(raw[4..8].try_into().ok()?) as usize,
-                u32::from_le_bytes(raw[8..12].try_into().ok()?) as usize,
-                u32::from_le_bytes(raw[16..20].try_into().ok()?) as usize,
-                u32::from_le_bytes(raw[20..24].try_into().ok()?) as usize,
-                u32::from_le_bytes(raw[24..28].try_into().ok()?) as usize,
-                u32::from_le_bytes(raw[28..32].try_into().ok()?) as usize,
-            )
-        } else if raw.len() >= 28 && &raw[0..4] == b"VTR4" {
-            (
-                u32::from_le_bytes(raw[4..8].try_into().ok()?) as usize,
-                u32::from_le_bytes(raw[8..12].try_into().ok()?) as usize,
-                u32::from_le_bytes(raw[12..16].try_into().ok()?) as usize,
-                u32::from_le_bytes(raw[16..20].try_into().ok()?) as usize,
-                u32::from_le_bytes(raw[20..24].try_into().ok()?) as usize,
-                u32::from_le_bytes(raw[24..28].try_into().ok()?) as usize,
-            )
-        } else {
-            return None;
-        };
+    let (n_files, file_offsets_off, n_tris, tri_dir_off, n_unindexed, unindexed_off) = if raw.len()
+        >= 32
+        && (&raw[0..4] == b"VTR7" || &raw[0..4] == b"VTR6" || &raw[0..4] == b"VTR5")
+    {
+        (
+            u32::from_le_bytes(raw[4..8].try_into().ok()?) as usize,
+            u32::from_le_bytes(raw[8..12].try_into().ok()?) as usize,
+            u32::from_le_bytes(raw[16..20].try_into().ok()?) as usize,
+            u32::from_le_bytes(raw[20..24].try_into().ok()?) as usize,
+            u32::from_le_bytes(raw[24..28].try_into().ok()?) as usize,
+            u32::from_le_bytes(raw[28..32].try_into().ok()?) as usize,
+        )
+    } else if raw.len() >= 28 && &raw[0..4] == b"VTR4" {
+        (
+            u32::from_le_bytes(raw[4..8].try_into().ok()?) as usize,
+            u32::from_le_bytes(raw[8..12].try_into().ok()?) as usize,
+            u32::from_le_bytes(raw[12..16].try_into().ok()?) as usize,
+            u32::from_le_bytes(raw[16..20].try_into().ok()?) as usize,
+            u32::from_le_bytes(raw[20..24].try_into().ok()?) as usize,
+            u32::from_le_bytes(raw[24..28].try_into().ok()?) as usize,
+        )
+    } else {
+        return None;
+    };
 
     if tri_dir_off + n_tris * 12 > raw.len() || unindexed_off + n_unindexed * 4 > raw.len() {
         return None;
@@ -1839,7 +1893,10 @@ fn query_trigram_bytes(raw: &[u8], query_trigrams: &[[u8; 3]]) -> Option<HashSet
 }
 
 fn query_bigram_bloom_bytes(raw: &[u8], query_bigrams: &[(u8, u8)]) -> Option<HashSet<String>> {
-    if raw.len() < 32 || &raw[0..4] != b"VTR6" || query_bigrams.is_empty() {
+    if raw.len() < 32
+        || (&raw[0..4] != b"VTR7" && &raw[0..4] != b"VTR6")
+        || query_bigrams.is_empty()
+    {
         return None;
     }
     let n_files = u32::from_le_bytes(raw[4..8].try_into().ok()?) as usize;
@@ -1885,6 +1942,78 @@ fn query_bigram_bloom_bytes(raw: &[u8], query_bigrams: &[(u8, u8)]) -> Option<Ha
         acc.push(u32::from_le_bytes(raw[p..p + 4].try_into().ok()?));
     }
     decode_vtr_paths(raw, n_files, file_offsets_off, &acc)
+}
+
+/// Evaluate a sound `QueryPlan` (`Trigrams`, `Bigrams`, `And`, `Or`) directly on `VTR7` bytes.
+fn query_vtr_plan(raw: &[u8], plan: &QueryPlan) -> Option<HashSet<String>> {
+    if raw.len() < 32 || &raw[0..4] != b"VTR7" {
+        return None;
+    }
+    match plan {
+        QueryPlan::All => None,
+        QueryPlan::Trigrams(tris) => {
+            if tris.is_empty() {
+                None
+            } else {
+                query_trigram_bytes(raw, tris)
+            }
+        }
+        QueryPlan::Bigrams(bigrams) => {
+            if bigrams.is_empty() {
+                None
+            } else {
+                query_bigram_bloom_bytes(raw, bigrams)
+            }
+        }
+        QueryPlan::And(subplans) => {
+            let mut acc: Option<HashSet<String>> = None;
+            for sp in subplans {
+                if let Some(set) = query_vtr_plan(raw, sp) {
+                    acc = Some(match acc {
+                        None => set,
+                        Some(prev) => prev.intersection(&set).cloned().collect(),
+                    });
+                }
+            }
+            acc
+        }
+        QueryPlan::Or(branches) => {
+            let mut union: HashSet<String> = HashSet::new();
+            for b in branches {
+                let set = query_vtr_plan(raw, b)?;
+                union.extend(set);
+            }
+            Some(union)
+        }
+    }
+}
+
+/// Zero-subprocess path listing directly from mmap'd `VTR7`/`VTR6` file table.
+fn list_vtr_paths(raw: &[u8]) -> Option<Vec<String>> {
+    if raw.len() < 32 || (&raw[0..4] != b"VTR7" && &raw[0..4] != b"VTR6") {
+        return None;
+    }
+    let n_files = u32::from_le_bytes(raw[4..8].try_into().ok()?) as usize;
+    let file_offsets_off = u32::from_le_bytes(raw[8..12].try_into().ok()?) as usize;
+    if file_offsets_off + n_files * 4 > raw.len() {
+        return None;
+    }
+    let mut out = Vec::with_capacity(n_files);
+    for idx in 0..n_files {
+        let p = file_offsets_off + idx * 4;
+        let off = u32::from_le_bytes(raw[p..p + 4].try_into().ok()?) as usize;
+        if off + 2 > raw.len() {
+            return None;
+        }
+        let plen = u16::from_le_bytes(raw[off..off + 2].try_into().ok()?) as usize;
+        if off + 2 + plen > raw.len() {
+            return None;
+        }
+        if let Ok(s) = std::str::from_utf8(&raw[off + 2..off + 2 + plen]) {
+            out.push(s.to_string());
+        }
+    }
+    Some(out)
 }
 
 // ============================================================================
@@ -2036,20 +2165,50 @@ fn byte_offsets_to_lines(bytes: &[u8], offsets: &[usize]) -> Vec<usize> {
     out
 }
 
+fn is_symbol_indexable_path(path: &str) -> bool {
+    LangKind::from_path(path).is_some() || path.ends_with(".vue")
+}
+
+fn extract_decls_for_path(path: &str, bytes: &[u8]) -> Vec<vepo_lift::ts_lift::ExtractedDecl> {
+    if let Some(lang) = LangKind::from_path(path) {
+        return extract_file(lang, bytes)
+            .map(|e| e.decls.into_values().collect())
+            .unwrap_or_default();
+    }
+    if path.ends_with(".vue") {
+        let mut out = Vec::new();
+        for blk in vepo_lift::vue_lift::extract_vue_script_blocks(bytes) {
+            if let Some(extracted) =
+                extract_file(blk.lang, &bytes[blk.content_start..blk.content_end])
+            {
+                for mut d in extracted.decls.into_values() {
+                    d.body.start += blk.content_start;
+                    d.body.end += blk.content_start;
+                    if let Some(ref mut doc) = d.doc {
+                        doc.start += blk.content_start;
+                        doc.end += blk.content_start;
+                    }
+                    out.push(d);
+                }
+            }
+        }
+        return out;
+    }
+    Vec::new()
+}
+
 fn extract_file_symbols(path: &str, bytes: &[u8], from_delta: bool) -> Vec<IndexedSymbol> {
-    let Some(lang) = LangKind::from_path(path) else {
-        return Vec::new();
-    };
-    if bytes.is_empty() || bytes.len() > 2 * 1024 * 1024 || bytes.contains(&0) {
+    if !is_symbol_indexable_path(path) {
         return Vec::new();
     }
-    let Some(extracted) = extract_file(lang, bytes) else {
-        return Vec::new();
-    };
-    if extracted.decls.is_empty() {
+    let lang = LangKind::from_path(path).unwrap_or(LangKind::TypeScript);
+    if bytes.is_empty() || bytes.len() > 2 * 1024 * 1024 || is_binary_prefix(bytes) {
         return Vec::new();
     }
-    let mut decls: Vec<_> = extracted.decls.into_values().collect();
+    let mut decls = extract_decls_for_path(path, bytes);
+    if decls.is_empty() {
+        return Vec::new();
+    }
     decls.sort_unstable_by_key(|d| d.body.start);
 
     // Collect all byte offsets (start, end, optional doc_start) for one O(N) line-number pass
@@ -2279,7 +2438,7 @@ fn load_or_build_symbol_index(repo_root: &Path, base_oid: &str) -> Option<Arc<Re
                     for (path, entry) in diffs {
                         by_path.remove(&path);
                         if let Some(GitTreeEntry::File { bytes, .. }) = entry {
-                            if LangKind::from_path(&path).is_some() {
+                            if is_symbol_indexable_path(&path) {
                                 to_parse.push((path, bytes));
                             }
                         }
@@ -2312,7 +2471,7 @@ fn load_or_build_symbol_index(repo_root: &Path, base_oid: &str) -> Option<Arc<Re
     let lang_entries: Vec<(String, gix::ObjectId)> = tree_entries
         .into_iter()
         .filter_map(|(p, oid_opt)| {
-            if LangKind::from_path(&p).is_some() {
+            if is_symbol_indexable_path(&p) {
                 oid_opt.map(|oid| (p, oid))
             } else {
                 None
@@ -2403,12 +2562,10 @@ fn build_line_checkpoints(bytes: &[u8]) -> LineCheckpointEntry {
         };
     }
     let mut line_idx = 0usize;
-    for (i, &b) in bytes.iter().enumerate() {
-        if b == b'\n' {
-            line_idx += 1;
-            if i + 1 < bytes.len() && line_idx.is_multiple_of(LINE_CHECKPOINT_STRIDE) {
-                checkpoints.push(i + 1);
-            }
+    for i in memchr::memchr_iter(b'\n', bytes) {
+        line_idx += 1;
+        if i + 1 < bytes.len() && line_idx.is_multiple_of(LINE_CHECKPOINT_STRIDE) {
+            checkpoints.push(i + 1);
         }
     }
     let total_lines = if bytes.last() == Some(&b'\n') {
@@ -2427,12 +2584,16 @@ fn line_byte_offset(bytes: &[u8], checkpoints: &[usize], target_line: usize) -> 
         ((target_line - 1) / LINE_CHECKPOINT_STRIDE).min(checkpoints.len().saturating_sub(1));
     let mut cur_line = cp_idx * LINE_CHECKPOINT_STRIDE + 1;
     let mut pos = checkpoints[cp_idx];
-    while cur_line < target_line && pos < bytes.len() {
-        if bytes[pos] == b'\n' {
-            cur_line += 1;
-        }
-        pos += 1;
+    if cur_line >= target_line {
+        return pos;
     }
+    for nl in memchr::memchr_iter(b'\n', &bytes[pos..]) {
+        cur_line += 1;
+        if cur_line == target_line {
+            return pos + nl + 1;
+        }
+    }
+    pos = bytes.len();
     pos
 }
 
@@ -2739,39 +2900,483 @@ impl<'a> VirtualView<'a> {
         }
         read_base_file(&self.repo_root, self.base_oid.as_deref(), &rel_path)
     }
+}
 
+fn format_matched_line(
+    bytes: &[u8],
+    line_start: usize,
+    line_end: usize,
+    match_start: usize,
+    match_end: usize,
+) -> String {
+    let line = &bytes[line_start..line_end];
+    let trimmed = if line.last() == Some(&b'\r') {
+        &line[..line.len() - 1]
+    } else {
+        line
+    };
+    if trimmed.len() <= MAX_MINIFIED_LINE_LEN {
+        return String::from_utf8_lossy(trimmed).into_owned();
+    }
+    // Minified-line guard: return a centered 512-byte UTF-8-safe window around the match.
+    let rel_m_start = match_start.saturating_sub(line_start).min(trimmed.len());
+    let rel_m_end = match_end.saturating_sub(line_start).min(trimmed.len());
+    let mut win_start = rel_m_start.saturating_sub(128);
+    let mut win_end = (rel_m_end + 384).min(trimmed.len());
+    if win_end - win_start > MINIFIED_WINDOW_BYTES {
+        win_end = (win_start + MINIFIED_WINDOW_BYTES).min(trimmed.len());
+    }
+    while win_start > 0 && (trimmed[win_start] & 0b1100_0000) == 0b1000_0000 {
+        win_start -= 1;
+    }
+    while win_end < trimmed.len() && (trimmed[win_end] & 0b1100_0000) == 0b1000_0000 {
+        win_end += 1;
+    }
+    let prefix = if win_start > 0 { "…" } else { "" };
+    let suffix = if win_end < trimmed.len() { "…" } else { "" };
+    format!(
+        "{prefix}{}{suffix}",
+        String::from_utf8_lossy(&trimmed[win_start..win_end])
+    )
+}
+
+fn compile_globset(globs: &[String]) -> Option<(Option<GlobSet>, Option<GlobSet>)> {
+    if globs.is_empty() {
+        return Some((None, None));
+    }
+    let mut inc = GlobSetBuilder::new();
+    let mut exc = GlobSetBuilder::new();
+    let mut has_inc = false;
+    let mut has_exc = false;
+    for raw in globs {
+        let g = raw.trim();
+        if g.is_empty() {
+            continue;
+        }
+        let (neg, pat) = if let Some(rest) = g.strip_prefix('!') {
+            (true, rest)
+        } else {
+            (false, g)
+        };
+        let eff = if !pat.contains('/') && !pat.starts_with("**/") {
+            format!("**/{pat}")
+        } else {
+            pat.to_string()
+        };
+        let compiled = GlobBuilder::new(&eff)
+            .literal_separator(false)
+            .build()
+            .ok()?;
+        if neg {
+            exc.add(compiled);
+            has_exc = true;
+        } else {
+            inc.add(compiled);
+            has_inc = true;
+        }
+    }
+    let inc_set = if has_inc { inc.build().ok() } else { None };
+    let exc_set = if has_exc { exc.build().ok() } else { None };
+    Some((inc_set, exc_set))
+}
+
+fn path_matches_globset(path: &str, inc: Option<&GlobSet>, exc: Option<&GlobSet>) -> bool {
+    if let Some(ex) = exc {
+        if ex.is_match(path) {
+            return false;
+        }
+    }
+    if let Some(i) = inc {
+        if !i.is_match(path) {
+            return false;
+        }
+    }
+    true
+}
+
+fn scan_bytes_with_matcher(
+    bytes: &[u8],
+    rel: &str,
+    from_delta: bool,
+    matcher: &FastByteMatcher,
+    max_per_file: usize,
+) -> Vec<GrepMatch> {
+    if bytes.is_empty() || is_binary_prefix(bytes) {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    let mut search_from = 0usize;
+    let mut prev_pos = 0usize;
+    let mut cur_line = 1usize;
+
+    while let Some((m_start, m_end)) = matcher.find_at(bytes, search_from) {
+        let line_start = memchr::memrchr(b'\n', &bytes[..m_start])
+            .map(|p| p + 1)
+            .unwrap_or(0);
+        let line_end = memchr::memchr(b'\n', &bytes[m_start..])
+            .map(|rel_p| m_start + rel_p)
+            .unwrap_or(bytes.len());
+        cur_line += memchr::memchr_iter(b'\n', &bytes[prev_pos..line_start]).count();
+        prev_pos = line_start;
+
+        out.push(GrepMatch {
+            path: rel.to_string(),
+            line_number: cur_line,
+            line: format_matched_line(bytes, line_start, line_end, m_start, m_end),
+            from_delta,
+        });
+        if max_per_file > 0 && out.len() >= max_per_file {
+            break;
+        }
+        search_from = (line_end + 1).min(bytes.len());
+        if search_from >= bytes.len() {
+            break;
+        }
+    }
+    out
+}
+
+fn scan_bytes_with_context(
+    bytes: &[u8],
+    matcher: &FastByteMatcher,
+    opts: &GrepOptions,
+) -> Option<(usize, Vec<GrepContextLine>)> {
+    if bytes.is_empty() || is_binary_prefix(bytes) {
+        return None;
+    }
+    let mut match_lines: Vec<(usize, usize, usize, usize, usize)> = Vec::new();
+    let mut search_from = 0usize;
+    let mut prev_pos = 0usize;
+    let mut cur_line = 1usize;
+    let cap = if opts.files_only {
+        1
+    } else if opts.max_per_file > 0 {
+        opts.max_per_file
+    } else {
+        usize::MAX
+    };
+
+    while let Some((m_start, m_end)) = matcher.find_at(bytes, search_from) {
+        let line_start = memchr::memrchr(b'\n', &bytes[..m_start])
+            .map(|p| p + 1)
+            .unwrap_or(0);
+        let line_end = memchr::memchr(b'\n', &bytes[m_start..])
+            .map(|rel_p| m_start + rel_p)
+            .unwrap_or(bytes.len());
+        cur_line += memchr::memchr_iter(b'\n', &bytes[prev_pos..line_start]).count();
+        prev_pos = line_start;
+        match_lines.push((cur_line, line_start, line_end, m_start, m_end));
+        if !opts.count_only && match_lines.len() >= cap {
+            break;
+        }
+        search_from = (line_end + 1).min(bytes.len());
+        if search_from >= bytes.len() {
+            break;
+        }
+    }
+    if match_lines.is_empty() {
+        return None;
+    }
+    let total_matches = match_lines.len();
+    if opts.files_only || opts.count_only {
+        return Some((total_matches, Vec::new()));
+    }
+    if opts.context_before == 0 && opts.context_after == 0 {
+        let lines = match_lines
+            .into_iter()
+            .map(|(ln, ls, le, ms, me)| GrepContextLine {
+                line_number: ln,
+                text: format_matched_line(bytes, ls, le, ms, me),
+                is_match: true,
+            })
+            .collect();
+        return Some((total_matches, lines));
+    }
+
+    // Collect line ranges around matches using SIMD checkpoints
+    let cp = build_line_checkpoints(bytes);
+    let match_set: BTreeSet<usize> = match_lines.iter().map(|m| m.0).collect();
+    let mut wanted_lines: BTreeSet<usize> = BTreeSet::new();
+    for &(ln, _, _, _, _) in &match_lines {
+        let lo = ln.saturating_sub(opts.context_before).max(1);
+        let hi = (ln + opts.context_after).min(cp.total_lines);
+        for l in lo..=hi {
+            wanted_lines.insert(l);
+        }
+    }
+    let mut out = Vec::with_capacity(wanted_lines.len());
+    for ln in wanted_lines {
+        let ls = line_byte_offset(bytes, &cp.checkpoints, ln);
+        let le = memchr::memchr(b'\n', &bytes[ls..])
+            .map(|p| ls + p)
+            .unwrap_or(bytes.len());
+        let text = if let Some(&(_, _, _, ms, me)) = match_lines.iter().find(|m| m.0 == ln) {
+            format_matched_line(bytes, ls, le, ms, me)
+        } else {
+            format_matched_line(bytes, ls, le, ls, ls)
+        };
+        out.push(GrepContextLine {
+            line_number: ln,
+            text,
+            is_match: match_set.contains(&ln),
+        });
+    }
+    Some((total_matches, out))
+}
+
+impl<'a> VirtualView<'a> {
     fn scan_grep_entry(
         &self,
         repo: Option<&gix::Repository>,
         rel: &str,
         blob_oid: Option<gix::ObjectId>,
-        re: &Regex,
+        matcher: &FastByteMatcher,
+        max_per_file: usize,
     ) -> Option<Vec<GrepMatch>> {
         let from_delta = self.ops_by_path.contains_key(rel);
-        let bytes = if from_delta {
-            self.read_file_with_repo(repo, rel).ok()??.0
+        let local = if from_delta {
+            let bytes = self.read_file_with_repo(repo, rel).ok()??.0;
+            scan_bytes_with_matcher(&bytes, rel, true, matcher, max_per_file)
         } else if let (Some(r), Some(oid)) = (repo, blob_oid) {
-            r.find_object(oid).ok()?.data.to_vec()
+            let obj = r.find_object(oid).ok()?;
+            scan_bytes_with_matcher(obj.data.as_slice(), rel, false, matcher, max_per_file)
         } else {
-            self.read_file_with_repo(repo, rel).ok()??.0
+            let bytes = self.read_file_with_repo(repo, rel).ok()??.0;
+            scan_bytes_with_matcher(&bytes, rel, false, matcher, max_per_file)
         };
-        let text = std::str::from_utf8(&bytes).ok()?;
-        let mut local = Vec::new();
-        for (idx, line) in text.lines().enumerate() {
-            if re.is_match(line) {
-                local.push(GrepMatch {
-                    path: rel.to_string(),
-                    line_number: idx + 1,
-                    line: line.to_string(),
-                    from_delta,
-                });
-            }
-        }
         if local.is_empty() {
             None
         } else {
             Some(local)
         }
+    }
+
+    fn scan_grep_entry_with_opts(
+        &self,
+        repo: Option<&gix::Repository>,
+        rel: &str,
+        blob_oid: Option<gix::ObjectId>,
+        matcher: &FastByteMatcher,
+        opts: &GrepOptions,
+    ) -> Option<GrepFileHit> {
+        let from_delta = self.ops_by_path.contains_key(rel);
+        let (match_count, lines) = if from_delta {
+            let bytes = self.read_file_with_repo(repo, rel).ok()??.0;
+            scan_bytes_with_context(&bytes, matcher, opts)?
+        } else if let (Some(r), Some(oid)) = (repo, blob_oid) {
+            let obj = r.find_object(oid).ok()?;
+            scan_bytes_with_context(obj.data.as_slice(), matcher, opts)?
+        } else {
+            let bytes = self.read_file_with_repo(repo, rel).ok()??.0;
+            scan_bytes_with_context(&bytes, matcher, opts)?
+        };
+        Some(GrepFileHit {
+            path: rel.to_string(),
+            from_delta,
+            match_count,
+            lines,
+        })
+    }
+
+    /// Fast indexed path listing across `Base ⊕ Δ` (reads mmap'd `VTR7` file table with zero git subprocess).
+    pub fn find_files(
+        &self,
+        glob: Option<&str>,
+        query: Option<&str>,
+        path_prefix: Option<&str>,
+        max_results: usize,
+    ) -> Result<FindFilesResult, DirectError> {
+        let mut all_paths: BTreeSet<String> = BTreeSet::new();
+        let mut loaded_from_vtr = false;
+        if let Some(base_oid_str) = self.base_oid.as_deref() {
+            if base_oid_str.len() == 40 {
+                let idx_path = trigram_index_path(&self.repo_root, base_oid_str);
+                if let Some(raw) = read_cached_trigram_bytes(&idx_path) {
+                    if let Some(vtr_paths) = list_vtr_paths(&raw) {
+                        all_paths.extend(vtr_paths);
+                        loaded_from_vtr = true;
+                    }
+                }
+            }
+        }
+        if !loaded_from_vtr {
+            all_paths.extend(self.list_files()?);
+        } else {
+            for (path, ops) in &self.ops_by_path {
+                if ops.iter().any(|o| matches!(o.op, OpKind::DeleteFile)) {
+                    all_paths.remove(path);
+                } else {
+                    all_paths.insert(path.clone());
+                }
+            }
+        }
+
+        let norm_prefix = path_prefix
+            .map(|p| p.trim_start_matches("./").trim_end_matches('/'))
+            .filter(|p| !p.is_empty());
+        let query_lower = query.map(|q| q.to_ascii_lowercase());
+        let globs_vec: Vec<String> = glob.map(|g| vec![g.to_string()]).unwrap_or_default();
+        let (inc_glob, exc_glob) = compile_globset(&globs_vec).unwrap_or((None, None));
+
+        let mut total_matched = 0usize;
+        let mut files = Vec::new();
+        let limit = if max_results == 0 {
+            usize::MAX
+        } else {
+            max_results
+        };
+        for p in all_paths {
+            if let Some(pref) = norm_prefix {
+                if p != pref && !p.starts_with(&format!("{pref}/")) {
+                    continue;
+                }
+            }
+            if !path_matches_globset(&p, inc_glob.as_ref(), exc_glob.as_ref()) {
+                continue;
+            }
+            if let Some(ref ql) = query_lower {
+                if !p.to_ascii_lowercase().contains(ql) {
+                    continue;
+                }
+            }
+            total_matched += 1;
+            if files.len() < limit {
+                let from_delta = self.ops_by_path.contains_key(&p);
+                files.push((p, from_delta));
+            }
+        }
+        Ok(FindFilesResult {
+            truncated: total_matched > files.len(),
+            total_matched,
+            files,
+        })
+    }
+
+    /// Rich indexed grep supporting `-i`, `-F`, `-w`, `-C`/`-A`/`-B`, `-l`, `-c`, globs, and per-file caps.
+    pub fn grep_with_options(
+        &self,
+        pattern: &str,
+        opts: &GrepOptions,
+    ) -> Result<Vec<GrepFileHit>, DirectError> {
+        let eff_pattern = if opts.word_regexp {
+            let inner = if opts.fixed_strings {
+                regex::escape(pattern)
+            } else {
+                pattern.to_string()
+            };
+            format!(r"\b(?:{inner})\b")
+        } else {
+            pattern.to_string()
+        };
+        let eff_fixed = opts.fixed_strings && !opts.word_regexp;
+        let matcher = FastByteMatcher::build(&eff_pattern, opts.ignore_case, eff_fixed)?;
+        let plan = build_query_plan(
+            if opts.word_regexp {
+                pattern
+            } else {
+                &eff_pattern
+            },
+            opts.ignore_case,
+            opts.fixed_strings,
+        );
+        let (inc_glob, exc_glob) = compile_globset(&opts.globs).unwrap_or((None, None));
+        let norm_filters: Vec<String> = opts
+            .path_filters
+            .iter()
+            .map(|f| f.trim_start_matches("./").trim_end_matches('/').to_string())
+            .filter(|f| !f.is_empty())
+            .collect();
+
+        // Try warm VTR7 indexed fast path first
+        if let Some(base_oid_str) = self.base_oid.as_deref() {
+            if base_oid_str.len() == 40 {
+                let idx_path = trigram_index_path(&self.repo_root, base_oid_str);
+                if let Some(raw) = read_cached_trigram_bytes(&idx_path) {
+                    if let Some(cands) = query_vtr_plan(&raw, &plan) {
+                        let mut fast_paths: BTreeSet<String> = BTreeSet::new();
+                        for p in cands {
+                            if path_matches_filters(&p, &norm_filters)
+                                && path_matches_globset(&p, inc_glob.as_ref(), exc_glob.as_ref())
+                            {
+                                fast_paths.insert(p);
+                            }
+                        }
+                        for (path, ops) in &self.ops_by_path {
+                            if !path_matches_filters(path, &norm_filters)
+                                || !path_matches_globset(path, inc_glob.as_ref(), exc_glob.as_ref())
+                            {
+                                continue;
+                            }
+                            if ops.iter().any(|o| matches!(o.op, OpKind::DeleteFile)) {
+                                fast_paths.remove(path);
+                            } else {
+                                fast_paths.insert(path.clone());
+                            }
+                        }
+                        let repo = open_cached_gix_repo(&self.repo_root);
+                        let mut hits = Vec::new();
+                        let mut total_matches = 0usize;
+                        let max_total = if opts.max_matches == 0 {
+                            usize::MAX
+                        } else {
+                            opts.max_matches
+                        };
+                        for rel in fast_paths {
+                            if let Some(h) = self.scan_grep_entry_with_opts(
+                                repo.as_ref(),
+                                &rel,
+                                None,
+                                &matcher,
+                                opts,
+                            ) {
+                                total_matches += h.match_count;
+                                hits.push(h);
+                                if total_matches >= max_total {
+                                    break;
+                                }
+                            }
+                        }
+                        return Ok(hits);
+                    }
+                }
+            }
+        }
+
+        // Fallback: enumerate paths via find_files + parallel scan
+        let all_files = self.find_files(None, None, None, 0)?;
+        let candidate_paths: Vec<String> = all_files
+            .files
+            .into_iter()
+            .map(|(p, _)| p)
+            .filter(|p| {
+                path_matches_filters(p, &norm_filters)
+                    && path_matches_globset(p, inc_glob.as_ref(), exc_glob.as_ref())
+            })
+            .collect();
+        let repo = if can_use_git_base(&self.repo_root, self.base_oid.as_deref()) {
+            open_cached_gix_repo(&self.repo_root)
+        } else {
+            None
+        };
+        let mut hits = Vec::new();
+        let mut total_matches = 0usize;
+        let max_total = if opts.max_matches == 0 {
+            usize::MAX
+        } else {
+            opts.max_matches
+        };
+        for rel in candidate_paths {
+            if let Some(h) =
+                self.scan_grep_entry_with_opts(repo.as_ref(), &rel, None, &matcher, opts)
+            {
+                total_matches += h.match_count;
+                hits.push(h);
+                if total_matches >= max_total {
+                    break;
+                }
+            }
+        }
+        Ok(hits)
     }
 
     /// Parallel zero-checkout regex grep over `Base(git_oid) ⊕ Δ`.
@@ -2803,7 +3408,8 @@ impl<'a> VirtualView<'a> {
         if max_matches == 0 {
             return Ok(Vec::new());
         }
-        let re = Regex::new(pattern)?;
+        let matcher = FastByteMatcher::build(pattern, false, false)?;
+        let plan = build_query_plan(pattern, false, false);
 
         let norm_filters: Vec<String> = path_filters
             .iter()
@@ -2811,61 +3417,52 @@ impl<'a> VirtualView<'a> {
             .filter(|f| !f.is_empty())
             .collect();
 
-        // Warm VTR5 fast-path: if a `.tri` index already exists for `base_oid`, intersect
-        // trigram postings (or check 64-bit bigram Bloom filters for 2-char literals) BEFORE
-        // opening `gix` or walking the Git tree (works for broad & scoped grep!).
+        // Warm VTR7 fast-path: if a `.tri` index already exists for `base_oid`, evaluate the
+        // sound `QueryPlan` (case-folded trigrams, `-i`, `|` alternation, or 1024-bit bigram Bloom)
+        // BEFORE opening `gix` or walking the Git tree.
         let mut main_repo: Option<gix::Repository> = None;
         if let Some(base_oid_str) = self.base_oid.as_deref() {
-            if base_oid_str.len() == 40 {
-                let q_tris = extract_query_trigrams(pattern);
-                let q_bigrams = if q_tris.is_empty() {
-                    extract_query_bigrams(pattern)
-                } else {
-                    Vec::new()
-                };
-                if !q_tris.is_empty() || !q_bigrams.is_empty() {
-                    let idx_path = trigram_index_path(&self.repo_root, base_oid_str);
-                    if let Some(raw) = read_cached_trigram_bytes(&idx_path) {
-                        let cands = if !q_tris.is_empty() {
-                            query_trigram_bytes(&raw, &q_tris)
-                        } else {
-                            query_bigram_bloom_bytes(&raw, &q_bigrams)
-                        };
-                        if let Some(cands) = cands {
-                            let mut fast_paths: BTreeSet<String> = BTreeSet::new();
-                            for p in cands {
-                                if path_matches_filters(&p, &norm_filters) {
-                                    fast_paths.insert(p);
-                                }
+            if base_oid_str.len() == 40 && !matches!(plan, QueryPlan::All) {
+                let idx_path = trigram_index_path(&self.repo_root, base_oid_str);
+                if let Some(raw) = read_cached_trigram_bytes(&idx_path) {
+                    if let Some(cands) = query_vtr_plan(&raw, &plan) {
+                        let mut fast_paths: BTreeSet<String> = BTreeSet::new();
+                        for p in cands {
+                            if path_matches_filters(&p, &norm_filters) {
+                                fast_paths.insert(p);
                             }
-                            for (path, ops) in &self.ops_by_path {
-                                if !path_matches_filters(path, &norm_filters) {
-                                    continue;
-                                }
-                                if ops.iter().any(|o| matches!(o.op, OpKind::DeleteFile)) {
-                                    fast_paths.remove(path);
-                                } else {
-                                    fast_paths.insert(path.clone());
-                                }
-                            }
-                            if fast_paths.is_empty() {
-                                return Ok(Vec::new());
-                            }
-                            let repo = open_cached_gix_repo(&self.repo_root);
-                            let mut matches = Vec::new();
-                            for rel in fast_paths {
-                                if let Some(local) =
-                                    self.scan_grep_entry(repo.as_ref(), &rel, None, &re)
-                                {
-                                    matches.extend(local);
-                                    if matches.len() >= max_matches {
-                                        matches.truncate(max_matches);
-                                        return Ok(matches);
-                                    }
-                                }
-                            }
-                            return Ok(matches);
                         }
+                        for (path, ops) in &self.ops_by_path {
+                            if !path_matches_filters(path, &norm_filters) {
+                                continue;
+                            }
+                            if ops.iter().any(|o| matches!(o.op, OpKind::DeleteFile)) {
+                                fast_paths.remove(path);
+                            } else {
+                                fast_paths.insert(path.clone());
+                            }
+                        }
+                        if fast_paths.is_empty() {
+                            return Ok(Vec::new());
+                        }
+                        let repo = open_cached_gix_repo(&self.repo_root);
+                        let mut matches = Vec::new();
+                        for rel in fast_paths {
+                            let rem = max_matches.saturating_sub(matches.len());
+                            if rem == 0 {
+                                break;
+                            }
+                            if let Some(local) =
+                                self.scan_grep_entry(repo.as_ref(), &rel, None, &matcher, rem)
+                            {
+                                matches.extend(local);
+                                if matches.len() >= max_matches {
+                                    matches.truncate(max_matches);
+                                    return Ok(matches);
+                                }
+                            }
+                        }
+                        return Ok(matches);
                     }
                 }
             }
@@ -2930,25 +3527,14 @@ impl<'a> VirtualView<'a> {
         // always built from the immutable base tree (never filtered by a Delta's deletes).
         if norm_filters.is_empty() && base_tree_entries.len() >= 200 {
             if let (Some(repo), Some(base_oid_str)) = (&main_repo, self.base_oid.as_deref()) {
-                let q_tris = extract_query_trigrams(pattern);
-                let q_bigrams = if q_tris.is_empty() {
-                    extract_query_bigrams(pattern)
-                } else {
-                    Vec::new()
-                };
-                if !q_tris.is_empty() || !q_bigrams.is_empty() {
+                if !matches!(plan, QueryPlan::All) {
                     if let Some(raw) = build_or_load_trigram_index(
                         &self.repo_root,
                         base_oid_str,
                         repo,
                         Some(&base_tree_entries),
                     ) {
-                        let cands = if !q_tris.is_empty() {
-                            query_trigram_bytes(&raw, &q_tris)
-                        } else {
-                            query_bigram_bloom_bytes(&raw, &q_bigrams)
-                        };
-                        if let Some(cands) = cands {
+                        if let Some(cands) = query_vtr_plan(&raw, &plan) {
                             entries.retain(|(p, _)| {
                                 cands.contains(p) || self.ops_by_path.contains_key(p)
                             });
@@ -2965,7 +3551,13 @@ impl<'a> VirtualView<'a> {
         if max_matches <= 32 {
             let prefix_end = entries.len().min(16);
             for (rel, oid) in &entries[..prefix_end] {
-                if let Some(local) = self.scan_grep_entry(main_repo.as_ref(), rel, *oid, &re) {
+                let rem = max_matches.saturating_sub(matches.len());
+                if rem == 0 {
+                    break;
+                }
+                if let Some(local) =
+                    self.scan_grep_entry(main_repo.as_ref(), rel, *oid, &matcher, rem)
+                {
                     matches.extend(local);
                     if matches.len() >= max_matches {
                         matches.truncate(max_matches);
@@ -2982,13 +3574,14 @@ impl<'a> VirtualView<'a> {
         while offset < entries.len() && matches.len() < max_matches {
             let end = (offset + BATCH_SIZE).min(entries.len());
             let slice = &entries[offset..end];
+            let rem = max_matches.saturating_sub(matches.len());
             let mut batch_hits: Vec<(usize, Vec<GrepMatch>)> = slice
                 .par_iter()
                 .enumerate()
                 .map_init(
                     || sync_repo.as_ref().map(|sr| sr.to_thread_local()),
                     |worker_repo, (idx, (rel, oid))| {
-                        self.scan_grep_entry(worker_repo.as_ref(), rel, *oid, &re)
+                        self.scan_grep_entry(worker_repo.as_ref(), rel, *oid, &matcher, rem)
                             .map(|local| (idx, local))
                     },
                 )
@@ -3012,18 +3605,15 @@ impl<'a> VirtualView<'a> {
     /// Extract top-level symbols for a virtual file using Tree-sitter.
     pub fn symbols(&self, rel_path: &str) -> Result<Vec<SymbolInfo>, DirectError> {
         let rel_path = validate_rel_path(rel_path)?;
-        let Some(lang) = LangKind::from_path(&rel_path) else {
+        if !is_symbol_indexable_path(&rel_path) {
             return Ok(Vec::new());
-        };
+        }
         let Some((bytes, _)) = self.read_file(&rel_path)? else {
             return Ok(Vec::new());
         };
-        let Some(extracted) = extract_file(lang, &bytes) else {
-            return Ok(Vec::new());
-        };
-        Ok(extracted
-            .decls
-            .into_values()
+        let decls = extract_decls_for_path(&rel_path, &bytes);
+        Ok(decls
+            .into_iter()
             .map(|d| SymbolInfo {
                 symbol: d.symbol,
                 has_doc: d.doc.is_some(),
@@ -3058,7 +3648,7 @@ impl<'a> VirtualView<'a> {
             if ops.iter().any(|o| matches!(o.op, OpKind::DeleteFile)) {
                 continue;
             }
-            if LangKind::from_path(path).is_none() {
+            if !is_symbol_indexable_path(path) {
                 continue;
             }
             if let Some((bytes, _)) = self.read_file(path)? {
@@ -3202,7 +3792,7 @@ impl<'a> VirtualView<'a> {
             .filter(|p| {
                 !self.ops_by_path.contains_key(p)
                     && path_matches_filters(p, &norm_filters)
-                    && LangKind::from_path(p).is_some()
+                    && is_symbol_indexable_path(p)
             })
             .collect();
         let mut all_hits: Vec<RepoSymbolHit> = files
@@ -3967,7 +4557,7 @@ mod tests {
         let view = VirtualView::for_delta(dir.path(), &d0, store.cas());
         let idx_path = view.ensure_trigram_index().expect("VTR6 index built");
         let raw = fs::read(&idx_path).unwrap();
-        assert_eq!(&raw[0..4], b"VTR6");
+        assert_eq!(&raw[0..4], b"VTR7");
 
         // 0-match 2-char bigram prunes non-matching files cleanly
         let miss_cands = query_bigram_bloom_bytes(&raw, &[(b'q', b'q')]).unwrap();

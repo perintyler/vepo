@@ -2139,11 +2139,15 @@ dependencies = [
 name = "vepo-direct"
 version = "0.1.0"
 dependencies = [
+ "aho-corasick",
  "gix",
+ "globset",
  "ignore",
+ "memchr",
  "memmap2",
  "rayon",
  "regex",
+ "regex-syntax",
  "serde",
  "tempfile",
  "thiserror",

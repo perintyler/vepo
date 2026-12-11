@@ -11,13 +11,17 @@ members = [
 resolver = "2"
 
 [workspace.dependencies]
+aho-corasick = "1"
 anyhow = "1"
 blake3 = { version = "1", features = ["rayon"] }
+globset = "0.4"
 ignore = "0.4"
 libc = "0.2"
+memchr = "2"
 memmap2 = "0.9"
 rayon = "1"
 regex = "1"
+regex-syntax = "0.8"
 similar = "2"
 tempfile = "3"
 thiserror = "2"

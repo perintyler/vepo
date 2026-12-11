@@ -1240,3 +1240,76 @@ pub fn setup_gemini(repo_root: &Path, global: bool, uninstall: bool) -> Result<(
     );
     Ok(())
 }
+
+/// Install or uninstall the transparent multicall `rg` symlink (`~/.local/bin/rg -> vepo`).
+/// Accelerates common agent `rg` queries inside active vepo slots via `VEPO_LEASE_SOCK` (~1-2ms)
+/// and transparently falls back to real `rg` for anything unsupported (bypass: `VEPO_NO_RG_SHIM=1`).
+pub fn setup_rg(shim_dir: Option<&Path>, uninstall: bool) -> Result<()> {
+    let dir = match shim_dir {
+        Some(d) => d.to_path_buf(),
+        None => default_shim_dir()?,
+    };
+    let link_path = dir.join("rg");
+    if uninstall {
+        if let Ok(meta) = fs::symlink_metadata(&link_path) {
+            if meta.file_type().is_symlink() {
+                let target = fs::read_link(&link_path).unwrap_or_default();
+                if target.to_string_lossy().contains("vepo") {
+                    fs::remove_file(&link_path)?;
+                    println!("Removed vepo rg shim: {}", link_path.display());
+                    return Ok(());
+                }
+            }
+            bail!(
+                "refusing to remove {} (not a vepo rg symlink)",
+                link_path.display()
+            );
+        }
+        println!("No vepo rg shim found at {}", link_path.display());
+        return Ok(());
+    }
+
+    fs::create_dir_all(&dir)?;
+    let vepo_bin = std::env::current_exe()
+        .ok()
+        .and_then(|p| fs::canonicalize(p).ok())
+        .unwrap_or_else(|| PathBuf::from(resolve_vepo_bin()));
+
+    if let Ok(meta) = fs::symlink_metadata(&link_path) {
+        if meta.file_type().is_symlink() {
+            let target = fs::read_link(&link_path).unwrap_or_default();
+            if target.to_string_lossy().contains("vepo") {
+                let _ = fs::remove_file(&link_path);
+            } else {
+                bail!(
+                    "refusing to overwrite existing symlink {} -> {}",
+                    link_path.display(),
+                    target.display()
+                );
+            }
+        } else {
+            bail!(
+                "refusing to overwrite existing binary at {}",
+                link_path.display()
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&vepo_bin, &link_path).with_context(|| {
+        format!(
+            "failed to symlink {} -> {}",
+            link_path.display(),
+            vepo_bin.display()
+        )
+    })?;
+    #[cfg(not(unix))]
+    bail!("vepo setup rg requires Unix symlinks");
+
+    println!(
+        "rg shim:     {} -> {} (bypass with VEPO_NO_RG_SHIM=1)",
+        link_path.display(),
+        vepo_bin.display()
+    );
+    Ok(())
+}

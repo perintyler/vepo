@@ -3,6 +3,7 @@ pub mod ipynb_lift;
 pub mod json_lift;
 pub mod toml_lift;
 pub mod ts_lift;
+pub mod vue_lift;
 pub mod yaml_lift;
 
 use thiserror::Error;
@@ -91,6 +92,15 @@ pub fn lift_file_with_mode(
                             if projected == edit_bytes && proj_exec == executable
                     )
             };
+
+            // Try Tier 1: Vue SFC (.vue) <script> / <script setup> lifter
+            if path.ends_with(".vue") {
+                if let Some(ops) = vue_lift::lift_vue(path, base_bytes, edit_bytes) {
+                    if round_trips_exact(&ops) {
+                        return Ok(ops);
+                    }
+                }
+            }
 
             // Try Tier 1: Jupyter Notebook (.ipynb) cell-ID lifter
             if path.ends_with(".ipynb") {
@@ -289,7 +299,10 @@ pub fn project_file(
     if !tier1_ops.is_empty() || !tier2_ops.is_empty() {
         let mut cur = base_bytes.to_vec();
         if !tier1_ops.is_empty() {
-            if let Some(lang) = LangKind::from_path(path) {
+            if path.ends_with(".vue") {
+                cur = vue_lift::project_vue(&cur, &tier1_ops)
+                    .ok_or_else(|| LiftError::ProjectionFailed(path.to_string()))?;
+            } else if let Some(lang) = LangKind::from_path(path) {
                 cur = ts_lift::project_source(lang, &cur, &tier1_ops)
                     .ok_or_else(|| LiftError::ProjectionFailed(path.to_string()))?;
             } else {

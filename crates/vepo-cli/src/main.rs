@@ -1161,6 +1161,14 @@ fn main() -> Result<()> {
     unsafe {
         libc::signal(libc::SIGPIPE, libc::SIG_DFL);
     }
+    // Multicall fast path: when invoked via a symlink named `rg` (`vepo setup rg`),
+    // bypass clap/store initialization and serve indexed queries directly over `VEPO_LEASE_SOCK`
+    // (or fail-open `execvp` real `rg`).
+    if let Some(arg0) = std::env::args_os().next() {
+        if Path::new(&arg0).file_name().and_then(|s| s.to_str()) == Some("rg") {
+            rg_shim::exec_or_run();
+        }
+    }
     let cli = Cli::parse();
     let repo_root = match cli.repo {
         Some(p) => fs::canonicalize(&p).unwrap_or(p),
@@ -3290,6 +3298,7 @@ fn main() -> Result<()> {
             "vscode" => setup::setup_vscode(&repo_root, uninstall)?,
             "opencode" => setup::setup_opencode(&repo_root, global, uninstall)?,
             "gemini" => setup::setup_gemini(&repo_root, global, uninstall)?,
+            "rg" => setup::setup_rg(shim_dir.as_deref(), uninstall)?,
             "merge-driver" => setup::setup_merge_driver(&repo_root, global, uninstall)?,
             "all" => {
                 setup::setup_codex(
@@ -3590,6 +3599,10 @@ fn main() -> Result<()> {
                 println!(
                     "export VEPO_SLOT_DIR=\"{}\"",
                     shell_escape(&meta.slot_dir)
+                );
+                println!(
+                    "export VEPO_LEASE_SOCK=\"{}\"",
+                    shell_escape(&meta.sock_path)
                 );
                 println!("export VEPO_PORT_OFFSET=\"{port_offset}\"");
                 for (k, v) in
@@ -5214,5 +5227,7 @@ fn build_commit_message(
 mod lease;
 
 mod mount;
+
+mod rg_shim;
 
 mod setup;

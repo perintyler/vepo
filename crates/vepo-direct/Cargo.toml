@@ -5,11 +5,15 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+aho-corasick.workspace = true
 gix.workspace = true
+globset.workspace = true
 ignore.workspace = true
+memchr.workspace = true
 memmap2.workspace = true
 rayon.workspace = true
 regex.workspace = true
+regex-syntax.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 vepo-core = { path = "../vepo-core" }

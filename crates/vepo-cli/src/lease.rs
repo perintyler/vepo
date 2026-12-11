@@ -32,9 +32,11 @@ struct LeaseReq {
     op: String,
     #[serde(default)]
     capture: bool,
+    #[serde(default)]
+    rg_req: Option<crate::rg_shim::RgQuery>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 pub struct LeaseResp {
     pub ok: bool,
     #[serde(default)]
@@ -59,6 +61,12 @@ pub struct LeaseResp {
     pub seatbelt_profile: Option<String>,
     #[serde(default)]
     pub sandbox_off: bool,
+    #[serde(default)]
+    pub rg_stdout: Option<String>,
+    #[serde(default)]
+    pub rg_exit: Option<i32>,
+    #[serde(default)]
+    pub rg_fallback: bool,
 }
 
 struct DirtyJournal {
@@ -160,6 +168,7 @@ pub fn start_lease_meta(repo_root: &Path, target: &str) -> Result<(LeaseMeta, bo
             &LeaseReq {
                 op: "ping".into(),
                 capture: false,
+                rg_req: None,
             },
         )
         .is_ok()
@@ -188,6 +197,7 @@ pub fn start_lease_meta(repo_root: &Path, target: &str) -> Result<(LeaseMeta, bo
                 &LeaseReq {
                     op: "ping".into(),
                     capture: false,
+                    rg_req: None,
                 },
             )
             .is_ok()
@@ -366,6 +376,21 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     fs::write(&meta_path, serde_json::to_string_pretty(&meta)?)?;
     let _ = fs::remove_file(&sock_path);
     let listener = UnixListener::bind(&sock_path)?;
+
+    // Non-blocking background pre-warm: build/mmap VTR7 trigram index right after socket bind
+    // so the index is hot in RAM before the agent finishes Turn 1.
+    {
+        let bg_repo = repo_root.to_path_buf();
+        let bg_delta = cur.clone();
+        let _ = std::thread::Builder::new()
+            .name("vepo-vtr7-prewarm".to_string())
+            .spawn(move || {
+                if let Ok(st) = VepoStore::open(&bg_repo) {
+                    let v = VirtualView::for_delta(&bg_repo, &bg_delta, st.cas());
+                    let _ = v.ensure_trigram_index();
+                }
+            });
+    }
 
     let classifier = SplitPlaneClassifier::for_repo(repo_root);
     let mut cur_ops_by_path = group_ops(&cur.ops);
@@ -754,6 +779,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                         artifacts_ignored: 0,
                         seatbelt_profile: None,
                         sandbox_off: false,
+                        ..Default::default()
                     })?
                 );
                 continue;
@@ -775,6 +801,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 artifacts_ignored: 0,
                 seatbelt_profile: cached_seatbelt_profile.clone(),
                 sandbox_off,
+                ..Default::default()
             },
             "sync" => match do_sync(&mut cur, &mut cur_ops_by_path) {
                 Ok(()) => LeaseResp {
@@ -790,6 +817,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     artifacts_ignored: 0,
                     seatbelt_profile: cached_seatbelt_profile.clone(),
                     sandbox_off,
+                    ..Default::default()
                 },
                 Err(e) => LeaseResp {
                     ok: false,
@@ -804,6 +832,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     artifacts_ignored: 0,
                     seatbelt_profile: None,
                     sandbox_off: false,
+                    ..Default::default()
                 },
             },
             "checkpoint" => match do_checkpoint(&mut cur, &mut cur_ops_by_path) {
@@ -822,6 +851,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                         artifacts_ignored: ignored,
                         seatbelt_profile: None,
                         sandbox_off,
+                        ..Default::default()
                     }
                 }
                 Err(e) => LeaseResp {
@@ -837,6 +867,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     artifacts_ignored: 0,
                     seatbelt_profile: None,
                     sandbox_off: false,
+                    ..Default::default()
                 },
             },
             "sync_all" => match do_checkpoint(&mut cur, &mut cur_ops_by_path) {
@@ -856,6 +887,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                             artifacts_ignored: ignored,
                             seatbelt_profile: None,
                             sandbox_off,
+                            ..Default::default()
                         },
                         Err(e) => LeaseResp {
                             ok: false,
@@ -870,6 +902,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                             artifacts_ignored: 0,
                             seatbelt_profile: None,
                             sandbox_off: false,
+                            ..Default::default()
                         },
                     }
                 }
@@ -886,6 +919,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     artifacts_ignored: 0,
                     seatbelt_profile: None,
                     sandbox_off: false,
+                    ..Default::default()
                 },
             },
             "end" => {
@@ -910,6 +944,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                             artifacts_ignored: ignored,
                             seatbelt_profile: None,
                             sandbox_off,
+                            ..Default::default()
                         }
                     }
                     Err(e) => LeaseResp {
@@ -925,22 +960,36 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                         artifacts_ignored: 0,
                         seatbelt_profile: None,
                         sandbox_off,
+                        ..Default::default()
                     },
+                }
+            }
+            "rg" | "files" => {
+                let has_uncheckpointed = journal
+                    .lock()
+                    .map(|j| j.needs_rescan || !j.dirty_paths.is_empty())
+                    .unwrap_or(true);
+                if has_uncheckpointed {
+                    LeaseResp {
+                        ok: true,
+                        rg_fallback: true,
+                        ..Default::default()
+                    }
+                } else if let Some(q) = req.rg_req {
+                    handle_lease_rg_query(repo_root, &cur, store.cas(), &q)
+                } else {
+                    LeaseResp {
+                        ok: true,
+                        rg_fallback: true,
+                        ..Default::default()
+                    }
                 }
             }
             other => LeaseResp {
                 ok: false,
                 error: Some(format!("unknown lease op `{other}`")),
-                delta_id: None,
-                base_oid: None,
                 slot_index: checkout.slot_index,
-                slot_dir: None,
-                compose_project: None,
-                services: BTreeMap::new(),
-                lifted: 0,
-                artifacts_ignored: 0,
-                seatbelt_profile: None,
-                sandbox_off: false,
+                ..Default::default()
             },
         };
 
@@ -1042,6 +1091,7 @@ pub fn cmd_lease_checkpoint(repo_root: &Path, target: &str) -> Result<()> {
         &LeaseReq {
             op: "checkpoint".into(),
             capture: true,
+            rg_req: None,
         },
     )?;
     println!(
@@ -1064,6 +1114,7 @@ pub fn sync_lease_resp(repo_root: &Path, target: &str) -> Result<LeaseResp> {
         &LeaseReq {
             op: "sync_all".into(),
             capture: true,
+            rg_req: None,
         },
     ) {
         return Ok(resp);
@@ -1073,6 +1124,7 @@ pub fn sync_lease_resp(repo_root: &Path, target: &str) -> Result<LeaseResp> {
         &LeaseReq {
             op: "checkpoint".into(),
             capture: true,
+            rg_req: None,
         },
     )?;
     let mut synced = send_lease_req(
@@ -1080,6 +1132,7 @@ pub fn sync_lease_resp(repo_root: &Path, target: &str) -> Result<LeaseResp> {
         &LeaseReq {
             op: "sync".into(),
             capture: false,
+            rg_req: None,
         },
     )?;
     synced.lifted = cp.lifted;
@@ -1095,6 +1148,7 @@ pub fn end_lease_resp(repo_root: &Path, target: &str, capture: bool) -> Result<L
         &LeaseReq {
             op: "end".into(),
             capture,
+            rg_req: None,
         },
     )
 }
@@ -1118,6 +1172,7 @@ pub fn list_active_leases(repo_root: &Path) -> Result<Vec<LeaseMeta>> {
                     &LeaseReq {
                         op: "ping".into(),
                         capture: false,
+                        rg_req: None,
                     },
                 )
                 .is_ok();
@@ -1199,6 +1254,7 @@ pub fn try_run_in_lease(
         &LeaseReq {
             op: "sync".into(),
             capture: false,
+            rg_req: None,
         },
     ) {
         Ok(r) => r,
@@ -1306,6 +1362,7 @@ pub fn try_run_in_lease(
             &LeaseReq {
                 op: "checkpoint".into(),
                 capture: true,
+                rg_req: None,
             },
         )?;
         (cp.lifted, cp.artifacts_ignored)
@@ -1318,4 +1375,163 @@ pub fn try_run_in_lease(
         sync_resp.slot_index, mount_ms, exec_ms, exit_code, lifted, ignored
     );
     Ok(Some(exit_code))
+}
+
+fn format_rel_to_cwd(path: &str, cwd_rel: &str) -> String {
+    if cwd_rel.is_empty() {
+        return path.to_string();
+    }
+    let prefix = format!("{cwd_rel}/");
+    path.strip_prefix(&prefix).unwrap_or(path).to_string()
+}
+
+fn is_hidden_rel_path(path: &str) -> bool {
+    path.split('/').any(|seg| seg.starts_with('.'))
+}
+
+fn handle_lease_rg_query(
+    repo_root: &Path,
+    delta: &Delta,
+    cas: &vepo_core::CasStore,
+    q: &crate::rg_shim::RgQuery,
+) -> LeaseResp {
+    let view = VirtualView::for_delta(repo_root, delta, cas);
+    let mut eff_filters = q.paths.clone();
+    if eff_filters.is_empty() && !q.cwd_rel.is_empty() {
+        eff_filters.push(q.cwd_rel.clone());
+    }
+
+    if q.files_list {
+        let glob_arg = if q.globs.len() == 1 {
+            Some(q.globs[0].as_str())
+        } else {
+            None
+        };
+        if q.globs.len() > 1 {
+            return LeaseResp {
+                ok: true,
+                rg_fallback: true,
+                ..Default::default()
+            };
+        }
+        let prefix = if eff_filters.len() == 1 {
+            Some(eff_filters[0].as_str())
+        } else {
+            None
+        };
+        let Ok(res) = view.find_files(glob_arg, None, prefix, 0) else {
+            return LeaseResp {
+                ok: true,
+                rg_fallback: true,
+                ..Default::default()
+            };
+        };
+        let mut out = String::new();
+        let mut count = 0usize;
+        for (p, _) in res.files {
+            if is_hidden_rel_path(&p) {
+                continue;
+            }
+            if eff_filters.len() > 1
+                && !eff_filters
+                    .iter()
+                    .any(|f| p == *f || p.starts_with(&format!("{f}/")))
+            {
+                continue;
+            }
+            out.push_str(&format_rel_to_cwd(&p, &q.cwd_rel));
+            out.push('\n');
+            count += 1;
+        }
+        return LeaseResp {
+            ok: true,
+            rg_stdout: Some(out),
+            rg_exit: Some(if count > 0 { 0 } else { 1 }),
+            ..Default::default()
+        };
+    }
+
+    let opts = vepo_direct::GrepOptions {
+        ignore_case: q.ignore_case,
+        fixed_strings: q.fixed_strings,
+        word_regexp: q.word_regexp,
+        context_before: q.context_before,
+        context_after: q.context_after,
+        files_only: q.files_with_matches,
+        count_only: q.count_only,
+        max_matches: 0,
+        max_per_file: q.max_count,
+        path_filters: eff_filters,
+        globs: q.globs.clone(),
+    };
+
+    let Ok(hits) = view.grep_with_options(&q.pattern, &opts) else {
+        return LeaseResp {
+            ok: true,
+            rg_fallback: true,
+            ..Default::default()
+        };
+    };
+
+    let single_explicit_file =
+        q.paths.len() == 1 && !q.paths[0].is_empty() && repo_root.join(&q.paths[0]).is_file();
+    let show_filename = q.with_filename.unwrap_or(!single_explicit_file);
+
+    let mut out = String::new();
+    let mut matched_any = false;
+    let mut emitted_groups = 0usize;
+
+    for hit in hits {
+        if is_hidden_rel_path(&hit.path) && !q.paths.iter().any(|p| p == &hit.path) {
+            continue;
+        }
+        matched_any = true;
+        let disp = format_rel_to_cwd(&hit.path, &q.cwd_rel);
+        if q.files_with_matches {
+            out.push_str(&disp);
+            out.push('\n');
+            continue;
+        }
+        if q.count_only {
+            if show_filename {
+                out.push_str(&format!("{disp}:{}\n", hit.match_count));
+            } else {
+                out.push_str(&format!("{}\n", hit.match_count));
+            }
+            continue;
+        }
+        let mut prev_line_num: Option<usize> = None;
+        for line in hit.lines {
+            if (q.context_before > 0 || q.context_after > 0)
+                && (prev_line_num.is_some_and(|p| line.line_number > p + 1)
+                    || (prev_line_num.is_none() && emitted_groups > 0))
+            {
+                out.push_str("--\n");
+            }
+            let sep = if line.is_match { ':' } else { '-' };
+            if show_filename {
+                if q.line_number {
+                    out.push_str(&format!(
+                        "{disp}{sep}{}{sep}{}\n",
+                        line.line_number, line.text
+                    ));
+                } else {
+                    out.push_str(&format!("{disp}{sep}{}\n", line.text));
+                }
+            } else if q.line_number {
+                out.push_str(&format!("{}{sep}{}\n", line.line_number, line.text));
+            } else {
+                out.push_str(&format!("{}\n", line.text));
+            }
+            prev_line_num = Some(line.line_number);
+        }
+        emitted_groups += 1;
+    }
+
+    LeaseResp {
+        ok: true,
+        rg_stdout: Some(out),
+        rg_exit: Some(if matched_any { 0 } else { 1 }),
+        ..Default::default()
+    }
 }

@@ -1,0 +1,432 @@
+use serde::{Deserialize, Serialize};
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct RgQuery {
+    pub files_list: bool,
+    pub cwd_rel: String,
+    pub pattern: String,
+    pub fixed_strings: bool,
+    pub ignore_case: bool,
+    pub smart_case: bool,
+    pub word_regexp: bool,
+    pub files_with_matches: bool,
+    pub count_only: bool,
+    pub line_number: bool,
+    pub with_filename: Option<bool>,
+    pub context_before: usize,
+    pub context_after: usize,
+    pub max_count: usize,
+    pub globs: Vec<String>,
+    pub paths: Vec<String>,
+}
+
+/// Entry point when `vepo` is invoked via a symlink named `rg` (`argv[0] == "rg"`).
+/// Never returns: either prints indexed results from the active lease daemon (~1-2ms) and exits
+/// with exact `rg` status (`0`/`1`), or immediately `execvp`s the real `rg` binary on fallback.
+pub fn exec_or_run() -> ! {
+    let raw_args: Vec<String> = std::env::args().skip(1).collect();
+
+    if should_bypass_env_or_tty(&raw_args) {
+        exec_real_rg(&raw_args);
+    }
+
+    let Some(sock_path) = std::env::var_os("VEPO_LEASE_SOCK").map(PathBuf::from) else {
+        exec_real_rg(&raw_args);
+    };
+    let Some(slot_dir) = std::env::var_os("VEPO_SLOT_DIR").map(PathBuf::from) else {
+        exec_real_rg(&raw_args);
+    };
+    if !sock_path.exists() {
+        exec_real_rg(&raw_args);
+    }
+
+    let Ok(cwd) = std::env::current_dir() else {
+        exec_real_rg(&raw_args);
+    };
+    let canon_slot = std::fs::canonicalize(&slot_dir).unwrap_or(slot_dir);
+    let canon_cwd = std::fs::canonicalize(&cwd).unwrap_or(cwd);
+    let Ok(rel_cwd_path) = canon_cwd.strip_prefix(&canon_slot) else {
+        exec_real_rg(&raw_args);
+    };
+    let cwd_rel = rel_cwd_path.to_string_lossy().replace('\\', "/");
+
+    let Some(query) = parse_rg_args(&raw_args, &cwd_rel, &canon_slot, &canon_cwd) else {
+        exec_real_rg(&raw_args);
+    };
+
+    if let Some((exit_code, stdout)) = send_rg_to_lease(&sock_path, &query) {
+        let mut out = std::io::stdout().lock();
+        let _ = out.write_all(stdout.as_bytes());
+        let _ = out.flush();
+        std::process::exit(exit_code);
+    }
+
+    exec_real_rg(&raw_args);
+}
+
+fn should_bypass_env_or_tty(args: &[String]) -> bool {
+    if std::env::var("VEPO_NO_RG_SHIM").as_deref() == Ok("1") {
+        return true;
+    }
+    if args.is_empty() {
+        return true;
+    }
+    #[cfg(unix)]
+    unsafe {
+        // Humans on an interactive TTY get real `rg`'s colors, headings, and hyperlinks.
+        if libc::isatty(libc::STDOUT_FILENO) != 0 {
+            return true;
+        }
+    }
+    false
+}
+
+/// Strict allowlist parser for common agent `rg` invocations.
+/// Returns `None` on ANY unsupported flag, stdin pipe, or out-of-slot/ignored path -> fail-open to real `rg`.
+pub fn parse_rg_args(
+    args: &[String],
+    cwd_rel: &str,
+    canon_slot: &Path,
+    canon_cwd: &Path,
+) -> Option<RgQuery> {
+    let mut q = RgQuery {
+        cwd_rel: cwd_rel.to_string(),
+        ..Default::default()
+    };
+    let mut patterns: Vec<String> = Vec::new();
+    let mut positional: Vec<String> = Vec::new();
+    let mut after_dd = false;
+    let mut i = 0usize;
+
+    while i < args.len() {
+        let a = &args[i];
+        if after_dd {
+            positional.push(a.clone());
+            i += 1;
+            continue;
+        }
+        if a == "--" {
+            after_dd = true;
+            i += 1;
+            continue;
+        }
+        if a == "-" {
+            return None; // explicit stdin
+        }
+        if a.starts_with("--") {
+            match a.as_str() {
+                "--files" => q.files_list = true,
+                "--line-number" => q.line_number = true,
+                "--no-line-number" => q.line_number = false,
+                "--ignore-case" => {
+                    q.ignore_case = true;
+                    q.smart_case = false;
+                }
+                "--case-sensitive" => {
+                    q.ignore_case = false;
+                    q.smart_case = false;
+                }
+                "--smart-case" => {
+                    q.smart_case = true;
+                    q.ignore_case = false;
+                }
+                "--fixed-strings" => q.fixed_strings = true,
+                "--word-regexp" => q.word_regexp = true,
+                "--files-with-matches" => q.files_with_matches = true,
+                "--count" => q.count_only = true,
+                "--with-filename" => q.with_filename = Some(true),
+                "--no-filename" => q.with_filename = Some(false),
+                "--no-heading" | "--color=never" | "--no-messages" | "--no-config" => {}
+                "--glob" | "-g" => {
+                    i += 1;
+                    q.globs.push(args.get(i)?.clone());
+                }
+                "--regexp" => {
+                    i += 1;
+                    patterns.push(args.get(i)?.clone());
+                }
+                "--max-count" => {
+                    i += 1;
+                    q.max_count = args.get(i)?.parse().ok()?;
+                }
+                "--context" => {
+                    i += 1;
+                    let n: usize = args.get(i)?.parse().ok()?;
+                    q.context_before = n;
+                    q.context_after = n;
+                }
+                "--before-context" => {
+                    i += 1;
+                    q.context_before = args.get(i)?.parse().ok()?;
+                }
+                "--after-context" => {
+                    i += 1;
+                    q.context_after = args.get(i)?.parse().ok()?;
+                }
+                _ => {
+                    if let Some(v) = a.strip_prefix("--glob=") {
+                        q.globs.push(v.to_string());
+                    } else if let Some(v) = a.strip_prefix("--max-count=") {
+                        q.max_count = v.parse().ok()?;
+                    } else if let Some(v) = a.strip_prefix("--context=") {
+                        let n: usize = v.parse().ok()?;
+                        q.context_before = n;
+                        q.context_after = n;
+                    } else if let Some(v) = a.strip_prefix("--regexp=") {
+                        patterns.push(v.to_string());
+                    } else {
+                        return None;
+                    }
+                }
+            }
+            i += 1;
+            continue;
+        }
+        if a.starts_with('-') && a.len() > 1 {
+            let chars: Vec<char> = a[1..].chars().collect();
+            let mut ci = 0usize;
+            while ci < chars.len() {
+                match chars[ci] {
+                    'n' => q.line_number = true,
+                    'N' => q.line_number = false,
+                    'i' => {
+                        q.ignore_case = true;
+                        q.smart_case = false;
+                    }
+                    's' => {
+                        q.ignore_case = false;
+                        q.smart_case = false;
+                    }
+                    'S' => {
+                        q.smart_case = true;
+                        q.ignore_case = false;
+                    }
+                    'F' => q.fixed_strings = true,
+                    'w' => q.word_regexp = true,
+                    'l' => q.files_with_matches = true,
+                    'c' => q.count_only = true,
+                    'H' => q.with_filename = Some(true),
+                    'h' => q.with_filename = Some(false),
+                    'g' | 'e' | 'm' | 'C' | 'A' | 'B' => {
+                        let flag = chars[ci];
+                        let val = if ci + 1 < chars.len() {
+                            chars[ci + 1..].iter().collect::<String>()
+                        } else {
+                            i += 1;
+                            args.get(i)?.clone()
+                        };
+                        match flag {
+                            'g' => q.globs.push(val),
+                            'e' => patterns.push(val),
+                            'm' => q.max_count = val.parse().ok()?,
+                            'C' => {
+                                let n: usize = val.parse().ok()?;
+                                q.context_before = n;
+                                q.context_after = n;
+                            }
+                            'A' => q.context_after = val.parse().ok()?,
+                            'B' => q.context_before = val.parse().ok()?,
+                            _ => unreachable!(),
+                        }
+                        break;
+                    }
+                    _ => return None,
+                }
+                ci += 1;
+            }
+            i += 1;
+            continue;
+        }
+        positional.push(a.clone());
+        i += 1;
+    }
+
+    if !q.files_list {
+        if patterns.is_empty() {
+            if positional.is_empty() {
+                return None;
+            }
+            patterns.push(positional.remove(0));
+        }
+        q.pattern = if patterns.len() == 1 {
+            patterns.pop().unwrap()
+        } else {
+            patterns
+                .into_iter()
+                .map(|p| {
+                    if q.fixed_strings {
+                        let escaped: String = p
+                            .chars()
+                            .flat_map(|c| {
+                                if "\\.+*?()|[]{}^$".contains(c) {
+                                    vec!['\\', c]
+                                } else {
+                                    vec![c]
+                                }
+                            })
+                            .collect();
+                        format!("(?:{escaped})")
+                    } else {
+                        format!("(?:{p})")
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("|")
+        };
+        if q.pattern.is_empty() {
+            return None;
+        }
+        if q.smart_case {
+            q.ignore_case = !q.pattern.chars().any(|c| c.is_uppercase());
+        }
+    }
+
+    // If stdin is piped (not a TTY) and no paths were given, real `rg` searches stdin -> fall back!
+    #[cfg(unix)]
+    if !q.files_list && positional.is_empty() {
+        unsafe {
+            if libc::isatty(libc::STDIN_FILENO) == 0 {
+                // Check if stdin is `/dev/null` or empty vs a real pipe:
+                let mut st: libc::stat = std::mem::zeroed();
+                if libc::fstat(libc::STDIN_FILENO, &mut st) == 0
+                    && (st.st_mode & libc::S_IFMT) == libc::S_IFIFO
+                {
+                    return None;
+                }
+            }
+        }
+    }
+
+    // Validate all explicit path arguments stay inside `$SLOT` and outside ignored trees.
+    for raw_p in positional {
+        let joined = if Path::new(&raw_p).is_absolute() {
+            PathBuf::from(&raw_p)
+        } else {
+            canon_cwd.join(&raw_p)
+        };
+        let canon_p = std::fs::canonicalize(&joined).ok()?;
+        let rel = canon_p.strip_prefix(canon_slot).ok()?;
+        let rel_str = rel.to_string_lossy().replace('\\', "/");
+        if rel_str.starts_with("node_modules")
+            || rel_str.contains("/node_modules")
+            || rel_str.starts_with("target")
+            || rel_str.starts_with(".git")
+            || rel_str.starts_with(".vepo")
+        {
+            return None;
+        }
+        if !rel_str.is_empty() {
+            q.paths.push(rel_str);
+        }
+    }
+
+    Some(q)
+}
+
+#[cfg(unix)]
+fn send_rg_to_lease(sock_path: &Path, query: &RgQuery) -> Option<(i32, String)> {
+    use std::os::unix::net::UnixStream;
+    let mut stream = UnixStream::connect(sock_path).ok()?;
+    let req = serde_json::json!({
+        "op": if query.files_list { "files" } else { "rg" },
+        "capture": false,
+        "rg_req": query,
+    });
+    writeln!(stream, "{req}").ok()?;
+    let _ = stream.flush();
+    let mut line = String::new();
+    let mut reader = BufReader::new(stream);
+    reader.read_line(&mut line).ok()?;
+    let val: serde_json::Value = serde_json::from_str(line.trim()).ok()?;
+    if val["rg_fallback"].as_bool().unwrap_or(false) || !val["ok"].as_bool().unwrap_or(false) {
+        return None;
+    }
+    let exit_code = val["rg_exit"].as_i64().unwrap_or(1) as i32;
+    let stdout = val["rg_stdout"].as_str().unwrap_or("").to_string();
+    Some((exit_code, stdout))
+}
+
+#[cfg(not(unix))]
+fn send_rg_to_lease(_sock_path: &Path, _query: &RgQuery) -> Option<(i32, String)> {
+    None
+}
+
+fn find_real_rg() -> PathBuf {
+    if let Ok(explicit) = std::env::var("VEPO_REAL_RG") {
+        if !explicit.trim().is_empty() {
+            return PathBuf::from(explicit);
+        }
+    }
+    let self_exe = std::env::current_exe()
+        .ok()
+        .and_then(|p| std::fs::canonicalize(p).ok());
+    if let Ok(path_var) = std::env::var("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            let cand = dir.join("rg");
+            if cand.is_file() {
+                let canon = std::fs::canonicalize(&cand).unwrap_or_else(|_| cand.clone());
+                if self_exe.as_ref() != Some(&canon) {
+                    return cand;
+                }
+            }
+        }
+    }
+    PathBuf::from("/opt/homebrew/bin/rg")
+}
+
+fn exec_real_rg(args: &[String]) -> ! {
+    let real_rg = find_real_rg();
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        let err = Command::new(&real_rg).args(args).exec();
+        eprintln!("vepo rg shim: failed to exec {}: {err}", real_rg.display());
+        std::process::exit(127);
+    }
+    #[cfg(not(unix))]
+    {
+        let status = Command::new(&real_rg)
+            .args(args)
+            .status()
+            .map(|s| s.code().unwrap_or(1))
+            .unwrap_or(127);
+        std::process::exit(status);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_common_agent_rg_flags_and_rejects_unsupported() {
+        let tmp = tempfile::tempdir().unwrap();
+        let slot = std::fs::canonicalize(tmp.path()).unwrap();
+        std::fs::create_dir_all(slot.join("src")).unwrap();
+
+        let args: Vec<String> = ["-in", "Tokenomics", "src"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let q = parse_rg_args(&args, "", &slot, &slot).expect("should parse -in");
+        assert!(q.ignore_case);
+        assert!(q.line_number);
+        assert_eq!(q.pattern, "Tokenomics");
+        assert_eq!(q.paths, vec!["src"]);
+
+        // Unsupported `-U` falls back cleanly
+        let multi: Vec<String> = ["-U", "foo\nbar"].iter().map(|s| s.to_string()).collect();
+        assert!(parse_rg_args(&multi, "", &slot, &slot).is_none());
+
+        // `node_modules` falls back cleanly
+        std::fs::create_dir_all(slot.join("node_modules/pkg")).unwrap();
+        let nm: Vec<String> = ["onClick", "node_modules/pkg"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        assert!(parse_rg_args(&nm, "", &slot, &slot).is_none());
+    }
+}

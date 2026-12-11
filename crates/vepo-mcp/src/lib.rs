@@ -233,30 +233,67 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "vepo_grep",
-            "description": "Zero-checkout parallel regex grep across Base ⊕ Delta (optionally scoped to paths or def_only for O(1) repo-wide symbol definitions).",
+            "description": "Fast VTR7 indexed regex/literal grep across Base ⊕ Delta. Supports ignore_case (-i), alternation (foo|bar), context_lines, files_only, glob, path_prefix, max_per_file, and def_only.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "delta": { "type": "string" },
+                    "delta": { "type": "string", "description": "Optional Delta ref/ID or Git rev (defaults to VEPO_DELTA or HEAD)" },
                     "pattern": { "type": "string" },
+                    "ignore_case": { "type": "boolean", "description": "Case-insensitive indexed search" },
+                    "fixed_strings": { "type": "boolean", "description": "Literal substring match instead of regex" },
+                    "word_regexp": { "type": "boolean", "description": "Match whole words only" },
+                    "context_lines": { "type": "integer", "description": "Lines of before/after context per match (0..5)" },
+                    "files_only": { "type": "boolean", "description": "Return only matching file paths with match counts" },
+                    "glob": { "type": "string", "description": "Optional glob filter (e.g. '*.vue', '!*spec*')" },
+                    "path_prefix": { "type": "string", "description": "Optional directory prefix filter" },
                     "max_matches": { "type": "integer" },
+                    "max_per_file": { "type": "integer", "description": "Per-file match cap (default: 10 when using rich options)" },
                     "paths": { "type": "array", "items": { "type": "string" }, "description": "Optional file or directory path filters" },
                     "def_only": { "type": "boolean", "description": "If true, search symbol definitions repo-wide via O(1) symbol index" }
                 },
-                "required": ["delta", "pattern"]
+                "required": ["pattern"]
+            }
+        },
+        {
+            "name": "vepo_find_files",
+            "description": "Fast O(1) indexed file path search across Base ⊕ Delta from mmap'd VTR7 file table (zero git subprocess). Supports glob, case-insensitive query substring, and path_prefix.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "delta": { "type": "string", "description": "Optional Delta ref/ID or Git rev (defaults to VEPO_DELTA or HEAD)" },
+                    "glob": { "type": "string", "description": "Optional glob filter (e.g. '*.vue', '*spec*')" },
+                    "query": { "type": "string", "description": "Optional case-insensitive path substring" },
+                    "path_prefix": { "type": "string", "description": "Optional directory prefix" },
+                    "max_results": { "type": "integer", "description": "Max files to return (default: 100)" }
+                }
+            }
+        },
+        {
+            "name": "vepo_context",
+            "description": "One-shot symbol dossier: returns symbol definition source, grouped src vs test call sites (excluding the definition), and related test files in a single call. Prefer this over separate find_symbol + read + grep calls.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "delta": { "type": "string", "description": "Optional Delta ref/ID or Git rev (defaults to VEPO_DELTA or HEAD)" },
+                    "symbol": { "type": "string", "description": "Symbol name to inspect (function, class, component, method, type)" },
+                    "path": { "type": "string", "description": "Optional path or prefix to disambiguate overloaded symbol names" },
+                    "include_def_body": { "type": "boolean", "description": "Include full definition source (default: true, capped at 120 lines)" },
+                    "max_refs": { "type": "integer", "description": "Max total call-site lines (default: 30)" }
+                },
+                "required": ["symbol"]
             }
         },
         {
             "name": "vepo_find_symbol",
-            "description": "Fast O(1) repo-wide symbol definition lookup across Base ⊕ Delta.",
+            "description": "Fast O(1) repo-wide symbol definition lookup across Base ⊕ Delta (supports TS/JS/Vue/Rust/Python/Go/Ruby/Swift).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "delta": { "type": "string" },
+                    "delta": { "type": "string", "description": "Optional Delta ref/ID or Git rev (defaults to VEPO_DELTA or HEAD)" },
                     "query": { "type": "string" },
                     "paths": { "type": "array", "items": { "type": "string" }, "description": "Optional file or directory path filters" }
                 },
-                "required": ["delta", "query"]
+                "required": ["query"]
             }
         },
         {
@@ -265,10 +302,10 @@ fn tool_definitions() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "delta": { "type": "string" },
+                    "delta": { "type": "string", "description": "Optional Delta ref/ID or Git rev (defaults to VEPO_DELTA or HEAD)" },
                     "path": { "type": "string" }
                 },
-                "required": ["delta", "path"]
+                "required": ["path"]
             }
         },
         {
@@ -647,10 +684,14 @@ fn dispatch_tool<'a>(
             }
         }
         "vepo_grep" => {
-            let dref = args["delta"].as_str().ok_or("missing `delta`")?;
+            let dref = args["delta"]
+                .as_str()
+                .map(str::to_string)
+                .or_else(|| std::env::var("VEPO_DELTA").ok().filter(|s| !s.is_empty()))
+                .unwrap_or_else(|| "HEAD".to_string());
             let pat = args["pattern"].as_str().ok_or("missing `pattern`")?;
             let max = args["max_matches"].as_u64().unwrap_or(100) as usize;
-            let paths: Vec<String> = args["paths"]
+            let mut paths: Vec<String> = args["paths"]
                 .as_array()
                 .map(|a| {
                     a.iter()
@@ -658,7 +699,10 @@ fn dispatch_tool<'a>(
                         .collect()
                 })
                 .unwrap_or_default();
-            let view = get_or_load_view(repo_root, store, cached_view, dref)?;
+            if let Some(pref) = args["path_prefix"].as_str().filter(|s| !s.is_empty()) {
+                paths.push(pref.to_string());
+            }
+            let view = get_or_load_view(repo_root, store, cached_view, &dref)?;
             if args["def_only"].as_bool().unwrap_or(false) {
                 let mut hits = view.find_symbols(pat, &paths).map_err(|e| e.to_string())?;
                 if max > 0 && hits.len() > max {
@@ -666,6 +710,41 @@ fn dispatch_tool<'a>(
                 }
                 return Ok(json!({ "matches": hits }));
             }
+            let ignore_case = args["ignore_case"].as_bool().unwrap_or(false);
+            let fixed_strings = args["fixed_strings"].as_bool().unwrap_or(false);
+            let word_regexp = args["word_regexp"].as_bool().unwrap_or(false);
+            let context_lines = args["context_lines"].as_u64().unwrap_or(0).min(5) as usize;
+            let files_only = args["files_only"].as_bool().unwrap_or(false);
+            let glob = args["glob"].as_str().map(str::to_string);
+            let max_per_file = args["max_per_file"].as_u64().unwrap_or(0) as usize;
+
+            if ignore_case
+                || fixed_strings
+                || word_regexp
+                || context_lines > 0
+                || files_only
+                || glob.is_some()
+                || max_per_file > 0
+            {
+                let opts = vepo_direct::GrepOptions {
+                    ignore_case,
+                    fixed_strings,
+                    word_regexp,
+                    context_before: context_lines,
+                    context_after: context_lines,
+                    files_only,
+                    count_only: false,
+                    max_matches: max,
+                    max_per_file: if max_per_file > 0 { max_per_file } else { 10 },
+                    path_filters: paths,
+                    globs: glob.into_iter().collect(),
+                };
+                let hits = view
+                    .grep_with_options(pat, &opts)
+                    .map_err(|e| e.to_string())?;
+                return Ok(json!({ "files": hits }));
+            }
+
             let matches = if paths.is_empty() {
                 view.grep(pat, max).map_err(|e| e.to_string())?
             } else {
@@ -674,8 +753,180 @@ fn dispatch_tool<'a>(
             };
             Ok(json!({ "matches": matches }))
         }
+        "vepo_find_files" => {
+            let dref = args["delta"]
+                .as_str()
+                .map(str::to_string)
+                .or_else(|| std::env::var("VEPO_DELTA").ok().filter(|s| !s.is_empty()))
+                .unwrap_or_else(|| "HEAD".to_string());
+            let glob = args["glob"].as_str();
+            let query = args["query"].as_str();
+            let path_prefix = args["path_prefix"].as_str();
+            let max_results = args["max_results"].as_u64().unwrap_or(100) as usize;
+            let view = get_or_load_view(repo_root, store, cached_view, &dref)?;
+            let res = view
+                .find_files(glob, query, path_prefix, max_results)
+                .map_err(|e| e.to_string())?;
+            let mut out = format!(
+                "# {}/{} files (delta={dref}{})\n",
+                res.files.len(),
+                res.total_matched,
+                if res.truncated { "; truncated" } else { "" }
+            );
+            for (p, from_delta) in &res.files {
+                out.push_str(p);
+                if *from_delta {
+                    out.push_str(" [Δ]");
+                }
+                out.push('\n');
+            }
+            Ok(Value::String(out))
+        }
+        "vepo_context" => {
+            let dref = args["delta"]
+                .as_str()
+                .map(str::to_string)
+                .or_else(|| std::env::var("VEPO_DELTA").ok().filter(|s| !s.is_empty()))
+                .unwrap_or_else(|| "HEAD".to_string());
+            let sym = args["symbol"].as_str().ok_or("missing `symbol`")?;
+            let path_filter: Vec<String> = args["path"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(|s| vec![s.to_string()])
+                .unwrap_or_default();
+            let include_def_body = args["include_def_body"].as_bool().unwrap_or(true);
+            let max_refs = args["max_refs"].as_u64().unwrap_or(30) as usize;
+
+            let view = get_or_load_view(repo_root, store, cached_view, &dref)?;
+            let defs = view
+                .find_symbols(sym, &path_filter)
+                .map_err(|e| e.to_string())?;
+
+            let mut out = String::new();
+            if let Some(primary) = defs.first() {
+                out.push_str(&format!(
+                    "=== DEF: {} ({}) {}:{}-{} ===\n",
+                    primary.symbol,
+                    primary.kind,
+                    primary.path,
+                    primary.start_line,
+                    primary.end_line
+                ));
+                if include_def_body {
+                    let end_line = primary.end_line.min(primary.start_line + 120);
+                    if let Ok(Some((slice, _))) =
+                        view.read_lines_range(&primary.path, primary.start_line, end_line)
+                    {
+                        for (i, line) in slice.lines().enumerate() {
+                            out.push_str(&format!("{}: {}\n", primary.start_line + i, line));
+                        }
+                    }
+                }
+                if defs.len() > 1 {
+                    out.push_str(&format!("=== OTHER DEFS ({}) ===\n", defs.len() - 1));
+                    for d in defs.iter().skip(1).take(10) {
+                        out.push_str(&format!(
+                            "  {}:{}-{} ({}) {}\n",
+                            d.path, d.start_line, d.end_line, d.kind, d.signature
+                        ));
+                    }
+                }
+            } else {
+                out.push_str(&format!(
+                    "=== DEF: `{sym}` (no indexed AST definition found) ===\n"
+                ));
+            }
+
+            let opts = vepo_direct::GrepOptions {
+                word_regexp: true,
+                fixed_strings: true,
+                max_matches: max_refs.saturating_add(10),
+                max_per_file: 5,
+                ..Default::default()
+            };
+            let ref_hits = view.grep_with_options(sym, &opts).unwrap_or_default();
+            let is_test_path = |p: &str| {
+                p.contains("/tests/")
+                    || p.starts_with("tests/")
+                    || p.contains("/__tests__/")
+                    || p.contains("_test.")
+                    || p.contains(".test.")
+                    || p.contains(".spec.")
+            };
+
+            let mut src_refs = Vec::new();
+            let mut test_refs = Vec::new();
+            let mut test_files = std::collections::BTreeSet::new();
+            for hit in ref_hits {
+                let filtered: Vec<_> = hit
+                    .lines
+                    .into_iter()
+                    .filter(|l| {
+                        !defs.iter().any(|d| {
+                            d.path == hit.path
+                                && l.line_number >= d.start_line
+                                && l.line_number <= d.end_line
+                        })
+                    })
+                    .collect();
+                if filtered.is_empty() {
+                    continue;
+                }
+                if is_test_path(&hit.path) {
+                    test_files.insert(hit.path.clone());
+                    test_refs.push((hit.path, filtered));
+                } else {
+                    src_refs.push((hit.path, filtered));
+                }
+            }
+
+            out.push_str(&format!("\n=== SRC REFS ({} files) ===\n", src_refs.len()));
+            for (p, lines) in src_refs.into_iter().take(15) {
+                out.push_str(&format!("## {p}\n"));
+                for l in lines {
+                    out.push_str(&format!("  {}: {}\n", l.line_number, l.text.trim()));
+                }
+            }
+            if !test_refs.is_empty() {
+                out.push_str(&format!(
+                    "\n=== TEST REFS ({} files) ===\n",
+                    test_refs.len()
+                ));
+                for (p, lines) in test_refs.into_iter().take(10) {
+                    out.push_str(&format!("## {p}\n"));
+                    for l in lines {
+                        out.push_str(&format!("  {}: {}\n", l.line_number, l.text.trim()));
+                    }
+                }
+            }
+            if let Some(primary) = defs.first() {
+                if let Some(stem) = Path::new(&primary.path)
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                {
+                    if let Ok(found) = view.find_files(None, Some(stem), None, 20) {
+                        for (p, _) in found.files {
+                            if is_test_path(&p) {
+                                test_files.insert(p);
+                            }
+                        }
+                    }
+                }
+            }
+            if !test_files.is_empty() {
+                out.push_str("\n=== RELATED TEST FILES ===\n");
+                for tf in test_files {
+                    out.push_str(&format!("{tf}\n"));
+                }
+            }
+            Ok(Value::String(out))
+        }
         "vepo_find_symbol" => {
-            let dref = args["delta"].as_str().ok_or("missing `delta`")?;
+            let dref = args["delta"]
+                .as_str()
+                .map(str::to_string)
+                .or_else(|| std::env::var("VEPO_DELTA").ok().filter(|s| !s.is_empty()))
+                .unwrap_or_else(|| "HEAD".to_string());
             let query = args["query"].as_str().ok_or("missing `query`")?;
             let paths: Vec<String> = args["paths"]
                 .as_array()
@@ -685,16 +936,20 @@ fn dispatch_tool<'a>(
                         .collect()
                 })
                 .unwrap_or_default();
-            let view = get_or_load_view(repo_root, store, cached_view, dref)?;
+            let view = get_or_load_view(repo_root, store, cached_view, &dref)?;
             let hits = view
                 .find_symbols(query, &paths)
                 .map_err(|e| e.to_string())?;
             Ok(json!({ "symbols": hits }))
         }
         "vepo_symbols" => {
-            let dref = args["delta"].as_str().ok_or("missing `delta`")?;
+            let dref = args["delta"]
+                .as_str()
+                .map(str::to_string)
+                .or_else(|| std::env::var("VEPO_DELTA").ok().filter(|s| !s.is_empty()))
+                .unwrap_or_else(|| "HEAD".to_string());
             let path = args["path"].as_str().ok_or("missing `path`")?;
-            let view = get_or_load_view(repo_root, store, cached_view, dref)?;
+            let view = get_or_load_view(repo_root, store, cached_view, &dref)?;
             let syms = view.symbols(path).map_err(|e| e.to_string())?;
             Ok(json!({ "symbols": syms }))
         }
@@ -1317,14 +1572,20 @@ fn handle_rpc_request<'a>(
                 }
             };
             match dispatch_tool(repo_root, store, cached_view, name, args) {
-                Ok(val) => JsonRpcResp {
-                    jsonrpc: "2.0",
-                    id,
-                    result: Some(json!({
-                        "content": [{ "type": "text", "text": serde_json::to_string_pretty(&val).unwrap_or_default() }]
-                    })),
-                    error: None,
-                },
+                Ok(val) => {
+                    let text = match val {
+                        Value::String(s) => s,
+                        other => serde_json::to_string(&other).unwrap_or_default(),
+                    };
+                    JsonRpcResp {
+                        jsonrpc: "2.0",
+                        id,
+                        result: Some(json!({
+                            "content": [{ "type": "text", "text": text }]
+                        })),
+                        error: None,
+                    }
+                }
                 Err(msg) => JsonRpcResp {
                     jsonrpc: "2.0",
                     id,
