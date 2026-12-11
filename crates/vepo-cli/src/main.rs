@@ -3602,6 +3602,7 @@ fn main() -> Result<()> {
                     "export GOCACHE=\"{}\"",
                     shell_escape(&gocache_dir.display().to_string())
                 );
+                println!("export VEPO_DELTA=\"{}\"", shell_escape(&meta.delta));
                 println!("export VEPO_SLOT=\"{}\"", meta.slot_index);
                 println!(
                     "export VEPO_SLOT_DIR=\"{}\"",

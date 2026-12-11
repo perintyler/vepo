@@ -221,14 +221,14 @@ fn tool_definitions() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "delta": { "type": "string" },
+                    "delta": { "type": "string", "description": "Optional Delta ref/ID or Git rev (defaults to VEPO_DELTA, VEPO_TASK, or HEAD)" },
                     "path": { "type": "string" },
                     "start_line": { "type": "integer", "description": "Optional 1-indexed inclusive start line for O(1) line range slicing" },
                     "end_line": { "type": "integer", "description": "Optional 1-indexed inclusive end line for O(1) line range slicing" },
                     "symbol": { "type": "string", "description": "Optional symbol name to read only that symbol's source lines" },
                     "outline": { "type": "boolean", "description": "If true, return compact symbol outline for the file instead of full content" }
                 },
-                "required": ["delta", "path"]
+                "required": ["path"]
             }
         },
         {
@@ -559,9 +559,9 @@ fn dispatch_tool<'a>(
             Ok(json!({ "deltas": items }))
         }
         "vepo_read" => {
-            let dref = args["delta"].as_str().ok_or("missing `delta`")?;
+            let dref = resolve_default_delta(args);
             let path = args["path"].as_str().ok_or("missing `path`")?;
-            let cv = get_or_load_cached(repo_root, store, cached_view, dref)?;
+            let cv = get_or_load_cached(repo_root, store, cached_view, &dref)?;
             if args["outline"].as_bool().unwrap_or(false) {
                 let syms = cv.view.read_outline(path).map_err(|e| e.to_string())?;
                 return Ok(json!({
@@ -684,11 +684,7 @@ fn dispatch_tool<'a>(
             }
         }
         "vepo_grep" => {
-            let dref = args["delta"]
-                .as_str()
-                .map(str::to_string)
-                .or_else(|| std::env::var("VEPO_DELTA").ok().filter(|s| !s.is_empty()))
-                .unwrap_or_else(|| "HEAD".to_string());
+            let dref = resolve_default_delta(args);
             let pat = args["pattern"].as_str().ok_or("missing `pattern`")?;
             let max = args["max_matches"].as_u64().unwrap_or(100) as usize;
             let mut paths: Vec<String> = args["paths"]
@@ -754,11 +750,7 @@ fn dispatch_tool<'a>(
             Ok(json!({ "matches": matches }))
         }
         "vepo_find_files" => {
-            let dref = args["delta"]
-                .as_str()
-                .map(str::to_string)
-                .or_else(|| std::env::var("VEPO_DELTA").ok().filter(|s| !s.is_empty()))
-                .unwrap_or_else(|| "HEAD".to_string());
+            let dref = resolve_default_delta(args);
             let glob = args["glob"].as_str();
             let query = args["query"].as_str();
             let path_prefix = args["path_prefix"].as_str();
@@ -783,11 +775,7 @@ fn dispatch_tool<'a>(
             Ok(Value::String(out))
         }
         "vepo_context" => {
-            let dref = args["delta"]
-                .as_str()
-                .map(str::to_string)
-                .or_else(|| std::env::var("VEPO_DELTA").ok().filter(|s| !s.is_empty()))
-                .unwrap_or_else(|| "HEAD".to_string());
+            let dref = resolve_default_delta(args);
             let sym = args["symbol"].as_str().ok_or("missing `symbol`")?;
             let path_filter: Vec<String> = args["path"]
                 .as_str()
@@ -922,11 +910,7 @@ fn dispatch_tool<'a>(
             Ok(Value::String(out))
         }
         "vepo_find_symbol" => {
-            let dref = args["delta"]
-                .as_str()
-                .map(str::to_string)
-                .or_else(|| std::env::var("VEPO_DELTA").ok().filter(|s| !s.is_empty()))
-                .unwrap_or_else(|| "HEAD".to_string());
+            let dref = resolve_default_delta(args);
             let query = args["query"].as_str().ok_or("missing `query`")?;
             let paths: Vec<String> = args["paths"]
                 .as_array()
@@ -943,11 +927,7 @@ fn dispatch_tool<'a>(
             Ok(json!({ "symbols": hits }))
         }
         "vepo_symbols" => {
-            let dref = args["delta"]
-                .as_str()
-                .map(str::to_string)
-                .or_else(|| std::env::var("VEPO_DELTA").ok().filter(|s| !s.is_empty()))
-                .unwrap_or_else(|| "HEAD".to_string());
+            let dref = resolve_default_delta(args);
             let path = args["path"].as_str().ok_or("missing `path`")?;
             let view = get_or_load_view(repo_root, store, cached_view, &dref)?;
             let syms = view.symbols(path).map_err(|e| e.to_string())?;
@@ -1468,12 +1448,54 @@ struct CachedView<'a> {
     file_cache: std::collections::HashMap<String, CachedFileEntry>,
 }
 
+fn resolve_default_delta(args: &Value) -> String {
+    args["delta"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .or_else(|| std::env::var("VEPO_DELTA").ok().filter(|s| !s.is_empty()))
+        .or_else(|| std::env::var("VEPO_TASK").ok().filter(|s| !s.is_empty()))
+        .unwrap_or_else(|| "HEAD".to_string())
+}
+
+/// If a live lease daemon is running for `(repo_root, dref)`, trigger a fast FSEvents-journal
+/// checkpoint so ordinary shell edits inside the active slot are immediately searchable via MCP.
+#[cfg(unix)]
+fn try_checkpoint_active_lease(repo_root: &Path, dref: &str) {
+    use std::io::BufReader;
+    use std::os::unix::net::UnixStream;
+    let canon = std::fs::canonicalize(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
+    let key = format!("{}\0{}", canon.to_string_lossy(), dref);
+    let h = blake3::hash(key.as_bytes()).to_hex().to_string();
+    let sock = std::path::PathBuf::from(format!("/tmp/vepo-l-{}.sock", &h[..16]));
+    if !sock.exists() {
+        return;
+    }
+    if let Ok(mut s) = UnixStream::connect(&sock) {
+        let _ = s.set_read_timeout(Some(std::time::Duration::from_millis(500)));
+        let _ = s.set_write_timeout(Some(std::time::Duration::from_millis(200)));
+        if s.write_all(b"{\"op\":\"checkpoint\",\"capture\":true}\n")
+            .is_ok()
+            && s.flush().is_ok()
+        {
+            let mut resp = String::new();
+            let _ = BufReader::new(s).read_line(&mut resp);
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn try_checkpoint_active_lease(_repo_root: &Path, _dref: &str) {}
+
 fn get_or_load_cached<'a, 'b>(
     repo_root: &Path,
     store: &'a VepoStore,
     cache: &'b mut Option<CachedView<'a>>,
     dref: &str,
 ) -> Result<&'b mut CachedView<'a>, String> {
+    // Sync any dirty shell edits from an active leased slot before resolving the Delta ref.
+    try_checkpoint_active_lease(repo_root, dref);
+
     if let Ok(Some(ref_id)) = store.get_ref_id(dref) {
         if cache.as_ref().is_some_and(|c| c.delta_id == ref_id.0) {
             return Ok(cache.as_mut().unwrap());
@@ -1487,17 +1509,49 @@ fn get_or_load_cached<'a, 'b>(
         });
         return Ok(cache.as_mut().unwrap());
     }
-    let d = store.resolve(dref).map_err(|e| e.to_string())?;
-    if cache.as_ref().is_some_and(|c| c.delta_id == d.id.0) {
+    if let Ok(d) = store.resolve(dref) {
+        if cache.as_ref().is_some_and(|c| c.delta_id == d.id.0) {
+            return Ok(cache.as_mut().unwrap());
+        }
+        let view = VirtualView::for_delta(repo_root, &d, store.cas());
+        *cache = Some(CachedView {
+            delta_id: d.id.0,
+            view,
+            file_cache: std::collections::HashMap::new(),
+        });
         return Ok(cache.as_mut().unwrap());
     }
-    let view = VirtualView::for_delta(repo_root, &d, store.cas());
-    *cache = Some(CachedView {
-        delta_id: d.id.0,
-        view,
-        file_cache: std::collections::HashMap::new(),
-    });
-    Ok(cache.as_mut().unwrap())
+    // Support Git revisions (`HEAD`, branch names, tags, and raw commit SHAs) directly.
+    if let Ok(oid) = resolve_commit(repo_root, dref) {
+        let cache_key = format!("git:{oid}");
+        if cache.as_ref().is_some_and(|c| c.delta_id == cache_key) {
+            return Ok(cache.as_mut().unwrap());
+        }
+        let d = vepo_core::Delta::new(
+            vec![],
+            BaseRef {
+                repo_root: repo_root.display().to_string(),
+                git_oid: oid,
+            },
+            vec![],
+            vec![],
+            Provenance::new("git-ro", format!("read-only git rev {dref}")),
+        );
+        let view = VirtualView::for_delta(repo_root, &d, store.cas());
+        *cache = Some(CachedView {
+            delta_id: cache_key,
+            view,
+            file_cache: std::collections::HashMap::new(),
+        });
+        return Ok(cache.as_mut().unwrap());
+    }
+    let env_delta = std::env::var("VEPO_DELTA").unwrap_or_default();
+    let env_task = std::env::var("VEPO_TASK").unwrap_or_default();
+    let env_slot = std::env::var("VEPO_SLOT_DIR").unwrap_or_default();
+    Err(format!(
+        "delta or git ref not found: `{dref}` (repo={}, VEPO_DELTA={env_delta:?}, VEPO_TASK={env_task:?}, VEPO_SLOT_DIR={env_slot:?})",
+        repo_root.display()
+    ))
 }
 
 fn get_or_load_view<'a, 'b>(
@@ -1729,6 +1783,141 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
             txt.contains("CUSTOM_FROM_TOML=slot-"),
             "expected vepo.toml .env in MCP run: {txt}"
         );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn mcp_default_head_and_git_sha_resolution_without_delta_arg() {
+        let dir = std::env::temp_dir().join(format!(
+            "vepo-mcp-head-ut-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(dir.join("vue/components")).unwrap();
+        assert!(Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(["init", "-q"])
+            .status()
+            .unwrap()
+            .success());
+        Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(["config", "user.email", "t@t.dev"])
+            .status()
+            .unwrap();
+        Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(["config", "user.name", "Test"])
+            .status()
+            .unwrap();
+        std::fs::write(
+            dir.join("vue/components/CollapsedTagKeys.vue"),
+            "<template><Switch label=\"Add a Value Prefix\" /></template>\n",
+        )
+        .unwrap();
+        Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(["add", "."])
+            .status()
+            .unwrap();
+        Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(["commit", "-q", "-m", "init"])
+            .status()
+            .unwrap();
+
+        let store = VepoStore::init(&dir).unwrap();
+        let head_sha = vepo_git::current_head(&dir).unwrap();
+        let mut cache = None;
+
+        // 1. `vepo_grep` with no `delta` arg defaults to HEAD (no `delta or ref not found: HEAD`)
+        let r_grep = handle_rpc_request(
+            &dir,
+            &store,
+            &mut cache,
+            json!(1),
+            "tools/call",
+            &json!({
+                "name": "vepo_grep",
+                "arguments": { "pattern": "Add a Value Prefix" }
+            }),
+        );
+        let res_grep = r_grep.result.unwrap();
+        assert!(
+            res_grep.get("isError").is_none(),
+            "vepo_grep default HEAD failed: {res_grep}"
+        );
+        assert!(res_grep["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("CollapsedTagKeys.vue"));
+
+        // 2. `vepo_grep` with explicit raw Git commit SHA
+        let r_sha = handle_rpc_request(
+            &dir,
+            &store,
+            &mut cache,
+            json!(2),
+            "tools/call",
+            &json!({
+                "name": "vepo_grep",
+                "arguments": { "delta": head_sha, "pattern": "Add a Value Prefix" }
+            }),
+        );
+        let res_sha = r_sha.result.unwrap();
+        assert!(
+            res_sha.get("isError").is_none(),
+            "vepo_grep explicit Git SHA failed: {res_sha}"
+        );
+        assert!(res_sha["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("CollapsedTagKeys.vue"));
+
+        // 3. `vepo_read` and `vepo_find_files` without `delta` arg
+        let r_read = handle_rpc_request(
+            &dir,
+            &store,
+            &mut cache,
+            json!(3),
+            "tools/call",
+            &json!({
+                "name": "vepo_read",
+                "arguments": { "path": "vue/components/CollapsedTagKeys.vue" }
+            }),
+        );
+        let res_read = r_read.result.unwrap();
+        assert!(res_read.get("isError").is_none());
+        assert!(res_read["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("Add a Value Prefix"));
+
+        let r_files = handle_rpc_request(
+            &dir,
+            &store,
+            &mut cache,
+            json!(4),
+            "tools/call",
+            &json!({
+                "name": "vepo_find_files",
+                "arguments": { "query": "CollapsedTagKeys" }
+            }),
+        );
+        let res_files = r_files.result.unwrap();
+        assert!(res_files.get("isError").is_none());
+        assert!(res_files["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("CollapsedTagKeys.vue"));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

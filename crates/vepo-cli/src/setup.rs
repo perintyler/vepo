@@ -251,7 +251,7 @@ for arg in "$@"; do
       ;;
   esac
 done
-DEV_INSTR='developer_instructions="Prefer vepo MCP tools (vepo_grep, vepo_find_symbol, vepo_read) for fast indexed repo search and symbol/outline reads; fall back to rg for untracked/node_modules files."'
+DEV_INSTR='developer_instructions="Prefer vepo MCP tools (vepo_grep, vepo_find_files, vepo_context, vepo_find_symbol, vepo_read) for fast indexed repo search and symbol/outline reads; fall back to rg for untracked/node_modules files."'
 
 if [ "$IS_RESUME" -eq 1 ]; then
   if [ "$HAS_DEV_INSTR" -eq 0 ] && [ "${VEPO_CODEX_NO_MCP_HINT:-0}" != "1" ]; then
