@@ -98,6 +98,7 @@ fn codex_shim_script() -> &'static str {
     r#"#!/usr/bin/env bash
 # vepo-codex-shim — Transparent wrapper that runs Codex inside an isolated, warm vepo slot.
 # Installed by `vepo setup codex`. Bypass any time with `VEPO_NO_SHIM=1 codex ...`.
+# Optional env vars: `VEPO_TASK=<name>`, `VEPO_BASE=<branch-or-sha>`, `VEPO_NO_SHIM=1`.
 set -euo pipefail
 
 SELF_PATH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
@@ -161,9 +162,15 @@ if ! command -v "$VEPO" >/dev/null 2>&1; then
 fi
 
 TASK="${VEPO_TASK:-codex-$(date +%Y%m%d-%H%M%S)-$$}"
-SLOT="$("$VEPO" slot create "$TASK")"
-BASE_BRANCH="$(git -C "$REPO_ROOT" symbolic-ref --short HEAD 2>/dev/null || echo 'detached')"
-BASE_SHA="$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || echo 'unknown')"
+if [ -n "${VEPO_BASE:-}" ]; then
+  SLOT="$("$VEPO" slot create "$TASK" --base "$VEPO_BASE")"
+  BASE_BRANCH="$VEPO_BASE"
+  BASE_SHA="$(git -C "$REPO_ROOT" rev-parse --short "$VEPO_BASE" 2>/dev/null || echo 'unknown')"
+else
+  SLOT="$("$VEPO" slot create "$TASK")"
+  BASE_BRANCH="$(git -C "$REPO_ROOT" symbolic-ref --short HEAD 2>/dev/null || echo 'detached')"
+  BASE_SHA="$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || echo 'unknown')"
+fi
 echo "[vepo] workspace ready: delta='$TASK' base=$BASE_BRANCH@$BASE_SHA" >&2
 
 cleanup() {

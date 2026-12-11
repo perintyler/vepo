@@ -12,6 +12,7 @@ rayon.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+toml.workspace = true
 walkdir.workspace = true
 vepo-core = { path = "../vepo-core" }
 vepo-direct = { path = "../vepo-direct" }

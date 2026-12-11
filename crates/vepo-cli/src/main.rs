@@ -3549,6 +3549,11 @@ fn main() -> Result<()> {
                     shell_escape(&meta.slot_dir)
                 );
                 println!("export VEPO_PORT_OFFSET=\"{port_offset}\"");
+                for (k, v) in
+                    vepo_project::prepare_port_offset_overrides(&effective_repo, meta.slot_index)
+                {
+                    println!("export {k}=\"{}\"", shell_escape(&v));
+                }
                 for (k, v) in &meta.services {
                     println!("export {k}=\"{}\"", shell_escape(v));
                 }

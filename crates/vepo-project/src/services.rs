@@ -445,6 +445,187 @@ fn exec_clickhouse_query(url: &str, query: &str) -> Result<(), String> {
     }
 }
 
+/// Parse a single Docker Compose `ports:` string entry (e.g. `"5432:5432"`, `"127.0.0.1:6379:6379/tcp"`)
+/// and shift its numeric host port by `port_offset`. Returns `None` if the entry already uses a
+/// `${...}` env var or has no explicit numeric host port.
+fn offset_compose_port_spec(raw: &str, port_offset: usize) -> Option<String> {
+    let trimmed = raw
+        .trim()
+        .trim_start_matches('-')
+        .trim()
+        .trim_matches(|c| c == '"' || c == '\'');
+    if trimmed.is_empty() || trimmed.contains("${") || trimmed.contains('$') {
+        return None;
+    }
+    let (body, proto) = match trimmed.split_once('/') {
+        Some((b, p)) => (b, Some(p)),
+        None => (trimmed, None),
+    };
+    let parts: Vec<&str> = body.split(':').collect();
+    let shifted = match parts.as_slice() {
+        [host_p, cont_p] => {
+            let hp: u16 = host_p.parse().ok()?;
+            let new_hp = hp.checked_add(port_offset as u16)?;
+            format!("{new_hp}:{cont_p}")
+        }
+        [ip, host_p, cont_p] => {
+            let hp: u16 = host_p.parse().ok()?;
+            let new_hp = hp.checked_add(port_offset as u16)?;
+            format!("{ip}:{new_hp}:{cont_p}")
+        }
+        _ => return None,
+    };
+    Some(match proto {
+        Some(p) => format!("{shifted}/{p}"),
+        None => shifted,
+    })
+}
+
+/// Extract service -> shifted `ports:` entries from a `docker-compose.yml` / `compose.yml`.
+fn parse_compose_shifted_ports(yaml: &str, port_offset: usize) -> BTreeMap<String, Vec<String>> {
+    let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut in_services = false;
+    let mut services_indent: Option<usize> = None;
+    let mut cur_service: Option<String> = None;
+    let mut in_ports = false;
+    let mut ports_indent = 0usize;
+
+    for raw_line in yaml.lines() {
+        let trimmed = raw_line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let indent = raw_line.len() - raw_line.trim_start_matches(' ').len();
+
+        if indent == 0 {
+            in_services = trimmed == "services:";
+            services_indent = None;
+            cur_service = None;
+            in_ports = false;
+            continue;
+        }
+        if !in_services {
+            continue;
+        }
+        if services_indent.is_none() {
+            services_indent = Some(indent);
+        }
+        let svc_ind = services_indent.unwrap();
+        if indent == svc_ind && trimmed.ends_with(':') {
+            cur_service = Some(trimmed.trim_end_matches(':').trim().to_string());
+            in_ports = false;
+            continue;
+        }
+        if indent <= svc_ind {
+            cur_service = None;
+            in_ports = false;
+            continue;
+        }
+        if let Some(ref svc) = cur_service {
+            if !in_ports {
+                if trimmed == "ports:" {
+                    in_ports = true;
+                    ports_indent = indent;
+                }
+            } else if indent <= ports_indent && !trimmed.starts_with('-') {
+                in_ports = false;
+            } else if trimmed.starts_with('-') {
+                let item = trimmed.trim_start_matches('-').trim();
+                let entry = offset_compose_port_spec(item, port_offset)
+                    .unwrap_or_else(|| item.trim_matches(|c| c == '"' || c == '\'').to_string());
+                out.entry(svc.clone()).or_default().push(entry);
+            }
+        }
+    }
+    out
+}
+
+/// Auto-generate slot-local Docker Compose (`!override` ports via `COMPOSE_FILE`) and Cloudflare
+/// Wrangler (`VEPO_WRANGLER_PORT` / `WRANGLER_DEV_PORT` / `INSPECTOR_PORT`) port-offset overrides
+/// so hardcoded ports (`5432`, `6379`, `8123`, `8787`, etc.) never collide across parallel slots.
+/// Zero overhead when `slot_index == 0` or neither Compose nor Wrangler files are present.
+pub fn prepare_port_offset_overrides(
+    repo_root: &Path,
+    slot_index: usize,
+) -> BTreeMap<String, String> {
+    let mut env = BTreeMap::new();
+    let port_offset = slot_index * 100;
+
+    // 1. Docker Compose port-offset override (out-of-tree under `.vepo/compose-overrides/`)
+    if port_offset > 0 {
+        const COMPOSE_CANDIDATES: &[&str] = &[
+            "docker-compose.yml",
+            "docker-compose.yaml",
+            "compose.yml",
+            "compose.yaml",
+        ];
+        if let Some(base_compose) = COMPOSE_CANDIDATES
+            .iter()
+            .map(|c| repo_root.join(c))
+            .find(|p| p.is_file())
+        {
+            if let Ok(raw) = fs::read_to_string(&base_compose) {
+                let shifted = parse_compose_shifted_ports(&raw, port_offset);
+                if !shifted.is_empty() {
+                    let mut override_yaml = String::from(
+                        "# Auto-generated by vepo to prevent parallel slot port collisions\nservices:\n",
+                    );
+                    for (svc, ports) in &shifted {
+                        override_yaml.push_str(&format!("  {svc}:\n    ports: !override\n"));
+                        for p in ports {
+                            override_yaml.push_str(&format!("      - \"{p}\"\n"));
+                        }
+                    }
+                    let dir = repo_root.join(".vepo").join("compose-overrides");
+                    if fs::create_dir_all(&dir).is_ok() {
+                        let override_path = dir.join(format!("slot-{slot_index}.yml"));
+                        if fs::write(&override_path, override_yaml).is_ok() {
+                            env.insert(
+                                "COMPOSE_FILE".to_string(),
+                                format!("{}:{}", base_compose.display(), override_path.display()),
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Cloudflare Wrangler port-offset env vars (`wrangler.toml` / `wrangler.json` / `wrangler.jsonc`)
+    let wrangler_toml = repo_root.join("wrangler.toml");
+    let wrangler_json = repo_root.join("wrangler.json");
+    let wrangler_jsonc = repo_root.join("wrangler.jsonc");
+    if wrangler_toml.is_file() || wrangler_json.is_file() || wrangler_jsonc.is_file() {
+        let mut base_port: u16 = 8787;
+        let mut base_inspector: u16 = 9229;
+        if wrangler_toml.is_file() {
+            if let Ok(raw) = fs::read_to_string(&wrangler_toml) {
+                if let Ok(val) = toml::from_str::<toml::Value>(&raw) {
+                    if let Some(dev) = val.get("dev").and_then(|v| v.as_table()) {
+                        if let Some(p) = dev.get("port").and_then(|v| v.as_integer()) {
+                            if (1..=65535).contains(&p) {
+                                base_port = p as u16;
+                            }
+                        }
+                        if let Some(ip) = dev.get("inspector_port").and_then(|v| v.as_integer()) {
+                            if (1..=65535).contains(&ip) {
+                                base_inspector = ip as u16;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let eff_port = base_port.saturating_add(port_offset as u16);
+        let eff_inspector = base_inspector.saturating_add(port_offset as u16);
+        env.insert("VEPO_WRANGLER_PORT".to_string(), eff_port.to_string());
+        env.insert("WRANGLER_DEV_PORT".to_string(), eff_port.to_string());
+        env.insert("INSPECTOR_PORT".to_string(), eff_inspector.to_string());
+    }
+
+    env
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -569,5 +750,39 @@ env_var = "CH_DB_NAME"
         assert_eq!(queries.len(), 2);
         assert_eq!(queries[0], "CREATE DATABASE IF NOT EXISTS vepo_2");
         assert_eq!(queries[1], "DROP DATABASE IF EXISTS vepo_2");
+    }
+
+    #[test]
+    fn compose_and_wrangler_port_offset_overrides_shift_hardcoded_ports() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("docker-compose.yml"),
+            "services:\n  postgres:\n    image: postgres:16\n    ports:\n      - \"5432:5432\"\n  redis:\n    image: redis:7\n    ports:\n      - \"127.0.0.1:6379:6379\"\n  clickhouse:\n    image: clickhouse/clickhouse-server\n    ports:\n      - \"8123:8123\"\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.path().join("wrangler.toml"),
+            "name = \"api\"\n[dev]\nport = 8787\ninspector_port = 9229\n",
+        )
+        .unwrap();
+
+        let env = prepare_port_offset_overrides(dir.path(), 2);
+        let compose_file = env.get("COMPOSE_FILE").expect("COMPOSE_FILE should be set");
+        let override_path = compose_file.split(':').nth(1).unwrap();
+        let override_yaml = fs::read_to_string(override_path).unwrap();
+        assert!(override_yaml.contains("ports: !override"));
+        assert!(override_yaml.contains("\"5632:5432\""));
+        assert!(override_yaml.contains("\"127.0.0.1:6579:6379\""));
+        assert!(override_yaml.contains("\"8323:8123\""));
+
+        assert_eq!(
+            env.get("VEPO_WRANGLER_PORT").map(String::as_str),
+            Some("8987")
+        );
+        assert_eq!(
+            env.get("WRANGLER_DEV_PORT").map(String::as_str),
+            Some("8987")
+        );
+        assert_eq!(env.get("INSPECTOR_PORT").map(String::as_str), Some("9429"));
     }
 }

@@ -42,11 +42,12 @@ vepo separates **change representation** from **execution**:
 | Operation | Measured | Notes |
 |---|---:|---|
 | Warm isolated run (`vepo run`) | **40 ms** | `19.7 ms` leased `--no-capture`, deps stay warm |
-| Code search (`vepo grep`) | **8.0 ms** | `0.27 ms` over persistent MCP (`VTR4` trigram index) |
+| Code search (`vepo grep`) | **8.0 ms** | `0.27 ms` over persistent MCP (`VTR6` Bloom trigram index, `--def` symbol jump) |
+| Symbol & range reads (`vepo read`) | **0.02–0.04 ms** | Persistent `VSYM1` symbol/outline index (`--symbol`, `--outline`, `--lines`) |
 | Large artifact write | **13.7 ms** / **20.8 ms** | 10 MB JSON (~730 MB/s), 50 MB binary (~2.4 GB/s via `clonefile`) |
 | Storage & reclamation | **1.19 MB** | 100 deltas / 500 edits, `100%` unreferenced CAS reclaimed by `vepo gc` |
 
-<sub>Apple M4, macOS 15.0, vepo v0.1.0 · [all 27 performance gates](docs/PERFORMANCE_TARGETS.md) · [reproduce](scripts/perf_gate.py)</sub>
+<sub>Apple M4, macOS 15.8, vepo v0.1.0 · [all 33 performance gates](docs/PERFORMANCE_TARGETS.md) · [reproduce](scripts/perf_gate.py)</sub>
 
 ## Example
 
@@ -129,10 +130,10 @@ Run `vepo --help` for core commands, or `vepo help-all` for Direct Mode (`read`,
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): Delta DAG, three-tier lifter, composition algebra, and projectors
 - [docs/COMPARISON.md](docs/COMPARISON.md): Full ecosystem comparison and benchmark methodology
-- [docs/PERFORMANCE_TARGETS.md](docs/PERFORMANCE_TARGETS.md): All 27 performance, large-artifact, and disk targets
+- [docs/PERFORMANCE_TARGETS.md](docs/PERFORMANCE_TARGETS.md): All 33 performance, large-artifact, and disk targets
 - [docs/CODEX.md](docs/CODEX.md) · [docs/CLAUDE_CODE.md](docs/CLAUDE_CODE.md) · [docs/WORKTRUNK.md](docs/WORKTRUNK.md): Harness integrations
 - [docs/AGENT_HOOKS.md](docs/AGENT_HOOKS.md): Hooks, MCP, and `vepo merge-driver`
-- [docs/VFS_ARCHITECTURE.md](docs/VFS_ARCHITECTURE.md): Future macOS 15.4+ FSKit / Linux FUSE VFS design
+- [docs/VFS_ARCHITECTURE.md](docs/VFS_ARCHITECTURE.md): macOS 15.4+ FSKit and Linux FUSE VFS architecture
 
 ## License
 

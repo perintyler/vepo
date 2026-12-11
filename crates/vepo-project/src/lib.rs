@@ -19,7 +19,7 @@ pub use split_plane::{should_skip_watch_path, SplitPlaneClassifier};
 
 pub use plugin::PluginProjector;
 use serde::{Deserialize, Serialize};
-pub use services::ServiceLease;
+pub use services::{prepare_port_offset_overrides, ServiceLease};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use thiserror::Error;
@@ -280,6 +280,9 @@ pub fn run_in_virtual_checkout(
     eff_env
         .entry("COMPOSE_PROJECT_NAME".to_string())
         .or_insert_with(|| compose_project.clone());
+    for (k, v) in prepare_port_offset_overrides(repo_root, checkout.slot_index) {
+        eff_env.entry(k).or_insert(v);
+    }
     // Prevent `pnpm` from attempting to rewrite `.bin` shims due to relocated slot path.
     eff_env
         .entry("pnpm_config_verify_deps_before_run".to_string())

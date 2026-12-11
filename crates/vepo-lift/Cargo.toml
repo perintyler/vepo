@@ -25,7 +25,13 @@ workspace = true
 [dependencies.tree-sitter-python]
 workspace = true
 
+[dependencies.tree-sitter-ruby]
+workspace = true
+
 [dependencies.tree-sitter-rust]
+workspace = true
+
+[dependencies.tree-sitter-swift]
 workspace = true
 
 [dependencies.tree-sitter-typescript]

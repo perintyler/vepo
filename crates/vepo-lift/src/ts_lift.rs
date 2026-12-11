@@ -10,6 +10,8 @@ pub enum LangKind {
     Rust,
     Python,
     Go,
+    Ruby,
+    Swift,
 }
 
 impl LangKind {
@@ -22,6 +24,8 @@ impl LangKind {
             "rs" => Some(Self::Rust),
             "py" => Some(Self::Python),
             "go" => Some(Self::Go),
+            "rb" | "rake" | "gemspec" => Some(Self::Ruby),
+            "swift" => Some(Self::Swift),
             _ => None,
         }
     }
@@ -34,6 +38,8 @@ impl LangKind {
             Self::Rust => tree_sitter_rust::LANGUAGE.into(),
             Self::Python => tree_sitter_python::LANGUAGE.into(),
             Self::Go => tree_sitter_go::LANGUAGE.into(),
+            Self::Ruby => tree_sitter_ruby::LANGUAGE.into(),
+            Self::Swift => tree_sitter_swift::LANGUAGE.into(),
         }
     }
 }
@@ -144,6 +150,8 @@ fn is_import_kind(lang: LangKind, kind: &str) -> bool {
         LangKind::Rust => kind == "use_declaration",
         LangKind::Python => matches!(kind, "import_statement" | "import_from_statement"),
         LangKind::Go => kind == "import_declaration",
+        LangKind::Ruby => false,
+        LangKind::Swift => kind == "import_declaration",
     }
 }
 
@@ -365,6 +373,25 @@ fn extract_decl_name(lang: LangKind, node: Node<'_>, src: &[u8]) -> Option<Strin
             }
             _ => None,
         },
+        LangKind::Ruby => match node.kind() {
+            "method" | "class" | "module" => node.child_by_field_name("name").and_then(slice),
+            "singleton_method" => {
+                let obj = node
+                    .child_by_field_name("object")
+                    .and_then(slice)
+                    .unwrap_or_else(|| "self".to_string());
+                let name = node.child_by_field_name("name").and_then(slice)?;
+                Some(format!("{obj}.{name}"))
+            }
+            _ => None,
+        },
+        LangKind::Swift => match node.kind() {
+            "function_declaration"
+            | "class_declaration"
+            | "protocol_declaration"
+            | "typealias_declaration" => node.child_by_field_name("name").and_then(slice),
+            _ => None,
+        },
     }
 }
 
@@ -412,6 +439,10 @@ fn extract_container_members(
         }
         (LangKind::Rust, "impl_item" | "mod_item") => target.child_by_field_name("body"),
         (LangKind::Python, "class_definition") => target.child_by_field_name("body"),
+        (LangKind::Ruby, "class" | "module") => target.child_by_field_name("body"),
+        (LangKind::Swift, "class_declaration" | "protocol_declaration") => {
+            target.child_by_field_name("body")
+        }
         _ => None,
     };
 
@@ -423,7 +454,7 @@ fn extract_container_members(
         .ok()
         .map(str::to_string);
     let insert_byte = match lang {
-        LangKind::Python => Some(body.end_byte()),
+        LangKind::Python | LangKind::Ruby => Some(body.end_byte()),
         _ => {
             // Right before the closing `}` of class_body / declaration_list
             if body.end_byte() > body.start_byte() && src[body.end_byte() - 1] == b'}' {
@@ -492,6 +523,27 @@ fn extract_container_members(
                 .and_then(|d| d.child_by_field_name("name"))
                 .and_then(|n| std::str::from_utf8(&src[n.start_byte()..n.end_byte()]).ok())
                 .map(str::to_string),
+            (LangKind::Ruby, "method") => child
+                .child_by_field_name("name")
+                .and_then(|n| std::str::from_utf8(&src[n.start_byte()..n.end_byte()]).ok())
+                .map(str::to_string),
+            (LangKind::Ruby, "singleton_method") => {
+                let obj = child
+                    .child_by_field_name("object")
+                    .and_then(|n| std::str::from_utf8(&src[n.start_byte()..n.end_byte()]).ok())
+                    .unwrap_or("self");
+                child
+                    .child_by_field_name("name")
+                    .and_then(|n| std::str::from_utf8(&src[n.start_byte()..n.end_byte()]).ok())
+                    .map(|m| format!("{obj}.{m}"))
+            }
+            (
+                LangKind::Swift,
+                "function_declaration" | "class_declaration" | "typealias_declaration",
+            ) => child
+                .child_by_field_name("name")
+                .and_then(|n| std::str::from_utf8(&src[n.start_byte()..n.end_byte()]).ok())
+                .map(str::to_string),
             _ => None,
         };
 
@@ -555,8 +607,17 @@ fn extract_container_members(
 fn parse_with_cached_parser(lang: LangKind, src: &[u8]) -> Option<tree_sitter::Tree> {
     use std::cell::RefCell;
     thread_local! {
-        static PARSERS: RefCell<[(Option<Parser>, bool); 5]> = const {
-            RefCell::new([(None, false), (None, false), (None, false), (None, false), (None, false)])
+        static PARSERS: RefCell<[(Option<Parser>, bool); 8]> = const {
+            RefCell::new([
+                (None, false),
+                (None, false),
+                (None, false),
+                (None, false),
+                (None, false),
+                (None, false),
+                (None, false),
+                (None, false),
+            ])
         };
     }
     let idx = match lang {
@@ -565,11 +626,9 @@ fn parse_with_cached_parser(lang: LangKind, src: &[u8]) -> Option<tree_sitter::T
         LangKind::JavaScript => 2,
         LangKind::Rust => 3,
         LangKind::Python => 4,
-        LangKind::Go => {
-            let mut p = Parser::new();
-            p.set_language(&lang.ts_language()).ok()?;
-            return p.parse(src, None);
-        }
+        LangKind::Go => 5,
+        LangKind::Ruby => 6,
+        LangKind::Swift => 7,
     };
     PARSERS.with(|cell| {
         let mut slots = cell.borrow_mut();

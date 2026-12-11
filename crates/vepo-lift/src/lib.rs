@@ -3,6 +3,7 @@ pub mod ipynb_lift;
 pub mod json_lift;
 pub mod toml_lift;
 pub mod ts_lift;
+pub mod yaml_lift;
 
 use thiserror::Error;
 use ts_lift::LangKind;
@@ -94,6 +95,15 @@ pub fn lift_file_with_mode(
             // Try Tier 1: Jupyter Notebook (.ipynb) cell-ID lifter
             if path.ends_with(".ipynb") {
                 if let Some(ops) = ipynb_lift::lift_ipynb(path, base_bytes, edit_bytes) {
+                    if round_trips_exact(&ops) {
+                        return Ok(ops);
+                    }
+                }
+            }
+
+            // Try Tier 1: YAML structured block lifter (.yml / .yaml)
+            if path.ends_with(".yml") || path.ends_with(".yaml") {
+                if let Some(ops) = yaml_lift::lift_yaml(path, base_bytes, edit_bytes) {
                     if round_trips_exact(&ops) {
                         return Ok(ops);
                     }
@@ -226,6 +236,17 @@ pub fn project_file(
             .all(|o| matches!(o.op, OpKind::SetKey { .. } | OpKind::DeleteKey { .. }))
     {
         let out = ipynb_lift::project_ipynb(base_bytes, ops)
+            .ok_or_else(|| LiftError::ProjectionFailed(path.to_string()))?;
+        return Ok(Some((out, base_executable)));
+    }
+
+    // Tier-1 YAML projection
+    if (path.ends_with(".yml") || path.ends_with(".yaml"))
+        && ops
+            .iter()
+            .all(|o| matches!(o.op, OpKind::SetKey { .. } | OpKind::DeleteKey { .. }))
+    {
+        let out = yaml_lift::project_yaml(base_bytes, ops)
             .ok_or_else(|| LiftError::ProjectionFailed(path.to_string()))?;
         return Ok(Some((out, base_executable)));
     }
@@ -900,5 +921,93 @@ export function helperB(): number {
             .unwrap()
             .unwrap();
         assert_eq!(bin_proj, edit_bin);
+    }
+
+    #[test]
+    fn ruby_swift_and_yaml_tier1_lifters_commute() {
+        let dir = TempDir::new().unwrap();
+        let cas = CasStore::open(dir.path()).unwrap();
+
+        // 1. Ruby: parallel edits to two methods in the same class commute
+        let rb_base =
+            b"class Billing\n  def subtotal\n    10\n  end\n\n  def tax\n    2\n  end\nend\n";
+        let rb_a =
+            b"class Billing\n  def subtotal\n    25\n  end\n\n  def tax\n    2\n  end\nend\n";
+        let rb_b =
+            b"class Billing\n  def subtotal\n    10\n  end\n\n  def tax\n    5\n  end\nend\n";
+        let ops_a = lift_file("app/billing.rb", Some(rb_base), Some(rb_a), false, &cas).unwrap();
+        let ops_b = lift_file("app/billing.rb", Some(rb_base), Some(rb_b), false, &cas).unwrap();
+        assert_eq!(ops_a[0].tier, OpTier::Structural);
+        assert_eq!(ops_b[0].tier, OpTier::Structural);
+        let mut combined = ops_a;
+        combined.extend(ops_b);
+        let (rb_merged, _) = project_file("app/billing.rb", Some(rb_base), false, &combined, &cas)
+            .unwrap()
+            .unwrap();
+        let rb_str = String::from_utf8(rb_merged).unwrap();
+        assert!(
+            rb_str.contains("25") && rb_str.contains("5"),
+            "got:\n{rb_str}"
+        );
+
+        // 2. Swift: parallel edits to two functions in the same struct/file commute
+        let sw_base = b"import Foundation\n\nfunc alpha() -> Int {\n    return 1\n}\n\nfunc beta() -> Int {\n    return 2\n}\n";
+        let sw_a = b"import Foundation\n\nfunc alpha() -> Int {\n    return 10\n}\n\nfunc beta() -> Int {\n    return 2\n}\n";
+        let sw_b = b"import Foundation\n\nfunc alpha() -> Int {\n    return 1\n}\n\nfunc beta() -> Int {\n    return 20\n}\n";
+        let sw_ops_a =
+            lift_file("Sources/App.swift", Some(sw_base), Some(sw_a), false, &cas).unwrap();
+        let sw_ops_b =
+            lift_file("Sources/App.swift", Some(sw_base), Some(sw_b), false, &cas).unwrap();
+        assert_eq!(sw_ops_a[0].tier, OpTier::Structural);
+        assert_eq!(sw_ops_b[0].tier, OpTier::Structural);
+        let mut sw_comb = sw_ops_a;
+        sw_comb.extend(sw_ops_b);
+        let (sw_merged, _) =
+            project_file("Sources/App.swift", Some(sw_base), false, &sw_comb, &cas)
+                .unwrap()
+                .unwrap();
+        let sw_str = String::from_utf8(sw_merged).unwrap();
+        assert!(
+            sw_str.contains("return 10") && sw_str.contains("return 20"),
+            "got:\n{sw_str}"
+        );
+
+        // 3. YAML: parallel edits to disjoint top-level sections commute with comments intact
+        let yml_base =
+            b"# compose config\nservices:\n  web:\n    image: node:20\nvolumes:\n  data: {}\n";
+        let yml_a =
+            b"# compose config\nservices:\n  web:\n    image: node:22\nvolumes:\n  data: {}\n";
+        let yml_b = b"# compose config\nservices:\n  web:\n    image: node:20\nvolumes:\n  data: {}\n  cache: {}\n";
+        let yml_ops_a = lift_file(
+            "docker-compose.yml",
+            Some(yml_base),
+            Some(yml_a),
+            false,
+            &cas,
+        )
+        .unwrap();
+        let yml_ops_b = lift_file(
+            "docker-compose.yml",
+            Some(yml_base),
+            Some(yml_b),
+            false,
+            &cas,
+        )
+        .unwrap();
+        assert_eq!(yml_ops_a[0].tier, OpTier::Structural);
+        assert_eq!(yml_ops_b[0].tier, OpTier::Structural);
+        let mut yml_comb = yml_ops_a;
+        yml_comb.extend(yml_ops_b);
+        let (yml_merged, _) =
+            project_file("docker-compose.yml", Some(yml_base), false, &yml_comb, &cas)
+                .unwrap()
+                .unwrap();
+        let yml_str = String::from_utf8(yml_merged).unwrap();
+        assert!(
+            yml_str.contains("# compose config")
+                && yml_str.contains("node:22")
+                && yml_str.contains("cache: {}"),
+            "got:\n{yml_str}"
+        );
     }
 }
