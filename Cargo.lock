@@ -2012,6 +2012,7 @@ dependencies = [
 name = "vepo-git"
 version = "0.1.0"
 dependencies = [
+ "gix",
  "tempfile",
  "thiserror",
  "vepo-core",

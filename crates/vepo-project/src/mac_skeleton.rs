@@ -1,5 +1,6 @@
 use crate::{
     ExecReport, MountOpts, MountedCheckout, ProjectError, Projector, RawWrite, RawWriteSet,
+    SplitPlaneClassifier,
 };
 use rayon::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -388,7 +389,7 @@ impl Projector for MacWarmSkeletonProjector {
         opts: &MountOpts,
     ) -> Result<MountedCheckout, ProjectError> {
         let (slot_index, slot_dir, slot_lock) = self.acquire_slot()?;
-        let _cold_ms = self.ensure_slot_warm(&slot_dir)?;
+        let cold_ms = self.ensure_slot_warm(&slot_dir)?;
         let t0 = Instant::now();
 
         // Mark slot dirty BEFORE mutating so a crash mid-run triggers a clean rebuild next time.
@@ -486,6 +487,7 @@ impl Projector for MacWarmSkeletonProjector {
             pre_snapshot,
             upper_dir: None,
             work_dir: None,
+            cold_ms,
             mount_ms: t0.elapsed().as_millis(),
             slot_index,
             readonly_slot,
@@ -606,7 +608,10 @@ impl Projector for MacWarmSkeletonProjector {
 
     fn capture_writes(&self, checkout: &MountedCheckout) -> Result<RawWriteSet, ProjectError> {
         let post = Self::snapshot_source_tree(&checkout.mount_path);
+        let classifier = SplitPlaneClassifier::for_repo(&self.repo_root);
         let mut writes = Vec::new();
+        let mut ignored_artifacts = Vec::new();
+        let mut changed_paths = Vec::new();
 
         for (rel, (len, mtime)) in &post {
             let changed = match checkout.pre_snapshot.get(rel) {
@@ -614,6 +619,15 @@ impl Projector for MacWarmSkeletonProjector {
                 Some((old_len, old_mtime)) => old_len != len || old_mtime != mtime,
             };
             if changed {
+                changed_paths.push(rel.clone());
+                // Classify BEFORE reading bytes: skip `fs::read()` completely for non-cacheable
+                // build/runtime artifacts (e.g. 64 MiB `.pyc` or `target/` files) to keep RSS tiny.
+                if classifier.is_artifact(rel, false)
+                    && !classifier.is_cacheable_build_artifact(rel)
+                {
+                    ignored_artifacts.push(rel.clone());
+                    continue;
+                }
                 let full = checkout.mount_path.join(rel);
                 let bytes = fs::read(&full)?;
                 #[cfg(unix)]
@@ -636,6 +650,13 @@ impl Projector for MacWarmSkeletonProjector {
 
         for rel in checkout.pre_snapshot.keys() {
             if !post.contains_key(rel) {
+                changed_paths.push(rel.clone());
+                if classifier.is_artifact(rel, false)
+                    && !classifier.is_cacheable_build_artifact(rel)
+                {
+                    ignored_artifacts.push(rel.clone());
+                    continue;
+                }
                 writes.push(RawWrite {
                     path: rel.clone(),
                     content: None,
@@ -644,12 +665,16 @@ impl Projector for MacWarmSkeletonProjector {
             }
         }
 
-        // Cache changed/deleted paths so `unmount()` can skip a redundant full-tree walk.
+        // Cache ALL changed/deleted paths (including ignored artifacts) so `unmount()` cleans
+        // everything without a redundant full-tree walk.
         if let Ok(mut guard) = checkout.captured_changed_paths.lock() {
-            *guard = Some(writes.iter().map(|w| w.path.clone()).collect());
+            *guard = Some(changed_paths);
         }
 
-        Ok(RawWriteSet { writes })
+        Ok(RawWriteSet {
+            writes,
+            ignored_artifacts,
+        })
     }
 
     fn unmount(&self, checkout: MountedCheckout) -> Result<(), ProjectError> {

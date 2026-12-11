@@ -101,6 +101,7 @@ impl Projector for MacMicroVMProjector {
             pre_snapshot: BTreeMap::new(),
             upper_dir: Some(host_stage),
             work_dir: Some(PathBuf::from(guest_base)),
+            cold_ms: 0,
             mount_ms: t0.elapsed().as_millis(),
             slot_index: 0,
             readonly_slot: false,
@@ -184,7 +185,10 @@ impl Projector for MacMicroVMProjector {
 
     fn capture_writes(&self, checkout: &MountedCheckout) -> Result<RawWriteSet, ProjectError> {
         let Some(guest_tmp) = &checkout.work_dir else {
-            return Ok(RawWriteSet { writes: Vec::new() });
+            return Ok(RawWriteSet {
+                writes: Vec::new(),
+                ignored_artifacts: Vec::new(),
+            });
         };
         let guest_upper = format!("{}/upper", guest_tmp.display());
         let list_out = Command::new("limactl")
@@ -220,7 +224,10 @@ impl Projector for MacMicroVMProjector {
                 }
             }
         }
-        Ok(RawWriteSet { writes })
+        Ok(RawWriteSet {
+            writes,
+            ignored_artifacts: Vec::new(),
+        })
     }
 
     fn unmount(&self, checkout: MountedCheckout) -> Result<(), ProjectError> {

@@ -87,6 +87,7 @@ impl Projector for LinuxOverlayProjector {
             pre_snapshot: BTreeMap::new(),
             upper_dir: Some(upper),
             work_dir: Some(work),
+            cold_ms: 0,
             mount_ms: t0.elapsed().as_millis(),
             slot_index: 0,
             readonly_slot: false,
@@ -177,7 +178,10 @@ impl Projector for LinuxOverlayProjector {
 
     fn capture_writes(&self, checkout: &MountedCheckout) -> Result<RawWriteSet, ProjectError> {
         let Some(upper) = &checkout.upper_dir else {
-            return Ok(RawWriteSet { writes: Vec::new() });
+            return Ok(RawWriteSet {
+                writes: Vec::new(),
+                ignored_artifacts: Vec::new(),
+            });
         };
 
         let mut writes = Vec::new();
@@ -216,7 +220,10 @@ impl Projector for LinuxOverlayProjector {
             }
         }
 
-        Ok(RawWriteSet { writes })
+        Ok(RawWriteSet {
+            writes,
+            ignored_artifacts: Vec::new(),
+        })
     }
 
     fn unmount(&self, checkout: MountedCheckout) -> Result<(), ProjectError> {

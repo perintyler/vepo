@@ -83,6 +83,8 @@ pub struct MountedCheckout {
     pub pre_snapshot: BTreeMap<String, (u64, i128)>,
     pub upper_dir: Option<PathBuf>,
     pub work_dir: Option<PathBuf>,
+    /// Cold slot preparation time (skeleton build) in ms; 0 when slot was already warm.
+    pub cold_ms: u128,
     pub mount_ms: u128,
     /// Slot index in the Warm Skeleton pool (used to inject `VEPO_SLOT` and `VEPO_PORT_OFFSET`).
     pub slot_index: usize,
@@ -113,11 +115,14 @@ pub struct RawWrite {
 #[derive(Debug, Clone)]
 pub struct RawWriteSet {
     pub writes: Vec<RawWrite>,
+    /// Non-cacheable ignored artifact paths detected during capture without reading their bytes into RAM.
+    pub ignored_artifacts: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RunOutcome {
     pub exec: ExecReport,
+    pub cold_ms: u128,
     pub mount_ms: u128,
     pub source_files_lifted: Vec<String>,
     pub artifact_files_ignored: Vec<String>,
@@ -198,6 +203,7 @@ pub fn run_in_virtual_checkout(
         mount_opts.artifact_overlay_dir = find_artifact_cache_dir(store, delta);
     }
     let checkout = projector.mount(&view, &mount_opts)?;
+    let cold_ms = checkout.cold_ms;
     let mount_ms = checkout.mount_ms;
 
     // Auto-inject deterministic per-slot isolation env vars (`VEPO_DELTA`, `VEPO_SLOT`, `VEPO_PORT_OFFSET`)
@@ -238,6 +244,7 @@ pub fn run_in_virtual_checkout(
 
         if capture_to_delta {
             let raw_writes = projector.capture_writes(&checkout)?;
+            artifact_files_ignored.extend(raw_writes.ignored_artifacts);
             let classifier = SplitPlaneClassifier::for_repo(repo_root);
             let mut next_ops: Vec<DeltaOp> = delta.ops.clone();
 
@@ -315,6 +322,7 @@ pub fn run_in_virtual_checkout(
 
         Ok(RunOutcome {
             exec,
+            cold_ms,
             mount_ms,
             source_files_lifted,
             artifact_files_ignored,

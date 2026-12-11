@@ -1,11 +1,26 @@
+[dependencies.tempfile]
+workspace = true
+
+[dependencies.thiserror]
+workspace = true
+
+[dependencies.vepo-core]
+path = "../vepo-core"
+
+[dependencies.vepo-direct]
+path = "../vepo-direct"
+
+[dependencies.gix]
+workspace = true
+
 [package]
 name = "vepo-git"
-version.workspace = true
-edition.workspace = true
-license.workspace = true
 
-[dependencies]
-tempfile.workspace = true
-thiserror.workspace = true
-vepo-core = { path = "../vepo-core" }
-vepo-direct = { path = "../vepo-direct" }
+[package.edition]
+workspace = true
+
+[package.license]
+workspace = true
+
+[package.version]
+workspace = true

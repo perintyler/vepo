@@ -1147,8 +1147,13 @@ fn main() -> Result<()> {
             )?;
             print!("{}", outcome.exec.stdout);
             eprint!("{}", outcome.exec.stderr);
+            let cold_part = if outcome.cold_ms > 0 {
+                format!("cold={}ms ", outcome.cold_ms)
+            } else {
+                String::new()
+            };
             eprintln!(
-                "[vepo] mount={}ms exec={}ms exit={} lifted={} artifacts_ignored={}",
+                "[vepo] {cold_part}mount={}ms exec={}ms exit={} lifted={} artifacts_ignored={}",
                 outcome.mount_ms,
                 outcome.exec.duration_ms,
                 outcome.exec.exit_code,
@@ -1535,8 +1540,13 @@ fn main() -> Result<()> {
             )?;
             print!("{}", outcome.exec.stdout);
             eprint!("{}", outcome.exec.stderr);
+            let cold_part = if outcome.cold_ms > 0 {
+                format!("cold={}ms ", outcome.cold_ms)
+            } else {
+                String::new()
+            };
             eprintln!(
-                "[vepo verify] composed={} ({} ops) mount={}ms exec={}ms exit={}",
+                "[vepo verify] composed={} ({} ops) {cold_part}mount={}ms exec={}ms exit={}",
                 composed.id.short(),
                 composed.ops.len(),
                 outcome.mount_ms,

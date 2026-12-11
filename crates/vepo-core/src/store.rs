@@ -380,13 +380,26 @@ impl VepoStore {
         Ok(out)
     }
 
-    /// Rewind a named ref `steps` back along its first-parent chain (O(1) pointer move).
+    /// Rewind a named ref `steps` back along its first-parent chain without deserializing
+    /// intermediate Deltas (walks only parent IDs in SQLite, then loads the destination Delta).
     pub fn rewind(&self, ref_name: &str, steps: usize) -> Result<Delta, StoreError> {
-        let hist = self.history(ref_name, steps + 1)?;
-        let target = hist
-            .last()
-            .ok_or_else(|| StoreError::NotFound(ref_name.to_string()))?
-            .clone();
+        let mut cur_id = match self.get_ref_id(ref_name)? {
+            Some(id) => id,
+            None => self.resolve(ref_name)?.id,
+        };
+        let mut stmt = self.conn.prepare(
+            "SELECT parent_id FROM delta_parents WHERE delta_id = ?1 AND ord = 0 LIMIT 1",
+        )?;
+        for _ in 0..steps {
+            let next: Option<String> = stmt
+                .query_row(params![cur_id.as_str()], |row| row.get(0))
+                .optional()?;
+            match next {
+                Some(pid) => cur_id = HashId(pid),
+                None => break,
+            }
+        }
+        let target = self.get_delta(&cur_id)?;
         self.set_ref(ref_name, &target.id)?;
         Ok(target)
     }

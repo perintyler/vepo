@@ -145,6 +145,7 @@ impl Projector for PluginProjector {
             pre_snapshot: BTreeMap::new(),
             upper_dir: None,
             work_dir: None,
+            cold_ms: 0,
             mount_ms: t0.elapsed().as_millis(),
             slot_index: 0,
             readonly_slot: !opts.capture_writes,
@@ -244,7 +245,10 @@ impl Projector for PluginProjector {
             .captured
             .lock()
             .map_err(|_| ProjectError::Backend("plugin captured lock poisoned".into()))? =
-            Some(RawWriteSet { writes: raw_writes });
+            Some(RawWriteSet {
+                writes: raw_writes,
+                ignored_artifacts: Vec::new(),
+            });
 
         Ok(ExecReport {
             exit_code: resp.exit_code,
@@ -260,7 +264,10 @@ impl Projector for PluginProjector {
             .lock()
             .map_err(|_| ProjectError::Backend("plugin captured lock poisoned".into()))?
             .take()
-            .unwrap_or(RawWriteSet { writes: Vec::new() });
+            .unwrap_or(RawWriteSet {
+                writes: Vec::new(),
+                ignored_artifacts: Vec::new(),
+            });
         Ok(captured)
     }
 

@@ -108,6 +108,7 @@ impl Projector for RemoteOverlayProjector {
             pre_snapshot: BTreeMap::new(),
             upper_dir: Some(local_stage),
             work_dir: Some(PathBuf::from(remote_tmp)),
+            cold_ms: 0,
             mount_ms: t0.elapsed().as_millis(),
             slot_index: 0,
             readonly_slot: false,
@@ -185,7 +186,10 @@ impl Projector for RemoteOverlayProjector {
 
     fn capture_writes(&self, checkout: &MountedCheckout) -> Result<RawWriteSet, ProjectError> {
         let Some(remote_tmp) = &checkout.work_dir else {
-            return Ok(RawWriteSet { writes: Vec::new() });
+            return Ok(RawWriteSet {
+                writes: Vec::new(),
+                ignored_artifacts: Vec::new(),
+            });
         };
         let upper = format!("{}/upper", remote_tmp.display());
         let list_cmd = format!("find {} -type f -printf '%P\\n'", shell_escape(&upper));
@@ -211,7 +215,10 @@ impl Projector for RemoteOverlayProjector {
                 }
             }
         }
-        Ok(RawWriteSet { writes })
+        Ok(RawWriteSet {
+            writes,
+            ignored_artifacts: Vec::new(),
+        })
     }
 
     fn unmount(&self, checkout: MountedCheckout) -> Result<(), ProjectError> {

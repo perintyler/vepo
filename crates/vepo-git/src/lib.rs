@@ -87,40 +87,57 @@ pub fn export_to_branch(
 
     run_git(repo_root, &["read-tree", base_oid], &env)?;
 
+    let gix_repo = gix::open(repo_root).ok();
+    let mut index_info_payload: Vec<u8> = Vec::new();
+    let mut has_updates = false;
+
     for rel_path in view.touched_paths() {
+        has_updates = true;
         match view.read_file(&rel_path)? {
             None => {
-                run_git(
-                    repo_root,
-                    &["update-index", "--force-remove", "--", &rel_path],
-                    &env,
-                )?;
+                index_info_payload
+                    .extend_from_slice(b"0 0000000000000000000000000000000000000000\t");
+                index_info_payload.extend_from_slice(rel_path.as_bytes());
+                index_info_payload.push(0);
             }
             Some((bytes, executable)) => {
-                let mut child = Command::new("git")
-                    .arg("-C")
-                    .arg(repo_root)
-                    .args(["hash-object", "-w", "--stdin"])
-                    .stdin(Stdio::piped())
-                    .stdout(Stdio::piped())
-                    .stderr(Stdio::piped())
-                    .spawn()?;
-                child.stdin.as_mut().unwrap().write_all(&bytes)?;
-                let out = child.wait_with_output()?;
-                if !out.status.success() {
-                    return Err(GitError::GitCmd(
-                        String::from_utf8_lossy(&out.stderr).trim().to_string(),
-                    ));
-                }
-                let blob_oid = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                let blob_oid = if let Some(ref repo) = gix_repo {
+                    match repo.write_blob(&bytes) {
+                        Ok(id) => id.to_string(),
+                        Err(_) => hash_object_subprocess(repo_root, &bytes)?,
+                    }
+                } else {
+                    hash_object_subprocess(repo_root, &bytes)?
+                };
                 let mode = if executable { "100755" } else { "100644" };
-                let cacheinfo = format!("{mode},{blob_oid},{rel_path}");
-                run_git(
-                    repo_root,
-                    &["update-index", "--add", "--cacheinfo", &cacheinfo],
-                    &env,
-                )?;
+                index_info_payload.extend_from_slice(mode.as_bytes());
+                index_info_payload.push(b' ');
+                index_info_payload.extend_from_slice(blob_oid.as_bytes());
+                index_info_payload.push(b'\t');
+                index_info_payload.extend_from_slice(rel_path.as_bytes());
+                index_info_payload.push(0);
             }
+        }
+    }
+
+    if has_updates {
+        let mut child = Command::new("git")
+            .arg("-C")
+            .arg(repo_root)
+            .args(["update-index", "-z", "--index-info"])
+            .env("GIT_INDEX_FILE", idx_path.as_str())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        if let Some(mut stdin) = child.stdin.take() {
+            stdin.write_all(&index_info_payload)?;
+        }
+        let out = child.wait_with_output()?;
+        if !out.status.success() {
+            return Err(GitError::GitCmd(
+                String::from_utf8_lossy(&out.stderr).trim().to_string(),
+            ));
         }
     }
 
@@ -160,6 +177,27 @@ pub fn export_to_branch(
 pub fn resolve_commit(repo_root: &Path, rev: &str) -> Result<String, GitError> {
     let spec = format!("{rev}^{{commit}}");
     run_git(repo_root, &["rev-parse", "--verify", &spec], &[])
+}
+
+fn hash_object_subprocess(repo_root: &Path, bytes: &[u8]) -> Result<String, GitError> {
+    let mut child = Command::new("git")
+        .arg("-C")
+        .arg(repo_root)
+        .args(["hash-object", "-w", "--stdin"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(bytes)?;
+    }
+    let out = child.wait_with_output()?;
+    if !out.status.success() {
+        return Err(GitError::GitCmd(
+            String::from_utf8_lossy(&out.stderr).trim().to_string(),
+        ));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
 #[cfg(test)]
