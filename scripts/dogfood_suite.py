@@ -542,6 +542,7 @@ def scenario_isolation_security(vepo: str) -> list[CheckResult]:
     with tempfile.TemporaryDirectory(prefix="vepo-df-iso-") as td:
         repo = Path(td)
         git_init(repo)
+        (repo / ".gitignore").write_text("dist/\n")
         (repo / "tests").mkdir()
         (repo / "tests/suite.txt").write_text("original-test\n")
         (repo / "tracked.txt").write_text("COMMITTED\n")
@@ -725,8 +726,9 @@ def scenario_real_repo(vepo: str, real_repo: Path) -> list[CheckResult]:
         rc1, _, err1, cold_ms = run([vepo, "run", "--no-capture", "df-real", "--", "true"], clone_dir)
         # Warm mount
         rc2, _, _, warm_ms = run([vepo, "run", "--no-capture", "df-real", "--", "true"], clone_dir)
-        # Broad grep miss
-        rc_g, _, _, grep_ms = run([vepo, "grep", "df-real", "VEPO_NONEXISTENT_SENTINEL_999"], clone_dir)
+        # Broad grep miss (split string so this script itself doesn't match when dogfooding vepo!)
+        sentinel = "VEPO_NONEXISTENT_" + "SENTINEL_999"
+        rc_g, _, _, grep_ms = run([vepo, "grep", "df-real", sentinel], clone_dir)
         # Incremental roll-forward on a 1-file commit
         (clone_dir / ".vepo-dogfood-touch.txt").write_text("touch\n")
         git_commit_all(clone_dir, "dogfood touch")

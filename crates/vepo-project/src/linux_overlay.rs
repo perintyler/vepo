@@ -86,7 +86,7 @@ impl LinuxOverlayProjector {
                             &diff_paths,
                         )
                         .unwrap_or_default();
-                        for (rel, entry) in diff_paths.iter().zip(entries.into_iter()) {
+                        for (rel, entry) in diff_paths.iter().zip(entries) {
                             match entry {
                                 Some(vepo_direct::GitTreeEntry::File { bytes, executable }) => {
                                     let dst = base_lower.join(rel);
