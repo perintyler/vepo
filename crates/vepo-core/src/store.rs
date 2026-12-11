@@ -461,4 +461,18 @@ impl VepoStore {
         }
         Ok(new_delta)
     }
+
+    // Fast O(1) ref-ID lookup without loading or deserializing the Delta JSON payload.
+
+    pub fn get_ref_id(&self, name: &str) -> Result<Option<DeltaId>, StoreError> {
+        let id: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT delta_id FROM refs WHERE name = ?1",
+                params![name],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(id.map(HashId))
+    }
 }

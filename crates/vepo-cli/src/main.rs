@@ -1170,8 +1170,15 @@ fn main() -> Result<()> {
             };
             opts.artifact_overlay_dir = vepo_project::find_artifact_cache_dir(&store, &cur);
             let checkout = projector.mount(&view, &opts)?;
-            let mut cur_paths: std::collections::BTreeSet<String> =
-                view.touched_paths().into_iter().collect();
+            let group_ops =
+                |ops: &[vepo_core::DeltaOp]| -> BTreeMap<String, Vec<vepo_core::DeltaOp>> {
+                    let mut m: BTreeMap<String, Vec<vepo_core::DeltaOp>> = BTreeMap::new();
+                    for op in ops {
+                        m.entry(op.path.clone()).or_default().push(op.clone());
+                    }
+                    m
+                };
+            let mut cur_ops_by_path = group_ops(&cur.ops);
 
             let eff_port = port.unwrap_or(3000 + checkout.slot_index as u16);
             eprintln!(
@@ -1232,15 +1239,78 @@ fn main() -> Result<()> {
                 }
                 std::thread::sleep(poll_dur);
 
-                if let Ok(latest) = store.resolve(&target) {
-                    if latest.id != cur.id {
+                // Poll only the ref ID while idle (1-row SQLite PK lookup, zero JSON deserialization).
+                let latest_id = match store.get_ref_id(&target) {
+                    Ok(Some(id)) => id,
+                    _ => continue,
+                };
+                if latest_id != cur.id {
+                    if let Ok(latest) = store.get_delta(&latest_id) {
                         let t_sync = std::time::Instant::now();
                         let latest_view = VirtualView::for_delta(&repo_root, &latest, store.cas());
-                        let new_paths: std::collections::BTreeSet<String> =
-                            latest_view.touched_paths().into_iter().collect();
+                        let new_ops_by_path = group_ops(&latest.ops);
+                        let base_changed = latest.base.git_oid != cur.base.git_oid;
 
-                        // Revert paths that were removed (e.g. via rewind/unrecord)
-                        for old_p in cur_paths.difference(&new_paths) {
+                        let mut to_sync: std::collections::BTreeSet<String> =
+                            std::collections::BTreeSet::new();
+                        let mut to_revert: std::collections::BTreeSet<String> =
+                            std::collections::BTreeSet::new();
+
+                        if base_changed {
+                            // If the delta was rebased onto a new base commit, include paths changed between bases.
+                            if let Ok(diff_out) = std::process::Command::new("git")
+                                .arg("-C")
+                                .arg(&repo_root)
+                                .args([
+                                    "diff",
+                                    "--name-only",
+                                    &cur.base.git_oid,
+                                    &latest.base.git_oid,
+                                ])
+                                .output()
+                            {
+                                if diff_out.status.success() {
+                                    for line in String::from_utf8_lossy(&diff_out.stdout).lines() {
+                                        if !line.is_empty() {
+                                            if new_ops_by_path.contains_key(line) {
+                                                to_sync.insert(line.to_string());
+                                            } else {
+                                                to_revert.insert(line.to_string());
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            for p in cur_ops_by_path.keys() {
+                                if !new_ops_by_path.contains_key(p) {
+                                    to_revert.insert(p.clone());
+                                }
+                            }
+                            for p in new_ops_by_path.keys() {
+                                to_sync.insert(p.clone());
+                            }
+                        } else {
+                            // Proportional sync: touch ONLY paths whose ops actually changed or were removed.
+                            for (p, old_ops) in &cur_ops_by_path {
+                                match new_ops_by_path.get(p) {
+                                    None => {
+                                        to_revert.insert(p.clone());
+                                    }
+                                    Some(new_ops) if new_ops != old_ops => {
+                                        to_sync.insert(p.clone());
+                                    }
+                                    Some(_) => {}
+                                }
+                            }
+                            for p in new_ops_by_path.keys() {
+                                if !cur_ops_by_path.contains_key(p) {
+                                    to_sync.insert(p.clone());
+                                }
+                            }
+                        }
+
+                        // Revert removed paths (e.g. via rewind/unrecord) or update base-changed paths
+                        for old_p in &to_revert {
                             if let Ok(clean) = vepo_core::validate_rel_path(old_p) {
                                 let dst = checkout.mount_path.join(&clean);
                                 let _ = fs::remove_file(&dst);
@@ -1257,8 +1327,8 @@ fn main() -> Result<()> {
                             }
                         }
 
-                        // Sync updated/new paths from latest Delta
-                        for rel in &new_paths {
+                        // Sync only changed/new paths from latest Delta
+                        for rel in &to_sync {
                             if let Ok(clean) = vepo_core::validate_rel_path(rel) {
                                 let dst = checkout.mount_path.join(&clean);
                                 if let Ok(Some((bytes, _))) = latest_view.read_file(&clean) {
@@ -1272,14 +1342,15 @@ fn main() -> Result<()> {
                             }
                         }
 
+                        let synced_count = to_sync.len() + to_revert.len();
                         eprintln!(
-                            "[vepo serve] live-synced `{target}` -> {} ({} files) in {}ms",
+                            "[vepo serve] live-synced `{target}` -> {} ({} file(s) changed) in {}ms",
                             latest.id.short(),
-                            new_paths.len(),
+                            synced_count,
                             t_sync.elapsed().as_millis()
                         );
                         cur = latest;
-                        cur_paths = new_paths;
+                        cur_ops_by_path = new_ops_by_path;
                     }
                 }
             };

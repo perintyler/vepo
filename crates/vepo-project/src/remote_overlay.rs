@@ -112,6 +112,7 @@ impl Projector for RemoteOverlayProjector {
             slot_index: 0,
             readonly_slot: false,
             slot_lock: None,
+            captured_changed_paths: std::sync::Arc::new(std::sync::Mutex::new(None)),
         })
     }
 

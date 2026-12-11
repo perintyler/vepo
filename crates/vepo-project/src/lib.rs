@@ -90,6 +90,9 @@ pub struct MountedCheckout {
     pub readonly_slot: bool,
     /// Optional exclusive OS file lock (`flock`) held for the lifetime of a Warm Skeleton slot.
     pub slot_lock: Option<std::sync::Arc<std::fs::File>>,
+    /// Cached changed/deleted paths discovered during `capture_writes`, reused by `unmount`
+    /// to avoid a redundant full-tree walk on the normal path.
+    pub captured_changed_paths: std::sync::Arc<std::sync::Mutex<Option<Vec<String>>>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -304,6 +307,10 @@ pub fn run_in_virtual_checkout(
                 .env("VEPO_MOUNT_PATH", &checkout.mount_path)
                 .env("VEPO_SLOT", checkout.slot_index.to_string())
                 .status();
+            // A teardown hook may write additional files; force a fresh scan at unmount.
+            if let Ok(mut g) = checkout.captured_changed_paths.lock() {
+                *g = None;
+            }
         }
 
         Ok(RunOutcome {

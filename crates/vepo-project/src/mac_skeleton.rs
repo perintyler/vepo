@@ -429,6 +429,7 @@ impl Projector for MacWarmSkeletonProjector {
             slot_index,
             readonly_slot,
             slot_lock: Some(slot_lock),
+            captured_changed_paths: std::sync::Arc::new(std::sync::Mutex::new(None)),
         })
     }
 
@@ -582,6 +583,11 @@ impl Projector for MacWarmSkeletonProjector {
             }
         }
 
+        // Cache changed/deleted paths so `unmount()` can skip a redundant full-tree walk.
+        if let Ok(mut guard) = checkout.captured_changed_paths.lock() {
+            *guard = Some(writes.iter().map(|w| w.path.clone()).collect());
+        }
+
         Ok(RawWriteSet { writes })
     }
 
@@ -590,19 +596,28 @@ impl Projector for MacWarmSkeletonProjector {
         let mut to_restore: BTreeSet<String> = checkout.applied_paths.into_iter().collect();
 
         if !checkout.readonly_slot {
-            let post = Self::snapshot_source_tree(slot_dir);
-            for (rel, (len, mtime)) in &post {
-                let changed = match checkout.pre_snapshot.get(rel) {
-                    None => true,
-                    Some((old_len, old_mtime)) => old_len != len || old_mtime != mtime,
-                };
-                if changed {
-                    to_restore.insert(rel.clone());
+            let cached = checkout
+                .captured_changed_paths
+                .lock()
+                .ok()
+                .and_then(|mut g| g.take());
+            if let Some(paths) = cached {
+                to_restore.extend(paths);
+            } else {
+                let post = Self::snapshot_source_tree(slot_dir);
+                for (rel, (len, mtime)) in &post {
+                    let changed = match checkout.pre_snapshot.get(rel) {
+                        None => true,
+                        Some((old_len, old_mtime)) => old_len != len || old_mtime != mtime,
+                    };
+                    if changed {
+                        to_restore.insert(rel.clone());
+                    }
                 }
-            }
-            for rel in checkout.pre_snapshot.keys() {
-                if !post.contains_key(rel) {
-                    to_restore.insert(rel.clone());
+                for rel in checkout.pre_snapshot.keys() {
+                    if !post.contains_key(rel) {
+                        to_restore.insert(rel.clone());
+                    }
                 }
             }
         }

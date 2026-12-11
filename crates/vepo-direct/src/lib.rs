@@ -47,30 +47,63 @@ pub struct SymbolInfo {
 /// Read a single file's exact bytes and executable bit from a Git commit OID (`base_oid`)
 /// completely in-process via `gix` (zero subprocess spawns!), ignoring any uncommitted working-tree edits.
 /// Returns `Ok(None)` if the path does not exist at `base_oid`.
+fn read_file_from_gix_repo(
+    repo: &gix::Repository,
+    base_oid: &str,
+    rel_path: &str,
+) -> Option<Option<(Vec<u8>, bool)>> {
+    let oid = gix::ObjectId::from_hex(base_oid.as_bytes()).ok()?;
+    let obj = repo.find_object(oid).ok()?;
+    let commit = obj.try_into_commit().ok()?;
+    let tree = commit.tree().ok()?;
+    match tree.lookup_entry_by_path(rel_path).ok()? {
+        Some(entry) => {
+            let mode = entry.mode();
+            if mode.is_blob() {
+                let executable = mode.is_executable();
+                let blob = entry.object().ok()?;
+                Some(Some((blob.data.to_vec(), executable)))
+            } else {
+                Some(None)
+            }
+        }
+        None => Some(None),
+    }
+}
+
+fn collect_gix_tree_blobs(
+    repo: &gix::Repository,
+    tree_id: gix::ObjectId,
+    prefix: &str,
+    out: &mut BTreeMap<String, Option<gix::ObjectId>>,
+) -> Option<()> {
+    let tree = repo.find_object(tree_id).ok()?.try_into_tree().ok()?;
+    for entry_res in tree.iter() {
+        let entry = entry_res.ok()?;
+        let name = std::str::from_utf8(entry.filename()).ok()?;
+        let path = if prefix.is_empty() {
+            name.to_string()
+        } else {
+            format!("{prefix}/{name}")
+        };
+        let mode = entry.mode();
+        if mode.is_tree() {
+            collect_gix_tree_blobs(repo, entry.oid().to_owned(), &path, out)?;
+        } else if mode.is_blob() {
+            out.insert(path, Some(entry.oid().to_owned()));
+        }
+    }
+    Some(())
+}
+
 pub fn read_file_from_git_oid(
     repo_root: &Path,
     base_oid: &str,
     rel_path: &str,
 ) -> Result<Option<(Vec<u8>, bool)>, DirectError> {
     if let Ok(repo) = gix::open(repo_root) {
-        if let Ok(oid) = gix::ObjectId::from_hex(base_oid.as_bytes()) {
-            if let Ok(obj) = repo.find_object(oid) {
-                if let Ok(commit) = obj.try_into_commit() {
-                    if let Ok(tree) = commit.tree() {
-                        if let Ok(Some(entry)) = tree.lookup_entry_by_path(rel_path) {
-                            let mode = entry.mode();
-                            if mode.is_blob() {
-                                let executable = mode.is_executable();
-                                if let Ok(blob) = entry.object() {
-                                    return Ok(Some((blob.data.to_vec(), executable)));
-                                }
-                            }
-                        } else {
-                            return Ok(None);
-                        }
-                    }
-                }
-            }
+        if let Some(res) = read_file_from_gix_repo(&repo, base_oid, rel_path) {
+            return Ok(res);
         }
     }
 
@@ -278,42 +311,184 @@ impl<'a> VirtualView<'a> {
         Ok(files.into_iter().collect())
     }
 
-    /// Parallel zero-checkout regex grep over `Base(git_oid) ⊕ Δ`.
-    pub fn grep(&self, pattern: &str, max_matches: usize) -> Result<Vec<GrepMatch>, DirectError> {
-        let re = Regex::new(pattern)?;
-        let files = self.list_files()?;
+    fn read_file_with_repo(
+        &self,
+        repo: Option<&gix::Repository>,
+        rel_path: &str,
+    ) -> Result<Option<(Vec<u8>, bool)>, DirectError> {
+        let rel_path = validate_rel_path(rel_path)?;
+        if let Some(ops) = self.ops_by_path.get(&rel_path) {
+            let mut source_path = rel_path.as_str();
+            let mut remaining_ops: Vec<DeltaOp> = Vec::new();
+            for op in ops {
+                if let OpKind::RenameFile { from } = &op.op {
+                    source_path = from.as_str();
+                } else {
+                    remaining_ops.push(op.clone());
+                }
+            }
+            let base_entry = if let (Some(r), Some(oid)) = (repo, self.base_oid.as_deref()) {
+                match read_file_from_gix_repo(r, oid, source_path) {
+                    Some(res) => res,
+                    None => read_base_file(&self.repo_root, self.base_oid.as_deref(), source_path)?,
+                }
+            } else {
+                read_base_file(&self.repo_root, self.base_oid.as_deref(), source_path)?
+            };
+            let (base_bytes, base_exec) = match base_entry {
+                Some((b, e)) => (Some(b), e),
+                None => (None, false),
+            };
+            if remaining_ops.is_empty() {
+                return Ok(base_bytes.map(|b| (b, base_exec)));
+            }
+            return Ok(project_file(
+                &rel_path,
+                base_bytes.as_deref(),
+                base_exec,
+                &remaining_ops,
+                self.cas,
+            )?);
+        }
+        if let (Some(r), Some(oid)) = (repo, self.base_oid.as_deref()) {
+            if let Some(res) = read_file_from_gix_repo(r, oid, &rel_path) {
+                return Ok(res);
+            }
+        }
+        read_base_file(&self.repo_root, self.base_oid.as_deref(), &rel_path)
+    }
 
-        let mut matches: Vec<GrepMatch> = files
-            .par_iter()
-            .filter_map(|rel| {
-                let from_delta = self.ops_by_path.contains_key(rel);
-                let (bytes, _) = self.read_file(rel).ok()??;
-                let text = std::str::from_utf8(&bytes).ok()?;
-                let mut local = Vec::new();
-                for (idx, line) in text.lines().enumerate() {
-                    if re.is_match(line) {
-                        local.push(GrepMatch {
-                            path: rel.clone(),
-                            line_number: idx + 1,
-                            line: line.to_string(),
-                            from_delta,
-                        });
+    fn scan_grep_entry(
+        &self,
+        repo: Option<&gix::Repository>,
+        rel: &str,
+        blob_oid: Option<gix::ObjectId>,
+        re: &Regex,
+    ) -> Option<Vec<GrepMatch>> {
+        let from_delta = self.ops_by_path.contains_key(rel);
+        let bytes = if from_delta {
+            self.read_file_with_repo(repo, rel).ok()??.0
+        } else if let (Some(r), Some(oid)) = (repo, blob_oid) {
+            r.find_object(oid).ok()?.data.to_vec()
+        } else {
+            self.read_file_with_repo(repo, rel).ok()??.0
+        };
+        let text = std::str::from_utf8(&bytes).ok()?;
+        let mut local = Vec::new();
+        for (idx, line) in text.lines().enumerate() {
+            if re.is_match(line) {
+                local.push(GrepMatch {
+                    path: rel.to_string(),
+                    line_number: idx + 1,
+                    line: line.to_string(),
+                    from_delta,
+                });
+            }
+        }
+        if local.is_empty() {
+            None
+        } else {
+            Some(local)
+        }
+    }
+
+    /// Parallel zero-checkout regex grep over `Base(git_oid) ⊕ Δ`.
+    /// Walks the pinned Git tree once to obtain `(path, blob_oid)` pairs, reuses one `gix`
+    /// reader per worker thread, projects only delta-touched paths, and stops early in
+    /// path-ordered batches as soon as `max_matches` is reached.
+    pub fn grep(&self, pattern: &str, max_matches: usize) -> Result<Vec<GrepMatch>, DirectError> {
+        if max_matches == 0 {
+            return Ok(Vec::new());
+        }
+        let re = Regex::new(pattern)?;
+
+        let main_repo = if can_use_git_base(&self.repo_root, self.base_oid.as_deref()) {
+            gix::open(&self.repo_root).ok()
+        } else {
+            None
+        };
+
+        let mut tree_entries: BTreeMap<String, Option<gix::ObjectId>> = BTreeMap::new();
+        let mut used_gix_tree = false;
+        if let (Some(repo), Some(base_oid_str)) = (&main_repo, self.base_oid.as_deref()) {
+            if let Ok(oid) = gix::ObjectId::from_hex(base_oid_str.as_bytes()) {
+                if let Ok(obj) = repo.find_object(oid) {
+                    if let Ok(commit) = obj.try_into_commit() {
+                        if let Ok(tree_id) = commit.tree_id() {
+                            if collect_gix_tree_blobs(repo, tree_id.detach(), "", &mut tree_entries)
+                                .is_some()
+                            {
+                                used_gix_tree = true;
+                            }
+                        }
                     }
                 }
-                if local.is_empty() {
-                    None
-                } else {
-                    Some(local)
-                }
-            })
-            .flatten()
-            .collect();
+            }
+        }
 
-        matches.sort_by(|a, b| {
-            a.path
-                .cmp(&b.path)
-                .then_with(|| a.line_number.cmp(&b.line_number))
-        });
+        if used_gix_tree {
+            for (path, ops) in &self.ops_by_path {
+                if ops.iter().any(|o| matches!(o.op, OpKind::DeleteFile)) {
+                    tree_entries.remove(path);
+                } else {
+                    tree_entries.entry(path.clone()).or_insert(None);
+                }
+            }
+        } else {
+            for p in self.list_files()? {
+                tree_entries.insert(p, None);
+            }
+        }
+
+        let entries: Vec<(String, Option<gix::ObjectId>)> = tree_entries.into_iter().collect();
+        let mut matches: Vec<GrepMatch> = Vec::new();
+        let mut offset = 0usize;
+
+        // Fast path for small `--max` (e.g. `--max 1`): scan a small prefix sequentially using
+        // the already-open `gix` handle so early hits finish in 1 blob read without Rayon overhead.
+        if max_matches <= 32 {
+            let prefix_end = entries.len().min(16);
+            for (rel, oid) in &entries[..prefix_end] {
+                if let Some(local) = self.scan_grep_entry(main_repo.as_ref(), rel, *oid, &re) {
+                    matches.extend(local);
+                    if matches.len() >= max_matches {
+                        matches.truncate(max_matches);
+                        return Ok(matches);
+                    }
+                }
+            }
+            offset = prefix_end;
+        }
+
+        // Share one memory-mapped packfile ODB across all Rayon worker threads.
+        let sync_repo = main_repo.map(|r| r.into_sync());
+        const BATCH_SIZE: usize = 256;
+        while offset < entries.len() && matches.len() < max_matches {
+            let end = (offset + BATCH_SIZE).min(entries.len());
+            let slice = &entries[offset..end];
+            let mut batch_hits: Vec<(usize, Vec<GrepMatch>)> = slice
+                .par_iter()
+                .enumerate()
+                .map_init(
+                    || sync_repo.as_ref().map(|sr| sr.to_thread_local()),
+                    |worker_repo, (idx, (rel, oid))| {
+                        self.scan_grep_entry(worker_repo.as_ref(), rel, *oid, &re)
+                            .map(|local| (idx, local))
+                    },
+                )
+                .flatten()
+                .collect();
+            batch_hits.sort_by_key(|(idx, _)| *idx);
+            for (_, local) in batch_hits {
+                matches.extend(local);
+                if matches.len() >= max_matches {
+                    matches.truncate(max_matches);
+                    return Ok(matches);
+                }
+            }
+            offset = end;
+        }
+
         matches.truncate(max_matches);
         Ok(matches)
     }
