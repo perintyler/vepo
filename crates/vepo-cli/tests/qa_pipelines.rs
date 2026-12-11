@@ -1723,3 +1723,93 @@ fn incremental_skeleton_roll_forward_preserves_modes_symlinks_deletes_and_clean_
     assert_eq!(rc_net, 0, "--net-isolate failed: {err_net}");
     assert_eq!(out_net.trim(), "net-ok");
 }
+
+#[test]
+fn setup_all_codex_shim_claude_hooks_and_git_merge_driver_roundtrip() {
+    let dir = TempDir::new().unwrap();
+    let p = dir.path();
+    let shim_dir = TempDir::new().unwrap();
+
+    assert_eq!(run_cmd(p, "git", &["init", "-q"], None).0, 0);
+    run_cmd(p, "git", &["config", "user.email", "t@t.dev"], None);
+    run_cmd(p, "git", &["config", "user.name", "Test"], None);
+    fs::write(p.join("app.py"), "def base():\n    return 0\n").unwrap();
+    run_cmd(p, "git", &["add", "."], None);
+    run_cmd(p, "git", &["commit", "-q", "-m", "init"], None);
+
+    // 1. `vepo setup all --shim-dir <dir>` installs Codex hooks + shim, Claude hooks, and Git merge-driver
+    let shim_str = shim_dir.path().to_str().unwrap();
+    let (rc1, out1, err1) = run_cmd(
+        p,
+        vepo_bin(),
+        &["setup", "all", "--shim-dir", shim_str],
+        None,
+    );
+    assert_eq!(rc1, 0, "vepo setup all failed: {out1} {err1}");
+    assert!(p.join(".codex/hooks.json").is_file());
+    assert!(p.join(".claude/settings.json").is_file());
+    assert!(shim_dir.path().join("codex").is_file());
+    let attrs = fs::read_to_string(p.join(".git/info/attributes")).unwrap();
+    assert!(attrs.contains("*.py merge=vepo"), "attrs: {attrs}");
+    let (rc_cfg, out_cfg, _) = run_cmd(p, "git", &["config", "--get", "merge.vepo.driver"], None);
+    assert_eq!(rc_cfg, 0);
+    assert!(out_cfg.contains("vepo merge-driver"));
+
+    // 2. Idempotent second run does not duplicate hooks
+    let (rc_idem, out_idem, _) = run_cmd(
+        p,
+        vepo_bin(),
+        &["setup", "all", "--shim-dir", shim_str],
+        None,
+    );
+    assert_eq!(rc_idem, 0);
+    assert!(out_idem.contains("already configured"), "idem: {out_idem}");
+
+    // 3. Running the transparent `codex` shim with a stub real codex edits inside a vepo slot,
+    //    captures into Delta `shim-task`, and leaves host working tree untouched!
+    let stub = shim_dir.path().join("real-codex");
+    fs::write(
+        &stub,
+        "#!/usr/bin/env bash\nset -euo pipefail\n# expect -C <slot>\nSLOT=\"$2\"\nprintf 'def base():\\n    return 0\\n\\ndef from_codex():\\n    return 7\\n' > \"$SLOT/app.py\"\n",
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let out_shim = std::process::Command::new(shim_dir.path().join("codex"))
+        .current_dir(p)
+        .env("VEPO_BIN", vepo_bin())
+        .env("VEPO_REAL_CODEX", &stub)
+        .env("VEPO_TASK", "shim-task")
+        .arg("implement from_codex")
+        .output()
+        .unwrap();
+    assert!(
+        out_shim.status.success(),
+        "codex shim failed: {}",
+        String::from_utf8_lossy(&out_shim.stderr)
+    );
+    let (rc_read, out_read, _) = run_cmd(p, vepo_bin(), &["read", "shim-task", "app.py"], None);
+    assert_eq!(rc_read, 0);
+    assert!(out_read.contains("def from_codex():"), "read: {out_read}");
+    assert!(
+        !fs::read_to_string(p.join("app.py"))
+            .unwrap()
+            .contains("from_codex"),
+        "host app.py must stay clean"
+    );
+
+    // 4. Uninstall cleanly removes shim, hooks, and merge-driver
+    let (rc_un, _, err_un) = run_cmd(
+        p,
+        vepo_bin(),
+        &["setup", "all", "--shim-dir", shim_str, "--uninstall"],
+        None,
+    );
+    assert_eq!(rc_un, 0, "uninstall failed: {err_un}");
+    assert!(!shim_dir.path().join("codex").exists());
+    let attrs_after = fs::read_to_string(p.join(".git/info/attributes")).unwrap();
+    assert!(!attrs_after.contains("merge=vepo"));
+}

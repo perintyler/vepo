@@ -67,7 +67,13 @@ ln -sf "$(pwd)/target/release/vepo" ~/.local/bin/vepo
 
 ## Usage
 
-**Give any agent an isolated, warm workspace (`vepo slot`):**
+**Zero-workflow-change setup for Codex, Claude Code, and Git AST merges:**
+
+```bash
+vepo setup all                                        # Codex shim + hooks, Claude Code hooks, Git merge-driver
+```
+
+**Or create an isolated, warm workspace for any agent (`vepo slot`):**
 
 ```bash
 SLOT=$(vepo slot create agent-a)

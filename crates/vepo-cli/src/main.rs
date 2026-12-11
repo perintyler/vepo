@@ -460,6 +460,23 @@ enum Cmd {
         #[command(subcommand)]
         sub: SlotCmd,
     },
+    /// One-command zero-workflow-change setup for Codex, Claude Code, and Git AST merge-driver (`vepo setup codex|claude|merge-driver|all`)
+    Setup {
+        /// Target to configure: `codex`, `claude`, `merge-driver`, or `all`
+        target: String,
+        /// Install globally in `$HOME` (`~/.codex`, `~/.claude`, `~/.gitconfig`) instead of repo-local
+        #[arg(long)]
+        global: bool,
+        /// Custom directory for the transparent `codex` shim (default: `~/.local/bin`)
+        #[arg(long)]
+        shim_dir: Option<PathBuf>,
+        /// Skip installing the transparent `codex` CLI shim (hooks only)
+        #[arg(long)]
+        no_shim: bool,
+        /// Remove vepo hooks / shim / merge-driver entries
+        #[arg(long)]
+        uninstall: bool,
+    },
     /// Run a long-lived dev server in a Virtual Checkout, live-syncing source edits AND dependency changes into it
     Serve {
         target: String,
@@ -2387,6 +2404,37 @@ fn main() -> Result<()> {
                 lease::cmd_lease_ls(&repo_root)?;
             }
         },
+        Cmd::Setup {
+            target,
+            global,
+            shim_dir,
+            no_shim,
+            uninstall,
+        } => match target.as_str() {
+            "codex" => setup::setup_codex(
+                &repo_root,
+                global,
+                shim_dir.as_deref(),
+                no_shim,
+                uninstall,
+            )?,
+            "claude" => setup::setup_claude(&repo_root, global, uninstall)?,
+            "merge-driver" => setup::setup_merge_driver(&repo_root, global, uninstall)?,
+            "all" => {
+                setup::setup_codex(
+                    &repo_root,
+                    global,
+                    shim_dir.as_deref(),
+                    no_shim,
+                    uninstall,
+                )?;
+                setup::setup_claude(&repo_root, global, uninstall)?;
+                setup::setup_merge_driver(&repo_root, global, uninstall)?;
+            }
+            other => bail!(
+                "unknown setup target `{other}` (expected: `codex`, `claude`, `merge-driver`, or `all`)"
+            ),
+        },
         Cmd::Slot { sub } => match sub {
             SlotCmd::Create {
                 name,
@@ -3937,3 +3985,5 @@ fn build_commit_message(
 mod lease;
 
 mod mount;
+
+mod setup;
