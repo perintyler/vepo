@@ -202,6 +202,40 @@ pub fn export_to_branch_with_lineage(
     delta_id: Option<&str>,
     is_descendant_of_prev: bool,
 ) -> Result<String, GitError> {
+    export_to_branch_with_parents(
+        repo_root,
+        view,
+        base_oid,
+        branch_name,
+        commit_message,
+        force,
+        append,
+        delta_id,
+        is_descendant_of_prev,
+        &[],
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn export_to_branch_with_parents(
+    repo_root: &Path,
+    view: &VirtualView<'_>,
+    base_oid: &str,
+    branch_name: &str,
+    commit_message: &str,
+    force: bool,
+    append: bool,
+    delta_id: Option<&str>,
+    is_descendant_of_prev: bool,
+    extra_parents: &[String],
+) -> Result<String, GitError> {
+    let mut resolved_extra_parents: Vec<String> = Vec::with_capacity(extra_parents.len());
+    for rev in extra_parents {
+        let oid = resolve_commit(repo_root, rev)?;
+        if !resolved_extra_parents.contains(&oid) {
+            resolved_extra_parents.push(oid);
+        }
+    }
     let ref_name = format!("refs/heads/{branch_name}");
     if !force {
         if let Ok(wt_out) = run_git(repo_root, &["worktree", "list", "--porcelain"], &[]) {
@@ -238,7 +272,8 @@ pub fn export_to_branch_with_lineage(
                 .is_some_and(|(prev_c, prev_b, _)| prev_c == tip && prev_b == base_oid)
         });
 
-    let seed_tree = if append && !self_supersede {
+    let base_is_merge_parent = resolved_extra_parents.iter().any(|p| p == base_oid);
+    let seed_tree = if append && !self_supersede && !base_is_merge_parent {
         existing_ref.as_deref().unwrap_or(base_oid)
     } else {
         base_oid
@@ -249,7 +284,7 @@ pub fn export_to_branch_with_lineage(
     let mut index_info_payload: Vec<u8> = Vec::new();
     let mut has_updates = false;
 
-    let diverged_tip = if append && !self_supersede {
+    let diverged_tip = if append && !self_supersede && !base_is_merge_parent {
         existing_ref.as_deref().filter(|tip| *tip != base_oid)
     } else {
         None
@@ -404,18 +439,16 @@ pub fn export_to_branch_with_lineage(
     } else {
         base_oid
     };
-    let commit_oid = run_git(
-        repo_root,
-        &[
-            "commit-tree",
-            &tree_oid,
-            "-p",
-            parent_oid,
-            "-m",
-            commit_message,
-        ],
-        &env,
-    )?;
+    let mut commit_args: Vec<&str> = vec!["commit-tree", &tree_oid, "-p", parent_oid];
+    for ep in &resolved_extra_parents {
+        if ep.as_str() != parent_oid {
+            commit_args.push("-p");
+            commit_args.push(ep.as_str());
+        }
+    }
+    commit_args.push("-m");
+    commit_args.push(commit_message);
+    let commit_oid = run_git(repo_root, &commit_args, &env)?;
 
     // Atomic compare-and-swap update-ref when not forcing
     if !force {

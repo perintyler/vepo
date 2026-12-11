@@ -500,6 +500,9 @@ enum Cmd {
         /// Delta poll interval in milliseconds
         #[arg(long, default_value_t = 150)]
         poll_ms: u64,
+        /// Mount backend: `auto`, `mac-skeleton`, or `mac-fskit` (macOS 15.4+ zero-copy VFS)
+        #[arg(long, default_value = "auto")]
+        backend: String,
     },
     /// Cleanly unmount a pinned `vepo mount <target>` session and release its slot
     #[command(hide = true)]
@@ -615,6 +618,9 @@ enum Cmd {
         /// Append a fast-forward follow-up commit on top of an existing branch tip (no force-push)
         #[arg(long)]
         append: bool,
+        /// Additional Git parent commit/ref to include, creating a 2-parent merge commit (e.g. `--merge-parent origin/master`)
+        #[arg(long)]
+        merge_parent: Option<String>,
         #[arg(long)]
         force: bool,
         /// Push the exported branch to the Git remote immediately after exporting
@@ -3146,8 +3152,9 @@ fn main() -> Result<()> {
             target,
             path,
             poll_ms,
+            backend,
         } => {
-            mount::cmd_mount(&repo_root, &target, path, poll_ms)?;
+            mount::cmd_mount(&repo_root, &target, path, poll_ms, &backend)?;
         }
         Cmd::Unmount { target } => {
             mount::cmd_unmount(&repo_root, &target)?;
@@ -4269,6 +4276,7 @@ fn main() -> Result<()> {
             branch,
             message,
             append,
+            merge_parent,
             force,
             push,
             remote,
@@ -4297,7 +4305,8 @@ fn main() -> Result<()> {
             };
             let commit_msg =
                 build_commit_message(&store, message.as_deref(), &target, &d, "Export");
-            let oid = vepo_git::export_to_branch_with_lineage(
+            let extra_parents: Vec<String> = merge_parent.into_iter().collect();
+            let oid = vepo_git::export_to_branch_with_parents(
                 &repo_root,
                 &view,
                 &d.base.git_oid,
@@ -4307,6 +4316,7 @@ fn main() -> Result<()> {
                 append,
                 Some(&d.id.0),
                 is_descendant_of_prev,
+                &extra_parents,
             )?;
             if push {
                 let mut pcmd = std::process::Command::new("git");

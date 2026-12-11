@@ -9,7 +9,8 @@ use std::time::{Duration, Instant};
 use vepo_core::{validate_rel_path, Delta, DeltaOp, Provenance, VepoConfig, VepoStore};
 use vepo_direct::VirtualView;
 use vepo_project::{
-    MacWarmSkeletonProjector, MountOpts, Projector, ServiceLease, SplitPlaneClassifier,
+    MacFSKitProjector, MacWarmSkeletonProjector, MountOpts, Projector, ServiceLease,
+    SplitPlaneClassifier,
 };
 
 fn safe_mount_name(target: &str) -> String {
@@ -69,11 +70,20 @@ pub fn cmd_mount(
     target: &str,
     custom_path: Option<PathBuf>,
     poll_ms: u64,
+    backend: &str,
 ) -> Result<()> {
     let store = VepoStore::open(repo_root)?;
     let cfg = VepoConfig::load(repo_root);
     let mut cur = store.resolve(target)?;
-    let projector = MacWarmSkeletonProjector::new(repo_root, &cur.base.git_oid);
+    let projector: Box<dyn Projector> = match backend {
+        "mac-fskit" => Box::new(MacFSKitProjector::new(repo_root)),
+        "auto" | "mac-skeleton" => {
+            Box::new(MacWarmSkeletonProjector::new(repo_root, &cur.base.git_oid))
+        }
+        other => {
+            bail!("unknown mount backend `{other}` (expected auto, mac-skeleton, or mac-fskit)")
+        }
+    };
     let view = VirtualView::for_delta(repo_root, &cur, store.cas());
     let mut opts = MountOpts {
         capture_writes: true,

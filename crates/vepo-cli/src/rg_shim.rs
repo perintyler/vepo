@@ -368,7 +368,9 @@ fn find_real_rg() -> PathBuf {
             let cand = dir.join("rg");
             if cand.is_file() {
                 let canon = std::fs::canonicalize(&cand).unwrap_or_else(|_| cand.clone());
-                if self_exe.as_ref() != Some(&canon) {
+                if self_exe.as_ref() != Some(&canon)
+                    && canon.file_name().and_then(|n| n.to_str()) != Some("vepo")
+                {
                     return cand;
                 }
             }

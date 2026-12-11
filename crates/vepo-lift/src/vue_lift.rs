@@ -192,12 +192,9 @@ fn find_script_close(src: &[u8], content_start: usize) -> Option<(usize, usize)>
                 continue;
             } else if src[i + 1] == b'*' {
                 i += 2;
-                if let Some(rel) = find_bytes(&src[i..], b"*/") {
-                    i += rel + 2;
-                    continue;
-                } else {
-                    return None;
-                }
+                let rel = find_bytes(&src[i..], b"*/")?;
+                i += rel + 2;
+                continue;
             }
         } else if b == b'\'' || b == b'"' {
             // Single-line JS string literal: stops at matching quote or unescaped newline.
@@ -249,12 +246,9 @@ fn find_style_close(src: &[u8], content_start: usize) -> Option<usize> {
         let b = src[i];
         if b == b'/' && i + 1 < src.len() && src[i + 1] == b'*' {
             i += 2;
-            if let Some(rel) = find_bytes(&src[i..], b"*/") {
-                i += rel + 2;
-                continue;
-            } else {
-                return None;
-            }
+            let rel = find_bytes(&src[i..], b"*/")?;
+            i += rel + 2;
+            continue;
         } else if b == b'\'' || b == b'"' {
             let q = b;
             i += 1;
@@ -500,7 +494,7 @@ pub fn project_vue(base: &[u8], ops: &[DeltaOp]) -> Option<Vec<u8>> {
     }
 
     // Splice in descending byte-offset order so earlier offsets stay valid.
-    replacements.sort_by(|a, b| b.0.cmp(&a.0));
+    replacements.sort_by_key(|a| std::cmp::Reverse(a.0));
     let mut out = base.to_vec();
     for (start, end, projected) in replacements {
         out.splice(start..end, projected);

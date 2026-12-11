@@ -965,18 +965,26 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 }
             }
             "rg" | "files" => {
-                let has_uncheckpointed = journal
+                let (needs_rescan, dirty_snapshot) = journal
                     .lock()
-                    .map(|j| j.needs_rescan || !j.dirty_paths.is_empty())
-                    .unwrap_or(true);
-                if has_uncheckpointed {
+                    .map(|j| (j.needs_rescan, j.dirty_paths.clone()))
+                    .unwrap_or((true, BTreeSet::new()));
+                if needs_rescan {
                     LeaseResp {
                         ok: true,
                         rg_fallback: true,
                         ..Default::default()
                     }
                 } else if let Some(q) = req.rg_req {
-                    handle_lease_rg_query(repo_root, &cur, store.cas(), &q)
+                    handle_lease_rg_query(
+                        repo_root,
+                        &checkout.mount_path,
+                        &cur,
+                        store.cas(),
+                        &classifier,
+                        &dirty_snapshot,
+                        &q,
+                    )
                 } else {
                     LeaseResp {
                         ok: true,
@@ -1391,10 +1399,26 @@ fn is_hidden_rel_path(path: &str) -> bool {
 
 fn handle_lease_rg_query(
     repo_root: &Path,
+    slot_dir: &Path,
     delta: &Delta,
     cas: &vepo_core::CasStore,
+    classifier: &SplitPlaneClassifier,
+    dirty_paths: &BTreeSet<String>,
     q: &crate::rg_shim::RgQuery,
 ) -> LeaseResp {
+    // If `.gitignore` itself has uncheckpointed edits in the slot, fall back to real `rg`
+    // so live ignore-rule changes are honored with 100% fidelity.
+    if dirty_paths
+        .iter()
+        .any(|p| p == ".gitignore" || p.ends_with("/.gitignore"))
+    {
+        return LeaseResp {
+            ok: true,
+            rg_fallback: true,
+            ..Default::default()
+        };
+    }
+
     let view = VirtualView::for_delta(repo_root, delta, cas);
     let mut eff_filters = q.paths.clone();
     if eff_filters.is_empty() && !q.cwd_rel.is_empty() {
@@ -1426,8 +1450,7 @@ fn handle_lease_rg_query(
                 ..Default::default()
             };
         };
-        let mut out = String::new();
-        let mut count = 0usize;
+        let mut paths: BTreeSet<String> = BTreeSet::new();
         for (p, _) in res.files {
             if is_hidden_rel_path(&p) {
                 continue;
@@ -1439,9 +1462,54 @@ fn handle_lease_rg_query(
             {
                 continue;
             }
+            paths.insert(p);
+        }
+
+        if !dirty_paths.is_empty() {
+            for raw in dirty_paths {
+                let Ok(clean) = validate_rel_path(raw) else {
+                    continue;
+                };
+                let full = slot_dir.join(&clean);
+                match fs::metadata(&full) {
+                    Ok(meta) if meta.is_file() => {
+                        if is_hidden_rel_path(&clean) {
+                            continue;
+                        }
+                        if !eff_filters.is_empty()
+                            && !eff_filters
+                                .iter()
+                                .any(|f| clean == *f || clean.starts_with(&format!("{f}/")))
+                        {
+                            continue;
+                        }
+                        if !q.globs.is_empty() && !vepo_direct::path_matches_globs(&clean, &q.globs)
+                        {
+                            continue;
+                        }
+                        if !paths.contains(&clean) && classifier.is_artifact(&clean, false) {
+                            continue;
+                        }
+                        paths.insert(clean);
+                    }
+                    Ok(_) => {
+                        // Existing directory or non-regular file: ignore.
+                    }
+                    Err(_) => {
+                        // Deleted file or directory: remove from the live listing.
+                        paths.remove(&clean);
+                        let dir_prefix = format!("{clean}/");
+                        paths.retain(|p| !p.starts_with(&dir_prefix));
+                    }
+                }
+            }
+        }
+
+        let mut out = String::new();
+        let count = paths.len();
+        for p in paths {
             out.push_str(&format_rel_to_cwd(&p, &q.cwd_rel));
             out.push('\n');
-            count += 1;
         }
         return LeaseResp {
             ok: true,
@@ -1465,7 +1533,7 @@ fn handle_lease_rg_query(
         globs: q.globs.clone(),
     };
 
-    let Ok(hits) = view.grep_with_options(&q.pattern, &opts) else {
+    let Ok(mut hits) = view.grep_with_options(&q.pattern, &opts) else {
         return LeaseResp {
             ok: true,
             rg_fallback: true,
@@ -1473,8 +1541,63 @@ fn handle_lease_rg_query(
         };
     };
 
+    if !dirty_paths.is_empty() {
+        let mut dirty_clean: BTreeSet<String> = BTreeSet::new();
+        let mut deleted_prefixes: Vec<String> = Vec::new();
+        for raw in dirty_paths {
+            if let Ok(clean) = validate_rel_path(raw) {
+                if !slot_dir.join(&clean).exists() {
+                    deleted_prefixes.push(format!("{clean}/"));
+                }
+                dirty_clean.insert(clean);
+            }
+        }
+        hits.retain(|h| {
+            !dirty_clean.contains(&h.path)
+                && !deleted_prefixes.iter().any(|pref| h.path.starts_with(pref))
+        });
+
+        let Ok(compiled) = vepo_direct::CompiledGrep::new(&q.pattern, &opts) else {
+            return LeaseResp {
+                ok: true,
+                rg_fallback: true,
+                ..Default::default()
+            };
+        };
+
+        for clean in &dirty_clean {
+            let full = slot_dir.join(clean);
+            let Ok(meta) = fs::metadata(&full) else {
+                continue;
+            };
+            if !meta.is_file() {
+                continue;
+            }
+            if is_hidden_rel_path(clean) && !q.paths.iter().any(|p| p == clean) {
+                continue;
+            }
+            if !compiled.matches_path(clean) {
+                continue;
+            }
+            if classifier.is_artifact(clean, false) {
+                let is_tracked = delta.ops.iter().any(|o| o.path == *clean)
+                    || view.read_file(clean).ok().flatten().is_some();
+                if !is_tracked {
+                    continue;
+                }
+            }
+            let Ok(bytes) = fs::read(&full) else {
+                continue;
+            };
+            if let Some(hit) = compiled.scan_bytes(clean, &bytes, &opts) {
+                hits.push(hit);
+            }
+        }
+        hits.sort_by(|a, b| a.path.cmp(&b.path));
+    }
+
     let single_explicit_file =
-        q.paths.len() == 1 && !q.paths[0].is_empty() && repo_root.join(&q.paths[0]).is_file();
+        q.paths.len() == 1 && !q.paths[0].is_empty() && slot_dir.join(&q.paths[0]).is_file();
     let show_filename = q.with_filename.unwrap_or(!single_explicit_file);
 
     let mut out = String::new();

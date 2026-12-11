@@ -3199,7 +3199,6 @@ fn resolve_git_dirs(repo_root: &Path) -> Option<(PathBuf, PathBuf)> {
 }
 
 /// Resolve current `HEAD` commit OID in pure Rust (zero `git` subprocesses).
-#[cfg(target_os = "macos")]
 fn current_git_head_oid(repo_root: &Path) -> Option<String> {
     let (git_dir, common_dir) = resolve_git_dirs(repo_root)?;
     let head = fs::read_to_string(git_dir.join("HEAD")).ok()?;

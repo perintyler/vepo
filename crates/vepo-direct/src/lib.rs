@@ -1,4 +1,5 @@
 pub mod query_plan;
+mod vsym2;
 
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use ignore::WalkBuilder;
@@ -17,6 +18,7 @@ use vepo_core::{
 };
 use vepo_lift::ts_lift::{extract_file, LangKind};
 use vepo_lift::{lift_file, project_file, LiftError};
+use vsym2::{serialize_vsym2, Vsym2Index};
 
 #[derive(Debug, Error)]
 pub enum DirectError {
@@ -164,7 +166,7 @@ type TriEntry = (PathBuf, MappedTrigram);
 static TRI_CACHE: OnceLock<Mutex<Option<TriEntry>>> = OnceLock::new();
 
 fn cache_trigram_bytes(idx_path: &Path, raw: MappedTrigram) {
-    if raw.len() >= 4 && &raw[0..4] == b"VTR7" {
+    if parse_vtr7_header(&raw).is_some() {
         let cache = TRI_CACHE.get_or_init(|| Mutex::new(None));
         if let Ok(mut guard) = cache.lock() {
             *guard = Some((idx_path.to_path_buf(), raw));
@@ -176,7 +178,7 @@ fn read_cached_trigram_bytes(idx_path: &Path) -> Option<MappedTrigram> {
     let cache = TRI_CACHE.get_or_init(|| Mutex::new(None));
     if let Ok(guard) = cache.lock() {
         if let Some((ref p, ref bytes)) = *guard {
-            if p == idx_path && bytes.len() >= 4 && &bytes[0..4] == b"VTR7" {
+            if p == idx_path && parse_vtr7_header(bytes).is_some() {
                 return Some(bytes.clone());
             }
         }
@@ -200,9 +202,7 @@ fn read_cached_trigram_bytes(idx_path: &Path) -> Option<MappedTrigram> {
             }
         }
     };
-    if raw.len() < 4 || &raw[0..4] != b"VTR7" {
-        return None;
-    }
+    parse_vtr7_header(&raw)?;
     cache_trigram_bytes(idx_path, raw.clone());
     Some(raw)
 }
@@ -298,6 +298,21 @@ pub fn diff_git_trees(
     prev_oid: &str,
     next_oid: &str,
 ) -> Option<Vec<(String, Option<GitTreeEntry>)>> {
+    Some(
+        diff_git_trees_with_oids(repo_root, prev_oid, next_oid)?
+            .into_iter()
+            .map(|(p, opt)| (p, opt.map(|(_, e)| e)))
+            .collect(),
+    )
+}
+
+type DiffEntryWithOid = (String, Option<(gix::ObjectId, GitTreeEntry)>);
+
+fn diff_git_trees_with_oids(
+    repo_root: &Path,
+    prev_oid: &str,
+    next_oid: &str,
+) -> Option<Vec<DiffEntryWithOid>> {
     if prev_oid == next_oid {
         return Some(Vec::new());
     }
@@ -326,7 +341,7 @@ pub fn diff_git_trees(
 
     let decode_entry = |local_repo: &gix::Repository,
                         item: &(String, Option<(gix::ObjectId, gix::objs::tree::EntryMode)>)|
-     -> Option<(String, Option<GitTreeEntry>)> {
+     -> Option<DiffEntryWithOid> {
         let (path, opt) = item;
         let Some((oid, mode)) = *opt else {
             return Some((path.clone(), None));
@@ -335,21 +350,27 @@ pub fn diff_git_trees(
             let blob = local_repo.find_object(oid).ok()?;
             Some((
                 path.clone(),
-                Some(GitTreeEntry::Symlink {
-                    target: String::from_utf8_lossy(&blob.data).to_string(),
-                }),
+                Some((
+                    oid,
+                    GitTreeEntry::Symlink {
+                        target: String::from_utf8_lossy(&blob.data).to_string(),
+                    },
+                )),
             ))
         } else if mode.is_blob() {
             let blob = local_repo.find_object(oid).ok()?;
             Some((
                 path.clone(),
-                Some(GitTreeEntry::File {
-                    bytes: blob.data.to_vec(),
-                    executable: mode.is_executable(),
-                }),
+                Some((
+                    oid,
+                    GitTreeEntry::File {
+                        bytes: blob.data.to_vec(),
+                        executable: mode.is_executable(),
+                    },
+                )),
             ))
         } else if mode.is_commit() {
-            Some((path.clone(), Some(GitTreeEntry::Submodule)))
+            Some((path.clone(), Some((oid, GitTreeEntry::Submodule))))
         } else {
             Some((path.clone(), None))
         }
@@ -364,8 +385,7 @@ pub fn diff_git_trees(
     }
 
     let sync_repo = repo.into_sync();
-    type DiffEntry = (String, Option<GitTreeEntry>);
-    let chunks: Option<Vec<Vec<DiffEntry>>> = raw_diffs
+    let chunks: Option<Vec<Vec<DiffEntryWithOid>>> = raw_diffs
         .par_chunks(64)
         .map(|chunk| {
             let local_repo = sync_repo.to_thread_local();
@@ -805,7 +825,7 @@ fn trigram_index_path(repo_root: &Path, base_oid: &str) -> PathBuf {
 }
 
 fn symbol_index_path(repo_root: &Path, base_oid: &str) -> PathBuf {
-    index_dir_for_repo(repo_root).join(format!("{}.sym", &base_oid[..base_oid.len().min(16)]))
+    index_dir_for_repo(repo_root).join(format!("{}.vsym2", &base_oid[..base_oid.len().min(16)]))
 }
 
 #[inline]
@@ -854,54 +874,152 @@ fn decode_varint_postings_into(
     Some(())
 }
 
-// VTR6 compact delta-varint binary trigram + 1024-bit bigram Bloom index:
-// Header (32B):
-//   [magic "VTR6"][n_files u32][file_offsets_off u32][blooms_off u32]
-//   [n_tris u32][tri_dir_off u32][n_unindexed u32][unindexed_off u32]
-// File table:   [n_files * u32 offsets into file_blob][file_blob: (len u16, utf8)*]
+const VTR7_HEADER_SIZE: usize = 64;
+const VTR7_TRI_REC_SIZE: usize = 16;
+
+#[derive(Debug, Clone, Copy)]
+struct Vtr7Header {
+    n_files: usize,
+    n_tris: usize,
+    n_unindexed: usize,
+    file_offsets_off: usize,
+    blob_oids_off: usize,
+    blooms_off: usize,
+    tri_dir_off: usize,
+    postings_off: usize,
+    unindexed_off: usize,
+}
+
+fn parse_vtr7_header(raw: &[u8]) -> Option<Vtr7Header> {
+    if raw.len() < VTR7_HEADER_SIZE || &raw[0..4] != b"VTR7" {
+        return None;
+    }
+    let n_files = u32::from_le_bytes(raw[4..8].try_into().ok()?) as usize;
+    let n_tris = u32::from_le_bytes(raw[8..12].try_into().ok()?) as usize;
+    let n_unindexed = u32::from_le_bytes(raw[12..16].try_into().ok()?) as usize;
+    let file_offsets_off =
+        usize::try_from(u64::from_le_bytes(raw[16..24].try_into().ok()?)).ok()?;
+    let blob_oids_off = usize::try_from(u64::from_le_bytes(raw[24..32].try_into().ok()?)).ok()?;
+    let blooms_off = usize::try_from(u64::from_le_bytes(raw[32..40].try_into().ok()?)).ok()?;
+    let tri_dir_off = usize::try_from(u64::from_le_bytes(raw[40..48].try_into().ok()?)).ok()?;
+    let postings_off = usize::try_from(u64::from_le_bytes(raw[48..56].try_into().ok()?)).ok()?;
+    let unindexed_off = usize::try_from(u64::from_le_bytes(raw[56..64].try_into().ok()?)).ok()?;
+
+    if file_offsets_off != VTR7_HEADER_SIZE {
+        return None;
+    }
+    let file_offsets_end = file_offsets_off.checked_add(n_files.checked_mul(8)?)?;
+    if file_offsets_end > blob_oids_off {
+        return None;
+    }
+    if blob_oids_off.checked_add(n_files.checked_mul(20)?)? != blooms_off {
+        return None;
+    }
+    if blooms_off.checked_add(n_files.checked_mul(BIGRAM_BLOOM_BYTES)?)? != tri_dir_off {
+        return None;
+    }
+    if tri_dir_off.checked_add(n_tris.checked_mul(VTR7_TRI_REC_SIZE)?)? != postings_off {
+        return None;
+    }
+    if postings_off > unindexed_off {
+        return None;
+    }
+    let end = unindexed_off.checked_add(n_unindexed.checked_mul(4)?)?;
+    if end != raw.len() {
+        return None;
+    }
+    Some(Vtr7Header {
+        n_files,
+        n_tris,
+        n_unindexed,
+        file_offsets_off,
+        blob_oids_off,
+        blooms_off,
+        tri_dir_off,
+        postings_off,
+        unindexed_off,
+    })
+}
+
+#[inline]
+fn oid_to_bytes(oid: Option<gix::ObjectId>) -> [u8; 20] {
+    if let Some(id) = oid {
+        let b = id.as_bytes();
+        if b.len() == 20 {
+            let mut arr = [0u8; 20];
+            arr.copy_from_slice(b);
+            return arr;
+        }
+    }
+    [0u8; 20]
+}
+
+#[inline]
+fn bytes_to_oid(bytes: &[u8]) -> Option<gix::ObjectId> {
+    if bytes.len() != 20 || bytes.iter().all(|&b| b == 0) {
+        return None;
+    }
+    gix::ObjectId::try_from(bytes).ok()
+}
+
+// VTR7 64-bit-offset delta-varint binary trigram + 1024-bit bigram Bloom + inline blob OID index:
+// Header (64B):
+//   [magic "VTR7"][n_files u32][n_tris u32][n_unindexed u32]
+//   [file_offsets_off u64][blob_oids_off u64][blooms_off u64]
+//   [tri_dir_off u64][postings_off u64][unindexed_off u64]
+// File table:   [n_files * u64 offsets into file_blob][file_blob: (len u16, utf8)*]
+// Blob OIDs:    [n_files * 20B Git SHA-1 blob OIDs (all zeroes if unavailable)]
 // Blooms:       [n_files * 16 * u64 little-endian per-file 1024-bit bigram Bloom masks]
-// Tri dir:      [n_tris * 12B sorted by tri: (tri 3B, pad 1B, posting_off u32, count u32)]
+// Tri dir:      [n_tris * 16B sorted by tri: (tri 3B, pad 1B, count u32, posting_off u64)]
 // Postings:     [delta-varint encoded sorted u32 file IDs...]
 // Unindexed:    [n_unindexed * sorted u32 file IDs always unioned into query results]
 fn serialize_vtr6(
     paths: &[String],
+    blob_oids: &[[u8; 20]],
     blooms: &[BigramBloom],
-    tri_entries: &[(u32, u32, u32)],
+    tri_entries: &[(u32, u64, u32)],
     postings_blob: &[u8],
     unindexed_file_ids: &[u32],
 ) -> Vec<u8> {
     let n_files = paths.len() as u32;
     let n_tris = tri_entries.len() as u32;
     let n_unindexed = unindexed_file_ids.len() as u32;
-    let file_offsets_off = 32u32;
-    let file_blob_start = file_offsets_off + n_files * 4;
-    let mut file_offsets: Vec<u32> = Vec::with_capacity(paths.len());
+    let file_offsets_off = VTR7_HEADER_SIZE as u64;
+    let file_blob_start = file_offsets_off + (paths.len() as u64) * 8;
+    let mut file_offsets: Vec<u64> = Vec::with_capacity(paths.len());
     let mut file_blob: Vec<u8> = Vec::with_capacity(paths.len() * 24);
     for p in paths {
-        file_offsets.push(file_blob_start + file_blob.len() as u32);
+        file_offsets.push(file_blob_start + file_blob.len() as u64);
         let pb = p.as_bytes();
         file_blob.extend_from_slice(&(pb.len() as u16).to_le_bytes());
         file_blob.extend_from_slice(pb);
     }
-    let blooms_off = file_blob_start + file_blob.len() as u32;
-    let tri_dir_off = blooms_off + n_files * BIGRAM_BLOOM_BYTES as u32;
-    let postings_start = tri_dir_off + n_tris * 12;
-    let unindexed_off = postings_start + postings_blob.len() as u32;
+    let blob_oids_off = file_blob_start + file_blob.len() as u64;
+    let blooms_off = blob_oids_off + (paths.len() as u64) * 20;
+    let tri_dir_off = blooms_off + (paths.len() as u64) * BIGRAM_BLOOM_BYTES as u64;
+    let postings_off = tri_dir_off + (tri_entries.len() as u64) * VTR7_TRI_REC_SIZE as u64;
+    let unindexed_off = postings_off + postings_blob.len() as u64;
 
     let mut buf: Vec<u8> =
         Vec::with_capacity(unindexed_off as usize + unindexed_file_ids.len() * 4);
     buf.extend_from_slice(b"VTR7");
     buf.extend_from_slice(&n_files.to_le_bytes());
-    buf.extend_from_slice(&file_offsets_off.to_le_bytes());
-    buf.extend_from_slice(&blooms_off.to_le_bytes());
     buf.extend_from_slice(&n_tris.to_le_bytes());
-    buf.extend_from_slice(&tri_dir_off.to_le_bytes());
     buf.extend_from_slice(&n_unindexed.to_le_bytes());
+    buf.extend_from_slice(&file_offsets_off.to_le_bytes());
+    buf.extend_from_slice(&blob_oids_off.to_le_bytes());
+    buf.extend_from_slice(&blooms_off.to_le_bytes());
+    buf.extend_from_slice(&tri_dir_off.to_le_bytes());
+    buf.extend_from_slice(&postings_off.to_le_bytes());
     buf.extend_from_slice(&unindexed_off.to_le_bytes());
     for off in file_offsets {
         buf.extend_from_slice(&off.to_le_bytes());
     }
     buf.extend_from_slice(&file_blob);
+    for idx in 0..paths.len() {
+        let oid_bytes = blob_oids.get(idx).copied().unwrap_or([0u8; 20]);
+        buf.extend_from_slice(&oid_bytes);
+    }
     for bloom in blooms {
         for &word in bloom {
             buf.extend_from_slice(&word.to_le_bytes());
@@ -911,8 +1029,8 @@ fn serialize_vtr6(
         let b = [(tri >> 16) as u8, (tri >> 8) as u8, tri as u8];
         buf.extend_from_slice(&b);
         buf.push(0);
-        buf.extend_from_slice(&(postings_start + rel_off).to_le_bytes());
         buf.extend_from_slice(&cnt.to_le_bytes());
+        buf.extend_from_slice(&(postings_off + rel_off).to_le_bytes());
     }
     buf.extend_from_slice(postings_blob);
     for &fid in unindexed_file_ids {
@@ -1003,11 +1121,11 @@ fn build_vtr6_cold(repo: &gix::Repository, entries: &[(String, Option<gix::Objec
 
     // Single linear pass over sorted (tri, fid) pairs to delta-varint encode postings
     let mut postings_blob: Vec<u8> = Vec::with_capacity(pairs.len() + pairs.len() / 4);
-    let mut tri_entries: Vec<(u32, u32, u32)> = Vec::new();
+    let mut tri_entries: Vec<(u32, u64, u32)> = Vec::new();
     let mut i = 0usize;
     while i < pairs.len() {
         let tri = (pairs[i] >> 32) as u32;
-        let rel_off = postings_blob.len() as u32;
+        let rel_off = postings_blob.len() as u64;
         let mut prev_fid = 0u32;
         let mut cnt = 0u32;
         while i < pairs.len() && (pairs[i] >> 32) as u32 == tri {
@@ -1023,8 +1141,10 @@ fn build_vtr6_cold(repo: &gix::Repository, entries: &[(String, Option<gix::Objec
     drop(pairs);
 
     let paths: Vec<String> = entries.iter().map(|(p, _)| p.clone()).collect();
+    let blob_oids: Vec<[u8; 20]> = entries.iter().map(|(_, oid)| oid_to_bytes(*oid)).collect();
     serialize_vtr6(
         &paths,
+        &blob_oids,
         &blooms,
         &tri_entries,
         &postings_blob,
@@ -1032,43 +1152,35 @@ fn build_vtr6_cold(repo: &gix::Repository, entries: &[(String, Option<gix::Objec
     )
 }
 
-#[allow(clippy::too_many_arguments)]
 fn try_build_vtr6_incremental_inplace(
     repo_root: &Path,
     parent_hex: &str,
-    diffs: &[(String, Option<GitTreeEntry>)],
+    diffs: &[DiffEntryWithOid],
     parent_raw: &[u8],
-    old_n_files: usize,
-    old_file_offsets_off: usize,
-    old_blooms_off: usize,
-    old_n_tris: usize,
-    old_tri_dir_off: usize,
-    old_n_unindexed: usize,
-    old_unindexed_off: usize,
+    hdr: &Vtr7Header,
 ) -> Option<Vec<u8>> {
-    if diffs.len() > 32
-        || old_n_files == 0
-        || old_file_offsets_off != 32
-        || old_blooms_off + old_n_files * BIGRAM_BLOOM_BYTES != old_tri_dir_off
-    {
+    if diffs.len() > 32 || hdr.n_files == 0 {
         return None;
     }
 
     let read_old_path = |idx: usize| -> Option<&str> {
-        let o_pos = old_file_offsets_off + idx * 4;
-        let f_off = u32::from_le_bytes(parent_raw.get(o_pos..o_pos + 4)?.try_into().ok()?) as usize;
+        let o_pos = hdr.file_offsets_off + idx * 8;
+        let f_off = usize::try_from(u64::from_le_bytes(
+            parent_raw.get(o_pos..o_pos + 8)?.try_into().ok()?,
+        ))
+        .ok()?;
         let len = u16::from_le_bytes(parent_raw.get(f_off..f_off + 2)?.try_into().ok()?) as usize;
         std::str::from_utf8(parent_raw.get(f_off + 2..f_off + 2 + len)?).ok()
     };
 
     // Require every diff to be an in-place modification of an existing file (no adds/deletes/symlinks)
-    let mut modified: Vec<(u32, &str, &[u8])> = Vec::with_capacity(diffs.len());
+    let mut modified: Vec<(u32, &str, [u8; 20], &[u8])> = Vec::with_capacity(diffs.len());
     for (path, entry) in diffs {
-        let Some(GitTreeEntry::File { bytes, .. }) = entry else {
+        let Some((new_oid, GitTreeEntry::File { bytes, .. })) = entry else {
             return None;
         };
         let mut lo = 0usize;
-        let mut hi = old_n_files;
+        let mut hi = hdr.n_files;
         let mut found_fid: Option<u32> = None;
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
@@ -1082,25 +1194,23 @@ fn try_build_vtr6_incremental_inplace(
                 std::cmp::Ordering::Greater => hi = mid,
             }
         }
-        modified.push((found_fid?, path.as_str(), bytes.as_slice()));
+        modified.push((
+            found_fid?,
+            path.as_str(),
+            oid_to_bytes(Some(*new_oid)),
+            bytes.as_slice(),
+        ));
     }
-    modified.sort_unstable_by_key(|&(fid, _, _)| fid);
+    modified.sort_unstable_by_key(|&(fid, _, _, _)| fid);
 
     let repo = open_cached_gix_repo(repo_root)?;
-    let parent_oid = gix::ObjectId::from_hex(parent_hex.as_bytes()).ok()?;
-    let parent_tree = repo
-        .find_object(parent_oid)
-        .ok()?
-        .try_into_commit()
-        .ok()?
-        .tree()
-        .ok()?;
+    let mut parent_tree_opt: Option<gix::Tree<'_>> = None;
 
-    let mut unindexed_set: HashSet<u32> = HashSet::with_capacity(old_n_unindexed);
-    for k in 0..old_n_unindexed {
-        let p = old_unindexed_off + k * 4;
+    let mut unindexed_set: HashSet<u32> = HashSet::with_capacity(hdr.n_unindexed);
+    for k in 0..hdr.n_unindexed {
+        let p = hdr.unindexed_off + k * 4;
         let fid = u32::from_le_bytes(parent_raw[p..p + 4].try_into().ok()?);
-        if (fid as usize) < old_n_files {
+        if (fid as usize) < hdr.n_files {
             unindexed_set.insert(fid);
         }
     }
@@ -1115,16 +1225,41 @@ fn try_build_vtr6_incremental_inplace(
     // (tri, fid, is_add)
     let mut touched_ops: Vec<(u32, u32, bool)> = Vec::new();
     let mut patched_blooms: Vec<(u32, BigramBloom)> = Vec::with_capacity(modified.len());
+    let mut patched_oids: Vec<(u32, [u8; 20])> = Vec::with_capacity(modified.len());
 
-    for &(fid, path, new_bytes) in &modified {
-        let entry = parent_tree.lookup_entry_by_path(path).ok()??;
-        if !entry.mode().is_blob() {
-            return None;
-        }
+    for &(fid, path, new_oid_bytes, new_bytes) in &modified {
+        patched_oids.push((fid, new_oid_bytes));
         let old_tris: Vec<u32> = if unindexed_set.contains(&fid) {
             Vec::new()
         } else {
-            let old_obj = entry.object().ok()?;
+            let oid_pos = hdr.blob_oids_off + (fid as usize) * 20;
+            let old_obj = if let Some(old_oid) = bytes_to_oid(&parent_raw[oid_pos..oid_pos + 20]) {
+                let obj = repo.find_object(old_oid).ok()?;
+                if obj.kind != gix::object::Kind::Blob {
+                    return None;
+                }
+                obj
+            } else {
+                if parent_tree_opt.is_none() {
+                    let parent_oid = gix::ObjectId::from_hex(parent_hex.as_bytes()).ok()?;
+                    let tree = repo
+                        .find_object(parent_oid)
+                        .ok()?
+                        .try_into_commit()
+                        .ok()?
+                        .tree()
+                        .ok()?;
+                    parent_tree_opt = Some(tree);
+                }
+                let entry = parent_tree_opt
+                    .as_ref()?
+                    .lookup_entry_by_path(path)
+                    .ok()??;
+                if !entry.mode().is_blob() {
+                    return None;
+                }
+                entry.object().ok()?
+            };
             let old_bytes = old_obj.data.as_slice();
             if is_binary_prefix(old_bytes) || old_bytes.len() > MAX_INDEXABLE_TEXT_BYTES {
                 Vec::new()
@@ -1201,40 +1336,39 @@ fn try_build_vtr6_incremental_inplace(
     }
 
     let read_old_tri = |idx: usize| -> (u32, usize, usize) {
-        let rec = old_tri_dir_off + idx * 12;
+        let rec = hdr.tri_dir_off + idx * VTR7_TRI_REC_SIZE;
         let tri = ((parent_raw[rec] as u32) << 16)
             | ((parent_raw[rec + 1] as u32) << 8)
             | (parent_raw[rec + 2] as u32);
-        let p_off = u32::from_le_bytes(parent_raw[rec + 4..rec + 8].try_into().unwrap()) as usize;
-        let cnt = u32::from_le_bytes(parent_raw[rec + 8..rec + 12].try_into().unwrap()) as usize;
+        let cnt = u32::from_le_bytes(parent_raw[rec + 4..rec + 8].try_into().unwrap()) as usize;
+        let p_off = u64::from_le_bytes(parent_raw[rec + 8..rec + 16].try_into().unwrap()) as usize;
         (tri, p_off, cnt)
     };
 
-    let old_postings_start = old_tri_dir_off + old_n_tris * 12;
-    let old_postings_len = old_unindexed_off.saturating_sub(old_postings_start);
-    let mut tri_entries: Vec<(u32, u32, u32)> =
-        Vec::with_capacity(old_n_tris + touched_by_tri.len());
+    let old_postings_len = hdr.unindexed_off.saturating_sub(hdr.postings_off);
+    let mut tri_entries: Vec<(u32, u64, u32)> =
+        Vec::with_capacity(hdr.n_tris + touched_by_tri.len());
     let mut postings_blob: Vec<u8> = Vec::with_capacity(old_postings_len + 4096);
     let mut decoded: Vec<u32> = Vec::new();
 
     let copy_untouched_run = |oi_lo: usize,
                               oi_hi: usize,
-                              tri_entries: &mut Vec<(u32, u32, u32)>,
+                              tri_entries: &mut Vec<(u32, u64, u32)>,
                               postings_blob: &mut Vec<u8>|
      -> Option<()> {
         if oi_lo >= oi_hi {
             return Some(());
         }
         let chunk_old_start = read_old_tri(oi_lo).1;
-        let chunk_old_end = if oi_hi < old_n_tris {
+        let chunk_old_end = if oi_hi < hdr.n_tris {
             read_old_tri(oi_hi).1
         } else {
-            old_unindexed_off
+            hdr.unindexed_off
         };
-        if chunk_old_start > chunk_old_end || chunk_old_end > old_unindexed_off {
+        if chunk_old_start > chunk_old_end || chunk_old_end > hdr.unindexed_off {
             return None;
         }
-        let chunk_new_rel = postings_blob.len() as u32;
+        let chunk_new_rel = postings_blob.len() as u64;
         postings_blob.extend_from_slice(&parent_raw[chunk_old_start..chunk_old_end]);
         for k in oi_lo..oi_hi {
             let (tri_k, p_off_k, cnt_k) = read_old_tri(k);
@@ -1243,7 +1377,7 @@ fn try_build_vtr6_incremental_inplace(
             }
             tri_entries.push((
                 tri_k,
-                chunk_new_rel + (p_off_k - chunk_old_start) as u32,
+                chunk_new_rel + (p_off_k - chunk_old_start) as u64,
                 cnt_k as u32,
             ));
         }
@@ -1253,7 +1387,7 @@ fn try_build_vtr6_incremental_inplace(
     let mut oi = 0usize;
     for (target_tri, rem_fids, add_fids) in &touched_by_tri {
         let mut lo = oi;
-        let mut hi = old_n_tris;
+        let mut hi = hdr.n_tris;
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
             if read_old_tri(mid).0 < *target_tri {
@@ -1265,10 +1399,10 @@ fn try_build_vtr6_incremental_inplace(
         copy_untouched_run(oi, lo, &mut tri_entries, &mut postings_blob)?;
         oi = lo;
 
-        if oi < old_n_tris && read_old_tri(oi).0 == *target_tri {
+        if oi < hdr.n_tris && read_old_tri(oi).0 == *target_tri {
             let (_, p_off, cnt) = read_old_tri(oi);
             decode_varint_postings_into(parent_raw, p_off, cnt, &mut decoded)?;
-            let rel_off = postings_blob.len() as u32;
+            let rel_off = postings_blob.len() as u64;
             let mut prev_fid = 0u32;
             let mut out_cnt = 0u32;
             let mut di = 0usize;
@@ -1323,7 +1457,7 @@ fn try_build_vtr6_incremental_inplace(
             }
             oi += 1;
         } else if !add_fids.is_empty() {
-            let rel_off = postings_blob.len() as u32;
+            let rel_off = postings_blob.len() as u64;
             let mut prev_fid = 0u32;
             for &fid in add_fids {
                 encode_varint_u32(fid - prev_fid, &mut postings_blob);
@@ -1332,32 +1466,41 @@ fn try_build_vtr6_incremental_inplace(
             tri_entries.push((*target_tri, rel_off, add_fids.len() as u32));
         }
     }
-    copy_untouched_run(oi, old_n_tris, &mut tri_entries, &mut postings_blob)?;
+    copy_untouched_run(oi, hdr.n_tris, &mut tri_entries, &mut postings_blob)?;
 
     let mut new_unindexed: Vec<u32> = unindexed_set.into_iter().collect();
     new_unindexed.sort_unstable();
 
-    let n_files = old_n_files as u32;
-    let file_offsets_off = 32u32;
-    let blooms_off = old_blooms_off as u32;
+    let n_files = hdr.n_files as u32;
     let n_tris = tri_entries.len() as u32;
-    let tri_dir_off = old_tri_dir_off as u32;
-    let postings_start = tri_dir_off + n_tris * 12;
-    let unindexed_off = postings_start + postings_blob.len() as u32;
     let n_unindexed = new_unindexed.len() as u32;
+    let file_offsets_off = VTR7_HEADER_SIZE as u64;
+    let blob_oids_off = hdr.blob_oids_off as u64;
+    let blooms_off = hdr.blooms_off as u64;
+    let tri_dir_off = hdr.tri_dir_off as u64;
+    let postings_off = tri_dir_off + (tri_entries.len() as u64) * VTR7_TRI_REC_SIZE as u64;
+    let unindexed_off = postings_off + postings_blob.len() as u64;
 
     let mut buf: Vec<u8> = Vec::with_capacity(unindexed_off as usize + new_unindexed.len() * 4);
     buf.extend_from_slice(b"VTR7");
     buf.extend_from_slice(&n_files.to_le_bytes());
-    buf.extend_from_slice(&file_offsets_off.to_le_bytes());
-    buf.extend_from_slice(&blooms_off.to_le_bytes());
     buf.extend_from_slice(&n_tris.to_le_bytes());
-    buf.extend_from_slice(&tri_dir_off.to_le_bytes());
     buf.extend_from_slice(&n_unindexed.to_le_bytes());
+    buf.extend_from_slice(&file_offsets_off.to_le_bytes());
+    buf.extend_from_slice(&blob_oids_off.to_le_bytes());
+    buf.extend_from_slice(&blooms_off.to_le_bytes());
+    buf.extend_from_slice(&tri_dir_off.to_le_bytes());
+    buf.extend_from_slice(&postings_off.to_le_bytes());
     buf.extend_from_slice(&unindexed_off.to_le_bytes());
-    buf.extend_from_slice(&parent_raw[32..old_blooms_off]);
+    buf.extend_from_slice(&parent_raw[VTR7_HEADER_SIZE..hdr.blob_oids_off]);
+    let blob_oids_start = buf.len();
+    buf.extend_from_slice(&parent_raw[hdr.blob_oids_off..hdr.blooms_off]);
+    for &(fid, oid_bytes) in &patched_oids {
+        let dst = blob_oids_start + (fid as usize) * 20;
+        buf[dst..dst + 20].copy_from_slice(&oid_bytes);
+    }
     let blooms_start = buf.len();
-    buf.extend_from_slice(&parent_raw[old_blooms_off..old_tri_dir_off]);
+    buf.extend_from_slice(&parent_raw[hdr.blooms_off..hdr.tri_dir_off]);
     for &(fid, ref bloom) in &patched_blooms {
         let dst = blooms_start + (fid as usize) * BIGRAM_BLOOM_BYTES;
         for (wi, &word) in bloom.iter().enumerate() {
@@ -1368,8 +1511,8 @@ fn try_build_vtr6_incremental_inplace(
         let b = [(tri >> 16) as u8, (tri >> 8) as u8, tri as u8];
         buf.extend_from_slice(&b);
         buf.push(0);
-        buf.extend_from_slice(&(postings_start + rel_off).to_le_bytes());
         buf.extend_from_slice(&cnt.to_le_bytes());
+        buf.extend_from_slice(&(postings_off + rel_off).to_le_bytes());
     }
     buf.extend_from_slice(&postings_blob);
     for &fid in &new_unindexed {
@@ -1384,10 +1527,8 @@ fn build_vtr6_incremental(
     base_oid: &str,
     parent_raw: &[u8],
 ) -> Option<Vec<u8>> {
-    if parent_raw.len() < 32 || &parent_raw[0..4] != b"VTR7" {
-        return None;
-    }
-    let diffs = diff_git_trees(repo_root, parent_hex, base_oid)?;
+    let hdr = parse_vtr7_header(parent_raw)?;
+    let diffs = diff_git_trees_with_oids(repo_root, parent_hex, base_oid)?;
     if diffs.len() > 256 {
         return None;
     }
@@ -1395,50 +1536,36 @@ fn build_vtr6_incremental(
         return Some(parent_raw.to_vec());
     }
 
-    let old_n_files = u32::from_le_bytes(parent_raw[4..8].try_into().ok()?) as usize;
-    let old_file_offsets_off = u32::from_le_bytes(parent_raw[8..12].try_into().ok()?) as usize;
-    let old_blooms_off = u32::from_le_bytes(parent_raw[12..16].try_into().ok()?) as usize;
-    let old_n_tris = u32::from_le_bytes(parent_raw[16..20].try_into().ok()?) as usize;
-    let old_tri_dir_off = u32::from_le_bytes(parent_raw[20..24].try_into().ok()?) as usize;
-    let old_n_unindexed = u32::from_le_bytes(parent_raw[24..28].try_into().ok()?) as usize;
-    let old_unindexed_off = u32::from_le_bytes(parent_raw[28..32].try_into().ok()?) as usize;
-
-    if old_blooms_off + old_n_files * BIGRAM_BLOOM_BYTES > parent_raw.len()
-        || old_tri_dir_off + old_n_tris * 12 > parent_raw.len()
-        || old_unindexed_off + old_n_unindexed * 4 > parent_raw.len()
+    // Fast path: <= 32 modified files, no adds/deletes -> copy untouched postings, OIDs & blooms verbatim!
+    if let Some(buf) =
+        try_build_vtr6_incremental_inplace(repo_root, parent_hex, &diffs, parent_raw, &hdr)
     {
-        return None;
-    }
-
-    // Fast path: <= 32 modified files, no adds/deletes -> copy untouched postings & blooms verbatim!
-    if let Some(buf) = try_build_vtr6_incremental_inplace(
-        repo_root,
-        parent_hex,
-        &diffs,
-        parent_raw,
-        old_n_files,
-        old_file_offsets_off,
-        old_blooms_off,
-        old_n_tris,
-        old_tri_dir_off,
-        old_n_unindexed,
-        old_unindexed_off,
-    ) {
         return Some(buf);
     }
 
-    let mut old_paths: Vec<String> = Vec::with_capacity(old_n_files);
-    for idx in 0..old_n_files {
-        let o_pos = old_file_offsets_off + idx * 4;
-        let f_off = u32::from_le_bytes(parent_raw.get(o_pos..o_pos + 4)?.try_into().ok()?) as usize;
+    let mut old_paths: Vec<String> = Vec::with_capacity(hdr.n_files);
+    for idx in 0..hdr.n_files {
+        let o_pos = hdr.file_offsets_off + idx * 8;
+        let f_off = usize::try_from(u64::from_le_bytes(
+            parent_raw.get(o_pos..o_pos + 8)?.try_into().ok()?,
+        ))
+        .ok()?;
         let len = u16::from_le_bytes(parent_raw.get(f_off..f_off + 2)?.try_into().ok()?) as usize;
         let s = std::str::from_utf8(parent_raw.get(f_off + 2..f_off + 2 + len)?).ok()?;
         old_paths.push(s.to_string());
     }
 
-    let mut old_blooms: Vec<BigramBloom> = Vec::with_capacity(old_n_files);
-    for idx in 0..old_n_files {
-        let b_pos = old_blooms_off + idx * BIGRAM_BLOOM_BYTES;
+    let mut old_blob_oids: Vec<[u8; 20]> = Vec::with_capacity(hdr.n_files);
+    for idx in 0..hdr.n_files {
+        let pos = hdr.blob_oids_off + idx * 20;
+        let mut arr = [0u8; 20];
+        arr.copy_from_slice(&parent_raw[pos..pos + 20]);
+        old_blob_oids.push(arr);
+    }
+
+    let mut old_blooms: Vec<BigramBloom> = Vec::with_capacity(hdr.n_files);
+    for idx in 0..hdr.n_files {
+        let b_pos = hdr.blooms_off + idx * BIGRAM_BLOOM_BYTES;
         let mut bloom = [0u64; 16];
         for (wi, slot) in bloom.iter_mut().enumerate() {
             let p = b_pos + wi * 8;
@@ -1447,40 +1574,41 @@ fn build_vtr6_incremental(
         old_blooms.push(bloom);
     }
 
-    let mut old_unindexed_flags: Vec<bool> = vec![false; old_n_files];
-    for k in 0..old_n_unindexed {
-        let p = old_unindexed_off + k * 4;
+    let mut old_unindexed_flags: Vec<bool> = vec![false; hdr.n_files];
+    for k in 0..hdr.n_unindexed {
+        let p = hdr.unindexed_off + k * 4;
         let fid = u32::from_le_bytes(parent_raw[p..p + 4].try_into().ok()?) as usize;
-        if fid < old_n_files {
+        if fid < hdr.n_files {
             old_unindexed_flags[fid] = true;
         }
     }
 
     let diff_paths: HashSet<&str> = diffs.iter().map(|(p, _)| p.as_str()).collect();
-    let mut changed_files: Vec<(&str, &[u8])> = Vec::new();
+    let mut changed_files: Vec<(&str, [u8; 20], &[u8])> = Vec::new();
     for (p, entry) in &diffs {
-        if let Some(GitTreeEntry::File { bytes, .. }) = entry {
-            changed_files.push((p.as_str(), bytes.as_slice()));
+        if let Some((oid, GitTreeEntry::File { bytes, .. })) = entry {
+            changed_files.push((p.as_str(), oid_to_bytes(Some(*oid)), bytes.as_slice()));
         }
     }
     changed_files.sort_unstable_by(|a, b| a.0.cmp(b.0));
 
     // Merge unchanged sorted `old_paths` with sorted `changed_files` so `new_paths` stays
     // strictly lexicographically sorted and `old_to_new` is strictly monotonic.
-    let mut new_paths: Vec<String> = Vec::with_capacity(old_n_files + changed_files.len());
-    let mut new_blooms: Vec<BigramBloom> = Vec::with_capacity(old_n_files + changed_files.len());
+    let mut new_paths: Vec<String> = Vec::with_capacity(hdr.n_files + changed_files.len());
+    let mut new_blob_oids: Vec<[u8; 20]> = Vec::with_capacity(hdr.n_files + changed_files.len());
+    let mut new_blooms: Vec<BigramBloom> = Vec::with_capacity(hdr.n_files + changed_files.len());
     let mut new_unindexed: Vec<u32> = Vec::new();
-    let mut old_to_new: Vec<Option<u32>> = vec![None; old_n_files];
+    let mut old_to_new: Vec<Option<u32>> = vec![None; hdr.n_files];
     let mut added_pairs: Vec<(u32, u32)> = Vec::new();
 
     let mut oi = 0usize;
     let mut ci = 0usize;
-    while oi < old_n_files || ci < changed_files.len() {
-        if oi < old_n_files && diff_paths.contains(old_paths[oi].as_str()) {
+    while oi < hdr.n_files || ci < changed_files.len() {
+        if oi < hdr.n_files && diff_paths.contains(old_paths[oi].as_str()) {
             oi += 1;
             continue;
         }
-        let take_old = match (oi < old_n_files, ci < changed_files.len()) {
+        let take_old = match (oi < hdr.n_files, ci < changed_files.len()) {
             (true, true) => old_paths[oi].as_str() < changed_files[ci].0,
             (true, false) => true,
             (false, true) => false,
@@ -1490,14 +1618,16 @@ fn build_vtr6_incremental(
         if take_old {
             old_to_new[oi] = Some(new_id);
             new_paths.push(std::mem::take(&mut old_paths[oi]));
+            new_blob_oids.push(old_blob_oids[oi]);
             new_blooms.push(old_blooms[oi]);
             if old_unindexed_flags[oi] {
                 new_unindexed.push(new_id);
             }
             oi += 1;
         } else {
-            let (path, bytes) = changed_files[ci];
+            let (path, oid_bytes, bytes) = changed_files[ci];
             new_paths.push(path.to_string());
+            new_blob_oids.push(oid_bytes);
             if is_binary_prefix(bytes) {
                 new_blooms.push([0u64; 16]);
             } else if bytes.len() > MAX_INDEXABLE_TEXT_BYTES {
@@ -1530,23 +1660,23 @@ fn build_vtr6_incremental(
     }
 
     let read_old_tri = |idx: usize| -> (u32, usize, usize) {
-        let rec = old_tri_dir_off + idx * 12;
+        let rec = hdr.tri_dir_off + idx * VTR7_TRI_REC_SIZE;
         let tri = ((parent_raw[rec] as u32) << 16)
             | ((parent_raw[rec + 1] as u32) << 8)
             | (parent_raw[rec + 2] as u32);
-        let p_off = u32::from_le_bytes(parent_raw[rec + 4..rec + 8].try_into().unwrap()) as usize;
-        let cnt = u32::from_le_bytes(parent_raw[rec + 8..rec + 12].try_into().unwrap()) as usize;
+        let cnt = u32::from_le_bytes(parent_raw[rec + 4..rec + 8].try_into().unwrap()) as usize;
+        let p_off = u64::from_le_bytes(parent_raw[rec + 8..rec + 16].try_into().unwrap()) as usize;
         (tri, p_off, cnt)
     };
 
     // Partition old_tri_dir + added_by_tri into disjoint sorted chunks for parallel merge.
-    let n_chunks = if old_n_tris < 4096 { 1 } else { 8 };
+    let n_chunks = if hdr.n_tris < 4096 { 1 } else { 8 };
     let mut chunk_bounds: Vec<(usize, usize, usize, usize)> = Vec::with_capacity(n_chunks);
     let mut prev_add_lo = 0usize;
     for c in 0..n_chunks {
-        let old_lo = (c * old_n_tris) / n_chunks;
-        let old_hi = ((c + 1) * old_n_tris) / n_chunks;
-        let add_hi = if c + 1 == n_chunks || old_hi >= old_n_tris {
+        let old_lo = (c * hdr.n_tris) / n_chunks;
+        let old_hi = ((c + 1) * hdr.n_tris) / n_chunks;
+        let add_hi = if c + 1 == n_chunks || old_hi >= hdr.n_tris {
             added_by_tri.len()
         } else {
             let boundary_tri = read_old_tri(old_hi).0;
@@ -1556,10 +1686,10 @@ fn build_vtr6_incremental(
         prev_add_lo = add_hi;
     }
 
-    type TriChunk = (Vec<(u32, u32, u32)>, Vec<u8>);
+    type TriChunk = (Vec<(u32, u64, u32)>, Vec<u8>);
     let merge_chunk =
         |(old_lo, old_hi, add_lo, add_hi): (usize, usize, usize, usize)| -> Option<TriChunk> {
-            let mut local_entries: Vec<(u32, u32, u32)> =
+            let mut local_entries: Vec<(u32, u64, u32)> =
                 Vec::with_capacity((old_hi - old_lo) + (add_hi - add_lo));
             let mut local_postings: Vec<u8> = Vec::with_capacity((old_hi - old_lo) * 8);
             let mut decoded: Vec<u32> = Vec::new();
@@ -1577,7 +1707,7 @@ fn build_vtr6_incremental(
                     std::cmp::Ordering::Less => {
                         let (tri, p_off, cnt) = read_old_tri(oi);
                         decode_varint_postings_into(parent_raw, p_off, cnt, &mut decoded)?;
-                        let rel_off = local_postings.len() as u32;
+                        let rel_off = local_postings.len() as u64;
                         let mut prev_fid = 0u32;
                         let mut out_cnt = 0u32;
                         for &old_fid in &decoded {
@@ -1598,7 +1728,7 @@ fn build_vtr6_incremental(
                         let (tri, p_off, cnt) = read_old_tri(oi);
                         decode_varint_postings_into(parent_raw, p_off, cnt, &mut decoded)?;
                         let add_fids = &added_by_tri[ai].1;
-                        let rel_off = local_postings.len() as u32;
+                        let rel_off = local_postings.len() as u64;
                         let mut prev_fid = 0u32;
                         let mut out_cnt = 0u32;
                         let mut di = 0usize;
@@ -1652,7 +1782,7 @@ fn build_vtr6_incremental(
                     }
                     std::cmp::Ordering::Greater => {
                         let (tri, ref add_fids) = added_by_tri[ai];
-                        let rel_off = local_postings.len() as u32;
+                        let rel_off = local_postings.len() as u64;
                         let mut prev_fid = 0u32;
                         for &fid in add_fids {
                             encode_varint_u32(fid - prev_fid, &mut local_postings);
@@ -1679,10 +1809,10 @@ fn build_vtr6_incremental(
 
     let total_entries: usize = chunk_results.iter().map(|(e, _)| e.len()).sum();
     let total_postings: usize = chunk_results.iter().map(|(_, p)| p.len()).sum();
-    let mut tri_entries: Vec<(u32, u32, u32)> = Vec::with_capacity(total_entries);
+    let mut tri_entries: Vec<(u32, u64, u32)> = Vec::with_capacity(total_entries);
     let mut postings_blob: Vec<u8> = Vec::with_capacity(total_postings);
     for (entries, postings) in chunk_results {
-        let base_off = postings_blob.len() as u32;
+        let base_off = postings_blob.len() as u64;
         for (tri, rel_off, cnt) in entries {
             tri_entries.push((tri, base_off + rel_off, cnt));
         }
@@ -1691,6 +1821,7 @@ fn build_vtr6_incremental(
 
     Some(serialize_vtr6(
         &new_paths,
+        &new_blob_oids,
         &new_blooms,
         &tri_entries,
         &postings_blob,
@@ -1759,6 +1890,7 @@ fn build_or_load_trigram_index(
     Some(mapped)
 }
 
+#[cfg(test)]
 fn decode_vtr_paths(
     raw: &[u8],
     n_files: usize,
@@ -1784,31 +1916,219 @@ fn decode_vtr_paths(
     Some(out)
 }
 
-fn query_trigram_bytes(raw: &[u8], query_trigrams: &[[u8; 3]]) -> Option<HashSet<String>> {
-    let (n_files, file_offsets_off, n_tris, tri_dir_off, n_unindexed, unindexed_off) = if raw.len()
-        >= 32
-        && (&raw[0..4] == b"VTR7" || &raw[0..4] == b"VTR6" || &raw[0..4] == b"VTR5")
-    {
-        (
-            u32::from_le_bytes(raw[4..8].try_into().ok()?) as usize,
-            u32::from_le_bytes(raw[8..12].try_into().ok()?) as usize,
-            u32::from_le_bytes(raw[16..20].try_into().ok()?) as usize,
-            u32::from_le_bytes(raw[20..24].try_into().ok()?) as usize,
-            u32::from_le_bytes(raw[24..28].try_into().ok()?) as usize,
-            u32::from_le_bytes(raw[28..32].try_into().ok()?) as usize,
-        )
-    } else if raw.len() >= 28 && &raw[0..4] == b"VTR4" {
-        (
-            u32::from_le_bytes(raw[4..8].try_into().ok()?) as usize,
-            u32::from_le_bytes(raw[8..12].try_into().ok()?) as usize,
-            u32::from_le_bytes(raw[12..16].try_into().ok()?) as usize,
-            u32::from_le_bytes(raw[16..20].try_into().ok()?) as usize,
-            u32::from_le_bytes(raw[20..24].try_into().ok()?) as usize,
-            u32::from_le_bytes(raw[24..28].try_into().ok()?) as usize,
-        )
+fn decode_vtr7_paths_with_oids(
+    raw: &[u8],
+    hdr: &Vtr7Header,
+    ids: &[u32],
+) -> Option<Vec<(String, Option<gix::ObjectId>)>> {
+    if ids.is_empty() {
+        return Some(Vec::new());
+    }
+    let mut out = Vec::with_capacity(ids.len());
+    for &id in ids {
+        let idx = id as usize;
+        if idx >= hdr.n_files {
+            continue;
+        }
+        let o_pos = hdr.file_offsets_off + idx * 8;
+        let f_off = usize::try_from(u64::from_le_bytes(
+            raw.get(o_pos..o_pos + 8)?.try_into().ok()?,
+        ))
+        .ok()?;
+        let len = u16::from_le_bytes(raw.get(f_off..f_off + 2)?.try_into().ok()?) as usize;
+        let oid_pos = hdr.blob_oids_off + idx * 20;
+        let oid = bytes_to_oid(raw.get(oid_pos..oid_pos + 20)?);
+        if let Ok(s) = std::str::from_utf8(raw.get(f_off + 2..f_off + 2 + len)?) {
+            out.push((s.to_string(), oid));
+        }
+    }
+    Some(out)
+}
+
+fn intersect_sorted_u32(a: &[u32], b: &[u32]) -> Vec<u32> {
+    let mut out = Vec::with_capacity(a.len().min(b.len()));
+    let (mut i, mut j) = (0usize, 0usize);
+    while i < a.len() && j < b.len() {
+        match a[i].cmp(&b[j]) {
+            std::cmp::Ordering::Equal => {
+                out.push(a[i]);
+                i += 1;
+                j += 1;
+            }
+            std::cmp::Ordering::Less => i += 1,
+            std::cmp::Ordering::Greater => j += 1,
+        }
+    }
+    out
+}
+
+fn union_sorted_u32(a: &[u32], b: &[u32]) -> Vec<u32> {
+    let mut out = Vec::with_capacity(a.len() + b.len());
+    let (mut i, mut j) = (0usize, 0usize);
+    while i < a.len() && j < b.len() {
+        match a[i].cmp(&b[j]) {
+            std::cmp::Ordering::Equal => {
+                out.push(a[i]);
+                i += 1;
+                j += 1;
+            }
+            std::cmp::Ordering::Less => {
+                out.push(a[i]);
+                i += 1;
+            }
+            std::cmp::Ordering::Greater => {
+                out.push(b[j]);
+                j += 1;
+            }
+        }
+    }
+    if i < a.len() {
+        out.extend_from_slice(&a[i..]);
+    }
+    if j < b.len() {
+        out.extend_from_slice(&b[j..]);
+    }
+    out
+}
+
+fn query_trigram_ids_vtr7(
+    raw: &[u8],
+    hdr: &Vtr7Header,
+    query_trigrams: &[[u8; 3]],
+) -> Option<Vec<u32>> {
+    let mut posting_ranges: Vec<(usize, usize)> = Vec::with_capacity(query_trigrams.len());
+    let mut all_found = true;
+    for &qt in query_trigrams {
+        let mut lo = 0usize;
+        let mut hi = hdr.n_tris;
+        let mut found: Option<(usize, usize)> = None;
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            let rec = hdr.tri_dir_off + mid * VTR7_TRI_REC_SIZE;
+            let tri = [raw[rec], raw[rec + 1], raw[rec + 2]];
+            match tri.cmp(&qt) {
+                std::cmp::Ordering::Equal => {
+                    let cnt = u32::from_le_bytes(raw[rec + 4..rec + 8].try_into().ok()?) as usize;
+                    let p_off = usize::try_from(u64::from_le_bytes(
+                        raw[rec + 8..rec + 16].try_into().ok()?,
+                    ))
+                    .ok()?;
+                    found = Some((p_off, cnt));
+                    break;
+                }
+                std::cmp::Ordering::Less => lo = mid + 1,
+                std::cmp::Ordering::Greater => hi = mid,
+            }
+        }
+        if let Some(range) = found {
+            posting_ranges.push(range);
+        } else {
+            all_found = false;
+            break;
+        }
+    }
+
+    let mut acc: Vec<u32> = if all_found && !posting_ranges.is_empty() {
+        posting_ranges.sort_unstable_by_key(|&(_, cnt)| cnt);
+        let mut cur = decode_varint_postings(raw, posting_ranges[0].0, posting_ranges[0].1)?;
+        for &(off, cnt) in &posting_ranges[1..] {
+            let next = decode_varint_postings(raw, off, cnt)?;
+            cur = intersect_sorted_u32(&cur, &next);
+            if cur.is_empty() {
+                break;
+            }
+        }
+        cur
     } else {
-        return None;
+        Vec::new()
     };
+
+    if hdr.n_unindexed > 0 {
+        let mut unidx = Vec::with_capacity(hdr.n_unindexed);
+        for k in 0..hdr.n_unindexed {
+            let p = hdr.unindexed_off + k * 4;
+            unidx.push(u32::from_le_bytes(raw[p..p + 4].try_into().ok()?));
+        }
+        acc = union_sorted_u32(&acc, &unidx);
+    }
+    Some(acc)
+}
+
+fn query_bigram_bloom_ids_vtr7(
+    raw: &[u8],
+    hdr: &Vtr7Header,
+    query_bigrams: &[(u8, u8)],
+) -> Option<Vec<u32>> {
+    if query_bigrams.is_empty() {
+        return None;
+    }
+    let mut q_bloom: BigramBloom = [0u64; 16];
+    for &(b0, b1) in query_bigrams {
+        set_bigram_bloom(&mut q_bloom, b0, b1);
+    }
+    let mut q_words: Vec<(usize, u64)> = Vec::with_capacity(16);
+    for (wi, &mask) in q_bloom.iter().enumerate() {
+        if mask != 0 {
+            q_words.push((wi * 8, mask));
+        }
+    }
+
+    let mut acc: Vec<u32> = Vec::new();
+    for idx in 0..hdr.n_files {
+        let base = hdr.blooms_off + idx * BIGRAM_BLOOM_BYTES;
+        let mut matched = true;
+        for &(w_off, mask) in &q_words {
+            let p = base + w_off;
+            let word = u64::from_le_bytes(raw[p..p + 8].try_into().ok()?);
+            if (word & mask) != mask {
+                matched = false;
+                break;
+            }
+        }
+        if matched {
+            acc.push(idx as u32);
+        }
+    }
+    if hdr.n_unindexed > 0 {
+        let mut unidx = Vec::with_capacity(hdr.n_unindexed);
+        for k in 0..hdr.n_unindexed {
+            let p = hdr.unindexed_off + k * 4;
+            unidx.push(u32::from_le_bytes(raw[p..p + 4].try_into().ok()?));
+        }
+        acc = union_sorted_u32(&acc, &unidx);
+    }
+    Some(acc)
+}
+
+#[cfg(test)]
+fn query_trigram_bytes(raw: &[u8], query_trigrams: &[[u8; 3]]) -> Option<HashSet<String>> {
+    if let Some(hdr) = parse_vtr7_header(raw) {
+        let ids = query_trigram_ids_vtr7(raw, &hdr, query_trigrams)?;
+        let decoded = decode_vtr7_paths_with_oids(raw, &hdr, &ids)?;
+        return Some(decoded.into_iter().map(|(p, _)| p).collect());
+    }
+    let (n_files, file_offsets_off, n_tris, tri_dir_off, n_unindexed, unindexed_off) =
+        if raw.len() >= 32 && (&raw[0..4] == b"VTR6" || &raw[0..4] == b"VTR5") {
+            (
+                u32::from_le_bytes(raw[4..8].try_into().ok()?) as usize,
+                u32::from_le_bytes(raw[8..12].try_into().ok()?) as usize,
+                u32::from_le_bytes(raw[16..20].try_into().ok()?) as usize,
+                u32::from_le_bytes(raw[20..24].try_into().ok()?) as usize,
+                u32::from_le_bytes(raw[24..28].try_into().ok()?) as usize,
+                u32::from_le_bytes(raw[28..32].try_into().ok()?) as usize,
+            )
+        } else if raw.len() >= 28 && &raw[0..4] == b"VTR4" {
+            (
+                u32::from_le_bytes(raw[4..8].try_into().ok()?) as usize,
+                u32::from_le_bytes(raw[8..12].try_into().ok()?) as usize,
+                u32::from_le_bytes(raw[12..16].try_into().ok()?) as usize,
+                u32::from_le_bytes(raw[16..20].try_into().ok()?) as usize,
+                u32::from_le_bytes(raw[20..24].try_into().ok()?) as usize,
+                u32::from_le_bytes(raw[24..28].try_into().ok()?) as usize,
+            )
+        } else {
+            return None;
+        };
 
     if tri_dir_off + n_tris * 12 > raw.len() || unindexed_off + n_unindexed * 4 > raw.len() {
         return None;
@@ -1826,7 +2146,6 @@ fn query_trigram_bytes(raw: &[u8], query_trigrams: &[[u8; 3]]) -> Option<HashSet
         Some(out)
     };
 
-    // O(log N) binary search per query trigram directly on raw bytes — 0 file strings decoded on miss!
     let mut posting_ranges: Vec<(usize, usize)> = Vec::with_capacity(query_trigrams.len());
     let mut all_found = true;
     for &qt in query_trigrams {
@@ -1857,25 +2176,11 @@ fn query_trigram_bytes(raw: &[u8], query_trigrams: &[[u8; 3]]) -> Option<HashSet
     }
 
     let mut acc: Vec<u32> = if all_found && !posting_ranges.is_empty() {
-        // Intersect smallest posting list first (decoding only matched query trigram lists)
         posting_ranges.sort_unstable_by_key(|&(_, cnt)| cnt);
         let mut cur = decode_varint_postings(raw, posting_ranges[0].0, posting_ranges[0].1)?;
         for &(off, cnt) in &posting_ranges[1..] {
             let next = decode_varint_postings(raw, off, cnt)?;
-            let mut merged = Vec::with_capacity(cur.len().min(next.len()));
-            let (mut i, mut j) = (0usize, 0usize);
-            while i < cur.len() && j < next.len() {
-                match cur[i].cmp(&next[j]) {
-                    std::cmp::Ordering::Equal => {
-                        merged.push(cur[i]);
-                        i += 1;
-                        j += 1;
-                    }
-                    std::cmp::Ordering::Less => i += 1,
-                    std::cmp::Ordering::Greater => j += 1,
-                }
-            }
-            cur = merged;
+            cur = intersect_sorted_u32(&cur, &next);
             if cur.is_empty() {
                 break;
             }
@@ -1885,18 +2190,20 @@ fn query_trigram_bytes(raw: &[u8], query_trigrams: &[[u8; 3]]) -> Option<HashSet
         Vec::new()
     };
 
-    // Always union unindexed file IDs (e.g. > 2 MiB text files) so they are never dropped.
     if n_unindexed > 0 {
         acc.extend(read_u32_list(unindexed_off, n_unindexed)?);
     }
     decode_vtr_paths(raw, n_files, file_offsets_off, &acc)
 }
 
+#[cfg(test)]
 fn query_bigram_bloom_bytes(raw: &[u8], query_bigrams: &[(u8, u8)]) -> Option<HashSet<String>> {
-    if raw.len() < 32
-        || (&raw[0..4] != b"VTR7" && &raw[0..4] != b"VTR6")
-        || query_bigrams.is_empty()
-    {
+    if let Some(hdr) = parse_vtr7_header(raw) {
+        let ids = query_bigram_bloom_ids_vtr7(raw, &hdr, query_bigrams)?;
+        let decoded = decode_vtr7_paths_with_oids(raw, &hdr, &ids)?;
+        return Some(decoded.into_iter().map(|(p, _)| p).collect());
+    }
+    if raw.len() < 32 || &raw[0..4] != b"VTR6" || query_bigrams.is_empty() {
         return None;
     }
     let n_files = u32::from_le_bytes(raw[4..8].try_into().ok()?) as usize;
@@ -1944,53 +2251,89 @@ fn query_bigram_bloom_bytes(raw: &[u8], query_bigrams: &[(u8, u8)]) -> Option<Ha
     decode_vtr_paths(raw, n_files, file_offsets_off, &acc)
 }
 
-/// Evaluate a sound `QueryPlan` (`Trigrams`, `Bigrams`, `And`, `Or`) directly on `VTR7` bytes.
-fn query_vtr_plan(raw: &[u8], plan: &QueryPlan) -> Option<HashSet<String>> {
-    if raw.len() < 32 || &raw[0..4] != b"VTR7" {
-        return None;
-    }
+fn query_vtr_plan_ids(raw: &[u8], hdr: &Vtr7Header, plan: &QueryPlan) -> Option<Vec<u32>> {
     match plan {
         QueryPlan::All => None,
         QueryPlan::Trigrams(tris) => {
             if tris.is_empty() {
                 None
             } else {
-                query_trigram_bytes(raw, tris)
+                query_trigram_ids_vtr7(raw, hdr, tris)
             }
         }
         QueryPlan::Bigrams(bigrams) => {
             if bigrams.is_empty() {
                 None
             } else {
-                query_bigram_bloom_bytes(raw, bigrams)
+                query_bigram_bloom_ids_vtr7(raw, hdr, bigrams)
             }
         }
         QueryPlan::And(subplans) => {
-            let mut acc: Option<HashSet<String>> = None;
+            let mut acc: Option<Vec<u32>> = None;
             for sp in subplans {
-                if let Some(set) = query_vtr_plan(raw, sp) {
+                if let Some(ids) = query_vtr_plan_ids(raw, hdr, sp) {
                     acc = Some(match acc {
-                        None => set,
-                        Some(prev) => prev.intersection(&set).cloned().collect(),
+                        None => ids,
+                        Some(prev) => intersect_sorted_u32(&prev, &ids),
                     });
                 }
             }
             acc
         }
         QueryPlan::Or(branches) => {
-            let mut union: HashSet<String> = HashSet::new();
+            let mut union: Vec<u32> = Vec::new();
             for b in branches {
-                let set = query_vtr_plan(raw, b)?;
-                union.extend(set);
+                let ids = query_vtr_plan_ids(raw, hdr, b)?;
+                union = union_sorted_u32(&union, &ids);
             }
             Some(union)
         }
     }
 }
 
+/// Evaluate a sound `QueryPlan` (`Trigrams`, `Bigrams`, `And`, `Or`) directly on `VTR7` bytes,
+/// returning `(path, Option<gix::ObjectId>)` pairs with inline blob OIDs (zero Git tree walks!).
+fn query_vtr_plan_with_oids(
+    raw: &[u8],
+    plan: &QueryPlan,
+) -> Option<Vec<(String, Option<gix::ObjectId>)>> {
+    let hdr = parse_vtr7_header(raw)?;
+    let ids = query_vtr_plan_ids(raw, &hdr, plan)?;
+    decode_vtr7_paths_with_oids(raw, &hdr, &ids)
+}
+
+/// Evaluate a sound `QueryPlan` (`Trigrams`, `Bigrams`, `And`, `Or`) directly on `VTR7` bytes.
+fn query_vtr_plan(raw: &[u8], plan: &QueryPlan) -> Option<HashSet<String>> {
+    Some(
+        query_vtr_plan_with_oids(raw, plan)?
+            .into_iter()
+            .map(|(p, _)| p)
+            .collect(),
+    )
+}
+
 /// Zero-subprocess path listing directly from mmap'd `VTR7`/`VTR6` file table.
 fn list_vtr_paths(raw: &[u8]) -> Option<Vec<String>> {
-    if raw.len() < 32 || (&raw[0..4] != b"VTR7" && &raw[0..4] != b"VTR6") {
+    if let Some(hdr) = parse_vtr7_header(raw) {
+        let mut out = Vec::with_capacity(hdr.n_files);
+        for idx in 0..hdr.n_files {
+            let p = hdr.file_offsets_off + idx * 8;
+            let off =
+                usize::try_from(u64::from_le_bytes(raw.get(p..p + 8)?.try_into().ok()?)).ok()?;
+            if off + 2 > raw.len() {
+                return None;
+            }
+            let plen = u16::from_le_bytes(raw[off..off + 2].try_into().ok()?) as usize;
+            if off + 2 + plen > raw.len() {
+                return None;
+            }
+            if let Ok(s) = std::str::from_utf8(&raw[off + 2..off + 2 + plen]) {
+                out.push(s.to_string());
+            }
+        }
+        return Some(out);
+    }
+    if raw.len() < 32 || &raw[0..4] != b"VTR6" {
         return None;
     }
     let n_files = u32::from_le_bytes(raw[4..8].try_into().ok()?) as usize;
@@ -2017,39 +2360,14 @@ fn list_vtr_paths(raw: &[u8]) -> Option<Vec<String>> {
 }
 
 // ============================================================================
-// VSYM1: Persistent & In-Memory Repo Symbol & Outline Index
+// VSYM2: Zero-Copy Mmap Repo Symbol & Outline Index
 // ============================================================================
 
 #[derive(Debug, Clone)]
-struct IndexedSymbol {
-    hit: RepoSymbolHit,
-    doc_start_byte: Option<usize>,
-    doc_start_line: Option<usize>,
-}
-
-struct RepoSymbolIndex {
-    /// Lowercased symbol name -> hits (for O(1) lookup).
-    by_name_lower: HashMap<String, Vec<RepoSymbolHit>>,
-    /// Relative path -> source-ordered outline.
-    by_path: HashMap<String, Vec<IndexedSymbol>>,
-}
-
-impl RepoSymbolIndex {
-    fn from_by_path(by_path: HashMap<String, Vec<IndexedSymbol>>) -> Self {
-        let mut by_name_lower: HashMap<String, Vec<RepoSymbolHit>> = HashMap::new();
-        for syms in by_path.values() {
-            for s in syms {
-                by_name_lower
-                    .entry(s.hit.symbol.to_ascii_lowercase())
-                    .or_default()
-                    .push(s.hit.clone());
-            }
-        }
-        Self {
-            by_name_lower,
-            by_path,
-        }
-    }
+pub(crate) struct IndexedSymbol {
+    pub(crate) hit: RepoSymbolHit,
+    pub(crate) doc_start_byte: Option<usize>,
+    pub(crate) doc_start_line: Option<usize>,
 }
 
 fn first_decl_line(body_text: &str) -> &str {
@@ -2255,145 +2573,19 @@ fn extract_file_symbols(path: &str, bytes: &[u8], from_delta: bool) -> Vec<Index
     out
 }
 
-fn serialize_vsym1(by_path: &HashMap<String, Vec<IndexedSymbol>>) -> Vec<u8> {
-    let mut paths: Vec<&String> = by_path.keys().collect();
-    paths.sort_unstable();
-    let mut buf = Vec::with_capacity(paths.len() * 128);
-    buf.extend_from_slice(b"VSYM1\0\0\0");
-    buf.extend_from_slice(&(paths.len() as u32).to_le_bytes());
-    for path in paths {
-        let syms = &by_path[path];
-        let pb = path.as_bytes();
-        let p_len = pb.len().min(u16::MAX as usize);
-        buf.extend_from_slice(&(p_len as u16).to_le_bytes());
-        buf.extend_from_slice(&pb[..p_len]);
-        buf.extend_from_slice(&(syms.len() as u32).to_le_bytes());
-        for s in syms {
-            let sb = s.hit.symbol.as_bytes();
-            let s_len = sb.len().min(u16::MAX as usize);
-            buf.extend_from_slice(&(s_len as u16).to_le_bytes());
-            buf.extend_from_slice(&sb[..s_len]);
-
-            let kb = s.hit.kind.as_bytes();
-            let k_len = kb.len().min(u8::MAX as usize);
-            buf.push(k_len as u8);
-            buf.extend_from_slice(&kb[..k_len]);
-
-            let sigb = s.hit.signature.as_bytes();
-            let sig_len = sigb.len().min(u16::MAX as usize);
-            buf.extend_from_slice(&(sig_len as u16).to_le_bytes());
-            buf.extend_from_slice(&sigb[..sig_len]);
-
-            buf.extend_from_slice(&(s.hit.start_line as u32).to_le_bytes());
-            buf.extend_from_slice(&(s.hit.end_line as u32).to_le_bytes());
-            buf.extend_from_slice(&(s.hit.start_byte as u32).to_le_bytes());
-            buf.extend_from_slice(&(s.hit.end_byte as u32).to_le_bytes());
-            buf.extend_from_slice(
-                &(s.doc_start_byte.map(|v| v as u32).unwrap_or(u32::MAX)).to_le_bytes(),
-            );
-            buf.extend_from_slice(
-                &(s.doc_start_line.map(|v| v as u32).unwrap_or(u32::MAX)).to_le_bytes(),
-            );
-        }
-    }
-    buf
-}
-
-fn deserialize_vsym1(raw: &[u8]) -> Option<RepoSymbolIndex> {
-    if raw.len() < 12 || &raw[0..5] != b"VSYM1" {
-        return None;
-    }
-    let mut pos = 8usize;
-    let n_files = u32::from_le_bytes(raw.get(pos..pos + 4)?.try_into().ok()?) as usize;
-    pos += 4;
-    let mut by_path: HashMap<String, Vec<IndexedSymbol>> = HashMap::with_capacity(n_files);
-    for _ in 0..n_files {
-        let p_len = u16::from_le_bytes(raw.get(pos..pos + 2)?.try_into().ok()?) as usize;
-        pos += 2;
-        let path = std::str::from_utf8(raw.get(pos..pos + p_len)?)
-            .ok()?
-            .to_string();
-        pos += p_len;
-        let n_syms = u32::from_le_bytes(raw.get(pos..pos + 4)?.try_into().ok()?) as usize;
-        pos += 4;
-        let mut syms = Vec::with_capacity(n_syms);
-        for _ in 0..n_syms {
-            let s_len = u16::from_le_bytes(raw.get(pos..pos + 2)?.try_into().ok()?) as usize;
-            pos += 2;
-            let symbol = std::str::from_utf8(raw.get(pos..pos + s_len)?)
-                .ok()?
-                .to_string();
-            pos += s_len;
-
-            let k_len = *raw.get(pos)? as usize;
-            pos += 1;
-            let kind = std::str::from_utf8(raw.get(pos..pos + k_len)?)
-                .ok()?
-                .to_string();
-            pos += k_len;
-
-            let sig_len = u16::from_le_bytes(raw.get(pos..pos + 2)?.try_into().ok()?) as usize;
-            pos += 2;
-            let signature = std::str::from_utf8(raw.get(pos..pos + sig_len)?)
-                .ok()?
-                .to_string();
-            pos += sig_len;
-
-            let start_line = u32::from_le_bytes(raw.get(pos..pos + 4)?.try_into().ok()?) as usize;
-            pos += 4;
-            let end_line = u32::from_le_bytes(raw.get(pos..pos + 4)?.try_into().ok()?) as usize;
-            pos += 4;
-            let start_byte = u32::from_le_bytes(raw.get(pos..pos + 4)?.try_into().ok()?) as usize;
-            pos += 4;
-            let end_byte = u32::from_le_bytes(raw.get(pos..pos + 4)?.try_into().ok()?) as usize;
-            pos += 4;
-            let doc_sb = u32::from_le_bytes(raw.get(pos..pos + 4)?.try_into().ok()?);
-            pos += 4;
-            let doc_sl = u32::from_le_bytes(raw.get(pos..pos + 4)?.try_into().ok()?);
-            pos += 4;
-
-            syms.push(IndexedSymbol {
-                hit: RepoSymbolHit {
-                    path: path.clone(),
-                    symbol,
-                    kind,
-                    start_line,
-                    end_line,
-                    start_byte,
-                    end_byte,
-                    signature,
-                    from_delta: false,
-                },
-                doc_start_byte: if doc_sb == u32::MAX {
-                    None
-                } else {
-                    Some(doc_sb as usize)
-                },
-                doc_start_line: if doc_sl == u32::MAX {
-                    None
-                } else {
-                    Some(doc_sl as usize)
-                },
-            });
-        }
-        by_path.insert(path, syms);
-    }
-    Some(RepoSymbolIndex::from_by_path(by_path))
-}
-
-static SYMBOL_INDEX_CACHE: OnceLock<Mutex<HashMap<String, Arc<RepoSymbolIndex>>>> = OnceLock::new();
+static SYMBOL_INDEX_CACHE: OnceLock<Mutex<HashMap<String, Arc<Vsym2Index>>>> = OnceLock::new();
 
 fn symbol_cache_key(repo_root: &Path, base_oid: &str) -> String {
     format!("{}::{}", repo_root.display(), base_oid)
 }
 
-fn get_cached_symbol_index(repo_root: &Path, base_oid: &str) -> Option<Arc<RepoSymbolIndex>> {
+fn get_cached_symbol_index(repo_root: &Path, base_oid: &str) -> Option<Arc<Vsym2Index>> {
     let cache = SYMBOL_INDEX_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     let key = symbol_cache_key(repo_root, base_oid);
     cache.lock().ok()?.get(&key).cloned()
 }
 
-fn insert_cached_symbol_index(repo_root: &Path, base_oid: &str, idx: Arc<RepoSymbolIndex>) {
+fn insert_cached_symbol_index(repo_root: &Path, base_oid: &str, idx: Arc<Vsym2Index>) {
     let cache = SYMBOL_INDEX_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     if let Ok(mut guard) = cache.lock() {
         if guard.len() >= 16 {
@@ -2403,37 +2595,37 @@ fn insert_cached_symbol_index(repo_root: &Path, base_oid: &str, idx: Arc<RepoSym
     }
 }
 
-fn load_or_build_symbol_index(repo_root: &Path, base_oid: &str) -> Option<Arc<RepoSymbolIndex>> {
+/// Open an already-built `.vsym2` index via zero-copy mmap (without triggering a cold build).
+fn try_open_symbol_index(repo_root: &Path, base_oid: &str) -> Option<Arc<Vsym2Index>> {
     if let Some(idx) = get_cached_symbol_index(repo_root, base_oid) {
         return Some(idx);
     }
     let sym_path = symbol_index_path(repo_root, base_oid);
     if sym_path.is_file() {
-        if let Ok(raw) = fs::read(&sym_path) {
-            if let Some(idx) = deserialize_vsym1(&raw) {
-                let arc = Arc::new(idx);
-                insert_cached_symbol_index(repo_root, base_oid, arc.clone());
-                return Some(arc);
-            }
-        }
+        let idx = Arc::new(Vsym2Index::open(&sym_path)?);
+        insert_cached_symbol_index(repo_root, base_oid, idx.clone());
+        return Some(idx);
     }
+    None
+}
+
+fn load_or_build_symbol_index(repo_root: &Path, base_oid: &str) -> Option<Arc<Vsym2Index>> {
+    if let Some(idx) = try_open_symbol_index(repo_root, base_oid) {
+        return Some(idx);
+    }
+    let sym_path = symbol_index_path(repo_root, base_oid);
 
     let repo = open_cached_gix_repo(repo_root)?;
     let oid = gix::ObjectId::from_hex(base_oid.as_bytes()).ok()?;
     let commit = repo.find_object(oid).ok()?.try_into_commit().ok()?;
 
-    // Try Merkle-incremental symbol index update from parent commit's `.sym`
+    // Try Merkle-incremental symbol index update from parent commit's `.vsym2`
     if let Some(parent_id) = commit.parent_ids().next() {
         let parent_hex = parent_id.to_hex().to_string();
-        let parent_idx = get_cached_symbol_index(repo_root, &parent_hex).or_else(|| {
-            let p_path = symbol_index_path(repo_root, &parent_hex);
-            let raw = fs::read(&p_path).ok()?;
-            deserialize_vsym1(&raw).map(Arc::new)
-        });
-        if let Some(parent_sym) = parent_idx {
+        if let Some(parent_sym) = try_open_symbol_index(repo_root, &parent_hex) {
             if let Some(diffs) = diff_git_trees(repo_root, &parent_hex, base_oid) {
                 if diffs.len() <= 256 {
-                    let mut by_path = parent_sym.by_path.clone();
+                    let mut by_path = parent_sym.to_by_path();
                     let mut to_parse: Vec<(String, Vec<u8>)> = Vec::new();
                     for (path, entry) in diffs {
                         by_path.remove(&path);
@@ -2452,9 +2644,11 @@ fn load_or_build_symbol_index(repo_root: &Path, base_oid: &str) -> Option<Arc<Re
                             by_path.insert(p, syms);
                         }
                     }
-                    let buf = serialize_vsym1(&by_path);
+                    let buf = serialize_vsym2(&by_path);
                     write_index_atomic(&sym_path, &buf);
-                    let arc = Arc::new(RepoSymbolIndex::from_by_path(by_path));
+                    let arc = Arc::new(
+                        Vsym2Index::open(&sym_path).or_else(|| Vsym2Index::from_bytes(buf))?,
+                    );
                     insert_cached_symbol_index(repo_root, base_oid, arc.clone());
                     return Some(arc);
                 }
@@ -2462,7 +2656,7 @@ fn load_or_build_symbol_index(repo_root: &Path, base_oid: &str) -> Option<Arc<Re
         }
     }
 
-    // Parallel cold build across all supported language files in the pinned commit tree
+    // Parallel cold build across all supported language files (including `.vue`) in the pinned commit tree
     let tree_id = commit.tree_id().ok()?.detach();
     drop(commit);
     let mut tree_entries: BTreeMap<String, Option<gix::ObjectId>> = BTreeMap::new();
@@ -2498,9 +2692,9 @@ fn load_or_build_symbol_index(repo_root: &Path, base_oid: &str) -> Option<Arc<Re
         .collect();
 
     let by_path: HashMap<String, Vec<IndexedSymbol>> = parsed.into_iter().collect();
-    let buf = serialize_vsym1(&by_path);
+    let buf = serialize_vsym2(&by_path);
     write_index_atomic(&sym_path, &buf);
-    let arc = Arc::new(RepoSymbolIndex::from_by_path(by_path));
+    let arc = Arc::new(Vsym2Index::open(&sym_path).or_else(|| Vsym2Index::from_bytes(buf))?);
     insert_cached_symbol_index(repo_root, base_oid, arc.clone());
     Some(arc)
 }
@@ -2700,7 +2894,7 @@ pub struct VirtualView<'a> {
     base_oid: Option<String>,
     ops_by_path: BTreeMap<String, Vec<DeltaOp>>,
     cas: &'a CasStore,
-    symbol_index_cache: OnceLock<Option<Arc<RepoSymbolIndex>>>,
+    symbol_index_cache: OnceLock<Option<Arc<Vsym2Index>>>,
     delta_symbols_cache: OnceLock<Vec<RepoSymbolHit>>,
 }
 
@@ -2992,6 +3186,66 @@ fn path_matches_globset(path: &str, inc: Option<&GlobSet>, exc: Option<&GlobSet>
         }
     }
     true
+}
+
+/// Check whether a repo-relative path matches ripgrep-style include/exclude glob patterns.
+pub fn path_matches_globs(path: &str, globs: &[String]) -> bool {
+    let (inc, exc) = compile_globset(globs).unwrap_or((None, None));
+    path_matches_globset(path, inc.as_ref(), exc.as_ref())
+}
+
+/// Pre-compiled byte matcher + path/glob filter for scanning live dirty files with exact
+/// `VirtualView::grep_with_options` semantics.
+pub struct CompiledGrep {
+    matcher: FastByteMatcher,
+    inc_glob: Option<GlobSet>,
+    exc_glob: Option<GlobSet>,
+    norm_filters: Vec<String>,
+}
+
+impl CompiledGrep {
+    pub fn new(pattern: &str, opts: &GrepOptions) -> Result<Self, DirectError> {
+        let eff_pattern = if opts.word_regexp {
+            let inner = if opts.fixed_strings {
+                regex::escape(pattern)
+            } else {
+                pattern.to_string()
+            };
+            format!(r"\b(?:{inner})\b")
+        } else {
+            pattern.to_string()
+        };
+        let eff_fixed = opts.fixed_strings && !opts.word_regexp;
+        let matcher = FastByteMatcher::build(&eff_pattern, opts.ignore_case, eff_fixed)?;
+        let (inc_glob, exc_glob) = compile_globset(&opts.globs).unwrap_or((None, None));
+        let norm_filters = opts
+            .path_filters
+            .iter()
+            .map(|f| f.trim_start_matches("./").trim_end_matches('/').to_string())
+            .filter(|f| !f.is_empty())
+            .collect();
+        Ok(Self {
+            matcher,
+            inc_glob,
+            exc_glob,
+            norm_filters,
+        })
+    }
+
+    pub fn matches_path(&self, rel: &str) -> bool {
+        path_matches_filters(rel, &self.norm_filters)
+            && path_matches_globset(rel, self.inc_glob.as_ref(), self.exc_glob.as_ref())
+    }
+
+    pub fn scan_bytes(&self, rel: &str, bytes: &[u8], opts: &GrepOptions) -> Option<GrepFileHit> {
+        let (match_count, lines) = scan_bytes_with_context(bytes, &self.matcher, opts)?;
+        Some(GrepFileHit {
+            path: rel.to_string(),
+            from_delta: true,
+            match_count,
+            lines,
+        })
+    }
 }
 
 fn scan_bytes_with_matcher(
@@ -3287,18 +3541,19 @@ impl<'a> VirtualView<'a> {
             .filter(|f| !f.is_empty())
             .collect();
 
-        // Try warm VTR7 indexed fast path first
+        // Try warm VTR7 indexed fast path first (inline blob OIDs eliminate 100% of Git tree walks!)
         if let Some(base_oid_str) = self.base_oid.as_deref() {
             if base_oid_str.len() == 40 {
                 let idx_path = trigram_index_path(&self.repo_root, base_oid_str);
                 if let Some(raw) = read_cached_trigram_bytes(&idx_path) {
-                    if let Some(cands) = query_vtr_plan(&raw, &plan) {
-                        let mut fast_paths: BTreeSet<String> = BTreeSet::new();
-                        for p in cands {
+                    if let Some(cands) = query_vtr_plan_with_oids(&raw, &plan) {
+                        let mut fast_entries: BTreeMap<String, Option<gix::ObjectId>> =
+                            BTreeMap::new();
+                        for (p, oid) in cands {
                             if path_matches_filters(&p, &norm_filters)
                                 && path_matches_globset(&p, inc_glob.as_ref(), exc_glob.as_ref())
                             {
-                                fast_paths.insert(p);
+                                fast_entries.insert(p, oid);
                             }
                         }
                         for (path, ops) in &self.ops_by_path {
@@ -3308,10 +3563,15 @@ impl<'a> VirtualView<'a> {
                                 continue;
                             }
                             if ops.iter().any(|o| matches!(o.op, OpKind::DeleteFile)) {
-                                fast_paths.remove(path);
+                                fast_entries.remove(path);
                             } else {
-                                fast_paths.insert(path.clone());
+                                fast_entries.insert(path.clone(), None);
                             }
+                        }
+                        let fast_paths: Vec<(String, Option<gix::ObjectId>)> =
+                            fast_entries.into_iter().collect();
+                        if fast_paths.is_empty() {
+                            return Ok(Vec::new());
                         }
                         let repo = open_cached_gix_repo(&self.repo_root);
                         let mut hits = Vec::new();
@@ -3321,19 +3581,56 @@ impl<'a> VirtualView<'a> {
                         } else {
                             opts.max_matches
                         };
-                        for rel in fast_paths {
-                            if let Some(h) = self.scan_grep_entry_with_opts(
-                                repo.as_ref(),
-                                &rel,
-                                None,
-                                &matcher,
-                                opts,
-                            ) {
-                                total_matches += h.match_count;
-                                hits.push(h);
-                                if total_matches >= max_total {
-                                    break;
+                        if fast_paths.len() <= 16 {
+                            for (rel, oid) in &fast_paths {
+                                if let Some(h) = self.scan_grep_entry_with_opts(
+                                    repo.as_ref(),
+                                    rel,
+                                    *oid,
+                                    &matcher,
+                                    opts,
+                                ) {
+                                    total_matches += h.match_count;
+                                    hits.push(h);
+                                    if total_matches >= max_total {
+                                        break;
+                                    }
                                 }
+                            }
+                        } else {
+                            let sync_repo = repo.map(|r| r.into_sync());
+                            const BATCH_SIZE: usize = 128;
+                            let mut offset = 0usize;
+                            while offset < fast_paths.len() && total_matches < max_total {
+                                let end = (offset + BATCH_SIZE).min(fast_paths.len());
+                                let slice = &fast_paths[offset..end];
+                                let mut batch_hits: Vec<(usize, GrepFileHit)> = slice
+                                    .par_iter()
+                                    .enumerate()
+                                    .map_init(
+                                        || sync_repo.as_ref().map(|sr| sr.to_thread_local()),
+                                        |worker_repo, (idx, (rel, oid))| {
+                                            self.scan_grep_entry_with_opts(
+                                                worker_repo.as_ref(),
+                                                rel,
+                                                *oid,
+                                                &matcher,
+                                                opts,
+                                            )
+                                            .map(|h| (idx, h))
+                                        },
+                                    )
+                                    .flatten()
+                                    .collect();
+                                batch_hits.sort_by_key(|(idx, _)| *idx);
+                                for (_, h) in batch_hits {
+                                    total_matches += h.match_count;
+                                    hits.push(h);
+                                    if total_matches >= max_total {
+                                        break;
+                                    }
+                                }
+                                offset = end;
                             }
                         }
                         return Ok(hits);
@@ -3419,17 +3716,18 @@ impl<'a> VirtualView<'a> {
 
         // Warm VTR7 fast-path: if a `.tri` index already exists for `base_oid`, evaluate the
         // sound `QueryPlan` (case-folded trigrams, `-i`, `|` alternation, or 1024-bit bigram Bloom)
-        // BEFORE opening `gix` or walking the Git tree.
+        // and pass inline `blob_oid`s directly to `scan_grep_entry` (zero Git tree walks!).
         let mut main_repo: Option<gix::Repository> = None;
         if let Some(base_oid_str) = self.base_oid.as_deref() {
             if base_oid_str.len() == 40 && !matches!(plan, QueryPlan::All) {
                 let idx_path = trigram_index_path(&self.repo_root, base_oid_str);
                 if let Some(raw) = read_cached_trigram_bytes(&idx_path) {
-                    if let Some(cands) = query_vtr_plan(&raw, &plan) {
-                        let mut fast_paths: BTreeSet<String> = BTreeSet::new();
-                        for p in cands {
+                    if let Some(cands) = query_vtr_plan_with_oids(&raw, &plan) {
+                        let mut fast_entries: BTreeMap<String, Option<gix::ObjectId>> =
+                            BTreeMap::new();
+                        for (p, oid) in cands {
                             if path_matches_filters(&p, &norm_filters) {
-                                fast_paths.insert(p);
+                                fast_entries.insert(p, oid);
                             }
                         }
                         for (path, ops) in &self.ops_by_path {
@@ -3437,29 +3735,69 @@ impl<'a> VirtualView<'a> {
                                 continue;
                             }
                             if ops.iter().any(|o| matches!(o.op, OpKind::DeleteFile)) {
-                                fast_paths.remove(path);
+                                fast_entries.remove(path);
                             } else {
-                                fast_paths.insert(path.clone());
+                                fast_entries.insert(path.clone(), None);
                             }
                         }
+                        let fast_paths: Vec<(String, Option<gix::ObjectId>)> =
+                            fast_entries.into_iter().collect();
                         if fast_paths.is_empty() {
                             return Ok(Vec::new());
                         }
                         let repo = open_cached_gix_repo(&self.repo_root);
                         let mut matches = Vec::new();
-                        for rel in fast_paths {
-                            let rem = max_matches.saturating_sub(matches.len());
-                            if rem == 0 {
-                                break;
-                            }
-                            if let Some(local) =
-                                self.scan_grep_entry(repo.as_ref(), &rel, None, &matcher, rem)
-                            {
-                                matches.extend(local);
-                                if matches.len() >= max_matches {
-                                    matches.truncate(max_matches);
-                                    return Ok(matches);
+                        if fast_paths.len() <= 16 {
+                            for (rel, oid) in &fast_paths {
+                                let rem = max_matches.saturating_sub(matches.len());
+                                if rem == 0 {
+                                    break;
                                 }
+                                if let Some(local) =
+                                    self.scan_grep_entry(repo.as_ref(), rel, *oid, &matcher, rem)
+                                {
+                                    matches.extend(local);
+                                    if matches.len() >= max_matches {
+                                        matches.truncate(max_matches);
+                                        return Ok(matches);
+                                    }
+                                }
+                            }
+                        } else {
+                            let sync_repo = repo.map(|r| r.into_sync());
+                            const BATCH_SIZE: usize = 128;
+                            let mut offset = 0usize;
+                            while offset < fast_paths.len() && matches.len() < max_matches {
+                                let end = (offset + BATCH_SIZE).min(fast_paths.len());
+                                let slice = &fast_paths[offset..end];
+                                let rem = max_matches.saturating_sub(matches.len());
+                                let mut batch_hits: Vec<(usize, Vec<GrepMatch>)> = slice
+                                    .par_iter()
+                                    .enumerate()
+                                    .map_init(
+                                        || sync_repo.as_ref().map(|sr| sr.to_thread_local()),
+                                        |worker_repo, (idx, (rel, oid))| {
+                                            self.scan_grep_entry(
+                                                worker_repo.as_ref(),
+                                                rel,
+                                                *oid,
+                                                &matcher,
+                                                rem,
+                                            )
+                                            .map(|local| (idx, local))
+                                        },
+                                    )
+                                    .flatten()
+                                    .collect();
+                                batch_hits.sort_by_key(|(idx, _)| *idx);
+                                for (_, local) in batch_hits {
+                                    matches.extend(local);
+                                    if matches.len() >= max_matches {
+                                        matches.truncate(max_matches);
+                                        return Ok(matches);
+                                    }
+                                }
+                                offset = end;
                             }
                         }
                         return Ok(matches);
@@ -3623,7 +3961,7 @@ impl<'a> VirtualView<'a> {
             .collect())
     }
 
-    fn get_or_init_symbol_index(&self) -> Option<&Arc<RepoSymbolIndex>> {
+    fn get_or_init_symbol_index(&self) -> Option<&Arc<Vsym2Index>> {
         self.symbol_index_cache
             .get_or_init(|| {
                 if can_use_git_base(&self.repo_root, self.base_oid.as_deref()) {
@@ -3665,9 +4003,9 @@ impl<'a> VirtualView<'a> {
             .unwrap_or(&[]))
     }
 
-    /// O(1) repo-wide symbol lookup over the cached `VSYM1` index + any delta-touched files.
-    /// Exact (case-insensitive) matches are checked first in O(1); if none are found, falls
-    /// back to substring match over symbol names.
+    /// O(log N) repo-wide symbol lookup over the zero-copy mmap'd `VSYM2` index + any delta-touched files.
+    /// Exact (case-insensitive) matches are checked first in O(log N); if none are found, checks
+    /// O(log N) prefix matches, then falls back to a compact SIMD substring scan over `Name Index`.
     pub fn find_symbols(
         &self,
         query: &str,
@@ -3686,33 +4024,24 @@ impl<'a> VirtualView<'a> {
         };
         let has_delta = !self.ops_by_path.is_empty();
 
-        // Fast-path: no delta ops, no path filters, non-empty query -> straight O(1) lookup!
+        // Fast-path: no delta ops, no path filters, non-empty query -> straight O(log N) mmap lookup!
         if !has_delta && norm_filters.is_empty() && !q_lower.is_empty() {
             if let Some(idx) = self.get_or_init_symbol_index() {
-                if let Some(hits) = idx.by_name_lower.get(&q_lower) {
-                    let mut results = hits.clone();
-                    if results.len() > 1 {
-                        results.sort_by(|a, b| {
-                            a.path
-                                .cmp(&b.path)
-                                .then_with(|| a.start_line.cmp(&b.start_line))
-                                .then_with(|| a.symbol.cmp(&b.symbol))
-                        });
-                    }
-                    return Ok(results);
+                let mut results = idx.find_exact(&q_lower, |_| true);
+                if results.is_empty() {
+                    results = idx.find_prefix(&q_lower, |_| true);
                 }
-                let mut results: Vec<RepoSymbolHit> = Vec::new();
-                for (name_lower, hits) in &idx.by_name_lower {
-                    if name_lower.contains(&q_lower) {
-                        results.extend(hits.iter().cloned());
-                    }
+                if results.is_empty() {
+                    results = idx.find_substring(&q_lower, |_| true);
                 }
-                results.sort_by(|a, b| {
-                    a.path
-                        .cmp(&b.path)
-                        .then_with(|| a.start_line.cmp(&b.start_line))
-                        .then_with(|| a.symbol.cmp(&b.symbol))
-                });
+                if results.len() > 1 {
+                    results.sort_by(|a, b| {
+                        a.path
+                            .cmp(&b.path)
+                            .then_with(|| a.start_line.cmp(&b.start_line))
+                            .then_with(|| a.symbol.cmp(&b.symbol))
+                    });
+                }
                 return Ok(results);
             }
         }
@@ -3721,30 +4050,20 @@ impl<'a> VirtualView<'a> {
 
         let mut results: Vec<RepoSymbolHit> = Vec::new();
         if let Some(idx) = self.get_or_init_symbol_index() {
+            let allow_base_path = |p: &str| {
+                (!has_delta || !self.ops_by_path.contains_key(p))
+                    && path_matches_filters(p, &norm_filters)
+            };
             if q_lower.is_empty() {
-                for (path, syms) in &idx.by_path {
-                    if (!has_delta || !self.ops_by_path.contains_key(path))
-                        && path_matches_filters(path, &norm_filters)
-                    {
-                        results.extend(syms.iter().map(|s| s.hit.clone()));
-                    }
-                }
+                results.extend(idx.all_symbols(allow_base_path));
                 for h in all_delta_syms {
                     if path_matches_filters(&h.path, &norm_filters) {
                         results.push(h.clone());
                     }
                 }
             } else {
-                // O(1) exact case-insensitive lookup
-                if let Some(hits) = idx.by_name_lower.get(&q_lower) {
-                    for h in hits {
-                        if (!has_delta || !self.ops_by_path.contains_key(&h.path))
-                            && path_matches_filters(&h.path, &norm_filters)
-                        {
-                            results.push(h.clone());
-                        }
-                    }
-                }
+                // 1. O(log N) exact case-insensitive lookup
+                results.extend(idx.find_exact(&q_lower, allow_base_path));
                 for h in all_delta_syms {
                     if path_matches_filters(&h.path, &norm_filters)
                         && h.symbol.to_ascii_lowercase() == q_lower
@@ -3752,19 +4071,20 @@ impl<'a> VirtualView<'a> {
                         results.push(h.clone());
                     }
                 }
-                // Substring fallback if no exact matches were found
+                // 2. O(log N) prefix fallback
                 if results.is_empty() {
-                    for (name_lower, hits) in &idx.by_name_lower {
-                        if name_lower.contains(&q_lower) {
-                            for h in hits {
-                                if (!has_delta || !self.ops_by_path.contains_key(&h.path))
-                                    && path_matches_filters(&h.path, &norm_filters)
-                                {
-                                    results.push(h.clone());
-                                }
-                            }
+                    results.extend(idx.find_prefix(&q_lower, allow_base_path));
+                    for h in all_delta_syms {
+                        if path_matches_filters(&h.path, &norm_filters)
+                            && h.symbol.to_ascii_lowercase().starts_with(&q_lower)
+                        {
+                            results.push(h.clone());
                         }
                     }
+                }
+                // 3. Compact SIMD substring scan fallback
+                if results.is_empty() {
+                    results.extend(idx.find_substring(&q_lower, allow_base_path));
                     for h in all_delta_syms {
                         if path_matches_filters(&h.path, &norm_filters)
                             && h.symbol.to_ascii_lowercase().contains(&q_lower)
@@ -3862,22 +4182,12 @@ impl<'a> VirtualView<'a> {
     ) -> Result<Option<(String, usize, usize)>, DirectError> {
         let rel_path = validate_rel_path(path)?;
         let from_delta = self.ops_by_path.contains_key(&rel_path);
-        let cached_arc: Option<Arc<RepoSymbolIndex>> = if !from_delta {
+        let cached_arc: Option<Arc<Vsym2Index>> = if !from_delta {
             if let Some(opt) = self.symbol_index_cache.get() {
                 opt.clone()
             } else if can_use_git_base(&self.repo_root, self.base_oid.as_deref()) {
                 let base_oid = self.base_oid.as_deref().unwrap();
-                get_cached_symbol_index(&self.repo_root, base_oid).or_else(|| {
-                    let sym_path = symbol_index_path(&self.repo_root, base_oid);
-                    if sym_path.is_file() {
-                        let raw = fs::read(&sym_path).ok()?;
-                        let idx = Arc::new(deserialize_vsym1(&raw)?);
-                        insert_cached_symbol_index(&self.repo_root, base_oid, idx.clone());
-                        Some(idx)
-                    } else {
-                        None
-                    }
-                })
+                try_open_symbol_index(&self.repo_root, base_oid)
             } else {
                 None
             }
@@ -3885,22 +4195,19 @@ impl<'a> VirtualView<'a> {
             None
         };
 
-        let owned_syms: Vec<IndexedSymbol>;
-        let syms: &[IndexedSymbol] = if let Some(ref idx) = cached_arc {
-            idx.by_path.get(&rel_path).map(Vec::as_slice).unwrap_or(&[])
+        let found: Option<IndexedSymbol> = if let Some(ref idx) = cached_arc {
+            idx.read_symbol_meta(&rel_path, symbol_name)
         } else {
-            owned_syms = extract_file_symbols(&rel_path, bytes, from_delta);
-            &owned_syms
+            let syms = extract_file_symbols(&rel_path, bytes, from_delta);
+            syms.iter()
+                .find(|s| s.hit.symbol == symbol_name)
+                .or_else(|| {
+                    let q_lower = symbol_name.to_ascii_lowercase();
+                    syms.iter()
+                        .find(|s| s.hit.symbol.to_ascii_lowercase() == q_lower)
+                })
+                .cloned()
         };
-
-        let found = syms
-            .iter()
-            .find(|s| s.hit.symbol == symbol_name)
-            .or_else(|| {
-                let q_lower = symbol_name.to_ascii_lowercase();
-                syms.iter()
-                    .find(|s| s.hit.symbol.to_ascii_lowercase() == q_lower)
-            });
         let Some(sym) = found else {
             return Ok(None);
         };
@@ -3926,16 +4233,12 @@ impl<'a> VirtualView<'a> {
             let cached = if let Some(opt) = self.symbol_index_cache.get() {
                 opt.clone()
             } else if can_use_git_base(&self.repo_root, self.base_oid.as_deref()) {
-                get_cached_symbol_index(&self.repo_root, self.base_oid.as_deref().unwrap())
+                try_open_symbol_index(&self.repo_root, self.base_oid.as_deref().unwrap())
             } else {
                 None
             };
             if let Some(idx) = cached {
-                return Ok(idx
-                    .by_path
-                    .get(&rel_path)
-                    .map(|v| v.iter().map(|s| s.hit.clone()).collect())
-                    .unwrap_or_default());
+                return Ok(idx.read_outline(&rel_path));
             }
         }
         let Some((bytes, _)) = self.read_file(&rel_path)? else {
@@ -4602,6 +4905,7 @@ mod tests {
         // Unindexed files are always unioned into bigram Bloom queries
         let unidx_buf = serialize_vtr6(
             &["small.txt".to_string(), "huge.txt".to_string()],
+            &[[0u8; 20], [0u8; 20]],
             &[compute_file_bigram_bloom(b"hello"), [0u64; 16]],
             &[],
             &[],
@@ -4947,5 +5251,265 @@ mod tests {
         let (sd, td) = view1.read_lines_range("big.txt", 2, 3).unwrap().unwrap();
         assert_eq!(td, 3);
         assert_eq!(sd, "beta\ngamma");
+    }
+
+    #[test]
+    fn vtr7_inline_blob_oids_u64_header_and_parallel_warm_grep() {
+        let dir = TempDir::new().unwrap();
+        init_git_repo(dir.path());
+        fs::create_dir_all(dir.path().join("src")).unwrap();
+        // Create 24 files (> 16) so warm grep exercises the parallel Rayon candidate verification path
+        for i in 0..24 {
+            fs::write(
+                dir.path().join(format!("src/mod_{i:02}.rs")),
+                format!("pub fn shared_token_{i:02}() -> usize {{ {i} }}\n"),
+            )
+            .unwrap();
+        }
+        git_cmd(dir.path(), &["add", "."]);
+        git_cmd(dir.path(), &["commit", "-m", "add 24 files"]);
+        let head = git_cmd(dir.path(), &["rev-parse", "HEAD"]);
+
+        let store = VepoStore::init(dir.path()).unwrap();
+        let d0 = store
+            .create_delta(
+                Some("agent"),
+                vec![],
+                BaseRef {
+                    repo_root: dir.path().display().to_string(),
+                    git_oid: head.clone(),
+                },
+                vec![],
+                Provenance::new("agent", "init"),
+            )
+            .unwrap();
+        let view = VirtualView::for_delta(dir.path(), &d0, store.cas());
+        let idx_path = view.ensure_trigram_index().expect("VTR7 index built");
+        let raw = fs::read(&idx_path).unwrap();
+
+        // Verify 64-byte VTR7 header with u64 section offsets
+        let hdr = parse_vtr7_header(&raw).expect("valid 64B VTR7 header");
+        assert_eq!(hdr.n_files, 24);
+        assert_eq!(hdr.file_offsets_off, 64);
+        assert_eq!(hdr.blooms_off - hdr.blob_oids_off, 24 * 20);
+        assert_eq!(hdr.tri_dir_off - hdr.blooms_off, 24 * BIGRAM_BLOOM_BYTES);
+        assert_eq!(hdr.postings_off - hdr.tri_dir_off, hdr.n_tris * 16);
+
+        // Verify query_vtr_plan_with_oids returns exact 20-byte Git SHA-1 blob OIDs
+        let plan = build_query_plan("shared_token_", false, true);
+        let cands = query_vtr_plan_with_oids(&raw, &plan).expect("plan candidates");
+        assert_eq!(cands.len(), 24);
+
+        let repo = open_cached_gix_repo(dir.path()).unwrap();
+        let commit_oid = gix::ObjectId::from_hex(head.as_bytes()).unwrap();
+        let tree_id = repo
+            .find_object(commit_oid)
+            .unwrap()
+            .try_into_commit()
+            .unwrap()
+            .tree_id()
+            .unwrap()
+            .detach();
+        let mut expected_oids = BTreeMap::new();
+        collect_gix_tree_blobs(&repo, tree_id, "", &[], &mut expected_oids).unwrap();
+
+        for (path, oid_opt) in &cands {
+            assert!(
+                oid_opt.is_some(),
+                "expected inline blob_oid for {path} in VTR7"
+            );
+            assert_eq!(
+                *oid_opt, expected_oids[path],
+                "inline blob_oid for {path} must match Git tree blob OID"
+            );
+        }
+
+        // Verify warm grep_in_paths and grep_with_options return deterministic path-ordered hits
+        // through the > 16 candidate Rayon parallel verification path
+        let hits = view.grep("shared_token_", 100).unwrap();
+        assert_eq!(hits.len(), 24);
+        for (i, h) in hits.iter().enumerate() {
+            assert_eq!(h.path, format!("src/mod_{i:02}.rs"));
+            assert!(!h.from_delta);
+        }
+
+        let opt_hits = view
+            .grep_with_options("shared_token_", &GrepOptions::default())
+            .unwrap();
+        assert_eq!(opt_hits.len(), 24);
+        for (i, h) in opt_hits.iter().enumerate() {
+            assert_eq!(h.path, format!("src/mod_{i:02}.rs"));
+            assert_eq!(h.match_count, 1);
+        }
+    }
+
+    #[test]
+    fn vsym2_zero_copy_mmap_exact_prefix_substring_and_outline() {
+        let dir = TempDir::new().unwrap();
+        init_git_repo(dir.path());
+        fs::create_dir_all(dir.path().join("src")).unwrap();
+        fs::write(
+            dir.path().join("src/auth.rs"),
+            "/// Authenticates a user token.\npub fn authenticate_user(tok: &str) -> bool {\n    !tok.is_empty()\n}\n\npub fn authenticate_admin(tok: &str) -> bool {\n    tok == \"admin\"\n}\n\npub struct SessionManager {\n    pub active: usize,\n}\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.path().join("src/billing.ts"),
+            "export interface InvoiceRecord {\n  id: string;\n}\n\nexport function calculateInvoiceTotal(inv: InvoiceRecord) {\n  return inv.id.length;\n}\n",
+        )
+        .unwrap();
+        git_cmd(dir.path(), &["add", "."]);
+        git_cmd(dir.path(), &["commit", "-m", "c1"]);
+        let c1 = git_cmd(dir.path(), &["rev-parse", "HEAD"]);
+
+        let store = VepoStore::init(dir.path()).unwrap();
+        let d0 = store
+            .create_delta(
+                Some("agent"),
+                vec![],
+                BaseRef {
+                    repo_root: dir.path().display().to_string(),
+                    git_oid: c1.clone(),
+                },
+                vec![],
+                Provenance::new("agent", "init"),
+            )
+            .unwrap();
+        let view0 = VirtualView::for_delta(dir.path(), &d0, store.cas());
+
+        // Trigger build of `<oid16>.vsym2`
+        let exact = view0.find_symbols("authenticate_user", &[]).unwrap();
+        assert_eq!(exact.len(), 1);
+        assert_eq!(exact[0].path, "src/auth.rs");
+
+        // Verify `.vsym2` file exists on disk with VSYM2 magic and mmaps cleanly
+        let sym_path = symbol_index_path(dir.path(), &c1);
+        assert!(sym_path.is_file(), "expected .vsym2 index at {sym_path:?}");
+        let raw = fs::read(&sym_path).unwrap();
+        assert_eq!(&raw[0..8], b"VSYM2\0\0\0");
+
+        let mmap_idx = Vsym2Index::open(&sym_path).expect("mmap VSYM2 index");
+        assert_eq!(mmap_idx.n_files(), 2);
+        assert_eq!(mmap_idx.n_syms(), 5);
+
+        // O(log N) exact lookup
+        let m_exact = mmap_idx.find_exact("sessionmanager", |_| true);
+        assert_eq!(m_exact.len(), 1);
+        assert_eq!(m_exact[0].symbol, "SessionManager");
+        assert_eq!(m_exact[0].kind, "struct");
+
+        // O(log N) prefix lookup
+        let m_prefix = mmap_idx.find_prefix("authenticate_", |_| true);
+        assert_eq!(m_prefix.len(), 2);
+        let prefix_names: BTreeSet<&str> = m_prefix.iter().map(|h| h.symbol.as_str()).collect();
+        assert!(prefix_names.contains("authenticate_user"));
+        assert!(prefix_names.contains("authenticate_admin"));
+
+        // Compact Name Index SIMD substring lookup
+        let m_sub = mmap_idx.find_substring("invoicetotal", |_| true);
+        assert_eq!(m_sub.len(), 1);
+        assert_eq!(m_sub[0].symbol, "calculateInvoiceTotal");
+        assert_eq!(m_sub[0].path, "src/billing.ts");
+
+        // O(log N) File Dir outline lookup
+        let outline = mmap_idx.read_outline("src/auth.rs");
+        let outline_names: Vec<&str> = outline.iter().map(|h| h.symbol.as_str()).collect();
+        assert_eq!(
+            outline_names,
+            vec!["authenticate_user", "authenticate_admin", "SessionManager"]
+        );
+
+        // VirtualView prefix & substring queries work end-to-end
+        let v_prefix = view0.find_symbols("authenticate_", &[]).unwrap();
+        assert_eq!(v_prefix.len(), 2);
+        let v_sub = view0.find_symbols("InvoiceTotal", &[]).unwrap();
+        assert_eq!(v_sub.len(), 1);
+        assert_eq!(v_sub[0].symbol, "calculateInvoiceTotal");
+
+        // Cold VirtualView (clearing in-memory SYMBOL_INDEX_CACHE) mmaps `.vsym2` directly for read_outline & read_symbol
+        if let Some(cache) = SYMBOL_INDEX_CACHE.get() {
+            if let Ok(mut guard) = cache.lock() {
+                guard.clear();
+            }
+        }
+        let cold_view = VirtualView::for_delta(dir.path(), &d0, store.cas());
+        let cold_outline = cold_view.read_outline("src/auth.rs").unwrap();
+        assert_eq!(cold_outline.len(), 3);
+        let (sym_src, s_line, e_line) = cold_view
+            .read_symbol("src/auth.rs", "authenticate_user")
+            .unwrap()
+            .expect("cold mmap read_symbol");
+        assert!(sym_src.contains("/// Authenticates a user token."));
+        assert_eq!(s_line, 1);
+        assert_eq!(e_line, 4);
+    }
+
+    #[test]
+    fn vsym2_indexes_vue_script_setup_ts_symbols() {
+        let dir = TempDir::new().unwrap();
+        init_git_repo(dir.path());
+        fs::create_dir_all(dir.path().join("src/components")).unwrap();
+        let vue_src = r#"<template>
+  <button @click="handleSubmit">{{ label }}</button>
+</template>
+
+<script setup lang="ts">
+export interface SubmitPayload {
+  id: number;
+  label: string;
+}
+
+/** Handles form submission in Vue SFC. */
+export function handleSubmit(payload: SubmitPayload): string {
+  return `${payload.id}:${payload.label}`;
+}
+</script>
+"#;
+        fs::write(dir.path().join("src/components/SubmitBtn.vue"), vue_src).unwrap();
+        git_cmd(dir.path(), &["add", "."]);
+        git_cmd(dir.path(), &["commit", "-m", "add vue sfc"]);
+        let head = git_cmd(dir.path(), &["rev-parse", "HEAD"]);
+
+        let store = VepoStore::init(dir.path()).unwrap();
+        let d0 = store
+            .create_delta(
+                Some("agent"),
+                vec![],
+                BaseRef {
+                    repo_root: dir.path().display().to_string(),
+                    git_oid: head.clone(),
+                },
+                vec![],
+                Provenance::new("agent", "init"),
+            )
+            .unwrap();
+        let view = VirtualView::for_delta(dir.path(), &d0, store.cas());
+
+        // Find symbols inside `.vue` `<script setup lang="ts">` via VSYM2
+        let fn_hits = view.find_symbols("handleSubmit", &[]).unwrap();
+        assert_eq!(fn_hits.len(), 1);
+        assert_eq!(fn_hits[0].path, "src/components/SubmitBtn.vue");
+        assert_eq!(fn_hits[0].kind, "fn");
+        assert_eq!(fn_hits[0].start_line, 12);
+
+        let iface_hits = view.find_symbols("SubmitPayload", &[]).unwrap();
+        assert_eq!(iface_hits.len(), 1);
+        assert_eq!(iface_hits[0].kind, "interface");
+        assert_eq!(iface_hits[0].start_line, 6);
+
+        // Outline of `.vue` served via VSYM2
+        let outline = view.read_outline("src/components/SubmitBtn.vue").unwrap();
+        let names: Vec<&str> = outline.iter().map(|s| s.symbol.as_str()).collect();
+        assert_eq!(names, vec!["SubmitPayload", "handleSubmit"]);
+
+        // read_symbol returns exact doc comment + function body with accurate SFC line numbers
+        let (src, s_line, e_line) = view
+            .read_symbol("src/components/SubmitBtn.vue", "handleSubmit")
+            .unwrap()
+            .expect("handleSubmit in vue SFC");
+        assert!(src.contains("Handles form submission in Vue SFC."));
+        assert!(src.contains("export function handleSubmit"));
+        assert_eq!(s_line, 11);
+        assert_eq!(e_line, 14);
     }
 }
