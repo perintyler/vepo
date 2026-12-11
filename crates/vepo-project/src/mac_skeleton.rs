@@ -866,14 +866,20 @@ impl MacWarmSkeletonProjector {
         let read_tree_child = if slot_git.is_dir() {
             let head_matches_host =
                 current_git_head_oid(&self.repo_root).as_deref() == Some(self.base_oid.as_str());
+            let git_dirs = resolve_git_dirs(&self.repo_root);
             let head_content = if head_matches_host {
-                resolve_git_dirs(&self.repo_root)
+                git_dirs
+                    .as_ref()
                     .and_then(|(hgd, _)| fs::read_to_string(hgd.join("HEAD")).ok())
                     .unwrap_or_else(|| format!("{}\n", self.base_oid))
             } else {
                 format!("{}\n", self.base_oid)
             };
-            let _ = fs::write(slot_git.join("HEAD"), head_content);
+            if let Some((_, common_git)) = git_dirs.as_ref() {
+                freeze_slot_git_head(&slot_git, common_git, &head_content, &self.base_oid);
+            } else {
+                let _ = fs::write(slot_git.join("HEAD"), &head_content);
+            }
             if !changed.is_empty() && slot_git.join("index").is_file() {
                 let can_use_index_info = changed.len() <= 32
                     && changed.iter().all(|p| {
@@ -1537,7 +1543,7 @@ impl MacWarmSkeletonProjector {
             if let Some((host_git_dir, common_git)) = resolve_git_dirs(&self.repo_root) {
                 let slot_git = slot_dir.join(".git");
                 let _ = fs::create_dir_all(&slot_git);
-                for item in ["objects", "refs", "packed-refs", "config", "hooks"] {
+                for item in ["objects", "packed-refs", "config", "hooks"] {
                     let src_i = common_git.join(item);
                     if src_i.exists() {
                         #[cfg(unix)]
@@ -1556,7 +1562,7 @@ impl MacWarmSkeletonProjector {
                     fs::read_to_string(host_git_dir.join("HEAD"))
                         .unwrap_or_else(|_| "ref: refs/heads/main\n".into())
                 };
-                let _ = fs::write(slot_git.join("HEAD"), head_content);
+                freeze_slot_git_head(&slot_git, &common_git, &head_content, &self.base_oid);
                 let host_idx = host_git_dir.join("index");
                 if host_head_matches && host_idx.is_file() {
                     let _ = apfs_clonefile(&host_idx, &slot_git.join("index"));
@@ -3227,6 +3233,56 @@ fn current_git_head_oid(repo_root: &Path) -> Option<String> {
         }
     }
     None
+}
+
+/// Write `slot/.git/HEAD` and maintain a slot-owned `.git/refs/` directory so that symbolic
+/// branch names (`## main`, `## feature/foo`) work in `git status --short --branch` while
+/// `git rev-parse HEAD` stays strictly frozen at `base_oid` even if the host repo commits to
+/// the same branch while this slot is warm.
+fn freeze_slot_git_head(slot_git: &Path, common_git: &Path, head_content: &str, base_oid: &str) {
+    if !slot_git.is_dir() {
+        return;
+    }
+    let slot_refs = slot_git.join("refs");
+    // Migrate any legacy symlinked `.git/refs` from an older warm slot into a real directory.
+    if slot_refs
+        .symlink_metadata()
+        .map(|m| m.file_type().is_symlink())
+        .unwrap_or(false)
+    {
+        let _ = fs::remove_file(&slot_refs);
+    }
+    let _ = fs::create_dir_all(&slot_refs);
+
+    // Symlink `refs/remotes` and `refs/tags` (and any non-heads subdirs) so `origin/main` etc. resolve.
+    let host_refs = common_git.join("refs");
+    if let Ok(rd) = fs::read_dir(&host_refs) {
+        for entry in rd.flatten() {
+            let name = entry.file_name();
+            if name == "heads" {
+                continue;
+            }
+            let dst = slot_refs.join(&name);
+            if dst.symlink_metadata().is_err() {
+                #[cfg(unix)]
+                let _ = std::os::unix::fs::symlink(entry.path(), &dst);
+            }
+        }
+    }
+
+    let _ = fs::write(slot_git.join("HEAD"), head_content);
+
+    // If HEAD is symbolic (`ref: refs/heads/...`), pin that branch ref in the slot to `base_oid`.
+    if let Some(ref_rel) = head_content.trim().strip_prefix("ref: ") {
+        let ref_rel = ref_rel.trim();
+        if ref_rel.starts_with("refs/heads/") && !ref_rel.contains("..") && base_oid.len() == 40 {
+            let ref_path = slot_git.join(ref_rel);
+            if let Some(parent) = ref_path.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            let _ = fs::write(&ref_path, format!("{base_oid}\n"));
+        }
+    }
 }
 
 /// Create a real slot-owned `.git/info` directory (never mutating the host repo's `.git/info/exclude`),

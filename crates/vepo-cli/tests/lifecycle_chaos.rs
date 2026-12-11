@@ -481,16 +481,13 @@ fn chaos_host_git_advances_while_slot_warm() {
         "warm slot lease base_oid must remain anchored at C1 while host advances"
     );
 
-    let head_raw = fs::read_to_string(slot_dir.join(".git/HEAD")).unwrap_or_default();
-    if !head_raw.trim_start().starts_with("ref:") {
-        let slot_head = run_ok(&slot_dir, git, &["rev-parse", "HEAD"])
-            .trim()
-            .to_string();
-        assert_eq!(
-            slot_head, c1,
-            "detached warm slot HEAD must remain anchored at C1 while host advances"
-        );
-    }
+    let slot_head = run_ok(&slot_dir, git, &["rev-parse", "HEAD"])
+        .trim()
+        .to_string();
+    assert_eq!(
+        slot_head, c1,
+        "warm slot HEAD must remain strictly anchored at C1 while host advances to C2"
+    );
 
     let c1_b_blob = run_ok(&repo, git, &["rev-parse", &format!("{c1}:src/b.ts")])
         .trim()

@@ -377,17 +377,18 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     let _ = fs::remove_file(&sock_path);
     let listener = UnixListener::bind(&sock_path)?;
 
-    // Non-blocking background pre-warm: build/mmap VTR7 trigram index right after socket bind
-    // so the index is hot in RAM before the agent finishes Turn 1.
+    // Non-blocking background pre-warm: build/mmap VTR7 trigram + VSYM2 symbol indices right after
+    // socket bind so both indices are hot in RAM before the agent finishes Turn 1.
     {
         let bg_repo = repo_root.to_path_buf();
         let bg_delta = cur.clone();
         let _ = std::thread::Builder::new()
-            .name("vepo-vtr7-prewarm".to_string())
+            .name("vepo-index-prewarm".to_string())
             .spawn(move || {
                 if let Ok(st) = VepoStore::open(&bg_repo) {
                     let v = VirtualView::for_delta(&bg_repo, &bg_delta, st.cas());
                     let _ = v.ensure_trigram_index();
+                    let _ = v.find_symbols("__vepo_prewarm__", &[]);
                 }
             });
     }
@@ -712,6 +713,8 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         Some(Duration::from_secs(autosave_secs))
     };
     let mut last_checkpoint = Instant::now();
+    let mut last_head_check = Instant::now();
+    let mut last_warmed_head = vepo_git::current_head(repo_root).ok();
     let listener_fd = listener.as_raw_fd();
     let mut final_end_reply: Option<(std::os::unix::net::UnixStream, String)> = None;
 
@@ -736,6 +739,38 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     if is_dirty {
                         let _ = do_checkpoint(&mut cur, &mut cur_ops_by_path);
                         last_checkpoint = Instant::now();
+                    }
+                }
+                if last_head_check.elapsed() >= Duration::from_secs(5) {
+                    last_head_check = Instant::now();
+                    if let Ok(head_oid) = vepo_git::current_head(repo_root) {
+                        if last_warmed_head.as_deref() != Some(head_oid.as_str()) {
+                            last_warmed_head = Some(head_oid.clone());
+                            let bg_repo = repo_root.to_path_buf();
+                            let _ = std::thread::Builder::new()
+                                .name("vepo-head-index-refresh".to_string())
+                                .spawn(move || {
+                                    if let Ok(st) = VepoStore::open(&bg_repo) {
+                                        let ro_delta = Delta::new(
+                                            vec![],
+                                            vepo_core::BaseRef {
+                                                repo_root: bg_repo.display().to_string(),
+                                                git_oid: head_oid,
+                                            },
+                                            vec![],
+                                            vec![],
+                                            vepo_core::Provenance::new(
+                                                "lease-prewarm",
+                                                "background HEAD index refresh",
+                                            ),
+                                        );
+                                        let v =
+                                            VirtualView::for_delta(&bg_repo, &ro_delta, st.cas());
+                                        let _ = v.ensure_trigram_index();
+                                        let _ = v.find_symbols("__vepo_prewarm__", &[]);
+                                    }
+                                });
+                        }
                     }
                 }
                 continue;
