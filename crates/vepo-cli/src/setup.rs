@@ -189,6 +189,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
+eval "$("$VEPO" slot env "$TASK" 2>/dev/null || true)"
+
 "$REAL_CODEX" -C "$SLOT" "$@"
 "#
 }
@@ -299,6 +301,73 @@ fn remove_json_hook(json_path: &Path, event: &str, command: &str) -> Result<bool
     Ok(removed)
 }
 
+const CODEX_MCP_BEGIN: &str = "# BEGIN vepo-mcp";
+const CODEX_MCP_END: &str = "# END vepo-mcp";
+
+fn merge_codex_mcp_server(config_path: &Path) -> Result<bool> {
+    let existing = if config_path.is_file() {
+        fs::read_to_string(config_path)?
+    } else {
+        String::new()
+    };
+    if existing.contains("[mcp_servers.vepo]") {
+        return Ok(false);
+    }
+    if let Some(parent) = config_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let mut out = existing;
+    if !out.is_empty() && !out.ends_with('\n') {
+        out.push('\n');
+    }
+    if !out.is_empty() {
+        out.push('\n');
+    }
+    out.push_str(CODEX_MCP_BEGIN);
+    out.push('\n');
+    out.push_str("[mcp_servers.vepo]\n");
+    out.push_str("command = \"vepo\"\n");
+    out.push_str("args = [\"mcp\"]\n");
+    out.push_str(CODEX_MCP_END);
+    out.push('\n');
+    fs::write(config_path, out)?;
+    Ok(true)
+}
+
+fn remove_codex_mcp_server(config_path: &Path) -> Result<bool> {
+    if !config_path.is_file() {
+        return Ok(false);
+    }
+    let existing = fs::read_to_string(config_path)?;
+    let Some(start) = existing.find(CODEX_MCP_BEGIN) else {
+        return Ok(false);
+    };
+    let after = &existing[start..];
+    let end_rel = after
+        .find(CODEX_MCP_END)
+        .map(|i| i + CODEX_MCP_END.len())
+        .unwrap_or(after.len());
+    let mut end = start + end_rel;
+    if existing.as_bytes().get(end) == Some(&b'\n') {
+        end += 1;
+    }
+    let prefix = existing[..start].trim_end_matches('\n');
+    let suffix = existing[end..].trim_start_matches('\n');
+    let mut out = String::new();
+    if !prefix.is_empty() {
+        out.push_str(prefix);
+        out.push('\n');
+    }
+    if !suffix.is_empty() {
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str(suffix);
+    }
+    fs::write(config_path, out)?;
+    Ok(true)
+}
+
 pub fn setup_codex(
     repo_root: &Path,
     global: bool,
@@ -311,6 +380,11 @@ pub fn setup_codex(
     } else {
         repo_root.join(".codex").join("hooks.json")
     };
+    let codex_config_path = if global {
+        Some(home_dir()?.join(".codex").join("config.toml"))
+    } else {
+        None
+    };
     let shim_path = match shim_dir {
         Some(d) => d.join("codex"),
         None => default_shim_dir()?.join("codex"),
@@ -321,6 +395,11 @@ pub fn setup_codex(
         let r2 = remove_json_hook(&hooks_path, "SessionEnd", "vepo slot sync --from-hook")?;
         if r1 || r2 {
             println!("Removed vepo hooks from {}", hooks_path.display());
+        }
+        if let Some(ref cfg_path) = codex_config_path {
+            if remove_codex_mcp_server(cfg_path)? {
+                println!("Removed [mcp_servers.vepo] from {}", cfg_path.display());
+            }
         }
         if shim_path.is_file() {
             let content = fs::read_to_string(&shim_path).unwrap_or_default();
@@ -360,7 +439,18 @@ pub fn setup_codex(
     );
     if !global {
         println!(
-            "Tip: run `vepo setup codex --global` to install hooks in ~/.codex/hooks.json and avoid Codex's per-slot hook trust prompt."
+            "Tip: run `vepo setup codex --global` to install hooks in ~/.codex/hooks.json (avoiding per-slot hook trust prompts) and register `vepo mcp` in ~/.codex/config.toml."
+        );
+    } else if let Some(ref cfg_path) = codex_config_path {
+        let added_mcp = merge_codex_mcp_server(cfg_path)?;
+        println!(
+            "Codex MCP:   {} ({})",
+            cfg_path.display(),
+            if added_mcp {
+                "registered [mcp_servers.vepo]"
+            } else {
+                "already configured"
+            }
         );
     }
 
