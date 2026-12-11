@@ -30,10 +30,13 @@ struct JsonRpcResp {
     error: Option<Value>,
 }
 
-/// Run the `vepo` MCP server over stdio (newline-delimited JSON-RPC 2.0).
 pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
     let stdin = io::stdin();
     let mut stdout = io::stdout();
+    let store = VepoStore::open(repo_root)
+        .or_else(|_| VepoStore::init(repo_root))
+        .map_err(|e| io::Error::other(e.to_string()))?;
+    let mut cached_view: Option<CachedView<'_>> = None;
 
     for line in stdin.lock().lines() {
         let line = line?;
@@ -80,7 +83,7 @@ pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
             "tools/call" => {
                 let name = req.params["name"].as_str().unwrap_or("");
                 let args = &req.params["arguments"];
-                match dispatch_tool(repo_root, name, args) {
+                match dispatch_tool(repo_root, &store, &mut cached_view, name, args) {
                     Ok(val) => JsonRpcResp {
                         jsonrpc: "2.0",
                         id,
@@ -230,11 +233,13 @@ fn tool_definitions() -> Value {
     ])
 }
 
-fn dispatch_tool(repo_root: &Path, name: &str, args: &Value) -> Result<Value, String> {
-    let store = VepoStore::open(repo_root)
-        .or_else(|_| VepoStore::init(repo_root))
-        .map_err(|e| e.to_string())?;
-
+fn dispatch_tool<'a>(
+    repo_root: &Path,
+    store: &'a VepoStore,
+    cached_view: &mut Option<CachedView<'a>>,
+    name: &str,
+    args: &Value,
+) -> Result<Value, String> {
     match name {
         "vepo_delta_create" => {
             let dname = args["name"].as_str().ok_or("missing `name`")?;
@@ -262,15 +267,24 @@ fn dispatch_tool(repo_root: &Path, name: &str, args: &Value) -> Result<Value, St
         }
         "vepo_delta_list" => {
             let refs = store.list_refs().map_err(|e| e.to_string())?;
+            let mut summary_cache: std::collections::HashMap<String, (usize, usize)> =
+                std::collections::HashMap::new();
             let items: Vec<Value> = refs
                 .into_iter()
                 .filter_map(|(n, id)| {
-                    let d = store.get_delta(&id).ok()?;
+                    let (ops, conf) = if let Some(&cached) = summary_cache.get(&id.0) {
+                        cached
+                    } else {
+                        let d = store.get_delta(&id).ok()?;
+                        let entry = (d.ops.len(), d.conflicts.len());
+                        summary_cache.insert(id.0.clone(), entry);
+                        entry
+                    };
                     Some(json!({
                         "name": n,
                         "delta_id": id.0,
-                        "ops": d.ops.len(),
-                        "conflicts": d.conflicts.len()
+                        "ops": ops,
+                        "conflicts": conf
                     }))
                 })
                 .collect();
@@ -279,8 +293,7 @@ fn dispatch_tool(repo_root: &Path, name: &str, args: &Value) -> Result<Value, St
         "vepo_read" => {
             let dref = args["delta"].as_str().ok_or("missing `delta`")?;
             let path = args["path"].as_str().ok_or("missing `path`")?;
-            let d = store.resolve(dref).map_err(|e| e.to_string())?;
-            let view = VirtualView::for_delta(repo_root, &d, store.cas());
+            let view = get_or_load_view(repo_root, store, cached_view, dref)?;
             match view.read_file(path).map_err(|e| e.to_string())? {
                 Some((bytes, _)) => Ok(json!({
                     "path": path,
@@ -294,16 +307,14 @@ fn dispatch_tool(repo_root: &Path, name: &str, args: &Value) -> Result<Value, St
             let dref = args["delta"].as_str().ok_or("missing `delta`")?;
             let pat = args["pattern"].as_str().ok_or("missing `pattern`")?;
             let max = args["max_matches"].as_u64().unwrap_or(100) as usize;
-            let d = store.resolve(dref).map_err(|e| e.to_string())?;
-            let view = VirtualView::for_delta(repo_root, &d, store.cas());
+            let view = get_or_load_view(repo_root, store, cached_view, dref)?;
             let matches = view.grep(pat, max).map_err(|e| e.to_string())?;
             Ok(json!({ "matches": matches }))
         }
         "vepo_symbols" => {
             let dref = args["delta"].as_str().ok_or("missing `delta`")?;
             let path = args["path"].as_str().ok_or("missing `path`")?;
-            let d = store.resolve(dref).map_err(|e| e.to_string())?;
-            let view = VirtualView::for_delta(repo_root, &d, store.cas());
+            let view = get_or_load_view(repo_root, store, cached_view, dref)?;
             let syms = view.symbols(path).map_err(|e| e.to_string())?;
             Ok(json!({ "symbols": syms }))
         }
@@ -314,7 +325,7 @@ fn dispatch_tool(repo_root: &Path, name: &str, args: &Value) -> Result<Value, St
             let msg = args["message"].as_str().unwrap_or("mcp edit");
             let d = store.resolve(dref).map_err(|e| e.to_string())?;
             let next = VirtualView::edit_file(
-                &store,
+                store,
                 repo_root,
                 &d,
                 Some(dref),
@@ -379,7 +390,7 @@ fn dispatch_tool(repo_root: &Path, name: &str, args: &Value) -> Result<Value, St
 
             let outcome = run_in_virtual_checkout(
                 projector.as_ref(),
-                &store,
+                store,
                 repo_root,
                 &d,
                 Some(dref),
@@ -412,4 +423,39 @@ fn dispatch_tool(repo_root: &Path, name: &str, args: &Value) -> Result<Value, St
         }
         other => Err(format!("Unknown tool: {other}")),
     }
+}
+
+struct CachedView<'a> {
+    delta_id: String,
+    view: VirtualView<'a>,
+}
+
+fn get_or_load_view<'a, 'b>(
+    repo_root: &Path,
+    store: &'a VepoStore,
+    cache: &'b mut Option<CachedView<'a>>,
+    dref: &str,
+) -> Result<&'b VirtualView<'a>, String> {
+    if let Ok(Some(ref_id)) = store.get_ref_id(dref) {
+        if cache.as_ref().is_some_and(|c| c.delta_id == ref_id.0) {
+            return Ok(&cache.as_ref().unwrap().view);
+        }
+        let d = store.get_delta(&ref_id).map_err(|e| e.to_string())?;
+        let view = VirtualView::for_delta(repo_root, &d, store.cas());
+        *cache = Some(CachedView {
+            delta_id: d.id.0,
+            view,
+        });
+        return Ok(&cache.as_ref().unwrap().view);
+    }
+    let d = store.resolve(dref).map_err(|e| e.to_string())?;
+    if cache.as_ref().is_some_and(|c| c.delta_id == d.id.0) {
+        return Ok(&cache.as_ref().unwrap().view);
+    }
+    let view = VirtualView::for_delta(repo_root, &d, store.cas());
+    *cache = Some(CachedView {
+        delta_id: d.id.0,
+        view,
+    });
+    Ok(&cache.as_ref().unwrap().view)
 }

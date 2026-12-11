@@ -481,16 +481,27 @@ fn main() -> Result<()> {
                     Ok(max_events.is_some_and(|m| *emitted >= m))
                 };
 
+            // Cache `(ops_len, conflicts_len, base_oid)` by immutable DeltaId so shared forks
+            // deserialize once and idle polling does zero JSON deserialization.
+            let mut summary_cache: std::collections::HashMap<String, (usize, usize, String)> =
+                std::collections::HashMap::new();
             let mut init_list = Vec::new();
             for (name, id) in store.list_refs()? {
-                let d = store.get_delta(&id)?;
-                prev_refs.insert(name.clone(), (id.0.clone(), d.ops.len(), d.conflicts.len()));
+                let (ops, conf, base_oid) = if let Some(cached) = summary_cache.get(&id.0) {
+                    cached.clone()
+                } else {
+                    let d = store.get_delta(&id)?;
+                    let entry = (d.ops.len(), d.conflicts.len(), d.base.git_oid);
+                    summary_cache.insert(id.0.clone(), entry.clone());
+                    entry
+                };
+                prev_refs.insert(name.clone(), (id.0.clone(), ops, conf));
                 init_list.push(serde_json::json!({
                     "name": name,
                     "id": id.0,
-                    "ops": d.ops.len(),
-                    "conflicts": d.conflicts.len(),
-                    "behind_head": d.base.git_oid != prev_head,
+                    "ops": ops,
+                    "conflicts": conf,
+                    "behind_head": base_oid != prev_head,
                 }));
             }
             let stop = emit(
@@ -520,11 +531,19 @@ fn main() -> Result<()> {
                 }
                 let cur_list = store.list_refs()?;
                 let mut cur_map: BTreeMap<String, (String, usize, usize)> = BTreeMap::new();
+                let mut live_ids: std::collections::HashSet<String> =
+                    std::collections::HashSet::with_capacity(cur_list.len());
                 for (name, id) in cur_list {
-                    if let Ok(d) = store.get_delta(&id) {
-                        cur_map.insert(name, (id.0, d.ops.len(), d.conflicts.len()));
+                    live_ids.insert(id.0.clone());
+                    if let Some((ops, conf, _)) = summary_cache.get(&id.0) {
+                        cur_map.insert(name, (id.0, *ops, *conf));
+                    } else if let Ok(d) = store.get_delta(&id) {
+                        let entry = (d.ops.len(), d.conflicts.len(), d.base.git_oid);
+                        summary_cache.insert(id.0.clone(), entry.clone());
+                        cur_map.insert(name, (id.0, entry.0, entry.1));
                     }
                 }
+                summary_cache.retain(|k, _| live_ids.contains(k));
                 for (name, (id, ops, conf)) in &cur_map {
                     match prev_refs.get(name) {
                         None => {
