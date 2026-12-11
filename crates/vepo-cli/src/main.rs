@@ -1816,6 +1816,18 @@ fn main() -> Result<()> {
             manifest,
             command,
         } => {
+            // Refuse to execute a conflicted Delta (prevents running stale/base tree with exit 0).
+            if let Ok(st) = VepoStore::open(&repo_root) {
+                if let Ok(d_chk) = st.resolve(&target) {
+                    if d_chk.has_conflicts() {
+                        eprintln!(
+                            "Cannot run `{target}`: {} unresolved conflict(s) (run `vepo conflicts {target}` and `vepo resolve` first)",
+                            d_chk.conflicts.len()
+                        );
+                        std::process::exit(2);
+                    }
+                }
+            }
             // Fast-path: if an active lease exists for `target` (and no custom backend/readonly/env overrides),
             // execute directly inside the leased slot with 0 full-tree snapshots!
             if (backend == "auto" || backend == "mac-skeleton")
@@ -2361,7 +2373,7 @@ fn main() -> Result<()> {
             }
 
             let mut rebased_ops = Vec::new();
-            let mut conflicts = Vec::new();
+            let mut conflicts = d.conflicts.clone();
 
             for (path, ops) in by_path {
                 let new_base = vepo_direct::read_base_file(&repo_root, Some(&new_oid), &path)?;

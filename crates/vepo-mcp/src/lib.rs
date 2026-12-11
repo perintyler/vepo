@@ -792,6 +792,13 @@ fn dispatch_tool<'a>(
                 })
                 .unwrap_or_default();
 
+            let d = store.resolve(dref).map_err(|e| e.to_string())?;
+            if d.has_conflicts() {
+                return Err(format!(
+                    "cannot run delta `{dref}` with {} unresolved conflict(s); inspect with `vepo_conflicts` and resolve with `vepo_resolve` first",
+                    d.conflicts.len()
+                ));
+            }
             // Fast-path: if an active `vepo lease` exists for `dref` and no readonly_paths override is set,
             // execute directly inside the leased slot with 0 full-tree snapshots!
             if readonly_paths.is_empty() {
@@ -799,7 +806,6 @@ fn dispatch_tool<'a>(
                     return Ok(leased_val);
                 }
             }
-            let d = store.resolve(dref).map_err(|e| e.to_string())?;
             let opts = MountOpts {
                 readonly_paths,
                 ..Default::default()

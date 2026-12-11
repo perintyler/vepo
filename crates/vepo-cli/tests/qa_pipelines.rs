@@ -369,3 +369,83 @@ go 1.22
         "auto backend must never stage into Lima VM"
     );
 }
+
+#[test]
+fn p0_3_conflicts_survive_rebase_and_block_run_and_mcp_run() {
+    let dir = TempDir::new().unwrap();
+    let p = dir.path();
+
+    run_cmd(p, "git", &["init", "-b", "main"], None);
+    run_cmd(p, "git", &["config", "user.email", "qa@vepo.local"], None);
+    run_cmd(p, "git", &["config", "user.name", "QA"], None);
+    fs::write(p.join("s.ts"), "export function value() { return 0; }\n").unwrap();
+    run_cmd(p, "git", &["add", "."], None);
+    run_cmd(p, "git", &["commit", "-m", "C1"], None);
+
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "a"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "b"], None).0, 0);
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "a", "s.ts", "--stdin"],
+            Some("export function value() { return 1; }\n"),
+        )
+        .0,
+        0
+    );
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "b", "s.ts", "--stdin"],
+            Some("export function value() { return 2; }\n"),
+        )
+        .0,
+        0
+    );
+    assert_eq!(
+        run_cmd(p, vepo_bin(), &["compose", "a", "b", "--as", "m"], None).0,
+        0
+    );
+
+    // 1. `vepo run` on conflicted ref MUST refuse with exit 2
+    let (rc_run, _, err_run) = run_cmd(
+        p,
+        vepo_bin(),
+        &["run", "--no-capture", "m", "--", "cat", "s.ts"],
+        None,
+    );
+    assert_eq!(
+        rc_run, 2,
+        "vepo run on conflicted ref must exit 2: {err_run}"
+    );
+
+    // 2. MCP `vepo_run` on conflicted ref MUST return isError: true
+    let req = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"vepo_run\",\"arguments\":{\"delta\":\"m\",\"command\":[\"cat\",\"s.ts\"],\"capture\":false}}}\n";
+    let (rc_mcp, out_mcp, _) = run_cmd(p, vepo_bin(), &["mcp"], Some(req));
+    assert_eq!(rc_mcp, 0);
+    let resp: serde_json::Value = serde_json::from_str(out_mcp.trim()).unwrap();
+    assert_eq!(resp["result"]["isError"], serde_json::json!(true));
+
+    // 3. `vepo rebase` MUST preserve unresolved conflicts, and `land`/`export` MUST still refuse!
+    fs::write(p.join("other.txt"), "upstream\n").unwrap();
+    run_cmd(p, "git", &["add", "."], None);
+    run_cmd(p, "git", &["commit", "-m", "C2"], None);
+    let (rc_reb, out_reb, err_reb) =
+        run_cmd(p, vepo_bin(), &["rebase", "m", "--onto", "HEAD"], None);
+    assert_eq!(rc_reb, 0, "rebase failed: {err_reb}");
+    assert!(
+        out_reb.contains("1 conflicts"),
+        "rebase dropped conflicts: {out_reb}"
+    );
+    assert_ne!(
+        run_cmd(p, vepo_bin(), &["land", "m", "-m", "nope"], None).0,
+        0
+    );
+    assert_ne!(
+        run_cmd(p, vepo_bin(), &["export", "m", "--branch", "bad"], None).0,
+        0
+    );
+}
