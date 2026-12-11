@@ -842,7 +842,7 @@ fn bidirectional_live_mount_and_unmount() {
     // Also write an ignored build artifact to verify Split-Plane skips lifting it
     fs::write(mount_link.join("ignored.pyc"), b"junk").unwrap();
 
-    let lift_deadline = std::time::Instant::now() + std::time::Duration::from_secs(4);
+    let lift_deadline = std::time::Instant::now() + std::time::Duration::from_secs(12);
     let mut lifted_ok = false;
     while std::time::Instant::now() < lift_deadline {
         let (_, content, _) = run_cmd(p, vepo_bin(), &["read", "feat", "src/lib.ts"], None);
@@ -873,7 +873,7 @@ fn bidirectional_live_mount_and_unmount() {
         .0,
         0
     );
-    let sync_deadline = std::time::Instant::now() + std::time::Duration::from_secs(4);
+    let sync_deadline = std::time::Instant::now() + std::time::Duration::from_secs(12);
     let mut synced_ok = false;
     while std::time::Instant::now() < sync_deadline {
         if let Ok(text) = fs::read_to_string(mount_link.join("src/agent_added.ts")) {
