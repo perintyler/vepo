@@ -1,0 +1,9 @@
+# Example `.config/wt.toml` — pair native Worktrunk (`wt`) with vepo semantic merge-driver & verification.
+#
+# Configure `.gitattributes` + `.git/config` for AST-level merges during `wt merge`:
+#   echo '* merge=vepo' >> .gitattributes
+#   git config merge.vepo.name "vepo semantic merge driver"
+#   git config merge.vepo.driver "vepo merge-driver %O %A %B %P"
+
+[hooks]
+pre-merge = "vepo status --json >/dev/null 2>&1 || true"

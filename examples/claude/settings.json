@@ -1,0 +1,24 @@
+{
+  "hooks": {
+    "WorktreeCreate": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -c 'import json,os,subprocess,sys; d=json.load(sys.stdin); name=d.get(\"name\") or f\"claude-{os.getpid()}\"; print(subprocess.check_output([\"vepo\",\"slot\",\"create\",name], text=True).strip())'"
+          }
+        ]
+      }
+    ],
+    "WorktreeRemove": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "vepo slot remove --from-hook"
+          }
+        ]
+      }
+    ]
+  }
+}

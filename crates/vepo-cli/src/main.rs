@@ -16,7 +16,8 @@ use vepo_project::{
 #[command(
     name = "vepo",
     version,
-    about = "Composable Semantic Deltas + Ephemeral Virtual Checkouts for Coding Agents"
+    about = "Composable Semantic Deltas + Ephemeral Virtual Checkouts for Coding Agents",
+    after_help = "Run `vepo help-all` to list all subcommands (including Direct Mode, history, mounts, and leases)."
 )]
 struct Cli {
     /// Repository root directory (defaults to current working directory)
@@ -141,6 +142,7 @@ enum Cmd {
         force: bool,
     },
     /// O(1) fork an existing Delta ref/ID into a new named ref
+    #[command(hide = true)]
     Fork {
         from: String,
         to: String,
@@ -155,6 +157,7 @@ enum Cmd {
         json: bool,
     },
     /// Stream real-time Delta/HEAD lifecycle events (NDJSON with --json, zero overhead on mutations)
+    #[command(hide = true)]
     Watch {
         /// Output newline-delimited JSON events
         #[arg(long)]
@@ -170,6 +173,7 @@ enum Cmd {
         max_events: Option<usize>,
     },
     /// Lightweight terminal dashboard showing active Deltas, conflicts, and HEAD status
+    #[command(hide = true)]
     Top {
         /// Refresh interval in milliseconds
         #[arg(long, default_value_t = 500)]
@@ -179,10 +183,12 @@ enum Cmd {
         once: bool,
     },
     /// List all named Deltas
+    #[command(hide = true)]
     List,
     /// Delete a named Delta ref
     Drop { target: String },
     /// Garbage-collect stale skeleton caches and orphaned per-Delta artifact directories
+    #[command(hide = true)]
     Gc {
         /// Preview what would be removed without deleting anything
         #[arg(long)]
@@ -192,17 +198,20 @@ enum Cmd {
         all: bool,
     },
     /// Show Delta DAG history
+    #[command(hide = true)]
     Log {
         target: String,
         #[arg(short, long, default_value_t = 20)]
         limit: usize,
     },
     /// Inspect the repo-wide ref operation log (`vepo op log`)
+    #[command(hide = true)]
     Op {
         #[command(subcommand)]
         sub: OpCmd,
     },
     /// Selectively undo a ref operation (drop, rebase, compose, edit) via compare-and-swap
+    #[command(hide = true)]
     Undo {
         /// Optional specific operation ID from `vepo op log` (defaults to latest)
         op_id: Option<i64>,
@@ -214,6 +223,7 @@ enum Cmd {
         force: bool,
     },
     /// O(1) rewind a named Delta ref N steps back (accepts positional count or --steps)
+    #[command(hide = true)]
     Rewind {
         target: String,
         /// Optional positional step count (e.g. `vepo rewind feat 2`)
@@ -222,12 +232,14 @@ enum Cmd {
         steps: Option<usize>,
     },
     /// Drop a single semantic operation by (path, key) from a Delta
+    #[command(hide = true)]
     Unrecord {
         target: String,
         path: String,
         key: String,
     },
     /// Zero-checkout read of a file in Base ⊕ Delta (supports --lines <start>:<end>)
+    #[command(hide = true)]
     Read {
         target: String,
         path: String,
@@ -236,6 +248,7 @@ enum Cmd {
         lines: Option<String>,
     },
     /// Zero-checkout parallel regex grep across Base ⊕ Delta (optionally scoped to paths)
+    #[command(hide = true)]
     Grep {
         target: String,
         pattern: String,
@@ -248,14 +261,17 @@ enum Cmd {
         _line_number: bool,
     },
     /// Zero-checkout Tree-sitter symbol outline of a file in Base ⊕ Delta
+    #[command(hide = true)]
     Symbols { target: String, path: String },
     /// Zero-checkout file listing of Base ⊕ Delta (or any Git rev like HEAD), optionally under a directory
+    #[command(hide = true)]
     Ls {
         target: String,
         /// Optional directory prefix filter (e.g. `src/api`)
         path: Option<String>,
     },
     /// Zero-checkout file edit (auto-lifted into Tier-1 commutative ops; supports `--batch <file|->`)
+    #[command(hide = true)]
     Edit {
         target: String,
         path: Option<String>,
@@ -279,6 +295,7 @@ enum Cmd {
         message: String,
     },
     /// Zero-checkout file delete (marks file deleted in Delta without touching host disk)
+    #[command(hide = true)]
     Rm {
         target: String,
         path: String,
@@ -286,6 +303,7 @@ enum Cmd {
         message: String,
     },
     /// First-class zero-checkout file rename/move (edits from other Deltas automatically follow the rename!)
+    #[command(hide = true)]
     Mv {
         target: String,
         from: String,
@@ -294,6 +312,7 @@ enum Cmd {
         message: String,
     },
     /// Symbol-level PR splitting: extract specific `path::key` ops from a Delta into a new Delta
+    #[command(hide = true)]
     Split {
         target: String,
         #[arg(long)]
@@ -302,6 +321,7 @@ enum Cmd {
         ops: Vec<String>,
     },
     /// Bidirectional IDE mode: mount a live slot, open your editor, and auto-lift manual saves back into the Delta
+    #[command(hide = true)]
     Open {
         target: String,
         #[arg(long, default_value = "code")]
@@ -398,6 +418,7 @@ enum Cmd {
         command: Vec<String>,
     },
     /// Pin a bidirectional live mount for VS Code / Cursor / Zed / Neovim (auto-lifts saves & syncs agent edits)
+    #[command(hide = true)]
     Mount {
         target: String,
         /// Optional custom symlink path (defaults to `.vepo/mounts/<target>`)
@@ -408,8 +429,10 @@ enum Cmd {
         poll_ms: u64,
     },
     /// Cleanly unmount a pinned `vepo mount <target>` session and release its slot
+    #[command(hide = true)]
     Unmount { target: String },
     /// Manage leased warm execution slots (`vepo lease start|checkpoint|end|ls`) for sub-15ms repeated runs
+    #[command(hide = true)]
     Lease {
         #[command(subcommand)]
         sub: LeaseCmd,
@@ -440,6 +463,7 @@ enum Cmd {
         command: Vec<String>,
     },
     /// Apply a Delta's changes onto the current working tree as clean unstaged edits (for local IDE debugging)
+    #[command(hide = true)]
     Apply {
         target: String,
         /// Overwrite dirty working-tree files that collide with the Delta
@@ -447,6 +471,7 @@ enum Cmd {
         force: bool,
     },
     /// Re-anchor a Delta onto a newer Git commit (e.g. HEAD after `main` advances)
+    #[command(hide = true)]
     Rebase {
         target: String,
         #[arg(long, default_value = "HEAD")]
@@ -519,6 +544,22 @@ enum Cmd {
     },
     /// Start the `vepo` MCP server over stdio
     Mcp,
+    /// Git / jj / Worktrunk semantic 3-way merge driver (`vepo merge-driver %O %A %B %P`)
+    MergeDriver {
+        /// Base (common ancestor) file path (%O)
+        base: PathBuf,
+        /// Ours (current) file path (%A) — overwritten in place unless --output is set
+        ours: PathBuf,
+        /// Theirs (other) file path (%B)
+        theirs: PathBuf,
+        /// Logical repository path for language detection (%P)
+        path: Option<String>,
+        /// Optional output file path (for `jj` merge tool `$output`; defaults to overwriting `ours`)
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+    },
+    /// Show all subcommands grouped by category (including hidden Direct Mode & power-user commands)
+    HelpAll,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -3189,6 +3230,120 @@ fn main() -> Result<()> {
         }
         Cmd::Mcp => {
             vepo_mcp::serve_stdio(&repo_root)?;
+        }
+        Cmd::MergeDriver {
+            base,
+            ours,
+            theirs,
+            path,
+            output,
+        } => {
+            let logical_path = path.unwrap_or_else(|| {
+                ours.file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_else(|| "file.txt".to_string())
+            });
+            let base_bytes = fs::read(&base)
+                .with_context(|| format!("merge-driver: failed to read base {}", base.display()))?;
+            let ours_bytes = fs::read(&ours)
+                .with_context(|| format!("merge-driver: failed to read ours {}", ours.display()))?;
+            let theirs_bytes = fs::read(&theirs).with_context(|| {
+                format!("merge-driver: failed to read theirs {}", theirs.display())
+            })?;
+            let dest = output.as_ref().unwrap_or(&ours);
+
+            let base_ref = BaseRef {
+                repo_root: repo_root.display().to_string(),
+                git_oid: "0000000000000000000000000000000000000000".into(),
+            };
+            let cas = vepo_core::CasStore::open(
+                std::env::temp_dir().join("vepo-merge-driver-cas"),
+            )?;
+            let ops_ours = vepo_lift::lift_file(
+                &logical_path,
+                Some(&base_bytes),
+                Some(&ours_bytes),
+                false,
+                &cas,
+            )?;
+            let ops_theirs = vepo_lift::lift_file(
+                &logical_path,
+                Some(&base_bytes),
+                Some(&theirs_bytes),
+                false,
+                &cas,
+            )?;
+            let d_ours = vepo_core::Delta::new(
+                vec![],
+                base_ref.clone(),
+                ops_ours,
+                vec![],
+                Provenance::new("merge-driver", "ours"),
+            );
+            let d_theirs = vepo_core::Delta::new(
+                vec![],
+                base_ref,
+                ops_theirs,
+                vec![],
+                Provenance::new("merge-driver", "theirs"),
+            );
+            let composed = vepo_core::compose_deltas(&[&d_ours, &d_theirs]);
+            if composed.conflicts.is_empty() {
+                if let Ok(Some((merged, _exec))) = vepo_lift::project_file(
+                    &logical_path,
+                    Some(&base_bytes),
+                    false,
+                    &composed.ops,
+                    &cas,
+                ) {
+                    fs::write(dest, merged)?;
+                    return Ok(());
+                }
+            }
+            let gm = std::process::Command::new("git")
+                .args(["merge-file", "-p", "-L", "ours", "-L", "base", "-L", "theirs"])
+                .arg(&ours)
+                .arg(&base)
+                .arg(&theirs)
+                .output();
+            match gm {
+                Ok(out) => {
+                    fs::write(dest, &out.stdout)?;
+                }
+                Err(_) => {
+                    let mut fallback = Vec::new();
+                    fallback.extend_from_slice(b"<<<<<<< ours
+");
+                    fallback.extend_from_slice(&ours_bytes);
+                    fallback.extend_from_slice(b"
+=======
+");
+                    fallback.extend_from_slice(&theirs_bytes);
+                    fallback.extend_from_slice(b"
+>>>>>>> theirs
+");
+                    fs::write(dest, fallback)?;
+                }
+            }
+            std::process::exit(1);
+        }
+        Cmd::HelpAll => {
+            println!("vepo — All Subcommands");
+            println!();
+            println!("Core Workflow:");
+            println!("  init, new, slot, status, diff, run, compose, conflicts, resolve,");
+            println!("  verify, queue, land, export, drop, try, serve, mcp, merge-driver");
+            println!();
+            println!("Direct Mode (zero-checkout file ops):");
+            println!("  read, ls, edit, rm, mv, grep, symbols");
+            println!();
+            println!("Sessions, Mounts & Leases:");
+            println!("  open, mount, unmount, lease, apply, top, watch");
+            println!();
+            println!("History, Branching & Maintenance:");
+            println!("  fork, list, log, rewind, unrecord, split, rebase, undo, gc, op");
+            println!();
+            println!("Run `vepo <subcommand> --help` for full flags on any command.");
         }
     }
 

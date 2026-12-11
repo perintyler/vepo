@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
-# vepo-wt: Thin Worktrunk (`wt`) CLI compatibility shim powered by vepo.
-# Translates common `wt` commands into zero-checkout vepo Delta operations.
+# vepo-wt: Worktrunk (`wt`) CLI compatibility shim powered by vepo warm slots.
 set -euo pipefail
 
 VEPO_BIN="${VEPO_BIN:-$(command -v vepo || echo "$(cd "$(dirname "$0")/.." && pwd)/target/release/vepo")}"
 
 usage() {
   cat <<'EOF'
-vepo-wt — Worktrunk-compatible CLI shim powered by vepo
+vepo-wt — Worktrunk-compatible CLI shim powered by vepo warm slots
 
 Usage:
-  vepo-wt switch -c <name> [--base <rev>]                Create a new isolated Delta
-  vepo-wt switch -x <agent> -c <name> -- [args...]       Create Delta and run agent inside it
-  vepo-wt list                                           Show active Deltas & conflict radar
-  vepo-wt merge <name> [-m <msg>]                        Rebase onto HEAD and land --delete
-  vepo-wt remove <name>                                  Drop a Delta ref
+  vepo-wt switch -c <name> [--base <rev>]                Create/reuse warm slot and print its path
+  vepo-wt switch -x <agent> -c <name> -- [args...]       Create warm slot, run agent inside it, capture & release
+  vepo-wt list                                           Show active Deltas, conflict radar, and slots
+  vepo-wt merge <name> [-m <msg>]                        Capture slot (if active), rebase onto HEAD, land --delete
+  vepo-wt remove <name>                                  Release slot (if active) and drop Delta ref
+  vepo-wt config shell init                              Print bash/zsh wrapper so `wt switch <name>` cd's into the slot
 EOF
 }
 
@@ -39,33 +39,72 @@ case "$cmd" in
       esac
     done
     [[ -n "$name" ]] || { usage; exit 2; }
+    create_args=("slot" "create" "$name")
     if [[ -n "$base" ]]; then
-      "$VEPO_BIN" new "$name" --base "$base"
-    else
-      "$VEPO_BIN" new "$name"
+      create_args+=("--base" "$base")
     fi
+    slot_dir="$("$VEPO_BIN" "${create_args[@]}")"
     if [[ -n "$agent" ]]; then
+      rc=0
       if [[ ${#agent_args[@]} -gt 0 ]]; then
-        "$VEPO_BIN" run "$name" -- "$agent" "${agent_args[@]}"
+        (cd "$slot_dir" && "$agent" "${agent_args[@]}") || rc=$?
       else
-        "$VEPO_BIN" run "$name" -- "$agent"
+        (cd "$slot_dir" && "$agent") || rc=$?
       fi
+      "$VEPO_BIN" slot remove "$name" >&2 || true
+      exit "$rc"
+    else
+      echo "$slot_dir"
     fi
     ;;
   list)
-    exec "$VEPO_BIN" status "$@"
+    "$VEPO_BIN" status "$@"
     ;;
   merge)
     name="${1:-}"
     shift || true
     [[ -n "$name" ]] || { usage; exit 2; }
+    "$VEPO_BIN" slot remove "$name" >/dev/null 2>&1 || true
     "$VEPO_BIN" rebase "$name" --onto HEAD
     exec "$VEPO_BIN" land "$name" --delete "$@"
     ;;
   remove|rm)
     name="${1:-}"
     [[ -n "$name" ]] || { usage; exit 2; }
-    exec "$VEPO_BIN" drop "$name"
+    if "$VEPO_BIN" slot path "$name" >/dev/null 2>&1; then
+      exec "$VEPO_BIN" slot remove "$name" --drop
+    else
+      exec "$VEPO_BIN" drop "$name"
+    fi
+    ;;
+  config)
+    sub1="${1:-}"
+    sub2="${2:-}"
+    if [[ "$sub1" = "shell" && "$sub2" = "init" ]]; then
+      cat <<'SHELL'
+# Add to ~/.zshrc or ~/.bashrc:  eval "$(vepo-wt config shell init)"
+wt() {
+  if [[ "${1:-}" = "switch" ]]; then
+    local has_exec=0
+    for arg in "$@"; do
+      if [[ "$arg" = "-x" || "$arg" = "--exec" ]]; then has_exec=1; fi
+    done
+    if [[ "$has_exec" -eq 0 ]]; then
+      local dir
+      dir="$(vepo-wt "$@")" || return $?
+      if [[ -d "$dir" ]]; then
+        cd "$dir" || return $?
+      fi
+      return 0
+    fi
+  fi
+  vepo-wt "$@"
+}
+SHELL
+    else
+      echo "vepo-wt: expected 'config shell init'" >&2
+      exit 2
+    fi
     ;;
   ""|-h|--help)
     usage

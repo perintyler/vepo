@@ -843,3 +843,100 @@ printf 'export function codexHelper() {\n  return 42;\n}\n' > "$DIR/src/codex.ts
         "all slots must be released: {out_end_ls}"
     );
 }
+
+#[test]
+fn wave1_merge_driver_curated_help_and_worktrunk_slot_shim() {
+    use std::path::PathBuf;
+
+    let dir = TempDir::new().unwrap();
+    let p = dir.path();
+
+    // 1. `vepo merge-driver`: clean semantic merge (exit 0) and true conflict (exit 1 + markers)
+    let base = p.join("base.ts");
+    let ours = p.join("ours.ts");
+    let theirs = p.join("theirs.ts");
+    let out_file = p.join("merged.ts");
+    fs::write(&base, "export function a() {\n  return 1;\n}\n").unwrap();
+    fs::write(
+        &ours,
+        "export function a() {\n  return 1;\n}\n\nexport function b() {\n  return 2;\n}\n",
+    )
+    .unwrap();
+    fs::write(
+        &theirs,
+        "export function a() {\n  return 1;\n}\n\nexport function c() {\n  return 3;\n}\n",
+    )
+    .unwrap();
+    let (rc_clean, _, err_clean) = run_cmd(
+        p,
+        vepo_bin(),
+        &[
+            "merge-driver",
+            base.to_str().unwrap(),
+            ours.to_str().unwrap(),
+            theirs.to_str().unwrap(),
+            "src/lib.ts",
+            "--output",
+            out_file.to_str().unwrap(),
+        ],
+        None,
+    );
+    assert_eq!(rc_clean, 0, "clean semantic merge must exit 0: {err_clean}");
+    let merged = fs::read_to_string(&out_file).unwrap();
+    assert!(
+        merged.contains("export function b()") && merged.contains("export function c()"),
+        "merged output missing functions: {merged}"
+    );
+
+    // True conflict on same line -> exit 1 with conflict markers
+    let ours_c = p.join("ours_c.ts");
+    let theirs_c = p.join("theirs_c.ts");
+    fs::write(&ours_c, "export function a() {\n  return 10;\n}\n").unwrap();
+    fs::write(&theirs_c, "export function a() {\n  return 20;\n}\n").unwrap();
+    let (rc_conf, _, _) = run_cmd(
+        p,
+        vepo_bin(),
+        &[
+            "merge-driver",
+            base.to_str().unwrap(),
+            ours_c.to_str().unwrap(),
+            theirs_c.to_str().unwrap(),
+            "src/lib.ts",
+        ],
+        None,
+    );
+    assert_eq!(rc_conf, 1, "conflicting merge-driver must exit 1");
+    let conflicted = fs::read_to_string(&ours_c).unwrap();
+    assert!(
+        conflicted.contains("<<<<<<<"),
+        "expected conflict markers: {conflicted}"
+    );
+
+    // 2. Curated default `--help` hides power-user commands while `help-all` lists them
+    let (rc_h, out_h, _) = run_cmd(p, vepo_bin(), &["--help"], None);
+    assert_eq!(rc_h, 0);
+    assert!(out_h.contains("slot") && out_h.contains("merge-driver") && out_h.contains("help-all"));
+    assert!(
+        !out_h.contains("\n  unrecord"),
+        "hidden commands should not clutter default --help: {out_h}"
+    );
+    let (rc_ha, out_ha, _) = run_cmd(p, vepo_bin(), &["help-all"], None);
+    assert_eq!(rc_ha, 0);
+    assert!(out_ha.contains("unrecord") && out_ha.contains("lease"));
+
+    // 3. `vepo-wt config shell init` emits shell wrapper
+    let wt_script = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join("scripts/vepo-wt");
+    let out_init = Command::new("bash")
+        .arg(&wt_script)
+        .args(["config", "shell", "init"])
+        .output()
+        .unwrap();
+    assert!(out_init.status.success());
+    let init_s = String::from_utf8_lossy(&out_init.stdout);
+    assert!(init_s.contains("wt()") && init_s.contains("cd \"$dir\""));
+}
