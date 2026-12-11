@@ -1208,4 +1208,16 @@ fn export_append_iterative_same_delta_edits_same_function_without_false_conflict
     let (_, md_out, _) = run_cmd(p, vepo_bin(), &["read", "feat", "README.md"], None);
     assert_eq!(md_out, "- new bullet
 ");
+
+    // Verify `vepo read --line-numbers` / `-N` with `--lines`
+    let (rc_ln, out_ln, err_ln) = run_cmd(
+        p,
+        vepo_bin(),
+        &["read", "feat", "fn.ts", "--line-numbers", "--lines", "2:3"],
+        None,
+    );
+    assert_eq!(rc_ln, 0, "read --line-numbers failed: {err_ln}");
+    assert_eq!(out_ln, "2:   return 3;
+3: }
+");
 }

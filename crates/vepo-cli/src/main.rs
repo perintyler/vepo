@@ -238,7 +238,7 @@ enum Cmd {
         path: String,
         key: String,
     },
-    /// Zero-checkout read of a file in Base ⊕ Delta (supports --lines <start>:<end>)
+    /// Zero-checkout read of a file in Base ⊕ Delta (supports --lines <start>:<end> and --line-numbers / -N)
     #[command(hide = true)]
     Read {
         target: String,
@@ -246,6 +246,9 @@ enum Cmd {
         /// Optional 1-indexed inclusive line range (e.g. `-n 10:50` or `--lines 10:50`)
         #[arg(short = 'n', long)]
         lines: Option<String>,
+        /// Prefix each output line with its 1-indexed line number (`<line>: <content>`)
+        #[arg(short = 'N', long, alias = "number")]
+        line_numbers: bool,
     },
     /// Zero-checkout parallel regex grep across Base ⊕ Delta (optionally scoped to paths)
     #[command(hide = true)]
@@ -1361,6 +1364,7 @@ fn main() -> Result<()> {
             target,
             path,
             lines,
+            line_numbers,
         } => {
             let (_store, cas, d) = resolve_read_target(&repo_root, &target)?;
             let view = VirtualView::for_delta(&repo_root, &d, &cas);
@@ -1384,10 +1388,18 @@ fn main() -> Result<()> {
                         for (idx, line) in text.lines().enumerate() {
                             let ln = idx + 1;
                             if ln >= start && ln <= end {
-                                println!("{line}");
+                                if line_numbers {
+                                    println!("{ln}: {line}");
+                                } else {
+                                    println!("{line}");
+                                }
                             } else if ln > end {
                                 break;
                             }
+                        }
+                    } else if line_numbers {
+                        for (idx, line) in text.lines().enumerate() {
+                            println!("{}: {line}", idx + 1);
                         }
                     } else {
                         print!("{text}");
