@@ -4,7 +4,15 @@ Claude Code's `--worktree` flag and `isolation: "worktree"` subagents support cu
 
 ## Setup
 
-Merge [`examples/claude/settings.json`](../examples/claude/settings.json) into `.claude/settings.json` (or `~/.claude/settings.json`):
+Run one command inside your repository to wire `WorktreeCreate` / `WorktreeRemove` hooks and register the lazy read-only `vepo` MCP server:
+
+```bash
+vepo init
+vepo setup claude
+vepo doctor
+```
+
+Or manually merge [`examples/claude/settings.json`](../examples/claude/settings.json) into `.claude/settings.json` (or `~/.claude/settings.json`):
 
 ```json
 {

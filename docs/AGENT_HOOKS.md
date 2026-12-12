@@ -4,6 +4,17 @@ Wire `vepo` into Claude Code or Codex via MCP so agents read, edit (with optimis
 
 ## 1. MCP Server Registration
 
+The fastest way to register `vepo mcp` (plus hooks) is via `vepo setup`:
+
+```bash
+vepo setup claude          # registers hooks + .mcp.json
+vepo setup codex --global  # registers shim + hooks + ~/.codex/config.toml
+```
+
+Global `vepo mcp` runs in lazy read-only mode (it never creates `.vepo/` in non-opted-in repos) and auto-discovers the active slot via `.vepo-slot-meta` when invoked inside a leased slot.
+
+Or register manually:
+
 ### Claude Code (`.mcp.json`)
 ```json
 {

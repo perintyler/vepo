@@ -2,7 +2,19 @@
 
 `vepo slot` is a harness-agnostic warm workspace primitive that gives Codex CLI an isolated, dependency-warm directory (`node_modules`, Cargo/Python/Go caches, per-slot service ports) **without** `git worktree` checkout overhead or re-installing dependencies. Codex uses its native file and shell tools directly inside the slot, and `vepo` lifts edits back into a semantic Delta for conflict-free composition, verification, and landing.
 
-## 1. Quick Start (`vepo slot` Primitive)
+## 1. Zero-Friction Setup (`vepo setup codex --global`)
+
+Opt in per repository and install the global Codex CLI shim, hooks, and lazy read-only MCP server in one step:
+
+```bash
+vepo init
+vepo setup codex --global
+vepo doctor
+```
+
+When launching `codex` in an opted-in repository, look for the `[vepo] workspace ready` banner. Inside any leased slot, `rg` and `vepo mcp` auto-discover the active slot via `.vepo-slot-meta` without extra environment setup. Pass `-C <dir>` or set `VEPO_NO_SHIM=1` to bypass the shim for a single invocation.
+
+## 2. Manual `vepo slot` Primitive
 
 ```bash
 # 1. Create (or reuse) a Delta and warm slot — stdout is ONLY the slot path
