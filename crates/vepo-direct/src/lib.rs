@@ -3252,6 +3252,9 @@ pub fn compose_resolved(
         candidate_paths.insert(p.clone());
     }
 
+    // Hold a shared GC publication lock across `lift_file_with_mode` (`cas.put`) through
+    // `store.put_delta` / `set_ref` so a concurrent `vepo gc` cannot sweep newly written blobs.
+    let _pub_guard = store.acquire_pub_lock()?;
     let mut next_ops = composed.ops.clone();
     let mut next_conflicts = composed.conflicts.clone();
     let mut changed = false;
@@ -4695,6 +4698,9 @@ impl<'a> VirtualView<'a> {
             None => (None, false),
         };
         let eff_exec = executable.unwrap_or(base_exec);
+        // Hold a shared GC publication lock across `lift_file_with_mode` (`cas.put`) through
+        // `store.put_delta_and_set_ref` so a concurrent `vepo gc` cannot sweep newly written blobs.
+        let _pub_guard = store.acquire_pub_lock()?;
 
         let lifted = vepo_lift::lift_file_with_mode(
             &rel_path,

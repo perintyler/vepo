@@ -574,6 +574,10 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 return Ok((0, 0));
             }
 
+            // Hold a shared GC publication lock across `lift_file` (`cas.put`) through
+            // `put_delta_and_cas_ref` so a concurrent `vepo gc` cannot sweep newly written
+            // CAS blobs before the referencing Delta is committed to SQLite.
+            let _pub_guard = store.acquire_pub_lock()?;
             let mut lifted_ops_by_path: BTreeMap<String, Vec<DeltaOp>> = BTreeMap::new();
             let mut ignored_count = 0usize;
 

@@ -451,6 +451,10 @@ pub fn run_in_virtual_checkout(
             let raw_writes = projector.capture_writes(&checkout)?;
             artifact_files_ignored.extend(raw_writes.ignored_artifacts);
             let classifier = SplitPlaneClassifier::for_repo(repo_root);
+            // Hold a shared GC publication lock across `lift_file` (`cas.put`) through
+            // `put_delta_and_set_ref` so a concurrent `vepo gc` cannot sweep newly written
+            // CAS blobs before the referencing Delta is committed to SQLite.
+            let _pub_guard = store.acquire_pub_lock()?;
             let mut next_ops: Vec<DeltaOp> = delta.ops.clone();
 
             for w in raw_writes.writes {
