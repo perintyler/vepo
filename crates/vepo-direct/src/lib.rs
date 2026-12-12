@@ -3188,6 +3188,207 @@ fn path_matches_globset(path: &str, inc: Option<&GlobSet>, exc: Option<&GlobSet>
     true
 }
 
+/// Compose `refs` in `store`, verify projection on multi-touched paths, and automatically
+/// fall back to lossless, commutative in-process 3-way line merge (`diff3_merge_nway`) and
+/// Tree-sitter CST 3-way node merge (`try_cst_merge_3way`) for any file that conflicted or
+/// failed to project cleanly.
+///
+/// Guarantees:
+/// - Never worse than plain `git merge-file` on UTF-8 text files.
+/// - Order-symmetric (`compose(A, B) == compose(B, A)`).
+/// - Zero silent wrong merges (true conflicts remain first-class `Conflict` records).
+/// - Preserves delete-vs-edit, rename-vs-edit, and executable-bit conflicts.
+pub fn compose_resolved(
+    repo_root: &Path,
+    store: &VepoStore,
+    refs: &[&str],
+    as_ref: Option<&str>,
+    actor: &str,
+) -> Result<Delta, DirectError> {
+    let input_deltas: Vec<Delta> = refs
+        .iter()
+        .map(|r| store.resolve(r))
+        .collect::<Result<Vec<_>, _>>()?;
+    let composed = store.compose(refs, as_ref, actor)?;
+
+    let mut touch_count: BTreeMap<String, usize> = BTreeMap::new();
+    for d in &input_deltas {
+        let unique: std::collections::BTreeSet<&str> =
+            d.ops.iter().map(|o| o.path.as_str()).collect();
+        for p in unique {
+            *touch_count.entry(p.to_string()).or_insert(0) += 1;
+        }
+    }
+
+    let conflicted_paths: std::collections::BTreeSet<String> = composed
+        .conflicts
+        .iter()
+        .map(|c| c.path.clone())
+        .collect();
+
+    let view = VirtualView::for_delta(repo_root, &composed, store.cas());
+    let mut projection_failures: BTreeMap<String, String> = BTreeMap::new();
+    for (path, count) in &touch_count {
+        if *count >= 2 && !conflicted_paths.contains(path) {
+            if let Err(e) = view.read_file(path) {
+                projection_failures.insert(path.clone(), e.to_string());
+            }
+        }
+    }
+
+    if conflicted_paths.is_empty() && projection_failures.is_empty() {
+        return Ok(composed);
+    }
+
+    // Determine exact 3-way merge base (LCA delta if shared, else git base OID).
+    let input_ids: Vec<vepo_core::DeltaId> = input_deltas.iter().map(|d| d.id.clone()).collect();
+    let lca_delta = match store.find_lca_id(&input_ids)? {
+        Some(lca_id) => store.get_delta(&lca_id).ok(),
+        None => None,
+    };
+    let lca_view = lca_delta
+        .as_ref()
+        .map(|d| VirtualView::for_delta(repo_root, d, store.cas()));
+
+    let mut candidate_paths: std::collections::BTreeSet<String> = conflicted_paths.clone();
+    for p in projection_failures.keys() {
+        candidate_paths.insert(p.clone());
+    }
+
+    let mut next_ops = composed.ops.clone();
+    let mut next_conflicts = composed.conflicts.clone();
+    let mut changed = false;
+
+    for path in candidate_paths {
+        // Never attempt text/CST 3-way fallback if any touching input deleted or renamed the path.
+        let has_delete_or_rename = input_deltas.iter().any(|d| {
+            d.ops.iter().any(|op| {
+                op.path == path
+                    && matches!(
+                        op.op,
+                        vepo_core::OpKind::DeleteFile | vepo_core::OpKind::RenameFile { .. }
+                    )
+            })
+        });
+
+        let mut resolved_ops: Option<Vec<DeltaOp>> = None;
+        if !has_delete_or_rename {
+            let git_base_opt =
+                read_base_file(repo_root, Some(&composed.base.git_oid), &path).ok().flatten();
+            let merge_base_opt = if let Some(ref lv) = lca_view {
+                lv.read_file(&path).ok().flatten()
+            } else {
+                git_base_opt.clone()
+            };
+
+            if let (Some((git_base_bytes, git_base_exec)), Some((merge_base_bytes, merge_base_exec))) =
+                (git_base_opt, merge_base_opt)
+            {
+                if let Ok(merge_base_str) = std::str::from_utf8(&merge_base_bytes) {
+                    let mut side_strings: Vec<String> = Vec::new();
+                    let mut eligible = true;
+                    for d in &input_deltas {
+                        if !d.ops.iter().any(|o| o.path == path) {
+                            continue;
+                        }
+                        let dview = VirtualView::for_delta(repo_root, d, store.cas());
+                        match dview.read_file(&path) {
+                            Ok(Some((bytes, exec))) if exec == merge_base_exec => {
+                                if let Ok(s) = String::from_utf8(bytes) {
+                                    if s != merge_base_str {
+                                        side_strings.push(s);
+                                    }
+                                } else {
+                                    eligible = false;
+                                    break;
+                                }
+                            }
+                            _ => {
+                                eligible = false;
+                                break;
+                            }
+                        }
+                    }
+
+                    if eligible && side_strings.len() >= 2 {
+                        let side_refs: Vec<&str> = side_strings.iter().map(String::as_str).collect();
+                        let merged_opt = vepo_core::diff3_merge_nway(merge_base_str, &side_refs)
+                            .or_else(|| {
+                                if side_refs.len() == 2 {
+                                    vepo_lift::cst_merge::try_cst_merge_3way(
+                                        &path,
+                                        merge_base_str,
+                                        side_refs[0],
+                                        side_refs[1],
+                                    )
+                                } else {
+                                    None
+                                }
+                            });
+
+                        if let Some(merged_str) = merged_opt {
+                            if let Ok(lifted) = vepo_lift::lift_file_with_mode(
+                                &path,
+                                Some(&git_base_bytes),
+                                Some(merged_str.as_bytes()),
+                                git_base_exec,
+                                git_base_exec,
+                                store.cas(),
+                            ) {
+                                resolved_ops = Some(lifted);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if let Some(lifted) = resolved_ops {
+            next_ops.retain(|o| o.path != path);
+            next_ops.extend(lifted);
+            next_conflicts.retain(|c| c.path != path);
+            changed = true;
+        } else if let Some(err_msg) = projection_failures.get(&path) {
+            next_ops.retain(|o| o.path != path);
+            let mut sides = Vec::new();
+            for d in &input_deltas {
+                for op in d.ops.iter().filter(|o| o.path == path) {
+                    sides.push(vepo_core::ConflictSide {
+                        delta_id: d.id.clone(),
+                        op: op.clone(),
+                    });
+                }
+            }
+            if !sides.is_empty() {
+                next_conflicts.push(vepo_core::Conflict::new(
+                    path,
+                    "projection:*",
+                    format!("composed operations failed to project cleanly: {err_msg}"),
+                    sides,
+                ));
+                changed = true;
+            }
+        }
+    }
+
+    if !changed {
+        return Ok(composed);
+    }
+
+    let checked = Delta::new(
+        composed.parents.clone(),
+        composed.base.clone(),
+        next_ops,
+        next_conflicts,
+        composed.provenance.clone(),
+    );
+    store.put_delta(&checked)?;
+    if let Some(r) = as_ref {
+        store.set_ref(r, &checked.id)?;
+    }
+    Ok(checked)
+}
+
 /// Check whether a repo-relative path matches ripgrep-style include/exclude glob patterns.
 pub fn path_matches_globs(path: &str, globs: &[String]) -> bool {
     let (inc, exc) = compile_globset(globs).unwrap_or((None, None));

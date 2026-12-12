@@ -40,6 +40,26 @@ pub fn discover_slot_meta(cwd: &Path) -> Option<SlotMeta> {
     None
 }
 
+/// Discover `.vepo-slot-meta` from `cwd`, but ONLY if it belongs to `repo_root`
+/// (matching either `meta.repo_root` or `meta.slot_dir` after canonicalization).
+/// Prevents an outer Vepo slot from leaking its delta into commands/tests targeting
+/// a completely different repository.
+pub fn discover_slot_meta_for_repo(cwd: &Path, repo_root: &Path) -> Option<SlotMeta> {
+    let meta = discover_slot_meta(cwd)?;
+    let canon_target = std::fs::canonicalize(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
+    let canon_meta_repo =
+        std::fs::canonicalize(&meta.repo_root).unwrap_or_else(|_| PathBuf::from(&meta.repo_root));
+    if canon_meta_repo == canon_target {
+        return Some(meta);
+    }
+    let canon_meta_slot =
+        std::fs::canonicalize(&meta.slot_dir).unwrap_or_else(|_| PathBuf::from(&meta.slot_dir));
+    if canon_meta_slot == canon_target {
+        return Some(meta);
+    }
+    None
+}
+
 /// Compute the Unix domain socket path for a live lease daemon serving `(repo_root, target)`.
 pub fn lease_sock_path(repo_root: &Path, target: &str) -> PathBuf {
     let canon = std::fs::canonicalize(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
@@ -296,8 +316,31 @@ mod tests {
         );
 
         let stale = temp_sock_path("stale");
+        // Bind a SOCK_STREAM Unix socket without calling listen(), then close it.
+        // Unlike UnixListener::bind (which calls listen()), a non-listening bound socket
+        // cannot be transiently held open in a listen queue by a concurrent test thread's fork().
         {
-            let _listener = UnixListener::bind(&stale).unwrap();
+            use std::ffi::CString;
+            use std::os::unix::ffi::OsStrExt;
+            let fd = unsafe { libc::socket(libc::AF_UNIX, libc::SOCK_STREAM, 0) };
+            assert!(fd >= 0, "socket() failed");
+            let mut addr: libc::sockaddr_un = unsafe { std::mem::zeroed() };
+            addr.sun_family = libc::AF_UNIX as libc::sa_family_t;
+            let cpath = CString::new(stale.as_os_str().as_bytes()).unwrap();
+            let bytes = cpath.as_bytes_with_nul();
+            assert!(bytes.len() <= addr.sun_path.len());
+            for (dst, &src) in addr.sun_path.iter_mut().zip(bytes.iter()) {
+                *dst = src as libc::c_char;
+            }
+            let rc = unsafe {
+                libc::bind(
+                    fd,
+                    (&addr as *const libc::sockaddr_un).cast::<libc::sockaddr>(),
+                    std::mem::size_of::<libc::sockaddr_un>() as libc::socklen_t,
+                )
+            };
+            unsafe { libc::close(fd) };
+            assert_eq!(rc, 0, "bind() failed");
         }
         assert!(stale.exists());
         assert_eq!(
@@ -331,7 +374,16 @@ mod slot_meta_tests {
         assert!(slot_dir.join(SLOT_META_FILE).is_file());
 
         assert_eq!(discover_slot_meta(&slot_dir), Some(meta.clone()));
-        assert_eq!(discover_slot_meta(&nested), Some(meta));
+        assert_eq!(discover_slot_meta(&nested), Some(meta.clone()));
+
+        // Repo-scoped discovery must reject a different repository root
+        let other_repo = tmp.path().join("other-repo");
+        std::fs::create_dir_all(&other_repo).unwrap();
+        assert_eq!(discover_slot_meta_for_repo(&nested, &other_repo), None);
+        assert_eq!(
+            discover_slot_meta_for_repo(&nested, &slot_dir),
+            Some(meta.clone())
+        );
 
         remove_slot_meta(&slot_dir);
         assert!(!slot_dir.join(SLOT_META_FILE).exists());

@@ -5,7 +5,7 @@
 
 **Save edits as a Delta. Open a Slot to run tools. Compose Deltas before testing.**
 
-Work with Git repositories without cloning directories, juggling worktrees, or duplicating `node_modules`. Run a coding agent (or your own commands) inside an instant, dependency-warm virtual view while your host working tree stays untouched. Review the diff afterward and land it when ready. Because changes live as kilobyte-sized semantic Deltas instead of copied folders, the same workflow scales from a single agent to parallel multi-agent runs with AST-level merging.
+Work with Git repositories without cloning directories, juggling worktrees, or duplicating `node_modules`. Run a coding agent (or your own commands) inside an instant, dependency-warm virtual view while your host working tree stays untouched. Review the diff afterward and land it when ready. Because vepo separates kilobyte-sized semantic Deltas from a small pool of reusable execution slots, hundreds of candidate agent runs can share a handful of warm slots, compose algebraically across AST declarations and structured files, and verify together through `vepo queue`.
 
 ## How it works
 
@@ -51,8 +51,9 @@ Historical comparison measurements (Apple M4, macOS 15.8, vepo v0.1.0). Note tha
 | Symbol & range reads (`vepo read`) | **0.04-0.05 ms** | `VSYM2` mmap symbol/outline index (`--symbol`, `--outline`, `--lines`) |
 | Large artifact write | **14.0 ms** / **25.1 ms** | 10 MB JSON, 50 MB binary via `clonefile` |
 | Storage & reclamation | **1.19 MB** | 100 deltas / 500 edits, `100%` unreferenced CAS reclaimed by `vepo gc` |
+| Merge quality (`scripts/merge_replay_bench.py`) | **14 / 14** controlled · **55 / 55** `psf/requests` | `0` regressions vs Git (`54 / 55`), `0` wrong merges, `100%` A+B/B+A symmetry |
 
-<sub>Measured on Apple M4, macOS 15.8.3, commit `4139555` · also validated on 4 real OSS repos (`BurntSushi/ripgrep`, `colinhacks/zod`, `fastapi/fastapi`, `vuejs/core` via [scripts/oss_workflow_qa.py](scripts/oss_workflow_qa.py): 100% zero-env `rg` fast-path hit rate, 0 conflicts on parallel compose + `pnpm-lock.yaml`, 0 host mutations) · [all 33 performance gates](docs/PERFORMANCE_TARGETS.md) · [reproduce](scripts/perf_gate.py) · [release verification evidence](docs/RELEASE_EVIDENCE.md)</sub>
+<sub>Measured on Apple M4, macOS 15.8.3 · also validated on 4 real OSS repos (`BurntSushi/ripgrep`, `colinhacks/zod`, `fastapi/fastapi`, `vuejs/core` via [scripts/oss_workflow_qa.py](scripts/oss_workflow_qa.py): 100% zero-env `rg` fast-path hit rate, 0 conflicts on parallel compose + `pnpm-lock.yaml`, 0 host mutations) · [all 33 performance gates](docs/PERFORMANCE_TARGETS.md) · [reproduce](scripts/perf_gate.py) · [merge replay](scripts/merge_replay_bench.py) · [release verification evidence](docs/RELEASE_EVIDENCE.md)</sub>
 
 ## Example
 

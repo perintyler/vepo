@@ -69,43 +69,19 @@ fn extract_non_js_import_idents(stmt: &str) -> Vec<String> {
     out
 }
 
-/// Commutative, associative N-way line diff3 merge for same-key `ReplaceDecl` ops sharing one `base_text`.
-/// Returns `Some(merged_op)` if every pair of edits from different sides is strictly non-overlapping and
-/// non-adjacent (matching `git merge-file`), else `None` to emit a first-class conflict.
-fn try_merge_replace_decls_nway(distinct: &[(DeltaId, DeltaOp)]) -> Option<DeltaOp> {
-    if distinct.len() < 2 {
-        return None;
+/// Commutative, associative N-way line diff3 merge for UTF-8 texts sharing one `base_text`.
+/// Returns `Some(merged_text)` if every pair of line hunks from different sides is strictly
+/// non-overlapping and non-adjacent (matching `git merge-file`), else `None`.
+pub fn diff3_merge_nway(base_text: &str, side_texts: &[&str]) -> Option<String> {
+    if side_texts.len() < 2 {
+        return side_texts.first().map(|s| (*s).to_string());
     }
-    let first = &distinct[0].1;
-    let (symbol, base_hash, base_text) = match &first.op {
-        OpKind::ReplaceDecl {
-            symbol,
-            base_hash,
-            base_text: Some(bt),
-            ..
-        } => (symbol.clone(), base_hash.clone(), bt.clone()),
-        _ => return None,
-    };
-    let mut side_texts: Vec<&str> = Vec::with_capacity(distinct.len());
-    for (_, op) in distinct {
-        match &op.op {
-            OpKind::ReplaceDecl {
-                symbol: s,
-                base_hash: bh,
-                text,
-                base_text: Some(bt),
-            } if s == &symbol && bh == &base_hash && bt == &base_text => {
-                side_texts.push(text.as_str());
-            }
-            _ => return None,
-        }
-    }
-
     let base_lines: Vec<&str> = base_text.split_inclusive('\n').collect();
     // Collect `(side_idx, old_start, old_end, replacement_string)` hunks per side.
     let mut all_hunks: Vec<(usize, usize, usize, String)> = Vec::new();
     for (side_idx, &stext) in side_texts.iter().enumerate() {
-        let diff = similar::TextDiff::from_lines(base_text.as_str(), stext);
+        let diff = similar::TextDiff::from_lines(base_text, stext);
+        let new_lines: Vec<&str> = stext.split_inclusive('\n').collect();
         for group in diff.grouped_ops(0) {
             let mut old_start = usize::MAX;
             let mut old_end = 0usize;
@@ -135,7 +111,6 @@ fn try_merge_replace_decls_nway(distinct: &[(DeltaId, DeltaOp)]) -> Option<Delta
                         has_change = true;
                         old_start = old_start.min(old_index);
                         old_end = old_end.max(old_index);
-                        let new_lines: Vec<&str> = stext.split_inclusive('\n').collect();
                         for line in &new_lines[new_index..new_index + new_len] {
                             new_buf.push_str(line);
                         }
@@ -149,7 +124,6 @@ fn try_merge_replace_decls_nway(distinct: &[(DeltaId, DeltaOp)]) -> Option<Delta
                         has_change = true;
                         old_start = old_start.min(old_index);
                         old_end = old_end.max(old_index + old_len);
-                        let new_lines: Vec<&str> = stext.split_inclusive('\n').collect();
                         for line in &new_lines[new_index..new_index + new_len] {
                             new_buf.push_str(line);
                         }
@@ -194,7 +168,42 @@ fn try_merge_replace_decls_nway(distinct: &[(DeltaId, DeltaOp)]) -> Option<Delta
         let rep_lines: Vec<String> = rep.split_inclusive('\n').map(|x| x.to_string()).collect();
         out_lines.splice(s..e, rep_lines);
     }
-    let merged_text: String = out_lines.concat();
+    Some(out_lines.concat())
+}
+
+/// Commutative, associative N-way line diff3 merge for same-key `ReplaceDecl` ops sharing one `base_text`.
+/// Returns `Some(merged_op)` if every pair of edits from different sides is strictly non-overlapping and
+/// non-adjacent (matching `git merge-file`), else `None` to emit a first-class conflict.
+fn try_merge_replace_decls_nway(distinct: &[(DeltaId, DeltaOp)]) -> Option<DeltaOp> {
+    if distinct.len() < 2 {
+        return None;
+    }
+    let first = &distinct[0].1;
+    let (symbol, base_hash, base_text) = match &first.op {
+        OpKind::ReplaceDecl {
+            symbol,
+            base_hash,
+            base_text: Some(bt),
+            ..
+        } => (symbol.clone(), base_hash.clone(), bt.clone()),
+        _ => return None,
+    };
+    let mut side_texts: Vec<&str> = Vec::with_capacity(distinct.len());
+    for (_, op) in distinct {
+        match &op.op {
+            OpKind::ReplaceDecl {
+                symbol: s,
+                base_hash: bh,
+                text,
+                base_text: Some(bt),
+            } if s == &symbol && bh == &base_hash && bt == &base_text => {
+                side_texts.push(text.as_str());
+            }
+            _ => return None,
+        }
+    }
+
+    let merged_text = diff3_merge_nway(base_text.as_str(), &side_texts)?;
     Some(DeltaOp {
         path: first.path.clone(),
         tier: OpTier::Structural,

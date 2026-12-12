@@ -118,7 +118,14 @@ pub fn project_toml(base: &[u8], ops: &[DeltaOp]) -> Option<Vec<u8>> {
                     }
                 }
                 let val = parse_toml_value(value_json)?;
-                cur.insert(leaf, toml_edit::value(val));
+                if let Some(existing) = cur.get_mut(leaf).and_then(|item| item.as_value_mut()) {
+                    let decor = existing.decor().clone();
+                    let mut new_val = val;
+                    *new_val.decor_mut() = decor;
+                    *existing = new_val;
+                } else {
+                    cur.insert(leaf, toml_edit::value(val));
+                }
             }
             OpKind::DeleteKey {
                 key_path,

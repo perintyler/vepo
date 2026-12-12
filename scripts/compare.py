@@ -595,6 +595,18 @@ def render_markdown(results: list[dict], meta: dict) -> str:
                 lines.append(
                     f"- **{r['name']}** (`{r.get('spawn_op', 'spawn')}`): {fmt_ms(r['spawn_avg_ms'])} (warm deps: {r['warm_deps']})"
                 )
+    if meta.get("warm_pool"):
+        wp = meta["warm_pool"]
+        lines.extend(
+            [
+                "",
+                f"### Warm-Pool Comparison (`--warm-pool`, {wp['agents']} concurrent writes × {wp['rounds']} rounds)",
+                "| Backend | Pool setup | Median batch | Notes |",
+                "|---|---:|---:|---|",
+                f"| **vepo** (warm slots + automatic capture) | {fmt_ms(wp['vepo_setup_ms'])} | **{fmt_ms(wp['vepo_median_ms'])}** | Built-in Delta capture + slot reuse |",
+                f"| Pre-pooled `git worktree` (custom snapshot + restore) | {fmt_ms(wp['git_setup_ms'])} | {fmt_ms(wp['git_median_ms'])} | Requires custom pool + tree snapshot/restore harness |",
+            ]
+        )
     lines.extend(
         [
             "",
@@ -640,6 +652,90 @@ def probe_external_baselines(tmp_root: Path) -> dict:
     return out
 
 
+def bench_warm_pool(vepo_bin: str, base_repo: Path, agents: int, tmp_root: Path, rounds: int = 5) -> dict:
+    """Compare N concurrent 1-file writes across a warm Vepo slot pool vs N pre-pooled reusable git worktrees."""
+    import concurrent.futures
+    import statistics
+
+    # 1. Setup warm Git worktree pool (with CoW-copied node_modules)
+    git_repo = tmp_root / "warmpool-git"
+    shutil.copytree(base_repo, git_repo)
+    t_gs0 = time.perf_counter()
+    wt_dirs = []
+    for i in range(agents):
+        wt = tmp_root / f"warmpool-wt-{i}"
+        run(["git", "worktree", "add", "--detach", str(wt)], git_repo)
+        if (git_repo / "node_modules").exists():
+            r_cp, _ = run(cow_copy_cmd(git_repo / "node_modules", wt / "node_modules"), git_repo)
+            if r_cp.returncode != 0:
+                shutil.copytree(git_repo / "node_modules", wt / "node_modules")
+        wt_dirs.append(wt)
+    git_setup_ms = (time.perf_counter() - t_gs0) * 1000.0
+
+    # 2. Setup warm Vepo slot pool
+    vepo_repo = tmp_root / "warmpool-vepo"
+    shutil.copytree(base_repo, vepo_repo)
+    t_vs0 = time.perf_counter()
+    run([vepo_bin, "init"], vepo_repo)
+    warm_refs = []
+    for i in range(agents):
+        ref = f"warm-{i}"
+        run([vepo_bin, "new", ref], vepo_repo)
+        warm_refs.append(ref)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=agents) as ex:
+        list(ex.map(lambda r: run([vepo_bin, "run", r, "--", "true"], vepo_repo), warm_refs))
+    vepo_setup_ms = (time.perf_counter() - t_vs0) * 1000.0
+
+    # 3. Interleaved timed rounds
+    git_times = []
+    vepo_times = []
+    for rnd in range(rounds):
+        def git_worker(idx: int):
+            wt = wt_dirs[idx]
+            target = wt / "src" / "util.ts"
+            target.write_text(f"// git round {rnd} agent {idx}\n" + BASE_UTIL_TS)
+            run(["git", "add", "src/util.ts"], wt)
+            r_tree, _ = run(["git", "write-tree"], wt)
+            tree = r_tree.stdout.strip()
+            run(["git", "update-ref", f"refs/pool/r{rnd}-{idx}", tree], wt)
+            run(["git", "checkout", "--", "src/util.ts"], wt)
+
+        t0 = time.perf_counter()
+        with concurrent.futures.ThreadPoolExecutor(max_workers=agents) as ex:
+            list(ex.map(git_worker, range(agents)))
+        git_times.append((time.perf_counter() - t0) * 1000.0)
+
+        def vepo_worker(idx: int):
+            ref = f"v-r{rnd}-{idx}"
+            run([vepo_bin, "new", ref], vepo_repo)
+            run(
+                [
+                    vepo_bin,
+                    "run",
+                    ref,
+                    "--",
+                    "sh",
+                    "-c",
+                    f"printf '// vepo round {rnd} agent {idx}\\n' >> src/util.ts",
+                ],
+                vepo_repo,
+            )
+
+        t0 = time.perf_counter()
+        with concurrent.futures.ThreadPoolExecutor(max_workers=agents) as ex:
+            list(ex.map(vepo_worker, range(agents)))
+        vepo_times.append((time.perf_counter() - t0) * 1000.0)
+
+    return {
+        "agents": agents,
+        "rounds": rounds,
+        "git_setup_ms": round(git_setup_ms, 2),
+        "vepo_setup_ms": round(vepo_setup_ms, 2),
+        "git_median_ms": round(statistics.median(git_times), 2),
+        "vepo_median_ms": round(statistics.median(vepo_times), 2),
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description="Repeatable head-to-head comparison benchmark for vepo")
     parser.add_argument("--agents", type=int, default=4, help="Number of parallel agents to spawn (default: 4)")
@@ -656,6 +752,11 @@ def main():
         type=Path,
         default=None,
         help="Opt-in external repository/corpus path scaffold (records corpus metadata; uses compatible repo if provided)",
+    )
+    parser.add_argument(
+        "--warm-pool",
+        action="store_true",
+        help="Also benchmark N concurrent writes on warm Vepo slots vs N pre-pooled reusable git worktrees",
     )
     parser.add_argument("--json", action="store_true", help="Output raw JSON instead of Markdown")
     parser.add_argument("--markdown", type=Path, default=None, help="Also write Markdown table to this file")
@@ -708,6 +809,8 @@ def main():
         }
         if args.readiness:
             meta["mode"] = "readiness"
+        if args.warm_pool:
+            meta["warm_pool"] = bench_warm_pool(args.vepo_bin, base_repo, args.agents, tmp_root)
         if corpus_meta is not None:
             meta["corpus"] = corpus_meta
 

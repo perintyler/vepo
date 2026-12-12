@@ -3048,69 +3048,8 @@ fn main() -> Result<()> {
             let store = VepoStore::open(&repo_root)?;
             let cfg = VepoConfig::load(&repo_root);
             let refs: Vec<&str> = deltas.iter().map(String::as_str).collect();
-            let input_deltas: Vec<vepo_core::Delta> = refs
-                .iter()
-                .map(|r| store.resolve(r))
-                .collect::<Result<Vec<_>, _>>()?;
-            let mut composed = store.compose(&refs, as_ref.as_deref(), "cli")?;
-
-            // Projection-check backstop (#1): verify every path touched by 2+ input Deltas
-            // actually projects cleanly onto base (catches Tier-1 decl vs Tier-2 hunk overlap).
-            {
-                let mut touch_count: BTreeMap<String, usize> = BTreeMap::new();
-                for d in &input_deltas {
-                    let unique: std::collections::BTreeSet<&str> =
-                        d.ops.iter().map(|o| o.path.as_str()).collect();
-                    for p in unique {
-                        *touch_count.entry(p.to_string()).or_insert(0) += 1;
-                    }
-                }
-                let view = VirtualView::for_delta(&repo_root, &composed, store.cas());
-                let mut failed_paths: Vec<(String, String)> = Vec::new();
-                for (path, count) in &touch_count {
-                    if *count >= 2 {
-                        if let Err(e) = view.read_file(path) {
-                            failed_paths.push((path.clone(), e.to_string()));
-                        }
-                    }
-                }
-                if !failed_paths.is_empty() {
-                    let mut next_ops = composed.ops.clone();
-                    let mut next_conflicts = composed.conflicts.clone();
-                    for (path, err_msg) in failed_paths {
-                        next_ops.retain(|o| o.path != path);
-                        let mut sides = Vec::new();
-                        for d in &input_deltas {
-                            for op in d.ops.iter().filter(|o| o.path == path) {
-                                sides.push(vepo_core::ConflictSide {
-                                    delta_id: d.id.clone(),
-                                    op: op.clone(),
-                                });
-                            }
-                        }
-                        if !sides.is_empty() {
-                            next_conflicts.push(vepo_core::Conflict::new(
-                                path,
-                                "projection:*",
-                                format!("composed operations failed to project cleanly: {err_msg}"),
-                                sides,
-                            ));
-                        }
-                    }
-                    let checked = vepo_core::Delta::new(
-                        composed.parents.clone(),
-                        composed.base.clone(),
-                        next_ops,
-                        next_conflicts,
-                        composed.provenance.clone(),
-                    );
-                    store.put_delta(&checked)?;
-                    if let Some(r) = as_ref.as_deref() {
-                        store.set_ref(r, &checked.id)?;
-                    }
-                    composed = checked;
-                }
-            }
+            let mut composed =
+                vepo_direct::compose_resolved(&repo_root, &store, &refs, as_ref.as_deref(), "cli")?;
 
             if drop_lockfile_conflicts && composed.has_conflicts() {
                 let lockfiles = cfg.effective_lockfiles();
@@ -4340,7 +4279,8 @@ fn main() -> Result<()> {
         } => {
             let store = VepoStore::open(&repo_root)?;
             let refs: Vec<&str> = deltas.iter().map(String::as_str).collect();
-            let composed = store.compose(&refs, None, "vepo-verify")?;
+            let composed =
+                vepo_direct::compose_resolved(&repo_root, &store, &refs, None, "vepo-verify")?;
             if composed.has_conflicts() {
                 eprintln!(
                     "[vepo verify] {} structural conflict(s) detected before execution:",
@@ -4719,7 +4659,8 @@ fn main() -> Result<()> {
                     names.iter().map(|n| pinned_ids[n].0.as_str()).collect()
                 };
                 let compose_for_queue = |s: &VepoStore, ids: &[&str]| -> Result<vepo_core::Delta> {
-                    let composed = s.compose(ids, None, "vepo-queue")?;
+                    let composed =
+                        vepo_direct::compose_resolved(&repo_root, s, ids, None, "vepo-queue")?;
                     if regen_lockfiles && composed.has_conflicts() {
                         let all_lockfiles = composed
                             .conflicts
@@ -5204,6 +5145,25 @@ fn main() -> Result<()> {
                     &cas,
                 ) {
                     fs::write(dest, merged)?;
+                    return Ok(());
+                }
+            }
+            if let (Ok(b_str), Ok(o_str), Ok(t_str)) = (
+                std::str::from_utf8(&base_bytes),
+                std::str::from_utf8(&ours_bytes),
+                std::str::from_utf8(&theirs_bytes),
+            ) {
+                if let Some(merged) = vepo_core::diff3_merge_nway(b_str, &[o_str, t_str]).or_else(
+                    || {
+                        vepo_lift::cst_merge::try_cst_merge_3way(
+                            &logical_path,
+                            b_str,
+                            o_str,
+                            t_str,
+                        )
+                    },
+                ) {
+                    fs::write(dest, merged.as_bytes())?;
                     return Ok(());
                 }
             }

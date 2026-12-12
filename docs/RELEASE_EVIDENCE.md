@@ -17,6 +17,7 @@ This document records the release verification evidence for a specific `vepo` re
 | Sequential Postgres template separation and Compose name output | `ubuntu-latest` (Linux service job) | [Run #48913401131](https://github.com/perintyler/vepo/actions/runs/48913401131) | `PASS` |
 | Performance gate (`scripts/perf_gate.py`) | Local Apple M4, macOS 15.8.3 (`33/33` standard + `monorepo-real`) | Local release binary `4139555` | `PASS` |
 | Real OSS workflow QA (`scripts/oss_workflow_qa.py`) | Local Apple M4 (`ripgrep`, `zod`, `fastapi`, `vuejs/core`) | Local release binary `4139555` (`4/4` repos, `28/28` steps) | `PASS` |
+| Merge quality & historical replay (`scripts/merge_replay_bench.py`) | Local Apple M4 (16-case controlled matrix + 55-file `psf/requests` history) | `14/14` controlled (`2/2` conflicts), `55/55` `psf/requests` (`0` regressions vs Git, `0` wrong merges, `100%` A+B/B+A symmetry) | `PASS` |
 
 ## Runner & Backend
 

@@ -1,3 +1,4 @@
+pub mod cst_merge;
 pub mod hunk_lift;
 pub mod ipynb_lift;
 pub mod json_lift;
