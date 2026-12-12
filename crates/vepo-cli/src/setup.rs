@@ -28,10 +28,103 @@ pub fn resolve_vepo_bin() -> String {
         }
     }
     if let Ok(exe) = std::env::current_exe() {
+        let exe_str = exe.to_string_lossy();
+        const STABLE_BIN_DIRS: &[&str] = &[
+            "/.local/bin/",
+            "/opt/homebrew/bin/",
+            "/usr/local/bin/",
+            "/.cargo/bin/",
+        ];
+        if STABLE_BIN_DIRS.iter().any(|dir| exe_str.contains(dir)) {
+            return exe_str.into_owned();
+        }
         let canon = fs::canonicalize(&exe).unwrap_or(exe);
         return canon.to_string_lossy().to_string();
     }
     "vepo".to_string()
+}
+
+/// Strip JSONC `//` line comments, `/* ... */` block comments (respecting string literals),
+/// and trailing commas before `}` or `]`.
+fn strip_jsonc(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let len = bytes.len();
+    let mut no_comments = Vec::with_capacity(len);
+    let mut i = 0;
+    let mut in_str = false;
+    while i < len {
+        let b = bytes[i];
+        if in_str {
+            no_comments.push(b);
+            if b == b'\\' && i + 1 < len {
+                i += 1;
+                no_comments.push(bytes[i]);
+            } else if b == b'"' {
+                in_str = false;
+            }
+            i += 1;
+            continue;
+        }
+        if b == b'"' {
+            in_str = true;
+            no_comments.push(b);
+            i += 1;
+        } else if b == b'/' && i + 1 < len && bytes[i + 1] == b'/' {
+            i += 2;
+            while i < len && bytes[i] != b'\n' {
+                i += 1;
+            }
+        } else if b == b'/' && i + 1 < len && bytes[i + 1] == b'*' {
+            i += 2;
+            while i + 1 < len && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                i += 1;
+            }
+            i = if i + 1 < len { i + 2 } else { len };
+        } else {
+            no_comments.push(b);
+            i += 1;
+        }
+    }
+
+    let len2 = no_comments.len();
+    let mut out = Vec::with_capacity(len2);
+    let mut j = 0;
+    in_str = false;
+    while j < len2 {
+        let b = no_comments[j];
+        if in_str {
+            out.push(b);
+            if b == b'\\' && j + 1 < len2 {
+                j += 1;
+                out.push(no_comments[j]);
+            } else if b == b'"' {
+                in_str = false;
+            }
+            j += 1;
+            continue;
+        }
+        if b == b'"' {
+            in_str = true;
+            out.push(b);
+            j += 1;
+        } else if b == b',' {
+            let mut k = j + 1;
+            while k < len2 && matches!(no_comments[k], b' ' | b'\t' | b'\r' | b'\n') {
+                k += 1;
+            }
+            if k < len2 && matches!(no_comments[k], b'}' | b']') {
+                j += 1;
+            } else {
+                out.push(b);
+                j += 1;
+            }
+        } else {
+            out.push(b);
+            j += 1;
+        }
+    }
+
+    String::from_utf8(out).expect("strip_jsonc preserves valid UTF-8")
 }
 
 fn merge_json_object_key(
@@ -43,11 +136,16 @@ fn merge_json_object_key(
     let mut root: Value = if json_path.is_file() {
         let raw = fs::read_to_string(json_path)
             .with_context(|| format!("failed to read {}", json_path.display()))?;
-        if raw.trim().is_empty() {
+        let cleaned = strip_jsonc(&raw);
+        if cleaned.trim().is_empty() {
             json!({})
         } else {
-            serde_json::from_str(&raw)
-                .with_context(|| format!("invalid JSON in {}", json_path.display()))?
+            serde_json::from_str(&cleaned).with_context(|| {
+                format!(
+                    "invalid JSON/JSONC in {} — fix syntax and retry",
+                    json_path.display()
+                )
+            })?
         }
     } else {
         json!({})
@@ -78,8 +176,18 @@ fn remove_json_object_key(json_path: &Path, parent_key: &str, entry_key: &str) -
     if !json_path.is_file() {
         return Ok(false);
     }
-    let raw = fs::read_to_string(json_path)?;
-    let mut root: Value = serde_json::from_str(&raw)?;
+    let raw = fs::read_to_string(json_path)
+        .with_context(|| format!("failed to read {}", json_path.display()))?;
+    let cleaned = strip_jsonc(&raw);
+    if cleaned.trim().is_empty() {
+        return Ok(false);
+    }
+    let mut root: Value = serde_json::from_str(&cleaned).with_context(|| {
+        format!(
+            "invalid JSON/JSONC in {} — fix syntax and retry",
+            json_path.display()
+        )
+    })?;
     let removed = root
         .get_mut(parent_key)
         .and_then(|s| s.as_object_mut())
@@ -136,6 +244,9 @@ if [ "${VEPO_NO_SHIM:-0}" = "1" ] || [ -z "$REPO_ROOT" ]; then
   exec "$REAL_CODEX" "$@"
 fi
 if [ ! -d "$REPO_ROOT/.vepo" ] && [ "${VEPO_AUTO_INIT:-0}" != "1" ]; then
+  if [ -t 2 ]; then
+    printf '\033[2m[vepo] inactive in this repo (run '\''vepo init'\'' to isolate Codex sessions)\033[0m\n' >&2
+  fi
   exec "$REAL_CODEX" "$@"
 fi
 
@@ -630,10 +741,16 @@ pub fn setup_codex(
 }
 
 pub fn setup_claude(repo_root: &Path, global: bool, uninstall: bool) -> Result<()> {
+    let vepo_bin = resolve_vepo_bin();
     let settings_path = if global {
         home_dir()?.join(".claude").join("settings.json")
     } else {
         repo_root.join(".claude").join("settings.json")
+    };
+    let mcp_path = if global {
+        home_dir()?.join(".claude.json")
+    } else {
+        repo_root.join(".mcp.json")
     };
 
     if uninstall {
@@ -647,10 +764,16 @@ pub fn setup_claude(repo_root: &Path, global: bool, uninstall: bool) -> Result<(
             "WorktreeRemove",
             "vepo slot remove --from-hook",
         )?;
+        let r3 = remove_json_object_key(&mcp_path, "mcpServers", "vepo")?;
         println!(
             "Claude Code hooks: {} ({})",
             settings_path.display(),
             if r1 || r2 { "removed" } else { "not present" }
+        );
+        println!(
+            "Claude Code MCP:   {} ({})",
+            mcp_path.display(),
+            if r3 { "removed" } else { "not present" }
         );
         return Ok(());
     }
@@ -667,10 +790,25 @@ pub fn setup_claude(repo_root: &Path, global: bool, uninstall: bool) -> Result<(
         None,
         "vepo slot remove --from-hook",
     )?;
+    let a3 = merge_json_object_key(
+        &mcp_path,
+        "mcpServers",
+        "vepo",
+        json!({ "command": vepo_bin, "args": ["mcp"] }),
+    )?;
     println!(
         "Claude Code hooks: {} ({})",
         settings_path.display(),
         if a1 || a2 {
+            "installed"
+        } else {
+            "already configured"
+        }
+    );
+    println!(
+        "Claude Code MCP:   {} ({})",
+        mcp_path.display(),
+        if a3 {
             "installed"
         } else {
             "already configured"
@@ -853,7 +991,23 @@ pub fn setup_codex_app(repo_root: &Path, global: bool, uninstall: bool) -> Resul
             fs::create_dir_all(parent)?;
         }
         let existing_env = fs::read_to_string(&env_path).unwrap_or_default();
-        if !existing_env.contains("hydrate") {
+        let has_setup_table = existing_env.lines().any(|l| {
+            let t = l.trim();
+            t == "[setup]"
+                || t.strip_prefix("[setup]")
+                    .is_some_and(|rest| rest.trim_start().starts_with('#'))
+        });
+        if existing_env.contains("hydrate") {
+            println!(
+                "Codex App worktree setup: {} (already configured)",
+                env_path.display()
+            );
+        } else if has_setup_table {
+            println!(
+                "Codex App worktree setup: {} already defines [setup]; add `'{vepo_bin}' hydrate` to its script manually",
+                env_path.display()
+            );
+        } else {
             let snippet = format!("# vepo-codex-env\n[setup]\nscript = \"'{vepo_bin}' hydrate\"\n");
             let mut updated = existing_env;
             if !updated.is_empty() && !updated.ends_with('\n') {
@@ -863,11 +1017,6 @@ pub fn setup_codex_app(repo_root: &Path, global: bool, uninstall: bool) -> Resul
             fs::write(&env_path, updated)?;
             println!(
                 "Codex App worktree setup: {} (installed)",
-                env_path.display()
-            );
-        } else {
-            println!(
-                "Codex App worktree setup: {} (already configured)",
                 env_path.display()
             );
         }
@@ -1163,35 +1312,94 @@ pub fn setup_windsurf(repo_root: &Path, global: bool, uninstall: bool) -> Result
 
 /// Configure Zed global `context_servers` (bypasses worktree Restricted Mode) + `.zed/tasks.json` `create_worktree`.
 pub fn setup_zed(repo_root: &Path, global: bool, uninstall: bool) -> Result<()> {
-    let vepo_bin = resolve_vepo_bin();
     let settings_path = home_dir()?
         .join(".config")
         .join("zed")
         .join("settings.json");
+    setup_zed_with_settings(repo_root, &settings_path, global, uninstall)
+}
+
+fn setup_zed_with_settings(
+    repo_root: &Path,
+    settings_path: &Path,
+    global: bool,
+    uninstall: bool,
+) -> Result<()> {
+    let vepo_bin = resolve_vepo_bin();
     let tasks_path = repo_root.join(".zed").join("tasks.json");
 
     if uninstall {
-        let _ = remove_json_object_key(&settings_path, "context_servers", "vepo")?;
-        if !global && tasks_path.is_file() {
-            if let Ok(mut arr) =
-                serde_json::from_str::<Vec<Value>>(&fs::read_to_string(&tasks_path)?)
-            {
+        let mut tasks_to_write: Option<Vec<Value>> = if !global && tasks_path.is_file() {
+            let raw = fs::read_to_string(&tasks_path)
+                .with_context(|| format!("failed to read {}", tasks_path.display()))?;
+            let cleaned = strip_jsonc(&raw);
+            if cleaned.trim().is_empty() {
+                None
+            } else {
+                let mut arr: Vec<Value> = serde_json::from_str(&cleaned).with_context(|| {
+                    format!(
+                        "invalid JSON/JSONC in {} — fix syntax and retry",
+                        tasks_path.display()
+                    )
+                })?;
                 let before = arr.len();
                 arr.retain(|t| t.get("label").and_then(|l| l.as_str()) != Some("vepo hydrate"));
                 if arr.len() != before {
-                    fs::write(
-                        &tasks_path,
-                        format!("{}\n", serde_json::to_string_pretty(&arr)?),
-                    )?;
+                    Some(arr)
+                } else {
+                    None
                 }
             }
+        } else {
+            None
+        };
+        let _ = remove_json_object_key(settings_path, "context_servers", "vepo")?;
+        if let Some(arr) = tasks_to_write.take() {
+            fs::write(
+                &tasks_path,
+                format!("{}\n", serde_json::to_string_pretty(&arr)?),
+            )?;
         }
         println!("Zed: removed vepo context_server / create_worktree task");
         return Ok(());
     }
 
+    let tasks_update: Option<(Vec<Value>, bool)> = if !global {
+        let mut tasks: Vec<Value> = if tasks_path.is_file() {
+            let raw = fs::read_to_string(&tasks_path)
+                .with_context(|| format!("failed to read {}", tasks_path.display()))?;
+            let cleaned = strip_jsonc(&raw);
+            if cleaned.trim().is_empty() {
+                Vec::new()
+            } else {
+                serde_json::from_str(&cleaned).with_context(|| {
+                    format!(
+                        "invalid JSON/JSONC in {} — fix syntax and retry",
+                        tasks_path.display()
+                    )
+                })?
+            }
+        } else {
+            Vec::new()
+        };
+        let exists = tasks
+            .iter()
+            .any(|t| t.get("label").and_then(|l| l.as_str()) == Some("vepo hydrate"));
+        if !exists {
+            tasks.push(json!({
+                "label": "vepo hydrate",
+                "command": vepo_bin,
+                "args": ["hydrate", "--from", "$ZED_MAIN_GIT_WORKTREE"],
+                "hooks": ["create_worktree"]
+            }));
+        }
+        Some((tasks, !exists))
+    } else {
+        None
+    };
+
     let c1 = merge_json_object_key(
-        &settings_path,
+        settings_path,
         "context_servers",
         "vepo",
         json!({ "command": vepo_bin, "args": ["mcp"] }),
@@ -1206,22 +1414,8 @@ pub fn setup_zed(repo_root: &Path, global: bool, uninstall: bool) -> Result<()> 
         }
     );
 
-    if !global {
-        let mut tasks: Vec<Value> = if tasks_path.is_file() {
-            serde_json::from_str(&fs::read_to_string(&tasks_path)?).unwrap_or_default()
-        } else {
-            Vec::new()
-        };
-        let exists = tasks
-            .iter()
-            .any(|t| t.get("label").and_then(|l| l.as_str()) == Some("vepo hydrate"));
-        if !exists {
-            tasks.push(json!({
-                "label": "vepo hydrate",
-                "command": vepo_bin,
-                "args": ["hydrate", "--from", "$ZED_MAIN_GIT_WORKTREE"],
-                "hooks": ["create_worktree"]
-            }));
+    if let Some((tasks, changed)) = tasks_update {
+        if changed {
             if let Some(parent) = tasks_path.parent() {
                 fs::create_dir_all(parent)?;
             }
@@ -1243,11 +1437,13 @@ pub fn setup_zed(repo_root: &Path, global: bool, uninstall: bool) -> Result<()> 
     Ok(())
 }
 
+const VSCODE_HOOK_BEGIN: &str = "# BEGIN vepo-hydrate";
+const VSCODE_HOOK_END: &str = "# END vepo-hydrate";
+
 /// Configure VS Code / Copilot (`.vscode/mcp.json` + Git `post-checkout` hook for new linked worktrees).
 pub fn setup_vscode(repo_root: &Path, uninstall: bool) -> Result<()> {
     let vepo_bin = resolve_vepo_bin();
     let mcp_path = repo_root.join(".vscode").join("mcp.json");
-    let hook_marker = "# vepo-worktree-hydrate";
 
     let post_checkout_path = Command::new("git")
         .arg("-C")
@@ -1272,22 +1468,32 @@ pub fn setup_vscode(repo_root: &Path, uninstall: bool) -> Result<()> {
         if let Some(ref hp) = post_checkout_path {
             if hp.is_file() {
                 let raw = fs::read_to_string(hp)?;
-                if raw.contains(hook_marker) {
-                    let filtered: Vec<&str> = raw
-                        .lines()
-                        .filter(|l| {
-                            !l.contains(hook_marker)
-                                && !l.contains("vepo")
-                                && !l.contains("hydrate")
-                        })
-                        .collect();
-                    if filtered
+                let mut out_lines: Vec<&str> = Vec::new();
+                let mut in_block = false;
+                let mut changed = false;
+                for line in raw.lines() {
+                    let trimmed = line.trim();
+                    if trimmed == VSCODE_HOOK_BEGIN {
+                        in_block = true;
+                        changed = true;
+                        continue;
+                    }
+                    if in_block {
+                        if trimmed == VSCODE_HOOK_END {
+                            in_block = false;
+                        }
+                        continue;
+                    }
+                    out_lines.push(line);
+                }
+                if changed {
+                    if out_lines
                         .iter()
                         .all(|l| l.trim().is_empty() || l.starts_with("#!"))
                     {
                         let _ = fs::remove_file(hp);
                     } else {
-                        fs::write(hp, format!("{}\n", filtered.join("\n")))?;
+                        fs::write(hp, format!("{}\n", out_lines.join("\n")))?;
                     }
                 }
             }
@@ -1314,7 +1520,7 @@ pub fn setup_vscode(repo_root: &Path, uninstall: bool) -> Result<()> {
 
     if let Some(hp) = post_checkout_path {
         let existing = fs::read_to_string(&hp).unwrap_or_default();
-        if !existing.contains(hook_marker) {
+        if !existing.contains(VSCODE_HOOK_BEGIN) {
             if let Some(parent) = hp.parent() {
                 fs::create_dir_all(parent)?;
             }
@@ -1327,7 +1533,7 @@ pub fn setup_vscode(repo_root: &Path, uninstall: bool) -> Result<()> {
                 updated.push('\n');
             }
             updated.push_str(&format!(
-                "{hook_marker}\nif [ \"${{3:-0}}\" = \"1\" ] && [ \"$(git rev-parse --git-dir)\" != \"$(git rev-parse --git-common-dir)\" ]; then '{vepo_bin}' hydrate >/dev/null 2>&1 || true; fi\n"
+                "{VSCODE_HOOK_BEGIN}\nif [ \"${{3:-0}}\" = \"1\" ] && [ \"$(git rev-parse --git-dir)\" != \"$(git rev-parse --git-common-dir)\" ]; then '{vepo_bin}' hydrate >/dev/null 2>&1 || true; fi\n{VSCODE_HOOK_END}\n"
             ));
             fs::write(&hp, updated)?;
             #[cfg(unix)]
@@ -1742,6 +1948,116 @@ esac
         assert!(
             err3.contains("[vepo] warning: slot env failed for 'diag-task': boom env error"),
             "stderr was: {err3}"
+        );
+    }
+
+    #[test]
+    fn zed_setup_preserves_jsonc_tasks_and_rejects_invalid_json() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        let zed_dir = repo.join(".zed");
+        fs::create_dir_all(&zed_dir).unwrap();
+        let settings_path = tmp.path().join("zed-settings.json");
+
+        // Write JSONC settings.json and .zed/tasks.json with line comments, block comments,
+        // string-literal URLs/slashes, and trailing commas.
+        fs::write(
+            &settings_path,
+            r#"{
+  // User theme setting
+  "theme": "One Dark",
+  /* Docs URL with slashes inside string */
+  "docs_url": "https://zed.dev/docs/*keep*/",
+}
+"#,
+        )
+        .unwrap();
+        let tasks_path = zed_dir.join("tasks.json");
+        fs::write(
+            &tasks_path,
+            r#"[
+  // Custom project task
+  {
+    "label": "build",
+    "command": "cargo",
+    "args": ["build",], /* trailing comma */
+  },
+]
+"#,
+        )
+        .unwrap();
+
+        setup_zed_with_settings(&repo, &settings_path, false, false).unwrap();
+
+        let tasks: Vec<Value> =
+            serde_json::from_str(&fs::read_to_string(&tasks_path).unwrap()).unwrap();
+        assert_eq!(tasks.len(), 2, "expected existing task + vepo hydrate");
+        assert_eq!(tasks[0]["label"], "build");
+        assert_eq!(tasks[1]["label"], "vepo hydrate");
+
+        let settings: Value =
+            serde_json::from_str(&fs::read_to_string(&settings_path).unwrap()).unwrap();
+        assert_eq!(settings["theme"], "One Dark");
+        assert_eq!(settings["docs_url"], "https://zed.dev/docs/*keep*/");
+        assert!(settings["context_servers"]["vepo"].is_object());
+
+        // Uninstall removes only vepo hydrate and preserves the custom task.
+        setup_zed_with_settings(&repo, &settings_path, false, true).unwrap();
+        let tasks_after: Vec<Value> =
+            serde_json::from_str(&fs::read_to_string(&tasks_path).unwrap()).unwrap();
+        assert_eq!(tasks_after.len(), 1);
+        assert_eq!(tasks_after[0]["label"], "build");
+
+        // Invalid/corrupted JSON must fail closed and never wipe tasks.json.
+        let broken = "[\n  { \"label\": \"broken\", \n";
+        fs::write(&tasks_path, broken).unwrap();
+        let err = setup_zed_with_settings(&repo, &settings_path, false, false).unwrap_err();
+        assert!(
+            err.to_string().contains("invalid JSON/JSONC"),
+            "unexpected error: {err:#}"
+        );
+        assert_eq!(fs::read_to_string(&tasks_path).unwrap(), broken);
+    }
+
+    #[test]
+    fn vscode_uninstall_preserves_custom_hydrate_hook_lines() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        fs::create_dir_all(&repo).unwrap();
+
+        let st = Command::new("git")
+            .args(["init", "-b", "main"])
+            .current_dir(&repo)
+            .status()
+            .unwrap();
+        assert!(st.success(), "git init failed");
+
+        let hook_path = repo.join(".git").join("hooks").join("post-checkout");
+        fs::create_dir_all(hook_path.parent().unwrap()).unwrap();
+        fs::write(
+            &hook_path,
+            "#!/usr/bin/env bash\necho \"custom hydrate hook\"\nnpm run hydrate-cache\n",
+        )
+        .unwrap();
+
+        setup_vscode(&repo, false).unwrap();
+        let installed = fs::read_to_string(&hook_path).unwrap();
+        assert!(installed.contains(VSCODE_HOOK_BEGIN));
+        assert!(installed.contains(VSCODE_HOOK_END));
+        assert!(installed.contains("echo \"custom hydrate hook\""));
+        assert!(installed.contains("npm run hydrate-cache"));
+
+        setup_vscode(&repo, true).unwrap();
+        let uninstalled = fs::read_to_string(&hook_path).unwrap();
+        assert!(!uninstalled.contains(VSCODE_HOOK_BEGIN));
+        assert!(!uninstalled.contains(VSCODE_HOOK_END));
+        assert!(
+            uninstalled.contains("echo \"custom hydrate hook\""),
+            "custom hydrate line was lost: {uninstalled}"
+        );
+        assert!(
+            uninstalled.contains("npm run hydrate-cache"),
+            "custom hydrate-cache line was lost: {uninstalled}"
         );
     }
 }

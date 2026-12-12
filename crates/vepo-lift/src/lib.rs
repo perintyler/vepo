@@ -66,10 +66,22 @@ pub fn lift_file_with_mode(
             if base_bytes == edit_bytes && base_executable == executable {
                 return Ok(Vec::new());
             }
-            let is_large_or_binary = base_bytes.len() > 1_048_576
-                || edit_bytes.len() > 1_048_576
-                || edit_bytes[..edit_bytes.len().min(8192)].contains(&0u8);
-            if base_executable != executable || is_large_or_binary {
+            const MAX_DEFAULT_LIFT_BYTES: usize = 1_048_576; // 1 MiB
+            const MAX_STRUCTURED_LIFT_BYTES: usize = 32 * 1024 * 1024; // 32 MiB
+
+            let is_large_structured =
+                path.ends_with(".yaml") || path.ends_with(".yml") || path.ends_with(".json");
+            let max_structured_bytes = if is_large_structured {
+                MAX_STRUCTURED_LIFT_BYTES
+            } else {
+                MAX_DEFAULT_LIFT_BYTES
+            };
+            let is_binary = edit_bytes[..edit_bytes.len().min(8192)].contains(&0u8);
+            let exceeds_default_limit = base_bytes.len() > MAX_DEFAULT_LIFT_BYTES
+                || edit_bytes.len() > MAX_DEFAULT_LIFT_BYTES;
+            let exceeds_max_limit =
+                base_bytes.len() > max_structured_bytes || edit_bytes.len() > max_structured_bytes;
+            if base_executable != executable || is_binary || exceeds_max_limit {
                 let blob = cas.put(edit_bytes)?;
                 let base_hash = Some(HashId::from_bytes(base_bytes).0);
                 return Ok(vec![DeltaOp {
@@ -138,45 +150,52 @@ pub fn lift_file_with_mode(
                 }
             }
 
-            // Try Tier 1: Tree-sitter CST lifter (single-pass base/edit parse + base-CST reuse)
-            let mut allow_tier2 = true;
-            if let Some(lang) = LangKind::from_path(path) {
-                match ts_lift::lift_and_verify_source(lang, path, base_bytes, edit_bytes) {
-                    ts_lift::SourceLiftOutcome::ExactTier1(ops) => {
-                        return Ok(ops);
-                    }
-                    ts_lift::SourceLiftOutcome::PartialTier1 {
-                        ops: t1_ops,
-                        mid_bytes,
-                    } => {
-                        if let Some(t2_ops) = hunk_lift::lift_hunks(path, &mid_bytes, edit_bytes) {
-                            if hunk_lift::project_hunks(&mid_bytes, &t2_ops).as_deref()
-                                == Some(edit_bytes)
+            // Keep the 1 MiB ceiling for tree-sitter CST lifting and Tier-2 line-hunk diffing.
+            // If a >1 MiB YAML/JSON file failed structured lifting above, fall straight through
+            // to Tier-3 PutBlob rather than running O(N^2) line diffing on a multi-megabyte file.
+            if !exceeds_default_limit {
+                // Try Tier 1: Tree-sitter CST lifter (single-pass base/edit parse + base-CST reuse)
+                let mut allow_tier2 = true;
+                if let Some(lang) = LangKind::from_path(path) {
+                    match ts_lift::lift_and_verify_source(lang, path, base_bytes, edit_bytes) {
+                        ts_lift::SourceLiftOutcome::ExactTier1(ops) => {
+                            return Ok(ops);
+                        }
+                        ts_lift::SourceLiftOutcome::PartialTier1 {
+                            ops: t1_ops,
+                            mid_bytes,
+                        } => {
+                            if let Some(t2_ops) =
+                                hunk_lift::lift_hunks(path, &mid_bytes, edit_bytes)
                             {
-                                let mut combined = t1_ops;
-                                combined.extend(t2_ops);
-                                return Ok(combined);
+                                if hunk_lift::project_hunks(&mid_bytes, &t2_ops).as_deref()
+                                    == Some(edit_bytes)
+                                {
+                                    let mut combined = t1_ops;
+                                    combined.extend(t2_ops);
+                                    return Ok(combined);
+                                }
                             }
                         }
-                    }
-                    ts_lift::SourceLiftOutcome::ValidSyntaxNoTier1 => {}
-                    ts_lift::SourceLiftOutcome::SyntaxError {
-                        base_valid,
-                        edit_valid,
-                    } => {
-                        // Only fall back to Tier-3 if the edit introduced a new syntax error.
-                        allow_tier2 = edit_valid || !base_valid;
+                        ts_lift::SourceLiftOutcome::ValidSyntaxNoTier1 => {}
+                        ts_lift::SourceLiftOutcome::SyntaxError {
+                            base_valid,
+                            edit_valid,
+                        } => {
+                            // Only fall back to Tier-3 if the edit introduced a new syntax error.
+                            allow_tier2 = edit_valid || !base_valid;
+                        }
                     }
                 }
-            }
 
-            // Try Tier 2: Content-addressed anchored hunks for unsupported languages AND for
-            // supported languages with valid syntax (or where `base` already had a tree-sitter
-            // parse error such as `typeof import("...")`).
-            if allow_tier2 {
-                if let Some(ops) = hunk_lift::lift_hunks(path, base_bytes, edit_bytes) {
-                    if round_trips_exact(&ops) {
-                        return Ok(ops);
+                // Try Tier 2: Content-addressed anchored hunks for unsupported languages AND for
+                // supported languages with valid syntax (or where `base` already had a tree-sitter
+                // parse error such as `typeof import("...")`).
+                if allow_tier2 {
+                    if let Some(ops) = hunk_lift::lift_hunks(path, base_bytes, edit_bytes) {
+                        if round_trips_exact(&ops) {
+                            return Ok(ops);
+                        }
                     }
                 }
             }
@@ -1022,5 +1041,103 @@ export function helperB(): number {
                 && yml_str.contains("cache: {}"),
             "got:\n{yml_str}"
         );
+    }
+
+    #[test]
+    fn large_pnpm_lock_over_1mb_lifts_tier1_and_commutes() {
+        let dir = TempDir::new().unwrap();
+        let cas = CasStore::open(dir.path()).unwrap();
+
+        let mut base = String::with_capacity(1_500_000);
+        base.push_str(
+            "lockfileVersion: '9.0'\n\nimporters:\n  .:\n    dependencies:\n      pkg-0000:\n        specifier: ^1.0.0\n        version: 1.0.0\n\npackages:\n\n",
+        );
+        for i in 0..10_000 {
+            base.push_str(&format!(
+                "  'pkg-{i:05}@1.0.0':\n    resolution: {{integrity: sha512-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa{i:05}==}}\n    engines: {{node: '>=18'}}\n\n"
+            ));
+        }
+        assert!(
+            base.len() > 1_258_291,
+            "expected >1.2 MiB pnpm-lock.yaml, got {} bytes",
+            base.len()
+        );
+
+        let pkg_a = "  '@acme/alpha@1.0.0':\n    resolution: {integrity: sha512-alpha111111111111111111111111111111111111==}\n    engines: {node: '>=18'}\n\n";
+        let pkg_b = "  '@acme/beta@2.0.0':\n    resolution: {integrity: sha512-beta2222222222222222222222222222222222222==}\n    engines: {node: '>=18'}\n\n";
+
+        let anchor_a = "  'pkg-01000@1.0.0':";
+        let anchor_b = "  'pkg-06000@1.0.0':";
+        let edit_a = base.replacen(anchor_a, &format!("{pkg_a}{anchor_a}"), 1);
+        let edit_b = base.replacen(anchor_b, &format!("{pkg_b}{anchor_b}"), 1);
+        let expected = edit_a.replacen(anchor_b, &format!("{pkg_b}{anchor_b}"), 1);
+
+        let ops_a = lift_file(
+            "pnpm-lock.yaml",
+            Some(base.as_bytes()),
+            Some(edit_a.as_bytes()),
+            false,
+            &cas,
+        )
+        .unwrap();
+        let ops_b = lift_file(
+            "pnpm-lock.yaml",
+            Some(base.as_bytes()),
+            Some(edit_b.as_bytes()),
+            false,
+            &cas,
+        )
+        .unwrap();
+
+        assert!(!ops_a.is_empty());
+        assert!(!ops_b.is_empty());
+        assert!(
+            ops_a
+                .iter()
+                .all(|o| o.tier == OpTier::Structural && matches!(o.op, OpKind::SetKey { .. })),
+            "expected Tier-1 SetKey ops for ops_a, got: {ops_a:?}"
+        );
+        assert!(
+            ops_b
+                .iter()
+                .all(|o| o.tier == OpTier::Structural && matches!(o.op, OpKind::SetKey { .. })),
+            "expected Tier-1 SetKey ops for ops_b, got: {ops_b:?}"
+        );
+
+        let base_ref = BaseRef {
+            repo_root: dir.path().display().to_string(),
+            git_oid: "0".repeat(40),
+        };
+        let da = Delta::new(
+            vec![],
+            base_ref.clone(),
+            ops_a,
+            vec![],
+            Provenance::new("a", "add alpha"),
+        );
+        let db = Delta::new(
+            vec![],
+            base_ref,
+            ops_b,
+            vec![],
+            Provenance::new("b", "add beta"),
+        );
+
+        let composed = compose_deltas(&[&da, &db]);
+        assert!(
+            composed.is_clean(),
+            "expected 0 conflicts, got: {:?}",
+            composed.conflicts
+        );
+        let (projected, _) = project_file(
+            "pnpm-lock.yaml",
+            Some(base.as_bytes()),
+            false,
+            &composed.ops,
+            &cas,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(projected, expected.as_bytes());
     }
 }

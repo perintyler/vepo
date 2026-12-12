@@ -35,23 +35,40 @@ pub fn exec_or_run() -> ! {
         exec_real_rg(&raw_args);
     }
 
-    let Some(sock_path) = std::env::var_os("VEPO_LEASE_SOCK").map(PathBuf::from) else {
-        log_rg_shim_event("fallback", "no_sock_env", t0, &raw_args);
+    let Ok(cwd) = std::env::current_dir() else {
+        log_rg_shim_event("fallback", "no_cwd", t0, &raw_args);
         exec_real_rg(&raw_args);
     };
-    let Some(slot_dir) = std::env::var_os("VEPO_SLOT_DIR").map(PathBuf::from) else {
-        log_rg_shim_event("fallback", "no_slot_env", t0, &raw_args);
-        exec_real_rg(&raw_args);
+
+    let (sock_path, slot_dir) = match (
+        std::env::var_os("VEPO_LEASE_SOCK")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from),
+        std::env::var_os("VEPO_SLOT_DIR")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from),
+    ) {
+        (Some(sock), Some(slot)) => (sock, slot),
+        (sock_opt, slot_opt) => {
+            let Some(meta) = vepo_project::lease_client::discover_slot_meta(&cwd) else {
+                let reason = if sock_opt.is_none() {
+                    "no_sock_env"
+                } else {
+                    "no_slot_env"
+                };
+                log_rg_shim_event("fallback", reason, t0, &raw_args);
+                exec_real_rg(&raw_args);
+            };
+            (
+                sock_opt.unwrap_or_else(|| PathBuf::from(meta.sock_path)),
+                slot_opt.unwrap_or_else(|| PathBuf::from(meta.slot_dir)),
+            )
+        }
     };
     if !sock_path.exists() {
         log_rg_shim_event("fallback", "missing_sock", t0, &raw_args);
         exec_real_rg(&raw_args);
     }
-
-    let Ok(cwd) = std::env::current_dir() else {
-        log_rg_shim_event("fallback", "no_cwd", t0, &raw_args);
-        exec_real_rg(&raw_args);
-    };
     let canon_slot = std::fs::canonicalize(&slot_dir).unwrap_or(slot_dir);
     let canon_cwd = std::fs::canonicalize(&cwd).unwrap_or(cwd);
     let Ok(rel_cwd_path) = canon_cwd.strip_prefix(&canon_slot) else {
@@ -417,7 +434,13 @@ fn find_real_rg() -> PathBuf {
             }
         }
     }
-    PathBuf::from("/opt/homebrew/bin/rg")
+    for candidate in ["/opt/homebrew/bin/rg", "/usr/local/bin/rg", "/usr/bin/rg"] {
+        let p = PathBuf::from(candidate);
+        if p.is_file() {
+            return p;
+        }
+    }
+    PathBuf::from("rg")
 }
 
 fn exec_real_rg(args: &[String]) -> ! {

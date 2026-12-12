@@ -1223,6 +1223,7 @@ impl MacWarmSkeletonProjector {
                     }
                     if apfs_clonefile(&sibling, slot_dir).is_ok() {
                         let _ = fs::remove_file(slot_dir.join(".vepo-slot-cookie"));
+                        let _ = fs::remove_file(slot_dir.join(".vepo-slot-meta"));
                         if let Some((_, common_git)) = resolve_git_dirs(&self.repo_root) {
                             ensure_slot_git_info_excludes(&slot_dir.join(".git"), &common_git);
                         }
@@ -1759,6 +1760,7 @@ impl MacWarmSkeletonProjector {
                 ".vepo-slot-dep-key",
                 ".vepo-slot-cookie",
                 ".vepo-slot-intent-added",
+                ".vepo-slot-meta",
             ];
             let Ok(rd) = fs::read_dir(dir) else {
                 return;
@@ -2764,6 +2766,7 @@ impl Projector for MacWarmSkeletonProjector {
                 }
                 if apfs_clonefile(&src_dir, &dst_dir).is_ok() {
                     let _ = fs::remove_file(dst_dir.join(".vepo-slot-cookie"));
+                    let _ = fs::remove_file(dst_dir.join(".vepo-slot-meta"));
                     warm_count += 1;
                 }
             }

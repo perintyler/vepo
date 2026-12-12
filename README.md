@@ -149,6 +149,7 @@ Run `vepo --help` for core commands, or `vepo help-all` for Direct Mode (`read`,
 - [docs/CODEX.md](docs/CODEX.md) · [docs/CLAUDE_CODE.md](docs/CLAUDE_CODE.md) · [docs/WORKTRUNK.md](docs/WORKTRUNK.md): Harness integrations
 - [docs/AGENT_HOOKS.md](docs/AGENT_HOOKS.md): Hooks, MCP, and `vepo merge-driver`
 - [docs/VFS_ARCHITECTURE.md](docs/VFS_ARCHITECTURE.md): macOS 15.4+ FSKit and Linux FUSE VFS architecture
+- [docs/V2_ROADMAP.md](docs/V2_ROADMAP.md): v2 strategic roadmap, monorepo targets, and workflow integration plan
 
 ## License
 

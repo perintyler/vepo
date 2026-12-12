@@ -108,7 +108,14 @@ SCALE_PROFILES: dict[str, int] = {
     "standard": 3000,
     "large": 10000,
     "monorepo": 25000,
+    "monorepo-real": 3000,
 }
+
+MONOREPO_REAL_METRICS: list[tuple[str, str]] = [
+    ("dirty_host_cold_slot_ms", "polyglot .ts/.vue/.rb/.yaml + dirty/untracked/ignored host"),
+    ("physical_apfs_disk_delta_4x_mb", "du -sk physical delta across skeleton dir (4 slots)"),
+    ("lockfile_2level_lift_2mb_ms", "2 MiB pnpm-lock.yaml parallel lift + compose (0 conflicts)"),
+]
 
 
 def file_sha256(path: str) -> str | None:
@@ -229,10 +236,25 @@ def dir_size_mb(path: Path) -> float:
     return dir_size_bytes(path) / (1024.0 * 1024.0)
 
 
+def physical_disk_kb(path: Path) -> int:
+    if not path.exists():
+        return 0
+    p = subprocess.run(
+        ["du", "-sk", str(path)],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    if p.returncode != 0 or not p.stdout.strip():
+        return 0
+    return int(p.stdout.strip().split()[0])
+
+
 def run_benchmarks(
     vepo: str,
     scale_files: int,
     run_meta: dict[str, Any] | None = None,
+    scale_profile: str = "standard",
 ) -> dict[str, float]:
     metrics: dict[str, float] = {}
     with tempfile.TemporaryDirectory(prefix="vepo-perf-gate-", ignore_cleanup_errors=True) as td:
@@ -826,6 +848,166 @@ def run_benchmarks(
         else:
             metrics["gc_reclaim_unreferenced_pct"] = 0.0
 
+        # -----------------------------------------------------------------
+        # 11. Opt-in `monorepo-real` profile: dirty polyglot host, APFS 4x
+        #     physical disk delta, and 2 MiB pnpm-lock.yaml 2-level compose
+        # -----------------------------------------------------------------
+        if scale_profile == "monorepo-real":
+            # 11a. dirty_host_cold_slot_ms: polyglot .ts/.vue/.rb/.yaml fixture
+            # with dirty host edits + untracked + ignored files
+            mrepo = root / "repo-monorepo-real"
+            mrepo.mkdir()
+            git_init(mrepo, env)
+            (mrepo / ".gitignore").write_text("tmp_ignored/\n*.log\n")
+            for p_idx in range(4):
+                ts_dir = mrepo / "packages" / f"web-{p_idx}" / "src"
+                vue_dir = mrepo / "packages" / f"web-{p_idx}" / "components"
+                rb_dir = mrepo / "services" / f"api-{p_idx}" / "app"
+                yml_dir = mrepo / "deploy" / f"svc-{p_idx}"
+                for d in (ts_dir, vue_dir, rb_dir, yml_dir):
+                    d.mkdir(parents=True)
+                for f_idx in range(25):
+                    (ts_dir / f"mod_{f_idx:02d}.ts").write_text(
+                        f"export function compute_{p_idx}_{f_idx}(x: number): number {{\n  return x + {f_idx};\n}}\n"
+                    )
+                    (vue_dir / f"Card_{f_idx:02d}.vue").write_text(
+                        f"<template><div>Card {p_idx}-{f_idx}</div></template>\n"
+                        f"<script setup lang=\"ts\">\nexport const cardId_{f_idx} = {f_idx};\n</script>\n"
+                    )
+                    (rb_dir / f"service_{f_idx:02d}.rb").write_text(
+                        f"class Service{p_idx}_{f_idx}\n  def call(x)\n    x + {f_idx}\n  end\nend\n"
+                    )
+                    (yml_dir / f"config_{f_idx:02d}.yaml").write_text(
+                        f"service:\n  name: svc-{p_idx}-{f_idx}\n  replicas: 2\n"
+                    )
+            git_commit(mrepo, "init: polyglot monorepo fixture", env)
+            run([vepo, "init"], mrepo, env)
+
+            # Dirty host edits + untracked + ignored files before cold slot creation
+            for p_idx in range(4):
+                (mrepo / "packages" / f"web-{p_idx}" / "src" / "mod_00.ts").write_text(
+                    f"export function compute_{p_idx}_0(x: number): number {{\n  return x + 999;\n}}\n"
+                )
+                (mrepo / "packages" / f"web-{p_idx}" / "scratch_untracked.ts").write_text(
+                    f"export const scratch_{p_idx} = true;\n"
+                )
+            (mrepo / "untracked_notes.md").write_text("# local scratch notes\n")
+            ignored_dir = mrepo / "tmp_ignored"
+            ignored_dir.mkdir(exist_ok=True)
+            (ignored_dir / "cache.bin").write_bytes(b"\xab" * (256 * 1024))
+            (mrepo / "debug.log").write_text("debug line\n" * 500)
+
+            rc, _, err, _ = run([vepo, "new", "mr0"], mrepo, env)
+            assert rc == 0, f"monorepo-real new failed: {err}"
+            rc, _, err, dirty_cold_ms = run(
+                [vepo, "run", "--no-capture", "mr0", "--", "/usr/bin/true"],
+                mrepo,
+                env,
+            )
+            assert rc == 0, f"monorepo-real dirty cold slot failed: {err}"
+            metrics["dirty_host_cold_slot_ms"] = dirty_cold_ms
+
+            # 11b. physical_apfs_disk_delta_4x_mb: du -sk physical delta across skeleton dir
+            # before/after creating 4 concurrent slots
+            apfs_repo = root / "repo-apfs-4x"
+            apfs_repo.mkdir()
+            git_init(apfs_repo, env)
+            chunk_16k = ("export const payload = '" + ("x" * 120) + "';\n") * 110  # ~16 KiB
+            apfs_src = apfs_repo / "packages" / "core" / "src"
+            apfs_src.mkdir(parents=True)
+            for idx in range(256):
+                (apfs_src / f"blob_{idx:04d}.ts").write_text(f"// file {idx}\n" + chunk_16k)
+            git_commit(apfs_repo, "init: apfs 4x fixture", env)
+            run([vepo, "init"], apfs_repo, env)
+
+            skel_dir = Path(env["VEPO_SKELETON_DIR"])
+            skel_dir.mkdir(parents=True, exist_ok=True)
+            before_kb = physical_disk_kb(skel_dir)
+            apfs_slots = [f"apfs_{i}" for i in range(4)]
+            try:
+                for sname in apfs_slots:
+                    rc, _, err, _ = run([vepo, "slot", "create", sname], apfs_repo, env)
+                    assert rc == 0, f"apfs slot create {sname} failed: {err}"
+                after_kb = physical_disk_kb(skel_dir)
+                metrics["physical_apfs_disk_delta_4x_mb"] = max(0, after_kb - before_kb) / 1024.0
+            finally:
+                for sname in apfs_slots:
+                    run([vepo, "slot", "remove", "--no-capture", sname], apfs_repo, env)
+
+            # 11c. lockfile_2level_lift_2mb_ms: 2 MiB pnpm-lock.yaml parallel lift + compose (0 conflicts)
+            lk_repo = root / "repo-lockfile-2mb"
+            lk_repo.mkdir()
+            git_init(lk_repo, env)
+            lk_parts = [
+                "lockfileVersion: '9.0'\n\nimporters:\n  .:\n    dependencies:\n      pkg-00000:\n        specifier: ^1.0.0\n        version: 1.0.0\n\npackages:\n\n"
+            ]
+            for i in range(17000):
+                lk_parts.append(
+                    f"  'pkg-{i:05d}@1.0.0':\n"
+                    f"    resolution: {{integrity: sha512-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa{i:05d}==}}\n"
+                    f"    engines: {{node: '>=18'}}\n\n"
+                )
+            lk_base = "".join(lk_parts)
+            assert len(lk_base.encode("utf-8")) > 2 * 1024 * 1024, "expected >2 MiB pnpm-lock.yaml"
+            (lk_repo / "pnpm-lock.yaml").write_text(lk_base)
+            git_commit(lk_repo, "init: 2MB pnpm-lock.yaml", env)
+            run([vepo, "init"], lk_repo, env)
+            rc, _, err, _ = run([vepo, "new", "lk_a"], lk_repo, env)
+            assert rc == 0, err
+            rc, _, err, _ = run([vepo, "new", "lk_b"], lk_repo, env)
+            assert rc == 0, err
+
+            pkg_a = (
+                "  '@acme/alpha@1.0.0':\n"
+                "    resolution: {integrity: sha512-alpha111111111111111111111111111111111111==}\n"
+                "    engines: {node: '>=18'}\n\n"
+            )
+            pkg_b = (
+                "  '@acme/beta@2.0.0':\n"
+                "    resolution: {integrity: sha512-beta2222222222222222222222222222222222222==}\n"
+                "    engines: {node: '>=18'}\n\n"
+            )
+            lk_edit_a = lk_base.replace("  'pkg-02000@1.0.0':", pkg_a + "  'pkg-02000@1.0.0':", 1)
+            lk_edit_b = lk_base.replace("  'pkg-10000@1.0.0':", pkg_b + "  'pkg-10000@1.0.0':", 1)
+            tmp_lk_a = root / "pnpm-lock-a.yaml"
+            tmp_lk_b = root / "pnpm-lock-b.yaml"
+            tmp_lk_a.write_text(lk_edit_a)
+            tmp_lk_b.write_text(lk_edit_b)
+            try:
+                t0 = time.perf_counter()
+                rc_a, _, err_a, _ = run(
+                    [vepo, "edit", "lk_a", "pnpm-lock.yaml", "--file", str(tmp_lk_a)],
+                    lk_repo,
+                    env,
+                )
+                assert rc_a == 0, f"2MB pnpm-lock edit a failed: {err_a}"
+                rc_b, _, err_b, _ = run(
+                    [vepo, "edit", "lk_b", "pnpm-lock.yaml", "--file", str(tmp_lk_b)],
+                    lk_repo,
+                    env,
+                )
+                assert rc_b == 0, f"2MB pnpm-lock edit b failed: {err_b}"
+                rc_c, _, err_c, _ = run(
+                    [vepo, "compose", "lk_a", "lk_b", "--as", "lk_merged", "--fail-on-conflict"],
+                    lk_repo,
+                    env,
+                )
+                assert rc_c == 0, f"2MB pnpm-lock compose failed (conflicts or error): {err_c}"
+                metrics["lockfile_2level_lift_2mb_ms"] = (time.perf_counter() - t0) * 1000.0
+
+                rc_r, out_r, err_r, _ = run(
+                    [vepo, "read", "lk_merged", "pnpm-lock.yaml"],
+                    lk_repo,
+                    env,
+                )
+                assert rc_r == 0, f"2MB pnpm-lock read merged failed: {err_r}"
+                assert "@acme/alpha@1.0.0" in out_r and "@acme/beta@2.0.0" in out_r, (
+                    "composed 2MB pnpm-lock.yaml missing one of the parallel package additions"
+                )
+            finally:
+                tmp_lk_a.unlink(missing_ok=True)
+                tmp_lk_b.unlink(missing_ok=True)
+
     return metrics
 
 
@@ -837,7 +1019,7 @@ def main() -> int:
         "--scale-profile",
         choices=sorted(SCALE_PROFILES.keys()),
         default="standard",
-        help="Opt-in scale profile scaffold (standard=3000, large=10000, monorepo=25000; standard budgets unchanged)",
+        help="Opt-in scale profile scaffold (standard=3000, large=10000, monorepo=25000, monorepo-real=3000+real; standard budgets unchanged)",
     )
     ap.add_argument("--baseline", type=Path, default=None)
     ap.add_argument("--save-baseline", type=Path, default=None)
@@ -855,7 +1037,12 @@ def main() -> int:
     _, sha, _, _ = run(["git", "rev-parse", "--short", "HEAD"], REPO_ROOT, os.environ.copy())
     print(f"=== vepo Performance Gate (bin={args.vepo}, commit={sha.strip()}, files={scale_files}, profile={args.scale_profile}) ===")
     run_meta: dict[str, Any] = {}
-    metrics = run_benchmarks(args.vepo, scale_files, run_meta=run_meta)
+    metrics = run_benchmarks(
+        args.vepo,
+        scale_files,
+        run_meta=run_meta,
+        scale_profile=args.scale_profile,
+    )
 
     base_metrics: dict[str, float] = {}
     if args.baseline:
@@ -897,6 +1084,18 @@ def main() -> int:
                 b_str = f"{pct:+.1f}%"
             st = "PASS" if ok else "FAIL"
             print(f"{k:<29} {val:>7.2f} {unit:<2} {tgt_str:>12} {st:>8} {b_str:>10}")
+
+    if args.scale_profile == "monorepo-real":
+        print("\n[monorepo-real] Realistic Monorepo Workload Telemetry")
+        print("-" * 73)
+        for k, desc in MONOREPO_REAL_METRICS:
+            unit = metric_unit(k)
+            val = metrics.get(k, 0.0)
+            b_str = "–"
+            if k in base_metrics and base_metrics[k] > 0:
+                pct = ((val - base_metrics[k]) / base_metrics[k]) * 100.0
+                b_str = f"{pct:+.1f}%"
+            print(f"{k:<29} {val:>7.2f} {unit:<2} {'INFO':>12} {'MEAS':>8} {b_str:>10}  {desc}")
 
     resolved_vepo = str(Path(args.vepo).resolve()) if Path(args.vepo).exists() else args.vepo
     report = {

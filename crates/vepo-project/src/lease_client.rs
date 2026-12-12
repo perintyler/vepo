@@ -1,5 +1,44 @@
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+
+/// Metadata filename written at the root of an active leased slot for zero-env discovery.
+pub const SLOT_META_FILE: &str = ".vepo-slot-meta";
+
+/// Zero-env lease discovery metadata stored in `<slot_dir>/.vepo-slot-meta`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SlotMeta {
+    pub delta: String,
+    pub sock_path: String,
+    pub slot_dir: String,
+    pub repo_root: String,
+}
+
+/// Write `.vepo-slot-meta` into `slot_dir`.
+pub fn write_slot_meta(slot_dir: &Path, meta: &SlotMeta) -> std::io::Result<()> {
+    let bytes = serde_json::to_vec(meta).map_err(std::io::Error::other)?;
+    std::fs::write(slot_dir.join(SLOT_META_FILE), bytes)
+}
+
+/// Remove `.vepo-slot-meta` from `slot_dir` if present.
+pub fn remove_slot_meta(slot_dir: &Path) {
+    let _ = std::fs::remove_file(slot_dir.join(SLOT_META_FILE));
+}
+
+/// Walk ancestors of `cwd` (up to 32 levels) looking for `.vepo-slot-meta` and parse it.
+pub fn discover_slot_meta(cwd: &Path) -> Option<SlotMeta> {
+    for dir in cwd.ancestors().take(32) {
+        let candidate = dir.join(SLOT_META_FILE);
+        if candidate.is_file() {
+            if let Ok(bytes) = std::fs::read(&candidate) {
+                if let Ok(meta) = serde_json::from_slice::<SlotMeta>(&bytes) {
+                    return Some(meta);
+                }
+            }
+        }
+    }
+    None
+}
 
 /// Compute the Unix domain socket path for a live lease daemon serving `(repo_root, target)`.
 pub fn lease_sock_path(repo_root: &Path, target: &str) -> PathBuf {
@@ -266,5 +305,36 @@ mod tests {
             LeaseCheckpointOutcome::NoActiveLease
         );
         let _ = std::fs::remove_file(&stale);
+    }
+}
+
+#[cfg(test)]
+mod slot_meta_tests {
+    use super::*;
+
+    #[test]
+    fn slot_meta_write_discover_nested_and_remove() {
+        let tmp = tempfile::tempdir().unwrap();
+        let slot_dir = tmp.path().join("slot-0");
+        let nested = slot_dir.join("a").join("b").join("c");
+        std::fs::create_dir_all(&nested).unwrap();
+
+        assert_eq!(discover_slot_meta(&nested), None);
+
+        let meta = SlotMeta {
+            delta: "feat-zero-env".to_string(),
+            sock_path: "/tmp/vepo-l-deadbeef.sock".to_string(),
+            slot_dir: slot_dir.display().to_string(),
+            repo_root: "/tmp/repo".to_string(),
+        };
+        write_slot_meta(&slot_dir, &meta).unwrap();
+        assert!(slot_dir.join(SLOT_META_FILE).is_file());
+
+        assert_eq!(discover_slot_meta(&slot_dir), Some(meta.clone()));
+        assert_eq!(discover_slot_meta(&nested), Some(meta));
+
+        remove_slot_meta(&slot_dir);
+        assert!(!slot_dir.join(SLOT_META_FILE).exists());
+        assert_eq!(discover_slot_meta(&nested), None);
     }
 }

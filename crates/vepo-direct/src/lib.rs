@@ -3639,22 +3639,66 @@ impl<'a> VirtualView<'a> {
             }
         }
 
-        // Fallback: enumerate paths via find_files + parallel scan
-        let all_files = self.find_files(None, None, None, 0)?;
-        let candidate_paths: Vec<String> = all_files
-            .files
-            .into_iter()
-            .map(|(p, _)| p)
-            .filter(|p| {
-                path_matches_filters(p, &norm_filters)
-                    && path_matches_globset(p, inc_glob.as_ref(), exc_glob.as_ref())
-            })
-            .collect();
+        // Fallback: resolve base Git blob OIDs in one tree walk + Rayon parallel scan
         let repo = if can_use_git_base(&self.repo_root, self.base_oid.as_deref()) {
             open_cached_gix_repo(&self.repo_root)
         } else {
             None
         };
+        let mut tree_entries: BTreeMap<String, Option<gix::ObjectId>> = BTreeMap::new();
+        let mut used_gix_tree = false;
+        if let (Some(r), Some(base_oid_str)) = (&repo, self.base_oid.as_deref()) {
+            if let Ok(oid) = gix::ObjectId::from_hex(base_oid_str.as_bytes()) {
+                if let Ok(obj) = r.find_object(oid) {
+                    if let Ok(commit) = obj.try_into_commit() {
+                        if let Ok(tree_id) = commit.tree_id() {
+                            if collect_gix_tree_blobs(
+                                r,
+                                tree_id.detach(),
+                                "",
+                                &norm_filters,
+                                &mut tree_entries,
+                            )
+                            .is_some()
+                            {
+                                used_gix_tree = true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if used_gix_tree {
+            if inc_glob.is_some() || exc_glob.is_some() {
+                tree_entries
+                    .retain(|p, _| path_matches_globset(p, inc_glob.as_ref(), exc_glob.as_ref()));
+            }
+            for (path, ops) in &self.ops_by_path {
+                if !path_matches_filters(path, &norm_filters)
+                    || !path_matches_globset(path, inc_glob.as_ref(), exc_glob.as_ref())
+                {
+                    continue;
+                }
+                if ops.iter().any(|o| matches!(o.op, OpKind::DeleteFile)) {
+                    tree_entries.remove(path);
+                } else {
+                    tree_entries.insert(path.clone(), None);
+                }
+            }
+        } else {
+            let all_files = self.find_files(None, None, None, 0)?;
+            for (p, _) in all_files.files {
+                if path_matches_filters(&p, &norm_filters)
+                    && path_matches_globset(&p, inc_glob.as_ref(), exc_glob.as_ref())
+                {
+                    tree_entries.insert(p, None);
+                }
+            }
+        }
+        let entries: Vec<(String, Option<gix::ObjectId>)> = tree_entries.into_iter().collect();
+        if entries.is_empty() {
+            return Ok(Vec::new());
+        }
         let mut hits = Vec::new();
         let mut total_matches = 0usize;
         let max_total = if opts.max_matches == 0 {
@@ -3662,15 +3706,52 @@ impl<'a> VirtualView<'a> {
         } else {
             opts.max_matches
         };
-        for rel in candidate_paths {
-            if let Some(h) =
-                self.scan_grep_entry_with_opts(repo.as_ref(), &rel, None, &matcher, opts)
-            {
-                total_matches += h.match_count;
-                hits.push(h);
-                if total_matches >= max_total {
-                    break;
+        if entries.len() <= 16 {
+            for (rel, oid) in &entries {
+                if let Some(h) =
+                    self.scan_grep_entry_with_opts(repo.as_ref(), rel, *oid, &matcher, opts)
+                {
+                    total_matches += h.match_count;
+                    hits.push(h);
+                    if total_matches >= max_total {
+                        break;
+                    }
                 }
+            }
+        } else {
+            let sync_repo = repo.map(|r| r.into_sync());
+            const BATCH_SIZE: usize = 256;
+            let mut offset = 0usize;
+            while offset < entries.len() && total_matches < max_total {
+                let end = (offset + BATCH_SIZE).min(entries.len());
+                let slice = &entries[offset..end];
+                let mut batch_hits: Vec<(usize, GrepFileHit)> = slice
+                    .par_iter()
+                    .enumerate()
+                    .map_init(
+                        || sync_repo.as_ref().map(|sr| sr.to_thread_local()),
+                        |worker_repo, (idx, (rel, oid))| {
+                            self.scan_grep_entry_with_opts(
+                                worker_repo.as_ref(),
+                                rel,
+                                *oid,
+                                &matcher,
+                                opts,
+                            )
+                            .map(|h| (idx, h))
+                        },
+                    )
+                    .flatten()
+                    .collect();
+                batch_hits.sort_by_key(|(idx, _)| *idx);
+                for (_, h) in batch_hits {
+                    total_matches += h.match_count;
+                    hits.push(h);
+                    if total_matches >= max_total {
+                        break;
+                    }
+                }
+                offset = end;
             }
         }
         Ok(hits)
@@ -5511,5 +5592,137 @@ export function handleSubmit(payload: SubmitPayload): string {
         assert!(src.contains("export function handleSubmit"));
         assert_eq!(s_line, 11);
         assert_eq!(e_line, 14);
+    }
+
+    #[test]
+    fn grep_with_options_parallel_fallback_parity_and_sorted_output() {
+        let dir = TempDir::new().unwrap();
+        init_git_repo(dir.path());
+        fs::create_dir_all(dir.path().join("src")).unwrap();
+
+        // Create >16 files so the Rayon parallel batch path in `grep_with_options` is exercised
+        // on a cold repo (and with a `QueryPlan::All` regex `[a-z]{2}.*marker`).
+        for i in 0..24 {
+            let body = if i % 4 == 0 {
+                format!("// file {i:02}\nlet ab_value = \"hit_marker_{i:02}\";\n")
+            } else {
+                format!("// file {i:02}\nlet plain = {i};\n")
+            };
+            fs::write(dir.path().join(format!("src/mod_{i:02}.ts")), body).unwrap();
+        }
+        git_cmd(dir.path(), &["add", "."]);
+        git_cmd(dir.path(), &["commit", "-m", "seed 24 files"]);
+        let head = git_cmd(dir.path(), &["rev-parse", "HEAD"]);
+
+        let store = VepoStore::init(dir.path()).unwrap();
+        let d0 = store
+            .create_delta(
+                Some("agent"),
+                vec![],
+                BaseRef {
+                    repo_root: dir.path().display().to_string(),
+                    git_oid: head.clone(),
+                },
+                vec![],
+                Provenance::new("agent", "init"),
+            )
+            .unwrap();
+
+        // Apply a delta edit: add a matching line to `src/mod_03.ts`, remove match from `src/mod_04.ts`,
+        // and add a brand-new matching file `src/mod_99.ts`.
+        let edit_ops_03 = vepo_lift::lift_file(
+            "src/mod_03.ts",
+            Some(b"// file 03\nlet plain = 3;\n"),
+            Some(b"// file 03\nlet xy_delta = \"delta_marker_03\";\n"),
+            false,
+            store.cas(),
+        )
+        .unwrap();
+        let edit_ops_04 = vepo_lift::lift_file(
+            "src/mod_04.ts",
+            Some(b"// file 04\nlet ab_value = \"hit_marker_04\";\n"),
+            Some(b"// file 04\nlet cleared = 4;\n"),
+            false,
+            store.cas(),
+        )
+        .unwrap();
+        let new_ops_99 = vepo_lift::lift_file(
+            "src/mod_99.ts",
+            None,
+            Some(b"// file 99\nlet zz_new = \"new_marker_99\";\n"),
+            false,
+            store.cas(),
+        )
+        .unwrap();
+        let mut all_ops = Vec::new();
+        all_ops.extend(edit_ops_03);
+        all_ops.extend(edit_ops_04);
+        all_ops.extend(new_ops_99);
+        let d1 = store
+            .create_delta(
+                Some("agent"),
+                vec![d0.id.clone()],
+                BaseRef {
+                    repo_root: dir.path().display().to_string(),
+                    git_oid: head,
+                },
+                all_ops,
+                Provenance::new("agent", "edits"),
+            )
+            .unwrap();
+        let view = VirtualView::for_delta(dir.path(), &d1, store.cas());
+
+        // Verify `grep_with_options` with `[a-z]{2}.*marker` (cold, unindexed fallback -> Rayon par_iter)
+        let opts = GrepOptions::default();
+        let hits = view.grep_with_options("[a-z]{2}.*marker", &opts).unwrap();
+        let paths: Vec<String> = hits.iter().map(|h| h.path.clone()).collect();
+        let expected_paths = vec![
+            "src/mod_00.ts".to_string(),
+            "src/mod_03.ts".to_string(),
+            "src/mod_08.ts".to_string(),
+            "src/mod_12.ts".to_string(),
+            "src/mod_16.ts".to_string(),
+            "src/mod_20.ts".to_string(),
+            "src/mod_99.ts".to_string(),
+        ];
+        assert_eq!(paths, expected_paths, "expected sorted parity hits");
+        assert!(
+            hits.iter()
+                .find(|h| h.path == "src/mod_03.ts")
+                .unwrap()
+                .from_delta
+        );
+        assert!(
+            hits.iter()
+                .find(|h| h.path == "src/mod_99.ts")
+                .unwrap()
+                .from_delta
+        );
+        assert!(
+            !hits
+                .iter()
+                .find(|h| h.path == "src/mod_00.ts")
+                .unwrap()
+                .from_delta
+        );
+
+        // Verify parity against `grep`
+        let plain_hits = view.grep("[a-z]{2}.*marker", 100).unwrap();
+        let plain_paths: Vec<String> = plain_hits.iter().map(|m| m.path.clone()).collect();
+        assert_eq!(plain_paths, expected_paths);
+
+        // Verify deterministic `max_matches` truncation
+        let capped_opts = GrepOptions {
+            max_matches: 3,
+            ..GrepOptions::default()
+        };
+        let capped_hits = view
+            .grep_with_options("[a-z]{2}.*marker", &capped_opts)
+            .unwrap();
+        let capped_paths: Vec<String> = capped_hits.iter().map(|h| h.path.clone()).collect();
+        assert_eq!(
+            capped_paths,
+            vec!["src/mod_00.ts", "src/mod_03.ts", "src/mod_08.ts"]
+        );
     }
 }

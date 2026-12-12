@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::io::{self, BufRead, Write};
 use std::path::Path;
-use vepo_core::{BaseRef, Provenance, VepoStore};
+use vepo_core::{BaseRef, CasStore, Provenance, VepoStore};
 use vepo_direct::VirtualView;
 use vepo_git::{current_head, resolve_commit};
 use vepo_project::{
@@ -33,9 +33,8 @@ struct JsonRpcResp {
 pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
     let stdin = io::stdin();
     let mut stdout = io::stdout();
-    let store = VepoStore::open(repo_root)
-        .or_else(|_| VepoStore::init(repo_root))
-        .map_err(|e| io::Error::other(e.to_string()))?;
+    let mut store = VepoStore::open(repo_root).ok();
+    let cas = CasStore::open_readonly(repo_root.join(".vepo").join("objects"));
     let mut cached_view: Option<CachedView<'_>> = None;
 
     for line in stdin.lock().lines() {
@@ -65,7 +64,8 @@ pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
 
         let resp = handle_rpc_request(
             repo_root,
-            &store,
+            &mut store,
+            &cas,
             &mut cached_view,
             id,
             &req.method,
@@ -202,7 +202,8 @@ fn tool_definitions() -> Value {
                 "properties": {
                     "name": { "type": "string" },
                     "from": { "type": "string", "description": "Optional existing delta ref/ID to fork" },
-                    "base": { "type": "string", "description": "Optional Git ref/SHA (e.g. origin/master) to anchor the new Delta at" }
+                    "base": { "type": "string", "description": "Optional Git ref/SHA (e.g. origin/master) to anchor the new Delta at" },
+                    "force": { "type": "boolean", "description": "Replace existing delta ref if it already exists" }
                 },
                 "required": ["name"]
             }
@@ -311,7 +312,7 @@ fn tool_definitions() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "delta": { "type": "string" },
+                    "delta": { "type": "string", "description": "Optional Delta ref/ID (defaults to VEPO_DELTA, VEPO_TASK, or active slot)" },
                     "path": { "type": "string" },
                     "content": { "type": "string" },
                     "replace": { "type": "string" },
@@ -321,7 +322,7 @@ fn tool_definitions() -> Value {
                     "expected_delta_id": { "type": "string" },
                     "message": { "type": "string" }
                 },
-                "required": ["delta", "path"]
+                "required": ["path"]
             }
         },
         {
@@ -330,7 +331,7 @@ fn tool_definitions() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "delta": { "type": "string" },
+                    "delta": { "type": "string", "description": "Optional Delta ref/ID (defaults to VEPO_DELTA, VEPO_TASK, or active slot)" },
                     "edits": {
                         "type": "array",
                         "items": {
@@ -349,7 +350,7 @@ fn tool_definitions() -> Value {
                     "expected_delta_id": { "type": "string" },
                     "message": { "type": "string" }
                 },
-                "required": ["delta", "edits"]
+                "required": ["edits"]
             }
         },
         {
@@ -370,12 +371,12 @@ fn tool_definitions() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "delta": { "type": "string" },
+                    "delta": { "type": "string", "description": "Optional Delta ref/ID (defaults to VEPO_DELTA, VEPO_TASK, or active slot)" },
                     "command": { "type": "array", "items": { "type": "string" } },
                     "readonly_paths": { "type": "array", "items": { "type": "string" } },
                     "capture": { "type": "boolean" }
                 },
-                "required": ["delta", "command"]
+                "required": ["command"]
             }
         },
         {
@@ -384,13 +385,16 @@ fn tool_definitions() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "delta": { "type": "string" },
+                    "delta": { "type": "string", "description": "Optional Delta ref/ID (defaults to VEPO_DELTA, VEPO_TASK, or active slot)" },
                     "branch": { "type": "string" },
                     "message": { "type": "string" },
                     "append": { "type": "boolean" },
-                    "force": { "type": "boolean" }
+                    "force": { "type": "boolean" },
+                    "merge_parent": { "type": "string", "description": "Optional additional Git parent ref/SHA to record a merge commit" },
+                    "push": { "type": "boolean", "description": "Push the exported branch to the remote after exporting" },
+                    "remote": { "type": "string", "description": "Git remote to push to when push is true (default: origin)" }
                 },
-                "required": ["delta", "branch"]
+                "required": ["branch"]
             }
         },
         {
@@ -404,10 +408,9 @@ fn tool_definitions() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "delta": { "type": "string" },
+                    "delta": { "type": "string", "description": "Optional Delta ref/ID (defaults to VEPO_DELTA, VEPO_TASK, or active slot)" },
                     "paths": { "type": "array", "items": { "type": "string" } }
-                },
-                "required": ["delta"]
+                }
             }
         },
         {
@@ -415,8 +418,7 @@ fn tool_definitions() -> Value {
             "description": "Inspect first-class structural conflicts on a Delta.",
             "inputSchema": {
                 "type": "object",
-                "properties": { "delta": { "type": "string" } },
-                "required": ["delta"]
+                "properties": { "delta": { "type": "string", "description": "Optional Delta ref/ID (defaults to VEPO_DELTA, VEPO_TASK, or active slot)" } }
             }
         },
         {
@@ -425,12 +427,12 @@ fn tool_definitions() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "delta": { "type": "string" },
+                    "delta": { "type": "string", "description": "Optional Delta ref/ID (defaults to VEPO_DELTA, VEPO_TASK, or active slot)" },
                     "conflict_id": { "type": "string" },
                     "side": { "type": "integer" },
                     "drop": { "type": "boolean" }
                 },
-                "required": ["delta", "conflict_id"]
+                "required": ["conflict_id"]
             }
         },
         {
@@ -451,11 +453,11 @@ fn tool_definitions() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "delta": { "type": "string" },
+                    "delta": { "type": "string", "description": "Optional Delta ref/ID (defaults to VEPO_DELTA, VEPO_TASK, or active slot)" },
                     "path": { "type": "string" },
                     "message": { "type": "string" }
                 },
-                "required": ["delta", "path"]
+                "required": ["path"]
             }
         },
         {
@@ -464,12 +466,12 @@ fn tool_definitions() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "delta": { "type": "string" },
+                    "delta": { "type": "string", "description": "Optional Delta ref/ID (defaults to VEPO_DELTA, VEPO_TASK, or active slot)" },
                     "from": { "type": "string" },
                     "to": { "type": "string" },
                     "message": { "type": "string" }
                 },
-                "required": ["delta", "from", "to"]
+                "required": ["from", "to"]
             }
         },
         {
@@ -478,24 +480,48 @@ fn tool_definitions() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "delta": { "type": "string" },
+                    "delta": { "type": "string", "description": "Optional Delta ref/ID (defaults to VEPO_DELTA, VEPO_TASK, or active slot)" },
                     "steps": { "type": "integer" }
-                },
-                "required": ["delta"]
+                }
             }
         }
     ])
 }
 
+fn maybe_open_existing_store<'s>(
+    repo_root: &Path,
+    store: &'s mut Option<VepoStore>,
+) -> Option<&'s VepoStore> {
+    if store.is_none() && repo_root.join(".vepo").join("vepo.db").exists() {
+        *store = VepoStore::open(repo_root).ok();
+    }
+    store.as_ref()
+}
+
+fn ensure_writable_store<'s>(
+    repo_root: &Path,
+    store: &'s mut Option<VepoStore>,
+) -> Result<&'s VepoStore, String> {
+    if store.is_none() {
+        let s = VepoStore::open(repo_root)
+            .or_else(|_| VepoStore::init(repo_root))
+            .map_err(|e| e.to_string())?;
+        *store = Some(s);
+    }
+    Ok(store.as_ref().unwrap())
+}
+
 fn dispatch_tool<'a>(
     repo_root: &Path,
-    store: &'a VepoStore,
+    store: &mut Option<VepoStore>,
+    cas: &'a CasStore,
     cached_view: &mut Option<CachedView<'a>>,
     name: &str,
     args: &Value,
 ) -> Result<Value, String> {
     match name {
         "vepo_delta_create" => {
+            let store = ensure_writable_store(repo_root, store)?;
             let dname = args["name"].as_str().ok_or("missing `name`")?;
             let force = args["force"].as_bool().unwrap_or(false);
             if !force
@@ -531,6 +557,9 @@ fn dispatch_tool<'a>(
             Ok(json!({ "name": dname, "delta_id": d.id.0 }))
         }
         "vepo_delta_list" => {
+            let Some(store) = maybe_open_existing_store(repo_root, store) else {
+                return Ok(json!({ "deltas": [] }));
+            };
             let refs = store.list_refs().map_err(|e| e.to_string())?;
             let mut summary_cache: std::collections::HashMap<String, (usize, usize)> =
                 std::collections::HashMap::new();
@@ -558,7 +587,8 @@ fn dispatch_tool<'a>(
         "vepo_read" => {
             let dref = resolve_default_delta(args);
             let path = args["path"].as_str().ok_or("missing `path`")?;
-            let cv = get_or_load_cached(repo_root, store, cached_view, &dref)?;
+            let store_opt = maybe_open_existing_store(repo_root, store);
+            let cv = get_or_load_cached(repo_root, store_opt, cas, cached_view, &dref)?;
             if args["outline"].as_bool().unwrap_or(false) {
                 let syms = cv.view.read_outline(path).map_err(|e| e.to_string())?;
                 return Ok(json!({
@@ -695,7 +725,8 @@ fn dispatch_tool<'a>(
             if let Some(pref) = args["path_prefix"].as_str().filter(|s| !s.is_empty()) {
                 paths.push(pref.to_string());
             }
-            let view = get_or_load_view(repo_root, store, cached_view, &dref)?;
+            let store_opt = maybe_open_existing_store(repo_root, store);
+            let view = get_or_load_view(repo_root, store_opt, cas, cached_view, &dref)?;
             if args["def_only"].as_bool().unwrap_or(false) {
                 let mut hits = view.find_symbols(pat, &paths).map_err(|e| e.to_string())?;
                 if max > 0 && hits.len() > max {
@@ -752,7 +783,8 @@ fn dispatch_tool<'a>(
             let query = args["query"].as_str();
             let path_prefix = args["path_prefix"].as_str();
             let max_results = args["max_results"].as_u64().unwrap_or(100) as usize;
-            let view = get_or_load_view(repo_root, store, cached_view, &dref)?;
+            let store_opt = maybe_open_existing_store(repo_root, store);
+            let view = get_or_load_view(repo_root, store_opt, cas, cached_view, &dref)?;
             let res = view
                 .find_files(glob, query, path_prefix, max_results)
                 .map_err(|e| e.to_string())?;
@@ -782,7 +814,8 @@ fn dispatch_tool<'a>(
             let include_def_body = args["include_def_body"].as_bool().unwrap_or(true);
             let max_refs = args["max_refs"].as_u64().unwrap_or(30) as usize;
 
-            let view = get_or_load_view(repo_root, store, cached_view, &dref)?;
+            let store_opt = maybe_open_existing_store(repo_root, store);
+            let view = get_or_load_view(repo_root, store_opt, cas, cached_view, &dref)?;
             let defs = view
                 .find_symbols(sym, &path_filter)
                 .map_err(|e| e.to_string())?;
@@ -865,7 +898,8 @@ fn dispatch_tool<'a>(
                         .collect()
                 })
                 .unwrap_or_default();
-            let view = get_or_load_view(repo_root, store, cached_view, &dref)?;
+            let store_opt = maybe_open_existing_store(repo_root, store);
+            let view = get_or_load_view(repo_root, store_opt, cas, cached_view, &dref)?;
             let hits = view
                 .find_symbols(query, &paths)
                 .map_err(|e| e.to_string())?;
@@ -874,15 +908,17 @@ fn dispatch_tool<'a>(
         "vepo_symbols" => {
             let dref = resolve_default_delta(args);
             let path = args["path"].as_str().ok_or("missing `path`")?;
-            let view = get_or_load_view(repo_root, store, cached_view, &dref)?;
+            let store_opt = maybe_open_existing_store(repo_root, store);
+            let view = get_or_load_view(repo_root, store_opt, cas, cached_view, &dref)?;
             let syms = view.symbols(path).map_err(|e| e.to_string())?;
             Ok(json!({ "symbols": syms }))
         }
         "vepo_edit" => {
-            let dref = args["delta"].as_str().ok_or("missing `delta`")?;
+            let dref = resolve_writable_delta(args)?;
+            let store = ensure_writable_store(repo_root, store)?;
             let path = args["path"].as_str().ok_or("missing `path`")?;
             let msg = args["message"].as_str().unwrap_or("mcp edit");
-            let d = store.resolve(dref).map_err(|e| e.to_string())?;
+            let d = store.resolve(&dref).map_err(|e| e.to_string())?;
             if let Some(exp_did) = args["expected_delta_id"].as_str() {
                 if d.id.0 != exp_did {
                     return Err(format!(
@@ -943,7 +979,7 @@ fn dispatch_tool<'a>(
                 store,
                 repo_root,
                 &d,
-                Some(dref),
+                Some(&dref),
                 path,
                 Some(&new_bytes),
                 None,
@@ -959,13 +995,14 @@ fn dispatch_tool<'a>(
             }))
         }
         "vepo_batch_edit" => {
-            let dref = args["delta"].as_str().ok_or("missing `delta`")?;
+            let dref = resolve_writable_delta(args)?;
+            let store = ensure_writable_store(repo_root, store)?;
             let edits = args["edits"].as_array().ok_or("missing `edits` array")?;
             if edits.is_empty() {
                 return Err("`edits` array cannot be empty".into());
             }
             let msg = args["message"].as_str().unwrap_or("mcp batch edit");
-            let d = store.resolve(dref).map_err(|e| e.to_string())?;
+            let d = store.resolve(&dref).map_err(|e| e.to_string())?;
             if let Some(exp_did) = args["expected_delta_id"].as_str() {
                 if d.id.0 != exp_did {
                     return Err(format!(
@@ -1063,7 +1100,7 @@ fn dispatch_tool<'a>(
             );
             store.put_delta(&next).map_err(|e| e.to_string())?;
             store
-                .cas_ref(dref, &d.id, &next.id)
+                .cas_ref(&dref, &d.id, &next.id)
                 .map_err(|e| e.to_string())?;
             Ok(json!({
                 "delta_id": next.id.0,
@@ -1073,6 +1110,7 @@ fn dispatch_tool<'a>(
             }))
         }
         "vepo_compose" => {
+            let store = ensure_writable_store(repo_root, store)?;
             let arr = args["deltas"].as_array().ok_or("missing `deltas`")?;
             let refs: Vec<&str> = arr.iter().filter_map(|v| v.as_str()).collect();
             let as_ref = args["as_ref"].as_str();
@@ -1087,7 +1125,8 @@ fn dispatch_tool<'a>(
             }))
         }
         "vepo_run" => {
-            let dref = args["delta"].as_str().ok_or("missing `delta`")?;
+            let dref = resolve_writable_delta(args)?;
+            let store = ensure_writable_store(repo_root, store)?;
             let cmd_arr = args["command"].as_array().ok_or("missing `command`")?;
             let cmd: Vec<String> = cmd_arr
                 .iter()
@@ -1106,7 +1145,7 @@ fn dispatch_tool<'a>(
                 })
                 .unwrap_or_default();
 
-            let d = store.resolve(dref).map_err(|e| e.to_string())?;
+            let d = store.resolve(&dref).map_err(|e| e.to_string())?;
             if d.has_conflicts() {
                 return Err(format!(
                     "cannot run delta `{dref}` with {} unresolved conflict(s); inspect with `vepo_conflicts` and resolve with `vepo_resolve` first",
@@ -1122,7 +1161,7 @@ fn dispatch_tool<'a>(
             }
             // Fast-path: execute inside active lease with merged vepo.toml + request readonly_paths [RB-6]
             if let Some(leased_val) =
-                try_mcp_run_in_lease(repo_root, dref, &cmd, capture, &merged_readonly)?
+                try_mcp_run_in_lease(repo_root, &dref, &cmd, capture, &merged_readonly)?
             {
                 return Ok(leased_val);
             }
@@ -1131,7 +1170,7 @@ fn dispatch_tool<'a>(
                 env_templates: cfg.env.clone(),
                 services: cfg.services.clone(),
                 sync_files: cfg.sync_files.clone(),
-                delta_name: Some(dref.to_string()),
+                delta_name: Some(dref.clone()),
                 ..Default::default()
             };
 
@@ -1151,7 +1190,7 @@ fn dispatch_tool<'a>(
                 store,
                 repo_root,
                 &d,
-                Some(dref),
+                Some(&dref),
                 &cmd[0],
                 &cmd[1..],
                 &BTreeMap::new(),
@@ -1163,11 +1202,19 @@ fn dispatch_tool<'a>(
             serde_json::to_value(&outcome).map_err(|e| e.to_string())
         }
         "vepo_export" => {
-            let dref = args["delta"].as_str().ok_or("missing `delta`")?;
+            let dref = resolve_writable_delta(args)?;
+            let store = ensure_writable_store(repo_root, store)?;
             let branch = args["branch"].as_str().ok_or("missing `branch`")?;
             let msg = args["message"].as_str().unwrap_or("Export from vepo");
             let force = args["force"].as_bool().unwrap_or(false);
-            let d = store.resolve(dref).map_err(|e| e.to_string())?;
+            let append = args["append"].as_bool().unwrap_or(false);
+            let push = args["push"].as_bool().unwrap_or(false);
+            let extra_parents: Vec<String> = args["merge_parent"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(|s| vec![s.to_string()])
+                .unwrap_or_default();
+            let d = store.resolve(&dref).map_err(|e| e.to_string())?;
             if d.has_conflicts() {
                 return Err(format!(
                     "cannot export delta `{dref}` with {} unresolved conflict(s)",
@@ -1175,8 +1222,20 @@ fn dispatch_tool<'a>(
                 ));
             }
             let view = VirtualView::for_delta(repo_root, &d, store.cas());
-            let append = args["append"].as_bool().unwrap_or(false);
-            let oid = vepo_git::export_to_branch_opts(
+            let is_descendant_of_prev = if append {
+                vepo_git::read_export_marker(repo_root, branch)
+                    .and_then(|(_, _, prev_did)| prev_did)
+                    .map(|prev_did| {
+                        prev_did == d.id.0
+                            || store
+                                .is_ancestor(&vepo_core::HashId(prev_did), &d.id)
+                                .unwrap_or(false)
+                    })
+                    .unwrap_or(false)
+            } else {
+                false
+            };
+            let oid = vepo_git::export_to_branch_with_parents(
                 repo_root,
                 &view,
                 &d.base.git_oid,
@@ -1184,12 +1243,42 @@ fn dispatch_tool<'a>(
                 msg,
                 force,
                 append,
+                Some(&d.id.0),
+                is_descendant_of_prev,
+                &extra_parents,
             )
             .map_err(|e| e.to_string())?;
-            Ok(json!({ "branch": branch, "commit_oid": oid }))
+            if push {
+                let remote = args["remote"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("origin");
+                let mut pcmd = std::process::Command::new("git");
+                pcmd.arg("-C").arg(repo_root).arg("push");
+                if force && !append {
+                    pcmd.arg("--force-with-lease");
+                }
+                pcmd.arg(remote).arg(branch);
+                let out = pcmd.output().map_err(|e| e.to_string())?;
+                if !out.status.success() {
+                    return Err(format!(
+                        "exported `{branch}` ({}) but `git push {remote} {branch}` failed: {}",
+                        &oid[..oid.len().min(12)],
+                        String::from_utf8_lossy(&out.stderr).trim()
+                    ));
+                }
+            }
+            Ok(json!({ "branch": branch, "commit_oid": oid, "pushed": push }))
         }
         "vepo_status" => {
             let head = current_head(repo_root).unwrap_or_default();
+            let Some(store) = maybe_open_existing_store(repo_root, store) else {
+                return Ok(json!({
+                    "repo": repo_root.display().to_string(),
+                    "head": head,
+                    "deltas": []
+                }));
+            };
             let refs = store.list_refs().map_err(|e| e.to_string())?;
             let mut deltas = Vec::with_capacity(refs.len());
             for (n, id) in refs {
@@ -1206,7 +1295,12 @@ fn dispatch_tool<'a>(
             Ok(json!({ "repo": repo_root.display().to_string(), "head": head, "deltas": deltas }))
         }
         "vepo_diff" => {
-            let dref = args["delta"].as_str().ok_or("missing `delta`")?;
+            let dref = resolve_writable_delta(args)?;
+            let Some(store) = maybe_open_existing_store(repo_root, store) else {
+                return Err(format!(
+                    "delta `{dref}` not found (repo not initialized with vepo)"
+                ));
+            };
             let filter: Vec<String> = args["paths"]
                 .as_array()
                 .map(|a| {
@@ -1215,7 +1309,7 @@ fn dispatch_tool<'a>(
                         .collect()
                 })
                 .unwrap_or_default();
-            let d = store.resolve(dref).map_err(|e| e.to_string())?;
+            let d = store.resolve(&dref).map_err(|e| e.to_string())?;
             let view = VirtualView::for_delta(repo_root, &d, store.cas());
             let mut diffs = Vec::new();
             for path in view.touched_paths() {
@@ -1247,17 +1341,23 @@ fn dispatch_tool<'a>(
             }))
         }
         "vepo_conflicts" => {
-            let dref = args["delta"].as_str().ok_or("missing `delta`")?;
-            let d = store.resolve(dref).map_err(|e| e.to_string())?;
+            let dref = resolve_writable_delta(args)?;
+            let Some(store) = maybe_open_existing_store(repo_root, store) else {
+                return Err(format!(
+                    "delta `{dref}` not found (repo not initialized with vepo)"
+                ));
+            };
+            let d = store.resolve(&dref).map_err(|e| e.to_string())?;
             Ok(json!({ "delta_id": d.id.0, "conflicts": d.conflicts }))
         }
         "vepo_resolve" => {
-            let dref = args["delta"].as_str().ok_or("missing `delta`")?;
+            let dref = resolve_writable_delta(args)?;
+            let store = ensure_writable_store(repo_root, store)?;
             let cid = args["conflict_id"]
                 .as_str()
                 .ok_or("missing `conflict_id`")?;
             let drop_it = args["drop"].as_bool().unwrap_or(false);
-            let d = store.resolve(dref).map_err(|e| e.to_string())?;
+            let d = store.resolve(&dref).map_err(|e| e.to_string())?;
             let conflict = d
                 .conflicts
                 .iter()
@@ -1283,7 +1383,7 @@ fn dispatch_tool<'a>(
             .ok_or("failed to resolve conflict")?;
             store.put_delta(&resolved).map_err(|e| e.to_string())?;
             store
-                .set_ref(dref, &resolved.id)
+                .set_ref(&dref, &resolved.id)
                 .map_err(|e| e.to_string())?;
             Ok(json!({
                 "delta_id": resolved.id.0,
@@ -1291,6 +1391,7 @@ fn dispatch_tool<'a>(
             }))
         }
         "vepo_verify" => {
+            let store = ensure_writable_store(repo_root, store)?;
             let arr = args["deltas"].as_array().ok_or("missing `deltas`")?;
             let refs: Vec<&str> = arr.iter().filter_map(|v| v.as_str()).collect();
             let cmd_arr = args["command"].as_array().ok_or("missing `command`")?;
@@ -1312,6 +1413,14 @@ fn dispatch_tool<'a>(
                     "conflicts": composed.conflicts
                 }));
             }
+            let cfg = vepo_core::VepoConfig::load(repo_root);
+            let opts = MountOpts {
+                readonly_paths: cfg.readonly_paths.clone(),
+                env_templates: cfg.env.clone(),
+                services: cfg.services.clone(),
+                sync_files: cfg.sync_files.clone(),
+                ..Default::default()
+            };
             let projector: Box<dyn Projector> = if cfg!(target_os = "linux") {
                 Box::new(LinuxOverlayProjector::new(
                     repo_root,
@@ -1334,7 +1443,7 @@ fn dispatch_tool<'a>(
                 &cmd[0],
                 &cmd[1..],
                 &BTreeMap::new(),
-                &MountOpts::default(),
+                &opts,
                 false,
             )
             .map_err(|e| e.to_string())?;
@@ -1347,15 +1456,16 @@ fn dispatch_tool<'a>(
             }))
         }
         "vepo_rm" => {
-            let dref = args["delta"].as_str().ok_or("missing `delta`")?;
+            let dref = resolve_writable_delta(args)?;
+            let store = ensure_writable_store(repo_root, store)?;
             let path = args["path"].as_str().ok_or("missing `path`")?;
             let msg = args["message"].as_str().unwrap_or("mcp rm");
-            let d = store.resolve(dref).map_err(|e| e.to_string())?;
+            let d = store.resolve(&dref).map_err(|e| e.to_string())?;
             let next = VirtualView::edit_file(
                 store,
                 repo_root,
                 &d,
-                Some(dref),
+                Some(&dref),
                 path,
                 None,
                 None,
@@ -1366,19 +1476,21 @@ fn dispatch_tool<'a>(
             Ok(json!({ "delta_id": next.id.0, "ops_count": next.ops.len() }))
         }
         "vepo_mv" => {
-            let dref = args["delta"].as_str().ok_or("missing `delta`")?;
+            let dref = resolve_writable_delta(args)?;
+            let store = ensure_writable_store(repo_root, store)?;
             let from = args["from"].as_str().ok_or("missing `from`")?;
             let to = args["to"].as_str().ok_or("missing `to`")?;
             let msg = args["message"].as_str().unwrap_or("mcp mv");
-            let d = store.resolve(dref).map_err(|e| e.to_string())?;
-            let next = VirtualView::rename_file(store, &d, Some(dref), from, to, "mcp", msg)
+            let d = store.resolve(&dref).map_err(|e| e.to_string())?;
+            let next = VirtualView::rename_file(store, &d, Some(&dref), from, to, "mcp", msg)
                 .map_err(|e| e.to_string())?;
             Ok(json!({ "delta_id": next.id.0, "ops_count": next.ops.len() }))
         }
         "vepo_rewind" => {
-            let dref = args["delta"].as_str().ok_or("missing `delta`")?;
+            let dref = resolve_writable_delta(args)?;
+            let store = ensure_writable_store(repo_root, store)?;
             let steps = args["steps"].as_u64().unwrap_or(1) as usize;
-            let d = store.rewind(dref, steps).map_err(|e| e.to_string())?;
+            let d = store.rewind(&dref, steps).map_err(|e| e.to_string())?;
             Ok(json!({ "delta_id": d.id.0, "ops_count": d.ops.len() }))
         }
         other => Err(format!("Unknown tool: {other}")),
@@ -1393,14 +1505,37 @@ struct CachedView<'a> {
     file_cache: std::collections::HashMap<String, CachedFileEntry>,
 }
 
-fn resolve_default_delta(args: &Value) -> String {
+fn resolve_explicit_or_env_or_slot_delta(args: &Value) -> Option<String> {
     args["delta"]
         .as_str()
         .filter(|s| !s.is_empty())
         .map(str::to_string)
         .or_else(|| std::env::var("VEPO_DELTA").ok().filter(|s| !s.is_empty()))
         .or_else(|| std::env::var("VEPO_TASK").ok().filter(|s| !s.is_empty()))
-        .unwrap_or_else(|| "HEAD".to_string())
+        .or_else(|| {
+            std::env::current_dir()
+                .ok()
+                .and_then(|cwd| vepo_project::lease_client::discover_slot_meta(&cwd))
+                .map(|m| m.delta)
+                .filter(|s| !s.is_empty())
+        })
+}
+
+fn resolve_default_delta(args: &Value) -> String {
+    resolve_explicit_or_env_or_slot_delta(args).unwrap_or_else(|| "HEAD".to_string())
+}
+
+fn resolve_writable_delta(args: &Value) -> Result<String, String> {
+    let delta = resolve_explicit_or_env_or_slot_delta(args).ok_or_else(|| {
+        "missing `delta` (pass `delta`, set `VEPO_DELTA`/`VEPO_TASK`, or run inside an active leased slot)".to_string()
+    })?;
+    if delta == "HEAD" {
+        return Err(
+            "cannot target read-only Git `HEAD` for delta operation; specify a named delta"
+                .to_string(),
+        );
+    }
+    Ok(delta)
 }
 
 fn is_test_path(p: &str) -> bool {
@@ -1474,7 +1609,8 @@ fn format_context_refs<E>(
 
 fn get_or_load_cached<'a, 'b>(
     repo_root: &Path,
-    store: &'a VepoStore,
+    store: Option<&VepoStore>,
+    cas: &'a CasStore,
     cache: &'b mut Option<CachedView<'a>>,
     dref: &str,
 ) -> Result<&'b mut CachedView<'a>, String> {
@@ -1504,12 +1640,12 @@ fn get_or_load_cached<'a, 'b>(
         }
     }
 
-    match vepo_git::read_target::resolve_read_target(repo_root, Some(store), dref) {
+    match vepo_git::read_target::resolve_read_target(repo_root, store, dref) {
         Ok(vepo_git::read_target::ResolvedReadTarget::Delta(d)) => {
             if cache.as_ref().is_some_and(|c| c.delta_id == d.id.0) {
                 return Ok(cache.as_mut().unwrap());
             }
-            let view = VirtualView::for_delta(repo_root, &d, store.cas());
+            let view = VirtualView::for_delta(repo_root, &d, cas);
             *cache = Some(CachedView {
                 delta_id: d.id.0,
                 view,
@@ -1532,7 +1668,7 @@ fn get_or_load_cached<'a, 'b>(
                 vec![],
                 Provenance::new("git-ro", format!("read-only git rev {dref}")),
             );
-            let view = VirtualView::for_delta(repo_root, &d, store.cas());
+            let view = VirtualView::for_delta(repo_root, &d, cas);
             *cache = Some(CachedView {
                 delta_id: cache_key,
                 view,
@@ -1554,16 +1690,18 @@ fn get_or_load_cached<'a, 'b>(
 
 fn get_or_load_view<'a, 'b>(
     repo_root: &Path,
-    store: &'a VepoStore,
+    store: Option<&VepoStore>,
+    cas: &'a CasStore,
     cache: &'b mut Option<CachedView<'a>>,
     dref: &str,
 ) -> Result<&'b VirtualView<'a>, String> {
-    Ok(&get_or_load_cached(repo_root, store, cache, dref)?.view)
+    Ok(&get_or_load_cached(repo_root, store, cas, cache, dref)?.view)
 }
 
 fn handle_rpc_request<'a>(
     repo_root: &Path,
-    store: &'a VepoStore,
+    store: &mut Option<VepoStore>,
+    cas: &'a CasStore,
     cached_view: &mut Option<CachedView<'a>>,
     id: Value,
     method: &str,
@@ -1623,7 +1761,7 @@ fn handle_rpc_request<'a>(
                     };
                 }
             };
-            match dispatch_tool(repo_root, store, cached_view, name, args) {
+            match dispatch_tool(repo_root, store, cas, cached_view, name, args) {
                 Ok(val) => {
                     let text = match val {
                         Value::String(s) => s,
@@ -1662,6 +1800,8 @@ fn handle_rpc_request<'a>(
 mod tests {
     use super::*;
     use std::process::Command;
+
+    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     #[test]
     fn mcp_ping_invalid_params_unknown_method_and_vepo_toml_loading() {
@@ -1718,21 +1858,38 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
             .status()
             .unwrap();
 
-        let store = VepoStore::init(&dir).unwrap();
+        let mut store = Some(VepoStore::init(&dir).unwrap());
+        let cas = CasStore::open_readonly(dir.join(".vepo").join("objects"));
         let mut cache = None;
 
         // 1. `ping` returns empty object result
-        let r_ping = handle_rpc_request(&dir, &store, &mut cache, json!(1), "ping", &json!({}));
+        let r_ping = handle_rpc_request(
+            &dir,
+            &mut store,
+            &cas,
+            &mut cache,
+            json!(1),
+            "ping",
+            &json!({}),
+        );
         assert!(r_ping.error.is_none());
         assert_eq!(r_ping.result, Some(json!({})));
 
         // 2. Missing `name` or non-object `arguments` returns -32602 Invalid params
-        let r_bad1 =
-            handle_rpc_request(&dir, &store, &mut cache, json!(2), "tools/call", &json!({}));
+        let r_bad1 = handle_rpc_request(
+            &dir,
+            &mut store,
+            &cas,
+            &mut cache,
+            json!(2),
+            "tools/call",
+            &json!({}),
+        );
         assert_eq!(r_bad1.error.unwrap()["code"], -32602);
         let r_bad2 = handle_rpc_request(
             &dir,
-            &store,
+            &mut store,
+            &cas,
             &mut cache,
             json!(3),
             "tools/call",
@@ -1741,12 +1898,22 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
         assert_eq!(r_bad2.error.unwrap()["code"], -32602);
 
         // 3. Unknown method returns -32601
-        let r_unk = handle_rpc_request(&dir, &store, &mut cache, json!(4), "no/such", &json!({}));
+        let r_unk = handle_rpc_request(
+            &dir,
+            &mut store,
+            &cas,
+            &mut cache,
+            json!(4),
+            "no/such",
+            &json!({}),
+        );
         assert_eq!(r_unk.error.unwrap()["code"], -32601);
 
         // 4. `vepo_run` loads `vepo.toml` env templates
         let head = vepo_git::current_head(&dir).unwrap();
         store
+            .as_ref()
+            .unwrap()
             .create_delta(
                 Some("d1"),
                 vec![],
@@ -1760,7 +1927,8 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
             .unwrap();
         let r_run = handle_rpc_request(
             &dir,
-            &store,
+            &mut store,
+            &cas,
             &mut cache,
             json!(6),
             "tools/call",
@@ -1787,6 +1955,7 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
 
     #[test]
     fn mcp_default_head_and_git_sha_resolution_without_delta_arg() {
+        let _guard = ENV_LOCK.lock().unwrap();
         let dir = std::env::temp_dir().join(format!(
             "vepo-mcp-head-ut-{}",
             std::time::SystemTime::now()
@@ -1832,14 +2001,16 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
             .status()
             .unwrap();
 
-        let store = VepoStore::init(&dir).unwrap();
+        let mut store = Some(VepoStore::init(&dir).unwrap());
+        let cas = CasStore::open_readonly(dir.join(".vepo").join("objects"));
         let head_sha = vepo_git::current_head(&dir).unwrap();
         let mut cache = None;
 
         // 1. `vepo_grep` with no `delta` arg defaults to HEAD (no `delta or ref not found: HEAD`)
         let r_grep = handle_rpc_request(
             &dir,
-            &store,
+            &mut store,
+            &cas,
             &mut cache,
             json!(1),
             "tools/call",
@@ -1861,7 +2032,8 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
         // 2. `vepo_grep` with explicit raw Git commit SHA
         let r_sha = handle_rpc_request(
             &dir,
-            &store,
+            &mut store,
+            &cas,
             &mut cache,
             json!(2),
             "tools/call",
@@ -1883,7 +2055,8 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
         // 3. `vepo_read` and `vepo_find_files` without `delta` arg
         let r_read = handle_rpc_request(
             &dir,
-            &store,
+            &mut store,
+            &cas,
             &mut cache,
             json!(3),
             "tools/call",
@@ -1901,7 +2074,8 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
 
         let r_files = handle_rpc_request(
             &dir,
-            &store,
+            &mut store,
+            &cas,
             &mut cache,
             json!(4),
             "tools/call",
@@ -2018,12 +2192,15 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
         )
         .unwrap();
 
+        let mut store = Some(store);
+        let cas = CasStore::open_readonly(dir.join(".vepo").join("objects"));
         let mut cache = None;
 
         // 1. "HEAD" MUST resolve to born Git HEAD, NOT the Delta named "HEAD"
         let r_head = handle_rpc_request(
             &dir,
-            &store,
+            &mut store,
+            &cas,
             &mut cache,
             json!(1),
             "tools/call",
@@ -2044,7 +2221,8 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
         // 2. Ordinary Delta "feat" resolves to the Delta
         let r_feat = handle_rpc_request(
             &dir,
-            &store,
+            &mut store,
+            &cas,
             &mut cache,
             json!(2),
             "tools/call",
@@ -2064,7 +2242,8 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
         // 3. Raw Git SHA resolves to Git commit
         let r_sha = handle_rpc_request(
             &dir,
-            &store,
+            &mut store,
+            &cas,
             &mut cache,
             json!(3),
             "tools/call",
@@ -2176,10 +2355,13 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
                 .unwrap();
         });
 
+        let mut store = Some(store);
+        let cas = CasStore::open_readonly(dir.join(".vepo").join("objects"));
         let mut cache = None;
         let resp = handle_rpc_request(
             &dir,
-            &store,
+            &mut store,
+            &cas,
             &mut cache,
             json!(1),
             "tools/call",
@@ -2200,5 +2382,221 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
             "unexpected error text: {text}"
         );
         assert!(text.contains("slot dirty lock"), "missing detail: {text}");
+    }
+
+    #[test]
+    fn mcp_uninitialized_repo_grep_head_creates_no_vepo_dir() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        let dir = std::env::temp_dir().join(format!(
+            "vepo-mcp-uninit-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        assert!(Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(["init", "-q"])
+            .status()
+            .unwrap()
+            .success());
+        Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(["config", "user.email", "t@t.dev"])
+            .status()
+            .unwrap();
+        Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(["config", "user.name", "Test"])
+            .status()
+            .unwrap();
+        std::fs::write(
+            dir.join("src/lib.rs"),
+            "pub fn zero_init_marker() -> usize { 42 }\n",
+        )
+        .unwrap();
+        Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(["add", "."])
+            .status()
+            .unwrap();
+        Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(["commit", "-q", "-m", "init"])
+            .status()
+            .unwrap();
+
+        // Do NOT call VepoStore::init — mirror serve_stdio startup
+        let mut store = VepoStore::open(&dir).ok();
+        assert!(store.is_none());
+        let cas = CasStore::open_readonly(dir.join(".vepo").join("objects"));
+        let mut cache = None;
+
+        let r_grep = handle_rpc_request(
+            &dir,
+            &mut store,
+            &cas,
+            &mut cache,
+            json!(1),
+            "tools/call",
+            &json!({
+                "name": "vepo_grep",
+                "arguments": { "pattern": "zero_init_marker" }
+            }),
+        );
+        let res_grep = r_grep.result.unwrap();
+        assert!(
+            res_grep.get("isError").is_none(),
+            "vepo_grep on uninitialized repo failed: {res_grep}"
+        );
+        assert!(res_grep["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("src/lib.rs"));
+
+        let r_status = handle_rpc_request(
+            &dir,
+            &mut store,
+            &cas,
+            &mut cache,
+            json!(2),
+            "tools/call",
+            &json!({ "name": "vepo_status", "arguments": {} }),
+        );
+        assert!(r_status.result.unwrap().get("isError").is_none());
+
+        assert!(
+            !dir.join(".vepo").exists(),
+            "read-only MCP calls must not create .vepo/ in an uninitialized repo"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn mcp_edit_and_diff_default_delta_from_env() {
+        let _guard = ENV_LOCK.lock().unwrap();
+
+        let dir = std::env::temp_dir().join(format!(
+            "vepo-mcp-env-delta-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(["init", "-q"])
+            .status()
+            .unwrap()
+            .success());
+        Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(["config", "user.email", "t@t.dev"])
+            .status()
+            .unwrap();
+        Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(["config", "user.name", "Test"])
+            .status()
+            .unwrap();
+        std::fs::write(dir.join("note.txt"), "before\n").unwrap();
+        Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(["add", "."])
+            .status()
+            .unwrap();
+        Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(["commit", "-q", "-m", "init"])
+            .status()
+            .unwrap();
+
+        let mut store = VepoStore::open(&dir).ok();
+        let cas = CasStore::open_readonly(dir.join(".vepo").join("objects"));
+        let mut cache = None;
+
+        // Creating a delta lazily initializes `.vepo/`
+        let r_create = handle_rpc_request(
+            &dir,
+            &mut store,
+            &cas,
+            &mut cache,
+            json!(1),
+            "tools/call",
+            &json!({
+                "name": "vepo_delta_create",
+                "arguments": { "name": "env-feat" }
+            }),
+        );
+        assert!(r_create.result.unwrap().get("isError").is_none());
+
+        let prev_delta = std::env::var_os("VEPO_DELTA");
+        std::env::set_var("VEPO_DELTA", "env-feat");
+
+        // `vepo_edit` without explicit `delta` arg resolves from VEPO_DELTA
+        let r_edit = handle_rpc_request(
+            &dir,
+            &mut store,
+            &cas,
+            &mut cache,
+            json!(2),
+            "tools/call",
+            &json!({
+                "name": "vepo_edit",
+                "arguments": { "path": "note.txt", "replace": "before", "with": "after" }
+            }),
+        );
+        let res_edit = r_edit.result.unwrap();
+        assert!(
+            res_edit.get("isError").is_none(),
+            "vepo_edit using VEPO_DELTA failed: {res_edit}"
+        );
+
+        // `vepo_diff` without explicit `delta` arg resolves from VEPO_DELTA
+        let r_diff = handle_rpc_request(
+            &dir,
+            &mut store,
+            &cas,
+            &mut cache,
+            json!(3),
+            "tools/call",
+            &json!({
+                "name": "vepo_diff",
+                "arguments": {}
+            }),
+        );
+        let res_diff = r_diff.result.unwrap();
+        assert!(
+            res_diff.get("isError").is_none(),
+            "vepo_diff using VEPO_DELTA failed: {res_diff}"
+        );
+        let diff_txt = res_diff["content"][0]["text"].as_str().unwrap();
+        assert!(
+            diff_txt.contains("note.txt"),
+            "expected note.txt in diff: {diff_txt}"
+        );
+        assert!(
+            diff_txt.contains("+after"),
+            "expected +after in diff: {diff_txt}"
+        );
+
+        match prev_delta {
+            Some(v) => std::env::set_var("VEPO_DELTA", v),
+            None => std::env::remove_var("VEPO_DELTA"),
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

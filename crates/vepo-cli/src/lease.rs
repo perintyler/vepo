@@ -95,6 +95,7 @@ fn should_skip_watch_path(rel: &str) -> bool {
         || rel == ".vepo-slot-applied"
         || rel == ".vepo-slot-dep-key"
         || rel == ".vepo-slot-cookie"
+        || rel == ".vepo-slot-meta"
         || rel.starts_with(".git/")
         || rel == ".git"
         || rel.starts_with(".vepo/")
@@ -398,6 +399,15 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     fs::write(&meta_path, serde_json::to_string_pretty(&meta)?)?;
     let _ = fs::remove_file(&sock_path);
     let listener = UnixListener::bind(&sock_path)?;
+    vepo_project::lease_client::write_slot_meta(
+        &checkout.mount_path,
+        &vepo_project::lease_client::SlotMeta {
+            delta: target.to_string(),
+            sock_path: sock_path.display().to_string(),
+            slot_dir: checkout.mount_path.display().to_string(),
+            repo_root: repo_root.display().to_string(),
+        },
+    )?;
 
     // Non-blocking background pre-warm: build/mmap VTR7 trigram + VSYM2 symbol indices right after
     // socket bind so both indices are hot in RAM before the agent finishes Turn 1.
@@ -1174,6 +1184,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
 
     drop(watcher);
     let _ = fs::remove_file(checkout.mount_path.join(".vepo-slot-cookie"));
+    vepo_project::lease_client::remove_slot_meta(&checkout.mount_path);
     // Pass exact touched paths to unmount, or `None` (forcing a full unmount scan) if
     // a rescan is still pending or any scan/watcher error occurred.
     if let Ok(j) = journal.lock() {
