@@ -497,7 +497,6 @@ enum Cmd {
         command: Vec<String>,
     },
     /// Pin a bidirectional live mount for VS Code / Cursor / Zed / Neovim (auto-lifts saves & syncs agent edits)
-    #[command(hide = true)]
     Mount {
         target: String,
         /// Optional custom symlink path (defaults to `.vepo/mounts/<target>`)
@@ -509,6 +508,12 @@ enum Cmd {
         /// Mount backend: `auto`, `mac-skeleton`, or `mac-fskit` (macOS 15.4+ zero-copy VFS)
         #[arg(long, default_value = "auto")]
         backend: String,
+        /// Run the live mount daemon in the background and return immediately once ready
+        #[arg(long)]
+        daemon: bool,
+        /// Switch an already-running mount (`<target>`) in-place to a different Delta without reopening your IDE
+        #[arg(long, value_name = "NEW_DELTA")]
+        switch: Option<String>,
     },
     /// Cleanly unmount a pinned `vepo mount <target>` session and release its slot
     #[command(hide = true)]
@@ -3415,8 +3420,16 @@ fn main() -> Result<()> {
             path,
             poll_ms,
             backend,
+            daemon,
+            switch,
         } => {
-            mount::cmd_mount(&repo_root, &target, path, poll_ms, &backend)?;
+            if let Some(new_delta) = switch {
+                mount::cmd_mount_switch(&repo_root, &target, &new_delta)?;
+            } else if daemon {
+                mount::cmd_mount_daemon(&repo_root, &target, path, poll_ms, &backend)?;
+            } else {
+                mount::cmd_mount(&repo_root, &target, path, poll_ms, &backend)?;
+            }
         }
         Cmd::Unmount { target } => {
             mount::cmd_unmount(&repo_root, &target)?;

@@ -31,7 +31,7 @@ Explicit non-goals for v2:
 - [x] **Orchestrator-grade `vepo queue`**: add `--auto-rebase`, `--regen-lockfiles`, `cfg.env` forwarding into `verify_opts`, and structured failure diagnostics (`exit_code`, `stdout`/`stderr` tails) in `--json` output.
 - [x] **Rich `vepo slot create --json`**: include the complete `env` map (`VEPO_DELTA`, `VEPO_BASE_OID`, `VEPO_SLOT`, `VEPO_SLOT_DIR`, `VEPO_LEASE_SOCK`, `VEPO_PORT_OFFSET`, `CARGO_TARGET_DIR`, `GOCACHE`, port overrides, `services`) so orchestrators need only one subprocess call.
 - [x] **Smart `vepo land` & `vepo -C ... try` fix**: allow `vepo land` when host dirty files are disjoint from Delta touched paths and auto-rebase cleanly when behind `HEAD`; match `Cmd::Try` directly instead of `args().nth(1)`.
-- [ ] **First-class `vepo mount`**: unhide `vepo mount`, support full `MountOpts` (`env`, `sync_files`, `services`), CAS retry on save, base-diff sync on rebase, and in-place Delta switching.
+- [x] **First-class `vepo mount`**: unhide `vepo mount`, support full `MountOpts` (`env`, `sync_files`, `services`), CAS retry on save, base-diff sync on rebase, and in-place Delta switching.
 
 ---
 

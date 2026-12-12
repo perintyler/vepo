@@ -38,6 +38,8 @@ fn should_skip_watch_path(rel: &str) -> bool {
     rel.is_empty()
         || rel == ".vepo-skeleton-ready"
         || rel == ".vepo-slot-dirty"
+        || rel == ".vepo-slot-meta"
+        || rel == ".vepo-slot-intent-added"
         || rel.starts_with(".git/")
         || rel == ".git"
         || rel.starts_with(".vepo/")
@@ -88,6 +90,10 @@ pub fn cmd_mount(
     let mut opts = MountOpts {
         capture_writes: true,
         delta_name: Some(target.to_string()),
+        env_templates: cfg.env.clone(),
+        sync_files: cfg.sync_files.clone(),
+        setup_cmd: cfg.setup_cmd.clone(),
+        readonly_paths: cfg.readonly_paths.clone(),
         ..Default::default()
     };
     opts.artifact_overlay_dir = vepo_project::find_artifact_cache_dir(&store, &cur);
@@ -100,7 +106,9 @@ pub fn cmd_mount(
     let link_path = custom_path.unwrap_or_else(|| mounts_dir.join(&safe_name));
     let pid_file = mounts_dir.join(format!("{safe_name}.pid"));
     let stop_file = mounts_dir.join(format!("{safe_name}.stop"));
+    let switch_file = mounts_dir.join(format!("{safe_name}.switch"));
     let _ = fs::remove_file(&stop_file);
+    let _ = fs::remove_file(&switch_file);
     let _ = fs::remove_file(&link_path);
     if let Some(parent) = link_path.parent() {
         fs::create_dir_all(parent)?;
@@ -135,6 +143,7 @@ pub fn cmd_mount(
     let _ = std::io::stdout().flush();
 
     let classifier = SplitPlaneClassifier::for_repo(repo_root);
+    let mut active_target = target.to_string();
     let mut cur_ops_by_path = group_ops(&cur.ops);
     let mut last_written_hash: HashMap<String, Option<[u8; 32]>> = HashMap::new();
     let poll_dur = Duration::from_millis(poll_ms);
@@ -143,6 +152,22 @@ pub fn cmd_mount(
         loop {
             if stop_file.exists() {
                 break;
+            }
+            if switch_file.exists() {
+                if let Ok(raw_next) = fs::read_to_string(&switch_file) {
+                    let next_name = raw_next.trim().to_string();
+                    let _ = fs::remove_file(&switch_file);
+                    if !next_name.is_empty()
+                        && store.get_ref_id(&next_name).ok().flatten().is_some()
+                    {
+                        eprintln!(
+                            "[vepo mount] switching `{active_target}` -> `{next_name}` in-place"
+                        );
+                        active_target = next_name;
+                    }
+                } else {
+                    let _ = fs::remove_file(&switch_file);
+                }
             }
 
             // Wait for either an FSEvents/inotify write OR the Delta-poll timeout.
@@ -235,31 +260,79 @@ pub fn cmd_mount(
                 }
 
                 if !lifted_paths.is_empty() {
-                    let next_delta = Delta::new(
-                        vec![cur.id.clone()],
-                        cur.base.clone(),
-                        next_ops,
-                        cur.conflicts.clone(),
-                        Provenance::new(
-                            "vepo-mount",
-                            format!("live edit: {}", lifted_paths.join(", ")),
-                        ),
-                    );
-                    store.put_delta(&next_delta)?;
-                    if store.cas_ref(target, &cur.id, &next_delta.id).is_ok() {
-                        eprintln!(
-                            "[vepo mount] lifted {} file(s) -> `{target}` ({})",
-                            lifted_paths.len(),
-                            next_delta.id.short()
+                    let lifted_set: BTreeSet<String> = lifted_paths.iter().cloned().collect();
+                    let lifted_only: Vec<DeltaOp> = next_ops
+                        .iter()
+                        .filter(|op| lifted_set.contains(&op.path))
+                        .cloned()
+                        .collect();
+                    let mut published = false;
+                    let mut attempt_cur = cur.clone();
+                    let mut attempt_ops = next_ops;
+                    for _ in 0..4 {
+                        let next_delta = Delta::new(
+                            vec![attempt_cur.id.clone()],
+                            attempt_cur.base.clone(),
+                            attempt_ops.clone(),
+                            attempt_cur.conflicts.clone(),
+                            Provenance::new(
+                                "vepo-mount",
+                                format!("live edit: {}", lifted_paths.join(", ")),
+                            ),
                         );
-                        cur_ops_by_path = group_ops(&next_delta.ops);
-                        cur = next_delta;
+                        match store.put_delta_and_cas_ref(
+                            &next_delta,
+                            &active_target,
+                            &attempt_cur.id,
+                        ) {
+                            Ok(_) => {
+                                eprintln!(
+                                    "[vepo mount] lifted {} file(s) -> `{active_target}` ({})",
+                                    lifted_paths.len(),
+                                    next_delta.id.short()
+                                );
+                                cur_ops_by_path = group_ops(&next_delta.ops);
+                                cur = next_delta;
+                                published = true;
+                                break;
+                            }
+                            Err(_) => {
+                                let Ok(Some(latest_id)) = store.get_ref_id(&active_target) else {
+                                    break;
+                                };
+                                let Ok(latest) = store.get_delta(&latest_id) else {
+                                    break;
+                                };
+                                if latest.base.git_oid != attempt_cur.base.git_oid {
+                                    break;
+                                }
+                                let latest_grouped = group_ops(&latest.ops);
+                                let old_grouped = group_ops(&attempt_cur.ops);
+                                let overlap = lifted_set
+                                    .iter()
+                                    .any(|p| latest_grouped.get(p) != old_grouped.get(p));
+                                if overlap {
+                                    break;
+                                }
+                                let mut merged = latest.ops.clone();
+                                merged.retain(|op| !lifted_set.contains(&op.path));
+                                merged.extend(lifted_only.clone());
+                                attempt_cur = latest;
+                                attempt_ops = merged;
+                            }
+                        }
+                    }
+                    if !published {
+                        eprintln!(
+                            "[vepo mount] warning: skipped lifting {} due to concurrent conflicting edit on `{active_target}`",
+                            lifted_paths.join(", ")
+                        );
                     }
                 }
             }
 
-            // --- Phase B: Delta -> Disk (incremental sync of external agent edits) ---
-            let latest_id = match store.get_ref_id(target) {
+            // --- Phase B: Delta -> Disk (incremental sync of external agent edits & switches) ---
+            let latest_id = match store.get_ref_id(&active_target) {
                 Ok(Some(id)) => id,
                 _ => continue,
             };
@@ -274,6 +347,26 @@ pub fn cmd_mount(
                     let mut to_revert: BTreeSet<String> = BTreeSet::new();
 
                     if base_changed {
+                        if let Ok(out) = std::process::Command::new("git")
+                            .arg("-C")
+                            .arg(repo_root)
+                            .args([
+                                "diff",
+                                "--name-only",
+                                &cur.base.git_oid,
+                                &latest.base.git_oid,
+                            ])
+                            .output()
+                        {
+                            if out.status.success() {
+                                for line in String::from_utf8_lossy(&out.stdout).lines() {
+                                    let p = line.trim();
+                                    if !p.is_empty() {
+                                        to_sync.insert(p.to_string());
+                                    }
+                                }
+                            }
+                        }
                         for p in cur_ops_by_path.keys() {
                             if !new_ops_by_path.contains_key(p) {
                                 to_revert.insert(p.clone());
@@ -341,7 +434,7 @@ pub fn cmd_mount(
 
                     let synced = to_sync.len() + to_revert.len();
                     eprintln!(
-                        "[vepo mount] synced `{target}` -> {} ({} file(s)) in {}ms",
+                        "[vepo mount] synced `{active_target}` -> {} ({} file(s)) in {}ms",
                         latest.id.short(),
                         synced,
                         t_sync.elapsed().as_millis()
@@ -357,9 +450,107 @@ pub fn cmd_mount(
     drop(watcher);
     let _ = fs::remove_file(&link_path);
     let _ = fs::remove_file(&stop_file);
+    let _ = fs::remove_file(&switch_file);
     let _ = fs::remove_file(&pid_file);
     projector.unmount(checkout)?;
     loop_res
+}
+
+/// Spawn `vepo mount <target>` as a detached background daemon and return once the mount symlink is live.
+pub fn cmd_mount_daemon(
+    repo_root: &Path,
+    target: &str,
+    custom_path: Option<PathBuf>,
+    poll_ms: u64,
+    backend: &str,
+) -> Result<()> {
+    let store = VepoStore::open(repo_root)?;
+    let _ = store.resolve(target)?;
+    let mounts_dir = store.vepo_dir().join("mounts");
+    fs::create_dir_all(&mounts_dir)?;
+    let safe_name = safe_mount_name(target);
+    let link_path = custom_path
+        .clone()
+        .unwrap_or_else(|| mounts_dir.join(&safe_name));
+    let pid_file = mounts_dir.join(format!("{safe_name}.pid"));
+    let log_file = mounts_dir.join(format!("{safe_name}.log"));
+    let _ = fs::remove_file(&pid_file);
+
+    let exe = std::env::current_exe()?;
+    let mut cmd = std::process::Command::new(exe);
+    cmd.arg("-C")
+        .arg(repo_root)
+        .arg("mount")
+        .arg(target)
+        .arg("--poll-ms")
+        .arg(poll_ms.to_string())
+        .arg("--backend")
+        .arg(backend);
+    if let Some(ref p) = custom_path {
+        cmd.arg("--path").arg(p);
+    }
+    let log_out = fs::File::create(&log_file)?;
+    let log_err = log_out.try_clone()?;
+    cmd.stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::from(log_out))
+        .stderr(std::process::Stdio::from(log_err));
+
+    let mut child = cmd
+        .spawn()
+        .context("failed to spawn background mount daemon")?;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < deadline {
+        if pid_file.exists() && link_path.exists() {
+            println!(
+                "Mounted `{target}` in background at {} (pid={}, log={})",
+                link_path.display(),
+                child.id(),
+                log_file.display()
+            );
+            return Ok(());
+        }
+        if let Ok(Some(status)) = child.try_wait() {
+            let err_txt = fs::read_to_string(&log_file).unwrap_or_default();
+            bail!(
+                "background mount exited early ({status}): {}",
+                err_txt.trim()
+            );
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    bail!(
+        "timed out waiting for background mount `{target}` (see {})",
+        log_file.display()
+    );
+}
+
+/// Switch a running `vepo mount <mount_name>` in-place to `new_target` without reopening IDE windows.
+pub fn cmd_mount_switch(repo_root: &Path, mount_name: &str, new_target: &str) -> Result<()> {
+    let store = VepoStore::open(repo_root)?;
+    let next_delta = store.resolve(new_target)?;
+    let mounts_dir = store.vepo_dir().join("mounts");
+    let safe_name = safe_mount_name(mount_name);
+    let pid_file = mounts_dir.join(format!("{safe_name}.pid"));
+    let switch_file = mounts_dir.join(format!("{safe_name}.switch"));
+
+    if !pid_file.exists() {
+        bail!("no active mount found for `{mount_name}`");
+    }
+
+    fs::write(&switch_file, format!("{new_target}\n"))?;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while switch_file.exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    if switch_file.exists() {
+        let _ = fs::remove_file(&switch_file);
+        bail!("timed out waiting for mount `{mount_name}` to switch to `{new_target}`");
+    }
+    println!(
+        "Switched mount `{mount_name}` in-place -> `{new_target}` ({})",
+        next_delta.id.short()
+    );
+    Ok(())
 }
 
 /// Signal a running `vepo mount <target>` process to cleanly unmount and release its slot.

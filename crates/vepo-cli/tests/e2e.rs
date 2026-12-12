@@ -902,6 +902,96 @@ fn bidirectional_live_mount_and_unmount() {
 }
 
 #[test]
+fn mount_daemon_and_in_place_switch() {
+    let tmp = setup_repo();
+    let p = tmp.path();
+
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "alpha"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "beta"], None).0, 0);
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "alpha", "src/which.ts", "--stdin"],
+            Some("export const which = 'alpha';\n"),
+        )
+        .0,
+        0
+    );
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "beta", "src/which.ts", "--stdin"],
+            Some("export const which = 'beta';\n"),
+        )
+        .0,
+        0
+    );
+
+    // Launch mount in background (`--daemon`) and confirm it returns once ready.
+    let (rc, out, err) = run_cmd(
+        p,
+        vepo_bin(),
+        &["mount", "alpha", "--daemon", "--poll-ms", "40"],
+        None,
+    );
+    assert_eq!(rc, 0, "mount --daemon failed: {out} {err}");
+    let mount_link = p.join(".vepo/mounts/alpha");
+    assert!(
+        fs::read_to_string(mount_link.join("src/which.ts"))
+            .unwrap_or_default()
+            .contains("'alpha'"),
+        "expected alpha content in daemon mount"
+    );
+
+    // Switch the live mount in-place from `alpha` -> `beta` without reopening the path.
+    let (rc_sw, out_sw, err_sw) =
+        run_cmd(p, vepo_bin(), &["mount", "alpha", "--switch", "beta"], None);
+    assert_eq!(rc_sw, 0, "mount --switch failed: {out_sw} {err_sw}");
+
+    let sw_deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
+    let mut switched_ok = false;
+    while std::time::Instant::now() < sw_deadline {
+        if let Ok(text) = fs::read_to_string(mount_link.join("src/which.ts")) {
+            if text.contains("'beta'") {
+                switched_ok = true;
+                break;
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
+    assert!(switched_ok, "mount did not switch in-place to beta");
+
+    // Verify human edits after switch lift into `beta` (not `alpha`).
+    fs::write(
+        mount_link.join("src/which.ts"),
+        "export const which = 'beta-edited';\n",
+    )
+    .unwrap();
+    let lift_deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
+    let mut beta_lifted = false;
+    while std::time::Instant::now() < lift_deadline {
+        let (_, content, _) = run_cmd(p, vepo_bin(), &["read", "beta", "src/which.ts"], None);
+        if content.contains("'beta-edited'") {
+            beta_lifted = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(40));
+    }
+    assert!(beta_lifted, "save after switch was not lifted into beta");
+    let (_, alpha_after, _) = run_cmd(p, vepo_bin(), &["read", "alpha", "src/which.ts"], None);
+    assert!(
+        alpha_after.contains("'alpha'"),
+        "alpha should remain untouched after switching mount to beta"
+    );
+
+    let (rc_unm, out_unm, err_unm) = run_cmd(p, vepo_bin(), &["unmount", "alpha"], None);
+    assert_eq!(rc_unm, 0, "unmount failed: {out_unm} {err_unm}");
+}
+
+#[test]
 fn field_notes_regressions_dist_secret_out_of_tree_pnpm_bin_and_cli_ux() {
     let tmp = setup_repo();
     let p = tmp.path();
