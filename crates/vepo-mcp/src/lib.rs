@@ -1114,9 +1114,8 @@ fn dispatch_tool<'a>(
             let arr = args["deltas"].as_array().ok_or("missing `deltas`")?;
             let refs: Vec<&str> = arr.iter().filter_map(|v| v.as_str()).collect();
             let as_ref = args["as_ref"].as_str();
-            let composed =
-                vepo_direct::compose_resolved(repo_root, store, &refs, as_ref, "mcp")
-                    .map_err(|e| e.to_string())?;
+            let composed = vepo_direct::compose_resolved(repo_root, store, &refs, as_ref, "mcp")
+                .map_err(|e| e.to_string())?;
             Ok(json!({
                 "delta_id": composed.id.0,
                 "clean": !composed.has_conflicts(),

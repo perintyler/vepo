@@ -3220,11 +3220,8 @@ pub fn compose_resolved(
         }
     }
 
-    let conflicted_paths: std::collections::BTreeSet<String> = composed
-        .conflicts
-        .iter()
-        .map(|c| c.path.clone())
-        .collect();
+    let conflicted_paths: std::collections::BTreeSet<String> =
+        composed.conflicts.iter().map(|c| c.path.clone()).collect();
 
     let view = VirtualView::for_delta(repo_root, &composed, store.cas());
     let mut projection_failures: BTreeMap<String, String> = BTreeMap::new();
@@ -3273,16 +3270,19 @@ pub fn compose_resolved(
 
         let mut resolved_ops: Option<Vec<DeltaOp>> = None;
         if !has_delete_or_rename {
-            let git_base_opt =
-                read_base_file(repo_root, Some(&composed.base.git_oid), &path).ok().flatten();
+            let git_base_opt = read_base_file(repo_root, Some(&composed.base.git_oid), &path)
+                .ok()
+                .flatten();
             let merge_base_opt = if let Some(ref lv) = lca_view {
                 lv.read_file(&path).ok().flatten()
             } else {
                 git_base_opt.clone()
             };
 
-            if let (Some((git_base_bytes, git_base_exec)), Some((merge_base_bytes, merge_base_exec))) =
-                (git_base_opt, merge_base_opt)
+            if let (
+                Some((git_base_bytes, git_base_exec)),
+                Some((merge_base_bytes, merge_base_exec)),
+            ) = (git_base_opt, merge_base_opt)
             {
                 if let Ok(merge_base_str) = std::str::from_utf8(&merge_base_bytes) {
                     let mut side_strings: Vec<String> = Vec::new();
@@ -3311,7 +3311,8 @@ pub fn compose_resolved(
                     }
 
                     if eligible && side_strings.len() >= 2 {
-                        let side_refs: Vec<&str> = side_strings.iter().map(String::as_str).collect();
+                        let side_refs: Vec<&str> =
+                            side_strings.iter().map(String::as_str).collect();
                         let merged_opt = vepo_core::diff3_merge_nway(merge_base_str, &side_refs)
                             .or_else(|| {
                                 if side_refs.len() == 2 {

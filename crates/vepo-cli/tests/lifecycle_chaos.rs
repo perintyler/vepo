@@ -926,7 +926,12 @@ fn soak_high_concurrency_parallel_deltas_gc_queue_and_doctor() {
     compose_args.extend(["--as", "soak-all", "--fail-on-conflict"]);
     run_ok_env(&repo, &vepo, &compose_args, &base_env);
 
-    let merged_shared = run_ok_env(&repo, &vepo, &["read", "soak-all", "src/shared.ts"], &base_env);
+    let merged_shared = run_ok_env(
+        &repo,
+        &vepo,
+        &["read", "soak-all", "src/shared.ts"],
+        &base_env,
+    );
     for idx in 0..12 {
         assert!(
             merged_shared.contains(&format!("return {};", idx + 100)),
