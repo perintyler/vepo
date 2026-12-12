@@ -122,12 +122,19 @@ pub struct ExtractedDecl {
     pub body: Span,
     /// Optional header text before the class/impl body block (used to verify header didn't change).
     pub container_header: Option<String>,
-    /// Byte offset inside the file where new methods should be inserted (just before closing `}` or at end of Python block).
+    /// Byte offset inside the file where new methods should be inserted (just before closing `}` or at end of Python/Ruby block).
     pub container_insert_byte: Option<usize>,
-    /// Extracted methods/members inside a TS/JS/Python class or Rust `impl` block.
+    /// Extracted methods/members inside a TS/JS/Python/Ruby class/module or Rust `impl` block.
     pub members: BTreeMap<String, ExtractedMember>,
-    /// True if all non-comment children of the class/impl body were cleanly mapped to `members`.
+    /// True if all non-comment children of the class/impl body were cleanly mapped to `members`
+    /// (or, for Ruby, into `members` + `non_member_skeleton` with no duplicate member names).
     pub members_complete: bool,
+    /// For Ruby containers: ordered non-member statements/headers/comments inside the container
+    /// (e.g. `include`, `has_many`, `validates`, `private`, nested class/module headers).
+    pub non_member_skeleton: Vec<String>,
+    /// For Ruby nested containers: maps relative scope prefix (e.g. `""`, `"Invoice"`) to its
+    /// `body.end_byte()` insertion offset.
+    pub nested_inserts: BTreeMap<String, usize>,
 }
 
 #[derive(Debug, Clone)]
@@ -426,16 +433,219 @@ fn extract_import_module(lang: LangKind, node: Node<'_>, src: &[u8]) -> String {
     }
 }
 
-fn extract_container_members(
-    lang: LangKind,
-    node: Node<'_>,
+fn member_scope_prefix(member_name: &str) -> &str {
+    member_name.rsplit_once("::").map(|(p, _)| p).unwrap_or("")
+}
+
+fn resolve_decl_or_member<'a>(
+    extracted: &'a ExtractedFile,
+    symbol: &str,
+) -> Option<(&'a ExtractedDecl, Option<&'a ExtractedMember>)> {
+    if let Some(d) = extracted.decls.get(symbol) {
+        return Some((d, None));
+    }
+    let mut search = symbol;
+    while let Some(pos) = search.rfind("::") {
+        let container = &symbol[..pos];
+        let member = &symbol[pos + 2..];
+        if let Some(c) = extracted.decls.get(container) {
+            if let Some(m) = c.members.get(member) {
+                return Some((c, Some(m)));
+            }
+        }
+        search = container;
+    }
+    None
+}
+
+fn resolve_container_for_add<'a>(
+    extracted: &'a ExtractedFile,
+    symbol: &'a str,
+) -> Option<(&'a str, &'a str, &'a ExtractedDecl)> {
+    let mut search = symbol;
+    while let Some(pos) = search.rfind("::") {
+        let container = &symbol[..pos];
+        let member = &symbol[pos + 2..];
+        if let Some(c) = extracted.decls.get(container) {
+            return Some((container, member, c));
+        }
+        search = container;
+    }
+    None
+}
+
+fn extract_ruby_body_recursive(
+    body: Node<'_>,
     src: &[u8],
-) -> (
-    Option<String>,
-    Option<usize>,
-    BTreeMap<String, ExtractedMember>,
-    bool,
+    prefix: &str,
+    members: &mut BTreeMap<String, ExtractedMember>,
+    skeleton: &mut Vec<String>,
+    nested_inserts: &mut BTreeMap<String, usize>,
+    complete: &mut bool,
 ) {
+    nested_inserts.insert(prefix.to_string(), body.end_byte());
+    let mut pending_comments: Vec<(usize, usize)> = Vec::new();
+
+    let flush_comments_to_skeleton = |pending: &mut Vec<(usize, usize)>, skel: &mut Vec<String>| {
+        for (cs, ce) in pending.drain(..) {
+            if let Ok(t) = std::str::from_utf8(&src[cs..ce]) {
+                skel.push(format!("{prefix}@comment:{t}"));
+            }
+        }
+    };
+
+    let mut cursor = body.walk();
+    for child in body.children(&mut cursor) {
+        let kind = child.kind();
+        let s = child.start_byte();
+        let e = child.end_byte();
+
+        if kind == ";" {
+            continue;
+        }
+
+        if is_comment_kind(kind) {
+            if let Some(&(_, prev_end)) = pending_comments.last() {
+                let newlines = src[prev_end..s].iter().filter(|&&b| b == b'\n').count();
+                if newlines > 1 {
+                    flush_comments_to_skeleton(&mut pending_comments, skeleton);
+                }
+            }
+            pending_comments.push((s, e));
+            continue;
+        }
+
+        if matches!(kind, "class" | "module" | "singleton_class") {
+            flush_comments_to_skeleton(&mut pending_comments, skeleton);
+            let nested_name = match kind {
+                "class" | "module" => child
+                    .child_by_field_name("name")
+                    .and_then(|n| std::str::from_utf8(&src[n.start_byte()..n.end_byte()]).ok())
+                    .map(str::to_string),
+                "singleton_class" => Some("class<<self".to_string()),
+                _ => None,
+            };
+            if let (Some(nname), Some(nested_body)) =
+                (nested_name, child.child_by_field_name("body"))
+            {
+                let sub_prefix = if prefix.is_empty() {
+                    nname
+                } else {
+                    format!("{prefix}::{nname}")
+                };
+                if let Ok(hdr) = std::str::from_utf8(&src[s..nested_body.start_byte()]) {
+                    skeleton.push(format!("{sub_prefix}@hdr:{hdr}"));
+                }
+                extract_ruby_body_recursive(
+                    nested_body,
+                    src,
+                    &sub_prefix,
+                    members,
+                    skeleton,
+                    nested_inserts,
+                    complete,
+                );
+                if let Ok(tail) = std::str::from_utf8(&src[nested_body.end_byte()..e]) {
+                    skeleton.push(format!("{sub_prefix}@tail:{tail}"));
+                }
+            } else if let Ok(text) = std::str::from_utf8(&src[s..e]) {
+                skeleton.push(format!("{prefix}@node:{text}"));
+            }
+            continue;
+        }
+
+        let local_name = match kind {
+            "method" => child
+                .child_by_field_name("name")
+                .and_then(|n| std::str::from_utf8(&src[n.start_byte()..n.end_byte()]).ok())
+                .map(str::to_string),
+            "singleton_method" => {
+                let obj = child
+                    .child_by_field_name("object")
+                    .and_then(|n| std::str::from_utf8(&src[n.start_byte()..n.end_byte()]).ok())
+                    .unwrap_or("self");
+                child
+                    .child_by_field_name("name")
+                    .and_then(|n| std::str::from_utf8(&src[n.start_byte()..n.end_byte()]).ok())
+                    .map(|m| format!("{obj}.{m}"))
+            }
+            _ => None,
+        };
+
+        if let Some(lname) = local_name {
+            let qual_name = if prefix.is_empty() {
+                lname
+            } else {
+                format!("{prefix}::{lname}")
+            };
+            let doc = if let Some(&(first_s, _)) = pending_comments.first() {
+                let last_e = pending_comments.last().unwrap().1;
+                let newlines = src[last_e..s].iter().filter(|&&b| b == b'\n').count();
+                if newlines <= 1 {
+                    pending_comments.clear();
+                    std::str::from_utf8(&src[first_s..last_e])
+                        .ok()
+                        .map(|t| Span {
+                            start: first_s,
+                            end: last_e,
+                            text: t.to_string(),
+                        })
+                } else {
+                    flush_comments_to_skeleton(&mut pending_comments, skeleton);
+                    None
+                }
+            } else {
+                None
+            };
+
+            if members.contains_key(&qual_name) {
+                *complete = false;
+                continue;
+            }
+            if let Ok(text) = std::str::from_utf8(&src[s..e]) {
+                members.insert(
+                    qual_name.clone(),
+                    ExtractedMember {
+                        name: qual_name,
+                        doc,
+                        body: Span {
+                            start: s,
+                            end: e,
+                            text: text.to_string(),
+                        },
+                    },
+                );
+            }
+        } else {
+            flush_comments_to_skeleton(&mut pending_comments, skeleton);
+            if let Ok(text) = std::str::from_utf8(&src[s..e]) {
+                skeleton.push(format!("{prefix}@node:{text}"));
+            }
+        }
+    }
+
+    flush_comments_to_skeleton(&mut pending_comments, skeleton);
+}
+
+struct ContainerExtraction {
+    header: Option<String>,
+    insert_byte: Option<usize>,
+    members: BTreeMap<String, ExtractedMember>,
+    complete: bool,
+    non_member_skeleton: Vec<String>,
+    nested_inserts: BTreeMap<String, usize>,
+}
+
+fn extract_container_members(lang: LangKind, node: Node<'_>, src: &[u8]) -> ContainerExtraction {
+    let empty = || ContainerExtraction {
+        header: None,
+        insert_byte: None,
+        members: BTreeMap::new(),
+        complete: false,
+        non_member_skeleton: Vec::new(),
+        nested_inserts: BTreeMap::new(),
+    };
+
     let target = if matches!(
         lang,
         LangKind::TypeScript | LangKind::Tsx | LangKind::JavaScript
@@ -443,7 +653,7 @@ fn extract_container_members(
     {
         match node.child_by_field_name("declaration") {
             Some(d) => d,
-            None => return (None, None, BTreeMap::new(), false),
+            None => return empty(),
         }
     } else {
         node
@@ -463,7 +673,7 @@ fn extract_container_members(
     };
 
     let Some(body) = body_node else {
-        return (None, None, BTreeMap::new(), false);
+        return empty();
     };
 
     let header = std::str::from_utf8(&src[node.start_byte()..body.start_byte()])
@@ -480,6 +690,30 @@ fn extract_container_members(
             }
         }
     };
+
+    if lang == LangKind::Ruby {
+        let mut members = BTreeMap::new();
+        let mut skeleton = Vec::new();
+        let mut nested_inserts = BTreeMap::new();
+        let mut complete = true;
+        extract_ruby_body_recursive(
+            body,
+            src,
+            "",
+            &mut members,
+            &mut skeleton,
+            &mut nested_inserts,
+            &mut complete,
+        );
+        return ContainerExtraction {
+            header,
+            insert_byte,
+            members,
+            complete,
+            non_member_skeleton: skeleton,
+            nested_inserts,
+        };
+    }
 
     let mut members = BTreeMap::new();
     let mut pending_comments: Vec<(usize, usize)> = Vec::new();
@@ -539,20 +773,6 @@ fn extract_container_members(
                 .and_then(|d| d.child_by_field_name("name"))
                 .and_then(|n| std::str::from_utf8(&src[n.start_byte()..n.end_byte()]).ok())
                 .map(str::to_string),
-            (LangKind::Ruby, "method") => child
-                .child_by_field_name("name")
-                .and_then(|n| std::str::from_utf8(&src[n.start_byte()..n.end_byte()]).ok())
-                .map(str::to_string),
-            (LangKind::Ruby, "singleton_method") => {
-                let obj = child
-                    .child_by_field_name("object")
-                    .and_then(|n| std::str::from_utf8(&src[n.start_byte()..n.end_byte()]).ok())
-                    .unwrap_or("self");
-                child
-                    .child_by_field_name("name")
-                    .and_then(|n| std::str::from_utf8(&src[n.start_byte()..n.end_byte()]).ok())
-                    .map(|m| format!("{obj}.{m}"))
-            }
             (
                 LangKind::Swift,
                 "function_declaration" | "class_declaration" | "typealias_declaration",
@@ -616,7 +836,14 @@ fn extract_container_members(
         complete = false;
     }
 
-    (header, insert_byte, members, complete)
+    ContainerExtraction {
+        header,
+        insert_byte,
+        members,
+        complete,
+        non_member_skeleton: Vec::new(),
+        nested_inserts: BTreeMap::new(),
+    }
 }
 
 /// and unattached top-level nodes. Returns `None` if the CST has any syntax errors.
@@ -771,8 +998,7 @@ pub fn extract_file(lang: LangKind, src: &[u8]) -> Option<ExtractedFile> {
                 };
 
                 let text = std::str::from_utf8(&src[eff_s..e]).ok()?.to_string();
-                let (container_header, container_insert_byte, members, members_complete) =
-                    extract_container_members(lang, child, src);
+                let container = extract_container_members(lang, child, src);
                 decls.insert(
                     symbol.clone(),
                     ExtractedDecl {
@@ -783,10 +1009,12 @@ pub fn extract_file(lang: LangKind, src: &[u8]) -> Option<ExtractedFile> {
                             end: e,
                             text,
                         },
-                        container_header,
-                        container_insert_byte,
-                        members,
-                        members_complete,
+                        container_header: container.header,
+                        container_insert_byte: container.insert_byte,
+                        members: container.members,
+                        members_complete: container.complete,
+                        non_member_skeleton: container.non_member_skeleton,
+                        nested_inserts: container.nested_inserts,
                     },
                 );
                 continue;
@@ -1378,70 +1606,134 @@ fn lift_source_from_extracted(
                     },
                 });
             }
-            // Body diff: try member-level lifting for classes / Rust impl blocks first!
+            // Body diff: try member-level lifting for classes / Rust impl blocks / Ruby modules first!
             if bdecl.body.text != edecl.body.text {
                 if bdecl.members_complete
                     && edecl.members_complete
                     && bdecl.container_header.is_some()
                     && bdecl.container_header == edecl.container_header
+                    && bdecl.non_member_skeleton == edecl.non_member_skeleton
                     && (!bdecl.members.is_empty() || !edecl.members.is_empty())
                 {
                     let mut member_ops = Vec::new();
+                    let mut new_member_entries: Vec<(&String, &ExtractedMember)> = edecl
+                        .members
+                        .iter()
+                        .filter(|(mname, _)| !bdecl.members.contains_key(*mname))
+                        .collect();
+                    new_member_entries.sort_by_key(|(_, em)| em.body.start);
+
+                    for (mname, em) in new_member_entries {
+                        let qual = format!("{sym}::{mname}");
+                        if lang == LangKind::Ruby {
+                            let m_start = em.doc.as_ref().map(|d| d.start).unwrap_or(em.body.start);
+                            let raw_full = std::str::from_utf8(&edited[m_start..em.body.end])
+                                .unwrap_or(&em.body.text)
+                                .to_string();
+                            let scope = member_scope_prefix(mname);
+                            let prev_sibling = edecl
+                                .members
+                                .iter()
+                                .filter(|(other_m, other_em)| {
+                                    *other_m != mname
+                                        && member_scope_prefix(other_m) == scope
+                                        && other_em.body.end <= m_start
+                                })
+                                .max_by_key(|(_, other_em)| other_em.body.end);
+                            let (after_symbol, full) = if let Some((prev_m, prev_em)) = prev_sibling
+                            {
+                                let gap = edited.get(prev_em.body.end..m_start).unwrap_or(b"");
+                                if !gap.is_empty() && gap.iter().all(|b| b.is_ascii_whitespace()) {
+                                    (
+                                        Some(format!("{sym}::{prev_m}")),
+                                        format!("{}{}", String::from_utf8_lossy(gap), raw_full),
+                                    )
+                                } else {
+                                    let mut ws_start = m_start;
+                                    while ws_start > 0 && edited[ws_start - 1].is_ascii_whitespace()
+                                    {
+                                        ws_start -= 1;
+                                    }
+                                    let gap = &edited[ws_start..m_start];
+                                    (
+                                        None,
+                                        format!("{}{}", String::from_utf8_lossy(gap), raw_full),
+                                    )
+                                }
+                            } else {
+                                let mut ws_start = m_start;
+                                while ws_start > 0 && edited[ws_start - 1].is_ascii_whitespace() {
+                                    ws_start -= 1;
+                                }
+                                let gap = &edited[ws_start..m_start];
+                                (
+                                    None,
+                                    format!("{}{}", String::from_utf8_lossy(gap), raw_full),
+                                )
+                            };
+                            member_ops.push(DeltaOp {
+                                path: path.to_string(),
+                                tier: OpTier::Structural,
+                                key: format!("decl:{qual}#body"),
+                                op: OpKind::AddDecl {
+                                    symbol: qual,
+                                    text: full,
+                                    after_symbol,
+                                },
+                            });
+                        } else {
+                            let full = match &em.doc {
+                                Some(d) => {
+                                    format!("{}\n  {}", d.text.trim_end_matches('\n'), em.body.text)
+                                }
+                                None => em.body.text.clone(),
+                            };
+                            member_ops.push(DeltaOp {
+                                path: path.to_string(),
+                                tier: OpTier::Structural,
+                                key: format!("decl:{qual}#body"),
+                                op: OpKind::AddDecl {
+                                    symbol: qual,
+                                    text: full,
+                                    after_symbol: None,
+                                },
+                            });
+                        }
+                    }
+
                     for (mname, em) in &edecl.members {
                         let qual = format!("{sym}::{mname}");
-                        match bdecl.members.get(mname) {
-                            None => {
-                                let full = match &em.doc {
-                                    Some(d) => format!(
-                                        "{}\n  {}",
-                                        d.text.trim_end_matches('\n'),
-                                        em.body.text
-                                    ),
-                                    None => em.body.text.clone(),
-                                };
+                        if let Some(bm) = bdecl.members.get(mname) {
+                            let b_mdoc = bm.doc.as_ref().map(|d| d.text.as_str());
+                            let e_mdoc = em.doc.as_ref().map(|d| d.text.as_str());
+                            if b_mdoc != e_mdoc {
+                                member_ops.push(DeltaOp {
+                                    path: path.to_string(),
+                                    tier: OpTier::Structural,
+                                    key: format!("decl:{qual}#doc"),
+                                    op: OpKind::ReplaceDoc {
+                                        symbol: qual.clone(),
+                                        base_hash: b_mdoc.map(|t| {
+                                            HashId::from_bytes(t.as_bytes()).short().to_string()
+                                        }),
+                                        text: e_mdoc.unwrap_or("").to_string(),
+                                    },
+                                });
+                            }
+                            if bm.body.text != em.body.text {
                                 member_ops.push(DeltaOp {
                                     path: path.to_string(),
                                     tier: OpTier::Structural,
                                     key: format!("decl:{qual}#body"),
-                                    op: OpKind::AddDecl {
+                                    op: OpKind::ReplaceDecl {
                                         symbol: qual,
-                                        text: full,
-                                        after_symbol: None,
+                                        base_hash: HashId::from_bytes(bm.body.text.as_bytes())
+                                            .short()
+                                            .to_string(),
+                                        text: em.body.text.clone(),
+                                        base_text: Some(bm.body.text.clone()),
                                     },
                                 });
-                            }
-                            Some(bm) => {
-                                let b_mdoc = bm.doc.as_ref().map(|d| d.text.as_str());
-                                let e_mdoc = em.doc.as_ref().map(|d| d.text.as_str());
-                                if b_mdoc != e_mdoc {
-                                    member_ops.push(DeltaOp {
-                                        path: path.to_string(),
-                                        tier: OpTier::Structural,
-                                        key: format!("decl:{qual}#doc"),
-                                        op: OpKind::ReplaceDoc {
-                                            symbol: qual.clone(),
-                                            base_hash: b_mdoc.map(|t| {
-                                                HashId::from_bytes(t.as_bytes()).short().to_string()
-                                            }),
-                                            text: e_mdoc.unwrap_or("").to_string(),
-                                        },
-                                    });
-                                }
-                                if bm.body.text != em.body.text {
-                                    member_ops.push(DeltaOp {
-                                        path: path.to_string(),
-                                        tier: OpTier::Structural,
-                                        key: format!("decl:{qual}#body"),
-                                        op: OpKind::ReplaceDecl {
-                                            symbol: qual,
-                                            base_hash: HashId::from_bytes(bm.body.text.as_bytes())
-                                                .short()
-                                                .to_string(),
-                                            text: em.body.text.clone(),
-                                            base_text: Some(bm.body.text.clone()),
-                                        },
-                                    });
-                                }
                             }
                         }
                     }
@@ -1523,12 +1815,12 @@ pub fn project_source_with_base(
         BTreeMap::new();
     let mut spec_removes_by_mod: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     let mut new_decls: Vec<(Option<String>, String)> = Vec::new();
-    // Member additions grouped by container symbol (e.g. "UserService" -> [method texts])
-    let mut new_members: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    // Member additions: (full_symbol, container_symbol, member_name, after_symbol, text)
+    let mut new_members: Vec<(String, String, String, Option<String>, String)> = Vec::new();
     let mut removed_top_decls: BTreeSet<String> = BTreeSet::new();
     for op in ops {
         if let OpKind::RemoveDecl { symbol, .. } = &op.op {
-            if !symbol.contains("::") {
+            if extracted.decls.contains_key(symbol) {
                 removed_top_decls.insert(symbol.clone());
             }
         }
@@ -1542,37 +1834,27 @@ pub fn project_source_with_base(
                 text,
                 ..
             } => {
-                if let Some((container, member)) = symbol.split_once("::") {
-                    let c = extracted.decls.get(container)?;
-                    let m = c.members.get(member)?;
-                    let actual_hash = HashId::from_bytes(m.body.text.as_bytes());
-                    if actual_hash.short() != base_hash.as_str() {
-                        return None;
-                    }
-                    edits.push((m.body.start, m.body.end, text.as_bytes().to_vec()));
-                } else {
-                    let d = extracted.decls.get(symbol)?;
-                    let actual_hash = HashId::from_bytes(d.body.text.as_bytes());
-                    if actual_hash.short() != base_hash.as_str() {
-                        return None;
-                    }
-                    edits.push((d.body.start, d.body.end, text.as_bytes().to_vec()));
+                let (d, m_opt) = resolve_decl_or_member(extracted, symbol)?;
+                let body = match m_opt {
+                    Some(m) => &m.body,
+                    None => &d.body,
+                };
+                let actual_hash = HashId::from_bytes(body.text.as_bytes());
+                if actual_hash.short() != base_hash.as_str() {
+                    return None;
                 }
+                edits.push((body.start, body.end, text.as_bytes().to_vec()));
             }
             OpKind::ReplaceDoc {
                 symbol,
                 base_hash,
                 text,
             } => {
-                let (doc_opt, body_start) =
-                    if let Some((container, member)) = symbol.split_once("::") {
-                        let c = extracted.decls.get(container)?;
-                        let m = c.members.get(member)?;
-                        (&m.doc, m.body.start)
-                    } else {
-                        let d = extracted.decls.get(symbol)?;
-                        (&d.doc, d.body.start)
-                    };
+                let (d, m_opt) = resolve_decl_or_member(extracted, symbol)?;
+                let (doc_opt, body_start) = match m_opt {
+                    Some(m) => (&m.doc, m.body.start),
+                    None => (&d.doc, d.body.start),
+                };
                 let actual_doc_hash = doc_opt
                     .as_ref()
                     .map(|doc| HashId::from_bytes(doc.text.as_bytes()).short().to_string());
@@ -1588,25 +1870,52 @@ pub fn project_source_with_base(
                 } else if !text.is_empty() {
                     let mut rep = text.as_bytes().to_vec();
                     rep.push(b'\n');
+                    // Preserve leading horizontal indentation of `body_start`'s line for indented members
+                    let mut line_start = body_start;
+                    while line_start > 0 && base[line_start - 1] != b'\n' {
+                        line_start -= 1;
+                    }
+                    if base[line_start..body_start]
+                        .iter()
+                        .all(|&b| b == b' ' || b == b'\t')
+                    {
+                        rep.extend_from_slice(&base[line_start..body_start]);
+                    }
                     edits.push((body_start, body_start, rep));
                 }
             }
             OpKind::RemoveDecl { symbol, base_hash } => {
-                if let Some((container, member)) = symbol.split_once("::") {
-                    let c = extracted.decls.get(container)?;
-                    let m = c.members.get(member)?;
+                let (d, m_opt) = resolve_decl_or_member(extracted, symbol)?;
+                if let Some(m) = m_opt {
                     let actual_hash = HashId::from_bytes(m.body.text.as_bytes());
                     if actual_hash.short() != base_hash.as_str() {
                         return None;
                     }
-                    let start = m.doc.as_ref().map(|x| x.start).unwrap_or(m.body.start);
+                    let mut start = m.doc.as_ref().map(|x| x.start).unwrap_or(m.body.start);
                     let mut end = m.body.end;
                     if base.get(end) == Some(&b'\n') {
                         end += 1;
                     }
+                    if lang == LangKind::Ruby {
+                        let mut line_start = start;
+                        while line_start > 0 && base[line_start - 1] != b'\n' {
+                            line_start -= 1;
+                        }
+                        if base[line_start..start]
+                            .iter()
+                            .all(|&b| b == b' ' || b == b'\t')
+                        {
+                            start = line_start;
+                        }
+                        if base.get(end) == Some(&b'\n') {
+                            end += 1;
+                        } else if start >= 2 && base[start - 1] == b'\n' && base[start - 2] == b'\n'
+                        {
+                            start -= 1;
+                        }
+                    }
                     edits.push((start, end, Vec::new()));
                 } else {
-                    let d = extracted.decls.get(symbol)?;
                     let actual_hash = HashId::from_bytes(d.body.text.as_bytes());
                     if actual_hash.short() != base_hash.as_str() {
                         return None;
@@ -1677,16 +1986,17 @@ pub fn project_source_with_base(
                 text,
                 after_symbol,
             } => {
-                if let Some((container, member)) = symbol.split_once("::") {
-                    if let Some(c) = extracted.decls.get(container) {
-                        if c.members.contains_key(member) {
-                            return None;
-                        }
+                if let Some((container, member, c)) = resolve_container_for_add(extracted, symbol) {
+                    if c.members.contains_key(member) {
+                        return None;
                     }
-                    new_members
-                        .entry(container.to_string())
-                        .or_default()
-                        .push(text.clone());
+                    new_members.push((
+                        symbol.clone(),
+                        container.to_string(),
+                        member.to_string(),
+                        after_symbol.clone(),
+                        text.clone(),
+                    ));
                 } else {
                     if extracted.decls.contains_key(symbol) {
                         return None;
@@ -1792,25 +2102,70 @@ pub fn project_source_with_base(
         }
     }
 
-    // Queue member additions at each container's insert_byte (just before closing `}`)
-    for (container, texts) in new_members {
-        let c = extracted.decls.get(&container)?;
-        let ins_pos = c.container_insert_byte?;
+    // Queue member additions (anchored sibling insertions in topological order, or container end).
+    if !new_members.is_empty() {
+        let new_sym_set: BTreeSet<&str> = new_members.iter().map(|(s, ..)| s.as_str()).collect();
+        let mut children_by_anchor: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+        let mut root_inserts: Vec<(usize, usize, bool)> = Vec::new(); // (ins_pos, idx, exact_raw)
+
+        for (idx, (_sym, container, member, after_symbol, text)) in new_members.iter().enumerate() {
+            if let Some(anchor) = after_symbol.as_deref() {
+                if let Some((_, Some(prev_m))) = resolve_decl_or_member(extracted, anchor) {
+                    root_inserts.push((prev_m.body.end, idx, true));
+                    continue;
+                }
+                if new_sym_set.contains(anchor) {
+                    children_by_anchor.entry(anchor).or_default().push(idx);
+                    continue;
+                }
+            }
+            let c = extracted.decls.get(container)?;
+            let ins_pos = if lang == LangKind::Ruby {
+                c.nested_inserts
+                    .get(member_scope_prefix(member))
+                    .copied()
+                    .or(c.container_insert_byte)?
+            } else {
+                c.container_insert_byte?
+            };
+            let exact_raw =
+                lang == LangKind::Ruby && (text.starts_with('\n') || text.starts_with('\r'));
+            root_inserts.push((ins_pos, idx, exact_raw));
+        }
+
         let indent = if matches!(lang, LangKind::Python) {
             "    "
         } else {
             "  "
         };
-        let mut block = String::new();
-        for t in texts {
-            block.push('\n');
-            if !t.starts_with(' ') && !t.starts_with('\t') {
-                block.push_str(indent);
+
+        let mut inserts_by_pos: BTreeMap<usize, String> = BTreeMap::new();
+        for (ins_pos, root_idx, exact_raw) in root_inserts {
+            let block = inserts_by_pos.entry(ins_pos).or_default();
+            let mut stack = vec![(root_idx, exact_raw)];
+            while let Some((cur_idx, cur_exact)) = stack.pop() {
+                let (cur_sym, _, _, _, cur_text) = &new_members[cur_idx];
+                if cur_exact {
+                    block.push_str(cur_text);
+                } else {
+                    block.push('\n');
+                    if !cur_text.starts_with(' ') && !cur_text.starts_with('\t') {
+                        block.push_str(indent);
+                    }
+                    block.push_str(cur_text);
+                    block.push('\n');
+                }
+                if let Some(kids) = children_by_anchor.get(cur_sym.as_str()) {
+                    for &k in kids.iter().rev() {
+                        stack.push((k, true));
+                    }
+                }
             }
-            block.push_str(&t);
-            block.push('\n');
         }
-        edits.push((ins_pos, ins_pos, block.into_bytes()));
+
+        for (ins_pos, block) in inserts_by_pos {
+            edits.push((ins_pos, ins_pos, block.into_bytes()));
+        }
     }
 
     // Sort descending by start offset, and FAIL CLOSED if any two byte ranges overlap!

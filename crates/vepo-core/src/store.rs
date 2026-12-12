@@ -36,6 +36,47 @@ pub enum StoreError {
 }
 
 const OPS_CHECKPOINT_INTERVAL: u8 = 32;
+const JSON_COMPRESS_THRESHOLD: usize = 8192;
+const ZSTD_MAGIC: [u8; 4] = [0x28, 0xB5, 0x2F, 0xFD];
+
+fn encode_json_col(json: String) -> rusqlite::types::Value {
+    if json.len() > JSON_COMPRESS_THRESHOLD {
+        if let Ok(compressed) = zstd::encode_all(json.as_bytes(), 3) {
+            return rusqlite::types::Value::Blob(compressed);
+        }
+    }
+    rusqlite::types::Value::Text(json)
+}
+
+fn decode_json_col(val: rusqlite::types::ValueRef<'_>) -> Result<String, StoreError> {
+    match val {
+        rusqlite::types::ValueRef::Text(bytes) => std::str::from_utf8(bytes)
+            .map(str::to_owned)
+            .map_err(|e| StoreError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, e))),
+        rusqlite::types::ValueRef::Blob(bytes) => {
+            let raw = if bytes.starts_with(&ZSTD_MAGIC) {
+                zstd::decode_all(bytes)?
+            } else {
+                bytes.to_vec()
+            };
+            String::from_utf8(raw).map_err(|e| {
+                StoreError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+            })
+        }
+        other => Err(StoreError::Sql(rusqlite::Error::InvalidColumnType(
+            0,
+            "json_col".to_string(),
+            other.data_type(),
+        ))),
+    }
+}
+
+fn get_json_col(row: &rusqlite::Row<'_>, idx: usize) -> rusqlite::Result<String> {
+    let val = row.get_ref(idx)?;
+    let ty = val.data_type();
+    decode_json_col(val)
+        .map_err(|e| rusqlite::Error::FromSqlConversionFailure(idx, ty, Box::new(e)))
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct IncrementalOpsPatch {
@@ -340,6 +381,8 @@ impl VepoStore {
             .try_encode_incremental_ops(delta, &full_ops_json)
             .unwrap_or(full_ops_json);
         let conflicts_json = serde_json::to_string(&delta.conflicts)?;
+        let ops_val = encode_json_col(ops_json);
+        let conflicts_val = encode_json_col(conflicts_json);
         let prov_json = serde_json::to_string(&delta.provenance)?;
         let created_at = delta.provenance.created_at.to_rfc3339();
 
@@ -351,8 +394,8 @@ impl VepoStore {
                 params![
                     delta.id.as_str(),
                     base_json,
-                    ops_json,
-                    conflicts_json,
+                    ops_val,
+                    conflicts_val,
                     prov_json,
                     created_at
                 ],
@@ -399,6 +442,8 @@ impl VepoStore {
             .try_encode_incremental_ops(delta, &full_ops_json)
             .unwrap_or(full_ops_json);
         let conflicts_json = serde_json::to_string(&delta.conflicts)?;
+        let ops_val = encode_json_col(ops_json);
+        let conflicts_val = encode_json_col(conflicts_json);
         let prov_json = serde_json::to_string(&delta.provenance)?;
         let created_at = delta.provenance.created_at.to_rfc3339();
         let now = chrono::Utc::now().to_rfc3339();
@@ -411,8 +456,8 @@ impl VepoStore {
                 params![
                     delta.id.as_str(),
                     base_json,
-                    ops_json,
-                    conflicts_json,
+                    ops_val,
+                    conflicts_val,
                     prov_json,
                     created_at
                 ],
@@ -529,6 +574,8 @@ impl VepoStore {
             .try_encode_incremental_ops(delta, &full_ops_json)
             .unwrap_or(full_ops_json);
         let conflicts_json = serde_json::to_string(&delta.conflicts)?;
+        let ops_val = encode_json_col(ops_json);
+        let conflicts_val = encode_json_col(conflicts_json);
         let prov_json = serde_json::to_string(&delta.provenance)?;
         let created_at = delta.provenance.created_at.to_rfc3339();
         let now = chrono::Utc::now().to_rfc3339();
@@ -541,8 +588,8 @@ impl VepoStore {
                 params![
                     delta.id.as_str(),
                     base_json,
-                    ops_json,
-                    conflicts_json,
+                    ops_val,
+                    conflicts_val,
                     prov_json,
                     created_at
                 ],
@@ -907,8 +954,8 @@ impl VepoStore {
                     Ok((
                         r.get(0)?,
                         r.get(1)?,
-                        r.get(2)?,
-                        r.get(3)?,
+                        get_json_col(r, 2)?,
+                        get_json_col(r, 3)?,
                         r.get(4)?,
                         r.get(5)?,
                     ))
@@ -968,7 +1015,15 @@ impl VepoStore {
                          FROM delta_parents WHERE delta_id = deltas.id)
                  FROM deltas WHERE id = ?1",
                 params![id.as_str()],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        get_json_col(r, 1)?,
+                        get_json_col(r, 2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                    ))
+                },
             )
             .optional()?;
 
@@ -1037,7 +1092,7 @@ impl VepoStore {
             .query_row(
                 "SELECT ops_json FROM deltas WHERE id = ?1",
                 params![parent_id.as_str()],
-                |r| r.get(0),
+                |r| get_json_col(r, 0),
             )
             .optional()
             .ok()??;
@@ -1100,7 +1155,7 @@ impl VepoStore {
                 .query_row(
                     "SELECT ops_json FROM deltas WHERE id = ?1",
                     params![next_base],
-                    |r| r.get(0),
+                    |r| get_json_col(r, 0),
                 )
                 .optional()?
                 .ok_or_else(|| StoreError::NotFound(next_base))?;
@@ -1436,7 +1491,7 @@ impl VepoStore {
                         }
                     }
                     if let Some(ops_json) = ops_stmt
-                        .query_row(params![cur.as_str()], |r| r.get::<_, String>(0))
+                        .query_row(params![cur.as_str()], |r| get_json_col(r, 0))
                         .optional()?
                     {
                         if ops_json.starts_with('{') {
@@ -1482,7 +1537,7 @@ impl VepoStore {
                     .conn
                     .prepare("SELECT ops_json, conflicts_json FROM deltas")?;
                 let rows =
-                    stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+                    stmt.query_map([], |r| Ok((get_json_col(r, 0)?, get_json_col(r, 1)?)))?;
                 for row in rows {
                     let (ops_json, conflicts_json) = row?;
                     if ops_json.starts_with('{') {
@@ -1832,5 +1887,100 @@ mod tests {
             Some(b.id.as_str())
         );
         assert_eq!(logs_after_del[0].new_delta_id, None);
+    }
+
+    #[test]
+    fn large_ops_json_is_zstd_compressed_and_gc_safe() {
+        let dir = TempDir::new().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+
+        let keep_blob = store
+            .put_blob(b"referenced by compressed ops_json delta")
+            .unwrap();
+        let orphan_blob = store
+            .put_blob(b"unreferenced orphan blob for gc verification")
+            .unwrap();
+
+        let ops: Vec<DeltaOp> = (0..300)
+            .map(|i| DeltaOp {
+                path: format!("packages/service/src/generated/module_{i:04}.rs"),
+                tier: OpTier::Blob,
+                key: "file:*".to_string(),
+                op: OpKind::PutBlob {
+                    blob: keep_blob.clone(),
+                    executable: false,
+                    base_hash: None,
+                },
+            })
+            .collect();
+        let raw_json = serde_json::to_string(&ops).unwrap();
+        assert!(
+            raw_json.len() > 32 * 1024,
+            "expected > 32 KiB raw ops_json, got {} bytes",
+            raw_json.len()
+        );
+
+        let delta = store
+            .create_delta(
+                Some("big-delta"),
+                vec![],
+                test_base(dir.path()),
+                ops,
+                Provenance::new("agent-zstd", "large delta"),
+            )
+            .unwrap();
+
+        // 1. Stored SQLite cell is a zstd-compressed BLOB with >= 5x compression.
+        let stored_val: rusqlite::types::Value = store
+            .conn
+            .query_row(
+                "SELECT ops_json FROM deltas WHERE id = ?1",
+                params![delta.id.as_str()],
+                |r| r.get(0),
+            )
+            .unwrap();
+        match stored_val {
+            rusqlite::types::Value::Blob(bytes) => {
+                assert!(
+                    bytes.starts_with(&ZSTD_MAGIC),
+                    "expected zstd magic header in compressed ops_json BLOB"
+                );
+                assert!(
+                    raw_json.len() >= bytes.len() * 5,
+                    "expected >= 5x compression: raw={} bytes, compressed={} bytes",
+                    raw_json.len(),
+                    bytes.len()
+                );
+            }
+            other => panic!("expected ops_json to be stored as compressed BLOB, got {other:?}"),
+        }
+
+        // 2. get_delta (and resolve via ref) round-trips the exact Delta losslessly.
+        let loaded = store.get_delta(&delta.id).unwrap();
+        assert_eq!(loaded.id, delta.id);
+        assert_eq!(loaded.parents, delta.parents);
+        assert_eq!(loaded.base.repo_root, delta.base.repo_root);
+        assert_eq!(loaded.base.git_oid, delta.base.git_oid);
+        assert_eq!(loaded.ops, delta.ops);
+        assert_eq!(loaded.conflicts.len(), delta.conflicts.len());
+        assert_eq!(loaded.provenance.author, delta.provenance.author);
+        assert_eq!(loaded.provenance.message, delta.provenance.message);
+
+        let resolved = store.resolve("big-delta").unwrap();
+        assert_eq!(resolved.id, delta.id);
+        assert_eq!(resolved.ops, delta.ops);
+
+        // 3. GC discovers blob references inside compressed ops_json rows and never sweeps them.
+        let (deltas_pruned, blobs_pruned, bytes_freed) =
+            store.gc_prune_unreferenced(false).unwrap();
+        assert_eq!(deltas_pruned, 0);
+        assert_eq!(blobs_pruned, 1);
+        assert!(bytes_freed > 0);
+        assert!(
+            store.cas().contains(&keep_blob),
+            "GC must preserve blobs referenced inside compressed ops_json"
+        );
+        assert!(!store.cas().contains(&orphan_blob));
+        assert_eq!(store.get_delta(&delta.id).unwrap().ops, delta.ops);
     }
 }

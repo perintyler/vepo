@@ -208,6 +208,39 @@ pub trait Projector {
     fn prewarm_slots(&self, _count: usize) {}
 }
 
+/// Copy a file using zero-copy APFS `clonefile(2)` on macOS (sharing physical extents so
+/// per-delta `.vepo/artifacts/<delta_id>/` snapshots don't multiply disk usage), falling back
+/// to `std::fs::copy` if `clonefile` fails (e.g. `EXDEV`/`ENOTSUP`).
+#[cfg(target_os = "macos")]
+fn copy_or_clonefile(src: &Path, dst: &Path) -> std::io::Result<()> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    extern "C" {
+        fn clonefile(src: *const libc::c_char, dst: *const libc::c_char, flags: u32)
+            -> libc::c_int;
+    }
+    if dst.exists() {
+        let _ = std::fs::remove_file(dst);
+    }
+    if let (Ok(c_src), Ok(c_dst)) = (
+        CString::new(src.as_os_str().as_bytes()),
+        CString::new(dst.as_os_str().as_bytes()),
+    ) {
+        let rc = unsafe { clonefile(c_src.as_ptr(), c_dst.as_ptr(), 0) };
+        if rc == 0 {
+            return Ok(());
+        }
+    }
+    std::fs::copy(src, dst)?;
+    Ok(())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn copy_or_clonefile(src: &Path, dst: &Path) -> std::io::Result<()> {
+    std::fs::copy(src, dst)?;
+    Ok(())
+}
+
 /// Locate the most recent cached artifact directory for `delta` (walking its first-parent chain).
 pub fn find_artifact_cache_dir(store: &VepoStore, delta: &Delta) -> Option<PathBuf> {
     let art_root = store.vepo_dir().join("artifacts");
@@ -541,7 +574,7 @@ pub fn run_in_virtual_checkout(
                                     if let Some(p) = dst.parent() {
                                         let _ = std::fs::create_dir_all(p);
                                     }
-                                    let _ = std::fs::copy(entry.path(), &dst);
+                                    let _ = copy_or_clonefile(entry.path(), &dst);
                                 }
                             }
                         }

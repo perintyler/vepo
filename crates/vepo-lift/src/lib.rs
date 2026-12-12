@@ -1179,4 +1179,181 @@ export function helperB(): number {
             b"exports.a = () => 10;\nexports.b = () => 20;\nmodule.exports.c = () => 30;\n"
         );
     }
+
+    #[test]
+    fn rails_nested_module_class_with_dsl_and_private_lifts_tier1_and_commutes() {
+        let dir = TempDir::new().unwrap();
+        let cas = CasStore::open(dir.path()).unwrap();
+
+        // 1. Realistic Rails model: nested module -> class < ApplicationRecord with DSL calls,
+        //    singleton method, `private`, and instance methods.
+        let base = b"# frozen_string_literal: true\n\nmodule Billing\n  class Invoice < ApplicationRecord\n    include Auditable\n    has_many :lines\n    validates :amount, presence: true\n\n    def self.build\n      new\n    end\n\n    def total\n      10\n    end\n\n    def tax\n      2\n    end\n\n    private\n\n    def helper\n      1\n    end\n  end\nend\n";
+
+        // Agent A edits `total`, Agent B edits `helper`, Agent C edits `self.build`
+        let edit_a = b"# frozen_string_literal: true\n\nmodule Billing\n  class Invoice < ApplicationRecord\n    include Auditable\n    has_many :lines\n    validates :amount, presence: true\n\n    def self.build\n      new\n    end\n\n    def total\n      25\n    end\n\n    def tax\n      2\n    end\n\n    private\n\n    def helper\n      1\n    end\n  end\nend\n";
+        let edit_b = b"# frozen_string_literal: true\n\nmodule Billing\n  class Invoice < ApplicationRecord\n    include Auditable\n    has_many :lines\n    validates :amount, presence: true\n\n    def self.build\n      new\n    end\n\n    def total\n      10\n    end\n\n    def tax\n      2\n    end\n\n    private\n\n    def helper\n      99\n    end\n  end\nend\n";
+        let edit_c = b"# frozen_string_literal: true\n\nmodule Billing\n  class Invoice < ApplicationRecord\n    include Auditable\n    has_many :lines\n    validates :amount, presence: true\n\n    def self.build\n      new(status: :draft)\n    end\n\n    def total\n      10\n    end\n\n    def tax\n      2\n    end\n\n    private\n\n    def helper\n      1\n    end\n  end\nend\n";
+        let expected_abc = b"# frozen_string_literal: true\n\nmodule Billing\n  class Invoice < ApplicationRecord\n    include Auditable\n    has_many :lines\n    validates :amount, presence: true\n\n    def self.build\n      new(status: :draft)\n    end\n\n    def total\n      25\n    end\n\n    def tax\n      2\n    end\n\n    private\n\n    def helper\n      99\n    end\n  end\nend\n";
+
+        let ops_a = lift_file(
+            "app/models/billing/invoice.rb",
+            Some(base),
+            Some(edit_a),
+            false,
+            &cas,
+        )
+        .unwrap();
+        let ops_b = lift_file(
+            "app/models/billing/invoice.rb",
+            Some(base),
+            Some(edit_b),
+            false,
+            &cas,
+        )
+        .unwrap();
+        let ops_c = lift_file(
+            "app/models/billing/invoice.rb",
+            Some(base),
+            Some(edit_c),
+            false,
+            &cas,
+        )
+        .unwrap();
+
+        assert_eq!(ops_a.len(), 1);
+        assert_eq!(ops_a[0].tier, OpTier::Structural);
+        assert_eq!(ops_a[0].key, "decl:Billing::Invoice::total#body");
+
+        assert_eq!(ops_b.len(), 1);
+        assert_eq!(ops_b[0].tier, OpTier::Structural);
+        assert_eq!(ops_b[0].key, "decl:Billing::Invoice::helper#body");
+
+        assert_eq!(ops_c.len(), 1);
+        assert_eq!(ops_c[0].tier, OpTier::Structural);
+        assert_eq!(ops_c[0].key, "decl:Billing::Invoice::self.build#body");
+
+        let da = make_delta(ops_a.clone(), "agent-a");
+        let db = make_delta(ops_b, "agent-b");
+        let dc = make_delta(ops_c, "agent-c");
+        let comp = compose_deltas(&[&da, &db, &dc]);
+        assert!(
+            comp.is_clean(),
+            "expected 0 conflicts, got: {:?}",
+            comp.conflicts
+        );
+
+        let (proj, _) = project_file(
+            "app/models/billing/invoice.rb",
+            Some(base),
+            false,
+            &comp.ops,
+            &cas,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(proj, expected_abc);
+
+        // 2. Agent A edits `total` while Agent D adds a new public method `discount` before `private`
+        //    and Agent E adds a new private method `format_cents` after `helper`.
+        let edit_d = b"# frozen_string_literal: true\n\nmodule Billing\n  class Invoice < ApplicationRecord\n    include Auditable\n    has_many :lines\n    validates :amount, presence: true\n\n    def self.build\n      new\n    end\n\n    def total\n      10\n    end\n\n    def tax\n      2\n    end\n\n    def discount\n      3\n    end\n\n    private\n\n    def helper\n      1\n    end\n  end\nend\n";
+        let edit_e = b"# frozen_string_literal: true\n\nmodule Billing\n  class Invoice < ApplicationRecord\n    include Auditable\n    has_many :lines\n    validates :amount, presence: true\n\n    def self.build\n      new\n    end\n\n    def total\n      10\n    end\n\n    def tax\n      2\n    end\n\n    private\n\n    def helper\n      1\n    end\n\n    def format_cents\n      \"$0\"\n    end\n  end\nend\n";
+        let expected_ade = b"# frozen_string_literal: true\n\nmodule Billing\n  class Invoice < ApplicationRecord\n    include Auditable\n    has_many :lines\n    validates :amount, presence: true\n\n    def self.build\n      new\n    end\n\n    def total\n      25\n    end\n\n    def tax\n      2\n    end\n\n    def discount\n      3\n    end\n\n    private\n\n    def helper\n      1\n    end\n\n    def format_cents\n      \"$0\"\n    end\n  end\nend\n";
+
+        let ops_d = lift_file(
+            "app/models/billing/invoice.rb",
+            Some(base),
+            Some(edit_d),
+            false,
+            &cas,
+        )
+        .unwrap();
+        let ops_e = lift_file(
+            "app/models/billing/invoice.rb",
+            Some(base),
+            Some(edit_e),
+            false,
+            &cas,
+        )
+        .unwrap();
+
+        assert_eq!(ops_d.len(), 1);
+        assert_eq!(ops_d[0].tier, OpTier::Structural);
+        assert_eq!(ops_d[0].key, "decl:Billing::Invoice::discount#body");
+
+        assert_eq!(ops_e.len(), 1);
+        assert_eq!(ops_e[0].tier, OpTier::Structural);
+        assert_eq!(ops_e[0].key, "decl:Billing::Invoice::format_cents#body");
+
+        let dd = make_delta(ops_d, "agent-d");
+        let de = make_delta(ops_e, "agent-e");
+        let comp_ade = compose_deltas(&[&da, &dd, &de]);
+        assert!(
+            comp_ade.is_clean(),
+            "expected 0 conflicts, got: {:?}",
+            comp_ade.conflicts
+        );
+
+        let (proj_ade, _) = project_file(
+            "app/models/billing/invoice.rb",
+            Some(base),
+            false,
+            &comp_ade.ops,
+            &cas,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(proj_ade, expected_ade);
+
+        // 3. Compact Rails namespace syntax (`class Api::V1::InvoicesController < ApplicationController`)
+        let compact_base = b"class Api::V1::InvoicesController < ApplicationController\n  before_action :authenticate!\n\n  def index\n    render json: []\n  end\n\n  def show\n    render json: {}\n  end\nend\n";
+        let compact_a = b"class Api::V1::InvoicesController < ApplicationController\n  before_action :authenticate!\n\n  def index\n    render json: Invoice.all\n  end\n\n  def show\n    render json: {}\n  end\nend\n";
+        let compact_b = b"class Api::V1::InvoicesController < ApplicationController\n  before_action :authenticate!\n\n  def index\n    render json: []\n  end\n\n  def show\n    render json: Invoice.find(params[:id])\n  end\nend\n";
+        let compact_expected = b"class Api::V1::InvoicesController < ApplicationController\n  before_action :authenticate!\n\n  def index\n    render json: Invoice.all\n  end\n\n  def show\n    render json: Invoice.find(params[:id])\n  end\nend\n";
+
+        let c_ops_a = lift_file(
+            "app/controllers/api/v1/invoices_controller.rb",
+            Some(compact_base),
+            Some(compact_a),
+            false,
+            &cas,
+        )
+        .unwrap();
+        let c_ops_b = lift_file(
+            "app/controllers/api/v1/invoices_controller.rb",
+            Some(compact_base),
+            Some(compact_b),
+            false,
+            &cas,
+        )
+        .unwrap();
+        assert!(c_ops_a.iter().all(|o| o.tier == OpTier::Structural));
+        assert!(c_ops_b.iter().all(|o| o.tier == OpTier::Structural));
+        assert_eq!(
+            c_ops_a[0].key,
+            "decl:Api::V1::InvoicesController::index#body"
+        );
+        assert_eq!(
+            c_ops_b[0].key,
+            "decl:Api::V1::InvoicesController::show#body"
+        );
+
+        let cda = make_delta(c_ops_a, "c-a");
+        let cdb = make_delta(c_ops_b, "c-b");
+        let c_comp = compose_deltas(&[&cda, &cdb]);
+        assert!(
+            c_comp.is_clean(),
+            "expected 0 conflicts, got: {:?}",
+            c_comp.conflicts
+        );
+        let (c_proj, _) = project_file(
+            "app/controllers/api/v1/invoices_controller.rb",
+            Some(compact_base),
+            false,
+            &c_comp.ops,
+            &cas,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(c_proj, compact_expected);
+    }
 }

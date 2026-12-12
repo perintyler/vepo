@@ -3655,3 +3655,119 @@ fn e2e_git_ls_files_sees_new_delta_files_and_multi_drop() {
         "expected missing refs in error, got: {err_partial}"
     );
 }
+
+#[test]
+fn gc_prunes_intermediate_ancestor_artifact_dirs_preserving_ref_tip() {
+    let dir = setup_repo();
+    let p = dir.path();
+
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "feat"], None).0, 0);
+
+    // Run 1: lifts a source file AND produces cacheable build artifacts (`dist/`).
+    let (rc1, _, err1) = run_cmd(
+        p,
+        vepo_bin(),
+        &[
+            "run",
+            "feat",
+            "--",
+            "sh",
+            "-c",
+            "printf 'export const v = 1;\\n' > src/v.ts && mkdir -p dist && printf 'bundle-v1' > dist/app.js && printf 'static-chunk' > dist/vendor.js",
+        ],
+        None,
+    );
+    assert_eq!(rc1, 0, "run 1 failed: {err1}");
+
+    // Run 2: advances `feat` to a child delta, updating `dist/app.js` while carrying forward `dist/vendor.js`.
+    let (rc2, _, err2) = run_cmd(
+        p,
+        vepo_bin(),
+        &[
+            "run",
+            "feat",
+            "--",
+            "sh",
+            "-c",
+            "printf 'export const v = 2;\\n' > src/v.ts && printf 'bundle-v2' > dist/app.js",
+        ],
+        None,
+    );
+    assert_eq!(rc2, 0, "run 2 failed: {err2}");
+
+    // Run 3: advances `feat` again, leaving 2 intermediate ancestor artifact dirs behind.
+    let (rc3, _, err3) = run_cmd(
+        p,
+        vepo_bin(),
+        &[
+            "run",
+            "feat",
+            "--",
+            "sh",
+            "-c",
+            "printf 'export const v = 3;\\n' > src/v.ts && printf 'bundle-v3' > dist/app.js",
+        ],
+        None,
+    );
+    assert_eq!(rc3, 0, "run 3 failed: {err3}");
+
+    let art_root = p.join(".vepo/artifacts");
+    let dirs_before: Vec<std::path::PathBuf> = fs::read_dir(&art_root)
+        .expect("artifacts dir should exist")
+        .flatten()
+        .map(|e| e.path())
+        .filter(|path| path.is_dir())
+        .collect();
+    assert_eq!(
+        dirs_before.len(),
+        3,
+        "expected 3 artifact dirs (2 intermediate ancestors + 1 active tip), found: {dirs_before:?}"
+    );
+
+    // Dry-run reports the 2 non-tip ancestor artifact dirs without deleting them.
+    let (rc_dry, out_dry, err_dry) = run_cmd(p, vepo_bin(), &["gc", "--dry-run"], None);
+    assert_eq!(rc_dry, 0, "vepo gc --dry-run failed: {err_dry}");
+    assert!(
+        out_dry.contains("2 orphaned artifact"),
+        "expected dry-run to report 2 orphaned artifact dirs, got: {out_dry}"
+    );
+    let dirs_after_dry = fs::read_dir(&art_root)
+        .unwrap()
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .count();
+    assert_eq!(dirs_after_dry, 3, "dry-run must not delete artifact dirs");
+
+    // Real `vepo gc` prunes both intermediate ancestor artifact dirs and preserves the active ref tip.
+    let (rc_gc, out_gc, err_gc) = run_cmd(p, vepo_bin(), &["gc"], None);
+    assert_eq!(rc_gc, 0, "vepo gc failed: {err_gc}");
+    assert!(
+        out_gc.contains("2 orphaned artifact"),
+        "expected gc to remove 2 orphaned artifact dirs, got: {out_gc}"
+    );
+
+    let dirs_after: Vec<std::path::PathBuf> = fs::read_dir(&art_root)
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|path| path.is_dir())
+        .collect();
+    assert_eq!(
+        dirs_after.len(),
+        1,
+        "expected only the active ref tip artifact dir to remain, found: {dirs_after:?}"
+    );
+
+    let tip_art_dir = &dirs_after[0];
+    assert_eq!(
+        fs::read_to_string(tip_art_dir.join("dist/app.js")).unwrap(),
+        "bundle-v3",
+        "tip artifact dir must preserve latest dist/app.js"
+    );
+    assert_eq!(
+        fs::read_to_string(tip_art_dir.join("dist/vendor.js")).unwrap(),
+        "static-chunk",
+        "tip artifact dir must preserve carried-over dist/vendor.js (cloned from parent)"
+    );
+}

@@ -1893,11 +1893,11 @@ fn main() -> Result<()> {
             }
             let mut live_bases: std::collections::HashSet<String> =
                 std::collections::HashSet::new();
-            let mut live_deltas: std::collections::HashSet<String> =
+            let mut live_ref_tips: std::collections::HashSet<String> =
                 std::collections::HashSet::new();
             live_bases.insert(head[..head.len().min(12)].to_string());
             for (_, id) in &refs {
-                live_deltas.insert(id.0.clone());
+                live_ref_tips.insert(id.0.clone());
                 if let Ok(d) = store.get_delta(id) {
                     live_bases.insert(d.base.git_oid[..d.base.git_oid.len().min(12)].to_string());
                 }
@@ -2121,13 +2121,14 @@ fn main() -> Result<()> {
                 }
             }
 
-            // 3. Prune orphaned `.vepo/artifacts/<delta_id>` directories
+            // 3. Prune `.vepo/artifacts/<delta_id>` directories that are not current active ref tips
+            //    (removes both unreachable deltas and intermediate non-tip ancestor deltas).
             let art_dir = store.vepo_dir().join("artifacts");
             if art_dir.is_dir() {
                 if let Ok(entries) = fs::read_dir(&art_dir) {
                     for entry in entries.flatten() {
                         let name = entry.file_name().to_string_lossy().to_string();
-                        if !live_deltas.contains(&name) {
+                        if !live_ref_tips.contains(&name) {
                             if dry_run {
                                 if !json {
                                     println!(
