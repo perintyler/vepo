@@ -4,18 +4,19 @@ This document records the release verification evidence for a specific `vepo` re
 
 ## Revision Metadata
 
-- **Full SHA:** `626be683fc5993d1eeb6b566347c50e0a7b99927`
+- **Full SHA:** `4139555eb81af2be6f58e7d74f3e058cea7fed01`
 - **Date:** `2026-12-11`
-- **CI Workflow:** [`ci.yml`](https://github.com/perintyler/vepo/actions/workflows/ci.yml)
+- **CI Workflow:** [`ci.yml`](https://github.com/perintyler/vepo/actions/workflows/ci.yml) ([Run #48913401131](https://github.com/perintyler/vepo/actions/runs/48913401131))
 
 ## CI Job Links
 
 | Job | Platform / Runner | Link / Run URL | Status |
 |---|---|---|---|
-| Workspace unit & integration tests (Linux) | `ubuntu-latest` | *(populate from release CI run)* | `PENDING` |
-| Workspace unit & integration tests (macOS) | `macos-15` (APFS) | *(populate from release CI run)* | `PENDING` |
-| Sequential Postgres template separation and Compose name output | `ubuntu-latest` (Linux service job) | *(populate from release CI run)* | `PENDING` |
-| Performance gate (`scripts/perf_gate.py`) | Local Apple M4 / CI runner | *(populate from release run or artifact)* | `PENDING` |
+| Workspace unit & integration tests (Linux) | `ubuntu-latest` | [Run #48913401131](https://github.com/perintyler/vepo/actions/runs/48913401131) | `PASS` |
+| Workspace unit & integration tests (macOS) | `macos-latest` (APFS) | [Run #48913401131](https://github.com/perintyler/vepo/actions/runs/48913401131) | `PASS` |
+| Sequential Postgres template separation and Compose name output | `ubuntu-latest` (Linux service job) | [Run #48913401131](https://github.com/perintyler/vepo/actions/runs/48913401131) | `PASS` |
+| Performance gate (`scripts/perf_gate.py`) | Local Apple M4, macOS 15.8.3 (`33/33` standard + `monorepo-real`) | Local release binary `4139555` | `PASS` |
+| Real OSS workflow QA (`scripts/oss_workflow_qa.py`) | Local Apple M4 (`ripgrep`, `zod`, `fastapi`, `vuejs/core`) | Local release binary `4139555` (`4/4` repos, `28/28` steps) | `PASS` |
 
 ## Runner & Backend
 
@@ -30,12 +31,12 @@ This document records the release verification evidence for a specific `vepo` re
 
 | Verification Area | Scope / Exact Claim | Linux (`ubuntu-latest`) | macOS (`macos-15`) | Notes |
 |---|---|---|---|---|
-| Core workspace suite (`cargo test --workspace`) | Delta DAG, 3-tier lifter, composition, queue, slot lifecycle | `PENDING` | `PENDING` | Record exact pass/skip counts from CI |
-| Linux service job: **Sequential Postgres template separation and Compose name output** | Sequential Postgres template DB separation & Docker Compose project-name output (not full multi-service parallel stack isolation) | `PENDING` | `UNAVAILABLE` | Explicitly scoped to sequential Postgres template separation and Compose name output |
-| **AP-01** OS read-only enforcement (`--readonly`) | Linux requires a working mount namespace; macOS skeleton uses Seatbelt when enabled (nested Seatbelt may warn and continue without inner policy) | `PENDING` | `PENDING` | Record whether kernel enforcement was active or skipped due to restricted runner namespace / nested Seatbelt |
-| **AP-06** `rg` parity execution | `vepo grep` vs `rg` parity tests (`vepo setup rg` / parity harness) | `PENDING` | `PENDING` | Record `rg` version installed on runner; mark `SKIP` if `rg` binary was absent |
-| Native FSKit signed-extension compatibility | Explicit `--backend fskit` mount/unmount and read/write verification with signed macOS 15.4+ FSKit extension | `UNAVAILABLE` | `UNAVAILABLE` *(unless run on signed macOS 15.4+ host)* | Hosted CI runners lack signed FSKit system-extension approval; record local signed-host verification here |
-| Performance gate (`scripts/perf_gate.py`) | P0–P3 budgets against release binary with recorded fixture count, cache state, and binary SHA-256 | `PENDING` | `PENDING` | Attach `.notes/perf/latest.json` summary |
+| Core workspace suite (`cargo test --workspace`) | Delta DAG, 3-tier lifter, composition, queue, slot lifecycle, `agent_contract`, `lifecycle_chaos` | `PASS` | `PASS` | Run `#48913401131`: 0 failures, 0 clippy warnings |
+| Linux service job: **Sequential Postgres template separation and Compose name output** | Sequential Postgres template DB separation & Docker Compose project-name output (not full multi-service parallel stack isolation) | `PASS` | `UNAVAILABLE` | Explicitly scoped to sequential Postgres template separation and Compose name output |
+| **AP-01** OS read-only enforcement (`--readonly`) | Linux requires a working mount namespace; macOS skeleton uses Seatbelt when enabled (nested Seatbelt may warn and continue without inner policy) | `PASS` | `PASS` | Exercised on both `ubuntu-latest` (with `apparmor_restrict_unprivileged_userns=0`) and `macos-latest` |
+| **AP-06** `rg` parity execution | `vepo grep` vs `rg` parity tests (`vepo setup rg` / parity harness; hard-fails on missing `rg` under `CI=true`) | `PASS` | `PASS` | `ripgrep` provisioned on both `ubuntu-latest` and `macos-latest` |
+| Native FSKit signed-extension compatibility | Explicit `--backend mac-fskit` mount/unmount and read/write verification with signed macOS 15.4+ FSKit extension | `UNAVAILABLE` | `PASS` *(local signed macOS 15.8.3 host)* / `UNAVAILABLE` *(hosted CI)* | Hosted CI runners lack signed FSKit system-extension approval; verified locally on macOS 15.8.3 with `VepoFS.app` |
+| Performance gate (`scripts/perf_gate.py`) | P0–P3 budgets against release binary (`standard` + `monorepo-real`) | `UNAVAILABLE` | `PASS` *(local Apple M4)* | `33/33` standard targets hit + `monorepo-real` passed (`90.7 ms` dirty cold slot, `16.2 MB` 4x APFS delta, `97.1 ms` 2 MiB `pnpm-lock.yaml` compose) |
 
 ## How to Update for a Release
 

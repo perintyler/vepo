@@ -11,7 +11,7 @@ Work with Git repositories without cloning directories, juggling worktrees, or d
 
 vepo separates **change representation** from **execution**:
 
-- **Change representation:** A content-addressed DAG of semantic **Deltas** (Tree-sitter CST operations with anchored text and blob fallback). Deltas are kilobytes, compose algebraically across declarations, imports, and JSON/TOML keys, and require no directory on disk.
+- **Change representation:** A content-addressed DAG of semantic **Deltas** (Tree-sitter CST operations across TS/JS, Vue SFC, Rust, Python, Go, Ruby, Swift, plus JSON, TOML, `.ipynb`, and 2-level YAML / `pnpm-lock.yaml` up to 32 MiB, with anchored text and blob fallback). Deltas are kilobytes, compose algebraically across declarations, imports, and structured keys, and require no directory on disk.
 - **Execution:** An on-demand **Slot** (`project(base, Δ…)` via APFS `clonefile(2)` warm slots on macOS or `overlayfs` on Linux) that keeps dependencies warm, captures source writes back into the Delta, and caches build artifacts per Delta. Run auto uses Linux Overlay or macOS skeleton. FSKit is explicit. Linux FUSE is a target. See [docs/VFS_ARCHITECTURE.md](docs/VFS_ARCHITECTURE.md).
 
 ## How it compares
@@ -41,17 +41,18 @@ Historical comparison measurements (Apple M4, macOS 15.8, vepo v0.1.0). Note tha
 
 <sub>4 agents · 2,000-file `node_modules` (8.3 MiB base repo) · ¹ excludes `node_modules` · ² logical size (APFS shared blocks) · [methodology](docs/COMPARISON.md) · [reproduce](scripts/compare.py)</sub>
 
-**Everyday single-repo operations** (historical Apple M4 measurements on a 3,000-file TypeScript monorepo; current index formats use `VTR7` and `VSYM2`):
+**Everyday single-repo operations** (measured on Apple M4, macOS 15.8.3, commit `4139555`, 3,000-file TypeScript monorepo, **33 / 33** performance gates passing):
 
-| Operation | Measured (historical) | Notes |
+| Operation | Measured (`4139555`) | Notes |
 |---|---:|---|
-| Warm isolated run (`vepo run`) | **40 ms** | `19.7 ms` leased `--no-capture`, deps stay warm |
-| Code search (`vepo grep`) | **8.0 ms** | `0.27 ms` over persistent MCP (historical `VTR6` Bloom trigram index; current format is `VTR7`, `--def` symbol jump) |
-| Symbol & range reads (`vepo read`) | **0.02-0.04 ms** | Historical `VSYM1` symbol/outline index; current format is `VSYM2` (`--symbol`, `--outline`, `--lines`) |
-| Large artifact write | **13.7 ms** / **20.8 ms** | 10 MB JSON (~730 MB/s), 50 MB binary (~2.4 GB/s via `clonefile`) |
+| 4-agent warm slot wave (`vepo slot create`) | **33.1 ms** | `162.7 ms` cold 4-agent wave; `11.1 ms` clean `slot sync` |
+| Warm isolated run (`vepo run`) | **41.5 ms** | `15.9 ms` leased `--no-capture`, `25.6 ms` leased with capture |
+| Code search (`vepo grep`) | **7.9 ms** | `0.54 ms` over persistent MCP (`VTR7` mmap trigram index; `--def` symbol jump) |
+| Symbol & range reads (`vepo read`) | **0.04-0.05 ms** | `VSYM2` mmap symbol/outline index (`--symbol`, `--outline`, `--lines`) |
+| Large artifact write | **14.0 ms** / **25.1 ms** | 10 MB JSON, 50 MB binary via `clonefile` |
 | Storage & reclamation | **1.19 MB** | 100 deltas / 500 edits, `100%` unreferenced CAS reclaimed by `vepo gc` |
 
-<sub>Historical measurements on Apple M4, macOS 15.8, vepo v0.1.0 · [all 33 performance gates](docs/PERFORMANCE_TARGETS.md) · [reproduce](scripts/perf_gate.py) · [release verification evidence](docs/RELEASE_EVIDENCE.md)</sub>
+<sub>Measured on Apple M4, macOS 15.8.3, commit `4139555` · also validated on 4 real OSS repos (`BurntSushi/ripgrep`, `colinhacks/zod`, `fastapi/fastapi`, `vuejs/core` via [scripts/oss_workflow_qa.py](scripts/oss_workflow_qa.py): 100% zero-env `rg` fast-path hit rate, 0 conflicts on parallel compose + `pnpm-lock.yaml`, 0 host mutations) · [all 33 performance gates](docs/PERFORMANCE_TARGETS.md) · [reproduce](scripts/perf_gate.py) · [release verification evidence](docs/RELEASE_EVIDENCE.md)</sub>
 
 ## Example
 
@@ -93,7 +94,7 @@ Requires Rust on macOS (APFS) or Linux (`overlayfs`):
 cargo install --git https://github.com/perintyler/vepo vepo-cli
 ```
 
-Or build from source to also link the optional Codex and Worktrunk launchers (`scripts/vepo-codex`, `scripts/vepo-wt`):
+Or build from source and link `vepo` onto your `PATH`:
 
 ```bash
 git clone https://github.com/perintyler/vepo && cd vepo
@@ -109,13 +110,14 @@ Initialize `vepo` in each repository you want to opt in, then install your agent
 
 ```bash
 vepo init                                             # opt in per repository (or `vepo init --detect`)
-vepo setup codex                                      # Codex CLI shim + hooks; verify `[vepo] workspace ready` banner on launch
-vepo setup claude                                     # Claude Code WorktreeCreate / WorktreeRemove events
-vepo setup rg                                         # optional separate ripgrep parity shim
-vepo setup cursor                                     # Also supports: all, codex-app, t3code, windsurf, zed, vscode, opencode, gemini
+vepo setup codex --global                             # Codex CLI shim + hooks + lazy read-only MCP
+vepo setup claude                                     # Claude Code WorktreeCreate / WorktreeRemove hooks + MCP
+vepo setup rg                                         # optional ripgrep fast-path shim (auto-discovers slots)
+vepo setup cursor                                     # Also supports: all, codex-app, t3code, windsurf, zed, vscode, opencode, gemini, merge-driver
+vepo doctor                                           # verify shims, repo opt-in, active slots, indexes, and backend readiness
 ```
 
-When launching Codex via the shim, check for the `[vepo] workspace ready` banner to confirm you are running inside a Slot. To bypass the shim explicitly for a single command, pass `-C <dir>` or set `VEPO_NO_SHIM=1`.
+When launching Codex via the shim, check for the `[vepo] workspace ready` banner to confirm you are running inside a Slot. Inside any leased slot, `rg` and `vepo mcp` auto-discover the active slot via `.vepo-slot-meta` without extra environment setup, and global `vepo mcp` never creates `.vepo/` in non-opted-in repos. To bypass the Codex shim explicitly for a single command, pass `-C <dir>` or set `VEPO_NO_SHIM=1`.
 
 **Give any agent an instant, dependency-warm Slot without touching your checkout (`vepo slot`):**
 
@@ -123,6 +125,14 @@ When launching Codex via the shim, check for the `[vepo] workspace ready` banner
 SLOT=$(vepo slot create feat-a)
 codex -C "$SLOT" "Implement feature A"
 vepo slot remove feat-a && vepo diff feat-a --tool delta
+```
+
+**Or pin a background live mount for Cursor / VS Code / Zed (`vepo mount`):**
+
+```bash
+vepo mount feat-a --daemon                            # opens a live bidirectional workspace in `.vepo/mounts/feat-a`
+vepo mount feat-a --switch feat-b                     # switch Deltas in-place without reopening your IDE
+vepo unmount feat-a
 ```
 
 Autosave is best effort. Checkpoint before ending a session. Uncheckpointed edits can be discarded after a crash.
@@ -134,7 +144,8 @@ vepo init --detect                                    # detect .env, workspaces,
 vepo new feat-a
 vepo run feat-a --readonly tests/ -- pnpm test        # Request read-only protection for existing tests/ (see platform requirements)
 vepo try feat-a -- pnpm dev                           # live-synced local preview
-vepo queue --land --delete feat-a feat-b -- pnpm test # verify and land one or many deltas
+vepo queue --auto-rebase --regen-lockfiles --land --delete feat-a feat-b -- pnpm test
+vepo export feat-a --branch pr-a --merge-parent origin/main
 vepo mcp                                              # expose all tools over MCP (stdio)
 ```
 
