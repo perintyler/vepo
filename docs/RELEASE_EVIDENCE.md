@@ -17,7 +17,9 @@ This document records the release verification evidence for a specific `vepo` re
 | Sequential Postgres template separation and Compose name output | `ubuntu-latest` (Linux service job) | [Run #48913401131](https://github.com/perintyler/vepo/actions/runs/48913401131) | `PASS` |
 | Performance gate (`scripts/perf_gate.py`) | Local Apple M4, macOS 15.8.3 (`33/33` standard + `monorepo-real`) | Local release binary `4139555` | `PASS` |
 | Real OSS workflow QA (`scripts/oss_workflow_qa.py`) | Local Apple M4 (`ripgrep`, `zod`, `fastapi`, `vuejs/core`) | Local release binary `4139555` (`4/4` repos, `28/28` steps) | `PASS` |
-| Merge quality & historical replay (`scripts/merge_replay_bench.py`) | Local Apple M4 (16-case controlled matrix + 55-file `psf/requests` history) | `14/14` controlled (`2/2` conflicts), `55/55` `psf/requests` (`0` regressions vs Git, `0` wrong merges, `100%` A+B/B+A symmetry) | `PASS` |
+| Merge quality & historical replay (`scripts/merge_replay_bench.py`) | Local Apple M4 (16-case controlled + 186-file 5-language OSS corpus: `psf/requests`, `mermaid`, `serde`, `cobra`, `express`) | `14/14` controlled (`2/2` conflicts), `155/186` 5-lang OSS (`154/186` Git; `55/55` Python, `24/31` Rust, `16/16` Go, `100%` A+B/B+A symmetry) | `PASS` |
+| Multi-agent workload benchmark (`scripts/agent_workload_bench.py`) | Local Apple M4 (16 candidates across 4 warm slots vs pooled `git worktree`) | Vepo `1.02 s` (`14/14` landed, `0` conflicts, `1.1 MB` incl. warm cache) vs Pooled Git `2.57 s` (`9/14`, `3` conflicts, `8.3 MB`) | `PASS` |
+| High-concurrency soak test (`lifecycle_chaos::soak_high_concurrency_*`) | 24 concurrent deltas across 8 workers + mid-flight `vepo gc` + 24-way compose + `vepo doctor --json` | `0` lock errors, `0` lost writes, `0` leaked slots, `0` host mutations | `PASS` |
 
 ## Runner & Backend
 

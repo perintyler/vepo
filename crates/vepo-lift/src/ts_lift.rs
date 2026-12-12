@@ -1101,17 +1101,14 @@ fn lift_source_from_extracted(
     };
 
     let compute_import_anchor = |span_start: usize| -> (Option<String>, Option<usize>) {
-        let prev_base = e_imports_sorted
+        // Chain consecutive new imports via `prev_any` so compose's alphabetical op sorting
+        // never scrambles the relative order of multiple imports added by the same Delta.
+        let prev_any = e_imports_sorted
             .iter()
-            .filter(|(_, _, sp)| sp.end <= span_start)
-            .rev()
-            .find_map(|(ok, om, _)| base_import_key_for(ok, om));
-        let prev_any_end = e_imports_sorted
-            .iter()
-            .rfind(|(_, _, sp)| sp.end <= span_start)
-            .map(|(_, _, sp)| sp.end);
-        let anchor = match prev_base {
-            Some(key) => Some(key),
+            .rfind(|(_, _, sp)| sp.end <= span_start);
+        let prev_any_end = prev_any.map(|(_, _, sp)| sp.end);
+        let anchor = match prev_any {
+            Some((ok, om, _)) => Some(base_import_key_for(ok, om).unwrap_or_else(|| (*ok).clone())),
             None if !b.imports.is_empty() => Some(String::new()),
             None => None,
         };
@@ -1304,15 +1301,6 @@ fn lift_source_from_extracted(
             .as_ref()
             .map(|d| d.start)
             .unwrap_or(edecl.body.start);
-        let prev_base_anchor = e
-            .decls
-            .iter()
-            .filter(|(other_sym, other_decl)| {
-                *other_sym != sym
-                    && b.decls.contains_key(*other_sym)
-                    && other_decl.body.end <= decl_start
-            })
-            .max_by_key(|(_, other_decl)| other_decl.body.end);
         let prev_any_decl = e
             .decls
             .iter()
@@ -1320,7 +1308,10 @@ fn lift_source_from_extracted(
                 *other_sym != sym && other_decl.body.end <= decl_start
             })
             .max_by_key(|(_, other_decl)| other_decl.body.end);
-        let after_symbol = match prev_base_anchor {
+        // Chain consecutive new declarations via `prev_any_decl` so that compose's
+        // alphabetical op sorting never scrambles the relative order of multiple
+        // declarations added by the same Delta.
+        let after_symbol = match prev_any_decl {
             Some((other_sym, _)) => Some(other_sym.clone()),
             None if !b.decls.is_empty() => Some(String::new()),
             None => None,
@@ -1832,85 +1823,102 @@ pub fn project_source_with_base(
             groups.entry(anchor).or_default().push(imp);
         }
 
-        for anchor in group_order {
-            let imps = groups.remove(&anchor).unwrap_or_default();
-            if imps.is_empty() {
-                continue;
-            }
-            let ex_now = extract_file(lang, &out);
-            match anchor.as_deref() {
-                Some("") => {
-                    // Insert BEFORE the first existing import
-                    let ins_pos = ex_now
-                        .as_ref()
-                        .and_then(|ex| ex.imports.values().map(|(_, sp)| sp.start).min())
-                        .unwrap_or(0);
-                    let mut block = String::new();
-                    for imp in &imps {
-                        block.push_str(imp.trim_start_matches(['\n', '\r']));
-                        block.push('\n');
+        // Insert anchored imports in topological order so chained new imports preserve
+        // exact source order regardless of alphabetical op sorting in compose().
+        let mut pending = group_order;
+        loop {
+            let mut progress = false;
+            let mut deferred: Vec<Option<String>> = Vec::new();
+            for anchor in pending {
+                let ex_now = extract_file(lang, &out);
+                let mut inserted = false;
+                match anchor.as_deref() {
+                    Some("") => {
+                        let imps = groups.remove(&anchor).unwrap_or_default();
+                        let ins_pos = ex_now
+                            .as_ref()
+                            .and_then(|ex| ex.imports.values().map(|(_, sp)| sp.start).min())
+                            .unwrap_or(0);
+                        let mut block = String::new();
+                        for imp in &imps {
+                            block.push_str(imp.trim_start_matches(['\n', '\r']));
+                            block.push('\n');
+                        }
+                        out.splice(ins_pos..ins_pos, block.into_bytes());
+                        inserted = true;
                     }
-                    out.splice(ins_pos..ins_pos, block.into_bytes());
-                }
-                Some(key) => {
-                    // Insert right after the anchored import (match by exact key, or fallback by module name
-                    // in case the anchor import had specifiers modified in `edits` above).
-                    let anchor_end = ex_now.as_ref().and_then(|ex| {
-                        ex.imports
-                            .get(key)
-                            .map(|(_, sp)| sp.end)
-                            .or_else(|| {
+                    Some(key) => {
+                        let anchor_end = ex_now.as_ref().and_then(|ex| {
+                            ex.imports.get(key).map(|(_, sp)| sp.end).or_else(|| {
                                 let target_mod = module_from_import_key(key)?;
                                 ex.imports
                                     .values()
                                     .find(|(m, _)| m == target_mod)
                                     .map(|(_, sp)| sp.end)
                             })
-                            .or_else(|| ex.imports.values().map(|(_, sp)| sp.end).max())
-                    });
-                    let ins_pos = anchor_end.unwrap_or(0);
-                    let mut block = String::new();
-                    for imp in &imps {
-                        if ins_pos > 0 {
-                            if imp.starts_with('\n') || imp.starts_with('\r') {
-                                block.push_str(imp);
-                            } else {
-                                block.push('\n');
-                                block.push_str(imp);
+                        });
+                        if let Some(ins_pos) = anchor_end {
+                            let imps = groups.remove(&anchor).unwrap_or_default();
+                            let mut block = String::new();
+                            for imp in &imps {
+                                if ins_pos > 0 {
+                                    if imp.starts_with('\n') || imp.starts_with('\r') {
+                                        block.push_str(imp);
+                                    } else {
+                                        block.push('\n');
+                                        block.push_str(imp);
+                                    }
+                                } else {
+                                    block.push_str(imp.trim_start_matches(['\n', '\r']));
+                                    block.push('\n');
+                                }
                             }
-                        } else {
-                            block.push_str(imp.trim_start_matches(['\n', '\r']));
-                            block.push('\n');
+                            out.splice(ins_pos..ins_pos, block.into_bytes());
+                            inserted = true;
                         }
                     }
-                    out.splice(ins_pos..ins_pos, block.into_bytes());
+                    None => {}
                 }
-                None => {
-                    // Unanchored: insert after last existing import (or at byte 0 if no imports)
-                    let ins_pos = ex_now
-                        .as_ref()
-                        .and_then(|ex| ex.imports.values().map(|(_, sp)| sp.end).max())
-                        .unwrap_or(0);
-                    let mut block = String::new();
-                    for imp in &imps {
-                        if ins_pos > 0 {
-                            if imp.starts_with('\n') || imp.starts_with('\r') {
-                                block.push_str(imp);
-                            } else {
-                                block.push('\n');
-                                block.push_str(imp);
-                            }
-                        } else {
-                            block.push_str(imp.trim_start_matches(['\n', '\r']));
-                            block.push('\n');
-                        }
-                    }
-                    if ins_pos == 0 && !out.is_empty() && !out.starts_with(b"\n") {
-                        block.push('\n');
-                    }
-                    out.splice(ins_pos..ins_pos, block.into_bytes());
+                if inserted {
+                    progress = true;
+                } else {
+                    deferred.push(anchor);
                 }
             }
+            pending = deferred;
+            if !progress || pending.is_empty() {
+                break;
+            }
+        }
+        // Fallback for unanchored (`None`) or removed-anchor imports: insert after last existing import.
+        for anchor in pending {
+            let imps = groups.remove(&anchor).unwrap_or_default();
+            if imps.is_empty() {
+                continue;
+            }
+            let ex_now = extract_file(lang, &out);
+            let ins_pos = ex_now
+                .as_ref()
+                .and_then(|ex| ex.imports.values().map(|(_, sp)| sp.end).max())
+                .unwrap_or(0);
+            let mut block = String::new();
+            for imp in &imps {
+                if ins_pos > 0 {
+                    if imp.starts_with('\n') || imp.starts_with('\r') {
+                        block.push_str(imp);
+                    } else {
+                        block.push('\n');
+                        block.push_str(imp);
+                    }
+                } else {
+                    block.push_str(imp.trim_start_matches(['\n', '\r']));
+                    block.push('\n');
+                }
+            }
+            if ins_pos == 0 && !out.is_empty() && !out.starts_with(b"\n") {
+                block.push('\n');
+            }
+            out.splice(ins_pos..ins_pos, block.into_bytes());
         }
     }
 
@@ -1927,61 +1935,73 @@ pub fn project_source_with_base(
         }
 
         let mut eof_decls: Vec<String> = Vec::new();
-        for anchor in group_order {
-            let decls = groups.remove(&anchor).unwrap_or_default();
-            if decls.is_empty() {
-                continue;
-            }
-            let mut inserted = false;
-            match anchor.as_deref() {
-                Some("") => {
-                    if let Some(ex_now) = extract_file(lang, &out) {
-                        if let Some(first_start) = ex_now
-                            .decls
-                            .values()
-                            .map(|d| d.doc.as_ref().map(|x| x.start).unwrap_or(d.body.start))
-                            .min()
-                        {
-                            let mut combined = String::new();
-                            for (idx, decl) in decls.iter().enumerate() {
-                                if idx == 0 {
-                                    combined.push_str(decl.trim_start_matches(['\n', '\r']));
-                                } else if decl.starts_with('\n') || decl.starts_with('\r') {
-                                    combined.push_str(decl);
-                                } else {
-                                    combined.push_str("\n\n");
-                                    combined.push_str(decl);
+        let mut pending = group_order;
+        loop {
+            let mut progress = false;
+            let mut deferred: Vec<Option<String>> = Vec::new();
+            for anchor in pending {
+                let mut inserted = false;
+                match anchor.as_deref() {
+                    Some("") => {
+                        if let Some(ex_now) = extract_file(lang, &out) {
+                            if let Some(first_start) = ex_now
+                                .decls
+                                .values()
+                                .map(|d| d.doc.as_ref().map(|x| x.start).unwrap_or(d.body.start))
+                                .min()
+                            {
+                                let decls = groups.remove(&anchor).unwrap_or_default();
+                                let mut combined = String::new();
+                                for (idx, decl) in decls.iter().enumerate() {
+                                    if idx == 0 {
+                                        combined.push_str(decl.trim_start_matches(['\n', '\r']));
+                                    } else if decl.starts_with('\n') || decl.starts_with('\r') {
+                                        combined.push_str(decl);
+                                    } else {
+                                        combined.push_str("\n\n");
+                                        combined.push_str(decl);
+                                    }
                                 }
+                                combined.push_str("\n\n");
+                                out.splice(first_start..first_start, combined.into_bytes());
+                                inserted = true;
                             }
-                            combined.push_str("\n\n");
-                            out.splice(first_start..first_start, combined.into_bytes());
-                            inserted = true;
                         }
                     }
-                }
-                Some(after_sym) => {
-                    if let Some(ex_now) = extract_file(lang, &out) {
-                        if let Some(prev_decl) = ex_now.decls.get(after_sym) {
-                            let ins = prev_decl.body.end;
-                            let mut combined = String::new();
-                            for decl in &decls {
-                                if decl.starts_with('\n') || decl.starts_with('\r') {
-                                    combined.push_str(decl);
-                                } else {
-                                    combined.push_str("\n\n");
-                                    combined.push_str(decl);
+                    Some(after_sym) => {
+                        if let Some(ex_now) = extract_file(lang, &out) {
+                            if let Some(prev_decl) = ex_now.decls.get(after_sym) {
+                                let decls = groups.remove(&anchor).unwrap_or_default();
+                                let ins = prev_decl.body.end;
+                                let mut combined = String::new();
+                                for decl in &decls {
+                                    if decl.starts_with('\n') || decl.starts_with('\r') {
+                                        combined.push_str(decl);
+                                    } else {
+                                        combined.push_str("\n\n");
+                                        combined.push_str(decl);
+                                    }
                                 }
+                                out.splice(ins..ins, combined.into_bytes());
+                                inserted = true;
                             }
-                            out.splice(ins..ins, combined.into_bytes());
-                            inserted = true;
                         }
                     }
+                    None => {}
                 }
-                None => {}
+                if inserted {
+                    progress = true;
+                } else {
+                    deferred.push(anchor);
+                }
             }
-            if !inserted {
-                eof_decls.extend(decls);
+            pending = deferred;
+            if !progress || pending.is_empty() {
+                break;
             }
+        }
+        for anchor in pending {
+            eof_decls.extend(groups.remove(&anchor).unwrap_or_default());
         }
         if !eof_decls.is_empty() {
             while out.ends_with(b"\n") {

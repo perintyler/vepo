@@ -802,3 +802,155 @@ fn chaos_corrupt_vtr7_and_vsym2_indices_rebuild_transparently() {
         );
     }
 }
+
+#[test]
+fn soak_high_concurrency_parallel_deltas_gc_queue_and_doctor() {
+    let tmp = TempDir::new().unwrap();
+    let repo = tmp.path().join("repo");
+    fs::create_dir_all(repo.join("src")).unwrap();
+    let base_shared = (0..12)
+        .map(|i| format!("export function f{i}() {{ return {i}; }}\n"))
+        .collect::<String>();
+    fs::write(repo.join("src/shared.ts"), &base_shared).unwrap();
+    fs::write(
+        repo.join("package.json"),
+        "{\n  \"name\": \"soak\",\n  \"version\": \"1.0.0\",\n  \"scripts\": {\n    \"test\": \"true\"\n  }\n}\n",
+    )
+    .unwrap();
+    init_git_repo(&repo);
+
+    let vepo = vepo_bin();
+    let home = tmp.path().join("home");
+    fs::create_dir_all(&home).unwrap();
+    let home_str = home.to_string_lossy().to_string();
+    let base_env = [("HOME", home_str.as_str())];
+
+    run_ok_env(&repo, &vepo, &["init"], &base_env);
+
+    // Launch 24 concurrent agent runs (8 workers in parallel) + 3 concurrent `vepo gc` sweeps
+    // mid-flight to verify zero SQLite lock failures, zero lost writes, and zero host mutations.
+    const TOTAL_DELTAS: usize = 24;
+    const WORKERS: usize = 8;
+
+    let mut handles = Vec::new();
+    for worker_id in 0..WORKERS {
+        let repo_c = repo.clone();
+        let vepo_c = vepo.clone();
+        let home_c = home_str.clone();
+        handles.push(std::thread::spawn(move || {
+            let env = [("HOME", home_c.as_str())];
+            for idx in (worker_id..TOTAL_DELTAS).step_by(WORKERS) {
+                let name = format!("soak-{idx:02}");
+                run_ok_env(&repo_c, &vepo_c, &["new", &name], &env);
+                if idx < 12 {
+                    // First 12 deltas each edit a distinct function in the SAME file `src/shared.ts`
+                    let script = format!(
+                        "sed -i.bak 's/return {idx};/return {};/' src/shared.ts && rm -f src/shared.ts.bak",
+                        idx + 100
+                    );
+                    run_ok_env(
+                        &repo_c,
+                        &vepo_c,
+                        &["run", &name, "--", "sh", "-c", &script],
+                        &env,
+                    );
+                } else {
+                    // Remaining 12 deltas each create a distinct new file
+                    let script = format!("printf 'export const v{idx} = {idx};\\n' > src/w{idx}.ts");
+                    run_ok_env(
+                        &repo_c,
+                        &vepo_c,
+                        &["run", &name, "--", "sh", "-c", &script],
+                        &env,
+                    );
+                }
+            }
+        }));
+    }
+
+    // Concurrent GC sweeper running mid-flight while workers are publishing deltas
+    let gc_handle = {
+        let repo_c = repo.clone();
+        let vepo_c = vepo.clone();
+        let home_c = home_str.clone();
+        std::thread::spawn(move || {
+            let env = [("HOME", home_c.as_str())];
+            for _ in 0..3 {
+                std::thread::sleep(Duration::from_millis(80));
+                let _ = run_cmd(&repo_c, &vepo_c, &["gc"], &env);
+            }
+        })
+    };
+
+    for h in handles {
+        h.join().expect("soak worker thread panicked");
+    }
+    gc_handle.join().expect("soak gc thread panicked");
+
+    // 1. Host working tree must remain 100% untouched
+    assert_eq!(
+        fs::read_to_string(repo.join("src/shared.ts")).unwrap(),
+        base_shared,
+        "host src/shared.ts must remain completely untouched during concurrent soak"
+    );
+    assert!(
+        !repo.join("src/w12.ts").exists(),
+        "host working tree must not contain delta-only files"
+    );
+
+    // 2. Every single one of the 24 deltas must have captured its write with zero loss
+    for idx in 0..TOTAL_DELTAS {
+        let name = format!("soak-{idx:02}");
+        if idx < 12 {
+            let content = run_ok_env(&repo, &vepo, &["read", &name, "src/shared.ts"], &base_env);
+            assert!(
+                content.contains(&format!("return {};", idx + 100)),
+                "delta {name} lost its edit to src/shared.ts"
+            );
+        } else {
+            let path = format!("src/w{idx}.ts");
+            let content = run_ok_env(&repo, &vepo, &["read", &name, &path], &base_env);
+            assert!(
+                content.contains(&format!("v{idx} = {idx}")),
+                "delta {name} lost its new file {path}"
+            );
+        }
+    }
+
+    // 3. Compose all 24 deltas together in one shot (12 edits in one file + 12 new files) -> 0 conflicts!
+    let names: Vec<String> = (0..TOTAL_DELTAS).map(|i| format!("soak-{i:02}")).collect();
+    let mut compose_args: Vec<&str> = vec!["compose"];
+    for n in &names {
+        compose_args.push(n.as_str());
+    }
+    compose_args.extend(["--as", "soak-all", "--fail-on-conflict"]);
+    run_ok_env(&repo, &vepo, &compose_args, &base_env);
+
+    let merged_shared = run_ok_env(&repo, &vepo, &["read", "soak-all", "src/shared.ts"], &base_env);
+    for idx in 0..12 {
+        assert!(
+            merged_shared.contains(&format!("return {};", idx + 100)),
+            "composed soak-all missing edit from soak-{idx:02}"
+        );
+    }
+
+    // 4. `vepo doctor --json` must report a clean, healthy store with zero leaked slots
+    let doc_out = run_ok_env(&repo, &vepo, &["doctor", "--json"], &base_env);
+    let doc_json: serde_json::Value = serde_json::from_str(&doc_out)
+        .unwrap_or_else(|e| panic!("invalid doctor json: {e}\n{doc_out}"));
+    assert_eq!(
+        doc_json["repo"]["initialized"].as_bool(),
+        Some(true),
+        "vepo doctor should report initialized repo after soak storm, got: {doc_json}"
+    );
+    assert_eq!(
+        doc_json["backend"]["ready"].as_bool(),
+        Some(true),
+        "vepo doctor should report ready backend after soak storm, got: {doc_json}"
+    );
+    assert_eq!(
+        doc_json["active_slots"].as_array().map(|a| a.len()),
+        Some(0),
+        "vepo doctor should report zero leaked active slots after soak storm, got: {doc_json}"
+    );
+}

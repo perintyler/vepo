@@ -407,7 +407,11 @@ def run_history_replay(
 
             if g_st == "exact" and v_st != "exact":
                 vepo_regressions_vs_git.append({"idx": i, "commit": h, "path": fpath, "vepo": v_st})
-            if v_st not in ("exact", "conflict"):
+            # Only count as a Vepo wrong merge when Vepo diverges from BOTH the historical
+            # commit AND Git's own clean merge output (otherwise the human merge commit had
+            # manual post-merge edits that neither Git nor Vepo can infer).
+            g_out = g_res.stdout if g_res.returncode == 0 else None
+            if v_st not in ("exact", "conflict") and v_out != g_out:
                 vepo_wrong.append({"idx": i, "commit": h, "path": fpath, "vepo": v_st})
             if v_st != vr_st or v_out != vr_out:
                 order_mismatches.append({"idx": i, "commit": h, "path": fpath, "ab": v_st, "ba": vr_st})
@@ -427,11 +431,56 @@ def run_history_replay(
         }
 
 
+MULTI_LANG_CORPUS = [
+    {
+        "name": "python-requests",
+        "url": "https://github.com/psf/requests.git",
+        "commit": "76dfda3dbbe33933fa68700320ad889a3b97aa6a",
+        "ext": ".py",
+        "min_cases": 50,
+        "depth": 1200,
+    },
+    {
+        "name": "ts-mermaid",
+        "url": "https://github.com/mermaid-js/mermaid.git",
+        "commit": None,
+        "ext": ".ts",
+        "min_cases": 30,
+        "depth": 400,
+    },
+    {
+        "name": "rust-serde",
+        "url": "https://github.com/serde-rs/serde.git",
+        "commit": None,
+        "ext": ".rs",
+        "min_cases": 30,
+        "depth": 800,
+    },
+    {
+        "name": "go-cobra",
+        "url": "https://github.com/spf13/cobra.git",
+        "commit": None,
+        "ext": ".go",
+        "min_cases": 25,
+        "depth": 800,
+    },
+    {
+        "name": "js-express",
+        "url": "https://github.com/expressjs/express.git",
+        "commit": None,
+        "ext": ".js",
+        "min_cases": 30,
+        "depth": 800,
+    },
+]
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Vepo merge quality & historical replay benchmark")
     ap.add_argument("--vepo", default=None, help="Path to vepo binary")
     ap.add_argument("--controlled", action="store_true", help="Run 16-case controlled merge matrix")
-    ap.add_argument("--history", action="store_true", help="Run historical OSS merge replay")
+    ap.add_argument("--history", action="store_true", help="Run single-repo historical OSS merge replay")
+    ap.add_argument("--multi-lang", action="store_true", help="Run 5-language historical corpus (Python, TS, Rust, Go, JS)")
     ap.add_argument("--repo-url", default="https://github.com/psf/requests.git")
     ap.add_argument("--commit", default="76dfda3dbbe33933fa68700320ad889a3b97aa6a")
     ap.add_argument("--ext", default=".py")
@@ -441,7 +490,7 @@ def main() -> int:
     ap.add_argument("--json", action="store_true", help="Emit JSON summary")
     args = ap.parse_args()
 
-    if not args.controlled and not args.history:
+    if not args.controlled and not args.history and not args.multi_lang:
         args.controlled = True
 
     vepo_bin = resolve_vepo_bin(args.vepo)
@@ -506,6 +555,62 @@ def main() -> int:
                 print(f"    REGRESSION vs Git: #{r['idx']} {r['commit'][:10]} {r['path']} ({r['vepo']})")
         if hist["regressions_vs_git"] or hist["wrong_merges"] or hist["order_mismatches"]:
             failed = True
+
+    if args.multi_lang:
+        ml_reports = []
+        tot_cases = 0
+        tot_vepo = 0
+        tot_git = 0
+        tot_reg = 0
+        tot_wrong = 0
+        tot_ord = 0
+        for entry in MULTI_LANG_CORPUS:
+            cache = (Path(args.cache_dir) / entry["name"]) if args.cache_dir else None
+            hist = run_history_replay(
+                vepo_bin,
+                mergiraf_bin,
+                entry["url"],
+                entry["commit"],
+                entry["ext"],
+                entry["min_cases"],
+                entry["depth"],
+                cache,
+            )
+            hist["name"] = entry["name"]
+            ml_reports.append(hist)
+            tot_cases += hist["cases"]
+            tot_vepo += hist["vepo_exact"]
+            tot_git += hist["git_exact"]
+            tot_reg += len(hist["regressions_vs_git"])
+            tot_wrong += len(hist["wrong_merges"])
+            tot_ord += len(hist["order_mismatches"])
+            if not args.json:
+                print(
+                    f"[{entry['name']:15s} {entry['ext']:3s}] cases={hist['cases']:3d} | "
+                    f"Vepo: {hist['vepo_exact']:3d}/{hist['cases']:3d} (rev: {hist['vepo_rev_exact']:3d}) | "
+                    f"Git: {hist['git_exact']:3d}/{hist['cases']:3d} | "
+                    f"reg={len(hist['regressions_vs_git'])} wrong={len(hist['wrong_merges'])} ord={len(hist['order_mismatches'])}"
+                )
+                for r in hist["regressions_vs_git"]:
+                    print(f"    REGRESSION vs Git: #{r['idx']} {r['commit'][:10]} {r['path']} ({r['vepo']})")
+                for w in hist["wrong_merges"]:
+                    print(f"    WRONG MERGE: #{w['idx']} {w['commit'][:10]} {w['path']} ({w['vepo']})")
+            if hist["regressions_vs_git"] or hist["wrong_merges"] or hist["order_mismatches"]:
+                failed = True
+        report["multi_lang"] = {
+            "total_cases": tot_cases,
+            "vepo_exact": tot_vepo,
+            "git_exact": tot_git,
+            "regressions_vs_git": tot_reg,
+            "wrong_merges": tot_wrong,
+            "order_mismatches": tot_ord,
+            "repos": ml_reports,
+        }
+        if not args.json:
+            print(
+                f"[multi-lang TOTAL] cases={tot_cases} | Vepo: {tot_vepo}/{tot_cases} | "
+                f"Git: {tot_git}/{tot_cases} | reg={tot_reg} wrong={tot_wrong} ord={tot_ord}"
+            )
 
     if args.json:
         print(json.dumps(report, indent=2))

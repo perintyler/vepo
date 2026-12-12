@@ -3,9 +3,9 @@
 [![CI](https://github.com/perintyler/vepo/actions/workflows/ci.yml/badge.svg)](https://github.com/perintyler/vepo/actions/workflows/ci.yml)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 
-**Save edits as a Delta. Open a Slot to run tools. Compose Deltas before testing.**
+**Run many coding agents against one repository. Keep their changes independent, reuse execution environments, and verify combinations before landing.**
 
-Work with Git repositories without cloning directories, juggling worktrees, or duplicating `node_modules`. Run a coding agent (or your own commands) inside an instant, dependency-warm virtual view while your host working tree stays untouched. Review the diff afterward and land it when ready. Because vepo separates kilobyte-sized semantic Deltas from a small pool of reusable execution slots, hundreds of candidate agent runs can share a handful of warm slots, compose algebraically across AST declarations and structured files, and verify together through `vepo queue`.
+Save edits as a lightweight Delta. Open a warm Slot to run tools without touching your host working tree or duplicating `node_modules`. Compose Deltas algebraically across AST declarations and structured files, verify combinations with `vepo queue`, and land only what passes.
 
 ## How it works
 
@@ -51,9 +51,10 @@ Historical comparison measurements (Apple M4, macOS 15.8, vepo v0.1.0). Note tha
 | Symbol & range reads (`vepo read`) | **0.04-0.05 ms** | `VSYM2` mmap symbol/outline index (`--symbol`, `--outline`, `--lines`) |
 | Large artifact write | **14.0 ms** / **25.1 ms** | 10 MB JSON, 50 MB binary via `clonefile` |
 | Storage & reclamation | **1.19 MB** | 100 deltas / 500 edits, `100%` unreferenced CAS reclaimed by `vepo gc` |
-| Merge quality (`scripts/merge_replay_bench.py`) | **14 / 14** controlled · **55 / 55** `psf/requests` | `0` regressions vs Git (`54 / 55`), `0` wrong merges, `100%` A+B/B+A symmetry |
+| Merge quality (`scripts/merge_replay_bench.py`) | **14 / 14** controlled · **155 / 186** 5-lang OSS | `55 / 55` `psf/requests` (`54 / 55` Git), `16 / 16` `cobra`, `24 / 31` `serde` (`0` reg), `100%` A+B/B+A symmetry |
+| 16-candidate workload (`scripts/agent_workload_bench.py`) | **1.02 s** · **14 / 14** landed · **0** conflicts | vs pooled `git worktree`: `2.57 s`, `9 / 14` landed, `3` conflicts, `8.3 MB` disk (`1.1 MB` for vepo incl. warm cache) |
 
-<sub>Measured on Apple M4, macOS 15.8.3 · also validated on 4 real OSS repos (`BurntSushi/ripgrep`, `colinhacks/zod`, `fastapi/fastapi`, `vuejs/core` via [scripts/oss_workflow_qa.py](scripts/oss_workflow_qa.py): 100% zero-env `rg` fast-path hit rate, 0 conflicts on parallel compose + `pnpm-lock.yaml`, 0 host mutations) · [all 33 performance gates](docs/PERFORMANCE_TARGETS.md) · [reproduce](scripts/perf_gate.py) · [merge replay](scripts/merge_replay_bench.py) · [release verification evidence](docs/RELEASE_EVIDENCE.md)</sub>
+<sub>Measured on Apple M4, macOS 15.8.3 · also validated on 4 real OSS repos (`BurntSushi/ripgrep`, `colinhacks/zod`, `fastapi/fastapi`, `vuejs/core` via [scripts/oss_workflow_qa.py](scripts/oss_workflow_qa.py): 100% zero-env `rg` fast-path hit rate, 0 conflicts on parallel compose + `pnpm-lock.yaml`, 0 host mutations) · [all 33 performance gates](docs/PERFORMANCE_TARGETS.md) · [reproduce](scripts/perf_gate.py) · [merge replay](scripts/merge_replay_bench.py) · [multi-agent workload](scripts/agent_workload_bench.py) · [release verification evidence](docs/RELEASE_EVIDENCE.md)</sub>
 
 ## Example
 
