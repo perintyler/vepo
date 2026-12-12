@@ -1041,3 +1041,125 @@ fn slot_reuse_restores_tracked_symlinks_and_exec_bits_matching_clean_checkout() 
     }
     run_ok_env(&repo, &vepo, &["slot", "remove", "three"], &env);
 }
+
+#[test]
+fn slot_sync_conflict_retry_then_remove_succeeds() {
+    let tmp = TempDir::new().unwrap();
+    let repo = tmp.path().join("repo");
+    fs::create_dir_all(repo.join("src")).unwrap();
+
+    let base_shared = "export const shared = 'base';\n";
+    let base_other = "export const other = 'base';\n";
+    fs::write(repo.join("src/shared.ts"), base_shared).unwrap();
+    fs::write(repo.join("src/other.ts"), base_other).unwrap();
+    init_git_repo(&repo);
+
+    let vepo = vepo_bin();
+    run_ok(&repo, &vepo, &["init"]);
+    run_ok(&repo, &vepo, &["slot", "create", "s"]);
+    let mut guard = SlotGuard::new(repo.clone(), "s");
+
+    let env_out = run_ok(&repo, &vepo, &["slot", "env", "s"]);
+    let slot_dir = PathBuf::from(parse_export(&env_out, "VEPO_SLOT_DIR"));
+    assert!(
+        slot_dir.is_dir(),
+        "slot dir missing: {}",
+        slot_dir.display()
+    );
+
+    // Edit src/shared.ts (conflicting) and src/other.ts (non-overlapping) inside slot `s`.
+    let slot_shared = "export const shared = 'from-slot';\n";
+    let slot_other = "export const other = 'from-slot';\n";
+    fs::write(slot_dir.join("src/shared.ts"), slot_shared).unwrap();
+    fs::write(slot_dir.join("src/other.ts"), slot_other).unwrap();
+
+    // Concurrently edit src/shared.ts on delta `s` via `vepo edit`.
+    let delta_shared = "export const shared = 'from-delta';\n";
+    {
+        let mut child = Command::new(&vepo)
+            .args(["edit", "s", "src/shared.ts", "--stdin"])
+            .current_dir(&repo)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn vepo edit");
+        child
+            .stdin
+            .as_mut()
+            .unwrap()
+            .write_all(delta_shared.as_bytes())
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(
+            out.status.success(),
+            "vepo edit failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    // 1. `vepo slot sync s` must fail with an overlap/conflict message while keeping slot `s` and local edits intact.
+    let sync_fail = run_cmd(&repo, &vepo, &["slot", "sync", "s"], &[]);
+    assert!(
+        !sync_fail.status.success(),
+        "expected `vepo slot sync s` to fail on overlapping edit, got success"
+    );
+    let sync_msg = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&sync_fail.stdout),
+        String::from_utf8_lossy(&sync_fail.stderr)
+    );
+    assert!(
+        sync_msg.contains("overlapping") && sync_msg.contains("src/shared.ts"),
+        "expected overlap/conflict message mentioning src/shared.ts, got:\n{sync_msg}"
+    );
+    // Slot remains active and local edits are preserved untouched.
+    let path_out = run_ok(&repo, &vepo, &["slot", "path", "s"]);
+    assert_eq!(PathBuf::from(path_out.trim()), slot_dir);
+    assert_eq!(
+        fs::read_to_string(slot_dir.join("src/shared.ts")).unwrap(),
+        slot_shared
+    );
+    assert_eq!(
+        fs::read_to_string(slot_dir.join("src/other.ts")).unwrap(),
+        slot_other
+    );
+
+    // 2. Resolve conflict: write the resolved content to delta `s` and clear the overlapping edit in the slot.
+    let resolved_shared = "export const shared = 'resolved-both';\n";
+    {
+        let mut child = Command::new(&vepo)
+            .args(["edit", "s", "src/shared.ts", "--stdin"])
+            .current_dir(&repo)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn vepo edit resolve");
+        child
+            .stdin
+            .as_mut()
+            .unwrap()
+            .write_all(resolved_shared.as_bytes())
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(
+            out.status.success(),
+            "vepo edit resolve failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    fs::write(slot_dir.join("src/shared.ts"), base_shared).unwrap();
+
+    // 3. Retry `vepo slot sync s` -> succeeds (rebasing non-overlapping src/other.ts onto resolved delta `s`).
+    run_ok(&repo, &vepo, &["slot", "sync", "s"]);
+
+    // 4. `vepo slot remove s` -> succeeds cleanly and delta `s` has the expected final content.
+    run_ok(&repo, &vepo, &["slot", "remove", "s"]);
+    guard.disarm();
+
+    let final_shared = run_ok(&repo, &vepo, &["read", "s", "src/shared.ts"]);
+    assert_eq!(final_shared, resolved_shared);
+    let final_other = run_ok(&repo, &vepo, &["read", "s", "src/other.ts"]);
+    assert_eq!(final_other, slot_other);
+}

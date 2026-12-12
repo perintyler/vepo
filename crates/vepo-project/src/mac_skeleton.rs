@@ -319,6 +319,7 @@ impl MacWarmSkeletonProjector {
             && prev_key.as_deref() == Some("writable")
             && slot_pnpm_is_real_dir
         {
+            warn_if_warm_deps_stale(&self.repo_root, slot_dir);
             return Ok(());
         }
 
@@ -361,6 +362,7 @@ impl MacWarmSkeletonProjector {
                 let _ = fs::write(&dep_marker, "writable");
             } else {
                 let _ = fs::write(&dep_marker, &delta_key);
+                warn_if_warm_deps_stale(&self.repo_root, slot_dir);
             }
             return Ok(());
         }
@@ -408,6 +410,7 @@ impl MacWarmSkeletonProjector {
         }
 
         if !missing_ws_nm && prev_key.as_deref() == Some(delta_key.as_str()) && slot_nm.is_dir() {
+            warn_if_warm_deps_stale(&self.repo_root, slot_dir);
             return Ok(());
         }
 
@@ -420,6 +423,7 @@ impl MacWarmSkeletonProjector {
             }
             apfs_clonefile(&cache_nm, &slot_nm)?;
             let _ = fs::write(&dep_marker, &delta_key);
+            warn_if_warm_deps_stale(&self.repo_root, slot_dir);
             return Ok(());
         }
 
@@ -3696,6 +3700,59 @@ pub fn hydrate_worktree(
     Ok(report)
 }
 
+/// Fast (<0.5 ms), non-fatal staleness check run when `sync_slot_deps` reuses host/warm
+/// `node_modules/` without running a fresh package-manager install.
+/// Emits a single clear `[vepo] WARNING: ...` to stderr and returns `Some(msg)` if the
+/// installed lock metadata does not match the slot's lockfile; returns `None` silently when clean.
+fn warn_if_warm_deps_stale(_repo_root: &Path, slot_dir: &Path) -> Option<String> {
+    let pnpm_lock = slot_dir.join("pnpm-lock.yaml");
+    let pnpm_installed = slot_dir.join("node_modules/.pnpm/lock.yaml");
+    if let (Ok(lock_meta), Ok(installed_meta)) =
+        (fs::metadata(&pnpm_lock), fs::metadata(&pnpm_installed))
+    {
+        if lock_meta.is_file() && installed_meta.is_file() {
+            let differs = if lock_meta.len() != installed_meta.len() {
+                true
+            } else {
+                match (fs::read(&pnpm_lock), fs::read(&pnpm_installed)) {
+                    (Ok(a), Ok(b)) => a != b,
+                    _ => false,
+                }
+            };
+            if differs {
+                let msg = "[vepo] WARNING: warm node_modules/.pnpm/lock.yaml does not match pnpm-lock.yaml; test results may use stale packages (run install or use --writable-deps)".to_string();
+                eprintln!("{msg}");
+                return Some(msg);
+            }
+            return None;
+        }
+    }
+
+    let npm_lock = slot_dir.join("package-lock.json");
+    let npm_installed = slot_dir.join("node_modules/.package-lock.json");
+    if let (Ok(lock_meta), Ok(installed_meta)) =
+        (fs::metadata(&npm_lock), fs::metadata(&npm_installed))
+    {
+        if lock_meta.is_file() && installed_meta.is_file() {
+            let is_newer = match (lock_meta.modified(), installed_meta.modified()) {
+                (Ok(lock_t), Ok(inst_t)) => lock_t
+                    .duration_since(inst_t)
+                    .map(|d| d > std::time::Duration::from_secs(1))
+                    .unwrap_or(false),
+                _ => false,
+            };
+            if is_newer {
+                let msg = "[vepo] WARNING: warm node_modules/.package-lock.json is older than package-lock.json; test results may use stale packages (run install or use --writable-deps)".to_string();
+                eprintln!("{msg}");
+                return Some(msg);
+            }
+            return None;
+        }
+    }
+
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -4103,5 +4160,46 @@ mod tests {
         // Host exclude must NOT be modified
         let host_exclude = fs::read_to_string(host_git.join("info/exclude")).unwrap();
         assert_eq!(host_exclude, "*.host-custom\n");
+    }
+
+    #[test]
+    fn warm_deps_staleness_check_warns_on_mismatched_pnpm_lock_and_is_silent_when_matching() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        let slot = tmp.path().join("slot-0");
+        fs::create_dir_all(&repo).unwrap();
+        fs::create_dir_all(slot.join("node_modules/.pnpm")).unwrap();
+
+        // No lockfiles -> silent
+        assert_eq!(warn_if_warm_deps_stale(&repo, &slot), None);
+
+        // Matching pnpm-lock.yaml and node_modules/.pnpm/lock.yaml -> silent
+        let lock_v1 =
+            "lockfileVersion: '9.0'\nimporters:\n  .:\n    dependencies:\n      foo: 1.0.0\n";
+        fs::write(slot.join("pnpm-lock.yaml"), lock_v1).unwrap();
+        fs::write(slot.join("node_modules/.pnpm/lock.yaml"), lock_v1).unwrap();
+        assert_eq!(warn_if_warm_deps_stale(&repo, &slot), None);
+
+        // Mismatched (same length, different version) -> warns
+        let lock_v2 =
+            "lockfileVersion: '9.0'\nimporters:\n  .:\n    dependencies:\n      foo: 2.0.0\n";
+        fs::write(slot.join("pnpm-lock.yaml"), lock_v2).unwrap();
+        let warn = warn_if_warm_deps_stale(&repo, &slot);
+        assert_eq!(
+            warn.as_deref(),
+            Some("[vepo] WARNING: warm node_modules/.pnpm/lock.yaml does not match pnpm-lock.yaml; test results may use stale packages (run install or use --writable-deps)")
+        );
+
+        // Mismatched (different length) -> warns
+        fs::write(slot.join("pnpm-lock.yaml"), "lockfileVersion: '9.0'\n").unwrap();
+        assert!(warn_if_warm_deps_stale(&repo, &slot).is_some());
+
+        // Synced again -> silent
+        fs::write(
+            slot.join("node_modules/.pnpm/lock.yaml"),
+            "lockfileVersion: '9.0'\n",
+        )
+        .unwrap();
+        assert_eq!(warn_if_warm_deps_stale(&repo, &slot), None);
     }
 }

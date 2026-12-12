@@ -2649,3 +2649,145 @@ fn doc_04_setup_help_and_help_all_inventory_match_dispatch() {
         );
     }
 }
+
+#[test]
+fn qa_queue_strict_partial_accept_and_clean_land() {
+    let dir = TempDir::new().unwrap();
+    let p = dir.path();
+
+    run_cmd(p, "git", &["init", "-b", "main"], None);
+    run_cmd(p, "git", &["config", "user.email", "qa@vepo.local"], None);
+    run_cmd(p, "git", &["config", "user.name", "QA"], None);
+    fs::write(p.join("base.txt"), "base\n").unwrap();
+    run_cmd(p, "git", &["add", "."], None);
+    run_cmd(p, "git", &["commit", "-m", "initial"], None);
+
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+
+    // 1. Partial accept under `--strict --land --json` exits 3, does NOT advance HEAD, and sets `"partial": true`.
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "good"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "bad"], None).0, 0);
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "good", "good.txt", "--stdin"],
+            Some("ok\n"),
+        )
+        .0,
+        0
+    );
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "bad", "bad.txt", "--stdin"],
+            Some("broken\n"),
+        )
+        .0,
+        0
+    );
+
+    let (rc_h0, head_before, _) = run_cmd(p, "git", &["rev-parse", "HEAD"], None);
+    assert_eq!(rc_h0, 0);
+
+    let (rc_strict, out_strict, err_strict) = run_cmd(
+        p,
+        vepo_bin(),
+        &[
+            "queue",
+            "--strict",
+            "--land",
+            "--json",
+            "good",
+            "bad",
+            "--",
+            "sh",
+            "-c",
+            "! test -f bad.txt",
+        ],
+        None,
+    );
+    assert_eq!(
+        rc_strict, 3,
+        "expected exit code 3 on strict partial accept; stdout:\n{out_strict}\nstderr:\n{err_strict}"
+    );
+    assert!(
+        err_strict.contains("[vepo queue] --strict: refusing partial accept"),
+        "expected strict refusal message on stderr, got:\n{err_strict}"
+    );
+    let report: serde_json::Value = serde_json::from_str(out_strict.trim())
+        .unwrap_or_else(|e| panic!("invalid queue --json output: {e}\n{out_strict}"));
+    assert_eq!(report["partial"], serde_json::json!(true));
+    assert_eq!(report["accepted"], serde_json::json!(["good"]));
+    assert_eq!(report["solo_failed"], serde_json::json!(["bad"]));
+    assert!(
+        report["landed_oid"].is_null(),
+        "strict partial accept must not land; report: {report}"
+    );
+
+    let (_, head_after_strict, _) = run_cmd(p, "git", &["rev-parse", "HEAD"], None);
+    assert_eq!(
+        head_after_strict.trim(),
+        head_before.trim(),
+        "HEAD must not advance when --strict refuses partial accept"
+    );
+
+    // 2. Clean batch under `--strict --land` exits 0 and lands both deltas.
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "good1"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "good2"], None).0, 0);
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "good1", "good1.txt", "--stdin"],
+            Some("ok1\n"),
+        )
+        .0,
+        0
+    );
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "good2", "good2.txt", "--stdin"],
+            Some("ok2\n"),
+        )
+        .0,
+        0
+    );
+
+    let (rc_clean, out_clean, err_clean) = run_cmd(
+        p,
+        vepo_bin(),
+        &[
+            "queue",
+            "--strict",
+            "--land",
+            "good1",
+            "good2",
+            "--",
+            "sh",
+            "-c",
+            "! test -f bad.txt",
+        ],
+        None,
+    );
+    assert_eq!(
+        rc_clean, 0,
+        "expected exit code 0 on strict clean batch; stdout:\n{out_clean}\nstderr:\n{err_clean}"
+    );
+
+    let (_, head_after_land, _) = run_cmd(p, "git", &["rev-parse", "HEAD"], None);
+    assert_ne!(
+        head_after_land.trim(),
+        head_before.trim(),
+        "HEAD should advance after strict clean land"
+    );
+    let (rc_f1, f1, _) = run_cmd(p, "git", &["show", "HEAD:good1.txt"], None);
+    let (rc_f2, f2, _) = run_cmd(p, "git", &["show", "HEAD:good2.txt"], None);
+    assert_eq!(rc_f1, 0);
+    assert_eq!(rc_f2, 0);
+    assert_eq!(f1, "ok1\n");
+    assert_eq!(f2, "ok2\n");
+}

@@ -678,6 +678,9 @@ enum Cmd {
         /// Output structured JSON report
         #[arg(long)]
         json: bool,
+        /// Refuse partial accept (fail with exit code 3 and do not land if any delta fails or is incompatible)
+        #[arg(long)]
+        strict: bool,
         /// Optional trailing verification command (`-- <cmd>...`), equivalent to `--verify "<cmd>"`
         #[arg(last = true)]
         command: Vec<String>,
@@ -4522,6 +4525,7 @@ fn main() -> Result<()> {
             regen_lockfiles,
             message,
             json,
+            strict,
             command,
         } => {
             #[derive(Clone, Debug)]
@@ -4999,8 +5003,10 @@ fn main() -> Result<()> {
                 }
             }
 
+            let is_partial =
+                !accepted.is_empty() && (!solo_failed.is_empty() || !incompatible.is_empty());
             let mut landed_oid: Option<String> = None;
-            if land {
+            if land && !(strict && is_partial) {
                 if let Some(ref verified) = final_verified {
                     let cur_head = current_head(&repo_root)?;
                     if cur_head != pinned_head {
@@ -5037,6 +5043,7 @@ fn main() -> Result<()> {
                         "solo_failed": solo_failed,
                         "solo_failures": solo_failures,
                         "incompatible": incompatible,
+                        "partial": is_partial,
                         "landed_oid": landed_oid,
                     }))?
                 );
@@ -5072,9 +5079,20 @@ fn main() -> Result<()> {
                         "Landed {label} tree -> HEAD ({})",
                         &oid[..oid.len().min(12)]
                     );
+                } else if strict && is_partial {
+                    // Refusal message emitted below before exiting with code 3.
                 } else if !land && !accepted.is_empty() {
                     println!("Not landed (dry-run; pass `--land` before `--` to land onto HEAD)");
                 }
+            }
+            if strict && is_partial {
+                eprintln!(
+                    "[vepo queue] --strict: refusing partial accept (accepted={}, solo_failed={}, incompatible={}); exiting with code 3",
+                    accepted.len(),
+                    solo_failed.len(),
+                    incompatible.len()
+                );
+                std::process::exit(3);
             }
             if accepted.is_empty() {
                 std::process::exit(1);
