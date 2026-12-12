@@ -41,15 +41,15 @@ Historical comparison measurements (Apple M4, macOS 15.8, vepo v0.1.0). Note tha
 
 <sub>4 agents · 2,000-file `node_modules` (8.3 MiB base repo) · ¹ excludes `node_modules` · ² logical size (APFS shared blocks) · [methodology](docs/COMPARISON.md) · [reproduce](scripts/compare.py)</sub>
 
-**Everyday single-repo operations** (measured on Apple M4, macOS 15.8.3, commit `4139555`, 3,000-file TypeScript monorepo, **33 / 33** performance gates passing):
+**Everyday single-repo operations** (measured on Apple M4, macOS 15.8.3, commit `468287f`, 3,000-file TypeScript monorepo):
 
-| Operation | Measured (`4139555`) | Notes |
+| Operation | Measured (`468287f`) | Notes |
 |---|---:|---|
-| 4-agent warm slot wave (`vepo slot create`) | **33.1 ms** | `162.7 ms` cold 4-agent wave; `11.1 ms` clean `slot sync` |
-| Warm isolated run (`vepo run`) | **41.5 ms** | `15.9 ms` leased `--no-capture`, `25.6 ms` leased with capture |
-| Code search (`vepo grep`) | **7.9 ms** | `0.54 ms` over persistent MCP (`VTR7` mmap trigram index; `--def` symbol jump) |
-| Symbol & range reads (`vepo read`) | **0.04-0.05 ms** | `VSYM2` mmap symbol/outline index (`--symbol`, `--outline`, `--lines`) |
-| Large artifact write | **14.0 ms** / **25.1 ms** | 10 MB JSON, 50 MB binary via `clonefile` |
+| 4-agent warm slot wave (`vepo slot create`) | **54.0 ms** | `81.5 ms` cold 3k slot; `78.5 ms` dirty polyglot monorepo cold slot (`monorepo-real`) |
+| Warm isolated run (`vepo run`) | **35.6 ms** | `14.3 ms` leased `--no-capture`, `27.2 ms` leased with capture |
+| Code search (`vepo grep`) | **8.6 ms** | `0.39 ms` over persistent MCP (`VTR7` mmap trigram index; `--def` symbol jump) |
+| Symbol & range reads (`vepo read`) | **0.05-0.08 ms** | `VSYM2` mmap symbol/outline index (`--symbol`, `--outline`, `--lines`) |
+| Large artifact write | **15.7 ms** / **18.6 ms** | 10 MB JSON, 50 MB binary via `clonefile` |
 | Storage & reclamation | **1.19 MB** | 100 deltas / 500 edits, `100%` unreferenced CAS reclaimed by `vepo gc` |
 | Merge quality (`scripts/merge_replay_bench.py`) | **14 / 14** controlled · **155 / 186** 5-lang OSS | `55 / 55` `psf/requests` (`54 / 55` Git), `16 / 16` `cobra`, `24 / 31` `serde` (`0` reg), `100%` A+B/B+A symmetry |
 | 16-candidate workload (`scripts/agent_workload_bench.py`) | **1.03 s** · **14 / 14** verified · **0** conflicts | vs pooled `git worktree`: `2.74 s`, `10 / 14` verified, `4` conflicts, `8.3 MB` disk (`1.1 MB` for vepo incl. warm cache) |

@@ -4,18 +4,18 @@ This document records the release verification evidence for a specific `vepo` re
 
 ## Revision Metadata
 
-- **Full SHA:** `3b408da` (updated with symlink slot-reuse fix, CommonJS + optional Mergiraf fallback, and verified workload benchmark)
+- **Full SHA:** `468287f0fba8a834f12acd4694d28f4728dd5ea4`
 - **Date:** `2026-12-11`
-- **CI Workflow:** [`ci.yml`](https://github.com/perintyler/vepo/actions/workflows/ci.yml) ([Run #48913401131](https://github.com/perintyler/vepo/actions/runs/48913401131))
+- **CI Workflow:** [`ci.yml`](https://github.com/perintyler/vepo/actions/workflows/ci.yml) ([Run #48931569324](https://github.com/perintyler/vepo/actions/runs/48931569324))
 
 ## CI Job Links
 
 | Job | Platform / Runner | Link / Run URL | Status |
 |---|---|---|---|
-| Workspace unit & integration tests (Linux) | `ubuntu-latest` | [Run #48913401131](https://github.com/perintyler/vepo/actions/runs/48913401131) | `PASS` |
-| Workspace unit & integration tests (macOS) | `macos-latest` (APFS) | [Run #48913401131](https://github.com/perintyler/vepo/actions/runs/48913401131) | `PASS` |
-| Sequential Postgres template separation and Compose name output | `ubuntu-latest` (Linux service job) | [Run #48913401131](https://github.com/perintyler/vepo/actions/runs/48913401131) | `PASS` |
-| Performance gate (`scripts/perf_gate.py`) | Local Apple M4, macOS 15.8.3 (`33/33` standard + `monorepo-real`) | Local release binary `4139555` | `PASS` |
+| Workspace unit & integration tests (Linux) | `ubuntu-latest` | [Run #48931569324](https://github.com/perintyler/vepo/actions/runs/48931569324) | `PASS` |
+| Workspace unit & integration tests (macOS) | `macos-latest` (APFS) | [Run #48931569324](https://github.com/perintyler/vepo/actions/runs/48931569324) | `PASS` |
+| Sequential Postgres template separation and Compose name output | `ubuntu-latest` (Linux service job) | [Run #48931569324](https://github.com/perintyler/vepo/actions/runs/48931569324) | `PASS` |
+| Performance gate (`scripts/perf_gate.py`) | Local Apple M4, macOS 15.8.3 (`monorepo-real` + standard) | Local release binary `468287f` (`78.5 ms` dirty cold slot, `16.2 MB` 4x APFS delta, `99.3 ms` 2 MiB `pnpm-lock.yaml` compose) | `PASS` |
 | Real OSS workflow QA (`scripts/oss_workflow_qa.py`) | Local Apple M4 (`ripgrep`, `zod`, `fastapi`, `vuejs/core`) | Local release binary `4139555` (`4/4` repos, `28/28` steps) | `PASS` |
 | Merge quality & historical replay (`scripts/merge_replay_bench.py`) | Local Apple M4 (16-case controlled + 186-file 5-language OSS corpus: `psf/requests`, `mermaid`, `serde`, `cobra`, `express`) | `14/14` controlled (`2/2` conflicts), `155/186` 5-lang OSS (`154/186` Git; `55/55` Python, `24/31` Rust, `16/16` Go, `100%` A+B/B+A symmetry) | `PASS` |
 | Multi-agent workload benchmark (`scripts/agent_workload_bench.py`) | Local Apple M4 (16 candidates across 4 warm slots vs pooled `git worktree`, final-tree verified) | Vepo `1.03 s` (`14/14` verified on disk, `0` conflicts, `1.1 MB` incl. warm cache) vs Pooled Git `2.74 s` (`10/14` verified, `4` conflicts, `8.3 MB`) | `PASS` |
@@ -34,7 +34,7 @@ This document records the release verification evidence for a specific `vepo` re
 
 | Verification Area | Scope / Exact Claim | Linux (`ubuntu-latest`) | macOS (`macos-15`) | Notes |
 |---|---|---|---|---|
-| Core workspace suite (`cargo test --workspace`) | Delta DAG, 3-tier lifter, composition, queue, slot lifecycle, `agent_contract`, `lifecycle_chaos` | `PASS` | `PASS` | Run `#48913401131`: 0 failures, 0 clippy warnings |
+| Core workspace suite (`cargo test --workspace`) | Delta DAG, 3-tier lifter, composition, queue, slot lifecycle, `agent_contract`, `lifecycle_chaos` (incl. 24-delta soak + symlink reuse) | `PASS` | `PASS` | Run `#48931569324`: 168/168 passed, 0 clippy warnings |
 | Linux service job: **Sequential Postgres template separation and Compose name output** | Sequential Postgres template DB separation & Docker Compose project-name output (not full multi-service parallel stack isolation) | `PASS` | `UNAVAILABLE` | Explicitly scoped to sequential Postgres template separation and Compose name output |
 | **AP-01** OS read-only enforcement (`--readonly`) | Linux requires a working mount namespace; macOS skeleton uses Seatbelt when enabled (nested Seatbelt may warn and continue without inner policy) | `PASS` | `PASS` | Exercised on both `ubuntu-latest` (with `apparmor_restrict_unprivileged_userns=0`) and `macos-latest` |
 | **AP-06** `rg` parity execution | `vepo grep` vs `rg` parity tests (`vepo setup rg` / parity harness; hard-fails on missing `rg` under `CI=true`) | `PASS` | `PASS` | `ripgrep` provisioned on both `ubuntu-latest` and `macos-latest` |
