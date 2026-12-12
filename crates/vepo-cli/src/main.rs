@@ -17,8 +17,8 @@ use vepo_project::{
 #[command(
     name = "vepo",
     version,
-    about = "Composable Semantic Deltas + Ephemeral Virtual Checkouts for Coding Agents",
-    after_help = "Run `vepo help-all` to list all subcommands (including Direct Mode, history, mounts, and leases)."
+    about = "Run many coding agents against one repo: lightweight Deltas, warm Slots, algebraic compose, and `vepo queue`.",
+    after_help = "Core workflow:\n  vepo new <name>                       Create a lightweight Delta at HEAD\n  vepo run <name> -- <cmd>              Run tools in a warm isolated Slot (Seatbelt-protected)\n  vepo slot create <name>               Open a persistent warm Slot path for external agents\n  vepo compose <a> <b> --as <out>       Algebraically merge Deltas across AST + structured files\n  vepo queue --land <a> <b> -- <test>   Speculatively verify & land passing combinations\n\nRun `vepo help-all` for all subcommands (Direct Mode, history, mounts, leases, MCP)."
 )]
 struct Cli {
     /// Repository root directory (defaults to current working directory)
@@ -77,6 +77,9 @@ enum SlotCmd {
     /// Create (or reuse) a Delta and warm execution slot, printing ONLY the slot directory path to stdout.
     /// Designed as a harness-agnostic workspace primitive for Codex (`codex -C "$(vepo slot create <name>)"`),
     /// Claude Code (`WorktreeCreate`), and custom orchestrators.
+    /// Note: tracked source is isolated per slot; `vepo run` enforces Seatbelt read-only protection on
+    /// symlinked host `node_modules/`, while `vepo run --writable-deps` (or `writable_deps = true` in
+    /// `vepo.toml`) gives each slot a private APFS CoW copy for mutable dependency installs.
     Create {
         /// Delta / slot name (optional when --from-hook is set)
         name: Option<String>,
@@ -3290,7 +3293,7 @@ fn main() -> Result<()> {
                 on_teardown_hook: on_teardown.or_else(|| cfg.hooks.on_teardown.clone()),
                 capture_writes: !no_capture,
                 artifact_overlay_dir: None,
-                writable_deps,
+                writable_deps: writable_deps || cfg.writable_deps,
                 delta_name: Some(target.clone()),
                 services: cfg.services.clone(),
                 sync_files: cfg.sync_files.clone(),
@@ -3575,7 +3578,7 @@ fn main() -> Result<()> {
                 &source_repo,
                 &target_dir,
                 &cfg.sync_files,
-                writable_deps,
+                writable_deps || cfg.writable_deps,
                 force,
             )?;
             println!(

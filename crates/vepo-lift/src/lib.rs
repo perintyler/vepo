@@ -1141,4 +1141,42 @@ export function helperB(): number {
         .unwrap();
         assert_eq!(projected, expected.as_bytes());
     }
+
+    #[test]
+    fn commonjs_adjacent_exports_commute() {
+        let dir = TempDir::new().unwrap();
+        let cas = CasStore::open(dir.path()).unwrap();
+
+        let base = b"exports.a = () => 1;\nexports.b = () => 2;\nmodule.exports.c = () => 3;\n";
+        let edit_a = b"exports.a = () => 10;\nexports.b = () => 2;\nmodule.exports.c = () => 3;\n";
+        let edit_b = b"exports.a = () => 1;\nexports.b = () => 20;\nmodule.exports.c = () => 3;\n";
+        let edit_c = b"exports.a = () => 1;\nexports.b = () => 2;\nmodule.exports.c = () => 30;\n";
+
+        let da = make_delta(
+            lift_file("lib.js", Some(base), Some(edit_a), false, &cas).unwrap(),
+            "a",
+        );
+        let db = make_delta(
+            lift_file("lib.js", Some(base), Some(edit_b), false, &cas).unwrap(),
+            "b",
+        );
+        let dc = make_delta(
+            lift_file("lib.js", Some(base), Some(edit_c), false, &cas).unwrap(),
+            "c",
+        );
+
+        let comp = compose_deltas(&[&da, &db, &dc]);
+        assert!(
+            comp.is_clean(),
+            "adjacent CommonJS exports must commute: {:?}",
+            comp.conflicts
+        );
+        let (proj, _) = project_file("lib.js", Some(base), false, &comp.ops, &cas)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            proj,
+            b"exports.a = () => 10;\nexports.b = () => 20;\nmodule.exports.c = () => 30;\n"
+        );
+    }
 }

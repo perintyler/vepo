@@ -266,10 +266,26 @@ fn extract_decl_name(lang: LangKind, node: Node<'_>, src: &[u8]) -> Option<Strin
 
             if node.kind() == "expression_statement" {
                 let mut cursor = node.walk();
-                if let Some(call) = node
-                    .named_children(&mut cursor)
-                    .find(|ch| ch.kind() == "call_expression")
-                {
+                let mut first_child = None;
+                for ch in node.named_children(&mut cursor) {
+                    if ch.kind() == "call_expression" || ch.kind() == "assignment_expression" {
+                        first_child = Some(ch);
+                        break;
+                    }
+                }
+                if let Some(assign) = first_child.filter(|c| c.kind() == "assignment_expression") {
+                    if let Some(lhs_node) = assign.child_by_field_name("left") {
+                        if let Some(lhs) = slice(lhs_node) {
+                            if (lhs.starts_with("exports.") || lhs.starts_with("module.exports."))
+                                && !lhs.contains('\n')
+                            {
+                                return Some(format!("cjs:{lhs}"));
+                            }
+                        }
+                    }
+                    return None;
+                }
+                if let Some(call) = first_child.filter(|c| c.kind() == "call_expression") {
                     let func = call.child_by_field_name("function")?;
                     let callee = slice(func)?;
                     let base_callee = callee.split('.').next().unwrap_or("");

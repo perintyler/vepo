@@ -4,7 +4,7 @@ This document records the release verification evidence for a specific `vepo` re
 
 ## Revision Metadata
 
-- **Full SHA:** `4139555eb81af2be6f58e7d74f3e058cea7fed01`
+- **Full SHA:** `3b408da` (updated with symlink slot-reuse fix, CommonJS + optional Mergiraf fallback, and verified workload benchmark)
 - **Date:** `2026-12-11`
 - **CI Workflow:** [`ci.yml`](https://github.com/perintyler/vepo/actions/workflows/ci.yml) ([Run #48913401131](https://github.com/perintyler/vepo/actions/runs/48913401131))
 
@@ -18,7 +18,7 @@ This document records the release verification evidence for a specific `vepo` re
 | Performance gate (`scripts/perf_gate.py`) | Local Apple M4, macOS 15.8.3 (`33/33` standard + `monorepo-real`) | Local release binary `4139555` | `PASS` |
 | Real OSS workflow QA (`scripts/oss_workflow_qa.py`) | Local Apple M4 (`ripgrep`, `zod`, `fastapi`, `vuejs/core`) | Local release binary `4139555` (`4/4` repos, `28/28` steps) | `PASS` |
 | Merge quality & historical replay (`scripts/merge_replay_bench.py`) | Local Apple M4 (16-case controlled + 186-file 5-language OSS corpus: `psf/requests`, `mermaid`, `serde`, `cobra`, `express`) | `14/14` controlled (`2/2` conflicts), `155/186` 5-lang OSS (`154/186` Git; `55/55` Python, `24/31` Rust, `16/16` Go, `100%` A+B/B+A symmetry) | `PASS` |
-| Multi-agent workload benchmark (`scripts/agent_workload_bench.py`) | Local Apple M4 (16 candidates across 4 warm slots vs pooled `git worktree`) | Vepo `1.02 s` (`14/14` landed, `0` conflicts, `1.1 MB` incl. warm cache) vs Pooled Git `2.57 s` (`9/14`, `3` conflicts, `8.3 MB`) | `PASS` |
+| Multi-agent workload benchmark (`scripts/agent_workload_bench.py`) | Local Apple M4 (16 candidates across 4 warm slots vs pooled `git worktree`, final-tree verified) | Vepo `1.03 s` (`14/14` verified on disk, `0` conflicts, `1.1 MB` incl. warm cache) vs Pooled Git `2.74 s` (`10/14` verified, `4` conflicts, `8.3 MB`) | `PASS` |
 | High-concurrency soak test (`lifecycle_chaos::soak_high_concurrency_*`) | 24 concurrent deltas across 8 workers + mid-flight `vepo gc` + 24-way compose + `vepo doctor --json` | `0` lock errors, `0` lost writes, `0` leaked slots, `0` host mutations | `PASS` |
 
 ## Runner & Backend

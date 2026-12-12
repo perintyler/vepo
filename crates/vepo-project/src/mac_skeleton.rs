@@ -2155,35 +2155,70 @@ impl Projector for MacWarmSkeletonProjector {
                 }
             }
             let use_git_base = self.base_oid.len() == 40;
-            for rel in stale_prev {
-                let Ok(clean_rel) = validate_rel_path(&rel) else {
-                    continue;
-                };
-                let dst = slot_dir.join(&clean_rel);
-                let _ = fs::remove_file(&dst);
-                if use_git_base {
-                    if let Ok(Some((bytes, exec))) = vepo_direct::read_file_from_git_oid(
+            let clean_stale: Vec<String> = stale_prev
+                .iter()
+                .filter_map(|rel| validate_rel_path(rel).ok())
+                .collect();
+            let base_entries: Option<Vec<Option<vepo_direct::GitTreeEntry>>> =
+                if use_git_base && !clean_stale.is_empty() {
+                    vepo_direct::read_entries_from_git_oid(
                         &self.repo_root,
                         &self.base_oid,
-                        &clean_rel,
-                    ) {
-                        if let Some(p) = dst.parent() {
-                            let _ = fs::create_dir_all(p);
+                        &clean_stale,
+                    )
+                } else {
+                    None
+                };
+            for (idx, clean_rel) in clean_stale.iter().enumerate() {
+                let dst = slot_dir.join(clean_rel);
+                if fs::symlink_metadata(&dst).is_ok_and(|m| m.is_dir()) {
+                    let _ = fs::remove_dir_all(&dst);
+                } else {
+                    let _ = fs::remove_file(&dst);
+                }
+                if use_git_base {
+                    match base_entries
+                        .as_ref()
+                        .and_then(|v| v.get(idx))
+                        .and_then(|o| o.as_ref())
+                    {
+                        Some(vepo_direct::GitTreeEntry::File { bytes, executable }) => {
+                            if let Some(p) = dst.parent() {
+                                let _ = fs::create_dir_all(p);
+                            }
+                            let _ = fs::write(&dst, bytes);
+                            #[cfg(unix)]
+                            if *executable {
+                                use std::os::unix::fs::PermissionsExt;
+                                let _ =
+                                    fs::set_permissions(&dst, fs::Permissions::from_mode(0o755));
+                            }
                         }
-                        let _ = fs::write(&dst, &bytes);
                         #[cfg(unix)]
-                        if exec {
-                            use std::os::unix::fs::PermissionsExt;
-                            let _ = fs::set_permissions(&dst, fs::Permissions::from_mode(0o755));
+                        Some(vepo_direct::GitTreeEntry::Symlink { target }) => {
+                            if let Some(p) = dst.parent() {
+                                let _ = fs::create_dir_all(p);
+                            }
+                            let _ = std::os::unix::fs::symlink(target, &dst);
                         }
+                        _ => {}
                     }
                 } else {
-                    let src = self.repo_root.join(&clean_rel);
-                    if src.is_file() {
+                    let src = self.repo_root.join(clean_rel);
+                    if let Ok(meta) = fs::symlink_metadata(&src) {
                         if let Some(p) = dst.parent() {
                             let _ = fs::create_dir_all(p);
                         }
-                        let _ = apfs_clonefile(&src, &dst);
+                        #[cfg(unix)]
+                        if meta.file_type().is_symlink() {
+                            if let Ok(target) = fs::read_link(&src) {
+                                let _ = std::os::unix::fs::symlink(target, &dst);
+                            }
+                            continue;
+                        }
+                        if meta.is_file() {
+                            let _ = apfs_clonefile(&src, &dst);
+                        }
                     }
                 }
             }
@@ -2558,12 +2593,20 @@ impl Projector for MacWarmSkeletonProjector {
         }
 
         let use_git_base = !to_restore.is_empty() && self.base_oid.len() == 40;
+        let clean_restore: Vec<String> = to_restore
+            .iter()
+            .filter_map(|rel| validate_rel_path(rel).ok())
+            .collect();
+        let base_entries_opt: Option<Vec<Option<vepo_direct::GitTreeEntry>>> = if use_git_base
+            && !clean_restore.is_empty()
+        {
+            vepo_direct::read_entries_from_git_oid(&self.repo_root, &self.base_oid, &clean_restore)
+        } else {
+            None
+        };
         let mut restore_errors: Vec<String> = Vec::new();
-        for rel in &to_restore {
-            let Ok(clean_rel) = validate_rel_path(rel) else {
-                continue;
-            };
-            let dst = slot_dir.join(&clean_rel);
+        for (idx, clean_rel) in clean_restore.iter().enumerate() {
+            let dst = slot_dir.join(clean_rel);
             if let Err(e) = fs::remove_file(&dst) {
                 if e.kind() != std::io::ErrorKind::NotFound {
                     if fs::symlink_metadata(&dst).is_ok_and(|m| m.is_dir()) {
@@ -2578,12 +2621,8 @@ impl Projector for MacWarmSkeletonProjector {
                 }
             }
             if use_git_base {
-                match vepo_direct::read_file_from_git_oid(
-                    &self.repo_root,
-                    &self.base_oid,
-                    &clean_rel,
-                ) {
-                    Ok(Some((bytes, exec))) => {
+                match base_entries_opt.as_ref().and_then(|v| v.get(idx)) {
+                    Some(Some(vepo_direct::GitTreeEntry::File { bytes, executable })) => {
                         if let Some(p) = dst.parent() {
                             if let Err(e) = fs::create_dir_all(p) {
                                 restore_errors
@@ -2591,12 +2630,12 @@ impl Projector for MacWarmSkeletonProjector {
                                 continue;
                             }
                         }
-                        if let Err(e) = fs::write(&dst, &bytes) {
+                        if let Err(e) = fs::write(&dst, bytes) {
                             restore_errors.push(format!("{clean_rel}: write failed: {e}"));
                             continue;
                         }
                         #[cfg(unix)]
-                        if exec {
+                        if *executable {
                             use std::os::unix::fs::PermissionsExt;
                             if let Err(e) =
                                 fs::set_permissions(&dst, fs::Permissions::from_mode(0o755))
@@ -2606,15 +2645,58 @@ impl Projector for MacWarmSkeletonProjector {
                             }
                         }
                     }
-                    Ok(None) => {}
-                    Err(e) => {
-                        restore_errors.push(format!("{clean_rel}: read base blob failed: {e}"));
-                        continue;
+                    #[cfg(unix)]
+                    Some(Some(vepo_direct::GitTreeEntry::Symlink { target })) => {
+                        if let Some(p) = dst.parent() {
+                            if let Err(e) = fs::create_dir_all(p) {
+                                restore_errors
+                                    .push(format!("{clean_rel}: create parent dir failed: {e}"));
+                                continue;
+                            }
+                        }
+                        if let Err(e) = std::os::unix::fs::symlink(target, &dst) {
+                            restore_errors
+                                .push(format!("{clean_rel}: restore symlink failed: {e}"));
+                            continue;
+                        }
+                    }
+                    Some(Some(vepo_direct::GitTreeEntry::Submodule)) | Some(None) => {}
+                    None => {
+                        // Fallback if gix batch read returned None
+                        match vepo_direct::read_file_from_git_oid(
+                            &self.repo_root,
+                            &self.base_oid,
+                            clean_rel,
+                        ) {
+                            Ok(Some((bytes, exec))) => {
+                                if let Some(p) = dst.parent() {
+                                    let _ = fs::create_dir_all(p);
+                                }
+                                if let Err(e) = fs::write(&dst, &bytes) {
+                                    restore_errors.push(format!("{clean_rel}: write failed: {e}"));
+                                    continue;
+                                }
+                                #[cfg(unix)]
+                                if exec {
+                                    use std::os::unix::fs::PermissionsExt;
+                                    let _ = fs::set_permissions(
+                                        &dst,
+                                        fs::Permissions::from_mode(0o755),
+                                    );
+                                }
+                            }
+                            Ok(None) => {}
+                            Err(e) => {
+                                restore_errors
+                                    .push(format!("{clean_rel}: read base blob failed: {e}"));
+                                continue;
+                            }
+                        }
                     }
                 }
             } else {
-                let src = self.repo_root.join(&clean_rel);
-                if src.is_file() {
+                let src = self.repo_root.join(clean_rel);
+                if let Ok(meta) = fs::symlink_metadata(&src) {
                     if let Some(p) = dst.parent() {
                         if let Err(e) = fs::create_dir_all(p) {
                             restore_errors
@@ -2622,9 +2704,26 @@ impl Projector for MacWarmSkeletonProjector {
                             continue;
                         }
                     }
-                    if let Err(e) = apfs_clonefile(&src, &dst) {
-                        restore_errors.push(format!("{clean_rel}: clonefile failed: {e}"));
+                    #[cfg(unix)]
+                    if meta.file_type().is_symlink() {
+                        match fs::read_link(&src) {
+                            Ok(target) => {
+                                if let Err(e) = std::os::unix::fs::symlink(target, &dst) {
+                                    restore_errors
+                                        .push(format!("{clean_rel}: restore symlink failed: {e}"));
+                                }
+                            }
+                            Err(e) => {
+                                restore_errors.push(format!("{clean_rel}: readlink failed: {e}"));
+                            }
+                        }
                         continue;
+                    }
+                    if meta.is_file() {
+                        if let Err(e) = apfs_clonefile(&src, &dst) {
+                            restore_errors.push(format!("{clean_rel}: clonefile failed: {e}"));
+                            continue;
+                        }
                     }
                 }
             }

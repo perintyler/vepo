@@ -90,6 +90,12 @@ pub struct VepoConfig {
     /// Optional default base revision (e.g. `"origin/main"` or `"main"`) used when `--base` and `VEPO_BASE` are unset.
     #[serde(default)]
     pub default_base: Option<String>,
+    /// When `true`, give every slot its own private APFS CoW copy of `node_modules/` instead of symlinking to host.
+    #[serde(default)]
+    pub writable_deps: bool,
+    /// Optional external merge fallback when algebraic + diff3 + CST merge still conflicts: `"auto"` (default: use `mergiraf` if on PATH) or `"off"`.
+    #[serde(default)]
+    pub merge_fallback: Option<String>,
 }
 
 fn default_backend() -> String {
@@ -112,6 +118,8 @@ impl Default for VepoConfig {
             preview_cmd: None,
             sandbox: None,
             default_base: None,
+            writable_deps: false,
+            merge_fallback: None,
         }
     }
 }

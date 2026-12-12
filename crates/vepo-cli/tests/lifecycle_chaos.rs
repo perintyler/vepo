@@ -959,3 +959,85 @@ fn soak_high_concurrency_parallel_deltas_gc_queue_and_doctor() {
         "vepo doctor should report zero leaked active slots after soak storm, got: {doc_json}"
     );
 }
+
+#[test]
+fn slot_reuse_restores_tracked_symlinks_and_exec_bits_matching_clean_checkout() {
+    let tmp = TempDir::new().unwrap();
+    let repo = tmp.path().join("repo");
+    fs::create_dir_all(repo.join("src")).unwrap();
+    fs::write(repo.join("src/index.js"), "module.exports = 1;\n").unwrap();
+    fs::write(repo.join("exec.sh"), "#!/bin/sh\necho hi\n").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("src/index.js", repo.join("link")).unwrap();
+    init_git_repo(&repo);
+
+    let vepo = vepo_bin();
+    let home = tmp.path().join("home");
+    fs::create_dir_all(&home).unwrap();
+    let home_str = home.to_string_lossy().to_string();
+    let env = [("HOME", home_str.as_str())];
+
+    run_ok_env(&repo, &vepo, &["init"], &env);
+
+    // 1. Open slot `one`, retarget tracked symlink `link`, chmod `exec.sh`, add `new.ts`, edit `src/index.js`.
+    let slot_one = PathBuf::from(
+        run_ok_env(&repo, &vepo, &["slot", "create", "one"], &env)
+            .trim()
+            .to_string(),
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            fs::read_link(slot_one.join("link")).unwrap(),
+            PathBuf::from("src/index.js")
+        );
+        fs::write(slot_one.join("src/index.js"), "module.exports = 2;\n").unwrap();
+        fs::write(slot_one.join("new.ts"), "export const x = 2;\n").unwrap();
+        fs::set_permissions(slot_one.join("exec.sh"), fs::Permissions::from_mode(0o755)).unwrap();
+        fs::remove_file(slot_one.join("link")).unwrap();
+        std::os::unix::fs::symlink("new.ts", slot_one.join("link")).unwrap();
+    }
+    run_ok_env(&repo, &vepo, &["slot", "remove", "one"], &env);
+
+    // 2. Open fresh slot `three` (which recycles `slot-0`) and assert exact match against clean base checkout.
+    let slot_three = PathBuf::from(
+        run_ok_env(&repo, &vepo, &["slot", "create", "three"], &env)
+            .trim()
+            .to_string(),
+    );
+    assert_eq!(slot_three, slot_one, "expected slot-0 to be recycled");
+    assert_eq!(
+        fs::read_to_string(slot_three.join("src/index.js")).unwrap(),
+        "module.exports = 1;\n"
+    );
+    assert!(
+        !slot_three.join("new.ts").exists(),
+        "recycled slot must not retain previous delta's new file"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let meta = fs::symlink_metadata(slot_three.join("link"))
+            .expect("recycled slot must restore tracked relative symlink `link`");
+        assert!(
+            meta.file_type().is_symlink(),
+            "recycled `link` must be a symlink"
+        );
+        assert_eq!(
+            fs::read_link(slot_three.join("link")).unwrap(),
+            PathBuf::from("src/index.js"),
+            "recycled `link` must point back to original target `src/index.js`"
+        );
+        let exec_mode = fs::metadata(slot_three.join("exec.sh"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(
+            exec_mode & 0o111,
+            0,
+            "recycled `exec.sh` must restore non-executable mode from base"
+        );
+    }
+    run_ok_env(&repo, &vepo, &["slot", "remove", "three"], &env);
+}

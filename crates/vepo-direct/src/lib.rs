@@ -3313,10 +3313,24 @@ pub fn compose_resolved(
                     if eligible && side_strings.len() >= 2 {
                         let side_refs: Vec<&str> =
                             side_strings.iter().map(String::as_str).collect();
+                        let cfg = vepo_core::VepoConfig::load(repo_root);
+                        let allow_mergiraf = cfg.merge_fallback.as_deref() != Some("off");
                         let merged_opt = vepo_core::diff3_merge_nway(merge_base_str, &side_refs)
                             .or_else(|| {
                                 if side_refs.len() == 2 {
                                     vepo_lift::cst_merge::try_cst_merge_3way(
+                                        &path,
+                                        merge_base_str,
+                                        side_refs[0],
+                                        side_refs[1],
+                                    )
+                                } else {
+                                    None
+                                }
+                            })
+                            .or_else(|| {
+                                if allow_mergiraf && side_refs.len() == 2 {
+                                    try_mergiraf_fallback_3way(
                                         &path,
                                         merge_base_str,
                                         side_refs[0],
@@ -3388,6 +3402,54 @@ pub fn compose_resolved(
         store.set_ref(r, &checked.id)?;
     }
     Ok(checked)
+}
+
+/// Optional order-symmetric fallback to `mergiraf merge` (when installed on PATH) for
+/// unresolved 2-way conflicts that algebraic + diff3 + built-in CST merge could not resolve.
+/// Returns `None` if `mergiraf` is not installed or reports a conflict.
+fn try_mergiraf_fallback_3way(path: &str, base: &str, left: &str, right: &str) -> Option<String> {
+    let ext = Path::new(path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .filter(|e| e.chars().all(|c| c.is_ascii_alphanumeric()))
+        .unwrap_or("txt");
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("vepo-mg-{}-{nanos}", std::process::id()));
+    fs::create_dir_all(&dir).ok()?;
+    struct Cleanup(PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    let _guard = Cleanup(dir.clone());
+    let b_path = dir.join(format!("base.{ext}"));
+    let l_path = dir.join(format!("left.{ext}"));
+    let r_path = dir.join(format!("right.{ext}"));
+    // Canonical order ensures `compose(A, B) == compose(B, A)` even for external fallback.
+    let (s0, s1) = if left <= right {
+        (left, right)
+    } else {
+        (right, left)
+    };
+    fs::write(&b_path, base).ok()?;
+    fs::write(&l_path, s0).ok()?;
+    fs::write(&r_path, s1).ok()?;
+    let out = Command::new("mergiraf")
+        .arg("merge")
+        .arg(&b_path)
+        .arg(&l_path)
+        .arg(&r_path)
+        .output()
+        .ok()?;
+    if out.status.success() {
+        String::from_utf8(out.stdout).ok()
+    } else {
+        None
+    }
 }
 
 /// Check whether a repo-relative path matches ripgrep-style include/exclude glob patterns.

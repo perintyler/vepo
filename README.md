@@ -52,7 +52,7 @@ Historical comparison measurements (Apple M4, macOS 15.8, vepo v0.1.0). Note tha
 | Large artifact write | **14.0 ms** / **25.1 ms** | 10 MB JSON, 50 MB binary via `clonefile` |
 | Storage & reclamation | **1.19 MB** | 100 deltas / 500 edits, `100%` unreferenced CAS reclaimed by `vepo gc` |
 | Merge quality (`scripts/merge_replay_bench.py`) | **14 / 14** controlled · **155 / 186** 5-lang OSS | `55 / 55` `psf/requests` (`54 / 55` Git), `16 / 16` `cobra`, `24 / 31` `serde` (`0` reg), `100%` A+B/B+A symmetry |
-| 16-candidate workload (`scripts/agent_workload_bench.py`) | **1.02 s** · **14 / 14** landed · **0** conflicts | vs pooled `git worktree`: `2.57 s`, `9 / 14` landed, `3` conflicts, `8.3 MB` disk (`1.1 MB` for vepo incl. warm cache) |
+| 16-candidate workload (`scripts/agent_workload_bench.py`) | **1.03 s** · **14 / 14** verified · **0** conflicts | vs pooled `git worktree`: `2.74 s`, `10 / 14` verified, `4` conflicts, `8.3 MB` disk (`1.1 MB` for vepo incl. warm cache) |
 
 <sub>Measured on Apple M4, macOS 15.8.3 · also validated on 4 real OSS repos (`BurntSushi/ripgrep`, `colinhacks/zod`, `fastapi/fastapi`, `vuejs/core` via [scripts/oss_workflow_qa.py](scripts/oss_workflow_qa.py): 100% zero-env `rg` fast-path hit rate, 0 conflicts on parallel compose + `pnpm-lock.yaml`, 0 host mutations) · [all 33 performance gates](docs/PERFORMANCE_TARGETS.md) · [reproduce](scripts/perf_gate.py) · [merge replay](scripts/merge_replay_bench.py) · [multi-agent workload](scripts/agent_workload_bench.py) · [release verification evidence](docs/RELEASE_EVIDENCE.md)</sub>
 

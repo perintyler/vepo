@@ -118,11 +118,11 @@ def build_tasks(n_candidates: int) -> list[dict]:
         {"id": "cand-00", "kind": "replace", "file": "src/math.ts", "old": "return a + b;", "new": "return (a + b) | 0;"},
         {"id": "cand-01", "kind": "replace", "file": "src/math.ts", "old": "return a - b;", "new": "return (a - b) | 0;"},
         # Pair 2: same import line in src/imports.ts (git conflicts, vepo commutes)
-        {"id": "cand-02", "kind": "replace", "file": "src/imports.ts", "old": "{ a }", "new": "{ a, b }"},
-        {"id": "cand-03", "kind": "replace", "file": "src/imports.ts", "old": "{ a }", "new": "{ a, c }"},
+        {"id": "cand-02", "kind": "replace", "file": "src/imports.ts", "old": "{ a }", "new": "{ a, b }", "verify": ", b"},
+        {"id": "cand-03", "kind": "replace", "file": "src/imports.ts", "old": "{ a }", "new": "{ a, c }", "verify": ", c"},
         # Pair 3: package.json scripts (git conflicts, vepo commutes)
-        {"id": "cand-04", "kind": "replace", "file": "package.json", "old": '"test": "sh test.sh"', "new": '"test": "sh test.sh",\n    "lint": "true"'},
-        {"id": "cand-05", "kind": "replace", "file": "package.json", "old": '"test": "sh test.sh"', "new": '"test": "sh test.sh",\n    "bench": "true"'},
+        {"id": "cand-04", "kind": "replace", "file": "package.json", "old": '"test": "sh test.sh"', "new": '"test": "sh test.sh",\n    "lint": "true"', "verify": '"lint": "true"'},
+        {"id": "cand-05", "kind": "replace", "file": "package.json", "old": '"test": "sh test.sh"', "new": '"test": "sh test.sh",\n    "bench": "true"', "verify": '"bench": "true"'},
         # Pair 4: adjacent keys in config.toml (git conflicts, vepo commutes)
         {"id": "cand-06", "kind": "replace", "file": "config.toml", "old": "alpha=false", "new": "alpha=true"},
         {"id": "cand-07", "kind": "replace", "file": "config.toml", "old": "beta=false", "new": "beta=true"},
@@ -143,20 +143,43 @@ def build_tasks(n_candidates: int) -> list[dict]:
     return tasks[:n_candidates]
 
 
-def task_shell_cmd(task: dict) -> str:
-    f = task["file"]
+def task_cmd_argv(task: dict) -> list[str]:
+    """Build a shell-free argv for applying the task edit + running test.sh.
+    Asserts the replacement target actually matched so silent no-ops are impossible."""
     if task["kind"] == "replace":
-        py = (
-            f"from pathlib import Path; p=Path({f!r}); "
-            f"p.write_text(p.read_text().replace({task['old']!r}, {task['new']!r}, 1))"
+        code = (
+            "import sys, subprocess; from pathlib import Path; "
+            "p = Path(sys.argv[1]); s = p.read_text(); "
+            "assert sys.argv[2] in s, f'target not found in {p}'; "
+            "p.write_text(s.replace(sys.argv[2], sys.argv[3], 1)); "
+            "sys.exit(subprocess.call(['sh', 'test.sh']))"
         )
-        return f'python3 -c "{py}" && sh test.sh'
+        return ["python3", "-c", code, task["file"], task["old"], task["new"]]
     else:
-        py = (
-            f"from pathlib import Path; p=Path({f!r}); "
-            f"p.write_text(p.read_text() + {task['text']!r})"
+        code = (
+            "import sys, subprocess; from pathlib import Path; "
+            "p = Path(sys.argv[1]); p.write_text(p.read_text() + sys.argv[2]); "
+            "sys.exit(subprocess.call(['sh', 'test.sh']))"
         )
-        return f'python3 -c "{py}" && sh test.sh'
+        return ["python3", "-c", code, task["file"], task["text"]]
+
+
+def verify_landed_tree(repo: Path, tasks: list[dict]) -> tuple[int, int, int]:
+    """Inspect the final landed files on disk and count (intended_present, intended_total, bad_markers_found)."""
+    intended_present = 0
+    intended_total = 0
+    bad_markers = 0
+    for t in tasks:
+        text = (repo / t["file"]).read_text()
+        if t.get("should_fail"):
+            if "BROKEN_CANDIDATE" in text:
+                bad_markers += 1
+        else:
+            intended_total += 1
+            needle = t.get("verify") or (t["new"] if t["kind"] == "replace" else t["text"].strip())
+            if needle in text:
+                intended_present += 1
+    return intended_present, intended_total, bad_markers
 
 
 def bench_vepo_workload(vepo_bin: Path, base_repo: Path, tasks: list[dict], slots: int) -> dict:
@@ -174,12 +197,15 @@ def bench_vepo_workload(vepo_bin: Path, base_repo: Path, tasks: list[dict], slot
             run([str(vepo_bin), "new", t["id"]], repo, env)
 
         # Execute all N candidate tasks concurrently across the K-slot warm pool
-        def worker(task: dict) -> tuple[str, bool]:
-            res = run([str(vepo_bin), "run", task["id"], "--", "sh", "-c", task_shell_cmd(task)], repo, env, check=False)
-            return (task["id"], res.returncode == 0)
+        def worker(task: dict) -> tuple[str, bool, bool]:
+            res = run([str(vepo_bin), "run", task["id"], "--", *task_cmd_argv(task)], repo, env, check=False)
+            return (task["id"], res.returncode == 0, bool(task.get("should_fail")))
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=slots) as ex:
             outcomes = list(ex.map(worker, tasks))
+        for tid, ok, should_fail in outcomes:
+            if not should_fail and not ok:
+                raise RuntimeError(f"vepo valid worker {tid} unexpectedly failed")
 
         # Queue + verify + land all candidates in one atomic speculative batch
         cand_ids = [t["id"] for t in tasks]
@@ -203,6 +229,10 @@ def bench_vepo_workload(vepo_bin: Path, base_repo: Path, tasks: list[dict], slot
             except json.JSONDecodeError:
                 pass
 
+        present, total_valid, bad_markers = verify_landed_tree(repo, tasks)
+        if bad_markers != 0:
+            raise RuntimeError(f"vepo landed {bad_markers} bad markers!")
+
         # Total disk INCLUDING warm slot cache under HOME/.cache/vepo
         disk_repo_kb = dir_size_kb(repo / ".vepo")
         disk_cache_kb = dir_size_kb(home / ".cache" / "vepo") + dir_size_kb(home / ".vepo")
@@ -213,6 +243,8 @@ def bench_vepo_workload(vepo_bin: Path, base_repo: Path, tasks: list[dict], slot
             "wall_ms": round(wall_ms, 1),
             "tasks_per_min": round(len(tasks) / (wall_ms / 60000.0), 1),
             "accepted": len(accepted),
+            "verified_present": present,
+            "valid_total": total_valid,
             "solo_failed_filtered": len(rejected),
             "merge_conflicts_or_interventions": conflicts,
             "disk_vepo_kb": disk_repo_kb,
@@ -254,7 +286,7 @@ def bench_pooled_worktree_workload(base_repo: Path, tasks: list[dict], slots: in
             try:
                 run(["git", "checkout", "-q", "--detach", base_sha], wt, env)
                 run(["git", "reset", "-q", "--hard", base_sha], wt, env)
-                res = run(["sh", "-c", task_shell_cmd(task)], wt, env, check=False)
+                res = run(task_cmd_argv(task), wt, env, check=False)
                 if res.returncode != 0:
                     run(["git", "reset", "-q", "--hard", base_sha], wt, env)
                     return (task["id"], None)
@@ -289,6 +321,9 @@ def bench_pooled_worktree_workload(base_repo: Path, tasks: list[dict], slots: in
                 accepted += 1
 
         wall_ms = (time.perf_counter() - t0) * 1000.0
+        present, total_valid, bad_markers = verify_landed_tree(repo, tasks)
+        if bad_markers != 0:
+            raise RuntimeError(f"pooled-git landed {bad_markers} bad markers!")
         disk_total_kb = sum(dir_size_kb(wt) for wt in wt_pool)
         return {
             "backend": "pooled-git-worktrees",
@@ -297,6 +332,8 @@ def bench_pooled_worktree_workload(base_repo: Path, tasks: list[dict], slots: in
             "wall_ms": round(wall_ms, 1),
             "tasks_per_min": round(len(tasks) / (wall_ms / 60000.0), 1),
             "accepted": accepted,
+            "verified_present": present,
+            "valid_total": total_valid,
             "solo_failed_filtered": rejected,
             "merge_conflicts_or_interventions": conflicts,
             "disk_total_kb": disk_total_kb,
@@ -333,7 +370,7 @@ def main() -> int:
         print("-" * 72)
         print(f"{'Total wall-clock time':38s} | {v['wall_ms']:11.1f} ms | {g['wall_ms']:11.1f} ms")
         print(f"{'Throughput (tasks/min)':38s} | {v['tasks_per_min']:14.1f} | {g['tasks_per_min']:14.1f}")
-        print(f"{'Cleanly integrated (of 14 valid)':38s} | {v['accepted']:14d} | {g['accepted']:14d}")
+        print(f"{'Cleanly integrated (verified in tree)':38s} | {v['verified_present']:11d}/{v['valid_total']:<2d} | {g['verified_present']:11d}/{g['valid_total']:<2d}")
         print(f"{'Failing candidates auto-filtered':38s} | {v['solo_failed_filtered']:14d} | {g['solo_failed_filtered']:14d}")
         print(f"{'Merge conflicts / manual retries':38s} | {v['merge_conflicts_or_interventions']:14d} | {g['merge_conflicts_or_interventions']:14d}")
         print(f"{'Total disk (incl. warm caches)':38s} | {v['disk_total_kb']:11d} KB | {g['disk_total_kb']:11d} KB")
