@@ -326,6 +326,17 @@ impl MacWarmSkeletonProjector {
         // on the host (e.g. host hasn't re-run `pnpm install` since origin/master advanced).
         let missing_ws_nm = Self::has_missing_workspace_node_modules(slot_dir);
 
+        // Fast path: Delta deps match host AND host itself has no `node_modules` installed
+        // (e.g., freshly-cloned JS/TS repo) — never run an unsolicited `pnpm install`.
+        if host_key.as_deref() == Some(delta_key.as_str())
+            && !host_nm.is_dir()
+            && !opts.writable_deps
+            && opts.setup_cmd.is_none()
+        {
+            let _ = fs::write(&dep_marker, &delta_key);
+            return Ok(());
+        }
+
         // Fast path: Delta deps match host AND host has `node_modules` AND no workspace package is missing deps.
         if host_key.as_deref() == Some(delta_key.as_str()) && host_nm.is_dir() && !missing_ws_nm {
             if prev_key.as_deref() != Some(delta_key.as_str()) {

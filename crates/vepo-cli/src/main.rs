@@ -3749,21 +3749,39 @@ fn main() -> Result<()> {
                 let effective_repo = find_repo_root_from_slot_path(Path::new(&raw_target))
                     .or_else(|| find_repo_root_from_slot_path(&repo_root))
                     .unwrap_or_else(|| repo_root.clone());
-                let Some(meta) = lease::resolve_slot_target(&effective_repo, &raw_target)? else {
-                    if from_hook {
-                        return Ok(());
-                    }
-                    bail!("no active slot found for `{raw_target}`");
-                };
-                let resp = lease::sync_lease_resp(&effective_repo, &meta.delta)?;
+                let (delta_name, slot_dir, resp) =
+                    if !raw_target.contains('/') && !raw_target.starts_with('.') {
+                        if let Ok(r) = lease::sync_lease_resp(&effective_repo, &raw_target) {
+                            let sdir = r.slot_dir.clone().unwrap_or_default();
+                            (raw_target.clone(), sdir, r)
+                        } else {
+                            let Some(meta) = lease::resolve_slot_target(&effective_repo, &raw_target)? else {
+                                if from_hook {
+                                    return Ok(());
+                                }
+                                bail!("no active slot found for `{raw_target}`");
+                            };
+                            let r = lease::sync_lease_resp(&effective_repo, &meta.delta)?;
+                            (meta.delta, meta.slot_dir, r)
+                        }
+                    } else {
+                        let Some(meta) = lease::resolve_slot_target(&effective_repo, &raw_target)? else {
+                            if from_hook {
+                                return Ok(());
+                            }
+                            bail!("no active slot found for `{raw_target}`");
+                        };
+                        let r = lease::sync_lease_resp(&effective_repo, &meta.delta)?;
+                        (meta.delta, meta.slot_dir, r)
+                    };
                 if json {
                     println!(
                         "{}",
                         serde_json::to_string_pretty(&serde_json::json!({
-                            "delta": meta.delta,
+                            "delta": delta_name,
                             "delta_id": resp.delta_id,
                             "slot_index": resp.slot_index,
-                            "path": meta.slot_dir,
+                            "path": slot_dir,
                             "lifted": resp.lifted,
                             "artifacts_ignored": resp.artifacts_ignored,
                         }))?
@@ -3771,7 +3789,7 @@ fn main() -> Result<()> {
                 } else {
                     eprintln!(
                         "Synced slot `{}` (slot={}, lifted={}, artifacts_ignored={})",
-                        meta.delta, resp.slot_index, resp.lifted, resp.artifacts_ignored
+                        delta_name, resp.slot_index, resp.lifted, resp.artifacts_ignored
                     );
                 }
             }

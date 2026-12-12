@@ -17,7 +17,7 @@ use vepo_core::{
     VepoStore,
 };
 use vepo_lift::ts_lift::{extract_file, LangKind};
-use vepo_lift::{lift_file, project_file, LiftError};
+use vepo_lift::{project_file, LiftError};
 use vsym2::{serialize_vsym2, Vsym2Index};
 
 #[derive(Debug, Error)]
@@ -4432,10 +4432,11 @@ impl<'a> VirtualView<'a> {
         };
         let eff_exec = executable.unwrap_or(base_exec);
 
-        let lifted = lift_file(
+        let lifted = vepo_lift::lift_file_with_mode(
             &rel_path,
             base_bytes.as_deref(),
             new_content,
+            base_exec,
             eff_exec,
             store.cas(),
         )?;
@@ -4486,7 +4487,19 @@ impl<'a> VirtualView<'a> {
         message: &str,
     ) -> Result<Delta, DirectError> {
         let meta = fs::metadata(src_path)?;
-        if meta.len() <= 1_048_576 {
+        let max_lift_bytes: u64 = if matches!(
+            Path::new(rel_path)
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|s| s.to_ascii_lowercase())
+                .as_deref(),
+            Some("yaml" | "yml" | "json")
+        ) {
+            32 * 1024 * 1024
+        } else {
+            1_048_576
+        };
+        if meta.len() <= max_lift_bytes {
             let bytes = fs::read(src_path)?;
             return Self::edit_file(
                 store,

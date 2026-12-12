@@ -420,7 +420,6 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 if let Ok(st) = VepoStore::open(&bg_repo) {
                     let v = VirtualView::for_delta(&bg_repo, &bg_delta, st.cas());
                     let _ = v.ensure_trigram_index();
-                    let _ = v.find_symbols("__vepo_prewarm__", &[]);
                 }
             });
     }
@@ -856,7 +855,6 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                                         let v =
                                             VirtualView::for_delta(&bg_repo, &ro_delta, st.cas());
                                         let _ = v.ensure_trigram_index();
-                                        let _ = v.find_symbols("__vepo_prewarm__", &[]);
                                     }
                                 });
                         }

@@ -59,8 +59,38 @@ pub fn lift_hunks(path: &str, base: &[u8], edited: &[u8]) -> Option<Vec<DeltaOp>
             continue;
         }
 
-        // Verify the combined context+target appears uniquely in `base_str` so projection is unambiguous!
-        let needle = format!("{anchor_before}{target}{anchor_after}");
+        let mut ctx_before_start = group
+            .first()
+            .map(|op| op.old_range().start)
+            .unwrap_or(change_start);
+        let mut ctx_after_end = group
+            .last()
+            .map(|op| op.old_range().end)
+            .unwrap_or(change_end);
+
+        // Verify the combined context+target appears uniquely in `base_str` so projection is unambiguous.
+        // If 2 lines of context are non-unique (e.g., EOF ending in `    }\n}\n`), dynamically expand
+        // context up to 16 extra lines until unique.
+        let mut needle = format!("{anchor_before}{target}{anchor_after}");
+        let mut expanded = 0usize;
+        while (needle.is_empty() || base_str.matches(&needle).count() != 1) && expanded < 16 {
+            let mut grew = false;
+            if ctx_before_start > 0 {
+                ctx_before_start -= 1;
+                anchor_before.insert_str(0, base_lines[ctx_before_start]);
+                grew = true;
+            }
+            if ctx_after_end < base_lines.len() {
+                anchor_after.push_str(base_lines[ctx_after_end]);
+                ctx_after_end += 1;
+                grew = true;
+            }
+            if !grew {
+                break;
+            }
+            expanded += 1;
+            needle = format!("{anchor_before}{target}{anchor_after}");
+        }
         if needle.is_empty() || base_str.matches(&needle).count() != 1 {
             return None;
         }
