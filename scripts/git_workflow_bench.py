@@ -61,6 +61,8 @@ class Fixture:
     # Command run (untimed) inside every opened directory to prove its dependencies actually work,
     # not just that files exist.
     smoke: list[str] | None = None
+    # Directory a package-scoped sparse checkout keeps (`git sparse-checkout set --cone <dir>`).
+    sparse_dir: str | None = None
     # Dev dependency removed on "line B" of the lockfile-switch scenario.
     drop_dev_dep: str | None = None
     # Per-worktree dependency setup for the plain-git baselines (cwd = new worktree,
@@ -124,6 +126,7 @@ FIXTURES: dict[str, Fixture] = {
         edit_b=Edit("lib/string.c", "int strcmp(const char *cs, const char *ct)\n{\n", "int strcmp(const char *cs, const char *ct)\n{\n\t/* b */\n"),
         literal="strchrnul",
         regex=r"EXPORT_SYMBOL\(str[a-z]+\)",
+        sparse_dir="lib",
     ),
 }
 
@@ -224,6 +227,7 @@ class Case:
     teardown: Callable[[dict], None]
     note: str = ""
     samples: list[float] = field(default_factory=list)
+    disk_mb: list[float] = field(default_factory=list)
     breakdown: dict[str, list[float]] = field(default_factory=dict)
     failures: list[str] = field(default_factory=list)
 
@@ -244,6 +248,11 @@ def run_steps(steps: list[Step], case: Case) -> float:
     return total
 
 
+# Volume whose used space is sampled around each case (physical growth, so copy-on-write
+# sharing counts once). Set per scenario; noisy if other processes write to the same volume.
+DISK_ROOT: Path | None = None
+
+
 def run_cases(cases: list[Case], iterations: int, warmup: int) -> None:
     for i in range(warmup + iterations):
         for case in cases:  # interleave tools within each iteration
@@ -252,12 +261,16 @@ def run_cases(cases: list[Case], iterations: int, warmup: int) -> None:
             state = None
             try:
                 state = case.setup()
+                used0 = shutil.disk_usage(DISK_ROOT).used if DISK_ROOT else None
                 ms = run_steps(case.steps(state), case)
+                used1 = shutil.disk_usage(DISK_ROOT).used if DISK_ROOT else None
                 why = case.verify(state)
                 if why:
                     raise RuntimeError(f"wrong result: {why}")
                 if i >= warmup:
                     case.samples.append(ms)
+                    if used0 is not None:
+                        case.disk_mb.append((used1 - used0) / 1e6)
                 else:  # discard warmup breakdowns too
                     for v in case.breakdown.values():
                         v.pop()
@@ -292,6 +305,8 @@ def summarize(case: Case) -> dict:
             min_ms=round(s[0], 2),
             breakdown_median_ms={k: round(statistics.median(v), 2) for k, v in case.breakdown.items() if v},
         )
+    if case.disk_mb:
+        out["disk_growth_mb_median"] = round(statistics.median(case.disk_mb), 1)
     return out
 
 
@@ -398,6 +413,24 @@ def scenario_start_edit(E: Env) -> list[Case]:
         teardown=lambda s: (E.git(w, "worktree", "remove", "--force", str(wt)), E.git(w, "branch", "-qD", s["n"])),
         note="tracked files only; no dependencies in the new worktree",
     ))
+
+    if fx.sparse_dir:
+        sp = E.copy("sparse")
+        spw = E.work / "sparse" / "wt-line"
+        cases.append(Case(
+            "start+edit", f"git worktree (sparse: {fx.sparse_dir}/)",
+            setup=lambda: {"n": "line"},
+            steps=lambda s: [
+                Step("worktree add --no-checkout", ["git", "worktree", "add", "-q", "--no-checkout", "-b", s["n"], str(spw), "main"], sp, E.env),
+                Step("sparse-checkout set", ["git", "sparse-checkout", "set", "--cone", fx.sparse_dir], spw, E.env),
+                Step("checkout", ["git", "checkout", "-q"], spw, E.env),
+                Step("edit", fn=lambda: E.apply(spw, ea)),
+                Step("commit", ["git", *GIT_ID, "commit", "-qam", "edit"], spw, E.env),
+            ],
+            verify=lambda s: None if E.git(sp, "show", f"{s['n']}:{ea.path}").stdout == want else "content",
+            teardown=lambda s: (E.git(sp, "worktree", "remove", "--force", str(spw)), E.git(sp, "branch", "-qD", s["n"])),
+            note=f"cone-mode sparse checkout of {fx.sparse_dir}/ only",
+        ))
 
     if shutil.which("jj"):
         j = E.copy("jj")
@@ -578,6 +611,32 @@ def scenario_open_n(E: Env, n: int) -> list[Case]:
         teardown=wt_teardown,
         note="sequential; deps: " + (" ".join(fx.worktree_deps[0]) if fx.worktree_deps else "none"),
     ))
+
+    if fx.sparse_dir:
+        sp = E.copy(f"sparse-open{n}")
+
+        def sp_steps(s):
+            steps = []
+            for i in range(n):
+                p = E.work / f"sparse-open{n}" / f"sp{i}"
+                steps += [
+                    Step("worktree add --no-checkout", ["git", "worktree", "add", "-q", "--no-checkout", "--detach", str(p), "main"], sp, E.env),
+                    Step("sparse-checkout set", ["git", "sparse-checkout", "set", "--cone", fx.sparse_dir], p, E.env),
+                    Step("checkout", ["git", "checkout", "-q"], p, E.env),
+                ]
+            return steps
+
+        def sp_teardown(s):
+            for i in range(n):
+                E.git(sp, "worktree", "remove", "--force", str(E.work / f"sparse-open{n}" / f"sp{i}"), check=False)
+            E.git(sp, "worktree", "prune")
+
+        cases.append(Case(
+            f"open {n}", f"git worktree (sparse: {fx.sparse_dir}/)", setup=lambda: {}, steps=sp_steps,
+            verify=lambda s: runnable([E.work / f"sparse-open{n}" / f"sp{i}" for i in range(n)]),
+            teardown=sp_teardown,
+            note=f"cone-mode sparse checkout of {fx.sparse_dir}/ only (not the whole tree)",
+        ))
 
     if shutil.which("wt"):
         t = E.copy(f"wt-open{n}")
@@ -1067,6 +1126,8 @@ def main() -> int:
             if repo_name == "linux" and scen == "open16":
                 continue
             E = Env(fx, pristine, work, vepo)
+            global DISK_ROOT
+            DISK_ROOT = E.work
             print(f"[{repo_name}] {scen} ...", flush=True)
             try:
                 cases = SCENARIOS[scen](E)

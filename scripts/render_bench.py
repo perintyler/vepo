@@ -107,21 +107,23 @@ def full(metas: dict, rows: list[dict]) -> str:
                 by.setdefault(r["scenario"], []).append(r)
         for scen in sorted(by, key=lambda s: ORDER.index(s) if s in ORDER else 99):
             out.append(f"\n### {SCENARIO_LABEL.get(scen, scen)}\n")
-            out.append("| Tool | Median | p25–p75 | n | Notes |")
-            out.append("|---|---:|---:|---:|---|")
+            out.append("| Tool | Median | p25–p75 | n | Disk growth | Notes |")
+            out.append("|---|---:|---:|---:|---:|---|")
             ok = [r for r in by[scen] if r.get("median_ms") is not None]
             best = min((r["median_ms"] for r in ok), default=None)
             for r in by[scen]:
                 if r.get("median_ms") is None:
                     why = (r.get("failures") or ["no samples"])[0].splitlines()[0][:140]
-                    out.append(f"| {r['tool']} | failed | | 0 | {why} |")
+                    out.append(f"| {r['tool']} | failed | | 0 | | {why} |")
                     continue
                 name = f"**{r['tool']}**" if r["median_ms"] == best else r["tool"]
                 note = r.get("note", "")
                 if r.get("failures"):
                     note += f" ({len(r['failures'])} failed iterations)"
+                disk = r.get("disk_growth_mb_median")
+                disk_s = "" if disk is None else f"{disk:.1f} MB"
                 out.append(
-                    f"| {name} | {fmt(r['median_ms'])} | {fmt(r['p25_ms'])}–{fmt(r['p75_ms'])} | {r['n']} | {note} |"
+                    f"| {name} | {fmt(r['median_ms'])} | {fmt(r['p25_ms'])}–{fmt(r['p75_ms'])} | {r['n']} | {disk_s} | {note} |"
                 )
     return "\n".join(out) + "\n"
 
