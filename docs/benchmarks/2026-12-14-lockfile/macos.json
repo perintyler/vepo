@@ -1,0 +1,109 @@
+{
+  "meta": {
+    "machine": {
+      "platform": "macOS-15.8.3-arm64-arm-64bit-Mach-O",
+      "machine": "arm64",
+      "cpus": 10,
+      "cpu": "Apple M4",
+      "loadavg_start": [
+        32.06884765625,
+        38.2041015625,
+        42.49755859375
+      ]
+    },
+    "tools": {
+      "vepo": "vepo 0.1.0",
+      "git": "git version 2.53.0",
+      "jj": "jj 0.48.0",
+      "worktrunk": "wt v0.84.0",
+      "ripgrep": "ripgrep 15.2.0",
+      "mergiraf": "mergiraf 0.20.0"
+    },
+    "started": "2026-12-14T14:21:12-0500",
+    "iterations": 5,
+    "warmup": 1,
+    "fixtures": {
+      "vue": {
+        "url": "https://github.com/vuejs/core",
+        "head": "59bf32ff3e44c65ffcb9a256a0837a386f2bdd0f",
+        "tracked_files": 705
+      }
+    },
+    "loadavg_end": [
+      25.990234375,
+      49.77880859375,
+      52.69287109375
+    ]
+  },
+  "results": [
+    {
+      "scenario": "lockfile switch+test",
+      "tool": "git (single checkout) + pnpm install",
+      "note": "`pnpm install --offline --frozen-lockfile` after each switch",
+      "n": 5,
+      "failures": [],
+      "median_ms": 9710.79,
+      "p25_ms": 9466.81,
+      "p75_ms": 20264.0,
+      "min_ms": 9459.26,
+      "breakdown_median_ms": {
+        "switch B": 103.06,
+        "install B": 2519.05,
+        "check B": 115.12,
+        "test B": 2951.68,
+        "switch main": 38.52,
+        "install main": 1270.19,
+        "test main": 3579.83
+      },
+      "repo": "vue"
+    },
+    {
+      "scenario": "lockfile switch+test",
+      "tool": "git worktree (already open)",
+      "note": "line B's worktree and its install created before timing",
+      "n": 5,
+      "failures": [],
+      "median_ms": 7178.52,
+      "p25_ms": 5701.53,
+      "p75_ms": 7880.16,
+      "min_ms": 4468.12,
+      "breakdown_median_ms": {
+        "test B": 3546.01,
+        "test main": 3388.94
+      },
+      "repo": "vue"
+    },
+    {
+      "scenario": "lockfile switch+test",
+      "tool": "vepo run",
+      "note": "",
+      "n": 5,
+      "failures": [],
+      "median_ms": 5523.72,
+      "p25_ms": 4939.06,
+      "p75_ms": 8508.54,
+      "min_ms": 4464.19,
+      "breakdown_median_ms": {
+        "run B": 3007.01,
+        "run main": 2516.7
+      },
+      "repo": "vue"
+    },
+    {
+      "scenario": "lockfile switch+test",
+      "tool": "vepo slot (already open)",
+      "note": "slots (with each line's dependencies) created before timing",
+      "n": 5,
+      "failures": [],
+      "median_ms": 5974.9,
+      "p25_ms": 5196.3,
+      "p75_ms": 14105.39,
+      "min_ms": 5021.49,
+      "breakdown_median_ms": {
+        "test B": 3008.87,
+        "test main": 2900.38
+      },
+      "repo": "vue"
+    }
+  ]
+}

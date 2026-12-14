@@ -50,6 +50,21 @@ vepo finished 2.5× faster than `git worktree` and 7.3× faster than Worktrunk, 
 
 The runs varied a lot as the VM got busier: totals ranged from 10.1 to 34.9 s for vepo, 16.2 to 196 s for Worktrunk and 23.2 to 68.9 s for `git worktree`. vepo was fastest in each of the three runs. Its combine-test-land step was slower than the Git workflows' in the two later runs (12 s against 5.5–7.4 s). A follow-up check found no systematic overhead: over four alternating runs in the same VM, `vepo queue` (compose, project, run the suite) took 5.2–9.0 s, while the same suite run directly in the checkout took 6.1–15.5 s. The suite's own runtime varies by more than 2× there, which dominates that step.
 
+## Switching between lines with different lockfiles
+
+Line B removes one dev dependency (`markdown-table`) from vuejs/core, so its `package.json` and `pnpm-lock.yaml` differ from `main`. Each tool switches to B and runs the tests, then switches back to `main` and runs them again. A run counts only if `markdown-table` resolves on `main` and does not on B, meaning the installed packages match each lockfile.
+
+| Workflow | macOS | Linux |
+|---|---:|---:|
+| **`vepo run`** (private install for B, cached after the first run) | **5.5 s** | **9.4 s** |
+| vepo Slots, already open | 6.0 s | 11.9 s |
+| `git worktree`, already open (B's install done before timing) | 7.2 s | 15.4 s |
+| Single checkout: `git switch` + `pnpm install --offline` | 9.7 s | 13.8 s |
+
+Medians of 5 runs ([macOS](benchmarks/2026-12-14-lockfile/macos.json), [Linux](benchmarks/2026-12-14-lockfile/linux.json)); both machines were loaded, so spreads are wide. On Linux, one `git worktree` iteration failed a vue test on its 5-second timeout under load.
+
+This scenario exposed a real bug, now fixed. A Slot for a Delta that changed its lockfile got the host's installed packages instead of its own. On Linux, `vepo run` did the same through the overlay backend. vepo now installs (and caches) dependencies for such Deltas, and on Linux routes those runs through the Slot projector. The exception is when `--readonly`, `--net-isolate` or `--sudo` needs the overlay: vepo then keeps the overlay and warns. `diverged_lockfile_gets_its_own_dependencies_in_slots_and_runs` covers this.
+
 ## Summary
 
 vepo against the fastest non-vepo tool in each scenario. vepo's figure uses a cold Slot pool and a cold search index. Warm-pool and warm-index results are in the per-tool tables.

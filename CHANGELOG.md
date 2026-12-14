@@ -25,6 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `vepo compose` skips re-projection and the line-merge check when both sides only replace different top-level declarations.
 - `vepo gc` checkpoints the WAL again after `VACUUM`, so it leaves an empty WAL. Store durability is documented in ARCHITECTURE.md §2.5 and tested by `store_wal_survives_process_kill_and_gc_checkpoints_it`.
 - `scripts/agent_e2e_bench.py`: eight concurrent agents search, edit, test, combine and land in vuejs/core with vepo, `git worktree` or Worktrunk. It measures total time, peak memory, disk growth and correctness.
+- `scripts/git_workflow_bench.py` gains a `lockfile-switch` scenario that verifies installed packages match each line's lockfile.
 - `scripts/git_workflow_bench.py` runs a dependency smoke check in every opened directory, and pins every fixture, including the Linux kernel, to an exact commit.
 
 ### Fixed
@@ -34,6 +35,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `vepo compose` could drop a blank line where `git merge-file` merged cleanly.
 - Repository discovery treated `~` as a vepo repository once the Slot pool at `~/.vepo` existed, so `vepo init` in a new repository under the home directory created its store in `~/.vepo`. Discovery now takes the nearest Git working tree or real store and ignores the Slot pool.
 - `vepo slot create` failed with "No such file or directory" when a repository was deleted and re-created at the same path while a lease for the same name was still running. The orphaned lease is now retired and a new one started.
+- A Slot for a Delta that changed its lockfile or manifest got the host's installed packages; lease daemons now install (and cache) the Delta's own dependencies. On Linux, `vepo run` for such a Delta used the overlay backend, which exposes the host's `node_modules`. It now uses the Slot projector unless `--readonly`, `--net-isolate` or `--sudo` needs the overlay, in which case it warns. Lease daemons also honor `setup_cmd`.
 - `vepo run` opened the store twice.
 - Building the grep trigram index held every (trigram, file) pair for the whole repository in memory: 4.5 GB of anonymous memory on the Linux kernel. Every lease daemon also started its own build of the same index, so four Slots on the kernel OOM-killed each other in a 6 GB VM. The builder now streams postings (2.3 GB peak, byte-identical output, about 1.8× faster), and a cross-process lock allows one build per index at a time.
 

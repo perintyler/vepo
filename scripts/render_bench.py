@@ -27,6 +27,7 @@ SCENARIO_LABEL = {
     "combine": "Combine two lines of work",
     "combine (named result)": "Combine two lines of work into a named result",
     "land": "Land one line of work on main",
+    "lockfile switch+test": "Switch between lines with different lockfiles and test",
 }
 ORDER = list(SCENARIO_LABEL)
 

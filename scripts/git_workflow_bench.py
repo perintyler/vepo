@@ -61,6 +61,8 @@ class Fixture:
     # Command run (untimed) inside every opened directory to prove its dependencies actually work,
     # not just that files exist.
     smoke: list[str] | None = None
+    # Dev dependency removed on "line B" of the lockfile-switch scenario.
+    drop_dev_dep: str | None = None
     # Per-worktree dependency setup for the plain-git baselines (cwd = new worktree,
     # {main} = the primary checkout).
     worktree_deps: list[list[str]] = field(default_factory=list)
@@ -111,6 +113,7 @@ FIXTURES: dict[str, Fixture] = {
         install=[["pnpm", "install", "--frozen-lockfile", "--config.confirmModulesPurge=false"]],
         test=["node_modules/.bin/vitest", "run", "packages/shared/__tests__/general.spec.ts", "--reporter=dot"],
         smoke=["node_modules/.bin/vitest", "--version"],
+        drop_dev_dep="markdown-table",
         worktree_deps=[["pnpm", "install", "--offline", "--frozen-lockfile", "--config.confirmModulesPurge=false"]],
     ),
     "linux": Fixture(
@@ -860,6 +863,120 @@ def scenario_land(E: Env) -> list[Case]:
     return cases
 
 
+def scenario_lockfile_switch(E: Env) -> list[Case]:
+    """Line B drops a dev dependency (different package.json + pnpm-lock.yaml). Switch to B and
+    test, then back to main and test. Correct only if the dependency resolves on main and does
+    not on B, i.e. the installed packages match each lockfile."""
+    fx = E.fx
+    if not (fx.test and fx.drop_dev_dep):
+        return []
+    dep = fx.drop_dev_dep
+    resolve = ["node", "-e", f"require.resolve('{dep}/package.json')"]
+
+    def make_line_b(root: Path) -> tuple[str, str]:
+        pkg = json.loads((root / "package.json").read_text())
+        pkg["devDependencies"].pop(dep)
+        (root / "package.json").write_text(json.dumps(pkg, indent=2) + "\n")
+        sh(["pnpm", "install", "--prefer-offline", "--lockfile-only", "--config.confirmModulesPurge=false"], root, E.env)
+        return (root / "package.json").read_text(), (root / "pnpm-lock.yaml").read_text()
+
+    def expect(root: Path, present: bool) -> str | None:
+        ok = sh(resolve, root, E.env, check=False).returncode == 0
+        return None if ok == present else f"{dep} {'missing' if present else 'still installed'} in {root.name}"
+
+    install = ["pnpm", "install", "--offline", "--frozen-lockfile", "--config.confirmModulesPurge=false"]
+    cases = []
+
+    g = E.copy("lock-git")
+    E.git(g, "switch", "-q", "-c", "line-b")
+    make_line_b(g)
+    E.git(g, "commit", "-qam", "drop dep")
+    E.git(g, "switch", "-q", "main")
+    state = {}
+
+    def g_steps(s):
+        def check_b():
+            state["b"] = expect(g, False)
+
+        return [
+            Step("switch B", ["git", "switch", "-q", "line-b"], g, E.env),
+            Step("install B", install, g, E.env),
+            Step("check B", fn=check_b),
+            Step("test B", fx.test, g, E.test_env),
+            Step("switch main", ["git", "switch", "-q", "main"], g, E.env),
+            Step("install main", install, g, E.env),
+            Step("test main", fx.test, g, E.test_env),
+        ]
+
+    cases.append(Case(
+        "lockfile switch+test", "git (single checkout) + pnpm install", setup=lambda: {}, steps=g_steps,
+        verify=lambda s: state.get("b") or expect(g, True),
+        teardown=lambda s: None,
+        note="`pnpm install --offline --frozen-lockfile` after each switch",
+    ))
+
+    w = E.copy("lock-worktree")
+    E.git(w, "switch", "-q", "-c", "line-b")
+    make_line_b(w)
+    E.git(w, "commit", "-qam", "drop dep")
+    E.git(w, "switch", "-q", "main")
+    wt_b = E.work / "lock-worktree" / "wt-b"
+    E.git(w, "worktree", "add", "-q", str(wt_b), "line-b")
+    sh(install, wt_b, E.env)
+    cases.append(Case(
+        "lockfile switch+test", "git worktree (already open)", setup=lambda: {},
+        steps=lambda s: [Step("test B", fx.test, wt_b, E.test_env), Step("test main", fx.test, w, E.test_env)],
+        verify=lambda s: expect(wt_b, False) or expect(w, True),
+        teardown=lambda s: None,
+        note="line B's worktree and its install created before timing",
+    ))
+
+    v = E.copy("lock-vepo")
+    E.v(v, "init")
+    tmp_b = E.work / "lock-vepo-b"
+    clone_tree(v, tmp_b)
+    pkg_b, lock_b = make_line_b(tmp_b)
+    E.v(v, "new", "line-b")
+    for rel, text in (("package.json", pkg_b), ("pnpm-lock.yaml", lock_b)):
+        f = E.work / f"lock-{rel}"
+        f.write_text(text)
+        E.v(v, "edit", "line-b", rel, "--file", str(f))
+    E.v(v, "new", "line-a")
+    cases.append(Case(
+        "lockfile switch+test", "vepo run", setup=lambda: {},
+        steps=lambda s: [
+            Step("run B", [E.vepo, "run", "line-b", "--no-capture", "--", *fx.test], v, E.test_env),
+            Step("run main", [E.vepo, "run", "line-a", "--no-capture", "--", *fx.test], v, E.test_env),
+        ],
+        verify=lambda s: (
+            None
+            if sh([E.vepo, "run", "line-b", "--no-capture", "--", *resolve], v, E.env, check=False).returncode != 0
+            and sh([E.vepo, "run", "line-a", "--no-capture", "--", *resolve], v, E.env, check=False).returncode == 0
+            else "dependencies do not match each line's lockfile"
+        ),
+        teardown=lambda s: None,
+    ))
+    slots = {}
+
+    def slot_setup():
+        for n in ("line-a", "line-b"):
+            if n not in slots:
+                slots[n] = Path(E.v(v, "slot", "create", n).stdout.strip())
+        return {}
+
+    cases.append(Case(
+        "lockfile switch+test", "vepo slot (already open)", setup=slot_setup,
+        steps=lambda s: [
+            Step("test B", fx.test, slots["line-b"], E.test_env),
+            Step("test main", fx.test, slots["line-a"], E.test_env),
+        ],
+        verify=lambda s: expect(slots["line-b"], False) or expect(slots["line-a"], True),
+        teardown=lambda s: None,
+        note="slots (with each line's dependencies) created before timing",
+    ))
+    return cases
+
+
 SCENARIOS = {
     "start-edit": scenario_start_edit,
     "switch": scenario_switch,
@@ -870,6 +987,7 @@ SCENARIOS = {
     "search": scenario_search,
     "combine": scenario_combine,
     "land": scenario_land,
+    "lockfile-switch": scenario_lockfile_switch,
 }
 
 
