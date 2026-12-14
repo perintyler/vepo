@@ -38,7 +38,17 @@ The Linux fixture drops 13 paths that collide on case-insensitive APFS, in one f
 
 Medians of three interleaved runs on macOS (Apple M4), 2026-12-14. The machine was heavily loaded by other work (load average 42–50), and disk growth is measured physically on a shared volume, so it is noisy: individual `git worktree` runs ranged from 77 MB to 1.1 GB. Raw runs: [`benchmarks/2026-12-14-e2e/macos.json`](benchmarks/2026-12-14-e2e/macos.json).
 
-vepo finished 2.5× faster than `git worktree` and 7.3× faster than Worktrunk, and grew disk use the least. Its peak memory was the highest: eight concurrent test runs plus one lease daemon per Slot. Worktrunk's lower peak partly reflects how long its agents took, since fewer test runs overlapped. This benchmark has not been run on Linux yet.
+vepo finished 2.5× faster than `git worktree` and 7.3× faster than Worktrunk, and grew disk use the least. Its peak memory was the highest: eight concurrent test runs plus one lease daemon per Slot. Worktrunk's lower peak partly reflects how long its agents took, since fewer test runs overlapped.
+
+**Linux** (Ubuntu VM on the same M4, btrfs, 6 vCPUs, load average 13–22 at the start of the runs; [raw runs](benchmarks/2026-12-14-e2e/linux.json)):
+
+| Workflow | Total | Agents (parallel) | Combine, test, land | Peak memory | Disk growth | Correct runs |
+|---|---:|---:|---:|---:|---:|---:|
+| **vepo** | **32.2 s** | **19.8 s** | 12.0 s | 1,587 MB | **0 MB** | 3/3 |
+| Worktrunk | 37.2 s | 29.8 s | 5.5 s | 744 MB | 229 MB | 3/3 |
+| `git worktree` | 55.8 s | 41.8 s | 6.5 s | 2,779 MB | 133 MB | 3/3 |
+
+The runs varied a lot as the VM got busier: totals ranged from 10.1 to 34.9 s for vepo, 16.2 to 196 s for Worktrunk and 23.2 to 68.9 s for `git worktree`. vepo was fastest in each of the three runs. Its combine-test-land step was slower than the Git workflows' in the two later runs (12 s against 5.5–7.4 s), which is worth investigating: `vepo queue` tests the combined tree in a freshly projected Slot.
 
 ## Summary
 
