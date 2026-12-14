@@ -412,7 +412,15 @@ def run_history_replay(
             # manual post-merge edits that neither Git nor Vepo can infer).
             g_out = g_res.stdout if g_res.returncode == 0 else None
             if v_st not in ("exact", "conflict") and v_out != g_out:
-                vepo_wrong.append({"idx": i, "commit": h, "path": fpath, "vepo": v_st})
+                vepo_wrong.append({"idx": i, "commit": h, "path": fpath, "vepo": v_st, "git": g_st})
+            dump_dir = os.environ.get("VEPO_MERGE_DUMP_DIR")
+            if dump_dir and v_st not in ("exact", "conflict") and v_out != g_out:
+                d = Path(dump_dir) / f"{Path(repo_url).stem}-{i}"
+                d.mkdir(parents=True, exist_ok=True)
+                for nm, txt in (("base", s), ("ours", l), ("theirs", r), ("history", e),
+                                ("git", g_res.stdout), ("vepo", v_out or "")):
+                    (d / f"{nm}{ext}").write_text(txt)
+                (d / "info.txt").write_text(f"{h} {fpath} git={g_st} vepo={v_st}\n")
             if v_st != vr_st or v_out != vr_out:
                 order_mismatches.append({"idx": i, "commit": h, "path": fpath, "ab": v_st, "ba": vr_st})
 

@@ -1,0 +1,980 @@
+#!/usr/bin/env python3
+"""Head-to-head benchmark of everyday code-editing and Git workflows.
+
+Implements the proof rules in GOAL.md:
+
+* every scenario includes a single plain Git checkout as a baseline;
+* every tool runs on the same pinned fixture, on the same machine, in the same
+  process loop (tools are interleaved per iteration so machine noise is shared);
+* a timing only counts if the tool produced the expected result (checked after
+  every iteration, untimed);
+* losses are reported exactly like wins.
+
+Usage:
+  python3 scripts/git_workflow_bench.py --vepo target/release/vepo \
+      --repos requests,vue,linux --iterations 7 --out bench-results
+
+Fixtures are cloned into --cache (default ~/.cache/vepo-bench/fixtures) at pinned
+commits. Each tool gets its own APFS/reflink copy of the fixture, and vepo's
+caches are redirected into the work directory so nothing outside it is touched
+except `~/.cache/vepo-bench`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import platform
+import re
+import shutil
+import statistics
+import subprocess
+import sys
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable
+
+# --------------------------------------------------------------------------- fixtures
+
+
+@dataclass
+class Edit:
+    path: str
+    old: str
+    new: str
+
+
+@dataclass
+class Fixture:
+    name: str
+    url: str
+    commit: str
+    edit_a: Edit
+    edit_b: Edit
+    literal: str
+    regex: str
+    install: list[list[str]] = field(default_factory=list)  # run once in the pristine copy
+    test: list[str] | None = None
+    test_env: dict[str, str] = field(default_factory=dict)
+    # Command run (untimed) inside every opened directory to prove its dependencies actually work,
+    # not just that files exist.
+    smoke: list[str] | None = None
+    # Per-worktree dependency setup for the plain-git baselines (cwd = new worktree,
+    # {main} = the primary checkout).
+    worktree_deps: list[list[str]] = field(default_factory=list)
+
+
+FIXTURES: dict[str, Fixture] = {
+    "requests": Fixture(
+        name="requests",
+        url="https://github.com/psf/requests",
+        commit="76dfda3dbbe33933fa68700320ad889a3b97aa6a",
+        edit_a=Edit(
+            "src/requests/utils.py",
+            '"""Returns an internal sequence dictionary update."""',
+            '"""Return an internal sequence dictionary update."""',
+        ),
+        edit_b=Edit(
+            "src/requests/utils.py",
+            "    return max(0, total_length - current_position)",
+            "    return max(0, (total_length - current_position))",
+        ),
+        literal="get_netrc_auth",
+        regex=r"def [a-z_]+_header",
+        install=[
+            [sys.executable, "-m", "venv", ".venv"],
+            [".venv/bin/pip", "-q", "install", "pytest", "urllib3", "idna", "charset_normalizer", "certifi"],
+        ],
+        test=[".venv/bin/python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_hooks.py"],
+        smoke=[".venv/bin/python", "-c", "import pytest, urllib3, idna, charset_normalizer, certifi, requests"],
+        test_env={"PYTHONPATH": "src"},
+        worktree_deps=[["ln", "-s", "{main}/.venv", ".venv"]],
+    ),
+    "vue": Fixture(
+        name="vue",
+        url="https://github.com/vuejs/core",
+        commit="c38f697f17840716c2ce6cdaba26ed7853b1c1e3",
+        edit_a=Edit(
+            "packages/shared/src/general.ts",
+            "export const NOOP = (): void => {}",
+            "export const NOOP = (): void => { /* a */ }",
+        ),
+        edit_b=Edit(
+            "packages/shared/src/general.ts",
+            "export const NO = () => false",
+            "export const NO = (): boolean => false",
+        ),
+        literal="isPlainObject",
+        regex=r"export const is[A-Z][A-Za-z]+",
+        install=[["pnpm", "install", "--frozen-lockfile", "--config.confirmModulesPurge=false"]],
+        test=["node_modules/.bin/vitest", "run", "packages/shared/__tests__/general.spec.ts", "--reporter=dot"],
+        smoke=["node_modules/.bin/vitest", "--version"],
+        worktree_deps=[["pnpm", "install", "--offline", "--frozen-lockfile", "--config.confirmModulesPurge=false"]],
+    ),
+    "linux": Fixture(
+        name="linux",
+        url="https://github.com/torvalds/linux",
+        commit="c7e6e95444f8ce006354c276220cbcf1948d086a",
+        edit_a=Edit("lib/string.c", "size_t strlen(const char *s)\n{\n", "size_t strlen(const char *s)\n{\n\t/* a */\n"),
+        edit_b=Edit("lib/string.c", "int strcmp(const char *cs, const char *ct)\n{\n", "int strcmp(const char *cs, const char *ct)\n{\n\t/* b */\n"),
+        literal="strchrnul",
+        regex=r"EXPORT_SYMBOL\(str[a-z]+\)",
+    ),
+}
+
+GIT_ID = ["-c", "user.name=bench", "-c", "user.email=bench@example.invalid"]
+
+
+def sh(argv: list[str], cwd: Path, env: dict | None = None, check: bool = True, capture: bool = True):
+    p = subprocess.run(argv, cwd=cwd, env=env, text=True, capture_output=capture)
+    if check and p.returncode != 0:
+        raise RuntimeError(f"{' '.join(argv)} (cwd={cwd}) rc={p.returncode}\n{p.stdout}\n{p.stderr}")
+    return p
+
+
+def clone_tree(src: Path, dst: Path) -> None:
+    """Copy-on-write copy where the filesystem supports it."""
+    if dst.exists():
+        shutil.rmtree(dst)
+    if sys.platform == "darwin":
+        sh(["cp", "-cR", str(src), str(dst)], cwd=src.parent)
+    else:
+        sh(["cp", "-a", "--reflink=auto", str(src), str(dst)], cwd=src.parent)
+
+
+def validate_fixture(fx: Fixture, repo: Path) -> None:
+    for e in (fx.edit_a, fx.edit_b):
+        text = (repo / e.path).read_text()
+        if text.count(e.old) != 1:
+            raise RuntimeError(f"{fx.name}: edit anchor must occur exactly once in {e.path}: {e.old!r}")
+    if sh(["git", "status", "--porcelain", "--untracked-files=no"], cwd=repo).stdout.strip():
+        raise RuntimeError(f"{fx.name}: fixture checkout is dirty")
+
+
+def ensure_fixture(fx: Fixture, cache: Path) -> Path:
+    repo = cache / fx.name
+    marker = repo / ".bench-ready"
+    if marker.exists():
+        validate_fixture(fx, repo)
+        return repo
+    if repo.exists():
+        shutil.rmtree(repo)
+    cache.mkdir(parents=True, exist_ok=True)
+    # Every fixture is pinned: fetch exactly `fx.commit` (depth 1), never a moving branch tip.
+    sh(["git", "init", "-q", "-b", "main", str(repo)], cwd=cache)
+    sh(["git", "remote", "add", "origin", fx.url], cwd=repo)
+    sh(["git", "fetch", "-q", "--depth", "1", "origin", fx.commit], cwd=repo)
+    sh(["git", "checkout", "-q", "-B", "main", "FETCH_HEAD"], cwd=repo)
+    # On case-insensitive filesystems some repos (Linux) contain colliding paths that make
+    # every tool see a dirty tree. Drop them in one fixture commit so all tools share a clean HEAD.
+    files = sh(["git", "ls-files"], cwd=repo).stdout.splitlines()
+    seen: dict[str, list[str]] = {}
+    for f in files:
+        seen.setdefault(f.lower(), []).append(f)
+    coll = [f for group in seen.values() if len(group) > 1 for f in group]
+    if coll and sh(["git", "status", "--porcelain"], cwd=repo).stdout.strip():
+        for i in range(0, len(coll), 200):
+            sh(["git", "rm", "-q", "--cached", "--", *coll[i : i + 200]], cwd=repo)
+        sh(["git", *GIT_ID, "commit", "-qm", "bench fixture: drop case-colliding paths"], cwd=repo)
+        sh(["git", "reset", "-q", "--hard"], cwd=repo)
+        sh(["git", "clean", "-fdq"], cwd=repo)
+    if sh(["git", "branch", "--show-current"], cwd=repo).stdout.strip() != "main":
+        sh(["git", "branch", "-q", "-M", "main"], cwd=repo)
+    # Repos may install their own git hooks (husky, simple-git-hooks) that run linters/tsc on
+    # commit; the benchmark measures Git, not the project's hooks.
+    sh(["git", "config", "core.hooksPath", "/dev/null"], cwd=repo)
+    for cmd in fx.install:
+        sh(cmd, cwd=repo)
+    # Installers sometimes rewrite tracked files (e.g. pnpm upgrading the lockfile format). Record
+    # that as one fixture commit so every tool starts from a clean HEAD that matches the installed
+    # dependencies.
+    if sh(["git", "status", "--porcelain", "--untracked-files=no"], cwd=repo).stdout.strip():
+        sh(["git", *GIT_ID, "commit", "-qam", "bench fixture: files rewritten by the dependency installer"], cwd=repo)
+    validate_fixture(fx, repo)
+    marker.write_text("ok\n")
+    with open(repo / ".git" / "info" / "exclude", "a") as fh:
+        fh.write("\n.bench-ready\n")
+    return repo
+
+
+# --------------------------------------------------------------------------- timing
+
+
+@dataclass
+class Step:
+    label: str
+    argv: list[str] | None = None
+    cwd: Path | None = None
+    env: dict | None = None
+    fn: Callable[[], None] | None = None
+
+
+@dataclass
+class Case:
+    scenario: str
+    tool: str
+    setup: Callable[[], dict]
+    steps: Callable[[dict], list[Step]]
+    verify: Callable[[dict], str | None]  # None = ok, else failure reason
+    teardown: Callable[[dict], None]
+    note: str = ""
+    samples: list[float] = field(default_factory=list)
+    breakdown: dict[str, list[float]] = field(default_factory=dict)
+    failures: list[str] = field(default_factory=list)
+
+
+def run_steps(steps: list[Step], case: Case) -> float:
+    total = 0.0
+    for st in steps:
+        t0 = time.perf_counter()
+        if st.fn is not None:
+            st.fn()
+        else:
+            p = subprocess.run(st.argv, cwd=st.cwd, env=st.env, capture_output=True, text=True)
+            if p.returncode != 0:
+                raise RuntimeError(f"step {st.label!r} failed rc={p.returncode}: {(p.stderr or p.stdout)[-600:]}")
+        dt = (time.perf_counter() - t0) * 1000
+        case.breakdown.setdefault(st.label, []).append(dt)
+        total += dt
+    return total
+
+
+def run_cases(cases: list[Case], iterations: int, warmup: int) -> None:
+    for i in range(warmup + iterations):
+        for case in cases:  # interleave tools within each iteration
+            if len(case.failures) >= 2:
+                continue
+            state = None
+            try:
+                state = case.setup()
+                ms = run_steps(case.steps(state), case)
+                why = case.verify(state)
+                if why:
+                    raise RuntimeError(f"wrong result: {why}")
+                if i >= warmup:
+                    case.samples.append(ms)
+                else:  # discard warmup breakdowns too
+                    for v in case.breakdown.values():
+                        v.pop()
+            except Exception as exc:  # noqa: BLE001
+                case.failures.append(str(exc)[:800])
+                for v in case.breakdown.values():
+                    if len(v) > len(case.samples):
+                        v.pop()
+            finally:
+                if state is not None:
+                    try:
+                        case.teardown(state)
+                    except Exception as exc:  # noqa: BLE001
+                        case.failures.append(f"teardown: {exc}"[:400])
+
+
+def summarize(case: Case) -> dict:
+    s = sorted(case.samples)
+    out = {
+        "scenario": case.scenario,
+        "tool": case.tool,
+        "note": case.note,
+        "n": len(s),
+        "failures": case.failures,
+    }
+    if s:
+        q = statistics.quantiles(s, n=4) if len(s) >= 2 else [s[0]] * 3
+        out.update(
+            median_ms=round(statistics.median(s), 2),
+            p25_ms=round(q[0], 2),
+            p75_ms=round(q[2], 2),
+            min_ms=round(s[0], 2),
+            breakdown_median_ms={k: round(statistics.median(v), 2) for k, v in case.breakdown.items() if v},
+        )
+    return out
+
+
+# --------------------------------------------------------------------------- environment
+
+
+class Env:
+    def __init__(self, fx: Fixture, pristine: Path, work: Path, vepo: Path):
+        self.fx = fx
+        self.pristine = pristine
+        self.work = work / fx.name
+        self.vepo = str(vepo)
+        self.work.mkdir(parents=True, exist_ok=True)
+        vc = self.work / "vepo-cache"
+        self.env = dict(os.environ)
+        self.env.update(
+            VEPO_SKELETON_DIR=str(vc / "skeletons"),
+            VEPO_CACHE_DIR=str(vc / "cache"),
+            VEPO_INDEX_DIR=str(vc / "index"),
+            VEPO_DEP_CACHE_DIR=str(vc / "deps"),
+            VEPO_NO_SHIM="1",
+            GIT_CONFIG_NOSYSTEM="1",
+            GIT_CONFIG_GLOBAL=str(self.work / "gitconfig"),
+            JJ_CONFIG=str(self.work / "jj-config.toml"),
+            WORKTRUNK_CONFIG_PATH=str(self.work / "wt-config.toml"),
+        )
+        (self.work / "jj-config.toml").write_text(
+            '[user]\nname = "bench"\nemail = "bench@example.invalid"\n'
+            '[snapshot]\nmax-new-file-size = "64MiB"\nauto-track = "none()"\n'
+        )
+        (self.work / "wt-config.toml").write_text("")
+        # Neutral Git config for every tool (vepo shells out to git too): no user hooks,
+        # filters or editors from the host's global config.
+        (self.work / "gitconfig").write_text(
+            "[user]\n\tname = bench\n\temail = bench@example.invalid\n[init]\n\tdefaultBranch = main\n"
+            "[core]\n\thooksPath = /dev/null\n"
+        )
+        self.test_env = dict(self.env)
+        self.test_env.update(fx.test_env)
+
+    def copy(self, tool: str) -> Path:
+        dst = self.work / tool / self.fx.name
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        clone_tree(self.pristine, dst)
+        # A copied checkout has new inodes/ctimes, so Git's index stat cache is stale and the next
+        # Git command would rehash every file. A real working copy has a fresh index; refresh it
+        # untimed so no tool (Git, jj or vepo) pays for the copy.
+        sh(["git", "update-index", "-q", "--refresh"], dst, self.env, check=False)
+        return dst
+
+    def git(self, repo: Path, *args: str, check=True):
+        return sh(["git", *GIT_ID, *args], cwd=repo, env=self.env, check=check)
+
+    def v(self, repo: Path, *args: str, check=True):
+        return sh([self.vepo, *args], cwd=repo, env=self.env, check=check)
+
+    def apply(self, root: Path, e: Edit) -> None:
+        p = root / e.path
+        text = p.read_text()
+        if text.count(e.old) != 1:
+            raise RuntimeError(f"anchor missing in {p}")
+        p.write_text(text.replace(e.old, e.new))
+
+    def expected(self, *edits: Edit) -> str:
+        text = (self.pristine / edits[0].path).read_text()
+        for e in edits:
+            text = text.replace(e.old, e.new)
+        return text
+
+
+# --------------------------------------------------------------------------- scenarios
+
+
+def scenario_start_edit(E: Env) -> list[Case]:
+    """Start a line of work, make one edit, and have it recorded so you could switch away."""
+    fx, ea = E.fx, E.fx.edit_a
+    want = E.expected(ea)
+    cases = []
+
+    g = E.copy("git")
+    cases.append(Case(
+        "start+edit", "git (single checkout)",
+        setup=lambda: {"n": "line"},
+        steps=lambda s: [
+            Step("switch -c", ["git", "switch", "-q", "-c", s["n"]], g, E.env),
+            Step("edit", fn=lambda: E.apply(g, ea)),
+            Step("commit", ["git", *GIT_ID, "commit", "-qam", "edit"], g, E.env),
+        ],
+        verify=lambda s: None if E.git(g, "show", f"{s['n']}:{ea.path}").stdout == want else "content",
+        teardown=lambda s: (E.git(g, "switch", "-q", "main"), E.git(g, "branch", "-qD", s["n"])),
+    ))
+
+    w = E.copy("worktree")
+    wt = E.work / "worktree" / "wt-line"
+    cases.append(Case(
+        "start+edit", "git worktree",
+        setup=lambda: {"n": "line"},
+        steps=lambda s: [
+            Step("worktree add", ["git", "worktree", "add", "-q", "-b", s["n"], str(wt)], w, E.env),
+            Step("edit", fn=lambda: E.apply(wt, ea)),
+            Step("commit", ["git", *GIT_ID, "commit", "-qam", "edit"], wt, E.env),
+        ],
+        verify=lambda s: None if E.git(w, "show", f"{s['n']}:{ea.path}").stdout == want else "content",
+        teardown=lambda s: (E.git(w, "worktree", "remove", "--force", str(wt)), E.git(w, "branch", "-qD", s["n"])),
+        note="tracked files only; no dependencies in the new worktree",
+    ))
+
+    if shutil.which("jj"):
+        j = E.copy("jj")
+        sh(["jj", "git", "init", "--colocate"], j, E.env)
+        sh(["jj", "st"], j, E.env)
+        cases.append(Case(
+            "start+edit", "jj",
+            setup=lambda: {"base": sh(["jj", "log", "--no-graph", "-r", "@", "-T", "change_id"], j, E.env).stdout.strip()},
+            steps=lambda s: [
+                Step("jj new", ["jj", "new", "-m", "edit"], j, E.env),
+                Step("edit", fn=lambda: E.apply(j, ea)),
+                Step("snapshot", ["jj", "status"], j, E.env),
+            ],
+            verify=lambda s: None if sh(["jj", "file", "show", "-r", "@", ea.path], j, E.env).stdout == want else "content",
+            teardown=lambda s: (sh(["jj", "abandon", "@"], j, E.env), sh(["jj", "edit", s["base"]], j, E.env)),
+        ))
+
+    v = E.copy("vepo")
+    E.v(v, "init")
+    cases.append(Case(
+        "start+edit", "vepo",
+        setup=lambda: {"n": "line"},
+        steps=lambda s: [
+            Step("new", [E.vepo, "new", s["n"]], v, E.env),
+            Step("edit", [E.vepo, "edit", s["n"], ea.path, "--replace", ea.old, "--with", ea.new], v, E.env),
+        ],
+        verify=lambda s: None if E.v(v, "read", s["n"], ea.path).stdout == want else "content",
+        teardown=lambda s: E.v(v, "drop", s["n"]),
+    ))
+    return cases
+
+
+def _prepare_two_lines_git(E: Env, repo: Path) -> None:
+    for name, e in (("line-a", E.fx.edit_a), ("line-b", E.fx.edit_b)):
+        E.git(repo, "switch", "-q", "-c", name, "main")
+        E.apply(repo, e)
+        E.git(repo, "commit", "-qam", name)
+    E.git(repo, "switch", "-q", "main")
+
+
+def _prepare_two_lines_vepo(E: Env, repo: Path) -> None:
+    E.v(repo, "init")
+    for name, e in (("line-a", E.fx.edit_a), ("line-b", E.fx.edit_b)):
+        E.v(repo, "new", name)
+        E.v(repo, "edit", name, e.path, "--replace", e.old, "--with", e.new)
+
+
+def scenario_switch(E: Env) -> list[Case]:
+    """Switch to line A and run the tests, then switch to line B and run the tests."""
+    fx = E.fx
+    if not fx.test:
+        return []
+    want_a, want_b = E.expected(fx.edit_a), E.expected(fx.edit_b)
+    path = fx.edit_a.path
+    cases = []
+
+    g = E.copy("git-switch")
+    _prepare_two_lines_git(E, g)
+    cases.append(Case(
+        "switch+test", "git (single checkout)",
+        setup=lambda: {},
+        steps=lambda s: [
+            Step("switch A", ["git", "switch", "-q", "line-a"], g, E.env),
+            Step("test A", fx.test, g, E.test_env),
+            Step("switch B", ["git", "switch", "-q", "line-b"], g, E.env),
+            Step("test B", fx.test, g, E.test_env),
+        ],
+        verify=lambda s: None if (g / path).read_text() == want_b else "content",
+        teardown=lambda s: E.git(g, "switch", "-q", "main"),
+    ))
+
+    w = E.copy("worktree-switch")
+    _prepare_two_lines_git(E, w)
+    wts = {}
+    for name in ("line-a", "line-b"):
+        p = E.work / "worktree-switch" / f"wt-{name}"
+        E.git(w, "worktree", "add", "-q", str(p), name)
+        for cmd in fx.worktree_deps:
+            sh([c.replace("{main}", str(w)) for c in cmd], p, E.env)
+        wts[name] = p
+    cases.append(Case(
+        "switch+test", "git worktree (already open)",
+        setup=lambda: {},
+        steps=lambda s: [
+            Step("test A", fx.test, wts["line-a"], E.test_env),
+            Step("test B", fx.test, wts["line-b"], E.test_env),
+        ],
+        verify=lambda s: None if (wts["line-a"] / path).read_text() == want_a else "content",
+        teardown=lambda s: None,
+        note="worktrees and their dependencies created before timing",
+    ))
+
+    if shutil.which("jj"):
+        j = E.copy("jj-switch")
+        _prepare_two_lines_git(E, j)
+        sh(["jj", "git", "init", "--colocate"], j, E.env)
+        cases.append(Case(
+            "switch+test", "jj",
+            setup=lambda: {},
+            steps=lambda s: [
+                Step("edit A", ["jj", "new", "line-a"], j, E.env),
+                Step("test A", fx.test, j, E.test_env),
+                Step("edit B", ["jj", "new", "line-b"], j, E.env),
+                Step("test B", fx.test, j, E.test_env),
+            ],
+            verify=lambda s: None if (j / path).read_text() == want_b else "content",
+            teardown=lambda s: sh(["jj", "new", "main"], j, E.env),
+        ))
+
+    v = E.copy("vepo-switch")
+    _prepare_two_lines_vepo(E, v)
+    cases.append(Case(
+        "switch+test", "vepo run",
+        setup=lambda: {},
+        steps=lambda s: [
+            Step("run A", [E.vepo, "run", "line-a", "--no-capture", "--", *fx.test], v, E.test_env),
+            Step("run B", [E.vepo, "run", "line-b", "--no-capture", "--", *fx.test], v, E.test_env),
+        ],
+        verify=lambda s: None if E.v(v, "read", "line-b", path).stdout == want_b else "content",
+        teardown=lambda s: None,
+    ))
+
+    vs = E.copy("vepo-slot-switch")
+    _prepare_two_lines_vepo(E, vs)
+    slots = {n: Path(E.v(vs, "slot", "create", n).stdout.strip()) for n in ("line-a", "line-b")}
+    cases.append(Case(
+        "switch+test", "vepo slot (already open)",
+        setup=lambda: {},
+        steps=lambda s: [
+            Step("test A", fx.test, slots["line-a"], E.test_env),
+            Step("test B", fx.test, slots["line-b"], E.test_env),
+        ],
+        verify=lambda s: None if (slots["line-a"] / path).read_text() == want_a else "content",
+        teardown=lambda s: None,
+        note="slots created before timing",
+    ))
+    return cases
+
+
+def scenario_open_n(E: Env, n: int) -> list[Case]:
+    """Have N lines of work open as runnable directories (with dependencies where the repo has them)."""
+    fx = E.fx
+    cases = []
+    probe = fx.edit_a.path
+
+    def runnable(paths) -> str | None:
+        """Untimed: every directory has the source file and, where the fixture has dependencies,
+        can actually load them."""
+        for p in paths:
+            if not (Path(p) / probe).exists():
+                return f"{p}: {probe} missing"
+            if fx.smoke:
+                r = sh(fx.smoke, Path(p), E.test_env, check=False)
+                if r.returncode != 0:
+                    return f"{p}: smoke failed: {(r.stderr or r.stdout)[-200:]}"
+        return None
+
+    w = E.copy(f"worktree-open{n}")
+
+    def wt_steps(s):
+        steps = []
+        for i in range(n):
+            p = E.work / f"worktree-open{n}" / f"wt{i}"
+            steps.append(Step("worktree add", ["git", "worktree", "add", "-q", "--detach", str(p), "main"], w, E.env))
+            for cmd in fx.worktree_deps:
+                steps.append(Step("deps", [c.replace("{main}", str(w)) for c in cmd], p, E.env))
+        return steps
+
+    def wt_teardown(s):
+        for i in range(n):
+            p = E.work / f"worktree-open{n}" / f"wt{i}"
+            E.git(w, "worktree", "remove", "--force", str(p), check=False)
+        E.git(w, "worktree", "prune")
+
+    cases.append(Case(
+        f"open {n}", "git worktree", setup=lambda: {}, steps=wt_steps,
+        verify=lambda s: runnable([E.work / f"worktree-open{n}" / f"wt{i}" for i in range(n)]),
+        teardown=wt_teardown,
+        note="sequential; deps: " + (" ".join(fx.worktree_deps[0]) if fx.worktree_deps else "none"),
+    ))
+
+    if shutil.which("wt"):
+        t = E.copy(f"wt-open{n}")
+        (t / ".worktreeinclude").write_text("node_modules/\n.venv/\n")
+        E.git(t, "add", "-f", ".worktreeinclude")
+        E.git(t, "commit", "-qm", "worktreeinclude")
+
+        def wt_paths():
+            out = sh(["git", "worktree", "list", "--porcelain"], t, E.env).stdout
+            return [Path(l.split(" ", 1)[1]) for l in out.splitlines() if l.startswith("worktree ")][1:]
+
+        def wtr_steps(s):
+            steps = []
+            for i in range(n):
+                steps.append(Step("wt switch --create", ["wt", "switch", "--no-cd", "--no-hooks", "--yes", "--create", f"b{i}"], t, E.env))
+            steps.append(Step("copy-ignored", fn=lambda: [sh(["wt", "step", "copy-ignored"], p, E.env) for p in wt_paths()]))
+            return steps
+
+        def wtr_teardown(s):
+            for p in wt_paths():
+                E.git(t, "worktree", "remove", "--force", str(p), check=False)
+            E.git(t, "worktree", "prune")
+            for i in range(n):
+                E.git(t, "branch", "-qD", f"b{i}", check=False)
+
+        cases.append(Case(
+            f"open {n}", "Worktrunk", setup=lambda: {}, steps=wtr_steps,
+            verify=lambda s: runnable(wt_paths()) if len(wt_paths()) == n else "missing worktrees",
+            teardown=wtr_teardown, note="wt switch --create + wt step copy-ignored (reflink copies of node_modules/.venv)",
+        ))
+
+    v = E.copy(f"vepo-open{n}")
+    E.v(v, "init")
+
+    def v_teardown(s):
+        for i in range(n):
+            E.v(v, "slot", "remove", f"s{i}", check=False)
+            E.v(v, "drop", f"s{i}", check=False)
+
+    def v_verify(s):
+        paths = []
+        for i in range(n):
+            p = E.v(v, "slot", "path", f"s{i}", check=False).stdout.strip()
+            if not p:
+                return f"slot s{i} missing"
+            paths.append(Path(p))
+        return runnable(paths)
+
+    cases.append(Case(
+        f"open {n}", "vepo slot (cold pool)",
+        setup=lambda: (shutil.rmtree(E.work / "vepo-cache" / "skeletons", ignore_errors=True), {})[1],
+        steps=lambda s: [Step("slot create", [E.vepo, "slot", "create", f"s{i}"], v, E.env) for i in range(n)],
+        verify=v_verify, teardown=v_teardown, note="sequential; pool deleted before each iteration",
+    ))
+    cases.append(Case(
+        f"open {n}", "vepo slot (warm pool)",
+        setup=lambda: {},
+        steps=lambda s: [Step("slot create", [E.vepo, "slot", "create", f"s{i}"], v, E.env) for i in range(n)],
+        verify=v_verify, teardown=v_teardown, note="sequential; slots released by the previous iteration are reused",
+    ))
+    cases.append(Case(
+        f"open {n}", "vepo new (no directory)",
+        setup=lambda: {},
+        steps=lambda s: [Step("new", [E.vepo, "new", f"d{i}"], v, E.env) for i in range(n)],
+        verify=lambda s: None,
+        teardown=lambda s: E.v(v, "drop", *[f"d{i}" for i in range(n)]),
+        note="lines of work that are edited without a checkout",
+    ))
+    return cases
+
+
+def scenario_edit_test(E: Env) -> list[Case]:
+    """Make one edit and run the tests against it."""
+    fx, ea = E.fx, E.fx.edit_a
+    if not fx.test:
+        return []
+    cases = []
+    g = E.copy("git-loop")
+    cases.append(Case(
+        "edit+test", "git (single checkout)",
+        setup=lambda: {},
+        steps=lambda s: [Step("edit", fn=lambda: E.apply(g, ea)), Step("test", fx.test, g, E.test_env)],
+        verify=lambda s: None if (g / ea.path).read_text() == E.expected(ea) else "content",
+        teardown=lambda s: E.git(g, "checkout", "-q", "--", ea.path),
+    ))
+    v = E.copy("vepo-loop")
+    E.v(v, "init")
+    cases.append(Case(
+        "edit+test", "vepo edit + run",
+        setup=lambda: (E.v(v, "new", "loop", "--force"), {})[1],
+        steps=lambda s: [
+            Step("edit", [E.vepo, "edit", "loop", ea.path, "--replace", ea.old, "--with", ea.new], v, E.env),
+            Step("run", [E.vepo, "run", "loop", "--no-capture", "--", *fx.test], v, E.test_env),
+        ],
+        verify=lambda s: None if E.v(v, "read", "loop", ea.path).stdout == E.expected(ea) else "content",
+        teardown=lambda s: E.v(v, "drop", "loop"),
+    ))
+    vs = E.copy("vepo-slot-loop")
+    E.v(vs, "init")
+    slot = Path(E.v(vs, "slot", "create", "loop").stdout.strip())
+    cases.append(Case(
+        "edit+test", "vepo slot (already open)",
+        setup=lambda: {},
+        steps=lambda s: [Step("edit", fn=lambda: E.apply(slot, ea)), Step("test", fx.test, slot, E.test_env)],
+        verify=lambda s: None if (slot / ea.path).read_text() == E.expected(ea) else "content",
+        teardown=lambda s: (slot / ea.path).write_text((E.pristine / ea.path).read_text()),
+    ))
+    return cases
+
+
+def _grep_files_rg(out: str) -> set[str]:
+    return {l.strip().removeprefix("./") for l in out.splitlines() if l.strip()}
+
+
+def _grep_files_vepo(out: str) -> set[str]:
+    files = set()
+    for l in out.splitlines():
+        m = re.match(r"\s*(\S.*?):\d+:", l)
+        if m:
+            files.add(m.group(1))
+    return files
+
+
+def scenario_search(E: Env) -> list[Case]:
+    fx = E.fx
+    cases = []
+    g = E.copy("search")
+    E.v(g, "init")
+    E.v(g, "new", "s")
+    for kind, pat in (("literal", fx.literal), ("regex", fx.regex)):
+        fixed = ["-F"] if kind == "literal" else []
+        truth = _grep_files_rg(sh(["git", "grep", "-l", *(["-F"] if kind == "literal" else ["-E"]), pat, "HEAD"], g, E.env).stdout.replace("HEAD:", ""))
+
+        def check(out_files, truth=truth):
+            return None if out_files == truth else f"files differ: missing={sorted(truth - out_files)[:3]} extra={sorted(out_files - truth)[:3]}"
+
+        rg_box = {}
+        cases.append(Case(
+            f"search {kind}", "ripgrep", setup=lambda: {},
+            steps=lambda s, fixed=fixed, pat=pat, rg_box=rg_box: [Step("rg", fn=lambda: rg_box.__setitem__("o", sh(["rg", "-l", "--hidden", "-g", "!.git", "-g", "!.vepo", "-g", "!node_modules", "-g", "!.venv", *fixed, pat, "."], g, E.env, check=False).stdout))],
+            verify=lambda s, rg_box=rg_box, check=check: check(_grep_files_rg(rg_box["o"])),
+            teardown=lambda s: None,
+        ))
+        gg_box = {}
+        cases.append(Case(
+            f"search {kind}", "git grep", setup=lambda: {},
+            steps=lambda s, kind=kind, pat=pat, gg_box=gg_box: [Step("git grep", fn=lambda: gg_box.__setitem__("o", sh(["git", "grep", "-l", *(["-F"] if kind == "literal" else ["-E"]), pat], g, E.env, check=False).stdout))],
+            verify=lambda s, gg_box=gg_box, check=check: check(_grep_files_rg(gg_box["o"])),
+            teardown=lambda s: None,
+        ))
+        base_oid = E.git(g, "rev-parse", "HEAD").stdout.strip()
+        idx_dir = E.work / "vepo-cache" / "index"
+
+        def build_index(base_oid=base_oid):
+            # Synchronous, untimed: what a previous `vepo grep` leaves behind in the background.
+            E.v(g, "__build-index", base_oid)
+            return {}
+
+        def wait_for_background_build(s, deadline_s=60.0):
+            # A cold query on a large enough tree starts a detached index build, marked by a
+            # `vepo-index-build-*` file in the temp dir until it finishes. Let it finish so it does
+            # not overlap the next timed case. Small trees never start one.
+            import tempfile
+            tmp = Path(tempfile.gettempdir())
+            time.sleep(0.05)
+            t0 = time.time()
+            while time.time() - t0 < deadline_s and any(tmp.glob("vepo-index-build-*")):
+                time.sleep(0.05)
+
+        for warm in (False, True):
+            vb = {}
+            cases.append(Case(
+                f"search {kind}", f"vepo grep ({'warm' if warm else 'cold'} index)",
+                setup=build_index if warm else (lambda: (shutil.rmtree(idx_dir, ignore_errors=True), {})[1]),
+                steps=lambda s, pat=pat, vb=vb, kind=kind: [Step("vepo grep", fn=lambda: vb.__setitem__("o", E.v(g, "grep", "s", re.escape(pat) if kind == "literal" else pat, "-m", "100000", check=False).stdout))],
+                verify=lambda s, vb=vb, check=check: check(_grep_files_vepo(vb["o"])),
+                teardown=(lambda s: None) if warm else wait_for_background_build,
+                note="index directory deleted before each iteration" if not warm else "index built before timing",
+            ))
+    return cases
+
+
+def scenario_combine(E: Env) -> list[Case]:
+    """Combine two lines of work that edit different declarations of the same file."""
+    fx = E.fx
+    want = E.expected(fx.edit_a, fx.edit_b)
+    path = fx.edit_a.path
+    cases = []
+
+    g = E.copy("combine-git")
+    _prepare_two_lines_git(E, g)
+    box = {}
+    cases.append(Case(
+        "combine", "git merge-tree (no checkout)", setup=lambda: {},
+        steps=lambda s: [Step("merge-tree", fn=lambda: box.__setitem__("t", sh(["git", "merge-tree", "--write-tree", "line-a", "line-b"], g, E.env, check=False)))],
+        verify=lambda s: None if box["t"].returncode == 0 and E.git(g, "show", f"{box['t'].stdout.split()[0]}:{path}").stdout == want else "conflict or wrong content",
+        teardown=lambda s: None,
+    ))
+    box2 = {}
+
+    def keep_steps(s):
+        def commit_and_branch():
+            tree = sh(["git", "merge-tree", "--write-tree", "line-a", "line-b"], g, E.env).stdout.split()[0]
+            box2["c"] = sh(["git", *GIT_ID, "commit-tree", tree, "-p", "line-a", "-p", "line-b", "-m", "combine"], g, E.env).stdout.strip()
+        return [
+            Step("merge-tree + commit-tree", fn=commit_and_branch),
+            Step("branch", fn=lambda: sh(["git", "branch", "-f", "ab", box2["c"]], g, E.env)),
+        ]
+
+    cases.append(Case(
+        "combine", "git merge-tree + commit-tree + branch", setup=lambda: {},
+        steps=keep_steps,
+        verify=lambda s: None if E.git(g, "show", f"ab:{path}").stdout == want else "content",
+        teardown=lambda s: E.git(g, "branch", "-qD", "ab"),
+        note="same output as `vepo compose --as`: a named, reusable result",
+    ))
+    cases.append(Case(
+        "combine", "git merge (single checkout)",
+        setup=lambda: (E.git(g, "switch", "-q", "-c", "m", "line-a"), {})[1],
+        steps=lambda s: [Step("merge", ["git", *GIT_ID, "merge", "-q", "--no-edit", "line-b"], g, E.env)],
+        verify=lambda s: None if (g / path).read_text() == want else "content",
+        teardown=lambda s: (E.git(g, "switch", "-q", "main"), E.git(g, "branch", "-qD", "m")),
+    ))
+    if shutil.which("jj"):
+        j = E.copy("combine-jj")
+        _prepare_two_lines_git(E, j)
+        sh(["jj", "git", "init", "--colocate"], j, E.env)
+        cases.append(Case(
+            "combine", "jj new A B", setup=lambda: {},
+            steps=lambda s: [Step("jj new", ["jj", "new", "line-a", "line-b"], j, E.env)],
+            verify=lambda s: None if (j / path).read_text() == want else "content",
+            teardown=lambda s: (sh(["jj", "abandon", "@"], j, E.env), sh(["jj", "new", "main"], j, E.env)),
+        ))
+    v = E.copy("combine-vepo")
+    _prepare_two_lines_vepo(E, v)
+    cases.append(Case(
+        "combine", "vepo compose", setup=lambda: {},
+        steps=lambda s: [Step("compose", [E.vepo, "compose", "line-a", "line-b", "--as", "ab", "--fail-on-conflict"], v, E.env)],
+        verify=lambda s: None if E.v(v, "read", "ab", path).stdout == want else "content",
+        teardown=lambda s: E.v(v, "drop", "ab"),
+    ))
+    return cases
+
+
+def scenario_land(E: Env) -> list[Case]:
+    """Put a recorded one-edit line of work onto main."""
+    ea = E.fx.edit_a
+    want = E.expected(ea)
+    cases = []
+    g = E.copy("land-git")
+    base = E.git(g, "rev-parse", "HEAD").stdout.strip()
+
+    def g_setup():
+        E.git(g, "switch", "-q", "-c", "line")
+        E.apply(g, ea)
+        E.git(g, "commit", "-qam", "line")
+        return {}
+
+    cases.append(Case(
+        "land", "git switch + merge --ff-only", setup=g_setup,
+        steps=lambda s: [
+            Step("switch main", ["git", "switch", "-q", "main"], g, E.env),
+            Step("merge", ["git", "merge", "-q", "--ff-only", "line"], g, E.env),
+        ],
+        verify=lambda s: None if E.git(g, "show", f"HEAD:{ea.path}").stdout == want and (g / ea.path).read_text() == want else "content",
+        teardown=lambda s: (E.git(g, "reset", "-q", "--hard", base), E.git(g, "branch", "-qD", "line")),
+    ))
+    v = E.copy("land-vepo")
+    E.v(v, "init")
+    vbase = E.git(v, "rev-parse", "HEAD").stdout.strip()
+
+    def v_setup():
+        E.v(v, "new", "line", "--force")
+        E.v(v, "edit", "line", ea.path, "--replace", ea.old, "--with", ea.new)
+        return {}
+
+    cases.append(Case(
+        "land", "vepo land", setup=v_setup,
+        steps=lambda s: [Step("land", [E.vepo, "land", "line", "--delete"], v, E.env)],
+        verify=lambda s: None if E.git(v, "show", f"HEAD:{ea.path}").stdout == want and (v / ea.path).read_text() == want else "content",
+        teardown=lambda s: E.git(v, "reset", "-q", "--hard", vbase),
+    ))
+    return cases
+
+
+SCENARIOS = {
+    "start-edit": scenario_start_edit,
+    "switch": scenario_switch,
+    "open1": lambda E: scenario_open_n(E, 1),
+    "open4": lambda E: scenario_open_n(E, 4),
+    "open16": lambda E: scenario_open_n(E, 16),
+    "edit-test": scenario_edit_test,
+    "search": scenario_search,
+    "combine": scenario_combine,
+    "land": scenario_land,
+}
+
+
+def tool_versions(vepo: str) -> dict:
+    out = {}
+    for name, argv in {
+        "vepo": [vepo, "--version"], "git": ["git", "--version"], "jj": ["jj", "--version"],
+        "worktrunk": ["wt", "--version"], "ripgrep": ["rg", "--version"], "mergiraf": ["mergiraf", "--version"],
+    }.items():
+        try:
+            out[name] = subprocess.run(argv, capture_output=True, text=True).stdout.splitlines()[0]
+        except Exception:  # noqa: BLE001
+            out[name] = None
+    return out
+
+
+def machine() -> dict:
+    info = {"platform": platform.platform(), "machine": platform.machine(), "cpus": os.cpu_count()}
+    if sys.platform == "darwin":
+        info["cpu"] = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True).stdout.strip()
+    try:
+        info["loadavg_start"] = os.getloadavg()
+    except OSError:
+        pass
+    return info
+
+
+def render_markdown(results: list[dict]) -> str:
+    lines = []
+    by = {}
+    for r in results:
+        by.setdefault((r["repo"], r["scenario"]), []).append(r)
+    for (repo, scen), rows in by.items():
+        lines.append(f"\n### {repo}: {scen}\n")
+        lines.append("| Tool | Median | p25–p75 | n | Result |")
+        lines.append("|---|---:|---:|---:|---|")
+        ok = [r for r in rows if r.get("median_ms") is not None]
+        best = min((r["median_ms"] for r in ok), default=None)
+        for r in rows:
+            if r.get("median_ms") is None:
+                lines.append(f"| {r['tool']} | — | — | 0 | FAILED: {r['failures'][0][:120] if r['failures'] else 'no samples'} |")
+                continue
+            ratio = "" if best is None or r["median_ms"] == best else f" ({r['median_ms'] / best:.1f}× best)"
+            status = "ok" if not r["failures"] else f"{len(r['failures'])} failed"
+            lines.append(f"| {r['tool']} | {r['median_ms']:.1f} ms{ratio} | {r['p25_ms']:.1f}–{r['p75_ms']:.1f} | {r['n']} | {status} |")
+    return "\n".join(lines) + "\n"
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--vepo", required=True)
+    ap.add_argument("--repos", default="requests,vue")
+    ap.add_argument("--scenarios", default=",".join(SCENARIOS))
+    ap.add_argument("--iterations", type=int, default=7)
+    ap.add_argument("--warmup", type=int, default=1)
+    ap.add_argument("--cache", default=str(Path.home() / ".cache" / "vepo-bench" / "fixtures"))
+    ap.add_argument("--work", default=None, help="work directory (default: <out>/work)")
+    ap.add_argument("--out", default="bench-results")
+    ap.add_argument("--keep-work", action="store_true")
+    args = ap.parse_args()
+
+    vepo = Path(args.vepo).resolve()
+    out = Path(args.out).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    work = Path(args.work).resolve() if args.work else out / "work"
+    results = []
+    meta = {"machine": machine(), "tools": tool_versions(str(vepo)), "started": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+            "iterations": args.iterations, "warmup": args.warmup}
+    for repo_name in args.repos.split(","):
+        fx = FIXTURES[repo_name]
+        pristine = ensure_fixture(fx, Path(args.cache))
+        meta.setdefault("fixtures", {})[repo_name] = {
+            "url": fx.url, "head": sh(["git", "rev-parse", "HEAD"], pristine).stdout.strip(),
+            "tracked_files": len(sh(["git", "ls-files"], pristine).stdout.splitlines()),
+        }
+        for scen in args.scenarios.split(","):
+            if repo_name == "linux" and scen == "open16":
+                continue
+            E = Env(fx, pristine, work, vepo)
+            print(f"[{repo_name}] {scen} ...", flush=True)
+            try:
+                cases = SCENARIOS[scen](E)
+            except Exception as exc:  # noqa: BLE001
+                results.append({"repo": repo_name, "scenario": scen, "tool": "(setup)", "n": 0, "failures": [str(exc)[:800]]})
+                print(f"  setup failed: {exc}", flush=True)
+                continue
+            run_cases(cases, args.iterations, args.warmup)
+            for c in cases:
+                r = summarize(c)
+                r["repo"] = repo_name
+                results.append(r)
+                med = f"{r['median_ms']:.1f} ms" if r.get("median_ms") is not None else "FAILED"
+                print(f"  {c.tool:34s} {med:>12s}  {('; '.join(c.failures))[:160]}", flush=True)
+            (out / "results.json").write_text(json.dumps({"meta": meta, "results": results}, indent=2))
+            if not args.keep_work:
+                shutil.rmtree(E.work, ignore_errors=True)
+    try:
+        meta["loadavg_end"] = os.getloadavg()
+    except OSError:
+        pass
+    (out / "results.json").write_text(json.dumps({"meta": meta, "results": results}, indent=2))
+    (out / "results.md").write_text(render_markdown(results))
+    print(f"\nwrote {out / 'results.json'} and {out / 'results.md'}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
