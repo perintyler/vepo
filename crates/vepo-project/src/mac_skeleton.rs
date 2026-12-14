@@ -197,6 +197,36 @@ impl MacWarmSkeletonProjector {
         }
     }
 
+    /// Dependency identity of the host checkout's own input files (manifests and lockfiles as
+    /// they are on disk, ignoring what is installed). Equal to the Delta's key exactly when the
+    /// Delta did not change any dependency input relative to the host.
+    pub fn compute_dep_inputs_key_from_host_files(repo_root: &Path) -> Option<String> {
+        const INPUTS: [&str; 5] = [
+            "pnpm-lock.yaml",
+            "package-lock.json",
+            "yarn.lock",
+            "package.json",
+            "pnpm-workspace.yaml",
+        ];
+        let mut hasher = blake3::Hasher::new();
+        let mut any = false;
+        for rel in INPUTS {
+            if let Ok(bytes) = fs::read(repo_root.join(rel)) {
+                any = true;
+                let bytes: &[u8] = if rel == "pnpm-lock.yaml" {
+                    pnpm_main_lock_document(&bytes)
+                } else {
+                    &bytes
+                };
+                hasher.update(rel.as_bytes());
+                hasher.update(&[0]);
+                hasher.update(bytes);
+                hasher.update(&[0]);
+            }
+        }
+        any.then(|| hasher.finalize().to_hex().to_string()[..24].to_string())
+    }
+
     // Compute the same BLAKE3 dependency identity key from the host working tree.
     pub fn compute_dep_env_key_from_host(repo_root: &Path) -> Option<String> {
         const INPUTS: [&str; 5] = [
@@ -406,7 +436,15 @@ impl MacWarmSkeletonProjector {
         // Diverged deps path (lockfile/manifest changed relative to host, or host has no node_modules).
         // When `--writable-deps` is requested, skip the automatic `--frozen-lockfile` pre-step so the
         // user's command (`pnpm install --lockfile-only`, `pnpm add`, etc.) can update deps directly.
-        if opts.writable_deps {
+        // Lease Slots (`install_diverged_deps`) instead install unless a cached install for exactly
+        // these dependency inputs exists: seeding the host's packages would be the wrong versions.
+        let diverged_cache_ready = self.dep_cache_dir(&delta_key).join("node_modules").is_dir();
+        let delta_changed_dep_inputs =
+            Self::compute_dep_inputs_key_from_host_files(&self.repo_root).as_deref()
+                != Some(delta_key.as_str());
+        if opts.writable_deps
+            && (!opts.install_diverged_deps || diverged_cache_ready || !delta_changed_dep_inputs)
+        {
             let cache_dir = self.dep_cache_dir(&delta_key);
             let cache_nm = cache_dir.join("node_modules");
             let seed_src = if cache_nm.is_dir() {

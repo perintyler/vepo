@@ -62,6 +62,10 @@ pub struct MountOpts {
     pub artifact_overlay_dir: Option<PathBuf>,
     /// When true on macOS, clone `node_modules/.pnpm` locally so `pnpm add` can mutate deps.
     pub writable_deps: bool,
+    /// With `writable_deps`: when the Delta's dependencies differ from the host's and no cached
+    /// install exists for them, run the private install instead of seeding the host's packages.
+    /// Lease Slots set this; an explicit `vepo run --writable-deps` leaves updates to the user.
+    pub install_diverged_deps: bool,
     /// Logical delta name (injected as `VEPO_DELTA`).
     pub delta_name: Option<String>,
     /// Declarative per-slot ephemeral services (`[services.*]` in `vepo.toml`). Zero overhead when empty.
@@ -104,6 +108,7 @@ impl Default for MountOpts {
             capture_writes: true,
             artifact_overlay_dir: None,
             writable_deps: false,
+            install_diverged_deps: false,
             delta_name: None,
             services: BTreeMap::new(),
             sync_files: Vec::new(),

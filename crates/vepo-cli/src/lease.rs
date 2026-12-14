@@ -306,6 +306,8 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         // Leased slots run external agents directly in `$SLOT` without Seatbelt, so give each
         // slot its own APFS CoW-cloned `node_modules/.pnpm` (never symlinked to host `.pnpm`).
         writable_deps: true,
+        install_diverged_deps: true,
+        setup_cmd: cfg.setup_cmd.clone(),
         delta_name: Some(target.to_string()),
         services: cfg.services.clone(),
         sync_files: cfg.sync_files.clone(),

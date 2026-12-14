@@ -4134,3 +4134,94 @@ fn store_wal_survives_process_kill_and_gc_checkpoints_it() {
     let (_, out, _) = run_cmd(p, vepo_bin(), &["read", "d", "src/lib.ts"], None);
     assert!(out.contains("return a + b + 20;"), "{out}");
 }
+
+/// A Delta whose lockfile differs from the host's must get its own dependencies in a Slot and in
+/// `vepo run`, never the host's installed packages. `setup_cmd` stands in for the package manager.
+#[test]
+fn diverged_lockfile_gets_its_own_dependencies_in_slots_and_runs() {
+    let tmp = setup_repo();
+    let p = tmp.path();
+    fs::write(
+        p.join("package.json"),
+        "{\n  \"name\": \"t\",\n  \"devDependencies\": { \"dep-a\": \"1.0.0\" }\n}\n",
+    )
+    .unwrap();
+    fs::write(
+        p.join("pnpm-lock.yaml"),
+        "lockfileVersion: '9.0'\n# dep-a 1.0.0\n",
+    )
+    .unwrap();
+    fs::write(p.join(".gitignore"), "node_modules/\n").unwrap();
+    // Fake installer: install exactly what the lockfile lists.
+    fs::write(
+        p.join("vepo.toml"),
+        "setup_cmd = \"rm -rf node_modules && mkdir -p node_modules && if grep -q dep-a pnpm-lock.yaml; then mkdir node_modules/dep-a; fi\"\n",
+    )
+    .unwrap();
+    run_cmd(p, "git", &["add", "."], None);
+    run_cmd(p, "git", &["commit", "-qm", "deps"], None);
+    // Host has dep-a installed, matching its lockfile.
+    fs::create_dir_all(p.join("node_modules/dep-a")).unwrap();
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+
+    // Line B drops dep-a.
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "b"], None).0, 0);
+    let pkg_b = p.join("pkg_b.json");
+    fs::write(
+        &pkg_b,
+        "{\n  \"name\": \"t\",\n  \"devDependencies\": {}\n}\n",
+    )
+    .unwrap();
+    let lock_b = p.join("lock_b.yaml");
+    fs::write(&lock_b, "lockfileVersion: '9.0'\n").unwrap();
+    for (rel, f) in [("package.json", &pkg_b), ("pnpm-lock.yaml", &lock_b)] {
+        let (rc, _, err) = run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "b", rel, "--file", f.to_str().unwrap()],
+            None,
+        );
+        assert_eq!(rc, 0, "{err}");
+    }
+
+    let pool = TempDir::new().unwrap();
+    let out = std::process::Command::new(vepo_bin())
+        .args(["slot", "create", "b"])
+        .current_dir(p)
+        .env("VEPO_SKELETON_DIR", pool.path())
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let slot = std::path::PathBuf::from(String::from_utf8_lossy(&out.stdout).trim().to_string());
+    assert!(
+        !slot.join("node_modules/dep-a").exists(),
+        "Slot for a Delta without dep-a must not contain the host's dep-a"
+    );
+    let _ = std::process::Command::new(vepo_bin())
+        .args(["slot", "remove", "b"])
+        .current_dir(p)
+        .env("VEPO_SKELETON_DIR", pool.path())
+        .output();
+
+    let (rc, _, err) = run_cmd(
+        p,
+        vepo_bin(),
+        &[
+            "run",
+            "b",
+            "--no-capture",
+            "--",
+            "sh",
+            "-c",
+            "test ! -e node_modules/dep-a",
+        ],
+        None,
+    );
+    assert_eq!(rc, 0, "vepo run for line B saw the host's dep-a: {err}");
+    // The host checkout keeps its own dependencies.
+    assert!(p.join("node_modules/dep-a").exists());
+}

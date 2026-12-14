@@ -3299,6 +3299,27 @@ fn main() -> Result<()> {
             };
             let mut eff_readonly = cfg.readonly_paths.clone();
             eff_readonly.extend(readonly);
+            // The Linux overlay uses the host checkout (including `node_modules`) as its lower
+            // layer and cannot give a Delta whose lockfile differs from the host its own
+            // dependencies. Use the Slot projector there, which installs and caches them.
+            // `--readonly`, network isolation and `--sudo` are enforced by the overlay's mount
+            // namespace, so they keep the overlay (with a warning) rather than lose enforcement.
+            let backend = if cfg!(target_os = "linux")
+                && backend == "auto"
+                && cfg.backend.as_str() == "auto"
+                && deps_diverge_from_host(&repo_root, &d, &store)
+            {
+                if eff_readonly.is_empty() && !net_isolate && !sudo {
+                    "mac-skeleton".to_string()
+                } else {
+                    eprintln!(
+                        "[vepo] warning: `{target}` changes dependency inputs, but --readonly/--net-isolate/--sudo need the overlay backend, which uses the host's installed dependencies"
+                    );
+                    backend
+                }
+            } else {
+                backend
+            };
             let (projector, supports_streaming) = select_projector(
                 &repo_root,
                 &d.base.git_oid,
@@ -3319,6 +3340,7 @@ fn main() -> Result<()> {
                 capture_writes: !no_capture,
                 artifact_overlay_dir: None,
                 writable_deps: writable_deps || cfg.writable_deps,
+                install_diverged_deps: false,
                 delta_name: Some(target.clone()),
                 services: cfg.services.clone(),
                 sync_files: cfg.sync_files.clone(),
@@ -5251,6 +5273,22 @@ fn main() -> Result<()> {
     }
 
     Ok(())
+}
+
+/// True when the Delta changed dependency inputs (lockfiles, manifests) relative to the host
+/// checkout's own files.
+fn deps_diverge_from_host(repo_root: &Path, d: &vepo_core::Delta, store: &VepoStore) -> bool {
+    let view = VirtualView::for_delta(repo_root, d, store.cas());
+    match vepo_project::MacWarmSkeletonProjector::compute_dep_env_key_from_view(&view) {
+        Some(k) => {
+            vepo_project::MacWarmSkeletonProjector::compute_dep_inputs_key_from_host_files(
+                repo_root,
+            )
+            .as_deref()
+                != Some(k.as_str())
+        }
+        None => false,
+    }
 }
 
 /// Marker present while a background index build for (`repo_root`, `base_oid`) is running.
