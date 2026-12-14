@@ -50,6 +50,30 @@ vepo finished 2.5× faster than `git worktree` and 7.3× faster than Worktrunk, 
 
 The runs varied a lot as the VM got busier: totals ranged from 10.1 to 34.9 s for vepo, 16.2 to 196 s for Worktrunk and 23.2 to 68.9 s for `git worktree`. vepo was fastest in each of the three runs. Its combine-test-land step was slower than the Git workflows' in the two later runs (12 s against 5.5–7.4 s). A follow-up check found no systematic overhead: over four alternating runs in the same VM, `vepo queue` (compose, project, run the suite) took 5.2–9.0 s, while the same suite run directly in the checkout took 6.1–15.5 s. The suite's own runtime varies by more than 2× there, which dominates that step.
 
+## Disk use and sparse checkout
+
+Re-run on 2026-12-14 on macOS with 7 iterations for vue and 5 for the Linux kernel. Physical disk growth is recorded around every case, so copy-on-write sharing counts once. The kernel now also has a sparse-worktree baseline: a cone-mode sparse checkout with only `lib/`, the edited directory. Load averages were 12–40 during these runs: quieter than the earlier runs, but not idle. Raw data and per-tool tables: [`benchmarks/2026-12-14-quiet/`](benchmarks/2026-12-14-quiet/results.md).
+
+**Opening runnable directories with dependencies, vuejs/core** (time, then disk growth):
+
+| | `git worktree` + `pnpm install --offline` | Worktrunk | vepo Slot, cold pool | vepo Slot, warm pool |
+|---|---:|---:|---:|---:|
+| 1 directory | 1.89 s, +20 MB | 3.29 s, +17 MB | **0.24 s, +0.2 MB** | 0.13 s, 0 MB |
+| 4 directories | 7.26 s, +70 MB | 13.0 s, +73 MB | **0.83 s, +2.6 MB** | 0.44 s, 0 MB |
+| 16 directories | 29.4 s, +314 MB | 65.9 s, +304 MB | **3.57 s, +9.1 MB** | 1.97 s, 0 MB |
+
+**Linux kernel (97k files):**
+
+| Operation | Git, one checkout | Full `git worktree` | Sparse worktree (`lib/`) | jj / Worktrunk | vepo |
+|---|---:|---:|---:|---:|---:|
+| Start a line of work and record one edit | 273 ms | 15.6 s, +1.97 GB | 693 ms, +24 MB | jj 1.04 s | **24 ms**, +0.1 MB |
+| Open 1 directory | — | 17.0 s, +1.98 GB | **0.63 s**, +24 MB | Worktrunk 19.0 s | 4.02 s cold (+37 MB), 0.35 s warm |
+| Open 4 directories | — | 81.0 s, +7.8 GB | 1.57 s, +98 MB | Worktrunk 90.7 s | 14.2 s cold (+146 MB), **1.48 s** warm |
+| Search, first query (literal / regex) | `git grep` 3.15 / 5.78 s | — | — | ripgrep 2.50 / 2.50 s | **1.38 / 1.25 s** |
+| Search, repeat query (literal / regex) | `git grep` 3.15 / 5.78 s | — | — | ripgrep 2.50 / 2.50 s | **55 / 95 ms** |
+
+**A new loss:** when you only need one directory of a huge repository, a sparse worktree opens faster than a cold vepo Slot (0.63 s against 4.02 s for one, 1.57 s against 14.2 s for four). The two aren't equivalent: the Slot contains the whole tree, and the sparse checkout only `lib/`. A warm Slot ties or beats it, and editing without any directory (`vepo new` + `vepo edit`, 24 ms) is 28× faster than the sparse worktree's start-and-edit.
+
 ## Switching between lines with different lockfiles
 
 Line B removes one dev dependency (`markdown-table`) from vuejs/core, so its `package.json` and `pnpm-lock.yaml` differ from `main`. Each tool switches to B and runs the tests, then switches back to `main` and runs them again. A run counts only if `markdown-table` resolves on `main` and does not on B, meaning the installed packages match each lockfile.

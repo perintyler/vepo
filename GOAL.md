@@ -55,11 +55,8 @@ Measured on 2026-12-12 on macOS (Apple M4, APFS) and Linux (Ubuntu VM on the sam
 - **End to end (2026-12-14):** eight concurrent agents searched, edited, tested, combined and landed in vuejs/core. All runs were correct, and vepo was fastest on both platforms.
   - macOS: vepo 10.4 s, `git worktree` 26.4 s, Worktrunk 75.4 s. vepo grew disk use the least (28 MB) but had the highest peak memory (1.2 GB against 0.97 GB and 0.52 GB). That peak is concurrent test processes overlapping more, not vepo's daemons, which use 6–10 MB each.
   - Linux: vepo 32.2 s, Worktrunk 37.2 s, `git worktree` 55.8 s. vepo's peak memory (1.6 GB) was below `git worktree`'s (2.8 GB) but above Worktrunk's (0.7 GB), and its combine-test-land step was slower in two of three runs. A follow-up check traced that to test-runtime variance in the VM, not queue overhead: `vepo queue` took 5.2–9.0 s against 6.1–15.5 s for the same suite run directly. See [docs/BENCHMARKS.md](docs/BENCHMARKS.md#end-to-end-eight-agents-in-one-repository).
+- **Disk use and sparse checkout (macOS, 2026-12-14):** opening runnable directories in vuejs/core grew disk use by 0.2–9 MB with cold vepo Slots, against 20–314 MB for `git worktree` and Worktrunk, and opened 7.5–18× faster. On the Linux kernel, a sparse worktree with only `lib/` opens faster than a cold vepo Slot (0.63 s against 4.0 s), which is a documented loss. A warm Slot (0.35 s) and editing without a directory (24 ms) still win.
 - **Merge correctness:** 0 regressions against Git on 186 real merges (158 exact against Git's 154 and Mergiraf's 159). In 4 files Git leaves conflicted, vepo's clean result differs from the human merge.
 - **Accepted limits (2026-12-14):** the remaining losses are accepted as documented limits rather than chased further. Closing them would take a resident vepo process or writing Git's index directly, and neither is worth its cost for gaps this small.
-- **Not yet measured:**
-  - disk growth per operation and sparse-checkout baselines (the suite has both scenarios, but they have only run on a heavily loaded machine);
-  - writable dependency installs;
-  - bare-metal Linux;
-  - more than 3 iterations of the Linux-kernel cases, where the first regex search varies a lot with page cache.
-- **Next:** on an idle machine, run the disk and sparse-checkout scenarios, re-run the kernel cases with more samples, and run the end-to-end benchmark with 16 agents.
+- **Not yet measured:** writable dependency installs, bare-metal Linux, disk and sparse-checkout baselines on Linux, and the end-to-end benchmark with 16 agents.
+- **Next:** add [clove](https://github.com/pierre-borckmans/clove) (copy-on-write worktrees from a golden disk image) as a baseline for opening directories and the end-to-end run. It is likely the strongest alternative for cold directories on large repositories.

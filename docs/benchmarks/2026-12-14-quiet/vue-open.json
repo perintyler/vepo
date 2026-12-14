@@ -1,0 +1,286 @@
+{
+  "meta": {
+    "machine": {
+      "platform": "macOS-15.8.3-arm64-arm-64bit-Mach-O",
+      "machine": "arm64",
+      "cpus": 10,
+      "cpu": "Apple M4",
+      "loadavg_start": [
+        11.865234375,
+        10.880859375,
+        18.5302734375
+      ]
+    },
+    "tools": {
+      "vepo": "vepo 0.1.0",
+      "git": "git version 2.53.0",
+      "jj": "jj 0.48.0",
+      "worktrunk": "wt v0.84.0",
+      "ripgrep": "ripgrep 15.2.0",
+      "mergiraf": "mergiraf 0.20.0"
+    },
+    "started": "2026-12-14T17:03:28-0500",
+    "iterations": 7,
+    "warmup": 1,
+    "fixtures": {
+      "vue": {
+        "url": "https://github.com/vuejs/core",
+        "head": "3a88522cdc5384868a3aca3a785a9a5c78f2aef8",
+        "tracked_files": 705
+      }
+    },
+    "loadavg_end": [
+      32.24658203125,
+      40.865234375,
+      29.91064453125
+    ]
+  },
+  "results": [
+    {
+      "scenario": "open 1",
+      "tool": "git worktree",
+      "note": "sequential; deps: pnpm install --offline --frozen-lockfile --config.confirmModulesPurge=false",
+      "n": 7,
+      "failures": [],
+      "median_ms": 1885.67,
+      "p25_ms": 1618.83,
+      "p75_ms": 1960.06,
+      "min_ms": 1603.08,
+      "breakdown_median_ms": {
+        "worktree add": 163.43,
+        "deps": 1701.33
+      },
+      "disk_growth_mb_median": 20.2,
+      "repo": "vue"
+    },
+    {
+      "scenario": "open 1",
+      "tool": "Worktrunk",
+      "note": "wt switch --create + wt step copy-ignored (reflink copies of node_modules/.venv)",
+      "n": 7,
+      "failures": [],
+      "median_ms": 3293.09,
+      "p25_ms": 3043.57,
+      "p75_ms": 3506.0,
+      "min_ms": 2982.85,
+      "breakdown_median_ms": {
+        "wt switch --create": 254.07,
+        "copy-ignored": 3086.6
+      },
+      "disk_growth_mb_median": 16.8,
+      "repo": "vue"
+    },
+    {
+      "scenario": "open 1",
+      "tool": "vepo slot (cold pool)",
+      "note": "sequential; pool deleted before each iteration",
+      "n": 7,
+      "failures": [],
+      "median_ms": 239.97,
+      "p25_ms": 193.22,
+      "p75_ms": 265.58,
+      "min_ms": 179.67,
+      "breakdown_median_ms": {
+        "slot create": 239.97
+      },
+      "disk_growth_mb_median": 0.2,
+      "repo": "vue"
+    },
+    {
+      "scenario": "open 1",
+      "tool": "vepo slot (warm pool)",
+      "note": "sequential; slots released by the previous iteration are reused",
+      "n": 7,
+      "failures": [],
+      "median_ms": 134.23,
+      "p25_ms": 105.34,
+      "p75_ms": 185.63,
+      "min_ms": 90.19,
+      "breakdown_median_ms": {
+        "slot create": 134.23
+      },
+      "disk_growth_mb_median": -0.0,
+      "repo": "vue"
+    },
+    {
+      "scenario": "open 1",
+      "tool": "vepo new (no directory)",
+      "note": "lines of work that are edited without a checkout",
+      "n": 7,
+      "failures": [],
+      "median_ms": 9.25,
+      "p25_ms": 8.55,
+      "p75_ms": 11.03,
+      "min_ms": 8.43,
+      "breakdown_median_ms": {
+        "new": 9.25
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "vue"
+    },
+    {
+      "scenario": "open 4",
+      "tool": "git worktree",
+      "note": "sequential; deps: pnpm install --offline --frozen-lockfile --config.confirmModulesPurge=false",
+      "n": 7,
+      "failures": [],
+      "median_ms": 7262.76,
+      "p25_ms": 6676.29,
+      "p75_ms": 7636.08,
+      "min_ms": 6419.92,
+      "breakdown_median_ms": {
+        "worktree add": 135.55,
+        "deps": 1585.58
+      },
+      "disk_growth_mb_median": 69.8,
+      "repo": "vue"
+    },
+    {
+      "scenario": "open 4",
+      "tool": "Worktrunk",
+      "note": "wt switch --create + wt step copy-ignored (reflink copies of node_modules/.venv)",
+      "n": 7,
+      "failures": [],
+      "median_ms": 13022.05,
+      "p25_ms": 12853.75,
+      "p75_ms": 14036.34,
+      "min_ms": 12646.73,
+      "breakdown_median_ms": {
+        "wt switch --create": 199.27,
+        "copy-ignored": 12173.72
+      },
+      "disk_growth_mb_median": 72.9,
+      "repo": "vue"
+    },
+    {
+      "scenario": "open 4",
+      "tool": "vepo slot (cold pool)",
+      "note": "sequential; pool deleted before each iteration",
+      "n": 7,
+      "failures": [],
+      "median_ms": 827.64,
+      "p25_ms": 802.18,
+      "p75_ms": 1117.91,
+      "min_ms": 795.51,
+      "breakdown_median_ms": {
+        "slot create": 225.36
+      },
+      "disk_growth_mb_median": 2.6,
+      "repo": "vue"
+    },
+    {
+      "scenario": "open 4",
+      "tool": "vepo slot (warm pool)",
+      "note": "sequential; slots released by the previous iteration are reused",
+      "n": 7,
+      "failures": [],
+      "median_ms": 437.96,
+      "p25_ms": 412.24,
+      "p75_ms": 559.96,
+      "min_ms": 403.87,
+      "breakdown_median_ms": {
+        "slot create": 105.71
+      },
+      "disk_growth_mb_median": -0.2,
+      "repo": "vue"
+    },
+    {
+      "scenario": "open 4",
+      "tool": "vepo new (no directory)",
+      "note": "lines of work that are edited without a checkout",
+      "n": 7,
+      "failures": [],
+      "median_ms": 34.03,
+      "p25_ms": 32.44,
+      "p75_ms": 35.24,
+      "min_ms": 31.12,
+      "breakdown_median_ms": {
+        "new": 8.37
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "vue"
+    },
+    {
+      "scenario": "open 16",
+      "tool": "git worktree",
+      "note": "sequential; deps: pnpm install --offline --frozen-lockfile --config.confirmModulesPurge=false",
+      "n": 7,
+      "failures": [],
+      "median_ms": 29413.05,
+      "p25_ms": 27013.63,
+      "p75_ms": 32382.26,
+      "min_ms": 26639.58,
+      "breakdown_median_ms": {
+        "worktree add": 141.47,
+        "deps": 1692.77
+      },
+      "disk_growth_mb_median": 313.6,
+      "repo": "vue"
+    },
+    {
+      "scenario": "open 16",
+      "tool": "Worktrunk",
+      "note": "wt switch --create + wt step copy-ignored (reflink copies of node_modules/.venv)",
+      "n": 7,
+      "failures": [],
+      "median_ms": 65919.09,
+      "p25_ms": 55068.87,
+      "p75_ms": 78455.28,
+      "min_ms": 54821.71,
+      "breakdown_median_ms": {
+        "wt switch --create": 213.56,
+        "copy-ignored": 61813.59
+      },
+      "disk_growth_mb_median": 303.5,
+      "repo": "vue"
+    },
+    {
+      "scenario": "open 16",
+      "tool": "vepo slot (cold pool)",
+      "note": "sequential; pool deleted before each iteration",
+      "n": 7,
+      "failures": [],
+      "median_ms": 3566.37,
+      "p25_ms": 3227.19,
+      "p75_ms": 4473.31,
+      "min_ms": 3146.43,
+      "breakdown_median_ms": {
+        "slot create": 219.38
+      },
+      "disk_growth_mb_median": 9.1,
+      "repo": "vue"
+    },
+    {
+      "scenario": "open 16",
+      "tool": "vepo slot (warm pool)",
+      "note": "sequential; slots released by the previous iteration are reused",
+      "n": 7,
+      "failures": [],
+      "median_ms": 1972.57,
+      "p25_ms": 1701.26,
+      "p75_ms": 2479.97,
+      "min_ms": 1657.11,
+      "breakdown_median_ms": {
+        "slot create": 113.71
+      },
+      "disk_growth_mb_median": -0.1,
+      "repo": "vue"
+    },
+    {
+      "scenario": "open 16",
+      "tool": "vepo new (no directory)",
+      "note": "lines of work that are edited without a checkout",
+      "n": 7,
+      "failures": [],
+      "median_ms": 161.86,
+      "p25_ms": 145.69,
+      "p75_ms": 174.02,
+      "min_ms": 136.94,
+      "breakdown_median_ms": {
+        "new": 9.81
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "vue"
+    }
+  ]
+}
