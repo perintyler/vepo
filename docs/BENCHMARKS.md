@@ -38,7 +38,7 @@ The Linux fixture drops 13 paths that collide on case-insensitive APFS, in one f
 
 Medians of three interleaved runs on macOS (Apple M4), 2026-12-14. The machine was heavily loaded by other work (load average 42–50), and disk growth is measured physically on a shared volume, so it is noisy: individual `git worktree` runs ranged from 77 MB to 1.1 GB. Raw runs: [`benchmarks/2026-12-14-e2e/macos.json`](benchmarks/2026-12-14-e2e/macos.json).
 
-vepo finished 2.5× faster than `git worktree` and 7.3× faster than Worktrunk, and grew disk use the least. Its peak memory was the highest: eight concurrent test runs plus one lease daemon per Slot. Worktrunk's lower peak partly reflects how long its agents took, since fewer test runs overlapped.
+vepo finished 2.5× faster than `git worktree` and 7.3× faster than Worktrunk, and grew disk use the least. Its peak memory was the highest. That peak is the eight test runs (vitest and its workers), not vepo: each lease daemon uses 6–10 MB on this repository. vepo's agents reach the test step sooner, so their test runs overlap more. Worktrunk's slower setup staggers them, which is why its peak is lower.
 
 **Linux** (Ubuntu VM on the same M4, btrfs, 6 vCPUs, load average 13–22 at the start of the runs; [raw runs](benchmarks/2026-12-14-e2e/linux.json)):
 
