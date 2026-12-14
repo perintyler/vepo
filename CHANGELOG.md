@@ -4,6 +4,38 @@ All notable changes to `vepo` are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (pre-1.0).
 
+## [Unreleased]
+
+### Added
+
+- `scripts/git_workflow_bench.py`: head-to-head benchmark of everyday workflows against a single Git checkout, `git worktree`, jj, Worktrunk, ripgrep and `git grep` on pinned real repositories, with output checks before timings count; `scripts/render_bench.py` renders results. Results in `docs/BENCHMARKS.md`.
+- Editing, history and Slot commands (`read`, `grep`, `symbols`, `ls`, `edit`, `rm`, `mv`, `fork`, `list`, `log`, `op`, `undo`, `rewind`, `rebase`, `unmount`, `gc`) are listed in `vepo --help`.
+
+### Changed
+
+- `vepo land` writes the commit in-process (gitoxide) and runs a single `git merge --ff-only`, which also guards local changes; it no longer runs `git status` or `git fast-import` (2.0× faster than `git switch` + `git merge --ff-only` on the Linux kernel).
+- The first `vepo grep` on a commit scans directly and builds the trigram index in a background process, instead of building it before answering.
+- `vepo compose` resolves two-sided text merges with `git merge-file` before its own diff3, so a file Git merges cleanly composes to exactly Git's result.
+- Linux Slots use `FICLONE` reflinks (copy-on-write on btrfs/XFS) before falling back to a copy.
+- The commit identity fallback honors `GIT_CONFIG_GLOBAL`.
+- SQLite no longer checkpoints the WAL when each command exits (`SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE`, `wal_autocheckpoint = 1000`). This removes four `fsync`s from every command, about 7 ms per command on btrfs.
+- An edit inside one declaration re-parses only that declaration: base-file extractions are cached in `.vepo/extract-cache` (keyed by content) and reused by lifting and projection. `vepo gc` clears the cache.
+- `vepo grep` reads base files that the host checkout provably has unchanged (index blob and stat data match, no content filters) straight from disk instead of inflating packed blobs.
+- Slot and mount watchers no longer follow symlinks into dependency trees (notify 8, `follow_symlinks(false)`), matching macOS FSEvents. On Linux this cut inotify registration for a small Python repo from 434 watches to 28.
+- `vepo compose` skips re-projection and the line-merge check when both sides only replace different top-level declarations.
+- `vepo gc` checkpoints the WAL again after `VACUUM`, so it leaves an empty WAL. Store durability is documented in ARCHITECTURE.md §2.5 and tested by `store_wal_survives_process_kill_and_gc_checkpoints_it`.
+- `scripts/git_workflow_bench.py` runs a dependency smoke check in every opened directory, and pins every fixture, including the Linux kernel, to an exact commit.
+
+### Fixed
+
+- The optional Mergiraf fallback could accept merges that invent code (for example `a + b + 2` and `a * b` merged to `a * b + 2`) or resolve a deliberate import-binding conflict; external merges are now accepted only if every line either side wrote survives, and semantic import conflicts are never auto-resolved.
+- pnpm 10+ lockfiles (an env document followed by the main lockfile) no longer make warm `node_modules` look stale and trigger a private `pnpm install`.
+- `vepo compose` could drop a blank line where `git merge-file` merged cleanly.
+- Repository discovery treated `~` as a vepo repository once the Slot pool at `~/.vepo` existed, so `vepo init` in a new repository under the home directory created its store in `~/.vepo`. Discovery now takes the nearest Git working tree or real store and ignores the Slot pool.
+- `vepo slot create` failed with "No such file or directory" when a repository was deleted and re-created at the same path while a lease for the same name was still running. The orphaned lease is now retired and a new one started.
+- `vepo run` opened the store twice.
+- Building the grep trigram index held every (trigram, file) pair for the whole repository in memory: 4.5 GB of anonymous memory on the Linux kernel. Every lease daemon also started its own build of the same index, so four Slots on the kernel OOM-killed each other in a 6 GB VM. The builder now streams postings (2.3 GB peak, byte-identical output, about 1.8× faster), and a cross-process lock allows one build per index at a time.
+
 ## [0.1.0] - 2026-12-12
 
 Initial public release of `vepo`, a local merge queue for parallel coding agents.

@@ -1,0 +1,253 @@
+{
+  "vepo": "/Users/tyler/repos/vepo/target/prof/release/vepo",
+  "mergiraf": "/opt/homebrew/bin/mergiraf",
+  "controlled": {
+    "compatible_total": 14,
+    "conflict_total": 2,
+    "git_compatible": 2,
+    "vepo_compatible": 14,
+    "mergiraf_compatible": 13,
+    "vepo_conflicts_correct": 2,
+    "order_symmetric": true,
+    "cases": [
+      {
+        "case": "adjacent.ts",
+        "expect_conflict": false,
+        "git": "conflict",
+        "vepo": "exact",
+        "vepo_rev": "exact",
+        "mergiraf": "exact"
+      },
+      {
+        "case": "same.ts",
+        "expect_conflict": true,
+        "git": "conflict",
+        "vepo": "conflict",
+        "vepo_rev": "conflict",
+        "mergiraf": "conflict"
+      },
+      {
+        "case": "identical.ts",
+        "expect_conflict": false,
+        "git": "exact",
+        "vepo": "exact",
+        "vepo_rev": "exact",
+        "mergiraf": "exact"
+      },
+      {
+        "case": "rename.ts",
+        "expect_conflict": false,
+        "git": "conflict",
+        "vepo": "exact",
+        "vepo_rev": "exact",
+        "mergiraf": "exact"
+      },
+      {
+        "case": "signature.ts",
+        "expect_conflict": false,
+        "git": "conflict",
+        "vepo": "exact",
+        "vepo_rev": "exact",
+        "mergiraf": "exact"
+      },
+      {
+        "case": "delete.ts",
+        "expect_conflict": true,
+        "git": "conflict",
+        "vepo": "conflict",
+        "vepo_rev": "conflict",
+        "mergiraf": "conflict"
+      },
+      {
+        "case": "append.ts",
+        "expect_conflict": false,
+        "git": "conflict",
+        "vepo": "exact",
+        "vepo_rev": "exact",
+        "mergiraf": "conflict"
+      },
+      {
+        "case": "imports.ts",
+        "expect_conflict": false,
+        "git": "conflict",
+        "vepo": "exact",
+        "vepo_rev": "exact",
+        "mergiraf": "exact"
+      },
+      {
+        "case": "object.ts",
+        "expect_conflict": false,
+        "git": "conflict",
+        "vepo": "exact",
+        "vepo_rev": "exact",
+        "mergiraf": "exact"
+      },
+      {
+        "case": "body.ts",
+        "expect_conflict": false,
+        "git": "conflict",
+        "vepo": "exact",
+        "vepo_rev": "exact",
+        "mergiraf": "exact"
+      },
+      {
+        "case": "keys.json",
+        "expect_conflict": false,
+        "git": "conflict",
+        "vepo": "exact",
+        "vepo_rev": "exact",
+        "mergiraf": "exact"
+      },
+      {
+        "case": "nested.json",
+        "expect_conflict": false,
+        "git": "conflict",
+        "vepo": "exact",
+        "vepo_rev": "exact",
+        "mergiraf": "exact"
+      },
+      {
+        "case": "config.toml",
+        "expect_conflict": false,
+        "git": "conflict",
+        "vepo": "exact",
+        "vepo_rev": "exact",
+        "mergiraf": "exact"
+      },
+      {
+        "case": "methods.py",
+        "expect_conflict": false,
+        "git": "conflict",
+        "vepo": "exact",
+        "vepo_rev": "exact",
+        "mergiraf": "exact"
+      },
+      {
+        "case": "rust.rs",
+        "expect_conflict": false,
+        "git": "conflict",
+        "vepo": "exact",
+        "vepo_rev": "exact",
+        "mergiraf": "exact"
+      },
+      {
+        "case": "distant.ts",
+        "expect_conflict": false,
+        "git": "exact",
+        "vepo": "exact",
+        "vepo_rev": "exact",
+        "mergiraf": "exact"
+      }
+    ]
+  },
+  "multi_lang": {
+    "total_cases": 186,
+    "vepo_exact": 158,
+    "git_exact": 154,
+    "regressions_vs_git": 0,
+    "wrong_merges": 4,
+    "order_mismatches": 0,
+    "repos": [
+      {
+        "repo": "https://github.com/psf/requests.git",
+        "commit": "76dfda3dbbe33933fa68700320ad889a3b97aa6a",
+        "ext": ".py",
+        "cases": 55,
+        "git_exact": 54,
+        "vepo_exact": 55,
+        "vepo_rev_exact": 55,
+        "mergiraf_exact": 55,
+        "regressions_vs_git": [],
+        "wrong_merges": [],
+        "order_mismatches": [],
+        "name": "python-requests"
+      },
+      {
+        "repo": "https://github.com/mermaid-js/mermaid.git",
+        "commit": null,
+        "ext": ".ts",
+        "cases": 49,
+        "git_exact": 42,
+        "vepo_exact": 44,
+        "vepo_rev_exact": 44,
+        "mergiraf_exact": 45,
+        "regressions_vs_git": [],
+        "wrong_merges": [
+          {
+            "idx": 28,
+            "commit": "dc83d68bf04cadb17a6460ae8bb75da944d1ac87",
+            "path": "packages/mermaid/src/registry-rules.spec.ts",
+            "vepo": "different",
+            "git": "conflict"
+          }
+        ],
+        "order_mismatches": [],
+        "name": "ts-mermaid"
+      },
+      {
+        "repo": "https://github.com/serde-rs/serde.git",
+        "commit": null,
+        "ext": ".rs",
+        "cases": 31,
+        "git_exact": 24,
+        "vepo_exact": 24,
+        "vepo_rev_exact": 24,
+        "mergiraf_exact": 24,
+        "regressions_vs_git": [],
+        "wrong_merges": [],
+        "order_mismatches": [],
+        "name": "rust-serde"
+      },
+      {
+        "repo": "https://github.com/spf13/cobra.git",
+        "commit": null,
+        "ext": ".go",
+        "cases": 16,
+        "git_exact": 16,
+        "vepo_exact": 16,
+        "vepo_rev_exact": 16,
+        "mergiraf_exact": 16,
+        "regressions_vs_git": [],
+        "wrong_merges": [],
+        "order_mismatches": [],
+        "name": "go-cobra"
+      },
+      {
+        "repo": "https://github.com/expressjs/express.git",
+        "commit": null,
+        "ext": ".js",
+        "cases": 35,
+        "git_exact": 18,
+        "vepo_exact": 19,
+        "vepo_rev_exact": 19,
+        "mergiraf_exact": 19,
+        "regressions_vs_git": [],
+        "wrong_merges": [
+          {
+            "idx": 7,
+            "commit": "dde1f7d6e8d8058edb8c95c8a75a5a58444369de",
+            "path": "lib/response.js",
+            "vepo": "different",
+            "git": "conflict"
+          },
+          {
+            "idx": 10,
+            "commit": "c96c690dc087d121137c97318215e03a432395c5",
+            "path": "test/app.router.js",
+            "vepo": "different",
+            "git": "conflict"
+          },
+          {
+            "idx": 13,
+            "commit": "6415f7035b3675ec4eaee3b91973d7d3b0464ca9",
+            "path": "lib/response.js",
+            "vepo": "different",
+            "git": "conflict"
+          }
+        ],
+        "order_mismatches": [],
+        "name": "js-express"
+      }
+    ]
+  }
+}

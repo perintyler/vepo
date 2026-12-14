@@ -1,0 +1,108 @@
+# Benchmarks
+
+Head-to-head measurements of everyday editing and Git workflows, following the proof rules in [GOAL.md](../GOAL.md). Every tool runs the same scenario on the same pinned fixture and machine, and a single plain Git checkout is always a baseline. Outputs are checked before a timing counts, and losses are reported next to wins.
+
+Latest run: 2026-12-12, vepo built from the working tree after `1251492`.
+
+| Platform | Machine | Filesystem | Tools |
+|---|---|---|---|
+| macOS 15.8.3 | Apple M4 (10 cores) | APFS | Git 2.53.0, jj 0.48.0, Worktrunk 0.84.0, ripgrep 15.2.0, Mergiraf 0.20.0 |
+| Linux 7.2 (Ubuntu 24.04 VM on the same M4, OrbStack, 6 vCPUs, 6 GB) | arm64 | btrfs | Git 2.43.0, jj, Worktrunk, Mergiraf (latest from crates.io), ripgrep 14.1.0 |
+
+The Mac was shared with other work during the runs (load averages 4–13), so differences under about 10% are noise. Raw data and per-tool tables are in [`benchmarks/2026-12-12/`](benchmarks/2026-12-12/): [macOS](benchmarks/2026-12-12/macos/results.md) and [Linux](benchmarks/2026-12-12/linux/results.md).
+
+**Known gaps in this run:**
+- The open-N results verified only that each directory contained the source files. The suite now also runs a dependency smoke check (untimed) in every opened directory: importing the test dependencies for requests, `vitest --version` for vue. It passes for all tools on both repos, but the timings above predate it.
+- The Linux-kernel cases have only 3 timed iterations, and the first regex search there varies by several times with page cache.
+- The kernel fixture was a depth-1 clone of the default branch, which happened to be `c7e6e95`. The suite now fetches that commit explicitly.
+
+## Fixtures
+
+| Repo | Tracked files | Dependencies | Test command |
+|---|---:|---|---|
+| [psf/requests](https://github.com/psf/requests) `76dfda3` | 130 | `.venv` (pytest, urllib3, …) | `pytest tests/test_hooks.py` |
+| [vuejs/core](https://github.com/vuejs/core) `c38f697` | 705 | pnpm workspace, 15,550 files in `node_modules` | `vitest run packages/shared/__tests__/general.spec.ts` |
+| [torvalds/linux](https://github.com/torvalds/linux) `c7e6e95` | 97,376 | none | none (no test scenarios) |
+
+The Linux fixture drops 13 paths that collide on case-insensitive APFS, in one fixture commit, so every tool sees a clean checkout. vue's fixture commits the lockfile rewrite made by the installed pnpm for the same reason. Repository Git hooks are disabled for every tool.
+
+## Summary
+
+vepo against the fastest non-vepo tool in each scenario. vepo's figure uses a cold Slot pool and a cold search index. Warm-pool and warm-index results are in the per-tool tables.
+
+| Operation | Repo | macOS | Linux |
+|---|---|---|---|
+| Start a line of work and record one edit | requests | **1.5× faster** (19.6 vs 30.3 ms) | **1.3× faster** (3.0 vs 3.9 ms) |
+| | vue | **1.7× faster** (18.2 vs 31.8 ms) | **1.3× faster** (2.6 vs 3.5 ms) |
+| | linux | **8.8× faster** (61 vs 531 ms) | **2.3× faster** (37 vs 84 ms) |
+| Open 4 runnable directories | requests | **1.2× faster** (179 vs 213 ms) | **1.5× faster** (30 vs 47 ms) |
+| | vue | **7.5× faster** (0.94 vs 7.04 s) | **11.3× faster** (0.17 vs 1.90 s) |
+| | linux | **4.8× faster** (16.7 vs 79.8 s) | **4.9× faster** (11.8 vs 58.1 s) |
+| Open 16 runnable directories | requests | **1.1× faster** (0.78 vs 0.87 s) | **1.2× faster** (163 vs 197 ms) |
+| | vue | **7.1× faster** (3.78 vs 27.0 s) | **13.4× faster** (0.62 vs 8.36 s) |
+| Search, first query (literal) | requests | tie (13.9 vs 14.0 ms) | 1.7× slower (2.2 vs 1.3 ms) |
+| | vue | **1.1× faster** (14.3 vs 15.2 ms) | 1.9× slower (3.7 vs 1.9 ms) |
+| | linux | **1.7× faster** (1.47 vs 2.55 s) | **1.8× faster** (0.32 vs 0.58 s) |
+| Search, first query (regex) | requests | **1.3× faster** (15.3 vs 19.5 ms) | **2.4× faster** (2.5 vs 6.0 ms) |
+| | vue | **1.7× faster** (14.9 vs 25.2 ms) | **2.0× faster** (3.9 vs 7.6 ms) |
+| | linux | **1.8× faster** (1.47 vs 2.62 s) | 1.4× slower (1.08 vs 0.75 s) |
+| Search, repeat query (literal, warm index) | requests | 1.2× slower (16.6 vs 14.0 ms) | 1.6× slower (2.05 vs 1.3 ms) |
+| | vue | **1.6× faster** (9.3 vs 15.2 ms) | **1.1× faster** (1.7 vs 1.9 ms) |
+| | linux | **47× faster** (54 ms vs 2.55 s) | **12.6× faster** (46 vs 576 ms) |
+| Combine two lines of work into a named result | requests | **2.5× faster** (11.6 vs 28.4 ms) | **1.4× faster** (1.6 vs 2.4 ms) |
+| | vue | **3.1× faster** (9.2 vs 28.6 ms) | **1.3× faster** (1.9 vs 2.5 ms) |
+| | linux | **2.9× faster** (11.1 vs 32.6 ms) | 1.1× slower (3.1 vs 2.8 ms) |
+| Combine into a bare tree (`git merge-tree` alone) | requests | 1.2× slower (11.6 vs 9.3 ms) | 1.2× slower (1.6 vs 1.4 ms) |
+| | vue | **1.1× faster** (9.2 vs 10.3 ms) | 1.6× slower (1.9 vs 1.2 ms) |
+| | linux | 1.2× slower (11.1 vs 9.5 ms) | 1.6× slower (3.1 vs 2.0 ms) |
+| Land one line of work on the current branch | requests | **1.2× faster** (36.7 vs 43.5 ms) | 1.2× slower (3.5 vs 2.8 ms) |
+| | vue | **1.1× faster** (36.9 vs 42.2 ms) | **1.4× faster** (6.0 vs 8.2 ms) |
+| | linux | **1.7× faster** (279 vs 464 ms) | **1.9× faster** (74 vs 140 ms) |
+| Switch to line A and test, then line B and test | requests, vue | tie | tie |
+| Edit, then run the tests | requests, vue | tie or **1.1× faster** | tie |
+
+## Where vepo does not win
+
+- **Bare `git merge-tree`.** It writes a tree object that nothing references and is 1.1–1.6× faster than `vepo compose` in most cases. Turning that tree into a reusable line of work takes `commit-tree` and `branch` too: the "named result" rows, which vepo wins in every case except the Linux kernel on Linux (3.1 vs 2.8 ms). Kernel C files have no Tree-sitter lifting here, so vepo composes them as line hunks.
+- **Small, millisecond-scale operations on Linux.** There a Git command completes in 1–3 ms, and vepo's process startup alone is about 0.9 ms against Git's 0.4 ms. These are still slower:
+  - literal search on the two small repos: first query 2.2 vs 1.3 ms and 3.7 vs 1.9 ms, repeat query on requests 2.05 vs 1.3 ms;
+  - landing on requests: 3.5 vs 2.8 ms.
+- **Repeat search on a 130-file repo on macOS**: 16.6 ms against `git grep`'s 14.0 ms. Below 200 files vepo scans without an index, so a repeat query costs the same as the first.
+- **First regex search on the Linux kernel on Linux.** 1.08 s against ripgrep's 0.75 s. Repeat queries use the index and take 80 ms.
+- **`vepo run` for one-off commands** adds about 40–60 ms of Slot setup per invocation over running in a directory that is already open: it projects a fresh view and reverts what the command wrote. For edit-and-test loops, open a Slot with `vepo slot create` and run commands in it. Those are the "already open" rows, which tie a plain checkout.
+- **Cold Slot creation on the Linux kernel** takes 2–4 s for one directory. That still beats `git worktree` (6.9–19 s), but reusing a warm Slot takes 0.15–0.37 s.
+
+## Merge quality
+
+Speed only counts if the merged result is right. [`scripts/merge_replay_bench.py`](../scripts/merge_replay_bench.py) replays real two-parent merges from five projects and compares each tool's clean output with the merge commit that was actually made ([raw data](benchmarks/2026-12-12/merge-quality.json)):
+
+| Corpus | Cases | Git exact | Mergiraf exact | vepo exact |
+|---|---:|---:|---:|---:|
+| psf/requests (Python) | 55 | 54 | 55 | 55 |
+| mermaid-js/mermaid (TypeScript) | 49 | 42 | 45 | 44 |
+| serde-rs/serde (Rust) | 31 | 24 | 24 | 24 |
+| spf13/cobra (Go) | 16 | 16 | 16 | 16 |
+| expressjs/express (JavaScript) | 35 | 18 | 19 | 19 |
+| **Total** | **186** | **154** | **159** | **158** |
+
+- **Regressions against Git: 0.** Where `git merge-file` merges a file cleanly, vepo's result is identical to Git's.
+- **Divergent resolutions: 4.** In four files that Git leaves conflicted, vepo produces a clean result that differs from the human merge:
+  - an extra blank line;
+  - a different import-specifier order;
+  - a declaration placed at the end of the file instead of the top;
+  - one block the human chose to drop.
+
+  Review composed results like any other merge.
+- **Controlled same-file cases:** vepo 14/14, Mergiraf 13/14, Git 2/14. Both true conflicts are reported as conflicts.
+
+## Reproduce
+
+```bash
+cargo build --release -p vepo-cli
+python3 scripts/git_workflow_bench.py --vepo target/release/vepo \
+    --repos requests,vue,linux --iterations 7 --out bench-results
+python3 scripts/render_bench.py bench-results/results.json --full bench-results/results.md
+python3 scripts/merge_replay_bench.py --vepo target/release/vepo --controlled --multi-lang
+```
+
+This needs `git`, `jj`, `wt` (Worktrunk), `rg`, `pnpm` and Python 3. Fixtures are cloned into `~/.cache/vepo-bench`. The Linux kernel fixture needs about 2 GB per open directory for the `git worktree` baselines, and the kernel-sized cases need about 3 GB of free memory for vepo's search index build.

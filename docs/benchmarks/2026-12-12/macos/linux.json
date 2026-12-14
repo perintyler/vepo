@@ -1,0 +1,496 @@
+{
+  "meta": {
+    "machine": {
+      "platform": "macOS-15.8.3-arm64-arm-64bit-Mach-O",
+      "machine": "arm64",
+      "cpus": 10,
+      "cpu": "Apple M4",
+      "loadavg_start": [
+        10.74755859375,
+        13.46533203125,
+        12.11669921875
+      ]
+    },
+    "tools": {
+      "vepo": "vepo 0.1.0",
+      "git": "git version 2.53.0",
+      "jj": "jj 0.48.0",
+      "worktrunk": "wt v0.84.0",
+      "ripgrep": "ripgrep 15.2.0",
+      "mergiraf": "mergiraf 0.20.0"
+    },
+    "started": "2026-12-12T08:10:30-0500",
+    "iterations": 3,
+    "warmup": 1,
+    "fixtures": {
+      "linux": {
+        "url": "https://github.com/torvalds/linux",
+        "head": "58123ed91b394842c8ab059edb3795fa2ae2be20",
+        "tracked_files": 97376
+      }
+    },
+    "loadavg_end": [
+      4.640625,
+      7.0625,
+      8.25048828125
+    ],
+    "merged_runs": [
+      {
+        "scenarios": [
+          "search literal",
+          "search regex"
+        ],
+        "started": "2026-12-12T08:55:45-0500",
+        "iterations": 3
+      }
+    ]
+  },
+  "results": [
+    {
+      "scenario": "start+edit",
+      "tool": "git (single checkout)",
+      "note": "",
+      "n": 3,
+      "failures": [],
+      "median_ms": 530.72,
+      "p25_ms": 253.76,
+      "p75_ms": 539.96,
+      "min_ms": 253.76,
+      "breakdown_median_ms": {
+        "switch -c": 17.09,
+        "edit": 0.58,
+        "commit": 513.01
+      },
+      "repo": "linux"
+    },
+    {
+      "scenario": "start+edit",
+      "tool": "git worktree",
+      "note": "tracked files only; no dependencies in the new worktree",
+      "n": 3,
+      "failures": [],
+      "median_ms": 18881.35,
+      "p25_ms": 18691.75,
+      "p75_ms": 19061.01,
+      "min_ms": 18691.75,
+      "breakdown_median_ms": {
+        "worktree add": 18615.22,
+        "edit": 0.55,
+        "commit": 180.12
+      },
+      "repo": "linux"
+    },
+    {
+      "scenario": "start+edit",
+      "tool": "jj",
+      "note": "",
+      "n": 3,
+      "failures": [],
+      "median_ms": 1197.05,
+      "p25_ms": 1175.28,
+      "p75_ms": 1198.0,
+      "min_ms": 1175.28,
+      "breakdown_median_ms": {
+        "jj new": 817.95,
+        "edit": 1.53,
+        "snapshot": 378.15
+      },
+      "repo": "linux"
+    },
+    {
+      "scenario": "start+edit",
+      "tool": "vepo",
+      "note": "",
+      "n": 3,
+      "failures": [],
+      "median_ms": 60.58,
+      "p25_ms": 45.99,
+      "p75_ms": 62.39,
+      "min_ms": 45.99,
+      "breakdown_median_ms": {
+        "new": 42.31,
+        "edit": 18.27
+      },
+      "repo": "linux"
+    },
+    {
+      "scenario": "open 1",
+      "tool": "git worktree",
+      "note": "sequential; deps: none",
+      "n": 3,
+      "failures": [],
+      "median_ms": 19572.6,
+      "p25_ms": 19202.34,
+      "p75_ms": 19706.14,
+      "min_ms": 19202.34,
+      "breakdown_median_ms": {
+        "worktree add": 19572.6
+      },
+      "repo": "linux"
+    },
+    {
+      "scenario": "open 1",
+      "tool": "Worktrunk",
+      "note": "wt switch --create + wt step copy-ignored (reflink copies of node_modules/.venv)",
+      "n": 3,
+      "failures": [],
+      "median_ms": 19101.81,
+      "p25_ms": 18995.09,
+      "p75_ms": 20045.47,
+      "min_ms": 18995.09,
+      "breakdown_median_ms": {
+        "wt switch --create": 17855.37,
+        "copy-ignored": 1246.44
+      },
+      "repo": "linux"
+    },
+    {
+      "scenario": "open 1",
+      "tool": "vepo slot (cold pool)",
+      "note": "sequential; pool deleted before each iteration",
+      "n": 3,
+      "failures": [],
+      "median_ms": 4203.9,
+      "p25_ms": 4197.96,
+      "p75_ms": 4631.06,
+      "min_ms": 4197.96,
+      "breakdown_median_ms": {
+        "slot create": 4203.9
+      },
+      "repo": "linux"
+    },
+    {
+      "scenario": "open 1",
+      "tool": "vepo slot (warm pool)",
+      "note": "sequential; slots released by the previous iteration are reused",
+      "n": 3,
+      "failures": [],
+      "median_ms": 368.43,
+      "p25_ms": 367.64,
+      "p75_ms": 398.24,
+      "min_ms": 367.64,
+      "breakdown_median_ms": {
+        "slot create": 368.43
+      },
+      "repo": "linux"
+    },
+    {
+      "scenario": "open 1",
+      "tool": "vepo new (no directory)",
+      "note": "lines of work that are edited without a checkout",
+      "n": 3,
+      "failures": [],
+      "median_ms": 8.14,
+      "p25_ms": 7.83,
+      "p75_ms": 8.37,
+      "min_ms": 7.83,
+      "breakdown_median_ms": {
+        "new": 8.14
+      },
+      "repo": "linux"
+    },
+    {
+      "scenario": "open 4",
+      "tool": "git worktree",
+      "note": "sequential; deps: none",
+      "n": 3,
+      "failures": [],
+      "median_ms": 79836.49,
+      "p25_ms": 78693.0,
+      "p75_ms": 81640.51,
+      "min_ms": 78693.0,
+      "breakdown_median_ms": {
+        "worktree add": 19709.09
+      },
+      "repo": "linux"
+    },
+    {
+      "scenario": "open 4",
+      "tool": "Worktrunk",
+      "note": "wt switch --create + wt step copy-ignored (reflink copies of node_modules/.venv)",
+      "n": 3,
+      "failures": [],
+      "median_ms": 90616.07,
+      "p25_ms": 80439.06,
+      "p75_ms": 91593.53,
+      "min_ms": 80439.06,
+      "breakdown_median_ms": {
+        "wt switch --create": 20312.31,
+        "copy-ignored": 3434.86
+      },
+      "repo": "linux"
+    },
+    {
+      "scenario": "open 4",
+      "tool": "vepo slot (cold pool)",
+      "note": "sequential; pool deleted before each iteration",
+      "n": 3,
+      "failures": [],
+      "median_ms": 16706.88,
+      "p25_ms": 16450.58,
+      "p75_ms": 22816.39,
+      "min_ms": 16450.58,
+      "breakdown_median_ms": {
+        "slot create": 4702.11
+      },
+      "repo": "linux"
+    },
+    {
+      "scenario": "open 4",
+      "tool": "vepo slot (warm pool)",
+      "note": "sequential; slots released by the previous iteration are reused",
+      "n": 3,
+      "failures": [],
+      "median_ms": 1497.49,
+      "p25_ms": 1496.1,
+      "p75_ms": 1528.66,
+      "min_ms": 1496.1,
+      "breakdown_median_ms": {
+        "slot create": 373.83
+      },
+      "repo": "linux"
+    },
+    {
+      "scenario": "open 4",
+      "tool": "vepo new (no directory)",
+      "note": "lines of work that are edited without a checkout",
+      "n": 3,
+      "failures": [],
+      "median_ms": 33.17,
+      "p25_ms": 31.91,
+      "p75_ms": 36.23,
+      "min_ms": 31.91,
+      "breakdown_median_ms": {
+        "new": 8.04
+      },
+      "repo": "linux"
+    },
+    {
+      "scenario": "combine",
+      "tool": "git merge-tree (no checkout)",
+      "note": "",
+      "n": 3,
+      "failures": [],
+      "median_ms": 9.54,
+      "p25_ms": 9.18,
+      "p75_ms": 146.55,
+      "min_ms": 9.18,
+      "breakdown_median_ms": {
+        "merge-tree": 9.54
+      },
+      "repo": "linux"
+    },
+    {
+      "scenario": "combine",
+      "tool": "git merge-tree + commit-tree + branch",
+      "note": "same output as `vepo compose --as`: a named, reusable result",
+      "n": 3,
+      "failures": [],
+      "median_ms": 32.62,
+      "p25_ms": 29.45,
+      "p75_ms": 33.34,
+      "min_ms": 29.45,
+      "breakdown_median_ms": {
+        "merge-tree + commit-tree": 21.55,
+        "branch": 11.07
+      },
+      "repo": "linux"
+    },
+    {
+      "scenario": "combine",
+      "tool": "git merge (single checkout)",
+      "note": "",
+      "n": 3,
+      "failures": [],
+      "median_ms": 482.01,
+      "p25_ms": 471.94,
+      "p75_ms": 519.72,
+      "min_ms": 471.94,
+      "breakdown_median_ms": {
+        "merge": 482.01
+      },
+      "repo": "linux"
+    },
+    {
+      "scenario": "combine",
+      "tool": "jj new A B",
+      "note": "",
+      "n": 3,
+      "failures": [],
+      "median_ms": 393.6,
+      "p25_ms": 376.04,
+      "p75_ms": 428.18,
+      "min_ms": 376.04,
+      "breakdown_median_ms": {
+        "jj new": 393.6
+      },
+      "repo": "linux"
+    },
+    {
+      "scenario": "combine",
+      "tool": "vepo compose",
+      "note": "",
+      "n": 3,
+      "failures": [],
+      "median_ms": 11.1,
+      "p25_ms": 11.08,
+      "p75_ms": 12.51,
+      "min_ms": 11.08,
+      "breakdown_median_ms": {
+        "compose": 11.1
+      },
+      "repo": "linux"
+    },
+    {
+      "scenario": "land",
+      "tool": "git switch + merge --ff-only",
+      "note": "",
+      "n": 3,
+      "failures": [],
+      "median_ms": 463.92,
+      "p25_ms": 410.61,
+      "p75_ms": 483.77,
+      "min_ms": 410.61,
+      "breakdown_median_ms": {
+        "switch main": 220.33,
+        "merge": 235.63
+      },
+      "repo": "linux"
+    },
+    {
+      "scenario": "land",
+      "tool": "vepo land",
+      "note": "",
+      "n": 3,
+      "failures": [],
+      "median_ms": 278.82,
+      "p25_ms": 235.07,
+      "p75_ms": 407.1,
+      "min_ms": 235.07,
+      "breakdown_median_ms": {
+        "land": 278.82
+      },
+      "repo": "linux"
+    },
+    {
+      "scenario": "search literal",
+      "tool": "ripgrep",
+      "note": "",
+      "n": 3,
+      "failures": [],
+      "median_ms": 2552.36,
+      "p25_ms": 2532.6,
+      "p75_ms": 2552.58,
+      "min_ms": 2532.6,
+      "breakdown_median_ms": {
+        "rg": 2552.36
+      },
+      "repo": "linux"
+    },
+    {
+      "scenario": "search literal",
+      "tool": "git grep",
+      "note": "",
+      "n": 3,
+      "failures": [],
+      "median_ms": 3677.74,
+      "p25_ms": 3562.42,
+      "p75_ms": 3704.05,
+      "min_ms": 3562.42,
+      "breakdown_median_ms": {
+        "git grep": 3677.74
+      },
+      "repo": "linux"
+    },
+    {
+      "scenario": "search literal",
+      "tool": "vepo grep (cold index)",
+      "note": "index directory deleted before each iteration",
+      "n": 3,
+      "failures": [],
+      "median_ms": 1468.22,
+      "p25_ms": 1434.32,
+      "p75_ms": 1570.26,
+      "min_ms": 1434.32,
+      "breakdown_median_ms": {
+        "vepo grep": 1468.22
+      },
+      "repo": "linux"
+    },
+    {
+      "scenario": "search literal",
+      "tool": "vepo grep (warm index)",
+      "note": "index built before timing",
+      "n": 3,
+      "failures": [],
+      "median_ms": 54.28,
+      "p25_ms": 50.7,
+      "p75_ms": 56.62,
+      "min_ms": 50.7,
+      "breakdown_median_ms": {
+        "vepo grep": 54.28
+      },
+      "repo": "linux"
+    },
+    {
+      "scenario": "search regex",
+      "tool": "ripgrep",
+      "note": "",
+      "n": 3,
+      "failures": [],
+      "median_ms": 2615.51,
+      "p25_ms": 2458.91,
+      "p75_ms": 2766.83,
+      "min_ms": 2458.91,
+      "breakdown_median_ms": {
+        "rg": 2615.51
+      },
+      "repo": "linux"
+    },
+    {
+      "scenario": "search regex",
+      "tool": "git grep",
+      "note": "",
+      "n": 3,
+      "failures": [],
+      "median_ms": 6100.54,
+      "p25_ms": 5918.05,
+      "p75_ms": 6216.0,
+      "min_ms": 5918.05,
+      "breakdown_median_ms": {
+        "git grep": 6100.54
+      },
+      "repo": "linux"
+    },
+    {
+      "scenario": "search regex",
+      "tool": "vepo grep (cold index)",
+      "note": "index directory deleted before each iteration",
+      "n": 3,
+      "failures": [],
+      "median_ms": 1466.22,
+      "p25_ms": 1458.37,
+      "p75_ms": 1690.28,
+      "min_ms": 1458.37,
+      "breakdown_median_ms": {
+        "vepo grep": 1466.22
+      },
+      "repo": "linux"
+    },
+    {
+      "scenario": "search regex",
+      "tool": "vepo grep (warm index)",
+      "note": "index built before timing",
+      "n": 3,
+      "failures": [],
+      "median_ms": 94.79,
+      "p25_ms": 93.38,
+      "p75_ms": 97.86,
+      "min_ms": 93.38,
+      "breakdown_median_ms": {
+        "vepo grep": 94.79
+      },
+      "repo": "linux"
+    }
+  ]
+}

@@ -1,13 +1,57 @@
 # Goal
 
-Bridge the impedance mismatch between agentic code authoring and legacy POSIX execution.
+Be the most performant way to edit code and use Git, whether the editor is a person, a script or an agent. Prove it head to head against Git, jj and Worktrunk, with a single plain checkout as the baseline.
 
-**Code changes** want to be tiny, immutable, composable, forkable **values**—kilobytes, O(1) to create, combine, and rewind, decoupled from disk layout.
+## Premise
 
-**Code execution** (compilers, tests, servers, stock CLIs) demands a **native-speed POSIX directory** with warm dependencies and isolated writes.
+Editing code does not require a checkout. A working directory is needed only when something has to run: a compiler, test runner, server or stock CLI. Git ties every line of work to a working tree, so starting, switching, keeping open and combining lines of work all pay for a full checkout.
 
-`vepo` separates **Change Representation (Deltas)** from **Execution Projection (Virtual Checkouts)** as a standalone primitive—avoiding the trade-off between:
+**Code changes** want to be tiny, immutable, composable, forkable **values**: kilobytes, O(1) to create, combine and rewind, independent of disk layout.
 
-- **Heavy physical copies** (`worktree`, `cp -c`) — fast execution, terrible change algebra and metadata overhead.
-- **Slow userspace overlays** (FUSE, loopback NFS) — easy snapshots, no change algebra and I/O cliffs.
-- **Pure VCS graphs** (Pijul, `jj`, semantic graphs) — strong change algebra, detached from warm-cache execution.
+**Code execution** needs a **native-speed POSIX directory** with warm dependencies and isolated writes.
+
+`vepo` separates **Change Representation (Deltas)** from **Execution Projection (Slots)**. Deltas are read, searched, edited, composed and landed without a checkout. A Slot is materialized only to execute. This avoids the trade-off between:
+
+- **Physical copies** (`worktree`, `cp -c`): fast execution, but a full checkout per line of work and line-based merging.
+- **Userspace overlays** (FUSE, loopback NFS): cheap snapshots, but no change algebra and I/O cliffs.
+- **VCS graphs** (Pijul, `jj`): strong change algebra, but detached from warm execution.
+
+## What "most performant" means
+
+End-to-end wall time (and disk, where noted) on everyday operations. vepo must beat or match the best baseline on each:
+
+| Operation | Baselines |
+|---|---|
+| Start a line of work and make one edit | `git switch -c` + edit, `git worktree add` + edit, `jj new` + edit |
+| Switch between two lines of work and run the tests, including differing lockfiles | `git switch`, `cd` between worktrees, `jj edit` |
+| Keep 1, 4 and 16 lines of work open (time and disk) | `git worktree`, Worktrunk, sparse checkout |
+| Edit, then run the tests | Edit and run in a single checkout |
+| Search, cold and warm | `rg`, `git grep` |
+| Combine two lines of work | `git merge-tree`, jj, Mergiraf |
+| Land | `git commit` + `git merge` |
+
+## Rules for proof
+
+- Every comparison includes a single plain Git checkout as a baseline.
+- Same fixture, same machine, same command for every tool. Outputs must match before timings count.
+- Real repositories at several sizes: small, medium, large, and a monorepo with real dependencies. macOS and Linux.
+- Publish losses next to wins. A loss is either a bug to fix or a documented limit.
+- README performance claims come only from this suite.
+
+## Status
+
+Measured on 2026-12-12 on macOS (Apple M4, APFS) and Linux (Ubuntu VM on the same machine, btrfs), on requests, vuejs/core and the Linux kernel. Full results: [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
+
+- **macOS: beats or matches the best baseline on every operation in the table above, with two exceptions.** On the 130-file repo, a repeat literal search takes 16.6 ms against `git grep`'s 14.0 ms. The bare `git merge-tree` step (an unreferenced tree) is 1.2× faster than `vepo compose` on requests and the kernel; combining into a named result, the like-for-like operation, is 2.5–3.1× faster with vepo.
+- **Linux: beats or matches on starting a line of work, opening runnable directories, switching, the edit-and-test loop, regex search on small repos, and repeat searches on vue and the kernel.** It still loses on:
+  - literal search on small repos: first query 2.2 vs 1.3 ms and 3.7 vs 1.9 ms, repeat query on requests 2.05 vs 1.3 ms;
+  - the first regex search on the kernel (1.08 vs 0.75 s);
+  - bare `merge-tree` (1.2–1.6×);
+  - the named combine on the kernel (3.1 vs 2.8 ms);
+  - landing on requests (3.5 vs 2.8 ms).
+
+  These are millisecond-scale operations where a Git command takes 1–3 ms in total, and vepo's process startup alone is about 0.9 ms against Git's 0.4 ms.
+- **Accepted limits (2026-12-14):** the remaining losses are accepted as documented limits rather than chased further. Closing them would take a resident vepo process or writing Git's index directly, and neither is worth its cost for gaps this small.
+- **Not yet measured:** disk consumption, sparse-checkout baselines, switching between lines of work with different lockfiles, writable dependency installs, and bare-metal Linux. The Linux-kernel cases ran only 3 iterations, and the first regex search there varies a lot with page cache.
+- **Next:** an end-to-end benchmark where several agents work on independent tasks in one real repository (search, edit, test, combine and land), measuring total time, peak memory, incremental disk use and correctness against `git worktree` and Worktrunk.
+- **Merge correctness:** 0 regressions against Git on 186 real merges (158 exact against Git's 154 and Mergiraf's 159). In 4 files Git leaves conflicted, vepo's clean result differs from the human merge.

@@ -4,7 +4,7 @@
 
 ## Core Thesis
 
-`vepo` is a standalone, high-performance **Rust** primitive that splits an agentic workspace into two independent, composable planes:
+`vepo` is a standalone, high-performance **Rust** primitive that splits a code workspace into two independent, composable planes (see [GOAL.md](GOAL.md)):
 
 1. **Change Representation (`vepo-delta`)** — Immutable, content-addressed, semantically lifted **Deltas** with algebraic composition, first-class conflicts, O(1) forking/rewinding, and zero-checkout direct read/search/edit.
 2. **Execution Projection (`vepo-project`)** — Ephemeral, native-speed POSIX **Virtual Checkouts** with pluggable OS backends, kernel-enforced host write safety, and split-plane write-back (Source → Delta, Artifacts → Cache).
@@ -115,6 +115,18 @@ Agents using `vepo` CLI/SDK/MCP can read, glob, grep, inspect symbols, and apply
 - Search (`grep` / `symbols`) runs against a shared pre-built index of `Base` overlaid with the tiny set of files touched by `Δ`—1× memory across 20 parallel agents.
 
 ---
+
+### 2.5 Store Durability
+
+The store is SQLite in WAL mode with `synchronous = NORMAL`, plus content-addressed blobs under `.vepo/objects`. Each CLI command is a short-lived process. Checkpointing the WAL when every process exits cost four `fsync`s per command (the WAL, the database and the directory), so commands set `SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE` and leave the WAL in place. SQLite folds it back into the database as it grows (`wal_autocheckpoint = 1000` pages, about 4 MB), and `vepo gc` checkpoints and truncates it explicitly.
+
+What this means for losing data:
+
+- **The process crashes or is killed** (including `SIGKILL`): nothing committed is lost, because committed transactions are already in the WAL file. `store_wal_survives_process_kill_and_gc_checkpoints_it` in `crates/vepo-cli/tests/e2e.rs` covers this.
+- **The OS crashes or power is lost:** transactions committed since the last checkpoint can be lost, because the WAL has not been `fsync`ed. The database stays consistent, since SQLite rolls back to the last durable state. This matches `synchronous = NORMAL` semantics and Git's default (`core.fsync` off). Before this change the window closed when each command exited; now it closes at the next checkpoint.
+- **Content blobs** are written before the transaction that references them, and `vepo gc` sweeps only blobs no committed Delta references. A lost transaction therefore leaves at most unreferenced blobs, never a Delta pointing at a missing blob.
+
+Run `vepo gc` to force everything to disk, for example before taking a machine offline.
 
 ## 3. `vepo-project`: Pluggable Virtual Checkouts
 

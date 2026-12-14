@@ -2,7 +2,7 @@
 
 `vepo` separates **Change Representation (Composable Semantic Deltas)** from **Execution Projection (Ephemeral Virtual Checkouts)**.
 
-Almost every existing tool in the ecosystem solves only **one half** of the parallel coding agent problem:
+Almost every existing tool in the ecosystem solves only **one half** of the problem of working on several lines of work at once:
 1. **Change-layer tools** (`jj`, GitButler, Pijul, Mergiraf, Ataraxy Weave/`sem`/`land`) improve branching, history, or merging—but still rely on physical checkouts or a single shared directory when running tests.
 2. **Execution-layer tools** (`git worktree`, CoW clones, `AgentFS`, `camelFS`, `Docker Sandboxes`, Claude Code `sandbox-runtime`, `moo`, E2B/Sprites/Modal) isolate filesystems or runtimes—but treat code as opaque bytes/Git commits, leaving you with line-based merge conflicts and full-checkout overhead for simple edits.
 
