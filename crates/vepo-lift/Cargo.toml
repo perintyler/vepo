@@ -4,6 +4,12 @@ toml_edit = "0.22"
 [dependencies.serde_json]
 workspace = true
 
+[dependencies.serde]
+workspace = true
+
+[dependencies.blake3]
+workspace = true
+
 [dependencies.similar]
 workspace = true
 

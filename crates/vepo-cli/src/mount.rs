@@ -117,9 +117,12 @@ pub fn cmd_mount(
     let canonical_mount =
         fs::canonicalize(&checkout.mount_path).unwrap_or_else(|_| checkout.mount_path.clone());
     let (tx, rx) = mpsc::channel::<notify::Result<Event>>();
-    let mut watcher = notify::recommended_watcher(move |res| {
-        let _ = tx.send(res);
-    })?;
+    let mut watcher = notify::RecommendedWatcher::new(
+        move |res| {
+            let _ = tx.send(res);
+        },
+        notify::Config::default().with_follow_symlinks(false),
+    )?;
     watcher.watch(&canonical_mount, RecursiveMode::Recursive)?;
 
     #[cfg(unix)]

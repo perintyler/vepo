@@ -63,6 +63,11 @@ pub struct CasStore {
 }
 
 impl CasStore {
+    /// Directory holding the content-addressed objects (`.vepo/objects`).
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
     pub fn open(root: impl AsRef<Path>) -> Result<Self, CasError> {
         let root = root.as_ref().to_path_buf();
         if !root.is_dir() {

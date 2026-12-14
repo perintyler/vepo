@@ -203,9 +203,10 @@ impl VepoStore {
         conn.execute_batch(
             "PRAGMA busy_timeout = 5000;
              PRAGMA synchronous = NORMAL;
-             PRAGMA wal_autocheckpoint = 100;
+             PRAGMA wal_autocheckpoint = 1000;
              PRAGMA foreign_keys = ON;",
         )?;
+        Self::skip_checkpoint_on_close(&conn);
         let uv: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap_or(0);
@@ -243,9 +244,10 @@ impl VepoStore {
         conn.execute_batch(
             "PRAGMA busy_timeout = 5000;
              PRAGMA synchronous = NORMAL;
-             PRAGMA wal_autocheckpoint = 100;
+             PRAGMA wal_autocheckpoint = 1000;
              PRAGMA foreign_keys = ON;",
         )?;
+        Self::skip_checkpoint_on_close(&conn);
         let uv: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap_or(0);
@@ -285,6 +287,18 @@ impl VepoStore {
             conn,
             cas,
         })
+    }
+
+    /// Every CLI invocation is a short-lived process. By default SQLite checkpoints and removes
+    /// the WAL when the last connection closes, which costs four `fsync`s per command (WAL, the
+    /// database and the directory) and dominates small operations on journaling filesystems.
+    /// Keep the WAL across processes instead; `wal_autocheckpoint` still checkpoints it as it grows,
+    /// and crash consistency is unchanged (`synchronous = NORMAL` in WAL mode).
+    fn skip_checkpoint_on_close(conn: &Connection) {
+        let _ = conn.set_db_config(
+            rusqlite::config::DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE,
+            true,
+        );
     }
 
     fn migrate(conn: &Connection) -> Result<(), rusqlite::Error> {
@@ -1590,8 +1604,9 @@ impl VepoStore {
         }
 
         let (blobs_pruned, bytes_freed) = self.cas.sweep_unreferenced(&referenced_blobs)?;
-        self.conn
-            .execute_batch("PRAGMA wal_checkpoint(TRUNCATE); VACUUM;")?;
+        self.conn.execute_batch(
+            "PRAGMA wal_checkpoint(TRUNCATE); VACUUM; PRAGMA wal_checkpoint(TRUNCATE);",
+        )?;
         Ok((deltas_pruned, blobs_pruned, bytes_freed))
     }
 }

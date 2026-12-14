@@ -601,6 +601,77 @@ fn hash_object_subprocess(repo_root: &Path, bytes: &[u8]) -> Result<String, GitE
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
+/// Write a single-parent commit for `view` on top of `base_oid` entirely in-process (gitoxide),
+/// without touching any ref, index or working tree. Returns the new commit's hex OID.
+///
+/// This is the fast path for `vepo land`: it replaces a `git fast-import` subprocess, so landing
+/// costs one `git merge --ff-only` spawn, the same as landing a branch with plain Git.
+pub fn write_commit_in_process(
+    repo_root: &Path,
+    view: &VirtualView<'_>,
+    base_oid: &str,
+    author_name: &str,
+    author_email: &str,
+    unix_seconds: i64,
+    message: &str,
+) -> Result<String, GitError> {
+    use gix::object::tree::EntryKind;
+    let err = |e: &dyn std::fmt::Display| GitError::GitCmd(format!("in-process commit: {e}"));
+    let repo = gix::open(repo_root).map_err(|e| err(&e))?;
+    let base = gix::ObjectId::from_hex(base_oid.as_bytes()).map_err(|e| err(&e))?;
+    let base_commit = repo.find_commit(base).map_err(|e| err(&e))?;
+    let base_tree = base_commit.tree_id().map_err(|e| err(&e))?;
+    let mut editor = repo.edit_tree(base_tree).map_err(|e| err(&e))?;
+    for rel_path in view.touched_paths() {
+        if let Some(target) = view.symlink_target(&rel_path) {
+            let id = repo.write_blob(target.as_bytes()).map_err(|e| err(&e))?;
+            editor
+                .upsert(rel_path.as_str(), EntryKind::Link, id)
+                .map_err(|e| err(&e))?;
+            continue;
+        }
+        match view.read_file(&rel_path)? {
+            None => {
+                editor.remove(rel_path.as_str()).map_err(|e| err(&e))?;
+            }
+            Some((bytes, executable)) => {
+                let id = repo.write_blob(&bytes).map_err(|e| err(&e))?;
+                let kind = if executable {
+                    EntryKind::BlobExecutable
+                } else {
+                    EntryKind::Blob
+                };
+                editor
+                    .upsert(rel_path.as_str(), kind, id)
+                    .map_err(|e| err(&e))?;
+            }
+        }
+    }
+    let tree = editor.write().map_err(|e| err(&e))?.detach();
+    let sig = gix::actor::Signature {
+        name: author_name.into(),
+        email: author_email.into(),
+        time: gix::date::Time {
+            seconds: unix_seconds,
+            offset: 0,
+            sign: gix::date::time::Sign::Plus,
+        },
+    };
+    // Byte-identical to the `git fast-import` path: the message is stored exactly as given.
+    let msg = message.to_string();
+    let commit = gix::objs::Commit {
+        tree,
+        parents: std::iter::once(base).collect(),
+        author: sig.clone(),
+        committer: sig,
+        encoding: None,
+        message: msg.into(),
+        extra_headers: Vec::new(),
+    };
+    let id = repo.write_object(&commit).map_err(|e| err(&e))?;
+    Ok(id.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

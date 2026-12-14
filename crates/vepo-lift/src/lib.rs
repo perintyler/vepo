@@ -158,7 +158,14 @@ pub fn lift_file_with_mode(
                 // Try Tier 1: Tree-sitter CST lifter (single-pass base/edit parse + base-CST reuse)
                 let mut allow_tier2 = true;
                 if let Some(lang) = LangKind::from_path(path) {
-                    match ts_lift::lift_and_verify_source(lang, path, base_bytes, edit_bytes) {
+                    let extract_cache = cas.root().parent().map(|d| d.join("extract-cache"));
+                    match ts_lift::lift_and_verify_source_cached(
+                        lang,
+                        path,
+                        base_bytes,
+                        edit_bytes,
+                        extract_cache.as_deref(),
+                    ) {
                         ts_lift::SourceLiftOutcome::ExactTier1(ops) => {
                             return Ok(ops);
                         }
@@ -323,8 +330,15 @@ pub fn project_file(
                 cur = vue_lift::project_vue(&cur, &tier1_ops)
                     .ok_or_else(|| LiftError::ProjectionFailed(path.to_string()))?;
             } else if let Some(lang) = LangKind::from_path(path) {
-                cur = ts_lift::project_source(lang, &cur, &tier1_ops)
-                    .ok_or_else(|| LiftError::ProjectionFailed(path.to_string()))?;
+                // Reuse the cached base extraction (keyed by content) instead of re-parsing.
+                let extract_cache = cas.root().parent().map(|d| d.join("extract-cache"));
+                cur = ts_lift::project_source_cached(
+                    lang,
+                    &cur,
+                    &tier1_ops,
+                    extract_cache.as_deref(),
+                )
+                .ok_or_else(|| LiftError::ProjectionFailed(path.to_string()))?;
             } else {
                 return Err(LiftError::ProjectionFailed(path.to_string()));
             }

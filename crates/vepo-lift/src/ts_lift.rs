@@ -101,21 +101,21 @@ pub struct QueryLangSpec {
     pub query_scm: &'static str,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Span {
     pub start: usize,
     pub end: usize,
     pub text: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ExtractedMember {
     pub name: String,
     pub doc: Option<Span>,
     pub body: Span,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ExtractedDecl {
     pub symbol: String,
     pub doc: Option<Span>,
@@ -137,7 +137,7 @@ pub struct ExtractedDecl {
     pub nested_inserts: BTreeMap<String, usize>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ExtractedFile {
     /// Keyed by canonical import key: `import:<module>:<hash_or_symbol>`
     pub imports: BTreeMap<String, (String, Span)>,
@@ -1251,7 +1251,36 @@ pub fn lift_and_verify_source(
     base: &[u8],
     edited: &[u8],
 ) -> SourceLiftOutcome {
-    let b = extract_file(lang, base);
+    lift_and_verify_source_cached(lang, path, base, edited, None)
+}
+
+/// Like [`lift_and_verify_source`], with an optional on-disk cache of extracted base files.
+///
+/// With a cached base extraction, an edit confined to the inside of one top-level declaration
+/// re-parses only that declaration's text instead of the whole edited file (see
+/// [`extract_edited_single_decl`]). Ops are built and verified byte-exact exactly as on the full
+/// path, and anything the fast path cannot vouch for falls back to a full parse.
+pub fn lift_and_verify_source_cached(
+    lang: LangKind,
+    path: &str,
+    base: &[u8],
+    edited: &[u8],
+    cache_dir: Option<&std::path::Path>,
+) -> SourceLiftOutcome {
+    let b = match cache_dir {
+        Some(dir) => load_or_extract_base(lang, base, dir),
+        None => extract_file(lang, base),
+    };
+    if cache_dir.is_some() {
+        if let Some(b) = &b {
+            if let Some(e) = extract_edited_single_decl(lang, base, edited, b) {
+                let fast = lift_from_extracted_pair(lang, path, base, edited, b, &e);
+                if matches!(fast, SourceLiftOutcome::ExactTier1(_)) {
+                    return fast;
+                }
+            }
+        }
+    }
     let e = extract_file(lang, edited);
     let (base_valid, edit_valid) = (b.is_some(), e.is_some());
     let (Some(b), Some(e)) = (b, e) else {
@@ -1260,18 +1289,28 @@ pub fn lift_and_verify_source(
             edit_valid,
         };
     };
+    lift_from_extracted_pair(lang, path, base, edited, &b, &e)
+}
 
-    if let Some(ops) = lift_source_from_extracted(lang, path, &b, &e, edited, false) {
+fn lift_from_extracted_pair(
+    lang: LangKind,
+    path: &str,
+    base: &[u8],
+    edited: &[u8],
+    b: &ExtractedFile,
+    e: &ExtractedFile,
+) -> SourceLiftOutcome {
+    if let Some(ops) = lift_source_from_extracted(lang, path, b, e, edited, false) {
         if !ops.is_empty()
-            && project_source_with_base(lang, base, &b, &ops).as_deref() == Some(edited)
+            && project_source_with_base(lang, base, b, &ops).as_deref() == Some(edited)
         {
             return SourceLiftOutcome::ExactTier1(ops);
         }
     }
 
-    if let Some(t1_ops) = lift_source_from_extracted(lang, path, &b, &e, edited, true) {
+    if let Some(t1_ops) = lift_source_from_extracted(lang, path, b, e, edited, true) {
         if !t1_ops.is_empty() {
-            if let Some(mid_bytes) = project_source_with_base(lang, base, &b, &t1_ops) {
+            if let Some(mid_bytes) = project_source_with_base(lang, base, b, &t1_ops) {
                 if mid_bytes == edited {
                     return SourceLiftOutcome::ExactTier1(t1_ops);
                 }
@@ -1284,6 +1323,153 @@ pub fn lift_and_verify_source(
     }
 
     SourceLiftOutcome::ValidSyntaxNoTier1
+}
+
+const EXTRACT_CACHE_VERSION: &str = "x1";
+
+fn lang_tag(lang: LangKind) -> &'static str {
+    match lang {
+        LangKind::TypeScript => "ts",
+        LangKind::Tsx => "tsx",
+        LangKind::JavaScript => "js",
+        LangKind::Rust => "rs",
+        LangKind::Python => "py",
+        LangKind::Go => "go",
+        LangKind::Ruby => "rb",
+        LangKind::Swift => "swift",
+    }
+}
+
+/// Extract `base`, reusing a cached extraction keyed by (extractor version, language, content).
+fn load_or_extract_base(
+    lang: LangKind,
+    base: &[u8],
+    dir: &std::path::Path,
+) -> Option<ExtractedFile> {
+    let mut h = blake3::Hasher::new();
+    h.update(EXTRACT_CACHE_VERSION.as_bytes());
+    h.update(lang_tag(lang).as_bytes());
+    h.update(base);
+    let key = h.finalize().to_hex();
+    let file = dir.join(&key[..32]);
+    if let Ok(raw) = std::fs::read(&file) {
+        if let Ok(b) = serde_json::from_slice::<ExtractedFile>(&raw) {
+            return Some(b);
+        }
+    }
+    let b = extract_file(lang, base)?;
+    // Only write into an existing store (`.vepo/`); never create one as a side effect.
+    if dir.parent().is_some_and(|p| p.is_dir()) && std::fs::create_dir_all(dir).is_ok() {
+        if let Ok(raw) = serde_json::to_vec(&b) {
+            let tmp = dir.join(format!("{}.{}.tmp", &key[..32], std::process::id()));
+            if std::fs::write(&tmp, raw).is_ok() {
+                let _ = std::fs::rename(&tmp, &file);
+            }
+        }
+    }
+    Some(b)
+}
+
+fn shift_span(s: &mut Span, delta: isize) {
+    s.start = (s.start as isize + delta) as usize;
+    s.end = (s.end as isize + delta) as usize;
+}
+
+fn shift_decl(d: &mut ExtractedDecl, delta: isize) {
+    if let Some(doc) = d.doc.as_mut() {
+        shift_span(doc, delta);
+    }
+    shift_span(&mut d.body, delta);
+    if let Some(ib) = d.container_insert_byte.as_mut() {
+        *ib = (*ib as isize + delta) as usize;
+    }
+    for m in d.members.values_mut() {
+        if let Some(doc) = m.doc.as_mut() {
+            shift_span(doc, delta);
+        }
+        shift_span(&mut m.body, delta);
+    }
+    for v in d.nested_inserts.values_mut() {
+        *v = (*v as isize + delta) as usize;
+    }
+}
+
+/// Build the extraction of `edited` from the extraction of `base` when the edit lies strictly
+/// inside one top-level declaration body: re-extract only that declaration's new text (a small
+/// parse) and shift every later span. Returns `None` whenever that shape does not hold, so the
+/// caller parses `edited` in full.
+pub fn extract_edited_single_decl(
+    lang: LangKind,
+    base: &[u8],
+    edited: &[u8],
+    b: &ExtractedFile,
+) -> Option<ExtractedFile> {
+    if base == edited {
+        return None;
+    }
+    let p = base.iter().zip(edited).take_while(|(x, y)| x == y).count();
+    let max_s = base.len().min(edited.len()) - p;
+    let s = base[p..]
+        .iter()
+        .rev()
+        .zip(edited[p..].iter().rev())
+        .take(max_s)
+        .take_while(|(x, y)| x == y)
+        .count();
+    let base_change_end = base.len() - s;
+    let delta = edited.len() as isize - base.len() as isize;
+
+    let (sym, decl) = b
+        .decls
+        .iter()
+        .find(|(_, d)| d.body.start < p && base_change_end < d.body.end)?;
+    // The change must not touch the declaration's attached doc comment, and no other extracted
+    // declaration may overlap this one (its spans would go stale).
+    if decl.doc.as_ref().is_some_and(|doc| p < doc.end) {
+        return None;
+    }
+    if b.decls
+        .iter()
+        .any(|(k, d)| k != sym && d.body.end > decl.body.start && d.body.start < decl.body.end)
+    {
+        return None;
+    }
+    let new_end = (decl.body.end as isize + delta) as usize;
+    let snippet = edited.get(decl.body.start..new_end)?;
+    let ex = extract_file(lang, snippet)?;
+    if !ex.imports.is_empty() || !ex.others.is_empty() || ex.decls.len() != 1 {
+        return None;
+    }
+    let (snip_sym, mut snip_decl) = ex.decls.into_iter().next()?;
+    if snip_sym != *sym
+        || snip_decl.doc.is_some()
+        || snip_decl.body.start != 0
+        || snip_decl.body.end != snippet.len()
+    {
+        return None;
+    }
+    shift_decl(&mut snip_decl, decl.body.start as isize);
+    snip_decl.doc = decl.doc.clone();
+
+    let after = decl.body.end;
+    let mut e = b.clone();
+    for (_, span) in e.imports.values_mut() {
+        if span.start >= after {
+            shift_span(span, delta);
+        }
+    }
+    for span in e.others.iter_mut() {
+        if span.start >= after {
+            shift_span(span, delta);
+        }
+    }
+    for (k, d) in e.decls.iter_mut() {
+        if k != sym && d.body.start >= after {
+            shift_decl(d, delta);
+        }
+    }
+    e.decls.insert(sym.clone(), snip_decl);
+    Some(e)
 }
 
 fn lift_source_from_extracted(
@@ -1797,7 +1983,20 @@ fn lift_source_from_extracted(
 
 /// Replay Tier-1 structural ops onto `base` bytes (works even when `base` has drifted!).
 pub fn project_source(lang: LangKind, base: &[u8], ops: &[DeltaOp]) -> Option<Vec<u8>> {
-    let extracted = extract_file(lang, base)?;
+    project_source_cached(lang, base, ops, None)
+}
+
+/// [`project_source`] with an optional on-disk cache of extracted base files.
+pub fn project_source_cached(
+    lang: LangKind,
+    base: &[u8],
+    ops: &[DeltaOp],
+    cache_dir: Option<&std::path::Path>,
+) -> Option<Vec<u8>> {
+    let extracted = match cache_dir {
+        Some(dir) => load_or_extract_base(lang, base, dir)?,
+        None => extract_file(lang, base)?,
+    };
     project_source_with_base(lang, base, &extracted, ops)
 }
 
@@ -2397,4 +2596,93 @@ pub fn has_valid_syntax(lang: LangKind, src: &[u8]) -> bool {
     parse_with_cached_parser(lang, src)
         .map(|t| !t.root_node().has_error())
         .unwrap_or(false)
+}
+
+#[cfg(test)]
+mod fast_lift_tests {
+    use super::*;
+
+    fn ops_of(o: SourceLiftOutcome) -> Option<Vec<DeltaOp>> {
+        match o {
+            SourceLiftOutcome::ExactTier1(ops) => Some(ops),
+            _ => None,
+        }
+    }
+
+    /// For every single-token edit inside a declaration, the cached single-declaration path must
+    /// produce exactly the ops of the full two-parse path.
+    #[test]
+    fn single_decl_fast_path_matches_full_lift() {
+        type Case<'a> = (LangKind, &'a str, &'a str, Vec<(&'a str, &'a str)>);
+        let cases: Vec<Case> = vec![
+            (
+                LangKind::Python,
+                "m.py",
+                "import os\n\n\ndef a(x):\n    \"\"\"Doc.\"\"\"\n    return x + 1\n\n\nclass C:\n    def m(self):\n        return 2\n\n    def n(self):\n        return 3\n\n\ndef b():\n    return os.sep\n",
+                vec![("return x + 1", "return x + 2"), ("return 2", "return 20"), ("return os.sep", "return os.sep * 2"), ("return 3", "return 3  # n")],
+            ),
+            (
+                LangKind::TypeScript,
+                "m.ts",
+                "import { z } from './z';\n\nexport function a(x: number): number {\n  return x + 1;\n}\n\nexport class C {\n  m(): number {\n    return 2;\n  }\n}\n\nconst k = 3;\n\nexport function b(): string {\n  return z;\n}\n",
+                vec![("return x + 1;", "return x + 2;"), ("return 2;", "return 22;"), ("return z;", "return z + z;")],
+            ),
+            (
+                LangKind::Rust,
+                "m.rs",
+                "use std::fmt;\n\n/// Doc.\npub fn a(x: u32) -> u32 {\n    x + 1\n}\n\nimpl Foo {\n    fn m(&self) -> u32 {\n        2\n    }\n}\n\nfn b() -> &'static str {\n    \"b\"\n}\n",
+                vec![("x + 1", "x + 2"), ("        2", "        20"), ("\"b\"", "\"bb\"")],
+            ),
+            (
+                LangKind::Go,
+                "m.go",
+                "package m\n\nimport \"fmt\"\n\nfunc A(x int) int {\n\treturn x + 1\n}\n\nfunc B() string {\n\treturn fmt.Sprint(1)\n}\n",
+                vec![("return x + 1", "return x + 2"), ("fmt.Sprint(1)", "fmt.Sprint(2)")],
+            ),
+        ];
+        let dir = tempfile::tempdir().unwrap();
+        let mut fast_hits = 0;
+        for (lang, path, base, edits) in cases {
+            for (old, new) in edits {
+                assert_eq!(base.matches(old).count(), 1, "{path}: {old}");
+                let edited = base.replace(old, new);
+                let full = ops_of(lift_and_verify_source(
+                    lang,
+                    path,
+                    base.as_bytes(),
+                    edited.as_bytes(),
+                ));
+                // First call populates the cache, the second uses it.
+                let _ = lift_and_verify_source_cached(
+                    lang,
+                    path,
+                    base.as_bytes(),
+                    edited.as_bytes(),
+                    Some(dir.path()),
+                );
+                let cached = ops_of(lift_and_verify_source_cached(
+                    lang,
+                    path,
+                    base.as_bytes(),
+                    edited.as_bytes(),
+                    Some(dir.path()),
+                ));
+                assert_eq!(
+                    format!("{full:?}"),
+                    format!("{cached:?}"),
+                    "{path}: fast path diverged for {old:?} -> {new:?}"
+                );
+                let b = extract_file(lang, base.as_bytes()).unwrap();
+                if extract_edited_single_decl(lang, base.as_bytes(), edited.as_bytes(), &b)
+                    .is_some()
+                {
+                    fast_hits += 1;
+                }
+            }
+        }
+        assert!(
+            fast_hits >= 6,
+            "fast path should apply to most body edits, applied {fast_hits}"
+        );
+    }
 }

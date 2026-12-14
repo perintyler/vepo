@@ -42,6 +42,11 @@ jobs:
           fi
           rg --version
 
+      # Exercise the optional Mergiraf merge fallback on macOS; Linux keeps the no-Mergiraf path.
+      - name: Install Mergiraf (macOS)
+        if: runner.os == 'macOS'
+        run: brew install mergiraf && mergiraf --version
+
       - name: Allow unprivileged userns on Ubuntu runners
         if: runner.os == 'Linux'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true

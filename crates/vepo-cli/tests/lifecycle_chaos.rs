@@ -737,6 +737,21 @@ fn chaos_corrupt_vtr7_and_vsym2_indices_rebuild_transparently() {
         "warm vepo grep --def should match src/billing.ts, got:\n{def_warm}"
     );
 
+    // The first `vepo grep` answers by scanning and builds the trigram index in a background
+    // process; wait for it before corrupting the files.
+    let tri_ready = |dir: &Path| {
+        let mut files = Vec::new();
+        collect_files_recursive(dir, &mut files);
+        files.iter().any(|p| {
+            matches!(p.extension().and_then(|e| e.to_str()), Some("tri" | "vtr7"))
+                && fs::read(p).is_ok_and(|b| b.starts_with(b"VTR7"))
+        })
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while !tri_ready(&index_dir) && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+
     // Locate all `.tri`/`.vtr7` and `.vsym2` files under VEPO_INDEX_DIR (and `.vepo/` if any).
     let mut index_files = Vec::new();
     collect_files_recursive(&index_dir, &mut index_files);
@@ -782,7 +797,16 @@ fn chaos_corrupt_vtr7_and_vsym2_indices_rebuild_transparently() {
         "vepo grep --def must recover from corrupt VSYM2 index and return src/billing.ts, got:\n{def_after}"
     );
 
-    // Verify the corrupted VTR7 and VSYM2 files were transparently rebuilt on disk.
+    // Verify the corrupted VTR7 and VSYM2 files were transparently rebuilt on disk (the trigram
+    // index is rebuilt by the background process the recovering grep started).
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while tri_paths
+        .iter()
+        .any(|p| !fs::read(p).is_ok_and(|b| b.starts_with(b"VTR7")))
+        && std::time::Instant::now() < deadline
+    {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
     for path in &tri_paths {
         let bytes = fs::read(path).unwrap();
         assert!(

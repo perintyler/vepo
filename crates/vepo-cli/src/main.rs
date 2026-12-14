@@ -17,8 +17,8 @@ use vepo_project::{
 #[command(
     name = "vepo",
     version,
-    about = "Run many coding agents against one repo: lightweight Deltas, warm Slots, algebraic compose, and `vepo queue`.",
-    after_help = "Core workflow:\n  vepo new <name>                       Create a lightweight Delta at HEAD\n  vepo run <name> -- <cmd>              Run tools in a warm isolated Slot (Seatbelt-protected)\n  vepo slot create <name>               Open a persistent warm Slot path for external agents\n  vepo compose <a> <b> --as <out>       Algebraically merge Deltas across AST + structured files\n  vepo queue --land <a> <b> -- <test>   Speculatively verify & land passing combinations\n\nRun `vepo help-all` for all subcommands (Direct Mode, history, mounts, leases, MCP)."
+    about = "Edit, combine and land changes to a Git repository without checking it out. A directory (Slot) is materialized only when something has to run.",
+    after_help = "Edit without a checkout:\n  vepo new <name>                          Start a line of work (a Delta) at HEAD\n  vepo read | grep | symbols <name> ...    Read and search the repo as of that Delta\n  vepo edit <name> <path> --replace A --with B\n                                           Edit; the change is recorded immediately\n  vepo land <name>                         Commit it onto the current branch\n\nRun something:\n  vepo run <name> -- <cmd>                 Run in a dependency-warm Slot\n  vepo slot create <name>                  Keep a Slot open as an ordinary directory\n\nCombine:\n  vepo compose <a> <b> --as <out>          Merge per declaration and structured key\n  vepo queue --land <a> <b> -- <test>      Test combinations and land what passes\n\nRun `vepo help-all` for every subcommand."
 )]
 struct Cli {
     /// Repository root directory (defaults to current working directory)
@@ -182,7 +182,6 @@ enum Cmd {
         force: bool,
     },
     /// O(1) fork an existing Delta ref/ID into a new named ref
-    #[command(hide = true)]
     Fork {
         from: String,
         to: String,
@@ -229,7 +228,6 @@ enum Cmd {
         once: bool,
     },
     /// List all named Deltas
-    #[command(hide = true)]
     List,
     /// Delete one or more named Delta refs
     Drop {
@@ -237,7 +235,6 @@ enum Cmd {
         targets: Vec<String>,
     },
     /// Garbage-collect stale skeleton caches and orphaned per-Delta artifact directories
-    #[command(hide = true)]
     Gc {
         /// Preview what would be removed without deleting anything
         #[arg(long)]
@@ -253,20 +250,17 @@ enum Cmd {
         json: bool,
     },
     /// Show Delta DAG history
-    #[command(hide = true)]
     Log {
         target: String,
         #[arg(short, long, default_value_t = 20)]
         limit: usize,
     },
     /// Inspect the repo-wide ref operation log (`vepo op log`)
-    #[command(hide = true)]
     Op {
         #[command(subcommand)]
         sub: OpCmd,
     },
     /// Selectively undo a ref operation (drop, rebase, compose, edit) via compare-and-swap
-    #[command(hide = true)]
     Undo {
         /// Optional specific operation ID from `vepo op log` (defaults to latest)
         op_id: Option<i64>,
@@ -278,7 +272,6 @@ enum Cmd {
         force: bool,
     },
     /// O(1) rewind a named Delta ref N steps back (accepts positional count or --steps)
-    #[command(hide = true)]
     Rewind {
         target: String,
         /// Optional positional step count (e.g. `vepo rewind feat 2`)
@@ -294,7 +287,6 @@ enum Cmd {
         key: String,
     },
     /// Zero-checkout read of a file in Base ⊕ Delta (supports --lines, --symbol, --outline, and --line-numbers / -N)
-    #[command(hide = true)]
     Read {
         target: String,
         path: String,
@@ -312,7 +304,6 @@ enum Cmd {
         line_numbers: bool,
     },
     /// Zero-checkout parallel regex grep across Base ⊕ Delta (optionally scoped to paths or --def for symbol definitions)
-    #[command(hide = true)]
     Grep {
         target: String,
         pattern: String,
@@ -328,17 +319,14 @@ enum Cmd {
         _line_number: bool,
     },
     /// Zero-checkout Tree-sitter symbol outline of a file in Base ⊕ Delta
-    #[command(hide = true)]
     Symbols { target: String, path: String },
     /// Zero-checkout file listing of Base ⊕ Delta (or any Git rev like HEAD), optionally under a directory
-    #[command(hide = true)]
     Ls {
         target: String,
         /// Optional directory prefix filter (e.g. `src/api`)
         path: Option<String>,
     },
     /// Zero-checkout file edit (auto-lifted into Tier-1 commutative ops; supports `--batch <file|->`)
-    #[command(hide = true)]
     Edit {
         target: String,
         path: Option<String>,
@@ -362,7 +350,6 @@ enum Cmd {
         message: String,
     },
     /// Zero-checkout file delete (marks file deleted in Delta without touching host disk)
-    #[command(hide = true)]
     Rm {
         target: String,
         path: String,
@@ -370,7 +357,6 @@ enum Cmd {
         message: String,
     },
     /// First-class zero-checkout file rename/move (edits from other Deltas automatically follow the rename!)
-    #[command(hide = true)]
     Mv {
         target: String,
         from: String,
@@ -519,7 +505,6 @@ enum Cmd {
         switch: Option<String>,
     },
     /// Cleanly unmount a pinned `vepo mount <target>` session and release its slot
-    #[command(hide = true)]
     Unmount { target: String },
     /// Inspect and control macOS 15.4+ FSKit zero-copy VFS mounts (`vepo fskit status|ls|switch`)
     #[command(hide = true)]
@@ -599,7 +584,6 @@ enum Cmd {
         force: bool,
     },
     /// Re-anchor a Delta onto a newer Git commit (e.g. HEAD after `main` advances)
-    #[command(hide = true)]
     Rebase {
         target: String,
         #[arg(long, default_value = "HEAD")]
@@ -701,8 +685,11 @@ enum Cmd {
         #[arg(short, long)]
         output: Option<PathBuf>,
     },
-    /// Show all subcommands grouped by category (including hidden Direct Mode & power-user commands)
+    /// Show all subcommands grouped by category, including power-user commands
     HelpAll,
+    /// Build the grep trigram index for a base commit (spawned in the background by `vepo grep`)
+    #[command(name = "__build-index", hide = true)]
+    BuildIndex { base: String },
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -925,8 +912,12 @@ fn resolve_git_identity(repo_root: &Path) -> (String, String) {
         }
     }
     if name.is_none() || email.is_none() {
-        if let Some(home) = std::env::var_os("HOME") {
-            let (gn, ge) = read_git_user_from_config(&PathBuf::from(home).join(".gitconfig"));
+        // Honor `GIT_CONFIG_GLOBAL` like git itself does; fall back to `~/.gitconfig`.
+        let global = std::env::var_os("GIT_CONFIG_GLOBAL")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".gitconfig")));
+        if let Some(global) = global {
+            let (gn, ge) = read_git_user_from_config(&global);
             if name.is_none() {
                 name = gn;
             }
@@ -985,6 +976,29 @@ fn fast_land_onto_head(
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs();
+
+    // Fast path: build the commit in-process, then a single `git merge --ff-only` updates
+    // HEAD, the index and the working tree (and refuses to overwrite local changes).
+    if let Ok(oid) = vepo_git::write_commit_in_process(
+        repo_root, view, base_oid, &name, &email, ts as i64, commit_msg,
+    ) {
+        let merge_out = Command::new("git")
+            .arg("-C")
+            .arg(repo_root)
+            .args(["merge", "--ff-only", "--quiet", &oid])
+            .output()?;
+        if !merge_out.status.success() {
+            let stderr = String::from_utf8_lossy(&merge_out.stderr);
+            if stderr.contains("would be overwritten") {
+                bail!(
+                    "working tree has local changes or untracked files on paths this delta touches; commit, stash or move them before `vepo land`:\n{}",
+                    stderr.trim()
+                );
+            }
+            bail!("failed to fast-forward HEAD: {}", stderr.trim());
+        }
+        return Ok(oid);
+    }
 
     let mut stream: Vec<u8> = Vec::with_capacity(4096);
     writeln!(stream, "commit {tmp_ref}")?;
@@ -1840,6 +1854,10 @@ fn main() -> Result<()> {
             json,
         } => {
             let store = VepoStore::open(&repo_root)?;
+            if !dry_run {
+                // Extracted-declaration cache used by the lifter; always safe to rebuild.
+                let _ = fs::remove_dir_all(repo_root.join(".vepo").join("extract-cache"));
+            }
             let gc_guard = if dry_run {
                 None
             } else {
@@ -2495,11 +2513,15 @@ fn main() -> Result<()> {
                     std::process::exit(1);
                 }
             } else {
+                vepo_direct::set_defer_cold_index_build(true);
                 let matches = view.grep_in_paths(&pattern, max, &paths)?;
                 let count = matches.len();
                 for m in matches {
                     let tag = if m.from_delta { "[Δ]" } else { "   " };
                     println!("{tag} {}:{}: {}", m.path, m.line_number, m.line);
+                }
+                if vepo_direct::take_deferred_cold_index_build() {
+                    spawn_background_index_build(&repo_root, &d.base.git_oid);
                 }
                 if count >= max && max > 0 {
                     eprintln!(
@@ -3239,22 +3261,21 @@ fn main() -> Result<()> {
                     return Ok(());
                 }
             }
+            let store = VepoStore::open(&repo_root)?;
+            let resolved = store.resolve(&target);
             // Refuse to execute a conflicted Delta (prevents running stale/base tree with exit 0).
-            if let Ok(st) = VepoStore::open(&repo_root) {
-                if let Ok(d_chk) = st.resolve(&target) {
-                    if d_chk.has_conflicts() {
-                        eprintln!(
-                            "Cannot run `{target}`: {} unresolved conflict(s) (run `vepo conflicts {target}` and `vepo resolve` first)",
-                            d_chk.conflicts.len()
-                        );
-                        std::process::exit(2);
-                    }
+            if let Ok(d_chk) = &resolved {
+                if d_chk.has_conflicts() {
+                    eprintln!(
+                        "Cannot run `{target}`: {} unresolved conflict(s) (run `vepo conflicts {target}` and `vepo resolve` first)",
+                        d_chk.conflicts.len()
+                    );
+                    std::process::exit(2);
                 }
             }
-            let store = VepoStore::open(&repo_root)?;
             let cfg = VepoConfig::load(&repo_root);
             let effective_no_sandbox = no_sandbox || cfg.sandbox.as_deref() == Some("off");
-            let (d, is_git_rev) = match store.resolve(&target) {
+            let (d, is_git_rev) = match resolved {
                 Ok(d) => (d, false),
                 Err(e) if no_capture => {
                     let oid = resolve_commit(&repo_root, &target).map_err(|_| e)?;
@@ -4452,45 +4473,9 @@ fn main() -> Result<()> {
                 );
             }
             let view = VirtualView::for_delta(&repo_root, &d, store.cas());
-            let touched_paths: std::collections::HashSet<String> =
-                view.touched_paths().into_iter().collect();
-            let st_out = std::process::Command::new("git")
-                .arg("-C")
-                .arg(&repo_root)
-                .args(["status", "--porcelain"])
-                .output()?;
-            let mut disjoint_dirty_tracked: Vec<String> = Vec::new();
-            for line in String::from_utf8_lossy(&st_out.stdout).lines() {
-                if line.len() < 4 {
-                    continue;
-                }
-                let code = &line[..2];
-                let raw_entry = line[3..].trim();
-                let entry_paths: Vec<&str> = raw_entry
-                    .split(" -> ")
-                    .map(|p| p.trim().trim_matches('"'))
-                    .collect();
-                if code != "??" {
-                    for entry_path in &entry_paths {
-                        if touched_paths.contains(*entry_path) {
-                            bail!("working tree has uncommitted tracked changes ({entry_path}) colliding with delta `{target}`; commit or stash before `vepo land`");
-                        }
-                    }
-                    disjoint_dirty_tracked.push(raw_entry.to_string());
-                } else {
-                    for entry_path in &entry_paths {
-                        if touched_paths.contains(*entry_path) {
-                            bail!("untracked file `{entry_path}` collides with a path in delta `{target}`; move or remove it before `vepo land`");
-                        }
-                    }
-                }
-            }
-            if !disjoint_dirty_tracked.is_empty() {
-                eprintln!(
-                    "[vepo land] note: preserving {} disjoint uncommitted tracked file(s) in working tree",
-                    disjoint_dirty_tracked.len()
-                );
-            }
+            // No separate `git status` scan: `git merge --ff-only` (inside `fast_land_onto_head`)
+            // already refuses to overwrite uncommitted tracked changes or untracked files on the
+            // paths this Delta touches, and leaves disjoint local changes in place.
             let commit_msg = build_commit_message(&store, message.as_deref(), &target, &d, "Land");
             let oid = fast_land_onto_head(&repo_root, &view, &d.base.git_oid, &commit_msg)?;
             let mut ref_deleted = false;
@@ -5241,6 +5226,10 @@ fn main() -> Result<()> {
             }
             std::process::exit(1);
         }
+        Cmd::BuildIndex { base } => {
+            vepo_direct::prebuild_trigram_index(&repo_root, &base);
+            let _ = fs::remove_file(index_build_marker(&repo_root, &base));
+        }
         Cmd::HelpAll => {
             println!("vepo — All Subcommands");
             println!();
@@ -5262,6 +5251,45 @@ fn main() -> Result<()> {
     }
 
     Ok(())
+}
+
+/// Marker present while a background index build for (`repo_root`, `base_oid`) is running.
+fn index_build_marker(repo_root: &Path, base_oid: &str) -> PathBuf {
+    std::env::temp_dir().join(format!(
+        "vepo-index-build-{}-{}",
+        &base_oid[..base_oid.len().min(16)],
+        &blake3::hash(repo_root.to_string_lossy().as_bytes()).to_hex()[..12]
+    ))
+}
+
+/// Build the grep index for `base_oid` in a detached process so the current `vepo grep` returns
+/// as soon as its own (index-free) scan is done. A marker file prevents concurrent duplicate builds.
+fn spawn_background_index_build(repo_root: &Path, base_oid: &str) {
+    use std::os::unix::process::CommandExt;
+    let marker = index_build_marker(repo_root, base_oid);
+    if let Ok(meta) = fs::metadata(&marker) {
+        let fresh = meta
+            .modified()
+            .ok()
+            .and_then(|m| m.elapsed().ok())
+            .is_some_and(|age| age < std::time::Duration::from_secs(120));
+        if fresh {
+            return;
+        }
+    }
+    let _ = fs::write(&marker, b"");
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let _ = std::process::Command::new(exe)
+        .arg("-C")
+        .arg(repo_root)
+        .args(["__build-index", base_oid])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .process_group(0)
+        .spawn();
 }
 
 /// Resolve the effective base commit OID for `vepo new` / `vepo slot create`:
@@ -5345,15 +5373,26 @@ fn resolve_slot_arg_or_hook(target: Option<String>, from_hook: bool) -> Result<O
 }
 
 /// Walk upward from `start` looking for `.vepo` first, then `.git` (like git/jj/cargo) [#4].
+/// Nearest ancestor that is a vepo store (`.vepo/vepo.db`) or a Git working tree, like Git's own
+/// discovery. The Slot pool (`$VEPO_SKELETON_DIR`, default `~/.vepo`) shares the `.vepo` name, so
+/// `$HOME` (or any directory holding the pool) is never mistaken for a repository because of it.
 fn discover_repo_root(start: &Path) -> Option<PathBuf> {
     let canon = fs::canonicalize(start).unwrap_or_else(|_| start.to_path_buf());
-    for anc in canon.ancestors() {
-        if anc.join(".vepo").is_dir() {
-            return Some(anc.to_path_buf());
-        }
-    }
+    let pool_dir = std::env::var_os("VEPO_SKELETON_DIR")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".vepo")))
+        .map(|p| fs::canonicalize(&p).unwrap_or(p));
     for anc in canon.ancestors() {
         if anc.join(".git").exists() {
+            return Some(anc.to_path_buf());
+        }
+        let store = anc.join(".vepo");
+        let is_pool = pool_dir.as_ref().is_some_and(|pool| {
+            fs::canonicalize(&store)
+                .map(|s| &s == pool)
+                .unwrap_or(false)
+        });
+        if !is_pool && store.join("vepo.db").is_file() {
             return Some(anc.to_path_buf());
         }
     }

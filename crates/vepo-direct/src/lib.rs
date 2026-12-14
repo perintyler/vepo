@@ -1062,83 +1062,98 @@ fn build_vtr6_cold(repo: &gix::Repository, entries: &[(String, Option<gix::Objec
         Unindexed(u32),
         Binary,
     }
-    let ts_repo = repo.clone().into_sync();
-    let file_results: Vec<IndexedFile> = entries
-        .par_iter()
-        .enumerate()
-        .map_init(
-            || ts_repo.to_thread_local(),
-            |tl, (idx, (_, oid_opt))| {
-                let Some(oid) = *oid_opt else {
-                    return IndexedFile::Unindexed(idx as u32);
-                };
-                let Ok(obj) = tl.find_object(oid) else {
-                    return IndexedFile::Unindexed(idx as u32);
-                };
-                let bytes = obj.data.as_slice();
-                if is_binary_prefix(bytes) {
-                    return IndexedFile::Binary;
-                }
-                if bytes.len() > MAX_INDEXABLE_TEXT_BYTES {
-                    return IndexedFile::Unindexed(idx as u32);
-                }
-                let bloom = compute_file_bigram_bloom(bytes);
-                let mut tris: Vec<u32> = bytes.windows(3).map(fold_tri).collect();
-                tris.sort_unstable();
-                tris.dedup();
-                IndexedFile::Indexed(idx as u32, bloom, tris)
-            },
-        )
-        .collect();
-
-    let total_pairs: usize = file_results
-        .iter()
-        .map(|r| match r {
-            IndexedFile::Indexed(_, _, tris) => tris.len(),
-            _ => 0,
-        })
-        .sum();
-    let mut pairs: Vec<u64> = Vec::with_capacity(total_pairs);
+    // Stream files in chunks and append each file id straight into its trigrams' delta-varint
+    // posting lists. Holding every (trigram, file) pair for a whole repository at once peaked at
+    // ~4.8 GB on the Linux kernel; this keeps only the encoded postings (~1.5 bytes per pair).
+    struct Posting {
+        last: u32,
+        cnt: u32,
+        buf: Vec<u8>,
+    }
+    const NO_SLOT: u32 = u32::MAX;
+    let mut slot_of_tri: Vec<u32> = vec![NO_SLOT; 1 << 24];
+    let mut postings: Vec<Posting> = Vec::new();
     let mut blooms: Vec<BigramBloom> = vec![[0u64; 16]; entries.len()];
     let mut unindexed_file_ids: Vec<u32> = Vec::new();
-    for res in file_results {
-        match res {
-            IndexedFile::Indexed(fid, bloom, tris) => {
-                blooms[fid as usize] = bloom;
-                let fid64 = fid as u64;
-                for t in tris {
-                    pairs.push(((t as u64) << 32) | fid64);
+    let ts_repo = repo.clone().into_sync();
+    const CHUNK: usize = 2048;
+    for (chunk_no, chunk) in entries.chunks(CHUNK).enumerate() {
+        let base_idx = chunk_no * CHUNK;
+        let file_results: Vec<IndexedFile> = chunk
+            .par_iter()
+            .enumerate()
+            .map_init(
+                || {
+                    // One pass over every blob: object caches only cost memory here.
+                    let mut tl = ts_repo.to_thread_local();
+                    tl.object_cache_size(0);
+                    tl
+                },
+                |tl, (off, (_, oid_opt))| {
+                    let idx = base_idx + off;
+                    let Some(oid) = *oid_opt else {
+                        return IndexedFile::Unindexed(idx as u32);
+                    };
+                    let Ok(obj) = tl.find_object(oid) else {
+                        return IndexedFile::Unindexed(idx as u32);
+                    };
+                    let bytes = obj.data.as_slice();
+                    if is_binary_prefix(bytes) {
+                        return IndexedFile::Binary;
+                    }
+                    if bytes.len() > MAX_INDEXABLE_TEXT_BYTES {
+                        return IndexedFile::Unindexed(idx as u32);
+                    }
+                    let bloom = compute_file_bigram_bloom(bytes);
+                    let mut tris: Vec<u32> = bytes.windows(3).map(fold_tri).collect();
+                    tris.sort_unstable();
+                    tris.dedup();
+                    IndexedFile::Indexed(idx as u32, bloom, tris)
+                },
+            )
+            .collect();
+        // `collect` keeps chunk order, so file ids reach every posting list in ascending order.
+        for res in file_results {
+            match res {
+                IndexedFile::Indexed(fid, bloom, tris) => {
+                    blooms[fid as usize] = bloom;
+                    for t in tris {
+                        let slot = &mut slot_of_tri[t as usize];
+                        if *slot == NO_SLOT {
+                            *slot = postings.len() as u32;
+                            postings.push(Posting {
+                                last: 0,
+                                cnt: 0,
+                                buf: Vec::new(),
+                            });
+                        }
+                        let p = &mut postings[*slot as usize];
+                        encode_varint_u32(fid - p.last, &mut p.buf);
+                        p.last = fid;
+                        p.cnt += 1;
+                    }
                 }
+                IndexedFile::Unindexed(fid) => unindexed_file_ids.push(fid),
+                IndexedFile::Binary => {}
             }
-            IndexedFile::Unindexed(fid) => {
-                unindexed_file_ids.push(fid);
-            }
-            IndexedFile::Binary => {}
         }
     }
     unindexed_file_ids.sort_unstable();
-    pairs.par_sort_unstable();
 
-    // Single linear pass over sorted (tri, fid) pairs to delta-varint encode postings
-    let mut postings_blob: Vec<u8> = Vec::with_capacity(pairs.len() + pairs.len() / 4);
-    let mut tri_entries: Vec<(u32, u64, u32)> = Vec::new();
-    let mut i = 0usize;
-    while i < pairs.len() {
-        let tri = (pairs[i] >> 32) as u32;
-        let rel_off = postings_blob.len() as u64;
-        let mut prev_fid = 0u32;
-        let mut cnt = 0u32;
-        while i < pairs.len() && (pairs[i] >> 32) as u32 == tri {
-            let fid = pairs[i] as u32;
-            let delta = fid - prev_fid;
-            encode_varint_u32(delta, &mut postings_blob);
-            prev_fid = fid;
-            cnt += 1;
-            i += 1;
+    let total_bytes: usize = postings.iter().map(|p| p.buf.len()).sum();
+    let mut postings_blob: Vec<u8> = Vec::with_capacity(total_bytes);
+    let mut tri_entries: Vec<(u32, u64, u32)> = Vec::with_capacity(postings.len());
+    for (tri, slot) in slot_of_tri.iter().enumerate() {
+        if *slot == NO_SLOT {
+            continue;
         }
-        tri_entries.push((tri, rel_off, cnt));
+        let p = &mut postings[*slot as usize];
+        tri_entries.push((tri as u32, postings_blob.len() as u64, p.cnt));
+        postings_blob.extend_from_slice(&p.buf);
+        p.buf = Vec::new();
     }
-    drop(pairs);
+    drop(postings);
+    drop(slot_of_tri);
 
     let paths: Vec<String> = entries.iter().map(|(p, _)| p.clone()).collect();
     let blob_oids: Vec<[u8; 20]> = entries.iter().map(|(_, oid)| oid_to_bytes(*oid)).collect();
@@ -1829,6 +1844,31 @@ fn build_vtr6_incremental(
     ))
 }
 
+static DEFER_COLD_INDEX_BUILD: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+static COLD_INDEX_BUILD_DEFERRED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// When set, a grep that finds no trigram index for its base scans directly instead of building
+/// the index first. Long-lived callers (the MCP server) leave this off and build inline.
+pub fn set_defer_cold_index_build(defer: bool) {
+    DEFER_COLD_INDEX_BUILD.store(defer, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// True once if a grep in this process skipped a cold index build (see
+/// [`set_defer_cold_index_build`]); the caller should build it with [`prebuild_trigram_index`].
+pub fn take_deferred_cold_index_build() -> bool {
+    COLD_INDEX_BUILD_DEFERRED.swap(false, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Build (or load) the trigram index for `base_oid` so later greps are index-assisted.
+pub fn prebuild_trigram_index(repo_root: &Path, base_oid: &str) -> bool {
+    let Ok(repo) = gix::open(repo_root) else {
+        return false;
+    };
+    build_or_load_trigram_index(repo_root, base_oid, &repo, None).is_some()
+}
+
 fn build_or_load_trigram_index(
     repo_root: &Path,
     base_oid: &str,
@@ -1861,6 +1901,43 @@ fn build_or_load_trigram_index(
             }
         }
     }
+
+    // One-shot CLI callers ask to defer the cold build: the query scans blobs directly (the same
+    // reads the build would do, minus building and writing the index) and the CLI builds the
+    // index in a detached background process for the next query.
+    if DEFER_COLD_INDEX_BUILD.load(std::sync::atomic::Ordering::Relaxed) {
+        COLD_INDEX_BUILD_DEFERRED.store(true, std::sync::atomic::Ordering::Relaxed);
+        return None;
+    }
+
+    // One cold build per index at a time across processes (lease daemons prewarm the same base):
+    // if another process holds the build lock, answer without the index for now.
+    let lock_path = idx_path.with_extension("building");
+    if let Some(parent) = lock_path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let stale = fs::metadata(&lock_path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|age| age > std::time::Duration::from_secs(600));
+    if stale {
+        let _ = fs::remove_file(&lock_path);
+    }
+    let Ok(_lock_file) = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&lock_path)
+    else {
+        return None;
+    };
+    struct RemoveOnDrop(PathBuf);
+    impl Drop for RemoveOnDrop {
+        fn drop(&mut self) {
+            let _ = fs::remove_file(&self.0);
+        }
+    }
+    let _lock_guard = RemoveOnDrop(lock_path);
 
     // Fall back to parallel cold build
     let owned_entries: Vec<(String, Option<gix::ObjectId>)>;
@@ -2896,6 +2973,9 @@ pub struct VirtualView<'a> {
     cas: &'a CasStore,
     symbol_index_cache: OnceLock<Option<Arc<Vsym2Index>>>,
     delta_symbols_cache: OnceLock<Vec<RepoSymbolHit>>,
+    /// Base paths whose host working-tree file is known byte-identical to the base blob (see
+    /// [`clean_worktree_paths`]); greps read those from disk instead of inflating packed blobs.
+    worktree_clean: OnceLock<HashSet<String>>,
 }
 
 impl<'a> VirtualView<'a> {
@@ -2927,6 +3007,7 @@ impl<'a> VirtualView<'a> {
             cas,
             symbol_index_cache: OnceLock::new(),
             delta_symbols_cache: OnceLock::new(),
+            worktree_clean: OnceLock::new(),
         }
     }
 
@@ -3226,14 +3307,102 @@ pub fn compose_resolved(
     let view = VirtualView::for_delta(repo_root, &composed, store.cas());
     let mut projection_failures: BTreeMap<String, String> = BTreeMap::new();
     for (path, count) in &touch_count {
-        if *count >= 2 && !conflicted_paths.contains(path) {
+        // Disjoint body replacements on the same base each passed the byte-exact lift check
+        // against that base and cannot overlap, so re-projecting them proves nothing new.
+        if *count >= 2
+            && !conflicted_paths.contains(path)
+            && !only_disjoint_decl_bodies(&input_deltas, &composed.base.git_oid, path)
+        {
             if let Err(e) = view.read_file(path) {
                 projection_failures.insert(path.clone(), e.to_string());
             }
         }
     }
 
-    if conflicted_paths.is_empty() && projection_failures.is_empty() {
+    // Line-merge floor: for a file every input changed and the algebra composed without a
+    // conflict, a clean line-level 3-way merge is what Git would produce. Prefer it whenever the
+    // structural projection differs, so composing is never worse than `git merge` where Git is
+    // clean (structural ops still decide every file where the line merge conflicts).
+    let mut prefer_line_merge: BTreeMap<String, String> = BTreeMap::new();
+    if input_deltas.len() == 2 {
+        for (path, count) in &touch_count {
+            if *count < 2
+                || conflicted_paths.contains(path)
+                || projection_failures.contains_key(path)
+            {
+                continue;
+            }
+            let renamed_or_deleted = input_deltas.iter().any(|d| {
+                d.ops.iter().any(|op| {
+                    op.path == *path
+                        && matches!(
+                            op.op,
+                            vepo_core::OpKind::DeleteFile | vepo_core::OpKind::RenameFile { .. }
+                        )
+                })
+            });
+            if renamed_or_deleted {
+                continue;
+            }
+            // Both sides only replace bodies of different, non-nested declarations: the merge is
+            // base with two disjoint replacements, which any clean 3-way merge reproduces exactly.
+            if only_disjoint_decl_bodies(&input_deltas, &composed.base.git_oid, path) {
+                continue;
+            }
+            let Ok(Some((projected, _))) = view.read_file(path) else {
+                continue;
+            };
+            let base = match store
+                .find_lca_id(
+                    &input_deltas
+                        .iter()
+                        .map(|d| d.id.clone())
+                        .collect::<Vec<_>>(),
+                )?
+                .and_then(|id| store.get_delta(&id).ok())
+            {
+                Some(lca) => VirtualView::for_delta(repo_root, &lca, store.cas())
+                    .read_file(path)
+                    .ok()
+                    .flatten(),
+                None => read_base_file(repo_root, Some(&composed.base.git_oid), path)
+                    .ok()
+                    .flatten(),
+            };
+            let Some((base, _)) = base else { continue };
+            let mut sides = Vec::with_capacity(2);
+            for d in &input_deltas {
+                match VirtualView::for_delta(repo_root, d, store.cas()).read_file(path) {
+                    Ok(Some((b, _))) => sides.push(b),
+                    _ => break,
+                }
+            }
+            if sides.len() != 2 {
+                continue;
+            }
+            let (Ok(base_s), Ok(l), Ok(r), Ok(proj)) = (
+                std::str::from_utf8(&base),
+                std::str::from_utf8(&sides[0]),
+                std::str::from_utf8(&sides[1]),
+                std::str::from_utf8(&projected),
+            ) else {
+                continue;
+            };
+            // Fast path: the built-in diff3 agreeing byte-for-byte with the structural result is
+            // the common case (edits in different declarations); skip spawning Git for it.
+            if vepo_core::diff3_merge_nway(base_s, &[l, r]).as_deref() == Some(proj) {
+                continue;
+            }
+            if let Some(line_merged) = git_merge_file_clean(base_s, l, r) {
+                if line_merged != proj {
+                    prefer_line_merge.insert(path.clone(), line_merged);
+                }
+            }
+        }
+    }
+
+    if conflicted_paths.is_empty() && projection_failures.is_empty() && prefer_line_merge.is_empty()
+    {
         return Ok(composed);
     }
 
@@ -3251,6 +3420,7 @@ pub fn compose_resolved(
     for p in projection_failures.keys() {
         candidate_paths.insert(p.clone());
     }
+    candidate_paths.extend(prefer_line_merge.keys().cloned());
 
     // Hold a shared GC publication lock across `lift_file_with_mode` (`cas.put`) through
     // `store.put_delta` / `set_ref` so a concurrent `vepo gc` cannot sweep newly written blobs.
@@ -3271,8 +3441,16 @@ pub fn compose_resolved(
             })
         });
 
+        // Semantic conflicts (two Deltas binding the same import local name differently) are
+        // detected by the algebra on purpose; a line/CST/external text merge would happily keep
+        // both bindings and produce code that no longer compiles. Never auto-resolve them.
+        let has_semantic_conflict = composed
+            .conflicts
+            .iter()
+            .any(|c| c.path == path && c.key.starts_with("import:local:"));
+
         let mut resolved_ops: Option<Vec<DeltaOp>> = None;
-        if !has_delete_or_rename {
+        if !has_delete_or_rename && !has_semantic_conflict {
             let git_base_opt = read_base_file(repo_root, Some(&composed.base.git_oid), &path)
                 .ok()
                 .flatten();
@@ -3318,7 +3496,20 @@ pub fn compose_resolved(
                             side_strings.iter().map(String::as_str).collect();
                         let cfg = vepo_core::VepoConfig::load(repo_root);
                         let allow_mergiraf = cfg.merge_fallback.as_deref() != Some("off");
-                        let merged_opt = vepo_core::diff3_merge_nway(merge_base_str, &side_refs)
+                        // Two-way: Git's own line merge first (identical to `git merge` where Git
+                        // is clean), then the built-in diff3 (also used for N-way), then CST and
+                        // the optional external merger for what line merges cannot resolve.
+                        let merged_opt = prefer_line_merge
+                            .get(&path)
+                            .cloned()
+                            .or_else(|| {
+                                if side_refs.len() == 2 {
+                                    git_merge_file_clean(merge_base_str, side_refs[0], side_refs[1])
+                                } else {
+                                    None
+                                }
+                            })
+                            .or_else(|| vepo_core::diff3_merge_nway(merge_base_str, &side_refs))
                             .or_else(|| {
                                 if side_refs.len() == 2 {
                                     vepo_lift::cst_merge::try_cst_merge_3way(
@@ -3407,6 +3598,164 @@ pub fn compose_resolved(
     Ok(checked)
 }
 
+/// True when every input Delta touches `path` only with `ReplaceDecl` body replacements of
+/// distinct, non-nested symbols, all anchored at `base_oid`.
+fn only_disjoint_decl_bodies(inputs: &[Delta], base_oid: &str, path: &str) -> bool {
+    let mut symbols: Vec<&str> = Vec::new();
+    for d in inputs {
+        if d.base.git_oid != base_oid {
+            return false;
+        }
+        for op in d.ops.iter().filter(|op| op.path == path) {
+            match &op.op {
+                vepo_core::OpKind::ReplaceDecl { symbol, .. } => symbols.push(symbol.as_str()),
+                _ => return false,
+            }
+        }
+    }
+    !symbols.iter().enumerate().any(|(i, a)| {
+        symbols.iter().enumerate().any(|(j, b)| {
+            i != j
+                && (a == b
+                    || b.strip_prefix(a)
+                        .is_some_and(|rest| rest.starts_with(['.', ':', '#', '/'])))
+        })
+    })
+}
+
+/// Base paths whose file in the host working tree is byte-identical to the base blob, established
+/// the way `git status` does: the host checkout is at `base_oid`, the index entry records exactly
+/// the base blob, and the file's stat data still matches the index (and is not racily clean).
+/// Returns `None` when content filters (`.gitattributes` filter/eol/text, `core.autocrlf`) could
+/// make a working-tree file differ from its blob.
+fn clean_worktree_paths(
+    repo: &gix::Repository,
+    repo_root: &Path,
+    base_oid: &str,
+    all_base_entries: &[(String, Option<gix::ObjectId>)],
+    base_entries: &[(String, Option<gix::ObjectId>)],
+) -> Option<HashSet<String>> {
+    use gix::index::entry::stat::Options as StatOpts;
+    let head = repo.head_id().ok()?.detach().to_string();
+    if head != base_oid {
+        return None;
+    }
+    // Content filters can make a clean working-tree file differ byte-wise from its blob.
+    let cfg = gix::open(repo_root).ok()?.config_snapshot().clone();
+    if cfg.string("core.autocrlf").is_some() || cfg.string("core.eol").is_some() {
+        return None;
+    }
+    for (path, oid) in all_base_entries {
+        if path == ".gitattributes" || path.ends_with("/.gitattributes") {
+            let data = repo.find_object((*oid)?).ok()?.data.clone();
+            if attributes_change_checkout_bytes(&String::from_utf8_lossy(&data)) {
+                return None;
+            }
+        }
+    }
+    if repo.git_dir().join("info").join("attributes").is_file() {
+        return None;
+    }
+    let index = repo.open_index().ok()?;
+    let ts = index.timestamp();
+    let opts = StatOpts {
+        trust_ctime: true,
+        check_stat: true,
+        use_nsec: true,
+        use_stdev: false,
+    };
+    let base: HashMap<&str, gix::ObjectId> = base_entries
+        .iter()
+        .filter_map(|(p, o)| Some((p.as_str(), (*o)?)))
+        .collect();
+    let candidates: Vec<(String, gix::index::entry::Stat)> = index
+        .entries()
+        .iter()
+        .filter(|e| {
+            e.stage_raw() == 0
+                && matches!(
+                    e.mode,
+                    gix::index::entry::Mode::FILE | gix::index::entry::Mode::FILE_EXECUTABLE
+                )
+                && !e.stat.is_racy(ts, opts)
+        })
+        .filter_map(|e| {
+            let path = e.path(&index).to_string();
+            (base.get(path.as_str()) == Some(&e.id)).then_some((path, e.stat))
+        })
+        .collect();
+    let clean: HashSet<String> = candidates
+        .into_par_iter()
+        .filter_map(|(path, stat)| {
+            let md = gix::index::fs::Metadata::from_path_no_follow(&repo_root.join(&path)).ok()?;
+            let fs_stat = gix::index::entry::Stat::from_fs(&md).ok()?;
+            stat.matches(&fs_stat, opts).then_some(path)
+        })
+        .collect();
+    Some(clean)
+}
+
+/// With `core.autocrlf` / `core.eol` unset on Unix, only these attributes make a checked-out file
+/// differ byte-wise from its blob: `filter=…`, `ident`, `working-tree-encoding=…`, `eol=crlf`
+/// and the legacy `crlf`. (`text`, `-text`, `diff=…`, `merge=…`, `linguist-*` do not.)
+fn attributes_change_checkout_bytes(attrs: &str) -> bool {
+    attrs.lines().any(|line| {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            return false;
+        }
+        line.split_whitespace().skip(1).any(|tok| {
+            tok.starts_with("filter=")
+                || tok == "ident"
+                || tok.starts_with("working-tree-encoding=")
+                || tok == "eol=crlf"
+                || tok == "crlf"
+                || tok == "crlf=input"
+        })
+    })
+}
+
+/// `git merge-file -p` on (base, left, right): `Some(merged)` when Git merges cleanly.
+/// The sides are passed in canonical order so the result does not depend on argument order.
+fn git_merge_file_clean(base: &str, left: &str, right: &str) -> Option<String> {
+    let (s0, s1) = if left <= right {
+        (left, right)
+    } else {
+        (right, left)
+    };
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "vepo-mf-{}-{}",
+        std::process::id(),
+        SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    fs::create_dir_all(&dir).ok()?;
+    struct Cleanup(PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    let _guard = Cleanup(dir.clone());
+    let (b, l, r) = (dir.join("base"), dir.join("left"), dir.join("right"));
+    fs::write(&b, base).ok()?;
+    fs::write(&l, s0).ok()?;
+    fs::write(&r, s1).ok()?;
+    let out = Command::new("git")
+        .arg("merge-file")
+        .arg("-p")
+        .arg(&l)
+        .arg(&b)
+        .arg(&r)
+        .output()
+        .ok()?;
+    if out.status.success() {
+        String::from_utf8(out.stdout).ok()
+    } else {
+        None
+    }
+}
+
 /// Optional order-symmetric fallback to `mergiraf merge` (when installed on PATH) for
 /// unresolved 2-way conflicts that algebraic + diff3 + built-in CST merge could not resolve.
 /// Returns `None` if `mergiraf` is not installed or reports a conflict.
@@ -3448,11 +3797,57 @@ fn try_mergiraf_fallback_3way(path: &str, base: &str, left: &str, right: &str) -
         .arg(&r_path)
         .output()
         .ok()?;
-    if out.status.success() {
-        String::from_utf8(out.stdout).ok()
+    if !out.status.success() {
+        return None;
+    }
+    let merged = String::from_utf8(out.stdout).ok()?;
+    if external_merge_preserves_both_sides(base, s0, s1, &merged) {
+        Some(merged)
     } else {
         None
     }
+}
+
+/// Conservative acceptance check for an external structural merge result.
+///
+/// Structured mergers can combine two edits of the same expression into code neither side wrote
+/// (e.g. `a + b + 2` and `a * b` merged into `a * b + 2`). Accept the result only if
+/// (1) every line either side added or changed appears verbatim in the result, and
+/// (2) every line of the result exists in the base or one of the sides.
+/// Whitespace-only differences are ignored. Anything else stays a first-class conflict.
+pub(crate) fn external_merge_preserves_both_sides(
+    base: &str,
+    left: &str,
+    right: &str,
+    merged: &str,
+) -> bool {
+    use std::collections::HashMap;
+    let norm = |l: &str| l.split_whitespace().collect::<Vec<_>>().join(" ");
+    let count = |text: &str| {
+        let mut m: HashMap<String, usize> = HashMap::new();
+        for l in text.lines() {
+            let n = norm(l);
+            if !n.is_empty() {
+                *m.entry(n).or_default() += 1;
+            }
+        }
+        m
+    };
+    let base_c = count(base);
+    let merged_c = count(merged);
+    for side in [left, right] {
+        for (line, n) in count(side) {
+            let added = n.saturating_sub(base_c.get(&line).copied().unwrap_or(0));
+            if added > 0 && merged_c.get(&line).copied().unwrap_or(0) < added {
+                return false;
+            }
+        }
+    }
+    let left_c = count(left);
+    let right_c = count(right);
+    merged_c
+        .keys()
+        .all(|l| base_c.contains_key(l) || left_c.contains_key(l) || right_c.contains_key(l))
 }
 
 /// Check whether a repo-relative path matches ripgrep-style include/exclude glob patterns.
@@ -3658,6 +4053,8 @@ impl<'a> VirtualView<'a> {
         let local = if from_delta {
             let bytes = self.read_file_with_repo(repo, rel).ok()??.0;
             scan_bytes_with_matcher(&bytes, rel, true, matcher, max_per_file)
+        } else if let Some(bytes) = self.read_clean_worktree_file(rel) {
+            scan_bytes_with_matcher(&bytes, rel, false, matcher, max_per_file)
         } else if let (Some(r), Some(oid)) = (repo, blob_oid) {
             let obj = r.find_object(oid).ok()?;
             scan_bytes_with_matcher(obj.data.as_slice(), rel, false, matcher, max_per_file)
@@ -3670,6 +4067,13 @@ impl<'a> VirtualView<'a> {
         } else {
             Some(local)
         }
+    }
+
+    fn read_clean_worktree_file(&self, rel: &str) -> Option<Vec<u8>> {
+        if !self.worktree_clean.get()?.contains(rel) {
+            return None;
+        }
+        fs::read(self.repo_root.join(rel)).ok()
     }
 
     fn scan_grep_entry_with_opts(
@@ -4226,6 +4630,32 @@ impl<'a> VirtualView<'a> {
                             });
                         }
                     }
+                }
+            }
+        }
+        // Many blobs to scan: read the ones the host checkout provably has unchanged from disk
+        // (like `git grep`) instead of inflating them from packfiles.
+        // Opening and stat-ing many small files is cheap on Linux but slower than inflating
+        // packed blobs on macOS (APFS), so this is on by default only on Linux.
+        let default_min = if cfg!(target_os = "linux") {
+            32
+        } else {
+            usize::MAX
+        };
+        let min_files = std::env::var("VEPO_WORKTREE_READ_MIN_FILES")
+            .ok()
+            .and_then(|v| v.parse::<usize>().ok())
+            .unwrap_or(default_min);
+        if entries.len() >= min_files && self.worktree_clean.get().is_none() {
+            if let (Some(repo), Some(base_oid)) = (&main_repo, self.base_oid.as_deref()) {
+                if let Some(clean) = clean_worktree_paths(
+                    repo,
+                    &self.repo_root,
+                    base_oid,
+                    &base_tree_entries,
+                    &entries,
+                ) {
+                    let _ = self.worktree_clean.set(clean);
                 }
             }
         }
@@ -4931,6 +5361,33 @@ fn is_executable(_path: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn external_merge_guard_rejects_invented_code_and_accepts_interleaving() {
+        let base = "fn f() {\n  return a + b;\n}\n";
+        let left = "fn f() {\n  return a + b + 2;\n}\n";
+        let right = "fn f() {\n  return a * b;\n}\n";
+        // Mergiraf 0.20 output for this input: neither side wrote this line.
+        let bogus = "fn f() {\n  return  a * b + 2;\n}\n";
+        assert!(!super::external_merge_preserves_both_sides(
+            base, left, right, bogus
+        ));
+
+        // Two methods inserted at the same point: both sides survive verbatim.
+        let base = "class A {\n  void x() {}\n}\n";
+        let left = "class A {\n  void x() {}\n  void l() {}\n}\n";
+        let right = "class A {\n  void x() {}\n  void r() {}\n}\n";
+        let merged = "class A {\n  void x() {}\n  void l() {}\n  void r() {}\n}\n";
+        assert!(super::external_merge_preserves_both_sides(
+            base, left, right, merged
+        ));
+
+        // Dropping one side's line is rejected.
+        let lossy = "class A {\n  void x() {}\n  void l() {}\n}\n";
+        assert!(!super::external_merge_preserves_both_sides(
+            base, left, right, lossy
+        ));
+    }
+
     use super::*;
     use tempfile::TempDir;
     use vepo_core::BaseRef;

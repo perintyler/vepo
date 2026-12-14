@@ -36,7 +36,7 @@ tree-sitter-swift = "0.7"
 tree-sitter-typescript = "0.23"
 walkdir = "2"
 zstd = { version = "0.13", features = ["zstdmt"] }
-notify = "7"
+notify = "8.2"
 
 [workspace.dependencies.chrono]
 features = ["serde"]
@@ -48,7 +48,7 @@ version = "4"
 
 [workspace.dependencies.gix]
 default-features = false
-features = ["max-performance-safe"]
+features = ["max-performance-safe", "tree-editor", "index"]
 version = "0.70"
 
 [workspace.dependencies.rusqlite]

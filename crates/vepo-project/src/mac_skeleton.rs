@@ -33,7 +33,33 @@ fn apfs_clonefile(src: &Path, dst: &Path) -> std::io::Result<()> {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+/// Linux: try a copy-on-write reflink (`FICLONE`, supported by btrfs, XFS with reflink=1, bcachefs
+/// and overlay-backed copies of those), then fall back to a regular copy (ext4, tmpfs, ...).
+#[cfg(target_os = "linux")]
+fn apfs_clonefile(src: &Path, dst: &Path) -> std::io::Result<()> {
+    use std::os::unix::io::AsRawFd;
+    const FICLONE: libc::c_ulong = 0x4004_9409;
+    let meta = fs::symlink_metadata(src)?;
+    if meta.file_type().is_file() {
+        let src_f = File::open(src)?;
+        let dst_f = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(dst)?;
+        let rc = unsafe { libc::ioctl(dst_f.as_raw_fd(), FICLONE as _, src_f.as_raw_fd()) };
+        if rc == 0 {
+            fs::set_permissions(dst, meta.permissions())?;
+            return Ok(());
+        }
+        drop(dst_f);
+        let _ = fs::remove_file(dst);
+    }
+    fs::copy(src, dst)?;
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn apfs_clonefile(src: &Path, dst: &Path) -> std::io::Result<()> {
     fs::copy(src, dst)?;
     Ok(())
@@ -153,9 +179,14 @@ impl MacWarmSkeletonProjector {
         for rel in INPUTS {
             if let Ok(Some((bytes, _))) = view.read_file(rel) {
                 any = true;
+                let bytes: &[u8] = if rel == "pnpm-lock.yaml" {
+                    pnpm_main_lock_document(&bytes)
+                } else {
+                    &bytes
+                };
                 hasher.update(rel.as_bytes());
                 hasher.update(&[0]);
-                hasher.update(&bytes);
+                hasher.update(bytes);
                 hasher.update(&[0]);
             }
         }
@@ -194,9 +225,14 @@ impl MacWarmSkeletonProjector {
             };
             if let Some(bytes) = bytes {
                 any = true;
+                let bytes: &[u8] = if rel == "pnpm-lock.yaml" {
+                    pnpm_main_lock_document(&bytes)
+                } else {
+                    &bytes
+                };
                 hasher.update(rel.as_bytes());
                 hasher.update(&[0]);
-                hasher.update(&bytes);
+                hasher.update(bytes);
                 hasher.update(&[0]);
             }
         }
@@ -3700,6 +3736,25 @@ pub fn hydrate_worktree(
     Ok(report)
 }
 
+/// pnpm 10+ writes `pnpm-lock.yaml` as two YAML documents: an "env" document (package-manager and
+/// config dependencies) followed by the main lockfile. `node_modules/.pnpm/lock.yaml` records only
+/// the main document. Return the main document so the two can be compared and hashed consistently.
+pub fn pnpm_main_lock_document(bytes: &[u8]) -> &[u8] {
+    if !bytes.starts_with(b"---\n") && !bytes.starts_with(b"---\r\n") {
+        return bytes;
+    }
+    let mut last = None;
+    let mut i = 0;
+    while let Some(pos) = bytes[i..].windows(5).position(|w| w == b"\n---\n") {
+        last = Some(i + pos + 5);
+        i += pos + 1;
+    }
+    match last {
+        Some(start) => &bytes[start..],
+        None => &bytes[4..],
+    }
+}
+
 /// Fast (<0.5 ms), non-fatal staleness check run when `sync_slot_deps` reuses host/warm
 /// `node_modules/` without running a fresh package-manager install.
 /// Emits a single clear `[vepo] WARNING: ...` to stderr and returns `Some(msg)` if the
@@ -3711,13 +3766,9 @@ fn warn_if_warm_deps_stale(_repo_root: &Path, slot_dir: &Path) -> Option<String>
         (fs::metadata(&pnpm_lock), fs::metadata(&pnpm_installed))
     {
         if lock_meta.is_file() && installed_meta.is_file() {
-            let differs = if lock_meta.len() != installed_meta.len() {
-                true
-            } else {
-                match (fs::read(&pnpm_lock), fs::read(&pnpm_installed)) {
-                    (Ok(a), Ok(b)) => a != b,
-                    _ => false,
-                }
+            let differs = match (fs::read(&pnpm_lock), fs::read(&pnpm_installed)) {
+                (Ok(a), Ok(b)) => pnpm_main_lock_document(&a) != pnpm_main_lock_document(&b),
+                _ => false,
             };
             if differs {
                 let msg = "[vepo] WARNING: warm node_modules/.pnpm/lock.yaml does not match pnpm-lock.yaml; test results may use stale packages (run install or use --writable-deps)".to_string();
@@ -3755,6 +3806,24 @@ fn warn_if_warm_deps_stale(_repo_root: &Path, slot_dir: &Path) -> Option<String>
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn pnpm_main_lock_document_strips_pnpm10_env_document() {
+        let main = b"lockfileVersion: '9.0'\n\nimporters:\n  .: {}\n";
+        let multi = [
+            b"---\nlockfileVersion: '9.0'\n\nimporters:\n  .:\n    packageManagerDependencies: {}\n---\n".as_slice(),
+            main.as_slice(),
+        ]
+        .concat();
+        assert_eq!(super::pnpm_main_lock_document(&multi), main.as_slice());
+        // Single-document lockfiles (pnpm <= 9, and the installed copy) are returned unchanged.
+        assert_eq!(super::pnpm_main_lock_document(main), main.as_slice());
+        let single_with_marker = b"---\nlockfileVersion: '9.0'\n";
+        assert_eq!(
+            super::pnpm_main_lock_document(single_with_marker),
+            b"lockfileVersion: '9.0'\n".as_slice()
+        );
+    }
+
     use super::*;
 
     #[test]

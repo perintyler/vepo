@@ -187,9 +187,27 @@ pub fn start_lease_meta(repo_root: &Path, target: &str) -> Result<(LeaseMeta, bo
         )
         .is_ok()
     {
-        let meta_raw = fs::read_to_string(lease_meta_path(repo_root, target))?;
-        let meta: LeaseMeta = serde_json::from_str(&meta_raw)?;
-        return Ok((meta, true));
+        let meta = fs::read_to_string(lease_meta_path(repo_root, target))
+            .ok()
+            .and_then(|raw| serde_json::from_str::<LeaseMeta>(&raw).ok());
+        if let Some(meta) = meta {
+            return Ok((meta, true));
+        }
+        // A daemon answers on this repo path + name, but this repository has no record of it:
+        // the repository was deleted and re-created at the same path while the old lease kept
+        // running. Retire the orphan (capturing into its own store if it still can) and start
+        // a fresh lease instead of failing.
+        for capture in [true, false] {
+            let req = LeaseReq {
+                op: "end".into(),
+                capture,
+                rg_req: None,
+            };
+            if send_lease_req(&sock, &req).is_ok() {
+                break;
+            }
+        }
+        let _ = fs::remove_file(&sock);
     }
     let exe = std::env::current_exe().context("cannot resolve current vepo binary")?;
     let err_log_path = lease_meta_path(repo_root, target).with_extension("stderr.log");
@@ -335,49 +353,55 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     let cm_clone = canonical_mount.clone();
     let mp_clone = checkout.mount_path.clone();
     let (cookie_tx, cookie_rx) = std::sync::mpsc::channel::<()>();
-    let mut watcher = notify::recommended_watcher(move |res: notify::Result<Event>| {
-        let Ok(mut j) = j_clone.lock() else {
-            return;
-        };
-        match res {
-            Ok(ev) => {
-                if ev.need_rescan() {
-                    j.needs_rescan = true;
-                    j.rescan_gen = j.rescan_gen.wrapping_add(1);
-                }
-                if matches!(
-                    ev.kind,
-                    EventKind::Create(_)
-                        | EventKind::Modify(_)
-                        | EventKind::Remove(_)
-                        | EventKind::Any
-                ) {
-                    for p in ev.paths {
-                        let rel_opt = p
-                            .strip_prefix(&cm_clone)
-                            .or_else(|_| p.strip_prefix(&mp_clone))
-                            .ok();
-                        if let Some(rel_p) = rel_opt {
-                            let rel = rel_p.to_string_lossy().replace('\\', "/");
-                            if rel == ".vepo-slot-cookie" {
-                                let _ = cookie_tx.send(());
-                                continue;
-                            }
-                            if !should_skip_watch_path(&rel) {
-                                j.dirty_paths.insert(rel.clone());
-                                j.all_touched_paths.insert(rel);
+    // Do not follow symlinks into dependency trees (`.venv`, `node_modules/.pnpm`, ...): they are
+    // not source, and following them makes Linux inotify registration walk every installed
+    // package (macOS FSEvents never follows them).
+    let mut watcher = notify::RecommendedWatcher::new(
+        move |res: notify::Result<Event>| {
+            let Ok(mut j) = j_clone.lock() else {
+                return;
+            };
+            match res {
+                Ok(ev) => {
+                    if ev.need_rescan() {
+                        j.needs_rescan = true;
+                        j.rescan_gen = j.rescan_gen.wrapping_add(1);
+                    }
+                    if matches!(
+                        ev.kind,
+                        EventKind::Create(_)
+                            | EventKind::Modify(_)
+                            | EventKind::Remove(_)
+                            | EventKind::Any
+                    ) {
+                        for p in ev.paths {
+                            let rel_opt = p
+                                .strip_prefix(&cm_clone)
+                                .or_else(|_| p.strip_prefix(&mp_clone))
+                                .ok();
+                            if let Some(rel_p) = rel_opt {
+                                let rel = rel_p.to_string_lossy().replace('\\', "/");
+                                if rel == ".vepo-slot-cookie" {
+                                    let _ = cookie_tx.send(());
+                                    continue;
+                                }
+                                if !should_skip_watch_path(&rel) {
+                                    j.dirty_paths.insert(rel.clone());
+                                    j.all_touched_paths.insert(rel);
+                                }
                             }
                         }
                     }
                 }
+                Err(_) => {
+                    j.needs_rescan = true;
+                    j.rescan_gen = j.rescan_gen.wrapping_add(1);
+                    j.had_incomplete_scan = true;
+                }
             }
-            Err(_) => {
-                j.needs_rescan = true;
-                j.rescan_gen = j.rescan_gen.wrapping_add(1);
-                j.had_incomplete_scan = true;
-            }
-        }
-    })?;
+        },
+        notify::Config::default().with_follow_symlinks(false),
+    )?;
     watcher.watch(&canonical_mount, RecursiveMode::Recursive)?;
 
     let leases_dir = store.vepo_dir().join("leases");

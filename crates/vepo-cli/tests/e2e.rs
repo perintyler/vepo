@@ -3771,3 +3771,366 @@ fn gc_prunes_intermediate_ancestor_artifact_dirs_preserving_ref_tip() {
         "tip artifact dir must preserve carried-over dist/vendor.js (cloned from parent)"
     );
 }
+
+#[test]
+fn land_in_process_commit_guards_local_changes_and_preserves_disjoint_ones() {
+    let tmp = setup_repo();
+    let p = tmp.path();
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+    let head0 = run_cmd(p, "git", &["rev-parse", "HEAD"], None)
+        .1
+        .trim()
+        .to_string();
+
+    // A Delta that modifies one file, adds one, deletes one, and adds an executable.
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "l"], None).0, 0);
+    let batch = r#"[
+        {"path": "src/lib.ts", "replace": "return a + b;", "with": "return a + b + 1;"},
+        {"path": "src/added.ts", "content": "export const added = 1;\n"}
+    ]"#;
+    assert_eq!(
+        run_cmd(p, vepo_bin(), &["edit", "l", "--batch", "-"], Some(batch)).0,
+        0
+    );
+    assert_eq!(
+        run_cmd(p, vepo_bin(), &["rm", "l", "src/obsolete.ts"], None).0,
+        0
+    );
+
+    // 1. A dirty tracked file that the Delta touches blocks landing, and nothing moves.
+    fs::write(p.join("src/lib.ts"), "// local edit\n").unwrap();
+    let (rc, _, err) = run_cmd(p, vepo_bin(), &["land", "l"], None);
+    assert_ne!(rc, 0, "land must refuse to overwrite a dirty touched file");
+    assert!(err.contains("local changes"), "unexpected error: {err}");
+    assert_eq!(
+        run_cmd(p, "git", &["rev-parse", "HEAD"], None).1.trim(),
+        head0
+    );
+    assert_eq!(
+        fs::read_to_string(p.join("src/lib.ts")).unwrap(),
+        "// local edit\n"
+    );
+    run_cmd(p, "git", &["checkout", "--", "src/lib.ts"], None);
+
+    // 2. An untracked file at a path the Delta adds blocks landing.
+    fs::write(p.join("src/added.ts"), "untracked\n").unwrap();
+    let (rc, _, err) = run_cmd(p, vepo_bin(), &["land", "l"], None);
+    assert_ne!(
+        rc, 0,
+        "land must refuse to overwrite an untracked file: {err}"
+    );
+    assert_eq!(
+        fs::read_to_string(p.join("src/added.ts")).unwrap(),
+        "untracked\n"
+    );
+    fs::remove_file(p.join("src/added.ts")).unwrap();
+
+    // 3. Disjoint local changes survive a successful land, and the commit is exact.
+    fs::write(p.join("README.md"), "untracked readme\n").unwrap();
+    let (rc, out, err) = run_cmd(p, vepo_bin(), &["land", "l", "--delete"], None);
+    assert_eq!(rc, 0, "land failed: {err}");
+    assert!(out.contains("Landed"), "{out}");
+    assert_eq!(
+        fs::read_to_string(p.join("README.md")).unwrap(),
+        "untracked readme\n"
+    );
+    assert!(fs::read_to_string(p.join("src/lib.ts"))
+        .unwrap()
+        .contains("return a + b + 1;"));
+    assert!(!p.join("src/obsolete.ts").exists());
+    let parent = run_cmd(p, "git", &["rev-parse", "HEAD~1"], None).1;
+    assert_eq!(parent.trim(), head0);
+    let changed = run_cmd(p, "git", &["diff", "--name-status", "HEAD~1", "HEAD"], None).1;
+    assert!(changed.contains("M\tsrc/lib.ts"), "{changed}");
+    assert!(changed.contains("A\tsrc/added.ts"), "{changed}");
+    assert!(changed.contains("D\tsrc/obsolete.ts"), "{changed}");
+    let status = run_cmd(p, "git", &["status", "--porcelain"], None).1;
+    assert!(
+        status.lines().all(|l| l.starts_with("??")),
+        "index/worktree must match HEAD after land: {status}"
+    );
+    let fsck = run_cmd(p, "git", &["fsck", "--no-progress"], None);
+    assert_eq!(fsck.0, 0, "fsck: {}", fsck.2);
+}
+
+#[test]
+fn compose_matches_git_merge_file_where_git_merges_cleanly() {
+    let tmp = setup_repo();
+    let p = tmp.path();
+    let base = "describe('suite', () => {\n  it('one', () => {\n    expect(1).toBe(1);\n  });\n\n  it('two', () => {\n    expect(2).toBe(2);\n  });\n\n  it('three', () => {\n    expect(3).toBe(3);\n  });\n});\n";
+    let ours = base.replace("it('one'", "it('first'");
+    let theirs = base
+        .replace(
+            "expect(3).toBe(3);",
+            "expect(3).toBe(3);\n    expect(4).toBe(4);",
+        )
+        .replace("expect(2).toBe(2);", "expect(2).not.toBe(3);");
+    fs::write(p.join("src/suite.spec.ts"), base).unwrap();
+    run_cmd(p, "git", &["add", "."], None);
+    run_cmd(p, "git", &["commit", "-qm", "suite"], None);
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+    for (name, text) in [("a", &ours), ("b", &theirs)] {
+        assert_eq!(run_cmd(p, vepo_bin(), &["new", name], None).0, 0);
+        let f = p.join(format!("{name}.tmp"));
+        fs::write(&f, text).unwrap();
+        let (rc, _, err) = run_cmd(
+            p,
+            vepo_bin(),
+            &[
+                "edit",
+                name,
+                "src/suite.spec.ts",
+                "--file",
+                f.to_str().unwrap(),
+            ],
+            None,
+        );
+        assert_eq!(rc, 0, "{err}");
+    }
+    let (rc, out, err) = run_cmd(p, vepo_bin(), &["compose", "a", "b", "--as", "ab"], None);
+    assert_eq!(rc, 0, "{err}");
+    assert!(out.contains("0 conflicts"), "{out}");
+    let merged = run_cmd(p, vepo_bin(), &["read", "ab", "src/suite.spec.ts"], None).1;
+
+    let dir = TempDir::new().unwrap();
+    let (b, l, r) = (
+        dir.path().join("b"),
+        dir.path().join("l"),
+        dir.path().join("r"),
+    );
+    fs::write(&b, base).unwrap();
+    fs::write(&l, &ours).unwrap();
+    fs::write(&r, &theirs).unwrap();
+    let git = std::process::Command::new("git")
+        .args(["merge-file", "-p"])
+        .arg(&l)
+        .arg(&b)
+        .arg(&r)
+        .output()
+        .unwrap();
+    assert!(git.status.success());
+    assert_eq!(merged, String::from_utf8(git.stdout).unwrap());
+}
+
+#[test]
+fn repo_discovery_ignores_slot_pool_in_home() {
+    let home = TempDir::new().unwrap();
+    // A Slot pool at `~/.vepo` (even one that picked up a stray store file) must not make `$HOME`
+    // look like a vepo repository for repositories underneath it.
+    let pool = home.path().join(".vepo");
+    fs::create_dir_all(pool.join("some-repo/slot-0")).unwrap();
+    fs::write(pool.join("vepo.db"), b"").unwrap();
+    let repo = home.path().join("work/project");
+    fs::create_dir_all(repo.join("src")).unwrap();
+    fs::write(repo.join("src/a.ts"), "export const a = 1;\n").unwrap();
+    for args in [
+        vec!["init", "-q", "-b", "main"],
+        vec!["add", "."],
+        vec![
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-qm",
+            "init",
+        ],
+    ] {
+        let st = std::process::Command::new("git")
+            .args(&args)
+            .current_dir(&repo)
+            .status()
+            .unwrap();
+        assert!(st.success());
+    }
+    let vepo = |args: &[&str]| {
+        std::process::Command::new(vepo_bin())
+            .args(args)
+            .current_dir(repo.join("src"))
+            .env("HOME", home.path())
+            .env_remove("VEPO_SKELETON_DIR")
+            .output()
+            .unwrap()
+    };
+    let init = vepo(&["init"]);
+    assert!(
+        init.status.success(),
+        "{}",
+        String::from_utf8_lossy(&init.stderr)
+    );
+    assert!(
+        repo.join(".vepo/vepo.db").is_file(),
+        "store must be created in the repo"
+    );
+    let new = vepo(&["new", "x"]);
+    assert!(
+        new.status.success(),
+        "{}",
+        String::from_utf8_lossy(&new.stderr)
+    );
+}
+
+#[test]
+fn slot_create_survives_repo_recreated_at_same_path() {
+    let outer = TempDir::new().unwrap();
+    let pool = TempDir::new().unwrap();
+    let repo = outer.path().join("project");
+    let make_repo = || {
+        let _ = fs::remove_dir_all(&repo);
+        fs::create_dir_all(repo.join("src")).unwrap();
+        fs::write(repo.join("src/a.ts"), "export const a = 1;\n").unwrap();
+        run_cmd(&repo, "git", &["init", "-q", "-b", "main"], None);
+        run_cmd(&repo, "git", &["add", "."], None);
+        run_cmd(
+            &repo,
+            "git",
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "commit",
+                "-qm",
+                "init",
+            ],
+            None,
+        );
+    };
+    let vepo = |args: &[&str]| {
+        std::process::Command::new(vepo_bin())
+            .args(args)
+            .current_dir(&repo)
+            .env("VEPO_SKELETON_DIR", pool.path())
+            .output()
+            .unwrap()
+    };
+    make_repo();
+    assert!(vepo(&["init"]).status.success());
+    assert!(vepo(&["slot", "create", "a"]).status.success());
+
+    // Delete and re-create the repository at the same path while the first lease is alive.
+    make_repo();
+    assert!(vepo(&["init"]).status.success());
+    let again = vepo(&["slot", "create", "a"]);
+    assert!(
+        again.status.success(),
+        "slot create after re-creating the repo failed: {}",
+        String::from_utf8_lossy(&again.stderr)
+    );
+    let removed = vepo(&["slot", "remove", "a"]);
+    assert!(
+        removed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&removed.stderr)
+    );
+}
+
+#[test]
+fn grep_reads_clean_worktree_files_but_never_dirty_ones() {
+    // Exercise the working-tree read path on a small repo.
+    std::env::set_var("VEPO_WORKTREE_READ_MIN_FILES", "1");
+    let tmp = setup_repo();
+    let p = tmp.path();
+    for i in 0..40 {
+        fs::write(
+            p.join(format!("src/f{i:02}.ts")),
+            format!("export const v{i} = {i};\n"),
+        )
+        .unwrap();
+    }
+    fs::write(p.join("src/hit.ts"), "export const needle = 1;\n").unwrap();
+    run_cmd(p, "git", &["add", "."], None);
+    run_cmd(p, "git", &["commit", "-qm", "files"], None);
+    // Let the index timestamp move past the files' mtimes so stat data is not racy.
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    run_cmd(p, "git", &["status", "--porcelain"], None);
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "g"], None).0, 0);
+
+    let (rc, out, _) = run_cmd(p, vepo_bin(), &["grep", "g", "needle", "-m", "1000"], None);
+    assert_eq!(rc, 0);
+    assert!(out.contains("src/hit.ts"), "{out}");
+
+    // Uncommitted host edits must not leak into a Delta's view of the base.
+    fs::write(p.join("src/hit.ts"), "export const other = 1;\n").unwrap();
+    fs::write(
+        p.join("src/f07.ts"),
+        "export const needle2 = 7; // needle\n",
+    )
+    .unwrap();
+    let (rc, out, _) = run_cmd(p, vepo_bin(), &["grep", "g", "needle", "-m", "1000"], None);
+    assert_eq!(rc, 0);
+    assert!(
+        out.contains("src/hit.ts"),
+        "base content must be searched: {out}"
+    );
+    assert!(
+        !out.contains("src/f07.ts"),
+        "dirty host file must not be read: {out}"
+    );
+}
+
+/// Commands no longer checkpoint the SQLite WAL on exit (see ARCHITECTURE.md, "Store durability").
+/// Committed transactions must survive in the WAL across processes, including a process killed
+/// with SIGKILL while it holds the store open, and `vepo gc` must fold the WAL back.
+#[cfg(unix)]
+#[test]
+fn store_wal_survives_process_kill_and_gc_checkpoints_it() {
+    let tmp = setup_repo();
+    let p = tmp.path();
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "d"], None).0, 0);
+    for i in 0..20 {
+        let next = format!("return a + b + {};", i + 1);
+        let prev = if i == 0 {
+            "return a + b;".to_string()
+        } else {
+            format!("return a + b + {i};")
+        };
+        let (rc, _, err) = run_cmd(
+            p,
+            vepo_bin(),
+            &[
+                "edit",
+                "d",
+                "src/lib.ts",
+                "--replace",
+                &prev,
+                "--with",
+                &next,
+            ],
+            None,
+        );
+        assert_eq!(rc, 0, "{err}");
+    }
+    let wal = p.join(".vepo/vepo.db-wal");
+    assert!(
+        fs::metadata(&wal).map(|m| m.len() > 0).unwrap_or(false),
+        "WAL should persist between commands"
+    );
+
+    // Kill a process that holds the store open mid-command; nothing committed may be lost.
+    let mut child = std::process::Command::new(vepo_bin())
+        .args(["run", "d", "--no-capture", "--", "sleep", "30"])
+        .current_dir(p)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    unsafe {
+        libc::kill(child.id() as i32, libc::SIGKILL);
+    }
+    let _ = child.wait();
+
+    let (rc, out, err) = run_cmd(p, vepo_bin(), &["read", "d", "src/lib.ts"], None);
+    assert_eq!(rc, 0, "{err}");
+    assert!(out.contains("return a + b + 20;"), "{out}");
+
+    let (rc, _, err) = run_cmd(p, vepo_bin(), &["gc"], None);
+    assert_eq!(rc, 0, "{err}");
+    let wal_len = fs::metadata(&wal).map(|m| m.len()).unwrap_or(0);
+    assert_eq!(wal_len, 0, "vepo gc should checkpoint and truncate the WAL");
+    let (_, out, _) = run_cmd(p, vepo_bin(), &["read", "d", "src/lib.ts"], None);
+    assert!(out.contains("return a + b + 20;"), "{out}");
+}
