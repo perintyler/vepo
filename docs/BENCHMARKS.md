@@ -26,6 +26,20 @@ The Mac was shared with other work during the runs (load averages 4–13), so di
 
 The Linux fixture drops 13 paths that collide on case-insensitive APFS, in one fixture commit, so every tool sees a clean checkout. vue's fixture commits the lockfile rewrite made by the installed pnpm for the same reason. Repository Git hooks are disabled for every tool.
 
+## End to end: eight agents in one repository
+
+[`scripts/agent_e2e_bench.py`](../scripts/agent_e2e_bench.py) runs eight simulated agents at once on independent tasks in vuejs/core. Each agent opens a workspace, searches for its target function, edits it and runs that function's spec. Then all eight changes are combined, the full `packages/shared` suite runs on the combined tree, and the result lands on `main`. Two pairs of agents edit different functions in the same file. A run counts only if all eight edits are committed on `main`, the final suite passes and the checkout is clean.
+
+| Workflow | Total | Agents (parallel) | Combine, test, land | Peak memory | Disk growth | Correct runs |
+|---|---:|---:|---:|---:|---:|---:|
+| **vepo** (`vepo edit` without a checkout, tests in a Slot, `vepo queue --land --strict`) | **10.4 s** | **6.5 s** | **3.4 s** | 1,221 MB | **28 MB** | 3/3 |
+| `git worktree` + `pnpm install --offline`, merges, full suite | 26.4 s | 22.4 s | 4.4 s | 966 MB | 243 MB | 3/3 |
+| Worktrunk (`wt switch --create` + `copy-ignored`), merges, full suite | 75.4 s | 66.9 s | 8.9 s | 516 MB | 1,206 MB | 3/3 |
+
+Medians of three interleaved runs on macOS (Apple M4), 2026-12-14. The machine was heavily loaded by other work (load average 42–50), and disk growth is measured physically on a shared volume, so it is noisy: individual `git worktree` runs ranged from 77 MB to 1.1 GB. Raw runs: [`benchmarks/2026-12-14-e2e/macos.json`](benchmarks/2026-12-14-e2e/macos.json).
+
+vepo finished 2.5× faster than `git worktree` and 7.3× faster than Worktrunk, and grew disk use the least. Its peak memory was the highest: eight concurrent test runs plus one lease daemon per Slot. Worktrunk's lower peak partly reflects how long its agents took, since fewer test runs overlapped. This benchmark has not been run on Linux yet.
+
 ## Summary
 
 vepo against the fastest non-vepo tool in each scenario. vepo's figure uses a cold Slot pool and a cold search index. Warm-pool and warm-index results are in the per-tool tables.

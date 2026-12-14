@@ -102,6 +102,8 @@ vepo against the fastest alternative for each operation: a single Git checkout, 
 
 <sub>Apple M4; Linux is an Ubuntu VM on the same machine (btrfs). The Linux losses are 0.3–2 ms, where a Git command takes 1–3 ms in total. Bare `git merge-tree`, which leaves an unreferenced tree, is 1.1–1.6× faster than `vepo compose`. Method, absolute numbers, per-tool tables and every loss: [docs/BENCHMARKS.md](docs/BENCHMARKS.md).</sub>
 
+**End to end.** Eight concurrent agents each search, edit and test one task in vuejs/core, then all changes are combined, tested and landed. vepo: 10.4 s. `git worktree`: 26.4 s. Worktrunk: 75.4 s. vepo also grew disk use the least (28 MB against 243 MB and 1.2 GB) but had the highest peak memory (1.2 GB against 0.97 GB and 0.52 GB). macOS only so far; details in [docs/BENCHMARKS.md](docs/BENCHMARKS.md#end-to-end-eight-agents-in-one-repository).
+
 **Merge quality.** Replaying 186 real two-parent merges from requests, mermaid, serde, cobra and express ([`scripts/merge_replay_bench.py`](scripts/merge_replay_bench.py)), vepo reproduces 158 exactly (Git 154, Mergiraf 159) with zero regressions against Git: wherever `git merge-file` merges a file cleanly, vepo's result is identical. In 4 files Git leaves conflicted, vepo's clean result differs from the human merge (details in [docs/BENCHMARKS.md](docs/BENCHMARKS.md#merge-quality)).
 
 ## Agent and IDE setup

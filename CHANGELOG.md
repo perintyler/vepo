@@ -24,6 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Slot and mount watchers no longer follow symlinks into dependency trees (notify 8, `follow_symlinks(false)`), matching macOS FSEvents. On Linux this cut inotify registration for a small Python repo from 434 watches to 28.
 - `vepo compose` skips re-projection and the line-merge check when both sides only replace different top-level declarations.
 - `vepo gc` checkpoints the WAL again after `VACUUM`, so it leaves an empty WAL. Store durability is documented in ARCHITECTURE.md §2.5 and tested by `store_wal_survives_process_kill_and_gc_checkpoints_it`.
+- `scripts/agent_e2e_bench.py`: eight concurrent agents search, edit, test, combine and land in vuejs/core with vepo, `git worktree` or Worktrunk. It measures total time, peak memory, disk growth and correctness.
 - `scripts/git_workflow_bench.py` runs a dependency smoke check in every opened directory, and pins every fixture, including the Linux kernel, to an exact commit.
 
 ### Fixed
