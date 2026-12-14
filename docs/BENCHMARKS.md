@@ -48,7 +48,7 @@ vepo finished 2.5× faster than `git worktree` and 7.3× faster than Worktrunk, 
 | Worktrunk | 37.2 s | 29.8 s | 5.5 s | 744 MB | 229 MB | 3/3 |
 | `git worktree` | 55.8 s | 41.8 s | 6.5 s | 2,779 MB | 133 MB | 3/3 |
 
-The runs varied a lot as the VM got busier: totals ranged from 10.1 to 34.9 s for vepo, 16.2 to 196 s for Worktrunk and 23.2 to 68.9 s for `git worktree`. vepo was fastest in each of the three runs. Its combine-test-land step was slower than the Git workflows' in the two later runs (12 s against 5.5–7.4 s), which is worth investigating: `vepo queue` tests the combined tree in a freshly projected Slot.
+The runs varied a lot as the VM got busier: totals ranged from 10.1 to 34.9 s for vepo, 16.2 to 196 s for Worktrunk and 23.2 to 68.9 s for `git worktree`. vepo was fastest in each of the three runs. Its combine-test-land step was slower than the Git workflows' in the two later runs (12 s against 5.5–7.4 s). A follow-up check found no systematic overhead: over four alternating runs in the same VM, `vepo queue` (compose, project, run the suite) took 5.2–9.0 s, while the same suite run directly in the checkout took 6.1–15.5 s. The suite's own runtime varies by more than 2× there, which dominates that step.
 
 ## Summary
 
