@@ -2,7 +2,7 @@
 
 Head-to-head measurements of everyday editing and Git workflows, following the proof rules in [GOAL.md](../GOAL.md). Every tool runs the same scenario on the same pinned fixture and machine, and a single plain Git checkout is always a baseline. Outputs are checked before a timing counts, and losses are reported next to wins.
 
-Latest run: 2026-12-12, vepo built from the working tree after `1251492`.
+Original matrix: 2026-12-12, vepo built from the working tree after `1251492`.
 
 | Platform | Machine | Filesystem | Tools |
 |---|---|---|---|
@@ -15,6 +15,27 @@ The Mac was shared with other work during the runs (load averages 4–13), so di
 - The open-N results verified only that each directory contained the source files. The suite now also runs a dependency smoke check (untimed) in every opened directory: importing the test dependencies for requests, `vitest --version` for vue. It passes for all tools on both repos, but the timings above predate it.
 - The Linux-kernel cases have only 3 timed iterations, and the first regex search there varies by several times with page cache.
 - The kernel fixture was a depth-1 clone of the default branch, which happened to be `c7e6e95`. The suite now fetches that commit explicitly.
+
+## Sixteen agents on Linux
+
+[Interactive dashboard](benchmarks/2026-12-14-scaling/index.html) · [Raw comparison](benchmarks/2026-12-14-scaling/linux-16.json)
+
+The 16-agent run adds eight executable regression tests to the original eight source annotations in Vue core. Two workers add tests to different suites in the same spec. Integration checks every inserted block in the checkout and in the landed Git tree, runs the shared package suite and checks tracked files for changes.
+
+| Workflow | Passed | Total median | Observed range | Median peak RSS |
+|---|---:|---:|---:|---:|
+| Git worktree | 3/3 | 54.50 s | 31.24–69.85 s | 3,530 MB |
+| Worktrunk | 3/3 | 61.59 s | 30.11–71.66 s | 995 MB |
+| Vepo | 3/3 | 16.71 s | 14.91–18.14 s | 3,081 MB |
+
+Measured from Vepo `ab0f3c0` in a 6-vCPU, 6 GB Ubuntu OrbStack VM, 2026-12-14. Three interleaved rounds start in fresh working directories with provisioned package caches. The shared Mac host was busy, so these results describe this fixture and environment only. Physical free-space deltas include unrelated writes and even a negative sample. The dashboard excludes them from comparisons. Separate single-run probes at 1, 2, 4, 8 and 16 workers use growing workloads. They do not measure fixed-work scaling or a fully cold machine.
+
+```sh
+python3 scripts/agent_e2e_bench.py --vepo target/release/vepo --agents 16 --runs 3 --out results-16
+python3 scripts/render_scaling.py
+```
+
+The renderer uses the archived JSON in `docs/benchmarks/2026-12-14-scaling`. Open its generated index locally. Set `--agents` to a smaller count and `--flows vepo --runs 1` for a probe.
 
 ## What these benchmarks cover
 

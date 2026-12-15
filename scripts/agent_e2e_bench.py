@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """End-to-end multi-agent workflow benchmark.
 
-Eight simulated agents work concurrently on independent tasks in one real repository
+Up to sixteen simulated agents work concurrently on independent tasks in one real repository
 (vuejs/core): each one opens a workspace, searches for its target, edits it, and runs the
 relevant tests. Then the work is integrated: every change is combined, the full test suite runs
 on the combined tree, and the result lands on `main`.
@@ -17,7 +17,7 @@ The same tasks run through three workflows:
 Measured per run: total wall time, per-phase wall time, peak resident memory of every process
 involved (including detached vepo lease daemons), growth in used disk space on the volume
 (physical, so copy-on-write sharing counts once; noisy if other processes write to the same
-volume), and correctness (all eight edits on `main`, final suite passing, clean checkout).
+volume), and correctness (all requested edits on `main`, final suite passing, clean checkout).
 
 Usage:
   python3 scripts/agent_e2e_bench.py --vepo target/release/vepo --runs 3 --out e2e-results
@@ -40,7 +40,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import git_workflow_bench as gwb  # noqa: E402
 
-TASKS = [
+SOURCE_TASKS = [
     # (file, anchor line that opens a function body, search symbol, spec)
     ("packages/shared/src/looseEqual.ts", "export function looseIndexOf(arr: any[], val: any): number {\n", "looseIndexOf", "looseEqual.spec.ts"),
     ("packages/shared/src/normalizeProp.ts", "export function parseStringStyle(cssText: string): NormalizedStyle {\n", "parseStringStyle", "normalizeProp.spec.ts"),
@@ -51,6 +51,23 @@ TASKS = [
     ("packages/shared/src/general.ts", "export const remove = <T>(arr: T[], el: T): void => {\n", "remove", "general.spec.ts"),
     ("packages/shared/src/general.ts", "export const invokeArrayFns = (fns: Function[], ...arg: any[]): void => {\n", "invokeArrayFns", "general.spec.ts"),
 ]
+# Regression tests exercise a second kind of real edit. Use separate suites
+# in normalizeProp.spec.ts to expose accidental whole-file replacement.
+CASES = [
+    ("cssVars", "utils/cssVars", "normalizeCssVarValue", "normalizeCssVarValue(-42)).toBe('-42')"),
+    ("escapeHtml", "escapeHtml", "escapeHtml", "escapeHtml('a<b&c')).toBe('a&lt;b&amp;c')"),
+    ("general", "cached string functions", "camelize", "camelize('vepo-slot-id')).toBe('vepoSlotId')"),
+    ("looseEqual", "utils/looseEqual", "looseEqual", "looseEqual([1, 2], ['1', '2'])).toBe(true)"),
+    ("normalizeProp", "normalizeClass", "normalizeClass", "normalizeClass(['a', { b: true, c: false }])).toBe('a b')"),
+    ("normalizeProp", "normalizeStyle", "normalizeStyle", "normalizeStyle([{ top: '2px' }, { top: '3px' }])).toEqual({ top: '3px' })"),
+    ("toDisplayString", "toDisplayString", "toDisplayString", "toDisplayString(12345)).toBe('12345')"),
+    ("codeframe", "compiler: codeframe", "generateCodeFrame", "generateCodeFrame('abc', 0, 1)).toContain('^')"),
+]
+TEST_TASKS = [
+    (f"packages/shared/__tests__/{file}.spec.ts", f"describe('{suite}', () => {{\n", symbol, f"{file}.spec.ts")
+    for file, suite, symbol, _ in CASES
+]
+TASKS = SOURCE_TASKS + TEST_TASKS
 VITEST = "node_modules/.bin/vitest"
 # Eight concurrent test runs load the machine; a generous per-test timeout keeps slow-but-correct
 # runs from failing (the same timeout applies to every workflow).
@@ -59,6 +76,9 @@ FINAL_TEST = [VITEST, "run", "packages/shared", "--reporter=dot", TIMEOUT]
 
 
 def edited(anchor: str, i: int) -> str:
+    if i >= len(SOURCE_TASKS):
+        _, _, symbol, check = CASES[i - len(SOURCE_TASKS)]
+        return anchor + f"  test('{symbol} regression {i}', () => {{\n    expect({check}\n  }})\n"
     return anchor + f"  // agent {i}: reviewed\n"
 
 
@@ -154,6 +174,17 @@ def worktree_of(repo: Path, branch: str, env) -> Path:
     raise RuntimeError(f"no worktree for {branch}")
 
 
+def run_agents(agent):
+    def timed(i):
+        start = time.perf_counter()
+        agent(i)
+        return time.perf_counter() - start
+
+    with ThreadPoolExecutor(len(TASKS)) as ex:
+        elapsed = sorted(ex.map(timed, range(len(TASKS))))
+    return {"agent_p50": statistics.median(elapsed), "agent_p95": elapsed[(95 * len(elapsed) - 1) // 100]}
+
+
 def flow_git(E, repo: Path, use_wt: bool):
     env = E.env
     lock = threading.Lock()
@@ -179,8 +210,7 @@ def flow_git(E, repo: Path, use_wt: bool):
         run(["git", *gwb.GIT_ID, "commit", "-qam", f"agent {i}"], wt, env)
 
     t0 = time.perf_counter()
-    with ThreadPoolExecutor(len(TASKS)) as ex:
-        list(ex.map(agent, range(len(TASKS))))
+    phases.update(run_agents(agent))
     phases["agents"] = time.perf_counter() - t0
     t1 = time.perf_counter()
     for i in range(len(TASKS)):
@@ -202,12 +232,13 @@ def flow_vepo(E, repo: Path):
         run([V, "grep", d, symbol, "packages/shared/src"], repo, env)
         run([V, "edit", d, path, "--replace", anchor, "--with", edited(anchor, i)], repo, env)
         slot = Path(run([V, "slot", "create", d], repo, env).stdout.strip())
-        run(spec_cmd(spec), slot, env)
-        run([V, "slot", "remove", d], repo, env)
+        try:
+            run(spec_cmd(spec), slot, env)
+        finally:
+            run([V, "slot", "remove", d], repo, env)
 
     t0 = time.perf_counter()
-    with ThreadPoolExecutor(len(TASKS)) as ex:
-        list(ex.map(agent, range(len(TASKS))))
+    phases.update(run_agents(agent))
     phases["agents"] = time.perf_counter() - t0
     t1 = time.perf_counter()
     run([V, "queue", "--land", "--strict", "--delete", *[f"agent{i}" for i in range(len(TASKS))], "--", *FINAL_TEST], repo, env)
@@ -262,13 +293,17 @@ def one_run(flow: str, fx, pristine: Path, work: Path, vepo: Path) -> dict:
 
 
 def main() -> int:
+    global TASKS
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--vepo", required=True)
+    ap.add_argument("--agents", type=int, choices=(1, 2, 4, 8, 16), default=8)
     ap.add_argument("--runs", type=int, default=3)
     ap.add_argument("--cache", default=str(Path.home() / ".cache" / "vepo-bench" / "fixtures"))
     ap.add_argument("--out", default="e2e-results")
     ap.add_argument("--flows", default="git worktree,Worktrunk,vepo")
     args = ap.parse_args()
+    TASKS = (SOURCE_TASKS + TEST_TASKS)[:args.agents]
+    machine = gwb.machine()
     out = Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     vepo = Path(args.vepo).resolve()
@@ -295,11 +330,11 @@ def main() -> int:
             "peak_rss_mb_median": round(statistics.median(x["peak_rss_mb"] for x in ok), 1) if ok else None,
             "disk_growth_mb_median": round(statistics.median(x["disk_growth_mb"] for x in ok), 1) if ok else None,
         }
-    meta = {"machine": gwb.machine(), "tools": gwb.tool_versions(str(vepo)), "tasks": len(TASKS),
+    meta = {"machine": machine, "tools": gwb.tool_versions(str(vepo)), "tasks": len(TASKS),
             "fixture": {"url": fx.url, "head": subprocess.run(["git", "rev-parse", "HEAD"], cwd=pristine, capture_output=True, text=True).stdout.strip()}}
     (out / "e2e.json").write_text(json.dumps({"meta": meta, "summary": summary, "runs": results}, indent=2))
     print(json.dumps(summary, indent=2))
-    return 0
+    return 0 if all(r.get("correct") for r in results) else 1
 
 
 if __name__ == "__main__":
