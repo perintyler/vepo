@@ -4,13 +4,73 @@ on:
   push:
     branches: [main]
   pull_request:
+  merge_group:
+    types: [checks_requested]
+
+# A new push to a pull request cancels that pull request's older run. Runs on main and in the
+# merge queue get a unique group (their run id), so they are never cancelled or replaced.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('ci-pr-{0}', github.event.pull_request.number) || format('ci-run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_NET_RETRY: "10"
+  # Debug info only for line tables (file:line in backtraces): smaller, faster dev builds and
+  # caches. Does not change debug assertions, overflow checks or any other test behavior.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
 jobs:
+  # Decides what the rest of the workflow runs. Skipped jobs count as passing for required
+  # status checks, and `CI result` below fails if a job that should have run did not pass.
+  changes:
+    name: Changed paths
+    runs-on: ubuntu-latest
+    outputs:
+      rust: ${{ steps.filter.outputs.rust }}
+      bench_scripts: ${{ steps.filter.outputs.bench_scripts }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Classify the changed paths
+        id: filter
+        env:
+          EVENT: ${{ github.event_name }}
+          MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+        run: |
+          # Pushes to main always run everything: main is verified in full, and its caches
+          # are the ones pull requests restore from.
+          all() { echo "rust=true" >>"$GITHUB_OUTPUT"; echo "bench_scripts=true" >>"$GITHUB_OUTPUT"; echo "$1: running everything"; exit 0; }
+          case "$EVENT" in
+            pull_request) base=$(git rev-parse HEAD^1) || all "no merge-commit parent" ;;  # HEAD is the PR merge commit
+            merge_group)  base=$MERGE_GROUP_BASE
+                          git fetch --no-tags --depth=1 origin "$base" || all "cannot fetch the queue base" ;;
+            *)            all "$EVENT" ;;
+          esac
+          files=$(git diff --name-only "$base" HEAD) || all "cannot diff against $base"
+          printf 'Changed files:\n%s\n' "$files"
+          # Documentation only: Markdown anywhere, the license, and images under docs/.
+          # Everything else (code, scripts, docs/benchmarks/*.json that the harness tests
+          # render, CI config) runs the full workflow.
+          code=$(grep -vE '(\.md$|^LICENSE$|^docs/.*\.(png|gif|jpe?g|svg|webp|tape)$)' <<<"$files" || true)
+          if [ -n "$files" ] && [ -z "$code" ]; then rust=false; else rust=true; fi
+          # The benchmark-tier tests exercise the Python harness in scripts/; on pull requests
+          # macOS runs them only when it (or CI config) changes. Linux runs them every time.
+          if grep -qE '^(scripts/|\.github/)' <<<"$files"; then bench_scripts=true; else bench_scripts=false; fi
+          echo "rust=$rust" >>"$GITHUB_OUTPUT"
+          echo "bench_scripts=$bench_scripts" >>"$GITHUB_OUTPUT"
+          echo "rust=$rust bench_scripts=$bench_scripts"
+
   check:
     name: ${{ matrix.os }}
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -18,12 +78,30 @@ jobs:
         os: [ubuntu-latest, macos-latest]
 
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, 2026-11-15
         with:
+          toolchain: stable
           components: rustfmt, clippy
+
+      # One cache per OS for this job, shared by Clippy and the test build (same target dir).
+      # Saved even if tests fail, so a flaky failure does not discard the compiled dependencies.
+      # Merge-queue refs are temporary, so their runs restore but do not save.
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ runner.os }}-${{ runner.arch }}-debug
+          cache-on-failure: true
+          save-if: ${{ github.event_name != 'merge_group' }}
+
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-nextest@0.9.152
 
       - name: Check formatting
         run: cargo fmt --all -- --check
@@ -31,35 +109,38 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-      - name: Ensure ripgrep is installed for rg shim parity & contract tests
+      # ripgrep for the rg shim parity & contract tests; btrfs-progs for the live btrfs suite;
+      # Mergiraf exercises the optional merge fallback on macOS (Linux keeps the no-Mergiraf path).
+      - name: Install test tools (infrastructure)
         run: |
-          if ! command -v rg >/dev/null 2>&1; then
-            if [ "${{ runner.os }}" = "Linux" ]; then
-              sudo apt-get update && sudo apt-get install -y ripgrep
-            else
-              brew install ripgrep
-            fi
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            .github/scripts/install-packages.sh rg:ripgrep mkfs.btrfs:btrfs-progs btrfs:btrfs-progs
+          else
+            .github/scripts/install-packages.sh rg:ripgrep mergiraf:mergiraf
+            mergiraf --version
           fi
           rg --version
-
-      # Exercise the optional Mergiraf merge fallback on macOS; Linux keeps the no-Mergiraf path.
-      - name: Install Mergiraf (macOS)
-        if: runner.os == 'macOS'
-        run: brew install mergiraf && mergiraf --version
 
       - name: Allow unprivileged userns on Ubuntu runners
         if: runner.os == 'Linux'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
 
+      # nextest runs every test cargo test runs except doc tests (next step), one process per
+      # test, retrying a failed test once. Retried tests are reported by the step after.
       - name: Test workspace
-        run: cargo test --workspace
+        run: cargo nextest run --workspace --config-file .github/nextest.toml --profile ci
 
-      - name: Run live btrfs snapshot suite on loopback image
+      - name: Report retried tests
+        if: ${{ !cancelled() }}
+        run: python3 .github/scripts/report-flaky.py target/nextest/ci/junit.xml
+
+      - name: Doc tests
+        if: ${{ !cancelled() }}
+        run: cargo test --doc --workspace
+
+      - name: Mount btrfs loopback image (infrastructure)
         if: runner.os == 'Linux'
         run: |
-          if ! command -v mkfs.btrfs >/dev/null 2>&1 || ! command -v btrfs >/dev/null 2>&1; then
-            sudo apt-get update && sudo apt-get install -y btrfs-progs
-          fi
           rm -f /tmp/vepo-btrfs.img
           truncate -s 512M /tmp/vepo-btrfs.img
           mkfs.btrfs -q /tmp/vepo-btrfs.img
@@ -67,7 +148,10 @@ jobs:
           sudo mount -o loop,user_subvol_rm_allowed /tmp/vepo-btrfs.img /tmp/vepo-btrfs-mnt
           sudo chown "$(id -u):$(id -g)" /tmp/vepo-btrfs-mnt
           df -T /tmp/vepo-btrfs-mnt
-          VEPO_TEST_BTRFS_DIR=/tmp/vepo-btrfs-mnt cargo test -p vepo-cli --test btrfs_snapshot -- --nocapture
+
+      - name: Run live btrfs snapshot suite on loopback image
+        if: runner.os == 'Linux'
+        run: VEPO_TEST_BTRFS_DIR=/tmp/vepo-btrfs-mnt cargo test -p vepo-cli --test btrfs_snapshot -- --nocapture
 
       - name: Cleanup btrfs loopback mount
         if: always() && runner.os == 'Linux'
@@ -77,13 +161,19 @@ jobs:
           rm -f /tmp/vepo-btrfs.img
 
       # The Python harness tests run even if the Rust tests failed: one suite must not hide the other.
+      # Both have macOS-specific code paths (sysctl swap and memory reads, `ps` vs /proc,
+      # ru_maxrss units), so they run on both platforms.
       - name: Test the benchmark lock and load record
         if: ${{ !cancelled() }}
         run: python3 scripts/test_bench_guard.py
 
       # VEPO_BENCH_REQUIRE_BINARY makes the end-to-end tier tests fail, not skip, if the binary is missing.
+      # Runs on Linux every time. On macOS (about 95 s) it runs on every push to main, and on pull
+      # requests and in the merge queue when scripts/ or .github/ change: it tests the Python
+      # harness (whose macOS paths are `cp -c` clones, sysctl and mount parsing), while vepo's own
+      # macOS behavior is covered by the Rust tests above.
       - name: Test the benchmark tiers
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (runner.os == 'Linux' || needs.changes.outputs.bench_scripts == 'true') }}
         env:
           VEPO_BENCH_REQUIRE_BINARY: "1"
         run: |
@@ -96,6 +186,8 @@ jobs:
 
   runtime-isolation-linux:
     name: Linux Runtime Isolation (Postgres + Compose + OverlayFS)
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -111,15 +203,29 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-      - name: Build vepo release binary
-        run: cargo build --release
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, 2026-11-15
+        with:
+          toolchain: stable
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ runner.os }}-${{ runner.arch }}-debug-and-release-check
+          cache-on-failure: true
+          save-if: ${{ github.event_name != 'merge_group' }}
+      # The isolation check below exercises vepo's database and Compose wiring, not its speed,
+      # so a debug binary is enough.
+      - name: Build vepo binary
+        run: cargo build -p vepo-cli --bin vepo
+      - name: Install PostgreSQL client (infrastructure)
+        run: .github/scripts/install-packages.sh psql:postgresql-client
       - name: Verify COMPOSE_PROJECT_NAME & Postgres template-db parallel isolation
         run: |
+          # shellcheck disable=SC2016 # $DATABASE_URL and friends expand inside the vepo slot, not here
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
-          sudo apt-get update && sudo apt-get install -y postgresql-client
           PGPASSWORD=vepo psql -h 127.0.0.1 -U postgres -d template_seed -c "CREATE TABLE items (id serial primary key, v text);"
           TMP=$(mktemp -d)
           cd "$TMP"
@@ -132,8 +238,42 @@ jobs:
           template_db = "template_seed"
           EOF
           git add . && git commit -m init
-          "$GITHUB_WORKSPACE/target/release/vepo" init
-          "$GITHUB_WORKSPACE/target/release/vepo" new a
-          "$GITHUB_WORKSPACE/target/release/vepo" new b
-          "$GITHUB_WORKSPACE/target/release/vepo" run --no-capture a -- sh -c 'printf "INSERT INTO items(v) VALUES (\047from_a\047);\n" | psql -v ON_ERROR_STOP=1 "$DATABASE_URL" && echo "$COMPOSE_PROJECT_NAME"'
-          "$GITHUB_WORKSPACE/target/release/vepo" run --no-capture b -- sh -c 'test "$(psql "$DATABASE_URL" -tAc "SELECT count(*) FROM items;")" = "0"'
+          "$GITHUB_WORKSPACE/target/debug/vepo" init
+          "$GITHUB_WORKSPACE/target/debug/vepo" new a
+          "$GITHUB_WORKSPACE/target/debug/vepo" new b
+          "$GITHUB_WORKSPACE/target/debug/vepo" run --no-capture a -- sh -c 'printf "INSERT INTO items(v) VALUES (\047from_a\047);\n" | psql -v ON_ERROR_STOP=1 "$DATABASE_URL" && echo "$COMPOSE_PROJECT_NAME"'
+          "$GITHUB_WORKSPACE/target/debug/vepo" run --no-capture b -- sh -c 'test "$(psql "$DATABASE_URL" -tAc "SELECT count(*) FROM items;")" = "0"'
+      # The release build this job used to make also proved that release-only code
+      # (cfg(not(debug_assertions))) compiles. A release check keeps that without codegen.
+      - name: Check the release profile compiles
+        run: cargo check --release --workspace
+
+  # One stable status check covering every job above: require this one in branch protection
+  # or the merge queue. It passes when each job passed, or was skipped because the change is
+  # documentation only; it fails on any failure or cancellation.
+  ci-result:
+    name: CI result
+    if: always()
+    needs: [changes, check, runtime-isolation-linux]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check job results
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          RUST: ${{ needs.changes.outputs.rust }}
+          CHECK: ${{ needs.check.result }}
+          RUNTIME: ${{ needs.runtime-isolation-linux.result }}
+        run: |
+          echo "changes=$CHANGES rust=$RUST check=$CHECK runtime-isolation-linux=$RUNTIME"
+          [ "$CHANGES" = success ] || { echo "::error::Changed-paths job: $CHANGES"; exit 1; }
+          if [ "$RUST" = true ]; then
+            want=success
+          else
+            want=skipped
+            echo "Documentation-only change: Rust and harness jobs skipped."
+          fi
+          ok=true
+          for pair in "check=$CHECK" "runtime-isolation-linux=$RUNTIME"; do
+            [ "${pair#*=}" = "$want" ] || { echo "::error::${pair%%=*}: ${pair#*=} (expected $want)"; ok=false; }
+          done
+          $ok
