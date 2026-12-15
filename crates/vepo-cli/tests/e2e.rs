@@ -4166,15 +4166,23 @@ fn store_wal_survives_process_kill_and_gc_checkpoints_it() {
 /// `vepo run`, never the host's installed packages. `setup_cmd` stands in for the package manager.
 #[test]
 fn diverged_lockfile_gets_its_own_dependencies_in_slots_and_runs() {
-    check_diverged_lockfile(false);
+    for lock in [
+        "pnpm-lock.yaml",
+        "package-lock.json",
+        "yarn.lock",
+        "bun.lock",
+        "bun.lockb",
+    ] {
+        check_diverged_lockfile(false, lock);
+    }
 }
 
 #[test]
 fn lazy_slot_keeps_diverged_lockfile_install() {
-    check_diverged_lockfile(true);
+    check_diverged_lockfile(true, "pnpm-lock.yaml");
 }
 
-fn check_diverged_lockfile(lazy: bool) {
+fn check_diverged_lockfile(lazy: bool, lock: &str) {
     let tmp = setup_repo();
     let p = tmp.path();
     fs::write(
@@ -4182,16 +4190,12 @@ fn check_diverged_lockfile(lazy: bool) {
         "{\n  \"name\": \"t\",\n  \"devDependencies\": { \"dep-a\": \"1.0.0\" }\n}\n",
     )
     .unwrap();
-    fs::write(
-        p.join("pnpm-lock.yaml"),
-        "lockfileVersion: '9.0'\n# dep-a 1.0.0\n",
-    )
-    .unwrap();
+    fs::write(p.join(lock), "lockfileVersion: '9.0'\n# dep-a 1.0.0\n").unwrap();
     fs::write(p.join(".gitignore"), "node_modules/\n").unwrap();
     // Fake installer: install exactly what the lockfile lists.
     fs::write(
         p.join("vepo.toml"),
-        "setup_cmd = \"rm -rf node_modules && mkdir -p node_modules && if grep -q dep-a pnpm-lock.yaml; then mkdir node_modules/dep-a; fi\"\n",
+        format!("setup_cmd = \"rm -rf node_modules && mkdir -p node_modules && if grep -q dep-a {lock}; then mkdir node_modules/dep-a; fi\"\n"),
     )
     .unwrap();
     run_cmd(p, "git", &["add", "."], None);
@@ -4202,23 +4206,15 @@ fn check_diverged_lockfile(lazy: bool) {
 
     // Line B drops dep-a.
     assert_eq!(run_cmd(p, vepo_bin(), &["new", "b"], None).0, 0);
-    let pkg_b = p.join("pkg_b.json");
-    fs::write(
-        &pkg_b,
-        "{\n  \"name\": \"t\",\n  \"devDependencies\": {}\n}\n",
-    )
-    .unwrap();
     let lock_b = p.join("lock_b.yaml");
     fs::write(&lock_b, "lockfileVersion: '9.0'\n").unwrap();
-    for (rel, f) in [("package.json", &pkg_b), ("pnpm-lock.yaml", &lock_b)] {
-        let (rc, _, err) = run_cmd(
-            p,
-            vepo_bin(),
-            &["edit", "b", rel, "--file", f.to_str().unwrap()],
-            None,
-        );
-        assert_eq!(rc, 0, "{err}");
-    }
+    let (rc, _, err) = run_cmd(
+        p,
+        vepo_bin(),
+        &["edit", "b", lock, "--file", lock_b.to_str().unwrap()],
+        None,
+    );
+    assert_eq!(rc, 0, "{lock}: {err}");
 
     let pool = TempDir::new().unwrap();
     let out = std::process::Command::new(vepo_bin())
@@ -4259,7 +4255,23 @@ fn check_diverged_lockfile(lazy: bool) {
         None,
     );
     assert_eq!(rc, 0, "vepo run for line B saw the host's dep-a: {err}");
-    // The host checkout keeps its own dependencies.
+    // A reused Slot must not keep B's private packages on the original base.
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "original"], None).0, 0);
+    let (rc, _, err) = run_cmd(
+        p,
+        vepo_bin(),
+        &[
+            "run",
+            "original",
+            "--no-capture",
+            "--",
+            "test",
+            "-d",
+            "node_modules/dep-a",
+        ],
+        None,
+    );
+    assert_eq!(rc, 0, "{lock}: {err}");
     assert!(p.join("node_modules/dep-a").exists());
 }
 
@@ -4575,4 +4587,79 @@ fn slot_head_lease_retries_after_checkout_and_accepts_local_commit() {
         run_cmd(p, vepo_bin(), &["slot", "remove", "work"], None).0,
         0
     );
+}
+
+#[test]
+fn lease_refuses_to_run_after_dependency_change() {
+    let dir = setup_repo();
+    let p = dir.path();
+    fs::write(p.join("package.json"), "{}").unwrap();
+    fs::write(p.join("bun.lock"), "A").unwrap();
+    assert_eq!(run_cmd(p, "git", &["add", "."], None).0, 0);
+    assert_eq!(run_cmd(p, "git", &["commit", "-qm", "deps"], None).0, 0);
+    for args in [&["init"][..], &["new", "a"], &["lease", "start", "a"]] {
+        assert_eq!(run_cmd(p, vepo_bin(), args, None).0, 0);
+    }
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "a", "bun.lock", "--stdin"],
+            Some("B")
+        )
+        .0,
+        0
+    );
+    let (rc, _, err) = run_cmd(p, vepo_bin(), &["run", "a", "--", "true"], None);
+    let _ = run_cmd(p, vepo_bin(), &["lease", "end", "a", "--no-capture"], None);
+    assert_ne!(rc, 0);
+    assert!(err.contains("Dependency inputs changed"), "{err}");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_readonly_protects_overlay_directory_and_lease_runs() {
+    let dir = setup_repo();
+    let p = dir.path();
+    let v = |args: &[&str]| run_cmd(p, vepo_bin(), args, None);
+    assert_eq!(v(&["init"]).0, 0);
+    assert_eq!(v(&["new", "work"]).0, 0);
+    let script = r#"
+        set -e
+        test -r src/lib.ts
+        if sh -c 'echo changed > src/lib.ts'; then exit 41; fi
+        if touch src/new.ts; then exit 42; fi
+        if rm src/obsolete.ts; then exit 43; fi
+        if mv src/lib.ts moved; then exit 44; fi
+        echo ok > scratch
+        echo checked
+    "#;
+    for backend in ["linux-overlay", "mac-skeleton", "auto"] {
+        if backend == "auto" {
+            assert_eq!(v(&["lease", "start", "work"]).0, 0);
+        }
+        let (rc, out, err) = v(&[
+            "run",
+            "work",
+            "--backend",
+            backend,
+            "--readonly",
+            "src/",
+            "--no-capture",
+            "--",
+            "sh",
+            "-c",
+            script,
+        ]);
+        if backend == "auto" {
+            let _ = v(&["lease", "end", "work", "--no-capture"]);
+            assert!(err.contains("lease=slot-"), "{err}");
+        }
+        assert_eq!(rc, 0, "{backend} {out} {err}");
+        assert!(out.contains("checked"));
+        assert!(!p.join("scratch").exists());
+    }
+    let (rc, out, _) = v(&["run", "work", "--readonly", "absent", "--", "echo", "ran"]);
+    assert_ne!(rc, 0);
+    assert!(!out.contains("ran"));
 }

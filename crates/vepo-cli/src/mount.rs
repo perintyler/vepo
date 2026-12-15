@@ -608,7 +608,14 @@ pub fn cmd_mount_switch(repo_root: &Path, mount_name: &str, new_target: &str) ->
         bail!("no active mount found for `{mount_name}`");
     }
 
-    fs::write(&switch_file, format!("{new_target}\n"))?;
+    // The daemon polls for existence. Publish the complete request atomically
+    // so it cannot read an empty file and acknowledge a switch it never made.
+    let pending = switch_file.with_extension(format!("switch.{}.tmp", std::process::id()));
+    fs::write(&pending, format!("{new_target}\n"))?;
+    // A hard link provides create-if-absent semantics for racing callers.
+    let published = fs::hard_link(&pending, &switch_file);
+    let _ = fs::remove_file(&pending);
+    published.context("could not publish mount switch request")?;
     let deadline = Instant::now() + Duration::from_secs(5);
     while switch_file.exists() && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(25));

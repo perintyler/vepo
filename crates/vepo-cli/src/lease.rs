@@ -467,13 +467,28 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             moved.message(&checkout.mount_path, target)
         )
     };
+    // A long-lived lease can outlive the dependency identity it was
+    // installed for. Checkpointing edits also advances cur, so compare with
+    // the original installation, even when the store ref hasn't moved.
+    let installed_inputs = MacWarmSkeletonProjector::compute_dep_env_key_from_view(&view);
     let do_sync = |cur: &mut Delta,
                    cur_ops_by_path: &mut BTreeMap<String, Vec<DeltaOp>>|
      -> Result<()> {
         vepo_project::check_checkout_head(&checkout, &cur.base.git_oid).map_err(refused)?;
         if let Ok(Some(latest_id)) = store.get_ref_id(target) {
-            if latest_id != cur.id {
-                let latest = store.get_delta(&latest_id)?;
+            let latest = if latest_id != cur.id {
+                Some(store.get_delta(&latest_id)?)
+            } else {
+                None
+            };
+            let effective = latest.as_ref().unwrap_or(cur);
+            let next_view = VirtualView::for_delta(repo_root, effective, store.cas());
+            if MacWarmSkeletonProjector::compute_dep_env_key_from_view(&next_view)
+                != installed_inputs
+            {
+                bail!("Dependency inputs changed. Checkpoint and reopen the Slot before running commands.");
+            }
+            if let Some(latest) = latest {
                 if latest.base.git_oid != cur.base.git_oid {
                     bail!("base changed, reopen the Slot");
                 }
@@ -1489,6 +1504,7 @@ pub fn try_run_in_lease(
     repo_root: &Path,
     target: &str,
     command: &[String],
+    _readonly: &[String],
     no_capture: bool,
     no_sandbox: bool,
     manifest_path: Option<&Path>,
@@ -1507,7 +1523,19 @@ pub fn try_run_in_lease(
         },
     ) {
         Ok(r) => r,
-        Err(_) => return Ok(None),
+        // Only a stale socket should fall back to a fresh projection.
+        // A live daemon can refuse sync to protect unsaved work.
+        Err(e)
+            if e.downcast_ref::<std::io::Error>().is_some_and(|io| {
+                matches!(
+                    io.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+                )
+            }) =>
+        {
+            return Ok(None)
+        }
+        Err(e) => return Err(e),
     };
     let mount_ms = t_sync.elapsed().as_millis();
     let slot_dir = PathBuf::from(sync_resp.slot_dir.context("lease missing slot_dir")?);
@@ -1543,7 +1571,13 @@ pub fn try_run_in_lease(
                 c
             }
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(target_os = "linux")]
+        {
+            let mut paths = VepoConfig::load(repo_root).readonly_paths;
+            paths.extend_from_slice(_readonly);
+            vepo_project::linux_overlay::directory_command(&command[0], &command[1..], &paths)?
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         {
             let _ = disable_sandbox;
             let mut c = Command::new(&command[0]);
