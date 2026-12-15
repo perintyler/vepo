@@ -19,6 +19,13 @@ pub enum PathError {
     InvalidChars(String),
 }
 
+/// True for the files vepo itself writes into a Slot root for bookkeeping
+/// (`.vepo-skeleton-ready` and every `.vepo-slot-*` marker). They are never user content: a
+/// Delta op on one of these paths is an old capture accident, not an edit.
+pub fn is_slot_marker_path(path: &str) -> bool {
+    !path.contains('/') && (path == ".vepo-skeleton-ready" || path.starts_with(".vepo-slot-"))
+}
+
 /// Strictly validate and normalize a repo-relative POSIX path.
 /// Rejects absolute paths, `..`, `.`, backslashes, null bytes, and `.git`/`.vepo` segments.
 pub fn validate_rel_path(raw: &str) -> Result<String, PathError> {
@@ -327,15 +334,36 @@ impl Delta {
         conflicts: Vec<Conflict>,
         provenance: Provenance,
     ) -> Self {
-        let id = Self::compute_id(&parents, &base, &ops, &conflicts, &provenance);
-        Self {
-            id,
+        let mut delta = Self {
+            id: HashId(String::new()),
             parents,
             base,
             ops,
             conflicts,
             provenance,
-        }
+        };
+        // A Slot marker op that reached capture or composition never becomes part of a new
+        // Delta, so it cannot propagate into later revisions, merges or commits.
+        delta.strip_slot_markers();
+        delta.id = Self::compute_id(
+            &delta.parents,
+            &delta.base,
+            &delta.ops,
+            &delta.conflicts,
+            &delta.provenance,
+        );
+        delta
+    }
+
+    /// Drop ops and conflicts on vepo's own Slot marker paths (see [`is_slot_marker_path`]).
+    ///
+    /// Deltas captured before the lease watcher ignored every marker can hold such an op in
+    /// the store. The store applies this when it loads a Delta, so mount, sync, the unsaved
+    /// write guard and export never treat a marker as user content; the stored row (and the
+    /// Delta's id) stay as they were.
+    pub fn strip_slot_markers(&mut self) {
+        self.ops.retain(|op| !is_slot_marker_path(&op.path));
+        self.conflicts.retain(|c| !is_slot_marker_path(&c.path));
     }
 
     pub fn has_conflicts(&self) -> bool {

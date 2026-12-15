@@ -126,19 +126,41 @@ pub(crate) struct DirtyJournal {
 #[derive(Debug)]
 struct UnsavedSlotWrites {
     target: String,
+    /// Paths a checkpoint would save.
     paths: Vec<String>,
+    /// Paths a checkpoint never saves (gitignored or artifact-classified untracked files,
+    /// `sync_files`, watcher-skipped directories), so checkpointing cannot clear the refusal.
+    ignored: Vec<String>,
     slot_dir: PathBuf,
 }
 
 impl std::fmt::Display for UnsavedSlotWrites {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let all: Vec<&str> = self
+            .paths
+            .iter()
+            .chain(&self.ignored)
+            .map(String::as_str)
+            .collect();
         write!(
             f,
-            "ref `{}` changed while the Slot has unsaved writes on path(s) the new revision also changes: {} (slot edits preserved at {}; checkpoint or resolve them before syncing)",
+            "ref `{}` changed while the Slot has unsaved writes on path(s) the new revision also changes: {} (slot edits preserved at {}; ",
             self.target,
-            self.paths.join(", "),
+            all.join(", "),
             self.slot_dir.display()
-        )
+        )?;
+        const IGNORED_ADVICE: &str =
+            "ignored, so a checkpoint cannot save them; move, delete or un-ignore them before syncing";
+        match (self.paths.is_empty(), self.ignored.is_empty()) {
+            (_, true) => write!(f, "checkpoint or resolve them before syncing)"),
+            (true, false) => write!(f, "they are {IGNORED_ADVICE})"),
+            (false, false) => write!(
+                f,
+                "checkpoint or resolve {} before syncing; {} are {IGNORED_ADVICE})",
+                self.paths.join(", "),
+                self.ignored.join(", ")
+            ),
+        }
     }
 }
 
@@ -827,19 +849,37 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                                 .filter(|p| !new_ops_by_path.contains_key(*p)),
                         );
                     let mut unsaved = Vec::new();
+                    let mut ignored = Vec::new();
                     for path in rewritten {
                         let Ok(clean) = validate_rel_path(path) else {
                             continue;
                         };
                         let dst = checkout.mount_path.join(&clean);
-                        if !slot_path_matches_view(&dst, &cur_view, &clean) {
+                        if slot_path_matches_view(&dst, &cur_view, &clean) {
+                            continue;
+                        }
+                        // Same skips as `do_checkpoint`: for these, checkpointing is no remedy.
+                        let tracked = cur_ops_by_path.contains_key(&clean)
+                            || vepo_direct::read_base_file(
+                                repo_root,
+                                Some(&cur.base.git_oid),
+                                &clean,
+                            )
+                            .map_or(true, |e| e.is_some());
+                        if should_skip_watch_path(&clean)
+                            || opts.sync_files.iter().any(|s| s == &clean)
+                            || (!tracked && get_classifier().is_artifact(&clean, false))
+                        {
+                            ignored.push(clean.to_string());
+                        } else {
                             unsaved.push(clean.to_string());
                         }
                     }
-                    if !unsaved.is_empty() {
+                    if !unsaved.is_empty() || !ignored.is_empty() {
                         return Err(UnsavedSlotWrites {
                             target: target.to_string(),
                             paths: unsaved,
+                            ignored,
                             slot_dir: checkout.mount_path.clone(),
                         }
                         .into());
@@ -2967,5 +3007,29 @@ mod tests {
         let snapshot_slot = journal_after_registration(Some(2));
         reconcile_pending_rescan(&snapshot_slot, false, slot, &delta_ops);
         assert!(snapshot_slot.lock().unwrap().needs_rescan);
+    }
+
+    #[test]
+    fn unsaved_refusal_advice_matches_what_a_checkpoint_can_save() {
+        let refusal = |paths: &[&str], ignored: &[&str]| {
+            UnsavedSlotWrites {
+                target: "w".into(),
+                paths: paths.iter().map(|p| p.to_string()).collect(),
+                ignored: ignored.iter().map(|p| p.to_string()).collect(),
+                slot_dir: PathBuf::from("/slot"),
+            }
+            .to_string()
+        };
+        let saveable = refusal(&["b.txt"], &[]);
+        assert!(saveable.ends_with(
+            ": b.txt (slot edits preserved at /slot; checkpoint or resolve them before syncing)"
+        ));
+        let ignored = refusal(&[], &[".env"]);
+        assert!(ignored.contains(": .env (slot edits preserved at /slot; they are ignored"));
+        assert!(!ignored.contains("checkpoint or resolve"));
+        let mixed = refusal(&["b.txt"], &[".env"]);
+        assert!(mixed.contains(": b.txt, .env (slot edits preserved at /slot; "));
+        assert!(mixed.contains("checkpoint or resolve b.txt before syncing; .env are ignored"));
+        assert!(mixed.ends_with("move, delete or un-ignore them before syncing)"));
     }
 }
