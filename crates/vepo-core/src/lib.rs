@@ -3,6 +3,7 @@ pub mod build;
 pub mod cas;
 pub mod config;
 pub mod events;
+pub mod interface;
 pub mod store;
 pub mod types;
 
@@ -12,7 +13,21 @@ pub use algebra::{
 };
 pub use build::{build_info, set_build_info, BuildInfo};
 pub use cas::{CasError, CasStore};
-pub use config::{CacheConfig, HooksConfig, RemoteConfig, ServiceConfig, VepoConfig};
+pub use config::{
+    CacheConfig, HooksConfig, IndexPrewarmPolicy, RemoteConfig, ServiceConfig, VepoConfig,
+    VerificationPolicy, WorkspaceConfig,
+};
+pub use interface::{
+    check_ref_df_collision, looks_like_delta_id, validate_ref_name, Advisories, AssumptionKind,
+    AssumptionProvenance, AssumptionRecord, CompareCandidate, CompareCell, CompareResult,
+    Completeness, ConflictStrategy, CounterfactualCheck, CounterfactualMatrix, CounterfactualSplit,
+    CounterfactualVerdict, DeltaListItem, DiskAccounting, ErrorBody, ErrorCode, ErrorEnvelope,
+    EvidenceLevel, ExecutionMeta, ExecutionPhasesMs, ExitCode, GrepMatchItem, GrepResult,
+    InconclusiveReason, JobHandle, JobState, ObservedView, OverlapAdvisory, QueueAccepted,
+    QueueRejected, QueueResult, ReplayOutcome, RunResult, StaleAssumptionAdvisory, StandardVerdict,
+    StatusResult, SwitchResult, VerdictRecord, VerificationStatus, WorkerTier, WorkspaceClass,
+    WorkspaceInfo, WorkspaceState, SCHEMA_VERSION,
+};
 pub use store::{GcGuard, OpLogEntry, StoreError, VepoStore};
 pub use types::{
     validate_rel_path, BaseRef, BlobId, ComposeResult, Conflict, ConflictSide, Delta, DeltaId,

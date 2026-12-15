@@ -219,7 +219,7 @@ fn cli_mcp_stdio_roundtrip() {
         "{}",
         lines[0]
     );
-    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 22);
+    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 27);
     assert!(lines[2]["result"]["content"][0]["text"]
         .as_str()
         .unwrap()
@@ -4824,4 +4824,72 @@ fn linux_readonly_protects_overlay_directory_and_lease_runs() {
     let (rc, out, _) = v(&["run", "work", "--readonly", "absent", "--", "echo", "ran"]);
     assert_ne!(rc, 0);
     assert!(!out.contains("ran"));
+}
+
+#[test]
+fn v1_interface_switch_verify_logs_and_land_require_verified() {
+    let dir = setup_repo();
+    let p = dir.path();
+    let v = |args: &[&str]| run_cmd(p, vepo_bin(), args, None);
+    assert_eq!(v(&["init"]).0, 0);
+
+    // 1. User Primary Workspace via `vepo switch --create`
+    let (rc, out, err) = v(&["switch", "fix-v1", "--create", "--json"]);
+    assert_eq!(rc, 0, "switch failed: {out} {err}");
+    let sw: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let ws_path = std::path::PathBuf::from(sw["path"].as_str().unwrap());
+    assert!(ws_path.is_dir());
+    assert!(ws_path.join(".vepo-slot-meta").is_file());
+
+    // `vepo workspace path` and `vepo workspace list --json`
+    let (rc, wp, _) = v(&["workspace", "path"]);
+    assert_eq!(rc, 0);
+    assert_eq!(std::path::PathBuf::from(wp.trim()), ws_path);
+    let (rc, wl, _) = v(&["workspace", "list", "--json"]);
+    assert_eq!(rc, 0);
+    assert!(wl.contains("user-primary"));
+
+    // 2. Edit in Delta, verify --json records VerdictRecord + persisted log_id
+    let (rc, _, err) = v(&[
+        "edit",
+        "fix-v1",
+        "src/lib.ts",
+        "--replace",
+        "return a + b;",
+        "--with",
+        "return a + b + 0;",
+    ]);
+    assert_eq!(rc, 0, "edit failed: {err}");
+
+    // `vepo land --require-verified` MUST fail before verification (POLICY_REQUIRED or VERIFY_FAILED)
+    let (rc, _, _) = v(&[
+        "land",
+        "fix-v1",
+        "--require-verified",
+        "--verify-cmd",
+        "true",
+    ]);
+    assert_eq!(rc, 6, "unverified land must exit 6 (VERIFY_FAILED)");
+
+    // Run `vepo verify fix-v1 --json -- true` and retrieve persisted log via `vepo logs`
+    let (rc, vout, verr) = v(&["verify", "fix-v1", "--json", "--", "true"]);
+    assert_eq!(rc, 0, "verify failed: {vout} {verr}");
+    let vrec: serde_json::Value = serde_json::from_str(&vout).unwrap();
+    let log_id = vrec["log_id"].as_str().unwrap();
+    let (rc, lout, _) = v(&["logs", log_id, "--json"]);
+    assert_eq!(rc, 0);
+    assert!(lout.contains(log_id));
+
+    // Now `vepo land fix-v1 --require-verified --verify-cmd true` succeeds via triple-pinned CAS
+    let (rc, lout, lerr) = v(&[
+        "land",
+        "fix-v1",
+        "--require-verified",
+        "--verify-cmd",
+        "true",
+        "--json",
+    ]);
+    assert_eq!(rc, 0, "verified land failed: {lout} {lerr}");
+    let landed: serde_json::Value = serde_json::from_str(&lout).unwrap();
+    assert!(landed["commit_oid"].as_str().is_some());
 }

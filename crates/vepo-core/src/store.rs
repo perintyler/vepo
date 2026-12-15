@@ -210,10 +210,10 @@ impl VepoStore {
         let uv: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap_or(0);
-        if uv < 2 {
+        if uv < 3 {
             conn.pragma_update(None, "journal_mode", "WAL")?;
             Self::migrate(&conn)?;
-            let _ = conn.pragma_update(None, "user_version", 2);
+            let _ = conn.pragma_update(None, "user_version", 3);
         }
         Ok(Self {
             root: vepo_dir,
@@ -251,10 +251,10 @@ impl VepoStore {
         let uv: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap_or(0);
-        if uv < 2 {
+        if uv < 3 {
             conn.pragma_update(None, "journal_mode", "WAL")?;
             Self::migrate(&conn)?;
-            let _ = conn.pragma_update(None, "user_version", 2);
+            let _ = conn.pragma_update(None, "user_version", 3);
         }
         Ok(Self {
             root: vepo_dir,
@@ -345,6 +345,71 @@ impl VepoStore {
                 new_delta_id TEXT
             );
             CREATE INDEX IF NOT EXISTS idx_op_log_ref ON op_log(ref_name, id DESC);
+
+            CREATE TABLE IF NOT EXISTS ref_redo_stack (
+                id           INTEGER PRIMARY KEY AUTOINCREMENT,
+                ref_name     TEXT NOT NULL,
+                delta_id     TEXT NOT NULL,
+                created_at   TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_redo_ref ON ref_redo_stack(ref_name, id DESC);
+
+            CREATE TABLE IF NOT EXISTS verdicts (
+                verdict_id          TEXT PRIMARY KEY,
+                candidate_delta_id  TEXT NOT NULL,
+                pinned_tree_oid     TEXT NOT NULL,
+                pinned_base_oid     TEXT NOT NULL,
+                policy_digest       TEXT NOT NULL,
+                deps_fingerprint    TEXT NOT NULL,
+                env_fingerprint     TEXT NOT NULL,
+                mode                TEXT NOT NULL,
+                verdict             TEXT NOT NULL,
+                record_json         TEXT NOT NULL,
+                created_at          TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_verdicts_tree ON verdicts(pinned_tree_oid, policy_digest);
+            CREATE INDEX IF NOT EXISTS idx_verdicts_cand ON verdicts(candidate_delta_id);
+
+            CREATE TABLE IF NOT EXISTS assumptions (
+                assumption_id       TEXT PRIMARY KEY,
+                bound_delta_id      TEXT NOT NULL,
+                kind                TEXT NOT NULL,
+                provenance          TEXT NOT NULL,
+                query               TEXT NOT NULL,
+                scope               TEXT,
+                record_json         TEXT NOT NULL,
+                created_at          TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_assumptions_delta ON assumptions(bound_delta_id);
+
+            CREATE TABLE IF NOT EXISTS assumption_acks (
+                assumption_id       TEXT NOT NULL,
+                candidate_delta_id  TEXT NOT NULL,
+                acked_at            TEXT NOT NULL,
+                PRIMARY KEY (assumption_id, candidate_delta_id)
+            );
+
+            CREATE TABLE IF NOT EXISTS workspaces (
+                workspace_id        TEXT PRIMARY KEY,
+                class               TEXT NOT NULL,
+                state               TEXT NOT NULL,
+                path                TEXT NOT NULL,
+                bound_ref           TEXT,
+                bound_delta_id      TEXT,
+                owner_pid           INTEGER,
+                deps_fingerprint    TEXT,
+                info_json           TEXT NOT NULL,
+                updated_at          TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_workspaces_state ON workspaces(state);
+
+            CREATE TABLE IF NOT EXISTS pinned_gc_roots (
+                pin_id              TEXT PRIMARY KEY,
+                delta_id            TEXT NOT NULL,
+                owner_pid           INTEGER NOT NULL,
+                reason              TEXT NOT NULL,
+                created_at          TEXT NOT NULL
+            );
             "#,
         )
     }
@@ -1477,12 +1542,70 @@ impl VepoStore {
             let mut queue: VecDeque<String> = VecDeque::new();
 
             {
-                let mut stmt = self.conn.prepare("SELECT delta_id FROM refs")?;
-                let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
-                for row in rows {
-                    let id = row?;
-                    if reachable.insert(id.clone()) {
+                let mut push_root = |id: String| {
+                    if !id.is_empty() && reachable.insert(id.clone()) {
                         queue.push_back(id);
+                    }
+                };
+                // 1. Active refs
+                let mut stmt = self.conn.prepare("SELECT delta_id FROM refs")?;
+                for row in stmt.query_map([], |r| r.get::<_, String>(0))? {
+                    push_root(row?);
+                }
+                // 2. Active, crashed_dirty, and quarantined_dirty workspace bindings (§9 #6)
+                if let Ok(mut stmt) = self.conn.prepare(
+                    "SELECT bound_delta_id FROM workspaces WHERE state IN ('active', 'crashed_dirty', 'quarantined_dirty') AND bound_delta_id IS NOT NULL",
+                ) {
+                    if let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(0)) {
+                        for id in rows.flatten() {
+                            push_root(id);
+                        }
+                    }
+                }
+                // 3. In-flight pinned GC roots (run/verify/compare/compose/queue)
+                if let Ok(mut stmt) = self.conn.prepare("SELECT delta_id FROM pinned_gc_roots") {
+                    if let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(0)) {
+                        for id in rows.flatten() {
+                            push_root(id);
+                        }
+                    }
+                }
+                // 4. Retained verdicts and their constituent candidates
+                if let Ok(mut stmt) = self
+                    .conn
+                    .prepare("SELECT candidate_delta_id, record_json FROM verdicts")
+                {
+                    if let Ok(rows) =
+                        stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+                    {
+                        for (cand, json) in rows.flatten() {
+                            push_root(cand);
+                            if let Ok(v) =
+                                serde_json::from_str::<crate::interface::VerdictRecord>(&json)
+                            {
+                                for pid in v.pinned_delta_ids {
+                                    push_root(pid);
+                                }
+                            }
+                        }
+                    }
+                }
+                // 5. Retained inspectable assumptions
+                if let Ok(mut stmt) = self.conn.prepare("SELECT bound_delta_id FROM assumptions") {
+                    if let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(0)) {
+                        for id in rows.flatten() {
+                            push_root(id);
+                        }
+                    }
+                }
+                // 6. Redo stack for active refs
+                if let Ok(mut stmt) = self.conn.prepare(
+                    "SELECT r.delta_id FROM ref_redo_stack r INNER JOIN refs f ON f.name = r.ref_name",
+                ) {
+                    if let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(0)) {
+                        for id in rows.flatten() {
+                            push_root(id);
+                        }
                     }
                 }
             }
@@ -1608,6 +1731,338 @@ impl VepoStore {
             "PRAGMA wal_checkpoint(TRUNCATE); VACUUM; PRAGMA wal_checkpoint(TRUNCATE);",
         )?;
         Ok((deltas_pruned, blobs_pruned, bytes_freed))
+    }
+
+    // -----------------------------------------------------------------------
+    // v1.0 Verdicts, Assumptions, Workspaces, GC Pins & Redo Stack
+    // -----------------------------------------------------------------------
+
+    pub fn put_verdict(&self, v: &crate::interface::VerdictRecord) -> Result<(), StoreError> {
+        let json = serde_json::to_string(v)?;
+        self.conn.execute(
+            "INSERT OR REPLACE INTO verdicts
+             (verdict_id, candidate_delta_id, pinned_tree_oid, pinned_base_oid,
+              policy_digest, deps_fingerprint, env_fingerprint, mode, verdict, record_json, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            params![
+                v.verdict_id,
+                v.candidate_delta_id,
+                v.pinned_tree_oid,
+                v.pinned_base_oid,
+                v.policy_digest,
+                v.deps_fingerprint,
+                v.env_fingerprint,
+                v.mode,
+                v.verdict,
+                json,
+                v.created_at,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_verdict(
+        &self,
+        verdict_id: &str,
+    ) -> Result<Option<crate::interface::VerdictRecord>, StoreError> {
+        let raw: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT record_json FROM verdicts WHERE verdict_id = ?1",
+                params![verdict_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        match raw {
+            Some(s) => Ok(Some(serde_json::from_str(&s)?)),
+            None => Ok(None),
+        }
+    }
+
+    pub fn list_verdicts_for_delta(
+        &self,
+        delta_id: &str,
+    ) -> Result<Vec<crate::interface::VerdictRecord>, StoreError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT record_json FROM verdicts WHERE candidate_delta_id = ?1 ORDER BY created_at DESC",
+        )?;
+        let mut out = Vec::new();
+        for row in stmt.query_map(params![delta_id], |r| r.get::<_, String>(0))? {
+            out.push(serde_json::from_str(&row?)?);
+        }
+        Ok(out)
+    }
+
+    /// Find the latest passing verdict matching all v1.0 reuse eligibility criteria (§2.2).
+    #[allow(clippy::too_many_arguments)]
+    pub fn find_valid_verdict(
+        &self,
+        pinned_tree_oid: &str,
+        policy_digest: &str,
+        deps_fingerprint: &str,
+        env_fingerprint: &str,
+        required_mode: &str,
+        min_evidence: crate::interface::EvidenceLevel,
+        required_base_oid: Option<&str>,
+    ) -> Result<Option<crate::interface::VerdictRecord>, StoreError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT record_json FROM verdicts
+             WHERE pinned_tree_oid = ?1
+               AND policy_digest = ?2
+               AND deps_fingerprint = ?3
+               AND env_fingerprint = ?4
+               AND mode = ?5
+             ORDER BY created_at DESC",
+        )?;
+        for row in stmt.query_map(
+            params![
+                pinned_tree_oid,
+                policy_digest,
+                deps_fingerprint,
+                env_fingerprint,
+                required_mode,
+            ],
+            |r| r.get::<_, String>(0),
+        )? {
+            let v: crate::interface::VerdictRecord = serde_json::from_str(&row?)?;
+            let is_passing = (required_mode == "standard" && v.verdict == "passed")
+                || (required_mode == "counterfactual" && v.verdict == "reproduced_and_fixed");
+            if !is_passing || v.runner_mutated_inputs || !v.evidence_level.meets(min_evidence) {
+                continue;
+            }
+            if let Some(base) = required_base_oid {
+                if v.pinned_base_oid != base {
+                    continue;
+                }
+            }
+            return Ok(Some(v));
+        }
+        Ok(None)
+    }
+
+    pub fn put_assumption(&self, a: &crate::interface::AssumptionRecord) -> Result<(), StoreError> {
+        let json = serde_json::to_string(a)?;
+        self.conn.execute(
+            "INSERT OR REPLACE INTO assumptions
+             (assumption_id, bound_delta_id, kind, provenance, query, scope, record_json, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                a.assumption_id,
+                a.bound_delta_id,
+                format!("{:?}", a.kind),
+                format!("{:?}", a.provenance),
+                a.query,
+                a.scope,
+                json,
+                a.created_at,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_assumptions(
+        &self,
+        bound_delta_id: Option<&str>,
+    ) -> Result<Vec<crate::interface::AssumptionRecord>, StoreError> {
+        let mut out = Vec::new();
+        if let Some(did) = bound_delta_id {
+            let mut stmt = self.conn.prepare(
+                "SELECT record_json FROM assumptions WHERE bound_delta_id = ?1 ORDER BY created_at DESC",
+            )?;
+            for row in stmt.query_map(params![did], |r| r.get::<_, String>(0))? {
+                out.push(serde_json::from_str(&row?)?);
+            }
+        } else {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT record_json FROM assumptions ORDER BY created_at DESC")?;
+            for row in stmt.query_map([], |r| r.get::<_, String>(0))? {
+                out.push(serde_json::from_str(&row?)?);
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn drop_assumption(&self, assumption_id: &str) -> Result<bool, StoreError> {
+        let n = self.conn.execute(
+            "DELETE FROM assumptions WHERE assumption_id = ?1",
+            params![assumption_id],
+        )?;
+        let _ = self.conn.execute(
+            "DELETE FROM assumption_acks WHERE assumption_id = ?1",
+            params![assumption_id],
+        );
+        Ok(n > 0)
+    }
+
+    pub fn ack_assumption(
+        &self,
+        assumption_id: &str,
+        candidate_delta_id: &str,
+    ) -> Result<(), StoreError> {
+        let now = chrono::Utc::now().to_rfc3339();
+        self.conn.execute(
+            "INSERT OR REPLACE INTO assumption_acks (assumption_id, candidate_delta_id, acked_at)
+             VALUES (?1, ?2, ?3)",
+            params![assumption_id, candidate_delta_id, now],
+        )?;
+        Ok(())
+    }
+
+    pub fn is_assumption_acked(
+        &self,
+        assumption_id: &str,
+        candidate_delta_id: &str,
+    ) -> Result<bool, StoreError> {
+        let found: Option<i64> = self
+            .conn
+            .query_row(
+                "SELECT 1 FROM assumption_acks WHERE assumption_id = ?1 AND candidate_delta_id = ?2",
+                params![assumption_id, candidate_delta_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(found.is_some())
+    }
+
+    pub fn upsert_workspace(&self, ws: &crate::interface::WorkspaceInfo) -> Result<(), StoreError> {
+        let json = serde_json::to_string(ws)?;
+        let now = chrono::Utc::now().to_rfc3339();
+        self.conn.execute(
+            "INSERT OR REPLACE INTO workspaces
+             (workspace_id, class, state, path, bound_ref, bound_delta_id, owner_pid, deps_fingerprint, info_json, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![
+                ws.workspace_id,
+                format!("{:?}", ws.class),
+                ws.state.as_str(),
+                ws.path,
+                ws.bound_ref,
+                ws.bound_delta_id,
+                ws.owner_pid.map(|p| p as i64),
+                ws.deps_fingerprint,
+                json,
+                now,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_workspace(
+        &self,
+        workspace_id: &str,
+    ) -> Result<Option<crate::interface::WorkspaceInfo>, StoreError> {
+        let raw: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT info_json FROM workspaces WHERE workspace_id = ?1",
+                params![workspace_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        match raw {
+            Some(s) => Ok(Some(serde_json::from_str(&s)?)),
+            None => Ok(None),
+        }
+    }
+
+    pub fn list_workspaces(&self) -> Result<Vec<crate::interface::WorkspaceInfo>, StoreError> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT info_json FROM workspaces ORDER BY updated_at DESC")?;
+        let mut out = Vec::new();
+        for row in stmt.query_map([], |r| r.get::<_, String>(0))? {
+            out.push(serde_json::from_str(&row?)?);
+        }
+        Ok(out)
+    }
+
+    pub fn remove_workspace(&self, workspace_id: &str) -> Result<bool, StoreError> {
+        let n = self.conn.execute(
+            "DELETE FROM workspaces WHERE workspace_id = ?1",
+            params![workspace_id],
+        )?;
+        Ok(n > 0)
+    }
+
+    pub fn pin_gc_root(
+        &self,
+        pin_id: &str,
+        delta_id: &str,
+        reason: &str,
+    ) -> Result<(), StoreError> {
+        let now = chrono::Utc::now().to_rfc3339();
+        let pid = std::process::id() as i64;
+        self.conn.execute(
+            "INSERT OR REPLACE INTO pinned_gc_roots (pin_id, delta_id, owner_pid, reason, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![pin_id, delta_id, pid, reason, now],
+        )?;
+        Ok(())
+    }
+
+    pub fn unpin_gc_root(&self, pin_id: &str) -> Result<(), StoreError> {
+        self.conn.execute(
+            "DELETE FROM pinned_gc_roots WHERE pin_id = ?1",
+            params![pin_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn push_redo(&self, ref_name: &str, delta_id: &DeltaId) -> Result<(), StoreError> {
+        let now = chrono::Utc::now().to_rfc3339();
+        self.conn.execute(
+            "INSERT INTO ref_redo_stack (ref_name, delta_id, created_at) VALUES (?1, ?2, ?3)",
+            params![ref_name, delta_id.as_str(), now],
+        )?;
+        Ok(())
+    }
+
+    pub fn clear_redo(&self, ref_name: &str) -> Result<(), StoreError> {
+        self.conn.execute(
+            "DELETE FROM ref_redo_stack WHERE ref_name = ?1",
+            params![ref_name],
+        )?;
+        Ok(())
+    }
+
+    /// Pop the latest undone `DeltaId` from `ref_redo_stack` and restore `ref_name` to it.
+    pub fn redo_op(&self, ref_name: &str) -> Result<Option<(DeltaId, DeltaId)>, StoreError> {
+        let current = self
+            .get_ref_id(ref_name)?
+            .ok_or_else(|| StoreError::NotFound(ref_name.to_string()))?;
+        let row: Option<(i64, String)> = self
+            .conn
+            .query_row(
+                "SELECT id, delta_id FROM ref_redo_stack WHERE ref_name = ?1 ORDER BY id DESC LIMIT 1",
+                params![ref_name],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let Some((row_id, target_str)) = row else {
+            return Ok(None);
+        };
+        let target = HashId(target_str);
+        self.set_ref(ref_name, &target)?;
+        self.conn
+            .execute("DELETE FROM ref_redo_stack WHERE id = ?1", params![row_id])?;
+        Ok(Some((current, target)))
+    }
+
+    /// List recently dropped or unreferenced delta IDs still present in the store (before `gc`).
+    pub fn list_dangling_deltas(&self, limit: usize) -> Result<Vec<(DeltaId, String)>, StoreError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, created_at FROM deltas
+             WHERE id NOT IN (SELECT delta_id FROM refs)
+             ORDER BY created_at DESC LIMIT ?1",
+        )?;
+        let mut out = Vec::new();
+        for row in stmt.query_map(params![limit as i64], |r| {
+            Ok((HashId(r.get::<_, String>(0)?), r.get::<_, String>(1)?))
+        })? {
+            out.push(row?);
+        }
+        Ok(out)
     }
 }
 

@@ -1,12 +1,159 @@
+use crate::interface::EvidenceLevel;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+fn default_max_advisory_bytes() -> usize {
+    2048
+}
+
+fn default_hook_timeout_ms() -> u64 {
+    5000
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HooksConfig {
+    #[serde(default)]
     pub on_mount: Option<String>,
+    #[serde(default)]
     pub on_teardown: Option<String>,
+    #[serde(default)]
+    pub counterfactual_on_checkpoint: bool,
+    #[serde(default = "default_max_advisory_bytes")]
+    pub max_advisory_bytes: usize,
+    #[serde(default = "default_hook_timeout_ms")]
+    pub hook_timeout_ms: u64,
+}
+
+impl Default for HooksConfig {
+    fn default() -> Self {
+        Self {
+            on_mount: None,
+            on_teardown: None,
+            counterfactual_on_checkpoint: false,
+            max_advisory_bytes: default_max_advisory_bytes(),
+            hook_timeout_ms: default_hook_timeout_ms(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IndexPrewarmPolicy {
+    Always,
+    #[default]
+    InteractiveOnly,
+    Never,
+}
+
+fn default_idle_ttl_sec() -> u64 {
+    1800
+}
+fn default_max_idle_workers() -> usize {
+    4
+}
+fn default_max_idle_rss_mb() -> u64 {
+    512
+}
+fn default_max_aggregate_idle_rss_mb() -> u64 {
+    1536
+}
+fn default_max_workspace_disk_mb() -> u64 {
+    4096
+}
+
+/// `[workspace]` local/user resource and prewarm policy (§2.1).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WorkspaceConfig {
+    #[serde(default = "default_idle_ttl_sec")]
+    pub idle_ttl_sec: u64,
+    #[serde(default = "default_max_idle_workers")]
+    pub max_idle_workers: usize,
+    #[serde(default = "default_max_idle_rss_mb")]
+    pub max_idle_rss_mb: u64,
+    #[serde(default = "default_max_aggregate_idle_rss_mb")]
+    pub max_aggregate_idle_rss_mb: u64,
+    #[serde(default = "default_max_workspace_disk_mb")]
+    pub max_workspace_disk_mb: u64,
+    #[serde(default)]
+    pub index_prewarm: IndexPrewarmPolicy,
+}
+
+impl Default for WorkspaceConfig {
+    fn default() -> Self {
+        Self {
+            idle_ttl_sec: default_idle_ttl_sec(),
+            max_idle_workers: default_max_idle_workers(),
+            max_idle_rss_mb: default_max_idle_rss_mb(),
+            max_aggregate_idle_rss_mb: default_max_aggregate_idle_rss_mb(),
+            max_workspace_disk_mb: default_max_workspace_disk_mb(),
+            index_prewarm: IndexPrewarmPolicy::default(),
+        }
+    }
+}
+
+fn default_verify_mode() -> String {
+    "standard".to_string()
+}
+fn default_min_evidence() -> EvidenceLevel {
+    EvidenceLevel::StructuredTestIds
+}
+fn default_verify_timeout_sec() -> u64 {
+    300
+}
+
+/// `[verify.<name>]` in `vepo.toml` (§2.1 & §2.2).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VerificationPolicy {
+    #[serde(default = "default_verify_mode")]
+    pub mode: String, // "standard" | "counterfactual"
+    #[serde(default)]
+    pub command: Vec<String>,
+    #[serde(default = "default_min_evidence")]
+    pub min_evidence: EvidenceLevel,
+    #[serde(default)]
+    pub history_sensitive: bool,
+    #[serde(default)]
+    pub reruns_on_flaky: u32,
+    #[serde(default = "default_verify_timeout_sec")]
+    pub timeout_sec: u64,
+}
+
+impl VerificationPolicy {
+    /// Immutable digest of all execution-affecting policy fields (§2.2).
+    pub fn policy_digest(&self) -> String {
+        let mut h = blake3::Hasher::new();
+        h.update(b"vepo-verify-policy-v1\0");
+        h.update(self.mode.as_bytes());
+        h.update(b"\0");
+        for arg in &self.command {
+            h.update(arg.as_bytes());
+            h.update(b"\0");
+        }
+        h.update(format!("{:?}\0", self.min_evidence).as_bytes());
+        h.update(if self.history_sensitive {
+            b"1\0"
+        } else {
+            b"0\0"
+        });
+        h.update(self.reruns_on_flaky.to_le_bytes().as_slice());
+        h.update(self.timeout_sec.to_le_bytes().as_slice());
+        format!("blake3:{}", h.finalize().to_hex())
+    }
+}
+
+/// Local/user override file (`.vepo/config.toml` or `~/.config/vepo/config.toml`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct LocalConfigOverride {
+    #[serde(default)]
+    workspace: Option<WorkspaceConfig>,
+    #[serde(default)]
+    hooks: Option<HooksConfig>,
+    #[serde(default)]
+    default_base: Option<String>,
+    #[serde(default)]
+    backend: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -112,6 +259,12 @@ pub struct VepoConfig {
     /// Cache pruning limits (`[cache]`).
     #[serde(default)]
     pub cache: CacheConfig,
+    /// Named verification policies (`[verify.<name>]` in `vepo.toml`).
+    #[serde(default)]
+    pub verify: BTreeMap<String, VerificationPolicy>,
+    /// Local/user workspace resource & prewarm budgets (`[workspace]`).
+    #[serde(default)]
+    pub workspace: WorkspaceConfig,
 }
 
 fn default_backend() -> String {
@@ -138,6 +291,8 @@ impl Default for VepoConfig {
             writable_deps: false,
             merge_fallback: None,
             cache: CacheConfig::default(),
+            verify: BTreeMap::new(),
+            workspace: WorkspaceConfig::default(),
         }
     }
 }
@@ -162,12 +317,14 @@ impl VepoConfig {
         Some(argv)
     }
 
-    /// Load `<repo>/vepo.toml` if present, or return defaults.
+    /// Load layered configuration with precedence:
+    /// `env vars > .vepo/config.toml > ~/.config/vepo/config.toml > <repo>/vepo.toml > defaults` (§2.1).
     pub fn load(repo_root: &Path) -> Self {
+        let mut cfg = Self::default();
         let p = repo_root.join("vepo.toml");
         if let Ok(raw) = fs::read_to_string(&p) {
             match toml::from_str::<VepoConfig>(&raw) {
-                Ok(cfg) => return cfg,
+                Ok(parsed) => cfg = parsed,
                 Err(e) => {
                     eprintln!(
                         "[vepo] WARNING: failed to parse {}: {e} (falling back to defaults)",
@@ -176,7 +333,122 @@ impl VepoConfig {
                 }
             }
         }
-        Self::default()
+        // User-global overrides: ~/.config/vepo/config.toml
+        if let Some(home) = std::env::var_os("HOME") {
+            let user_cfg = Path::new(&home).join(".config/vepo/config.toml");
+            Self::apply_local_override(&mut cfg, &user_cfg);
+        }
+        // Repo-local overrides: <repo>/.vepo/config.toml
+        let local_cfg = repo_root.join(".vepo/config.toml");
+        Self::apply_local_override(&mut cfg, &local_cfg);
+
+        // Env overrides
+        if let Ok(base) = std::env::var("VEPO_BASE") {
+            let trimmed = base.trim();
+            if !trimmed.is_empty() {
+                cfg.default_base = Some(trimmed.to_string());
+            }
+        }
+        cfg
+    }
+
+    fn apply_local_override(cfg: &mut VepoConfig, path: &Path) {
+        if let Ok(raw) = fs::read_to_string(path) {
+            match toml::from_str::<LocalConfigOverride>(&raw) {
+                Ok(ov) => {
+                    if let Some(ws) = ov.workspace {
+                        cfg.workspace = ws;
+                    }
+                    if let Some(h) = ov.hooks {
+                        cfg.hooks = h;
+                    }
+                    if let Some(b) = ov.default_base {
+                        cfg.default_base = Some(b);
+                    }
+                    if let Some(be) = ov.backend {
+                        cfg.backend = be;
+                    }
+                }
+                Err(e) => {
+                    eprintln!(
+                        "[vepo] WARNING: failed to parse {}: {e} (ignoring override)",
+                        path.display()
+                    );
+                }
+            }
+        }
+    }
+
+    /// Compute `deps_fingerprint` across root and nested dependency manifests/lockfiles
+    /// plus `setup_cmd` and `writable_deps` (§2.2).
+    pub fn compute_deps_fingerprint(
+        &self,
+        manifest_contents: &BTreeMap<String, Vec<u8>>,
+    ) -> String {
+        let mut h = blake3::Hasher::new();
+        h.update(b"vepo-deps-fp-v1\0");
+        h.update(if self.writable_deps { b"1\0" } else { b"0\0" });
+        if let Some(ref cmd) = self.setup_cmd {
+            h.update(cmd.as_bytes());
+        }
+        h.update(b"\0");
+        for (path, bytes) in manifest_contents {
+            h.update(path.as_bytes());
+            h.update(b"\0");
+            h.update(bytes);
+            h.update(b"\0");
+        }
+        format!("blake3:{}", h.finalize().to_hex())
+    }
+
+    /// Compute `env_fingerprint` from declared `[env]` entries, OS/ARCH, and command,
+    /// explicitly excluding volatile shell variables (`PWD`, `SHLVL`, `TERM`, `VEPO_DELTA`, etc.) (§2.2).
+    pub fn compute_env_fingerprint(&self, command: &[String]) -> String {
+        let mut h = blake3::Hasher::new();
+        h.update(b"vepo-env-fp-v1\0");
+        h.update(std::env::consts::OS.as_bytes());
+        h.update(b"/");
+        h.update(std::env::consts::ARCH.as_bytes());
+        h.update(b"\0");
+        for (k, v) in &self.env {
+            h.update(k.as_bytes());
+            h.update(b"=");
+            h.update(v.as_bytes());
+            h.update(b"\0");
+        }
+        for arg in command {
+            h.update(arg.as_bytes());
+            h.update(b"\0");
+        }
+        format!("blake3:{}", h.finalize().to_hex())
+    }
+
+    /// Returns true if `rel_path` is a root or nested dependency manifest/lockfile.
+    pub fn is_dependency_manifest_path(rel_path: &str) -> bool {
+        let file_name = Path::new(rel_path)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("");
+        matches!(
+            file_name,
+            "Cargo.lock"
+                | "Cargo.toml"
+                | "pnpm-lock.yaml"
+                | "pnpm-workspace.yaml"
+                | "package-lock.json"
+                | "yarn.lock"
+                | "package.json"
+                | "bun.lock"
+                | "bun.lockb"
+                | "pyproject.toml"
+                | "uv.lock"
+                | "requirements.txt"
+                | "go.mod"
+                | "go.sum"
+                | "Gemfile"
+                | "Gemfile.lock"
+                | "Package.resolved"
+        )
     }
 
     /// Detect if this repo contains hardcoded-path ecosystems (`.venv`, `CMakeLists.txt`)

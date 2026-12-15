@@ -127,8 +127,14 @@ fn log_rg_shim_event(mode: &str, reason: &str, t0: std::time::Instant, args: &[S
 }
 
 fn should_bypass_env_or_tty(args: &[String]) -> Option<&'static str> {
-    if std::env::var("VEPO_NO_RG_SHIM").as_deref() == Ok("1") {
+    if std::env::var("VEPO_NO_RG_SHIM").as_deref() == Ok("1")
+        || std::env::var("VEPO_NO_SHIM").as_deref() == Ok("1")
+        || std::env::var("VEPO_NO_HOOKS").as_deref() == Ok("1")
+    {
         return Some("bypass");
+    }
+    if std::env::var_os("RIPGREP_CONFIG_PATH").is_some_and(|v| !v.is_empty()) {
+        return Some("ripgrep_config_path");
     }
     if args.is_empty() {
         return Some("empty_args");

@@ -37,10 +37,11 @@ pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
         None,
     );
     let stdin = io::stdin();
-    let mut stdout = io::stdout();
+    let stdout = std::sync::Arc::new(std::sync::Mutex::new(io::stdout()));
     let mut store = VepoStore::open(repo_root).ok();
     let cas = CasStore::open_readonly(repo_root.join(".vepo").join("objects"));
     let mut cached_view: Option<CachedView<'_>> = None;
+    let mut in_flight: Vec<std::thread::JoinHandle<()>> = Vec::new();
 
     for line in stdin.lock().lines() {
         let line = line?;
@@ -56,8 +57,10 @@ pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
                     result: None,
                     error: Some(json!({ "code": -32700, "message": format!("Parse error: {e}") })),
                 };
-                writeln!(stdout, "{}", serde_json::to_string(&err).unwrap())?;
-                stdout.flush()?;
+                if let Ok(mut out) = stdout.lock() {
+                    writeln!(out, "{}", serde_json::to_string(&err).unwrap())?;
+                    out.flush()?;
+                }
                 continue;
             }
         };
@@ -66,6 +69,41 @@ pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
         let Some(id) = req.id else {
             continue;
         };
+
+        // Spec §5.1 #1: long-running execution tools MUST NOT block read/status/log tools
+        // on the same MCP connection. Dispatch them on a worker thread.
+        let is_long_running = req.method == "tools/call"
+            && matches!(
+                req.params["name"].as_str(),
+                Some("vepo_run" | "vepo_verify" | "vepo_check")
+            );
+        if is_long_running {
+            in_flight.retain(|h| !h.is_finished());
+            let repo_bg = repo_root.to_path_buf();
+            let out_bg = std::sync::Arc::clone(&stdout);
+            let method = req.method;
+            let params = req.params;
+            let handle = std::thread::spawn(move || {
+                let mut bg_store = VepoStore::open(&repo_bg).ok();
+                let bg_cas = CasStore::open_readonly(repo_bg.join(".vepo").join("objects"));
+                let mut bg_view: Option<CachedView<'_>> = None;
+                let resp = handle_rpc_request(
+                    &repo_bg,
+                    &mut bg_store,
+                    &bg_cas,
+                    &mut bg_view,
+                    id,
+                    &method,
+                    &params,
+                );
+                if let Ok(mut out) = out_bg.lock() {
+                    let _ = writeln!(out, "{}", serde_json::to_string(&resp).unwrap());
+                    let _ = out.flush();
+                }
+            });
+            in_flight.push(handle);
+            continue;
+        }
 
         let resp = handle_rpc_request(
             repo_root,
@@ -77,8 +115,15 @@ pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
             &req.params,
         );
 
-        writeln!(stdout, "{}", serde_json::to_string(&resp).unwrap())?;
-        stdout.flush()?;
+        if let Ok(mut out) = stdout.lock() {
+            writeln!(out, "{}", serde_json::to_string(&resp).unwrap())?;
+            out.flush()?;
+        }
+    }
+
+    // Drain all in-flight background MCP tool calls before exiting on stdin EOF.
+    for handle in in_flight {
+        let _ = handle.join();
     }
 
     Ok(())
@@ -552,9 +597,70 @@ fn tool_definitions() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "delta": { "type": "string", "description": "Optional Delta ref/ID (defaults to VEPO_DELTA, VEPO_TASK, or active slot)" },
+                    "delta": { "type": "string", "description": "Optional Delta ref (defaults to active slot or VEPO_DELTA)" },
                     "steps": { "type": "integer" }
                 }
+            }
+        },
+        {
+            "name": "vepo_redo",
+            "description": "Redo the last undone operation on a named Delta ref.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "delta": { "type": "string" }
+                }
+            }
+        },
+        {
+            "name": "vepo_drop",
+            "description": "Delete a named Delta ref (explicit `delta` required; never inherited).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "delta": { "type": "string" }
+                },
+                "required": ["delta"]
+            }
+        },
+        {
+            "name": "vepo_log",
+            "description": "Show Delta ancestry or recently dropped dangling Deltas.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "delta": { "type": "string" },
+                    "limit": { "type": "integer" },
+                    "all_dangling": { "type": "boolean" }
+                }
+            }
+        },
+        {
+            "name": "vepo_logs",
+            "description": "Retrieve bounded persisted log chunks by `log_id`.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "log_id": { "type": "string" },
+                    "offset": { "type": "integer" },
+                    "limit": { "type": "integer" },
+                    "stream": { "type": "string", "enum": ["stdout", "stderr", "combined"] }
+                },
+                "required": ["log_id"]
+            }
+        },
+        {
+            "name": "vepo_assumptions",
+            "description": "List, drop, or acknowledge recorded assumptions.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "action": { "type": "string", "enum": ["list", "drop", "ack"] },
+                    "delta": { "type": "string" },
+                    "assumption_id": { "type": "string" },
+                    "candidate_delta_id": { "type": "string" }
+                },
+                "required": ["action"]
             }
         }
     ])
@@ -1649,7 +1755,144 @@ fn dispatch_tool<'a>(
             let store = ensure_writable_store(repo_root, store)?;
             let steps = args["steps"].as_u64().unwrap_or(1) as usize;
             let d = store.rewind(&dref, steps).map_err(|e| e.to_string())?;
-            Ok(json!({ "delta_id": d.id.0, "ops_count": d.ops.len() }))
+            Ok(
+                json!({ "schema_version": vepo_core::SCHEMA_VERSION, "delta_id": d.id.0, "ops_count": d.ops.len() }),
+            )
+        }
+        "vepo_redo" => {
+            let dref = resolve_writable_delta(repo_root, args)?;
+            let store = ensure_writable_store(repo_root, store)?;
+            match store.redo_op(&dref).map_err(|e| e.to_string())? {
+                Some((prev, next)) => Ok(json!({
+                    "schema_version": vepo_core::SCHEMA_VERSION,
+                    "ref": dref,
+                    "previous_delta_id": prev.0,
+                    "delta_id": next.0,
+                })),
+                None => Ok(json!({
+                    "schema_version": vepo_core::SCHEMA_VERSION,
+                    "ref": dref,
+                    "redone": false,
+                })),
+            }
+        }
+        "vepo_drop" => {
+            // Spec §1.2 & §5.1: destructive `vepo_drop` NEVER inherits an implicit target.
+            let dref = args["delta"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .ok_or("TARGET_REQUIRED: `vepo_drop` requires an explicit `delta` ref")?;
+            if vepo_core::looks_like_delta_id(dref) {
+                return Err("IMMUTABLE_TARGET: cannot drop a bare delta_id; specify a ref".into());
+            }
+            let store = ensure_writable_store(repo_root, store)?;
+            let last_id = store
+                .get_ref_id(dref)
+                .map_err(|e| e.to_string())?
+                .map(|id| id.0);
+            let deleted = store.delete_ref(dref).map_err(|e| e.to_string())?;
+            if !deleted {
+                return Err(format!("UNKNOWN_REF: ref `{dref}` not found"));
+            }
+            Ok(json!({
+                "schema_version": vepo_core::SCHEMA_VERSION,
+                "dropped_ref": dref,
+                "last_delta_id": last_id,
+            }))
+        }
+        "vepo_log" => {
+            let store = maybe_open_existing_store(repo_root, store)
+                .ok_or("NOT_INITIALIZED: run `vepo init` first")?;
+            let limit = args["limit"].as_u64().unwrap_or(20) as usize;
+            if args["all_dangling"].as_bool().unwrap_or(false) {
+                let entries: Vec<Value> = store
+                    .list_dangling_deltas(limit)
+                    .map_err(|e| e.to_string())?
+                    .into_iter()
+                    .map(|(id, ts)| json!({ "delta_id": id.0, "created_at": ts }))
+                    .collect();
+                return Ok(
+                    json!({ "schema_version": vepo_core::SCHEMA_VERSION, "entries": entries }),
+                );
+            }
+            let dref = resolve_explicit_or_env_or_slot_delta(repo_root, args)
+                .ok_or("TARGET_REQUIRED: specify `delta`")?;
+            let hist = store.history(&dref, limit).map_err(|e| e.to_string())?;
+            let entries: Vec<Value> = hist
+                .into_iter()
+                .map(|d| {
+                    json!({
+                        "delta_id": d.id.0,
+                        "base_oid": d.base.git_oid,
+                        "ops_count": d.ops.len(),
+                        "message": d.provenance.message,
+                    })
+                })
+                .collect();
+            Ok(json!({ "schema_version": vepo_core::SCHEMA_VERSION, "entries": entries }))
+        }
+        "vepo_logs" => {
+            let log_id = args["log_id"].as_str().ok_or("missing `log_id`")?;
+            let stream = args["stream"].as_str().unwrap_or("combined");
+            let ext = match stream {
+                "stdout" => "stdout",
+                "stderr" => "stderr",
+                _ => "combined",
+            };
+            let offset = args["offset"].as_u64().unwrap_or(0) as usize;
+            let limit = args["limit"].as_u64().unwrap_or(65536) as usize;
+            let path = repo_root
+                .join(".vepo")
+                .join("logs")
+                .join(format!("{log_id}.{ext}"));
+            let bytes =
+                std::fs::read(&path).map_err(|_| format!("log `{log_id}` ({ext}) not found"))?;
+            let start = offset.min(bytes.len());
+            let end = start.saturating_add(limit).min(bytes.len());
+            let chunk = String::from_utf8_lossy(&bytes[start..end]).to_string();
+            Ok(json!({
+                "schema_version": vepo_core::SCHEMA_VERSION,
+                "log_id": log_id,
+                "chunk": chunk,
+                "next_offset": end,
+                "eof": end >= bytes.len(),
+            }))
+        }
+        "vepo_assumptions" => {
+            let action = args["action"].as_str().ok_or("missing `action`")?;
+            let store = ensure_writable_store(repo_root, store)?;
+            match action {
+                "list" => {
+                    let did = match args["delta"].as_str() {
+                        Some(t) if !t.is_empty() => {
+                            Some(store.resolve(t).map_err(|e| e.to_string())?.id.0)
+                        }
+                        _ => None,
+                    };
+                    let list = store
+                        .list_assumptions(did.as_deref())
+                        .map_err(|e| e.to_string())?;
+                    Ok(json!({ "schema_version": vepo_core::SCHEMA_VERSION, "assumptions": list }))
+                }
+                "drop" => {
+                    let aid = args["assumption_id"]
+                        .as_str()
+                        .ok_or("missing `assumption_id`")?;
+                    let ok = store.drop_assumption(aid).map_err(|e| e.to_string())?;
+                    Ok(json!({ "schema_version": vepo_core::SCHEMA_VERSION, "dropped": ok }))
+                }
+                "ack" => {
+                    let aid = args["assumption_id"]
+                        .as_str()
+                        .ok_or("missing `assumption_id`")?;
+                    let cand = args["candidate_delta_id"]
+                        .as_str()
+                        .ok_or("missing `candidate_delta_id`")?;
+                    store.ack_assumption(aid, cand).map_err(|e| e.to_string())?;
+                    Ok(json!({ "schema_version": vepo_core::SCHEMA_VERSION, "acked": true }))
+                }
+                other => Err(format!("unknown assumptions action `{other}`")),
+            }
         }
         other => Err(format!("Unknown tool: {other}")),
     }
@@ -1664,12 +1907,11 @@ struct CachedView<'a> {
 }
 
 fn resolve_explicit_or_env_or_slot_delta(repo_root: &Path, args: &Value) -> Option<String> {
+    // Spec §1.2 & §5.1 #6: explicit > .vepo-slot-meta > VEPO_DELTA > VEPO_TASK
     args["delta"]
         .as_str()
         .filter(|s| !s.is_empty())
         .map(str::to_string)
-        .or_else(|| std::env::var("VEPO_DELTA").ok().filter(|s| !s.is_empty()))
-        .or_else(|| std::env::var("VEPO_TASK").ok().filter(|s| !s.is_empty()))
         .or_else(|| {
             std::env::current_dir()
                 .ok()
@@ -1679,6 +1921,8 @@ fn resolve_explicit_or_env_or_slot_delta(repo_root: &Path, args: &Value) -> Opti
                 .map(|m| m.delta)
                 .filter(|s| !s.is_empty())
         })
+        .or_else(|| std::env::var("VEPO_DELTA").ok().filter(|s| !s.is_empty()))
+        .or_else(|| std::env::var("VEPO_TASK").ok().filter(|s| !s.is_empty()))
 }
 
 fn resolve_default_delta(repo_root: &Path, args: &Value) -> String {
@@ -1687,13 +1931,18 @@ fn resolve_default_delta(repo_root: &Path, args: &Value) -> String {
 
 fn resolve_writable_delta(repo_root: &Path, args: &Value) -> Result<String, String> {
     let delta = resolve_explicit_or_env_or_slot_delta(repo_root, args).ok_or_else(|| {
-        "missing `delta` (pass `delta`, set `VEPO_DELTA`/`VEPO_TASK`, or run inside an active leased slot)".to_string()
+        "TARGET_REQUIRED: missing `delta` (pass `delta`, run inside a bound workspace, or set `VEPO_DELTA`)".to_string()
     })?;
     if delta == "HEAD" {
         return Err(
-            "cannot target read-only Git `HEAD` for delta operation; specify a named delta"
+            "IMMUTABLE_TARGET: cannot target read-only Git `HEAD` for delta operation; specify a named ref"
                 .to_string(),
         );
+    }
+    if vepo_core::looks_like_delta_id(&delta) {
+        return Err(format!(
+            "IMMUTABLE_TARGET: `{delta}` is an immutable delta_id; create a ref with `vepo new <ref> --from {delta}`"
+        ));
     }
     Ok(delta)
 }

@@ -1,3 +1,6 @@
+[dependencies.blake3]
+workspace = true
+
 [dependencies.libc]
 workspace = true
 

@@ -4448,6 +4448,52 @@ impl<'a> VirtualView<'a> {
         Some(trigram_index_path(&self.repo_root, base_oid_str))
     }
 
+    /// Spec §3.4 & §9 #2: execute `grep_with_options` and report exact completeness.
+    /// Requests `limit + 1` matches internally so truncation is detected deterministically.
+    pub fn grep_complete_with_options(
+        &self,
+        pattern: &str,
+        opts: &GrepOptions,
+    ) -> Result<(Vec<GrepFileHit>, bool, Option<String>), DirectError> {
+        let limit = opts.max_matches;
+        let mut probe_opts = opts.clone();
+        probe_opts.max_matches = limit.saturating_add(1);
+        let mut hits = self.grep_with_options(pattern, &probe_opts)?;
+        let total: usize = hits.iter().map(|h| h.match_count).sum();
+        if total > limit {
+            // Trim excess matches down to `limit` and mark incomplete.
+            let mut remaining = limit;
+            let mut trimmed = Vec::with_capacity(hits.len());
+            for mut h in hits.drain(..) {
+                if remaining == 0 {
+                    break;
+                }
+                if h.match_count <= remaining {
+                    remaining -= h.match_count;
+                    trimmed.push(h);
+                } else {
+                    let mut kept_lines = Vec::new();
+                    let mut kept_matches = 0usize;
+                    for line in h.lines {
+                        if line.is_match {
+                            if kept_matches >= remaining {
+                                break;
+                            }
+                            kept_matches += 1;
+                        }
+                        kept_lines.push(line);
+                    }
+                    h.match_count = kept_matches;
+                    h.lines = kept_lines;
+                    remaining = 0;
+                    trimmed.push(h);
+                }
+            }
+            return Ok((trimmed, false, Some("limit_reached".to_string())));
+        }
+        Ok((hits, true, None))
+    }
+
     pub fn grep_in_paths(
         &self,
         pattern: &str,

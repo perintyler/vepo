@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vepo.dev/schemas/v1/interface.schema.json",
+  "title": "Vepo v1.0 Interface Schemas",
+  "$defs": {
+    "ErrorEnvelope": {
+      "type": "object",
+      "required": ["schema_version", "error"],
+      "properties": {
+        "schema_version": { "const": 1 },
+        "error": {
+          "type": "object",
+          "required": ["code", "message", "recoverable"],
+          "properties": {
+            "code": {
+              "type": "string",
+              "enum": [
+                "CAPTURE_FAILED", "SYNC_INCOMPLETE", "NOT_INITIALIZED", "INTERNAL_ERROR",
+                "TARGET_REQUIRED", "IMMUTABLE_TARGET", "AMBIGUOUS_TARGET", "UNKNOWN_REF",
+                "REF_EXISTS", "BASE_MISMATCH", "POLICY_REQUIRED", "UNRESOLVED_CONFLICTS",
+                "CONFLICT", "STALE_READ", "STALE_DELTA", "HEAD_MOVED", "BRANCH_MOVED",
+                "INCONCLUSIVE", "LOCK_BUSY", "DIRTY_WORKSPACE", "TIMEOUT", "CANCELLED",
+                "SANDBOX_UNAVAILABLE", "RUN_INFRA_ERROR"
+              ]
+            },
+            "message": { "type": "string" },
+            "recoverable": { "type": "boolean" },
+            "hint": { "type": ["string", "null"] },
+            "details": {}
+          }
+        }
+      }
+    },
+    "WorkspaceInfo": {
+      "type": "object",
+      "required": ["workspace_id", "class", "state", "path", "readiness", "pending_writes", "reuse_eligible"],
+      "properties": {
+        "workspace_id": { "type": "string" },
+        "class": { "enum": ["user_primary", "private_session"] },
+        "state": { "enum": ["active", "idle_clean", "crashed_dirty", "quarantined_dirty"] },
+        "path": { "type": "string" },
+        "bound_ref": { "type": ["string", "null"] },
+        "bound_delta_id": { "type": ["string", "null"] },
+        "owner_pid": { "type": ["integer", "null"] },
+        "deps_fingerprint": { "type": ["string", "null"] },
+        "readiness": { "enum": ["live", "warm", "cold"] },
+        "last_used_at": { "type": "string" },
+        "idle_sec": { "type": "integer" },
+        "pending_writes": { "type": "boolean" },
+        "reuse_eligible": { "type": "boolean" },
+        "rss_mb": { "type": "integer" },
+        "disk": {
+          "type": "object",
+          "required": ["logical_mb", "physical_mb", "shared_mb", "unknown"],
+          "properties": {
+            "logical_mb": { "type": "number" },
+            "physical_mb": { "type": "number" },
+            "shared_mb": { "type": "number" },
+            "unknown": { "type": "boolean" }
+          }
+        }
+      }
+    },
+    "VerdictRecord": {
+      "type": "object",
+      "required": [
+        "schema_version", "verdict_id", "mode", "pinned_base_oid", "pinned_delta_ids",
+        "candidate_delta_id", "pinned_tree_oid", "policy_digest", "command",
+        "deps_fingerprint", "env_fingerprint", "runner_mutated_inputs",
+        "evidence_level", "verdict", "exit_code", "log_id"
+      ],
+      "properties": {
+        "schema_version": { "const": 1 },
+        "verdict_id": { "type": "string" },
+        "mode": { "enum": ["standard", "counterfactual"] },
+        "pinned_base_oid": { "type": "string" },
+        "pinned_delta_ids": { "type": "array", "items": { "type": "string" } },
+        "candidate_delta_id": { "type": "string" },
+        "pinned_tree_oid": { "type": "string" },
+        "policy": { "type": ["string", "null"] },
+        "policy_digest": { "type": "string" },
+        "command": { "type": "array", "items": { "type": "string" } },
+        "deps_fingerprint": { "type": "string" },
+        "env_fingerprint": { "type": "string" },
+        "runner_mutated_inputs": { "type": "boolean" },
+        "evidence_level": { "enum": ["structured_test_ids", "structured_counts", "exit_code_only"] },
+        "verdict": { "type": "string" },
+        "exit_code": { "type": "integer" },
+        "tests_executed": { "type": "integer" },
+        "failed_test_ids": { "type": "array", "items": { "type": "string" } },
+        "inconclusive_reason": { "type": ["string", "null"] },
+        "log_id": { "type": "string" }
+      }
+    },
+    "GrepResult": {
+      "type": "object",
+      "required": ["schema_version", "delta_id", "observed_view", "matches", "complete"],
+      "properties": {
+        "schema_version": { "const": 1 },
+        "delta_id": { "type": "string" },
+        "observed_view": { "enum": ["workspace_disk", "bound_delta", "latest_ref"] },
+        "matches": { "type": "array" },
+        "complete": { "type": "boolean" },
+        "incomplete_reason": { "type": ["string", "null"] },
+        "assumption_id": { "type": ["string", "null"] }
+      }
+    }
+  }
+}
