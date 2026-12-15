@@ -1,28 +1,28 @@
-# dog-06: `vepo open` and live mounts hold a bulk save until it is confirmed
+# dog-06: The lease daemon answers with typed replies and says what it is
 
-Milestone A · plan phase 2.1 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
+Milestone A · plan phase 2.1 · new in revision 2 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
 
-**Deliver.** The two interactive write-back loops (`vepo open` in `main.rs`, `vepo mount` in `mount.rs`) evaluate the guard on each incremental capture. `vepo open` asks at the terminal. A mount daemon has no terminal: it holds the edits, as it already does when HEAD moves, and says how to release them.
+**Deliver.** The wire protocol gains a `hello` request (protocol version, capabilities, `BuildId`) and typed failures: `refused` (reason enum and counts), `unsupported`, and errors. Today a refusal, an old daemon and a broken socket all look alike to a client (finding 2).
 
 **Done when**
 
-1. `vepo open`: 100 files changed in one poll are not lifted until the user answers `y`; on `n` the session continues with the edits held.
-2. `vepo mount`: a bulk change is held, one line is logged, and `vepo mount <name> --allow-bulk-save` (or the switch file it writes) releases exactly the held set.
-3. If the editor or mount exits with held edits, the checkout is preserved through the existing `preserve_slot` path and the message says where.
-4. Edits under the thresholds keep lifting while nothing is held.
-5. After this item, every caller of `capture_writes` that writes to a Delta is covered: a test enumerates the write-back paths (run, lease checkpoint, lease end, open, mount) and fails if one is missing a bulk-save case.
+1. `hello` returns protocol version, the capability list (including `bulk_guard` once dog-08 lands) and the daemon's build.
+2. A daemon built from `main` at `e0d2e0c` answers `hello` with its existing unknown-op reply; the client maps that to `unsupported`, not to an error.
+3. `lease_client` returns one of `Ok`, `Refused{..}`, `Unsupported`, `Transport`, `TimedOut` for every request kind.
+4. Old and new request forms both still complete an ordinary checkpoint against the new daemon (pinned fixtures of both byte forms).
+5. No reply carries a path or message text in the typed fields.
 
 **Files.**
-- May touch: `crates/vepo-cli/src/main.rs`, `crates/vepo-cli/src/mount.rs`, `crates/vepo-cli/tests/bulk_save_interactive.rs`
-- Must not touch: `.github/**`, `GOAL.md`, `docs/BENCHMARKS.md`, `CHANGELOG.md`
+- May touch: `crates/vepo-cli/src/lease.rs`, `crates/vepo-project/src/lease_client.rs`, `crates/vepo-cli/tests/lease_contract.rs`, `changelog.d/dog-06.md`
+- Must not touch: `.github/**`, `GOAL.md`, `docs/BENCHMARKS.md`, `Cargo.lock`, `CHANGELOG.md`
 
-New files (do not exist on `main` at `b16bc0c`): crates/vepo-cli/tests/bulk_save_interactive.rs. Every other path was checked with `git cat-file -e origin/main:<path>`.
+New in this item or an earlier one (not on `main` at `e0d2e0c`): `crates/vepo-cli/tests/lease_contract.rs`, `changelog.d/dog-06.md`. Every other path was checked with `git cat-file -e origin/main:<path>`.
 
-**Size budget.** Normal (`<= 300` non-test changed lines).
+**Size budget.** Normal (`<= 300` non-test changed lines). Estimate: about 230, from reading the code; not measured.
 
-**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-cli --test bulk_save_interactive`; `cargo test -p vepo-cli --test webapp_serve`. Mac run: none (the hosted `macos-latest` CI job runs the same tests).
+**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-cli --test lease_contract`; `cargo test -p vepo-project lease_client`. Mac run: none (the hosted `macos-latest` job runs the same tests).
 
-**Risk.** Safety boundary; data-loss path. Needs two reviews (`needs:two-reviews`).
+**Risk.** Safety boundary (how a refusal is told apart from a failure). Two reviews.
 
 **Removes a feature?** No.
 
@@ -30,8 +30,8 @@ New files (do not exist on `main` at `b16bc0c`): crates/vepo-cli/tests/bulk_save
 
 **New behaviour.** Off by default? Not applicable.
 
-**Depends on.** dog-05
+**Depends on.** dog-01
 
-**Stop if.** `vepo serve` or another command turns out to be a sixth write-back path.
+**Stop if.** The old daemon's reply to an unknown op is not distinguishable from a transport error. Also stop if a new dependency is needed (`Cargo.lock` is in Must not touch).
 
-**Changelog.** The pull request body carries one `Changelog:` line; the milestone's closing item copies it into `CHANGELOG.md`.
+**Changelog.** One fragment, `changelog.d/dog-06.md`, in this pull request; the milestone's closing item compiles it.

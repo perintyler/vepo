@@ -1,26 +1,29 @@
-# dog-26: MCP tools `vepo_note`, `vepo_notes` and `vepo_stats`
+# dog-26: The installer switches atomically, keeps history, and rolls back without compiling
 
-Milestone C · plan phase 5.1 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
+Milestone A · plan phase 1 · was part of dog-02 in revision 1 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
 
-**Deliver.** Agents can report friction and read statistics without leaving the MCP session.
+**Deliver.** Second half: `current` and `previous` links, the `~/.local/bin/vepo` symlink, `--rollback`, `--list`.
 
 **Done when**
 
-1. `tools/list` includes the three tools with input schemas.
-2. `vepo_note {text}` stores a note marked `source: mcp` and returns its id.
-3. `vepo_notes {since?}` returns the same JSON as `vepo notes --json`.
-4. `vepo_stats {since?, section?}` returns the same JSON as `vepo stats --json` for the same window.
-5. The existing MCP tool-count and schema tests are updated, not loosened.
+1. `~/.local/bin/vepo` is replaced by renaming a temp symlink over it; a loop running `vepo --version` during 100 switches never fails.
+2. An existing regular file there is first copied into `versions/pre-dogfood/bin/vepo` and recorded as the previous version; only then is the symlink renamed over it, so there is no moment without a `vepo`. If `pre-dogfood` exists it is not overwritten.
+3. A failed build or smoke test leaves `bin/vepo`, `current` and `previous` byte-identical.
+4. `--rollback` switches to `previous` (including `pre-dogfood`) and runs no compiler (the test puts a failing `cargo` first on `PATH`); rollback twice returns to where it started.
+5. `--list` marks current and previous; reinstalling the current sha changes nothing and says so.
+6. After `cargo build --release` in the checkout, `readlink` and the hash of the installed binary are unchanged (ADR Done-when 2).
 
 **Files.**
-- May touch: `crates/vepo-mcp/src/lib.rs`
-- Must not touch: `.github/**`, `GOAL.md`, `docs/BENCHMARKS.md`, `CHANGELOG.md`
+- May touch: `scripts/dogfood-install.sh`, `crates/vepo-cli/tests/dogfood_install_switch.rs`, `changelog.d/dog-26.md`
+- Must not touch: `.github/**`, `GOAL.md`, `docs/BENCHMARKS.md`, `Cargo.lock`, `CHANGELOG.md`
 
-**Size budget.** Normal (`<= 300` non-test changed lines).
+New in this item or an earlier one (not on `main` at `e0d2e0c`): `scripts/dogfood-install.sh`, `crates/vepo-cli/tests/dogfood_install_switch.rs`, `changelog.d/dog-26.md`. Every other path was checked with `git cat-file -e origin/main:<path>`.
 
-**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-mcp`. Mac run: none (the hosted `macos-latest` CI job runs the same tests).
+**Size budget.** Normal (`<= 300` non-test changed lines). Estimate: about 170, from reading the code; not measured.
 
-**Risk.** None.
+**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-cli --test dogfood_install_switch`. Mac run, before merge, on a Mac with a scratch `HOME`: install, second install, rollback under `VEPO_DOGFOOD_PREFIX`, then the same against the real `~/.local/bin` by the owner.
+
+**Risk.** Upgrade and rollback path. Two reviews.
 
 **Removes a feature?** No.
 
@@ -28,8 +31,8 @@ Milestone C · plan phase 5.1 · ADR 0001 ([spec](../adr-spec.md), [ledger](../S
 
 **New behaviour.** Off by default? Not applicable.
 
-**Depends on.** dog-25, dog-18, dog-23
+**Depends on.** dog-25
 
-**Stop if.** `vepo-mcp` would need to depend on `vepo-cli` to build the report (the model must come from `vepo-core`).
+**Stop if.** The owner's `vepo` is not at `~/.local/bin` (decision 2). Also stop if a new dependency is needed (`Cargo.lock` is in Must not touch).
 
-**Changelog.** The pull request body carries one `Changelog:` line; the milestone's closing item copies it into `CHANGELOG.md`.
+**Changelog.** One fragment, `changelog.d/dog-26.md`, in this pull request; the milestone's closing item compiles it.

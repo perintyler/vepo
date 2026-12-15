@@ -1,27 +1,28 @@
-# dog-17: The lease daemon and live mounts record checkpoints, fallbacks and refused saves
+# dog-17: Preserving a checkout survives a kill at any point, and old recovery folders are reconciled
 
-Milestone B · plan phase 3 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
+Milestone A · plan phase 2.2 · was part of dog-07 in revision 1 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
 
-**Deliver.** Long-running processes record one event per checkpoint and per sync (duration, counts, rescan fallback reason) and one per refused or held save.
+**Deliver.** `preserve_slot` writes an `intent` record (repository, base, Delta, reason) before it renames, and marks it `preserved` after. A reconciler pairs leftovers. Today a kill between rename and message leaves a folder nobody can attribute (finding 6).
 
 **Done when**
 
-1. A lease checkpoint records duration, files lifted, and whether it used the watcher journal or a full rescan, with the fallback reason enum.
-2. A held bulk save or HEAD move in a mount records one `refused_save` event when it starts, not one per poll.
-3. A daemon running for an hour with no changes records no events (no heartbeat noise).
-4. Killing the daemon mid-checkpoint leaves the event store readable.
+1. Kill after intent, before rename: the next `reconcile` finds the checkout still in the pool and removes the intent.
+2. Kill after rename, before `preserved`: `reconcile` finds the moved worktree and completes the record with base and Delta from the intent.
+3. Disk full while writing the intent: the rename does not happen and the caller gets an error naming the Slot path.
+4. A `.recovery-*/worktree` with no record (from the HEAD-movement fix) is adopted as `legacy` with unknown base and Delta; nothing infers them from the worktree's current HEAD.
+5. `reconcile` is idempotent and safe to run from two processes.
 
 **Files.**
-- May touch: `crates/vepo-cli/src/lease.rs`, `crates/vepo-cli/src/mount.rs`, `crates/vepo-cli/tests/events_lease.rs`
-- Must not touch: `.github/**`, `GOAL.md`, `docs/BENCHMARKS.md`, `CHANGELOG.md`
+- May touch: `crates/vepo-project/src/slot_head.rs`, `crates/vepo-core/src/recovery.rs`, `crates/vepo-cli/tests/recover_crash.rs`, `changelog.d/dog-17.md`
+- Must not touch: `.github/**`, `GOAL.md`, `docs/BENCHMARKS.md`, `Cargo.lock`, `CHANGELOG.md`
 
-New files (do not exist on `main` at `b16bc0c`): crates/vepo-cli/tests/events_lease.rs. Every other path was checked with `git cat-file -e origin/main:<path>`.
+New in this item or an earlier one (not on `main` at `e0d2e0c`): `crates/vepo-core/src/recovery.rs`, `crates/vepo-cli/tests/recover_crash.rs`, `changelog.d/dog-17.md`. Every other path was checked with `git cat-file -e origin/main:<path>`.
 
-**Size budget.** Normal (`<= 300` non-test changed lines).
+**Size budget.** Normal (`<= 300` non-test changed lines). Estimate: about 240, from reading the code; not measured.
 
-**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-cli --test events_lease`; `cargo test -p vepo-cli --test lifecycle_chaos`. Mac run: none (the hosted `macos-latest` CI job runs the same tests).
+**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-cli --test recover_crash`; `cargo test -p vepo-project slot_head`. Mac run: none (the hosted `macos-latest` job runs the same tests).
 
-**Risk.** None.
+**Risk.** Data-loss path. Two reviews.
 
 **Removes a feature?** No.
 
@@ -29,8 +30,8 @@ New files (do not exist on `main` at `b16bc0c`): crates/vepo-cli/tests/events_le
 
 **New behaviour.** Off by default? Not applicable.
 
-**Depends on.** dog-14
+**Depends on.** dog-16
 
-**Stop if.** Recording from the daemon's hot loop measurably slows checkpoints (compare `perf_gate.py` checkpoint target before and after).
+**Stop if.** `preserve_slot`'s callers cannot supply the Delta and base without changes outside these files. Also stop if a new dependency is needed (`Cargo.lock` is in Must not touch).
 
-**Changelog.** The pull request body carries one `Changelog:` line; the milestone's closing item copies it into `CHANGELOG.md`.
+**Changelog.** One fragment, `changelog.d/dog-17.md`, in this pull request; the milestone's closing item compiles it.

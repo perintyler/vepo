@@ -1,27 +1,29 @@
-# dog-23: `vepo stats --storage` reports what GC would actually reclaim
+# dog-23: `vepo recover restore <id> --into <name>` creates a new Delta and never overwrites one
 
-Milestone B · plan phase 4 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
+Milestone A · plan phase 2.2 · was part of dog-09 in revision 1 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
 
-**Deliver.** The storage section uses the same reachability code as `vepo gc --dry-run`, so the reclaimable figure equals what a real `gc` then frees.
+**Deliver.** Restore lifts the filtered tree of dog-22 into a new Delta at the recorded base, through `create_ref_if_absent`.
 
 **Done when**
 
-1. In a fixture repo, `vepo stats --storage --json` reclaimable bytes equals the bytes `vepo gc --dry-run --json` reports, and equals the store's size drop after a real `vepo gc`.
-2. The estimate takes no GC lock that blocks writers and deletes nothing (a test hashes `.vepo/` before and after).
-3. Pending recoveries are shown with count and bytes and are never counted as reclaimable.
-4. Outside a repository, `--storage` reports only the user-level directories (versions, events, recovery).
+1. `restore <id> --into recovered-feature` creates the Delta; its projected files equal the preserved tree's filtered files byte for byte, with modes and links.
+2. An existing `--into` name is refused; two concurrent restores into one name: one succeeds, one gets `AlreadyExists`.
+3. Default name `recovered-<original>`, then `-2`, `-3`.
+4. When the preserved tree is at another commit (the HEAD-moved case), restore refuses unless `--accept-foreign-head` is given after the diff was shown; this is the one case where restoring could import another branch's files.
+5. Restore is not subject to the bulk guard (the user asked for exactly this set) and says so in its output; ADR Done-when 3 names this exemption.
+6. The record stays, in state `restored`, until discarded.
 
 **Files.**
-- May touch: `crates/vepo-cli/src/stats.rs`, `crates/vepo-core/src/store.rs`, `crates/vepo-cli/tests/stats_storage.rs`
-- Must not touch: `.github/**`, `GOAL.md`, `docs/BENCHMARKS.md`, `CHANGELOG.md`
+- May touch: `crates/vepo-cli/src/recover.rs`, `crates/vepo-cli/src/main.rs`, `crates/vepo-cli/tests/recover_restore.rs`, `changelog.d/dog-23.md`
+- Must not touch: `.github/**`, `GOAL.md`, `docs/BENCHMARKS.md`, `Cargo.lock`, `CHANGELOG.md`
 
-New files (do not exist on `main` at `b16bc0c`): crates/vepo-cli/src/stats.rs, crates/vepo-cli/tests/stats_storage.rs. Every other path was checked with `git cat-file -e origin/main:<path>`.
+New in this item or an earlier one (not on `main` at `e0d2e0c`): `crates/vepo-cli/src/recover.rs`, `crates/vepo-cli/tests/recover_restore.rs`, `changelog.d/dog-23.md`. Every other path was checked with `git cat-file -e origin/main:<path>`.
 
-**Size budget.** Normal (`<= 300` non-test changed lines).
+**Size budget.** Normal (`<= 300` non-test changed lines). Estimate: about 240, from reading the code; not measured.
 
-**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-cli --test stats_storage`; `cargo test -p vepo-core store`. Mac run: none (the hosted `macos-latest` CI job runs the same tests).
+**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-cli --test recover_restore`. Mac run: none (the hosted `macos-latest` job runs the same tests).
 
-**Risk.** Touches the store's GC code (read-only use). Needs two reviews (`needs:two-reviews`).
+**Risk.** Restore path; can import a large change set. Two reviews.
 
 **Removes a feature?** No.
 
@@ -29,8 +31,8 @@ New files (do not exist on `main` at `b16bc0c`): crates/vepo-cli/src/stats.rs, c
 
 **New behaviour.** Off by default? Not applicable.
 
-**Depends on.** dog-22
+**Depends on.** dog-22, dog-15
 
-**Stop if.** The dry-run logic lives inline in `main.rs` and must move before it can be shared (then this item also touches `main.rs`; it already depends on its last toucher).
+**Stop if.** A Done-when line cannot be met inside the listed files. Also stop if a new dependency is needed (`Cargo.lock` is in Must not touch).
 
-**Changelog.** The pull request body carries one `Changelog:` line; the milestone's closing item copies it into `CHANGELOG.md`.
+**Changelog.** One fragment, `changelog.d/dog-23.md`, in this pull request; the milestone's closing item compiles it.

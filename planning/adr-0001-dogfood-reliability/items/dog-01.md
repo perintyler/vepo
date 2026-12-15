@@ -1,28 +1,29 @@
-# dog-01: Every vepo binary reports the commit it was built from and whether the tree was dirty
+# dog-01: Every vepo binary carries a full build identity and prints a short one
 
-Milestone A · plan phase 1 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
+Milestone A · plan phase 1 · was part of dog-01 in revision 1 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
 
-**Deliver.** `vepo --version` prints `vepo <version> (<short sha>, clean|dirty)`, taken at build time by a `build.rs`. Without this, no later measurement can be tied to a build.
+**Deliver.** A `BuildId` (version, full 40-character sha or `unknown`, `clean|dirty|unknown`) is defined in `vepo-core`, filled by `vepo-cli`'s `build.rs`, and printed by `vepo --version`. It lives in `vepo-core` so the event recorder, the lease daemon and MCP can all carry it (review finding 9).
 
 **Done when**
 
-1. `vepo --version` on a build from a clean checkout prints `vepo 0.1.0 (<7-char sha>, clean)`; the sha equals `git rev-parse --short=7 HEAD`.
-2. A build with an uncommitted change to a tracked file prints `dirty`.
-3. A build with no Git metadata (source tarball) compiles and prints `(unknown, unknown)`.
-4. `VEPO_BUILD_SHA` and `VEPO_BUILD_DIRTY` set at build time override detection (the installer builds from an exported tree).
-5. The same sha and dirty state are available to Rust code as constants (`build_info::SHA`, `build_info::DIRTY`) for the event recorder.
+1. `vepo --version` on a clean checkout prints `vepo 0.1.0 (<first 7 of sha>, clean)`; `vepo --version --full` prints the 40-character sha. The displayed 7 characters are a prefix of the full id, never a separate `--short` lookup.
+2. A build after editing a tracked file outside `crates/vepo-cli` prints `dirty`; reverting and rebuilding prints `clean` again; a new commit with no source change changes the sha.
+3. A build inside a linked Git worktree reports that worktree's HEAD.
+4. With no Git metadata it compiles and prints `(unknown, unknown)`.
+5. `VEPO_BUILD_SHA` and `VEPO_BUILD_DIRTY` override detection only when they parse: 40 hex characters, and `clean` or `dirty`. Anything else (a path, a longer string) becomes `unknown`.
+6. `BuildId` is `Copy`, has no `String` field, and the binary sets it once at start (`vepo_core::build::set`); a second `set` is ignored.
 
 **Files.**
-- May touch: `crates/vepo-cli/build.rs`, `crates/vepo-cli/Cargo.toml`, `crates/vepo-cli/src/build_info.rs`, `crates/vepo-cli/src/main.rs`, `crates/vepo-cli/tests/build_identity.rs`
-- Must not touch: `.github/**`, `GOAL.md`, `docs/BENCHMARKS.md`, `CHANGELOG.md`
+- May touch: `crates/vepo-cli/build.rs`, `crates/vepo-cli/Cargo.toml`, `crates/vepo-cli/src/build_info.rs`, `crates/vepo-cli/src/main.rs`, `crates/vepo-core/src/build.rs`, `crates/vepo-core/src/lib.rs`, `crates/vepo-cli/tests/build_identity.rs`, `changelog.d/dog-01.md`
+- Must not touch: `.github/**`, `GOAL.md`, `docs/BENCHMARKS.md`, `Cargo.lock`, `CHANGELOG.md`
 
-New files (do not exist on `main` at `b16bc0c`): crates/vepo-cli/build.rs, crates/vepo-cli/src/build_info.rs, crates/vepo-cli/tests/build_identity.rs. Every other path was checked with `git cat-file -e origin/main:<path>`.
+New in this item or an earlier one (not on `main` at `e0d2e0c`): `crates/vepo-cli/build.rs`, `crates/vepo-cli/src/build_info.rs`, `crates/vepo-core/src/build.rs`, `crates/vepo-cli/tests/build_identity.rs`, `changelog.d/dog-01.md`. Every other path was checked with `git cat-file -e origin/main:<path>`.
 
-**Size budget.** Normal (`<= 300` non-test changed lines).
+**Size budget.** Normal (`<= 300` non-test changed lines). Estimate: about 150, from reading the code; not measured.
 
-**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-cli --test build_identity`. Mac run: none (the hosted `macos-latest` CI job runs the same tests).
+**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-cli --test build_identity`; `cargo test -p vepo-core build`. Mac run: none (the hosted `macos-latest` job runs the same tests).
 
-**Risk.** None.
+**Risk.** Becomes the installer's trust check (dog-25). Two reviews.
 
 **Removes a feature?** No.
 
@@ -32,6 +33,6 @@ New files (do not exist on `main` at `b16bc0c`): crates/vepo-cli/build.rs, crate
 
 **Depends on.** nothing
 
-**Stop if.** `build.rs` needs a new dependency (then `Cargo.lock` changes: stop and widen the item). Re-running detection makes an incremental build noticeably slower.
+**Stop if.** `build.rs` needs a new dependency. Detection makes a no-change incremental build rebuild the crate. Also stop if a new dependency is needed (`Cargo.lock` is in Must not touch).
 
-**Changelog.** The pull request body carries one `Changelog:` line; the milestone's closing item copies it into `CHANGELOG.md`.
+**Changelog.** One fragment, `changelog.d/dog-01.md`, in this pull request; the milestone's closing item compiles it.

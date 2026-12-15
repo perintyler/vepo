@@ -1,37 +1,34 @@
-# dog-28: An automatic-GC policy decides when and how much to clean, and is off by default
+# dog-28: Milestone A is documented and its changelog compiled
 
-Milestone C · plan phase 5.2 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
+Milestone A · plan phase 1-2 · was part of dog-11 in revision 1 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
 
-**Deliver.** A pure policy: given disk thresholds, store and cache sizes, the time of the last cleanup and a rate limit, return run or skip with a byte budget. No caller yet.
+**Deliver.** Each item ships a fragment in `changelog.d/`. This item compiles them into `CHANGELOG.md` and writes the user docs for the installer, the guard and recovery (decision 1).
 
 **Done when**
 
-1. With `auto_gc = "off"` (the default) the policy always returns skip.
-2. With it on, a store over `auto_gc_max_store_gb` or free disk under `auto_gc_min_free_gb` returns run; otherwise skip.
-3. It returns skip if a cleanup ran within `auto_gc_min_interval` (default 6h), whatever the sizes.
-4. The decision carries a reason enum for the event.
-5. Thresholds of 0 or negative are rejected.
+1. `CHANGELOG.md` Unreleased contains the text of every `changelog.d/dog-01.md` to `dog-27.md` that exists.
+2. `docs/DOGFOOD.md` covers: install, rollback, stale daemons; the three thresholds and the window; `--allow-bulk-save` on `run`, `lease checkpoint` and `mount`; the disposition table (what is preserved, held, discarded); each `vepo recover` subcommand.
+3. Each documented command line appears in a test named in the pull request body, with the test's name beside it.
+4. `ARCHITECTURE.md` gains a section naming the four publishers and where the guard sits.
 
 **Files.**
-- May touch: `crates/vepo-core/src/auto_gc.rs`, `crates/vepo-core/src/lib.rs`, `crates/vepo-core/src/user_config.rs`
-- Must not touch: `.github/**`, `GOAL.md`, `docs/BENCHMARKS.md`, `CHANGELOG.md`
+- May touch: `CHANGELOG.md`, `README.md`, `ARCHITECTURE.md`, `docs/DOGFOOD.md`
+- Must not touch: `.github/**`, `GOAL.md`, `docs/BENCHMARKS.md`, `Cargo.lock`, `crates/**`, `scripts/**`
 
-New files (do not exist on `main` at `b16bc0c`): crates/vepo-core/src/auto_gc.rs, crates/vepo-core/src/user_config.rs. Every other path was checked with `git cat-file -e origin/main:<path>`.
+New in this item or an earlier one (not on `main` at `e0d2e0c`): `docs/DOGFOOD.md`. Every other path was checked with `git cat-file -e origin/main:<path>`.
 
-**Size budget.** Normal (`<= 300` non-test changed lines).
+**Size budget.** Exception: `<= 0` non-test changed lines (documentation only).
 
-**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-core auto_gc`; `cargo test -p vepo-core user_config`. Mac run: none (the hosted `macos-latest` CI job runs the same tests).
+**Run.** `cargo fmt --all -- --check`. Mac run: none (documentation).
 
-**Risk.** Policy for data-deleting code. Needs two reviews (`needs:two-reviews`).
+**Risk.** None.
 
 **Removes a feature?** No.
 
 **Path.** Normal.
 
-**New behaviour.** Off by default? Yes: `auto_gc` defaults to off; a test asserts the default (RULES R6).
+**New behaviour.** Off by default? Not applicable.
 
-**Depends on.** dog-25, dog-27
+**Depends on.** dog-14, dog-27
 
-**Stop if.** Free-disk measurement is not portable between macOS and Linux with `libc` alone.
-
-**Changelog.** The pull request body carries one `Changelog:` line; the milestone's closing item copies it into `CHANGELOG.md`.
+**Stop if.** A documented behaviour has no test. Also stop if a new dependency is needed (`Cargo.lock` is in Must not touch).

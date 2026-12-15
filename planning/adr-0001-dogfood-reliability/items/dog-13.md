@@ -1,28 +1,28 @@
-# dog-13: Event recording can be disabled, prunes itself after 90 days and costs under 1 ms
+# dog-13: Live mounts hold a bulk save, release it on request, and drain on stop
 
-Milestone B · plan phase 3 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
+Milestone A · plan phase 2.1 · was part of dog-06 in revision 1 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
 
-**Deliver.** User-level settings (`events = on|off`, `events_retention_days = 90`) and `VEPO_EVENTS=off`; pruning of events past retention; a benchmark that proves the overhead budget.
+**Deliver.** The mount watcher loop feeds the same collector and window. It has no terminal: it holds, as it already does when HEAD moves. Stopping a mount drains the last batch first (today it can be dropped).
 
 **Done when**
 
-1. `VEPO_EVENTS=off`, or `events = "off"` in the user config, results in no file being created or written.
-2. Events older than the retention are removed at most once a day, by whichever process notices first; two processes pruning at once do not error.
-3. Retention 0 is rejected (use `off`).
-4. `events_bench --overhead` reports median added latency per recorded event under 1 ms on the hosted Linux runner, and the measured number is written in `docs/PERFORMANCE_TARGETS.md`'s source table by dog-24.
-5. A malformed user config file is ignored with one warning on stderr and never fails the command.
+1. A staggered rewrite under `vepo mount` (events arriving one at a time) holds once the window trips.
+2. `vepo mount <name> --allow-bulk-save` releases exactly the held version; a foreground mount at a terminal asks instead.
+3. Stopping the mount processes events already queued before deciding whether anything is unsaved.
+4. A mount that stops with a held set preserves the checkout through the existing path when the backend allows it; the FSKit backend is dog-19.
+5. Edits under the threshold keep lifting while nothing is held; incoming Delta changes never overwrite a held path.
 
 **Files.**
-- May touch: `crates/vepo-core/src/user_config.rs`, `crates/vepo-core/src/events.rs`, `crates/vepo-core/src/lib.rs`, `crates/vepo-core/examples/events_bench.rs`
-- Must not touch: `.github/**`, `GOAL.md`, `docs/BENCHMARKS.md`, `CHANGELOG.md`
+- May touch: `crates/vepo-cli/src/mount.rs`, `crates/vepo-cli/src/main.rs`, `crates/vepo-cli/tests/bulk_save_mount.rs`, `changelog.d/dog-13.md`
+- Must not touch: `.github/**`, `GOAL.md`, `docs/BENCHMARKS.md`, `Cargo.lock`, `CHANGELOG.md`
 
-New files (do not exist on `main` at `b16bc0c`): crates/vepo-core/src/user_config.rs, crates/vepo-core/src/events.rs, crates/vepo-core/examples/events_bench.rs. Every other path was checked with `git cat-file -e origin/main:<path>`.
+New in this item or an earlier one (not on `main` at `e0d2e0c`): `crates/vepo-cli/tests/bulk_save_mount.rs`, `changelog.d/dog-13.md`. Every other path was checked with `git cat-file -e origin/main:<path>`.
 
-**Size budget.** Normal (`<= 300` non-test changed lines).
+**Size budget.** Normal (`<= 300` non-test changed lines). Estimate: about 260, from reading the code; not measured.
 
-**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-core events`; `cargo test -p vepo-core user_config`; `cargo run --release -p vepo-core --example events_bench -- --overhead`. Mac run: none (the hosted `macos-latest` CI job runs the same tests).
+**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-cli --test bulk_save_mount`; `cargo test -p vepo-cli --test webapp_serve`. Mac run: none (the hosted `macos-latest` job runs the same tests).
 
-**Risk.** Deletes data (its own event files past retention). Needs two reviews (`needs:two-reviews`).
+**Risk.** Safety boundary; data-loss path. Two reviews.
 
 **Removes a feature?** No.
 
@@ -32,6 +32,6 @@ New files (do not exist on `main` at `b16bc0c`): crates/vepo-core/src/user_confi
 
 **Depends on.** dog-12
 
-**Stop if.** The owner chooses a different place for user-level settings (owner decision 3).
+**Stop if.** The 15 ms drain window cannot be extended on stop without delaying editor shutdown noticeably. Also stop if a new dependency is needed (`Cargo.lock` is in Must not touch).
 
-**Changelog.** The pull request body carries one `Changelog:` line; the milestone's closing item copies it into `CHANGELOG.md`.
+**Changelog.** One fragment, `changelog.d/dog-13.md`, in this pull request; the milestone's closing item compiles it.

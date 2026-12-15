@@ -1,38 +1,38 @@
-# dog-29: Automatic GC runs in the background when the policy says so, and records what it did
+# dog-29: The event schema is typed, closed, and has a checked catalog
 
-Milestone C · plan phase 5.2 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
+Milestone B · plan phase 3 · was part of dog-12 in revision 1 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
 
-**Deliver.** When enabled, the lease daemon and ordinary commands ask the policy after they finish and start a detached, low-priority `vepo gc` that reuses the existing GC and publication locks.
+**Deliver.** Every event kind and field is defined before anything produces or consumes one (findings 9 and 15). Fields are numbers, booleans, timestamps and closed enums. A test checks `docs/EVENT_SCHEMA.md` against the types.
 
 **Done when**
 
-1. With `auto_gc` off, no cleanup process is ever started (test counts spawned processes).
-2. With it on and the store over threshold, one background cleanup starts; a second trigger while it runs starts none.
-3. The foreground command's wall time grows by under 2 ms when a cleanup is triggered.
-4. The whole `gc_destructive` suite passes with automatic GC enabled.
-5. Each cleanup records a `gc` event with trigger `auto`, bytes reclaimed and duration; `vepo stats --storage` shows the last automatic cleanup.
-6. `VEPO_AUTO_GC=off` overrides the config.
+1. Kinds: `command`, `run`, `lease_checkpoint`, `sync`, `mount_save`, `mcp_tool`, `refused_save`, `recovery`, `gc`, `storage`. Every event has schema, time, `build` (of the process that wrote it), `repo_id`, `op_id`, and optionally `parent_op` and `peer_build`.
+2. No type in the module contains `String`, `PathBuf` or `Vec<u8>` (compile-time check by a test that walks the serialized schema description).
+3. Enums with an open world map unknown values to `other`: language (from extension), backend, error category, refusal reason, rebuild reason, tool name, command name.
+4. The workload-size bucket, change counts and phase names that stats and the synthetic workloads will need are fields now (files changed bucket, tracked-files bucket, bytes bucket, six phases).
+5. `docs/EVENT_SCHEMA.md` lists every kind and field; the test fails when the two differ.
+6. A reader skips events with an unknown schema number and counts them.
 
 **Files.**
-- May touch: `crates/vepo-cli/src/auto_gc.rs`, `crates/vepo-cli/src/main.rs`, `crates/vepo-cli/src/lease.rs`, `crates/vepo-cli/src/stats.rs`, `crates/vepo-cli/tests/auto_gc.rs`, `crates/vepo-cli/tests/gc_destructive.rs`
-- Must not touch: `.github/**`, `GOAL.md`, `docs/BENCHMARKS.md`, `CHANGELOG.md`
+- May touch: `crates/vepo-core/src/events.rs`, `crates/vepo-core/src/lib.rs`, `docs/EVENT_SCHEMA.md`, `changelog.d/dog-29.md`
+- Must not touch: `.github/**`, `GOAL.md`, `docs/BENCHMARKS.md`, `Cargo.lock`, `CHANGELOG.md`
 
-New files (do not exist on `main` at `b16bc0c`): crates/vepo-cli/src/auto_gc.rs, crates/vepo-cli/src/stats.rs, crates/vepo-cli/tests/auto_gc.rs, crates/vepo-cli/tests/gc_destructive.rs. Every other path was checked with `git cat-file -e origin/main:<path>`.
+New in this item or an earlier one (not on `main` at `e0d2e0c`): `crates/vepo-core/src/events.rs`, `docs/EVENT_SCHEMA.md`, `changelog.d/dog-29.md`. Every other path was checked with `git cat-file -e origin/main:<path>`.
 
-**Size budget.** Normal (`<= 300` non-test changed lines).
+**Size budget.** Normal (`<= 300` non-test changed lines). Estimate: about 260, from reading the code; not measured.
 
-**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-cli --test auto_gc`; `cargo test -p vepo-cli --test gc_destructive`; `cargo test -p vepo-cli --test lifecycle_chaos`. Mac run: none (the hosted `macos-latest` CI job runs the same tests).
+**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-core events`. Mac run: none (the hosted `macos-latest` job runs the same tests).
 
-**Risk.** Deletes data without a user command. Needs two reviews (`needs:two-reviews`).
+**Risk.** Privacy boundary. Two reviews.
 
 **Removes a feature?** No.
 
 **Path.** Normal.
 
-**New behaviour.** Off by default? Yes: nothing runs unless `auto_gc = "on"` (RULES R6). Making it the default is owner decision 6, and its own later item.
+**New behaviour.** Off by default? Not applicable.
 
-**Depends on.** dog-28, dog-23, dog-17
+**Depends on.** dog-16
 
-**Stop if.** The existing `gc` cannot be rate-limited without changes to `store.rs` or `cas.rs`.
+**Stop if.** A consumer in dog-43 needs a field that cannot be expressed without free text. Also stop if a new dependency is needed (`Cargo.lock` is in Must not touch).
 
-**Changelog.** The pull request body carries one `Changelog:` line; the milestone's closing item copies it into `CHANGELOG.md`.
+**Changelog.** One fragment, `changelog.d/dog-29.md`, in this pull request; the milestone's closing item compiles it.

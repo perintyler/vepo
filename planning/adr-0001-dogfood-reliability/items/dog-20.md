@@ -1,27 +1,26 @@
-# dog-20: A stats library turns events into a report model with tested percentiles
+# dog-20: `vepo recover` and `vepo recover show <id>` list what is waiting
 
-Milestone B · plan phase 4 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
+Milestone A · plan phase 2.2 · was part of dog-08 in revision 1 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
 
-**Deliver.** `vepo_core::stats` reads events for a time window and produces a serializable report: usage, performance (p50, p95 per operation, overhead apart from execution), declaration coverage per language, reliability, storage. The CLI and the MCP tool both render this one model.
+**Deliver.** Read-only commands over the registry, after a `reconcile`.
 
 **Done when**
 
-1. p50 and p95 match hand-computed values on three fixed datasets (odd, even, and 1 element), using a documented method (nearest rank).
-2. A window with fewer than 20 samples for an operation is marked `insufficient_data` and carries the count.
-3. Run overhead is computed as total minus execution per event, then aggregated; a fixture where execution dominates proves the two are not conflated.
-4. Declaration coverage per language = declaration-level edits / all edits, with languages that only ever fell back shown as 0.0%.
-5. With zero events the model is valid, every section says no data, and nothing divides by zero.
-6. The model serializes to JSON with a `schema` version field and stable key order.
+1. `vepo recover` in a repository lists that repository's records: id, state, Delta, reason, age, size; `--all` lists every repository's.
+2. `vepo recover show <id>` prints the record and location; `legacy` records show unknown fields as unknown.
+3. `--json` on both, with a `schema` number and a documented shape.
+4. Nothing pending: one line, exit 0. A record whose worktree is gone is shown as `missing`.
+5. Both commands appear in `vepo help-all`.
 
 **Files.**
-- May touch: `crates/vepo-core/src/stats.rs`, `crates/vepo-core/src/lib.rs`
-- Must not touch: `.github/**`, `GOAL.md`, `docs/BENCHMARKS.md`, `CHANGELOG.md`
+- May touch: `crates/vepo-cli/src/recover.rs`, `crates/vepo-cli/src/main.rs`, `crates/vepo-cli/tests/recover_cli.rs`, `changelog.d/dog-20.md`
+- Must not touch: `.github/**`, `GOAL.md`, `docs/BENCHMARKS.md`, `Cargo.lock`, `CHANGELOG.md`
 
-New files (do not exist on `main` at `b16bc0c`): crates/vepo-core/src/stats.rs. Every other path was checked with `git cat-file -e origin/main:<path>`.
+New in this item or an earlier one (not on `main` at `e0d2e0c`): `crates/vepo-cli/src/recover.rs`, `crates/vepo-cli/tests/recover_cli.rs`, `changelog.d/dog-20.md`. Every other path was checked with `git cat-file -e origin/main:<path>`.
 
-**Size budget.** Normal (`<= 300` non-test changed lines).
+**Size budget.** Normal (`<= 300` non-test changed lines). Estimate: about 200, from reading the code; not measured.
 
-**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-core stats`. Mac run: none (the hosted `macos-latest` CI job runs the same tests).
+**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-cli --test recover_cli`. Mac run: none (the hosted `macos-latest` job runs the same tests).
 
 **Risk.** None.
 
@@ -31,8 +30,8 @@ New files (do not exist on `main` at `b16bc0c`): crates/vepo-core/src/stats.rs. 
 
 **New behaviour.** Off by default? Not applicable.
 
-**Depends on.** dog-13
+**Depends on.** dog-18
 
-**Stop if.** Reading 90 days of events takes more than about 200 ms on the 200,000-event fixture.
+**Stop if.** A Done-when line cannot be met inside the listed files. Also stop if a new dependency is needed (`Cargo.lock` is in Must not touch).
 
-**Changelog.** The pull request body carries one `Changelog:` line; the milestone's closing item copies it into `CHANGELOG.md`.
+**Changelog.** One fragment, `changelog.d/dog-20.md`, in this pull request; the milestone's closing item compiles it.

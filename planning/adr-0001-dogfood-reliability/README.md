@@ -4,18 +4,20 @@ Planning files only. No code changes. Written to the `ork` protocol (`perintyler
 
 | File | What it is |
 | --- | --- |
-| [MODULE-MAP.md](MODULE-MAP.md) | Stage 1. Where the code is, the invariants, the test commands, the risk paths. Paths checked against `main` at `b16bc0c` |
-| [adr-spec.md](adr-spec.md) | Stage 2. The owner's plan as a specification: non-goals, 8 owner decisions, invariants, named flows, contracts, 13 Done-when lines |
-| [SLICE-LEDGER.md](SLICE-LEDGER.md) | Stage 4. 32 items in 15 waves, the mapping to the plan's eight pull requests |
-| [items/](items/) | One file per item (`dog-01` to `dog-32`), each with Done-when lines, May touch and Must not touch, budget, run, risk, dependencies and a stop condition |
+| [MODULE-MAP.md](MODULE-MAP.md) | Where the code is: the four publishers and how they are reached, invariants, test commands, risk paths. Against `main` at `e0d2e0c` |
+| [adr-spec.md](adr-spec.md) | The owner's plan as a specification: non-goals, 15 owner decisions, invariants, named flows, contracts, 14 Done-when lines |
+| [SLICE-LEDGER.md](SLICE-LEDGER.md) | 62 items in 32 waves, the mapping to the plan's eight pull requests, and the size |
+| [items/](items/) | One file per item (`dog-01` to `dog-62`) |
+| [REVIEW-1.md](REVIEW-1.md) | The review of revision 1 and how revision 2 answers each finding |
 
 ## Status
 
-**Draft.** Three things are open before any item starts:
+**Draft, revision 2.**
 
-1. **Owner decisions 1, 2, 3, 5, 6 and 8** in [adr-spec.md section 3](adr-spec.md#3-owner-decisions-human-led). The ledger is built on the assumed answer to each; a different answer changes the items named beside it.
-2. **Stage 3 has not run.** `spec-adr` asks for an adversarial critic and pre-mortem in a fresh session that reads only the module map, the spec and ork's `RULES.md`. The spec is not locked until that is done and its findings are resolved.
-3. **Item files are not issues.** Mode B does not need them. If the board is wanted, each file is already an issue body.
+1. **Fifteen owner decisions are pending** ([adr-spec.md section 3](adr-spec.md#3-owner-decisions-human-led)). The ledger is built on the assumed answer to each.
+2. **Revision 1 was reviewed** at `b3786dabe`: CHANGES NEEDED. That review read the tickets and the code, so it was not the spec-only critic that `spec-adr` stage 3 describes. **Revision 2 has not been reviewed.**
+3. **The work is several times larger than the plan estimated.** See the ledger.
+4. Item files are not GitHub issues (Mode B does not need them).
 
 ## Check the waves
 
@@ -23,4 +25,4 @@ Planning files only. No code changes. Written to the `ork` protocol (`perintyler
 node <ork checkout>/scripts/agent/footprint.mjs waves planning/adr-0001-dogfood-reliability/items --strict
 ```
 
-Last result: `PASS 15 waves, 0 unserialized overlap(s)`.
+Last result: `PASS 32 waves, 0 unserialized overlap(s)`.

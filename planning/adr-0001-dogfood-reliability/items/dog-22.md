@@ -1,29 +1,28 @@
-# dog-22: `vepo stats --compare <sha> <sha>` and the Opportunities list
+# dog-22: `vepo recover diff <id>` shows exactly what a restore would bring back
 
-Milestone B · plan phase 4 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
+Milestone A · plan phase 2.2 · was part of dog-09 in revision 1 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
 
-**Deliver.** Compare two builds on like-for-like samples, and rank what to fix next.
+**Deliver.** A filtered comparison of the preserved tree against the record's base, and a warning when the tree is another commit.
 
 **Done when**
 
-1. `--compare A B` groups samples by operation, backend and workload-size bucket, and compares only groups present in both.
-2. A group with fewer than 20 samples on either side is reported as insufficient data with both counts, and gives no percentage.
-3. The same event set gives byte-identical `--json` output on repeated runs.
-4. The default report's Change column compares the current build with the previous one by the same rule.
-5. Opportunities lists at most three lines, ordered by a documented score: fallback share per language, any p95 regression over 10% with sufficient data, and reclaimable space over 1 GB.
-6. An unknown sha is an error naming the builds that do have events.
+1. The comparison is by normalized path, mode, link target and bytes; output is vepo's own diff format (as `vepo diff`), not `git diff --no-index`.
+2. Slot metadata, `sync_files`, artifacts and dependency trees are excluded; deletions, binary files, mode changes and symlinks are included.
+3. If the preserved tree's HEAD differs from the record's base, the diff is prefixed with a warning naming both commits and the number of files that differ only because of that; `--json` carries the same as fields.
+4. A `legacy` record with unknown base requires `--base <commit>` and says why.
+5. `recover diff` never writes to the store.
 
 **Files.**
-- May touch: `crates/vepo-core/src/stats_compare.rs`, `crates/vepo-core/src/lib.rs`, `crates/vepo-cli/src/stats.rs`, `crates/vepo-cli/tests/stats_compare.rs`
-- Must not touch: `.github/**`, `GOAL.md`, `docs/BENCHMARKS.md`, `CHANGELOG.md`
+- May touch: `crates/vepo-cli/src/recover.rs`, `crates/vepo-cli/src/recover_tree.rs`, `crates/vepo-cli/src/main.rs`, `crates/vepo-cli/tests/recover_diff.rs`, `changelog.d/dog-22.md`
+- Must not touch: `.github/**`, `GOAL.md`, `docs/BENCHMARKS.md`, `Cargo.lock`, `CHANGELOG.md`
 
-New files (do not exist on `main` at `b16bc0c`): crates/vepo-core/src/stats_compare.rs, crates/vepo-cli/src/stats.rs, crates/vepo-cli/tests/stats_compare.rs. Every other path was checked with `git cat-file -e origin/main:<path>`.
+New in this item or an earlier one (not on `main` at `e0d2e0c`): `crates/vepo-cli/src/recover.rs`, `crates/vepo-cli/src/recover_tree.rs`, `crates/vepo-cli/tests/recover_diff.rs`, `changelog.d/dog-22.md`. Every other path was checked with `git cat-file -e origin/main:<path>`.
 
-**Size budget.** Normal (`<= 300` non-test changed lines).
+**Size budget.** Normal (`<= 300` non-test changed lines). Estimate: about 250, from reading the code; not measured.
 
-**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-core stats_compare`; `cargo test -p vepo-cli --test stats_compare`. Mac run: none (the hosted `macos-latest` CI job runs the same tests).
+**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-cli --test recover_diff`. Mac run: none (the hosted `macos-latest` job runs the same tests).
 
-**Risk.** None.
+**Risk.** Decides what restore imports. Two reviews.
 
 **Removes a feature?** No.
 
@@ -33,6 +32,6 @@ New files (do not exist on `main` at `b16bc0c`): crates/vepo-core/src/stats_comp
 
 **Depends on.** dog-21
 
-**Stop if.** Workload size is not derivable from recorded fields (then name the field dog-15 must add).
+**Stop if.** A Done-when line cannot be met inside the listed files. Also stop if a new dependency is needed (`Cargo.lock` is in Must not touch).
 
-**Changelog.** The pull request body carries one `Changelog:` line; the milestone's closing item copies it into `CHANGELOG.md`.
+**Changelog.** One fragment, `changelog.d/dog-22.md`, in this pull request; the milestone's closing item compiles it.

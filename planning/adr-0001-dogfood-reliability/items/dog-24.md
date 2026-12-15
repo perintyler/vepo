@@ -1,27 +1,28 @@
-# dog-24: Milestone B is documented: what is recorded, privacy, and `vepo stats`
+# dog-24: Recovery data survives Slot reuse, kills at every step, and every GC mode
 
-Milestone B · plan phase 3-4 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
+Milestone A · plan phase 2.2 · was part of dog-10 in revision 1 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
 
-**Deliver.** CHANGELOG, `docs/DOGFOOD.md`, ARCHITECTURE and the performance targets describe the event store, every field recorded, the privacy rules, the off switch, and `vepo stats`.
+**Deliver.** The sweepers and `vepo gc` account for registered recoveries explicitly, and the proof is that a restore still works afterwards.
 
 **Done when**
 
-1. `docs/DOGFOOD.md` lists every event kind and field, generated from or checked against the schema by a test.
-2. It states: local only, no network; no source, contents, file names, paths, raw arguments or raw error text; how to turn recording off; where the files are; the retention.
-3. `docs/PERFORMANCE_TARGETS.md` gains the measured instrumentation overhead.
-4. `CHANGELOG.md` has an entry for each of dog-12 to dog-23.
+1. After each of: filling and releasing the whole Slot pool; the size sweep with the pool over its limit; the legacy non-Slot cleanup; `gc`, `gc --all`, `gc --prune-landed`: `recover restore` of a prior record still produces the same Delta.
+2. Positive control in the same test: an unregistered stale directory beside it **is** swept.
+3. `gc --dry-run` does not list recoveries as reclaimable; `gc --json` reports pending recoveries as count and bytes.
+4. The base commit's objects a record needs remain readable after `gc --all` (Slots link Git objects to the host).
+5. Kill at each transition of dog-17 and dog-19 followed by a sweep leaves a restorable record.
 
 **Files.**
-- May touch: `CHANGELOG.md`, `README.md`, `ARCHITECTURE.md`, `docs/DOGFOOD.md`, `docs/PERFORMANCE_TARGETS.md`
-- Must not touch: `.github/**`, `GOAL.md`, `docs/BENCHMARKS.md`, `crates/**`, `scripts/**`
+- May touch: `crates/vepo-project/src/mac_skeleton.rs`, `crates/vepo-project/src/linux_overlay.rs`, `crates/vepo-cli/src/main.rs`, `crates/vepo-cli/tests/recover_survives.rs`, `changelog.d/dog-24.md`
+- Must not touch: `.github/**`, `GOAL.md`, `docs/BENCHMARKS.md`, `Cargo.lock`, `CHANGELOG.md`
 
-New files (do not exist on `main` at `b16bc0c`): docs/DOGFOOD.md. Every other path was checked with `git cat-file -e origin/main:<path>`.
+New in this item or an earlier one (not on `main` at `e0d2e0c`): `crates/vepo-cli/tests/recover_survives.rs`, `changelog.d/dog-24.md`. Every other path was checked with `git cat-file -e origin/main:<path>`.
 
-**Size budget.** Exception: `<= 0` non-test changed lines (documentation or tests only).
+**Size budget.** Normal (`<= 300` non-test changed lines). Estimate: about 190, from reading the code; not measured.
 
-**Run.** `cargo fmt --all -- --check`. Mac run: none (documentation).
+**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-cli --test recover_survives`; `cargo test -p vepo-cli --test lifecycle_chaos`. Mac run, before merge, on a Mac with a scratch `HOME`: `cargo test -p vepo-cli --test recover_survives` (the sweeper is `mac_skeleton.rs`).
 
-**Risk.** None.
+**Risk.** GC and sweepers. Two reviews.
 
 **Removes a feature?** No.
 
@@ -29,6 +30,8 @@ New files (do not exist on `main` at `b16bc0c`): docs/DOGFOOD.md. Every other pa
 
 **New behaviour.** Off by default? Not applicable.
 
-**Depends on.** dog-11, dog-16, dog-17, dog-18, dog-23
+**Depends on.** dog-23, dog-19
 
-**Stop if.** The schema test and the document disagree.
+**Stop if.** A Done-when line cannot be met inside the listed files. Also stop if a new dependency is needed (`Cargo.lock` is in Must not touch).
+
+**Changelog.** One fragment, `changelog.d/dog-24.md`, in this pull request; the milestone's closing item compiles it.

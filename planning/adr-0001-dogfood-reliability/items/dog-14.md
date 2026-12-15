@@ -1,29 +1,27 @@
-# dog-14: Every CLI command records one event with its outcome and duration
+# dog-14: A matrix test covers every publisher and every trigger
 
-Milestone B · plan phase 3 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
+Milestone A · plan phase 2.1 · was part of dog-06 in revision 1 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
 
-**Deliver.** `main()` wraps command dispatch: one `command` event per invocation with operation type, outcome, error category and total duration, tagged with the build identity from dog-01.
+**Deliver.** Test-only. The review found four publishers (`run_in_virtual_checkout`; the daemon's `do_checkpoint`; the `vepo open` loop; the mount loop) and more ways to reach them. One table-driven test is the coverage claim; a `grep` for `capture_writes` is not.
 
 **Done when**
 
-1. A successful `vepo new x` records one event of kind `command`, operation `new`, outcome `ok`, with a duration.
-2. A failing command records outcome `error` and an error category from a closed enum (for example `head_moved`, `bulk_save_refused`, `conflict`, `not_found`, `io`, `other`); the error text is not stored.
-3. The operation type is the subcommand name only: a test runs `vepo run x -- echo SECRET_ARG` and asserts `SECRET_ARG` is absent from the event files.
-4. With the data directory unwritable, every command in the `agent_contract` suite still passes.
-5. `vepo --version`, `help-all` and the `rg` shim record nothing.
-6. A command killed by SIGKILL leaves no partial event that breaks later reads.
+1. Rows: ordinary run; leased run (CLI); leased run (MCP); explicit checkpoint; autosave; `slot sync`; lease end; `slot rm`; MCP cached read that checkpoints; open; mount. Columns: under threshold saves; over threshold refuses or holds; override saves once; HEAD moved wins over override; staggered writes trip the window.
+2. A source check fails the test if a new call to `put_delta`, `put_delta_and_cas_ref` or `put_delta_and_set_ref` appears outside an allowlist of reviewed call sites (direct edits, compose, rebase, restore are listed with the reason they are not Slot saves).
+3. The VM and remote backends are exercised or explicitly listed as limited: their HEAD check sees local staging only (decision 15).
+4. The test names its publisher and trigger in each failure message.
 
 **Files.**
-- May touch: `crates/vepo-cli/src/instrument.rs`, `crates/vepo-cli/src/main.rs`, `crates/vepo-cli/tests/events_cli.rs`
-- Must not touch: `.github/**`, `GOAL.md`, `docs/BENCHMARKS.md`, `CHANGELOG.md`
+- May touch: `crates/vepo-cli/tests/writeback_matrix.rs`
+- Must not touch: `.github/**`, `GOAL.md`, `docs/BENCHMARKS.md`, `Cargo.lock`, `CHANGELOG.md`, `crates/*/src/**`, `scripts/**`
 
-New files (do not exist on `main` at `b16bc0c`): crates/vepo-cli/src/instrument.rs, crates/vepo-cli/tests/events_cli.rs. Every other path was checked with `git cat-file -e origin/main:<path>`.
+New in this item or an earlier one (not on `main` at `e0d2e0c`): `crates/vepo-cli/tests/writeback_matrix.rs`. Every other path was checked with `git cat-file -e origin/main:<path>`.
 
-**Size budget.** Normal (`<= 300` non-test changed lines).
+**Size budget.** Exception: `<= 0` non-test changed lines (tests only).
 
-**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-cli --test events_cli`; `cargo test -p vepo-cli --test agent_contract`. Mac run: none (the hosted `macos-latest` CI job runs the same tests).
+**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-cli --test writeback_matrix`. Mac run: none (the hosted `macos-latest` job runs the same tests).
 
-**Risk.** None.
+**Risk.** None in the change; it is the proof of ADR Done-when 3. Two reviews.
 
 **Removes a feature?** No.
 
@@ -31,8 +29,6 @@ New files (do not exist on `main` at `b16bc0c`): crates/vepo-cli/src/instrument.
 
 **New behaviour.** Off by default? Not applicable.
 
-**Depends on.** dog-13, dog-10
+**Depends on.** dog-13
 
-**Stop if.** Classifying errors needs typed errors that `anyhow` chains do not carry at `main()` (then propose the smallest set of marker types).
-
-**Changelog.** The pull request body carries one `Changelog:` line; the milestone's closing item copies it into `CHANGELOG.md`.
+**Stop if.** A row fails: stop, report it, and open an item (do not fix it here). Also stop if a new dependency is needed (`Cargo.lock` is in Must not touch).

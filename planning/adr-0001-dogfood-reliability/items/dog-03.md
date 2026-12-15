@@ -1,29 +1,28 @@
-# dog-03: One pure function decides whether an incremental save is a bulk save
+# dog-03: `vepo open`, `vepo mount` and batch edits publish under the publication lock, and a failed publish is an error
 
-Milestone A · plan phase 2.1 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
+Milestone A · plan phase 2 · new in revision 2 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
 
-**Deliver.** A `save_guard` module takes the counts of one incremental save (newly changed files, deleted files, tracked files) and the thresholds, and returns allow or needs-confirmation with the signal that tripped. All four write-back paths will call this one function, so they cannot drift apart.
+**Deliver.** Existing defect, found by the review (finding 4) and confirmed on `main`: `vepo open` and `vepo mount` create blobs before taking the publication lock, so a concurrent `vepo gc` can sweep them; `vepo open` also ignores a failed `cas_ref` and prints success. Fix it before any item adds more GC.
 
 **Done when**
 
-1. 100 or more newly changed files in one save returns needs-confirmation; 99 returns allow.
-2. 50 or more deleted files in one save returns needs-confirmation; 49 returns allow.
-3. 25% or more of tracked files changed returns needs-confirmation only when at least 20 files changed.
-4. Counts are of the increment: files already in the Delta with unchanged content do not count, so a Delta that already holds 5,000 files accepts a 3-file save.
-5. Thresholds come from `[safety]` in `vepo.toml` (`bulk_changed_files`, `bulk_deleted_files`, `bulk_changed_percent`, `bulk_percent_min_files`); absent keys give the defaults above; a threshold of 0 is rejected with an error, not treated as off.
-6. The result names the signal and both numbers (for the message and, later, the event).
+1. With a barrier between lift and publish in `vepo open`, a concurrent `vepo gc` leaves every blob of the published Delta readable.
+2. The same for `vepo mount`, for CLI and MCP batch edit, and for `vepo rebase`.
+3. A `cas_ref` that loses a race in `vepo open` is reported and the save retried against the new ref or held; `auto-lifted save` is printed only after the ref moved.
+4. No prompt or sleep happens while the lock is held (a test asserts the lock is free while `vepo open` waits between polls).
+5. The barrier is a test-only hook compiled under `cfg(test)` or an env var read only in debug builds.
 
 **Files.**
-- May touch: `crates/vepo-project/src/save_guard.rs`, `crates/vepo-project/src/lib.rs`, `crates/vepo-core/src/config.rs`
-- Must not touch: `.github/**`, `GOAL.md`, `docs/BENCHMARKS.md`, `CHANGELOG.md`
+- May touch: `crates/vepo-cli/src/main.rs`, `crates/vepo-cli/src/mount.rs`, `crates/vepo-mcp/src/lib.rs`, `crates/vepo-core/src/store.rs`, `crates/vepo-cli/tests/publication_race.rs`, `changelog.d/dog-03.md`
+- Must not touch: `.github/**`, `GOAL.md`, `docs/BENCHMARKS.md`, `Cargo.lock`, `CHANGELOG.md`
 
-New files (do not exist on `main` at `b16bc0c`): crates/vepo-project/src/save_guard.rs. Every other path was checked with `git cat-file -e origin/main:<path>`.
+New in this item or an earlier one (not on `main` at `e0d2e0c`): `crates/vepo-cli/tests/publication_race.rs`, `changelog.d/dog-03.md`. Every other path was checked with `git cat-file -e origin/main:<path>`.
 
-**Size budget.** Normal (`<= 300` non-test changed lines).
+**Size budget.** Normal (`<= 300` non-test changed lines). Estimate: about 220, from reading the code; not measured.
 
-**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-project save_guard`; `cargo test -p vepo-core config`. Mac run: none (the hosted `macos-latest` CI job runs the same tests).
+**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-cli --test publication_race`; `cargo test -p vepo-core store`; `cargo test -p vepo-cli --test lifecycle_chaos`. Mac run: none (the hosted `macos-latest` job runs the same tests).
 
-**Risk.** Safety boundary (decides what may enter a Delta). Needs two reviews (`needs:two-reviews`).
+**Risk.** Store publication and GC interaction; data-loss path. Two reviews.
 
 **Removes a feature?** No.
 
@@ -31,8 +30,8 @@ New files (do not exist on `main` at `b16bc0c`): crates/vepo-project/src/save_gu
 
 **New behaviour.** Off by default? Not applicable.
 
-**Depends on.** nothing
+**Depends on.** dog-01
 
-**Stop if.** Counting tracked files at the Delta's base costs more than about 1 ms on the Linux kernel fixture: report the cost before choosing a cached count.
+**Stop if.** Holding the lock across a whole mount batch blocks `vepo gc` for more than a few hundred milliseconds. Also stop if a new dependency is needed (`Cargo.lock` is in Must not touch).
 
-**Changelog.** The pull request body carries one `Changelog:` line; the milestone's closing item copies it into `CHANGELOG.md`.
+**Changelog.** One fragment, `changelog.d/dog-03.md`, in this pull request; the milestone's closing item compiles it.

@@ -1,27 +1,29 @@
-# dog-32: Milestone C is documented: notes, MCP tools, automatic GC and the weekly review
+# dog-32: Recording can be turned off for good, and prunes itself after 90 days
 
-Milestone C · plan phase 5-6 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
+Milestone B · plan phase 3 · was part of dog-13 in revision 1 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
 
-**Deliver.** CHANGELOG, `docs/DOGFOOD.md` and the agent guides describe notes, the three MCP tools, automatic GC and its switches, and the weekly loop.
+**Deliver.** User settings and the off switch, with a rule for bad input: when in doubt, do not record.
 
 **Done when**
 
-1. `CHANGELOG.md` has an entry for each of dog-25 to dog-31.
-2. `docs/CLAUDE_CODE.md` and `docs/CODEX.md` show `vepo_note` being used to report friction.
-3. `docs/DOGFOOD.md` documents `auto_gc` as off by default, its thresholds, and what it never removes.
-4. The ADR's Done-when lines (adr-spec.md section 9) are each ticked with the test or run that proves them, or marked NOT PROVEN.
+1. Precedence: `VEPO_EVENTS` (`on` or `off`), then `~/.config/vepo/config.toml`, then on.
+2. With recording off, no instrumentation call creates the data directory, the key, or any file (the check happens before `data_dir()`).
+3. A config file that does not parse, or has an unknown value for `events`, turns recording **off** and prints one warning that names the file but none of its contents.
+4. `events_retention_days` (default 90, minimum 1): files wholly older are removed at most once per UTC day, by one process at a time; a second process skips.
+5. Pruning removes only files the event store created, inside its own directory.
+6. A running lease daemon picks up a changed setting within one checkpoint.
 
 **Files.**
-- May touch: `CHANGELOG.md`, `README.md`, `docs/DOGFOOD.md`, `docs/CLAUDE_CODE.md`, `docs/CODEX.md`
-- Must not touch: `.github/**`, `GOAL.md`, `docs/BENCHMARKS.md`, `crates/**`, `scripts/**`
+- May touch: `crates/vepo-core/src/user_config.rs`, `crates/vepo-core/src/events_store.rs`, `crates/vepo-core/src/lib.rs`, `changelog.d/dog-32.md`
+- Must not touch: `.github/**`, `GOAL.md`, `docs/BENCHMARKS.md`, `Cargo.lock`, `CHANGELOG.md`
 
-New files (do not exist on `main` at `b16bc0c`): docs/DOGFOOD.md. Every other path was checked with `git cat-file -e origin/main:<path>`.
+New in this item or an earlier one (not on `main` at `e0d2e0c`): `crates/vepo-core/src/user_config.rs`, `crates/vepo-core/src/events_store.rs`, `changelog.d/dog-32.md`. Every other path was checked with `git cat-file -e origin/main:<path>`.
 
-**Size budget.** Exception: `<= 0` non-test changed lines (documentation or tests only).
+**Size budget.** Normal (`<= 300` non-test changed lines). Estimate: about 230, from reading the code; not measured.
 
-**Run.** `cargo fmt --all -- --check`. Mac run: none (documentation).
+**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-core user_config`; `cargo test -p vepo-core events_store`. Mac run: none (the hosted `macos-latest` job runs the same tests).
 
-**Risk.** None.
+**Risk.** Deletes data (its own files) by default: owner decision 9. Two reviews.
 
 **Removes a feature?** No.
 
@@ -29,6 +31,8 @@ New files (do not exist on `main` at `b16bc0c`): docs/DOGFOOD.md. Every other pa
 
 **New behaviour.** Off by default? Not applicable.
 
-**Depends on.** dog-24, dog-26, dog-29, dog-30, dog-31
+**Depends on.** dog-31
 
-**Stop if.** An ADR Done-when line has no proving test.
+**Stop if.** The owner answers decision 3 or 9 differently. Also stop if a new dependency is needed (`Cargo.lock` is in Must not touch).
+
+**Changelog.** One fragment, `changelog.d/dog-32.md`, in this pull request; the milestone's closing item compiles it.

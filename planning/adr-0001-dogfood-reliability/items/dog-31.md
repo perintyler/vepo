@@ -1,27 +1,30 @@
-# dog-31: Synthetic benchmark workloads are generated from recorded characteristics
+# dog-31: The event store appends safely from many processes and identifies repositories without naming them
 
-Milestone C · plan phase 6 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
+Milestone B · plan phase 3 · was part of dog-12 in revision 1 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
 
-**Deliver.** `scripts/synth_workload.py` turns a `vepo stats --json` summary (file counts, change sizes, language mix, operation mix) into a synthetic repository and command script that existing benchmarks can run. No real project data is used.
+**Deliver.** The chosen design, behind `events::record(event)` and `events::read(window)`.
 
 **Done when**
 
-1. Given fixture stats JSON and a seed, the generated repo has the requested file count and language mix within 5%, and is byte-identical for the same seed.
-2. The generated command script runs to completion against a release `vepo`.
-3. The generator's only inputs are the stats JSON and the seed (the test runs it with an empty home and no network).
-4. The output plugs into `scripts/perf_gate.py` or `scripts/bench.py` by a documented flag, without editing either script.
+1. 8 processes × 1,000 events: none lost, none torn; a reader running meanwhile sees only whole events.
+2. A kill during append leaves a store whose earlier events read back and whose later appends succeed.
+3. `repo_id` is a keyed BLAKE3 of the canonical repository path with a random 32-byte key in the data directory (0600). Known-answer test with a fixed key; a different key gives a different id; two processes starting at once on a fresh directory end with one key.
+4. It does not reuse the unkeyed path hashes in `vepo-project` (`lease_client`, Slot pool), the repository's name, or a Delta id.
+5. `op_id` is random, unrelated to arguments, JSON-RPC ids or names.
+6. Unwritable, full or corrupt store: `record` returns within 5 ms and the caller's operation succeeds; lock waits are bounded.
+7. Every file the store creates (sidecars included) is covered by the marker test of dog-29's types.
 
 **Files.**
-- May touch: `scripts/synth_workload.py`, `crates/vepo-cli/tests/synth_workload.rs`, `crates/vepo-cli/tests/fixtures/synth_workload/**`
-- Must not touch: `.github/**`, `GOAL.md`, `docs/BENCHMARKS.md`, `CHANGELOG.md`
+- May touch: `crates/vepo-core/src/events_store.rs`, `crates/vepo-core/src/lib.rs`, `changelog.d/dog-31.md`
+- Must not touch: `.github/**`, `GOAL.md`, `docs/BENCHMARKS.md`, `Cargo.lock`, `CHANGELOG.md`
 
-New files (do not exist on `main` at `b16bc0c`): scripts/synth_workload.py, crates/vepo-cli/tests/synth_workload.rs. Every other path was checked with `git cat-file -e origin/main:<path>`.
+New in this item or an earlier one (not on `main` at `e0d2e0c`): `crates/vepo-core/src/events_store.rs`, `changelog.d/dog-31.md`. Every other path was checked with `git cat-file -e origin/main:<path>`.
 
-**Size budget.** Normal (`<= 300` non-test changed lines).
+**Size budget.** Normal (`<= 300` non-test changed lines). Estimate: about 280, from reading the code; not measured.
 
-**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-cli --test synth_workload`. Mac run: none (the hosted `macos-latest` CI job runs the same tests).
+**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-core events_store`. Mac run: none (the hosted `macos-latest` job runs the same tests).
 
-**Risk.** None.
+**Risk.** Privacy boundary. Two reviews.
 
 **Removes a feature?** No.
 
@@ -29,8 +32,8 @@ New files (do not exist on `main` at `b16bc0c`): scripts/synth_workload.py, crat
 
 **New behaviour.** Off by default? Not applicable.
 
-**Depends on.** dog-23
+**Depends on.** dog-30
 
-**Stop if.** Neither benchmark script accepts an external repo and command list without modification.
+**Stop if.** A random key needs a crate that is not already a dependency of `vepo-core` (`Cargo.toml` and `Cargo.lock` then change: widen first). Also stop if a new dependency is needed (`Cargo.lock` is in Must not touch).
 
-**Changelog.** The pull request body carries one `Changelog:` line; the milestone's closing item copies it into `CHANGELOG.md`.
+**Changelog.** One fragment, `changelog.d/dog-31.md`, in this pull request; the milestone's closing item compiles it.

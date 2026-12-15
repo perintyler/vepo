@@ -1,29 +1,26 @@
-# dog-15: A run records its phases, its change counts and how each edit was lifted
+# dog-15: The store can create a named Delta only if the name is free
 
-Milestone B · plan phase 3 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
+Milestone A · plan phase 2.2 · was part of dog-09 in revision 1 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
 
-**Deliver.** `run_in_virtual_checkout` times projection, execution, capture, lifting, publication and teardown, and counts files added, modified and deleted, bytes processed, and declaration-level against line-anchored edits per language. This is what separates the user's command time from vepo's overhead.
+**Deliver.** `create_ref_if_absent` in one transaction. Today named creation goes through an upsert, so a restore that checks first and writes second can overwrite a Delta created in between (finding 6).
 
 **Done when**
 
-1. `RunOutcome` carries the six phase durations; their sum is within 5% of the measured total in a test.
-2. A `run` event stores execution time separately, so overhead = total - execution is computable from one event.
-3. A run that edits one TypeScript function and one `.vue` file records one declaration-level edit for `typescript` and one line-anchored edit for `vue`; language is a closed enum derived from the extension, never the file name.
-4. Counts of added, modified, deleted files and bytes processed match the files the test wrote.
-5. A refused save (HEAD moved, bulk save) records a `refused_save` event with the reason enum.
-6. `--no-capture` runs record zero lifting time and zero changes.
+1. Creating a ref that exists returns `AlreadyExists` and changes nothing, including the op log.
+2. Two processes creating the same name at once: exactly one succeeds.
+3. Existing callers of the upsert path behave as before (store tests unchanged).
 
 **Files.**
-- May touch: `crates/vepo-project/src/lib.rs`, `crates/vepo-cli/src/main.rs`, `crates/vepo-cli/src/instrument.rs`, `crates/vepo-cli/tests/events_run.rs`
-- Must not touch: `.github/**`, `GOAL.md`, `docs/BENCHMARKS.md`, `CHANGELOG.md`
+- May touch: `crates/vepo-core/src/store.rs`, `changelog.d/dog-15.md`
+- Must not touch: `.github/**`, `GOAL.md`, `docs/BENCHMARKS.md`, `Cargo.lock`, `CHANGELOG.md`
 
-New files (do not exist on `main` at `b16bc0c`): crates/vepo-cli/src/instrument.rs, crates/vepo-cli/tests/events_run.rs. Every other path was checked with `git cat-file -e origin/main:<path>`.
+New in this item or an earlier one (not on `main` at `e0d2e0c`): `changelog.d/dog-15.md`. Every other path was checked with `git cat-file -e origin/main:<path>`.
 
-**Size budget.** Normal (`<= 300` non-test changed lines).
+**Size budget.** Normal (`<= 300` non-test changed lines). Estimate: about 80, from reading the code; not measured.
 
-**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-cli --test events_run`; `cargo test -p vepo-project`; `python3 scripts/perf_gate.py` on a release build (no target regresses). Mac run: none (the hosted `macos-latest` CI job runs the same tests).
+**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-core store`. Mac run: none (the hosted `macos-latest` job runs the same tests).
 
-**Risk.** None.
+**Risk.** Store write path. Two reviews.
 
 **Removes a feature?** No.
 
@@ -31,8 +28,8 @@ New files (do not exist on `main` at `b16bc0c`): crates/vepo-cli/src/instrument.
 
 **New behaviour.** Off by default? Not applicable.
 
-**Depends on.** dog-14
+**Depends on.** dog-03
 
-**Stop if.** `vepo-mcp` must change to compile (it reads `RunOutcome`): the new fields must be additive with defaults; if they cannot be, stop.
+**Stop if.** A Done-when line cannot be met inside the listed files. Also stop if a new dependency is needed (`Cargo.lock` is in Must not touch).
 
-**Changelog.** The pull request body carries one `Changelog:` line; the milestone's closing item copies it into `CHANGELOG.md`.
+**Changelog.** One fragment, `changelog.d/dog-15.md`, in this pull request; the milestone's closing item compiles it.

@@ -1,25 +1,28 @@
-# dog-18: The MCP server records one event per tool call
+# dog-18: Every interactive refusal that ends a session registers a recovery
 
-Milestone B · plan phase 3 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
+Milestone A · plan phase 2.2 · was part of dog-08 in revision 1 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
 
-**Deliver.** Each `tools/call` records the tool name (closed set), outcome, error category and duration.
+**Deliver.** The disposition table in the spec (section 4) is implemented for `open`, `mount` on rename-capable backends, and a terminal `vepo run` declined with `n`.
 
 **Done when**
 
-1. A `vepo_edit` call records one `mcp_tool` event with tool `vepo_edit` and outcome `ok`.
-2. A failing call records the error category, not the message; a test passes a path and a pattern containing a marker string and asserts the marker is absent from the event files.
-3. An unknown tool name records tool `unknown`.
-4. With events off, the MCP test suite passes unchanged.
+1. `vepo open` ending with a held or HEAD-refused set: a `preserved` record exists; the message keeps the preserved path alone on its existing line and adds the recovery id on a new line (`e2e` path assertions pass unchanged).
+2. A stopped `vepo mount` on a locked checkout: same; `.vepo/mounts/<name>.recovery` names the id.
+3. A terminal `vepo run` declined with `n`: the checkout is preserved and recorded instead of unmounted.
+4. An unattended refused `vepo run` creates no record (decision 5) and says so.
+5. Each record carries repository, base, Delta and reason from the call site, not from the worktree.
 
 **Files.**
-- May touch: `crates/vepo-mcp/src/lib.rs`
-- Must not touch: `.github/**`, `GOAL.md`, `docs/BENCHMARKS.md`, `CHANGELOG.md`
+- May touch: `crates/vepo-cli/src/main.rs`, `crates/vepo-cli/src/mount.rs`, `crates/vepo-project/src/lib.rs`, `crates/vepo-cli/tests/recover_register.rs`, `crates/vepo-cli/tests/e2e.rs`, `changelog.d/dog-18.md`
+- Must not touch: `.github/**`, `GOAL.md`, `docs/BENCHMARKS.md`, `Cargo.lock`, `CHANGELOG.md`
 
-**Size budget.** Normal (`<= 300` non-test changed lines).
+New in this item or an earlier one (not on `main` at `e0d2e0c`): `crates/vepo-cli/tests/recover_register.rs`, `changelog.d/dog-18.md`. Every other path was checked with `git cat-file -e origin/main:<path>`.
 
-**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-mcp`. Mac run: none (the hosted `macos-latest` CI job runs the same tests).
+**Size budget.** Normal (`<= 300` non-test changed lines). Estimate: about 220, from reading the code; not measured.
 
-**Risk.** None.
+**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-cli --test recover_register`; `cargo test -p vepo-cli --test e2e`. Mac run: none (the hosted `macos-latest` job runs the same tests).
+
+**Risk.** Data-loss path. Two reviews.
 
 **Removes a feature?** No.
 
@@ -27,8 +30,8 @@ Milestone B · plan phase 3 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLI
 
 **New behaviour.** Off by default? Not applicable.
 
-**Depends on.** dog-14, dog-05
+**Depends on.** dog-17, dog-13
 
-**Stop if.** `vepo-mcp` cannot reach the build identity, which lives in `vepo-cli` (then the caller passes it in; say which signature changes).
+**Stop if.** Diverting a declined run from unmount leaves a service lease or port allocation open. Also stop if a new dependency is needed (`Cargo.lock` is in Must not touch).
 
-**Changelog.** The pull request body carries one `Changelog:` line; the milestone's closing item copies it into `CHANGELOG.md`.
+**Changelog.** One fragment, `changelog.d/dog-18.md`, in this pull request; the milestone's closing item compiles it.

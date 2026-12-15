@@ -1,27 +1,24 @@
-# dog-30: A weekly review script ranks the top three fixes from stats and notes
+# dog-30: Append-only files and SQLite are measured against each other
 
-Milestone C · plan phase 6 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
+Milestone B · plan phase 3 · was part of dog-12 in revision 1 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
 
-**Deliver.** `scripts/weekly_review.py` reads `vepo stats --json` (7 days, and compare current against previous build) and `vepo notes --json`, and writes a Markdown report in the plan's table format. It recommends; it changes nothing.
+**Deliver.** Test-only spike, as the plan asks. Two throwaway implementations under `crates/vepo-core/tests/`, one result, one decision recorded in the spec's drift log by the orchestrator (decision 4).
 
 **Done when**
 
-1. Given fixture stats and notes JSON, the report equals a golden file: Priority, Problem, Evidence, Proposed fix, Success metric.
-2. Ranking is severity, then frequency, then estimated impact, as documented at the top of the script; ties are stable.
-3. At most three recommendations; a regression with insufficient data is listed under `Watch`, not ranked.
-4. Notes that recur (same normalized text three or more times) are grouped with their count.
-5. The script makes no network call and writes only the report file it is given.
-6. `docs/WEEKLY_REVIEW.md` gives the nine-step routine from the plan, saying which steps the script does (1 to 5) and which a person or agent does (6 to 9).
+1. Both designs run: 1 writer × 10,000 appends; 8 processes × 1,000 appends with no loss; a 90-day range read over 200,000 events; a kill during append followed by a read.
+2. The pull request states the numbers on the hosted Linux runner and on a Mac, and the rule used to choose: first, no loss and no corruption; then median append under 0.2 ms; then fewer files and no sidecars.
+3. The losing design's code is not referenced from `src/`.
 
 **Files.**
-- May touch: `scripts/weekly_review.py`, `crates/vepo-cli/tests/weekly_review.rs`, `crates/vepo-cli/tests/fixtures/weekly_review/**`, `docs/WEEKLY_REVIEW.md`
-- Must not touch: `.github/**`, `GOAL.md`, `docs/BENCHMARKS.md`, `CHANGELOG.md`
+- May touch: `crates/vepo-core/tests/events_design.rs`
+- Must not touch: `.github/**`, `GOAL.md`, `docs/BENCHMARKS.md`, `Cargo.lock`, `CHANGELOG.md`, `crates/*/src/**`, `scripts/**`
 
-New files (do not exist on `main` at `b16bc0c`): scripts/weekly_review.py, crates/vepo-cli/tests/weekly_review.rs, docs/WEEKLY_REVIEW.md. Every other path was checked with `git cat-file -e origin/main:<path>`.
+New in this item or an earlier one (not on `main` at `e0d2e0c`): `crates/vepo-core/tests/events_design.rs`. Every other path was checked with `git cat-file -e origin/main:<path>`.
 
-**Size budget.** Normal (`<= 300` non-test changed lines).
+**Size budget.** Exception: `<= 0` non-test changed lines (tests only).
 
-**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-cli --test weekly_review` (runs the script with `python3` against fixtures). Mac run: none (the hosted `macos-latest` CI job runs the same tests).
+**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-core --test events_design -- --ignored --nocapture`. Mac run, before merge, on a Mac with a scratch `HOME`: the same command.
 
 **Risk.** None.
 
@@ -31,8 +28,6 @@ New files (do not exist on `main` at `b16bc0c`): scripts/weekly_review.py, crate
 
 **New behaviour.** Off by default? Not applicable.
 
-**Depends on.** dog-25, dog-23
+**Depends on.** dog-29
 
-**Stop if.** `vepo stats --json` lacks a field the ranking needs (name it; do not scrape the text report).
-
-**Changelog.** The pull request body carries one `Changelog:` line; the milestone's closing item copies it into `CHANGELOG.md`.
+**Stop if.** Neither design meets the no-loss rule with 8 writers. Also stop if a new dependency is needed (`Cargo.lock` is in Must not touch).
