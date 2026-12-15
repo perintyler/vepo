@@ -136,7 +136,12 @@ fn try_mcp_run_in_lease(
             sc.arg("-p").arg(profile).arg(&cmd[0]).args(&cmd[1..]);
             sc
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(target_os = "linux")]
+        {
+            vepo_project::linux_overlay::directory_command(&cmd[0], &cmd[1..], readonly_paths)
+                .map_err(|e| e.to_string())?
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         {
             let _ = readonly_paths;
             let mut sc = std::process::Command::new(&cmd[0]);
