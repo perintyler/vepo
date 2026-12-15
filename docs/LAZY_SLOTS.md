@@ -23,3 +23,32 @@ Projects with root JS dependency inputs, installed root packages, virtual enviro
 **Limits.** This is an opt-in experiment. The upper layer lives in RAM, including build outputs. A daemon crash loses writes since the last successful checkpoint and can leave a stale mount. The lease checks the upper paths at checkpoint and autosave, avoiding a recursive watcher and background search prewarm. Changing the base requires reopening. The mount supports ordinary reads, writes, renames and symlinks, with no hard-link support or durable fsync guarantee. Large scans or Git status can cost more than on a materialized tree. Use a disposable Delta for testing.
 
 Run the live mount and lockfile tests with `cargo test -p vepo-cli --test e2e lazy_slot_ -- --include-ignored`. The live test requires the platform mount backend. It exercises a non-HEAD base, changed host files, an executable reached by symlink outside the footprint, Git index creation, edits and deletion across checkpoints.
+
+## Research loop
+
+Check for existing runs on the Mac and in the VM first with `pgrep -f git_workflow_bench` and `orb -m vepo-bench pgrep -f git_workflow_bench`. Run the following commands one at a time. Use fresh output directories. The first preparation of a fixture or a cache is separate from steady-state turnaround.
+
+```sh
+cargo build --release -p vepo-cli
+python3 scripts/slot_snapshot_bench.py --vepo target/release/vepo \
+  --stage explore --candidate lazy --size 1000 --trace \
+  --reuse /tmp/slot-inputs --out /tmp/explore-1
+python3 scripts/slot_snapshot_bench.py --vepo target/release/vepo \
+  --stage compare --candidate lazy --size full --trace \
+  --reuse /tmp/slot-inputs --out /tmp/compare-1
+VEPO_BENCH_LAZY_SLOT=1 python3 scripts/git_workflow_bench.py \
+  --vepo target/release/vepo --repos linux,vue \
+  --scenarios open1,open4,start-edit --iterations 5
+```
+
+- **Explore** runs only the candidate once. Try `--size 1000`, `10000` and `full`. Every size retains all of `lib/`. The smaller fixtures sample other paths by filename hash, so their file sets are nested and reproducible. These are scaling probes.
+- **Compare** rotates candidate, sparse and native cold through three rounds. The optional `--stage study --iterations 3` adds a plain checkout, both snapshot paths and an idle-slot control, with one discarded warmup. These measurements help select a strategy.
+- **Proof** uses the ordinary suite for five verified, interleaved samples per competitor. The extra environment variable enables the experimental row and first-use details. Keep the default cold and warm rows. Avoid promoting a candidate when its opening time or a required primitive already exceeds the local sparse baseline. Use `--budget-ms` with that baseline in research runs. A single sample is a screening signal.
+
+The research workload creates a child commit changing the output banner in the kernel's CRC64 generator. It reads the source, compiles with `cc -O2`, runs the program, and hashes file names and contents throughout `lib/`. Output, tree digest, HEAD and index contents must match. The compiler writes outside the tested checkout. A separate first Git measurement follows execution. `results.json` contains the raw samples and `leaderboard.md` summarizes medians. Set `--trace` to time nested operations in the daemon, including mount, watcher setup, tree diff and lazy index initialization. The native index wait measures the remaining wait after overlapping work.
+
+### Native experiment
+
+The harness seeds an isolated private Git checkout per tree OID. On Linux it uses a read-only btrfs subvolume. On macOS it uses a detached case-sensitive APFS sparse image. Each `snapshot` trial forks the exact tree into a fresh writable pool. Each `snapshot+roll` trial forks the parent instead and starts a standard lease at the child. This exercises the production Merkle diff, Git index update and watcher. An `idle+roll` trial reuses one available parent Slot in place. `native` starts with an empty skeleton pool. These native snapshot paths are kernel experiments implemented by the harness. The CLI has no general image management policy.
+
+Each trial gets fresh per-case caches. `--reuse` keeps the private input checkout for the next invocation. `--reuse-images` also retains the golden images and records their original cost on a hit. Those runs require exclusive use of the research directory. Each seed depends on its original Git object database. Remove seeds before removing that checkout. APFS uses one detached file per tree. Delete btrfs seeds with `btrfs subvolume delete`. Linux needs `btrfs-progs` and a btrfs workspace. Use `--sudo-delete` only on a VM where deleting the experiment's subvolumes requires `sudo -n`. Each fork is discarded after the lease exits.
