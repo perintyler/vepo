@@ -38,18 +38,13 @@ impl Default for HooksConfig {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum IndexPrewarmPolicy {
     Always,
+    #[default]
     InteractiveOnly,
     Never,
-}
-
-impl Default for IndexPrewarmPolicy {
-    fn default() -> Self {
-        Self::InteractiveOnly
-    }
 }
 
 fn default_idle_ttl_sec() -> u64 {

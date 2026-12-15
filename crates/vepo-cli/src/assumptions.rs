@@ -155,12 +155,12 @@ pub fn compute_advisories(
                 .get("fixed")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(true);
-            let mut opts = GrepOptions::default();
-            opts.fixed_strings = fixed;
-            opts.max_matches = 200;
-            if let Some(ref sc) = a.scope {
-                opts.path_filters = vec![sc.clone()];
-            }
+            let opts = GrepOptions {
+                fixed_strings: fixed,
+                max_matches: 200,
+                path_filters: a.scope.clone().into_iter().collect(),
+                ..Default::default()
+            };
             match view.grep_complete_with_options(&a.query, &opts) {
                 Ok((hits, complete, _)) => {
                     let (after_digest, after_summary) = normalize_grep_hits_digest(&hits);
@@ -286,9 +286,11 @@ pub fn run_history_query(
         match store.get_delta(&id) {
             Ok(d) => {
                 let view = VirtualView::for_delta(repo_root, &d, store.cas());
-                let mut opts = GrepOptions::default();
-                opts.fixed_strings = fixed;
-                opts.max_matches = 200;
+                let opts = GrepOptions {
+                    fixed_strings: fixed,
+                    max_matches: 200,
+                    ..Default::default()
+                };
                 let (hits, complete, _) = view.grep_complete_with_options(pattern, &opts)?;
                 let count: usize = hits.iter().map(|h| h.match_count).sum();
                 timeline.push(serde_json::json!({
