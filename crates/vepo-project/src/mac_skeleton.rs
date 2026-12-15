@@ -1723,21 +1723,28 @@ impl MacWarmSkeletonProjector {
                 progress.phase("copy-files");
                 let total_files = files_to_clone.len() as u64;
                 let done_files = std::sync::atomic::AtomicU64::new(0);
-                let test_copy_delay_ms = (std::env::var("VEPO_TEST_HOOKS").as_deref() == Ok("1"))
-                    .then(|| {
-                        std::env::var("VEPO_TEST_COPY_DELAY_MS")
-                            .ok()
-                            .and_then(|v| v.parse::<u64>().ok())
-                    })
+                // Test hook: a file holding how many files the copy may start so far, so tests
+                // drive copy progress explicitly instead of through wall-clock delays.
+                let test_copy_gate = (std::env::var("VEPO_TEST_HOOKS").as_deref() == Ok("1"))
+                    .then(|| std::env::var_os("VEPO_TEST_COPY_GATE"))
                     .flatten()
-                    .unwrap_or(0);
+                    .filter(|v| !v.is_empty())
+                    .map(PathBuf::from);
+                let gate_claimed = std::sync::atomic::AtomicU64::new(0);
                 files_to_clone
                     .par_iter()
                     .try_for_each(|rel| -> std::io::Result<()> {
-                        if test_copy_delay_ms > 0 {
-                            std::thread::sleep(std::time::Duration::from_millis(
-                                test_copy_delay_ms,
-                            ));
+                        if let Some(gate) = &test_copy_gate {
+                            let ticket =
+                                gate_claimed.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                            while fs::read_to_string(gate)
+                                .ok()
+                                .and_then(|v| v.trim().parse::<u64>().ok())
+                                .unwrap_or(0)
+                                < ticket
+                            {
+                                std::thread::sleep(std::time::Duration::from_millis(5));
+                            }
                         }
                         let src = self.repo_root.join(rel);
                         let dst = slot_dir.join(rel);

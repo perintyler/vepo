@@ -3075,7 +3075,18 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 }
             } else {
                 vepo_direct::set_defer_cold_index_build(true);
-                let matches = view.grep_in_paths(&pattern, max, &paths)?;
+                let matches = match view.grep_in_paths(&pattern, max, &paths) {
+                    Ok(m) => m,
+                    // An unusable pattern (invalid, or one that needs a newline) is an
+                    // error, exit 2 as in grep/ripgrep, never exit 1 ("no matches").
+                    Err(e @ vepo_direct::DirectError::Regex(_)) => {
+                        eprintln!("vepo grep: {e}");
+                        return Err(
+                            CliExit::new(2, vepo_core::events::Outcome::InvalidInput).into()
+                        );
+                    }
+                    Err(e) => return Err(e.into()),
+                };
                 let count = matches.len();
                 for m in matches {
                     let tag = if m.from_delta { "[Δ]" } else { "   " };
@@ -4343,12 +4354,15 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     .unwrap_or_else(|| repo_root.clone());
                 let (delta_name, slot_dir, resp) =
                     if !raw_target.contains('/') && !raw_target.starts_with('.') {
-                        if let Ok(r) =
-                            lease::sync_lease_resp(&effective_repo, &raw_target, Some(op_id))
-                        {
-                            let sdir = r.slot_dir.clone().unwrap_or_default();
-                            (raw_target.clone(), sdir, r)
-                        } else {
+                        match lease::sync_lease_resp(&effective_repo, &raw_target, Some(op_id)) {
+                            Ok(r) => {
+                                let sdir = r.slot_dir.clone().unwrap_or_default();
+                                (raw_target.clone(), sdir, r)
+                            }
+                            // A live daemon refused (unsaved Slot writes, overlap): report it,
+                            // never retry by another route.
+                            Err(e) if !lease::is_lease_socket_unusable(&e) => return Err(e),
+                            Err(_) => {
                             let Some(meta) = lease::resolve_slot_target(&effective_repo, &raw_target)? else {
                                 if from_hook {
                                     return Ok(());
@@ -4357,6 +4371,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                             };
                             let r = lease::sync_lease_resp(&effective_repo, &meta.delta, Some(op_id))?;
                             (meta.delta, meta.slot_dir, r)
+                            }
                         }
                     } else {
                         let Some(meta) = lease::resolve_slot_target(&effective_repo, &raw_target)? else {

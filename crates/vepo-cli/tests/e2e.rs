@@ -4153,6 +4153,34 @@ fn slot_create_survives_repo_recreated_at_same_path() {
 }
 
 #[test]
+fn grep_rejects_newline_patterns_instead_of_reporting_no_matches() {
+    // `vepo grep` is line-oriented (like ripgrep without `--multiline`): a pattern that can
+    // only match across a line break is an error, never a silent "0 matches" (exit 1).
+    let tmp = setup_repo();
+    let p = tmp.path();
+    for pat in ["number \\{\\n  return", "number \\{\n  return"] {
+        let (rc, out, err) = run_cmd(p, vepo_bin(), &["grep", "HEAD", pat], None);
+        assert_eq!(
+            rc, 2,
+            "newline pattern {pat:?} must exit 2 (error), not 1 (no matches)\nstdout:\n{out}\nstderr:\n{err}"
+        );
+        assert!(
+            err.contains("is not allowed in a regex"),
+            "newline pattern {pat:?}: missing error message\nstderr:\n{err}"
+        );
+    }
+    // Invalid patterns are errors too (exit 2), as in grep and ripgrep.
+    assert_eq!(
+        run_cmd(p, vepo_bin(), &["grep", "HEAD", "calc("], None).0,
+        2
+    );
+    // A class that merely contains `\n` still works, line by line.
+    let (rc, out, _) = run_cmd(p, vepo_bin(), &["grep", "HEAD", r"[^\s]+ a \+ b;$"], None);
+    assert_eq!(rc, 0);
+    assert!(out.contains("src/lib.ts:2:"), "{out}");
+}
+
+#[test]
 fn grep_reads_clean_worktree_files_but_never_dirty_ones() {
     // Exercise the working-tree read path on a small repo.
     std::env::set_var("VEPO_WORKTREE_READ_MIN_FILES", "1");

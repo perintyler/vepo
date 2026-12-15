@@ -114,6 +114,75 @@ pub(crate) struct DirtyJournal {
     pub(crate) had_incomplete_scan: bool,
     pub(crate) watcher_registering: bool,
     pub(crate) watcher_dead: bool,
+    /// `rescan_gen` of the rescan requested only because deferred Linux watcher registration
+    /// finished. While it is the current generation, no overflow, directory move or watcher
+    /// error has asked for a rescan since.
+    pub(crate) registration_rescan_gen: Option<u64>,
+}
+
+/// `do_sync` refused to rewrite Slot paths whose on-disk content is not what the Slot's
+/// current Delta says, i.e. writes no checkpoint has saved yet. Overwriting them would lose
+/// the writes and leave the directory and the ref silently disagreeing about what happened.
+#[derive(Debug)]
+struct UnsavedSlotWrites {
+    target: String,
+    paths: Vec<String>,
+    slot_dir: PathBuf,
+}
+
+impl std::fmt::Display for UnsavedSlotWrites {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "ref `{}` changed while the Slot has unsaved writes on path(s) the new revision also changes: {} (slot edits preserved at {}; checkpoint or resolve them before syncing)",
+            self.target,
+            self.paths.join(", "),
+            self.slot_dir.display()
+        )
+    }
+}
+
+impl std::error::Error for UnsavedSlotWrites {}
+
+/// True when the Slot entry at `dst` still holds what `view` (the Slot's current Delta) says
+/// `rel` contains (bytes and exec bit for a file, target for a symlink), so replacing it loses
+/// nothing. Read errors count as matching so they never block a sync.
+fn slot_path_matches_view(dst: &Path, view: &VirtualView<'_>, rel: &str) -> bool {
+    let Ok(expected) = view.read_file(rel) else {
+        return true;
+    };
+    match fs::symlink_metadata(dst) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => expected.is_none(),
+        Err(_) => true,
+        Ok(m) if m.file_type().is_symlink() => {
+            let Ok(on_disk) = fs::read_link(dst) else {
+                return true;
+            };
+            let on_disk = on_disk.to_string_lossy().into_owned();
+            // A Delta symlink op, else a base symlink (its Git blob is the target path).
+            match view.symlink_target(rel) {
+                Some(t) => t == on_disk,
+                None => expected.is_some_and(|(want, _)| want == on_disk.as_bytes()),
+            }
+        }
+        Ok(m) if m.is_file() => match (fs::read(dst), expected) {
+            (Ok(bytes), Some((want, exec))) => {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    if (m.permissions().mode() & 0o111 != 0) != exec {
+                        return false;
+                    }
+                }
+                #[cfg(not(unix))]
+                let _ = exec;
+                bytes == want
+            }
+            (Ok(_), None) => false,
+            (Err(_), _) => true,
+        },
+        Ok(_) => expected.is_none(),
+    }
 }
 
 fn now_unix_secs() -> u64 {
@@ -545,6 +614,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         had_incomplete_scan: false,
         watcher_registering: defer_watcher,
         watcher_dead: false,
+        registration_rescan_gen: None,
     }));
 
     let (cookie_tx, cookie_rx) = std::sync::mpsc::channel::<()>();
@@ -709,9 +779,13 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     // Delta IDs identify immutable inputs. Reuse the last successful
     // comparison only for that ID, including after a local checkpoint.
     let mut validated_id = cur.id.clone();
+    // `guard_unsaved`: refuse (UnsavedSlotWrites) instead of overwriting a path whose disk content
+    // no checkpoint has saved. `sync_all` sets it; the bare `sync` op stays the explicit
+    // "adopt the ref's content" primitive used to resolve a refused overlap.
     let mut do_sync = |cur: &mut Delta,
                        cur_ops_by_path: &mut BTreeMap<String, Vec<DeltaOp>>,
-                       last_committed_id: &mut DeltaId|
+                       last_committed_id: &mut DeltaId,
+                       guard_unsaved: bool|
      -> Result<()> {
         vepo_project::check_checkout_head(&checkout, &cur.base.git_oid).map_err(refused)?;
         if let Ok(Some(latest_id)) = store.get_ref_id(target) {
@@ -737,6 +811,40 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 }
                 let new_ops_by_path = group_ops(&latest.ops);
                 let new_view = VirtualView::for_delta(repo_root, &latest, store.cas());
+                if guard_unsaved {
+                    // `cur` models what is on disk (after a rebased checkpoint its ops are the
+                    // lifted state). Any path about to be rewritten whose disk bytes differ from
+                    // `cur` holds a write that raced in after the checkpoint or that the
+                    // checkpoint's watcher barrier missed.
+                    let cur_view = VirtualView::for_delta(repo_root, cur, store.cas());
+                    let rewritten = new_ops_by_path
+                        .iter()
+                        .filter(|(p, ops)| cur_ops_by_path.get(*p) != Some(*ops))
+                        .map(|(p, _)| p)
+                        .chain(
+                            cur_ops_by_path
+                                .keys()
+                                .filter(|p| !new_ops_by_path.contains_key(*p)),
+                        );
+                    let mut unsaved = Vec::new();
+                    for path in rewritten {
+                        let Ok(clean) = validate_rel_path(path) else {
+                            continue;
+                        };
+                        let dst = checkout.mount_path.join(&clean);
+                        if !slot_path_matches_view(&dst, &cur_view, &clean) {
+                            unsaved.push(clean.to_string());
+                        }
+                    }
+                    if !unsaved.is_empty() {
+                        return Err(UnsavedSlotWrites {
+                            target: target.to_string(),
+                            paths: unsaved,
+                            slot_dir: checkout.mount_path.clone(),
+                        }
+                        .into());
+                    }
+                }
                 let mut synced = Vec::new();
                 for (path, new_ops) in &new_ops_by_path {
                     if cur_ops_by_path.get(path) != Some(new_ops) {
@@ -1422,7 +1530,12 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 last_autosave_error: last_autosave_error.clone(),
                 ..Default::default()
             },
-            "sync" => match do_sync(&mut cur, &mut cur_ops_by_path, &mut last_committed_id) {
+            "sync" => match do_sync(
+                &mut cur,
+                &mut cur_ops_by_path,
+                &mut last_committed_id,
+                false,
+            ) {
                 Ok(()) => LeaseResp {
                     ok: true,
                     error: None,
@@ -1522,6 +1635,18 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     },
                 }
             }
+            // Simulates the watcher missing pending writes (a late event or a barrier satisfied
+            // too early): the next checkpoint will not see them unless something rescans.
+            "debug_forget_dirty" if std::env::var("VEPO_TEST_HOOKS").as_deref() == Ok("1") => {
+                if let Ok(mut j) = journal.lock() {
+                    j.dirty_paths.clear();
+                }
+                LeaseResp {
+                    ok: true,
+                    slot_index: checkout.slot_index,
+                    ..Default::default()
+                }
+            }
             "debug_force_rescan" if std::env::var("VEPO_TEST_HOOKS").as_deref() == Ok("1") => {
                 if let Ok(mut j) = journal.lock() {
                     j.needs_rescan = true;
@@ -1593,68 +1718,98 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     ..Default::default()
                 },
             },
-            "sync_all" => match do_checkpoint(
-                &mut cur,
-                &mut cur_ops_by_path,
-                &mut last_committed_id,
-                vepo_core::events::SaveOrigin::LeaseCheckpoint,
-                req.run_id.as_deref(),
-                req.events_off.unwrap_or(false),
-            ) {
-                Ok((lifted, ignored, _)) => {
-                    last_checkpoint = Instant::now();
-                    last_autosave_error = None;
-                    match do_sync(&mut cur, &mut cur_ops_by_path, &mut last_committed_id) {
-                        Ok(()) => LeaseResp {
-                            ok: true,
-                            error: None,
-                            delta_id: Some(last_committed_id.0.clone()),
-                            base_oid: Some(cur.base.git_oid.clone()),
-                            slot_index: checkout.slot_index,
-                            slot_dir: Some(checkout.mount_path.display().to_string()),
-                            compose_project: Some(compose_project.clone()),
-                            services: service_lease.env().clone(),
-                            lifted,
-                            artifacts_ignored: ignored,
-                            seatbelt_profile: None,
-                            sandbox_off,
-                            last_autosave_unix,
-                            last_autosave_error: last_autosave_error.clone(),
-                            ..Default::default()
-                        },
-                        Err(e) => LeaseResp {
-                            ok: false,
-                            error: Some(e.to_string()),
-                            delta_id: None,
-                            base_oid: None,
-                            slot_index: checkout.slot_index,
-                            slot_dir: None,
-                            compose_project: None,
-                            services: BTreeMap::new(),
-                            lifted: 0,
-                            artifacts_ignored: 0,
-                            seatbelt_profile: None,
-                            sandbox_off: false,
-                            ..Default::default()
-                        },
+            "sync_all" => {
+                // Checkpoint, then apply the ref. If the apply finds a path it would overwrite
+                // holding writes the checkpoint did not save (a write that landed after the
+                // checkpoint's watcher barrier, or an event the barrier missed), checkpoint once
+                // more with a full rescan so those writes are lifted (or refused as an overlap)
+                // before anything is overwritten. A second miss is returned as a refusal.
+                // The ref moving under the Slot (`vepo fork --force`, `vepo edit`) is rare and is
+                // exactly when a write the watcher has not delivered yet would be lost or left
+                // out of the ref: pay for a full rescan instead of trusting the event barrier.
+                let ref_moved = store
+                    .get_ref_id(target)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|id| id != last_committed_id);
+                if ref_moved {
+                    if let Ok(mut j) = journal.lock() {
+                        j.needs_rescan = true;
+                        j.rescan_gen = j.rescan_gen.wrapping_add(1);
                     }
                 }
-                Err(e) => LeaseResp {
-                    ok: false,
-                    error: Some(e.to_string()),
-                    delta_id: None,
-                    base_oid: None,
-                    slot_index: checkout.slot_index,
-                    slot_dir: None,
-                    compose_project: None,
-                    services: BTreeMap::new(),
-                    lifted: 0,
-                    artifacts_ignored: 0,
-                    seatbelt_profile: None,
-                    sandbox_off: false,
-                    ..Default::default()
-                },
-            },
+                let mut lifted_total = 0usize;
+                let mut ignored_total = 0usize;
+                let mut outcome: Result<()> = Ok(());
+                for attempt in 0..2 {
+                    let cp = do_checkpoint(
+                        &mut cur,
+                        &mut cur_ops_by_path,
+                        &mut last_committed_id,
+                        vepo_core::events::SaveOrigin::LeaseCheckpoint,
+                        req.run_id.as_deref(),
+                        req.events_off.unwrap_or(false),
+                    );
+                    let (lifted, ignored, _) = match cp {
+                        Ok(v) => v,
+                        Err(e) => {
+                            outcome = Err(e);
+                            break;
+                        }
+                    };
+                    lifted_total += lifted;
+                    ignored_total += ignored;
+                    last_checkpoint = Instant::now();
+                    last_autosave_error = None;
+                    outcome = do_sync(&mut cur, &mut cur_ops_by_path, &mut last_committed_id, true);
+                    let retry = attempt == 0
+                        && outcome
+                            .as_ref()
+                            .err()
+                            .is_some_and(|e| e.downcast_ref::<UnsavedSlotWrites>().is_some());
+                    if !retry {
+                        break;
+                    }
+                    if let Ok(mut j) = journal.lock() {
+                        j.needs_rescan = true;
+                        j.rescan_gen = j.rescan_gen.wrapping_add(1);
+                    }
+                }
+                match outcome {
+                    Ok(()) => LeaseResp {
+                        ok: true,
+                        error: None,
+                        delta_id: Some(last_committed_id.0.clone()),
+                        base_oid: Some(cur.base.git_oid.clone()),
+                        slot_index: checkout.slot_index,
+                        slot_dir: Some(checkout.mount_path.display().to_string()),
+                        compose_project: Some(compose_project.clone()),
+                        services: service_lease.env().clone(),
+                        lifted: lifted_total,
+                        artifacts_ignored: ignored_total,
+                        seatbelt_profile: None,
+                        sandbox_off,
+                        last_autosave_unix,
+                        last_autosave_error: last_autosave_error.clone(),
+                        ..Default::default()
+                    },
+                    Err(e) => LeaseResp {
+                        ok: false,
+                        error: Some(e.to_string()),
+                        delta_id: None,
+                        base_oid: None,
+                        slot_index: checkout.slot_index,
+                        slot_dir: None,
+                        compose_project: None,
+                        services: BTreeMap::new(),
+                        lifted: 0,
+                        artifacts_ignored: 0,
+                        seatbelt_profile: None,
+                        sandbox_off: false,
+                        ..Default::default()
+                    },
+                }
+            }
             "end" => {
                 let cp_res = if req.capture {
                     do_checkpoint(
@@ -1706,6 +1861,14 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 }
             }
             "rg" | "files" => {
+                if lazy.is_none() {
+                    reconcile_pending_rescan(
+                        &journal,
+                        checkout.pre_snapshot.is_empty(),
+                        &checkout.mount_path,
+                        &cur_ops_by_path,
+                    );
+                }
                 let (needs_rescan, dirty_snapshot) = journal
                     .lock()
                     .map(|j| {
@@ -1830,6 +1993,55 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         let _ = stream.flush();
     }
     Ok(())
+}
+
+/// Settle the rescan left pending by deferred Linux watcher registration, without publishing
+/// a Delta.
+///
+/// When registration finishes, writes made before a directory's watch existed were not
+/// observed, so a rescan is pending and the `rg`/`files` fast path falls back to real `rg`.
+/// Only a checkpoint used to settle it, so with autosave off the fast path never came back on
+/// Linux. This runs the same `git status` discovery as the checkpoint rescan and records the
+/// result (plus the Delta's own paths) as dirty, so those paths are read from disk.
+///
+/// Rescans requested for any other reason (overflow, directory move, watcher error) keep the
+/// previous behaviour and stay pending until the next checkpoint.
+#[cfg(unix)]
+fn reconcile_pending_rescan(
+    journal: &Mutex<DirtyJournal>,
+    pre_snapshot_is_empty: bool,
+    mount_path: &Path,
+    cur_ops_by_path: &BTreeMap<String, Vec<DeltaOp>>,
+) {
+    let seen_rescan_gen = match journal.lock() {
+        Ok(j)
+            if j.needs_rescan
+                && !j.watcher_registering
+                && !j.watcher_dead
+                && j.registration_rescan_gen == Some(j.rescan_gen) =>
+        {
+            j.rescan_gen
+        }
+        _ => return,
+    };
+    if !pre_snapshot_is_empty || !mount_path.join(".git/index").is_file() {
+        return;
+    }
+    let Some(git_dirty) = scan_slot_dirty_paths_git(mount_path) else {
+        return;
+    };
+    let Ok(mut j) = journal.lock() else {
+        return;
+    };
+    for p in git_dirty.iter().chain(cur_ops_by_path.keys()) {
+        j.dirty_paths.insert(p.clone());
+        j.all_touched_paths.insert(p.clone());
+    }
+    // Events that arrived during the scan are already in the journal; a new rescan request
+    // (overflow, directory move, watcher death) raced the scan, so leave it pending.
+    if j.rescan_gen == seen_rescan_gen && !j.watcher_registering && !j.watcher_dead {
+        j.needs_rescan = false;
+    }
 }
 
 /// Determine the exact path list to pass to `projector.unmount()`.
@@ -1996,8 +2208,10 @@ pub fn sync_lease_resp(
     target: &str,
     parent_op_id: Option<&str>,
 ) -> Result<LeaseResp> {
+    // No fallback to `checkpoint` + bare `sync`: a refusal from `sync_all` (unsaved Slot writes,
+    // overlapping edits) protects the user's files, and bare `sync` would overwrite them anyway.
     let sock = lease_sock_path(repo_root, target);
-    if let Ok(resp) = send_lease_req(
+    send_lease_req(
         &sock,
         &LeaseReq {
             op: "sync_all".into(),
@@ -2006,29 +2220,20 @@ pub fn sync_lease_resp(
             events_off: req_events_off(),
             ..Default::default()
         },
-    ) {
-        return Ok(resp);
-    }
-    let cp = send_lease_req(
-        &sock,
-        &LeaseReq {
-            op: "checkpoint".into(),
-            capture: true,
-            run_id: parent_op_id.map(str::to_string),
-            events_off: req_events_off(),
-            ..Default::default()
-        },
-    )?;
-    let mut synced = send_lease_req(
-        &sock,
-        &LeaseReq {
-            op: "sync".into(),
-            ..Default::default()
-        },
-    )?;
-    synced.lifted = cp.lifted;
-    synced.artifacts_ignored = cp.artifacts_ignored;
-    Ok(synced)
+    )
+}
+
+/// True when `e` means no lease daemon answers on the socket (missing or stale), as opposed to a
+/// live daemon that refused the request. Only the former may fall back to another path.
+pub fn is_lease_socket_unusable(e: &anyhow::Error) -> bool {
+    e.chain().any(|c| {
+        c.downcast_ref::<std::io::Error>().is_some_and(|io| {
+            matches!(
+                io.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+            )
+        })
+    })
 }
 
 /// End an active lease and return its final response.
@@ -2157,26 +2362,22 @@ pub fn try_run_in_lease(
     let t_total = Instant::now();
     let run_op_id = vepo_core::events::new_op_id();
     let t_sync = Instant::now();
+    // `sync_all` saves pending Slot writes before applying a moved ref (bare `sync` would
+    // overwrite them), and refuses rather than lose them.
     let sync_resp = match send_lease_req(
         &sock,
         &LeaseReq {
-            op: "sync".into(),
+            op: "sync_all".into(),
+            capture: true,
+            run_id: parent_op_id.map(str::to_string),
+            events_off: req_events_off(),
             ..Default::default()
         },
     ) {
         Ok(r) => r,
         // Only a stale socket should fall back to a fresh projection.
         // A live daemon can refuse sync to protect unsaved work.
-        Err(e)
-            if e.downcast_ref::<std::io::Error>().is_some_and(|io| {
-                matches!(
-                    io.kind(),
-                    std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
-                )
-            }) =>
-        {
-            return Ok(None)
-        }
+        Err(e) if is_lease_socket_unusable(&e) => return Ok(None),
         Err(e) => return Err(e),
     };
     let mount_us = t_sync.elapsed().as_micros() as u64;
@@ -2657,6 +2858,7 @@ mod tests {
             had_incomplete_scan: true,
             watcher_registering: false,
             watcher_dead: true,
+            registration_rescan_gen: None,
         };
         // Even with `needs_rescan == false` simulated, `watcher_dead` must prevent
         // `resolve_unmount_changed_paths` from returning the unchecked `all_touched_paths` set.
@@ -2668,6 +2870,7 @@ mod tests {
             had_incomplete_scan: false,
             watcher_registering: false,
             watcher_dead: true,
+            registration_rescan_gen: None,
         };
         let ops = BTreeMap::new();
         assert!(
@@ -2691,5 +2894,78 @@ mod tests {
             j_cleared_rescan.needs_rescan,
             "checkpoint must not clear needs_rescan when watcher_dead is true"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn registration_rescan_is_settled_by_git_scan_but_other_rescans_stay_pending() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let slot = tmp.path();
+        let git = |args: &[&str]| {
+            let ok = Command::new("git")
+                .arg("-C")
+                .arg(slot)
+                .args(args)
+                .output()
+                .unwrap()
+                .status
+                .success();
+            assert!(ok, "git {args:?} failed");
+        };
+        fs::write(slot.join("clean.txt"), "clean\n").unwrap();
+        fs::write(slot.join("edited.txt"), "before\n").unwrap();
+        git(&["init", "-q", "-b", "main"]);
+        git(&["add", "."]);
+        git(&[
+            "-c",
+            "user.email=t@example.invalid",
+            "-c",
+            "user.name=t",
+            "commit",
+            "-q",
+            "-m",
+            "base",
+        ]);
+        // Written while the watcher was still registering, so no event recorded them.
+        fs::write(slot.join("edited.txt"), "after\n").unwrap();
+        fs::write(slot.join("created.txt"), "new\n").unwrap();
+
+        let journal_after_registration = |registration_gen: Option<u64>| {
+            Mutex::new(DirtyJournal {
+                dirty_paths: BTreeSet::new(),
+                all_touched_paths: BTreeSet::new(),
+                needs_rescan: true,
+                rescan_gen: 2,
+                had_incomplete_scan: false,
+                watcher_registering: false,
+                watcher_dead: false,
+                registration_rescan_gen: registration_gen,
+            })
+        };
+        let delta_ops: BTreeMap<String, Vec<DeltaOp>> =
+            [("from_delta.txt".to_string(), Vec::new())]
+                .into_iter()
+                .collect();
+
+        let settled = journal_after_registration(Some(2));
+        reconcile_pending_rescan(&settled, true, slot, &delta_ops);
+        let j = settled.lock().unwrap();
+        assert!(!j.needs_rescan, "registration rescan must be settled");
+        let dirty: Vec<&str> = j.dirty_paths.iter().map(String::as_str).collect();
+        assert_eq!(dirty, ["created.txt", "edited.txt", "from_delta.txt"]);
+        assert_eq!(j.all_touched_paths, j.dirty_paths);
+        drop(j);
+
+        // A later overflow / directory move bumped the generation: keep falling back.
+        let overflowed = journal_after_registration(Some(1));
+        reconcile_pending_rescan(&overflowed, true, slot, &delta_ops);
+        let j = overflowed.lock().unwrap();
+        assert!(j.needs_rescan && j.dirty_paths.is_empty());
+        drop(j);
+
+        // Without a usable git scan the rescan stays pending.
+        let snapshot_slot = journal_after_registration(Some(2));
+        reconcile_pending_rescan(&snapshot_slot, false, slot, &delta_ops);
+        assert!(snapshot_slot.lock().unwrap().needs_rescan);
     }
 }

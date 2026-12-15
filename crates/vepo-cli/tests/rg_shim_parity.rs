@@ -326,6 +326,28 @@ fn rg_shim_byte_for_byte_parity_including_live_dirty_overlay_and_fallbacks() {
         real_rg,
     };
 
+    // On Linux the lease registers its inotify watches in the background after `slot create`
+    // returns, and `rg` correctly falls back to real `rg` until registration finishes and the
+    // pending rescan is settled. Wait (bounded) for the fast path to come up; every case below
+    // still forces the fast path, so a lease that never serves it fails here.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let (rc, _, err) = harness.run(
+            &slot_dir,
+            "/nonexistent/vepo-rg-must-use-fast-path",
+            false,
+            &["-n", "alpha"],
+        );
+        if rc != 127 {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "lease never served the rg fast path after slot create: {err}"
+        );
+        std::thread::sleep(Duration::from_millis(25));
+    }
+
     // 1. Clean-slot fast-path byte-for-byte parity across all common agent flags
     let clean_cases: &[&[&str]] = &[
         &["-n", "alpha"],
