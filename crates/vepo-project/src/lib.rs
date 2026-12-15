@@ -9,6 +9,7 @@ pub mod lease_client;
 #[cfg(target_os = "linux")]
 mod linux_fuse;
 pub mod linux_overlay;
+pub mod local_files;
 pub mod mac_fskit;
 pub mod mac_skeleton;
 pub mod mac_vm;

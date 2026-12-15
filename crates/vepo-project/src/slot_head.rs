@@ -50,8 +50,25 @@ impl HeadMoved {
     }
 }
 
+/// Git invoked by Vepo must use the directory it was given, even in a hook
+/// or shell that exports the caller's repository and staging area.
+pub fn git_command() -> Command {
+    let mut cmd = Command::new("git");
+    for key in [
+        "GIT_INDEX_FILE",
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_COMMON_DIR",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    ] {
+        cmd.env_remove(key);
+    }
+    cmd
+}
+
 fn git(slot_dir: &Path, args: &[&str]) -> Option<String> {
-    let out = Command::new("git")
+    let out = git_command()
         .arg("-C")
         .arg(slot_dir)
         .args(args)
@@ -64,7 +81,8 @@ fn git(slot_dir: &Path, args: &[&str]) -> Option<String> {
     Some(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
-fn slot_git_dir(slot_dir: &Path) -> Option<PathBuf> {
+/// The Slot's Git directory: `.git` itself, or the directory a `.git` gitdir file points to.
+pub fn slot_git_dir(slot_dir: &Path) -> Option<PathBuf> {
     let dot_git = slot_dir.join(".git");
     if dot_git.is_dir() {
         return Some(dot_git);
@@ -84,13 +102,13 @@ fn slot_git_dir(slot_dir: &Path) -> Option<PathBuf> {
 /// Compare to the Slot's HEAD so a completed local commit is still capturable.
 /// Intent-to-add entries are projection metadata and contribute no staged blob.
 pub fn check_slot_index(slot: &Path) -> Result<(), crate::ProjectError> {
-    let git_dir = slot.join(".git");
     let refuse = |reason: &str| {
         crate::ProjectError::Backend(format!(
             "Cannot release or reuse Slot {}: {reason}. Inspect `git status` and `git diff --cached` in the Slot. Preserve staged changes before unstaging them, then retry.",
             slot.display()
         ))
     };
+    let git_dir = slot_git_dir(slot).ok_or_else(|| refuse("missing Git directory"))?;
     let busy = || {
         ["index.lock", "HEAD.lock"]
             .iter()
@@ -107,13 +125,12 @@ pub fn check_slot_index(slot: &Path) -> Result<(), crate::ProjectError> {
     {
         return Err(refuse("missing or invalid Git index"));
     }
-    let result = Command::new("git")
+    let result = git_command()
         .current_dir(slot)
-        .env_remove("GIT_INDEX_FILE")
-        .env_remove("GIT_COMMON_DIR")
         .env("GIT_OPTIONAL_LOCKS", "0")
+        .arg("--git-dir")
+        .arg(&git_dir)
         .args([
-            "--git-dir=.git",
             "--work-tree=.",
             "diff",
             "--cached",
@@ -358,7 +375,7 @@ mod tests {
     use tempfile::TempDir;
 
     fn run(dir: &Path, args: &[&str]) -> String {
-        let out = Command::new("git")
+        let out = git_command()
             .current_dir(dir)
             .args(args)
             .env("GIT_CONFIG_GLOBAL", "/dev/null")

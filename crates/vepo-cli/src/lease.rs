@@ -104,6 +104,173 @@ pub struct LeaseResp {
     pub last_autosave_unix: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_autosave_error: Option<String>,
+    /// `unsaved`: Slot paths whose content differs from the Slot's current Delta, i.e. what
+    /// the next checkpoint would save (gitignored files excluded). Read-only: answering does
+    /// not checkpoint. Used by `vepo status` and `vepo drop`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unsaved_paths: Option<Vec<String>>,
+    /// `end`: recovery folder holding local files the Slot held outside the Delta (gitignored
+    /// or unsaved, and not build output), moved there before the Slot was reset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preserved_dir: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub preserved_paths: Vec<String>,
+}
+
+/// Provenance key: commits made with Git inside a Slot (JSON [`SlotCommitRecord`]).
+pub(crate) const SLOT_COMMITS_KEY: &str = "slot_commits";
+/// Provenance key: newline-separated new files (absent at base) that Git in the Slot tracks
+/// because the user staged or committed them, i.e. files the user added explicitly.
+pub(crate) const GIT_ADDED_KEY: &str = "git_added";
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct SlotCommit {
+    pub oid: String,
+    pub message: String,
+}
+
+/// Commits made in one Slot session (one lease daemon), oldest first. Each checkpoint of the
+/// session records the whole list since the Delta's base.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct SlotCommitRecord {
+    pub session: String,
+    pub commits: Vec<SlotCommit>,
+}
+
+/// True when the Slot has a Git index, whether `.git` is a directory or a gitdir file.
+fn slot_has_git_index(slot_dir: &Path) -> bool {
+    vepo_project::slot_head::slot_git_dir(slot_dir).is_some_and(|d| d.join("index").is_file())
+}
+
+fn git_out(dir: &Path, args: &[&str]) -> Option<Vec<u8>> {
+    let out = vepo_project::slot_head::git_command()
+        .arg("-C")
+        .arg(dir)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .args(args)
+        .output()
+        .ok()?;
+    out.status.success().then_some(out.stdout)
+}
+
+/// What Git in the Slot says about the user's own Git use since the Delta's base: the commits
+/// made there (oldest first) and the new files staged or committed there. vepo's own
+/// intent-to-add entries (`.vepo-slot-intent-added`) do not count as the user adding a file.
+fn read_slot_git_record(slot_dir: &Path, base_oid: &str) -> (Vec<SlotCommit>, Vec<String>) {
+    if !slot_dir.join(".git").exists() {
+        return (Vec::new(), Vec::new());
+    }
+    let head = vepo_project::slot_head::slot_head_oid(slot_dir).unwrap_or_default();
+    let mut commits = Vec::new();
+    let mut added: BTreeSet<String> = BTreeSet::new();
+    let split_z = |raw: Vec<u8>| -> Vec<String> {
+        raw.split(|b| *b == 0)
+            .filter(|s| !s.is_empty())
+            .map(|s| String::from_utf8_lossy(s).into_owned())
+            .collect()
+    };
+    if !head.is_empty() && head != base_oid {
+        let range = format!("{base_oid}..{head}");
+        if let Some(raw) = git_out(
+            slot_dir,
+            &["log", "--reverse", "--format=%H%x1f%B%x1e", &range],
+        ) {
+            for rec in String::from_utf8_lossy(&raw).split('\x1e') {
+                let rec = rec.trim_start_matches('\n');
+                if let Some((oid, msg)) = rec.split_once('\x1f') {
+                    if !oid.trim().is_empty() {
+                        commits.push(SlotCommit {
+                            oid: oid.trim().to_string(),
+                            message: msg.trim().to_string(),
+                        });
+                    }
+                }
+            }
+        }
+        if let Some(raw) = git_out(
+            slot_dir,
+            &[
+                "diff",
+                "--name-only",
+                "-z",
+                "--no-renames",
+                "--diff-filter=A",
+                base_oid,
+                &head,
+            ],
+        ) {
+            added.extend(split_z(raw));
+        }
+    }
+    let vepo_intents: BTreeSet<String> =
+        fs::read_to_string(slot_dir.join(".vepo-slot-intent-added"))
+            .map(|s| {
+                s.lines()
+                    .map(str::trim)
+                    .filter(|l| !l.is_empty())
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+    let staged_against = if head.is_empty() {
+        base_oid
+    } else {
+        head.as_str()
+    };
+    if let Some(raw) = git_out(
+        slot_dir,
+        &[
+            "diff",
+            "--cached",
+            "--name-only",
+            "-z",
+            "--no-renames",
+            "--diff-filter=A",
+            staged_against,
+        ],
+    ) {
+        added.extend(
+            split_z(raw)
+                .into_iter()
+                .filter(|p| !vepo_intents.contains(p)),
+        );
+    }
+    added.retain(|p| !should_skip_watch_path(p));
+    (commits, added.into_iter().collect())
+}
+
+/// Combine commit messages into one: a single commit's message unchanged; for several, the
+/// first commit's subject, then every commit's message in order as a `* ` list item (bodies
+/// indented under their subject).
+pub(crate) fn combine_commit_messages(commits: &[SlotCommit]) -> Option<String> {
+    let msgs: Vec<&str> = commits
+        .iter()
+        .map(|c| c.message.trim())
+        .filter(|m| !m.is_empty())
+        .collect();
+    match msgs.as_slice() {
+        [] => None,
+        [one] => Some((*one).to_string()),
+        many => {
+            let subject = many[0].lines().next().unwrap_or_default().trim();
+            let items: Vec<String> = many
+                .iter()
+                .map(|m| {
+                    let mut lines = m.lines();
+                    let mut item = format!("* {}", lines.next().unwrap_or_default().trim());
+                    for l in lines {
+                        item.push('\n');
+                        if !l.trim().is_empty() {
+                            item.push_str("  ");
+                            item.push_str(l);
+                        }
+                    }
+                    item
+                })
+                .collect();
+            Some(format!("{subject}\n\n{}", items.join("\n")))
+        }
+    }
 }
 
 pub(crate) struct DirtyJournal {
@@ -206,7 +373,7 @@ fn git_respects_file_mode(slot_dir: &Path) -> bool {
     }
     #[cfg(unix)]
     {
-        let Ok(out) = Command::new("git")
+        let Ok(out) = vepo_project::slot_head::git_command()
             .arg("-C")
             .arg(slot_dir)
             .args(["config", "--type=bool", "core.fileMode"])
@@ -350,8 +517,16 @@ fn lease_read_timeout(op: &str) -> Duration {
 #[cfg(unix)]
 fn send_lease_req(sock_path: &Path, req: &LeaseReq) -> Result<LeaseResp> {
     use std::os::unix::net::UnixStream;
-    let mut stream = UnixStream::connect(sock_path)
+    let stream = UnixStream::connect(sock_path)
         .with_context(|| format!("failed to connect to lease socket {}", sock_path.display()))?;
+    send_lease_req_on(stream, req)
+}
+
+#[cfg(unix)]
+fn send_lease_req_on(
+    mut stream: std::os::unix::net::UnixStream,
+    req: &LeaseReq,
+) -> Result<LeaseResp> {
     let timeout = lease_read_timeout(&req.op);
     stream.set_read_timeout(Some(timeout))?;
     let line = serde_json::to_string(req)?;
@@ -870,6 +1045,20 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             c
         })
     };
+    // Which untracked paths saves skip as build output, and which files a Slot reset may drop
+    // without a recovery copy (`local_files::DisposableRule`). A lease never changes base.
+    let base_at_open = cur.base.git_oid.clone();
+    let rule_cell: std::cell::OnceCell<vepo_project::local_files::DisposableRule> =
+        std::cell::OnceCell::new();
+    let get_rule = || {
+        rule_cell.get_or_init(|| {
+            vepo_project::local_files::DisposableRule::new(
+                get_classifier(),
+                repo_root,
+                &base_at_open,
+            )
+        })
+    };
     let mut cur_ops_by_path = group_ops(&cur.ops);
     let mut last_committed_id = cur.id.clone();
 
@@ -915,7 +1104,22 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             }
             if let Some(latest) = latest {
                 if latest.base.git_oid != cur.base.git_oid {
-                    bail!("base changed, reopen the Slot");
+                    // Moving an open Slot to a new base in place is not supported yet (the
+                    // projector, Git index, pool marker and dependency identity are all bound to
+                    // the base the Slot was opened at). Planner note: an in-place roll forward
+                    // belongs in the shared reconciliation planner.
+                    let s = |o: &str| o.chars().take(12).collect::<String>();
+                    bail!(
+                        "base changed: `{target}` now builds on {} (for example after `vepo rebase`), but this Slot at {} still shows {}. \
+                         vepo cannot move an open Slot to a new base yet; reopen it with `vepo slot remove {target}` then `vepo slot create {target}`. \
+                         What reopening does to the files in this Slot: edits vepo saved are in `{target}`, rebased, and reappear in the new Slot; \
+                         gitignored and other local files the Delta does not hold (for example .env, build/local.env) are moved to a \
+                         recovery folder next to the Slot pool, and `slot remove` prints its path and the files so you can copy them back; \
+                         build output and dependency folders (target/, build/, dist/, node_modules/, .venv/ and similar) are dropped.",
+                        s(&latest.base.git_oid),
+                        checkout.mount_path.display(),
+                        s(&cur.base.git_oid),
+                    );
                 }
                 let new_ops_by_path = group_ops(&latest.ops);
                 let new_view = VirtualView::for_delta(repo_root, &latest, store.cas());
@@ -958,7 +1162,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                             || opts.sync_files.iter().any(|s| s == &clean)
                         {
                             excluded.push(clean.to_string());
-                        } else if !tracked && get_classifier().is_artifact(&clean, false) {
+                        } else if !tracked && get_rule().skips_untracked_artifact(&clean) {
                             ignored.push(clean.to_string());
                         } else {
                             unsaved.push(clean.to_string());
@@ -1043,6 +1247,44 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     };
 
     let cookie_seq = std::sync::atomic::AtomicU64::new(0);
+    // Git use inside the Slot (commit messages, explicitly added files), recorded in the
+    // provenance of each save. Recomputed only when the Slot's Git index or HEAD changed.
+    let slot_session = format!("{}-{}", std::process::id(), now_unix_secs());
+    type GitKey = (Option<std::time::SystemTime>, Option<u64>, String);
+    type GitRecord = (Vec<SlotCommit>, Vec<String>);
+    let git_record_cache: std::cell::RefCell<Option<(GitKey, GitRecord)>> =
+        std::cell::RefCell::new(None);
+    let slot_git_record = |base_oid: &str| -> (Vec<SlotCommit>, Vec<String>) {
+        let slot_dir = &checkout.mount_path;
+        if checkout.upper_dir.is_some() {
+            return (Vec::new(), Vec::new());
+        }
+        // `.git` may be a directory or a gitdir file.
+        let Some(git_dir) = vepo_project::slot_head::slot_git_dir(slot_dir).filter(|d| d.is_dir())
+        else {
+            return (Vec::new(), Vec::new());
+        };
+        let key: GitKey = (
+            fs::metadata(git_dir.join("index"))
+                .and_then(|m| m.modified())
+                .ok(),
+            fs::metadata(git_dir.join("logs/HEAD"))
+                .ok()
+                .map(|m| m.len()),
+            format!(
+                "{}:{base_oid}",
+                vepo_project::slot_head::slot_head_oid(slot_dir).unwrap_or_default()
+            ),
+        );
+        if let Some((k, v)) = git_record_cache.borrow().as_ref() {
+            if *k == key {
+                return v.clone();
+            }
+        }
+        let v = read_slot_git_record(slot_dir, base_oid);
+        *git_record_cache.borrow_mut() = Some((key, v.clone()));
+        v
+    };
     let do_checkpoint = |cur: &mut Delta,
                          cur_ops_by_path: &mut BTreeMap<String, Vec<DeltaOp>>,
                          last_committed_id: &mut DeltaId,
@@ -1112,13 +1354,36 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         let run_result: Result<(usize, usize, String)> = (|| {
             if rescan {
                 let mut discovered: Vec<String> = Vec::new();
-                if checkout.pre_snapshot.is_empty()
-                    && checkout.mount_path.join(".git/index").is_file()
-                {
+                if checkout.pre_snapshot.is_empty() && slot_has_git_index(&checkout.mount_path) {
                     if let Some(git_dirty) = scan_slot_dirty_paths_git(&checkout.mount_path) {
                         for p in git_dirty {
                             discovered.push(p.clone());
                             candidate_paths.insert(p);
+                        }
+                        // Git status compares with HEAD, which may itself carry
+                        // Slot commits the watcher missed. Include deletions too.
+                        let dir = &checkout.mount_path;
+                        if vepo_project::slot_head::slot_head_oid(dir).as_deref()
+                            != Some(&cur.base.git_oid)
+                        {
+                            let names = git_out(
+                                dir,
+                                &[
+                                    "diff",
+                                    "--name-only",
+                                    "--no-renames",
+                                    "-z",
+                                    &cur.base.git_oid,
+                                    "HEAD",
+                                    "--",
+                                ],
+                            )
+                            .context("failed to enumerate committed Slot changes")?;
+                            for name in names.split(|b| *b == 0).filter(|n| !n.is_empty()) {
+                                let path = std::str::from_utf8(name)?.to_owned();
+                                discovered.push(path.clone());
+                                candidate_paths.insert(path);
+                            }
                         }
                         for p in cur_ops_by_path.keys() {
                             discovered.push(p.clone());
@@ -1160,7 +1425,39 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 }
             }
 
-            if candidate_paths.is_empty() {
+            // Record the user's own Git use in the Slot (commit messages for `land`, files they
+            // staged or committed so `land` knows they were added on purpose). A change here is
+            // saved even when no file changed (a commit of already-saved edits).
+            let (slot_commits, git_added) = slot_git_record(&cur.base.git_oid);
+            let mut record_extra: BTreeMap<String, String> = BTreeMap::new();
+            let commit_message = combine_commit_messages(&slot_commits);
+            if !slot_commits.is_empty() {
+                let rec = SlotCommitRecord {
+                    session: slot_session.clone(),
+                    commits: slot_commits,
+                };
+                if let Ok(json) = serde_json::to_string(&rec) {
+                    record_extra.insert(SLOT_COMMITS_KEY.to_string(), json);
+                }
+            }
+            if !git_added.is_empty() {
+                record_extra.insert(GIT_ADDED_KEY.to_string(), git_added.join("\n"));
+            }
+            let record_changed = record_extra
+                .iter()
+                .any(|(k, v)| cur.provenance.extra.get(k) != Some(v));
+            let provenance = |suffix: &str| {
+                let mut p = Provenance::new(
+                    "vepo-lease",
+                    commit_message
+                        .clone()
+                        .unwrap_or_else(|| format!("checkpoint `{target}`{suffix}")),
+                );
+                p.extra = record_extra.clone();
+                p
+            };
+
+            if candidate_paths.is_empty() && !record_changed {
                 return Ok((0, 0, last_committed_id.0.clone()));
             }
 
@@ -1182,7 +1479,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 let base_entry =
                     vepo_direct::read_base_file(repo_root, Some(&cur.base.git_oid), &clean)?;
                 let is_tracked = base_entry.is_some() || cur.ops.iter().any(|o| o.path == clean);
-                if !is_tracked && get_classifier().is_artifact(&clean, false) {
+                if !is_tracked && get_rule().skips_untracked_artifact(&clean) {
                     ignored_count += 1;
                     continue;
                 }
@@ -1288,7 +1585,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 .map_err(refused)?;
             let lifted_count = lifted_ops_by_path.len();
             let mut committed_id = last_committed_id.0.clone();
-            if lifted_count > 0 {
+            if lifted_count > 0 || record_changed {
                 let apply_lifted = |base_ops: &[DeltaOp]| -> Vec<DeltaOp> {
                     let mut out: Vec<DeltaOp> = base_ops
                         .iter()
@@ -1306,7 +1603,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     cur.base.clone(),
                     apply_lifted(&cur.ops),
                     cur.conflicts.clone(),
-                    Provenance::new("vepo-lease", format!("checkpoint `{target}`")),
+                    provenance(""),
                 );
                 match store.put_delta_and_cas_ref(&next, target, &cur.id) {
                     Ok(_) => {
@@ -1320,10 +1617,20 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                         for _attempt in 0..4 {
                             let latest = store.resolve(target)?;
                             if latest.base.git_oid != cur.base.git_oid {
+                                if lifted_ops_by_path.is_empty() {
+                                    // Only the Git record changed; nothing on disk is unsaved.
+                                    rebased_ok = true;
+                                    break;
+                                }
+                                let s = |o: &str| o.chars().take(12).collect::<String>();
                                 bail!(
-                                    "ref `{target}` changed base commit concurrently ({} -> {}); slot edits preserved at {}",
-                                    &cur.base.git_oid[..cur.base.git_oid.len().min(12)],
-                                    &latest.base.git_oid[..latest.base.git_oid.len().min(12)],
+                                    "`{target}` was moved from {} to {} (for example by `vepo rebase`) while this Slot had unsaved edits on: {}. \
+                                     They were not saved, because they were made against the old base, and they are still in the Slot at {}. \
+                                     To keep them in `{target}`: run `vepo undo --ref {target}` (back to the old base), `vepo slot sync {target}`, \
+                                     then `vepo rebase {target}` again. Do not remove this Slot with --no-capture until they are saved or copied out.",
+                                    s(&cur.base.git_oid),
+                                    s(&latest.base.git_oid),
+                                    lifted_ops_by_path.keys().cloned().collect::<Vec<_>>().join(", "),
                                     checkout.mount_path.display()
                                 );
                             }
@@ -1351,10 +1658,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                                 latest.base.clone(),
                                 apply_lifted(&latest.ops),
                                 latest.conflicts.clone(),
-                                Provenance::new(
-                                    "vepo-lease",
-                                    format!("checkpoint `{target}` (rebased)"),
-                                ),
+                                provenance(" (rebased)"),
                             );
                             match store.put_delta_and_cas_ref(&rebased, target, &latest.id) {
                                 Ok(_) => {
@@ -1459,8 +1763,11 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     let mut last_head_check = Instant::now();
     let mut last_warmed_head = vepo_git::current_head(repo_root).ok();
     let listener_fd = listener.as_raw_fd();
-    let mut final_end_reply: Option<(std::os::unix::net::UnixStream, String)> = None;
+    let mut final_end_reply: Option<(std::os::unix::net::UnixStream, LeaseResp)> = None;
     let mut end_captured = false;
+    let mut end_preserved: Option<vepo_project::local_files::Preserved> = None;
+    // The reset list computed when `end` moved local files out; unmount uses exactly this list.
+    let mut end_reset_paths: Option<Option<Vec<String>>> = None;
     vepo_project::trace_slot_phase("daemon_ready", daemon_start);
 
     let maybe_autosave = |cur: &mut Delta,
@@ -1985,6 +2292,45 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     check_index()?;
                     Ok(captured)
                 })();
+                // Before closing, move the Slot's local files the Delta does not hold to a
+                // recovery folder. If any cannot be moved, refuse and keep the lease (metadata,
+                // socket, Slot) running, so the Slot stays findable and `slot remove` can retry.
+                let preserve = match &cp_res {
+                    Ok(_) if lazy.is_none() => {
+                        let paths = reset_paths(&journal, req.capture, &checkout, &cur_ops_by_path);
+                        let (p, errors) = preserve_local_files_before_reset(
+                            repo_root,
+                            target,
+                            &checkout,
+                            paths.as_deref(),
+                            &cur,
+                            &store,
+                            &opts.sync_files,
+                            get_rule(),
+                        );
+                        if errors.is_empty() {
+                            Ok((p, Some(paths)))
+                        } else {
+                            Err(format!(
+                                "could not move local file(s) out of the Slot before resetting it ({}); the Slot is still open at {}{}. Fix the cause and run `vepo slot remove {target}` again.",
+                                errors.join("; "),
+                                checkout.mount_path.display(),
+                                p.map(|p| format!(", and the files already moved are in {}", p.dir.display()))
+                                    .unwrap_or_default()
+                            ))
+                        }
+                    }
+                    _ => Ok((None, None)),
+                };
+                let cp_res = match (cp_res, preserve) {
+                    (Ok(v), Ok((p, paths))) => {
+                        end_preserved = p;
+                        end_reset_paths = paths;
+                        Ok(v)
+                    }
+                    (Ok(_), Err(msg)) => Err(anyhow::anyhow!(msg)),
+                    (Err(e), _) => Err(e),
+                };
                 match cp_res {
                     Ok((lifted, ignored, delta_id)) => {
                         end_captured = req.capture;
@@ -2064,6 +2410,125 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     }
                 }
             }
+            // Read-only: which Slot paths hold writes no checkpoint has saved yet (`vepo status`,
+            // `vepo drop`). It never checkpoints, writes the Git index, or changes the journal
+            // (dirty set or rescan flag), so the next checkpoint still sees every path. Candidates:
+            // the journal's dirty set (after the cookie barrier) plus, whenever the Slot has a Git
+            // index, a `git status` scan and the Delta's own paths. When neither the watcher nor
+            // `git status` can vouch for the list, it answers ok:false rather than a list that
+            // may be incomplete.
+            "unsaved" => {
+                let candidates: Option<BTreeSet<String>> = if let Some(slot) = &lazy {
+                    Some(
+                        slot.changed_paths()
+                            .into_iter()
+                            .filter(|p| !should_skip_watch_path(p))
+                            .collect(),
+                    )
+                } else {
+                    let already_needs_rescan = journal
+                        .lock()
+                        .map(|j| j.needs_rescan || j.watcher_registering || j.watcher_dead)
+                        .unwrap_or(true);
+                    let cookie_arrived = if already_needs_rescan {
+                        false
+                    } else {
+                        while cookie_rx.try_recv().is_ok() {}
+                        let seq = cookie_seq.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let _ = fs::write(
+                            checkout.mount_path.join(".vepo-slot-cookie"),
+                            seq.to_le_bytes(),
+                        );
+                        cookie_rx.recv_timeout(Duration::from_millis(50)).is_ok()
+                    };
+                    let (snapshot, rescan) = journal
+                        .lock()
+                        .map(|j| {
+                            (
+                                j.dirty_paths.clone(),
+                                j.needs_rescan
+                                    || j.watcher_registering
+                                    || j.watcher_dead
+                                    || !cookie_arrived,
+                            )
+                        })
+                        .unwrap_or((BTreeSet::new(), true));
+                    let git_dirty = if slot_has_git_index(&checkout.mount_path) {
+                        scan_slot_dirty_paths_git(&checkout.mount_path)
+                    } else {
+                        None
+                    };
+                    match git_dirty {
+                        Some(git_dirty) => {
+                            let mut all = snapshot;
+                            all.extend(git_dirty);
+                            all.extend(cur_ops_by_path.keys().cloned());
+                            Some(all)
+                        }
+                        None if !rescan => {
+                            let mut all = snapshot;
+                            all.extend(cur_ops_by_path.keys().cloned());
+                            Some(all)
+                        }
+                        None => None,
+                    }
+                };
+                match candidates {
+                    None => LeaseResp {
+                        ok: false,
+                        error: Some(
+                            "unsaved Slot changes unknown: the file watcher needs a rescan and `git status` is unavailable in the Slot"
+                                .to_string(),
+                        ),
+                        slot_index: checkout.slot_index,
+                        slot_dir: Some(checkout.mount_path.display().to_string()),
+                        ..Default::default()
+                    },
+                    Some(candidates) => {
+                        let view = VirtualView::for_delta(repo_root, &cur, store.cas());
+                        let check_exec_bit = git_respects_file_mode(&checkout.mount_path);
+                        let mut unsaved = Vec::new();
+                        for rel in candidates {
+                            let Ok(clean) = validate_rel_path(&rel) else {
+                                continue;
+                            };
+                            if should_skip_watch_path(&clean)
+                                || opts.sync_files.iter().any(|s| s == &clean)
+                            {
+                                continue;
+                            }
+                            let full = checkout.mount_path.join(&clean);
+                            if fs::symlink_metadata(&full).is_ok_and(|m| m.file_type().is_dir()) {
+                                continue;
+                            }
+                            // A base read error counts the path as tracked, so a changed file is
+                            // never dismissed as an ignored artifact.
+                            let is_tracked = cur_ops_by_path.contains_key(&clean)
+                                || vepo_direct::read_base_file(
+                                    repo_root,
+                                    Some(&cur.base.git_oid),
+                                    &clean,
+                                )
+                                .map_or(true, |e| e.is_some());
+                            if !is_tracked && get_rule().skips_untracked_artifact(&clean) {
+                                continue;
+                            }
+                            if !slot_path_matches_view(&full, &view, &clean, check_exec_bit) {
+                                unsaved.push(clean);
+                            }
+                        }
+                        LeaseResp {
+                            ok: true,
+                            delta_id: Some(last_committed_id.0.clone()),
+                            base_oid: Some(cur.base.git_oid.clone()),
+                            slot_index: checkout.slot_index,
+                            slot_dir: Some(checkout.mount_path.display().to_string()),
+                            unsaved_paths: Some(unsaved),
+                            ..Default::default()
+                        }
+                    }
+                }
+            }
             other => LeaseResp {
                 ok: false,
                 error: Some(format!("unknown lease op `{other}`")),
@@ -2072,14 +2537,14 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             },
         };
 
-        let payload = serde_json::to_string(&resp)?;
         if should_exit {
             // Defer replying until AFTER `projector.unmount()` releases the slot flock so
             // callers (e.g. `vepo slot remove` followed immediately by `vepo slot create`)
             // observe a clean, unlocked warm slot with zero race condition.
-            final_end_reply = Some((stream, payload));
+            final_end_reply = Some((stream, resp));
             break;
         }
+        let payload = serde_json::to_string(&resp)?;
         let _ = writeln!(stream, "{payload}");
         let _ = stream.flush();
 
@@ -2103,25 +2568,46 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     // Pass exact touched paths to unmount, or fall back to a `git status` dirty scan when
     // `skip_pre_snapshot` left `checkout.pre_snapshot` empty so unmount never treats every
     // file in the slot as changed.
-    if let Ok(j) = journal.lock() {
-        let unmount_paths = if end_captured
-            && !j.watcher_registering
-            && !j.needs_rescan
-            && !j.watcher_dead
-            && !j.had_incomplete_scan
-        {
-            Some(j.all_touched_paths.iter().cloned().collect())
-        } else {
-            resolve_unmount_changed_paths(
-                &j,
-                checkout.pre_snapshot.is_empty(),
-                &checkout.mount_path,
-                &cur_ops_by_path,
-            )
-        };
-        if let Ok(mut guard) = checkout.captured_changed_paths.lock() {
-            *guard = unmount_paths;
+    let unmount_paths = match end_reset_paths.take() {
+        Some(paths) if final_end_reply.is_some() => paths,
+        _ => reset_paths(&journal, end_captured, &checkout, &cur_ops_by_path),
+    };
+    if let Ok(mut guard) = checkout.captured_changed_paths.lock() {
+        *guard = unmount_paths.clone();
+    }
+    // A Slot closed by `end` moved its local files out before replying (see the `end` arm), so
+    // a failure there kept the lease running. Any other exit (the repository or Slot directory
+    // disappeared) does it here; if a file cannot be moved, the Slot is not reset.
+    let preserved = if final_end_reply.is_some() {
+        end_preserved.take()
+    } else if lazy.is_none() {
+        let (p, errors) = preserve_local_files_before_reset(
+            repo_root,
+            target,
+            &checkout,
+            unmount_paths.as_deref(),
+            &cur,
+            &store,
+            &opts.sync_files,
+            get_rule(),
+        );
+        if !errors.is_empty() {
+            let _ = fs::remove_file(&sock_path);
+            let _ = fs::remove_file(&meta_path);
+            // `.vepo-slot-dirty` stays, so neither the pool nor `vepo gc` reuses this Slot.
+            bail!(
+                "could not move local file(s) out of the Slot before resetting it ({}); the Slot was left as it is at {}",
+                errors.join("; "),
+                checkout.mount_path.display()
+            );
         }
+        p
+    } else {
+        None
+    };
+    if let (Some((_, resp)), Some(p)) = (final_end_reply.as_mut(), preserved.as_ref()) {
+        resp.preserved_dir = Some(p.dir.display().to_string());
+        resp.preserved_paths = p.paths.clone();
     }
     let _ = fs::remove_file(&sock_path);
     let _ = fs::remove_file(&meta_path);
@@ -2154,9 +2640,11 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         }
         return Err(e.into());
     }
-    if let Some((mut stream, payload)) = final_end_reply {
-        let _ = writeln!(stream, "{payload}");
-        let _ = stream.flush();
+    if let Some((mut stream, resp)) = final_end_reply {
+        if let Ok(payload) = serde_json::to_string(&resp) {
+            let _ = writeln!(stream, "{payload}");
+            let _ = stream.flush();
+        }
     }
     Ok(())
 }
@@ -2190,7 +2678,7 @@ fn reconcile_pending_rescan(
         }
         _ => return,
     };
-    if !pre_snapshot_is_empty || !mount_path.join(".git/index").is_file() {
+    if !pre_snapshot_is_empty || !slot_has_git_index(mount_path) {
         return;
     }
     let Some(git_dirty) = scan_slot_dirty_paths_git(mount_path) else {
@@ -2210,6 +2698,93 @@ fn reconcile_pending_rescan(
     }
 }
 
+/// The paths a Slot reset (unmount) will restore to the base: the exact touched set when the
+/// last save covered everything, otherwise [`resolve_unmount_changed_paths`].
+#[cfg(unix)]
+fn reset_paths(
+    journal: &Mutex<DirtyJournal>,
+    captured: bool,
+    checkout: &vepo_project::MountedCheckout,
+    cur_ops_by_path: &BTreeMap<String, Vec<DeltaOp>>,
+) -> Option<Vec<String>> {
+    let j = journal.lock().ok()?;
+    if captured
+        && !j.watcher_registering
+        && !j.needs_rescan
+        && !j.watcher_dead
+        && !j.had_incomplete_scan
+    {
+        Some(j.all_touched_paths.iter().cloned().collect())
+    } else {
+        resolve_unmount_changed_paths(
+            &j,
+            checkout.pre_snapshot.is_empty(),
+            &checkout.mount_path,
+            cur_ops_by_path,
+        )
+    }
+}
+
+/// Move the files a Slot reset would delete and that belong to the user (gitignored `.env`,
+/// local config, unsaved untracked files; not disposable build output or dependencies, see
+/// `local_files::DisposableRule`) into a recovery folder. Returns the folder and the errors for
+/// files that could not be moved (the caller must not reset the Slot then).
+#[cfg(unix)]
+#[allow(clippy::too_many_arguments)]
+fn preserve_local_files_before_reset(
+    repo_root: &Path,
+    target: &str,
+    checkout: &vepo_project::MountedCheckout,
+    reset_paths: Option<&[String]>,
+    cur: &Delta,
+    store: &VepoStore,
+    sync_files: &[String],
+    rule: &vepo_project::local_files::DisposableRule,
+) -> (Option<vepo_project::local_files::Preserved>, Vec<String>) {
+    let Some(paths) = reset_paths else {
+        return (None, Vec::new());
+    };
+    let cur_view = VirtualView::for_delta(repo_root, cur, store.cas());
+    let files = rule.user_files_to_keep(&checkout.mount_path, paths, &mut |rel| {
+        if should_skip_watch_path(rel) {
+            return false;
+        }
+        // Tracked at base: the reset restores it, and its edits were saved (or the caller asked
+        // to discard them with `--no-capture`).
+        if matches!(
+            vepo_direct::read_base_file(repo_root, Some(&cur.base.git_oid), rel),
+            Ok(Some(_))
+        ) {
+            return false;
+        }
+        let dst = checkout.mount_path.join(rel);
+        // Saved in the Delta with these exact bytes: nothing is lost.
+        if matches!(cur_view.read_file(rel), Ok(Some(_)))
+            && slot_path_matches_view(&dst, &cur_view, rel, false)
+        {
+            return false;
+        }
+        // An unchanged copy of a host file (`sync_files`).
+        if sync_files.iter().any(|s| s == rel)
+            && fs::read(&dst).ok() == fs::read(repo_root.join(rel)).ok()
+        {
+            return false;
+        }
+        true
+    });
+    // Test hook: fail every move while the file named by `VEPO_TEST_FAIL_RECOVERY_MOVE` exists.
+    if std::env::var("VEPO_TEST_HOOKS").as_deref() == Ok("1")
+        && std::env::var_os("VEPO_TEST_FAIL_RECOVERY_MOVE").is_some_and(|f| Path::new(&f).exists())
+        && !files.is_empty()
+    {
+        return (
+            None,
+            vec!["simulated move failure (VEPO_TEST_FAIL_RECOVERY_MOVE)".into()],
+        );
+    }
+    vepo_project::local_files::preserve_files(&checkout.mount_path, repo_root, target, &files)
+}
+
 /// Determine the exact path list to pass to `projector.unmount()`.
 ///
 /// When a rescan is still pending (e.g., background Linux watcher registration has not
@@ -2227,7 +2802,7 @@ fn resolve_unmount_changed_paths(
     if !j.needs_rescan && !j.watcher_registering && !j.watcher_dead && !j.had_incomplete_scan {
         return Some(j.all_touched_paths.iter().cloned().collect());
     }
-    if pre_snapshot_is_empty && mount_path.join(".git/index").is_file() {
+    if pre_snapshot_is_empty && slot_has_git_index(mount_path) {
         if let Some(git_dirty) = scan_slot_dirty_paths_git(mount_path) {
             let mut combined = j.all_touched_paths.clone();
             for p in git_dirty {
@@ -2246,7 +2821,7 @@ fn resolve_unmount_changed_paths(
 /// `skip_pre_snapshot` was enabled.
 #[cfg(unix)]
 fn scan_slot_dirty_paths_git(slot_dir: &Path) -> Option<Vec<String>> {
-    let out = Command::new("git")
+    let out = vepo_project::slot_head::git_command()
         .arg("-C")
         .arg(slot_dir)
         .env("GIT_OPTIONAL_LOCKS", "0")
@@ -2402,6 +2977,19 @@ pub fn is_lease_socket_unusable(e: &anyhow::Error) -> bool {
     })
 }
 
+/// Tell the user where a closing Slot's local files went (stderr).
+pub fn report_preserved(delta: &str, resp: &LeaseResp) {
+    if let Some(dir) = &resp.preserved_dir {
+        eprintln!(
+            "Kept {} local file(s) from the Slot for `{delta}` that are not part of the Delta (gitignored or not saved) in {dir}:",
+            resp.preserved_paths.len()
+        );
+        for p in &resp.preserved_paths {
+            eprintln!("  {p}");
+        }
+    }
+}
+
 /// End an active lease and return its final response.
 pub fn end_lease_resp(
     repo_root: &Path,
@@ -2410,6 +2998,19 @@ pub fn end_lease_resp(
     parent_op_id: Option<&str>,
 ) -> Result<LeaseResp> {
     let sock = lease_sock_path(repo_root, target);
+    // A daemon started before an upgrade may not implement the release guard.
+    // Protect its index before asking it to end, even for an explicit discard.
+    if sock.exists() {
+        let meta: LeaseMeta =
+            serde_json::from_slice(&fs::read(lease_meta_path(repo_root, target))?)?;
+        let dir = Path::new(&meta.slot_dir);
+        if dir
+            .file_name()
+            .is_some_and(|n| vepo_project::cache_prune::is_slot_dir_name(&n.to_string_lossy()))
+        {
+            vepo_project::slot_head::check_slot_index(dir)?;
+        }
+    }
     send_lease_req(
         &sock,
         &LeaseReq {
@@ -2454,6 +3055,94 @@ pub fn list_active_leases(repo_root: &Path) -> Result<Vec<LeaseMeta>> {
     Ok(out)
 }
 
+/// What `vepo status` knows about a Slot's writes that no checkpoint has saved yet.
+#[derive(Debug, Clone)]
+pub enum SlotUnsaved {
+    /// The lease answered: these paths differ from the Slot's Delta (empty = nothing pending).
+    Known(Vec<String>),
+    /// The lease could not say (unreachable, older daemon, watcher needs a rescan, ...).
+    Unknown(String),
+}
+
+impl SlotUnsaved {
+    pub fn count(&self) -> Option<usize> {
+        match self {
+            SlotUnsaved::Known(p) => Some(p.len()),
+            SlotUnsaved::Unknown(_) => None,
+        }
+    }
+}
+
+/// One recorded lease and what it says about unsaved Slot writes.
+#[derive(Debug, Clone)]
+pub struct SlotReport {
+    pub meta: LeaseMeta,
+    /// False when the lease is recorded but its daemon does not answer (it crashed or was
+    /// killed); the Slot directory may still hold edits no checkpoint saved.
+    pub reachable: bool,
+    pub unsaved: SlotUnsaved,
+}
+
+/// Every lease recorded for `repo_root` with its unsaved Slot writes, asked of the lease
+/// itself (read-only). A recorded lease whose daemon does not answer is reported as
+/// unreachable with unknown unsaved state, never as "nothing unsaved".
+#[cfg(unix)]
+pub fn slot_reports(repo_root: &Path) -> Vec<SlotReport> {
+    use std::os::unix::net::UnixStream;
+    let dir = repo_root.join(".vepo").join("leases");
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p.extension().and_then(|s| s.to_str()) != Some("json") {
+            continue;
+        }
+        let Some(meta) = fs::read_to_string(&p)
+            .ok()
+            .and_then(|raw| serde_json::from_str::<LeaseMeta>(&raw).ok())
+        else {
+            continue;
+        };
+        let Ok(stream) = UnixStream::connect(&meta.sock_path) else {
+            // A leftover record whose Slot directory is gone holds nothing to report.
+            if Path::new(&meta.slot_dir).is_dir() {
+                out.push(SlotReport {
+                    meta,
+                    reachable: false,
+                    unsaved: SlotUnsaved::Unknown("lease not running".to_string()),
+                });
+            }
+            continue;
+        };
+        let req = LeaseReq {
+            op: "unsaved".into(),
+            ..Default::default()
+        };
+        let unsaved = match send_lease_req_on(stream, &req) {
+            Ok(LeaseResp {
+                unsaved_paths: Some(paths),
+                ..
+            }) => SlotUnsaved::Known(paths),
+            Ok(_) => SlotUnsaved::Unknown("lease did not report unsaved paths".to_string()),
+            Err(e) => SlotUnsaved::Unknown(e.to_string()),
+        };
+        out.push(SlotReport {
+            meta,
+            reachable: true,
+            unsaved,
+        });
+    }
+    out.sort_by(|a, b| a.meta.delta.cmp(&b.meta.delta));
+    out
+}
+
+#[cfg(not(unix))]
+pub fn slot_reports(_repo_root: &Path) -> Vec<SlotReport> {
+    Vec::new()
+}
+
 /// Resolve an active slot by Delta name OR by a path equal to / inside its `slot_dir`.
 pub fn resolve_slot_target(repo_root: &Path, target_or_path: &str) -> Result<Option<LeaseMeta>> {
     let leases = list_active_leases(repo_root)?;
@@ -2489,6 +3178,7 @@ pub fn cmd_lease_end(
         "Released lease `{target}` (slot={}, lifted={}, artifacts_ignored={})",
         resp.slot_index, resp.lifted, resp.artifacts_ignored
     );
+    report_preserved(target, &resp);
     Ok(())
 }
 
@@ -3311,5 +4001,51 @@ mod tests {
         );
 
         server.join().unwrap();
+    }
+
+    /// The Slot's own Git use is recorded whether `.git` is a directory or a gitdir file.
+    #[test]
+    fn slot_git_record_and_index_follow_a_gitdir_file() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let slot = tmp.path().join("slot");
+        let git_dir = tmp.path().join("gitdir");
+        fs::create_dir_all(&slot).unwrap();
+        let git = |args: &[&str]| {
+            let out = Command::new("git")
+                .arg("-C")
+                .arg(&slot)
+                .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+                .args(args)
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        };
+        git(&[
+            "init",
+            "-q",
+            "-b",
+            "main",
+            "--separate-git-dir",
+            git_dir.to_str().unwrap(),
+        ]);
+        assert!(slot.join(".git").is_file());
+        fs::write(slot.join("a.txt"), "1\n").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-qm", "base"]);
+        let base = git(&["rev-parse", "HEAD"]);
+        fs::write(slot.join("b.txt"), "2\n").unwrap();
+        git(&["add", "b.txt"]);
+        git(&["commit", "-qm", "Add b"]);
+        assert!(slot_has_git_index(&slot));
+        let (commits, added) = read_slot_git_record(&slot, &base);
+        assert_eq!(commits.len(), 1);
+        assert_eq!(commits[0].message, "Add b");
+        assert_eq!(added, vec!["b.txt".to_string()]);
     }
 }

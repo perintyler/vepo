@@ -127,6 +127,13 @@ fn old_pool_index_is_neither_reused_nor_erased() {
     repo.git(&a, &["add", "tracked"]);
     fs::write(a.join("tracked"), "base\n").unwrap();
     repo.check_beta(&a);
+    repo.run(
+        env!("CARGO_BIN_EXE_vepo"),
+        &repo.root,
+        &["drop", "alpha", "beta"],
+    );
+    repo.git(&repo.root, &["commit", "--allow-empty", "-qm", "new base"]);
+    repo.run(env!("CARGO_BIN_EXE_vepo"), &repo.root, &["gc"]);
     assert_eq!(repo.git(&a, &["show", ":tracked"]), "only in index");
 }
 
@@ -134,8 +141,9 @@ fn old_pool_index_is_neither_reused_nor_erased() {
 fn index_lock_and_missing_index_block_even_uncaptured_release() {
     let repo = Repo::new();
     let a = PathBuf::from(repo.slot(&["create", "alpha"]));
-    let index = a.join(".git/index");
-    let lock = a.join(".git/index.lock");
+    let dir = PathBuf::from(repo.git(&a, &["rev-parse", "--absolute-git-dir"]));
+    let index = dir.join("index");
+    let lock = dir.join("index.lock");
     fs::write(&lock, "").unwrap();
     repo.refused(&a, &["--no-capture"]);
     fs::remove_file(lock).unwrap();
@@ -159,5 +167,68 @@ fn commit_inside_slot_is_still_capturable() {
         "base\n"
     );
     assert!(!reopened.join("tracked").exists());
+    repo.slot(&["remove", "alpha"]);
+}
+
+#[test]
+fn caller_index_is_never_a_slot_index() {
+    let repo = Repo::new();
+    fs::write(repo.root.join("tracked"), "host staged").unwrap();
+    repo.git(&repo.root, &["add", "tracked"]);
+    fs::write(repo.root.join("tracked"), "base\n").unwrap();
+    let out = repo
+        .command(env!("CARGO_BIN_EXE_vepo"), &repo.root)
+        .env("GIT_INDEX_FILE", repo.root.join(".git/index"))
+        .args(["slot", "create", "alpha"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let slot = PathBuf::from(String::from_utf8(out.stdout).unwrap().trim());
+    assert_eq!(repo.git(&slot, &["show", ":tracked"]), "base");
+    repo.slot(&["remove", "alpha"]);
+    assert_eq!(repo.git(&repo.root, &["show", ":tracked"]), "host staged");
+}
+
+#[test]
+fn index_legacy_pool_preserves_staged_bytes_on_mount_and_gc() {
+    let repo = Repo::new();
+    let a = PathBuf::from(repo.slot(&["create", "alpha"]));
+    repo.slot(&["remove", "alpha"]);
+    let legacy = a.parent().unwrap().join("0123456789ab");
+    fs::create_dir(&legacy).unwrap();
+    let old = legacy.join("slot-0");
+    fs::rename(a, &old).unwrap();
+    fs::write(old.join("tracked"), "legacy staged").unwrap();
+    repo.git(&old, &["add", "tracked"]);
+    fs::write(old.join("tracked"), "base\n").unwrap();
+    repo.check_beta(&old);
+    repo.run(env!("CARGO_BIN_EXE_vepo"), &repo.root, &["gc"]);
+    assert_eq!(repo.git(&old, &["show", ":tracked"]), "legacy staged");
+    assert!(!vepo_project::cache_prune::remove_owned_pool_contents(
+        legacy.parent().unwrap(),
+        &|p| fs::remove_dir_all(p)
+    )
+    .unwrap());
+    assert_eq!(repo.git(&old, &["show", ":tracked"]), "legacy staged");
+}
+
+#[test]
+fn index_release_keeps_committed_delta_addition() {
+    let repo = Repo::new();
+    let a = PathBuf::from(repo.slot(&["create", "alpha"]));
+    fs::write(a.join("new"), "draft").unwrap();
+    repo.slot(&["remove", "alpha"]);
+    let a = PathBuf::from(repo.slot(&["create", "alpha"]));
+    fs::write(a.join("new"), "committed").unwrap();
+    repo.git(&a, &["add", "new"]);
+    repo.git(&a, &["commit", "-qm", "new file"]);
+    repo.slot(&["remove", "alpha"]);
+    assert_eq!(repo.git(&a, &["diff", "--cached", "--name-only"]), "");
+    let a = PathBuf::from(repo.slot(&["create", "alpha"]));
+    assert_eq!(fs::read_to_string(a.join("new")).unwrap(), "committed");
     repo.slot(&["remove", "alpha"]);
 }

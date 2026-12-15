@@ -13,6 +13,9 @@ pub struct SplitPlaneClassifier {
     /// Per-directory nested `.gitignore` matchers, each rooted at its own directory
     /// (so `packages/a/.gitignore` never leaks repo-wide).
     nested: Vec<(PathBuf, Gitignore)>,
+    /// The repository's own root rules (`.gitignore`, `.git/info/exclude`) without vepo's
+    /// built-in `ARTIFACT_PATTERNS`.
+    repo_root_gitignore: Gitignore,
 }
 
 const ARTIFACT_PATTERNS: &[&str] = &[
@@ -82,6 +85,7 @@ impl SplitPlaneClassifier {
         if info_exclude.is_file() {
             let _ = builder.add(&info_exclude);
         }
+        let repo_root_gitignore = builder.build().unwrap_or_else(|_| Gitignore::empty());
         for pat in ARTIFACT_PATTERNS {
             let _ = builder.add_line(None, pat);
         }
@@ -144,7 +148,22 @@ impl SplitPlaneClassifier {
         Self {
             root_gitignore,
             nested,
+            repo_root_gitignore,
         }
+    }
+
+    /// Returns `true` if the repository's own ignore rules (root and nested `.gitignore`,
+    /// `.git/info/exclude`) ignore `rel_path`, not counting vepo's built-in artifact patterns.
+    pub fn is_repo_ignored(&self, rel_path: &str, is_dir: bool) -> bool {
+        let p = Path::new(rel_path);
+        if Self::matches_gitignore(&self.repo_root_gitignore, p, is_dir) {
+            return true;
+        }
+        self.nested.iter().any(|(dir_rel, gi)| {
+            p.strip_prefix(dir_rel).is_ok_and(|sub| {
+                !sub.as_os_str().is_empty() && Self::matches_gitignore(gi, sub, is_dir)
+            })
+        })
     }
 
     /// Returns `true` if an *untracked* `rel_path` belongs to the Artifact Plane.

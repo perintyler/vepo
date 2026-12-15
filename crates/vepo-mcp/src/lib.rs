@@ -541,7 +541,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "vepo_status",
-            "description": "Show Git HEAD, active Deltas, op/conflict counts, and behind-HEAD status.",
+            "description": "Show Git HEAD, active Deltas, op/conflict counts, and each Delta's base relation to HEAD by Git ancestry (base_relation: same, behind, ahead, diverged, unrelated or unknown; behind_head is true only when the base is strictly behind HEAD).",
             "inputSchema": { "type": "object", "properties": {} }
         },
         {
@@ -639,11 +639,12 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "vepo_drop",
-            "description": "Delete a named Delta ref (explicit `delta` required; never inherited).",
+            "description": "Delete a named Delta ref (explicit `delta` required; never inherited). An open Slot for the Delta is closed first; refused with DIRTY_WORKSPACE while that Slot holds unsaved changes unless force is true, which saves them as a new ref `recovered/<delta>-<unix time>` before dropping.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "delta": { "type": "string" }
+                    "delta": { "type": "string" },
+                    "force": { "type": "boolean", "description": "Save the open Slot's unsaved changes as `recovered/<delta>-<time>`, close it, then drop" }
                 },
                 "required": ["delta"]
             }
@@ -1566,13 +1567,19 @@ fn dispatch_tool<'a>(
             let mut deltas = Vec::with_capacity(refs.len());
             for (n, id) in refs {
                 let d = store.get_delta(&id).map_err(|e| e.to_string())?;
+                // Ancestry, not oid inequality: a base ahead of or diverged from HEAD is not
+                // "behind", and rebasing it would turn valid edits into conflicts.
+                let rel = vepo_git::ancestry::base_relation(repo_root, &d.base.git_oid, &head);
                 deltas.push(json!({
                     "name": n,
                     "delta_id": id.0,
                     "base_oid": d.base.git_oid,
                     "ops": d.ops.len(),
                     "conflicts": d.conflicts.len(),
-                    "behind_head": d.base.git_oid != head,
+                    "behind_head": rel.is_behind(),
+                    "base_relation": rel.label(),
+                    "base_commits_ahead": rel.ahead_count(),
+                    "base_commits_behind": rel.behind_count(),
                 }));
             }
             Ok(json!({ "repo": repo_root.display().to_string(), "head": head, "deltas": deltas }))
@@ -1811,6 +1818,13 @@ fn dispatch_tool<'a>(
                 return Err("IMMUTABLE_TARGET: cannot drop a bare delta_id; specify a ref".into());
             }
             let store = ensure_writable_store(repo_root, store)?;
+            if store.get_ref_id(dref).map_err(|e| e.to_string())?.is_none() {
+                return Err(format!("UNKNOWN_REF: ref `{dref}` not found"));
+            }
+            // Spec §3.3: refuse while the Delta's open Slot holds unsaved work, unless `force`
+            // (which saves it as `recovered/<ref>-<time>` first). A saved Slot is closed.
+            let force = args["force"].as_bool().unwrap_or(false);
+            let prep = vepo_project::lease_client::prepare_drop(repo_root, store, dref, force)?;
             let last_id = store
                 .get_ref_id(dref)
                 .map_err(|e| e.to_string())?
@@ -1823,6 +1837,10 @@ fn dispatch_tool<'a>(
                 "schema_version": vepo_core::SCHEMA_VERSION,
                 "dropped_ref": dref,
                 "last_delta_id": last_id,
+                "closed_slot": prep.closed_slot,
+                "recovered_ref": prep.recovered_ref,
+                "preserved_dir": prep.preserved_dir,
+                "preserved_paths": prep.preserved_paths,
             }))
         }
         "vepo_log" => {

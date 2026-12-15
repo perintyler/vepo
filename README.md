@@ -20,7 +20,7 @@ $ vepo diff fix-auth --ops-only
 $ vepo land fix-auth                                  # one commit on the current branch
 ```
 
-Tools that need a directory, such as an editor or a coding agent, get a persistent Slot: `vepo slot create fix-auth` prints its path, and `vepo run fix-auth -- codex "fix token expiry"` runs an agent in one. An agent in a Slot opens its pull request with `vepo export fix-auth --pr`, which writes the branch, pushes it and calls `gh pr create` on the host, so nothing is committed in the Slot.
+Tools that need a directory, such as an editor or a coding agent, get a persistent Slot: `vepo slot create fix-auth` prints its path, and `vepo run fix-auth -- codex "fix token expiry"` runs an agent in one. `vepo land` lists the files it will add, modify and delete; new files that were only picked up from a Slot's disk (not written with `vepo edit`, nor `git add`ed or committed in the Slot) need confirmation on a terminal or `--include-new` in scripts. `vepo slot remove` moves gitignored local files such as `.env` to a recovery folder it prints, instead of deleting them. An agent in a Slot opens its pull request with `vepo export fix-auth --pr`, which writes the branch, pushes it and calls `gh pr create` on the host, so nothing is committed in the Slot.
 
 **Returning to work.** Use `vepo slot path fix-auth` to return to the active directory with its working files and Git staging area intact. Use `vepo slot sync fix-auth` to save working files while keeping the directory. Give a separate task its own name, for example `vepo slot create fix-login`.
 

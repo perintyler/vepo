@@ -428,7 +428,7 @@ impl MacWarmSkeletonProjector {
             return false;
         }
         let rel_posix = rel.to_string_lossy().replace('\\', "/");
-        Command::new("git")
+        crate::slot_head::git_command()
             .arg("-C")
             .arg(&self.repo_root)
             .args(["ls-tree", "--name-only", &self.base_oid, "--", &rel_posix])
@@ -761,7 +761,9 @@ impl MacWarmSkeletonProjector {
                 if crate::cache_prune::is_legacy_base_dir_name(&name)
                     && !crate::is_skeleton_pool_busy(&p)
                 {
-                    reclaim_dir(&p);
+                    if let Some(_guard) = crate::cache_prune::hold_legacy_pool(&p) {
+                        let _ = remove_dir_all_one_fs(&p);
+                    }
                 }
             }
         }
@@ -888,6 +890,19 @@ impl MacWarmSkeletonProjector {
                                     } else {
                                         None
                                     }
+                                } else {
+                                    None
+                                };
+                                if _slot_guard.is_some() && !slot_available(&pool_path) {
+                                    continue;
+                                }
+                                let _legacy_guard = if _slot_guard.is_none() {
+                                    let Some(guard) =
+                                        crate::cache_prune::hold_legacy_pool(&pool_path)
+                                    else {
+                                        continue;
+                                    };
+                                    Some(guard)
                                 } else {
                                     None
                                 };
@@ -1146,7 +1161,7 @@ impl MacWarmSkeletonProjector {
                             Some(vepo_direct::GitTreeEntry::Submodule) => unreachable!(),
                         }
                     }
-                    let mut child = Command::new("git")
+                    let mut child = crate::slot_head::git_command()
                         .arg("-C")
                         .arg(slot_dir)
                         .args(["update-index", "--index-info"])
@@ -1164,7 +1179,7 @@ impl MacWarmSkeletonProjector {
                     child
                 } else {
                     prev_index = link_prev_slot_index(&slot_git);
-                    Command::new("git")
+                    crate::slot_head::git_command()
                         .arg("-C")
                         .arg(slot_dir)
                         .args(["read-tree", read_tree_target(&self.base_oid)])
@@ -1577,7 +1592,7 @@ impl MacWarmSkeletonProjector {
 
             let h_ls_tree = if self.base_oid.len() == 40 {
                 Some(s.spawn(|| {
-                    Command::new("git")
+                    crate::slot_head::git_command()
                         .arg("-C")
                         .arg(&self.repo_root)
                         .args(["ls-tree", "-r", "-z", "--name-only", &self.base_oid])
@@ -1617,7 +1632,7 @@ impl MacWarmSkeletonProjector {
             }
             let h_ls_files = if cfg!(target_os = "macos") && self.base_oid.len() == 40 {
                 Some(s.spawn(|| {
-                    Command::new("git")
+                    crate::slot_head::git_command()
                         .arg("-C")
                         .arg(&self.repo_root)
                         .args([
@@ -1637,7 +1652,7 @@ impl MacWarmSkeletonProjector {
             };
             let h_ls_ignored = if cfg!(target_os = "macos") && self.base_oid.len() == 40 {
                 Some(s.spawn(|| {
-                    Command::new("git")
+                    crate::slot_head::git_command()
                         .arg("-C")
                         .arg(&self.repo_root)
                         .args([
@@ -1658,7 +1673,7 @@ impl MacWarmSkeletonProjector {
             };
             let mut h_diff = if self.base_oid.len() == 40 {
                 Some(s.spawn(|| {
-                    Command::new("git")
+                    crate::slot_head::git_command()
                         .arg("-C")
                         .arg(&self.repo_root)
                         .args(["diff", "-z", "--name-only", "--no-renames", &self.base_oid])
@@ -1969,7 +1984,7 @@ impl MacWarmSkeletonProjector {
             let slot_git = slot_dir.join(".git");
             let mut index_ok = true;
             if slot_git.is_dir() {
-                index_ok = Command::new("git")
+                index_ok = crate::slot_head::git_command()
                     .arg("--git-dir")
                     .arg(&slot_git)
                     .arg("--work-tree")
@@ -2648,7 +2663,7 @@ impl Projector for MacWarmSkeletonProjector {
             // Only a `read-tree` that succeeded leaves an index at `self.base_oid` whose stat
             // data (all zero) is worth refreshing.
             let read_tree_ok = if !ok && pending.used_update_index {
-                Command::new("git")
+                crate::slot_head::git_command()
                     .arg("-C")
                     .arg(&slot_dir)
                     .args(["read-tree", read_tree_target(&self.base_oid)])
@@ -2737,7 +2752,7 @@ impl Projector for MacWarmSkeletonProjector {
                     ensure_slot_git_info_excludes(&slot_dir.join(".git"), &common_git);
                 }
                 for chunk in added_intent.chunks(256) {
-                    let _ = Command::new("git")
+                    let _ = crate::slot_head::git_command()
                         .arg("-C")
                         .arg(&slot_dir)
                         .args(["add", "--intent-to-add", "--"])
@@ -3052,6 +3067,11 @@ impl Projector for MacWarmSkeletonProjector {
 
     fn unmount(&self, checkout: MountedCheckout) -> Result<(), ProjectError> {
         let slot_dir = &checkout.mount_path;
+        // Short-lived commands can replace intent-to-add placeholders with
+        // staged blobs. Refuse before restoring files or removing any entries.
+        if is_full_git_oid(&self.base_oid) && slot_dir.join(".git").exists() {
+            crate::slot_head::check_slot_index(slot_dir)?;
+        }
         let applied_set: BTreeSet<String> = checkout.applied_paths.into_iter().collect();
         let mut to_restore: BTreeSet<String> = BTreeSet::new();
 
@@ -3268,7 +3288,12 @@ impl Projector for MacWarmSkeletonProjector {
         // unmount; retained paths stay tracked in `.vepo-slot-intent-added` so subsequent mounts
         // on the same delta (or sibling-cloned slots) skip redundant `git` subprocess spawns.
         let intent_marker = slot_dir.join(".vepo-slot-intent-added");
-        if intent_marker.is_file() {
+        // A local commit may now track a former placeholder. Leave that
+        // index intact. The next mount rebuilds a Slot whose HEAD moved.
+        if intent_marker.is_file()
+            && (!is_full_git_oid(&self.base_oid)
+                || current_git_head_oid(slot_dir).as_deref() == Some(self.base_oid.as_str()))
+        {
             if let Ok(raw) = fs::read_to_string(&intent_marker) {
                 let all_intent: Vec<String> = raw
                     .lines()
@@ -3402,7 +3427,7 @@ impl Projector for MacWarmSkeletonProjector {
 /// is retried once; callers keep what still failed so a later mount retries it.
 pub(crate) fn force_remove_index_entries(slot_dir: &Path, paths: &[String]) -> Vec<String> {
     let run = |chunk: &[String]| {
-        Command::new("git")
+        crate::slot_head::git_command()
             .arg("-C")
             .arg(slot_dir)
             .args(["update-index", "--force-remove", "--"])
@@ -3467,7 +3492,7 @@ pub(crate) fn prune_empty_parents(slot_dir: &Path, removed: &Path) {
 /// Called under the pool lock, before roll-forward, cloning or cold rebuild.
 /// Older daemons could leave a private staged blob in an apparently clean Slot.
 /// Leave the whole directory intact for recovery, even on a base mismatch.
-fn slot_available(dir: &Path) -> bool {
+pub fn slot_available(dir: &Path) -> bool {
     if [".vepo-slot-dirty", ".vepo-slot-quarantined"]
         .iter()
         .any(|marker| dir.join(marker).try_exists().unwrap_or(true))
