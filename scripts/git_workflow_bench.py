@@ -1285,6 +1285,23 @@ def fsmonitor_hook() -> Path | None:
     return None
 
 
+def install_fsmonitor_hook(dst: Path) -> None:
+    """Copy Git's hook, pointing its three `watchman` invocations at the server named by
+    $WATCHMAN_SOCK. Without this the hook talks to the user's default Watchman server: the
+    Watchman CLI (4.9 at least) ignores that variable, so the benchmark could neither isolate
+    nor restart the server Git was really using."""
+    text = fsmonitor_hook().read_text()
+    patched = (
+        text.replace("'watchman -j --no-pretty'", '"watchman --sockname=$ENV{WATCHMAN_SOCK} -j --no-pretty"')
+        .replace("qx/watchman clock ", "qx/watchman --sockname=$ENV{WATCHMAN_SOCK} clock ")
+        .replace("qx/watchman watch ", "qx/watchman --sockname=$ENV{WATCHMAN_SOCK} watch ")
+    )
+    if patched.count("--sockname=$ENV{WATCHMAN_SOCK}") != 3:
+        raise RuntimeError("unexpected fsmonitor-watchman.sample: could not point it at a private Watchman server")
+    dst.write_text(patched)
+    dst.chmod(0o755)
+
+
 def fsmonitor_kind(repo: Path) -> str:
     """Which file-system monitor tuned Git uses on this machine:
 
@@ -1391,8 +1408,7 @@ class TunedGit:
             self.git("config", "core.fsmonitor", "true")
         elif self.kind == "watchman":
             hook = E.work / "fsmonitor-watchman"
-            shutil.copyfile(fsmonitor_hook(), hook)
-            hook.chmod(0o755)
+            install_fsmonitor_hook(hook)
             self.git("config", "core.fsmonitor", str(hook))
             self.git("config", "core.fsmonitorHookVersion", "2")
         if commit_graph:
