@@ -1586,6 +1586,7 @@ fn main() -> Result<()> {
         None => {
             let cwd = std::env::current_dir()?;
             find_repo_root_from_slot_path(&cwd)
+                .or_else(|| workspace_mgr::host_repo_for_primary_workspace(&cwd))
                 .or_else(|| discover_repo_root(&cwd))
                 .unwrap_or(cwd)
         }
@@ -2410,6 +2411,17 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 if store.get_ref_id(&target)?.is_none() {
                     missing.push(target);
                     continue;
+                }
+                // Spec §3.3: never drop the line the User Primary Workspace holds unsaved work for.
+                if !force {
+                    if let Some(msg) =
+                        workspace_mgr::drop_refusal(&repo_root, &store, &target)
+                    {
+                        eprintln!("Error: {msg}");
+                        return Err(
+                            CliExit::new(7, vepo_core::events::Outcome::CommandFailed).into()
+                        );
+                    }
                 }
                 // Spec §3.3: never strand an open Slot or its unsaved work.
                 let prep = match vepo_project::lease_client::prepare_drop(
@@ -5218,6 +5230,11 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 return Ok(());
             }
             check_rebase_relation(&repo_root, &target, &d.base.git_oid, &new_oid, &onto, force)?;
+            // Never move a line's base under unsaved work in the User Primary Workspace.
+            if let Some(msg) = workspace_mgr::rebase_refusal(&repo_root, &store, &target) {
+                eprintln!("Error: {msg}");
+                return Err(CliExit::new(7, vepo_core::events::Outcome::CommandFailed).into());
+            }
 
             let new_delta = {
                 // Hold the shared publication lock from the first re-lifted blob until the
@@ -6028,6 +6045,18 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                         continue;
                     }
                     if auto_rebase {
+                        if let Some(msg) = workspace_mgr::rebase_refusal(&repo_root, &store, name)
+                        {
+                            solo_failed.push(name.clone());
+                            solo_failures.insert(
+                                name.clone(),
+                                serde_json::json!({
+                                    "exit_code": serde_json::Value::Null,
+                                    "error_tail": format!("refusing to auto-rebase: {msg}"),
+                                }),
+                            );
+                            continue;
+                        }
                         // Shared publication lock across re-lift and ref move (see `rebase`).
                         let _pub_guard = store.acquire_pub_lock()?;
                         let rebased = rebase_delta_onto(
@@ -6736,7 +6765,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     println!("{}", p.display());
                 }
                 WorkspaceCmd::List { json } => {
-                    let list = workspace_mgr::refresh_workspace_states(&store)?;
+                    let list = workspace_mgr::refresh_workspace_states(&repo_root, &store)?;
                     if json {
                         println!("{}", serde_json::to_string_pretty(&list)?);
                     } else if list.is_empty() {
@@ -6754,9 +6783,14 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     }
                 }
                 WorkspaceCmd::Stop { all } => {
-                    let mut list = workspace_mgr::refresh_workspace_states(&store)?;
+                    let mut list = workspace_mgr::refresh_workspace_states(&repo_root, &store)?;
                     let mut stopped = 0usize;
                     for ws in &mut list {
+                        // The User Primary Workspace runs no worker daemon, and rewriting its
+                        // whole record here could race a switch.
+                        if ws.class == vepo_core::WorkspaceClass::UserPrimary {
+                            continue;
+                        }
                         if ws.state == vepo_core::WorkspaceState::IdleClean
                             || (all && ws.state != vepo_core::WorkspaceState::Active)
                         {
@@ -6772,30 +6806,39 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     workspace_id,
                     as_ref,
                 } => {
-                    let Some(mut ws) = store.get_workspace(&workspace_id)? else {
-                        bail!("workspace `{workspace_id}` not found");
-                    };
-                    let target_ref = as_ref
-                        .or_else(|| ws.bound_ref.clone())
-                        .unwrap_or_else(|| format!("recovered-{workspace_id}"));
-                    ws.state = vepo_core::WorkspaceState::IdleClean;
-                    ws.pending_writes = false;
-                    ws.bound_ref = Some(target_ref.clone());
-                    store.upsert_workspace(&ws)?;
-                    println!("Recovered workspace `{workspace_id}` -> ref `{target_ref}`.");
+                    let r = workspace_mgr::recover_workspace(
+                        &repo_root,
+                        &store,
+                        &workspace_id,
+                        as_ref.as_deref(),
+                    )?;
+                    println!(
+                        "Recovered workspace `{workspace_id}` -> ref `{}` ({} unsaved change(s) saved, delta {}).",
+                        r.ref_name,
+                        r.captured_ops,
+                        &r.delta_id[..r.delta_id.len().min(12)]
+                    );
                 }
                 WorkspaceCmd::PurgeQuarantined { workspace_id } => {
                     let Some(ws) = store.get_workspace(&workspace_id)? else {
                         bail!("workspace `{workspace_id}` not found");
                     };
-                    if ws.state != vepo_core::WorkspaceState::QuarantinedDirty {
+                    if !workspace_mgr::needs_recovery(&ws) {
                         bail!(
-                            "workspace `{workspace_id}` is `{}` (only quarantined_dirty workspaces can be purged)",
+                            "workspace `{workspace_id}` is `{}` (only quarantined_dirty or crashed_dirty workspaces can be purged)",
                             ws.state.as_str()
                         );
                     }
                     let _ = fs::remove_dir_all(&ws.path);
                     store.remove_workspace(&workspace_id)?;
+                    if workspace_id == workspace_mgr::PRIMARY_WORKSPACE_ID {
+                        workspace_mgr::clear_transition_journal(&repo_root);
+                        let _ = std::process::Command::new("git")
+                            .arg("-C")
+                            .arg(&repo_root)
+                            .args(["worktree", "prune"])
+                            .output();
+                    }
                     println!("Purged quarantined workspace `{workspace_id}`.");
                 }
             }
