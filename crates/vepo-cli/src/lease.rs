@@ -128,9 +128,12 @@ struct UnsavedSlotWrites {
     target: String,
     /// Paths a checkpoint would save.
     paths: Vec<String>,
-    /// Paths a checkpoint never saves (gitignored or artifact-classified untracked files,
-    /// `sync_files`, watcher-skipped directories), so checkpointing cannot clear the refusal.
+    /// Untracked gitignored or artifact-classified paths (un-ignoring takes effect only after
+    /// reopening the Slot because ignore rules are loaded once per Slot).
     ignored: Vec<String>,
+    /// Paths permanently excluded from checkpoints (`sync_files`, watcher-skipped directories
+    /// like `node_modules/` and `target/`) that cannot be un-ignored.
+    excluded: Vec<String>,
     slot_dir: PathBuf,
 }
 
@@ -140,6 +143,7 @@ impl std::fmt::Display for UnsavedSlotWrites {
             .paths
             .iter()
             .chain(&self.ignored)
+            .chain(&self.excluded)
             .map(String::as_str)
             .collect();
         write!(
@@ -150,26 +154,83 @@ impl std::fmt::Display for UnsavedSlotWrites {
             self.slot_dir.display()
         )?;
         const IGNORED_ADVICE: &str =
-            "ignored, so a checkpoint cannot save them; move, delete or un-ignore them before syncing";
-        match (self.paths.is_empty(), self.ignored.is_empty()) {
-            (_, true) => write!(f, "checkpoint or resolve them before syncing)"),
-            (true, false) => write!(f, "they are {IGNORED_ADVICE})"),
-            (false, false) => write!(
-                f,
-                "checkpoint or resolve {} before syncing; {} are {IGNORED_ADVICE})",
-                self.paths.join(", "),
-                self.ignored.join(", ")
-            ),
+            "ignored, so a checkpoint cannot save them; move or delete them, or un-ignore them and reopen the Slot before syncing";
+        const EXCLUDED_ADVICE: &str =
+            "excluded from checkpoints; move or delete them before syncing";
+        let only_one = usize::from(!self.paths.is_empty())
+            + usize::from(!self.ignored.is_empty())
+            + usize::from(!self.excluded.is_empty())
+            == 1;
+        let mut parts: Vec<String> = Vec::new();
+        if !self.paths.is_empty() {
+            if only_one {
+                parts.push("checkpoint or resolve them before syncing".to_string());
+            } else {
+                parts.push(format!(
+                    "checkpoint or resolve {} before syncing",
+                    self.paths.join(", ")
+                ));
+            }
         }
+        if !self.ignored.is_empty() {
+            if only_one {
+                parts.push(format!("they are {IGNORED_ADVICE}"));
+            } else {
+                parts.push(format!("{} are {IGNORED_ADVICE}", self.ignored.join(", ")));
+            }
+        }
+        if !self.excluded.is_empty() {
+            if only_one {
+                parts.push(format!("they are {EXCLUDED_ADVICE}"));
+            } else {
+                parts.push(format!(
+                    "{} are {EXCLUDED_ADVICE}",
+                    self.excluded.join(", ")
+                ));
+            }
+        }
+        write!(f, "{})", parts.join("; "))
     }
 }
 
 impl std::error::Error for UnsavedSlotWrites {}
 
+/// True when Git in `slot_dir` tracks executable-bit changes (`core.fileMode != false`).
+/// When `core.fileMode = false`, `git status` does not report mode-only changes, so the
+/// rescan cannot save them and the sync guard must agree by skipping the exec-bit check.
+fn git_respects_file_mode(slot_dir: &Path) -> bool {
+    #[cfg(not(unix))]
+    {
+        let _ = slot_dir;
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        let Ok(out) = Command::new("git")
+            .arg("-C")
+            .arg(slot_dir)
+            .args(["config", "--type=bool", "core.fileMode"])
+            .output()
+        else {
+            return true;
+        };
+        if !out.status.success() {
+            return true;
+        }
+        String::from_utf8_lossy(&out.stdout).trim() != "false"
+    }
+}
+
 /// True when the Slot entry at `dst` still holds what `view` (the Slot's current Delta) says
-/// `rel` contains (bytes and exec bit for a file, target for a symlink), so replacing it loses
-/// nothing. Read errors count as matching so they never block a sync.
-fn slot_path_matches_view(dst: &Path, view: &VirtualView<'_>, rel: &str) -> bool {
+/// `rel` contains (bytes and, when `check_exec_bit` is true, exec bit for a file; target for
+/// a symlink), so replacing it loses nothing. Read errors count as matching so they never block
+/// a sync.
+fn slot_path_matches_view(
+    dst: &Path,
+    view: &VirtualView<'_>,
+    rel: &str,
+    check_exec_bit: bool,
+) -> bool {
     let Ok(expected) = view.read_file(rel) else {
         return true;
     };
@@ -190,14 +251,14 @@ fn slot_path_matches_view(dst: &Path, view: &VirtualView<'_>, rel: &str) -> bool
         Ok(m) if m.is_file() => match (fs::read(dst), expected) {
             (Ok(bytes), Some((want, exec))) => {
                 #[cfg(unix)]
-                {
+                if check_exec_bit {
                     use std::os::unix::fs::PermissionsExt;
                     if (m.permissions().mode() & 0o111 != 0) != exec {
                         return false;
                     }
                 }
                 #[cfg(not(unix))]
-                let _ = exec;
+                let _ = (exec, check_exec_bit);
                 bytes == want
             }
             (Ok(_), None) => false,
@@ -882,14 +943,16 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                                 .keys()
                                 .filter(|p| !new_ops_by_path.contains_key(*p)),
                         );
+                    let check_exec_bit = git_respects_file_mode(&checkout.mount_path);
                     let mut unsaved = Vec::new();
                     let mut ignored = Vec::new();
+                    let mut excluded = Vec::new();
                     for path in rewritten {
                         let Ok(clean) = validate_rel_path(path) else {
                             continue;
                         };
                         let dst = checkout.mount_path.join(&clean);
-                        if slot_path_matches_view(&dst, &cur_view, &clean) {
+                        if slot_path_matches_view(&dst, &cur_view, &clean, check_exec_bit) {
                             continue;
                         }
                         // Same skips as `do_checkpoint`: for these, checkpointing is no remedy.
@@ -902,18 +965,20 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                             .map_or(true, |e| e.is_some());
                         if should_skip_watch_path(&clean)
                             || opts.sync_files.iter().any(|s| s == &clean)
-                            || (!tracked && get_classifier().is_artifact(&clean, false))
                         {
+                            excluded.push(clean.to_string());
+                        } else if !tracked && get_classifier().is_artifact(&clean, false) {
                             ignored.push(clean.to_string());
                         } else {
                             unsaved.push(clean.to_string());
                         }
                     }
-                    if !unsaved.is_empty() || !ignored.is_empty() {
+                    if !unsaved.is_empty() || !ignored.is_empty() || !excluded.is_empty() {
                         return Err(UnsavedSlotWrites {
                             target: target.to_string(),
                             paths: unsaved,
                             ignored,
+                            excluded,
                             slot_dir: checkout.mount_path.clone(),
                         }
                         .into());
@@ -3045,26 +3110,81 @@ mod tests {
 
     #[test]
     fn unsaved_refusal_advice_matches_what_a_checkpoint_can_save() {
-        let refusal = |paths: &[&str], ignored: &[&str]| {
+        let refusal = |paths: &[&str], ignored: &[&str], excluded: &[&str]| {
             UnsavedSlotWrites {
                 target: "w".into(),
                 paths: paths.iter().map(|p| p.to_string()).collect(),
                 ignored: ignored.iter().map(|p| p.to_string()).collect(),
+                excluded: excluded.iter().map(|p| p.to_string()).collect(),
                 slot_dir: PathBuf::from("/slot"),
             }
             .to_string()
         };
-        let saveable = refusal(&["b.txt"], &[]);
+        let saveable = refusal(&["b.txt"], &[], &[]);
         assert!(saveable.ends_with(
             ": b.txt (slot edits preserved at /slot; checkpoint or resolve them before syncing)"
         ));
-        let ignored = refusal(&[], &[".env"]);
+        let ignored = refusal(&[], &[".env"], &[]);
         assert!(ignored.contains(": .env (slot edits preserved at /slot; they are ignored"));
+        assert!(ignored.contains("un-ignore them and reopen the Slot"));
         assert!(!ignored.contains("checkpoint or resolve"));
-        let mixed = refusal(&["b.txt"], &[".env"]);
-        assert!(mixed.contains(": b.txt, .env (slot edits preserved at /slot; "));
+        let excluded = refusal(&[], &[], &["node_modules/pkg/a.js"]);
+        assert!(excluded.contains("excluded from checkpoints; move or delete them before syncing"));
+        assert!(!excluded.contains("un-ignore"));
+        assert!(!excluded.contains("checkpoint or resolve"));
+        let mixed = refusal(&["b.txt"], &[".env"], &["target/out.bin"]);
+        assert!(mixed.contains(": b.txt, .env, target/out.bin (slot edits preserved at /slot; "));
         assert!(mixed.contains("checkpoint or resolve b.txt before syncing; .env are ignored"));
-        assert!(mixed.ends_with("move, delete or un-ignore them before syncing)"));
+        assert!(mixed.contains("un-ignore them and reopen the Slot before syncing; target/out.bin are excluded from checkpoints; move or delete them before syncing)"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn slot_path_matches_view_and_git_filemode_agree() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path();
+        let git = |args: &[&str]| {
+            let st = Command::new("git")
+                .arg("-C")
+                .arg(repo)
+                .args(args)
+                .status()
+                .unwrap();
+            assert!(st.success(), "git {args:?}");
+        };
+        git(&["init", "-q"]);
+        git(&["config", "user.email", "t@t.dev"]);
+        git(&["config", "user.name", "Test"]);
+        fs::write(repo.join("script.sh"), "echo hi\n").unwrap();
+        git(&["add", "script.sh"]);
+        git(&["commit", "-q", "-m", "init"]);
+
+        // Default on Unix: core.fileMode is true.
+        assert!(git_respects_file_mode(repo));
+        git(&["config", "core.fileMode", "false"]);
+        assert!(!git_respects_file_mode(repo));
+
+        let store = VepoStore::init(repo).unwrap();
+        let head = vepo_git::current_head(repo).unwrap();
+        let base = vepo_core::BaseRef {
+            repo_root: repo.display().to_string(),
+            git_oid: head,
+        };
+        let delta = Delta::new(vec![], base, vec![], vec![], Provenance::new("t", "t"));
+        let view = VirtualView::for_delta(repo, &delta, store.cas());
+
+        // Chmod +x (mode-only change, bytes unchanged):
+        let dst = repo.join("script.sh");
+        fs::set_permissions(&dst, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(
+            !slot_path_matches_view(&dst, &view, "script.sh", true),
+            "with core.fileMode=true, mode-only change must be detected as unsaved"
+        );
+        assert!(
+            slot_path_matches_view(&dst, &view, "script.sh", false),
+            "with core.fileMode=false, mode-only change must agree with git status rescan"
+        );
     }
 
     static SYNC_TIMEOUT_ENV_LOCK: Mutex<()> = Mutex::new(());
