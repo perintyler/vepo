@@ -131,6 +131,7 @@ pub(crate) fn should_skip_watch_path(rel: &str) -> bool {
         || rel == ".vepo-slot-dep-key"
         || rel == ".vepo-slot-cookie"
         || rel == ".vepo-slot-meta"
+        || rel == ".vepo-slot-btrfs"
         || rel.starts_with(".git/")
         || rel == ".git"
         || rel.starts_with(".vepo/")

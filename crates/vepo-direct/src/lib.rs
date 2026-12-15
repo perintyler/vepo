@@ -290,6 +290,22 @@ fn walk_diff_trees(
     Some(())
 }
 
+/// Resolve the 40-hex Git root tree OID of `commit_oid` in-process via `gix`.
+/// Returns `None` if the repo or commit cannot be resolved.
+pub fn resolve_commit_tree_oid(repo_root: &Path, commit_oid: &str) -> Option<String> {
+    let repo = open_cached_gix_repo(repo_root)?;
+    let id = gix::ObjectId::from_hex(commit_oid.as_bytes()).ok()?;
+    let tree_id = repo
+        .find_object(id)
+        .ok()?
+        .try_into_commit()
+        .ok()?
+        .tree_id()
+        .ok()?
+        .detach();
+    Some(tree_id.to_hex().to_string())
+}
+
 /// Diff two commit trees completely in-process via `gix`, skipping identical subtree OIDs in
 /// O(changed paths) and reading changed blob objects directly by OID (parallelized on large diffs).
 /// Returns `None` if either commit cannot be resolved via `gix`.
