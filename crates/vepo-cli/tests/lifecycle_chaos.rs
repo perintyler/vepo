@@ -1820,6 +1820,132 @@ fn slot_roll_forward_preserves_tracked_node_modules_when_package_json_changes() 
     guard2.disarm();
 }
 
+/// A Delta that changes the root package manifest (the dependency-install path) must either be
+/// refused explicitly or produce a Slot whose tracked files under nested `node_modules`
+/// directories are byte-identical to Git: tracked content wins over dependency sharing.
+#[test]
+fn slot_with_changed_package_json_keeps_tracked_node_modules_or_refuses() {
+    let tmp = TempDir::new().unwrap();
+    let repo = tmp.path().join("pkg-changed-repo");
+    let tracked: &[(&str, &str)] = &[
+        ("src/main.js", "console.log('src');\n"),
+        (
+            "package.json",
+            "{\"name\":\"root\",\"version\":\"1.0.0\",\"dependencies\":{\"leftpad\":\"1.0.0\"}}\n",
+        ),
+        (".gitignore", "/node_modules/\n"),
+        (
+            "third_party/node/node_modules/foo/index.js",
+            "module.exports = 'foo-tracked';\n",
+        ),
+        (
+            "third_party/node/node_modules/foo/package.json",
+            "{\"name\":\"foo\",\"version\":\"1.0.0\"}\n",
+        ),
+        (
+            "tools/node_modules/bar/index.js",
+            "module.exports = 'bar-tracked';\n",
+        ),
+        (
+            "deep/a/b/node_modules/z/z.js",
+            "module.exports = 'deep-tracked';\n",
+        ),
+    ];
+    for (path, body) in tracked {
+        let p = repo.join(path);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, body).unwrap();
+    }
+    init_git_repo(&repo);
+    // Installed (untracked) dependencies on the host.
+    fs::create_dir_all(repo.join("node_modules/leftpad")).unwrap();
+    fs::write(
+        repo.join("node_modules/leftpad/index.js"),
+        "module.exports = 'leftpad-installed';\n",
+    )
+    .unwrap();
+
+    let vepo = vepo_bin();
+    run_ok(&repo, &vepo, &["init"]);
+    run_ok(&repo, &vepo, &["new", "d3"]);
+    run_ok(
+        &repo,
+        &vepo,
+        &[
+            "edit",
+            "d3",
+            "package.json",
+            "--replace",
+            "\"1.0.0\",\"dependencies\"",
+            "--with",
+            "\"1.0.1\",\"dependencies\"",
+        ],
+    );
+
+    // No lockfile and no setup_cmd: vepo cannot install the changed dependencies, and must say so
+    // rather than hand back a Slot.
+    let refused = run_cmd(&repo, &vepo, &["slot", "create", "d3"], &[]);
+    let _refused_guard = SlotGuard::new(repo.clone(), "d3");
+    assert!(
+        !refused.status.success(),
+        "slot create must refuse when dependency inputs change with no way to install them"
+    );
+    assert!(
+        String::from_utf8_lossy(&refused.stderr).contains("Dependency inputs changed"),
+        "refusal must explain why, got:\n{}",
+        String::from_utf8_lossy(&refused.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&refused.stdout).trim().is_empty(),
+        "a refused slot create must not print a Slot path"
+    );
+
+    // With an install command the Slot is created; every tracked file must match Git exactly.
+    fs::write(
+        repo.join("vepo.toml"),
+        "setup_cmd = \"mkdir -p node_modules/leftpad && echo installed > node_modules/leftpad/index.js\"\n",
+    )
+    .unwrap();
+    let slot_dir = PathBuf::from(run_ok(&repo, &vepo, &["slot", "create", "d3"]).trim());
+    let mut guard = SlotGuard::new(repo.clone(), "d3");
+    for (path, body) in tracked {
+        let p = slot_dir.join(path);
+        let mut dir = p.parent();
+        while let Some(d) = dir {
+            if d == slot_dir {
+                break;
+            }
+            assert!(
+                !fs::symlink_metadata(d).unwrap().file_type().is_symlink(),
+                "{} must be a real directory, not a symlink into shared dependencies",
+                d.display()
+            );
+            dir = d.parent();
+        }
+        let want = if *path == "package.json" {
+            body.replace("\"1.0.0\",\"dependencies\"", "\"1.0.1\",\"dependencies\"")
+        } else {
+            body.to_string()
+        };
+        assert_eq!(fs::read_to_string(&p).unwrap(), want, "tracked {path}");
+    }
+    assert!(slot_dir.join("node_modules/leftpad/index.js").is_file());
+    let status = Command::new("git")
+        .arg("-C")
+        .arg(&slot_dir)
+        .args(["status", "--porcelain"])
+        .output()
+        .expect("git status in slot");
+    assert_eq!(
+        String::from_utf8_lossy(&status.stdout).trim(),
+        "M package.json",
+        "only the Delta's manifest edit may show in the Slot's git status"
+    );
+
+    run_ok(&repo, &vepo, &["slot", "remove", "d3"]);
+    guard.disarm();
+}
+
 #[test]
 fn slot_create_waits_while_copy_makes_progress_and_times_out_on_stall() {
     let tmp = TempDir::new().unwrap();
