@@ -247,6 +247,10 @@ pub struct SeedBuildReport {
 
 #[cfg(target_os = "linux")]
 fn try_btrfs_subvolume_delete(path: &Path) -> bool {
+    // `btrfs` resolves symlinks: never clear `ro` on, or delete, whatever a link points at.
+    if !fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_dir()) {
+        return false;
+    }
     let _ = Command::new("btrfs")
         .args(["property", "set", "-ts"])
         .arg(path)
@@ -271,14 +275,47 @@ fn try_btrfs_subvolume_delete(path: &Path) -> bool {
 /// back to parallel unlinking (`remove_dir_all_par`), which works unprivileged on
 /// Linux kernels >= 4.18 when `user_subvol_rm_allowed` is not mounted.
 pub fn remove_subvolume(path: &Path) -> std::io::Result<()> {
-    if !path.exists() && path.symlink_metadata().is_err() {
-        return Ok(());
+    match path.symlink_metadata() {
+        Err(_) => return Ok(()),
+        // Remove a link as a link; never delete through it.
+        Ok(m) if m.file_type().is_symlink() => return fs::remove_file(path),
+        Ok(_) => {}
     }
     #[cfg(target_os = "linux")]
     if try_btrfs_subvolume_delete(path) {
         return Ok(());
     }
     remove_dir_all_par(path)
+}
+
+/// Delete a directory that was already renamed aside (`.trash-*`), without blocking the caller
+/// and without depending on the caller staying alive.
+///
+/// An in-process thread dies with the process (a one-shot `vepo run`, or a lease daemon that
+/// exits right after `vepo slot remove`), leaving a half-deleted `.trash-*` copy of a whole
+/// Slot in the pool. A detached `rm -rf` outlives the process; the thread only reaps it so a
+/// long-lived daemon collects no zombies. Unprivileged `rm -rf` also removes the emptied
+/// subvolume root (`rmdir` of an empty subvolume, Linux >= 4.18). If `rm` cannot be spawned,
+/// delete synchronously rather than risk the leak.
+#[cfg(target_os = "linux")]
+fn reclaim_detached(trash: PathBuf) {
+    let spawned = Command::new("rm")
+        .arg("-rf")
+        .arg(&trash)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
+    match spawned {
+        Ok(mut child) => {
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+        }
+        Err(_) => {
+            let _ = remove_subvolume(&trash);
+        }
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -596,19 +633,15 @@ pub(crate) fn try_snapshot_seed(
 
     // Clear any stale/dirty existing slot directory so `btrfs subvolume snapshot` gets a
     // non-existent destination path. Try O(1) `btrfs subvolume delete` first if it is a
-    // btrfs subvolume; otherwise rename aside in O(1) and reclaim in a detached thread
-    // (avoiding zombie `rm -rf` children).
+    // btrfs subvolume (needs privilege or `user_subvol_rm_allowed`); otherwise rename aside
+    // in O(1) and reclaim it off the critical path.
     if slot_dir.exists() || slot_dir.symlink_metadata().is_ok() {
         let deleted_inline =
             slot_dir.join(SLOT_BTRFS_MARKER).is_file() && try_btrfs_subvolume_delete(slot_dir);
         if !deleted_inline {
             let trash = pool_root.join(format!(".trash-{}-{}", std::process::id(), now_nanos()));
             if fs::rename(slot_dir, &trash).is_ok() {
-                if !try_btrfs_subvolume_delete(&trash) {
-                    std::thread::spawn(move || {
-                        let _ = remove_subvolume(&trash);
-                    });
-                }
+                reclaim_detached(trash);
             } else {
                 remove_subvolume(slot_dir)?;
             }
@@ -720,6 +753,26 @@ mod tests {
         fs::write(td.path().join(SEED_INDEX_FILE), b"DIRC").unwrap();
         assert!(is_valid_seed(td.path(), &tree_oid));
         assert!(!is_valid_seed(td.path(), &"b".repeat(40)));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn remove_subvolume_removes_a_symlink_as_a_link() {
+        let td = tempfile::tempdir().unwrap();
+        let target = td.path().join("target");
+        fs::create_dir_all(target.join("sub")).unwrap();
+        fs::write(target.join("sub/keep.txt"), "keep").unwrap();
+        let link = td.path().join(".trash-1-1");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        remove_subvolume(&link).unwrap();
+        assert!(link.symlink_metadata().is_err());
+        assert!(target.join("sub/keep.txt").is_file());
+
+        let link2 = td.path().join("link2");
+        std::os::unix::fs::symlink(&target, &link2).unwrap();
+        crate::mac_skeleton::remove_dir_all_par(&link2).unwrap();
+        assert!(link2.symlink_metadata().is_err());
+        assert!(target.join("sub/keep.txt").is_file());
     }
 
     #[test]

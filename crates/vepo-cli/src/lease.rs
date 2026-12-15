@@ -201,6 +201,9 @@ pub(crate) fn should_skip_watch_path(rel: &str) -> bool {
         || rel == ".vepo-slot-cookie"
         || rel == ".vepo-slot-meta"
         || rel == ".vepo-slot-btrfs"
+        // Written by `mount()` to track intent-to-add index entries. If the watcher captured
+        // it, it was lifted into the Delta and deleted on release, orphaning those entries.
+        || rel == ".vepo-slot-intent-added"
         || rel.starts_with(".git/")
         || rel == ".git"
         || rel.starts_with(".vepo/")
@@ -2823,6 +2826,24 @@ mod tests {
         let parsed: OldDaemonReq = serde_json::from_str(&raw_meta).unwrap();
         assert_eq!(parsed.op, "checkpoint");
         assert!(parsed.capture);
+    }
+
+    #[test]
+    fn watcher_ignores_every_slot_marker_vepo_writes() {
+        // Every marker `mac_skeleton` writes into a Slot root (and excludes from its own
+        // source snapshot). A captured marker is lifted into the Delta and deleted on release.
+        for marker in [
+            ".vepo-skeleton-ready",
+            ".vepo-slot-dirty",
+            ".vepo-slot-applied",
+            ".vepo-slot-dep-key",
+            ".vepo-slot-cookie",
+            ".vepo-slot-intent-added",
+            ".vepo-slot-meta",
+            ".vepo-slot-btrfs",
+        ] {
+            assert!(should_skip_watch_path(marker), "{marker} is not ignored");
+        }
     }
 
     #[cfg(unix)]

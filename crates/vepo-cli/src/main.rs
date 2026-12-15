@@ -2461,10 +2461,46 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 if let Ok(entries) = fs::read_dir(repo_skel_dir) {
                     for entry in entries.flatten() {
                         let entry_path = entry.path();
+                        let name = entry.file_name().to_string_lossy().to_string();
+                        // A Slot renamed aside for background deletion whose deleter died
+                        // (crash, killed process). Nothing else sweeps an active pool's
+                        // `.trash-*`, so without this the copy is never reclaimed. Judge the
+                        // entry itself, not what a symlink points at: a link is removed as a
+                        // link and its target is never touched.
+                        if name.starts_with(".trash-") {
+                            let Ok(ft) = entry.file_type() else {
+                                continue;
+                            };
+                            if !ft.is_dir() && !ft.is_symlink() {
+                                continue;
+                            }
+                            if dry_run {
+                                if !json {
+                                    println!(
+                                        "  [dry-run] would remove leftover {}",
+                                        entry_path.display()
+                                    );
+                                }
+                                removed_skeletons += 1;
+                            } else if if ft.is_symlink() {
+                                fs::remove_file(&entry_path)
+                            } else if entry_path
+                                .join(vepo_project::btrfs_snapshot::SLOT_BTRFS_MARKER)
+                                .is_file()
+                            {
+                                vepo_project::btrfs_snapshot::remove_subvolume(&entry_path)
+                            } else {
+                                fs::remove_dir_all(&entry_path)
+                            }
+                            .is_ok()
+                            {
+                                removed_skeletons += 1;
+                            }
+                            continue;
+                        }
                         if !entry_path.is_dir() {
                             continue;
                         }
-                        let name = entry.file_name().to_string_lossy().to_string();
                         if vepo_project::cache_prune::is_slot_dir_name(&name) {
                             if vepo_project::is_skeleton_pool_busy(&entry_path) {
                                 skipped_busy_skeletons += 1;
