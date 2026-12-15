@@ -45,28 +45,84 @@ pub fn slot_guidance(slot: &str, delta: &str) -> String {
         .replace(DELTA_PLACEHOLDER, delta)
 }
 
+/// Discover a `.vepo-slot-meta` at or above `canon_cwd` that is genuinely live and owns
+/// `canon_cwd`:
+/// - `meta.sock_path` must exist on disk (and on Unix be owned by the current effective UID,
+///   preventing an untrusted `.vepo-slot-meta` from hijacking another user's socket), and
+/// - `canon_cwd` must be inside `canonicalize(&meta.slot_dir)` (rejecting stale/copied meta
+///   files pointing at a different directory).
+pub fn discover_live_slot_meta(canon_cwd: &Path) -> Option<(SlotMeta, PathBuf)> {
+    let meta = discover_slot_meta(canon_cwd)?;
+    let sock_meta = std::fs::metadata(&meta.sock_path).ok()?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let my_uid = unsafe { libc::geteuid() };
+        if sock_meta.uid() != my_uid {
+            return None;
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = sock_meta;
+    let slot_path = PathBuf::from(&meta.slot_dir);
+    let canon_slot = std::fs::canonicalize(&slot_path).unwrap_or(slot_path);
+    if !canon_cwd.starts_with(&canon_slot) {
+        return None;
+    }
+    Some((meta, canon_slot))
+}
+
 /// Guidance for a process running in a Slot, or `None` when it is not in one.
 ///
-/// A Slot is detected from `VEPO_SLOT_DIR` (with `VEPO_DELTA` when set) or, failing that, from a
-/// `.vepo-slot-meta` found at or above `cwd`; the meta supplies the real Slot path and Delta.
-/// Only used on `initialize`, so the few filesystem reads are not on any hot path.
+/// When `VEPO_SLOT_DIR` is set and `cwd` is inside it, the env vars are trusted directly
+/// (no filesystem walk, preventing an untrusted `.vepo-slot-meta` inside a repo from
+/// overriding an env-configured session). When `cwd` is outside `VEPO_SLOT_DIR` (e.g. an
+/// inherited `VEPO_SLOT_DIR=slot-0` while working in `slot-6`), a live `.vepo-slot-meta`
+/// owning `canonicalize(cwd)` wins over the stale env. When `VEPO_SLOT_DIR` is unset,
+/// `.vepo-slot-meta` discovery supplies the Slot path and Delta.
 pub fn slot_guidance_for_cwd(cwd: &Path, env: &dyn Fn(&str) -> Option<OsString>) -> Option<String> {
     let get = |k: &str| {
         env(k)
             .filter(|v| !v.is_empty())
             .map(|v| v.to_string_lossy().into_owned())
     };
-    // Prefer `.vepo-slot-meta` at or above `cwd` over inherited env vars so a shell
-    // inside `slot-B` with a stale `VEPO_SLOT_DIR=slot-A` gets guidance for `slot-B`.
-    if let Some(meta) = discover_slot_meta(cwd) {
-        return Some(slot_guidance(&meta.slot_dir, &meta.delta));
-    }
-    let env_slot = get("VEPO_SLOT_DIR")?;
+    let env_slot = get("VEPO_SLOT_DIR");
     let env_delta = get("VEPO_DELTA");
-    let delta = env_delta
-        .or_else(|| discover_slot_meta(Path::new(&env_slot)).map(|m| m.delta))
-        .unwrap_or_else(|| "<delta>".to_string());
-    Some(slot_guidance(&env_slot, &delta))
+
+    if let Some(slot_str) = env_slot {
+        let slot_path = Path::new(&slot_str);
+        let inside_env_slot = if cwd.starts_with(slot_path) {
+            true
+        } else {
+            let canon_slot =
+                std::fs::canonicalize(slot_path).unwrap_or_else(|_| slot_path.to_path_buf());
+            let canon_cwd = std::fs::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
+            if canon_cwd.starts_with(&canon_slot) {
+                true
+            } else {
+                // Outside `VEPO_SLOT_DIR`: if `cwd` is inside another live Slot, use that Slot.
+                if let Some((meta, _)) = discover_live_slot_meta(&canon_cwd) {
+                    return Some(slot_guidance(&meta.slot_dir, &meta.delta));
+                }
+                false
+            }
+        };
+        let _ = inside_env_slot;
+        let delta = env_delta
+            .or_else(|| discover_slot_meta(slot_path).map(|m| m.delta))
+            .unwrap_or_else(|| "<delta>".to_string());
+        return Some(slot_guidance(&slot_str, &delta));
+    }
+
+    let canon_cwd = std::fs::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
+    let meta = discover_slot_meta(&canon_cwd)?;
+    let canon_slot =
+        std::fs::canonicalize(&meta.slot_dir).unwrap_or_else(|_| PathBuf::from(&meta.slot_dir));
+    if !canon_cwd.starts_with(&canon_slot) {
+        return None;
+    }
+    let delta = env_delta.unwrap_or(meta.delta);
+    Some(slot_guidance(&meta.slot_dir, &delta))
 }
 
 /// Commands that run on the host side of a Slot and so never count as a Slot bypass, even when a
@@ -100,8 +156,9 @@ pub use vepo_core::events::SlotBypassSurface as BypassSurface;
 ///
 /// Cheap by construction: no lease env means no filesystem access at all, and a cwd lexically
 /// inside the Slot returns before any filesystem access. Only the "looks outside" case pays for
-/// two `canonicalize` calls (they resolve symlinked prefixes such as `/tmp` vs `/private/tmp`);
-/// that happens at most once per leased process, so it is not on a hot path.
+/// two `canonicalize` calls (resolving symlinked prefixes such as `/tmp` vs `/private/tmp`) and
+/// a `discover_live_slot_meta` check to rule out a stale inherited `VEPO_SLOT_DIR`; that happens
+/// at most once per leased process, so it is not on a hot path.
 pub fn outside_slot_event(
     cwd: &Path,
     env: &dyn Fn(&str) -> Option<OsString>,
@@ -117,9 +174,10 @@ pub fn outside_slot_event(
     if canon_cwd.starts_with(&canon_slot) {
         return None;
     }
-    // If `cwd` is inside another valid vepo Slot (`.vepo-slot-meta`), the inherited
-    // `VEPO_SLOT_DIR` is stale from an outer shell rather than a Slot bypass.
-    if discover_slot_meta(&canon_cwd).is_some() {
+    // If `cwd` is inside another live vepo Slot (`.vepo-slot-meta` with an existing,
+    // UID-owned socket and matching `slot_dir`), the inherited `VEPO_SLOT_DIR` is stale
+    // from an outer shell rather than a Slot bypass.
+    if discover_live_slot_meta(&canon_cwd).is_some() {
         return None;
     }
     Some(SlotBypass {
@@ -318,13 +376,15 @@ mod tests {
         let slot_a = tmp.path().join("slot-0");
         let slot_b = tmp.path().join("slot-6");
         let slot_b_sub = slot_b.join("crates/foo");
+        let sock_b = tmp.path().join("slot-6.sock");
         std::fs::create_dir_all(&slot_a).unwrap();
         std::fs::create_dir_all(&slot_b_sub).unwrap();
+        std::fs::write(&sock_b, "").unwrap();
         crate::lease_client::write_slot_meta(
             &slot_b,
             &SlotMeta {
                 delta: "delta-b".into(),
-                sock_path: "/x/slot-6.sock".into(),
+                sock_path: sock_b.display().to_string(),
                 slot_dir: slot_b.display().to_string(),
                 repo_root: "/repo".into(),
             },
@@ -337,12 +397,34 @@ mod tests {
             ("VEPO_DELTA", OsStr::new("delta-a")),
         ]);
 
-        // Inside slot-6 with stale VEPO_SLOT_DIR=slot-0 is NOT a Slot bypass.
+        // Inside live slot-6 with stale VEPO_SLOT_DIR=slot-0 is NOT a Slot bypass.
         assert_eq!(outside_slot_event(&slot_b_sub, &stale_env), None);
 
-        // Guidance reflects slot-6 / delta-b rather than stale slot-0 / delta-a.
+        // Guidance reflects live slot-6 / delta-b rather than stale slot-0 / delta-a.
         let g = slot_guidance_for_cwd(&slot_b_sub, &stale_env).unwrap();
         assert!(g.contains("delta-b"), "expected delta-b in guidance: {g}");
         assert!(!g.contains("delta-a"), "unexpected stale delta-a: {g}");
+
+        // Symlink pointing into live slot-6 also resolves to slot-6 / delta-b.
+        #[cfg(unix)]
+        {
+            let link = tmp.path().join("link-to-b");
+            std::os::unix::fs::symlink(&slot_b_sub, &link).unwrap();
+            let g_link = slot_guidance_for_cwd(&link, &stale_env).unwrap();
+            assert!(
+                g_link.contains("delta-b"),
+                "expected delta-b via symlink: {g_link}"
+            );
+        }
+
+        // Once slot-6's socket is gone (crashed/dropped slot), stale .vepo-slot-meta must
+        // NOT suppress SlotBypass and must NOT override live env guidance.
+        std::fs::remove_file(&sock_b).unwrap();
+        assert!(outside_slot_event(&slot_b_sub, &stale_env).is_some());
+        let g_dead = slot_guidance_for_cwd(&slot_b_sub, &stale_env).unwrap();
+        assert!(
+            g_dead.contains("delta-a"),
+            "expected fallback to env delta-a: {g_dead}"
+        );
     }
 }
