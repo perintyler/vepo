@@ -31,6 +31,11 @@ struct JsonRpcResp {
 }
 
 pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
+    vepo_project::slot_guidance::observe_process(
+        vepo_project::slot_guidance::BypassSurface::Mcp,
+        Some(repo_root),
+        None,
+    );
     let stdin = io::stdin();
     let mut stdout = io::stdout();
     let mut store = VepoStore::open(repo_root).ok();
@@ -176,6 +181,16 @@ fn try_mcp_run_in_lease(
                 c.env(k, vs);
             }
         }
+    }
+    // Same per-Slot warm `CARGO_TARGET_DIR` as `vepo run` (an explicit one in our env wins).
+    if repo_root.join("Cargo.toml").is_file() && std::env::var_os("CARGO_TARGET_DIR").is_none() {
+        c.env(
+            "CARGO_TARGET_DIR",
+            vepo_project::cargo_target::prepare_slot_cargo_target_dir(
+                repo_root,
+                slot_index as usize,
+            ),
+        );
     }
     let t_exec = std::time::Instant::now();
     let out = c.output().map_err(|e| e.to_string())?;
@@ -421,8 +436,19 @@ fn tool_definitions() -> Value {
             }
         },
         {
+            "name": "vepo_check",
+            "description": "Run the repo's configured `check_cmd` (vepo.toml) in an ephemeral Slot of a Delta without capturing writes into the Delta. Returns exit_code, passed, wall_ms and the command output (exec.stdout/stderr).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "delta": { "type": "string", "description": "Optional Delta ref/ID (defaults to VEPO_DELTA, VEPO_TASK, or active slot)" },
+                    "args": { "type": "array", "items": { "type": "string" }, "description": "Optional extra arguments appended to `check_cmd`" }
+                }
+            }
+        },
+        {
             "name": "vepo_export",
-            "description": "Export a Delta to a Git branch without touching the working tree. For multiple lines of work, preview the intended inputs with vepo_compose first.",
+            "description": "Export a Delta to a Git branch without touching the working tree or committing in the Slot. For multiple lines of work, preview the intended inputs with vepo_compose first. To open a pull request without any Git write in the Slot, pass pr=true (implies push=true): the host writes the branch (default `vepo/<delta name>` when branch is omitted), pushes it to `remote`, and runs `gh pr create` (title/body default to the commit message; optional base, draft). Re-calling after more edits fast-forwards the branch and returns the existing PR URL. Returns {branch, commit_oid, pushed, remote, pr_url}; if the PR cannot be opened (gh missing, unauthenticated, non-GitHub remote) the branch is still pushed and the call returns an error saying so.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -433,9 +459,14 @@ fn tool_definitions() -> Value {
                     "force": { "type": "boolean" },
                     "merge_parent": { "type": "string", "description": "Optional additional Git parent ref/SHA to record a merge commit" },
                     "push": { "type": "boolean", "description": "Push the exported branch to the remote after exporting" },
-                    "remote": { "type": "string", "description": "Git remote to push to when push is true (default: origin)" }
+                    "remote": { "type": "string", "description": "Git remote to push to when push is true (default: origin)" },
+                    "pr": { "type": "boolean", "description": "Open a GitHub pull request for the pushed branch with `gh` (implies push)" },
+                    "title": { "type": "string", "description": "Pull request title (default: first line of the commit message)" },
+                    "body": { "type": "string", "description": "Pull request body (default: rest of the commit message, without Vepo trailers)" },
+                    "base": { "type": "string", "description": "Pull request base branch (default: the repository default branch)" },
+                    "draft": { "type": "boolean", "description": "Open the pull request as a draft" }
                 },
-                "required": ["branch"]
+                "required": []
             }
         },
         {
@@ -550,6 +581,89 @@ fn ensure_writable_store<'s>(
         *store = Some(s);
     }
     Ok(store.as_ref().unwrap())
+}
+
+/// Run `cmd` in a Slot of Delta `dref` (shared by `vepo_run` and `vepo_check`); returns the run outcome as JSON.
+fn run_in_delta_slot(
+    repo_root: &Path,
+    op_id: &str,
+    store: &VepoStore,
+    dref: &str,
+    cmd: &[String],
+    capture: bool,
+    readonly_paths: Vec<String>,
+) -> Result<Value, String> {
+    // A run with capture off never executes in an active leased Slot: its writes would
+    // stay there and be saved later. `plan_capture_off_run` decides where it executes.
+    if !capture {
+        match vepo_project::lease_client::plan_capture_off_run(repo_root, dref)? {
+            // Falls through to `run_in_virtual_checkout` below with capture disabled.
+            vepo_project::lease_client::CaptureOffExecution::OwnSlot => {}
+        }
+    }
+    let d = store.resolve(dref).map_err(|e| e.to_string())?;
+    if d.has_conflicts() {
+        return Err(format!(
+                "cannot run delta `{dref}` with {} unresolved conflict(s); inspect with `vepo_conflicts` and resolve with `vepo_resolve` first",
+                d.conflicts.len()
+            ));
+    }
+    let cfg = vepo_core::VepoConfig::load(repo_root);
+    let mut merged_readonly = cfg.readonly_paths.clone();
+    for p in readonly_paths {
+        if !merged_readonly.contains(&p) {
+            merged_readonly.push(p);
+        }
+    }
+    // Fast-path: execute inside active lease with merged vepo.toml + request readonly_paths [RB-6]
+    if capture {
+        if let Some(leased_val) =
+            try_mcp_run_in_lease(repo_root, dref, cmd, &merged_readonly, Some(op_id))?
+        {
+            return Ok(leased_val);
+        }
+    }
+    let opts = MountOpts {
+        readonly_paths: merged_readonly,
+        env_templates: cfg.env.clone(),
+        services: cfg.services.clone(),
+        sync_files: cfg.sync_files.clone(),
+        setup_cmd: cfg.setup_cmd.clone(),
+        delta_name: Some(dref.to_string()),
+        parent_op_id: Some(op_id.to_string()),
+        ..Default::default()
+    };
+
+    let dep_view = VirtualView::for_delta(repo_root, &d, store.cas());
+    let projector: Box<dyn Projector> = if cfg!(target_os = "linux")
+        && MacWarmSkeletonProjector::compute_dep_env_key_from_view(&dep_view)
+            == MacWarmSkeletonProjector::compute_dep_inputs_key_from_host_files(repo_root)
+    {
+        Box::new(LinuxOverlayProjector::new(
+            repo_root,
+            &d.base.git_oid,
+            false,
+            false,
+        ))
+    } else {
+        Box::new(MacWarmSkeletonProjector::new(repo_root, &d.base.git_oid))
+    };
+
+    let outcome = run_in_virtual_checkout(
+        projector.as_ref(),
+        store,
+        repo_root,
+        &d,
+        Some(dref),
+        &cmd[0],
+        &cmd[1..],
+        &BTreeMap::new(),
+        &opts,
+        capture,
+    )
+    .map_err(|e| e.to_string())?;
+
+    serde_json::to_value(&outcome).map_err(|e| e.to_string())
 }
 
 fn dispatch_tool<'a>(
@@ -1198,92 +1312,75 @@ fn dispatch_tool<'a>(
                         .collect()
                 })
                 .unwrap_or_default();
-
-            // A run with capture off never executes in an active leased Slot: its writes would
-            // stay there and be saved later. `plan_capture_off_run` decides where it executes.
-            if !capture {
-                match vepo_project::lease_client::plan_capture_off_run(repo_root, &dref)? {
-                    // Falls through to `run_in_virtual_checkout` below with capture disabled.
-                    vepo_project::lease_client::CaptureOffExecution::OwnSlot => {}
-                }
-            }
-            let d = store.resolve(&dref).map_err(|e| e.to_string())?;
-            if d.has_conflicts() {
-                return Err(format!(
-                    "cannot run delta `{dref}` with {} unresolved conflict(s); inspect with `vepo_conflicts` and resolve with `vepo_resolve` first",
-                    d.conflicts.len()
-                ));
-            }
-            let cfg = vepo_core::VepoConfig::load(repo_root);
-            let mut merged_readonly = cfg.readonly_paths.clone();
-            for p in readonly_paths {
-                if !merged_readonly.contains(&p) {
-                    merged_readonly.push(p);
-                }
-            }
-            // Fast-path: execute inside active lease with merged vepo.toml + request readonly_paths [RB-6]
-            if capture {
-                if let Some(leased_val) =
-                    try_mcp_run_in_lease(repo_root, &dref, &cmd, &merged_readonly, Some(op_id))?
-                {
-                    return Ok(leased_val);
-                }
-            }
-            let opts = MountOpts {
-                readonly_paths: merged_readonly,
-                env_templates: cfg.env.clone(),
-                services: cfg.services.clone(),
-                sync_files: cfg.sync_files.clone(),
-                setup_cmd: cfg.setup_cmd.clone(),
-                delta_name: Some(dref.clone()),
-                parent_op_id: Some(op_id.to_string()),
-                ..Default::default()
-            };
-
-            let dep_view = VirtualView::for_delta(repo_root, &d, store.cas());
-            let projector: Box<dyn Projector> = if cfg!(target_os = "linux")
-                && MacWarmSkeletonProjector::compute_dep_env_key_from_view(&dep_view)
-                    == MacWarmSkeletonProjector::compute_dep_inputs_key_from_host_files(repo_root)
-            {
-                Box::new(LinuxOverlayProjector::new(
-                    repo_root,
-                    &d.base.git_oid,
-                    false,
-                    false,
-                ))
-            } else {
-                Box::new(MacWarmSkeletonProjector::new(repo_root, &d.base.git_oid))
-            };
-
-            let outcome = run_in_virtual_checkout(
-                projector.as_ref(),
-                store,
+            run_in_delta_slot(
                 repo_root,
-                &d,
-                Some(&dref),
-                &cmd[0],
-                &cmd[1..],
-                &BTreeMap::new(),
-                &opts,
+                op_id,
+                store,
+                &dref,
+                &cmd,
                 capture,
+                readonly_paths,
             )
-            .map_err(|e| e.to_string())?;
-
-            serde_json::to_value(&outcome).map_err(|e| e.to_string())
+        }
+        "vepo_check" => {
+            let cfg = vepo_core::VepoConfig::load(repo_root);
+            let extra: Vec<String> = args["args"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let cmd = cfg.check_argv(&extra).ok_or_else(|| {
+                "no `check_cmd` configured: add e.g. `check_cmd = \"scripts/check.sh\"` to vepo.toml"
+                    .to_string()
+            })?;
+            let dref = resolve_writable_delta(repo_root, args)?;
+            let store = ensure_writable_store(repo_root, store)?;
+            let started = std::time::Instant::now();
+            // Verification only: never lift the check command's source writes into the Delta.
+            let mut out =
+                run_in_delta_slot(repo_root, op_id, store, &dref, &cmd, false, Vec::new())?;
+            let wall_ms = started.elapsed().as_millis() as u64;
+            let exit_code = out["exec"]["exit_code"].as_i64().unwrap_or(-1);
+            out["exit_code"] = json!(exit_code);
+            out["wall_ms"] = json!(wall_ms);
+            out["passed"] = json!(exit_code == 0);
+            Ok(out)
         }
         "vepo_export" => {
             let dref = resolve_writable_delta(repo_root, args)?;
             let store = ensure_writable_store(repo_root, store)?;
-            let branch = args["branch"].as_str().ok_or("missing `branch`")?;
-            let msg = args["message"].as_str().unwrap_or("Export from vepo");
-            let force = args["force"].as_bool().unwrap_or(false);
-            let append = args["append"].as_bool().unwrap_or(false);
-            let push = args["push"].as_bool().unwrap_or(false);
-            let extra_parents: Vec<String> = args["merge_parent"]
-                .as_str()
-                .filter(|s| !s.is_empty())
-                .map(|s| vec![s.to_string()])
-                .unwrap_or_default();
+            let str_arg = |k: &str| {
+                args[k]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+            };
+            let pr = args["pr"].as_bool().unwrap_or(false);
+            let push = args["push"].as_bool().unwrap_or(false) || pr;
+            let branch = match str_arg("branch") {
+                Some(b) => b,
+                None if push => {
+                    let d0 = store.resolve(&dref).map_err(|e| e.to_string())?;
+                    match vepo_git::publish::delta_ref_name(store, &dref, &d0) {
+                        Some(n) => vepo_git::publish::default_branch_name(&n),
+                        None => {
+                            return Err(
+                                "delta has no name to derive a branch from; pass `branch`".into()
+                            )
+                        }
+                    }
+                }
+                None => return Err("missing `branch` (optional only with push or pr)".into()),
+            };
+            let title = str_arg("title");
+            let msg = str_arg("message")
+                .or_else(|| title.clone())
+                .unwrap_or_else(|| "Export from vepo".to_string());
+            let remote = str_arg("remote").unwrap_or_else(|| "origin".to_string());
+            let merge_parent = str_arg("merge_parent");
             let d = store.resolve(&dref).map_err(|e| e.to_string())?;
             if d.has_conflicts() {
                 return Err(format!(
@@ -1291,54 +1388,39 @@ fn dispatch_tool<'a>(
                     d.conflicts.len()
                 ));
             }
-            let view = VirtualView::for_delta(repo_root, &d, store.cas());
-            let is_descendant_of_prev = if append {
-                vepo_git::read_export_marker(repo_root, branch)
-                    .and_then(|(_, _, prev_did)| prev_did)
-                    .map(|prev_did| {
-                        prev_did == d.id.0
-                            || store
-                                .is_ancestor(&vepo_core::HashId(prev_did), &d.id)
-                                .unwrap_or(false)
-                    })
-                    .unwrap_or(false)
-            } else {
-                false
+            let opts = vepo_git::publish::PublishOpts {
+                branch: &branch,
+                message: &msg,
+                force: args["force"].as_bool().unwrap_or(false),
+                append: args["append"].as_bool().unwrap_or(false),
+                merge_parent: merge_parent.as_deref(),
+                push,
+                remote: &remote,
+                pr: pr.then(|| vepo_git::publish::PrOpts {
+                    title,
+                    body: args["body"].as_str().map(str::to_string),
+                    base: str_arg("base"),
+                    draft: args["draft"].as_bool().unwrap_or(false),
+                }),
+                untrusted: false,
             };
-            let oid = vepo_git::export_to_branch_with_parents(
-                repo_root,
-                &view,
-                &d.base.git_oid,
-                branch,
-                msg,
-                force,
-                append,
-                Some(&d.id.0),
-                is_descendant_of_prev,
-                &extra_parents,
-            )
-            .map_err(|e| e.to_string())?;
-            if push {
-                let remote = args["remote"]
-                    .as_str()
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or("origin");
-                let mut pcmd = std::process::Command::new("git");
-                pcmd.arg("-C").arg(repo_root).arg("push");
-                if force && !append {
-                    pcmd.arg("--force-with-lease");
-                }
-                pcmd.arg(remote).arg(branch);
-                let out = pcmd.output().map_err(|e| e.to_string())?;
-                if !out.status.success() {
-                    return Err(format!(
-                        "exported `{branch}` ({}) but `git push {remote} {branch}` failed: {}",
-                        &oid[..oid.len().min(12)],
-                        String::from_utf8_lossy(&out.stderr).trim()
-                    ));
-                }
+            let o = vepo_git::publish::export_and_publish(repo_root, store, &d, &opts)
+                .map_err(|e| e.to_string())?;
+            if let Some(err) = &o.pr_error {
+                return Err(format!(
+                    "exported and pushed `{}` ({}) but no pull request was opened: {err}",
+                    o.branch,
+                    &o.commit[..o.commit.len().min(12)]
+                ));
             }
-            Ok(json!({ "branch": branch, "commit_oid": oid, "pushed": push }))
+            Ok(json!({
+                "branch": o.branch,
+                "commit_oid": o.commit,
+                "pushed": o.pushed,
+                "remote": o.remote,
+                "pr_url": o.pr_url,
+                "pr_existed": o.pr_existed,
+            }))
         }
         "vepo_status" => {
             let head = current_head(repo_root).unwrap_or_default();
@@ -1799,16 +1881,27 @@ fn handle_rpc_request<'a>(
         }
     }
     match method {
-        "initialize" => JsonRpcResp {
-            jsonrpc: "2.0",
-            id,
-            result: Some(json!({
+        "initialize" => {
+            let mut result = json!({
                 "protocolVersion": "2024-11-05",
                 "capabilities": { "tools": {} },
                 "serverInfo": { "name": "vepo", "version": env!("CARGO_PKG_VERSION") }
-            })),
-            error: None,
-        },
+            });
+            // Slot guidance only when this server really runs in a Slot; everywhere else the
+            // response is unchanged from before it existed.
+            let guidance = std::env::current_dir().ok().and_then(|cwd| {
+                vepo_project::slot_guidance::slot_guidance_for_cwd(&cwd, &|k| std::env::var_os(k))
+            });
+            if let Some(g) = guidance {
+                result["instructions"] = json!(g);
+            }
+            JsonRpcResp {
+                jsonrpc: "2.0",
+                id,
+                result: Some(result),
+                error: None,
+            }
+        }
         "ping" => JsonRpcResp {
             jsonrpc: "2.0",
             id,
@@ -2121,6 +2214,102 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
         assert!(
             txt.contains("CUSTOM_FROM_TOML=slot-"),
             "expected vepo.toml .env in MCP run: {txt}"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn mcp_check_runs_check_cmd_without_capturing_writes() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        let dir = std::env::temp_dir().join(format!(
+            "vepo-mcp-check-ut-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let git = |args: &[&str]| {
+            assert!(Command::new("git")
+                .arg("-C")
+                .arg(&dir)
+                .args(args)
+                .status()
+                .unwrap()
+                .success());
+        };
+        git(&["init", "-q"]);
+        git(&["config", "user.email", "t@t.dev"]);
+        git(&["config", "user.name", "Test"]);
+        std::fs::write(dir.join("app.txt"), "hello\n").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-q", "-m", "init"]);
+
+        let mut store = Some(VepoStore::init(&dir).unwrap());
+        let cas = CasStore::open_readonly(dir.join(".vepo").join("objects"));
+        let mut cache = None;
+        dispatch_tool(
+            &dir,
+            &mut store,
+            &cas,
+            &mut cache,
+            "vepo_delta_create",
+            &json!({"name": "d1"}),
+            "test-op",
+        )
+        .unwrap();
+        let mut call = |args: Value| {
+            dispatch_tool(
+                &dir,
+                &mut store,
+                &cas,
+                &mut cache,
+                "vepo_check",
+                &args,
+                "test-op",
+            )
+        };
+
+        // Not configured: clear error naming the key to add.
+        let err = call(json!({"delta": "d1"})).unwrap_err();
+        assert!(err.contains("check_cmd"), "{err}");
+
+        std::fs::write(
+            dir.join("vepo.toml"),
+            "check_cmd = \"echo checked; echo written > written.txt; test -f app.txt\"\n",
+        )
+        .unwrap();
+        let ok = call(json!({"delta": "d1"})).unwrap();
+        assert_eq!(ok["exit_code"], 0);
+        assert_eq!(ok["passed"], true);
+        assert!(ok["wall_ms"].as_u64().is_some());
+        assert!(
+            ok["exec"]["stdout"].as_str().unwrap().contains("checked"),
+            "{ok}"
+        );
+
+        // Extra args are appended to check_cmd; a failing command reports its exit code.
+        std::fs::write(dir.join("vepo.toml"), "check_cmd = \"echo got\"\n").unwrap();
+        let args_out = call(json!({"delta": "d1", "args": ["a b", "c"]})).unwrap();
+        assert!(
+            args_out["exec"]["stdout"]
+                .as_str()
+                .unwrap()
+                .contains("got a b c"),
+            "{args_out}"
+        );
+        std::fs::write(dir.join("vepo.toml"), "check_cmd = \"exit 3\"\n").unwrap();
+        let failed = call(json!({"delta": "d1"})).unwrap();
+        assert_eq!(failed["exit_code"], 3);
+        assert_eq!(failed["passed"], false);
+
+        // Source writes made by the check command are not lifted into the Delta.
+        let d = store.as_ref().unwrap().resolve("d1").unwrap();
+        assert!(
+            d.ops.is_empty(),
+            "check must not capture writes: {:?}",
+            d.ops
         );
 
         let _ = std::fs::remove_dir_all(&dir);
@@ -2771,5 +2960,104 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
             None => std::env::remove_var("VEPO_DELTA"),
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn mcp_export_pushes_and_opens_pr_with_fake_gh() {
+        use std::os::unix::fs::PermissionsExt;
+        let _guard = ENV_LOCK.lock().unwrap();
+        let root = std::env::temp_dir().join(format!(
+            "vepo-mcp-pr-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let dir = root.join("repo");
+        let origin = root.join("origin.git");
+        std::fs::create_dir_all(&dir).unwrap();
+        let git = |cwd: &Path, args: &[&str]| {
+            let o = Command::new("git")
+                .arg("-C")
+                .arg(cwd)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                o.status.success(),
+                "git {args:?}: {}",
+                String::from_utf8_lossy(&o.stderr)
+            );
+            String::from_utf8_lossy(&o.stdout).trim().to_string()
+        };
+        git(&dir, &["init", "-q"]);
+        git(&dir, &["config", "user.email", "t@t.dev"]);
+        git(&dir, &["config", "user.name", "Test"]);
+        std::fs::write(dir.join("note.txt"), "before\n").unwrap();
+        git(&dir, &["add", "."]);
+        git(&dir, &["commit", "-q", "-m", "init"]);
+        git(&root, &["init", "-q", "--bare", origin.to_str().unwrap()]);
+        git(&dir, &["remote", "add", "origin", origin.to_str().unwrap()]);
+
+        let gh = root.join("fake-gh.sh");
+        let log = root.join("gh.log");
+        std::fs::write(
+            &gh,
+            format!(
+                "#!/bin/sh\necho \"$PWD|$*\" >> {}\nif [ \"$2\" = view ]; then exit 1; fi\necho https://github.com/o/r/pull/7\n",
+                log.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let prev_gh = std::env::var_os("VEPO_GH_BIN");
+        std::env::set_var("VEPO_GH_BIN", &gh);
+
+        let mut store = VepoStore::open(&dir).ok();
+        let cas = CasStore::open_readonly(dir.join(".vepo").join("objects"));
+        let mut cache = None;
+        for (name, args) in [
+            ("vepo_delta_create", json!({"name": "pr-feat"})),
+            (
+                "vepo_edit",
+                json!({"delta": "pr-feat", "path": "note.txt", "replace": "before", "with": "after"}),
+            ),
+        ] {
+            dispatch_tool(&dir, &mut store, &cas, &mut cache, name, &args, "test-op").unwrap();
+        }
+        let res = dispatch_tool(
+            &dir,
+            &mut store,
+            &cas,
+            &mut cache,
+            "vepo_export",
+            &json!({"delta": "pr-feat", "push": true, "pr": true, "title": "My PR", "body": "Body text", "base": "main", "draft": true}),
+            "test-op",
+        );
+        std::env::remove_var("VEPO_GH_BIN");
+        if let Some(v) = prev_gh {
+            std::env::set_var("VEPO_GH_BIN", v);
+        }
+        let res = res.unwrap();
+        assert_eq!(res["branch"], "vepo/pr-feat");
+        assert_eq!(res["pushed"], true);
+        assert_eq!(res["pr_url"], "https://github.com/o/r/pull/7");
+        assert_eq!(git(&origin, &["show", "vepo/pr-feat:note.txt"]), "after");
+        let logged = std::fs::read_to_string(&log).unwrap();
+        let create = logged.lines().find(|l| l.contains("pr create")).unwrap();
+        assert!(create.contains("--head vepo/pr-feat"), "{create}");
+        assert!(create.contains("--title My PR"), "{create}");
+        assert!(create.contains("--body Body text"), "{create}");
+        assert!(create.contains("--base main"), "{create}");
+        assert!(create.contains("--draft"), "{create}");
+        let cwd = create.split('|').next().unwrap();
+        assert_eq!(
+            std::fs::canonicalize(cwd).unwrap(),
+            std::fs::canonicalize(&dir).unwrap()
+        );
+        assert!(git(&dir, &["status", "--porcelain", "--untracked-files=no"]).is_empty());
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

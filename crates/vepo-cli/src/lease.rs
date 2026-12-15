@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use vepo_core::{validate_rel_path, Delta, DeltaOp, Provenance, StoreError, VepoConfig, VepoStore};
 use vepo_direct::VirtualView;
+use vepo_project::cache_prune::PruneOptions;
 use vepo_project::{
     MacWarmSkeletonProjector, MountOpts, Projector, ServiceLease, SplitPlaneClassifier,
 };
@@ -34,6 +35,12 @@ struct LeaseReq {
     capture: bool,
     #[serde(default)]
     rg_req: Option<crate::rg_shim::RgQuery>,
+    /// `export`: run `vepo export` (commit, push, PR) on the host on behalf of a sandboxed Slot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    export: Option<crate::export::ExportReq>,
+    /// `export`: the repository the client resolved; the daemon refuses to act on another one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    repo_root: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     run_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -88,6 +95,8 @@ pub struct LeaseResp {
     pub rg_exit: Option<i32>,
     #[serde(default)]
     pub rg_fallback: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub export: Option<crate::export::ExportOut>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_autosave_unix: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -194,8 +203,77 @@ fn send_lease_req(_sock_path: &Path, _req: &LeaseReq) -> Result<LeaseResp> {
     bail!("leased execution requires Unix domain sockets")
 }
 
+fn cache_prune_options(repo_root: &Path, dry_run: bool) -> vepo_project::cache_prune::PruneOptions {
+    use vepo_project::cache_prune as cp;
+    let cfg = VepoConfig::load(repo_root);
+    PruneOptions {
+        cache_root: cp::default_cache_root(),
+        cargo_target_root: cp::cargo_target_base(),
+        dep_envs_root: cp::dep_envs_base(),
+        pool_bases: cp::default_pool_bases(),
+        policy: cp::CachePolicy::resolve(cfg.cache.max_size_gb, cfg.cache.max_age_days, &|k| {
+            std::env::var(k).ok()
+        }),
+        now: std::time::SystemTime::now(),
+        dry_run,
+        protected: cp::protected_from_env(),
+    }
+}
+
+/// Body of the hidden `vepo cache-prune [--auto]` command (best effort, never errors).
+pub fn run_cache_prune(repo_root: &Path, auto: bool) {
+    let opts = cache_prune_options(repo_root, false);
+    if auto {
+        if vepo_project::cache_prune::auto_prune_enabled(&|k| std::env::var(k).ok()) {
+            let _ = vepo_project::cache_prune::prune_if_due(&opts);
+        }
+    } else {
+        let _ = vepo_project::cache_prune::prune(&opts);
+    }
+}
+
+/// After a lease is granted: if the daily cache prune is due, run it in a detached child
+/// process so it can neither delay nor break the lease (a crash there only loses the prune).
+fn spawn_cache_prune_if_due(repo_root: &Path) {
+    use vepo_project::cache_prune as cp;
+    if !cp::auto_prune_enabled(&|k| std::env::var(k).ok())
+        || !cp::auto_due(&cp::default_cache_root(), std::time::SystemTime::now())
+    {
+        return;
+    }
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let mut cmd = Command::new(exe);
+    cmd.arg("-C")
+        .arg(repo_root)
+        .args(["cache-prune", "--auto"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    if let Ok(mut child) = cmd.spawn() {
+        // Reap in the background so a long-lived caller doesn't accumulate zombies.
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+    }
+}
+
 /// Ensure a background lease daemon is running for `target` and return `(meta, already_active)`.
 pub fn start_lease_meta(repo_root: &Path, target: &str) -> Result<(LeaseMeta, bool)> {
+    let res = start_lease_meta_inner(repo_root, target);
+    if res.is_ok() {
+        spawn_cache_prune_if_due(repo_root);
+    }
+    res
+}
+
+fn start_lease_meta_inner(repo_root: &Path, target: &str) -> Result<(LeaseMeta, bool)> {
     let sock = lease_sock_path(repo_root, target);
     if sock.exists()
         && send_lease_req(
@@ -359,10 +437,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     #[cfg(not(target_os = "macos"))]
     let cached_seatbelt_profile: Option<String> = None;
 
-    let canon_repo = fs::canonicalize(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
-    let repo_hash8 = &blake3::hash(canon_repo.to_string_lossy().as_bytes())
-        .to_hex()
-        .to_string()[..8];
+    let repo_hash8 = vepo_project::cargo_target::repo_hash8(repo_root);
     let compose_project = format!("vepo-{repo_hash8}-slot-{}", checkout.slot_index);
 
     let canonical_mount =
@@ -462,6 +537,15 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             repo_root: repo_root.display().to_string(),
         },
     )?;
+    // An agent shell started directly in the Slot has no `CARGO_TARGET_DIR`: make the Slot's own
+    // `target/` resolve to its warm, seeded cache dir (ignored by capture and `git status`).
+    if repo_root.join("Cargo.toml").is_file() {
+        let cargo_dir = vepo_project::cargo_target::prepare_slot_cargo_target_dir(
+            repo_root,
+            checkout.slot_index,
+        );
+        vepo_project::cargo_target::link_slot_target_dir(&checkout.mount_path, &cargo_dir);
+    }
 
     // Non-blocking background pre-warm: build/mmap VTR7 trigram + VSYM2 symbol indices right after
     // socket bind so both indices are hot in RAM before the agent finishes Turn 1.
@@ -1178,6 +1262,70 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     ..Default::default()
                 },
             },
+            "export" => {
+                let canon = |p: &Path| fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+                let same_repo = req
+                    .repo_root
+                    .as_deref()
+                    .is_some_and(|r| canon(Path::new(r)) == canon(repo_root));
+                match (req.export.as_ref(), same_repo) {
+                    (Some(ereq), true) => {
+                        let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
+                        // Lift the Slot's pending edits first so the export sees the latest Delta.
+                        // The request may name this lease's Delta by ref, alias or id: compare the
+                        // resolved Delta, and export through the lease's ref once it advanced.
+                        let mut ereq = ereq.clone();
+                        let is_lease_delta = store
+                            .resolve(&ereq.target)
+                            .map(|d| {
+                                d.id == cur.id
+                                    || store.resolve(target).map(|t| t.id == d.id).unwrap_or(false)
+                            })
+                            .unwrap_or(false);
+                        let pre = if is_lease_delta {
+                            ereq.target = target.to_string();
+                            do_checkpoint(
+                                &mut cur,
+                                &mut cur_ops_by_path,
+                                vepo_core::events::SaveOrigin::LeaseCheckpoint,
+                                req.run_id.as_deref(),
+                                req.events_off.unwrap_or(false),
+                            )
+                            .map(|_| ())
+                        } else {
+                            Ok(())
+                        };
+                        match pre.and_then(|()| crate::export::run_export(repo_root, &ereq, true)) {
+                            Ok(out) => LeaseResp {
+                                ok: true,
+                                slot_index: checkout.slot_index,
+                                export: Some(out),
+                                ..Default::default()
+                            },
+                            Err(e) => LeaseResp {
+                                ok: false,
+                                error: Some(format!("{e:#}")),
+                                slot_index: checkout.slot_index,
+                                ..Default::default()
+                            },
+                        }
+                    }
+                    (Some(_), false) => LeaseResp {
+                        ok: false,
+                        error: Some(
+                            "repo mismatch: lease daemon serves a different repository".into(),
+                        ),
+                        slot_index: checkout.slot_index,
+                        ..Default::default()
+                    },
+                    (None, _) => LeaseResp {
+                        ok: false,
+                        error: Some("export request missing payload".into()),
+                        slot_index: checkout.slot_index,
+                        ..Default::default()
+                    },
+                }
+            }
             "debug_force_rescan" if std::env::var("VEPO_TEST_HOOKS").as_deref() == Ok("1") => {
                 if let Ok(mut j) = journal.lock() {
                     j.needs_rescan = true;
@@ -1432,6 +1580,11 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     let _ = fs::remove_file(&meta_path);
     drop(service_lease);
     let slot_index = checkout.slot_index;
+    // The slot's cargo target was in use until now: record that for the cache pruner.
+    let slot_target = vepo_project::cache_prune::cargo_target_slot_dir(repo_root, slot_index);
+    if slot_target.is_dir() {
+        vepo_project::cache_prune::touch_last_used(&slot_target);
+    }
     let unmount = if let Some(slot) = lazy {
         drop(checkout);
         drop(slot);
@@ -1503,6 +1656,60 @@ fn scan_slot_dirty_paths_git(slot_dir: &Path) -> Option<Vec<String>> {
 #[cfg(not(unix))]
 fn run_lease_daemon(_repo_root: &Path, _target: &str) -> Result<()> {
     bail!("leased execution requires Unix")
+}
+
+/// Run `vepo export` on the host through the lease daemon named by `VEPO_LEASE_SOCK`.
+///
+/// Returns `Ok(None)` when there is no usable daemon (variable unset, socket gone, older daemon
+/// without the `export` op, or a daemon serving another repository) so the caller can export in
+/// the current process. A daemon-side failure is returned as an error and is not retried locally.
+#[cfg(unix)]
+pub fn export_via_lease(
+    repo_root: &Path,
+    req: &crate::export::ExportReq,
+    parent_op_id: Option<&str>,
+) -> Result<Option<crate::export::ExportOut>> {
+    use std::os::unix::net::UnixStream;
+    let Some(sock) = std::env::var_os("VEPO_LEASE_SOCK").filter(|v| !v.is_empty()) else {
+        return Ok(None);
+    };
+    let Ok(mut stream) = UnixStream::connect(&sock) else {
+        return Ok(None);
+    };
+    // Push and PR creation can take a while; the daemon replies when they finish.
+    stream.set_read_timeout(Some(Duration::from_secs(600)))?;
+    let line = serde_json::to_string(&LeaseReq {
+        op: "export".into(),
+        export: Some(req.clone()),
+        repo_root: Some(repo_root.display().to_string()),
+        run_id: parent_op_id.map(str::to_string),
+        events_off: req_events_off(),
+        ..Default::default()
+    })?;
+    writeln!(stream, "{line}")?;
+    stream.flush()?;
+    let mut reader = BufReader::new(stream);
+    let mut resp_line = String::new();
+    reader.read_line(&mut resp_line)?;
+    let resp: LeaseResp = serde_json::from_str(resp_line.trim())
+        .with_context(|| format!("invalid lease response: {resp_line}"))?;
+    if !resp.ok {
+        let err = resp.error.unwrap_or_else(|| "unknown error".into());
+        if err.starts_with("repo mismatch") || err.starts_with("unknown lease op") {
+            return Ok(None);
+        }
+        bail!("{err}");
+    }
+    Ok(resp.export)
+}
+
+#[cfg(not(unix))]
+pub fn export_via_lease(
+    _repo_root: &Path,
+    _req: &crate::export::ExportReq,
+    _parent_op_id: Option<&str>,
+) -> Result<Option<crate::export::ExportOut>> {
+    Ok(None)
 }
 
 pub fn cmd_lease_checkpoint(

@@ -281,7 +281,8 @@ def run_steps(steps: list[Step], case: Case) -> float:
 DISK_ROOT: Path | None = None
 
 
-def run_cases(cases: list[Case], iterations: int, warmup: int) -> None:
+def run_cases(cases: list[Case], iterations: int, warmup: int,
+              on_round: Callable[[int], None] | None = None) -> None:
     for i in range(warmup + iterations):
         for case in cases:  # interleave tools within each iteration
             if len(case.failures) >= 2:
@@ -321,6 +322,9 @@ def run_cases(cases: list[Case], iterations: int, warmup: int) -> None:
                     except Exception as exc:  # noqa: BLE001
                         case.failures.append(f"teardown: {exc}"[:400])
 
+        if i >= warmup and on_round is not None:
+            on_round(i - warmup + 1)
+
 
 def summarize(case: Case) -> dict:
     s = sorted(case.samples)
@@ -353,6 +357,7 @@ def summarize(case: Case) -> dict:
 class Env:
     def __init__(self, fx: Fixture, pristine: Path, work: Path, vepo: Path, tools: set[str] | None = None):
         self.tools = tools  # families to measure; None = all
+        self.slot_focus = False
         self.fx = fx
         self.pristine = pristine
         self.work = work / fx.name
@@ -389,6 +394,8 @@ class Env:
 
     def wants(self, fam: str) -> bool:
         """Whether this run measures the tool family `fam`. Scenarios skip the setup of the rest."""
+        if self.slot_focus and fam in SLOT_FOCUS_SKIPS:
+            return False
         return self.tools is None or fam in self.tools
 
     def copy(self, tool: str) -> Path:
@@ -508,7 +515,7 @@ def scenario_start_edit(E: Env) -> list[Case]:
 
         cases.append(Case(
             "start+edit", "clove",
-            setup=lambda: {"n": "line"},
+            setup=lambda: {"n": f"line-{time.monotonic_ns()}"},
             steps=cs_steps,
             verify=lambda s: None if E.git(cs, "show", f"{s['n']}:{ea.path}").stdout == want else "content",
             # `clove rm` keeps a branch holding commits the base lacks; delete it so the next
@@ -765,7 +772,7 @@ def scenario_open_n(E: Env, n: int) -> list[Case]:
 
         cases.append(Case(
             f"open {n}", "clove", setup=lambda: {}, steps=cl_steps,
-            verify=lambda s: runnable(s["paths"]),
+            verify=lambda s: runnable(s["paths"], s),
             teardown=lambda s: sh(["clove", "rm", "--all", "--purge", "--force"], cl, E.env, check=False),
             note="clove new from a golden image built before timing (clove init)",
         ))
@@ -1221,6 +1228,8 @@ SCENARIOS = {
 
 # --------------------------------------------------------------------------- tiers
 
+# `--slot-focus` leaves these out, whatever the tier.
+SLOT_FOCUS_SKIPS = ("worktree", "worktrunk", "jj")
 FAMILIES = ("git", "worktree", "sparse", "worktrunk", "clove", "jj", "ripgrep", "git-grep", "vepo")
 TIERS = {
     "explore": {"iterations": 1, "warmup": 0, "tools": {"vepo"}},
@@ -1429,6 +1438,13 @@ def render_markdown(results: list[dict]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def write_json(path: Path, payload: dict) -> None:
+    """Publish a complete snapshot even if a later write is interrupted."""
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(payload, indent=2))
+    tmp.replace(path)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--vepo", required=True)
@@ -1447,6 +1463,8 @@ def main() -> int:
     ap.add_argument("--work", default=None, help="work directory (default: <out>/work)")
     ap.add_argument("--out", default="bench-results")
     ap.add_argument("--keep-work", action="store_true")
+    ap.add_argument("--slot-focus", action="store_true",
+                    help="Only openN and start-edit. Skip full worktrees, Worktrunk and jj including fixture setup.")
     args = ap.parse_args()
 
     tier = TIERS[args.tier]
@@ -1461,7 +1479,8 @@ def main() -> int:
         args.iterations = tier["iterations"]
     if args.warmup is None:
         args.warmup = tier["warmup"]
-
+    if args.slot_focus and set(args.scenarios.split(",")) - {"open1", "open4", "open16", "start-edit"}:
+        ap.error("--slot-focus requires explicit open1, open4, open16 or start-edit scenarios")
     vepo = Path(args.vepo).resolve()
     out = Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -1469,12 +1488,13 @@ def main() -> int:
     bench_guard.watch_disk(work)
     results = []
     meta = {"machine": machine(), "tools": tool_versions(str(vepo)), "started": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-            "iterations": args.iterations, "warmup": args.warmup,
+            "iterations": args.iterations, "warmup": args.warmup, "slot_focus": args.slot_focus,
             "tier": args.tier, "measured_tools": sorted(tools) if tools else "all", "harness_version": HARNESS_VERSION}
     # Explore never touches the store. Compare reads it and refills it when it has to
-    # re-measure. Proof re-measures everything and refills it as a by-product.
+    # re-measure. Proof re-measures everything and refills it as a by-product. A
+    # `--slot-focus` run leaves tools out, so it neither reads nor writes the store.
     store = None
-    if args.tier != "explore":
+    if args.tier != "explore" and not args.slot_focus:
         store = BaselineStore(Path(args.baselines) if args.baselines else bench_guard.bench_dir() / "baselines", machine_key(work))
         versions = competitor_versions()
         meta["baselines"] = {"dir": str(store.dir), "anchor_ms": {}, "stored": [], "remeasured": {}}
@@ -1507,6 +1527,7 @@ def main() -> int:
                     else:
                         meta["baselines"]["stored"].append(f"{repo_name}/{scen}")
             E = Env(fx, pristine, work, vepo, measure)
+            E.slot_focus = args.slot_focus
             global DISK_ROOT
             DISK_ROOT = E.work
             print(f"[{repo_name}] {scen} ...", flush=True)
@@ -1517,7 +1538,17 @@ def main() -> int:
                 print(f"  setup failed: {exc}", flush=True)
                 E.clove_cleanup()
                 continue
-            run_cases(cases, args.iterations, args.warmup)
+
+            def save_round(completed: int) -> None:
+                # A checkpoint is diagnostic. Only finished scenarios enter results.json.
+                write_json(out / "progress.json", {
+                    "meta": meta, "repo": repo_name, "scenario": scen,
+                    "completed": completed, "partial": True,
+                    "rows": [summarize(case) for case in cases],
+                })
+                print(f"  [{repo_name}] {scen} round {completed}/{args.iterations}", flush=True)
+
+            run_cases(cases, args.iterations, args.warmup, save_round)
             for c in cases:
                 r = summarize(c)
                 r["repo"] = repo_name
@@ -1531,7 +1562,8 @@ def main() -> int:
                     results.append(r)
                     print(f"  {r['tool']:34s} {r['median_ms']:>9.1f} ms  (stored {r['stored']['measured'][:10]})", flush=True)
             meta["load"] = bench_guard.record()
-            (out / "results.json").write_text(json.dumps({"meta": meta, "results": results}, indent=2))
+            write_json(out / "results.json", {"meta": meta, "results": results})
+            (out / "progress.json").unlink(missing_ok=True)
             E.clove_cleanup()
             if not args.keep_work:
                 shutil.rmtree(E.work, ignore_errors=True)
@@ -1540,8 +1572,9 @@ def main() -> int:
     except OSError:
         pass
     meta["load"] = bench_guard.record()
-    (out / "results.json").write_text(json.dumps({"meta": meta, "results": results}, indent=2))
-    (out / "results.md").write_text(header(meta) + render_markdown(results))
+    write_json(out / "results.json", {"meta": meta, "results": results})
+    heading = "Focused Slot comparison (excludes full worktrees, Worktrunk and jj).\n" if args.slot_focus else ""
+    (out / "results.md").write_text(header(meta) + heading + render_markdown(results))
     print(f"\nwrote {out / 'results.json'} and {out / 'results.md'}")
     return 0
 

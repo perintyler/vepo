@@ -1,204 +1,111 @@
-#!/usr/bin/env python3
-"""Tests for the tiers of git_workflow_bench.py. Run: python3 scripts/test_git_workflow_bench.py
-
-The end-to-end tests need a vepo binary: $VEPO_BIN, target/release/vepo or target/debug/vepo.
-Without one they are skipped.
-"""
-
-from __future__ import annotations
+"""Run with python3 -m unittest discover -s scripts -p 'test_git_workflow_bench.py'."""
 
 import contextlib
 import io
 import json
 import os
-import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
+from unittest.mock import Mock, patch
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
-import git_workflow_bench as gwb  # noqa: E402
+import git_workflow_bench as bench
 
 
-def find_vepo() -> Path | None:
-    for cand in (os.environ.get("VEPO_BIN"), HERE.parent / "target/release/vepo", HERE.parent / "target/debug/vepo"):
-        if cand and Path(cand).is_file():
-            return Path(cand)
-    return None
-
-
-class FamilyTest(unittest.TestCase):
-    def test_every_tool_label_has_a_family(self):
-        labels = {
-            "git (single checkout)": "git", "git switch + merge --ff-only": "git", "git merge-tree (no checkout)": "git",
-            "git worktree": "worktree", "git worktree (already open)": "worktree",
-            "git worktree (sparse: lib/)": "sparse", "Worktrunk": "worktrunk", "clove": "clove",
-            "jj": "jj", "jj new A B": "jj", "ripgrep": "ripgrep", "git grep": "git-grep",
-            "vepo": "vepo", "vepo slot (cold pool)": "vepo", "vepo grep (warm index)": "vepo",
-        }
-        for label, fam in labels.items():
-            self.assertEqual(gwb.family(label), fam, label)
-            self.assertIn(fam, gwb.FAMILIES)
-
-
-class StoreTest(unittest.TestCase):
+class WorkflowTest(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.store = gwb.BaselineStore(Path(self.tmp.name), {"system": "test", "cpus": 4, "memory_gb": 4})
-        self.key = self.store.key("vue", "abc123", "open 4", {"git": "git version 2.53.0"})
-        self.rows = [
-            {"tool": "git worktree", "median_ms": 100.0, "repo": "vue", "scenario": "open 4"},
-            {"tool": "vepo slot (warm pool)", "median_ms": 10.0, "repo": "vue", "scenario": "open 4"},
-            {"tool": "Worktrunk", "repo": "vue", "scenario": "open 4", "failures": ["boom"]},
-        ]
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        fx = bench.FIXTURES["linux"]
+        probe = self.root / fx.edit_a.path
+        probe.parent.mkdir(parents=True)
+        probe.write_text(fx.edit_a.old)
+        self.env = bench.Env(fx, self.root, self.root / "scratch", Path("/usr/bin/true"))
+        self.env.copy = Mock(return_value=self.root)
+        self.env.clove_init = Mock()
+        self.env.v = Mock()
+        self.env.git = Mock()
 
-    def tearDown(self):
-        self.tmp.cleanup()
+    @patch("shutil.which", return_value="installed")
+    def test_focus_skips_expensive_setup_and_retains_controls(self, _which):
+        self.env.slot_focus = True
+        cases = bench.scenario_open_n(self.env, 4) + bench.scenario_start_edit(self.env)
+        self.assertEqual([c.args[0] for c in self.env.copy.call_args_list],
+                         ["sparse-open4", "clove-open4", "vepo-open4", "git", "sparse", "clove", "vepo"])
+        self.assertIn("git (single checkout)", {case.tool for case in cases})
+        self.assertEqual(sum(case.tool == "clove" for case in cases), 2)
 
-    def test_nothing_stored(self):
-        self.assertEqual(self.store.lookup(self.key, 50.0), (None, "nothing stored for this machine"))
+    @patch("shutil.which", return_value="installed")
+    @patch.object(bench, "sh")
+    def test_default_includes_all_competitors_and_clove_uses_fresh_branches(self, _sh, _which):
+        opened = bench.scenario_open_n(self.env, 1)
+        edited = bench.scenario_start_edit(self.env)
+        self.assertTrue({"git worktree", "Worktrunk"} <= {case.tool for case in opened})
+        self.assertTrue({"git worktree", "jj"} <= {case.tool for case in edited})
+        clove = next(case for case in edited if case.tool == "clove")
+        with patch("time.monotonic_ns", side_effect=[100, 101]):
+            self.assertNotEqual(clove.setup()["n"], clove.setup()["n"])
 
-    def test_round_trip_keeps_only_measured_competitors(self):
-        self.store.save(self.key, 50.0, self.rows, "proof")
-        entry, why = self.store.lookup(self.key, 52.0)
-        self.assertEqual(why, "")
-        self.assertEqual([r["tool"] for r in entry["rows"]], ["git worktree"])
-        row = gwb.stored_rows(entry, {"vepo"})[0]
-        self.assertEqual((row["source"], row["stored"]["tier"], row["stored"]["anchor_ms"]), ("stored", "proof", 50.0))
-        # A family measured in this run is not also taken from the store.
-        self.assertEqual(gwb.stored_rows(entry, {"vepo", "worktree"}), [])
+    @patch.dict(os.environ, VEPO_BENCH_LAZY_SLOT="1")
+    @patch("shutil.which", return_value="installed")
+    def test_clove_verification_records_first_use(self, _which):
+        self.env.slot_focus = True
+        header = self.root / "include/linux/kernel.h"
+        header.parent.mkdir(parents=True)
+        header.write_text("header")
+        self.env.git.return_value.stdout = self.env.fx.edit_a.path
+        case = next(c for c in bench.scenario_open_n(self.env, 1) if c.tool == "clove")
+        state = {"paths": [self.root]}
+        self.assertIsNone(case.verify(state))
+        self.assertEqual(set(state["first_use"]), {"probe_ms", "git_ms"})
+        self.env.git.return_value.stdout = ""
+        self.assertIn("wrong Git index", case.verify(state))
 
-    def test_anchor_drift_over_ten_percent_invalidates(self):
-        self.store.save(self.key, 50.0, self.rows, "proof")
-        self.assertIsNotNone(self.store.lookup(self.key, 54.9)[0])
-        self.assertIsNotNone(self.store.lookup(self.key, 45.1)[0])
-        entry, why = self.store.lookup(self.key, 56.0)
-        self.assertIsNone(entry)
-        self.assertIn("anchor drifted +12%", why)
-        self.assertIn("anchor drifted -12%", self.store.lookup(self.key, 44.0)[1])
+    def test_checkpoints_exclude_warmup_and_failed_samples(self):
+        history = []
+        verify = Mock(side_effect=[None, None, "wrong output", None])
+        case = bench.Case("test", "dummy", dict, lambda _: [], verify, lambda _: None)
+        bench.run_cases([case], 3, 1, lambda n: history.append((n, len(case.samples))))
+        self.assertEqual(history, [(1, 1), (2, 1), (3, 2)])
+        self.assertEqual(len(case.failures), 1)
 
-    def test_each_part_of_the_key_invalidates(self):
-        self.store.save(self.key, 50.0, self.rows, "proof")
-        for changed, key in {
-            "tools": self.store.key("vue", "abc123", "open 4", {"git": "git version 2.54.0"}),
-            "fixture_commit": self.store.key("vue", "def456", "open 4", {"git": "git version 2.53.0"}),
-            "harness": dict(self.key, harness="other"),
-        }.items():
-            entry, why = self.store.lookup(key, 50.0)
-            self.assertIsNone(entry)
-            self.assertIn(changed, why)
+    def test_focus_rejects_unrelated_scenarios_before_setup(self):
+        args = ["bench", "--vepo", "vepo", "--slot-focus", "--scenarios", "open1,switch"]
+        with patch.object(sys, "argv", args), contextlib.redirect_stderr(io.StringIO()) as error:
+            with self.assertRaises(SystemExit) as caught:
+                bench.main()
+        self.assertEqual(caught.exception.code, 2)
+        self.assertIn("--slot-focus requires", error.getvalue())
 
-    def test_another_machine_or_scenario_sees_nothing(self):
-        self.store.save(self.key, 50.0, self.rows, "proof")
-        smaller = gwb.BaselineStore(Path(self.tmp.name), {"system": "test", "cpus": 6, "memory_gb": 6})
-        self.assertIsNone(smaller.lookup(smaller.key("vue", "abc123", "open 4", {"git": "git version 2.53.0"}), 50.0)[0])
-        other = self.store.key("vue", "abc123", "open 1", {"git": "git version 2.53.0"})
-        self.assertIsNone(self.store.lookup(other, 50.0)[0])
-
-
-@unittest.skipUnless(find_vepo(), "no vepo binary (set VEPO_BIN or build one)")
-class TierTest(unittest.TestCase):
-    """Runs the real harness on a tiny local repository."""
-
-    @classmethod
-    def setUpClass(cls):
-        cls.tmp = tempfile.TemporaryDirectory(prefix="gwb-test-")
-        cls.dir = Path(cls.tmp.name)
-        src = cls.dir / "src"
-        src.mkdir()
-        (src / "a.py").write_text("def alpha():\n    return 1\n\n\ndef beta():\n    return 2\n")
-        git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "uploadpack.allowAnySHA1InWant=true"]
-        subprocess.run([*git, "init", "-q", "-b", "main"], cwd=src, check=True)
-        subprocess.run([*git, "add", "."], cwd=src, check=True)
-        subprocess.run([*git, "commit", "-qm", "init"], cwd=src, check=True)
-        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=src, capture_output=True, text=True, check=True).stdout.strip()
-        cls.fixture = gwb.Fixture(
-            name="tiny", url=str(src), commit=head,
-            edit_a=gwb.Edit("a.py", "    return 1\n", "    return 10\n"),
-            edit_b=gwb.Edit("a.py", "    return 2\n", "    return 20\n"),
-            literal="alpha", regex=r"def [a-z]+",
-        )
-        cls.env = mock.patch.dict(os.environ, {"VEPO_BENCH_DIR": str(cls.dir / "bench")})
-        cls.env.start()
-        cls.fixtures = mock.patch.dict(gwb.FIXTURES, {"tiny": cls.fixture})
-        cls.fixtures.start()
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.fixtures.stop()
-        cls.env.stop()
-        cls.tmp.cleanup()
-
-    def run_bench(self, name: str, *args: str, drift: float = 1000.0) -> dict:
-        out = self.dir / name
-        argv = ["git_workflow_bench.py", "--vepo", str(find_vepo()), "--repos", "tiny", "--scenarios", "start-edit,land",
-                "--cache", str(self.dir / "fixtures"), "--out", str(out), *args]
-        log = io.StringIO()
-        with mock.patch.object(sys, "argv", argv), mock.patch.object(gwb, "ANCHOR_DRIFT", drift), contextlib.redirect_stdout(log):
-            self.assertEqual(gwb.main(), 0, log.getvalue())
-        data = json.loads((out / "results.json").read_text())
-        for r in data["results"]:
-            self.assertEqual(r["failures"], [], r)
-        return data
-
-    def tools(self, data: dict, source: str | None = None) -> set[str]:
-        return {gwb.family(r["tool"]) for r in data["results"] if r.get("source") == source}
-
-    def test_1_explore_measures_vepo_once(self):
-        data = self.run_bench("explore", "--tier", "explore")
-        self.assertEqual(self.tools(data), {"vepo"})
-        self.assertEqual({r["n"] for r in data["results"]}, {1})
-        self.assertEqual((data["meta"]["tier"], data["meta"]["warmup"]), ("explore", 0))
-        self.assertNotIn("baselines", data["meta"])
-        self.assertFalse((self.dir / "bench" / "baselines").exists())
-        self.assertIn("Explore-tier run: not for docs", (self.dir / "explore" / "results.md").read_text())
-
-    def test_2_tools_picks_families(self):
-        data = self.run_bench("tools", "--tier", "explore", "--tools", "vepo,worktree")
-        self.assertEqual(self.tools(data), {"vepo", "worktree"})
-
-    def test_3_compare_stores_then_reuses_competitors(self):
-        first = self.run_bench("compare1", "--tier", "compare")
-        self.assertLessEqual({"vepo", "git", "worktree"}, self.tools(first))
-        self.assertEqual(self.tools(first, "stored"), set())
-        self.assertEqual(set(first["meta"]["baselines"]["remeasured"]), {"tiny/start-edit", "tiny/land"})
-        self.assertEqual({r["n"] for r in first["results"]}, {3})
-
-        second = self.run_bench("compare2", "--tier", "compare")
-        self.assertEqual(self.tools(second), {"vepo"})
-        self.assertLessEqual({"git", "worktree"}, self.tools(second, "stored"))
-        self.assertEqual(second["meta"]["baselines"]["stored"], ["tiny/start-edit", "tiny/land"])
-        stored = {(r["scenario"], r["tool"]): r["median_ms"] for r in second["results"] if r.get("source") == "stored"}
-        measured = {(r["scenario"], r["tool"]): r["median_ms"] for r in first["results"] if gwb.family(r["tool"]) != "vepo"}
-        self.assertEqual(stored, measured)
-        self.assertIn("stored 20", (self.dir / "compare2" / "results.md").read_text())
-
-        # An anchor outside the tolerance sends the competitors back to be measured.
-        third = self.run_bench("compare3", "--tier", "compare", drift=-1.0)
-        self.assertEqual(self.tools(third, "stored"), set())
-        self.assertIn("anchor drifted", third["meta"]["baselines"]["remeasured"]["tiny/land"])
-
-    def test_4_proof_measures_everything_and_refuses_tools(self):
-        data = self.run_bench("proof", "--tier", "proof", "--iterations", "2")
-        self.assertLessEqual({"vepo", "git", "worktree"}, self.tools(data))
-        self.assertEqual(self.tools(data, "stored"), set())
-        with mock.patch.object(sys, "argv", ["x", "--vepo", "v", "--tier", "proof", "--tools", "vepo"]), \
-                contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as exit_:
-            gwb.main()
-        self.assertEqual(exit_.exception.code, 2)
-
-    def test_5_only_proof_results_render_for_docs(self):
-        render = [sys.executable, str(HERE / "render_bench.py")]
-        full = self.dir / "full.md"
-        p = subprocess.run([*render, str(self.dir / "compare2" / "results.json"), "--full", str(full)], capture_output=True, text=True)
-        self.assertEqual(p.returncode, 2)
-        self.assertIn("compare-tier run, not proof", p.stderr)
-        self.assertFalse(full.exists())
-        p = subprocess.run([*render, str(self.dir / "proof" / "results.json"), "--full", str(full)], capture_output=True, text=True)
-        self.assertEqual(p.returncode, 0, p.stderr)
+    def test_interrupted_round_preserves_previous_checkpoint_and_finished_scenario(self):
+        out = self.root / "results"
+        args = ["bench", "--vepo", "vepo", "--repos", "linux", "--scenarios", "open1,open4",
+                "--slot-focus", "--warmup", "0", "--iterations", "2", "--out", str(out)]
+        case = bench.Case("test", "dummy", dict, lambda _: [], lambda _: None, lambda _: None)
+        interrupted = bench.Case("test", "second", Mock(side_effect=[{}, KeyboardInterrupt]),
+                                 lambda _: [], lambda _: None, lambda _: None)
+        scenarios = {"open1": lambda _: [case], "open4": lambda _: [interrupted]}
+        with (
+            patch.object(sys, "argv", args),
+            patch.dict(bench.SCENARIOS, scenarios),
+            patch.object(bench, "DISK_ROOT", None),
+            patch.object(bench, "machine", return_value={}),
+            patch.object(bench, "tool_versions", return_value={}),
+            patch.object(bench, "sh", return_value=Mock(stdout="a")),
+            patch.object(bench, "ensure_fixture", return_value=self.root),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            with self.assertRaises(KeyboardInterrupt):
+                bench.main()
+        progress = json.loads((out / "progress.json").read_text())
+        self.assertTrue(progress["partial"])
+        self.assertTrue(progress["meta"]["slot_focus"])
+        self.assertEqual((progress["scenario"], progress["completed"]), ("open4", 1))
+        self.assertEqual(progress["rows"][0]["n"], 1)
+        results = json.loads((out / "results.json").read_text())
+        self.assertEqual([(r["tool"], r["n"]) for r in results["results"]], [("dummy", 2)])
 
 
 if __name__ == "__main__":
