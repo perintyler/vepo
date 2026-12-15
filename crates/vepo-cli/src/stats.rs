@@ -6,6 +6,7 @@ use std::fs;
 use std::path::Path;
 use vepo_core::events::{
     events_dir, parse_event_filename, Event, EventKind, Language, Outcome, RunWarmth,
+    SlotBypassSurface,
 };
 
 pub const STATS_SCHEMA_VERSION: u32 = 1;
@@ -138,6 +139,8 @@ pub struct StatsReport {
     pub declaration_coverage: BTreeMap<Language, DeclarationCoverage>,
     pub failures_by_category: BTreeMap<Outcome, usize>,
     pub saves: SaveReport,
+    /// Leased processes seen running outside their Slot, by observing surface.
+    pub slot_bypasses: BTreeMap<SlotBypassSurface, usize>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -198,8 +201,8 @@ fn load_events_from_dir(dir: &Path, cutoff_date: Option<NaiveDate>) -> Vec<Event
     out
 }
 
-fn op_label_and_duration(ev: &Event) -> (String, u64) {
-    match &ev.kind {
+fn op_label_and_duration(ev: &Event) -> Option<(String, u64)> {
+    Some(match &ev.kind {
         EventKind::Command {
             command,
             duration_us,
@@ -210,7 +213,8 @@ fn op_label_and_duration(ev: &Event) -> (String, u64) {
         EventKind::McpTool {
             tool, duration_us, ..
         } => (format!("mcp:{}", tool.as_str()), *duration_us),
-    }
+        EventKind::SlotBypass { .. } => return None,
+    })
 }
 
 pub fn build_stats_report(events: &[Event], window: String) -> StatsReport {
@@ -224,6 +228,7 @@ pub fn build_stats_report(events: &[Event], window: String) -> StatsReport {
     let mut unknown_overhead = Vec::new();
     let mut lang_totals: BTreeMap<Language, (u64, u64, u64)> = BTreeMap::new();
     let mut failures: BTreeMap<Outcome, usize> = BTreeMap::new();
+    let mut slot_bypasses: BTreeMap<SlotBypassSurface, usize> = BTreeMap::new();
     let mut saves_total = 0usize;
     let mut saves_by_outcome: BTreeMap<Outcome, usize> = BTreeMap::new();
     let mut large_saves = 0usize;
@@ -259,8 +264,9 @@ pub fn build_stats_report(events: &[Event], window: String) -> StatsReport {
             .entry((ev.build.sha.clone(), ev.build.dirty))
             .or_insert(0) += 1;
 
-        let (label, dur) = op_label_and_duration(ev);
-        op_samples.entry(label).or_default().push(dur);
+        if let Some((label, dur)) = op_label_and_duration(ev) {
+            op_samples.entry(label).or_default().push(dur);
+        }
 
         match &ev.kind {
             EventKind::Command { outcome, .. } => {
@@ -317,6 +323,9 @@ pub fn build_stats_report(events: &[Event], window: String) -> StatsReport {
                     e.1 += tc.line as u64;
                     e.2 += tc.blob as u64;
                 }
+            }
+            EventKind::SlotBypass { surface } => {
+                *slot_bypasses.entry(*surface).or_insert(0) += 1;
             }
             EventKind::McpTool { outcome, .. } => {
                 if !outcome.is_ok()
@@ -380,6 +389,7 @@ pub fn build_stats_report(events: &[Event], window: String) -> StatsReport {
         },
         declaration_coverage,
         failures_by_category: failures,
+        slot_bypasses,
         saves: SaveReport {
             total: saves_total,
             by_outcome: saves_by_outcome,
@@ -417,7 +427,7 @@ pub fn build_compare_report(
         if !match_a && !match_b {
             continue;
         }
-        let mut entries: Vec<(String, u64)> = vec![op_label_and_duration(ev)];
+        let mut entries: Vec<(String, u64)> = op_label_and_duration(ev).into_iter().collect();
         if let EventKind::Run {
             total_us,
             exec_us,
@@ -544,6 +554,13 @@ fn print_stats_human(r: &StatsReport) {
     );
     for (outcome, count) in &r.saves.by_outcome {
         println!("  {:<20} {}", outcome.as_str(), count);
+    }
+    if !r.slot_bypasses.is_empty() {
+        println!();
+        println!("Slot bypasses (leased process outside its Slot):");
+        for (surface, count) in &r.slot_bypasses {
+            println!("  {:<20} {}", surface.as_str(), count);
+        }
     }
 }
 

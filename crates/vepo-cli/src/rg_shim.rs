@@ -78,6 +78,8 @@ pub fn exec_or_run() -> ! {
                 cwd: canon_cwd.clone(),
                 slot_dir: canon_slot.clone(),
             },
+            None,
+            None,
         );
         log_rg_shim_event("fallback", "outside_slot", t0, &raw_args);
         exec_real_rg(&raw_args);

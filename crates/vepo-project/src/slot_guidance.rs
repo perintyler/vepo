@@ -45,23 +45,7 @@ pub struct SlotBypass {
     pub slot_dir: PathBuf,
 }
 
-/// Which vepo entry point observed a bypass.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BypassSurface {
-    Cli,
-    RgShim,
-    Mcp,
-}
-
-impl BypassSurface {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Cli => "cli",
-            Self::RgShim => "rg_shim",
-            Self::Mcp => "mcp",
-        }
-    }
-}
+pub use vepo_core::events::SlotBypassSurface as BypassSurface;
 
 /// Returns `Some` when a live lease env (`VEPO_SLOT_DIR` and `VEPO_LEASE_SOCK`, both non-empty)
 /// is present but `cwd` is not inside the Slot directory.
@@ -91,26 +75,32 @@ pub fn outside_slot_event(
 }
 
 /// Convenience wrapper over the process environment and cwd. Does nothing (and touches no
-/// filesystem) unless a lease env var is present.
-pub fn observe_process(surface: BypassSurface) {
+/// filesystem, store or event file) unless a lease env var is present and the cwd is outside
+/// the Slot.
+pub fn observe_process(
+    surface: BypassSurface,
+    repo_root: Option<&Path>,
+    parent_op_id: Option<&str>,
+) {
     if std::env::var_os("VEPO_LEASE_SOCK").is_none() {
         return;
     }
     if let Ok(cwd) = std::env::current_dir() {
         if let Some(ev) = outside_slot_event(&cwd, &|k| std::env::var_os(k)) {
-            record_slot_bypass(surface, &ev);
+            record_slot_bypass(surface, &ev, repo_root, parent_op_id);
         }
     }
 }
 
-/// The single point where a Slot bypass is recorded.
-pub fn record_slot_bypass(surface: BypassSurface, ev: &SlotBypass) {
-    // TODO(local-metrics): once PR #15 (`feat/local-metrics`) lands, record the event here:
-    //   add `EventKind::SlotBypass { surface, outside_cwd: bool }` in vepo-core/src/events.rs
-    //   (event name `slot_bypass`; fields: surface = cli|rg_shim|mcp, plus the usual envelope
-    //   of repo_id/op_id/time; do NOT store raw paths) and an `events::record_slot_bypass(
-    //   repo_root, surface)` helper following `record_mcp_tool`, which already checks
-    //   `events_enabled()`. Call it from this function.
+/// The single point where a Slot bypass is recorded (`slot_bypass` metrics event, once per
+/// process; honours `VEPO_EVENTS=off`). The event carries only the surface, never paths.
+pub fn record_slot_bypass(
+    surface: BypassSurface,
+    ev: &SlotBypass,
+    repo_root: Option<&Path>,
+    parent_op_id: Option<&str>,
+) {
+    vepo_core::events::record_slot_bypass(repo_root, parent_op_id, surface);
     if std::env::var_os("VEPO_DEBUG").is_some() {
         eprintln!(
             "[vepo] debug: slot_bypass surface={} cwd={} slot={}",

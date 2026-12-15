@@ -8,7 +8,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use tempfile::TempDir;
-use vepo_core::events::{Event, EventKind, Language, Outcome, SaveOrigin};
+use vepo_core::events::{Event, EventKind, Language, Outcome, SaveOrigin, SlotBypassSurface};
 
 fn vepo_bin() -> &'static str {
     let _ = common::ensure_isolated_data_dir();
@@ -1184,4 +1184,105 @@ fn untrusted_lease_run_id_is_sanitized_and_head_moved_records_head_moved_outcome
         &[],
         None,
     );
+}
+
+#[test]
+fn slot_bypass_event_recorded_once_per_surface_without_paths() {
+    let repo = setup_git_repo();
+    let data = TempDir::new().unwrap();
+    let slot = TempDir::new().unwrap();
+    let slot_sub = slot.path().join("sub");
+    fs::create_dir_all(&slot_sub).unwrap();
+    let sock = slot.path().join("lease.sock");
+    fs::write(&sock, "").unwrap();
+    let (slot_s, sock_s) = (slot.path().to_str().unwrap(), sock.to_str().unwrap());
+    let lease = [("VEPO_SLOT_DIR", slot_s), ("VEPO_LEASE_SOCK", sock_s)];
+
+    let bypasses = |data: &Path| -> Vec<Event> {
+        read_all_events(data)
+            .into_iter()
+            .filter(|e| matches!(e.kind, EventKind::SlotBypass { .. }))
+            .collect()
+    };
+
+    // Outside the Slot, CLI surface: exactly one event, no path fields anywhere in the line.
+    run_vepo(repo.path(), data.path(), &["status"], &lease, None);
+    let evs = bypasses(data.path());
+    assert_eq!(evs.len(), 1, "{evs:?}");
+    assert_eq!(
+        evs[0].kind,
+        EventKind::SlotBypass {
+            surface: SlotBypassSurface::Cli
+        }
+    );
+    let raw: String = fs::read_dir(data.path().join("events"))
+        .unwrap()
+        .flatten()
+        .map(|e| fs::read_to_string(e.path()).unwrap())
+        .collect();
+    let line = raw.lines().find(|l| l.contains("slot_bypass")).unwrap();
+    assert!(!line.contains(slot_s) && !line.contains(repo.path().to_str().unwrap()));
+    assert!(line.contains(r#""surface":"cli""#));
+
+    // MCP surface.
+    run_vepo(
+        repo.path(),
+        data.path(),
+        &["mcp"],
+        &lease,
+        Some("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}\n"),
+    );
+    // rg shim surface (argv[0] == rg).
+    let bin_dir = TempDir::new().unwrap();
+    let rg = bin_dir.path().join("rg");
+    std::os::unix::fs::symlink(vepo_bin(), &rg).unwrap();
+    let _ = Command::new(&rg)
+        .arg("alpha")
+        .current_dir(repo.path())
+        .env("VEPO_DATA_DIR", data.path())
+        .env_remove("VEPO_EVENTS")
+        .envs(lease)
+        .stdin(Stdio::null())
+        .output();
+    let mut surfaces: Vec<_> = bypasses(data.path())
+        .into_iter()
+        .map(|e| match e.kind {
+            EventKind::SlotBypass { surface } => surface,
+            _ => unreachable!(),
+        })
+        .collect();
+    surfaces.sort();
+    assert_eq!(
+        surfaces,
+        vec![
+            SlotBypassSurface::Cli,
+            SlotBypassSurface::RgShim,
+            SlotBypassSurface::Mcp
+        ]
+    );
+
+    // `vepo stats --json` surfaces the counts.
+    let (_, out, _) = run_vepo(
+        repo.path(),
+        data.path(),
+        &["stats", "--all", "--json"],
+        &[],
+        None,
+    );
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["slot_bypasses"]["cli"], 1);
+    assert_eq!(v["slot_bypasses"]["rg_shim"], 1);
+    assert_eq!(v["slot_bypasses"]["mcp"], 1);
+
+    // Inside the Slot: none. No lease env: none. Metrics off: none.
+    let data2 = TempDir::new().unwrap();
+    run_vepo(&slot_sub, data2.path(), &["status"], &lease, None);
+    run_vepo(repo.path(), data2.path(), &["status"], &[], None);
+    assert!(bypasses(data2.path()).is_empty());
+    let data3 = TempDir::new().unwrap();
+    let mut off = lease.to_vec();
+    off.push(("VEPO_EVENTS", "off"));
+    run_vepo(repo.path(), data3.path(), &["status"], &off, None);
+    assert!(read_all_events(data3.path()).is_empty());
+    assert!(!data3.path().join("events").exists());
 }

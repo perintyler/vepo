@@ -31,7 +31,11 @@ struct JsonRpcResp {
 }
 
 pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
-    vepo_project::slot_guidance::observe_process(vepo_project::slot_guidance::BypassSurface::Mcp);
+    vepo_project::slot_guidance::observe_process(
+        vepo_project::slot_guidance::BypassSurface::Mcp,
+        Some(repo_root),
+        None,
+    );
     let stdin = io::stdin();
     let mut stdout = io::stdout();
     let mut store = VepoStore::open(repo_root).ok();

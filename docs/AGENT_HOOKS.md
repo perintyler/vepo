@@ -45,7 +45,7 @@ command = "/path/to/vepo"
 args = ["mcp"]
 ```
 
-`vepo mcp` also returns the Slot guidance (stay in the Slot, no `git commit`/`git push` there, open the PR with `vepo export <delta> --push --pr` or `vepo_export`) in its `initialize` `instructions`; see [CODEX.md](CODEX.md#staying-in-the-slot). With `VEPO_DEBUG` set, a `vepo` or `vepo mcp` process (or the `rg` shim) that holds a lease but runs with its cwd outside `VEPO_SLOT_DIR` prints a `slot_bypass` debug line.
+`vepo mcp` also returns the Slot guidance (stay in the Slot, no `git commit`/`git push` there, open the PR with `vepo export <delta> --push --pr` or `vepo_export`) in its `initialize` `instructions`; see [CODEX.md](CODEX.md#staying-in-the-slot). A `vepo` or `vepo mcp` process (or the `rg` shim) that holds a lease but runs with its cwd outside `VEPO_SLOT_DIR` records a `slot_bypass` metrics event (once per process, no paths; disabled by `VEPO_EVENTS=off`) and, with `VEPO_DEBUG` set, prints a debug line.
 
 ## 2. Recommended Read–Edit–Verify Agent Loop
 1. Create an isolated Delta anchored at `origin/main` (without switching host `HEAD`):
