@@ -4333,3 +4333,73 @@ fn lazy_slot_pins_untouched_trees_and_checkpoints_writes() {
     assert!(!reopened.join("outside/new").exists());
     v(&["slot", "remove", "lazy"]);
 }
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn native_slot_syncs_related_deltas_in_one_lease() {
+    use std::os::unix::fs::MetadataExt;
+
+    let tmp = setup_repo();
+    let repo = tmp.path();
+    let pool = TempDir::new().unwrap();
+    let v = |args: &[&str]| {
+        let output = Command::new(vepo_bin())
+            .current_dir(repo)
+            .env_remove("VEPO_LAZY_SLOT")
+            .env("VEPO_SKELETON_DIR", pool.path())
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    v(&["init"]);
+    v(&["new", "parent"]);
+    v(&[
+        "edit",
+        "parent",
+        "src/lib.ts",
+        "--replace",
+        "a + b",
+        "--with",
+        "a * b",
+    ]);
+    v(&["fork", "parent", "child"]);
+    v(&["rm", "child", "src/obsolete.ts"]);
+    v(&["fork", "parent", "worker"]);
+    let path = v(&["slot", "create", "worker"]);
+    let slot = Path::new(&path);
+    let identity = |rel: &str| {
+        let meta = slot.join(rel).metadata().unwrap();
+        (meta.ino(), meta.modified().unwrap())
+    };
+    let inherited = identity("src/lib.ts");
+    let index = identity(".git/index");
+    let missing = slot.join("src/obsolete.ts");
+    let original = fs::read(&missing).unwrap();
+    for target in ["child", "parent"] {
+        v(&["fork", target, "worker", "--force"]);
+        v(&["slot", "sync", "worker"]);
+        assert_eq!(v(&["slot", "path", "worker"]), path);
+        assert_eq!(identity("src/lib.ts"), inherited);
+        assert_eq!(identity(".git/index"), index);
+        assert!(fs::read_to_string(slot.join("src/lib.ts"))
+            .unwrap()
+            .contains("a * b"));
+        assert_eq!(missing.exists(), target == "parent");
+    }
+    assert_eq!(fs::read(missing).unwrap(), original);
+    // A local edit after switching must still be detected by the original watcher.
+    fs::write(slot.join("src/obsolete.ts"), "export const old = 2;\n").unwrap();
+    v(&["slot", "sync", "worker"]);
+    assert_eq!(
+        v(&["read", "worker", "src/obsolete.ts"]),
+        "export const old = 2;"
+    );
+    assert_eq!(fs::read(repo.join("src/obsolete.ts")).unwrap(), original);
+    v(&["slot", "remove", "worker"]);
+}
