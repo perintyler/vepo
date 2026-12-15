@@ -54,11 +54,14 @@ jobs:
       - name: Test workspace
         run: cargo test --workspace
 
+      # The Python harness tests run even if the Rust tests failed: one suite must not hide the other.
       - name: Test the benchmark lock and load record
+        if: ${{ !cancelled() }}
         run: python3 scripts/test_bench_guard.py
 
       # VEPO_BENCH_REQUIRE_BINARY makes the end-to-end tier tests fail, not skip, if the binary is missing.
       - name: Test the benchmark tiers
+        if: ${{ !cancelled() }}
         env:
           VEPO_BENCH_REQUIRE_BINARY: "1"
         run: |
@@ -66,6 +69,7 @@ jobs:
           python3 -m unittest discover -s scripts -p 'test_git_workflow_bench.py'
 
       - name: Test the process sampler
+        if: ${{ !cancelled() }}
         run: python3 scripts/test_proc_sampler.py
 
   runtime-isolation-linux:
