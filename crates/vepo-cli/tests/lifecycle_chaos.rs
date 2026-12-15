@@ -1287,3 +1287,103 @@ fn slot_preserves_tracked_files_under_node_modules() {
     run_ok(&repo, &vepo, &["slot", "remove", "d-nm"]);
     guard.disarm();
 }
+
+#[test]
+fn slot_roll_forward_preserves_tracked_node_modules_when_package_json_changes() {
+    let tmp = TempDir::new().unwrap();
+    let repo = tmp.path().join("roll-forward-nm-repo");
+    fs::create_dir_all(repo.join("third_party/node_modules/vendored")).unwrap();
+
+    fs::write(
+        repo.join("package.json"),
+        "{\"name\":\"roll-forward-nm\",\"version\":\"1.0.0\"}\n",
+    )
+    .unwrap();
+    fs::write(
+        repo.join("third_party/package.json"),
+        "{\"name\":\"third-party\",\"version\":\"1.0.0\"}\n",
+    )
+    .unwrap();
+    fs::write(
+        repo.join("third_party/node_modules/vendored/index.js"),
+        "module.exports = 'vendored-v1';\n",
+    )
+    .unwrap();
+    init_git_repo(&repo);
+
+    let vepo = vepo_bin();
+    run_ok(&repo, &vepo, &["init"]);
+    run_ok(&repo, &vepo, &["new", "d1"]);
+
+    // Warm the slot at commit 1, then release it so it stays in the warm pool.
+    let slot_dir1 = PathBuf::from(run_ok(&repo, &vepo, &["slot", "create", "d1"]).trim());
+    let mut guard1 = SlotGuard::new(repo.clone(), "d1");
+    assert_eq!(
+        fs::read_to_string(slot_dir1.join("third_party/node_modules/vendored/index.js")).unwrap(),
+        "module.exports = 'vendored-v1';\n"
+    );
+    run_ok(&repo, &vepo, &["slot", "remove", "d1", "--no-capture"]);
+    guard1.disarm();
+
+    // Commit a change to `third_party/package.json` on HEAD.
+    fs::write(
+        repo.join("third_party/package.json"),
+        "{\"name\":\"third-party\",\"version\":\"1.0.1\"}\n",
+    )
+    .unwrap();
+    let add = Command::new("git")
+        .arg("-C")
+        .arg(&repo)
+        .args(["add", "third_party/package.json"])
+        .status()
+        .expect("git add");
+    assert!(add.success());
+    let commit = Command::new("git")
+        .arg("-C")
+        .arg(&repo)
+        .args(["commit", "-m", "bump third_party package.json"])
+        .status()
+        .expect("git commit");
+    assert!(commit.success());
+
+    // Open a new Slot at commit 2: reuses the warm slot via `roll_forward_slot`.
+    run_ok(&repo, &vepo, &["new", "d2"]);
+    let slot_dir2 = PathBuf::from(run_ok(&repo, &vepo, &["slot", "create", "d2"]).trim());
+    let mut guard2 = SlotGuard::new(repo.clone(), "d2");
+    assert_eq!(
+        slot_dir2, slot_dir1,
+        "expected warm slot reuse via roll_forward_slot"
+    );
+
+    assert_eq!(
+        fs::read_to_string(slot_dir2.join("third_party/package.json")).unwrap(),
+        "{\"name\":\"third-party\",\"version\":\"1.0.1\"}\n"
+    );
+    assert!(
+        fs::symlink_metadata(slot_dir2.join("third_party/node_modules/vendored"))
+            .expect("third_party/node_modules/vendored must survive roll_forward_slot")
+            .file_type()
+            .is_dir(),
+        "tracked third_party/node_modules/vendored must remain a real directory"
+    );
+    assert_eq!(
+        fs::read_to_string(slot_dir2.join("third_party/node_modules/vendored/index.js")).unwrap(),
+        "module.exports = 'vendored-v1';\n"
+    );
+
+    let git_status = Command::new("git")
+        .arg("-C")
+        .arg(&slot_dir2)
+        .args(["status", "--short"])
+        .output()
+        .expect("git status in slot");
+    assert!(git_status.status.success());
+    let status_out = String::from_utf8_lossy(&git_status.stdout);
+    assert!(
+        status_out.trim().is_empty(),
+        "expected clean `git status` after roll_forward_slot with tracked node_modules, got:\n{status_out}"
+    );
+
+    run_ok(&repo, &vepo, &["slot", "remove", "d2"]);
+    guard2.disarm();
+}
