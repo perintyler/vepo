@@ -3,6 +3,7 @@ use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use vepo_project::slot_guidance::slot_guidance;
 
 const CODEX_SHIM_HEADER: &str = "# vepo-codex-shim";
 const MERGE_DRIVER_EXTS: &[&str] = &[
@@ -202,8 +203,20 @@ fn remove_json_object_key(json_path: &Path, parent_key: &str, entry_key: &str) -
     Ok(removed)
 }
 
-fn codex_shim_script() -> &'static str {
-    r#"#!/usr/bin/env bash
+/// Marker in the shim template replaced by the shared Slot guidance (see `slot_guidance`).
+const SHIM_GUIDANCE_MARKER: &str = "@@VEPO_SLOT_GUIDANCE@@";
+
+/// The shared guidance with the shim's shell variables spliced in. It is placed inside a
+/// single-quoted shell string, so `$SLOT`/`$TASK` are expanded by closing and reopening the quotes.
+pub(crate) fn shim_guidance() -> String {
+    slot_guidance("'\"$SLOT\"'", "'\"$TASK\"'")
+}
+
+fn codex_shim_script() -> String {
+    CODEX_SHIM_TEMPLATE.replace(SHIM_GUIDANCE_MARKER, &shim_guidance())
+}
+
+const CODEX_SHIM_TEMPLATE: &str = r#"#!/usr/bin/env bash
 # vepo-codex-shim — Transparent wrapper that runs Codex inside an isolated, warm vepo slot.
 # Installed by `vepo setup codex`. Bypass any time with `VEPO_NO_SHIM=1 codex ...`.
 # Optional env vars: `VEPO_TASK=<name>`, `VEPO_BASE=<branch-or-sha>`, `VEPO_NO_SHIM=1`.
@@ -426,7 +439,7 @@ if [ "${VEPO_CODEX_AUTO_TRUST:-1}" != "0" ]; then
   fi
 fi
 
-# Gently nudge Codex toward vepo MCP search/read tools unless the caller already passed developer_instructions.
+# Tell Codex it is in a vepo Slot (and nudge it toward vepo MCP tools) unless the caller already passed developer_instructions.
 HAS_DEV_INSTR=0
 for arg in "$@"; do
   case "$arg" in
@@ -435,7 +448,7 @@ for arg in "$@"; do
       ;;
   esac
 done
-DEV_INSTR='developer_instructions="Prefer vepo MCP tools (vepo_grep, vepo_find_files, vepo_context, vepo_find_symbol, vepo_read) for fast indexed repo search and symbol/outline reads; fall back to rg for untracked/node_modules files."'
+DEV_INSTR='developer_instructions="@@VEPO_SLOT_GUIDANCE@@"'
 
 if [ "$IS_RESUME" -eq 1 ]; then
   if [ "$HAS_DEV_INSTR" -eq 0 ] && [ "${VEPO_CODEX_NO_MCP_HINT:-0}" != "1" ]; then
@@ -450,8 +463,7 @@ else
     "$REAL_CODEX" -C "$SLOT" "$@"
   fi
 fi
-"#
-}
+"#;
 
 /// Idempotently merge a hook entry (`{ "hooks": [{ "type": "command", "command": cmd }] }`)
 /// into `json_path` under `hooks.<event>`, preserving all existing settings and hooks.
@@ -1688,6 +1700,78 @@ pub fn setup_rg(shim_dir: Option<&Path>, uninstall: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Evaluate the `DEV_INSTR=...` assignment found in `script` with SLOT/TASK/SLOT_DIR set.
+    #[cfg(unix)]
+    fn eval_dev_instr(script: &str) -> String {
+        let line = script
+            .lines()
+            .find(|l| l.starts_with("  DEV_INSTR=") || l.starts_with("DEV_INSTR="))
+            .expect("DEV_INSTR assignment");
+        let out = Command::new("bash")
+            .arg("-c")
+            .arg(format!("{line}\nprintf '%s' \"$DEV_INSTR\""))
+            .env("SLOT", "/slots/slot-7")
+            .env("SLOT_DIR", "/slots/slot-7")
+            .env("TASK", "feat-x")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn codex_shim_carries_slot_guidance_and_stays_valid_shell() {
+        let script = codex_shim_script();
+        assert!(!script.contains(SHIM_GUIDANCE_MARKER));
+        let tmp = tempfile::tempdir().unwrap();
+        let p = tmp.path().join("codex");
+        fs::write(&p, &script).unwrap();
+        let syn = Command::new("bash").arg("-n").arg(&p).status().unwrap();
+        assert!(syn.success(), "codex shim failed bash -n");
+
+        let got = eval_dev_instr(&script);
+        let expect = format!(
+            "developer_instructions=\"{}\"",
+            slot_guidance("/slots/slot-7", "feat-x")
+        );
+        assert_eq!(got, expect);
+        for needle in [
+            "do not create git worktrees",
+            "Do not run git commit or git push",
+            "vepo export feat-x --push --pr",
+            "vepo check",
+            "vepo_grep",
+        ] {
+            assert!(
+                got.to_lowercase().contains(&needle.to_lowercase()),
+                "missing {needle:?} in {got}"
+            );
+        }
+        // The skip conditions must survive.
+        assert!(script.contains("VEPO_CODEX_NO_MCP_HINT"));
+        assert!(script.contains("*developer_instructions*"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn vepo_codex_script_uses_same_guidance() {
+        let script = include_str!("../../../scripts/vepo-codex");
+        let got = eval_dev_instr(script);
+        assert_eq!(
+            got,
+            format!(
+                "developer_instructions=\"{}\"",
+                slot_guidance("/slots/slot-7", "feat-x")
+            )
+        );
+        assert!(script.contains("VEPO_CODEX_NO_MCP_HINT"));
+    }
 
     #[test]
     fn cursor_setup_rejects_malformed_worktrees_without_touching_files() {

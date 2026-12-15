@@ -181,6 +181,9 @@ fn cli_mcp_stdio_roundtrip() {
         .map(|l| serde_json::from_str(l).unwrap())
         .collect();
     assert_eq!(lines.len(), 3);
+    let instructions = lines[0]["result"]["instructions"].as_str().unwrap();
+    assert!(instructions.contains("vepo Slot"));
+    assert!(instructions.contains("vepo export <delta> --push --pr"));
     assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 21);
     assert!(lines[2]["result"]["content"][0]["text"]
         .as_str()

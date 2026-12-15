@@ -1197,6 +1197,8 @@ fn main() -> Result<()> {
             rg_shim::exec_or_run();
         }
     }
+    // Cheap: reads one env var and returns unless this process holds a live lease.
+    vepo_project::slot_guidance::observe_process(vepo_project::slot_guidance::BypassSurface::Cli);
     let cli = Cli::parse();
     let repo_root = match cli.repo {
         Some(p) => fs::canonicalize(&p).unwrap_or(p),

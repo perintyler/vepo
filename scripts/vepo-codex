@@ -12,6 +12,7 @@
 # Environment:
 #   VEPO_BIN   Path to vepo binary (default: vepo on PATH)
 #   CODEX_BIN  Path to codex binary (default: codex on PATH)
+#   VEPO_CODEX_NO_MCP_HINT=1  Do not inject the Slot guidance via developer_instructions
 
 set -euo pipefail
 
@@ -108,16 +109,31 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# Tell Codex it is in a vepo Slot unless the caller already passed developer_instructions
+# (or set VEPO_CODEX_NO_MCP_HINT=1). Keep this text identical to the shared constant in
+# crates/vepo-project/src/slot_guidance.rs (a unit test in setup.rs enforces it).
+HINT_ARGS=()
+HAS_DEV_INSTR=0
+for arg in ${CODEX_ARGS[@]+"${CODEX_ARGS[@]}"}; do
+  case "$arg" in
+    *developer_instructions*) HAS_DEV_INSTR=1 ;;
+  esac
+done
+if [ "$HAS_DEV_INSTR" -eq 0 ] && [ "${VEPO_CODEX_NO_MCP_HINT:-0}" != "1" ]; then
+  DEV_INSTR='developer_instructions="You are working in a vepo Slot ('"$SLOT_DIR"', Delta '"$TASK"'), an isolated checkout with warm builds. Build, test and check here; if the repo defines check_cmd, run `vepo check`. Do not cd to the primary checkout and do not create git worktrees. Do not run git commit or git push in the Slot: open the PR with `vepo export '"$TASK"' --push --pr --title <t> --body <b>` (or the MCP vepo_export tool with push and pr). Keep recovery and scratch data outside the Slot pool (under ~/.vepo). Prefer vepo MCP tools (vepo_grep, vepo_find_files, vepo_context, vepo_find_symbol, vepo_read) for fast indexed repo search and symbol/outline reads; fall back to rg for untracked/node_modules files."'
+  HINT_ARGS=(-c "$DEV_INSTR")
+fi
+
 if [ "$EXEC_MODE" -eq 1 ]; then
   if [ "${#CODEX_ARGS[@]}" -gt 0 ]; then
-    "$CODEX" exec -C "$SLOT_DIR" "${CODEX_ARGS[@]}"
+    "$CODEX" exec -C "$SLOT_DIR" ${HINT_ARGS[@]+"${HINT_ARGS[@]}"} "${CODEX_ARGS[@]}"
   else
-    "$CODEX" exec -C "$SLOT_DIR"
+    "$CODEX" exec -C "$SLOT_DIR" ${HINT_ARGS[@]+"${HINT_ARGS[@]}"}
   fi
 else
   if [ "${#CODEX_ARGS[@]}" -gt 0 ]; then
-    "$CODEX" -C "$SLOT_DIR" "${CODEX_ARGS[@]}"
+    "$CODEX" -C "$SLOT_DIR" ${HINT_ARGS[@]+"${HINT_ARGS[@]}"} "${CODEX_ARGS[@]}"
   else
-    "$CODEX" -C "$SLOT_DIR"
+    "$CODEX" -C "$SLOT_DIR" ${HINT_ARGS[@]+"${HINT_ARGS[@]}"}
   fi
 fi

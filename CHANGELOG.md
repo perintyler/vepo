@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Agent sessions are told to stay in their Slot: the generated Codex shim, `scripts/vepo-codex` and the `vepo mcp` `initialize` `instructions` share one guidance text (build/test/check in the Slot, no primary checkout or git worktrees, no `git commit`/`git push` in the Slot, open PRs with `vepo export <delta> --push --pr`, keep scratch data outside the Slot pool). Re-run `vepo setup codex --global` to regenerate the installed `codex` shim. A leased process running outside its Slot is detected (`VEPO_DEBUG` prints a `slot_bypass` line); metrics recording is left as a `TODO(local-metrics)`.
 - `scripts/git_workflow_bench.py`: head-to-head benchmark of everyday workflows against a single Git checkout, `git worktree`, jj, Worktrunk, ripgrep and `git grep` on pinned real repositories, with output checks before timings count; `scripts/render_bench.py` renders results. Results in `docs/BENCHMARKS.md`.
 - Editing, history and Slot commands (`read`, `grep`, `symbols`, `ls`, `edit`, `rm`, `mv`, `fork`, `list`, `log`, `op`, `undo`, `rewind`, `rebase`, `unmount`, `gc`) are listed in `vepo --help`.
 

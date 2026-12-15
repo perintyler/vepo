@@ -31,6 +31,7 @@ struct JsonRpcResp {
 }
 
 pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
+    vepo_project::slot_guidance::observe_process(vepo_project::slot_guidance::BypassSurface::Mcp);
     let stdin = io::stdin();
     let mut stdout = io::stdout();
     let mut store = VepoStore::open(repo_root).ok();
@@ -1743,7 +1744,10 @@ fn handle_rpc_request<'a>(
             result: Some(json!({
                 "protocolVersion": "2024-11-05",
                 "capabilities": { "tools": {} },
-                "serverInfo": { "name": "vepo", "version": env!("CARGO_PKG_VERSION") }
+                "serverInfo": { "name": "vepo", "version": env!("CARGO_PKG_VERSION") },
+                "instructions": vepo_project::slot_guidance::slot_guidance_from_env(
+                    &|k| std::env::var_os(k),
+                )
             })),
             error: None,
         },
