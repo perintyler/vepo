@@ -1,6 +1,7 @@
 """Fixture preparation and reporting shared by the Slot research stages."""
 import hashlib
 import json
+import shutil
 import statistics
 import subprocess
 
@@ -19,6 +20,21 @@ def subset(entries, count):
         raise ValueError(f"need {len(required)}..{len(entries)} files")
     rest.sort(key=lambda entry: hashlib.sha256(entry.split(b"\t", 1)[1]).digest())
     return required + rest[:count - len(required)]
+
+
+def shared_checkout(source, dest, env):
+    """Create an empty private repository that can read the fixture objects.
+
+    Git can fall back to a full transport clone for shallow sources even with
+    clone --shared. The benchmark uses ordinary private checkouts with .git
+    directories. Copy the shallow boundary so history also stops correctly.
+    """
+    objects = (source / ".git/objects").resolve(strict=True)
+    subprocess.run(["git", "init", "-q", str(dest)], env=env, check=True)
+    (dest / ".git/objects/info/alternates").write_text(str(objects) + "\n")
+    shallow = source / ".git/shallow"
+    if shallow.is_file():
+        shutil.copyfile(shallow, dest / ".git/shallow")
 
 
 def fixture(e, directory, size):
@@ -43,7 +59,7 @@ def fixture(e, directory, size):
     def run(*args):
         return e.git(repo, *args).stdout.strip()
 
-    e.git(home, "clone", "-qs", "--no-checkout", str(e.pristine), str(repo))
+    shared_checkout(e.pristine, repo, e.env)
     stamp = run("show", "-s", "--format=%cI", upstream)
     env = dict(e.env, GIT_AUTHOR_DATE=stamp, GIT_COMMITTER_DATE=stamp)
     parent = upstream

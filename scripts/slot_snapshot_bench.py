@@ -20,7 +20,7 @@ import sys
 import time
 
 from git_workflow_bench import Env, FIXTURES, ensure_fixture, machine, tool_versions
-from slot_research import SOURCE, fixture, leaderboard, phases
+from slot_research import SOURCE, fixture, leaderboard, phases, shared_checkout
 
 MAC = sys.platform == "darwin"
 CANDIDATES = ("lazy", "snapshot", "snapshot+roll", "idle+roll", "native")
@@ -97,7 +97,7 @@ class Images:
     def seed(self, pool, repo, commit, env):
         slot = pool / repo.name / "slot-0"
         # Isolated refs/index, only the Git object store is shared.
-        run(self.work, "git", "clone", "-qs", "--no-checkout", repo, slot, env=env)
+        shared_checkout(repo, slot, env)
         run(slot, "git", "checkout", "-q", "--detach", commit, env=env)
         (slot / ".git/info/exclude").write_text("/.vepo-*\n")
         (slot / ".vepo-skeleton-ready").write_text(commit)

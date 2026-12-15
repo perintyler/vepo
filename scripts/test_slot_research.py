@@ -28,9 +28,13 @@ class ResearchTest(unittest.TestCase):
             e.git(pristine, "init", "-q", "-b", "main")
             e.git(pristine, "add", ".")
             e.git(pristine, "commit", "-qm", "fixture")
+            (pristine / ".git/shallow").write_text(e.git(pristine, "rev-parse", "HEAD").stdout)
             for size in ("2", "full"):
                 repo, info, modified, reused = fixture(e, root / "inputs", size)
                 self.assertFalse(reused)
+                self.assertEqual((repo / ".git/objects/info/alternates").read_text().strip(),
+                                 str(pristine / ".git/objects"))
+                self.assertEqual((repo / ".git/shallow").read_bytes(), (pristine / ".git/shallow").read_bytes())
                 self.assertEqual(info["tracked"], 2 if size == "2" else 3)
                 self.assertEqual((repo / SOURCE).read_text(), modified)
                 self.assertEqual(e.git(repo, "rev-parse", "HEAD^").stdout.strip(), info["parent"])
