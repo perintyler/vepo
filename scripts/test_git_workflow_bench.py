@@ -850,6 +850,12 @@ class RendererInputsTest(unittest.TestCase):
         self.assertIn("load average 32.2 at start on 10 cores (above half the cores)", p.stderr)
         calm = self.write("calm.json", "vepo land", tier="proof", machine={"platform": "p", "machine": "m", "cpus": 10, "loadavg_start": [4.3, 5.0, 6.0]})
         self.assertEqual(self.render(git, calm).returncode, 0)
+        # A current run writes `load` (null without a guard session): its start load is not re-judged.
+        unguarded = self.write("unguarded.json", "vepo land", tier="proof", load=None,
+                               machine={"platform": "p", "machine": "m", "cpus": 4, "loadavg_start": [2.2, 1.0, 1.0]})
+        p = self.render(git, unguarded)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("| `abc1234` | proof |", p.stdout)
 
     def test_full_tables_name_the_revision_tier_and_pinned_commit(self):
         a = self.write("a.json", "vepo land", tier="proof", fixtures={"vue": {"url": "u", "commit": "1" * 40, "head": "2" * 40, "tracked_files": 1}})

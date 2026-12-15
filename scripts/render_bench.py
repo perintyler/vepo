@@ -102,9 +102,10 @@ def file_problems(meta: dict) -> list[str]:
     out = []
     if why := bench_guard.refuse_noisy(meta, repos):
         out.append(why)
-    elif not meta.get("load"):
-        # Files from before the load record still name the load average at the start; apply
-        # the same rule the record uses (above half the cores is noisy).
+    elif "load" not in meta:
+        # Files from before the load record have no `load` key but still name the load average
+        # at the start; apply the same rule the record uses (above half the cores is noisy). A
+        # current run always writes the key, `null` when it ran without a guard session.
         m = meta.get("machine") or {}
         start, cpus = (m.get("loadavg_start") or [None])[0], m.get("cpus")
         if start is not None and cpus and start > cpus / 2:
