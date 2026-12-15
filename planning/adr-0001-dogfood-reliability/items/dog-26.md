@@ -12,6 +12,7 @@ Milestone A · plan phase 1 · was part of dog-02 in revision 1 · ADR 0001 ([sp
 4. `--rollback` switches to `previous` (including `pre-dogfood`) and runs no compiler (the test puts a failing `cargo` first on `PATH`); rollback twice returns to where it started.
 5. `--list` marks current and previous; reinstalling the current sha changes nothing and says so.
 6. After `cargo build --release` in the checkout, `readlink` and the hash of the installed binary are unchanged (ADR Done-when 2).
+7. Before the first switch the script reports what `command -v vepo` resolves to. If that is not `~/.local/bin/vepo`, it installs there anyway, changes nothing at the other location, and says that the other one still wins on `PATH` and how to fix the order; `--list` repeats the warning until `command -v vepo` resolves to the managed link.
 
 **Files.**
 - May touch: `scripts/dogfood-install.sh`, `crates/vepo-cli/tests/dogfood_install_switch.rs`, `changelog.d/dog-26.md`
@@ -33,6 +34,6 @@ New in this item or an earlier one (not on `main` at `e0d2e0c`): `scripts/dogfoo
 
 **Depends on.** dog-25
 
-**Stop if.** The owner's `vepo` is not at `~/.local/bin` (decision 2). Also stop if a new dependency is needed (`Cargo.lock` is in Must not touch).
+**Stop if.** `~/.local/bin` is not on the owner's `PATH` at all. Also stop if a new dependency is needed (`Cargo.lock` is in Must not touch).
 
 **Changelog.** One fragment, `changelog.d/dog-26.md`, in this pull request; the milestone's closing item compiles it.

@@ -24,12 +24,12 @@ It matters because one unguarded save already put 3,449 files into a Delta, and 
 
 ## 3. Owner decisions (human-led)
 
-"Assumed" is what the ledger is built on. None is answered yet.
+"Assumed" is what the ledger is built on. Decisions 1 and 10 were answered by the owner on 2026-12-14; decision 2 was answered "not known". The rest are pending.
 
 | # | Decision | Options | Cost / Risk | Assumed |
 | --- | --- | --- | --- | --- |
-| 1 | Changelog and docs per pull request | (a) every PR edits `CHANGELOG.md` and docs, as the plan says / (b) all at milestone close / (c) every PR adds a fragment `changelog.d/<item>.md`; the closing item compiles them and writes the user docs | (a) every item collides on one file: no parallel work. (b) nothing per PR. (c) changelog text ships with each PR; user docs still lag to milestone close, which departs from the plan | (c) |
-| 2 | Install location | (a) `~/.local/share/vepo/versions/<sha>/`, `~/.local/bin/vepo` symlink / (b) elsewhere | (a) an existing binary there becomes version `pre-dogfood` | (a). Needs: where is `vepo` installed today? |
+| 1 | Changelog and docs per pull request | (a) every PR edits `CHANGELOG.md` and docs, as the plan says / (b) all at milestone close / (c) every PR adds a fragment `changelog.d/<item>.md`; the closing item compiles them and writes the user docs | (a) every item collides on one file: no parallel work. (b) nothing per PR. (c) changelog text ships with each PR; user docs still lag to milestone close, which departs from the plan | **(c), owner, 2026-12-14** |
+| 2 | Install location | (a) `~/.local/share/vepo/versions/<sha>/`, `~/.local/bin/vepo` symlink / (b) elsewhere | (a) an existing binary there becomes version `pre-dogfood` | (a). The owner does not know where his current `vepo` is, so the installer finds it with `command -v vepo` and reports a `PATH` conflict instead of assuming (dog-26) |
 | 3 | User-level settings | (a) `~/.config/vepo/config.toml`, environment overrides it / (b) environment only / (c) per-repo `vepo.toml` | (a) a new file; settings and data live under different roots (`~/.config`, `~/.local/share`). (b) nothing persists. (c) repeated per project and committed | (a) |
 | 4 | Event storage design | append-only files or SQLite | Measured by dog-30 with a stated rule; the owner sees the numbers before dog-31 starts | by measurement |
 | 5 | What happens to refused work | The disposition table in section 4 | Preserving more costs disk until discarded; preserving less loses work | the table |
@@ -37,7 +37,7 @@ It matters because one unguarded save already put 3,449 files into a Delta, and 
 | 7 | Thresholds and window | 100 changed, 50 deleted, 25% with a floor of 20, over a 60-second window per Delta | Too tight: prompts on refactors. Too loose: misses the next incident | as listed |
 | 8 | This pull request | (a) never merged, kept as the record / (b) merge `planning/**` | — | undecided; nothing depends on it |
 | 9 | Event retention deletes old event files by default | (a) yes, 90 days, own files only / (b) keep forever unless asked | (a) is the one thing that deletes by default; an exception to "nothing new deletes unasked". (b) grows without bound | (a) |
-| 10 | Leases started by an older build | (a) a new client refuses to save through a daemon without the guard and says to restart the lease / (b) warn and save anyway | (a) after each upgrade, open leases must be restarted once. (b) the guard is silently absent exactly when it is assumed | (a) |
+| 10 | Leases started by an older build | (a) a new client refuses to save through a daemon without the guard and says to restart the lease / (b) warn and save anyway | (a) after each upgrade, open leases must be restarted once. (b) the guard is silently absent exactly when it is assumed | **(a), owner, 2026-12-14** |
 | 11 | FSKit mounts that stop with unsaved work | (a) copy changed files to recovery before teardown / (b) refuse interactive FSKit mounts while the guard is on | (a) needs a Mac proof with the extension. (b) removes a backend | (a) |
 | 12 | `vepo read` | stays read-only / checkpoints a live lease first | The second makes a read able to trip a refusal | read-only |
 | 13 | What MCP notes and stats can see | (a) the session's repository only / (b) all repositories | (b) lets any agent session read notes and aggregates from other projects | (a) |
@@ -162,4 +162,5 @@ recovery record: schema, id, state(intent|preserved|held|restored|discarding|dis
 | --- | --- | --- |
 | 2026-12-14, rev 1 | Draft from the owner's plan; 8 pull requests became 32 items | ork's 300-line limit |
 | 2026-12-14, rev 2 | 32 items became 62. Guard moved from "five call sites" to four publishers with a window and a typed lease protocol. New items for three existing defects. Recovery made crash-safe, repo-bound and create-only. Event schema and report model defined before producers. GC estimate rebuilt. Automatic GC lost its byte budget and gained undo roots and a reservation. Changelog by fragments. Rebased onto `main` at `e0d2e0c` | Review of `b3786dabe`: 15 blocking findings, 15 of 32 items estimated over 300 lines. See [REVIEW-1.md](REVIEW-1.md) |
+| 2026-12-14, rev 2 | Owner answered decisions 1 (c) and 10 (a). Decision 2: current install location unknown, so dog-26 detects it | Asked in chat |
 | 2026-12-14, rev 2 | Deviations from the plan that remain: user docs at milestone close (decision 1); unattended refused runs discard (decision 5); automatic GC off (decision 6); first install must contain `0ed7a5e`, later ones are not checked | Stated so the owner can overrule each |

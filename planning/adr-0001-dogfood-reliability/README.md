@@ -14,7 +14,7 @@ Planning files only. No code changes. Written to the `ork` protocol (`perintyler
 
 **Draft, revision 2.**
 
-1. **Fifteen owner decisions are pending** ([adr-spec.md section 3](adr-spec.md#3-owner-decisions-human-led)). The ledger is built on the assumed answer to each.
+1. **Twelve of fifteen owner decisions are pending** (1 and 10 are answered; 2 is handled by detection) ([adr-spec.md section 3](adr-spec.md#3-owner-decisions-human-led)). The ledger is built on the assumed answer to each.
 2. **Revision 1 was reviewed** at `b3786dabe`: CHANGES NEEDED. That review read the tickets and the code, so it was not the spec-only critic that `spec-adr` stage 3 describes. **Revision 2 has not been reviewed.**
 3. **The work is several times larger than the plan estimated.** See the ledger.
 4. Item files are not GitHub issues (Mode B does not need them).
