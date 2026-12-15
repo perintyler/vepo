@@ -2106,7 +2106,9 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                         .unwrap_or((BTreeSet::new(), true));
                     if !rescan {
                         Some(snapshot)
-                    } else if checkout.mount_path.join(".git/index").is_file() {
+                    } else if vepo_project::slot_git_dir(&checkout.mount_path)
+                        .is_some_and(|g| g.join("index").is_file())
+                    {
                         scan_slot_dirty_paths_git(&checkout.mount_path).map(|git_dirty| {
                             let mut all = snapshot;
                             all.extend(git_dirty);
