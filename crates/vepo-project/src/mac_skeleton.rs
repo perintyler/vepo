@@ -169,112 +169,59 @@ impl MacWarmSkeletonProjector {
         &self.pool_root
     }
 
-    // Compute a fast (<0.5ms) BLAKE3 identity key for JS/TS dependency inputs in `view`.
+    // Hash the same inputs, in the same order, on every projection path.
+    // Lockfiles are opaque bytes (notably Bun's binary bun.lockb).
+    fn dep_key(mut read: impl FnMut(&str) -> Option<Vec<u8>>) -> Option<String> {
+        let mut hash = blake3::Hasher::new();
+        let mut any = false;
+        for path in [
+            "pnpm-lock.yaml",
+            "package-lock.json",
+            "npm-shrinkwrap.json",
+            "yarn.lock",
+            "bun.lock",
+            "bun.lockb",
+            "package.json",
+            "pnpm-workspace.yaml",
+            ".yarnrc.yml",
+            "bunfig.toml",
+        ] {
+            if let Some(bytes) = read(path) {
+                any = true;
+                let data = if path == "pnpm-lock.yaml" {
+                    pnpm_main_lock_document(&bytes)
+                } else {
+                    &bytes
+                };
+                hash.update(path.as_bytes());
+                hash.update(&(data.len() as u64).to_le_bytes());
+                hash.update(data);
+            }
+        }
+        any.then(|| hash.finalize().to_hex().to_string()[..24].to_string())
+    }
+
     pub fn compute_dep_env_key_from_view(view: &VirtualView<'_>) -> Option<String> {
-        const INPUTS: [&str; 5] = [
-            "pnpm-lock.yaml",
-            "package-lock.json",
-            "yarn.lock",
-            "package.json",
-            "pnpm-workspace.yaml",
-        ];
-        let mut hasher = blake3::Hasher::new();
-        let mut any = false;
-        for rel in INPUTS {
-            if let Ok(Some((bytes, _))) = view.read_file(rel) {
-                any = true;
-                let bytes: &[u8] = if rel == "pnpm-lock.yaml" {
-                    pnpm_main_lock_document(&bytes)
-                } else {
-                    &bytes
-                };
-                hasher.update(rel.as_bytes());
-                hasher.update(&[0]);
-                hasher.update(bytes);
-                hasher.update(&[0]);
-            }
-        }
-        if any {
-            Some(hasher.finalize().to_hex().to_string()[..24].to_string())
-        } else {
-            None
-        }
+        Self::dep_key(|path| view.read_file(path).ok().flatten().map(|(bytes, _)| bytes))
     }
 
-    /// Dependency identity of the host checkout's own input files (manifests and lockfiles as
-    /// they are on disk, ignoring what is installed). Equal to the Delta's key exactly when the
-    /// Delta did not change any dependency input relative to the host.
     pub fn compute_dep_inputs_key_from_host_files(repo_root: &Path) -> Option<String> {
-        const INPUTS: [&str; 5] = [
-            "pnpm-lock.yaml",
-            "package-lock.json",
-            "yarn.lock",
-            "package.json",
-            "pnpm-workspace.yaml",
-        ];
-        let mut hasher = blake3::Hasher::new();
-        let mut any = false;
-        for rel in INPUTS {
-            if let Ok(bytes) = fs::read(repo_root.join(rel)) {
-                any = true;
-                let bytes: &[u8] = if rel == "pnpm-lock.yaml" {
-                    pnpm_main_lock_document(&bytes)
-                } else {
-                    &bytes
-                };
-                hasher.update(rel.as_bytes());
-                hasher.update(&[0]);
-                hasher.update(bytes);
-                hasher.update(&[0]);
-            }
-        }
-        any.then(|| hasher.finalize().to_hex().to_string()[..24].to_string())
+        Self::dep_key(|path| fs::read(repo_root.join(path)).ok())
     }
 
-    // Compute the same BLAKE3 dependency identity key from the host working tree.
     pub fn compute_dep_env_key_from_host(repo_root: &Path) -> Option<String> {
-        const INPUTS: [&str; 5] = [
-            "pnpm-lock.yaml",
-            "package-lock.json",
-            "yarn.lock",
-            "package.json",
-            "pnpm-workspace.yaml",
-        ];
-        let mut hasher = blake3::Hasher::new();
-        let mut any = false;
-        for rel in INPUTS {
-            let bytes = if rel == "pnpm-lock.yaml" && repo_root.join(rel).is_file() {
-                let installed_lock = repo_root.join("node_modules/.pnpm/lock.yaml");
-                if let Ok(b) = fs::read(&installed_lock) {
-                    Some(b)
-                } else if repo_root.join("node_modules").is_dir() {
-                    // Host has `pnpm-lock.yaml` and `node_modules/`, but `node_modules/.pnpm/lock.yaml`
-                    // is missing — installed deps are stale/incomplete relative to the lockfile.
-                    return None;
-                } else {
-                    fs::read(repo_root.join(rel)).ok()
-                }
+        let installed = repo_root.join("node_modules/.pnpm/lock.yaml");
+        let pnpm = repo_root.join("pnpm-lock.yaml").is_file();
+        if pnpm && repo_root.join("node_modules").is_dir() && !installed.is_file() {
+            return None;
+        }
+        Self::dep_key(|path| {
+            if pnpm && path == "pnpm-lock.yaml" && installed.is_file() {
+                fs::read(&installed).ok()
             } else {
-                fs::read(repo_root.join(rel)).ok()
-            };
-            if let Some(bytes) = bytes {
-                any = true;
-                let bytes: &[u8] = if rel == "pnpm-lock.yaml" {
-                    pnpm_main_lock_document(&bytes)
-                } else {
-                    &bytes
-                };
-                hasher.update(rel.as_bytes());
-                hasher.update(&[0]);
-                hasher.update(bytes);
-                hasher.update(&[0]);
+                fs::read(repo_root.join(path)).ok()
             }
-        }
-        if any {
-            Some(hasher.finalize().to_hex().to_string()[..24].to_string())
-        } else {
-            None
-        }
+        })
     }
 
     fn has_missing_workspace_node_modules(slot_dir: &Path) -> bool {
@@ -367,6 +314,14 @@ impl MacWarmSkeletonProjector {
         opts: &MountOpts,
     ) -> Result<(), ProjectError> {
         let Some(delta_key) = Self::compute_dep_env_key_from_view(view) else {
+            if !opts.writable_deps
+                && Self::compute_dep_inputs_key_from_host_files(&self.repo_root).is_some()
+                && slot_dir.join("node_modules").is_dir()
+            {
+                return Err(ProjectError::Backend(
+                    "Delta removed dependency inputs but host packages remain in the Slot".into(),
+                ));
+            }
             return Ok(());
         };
         let host_key = Self::compute_dep_env_key_from_host(&self.repo_root);
@@ -385,6 +340,8 @@ impl MacWarmSkeletonProjector {
             .map(|m| m.file_type().is_dir())
             .unwrap_or(false);
         if opts.keep_artifacts
+            && Self::compute_dep_inputs_key_from_host_files(&self.repo_root).as_ref()
+                == Some(&delta_key)
             && !opts.writable_deps
             && prev_key.as_deref() == Some("writable")
             && slot_pnpm_is_real_dir
@@ -404,6 +361,9 @@ impl MacWarmSkeletonProjector {
             && !opts.writable_deps
             && opts.setup_cmd.is_none()
         {
+            if slot_nm.symlink_metadata().is_ok() && prev_key.as_ref() != Some(&delta_key) {
+                fs::remove_dir_all(&slot_nm)?;
+            }
             let _ = fs::write(&dep_marker, &delta_key);
             return Ok(());
         }
@@ -512,25 +472,39 @@ impl MacWarmSkeletonProjector {
             }
             if slot_dir.join("pnpm-lock.yaml").is_file() {
                 Some("pnpm install --frozen-lockfile --prefer-offline".to_string())
-            } else if slot_dir.join("package-lock.json").is_file() {
+            } else if slot_dir.join("bun.lock").is_file() || slot_dir.join("bun.lockb").is_file() {
+                Some("bun install --frozen-lockfile".to_owned())
+            } else if slot_dir.join("package-lock.json").is_file()
+                || slot_dir.join("npm-shrinkwrap.json").is_file()
+            {
                 Some("npm ci".to_string())
             } else if slot_dir.join("yarn.lock").is_file() {
-                Some("yarn install --frozen-lockfile".to_string())
+                Some(
+                    if slot_dir.join(".yarnrc.yml").exists() {
+                        "yarn install --immutable"
+                    } else {
+                        "yarn install --frozen-lockfile"
+                    }
+                    .to_owned(),
+                )
             } else {
                 None
             }
         });
         let Some(cmd_str) = install_cmd else {
+            if delta_changed_dep_inputs && slot_nm.is_dir() {
+                return Err(ProjectError::Backend("Dependency inputs changed without a supported lockfile. Configure setup_cmd or use --writable-deps for a manual installation.".into()));
+            }
             return Ok(());
         };
 
-        // Seed writable `slot/node_modules` from host (if present) so package manager only updates deltas.
+        // A changed lockfile must not inherit packages dropped by the new tree.
         if slot_nm.exists() || slot_nm.symlink_metadata().is_ok() {
             let _ = fs::remove_dir_all(&slot_nm);
             let _ = fs::remove_file(&slot_nm);
         }
-        if host_nm.is_dir() {
-            let _ = apfs_clonefile(&host_nm, &slot_nm);
+        if !delta_changed_dep_inputs && host_nm.is_dir() {
+            apfs_clonefile(&host_nm, &slot_nm)?;
         }
 
         eprintln!(
