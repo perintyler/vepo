@@ -481,11 +481,18 @@ impl MacWarmSkeletonProjector {
         let workspace_project = !includes.is_empty();
         let refresh_nested =
             opts.writable_deps || was_writable || (installing && workspace_project);
-        for root in [self.repo_root.as_path(), slot_dir]
-            .into_iter()
-            .filter(|_| refresh_nested)
+        // On an ordinary read-only reuse, keep the shallow warm repair for
+        // dependencies installed since this Slot was first materialized.
+        for root in
+            std::iter::once(self.repo_root.as_path()).chain(refresh_nested.then_some(slot_dir))
         {
-            let mut it = WalkDir::new(root).min_depth(1).into_iter();
+            let walk = WalkDir::new(root).min_depth(1);
+            let mut it = if refresh_nested {
+                walk
+            } else {
+                walk.max_depth(3)
+            }
+            .into_iter();
             while let Some(entry) = it.next() {
                 let entry = entry.map_err(std::io::Error::from)?;
                 let name = entry.file_name();
@@ -573,12 +580,16 @@ impl MacWarmSkeletonProjector {
                     remove_dir_all_par(&slot_nm)?;
                 }
                 fs::write(&dep_marker, "writable")?;
-            } else if was_writable && !opts.keep_artifacts {
+            } else if (was_writable && !opts.keep_artifacts)
+                || (!slot_nm.exists() && host_nm.is_dir())
+            {
                 remove_dir_all_par(&slot_nm)?;
                 if host_nm.is_dir() {
                     self.project_node_modules(&host_nm, &slot_nm)?;
                 }
-                fs::remove_file(&dep_marker)?;
+                if was_writable {
+                    fs::remove_file(&dep_marker)?;
+                }
             }
             return Ok(());
         };
@@ -634,7 +645,7 @@ impl MacWarmSkeletonProjector {
                 replace_writable_modules(&self.repo_root, slot_dir, &host_nm, &slot_nm)?;
                 fs::write(&dep_marker, "writable")?;
             } else {
-                if prev_key.as_deref() != Some(delta_key.as_str()) {
+                if !slot_nm.is_dir() || prev_key.as_deref() != Some(delta_key.as_str()) {
                     remove_dir_all_par(&slot_nm)?;
                     self.project_node_modules(&host_nm, &slot_nm)?;
                 }
@@ -1406,12 +1417,18 @@ impl MacWarmSkeletonProjector {
                     | "pnpm-workspace.yaml"
             )
         });
-        if root_dep_changed {
-            let _ = fs::remove_file(slot_dir.join(".vepo-slot-dep-key"));
+        // Writable is an ownership marker, independent of the dependency key.
+        // The next assignment needs it to evict edits below nested installs.
+        let marker = slot_dir.join(".vepo-slot-dep-key");
+        let was_writable = fs::read_to_string(&marker).is_ok_and(|s| s.trim() == "writable");
+        if root_dep_changed && !was_writable {
+            let _ = fs::remove_file(&marker);
         }
         for p in &changed {
             if let Some(pkg_dir) = p.strip_suffix("/package.json") {
-                let _ = fs::remove_file(slot_dir.join(".vepo-slot-dep-key"));
+                if !was_writable {
+                    let _ = fs::remove_file(&marker);
+                }
                 let ws_nm_rel = PathBuf::from(pkg_dir).join("node_modules");
                 if !self.has_tracked_under(&ws_nm_rel) {
                     let ws_nm = slot_dir.join(&ws_nm_rel);
@@ -2421,6 +2438,43 @@ impl Projector for MacWarmSkeletonProjector {
             })
             .unwrap_or_default();
 
+        // An ignored installation may still contain links to the host.
+        // Detach it before writing Delta files or retiring the previous
+        // overlay. The post-overlay refresh respects Delta-owned paths.
+        let mut detached = BTreeSet::new();
+        for raw in delta_touched.iter().chain(prev_applied.iter()) {
+            if !raw.contains("node_modules") {
+                continue;
+            }
+            let clean = validate_rel_path(raw)?;
+            let rel = Path::new(&clean);
+            let Some(modules) = rel
+                .ancestors()
+                .filter(|p| p.file_name().is_some_and(|n| n == "node_modules"))
+                .last()
+            else {
+                continue;
+            };
+            if modules
+                .ancestors()
+                .skip(1)
+                .any(|p| slot_dir.join(p).is_symlink())
+            {
+                return Err(ProjectError::Backend(format!(
+                    "Cannot overlay dependencies through a linked parent: {clean}"
+                )));
+            }
+            if detached.insert(modules.to_owned()) && !self.has_tracked_under(modules) {
+                let src = self.repo_root.join(modules);
+                let dst = slot_dir.join(modules);
+                if src.is_dir() {
+                    replace_writable_modules(&self.repo_root, &slot_dir, &src, &dst)?;
+                } else {
+                    remove_dir_all_par(&dst)?;
+                }
+                fs::write(slot_dir.join(".vepo-slot-dep-key"), "writable")?;
+            }
+        }
         let mut applied_paths = Vec::new();
         let mut new_applied_set: BTreeSet<String> = BTreeSet::new();
 
@@ -2438,6 +2492,7 @@ impl Projector for MacWarmSkeletonProjector {
                     let Ok(clean_rel) = validate_rel_path(&rel_str) else {
                         continue;
                     };
+                    check_module_parents(&slot_dir, &clean_rel)?;
                     let dst = slot_dir.join(&clean_rel);
                     if dst.exists() || dst.symlink_metadata().is_ok() {
                         let _ = fs::remove_file(&dst);
@@ -2459,6 +2514,7 @@ impl Projector for MacWarmSkeletonProjector {
         for raw_rel in view.touched_paths() {
             // Defense-in-depth: never allow a path outside slot_dir!
             let rel = validate_rel_path(&raw_rel)?;
+            check_module_parents(&slot_dir, &rel)?;
             let dst = slot_dir.join(&rel);
             let mut exists_in_delta = false;
             if let Some(sym_target) = view.symlink_target(&rel) {
@@ -2594,6 +2650,7 @@ impl Projector for MacWarmSkeletonProjector {
                     None
                 };
             for (idx, clean_rel) in clean_stale.iter().enumerate() {
+                check_module_parents(&slot_dir, clean_rel)?;
                 let dst = slot_dir.join(clean_rel);
                 if fs::symlink_metadata(&dst).is_ok_and(|m| m.is_dir()) {
                     let _ = fs::remove_dir_all(&dst);
@@ -4399,6 +4456,22 @@ fn with_dep_progress<T>(path: Option<&Path>, work: impl FnOnce() -> T) -> T {
     })
 }
 
+// Overlay files are path-addressed. Following a package alias here could
+// modify another workspace or an externally installed dependency.
+fn check_module_parents(slot: &Path, rel: &str) -> Result<(), ProjectError> {
+    if rel.split('/').any(|name| name == "node_modules")
+        && Path::new(rel)
+            .ancestors()
+            .skip(1)
+            .any(|p| slot.join(p).is_symlink())
+    {
+        return Err(ProjectError::Backend(format!(
+            "Cannot overlay dependencies through a linked parent: {rel}"
+        )));
+    }
+    Ok(())
+}
+
 /// Refresh from a private copy, retaining pnpm's relative links inside that
 /// copy. Never populate an old projection in place: it may contain host links.
 /// A symlinked virtual store needs its own copy as well.
@@ -5834,6 +5907,77 @@ mod tests {
             "original"
         );
         proj.unmount(b).unwrap();
+    }
+
+    #[test]
+    fn warm_readonly_finds_new_host_installations_without_key_changes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        let slot = tmp.path().join("slot");
+        for root in [&repo, &slot] {
+            fs::create_dir_all(root.join("packages/ui")).unwrap();
+            fs::write(root.join("package.json"), "{}").unwrap();
+        }
+        let cas = vepo_core::CasStore::open(tmp.path().join("cas")).unwrap();
+        let view = VirtualView::new(&repo, &[], &cas);
+        let proj = MacWarmSkeletonProjector::new(&repo, "HEAD");
+        let opts = MountOpts::default();
+        proj.sync_slot_deps(&slot, &view, &opts).unwrap();
+        let packages = ["node_modules/plain", "packages/ui/node_modules/plain"];
+        for pkg in packages {
+            fs::create_dir_all(repo.join(pkg)).unwrap();
+            fs::write(repo.join(pkg).join("index.js"), "installed").unwrap();
+        }
+        proj.sync_slot_deps(&slot, &view, &opts).unwrap();
+        for pkg in packages {
+            assert_eq!(
+                fs::read_to_string(slot.join(pkg).join("index.js")).unwrap(),
+                "installed"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn writable_delta_detaches_virtual_store_before_overlay() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        init_stat_repo(&repo);
+        fs::write(repo.join(".gitignore"), "node_modules/\n").unwrap();
+        fs::write(repo.join("package.json"), "{}").unwrap();
+        let rel = "node_modules/.pnpm/lock.yaml";
+        fs::create_dir_all(repo.join("node_modules/.pnpm")).unwrap();
+        fs::write(repo.join(rel), "host").unwrap();
+        let base = commit_all(&repo, "base");
+        let store = vepo_core::VepoStore::init(&repo).unwrap();
+        let ops = [vepo_core::DeltaOp {
+            path: rel.into(),
+            tier: vepo_core::OpTier::Blob,
+            key: "file:*".into(),
+            op: vepo_core::OpKind::PutBlob {
+                blob: store.cas().put(b"slot").unwrap(),
+                executable: false,
+                base_hash: None,
+            },
+        }];
+        let view = VirtualView::new(&repo, &ops, store.cas());
+        let proj = stat_projector(&repo, &base, &tmp.path().join("pool"));
+        let checkout = proj
+            .mount(
+                &view,
+                &MountOpts {
+                    writable_deps: true,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(fs::read_to_string(repo.join(rel)).unwrap(), "host");
+        assert_eq!(
+            fs::read_to_string(checkout.mount_path.join(rel)).unwrap(),
+            "slot"
+        );
+        proj.unmount(checkout).unwrap();
+        assert_eq!(fs::read_to_string(repo.join(rel)).unwrap(), "host");
     }
 
     #[cfg(unix)]
