@@ -890,6 +890,9 @@ enum Cmd {
         /// Compare p50 and p95 per operation for two build SHAs side by side
         #[arg(long, num_args = 2, value_names = ["SHA_A", "SHA_B"])]
         compare: Option<Vec<String>>,
+        /// Filter to a specific build SHA prefix (`<sha>`, `<sha>-dirty`, `<sha>-clean`, or `current`)
+        #[arg(long, value_name = "SHA|current")]
+        build: Option<String>,
     },
     /// Start the `vepo` MCP server over stdio
     Mcp,
@@ -6291,8 +6294,15 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             all,
             json,
             compare,
+            build,
         } => {
-            stats::cmd_stats(since.as_deref(), all, json, compare.as_deref())?;
+            stats::cmd_stats(
+                since.as_deref(),
+                all,
+                json,
+                compare.as_deref(),
+                build.as_deref(),
+            )?;
         }
         Cmd::Mcp => {
             let effective_repo = find_repo_root_from_slot_path(&repo_root).unwrap_or(repo_root);
