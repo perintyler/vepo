@@ -24,9 +24,9 @@ pub use interface::{
     CounterfactualVerdict, DeltaListItem, DiskAccounting, ErrorBody, ErrorCode, ErrorEnvelope,
     EvidenceLevel, ExecutionMeta, ExecutionPhasesMs, ExitCode, GrepMatchItem, GrepResult,
     InconclusiveReason, JobHandle, JobState, ObservedView, OverlapAdvisory, QueueAccepted,
-    QueueRejected, QueueResult, ReplayOutcome, RunResult, StaleAssumptionAdvisory,
-    StandardVerdict, StatusResult, SwitchResult, VerdictRecord, VerificationStatus, WorkerTier,
-    WorkspaceClass, WorkspaceInfo, WorkspaceState, SCHEMA_VERSION,
+    QueueRejected, QueueResult, ReplayOutcome, RunResult, StaleAssumptionAdvisory, StandardVerdict,
+    StatusResult, SwitchResult, VerdictRecord, VerificationStatus, WorkerTier, WorkspaceClass,
+    WorkspaceInfo, WorkspaceState, SCHEMA_VERSION,
 };
 pub use store::{GcGuard, OpLogEntry, StoreError, VepoStore};
 pub use types::{

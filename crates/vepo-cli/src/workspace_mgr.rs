@@ -239,7 +239,8 @@ pub fn switch_primary_workspace(
                         bail!("DIRTY_WORKSPACE: cannot switch away from primary workspace: {git_issue}");
                     }
                     let prev_view = VirtualView::for_delta(repo_root, &prev_delta, store.cas());
-                    let disk_ops = collect_dirty_disk_ops(repo_root, &ws_dir, &prev_delta, &prev_view, store)?;
+                    let disk_ops =
+                        collect_dirty_disk_ops(repo_root, &ws_dir, &prev_delta, &prev_view, store)?;
                     if !disk_ops.is_empty() {
                         captured_ops = disk_ops.len();
                         let save_target = prev
@@ -284,7 +285,11 @@ pub fn switch_primary_workspace(
                                 );
                                 store.put_delta_and_cas_ref(&merged, save_target, &cur_ref_id)?;
                             } else {
-                                store.put_delta_and_cas_ref(&disk_delta, save_target, &prev_delta.id)?;
+                                store.put_delta_and_cas_ref(
+                                    &disk_delta,
+                                    save_target,
+                                    &prev_delta.id,
+                                )?;
                             }
                         } else {
                             store.put_delta_and_set_ref(&disk_delta, save_target)?;
@@ -338,7 +343,10 @@ pub fn switch_primary_workspace(
         "base_oid": dest_delta.base.git_oid,
         "detached": detached,
     });
-    fs::write(ws_dir.join(".vepo-slot-meta"), serde_json::to_string_pretty(&meta)?)?;
+    fs::write(
+        ws_dir.join(".vepo-slot-meta"),
+        serde_json::to_string_pretty(&meta)?,
+    )?;
     let project_ms = proj_t0.elapsed().as_millis() as u64;
 
     // Record WorkspaceInfo in store
@@ -473,7 +481,8 @@ fn collect_dirty_disk_ops(
             };
             #[cfg(not(unix))]
             let exec = false;
-            if expected.as_ref().map(|(b, e)| (b.as_slice(), *e)) != Some((disk_bytes.as_slice(), exec))
+            if expected.as_ref().map(|(b, e)| (b.as_slice(), *e))
+                != Some((disk_bytes.as_slice(), exec))
             {
                 let blob = store.put_blob(&disk_bytes)?;
                 ops.push(DeltaOp {

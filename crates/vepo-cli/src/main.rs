@@ -68,9 +68,7 @@ enum WorkspaceCmd {
         as_ref: Option<String>,
     },
     /// Discard a quarantined_dirty workspace
-    PurgeQuarantined {
-        workspace_id: String,
-    },
+    PurgeQuarantined { workspace_id: String },
 }
 
 #[derive(Subcommand)]

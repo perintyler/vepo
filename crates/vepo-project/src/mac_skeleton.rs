@@ -2127,9 +2127,8 @@ impl Projector for MacWarmSkeletonProjector {
                         if let Ok(cur) = fs::metadata(&dst).and_then(|m| m.modified()) {
                             if cur <= prev {
                                 if let Ok(f) = OpenOptions::new().write(true).open(&dst) {
-                                    let _ = f.set_modified(
-                                        prev + std::time::Duration::from_millis(1),
-                                    );
+                                    let _ =
+                                        f.set_modified(prev + std::time::Duration::from_millis(1));
                                 }
                             }
                         }

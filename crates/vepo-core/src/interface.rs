@@ -682,10 +682,14 @@ pub fn validate_ref_name(name: &str) -> Result<(), String> {
         ));
     }
     if name.starts_with('/') || name.ends_with('/') || name.ends_with('.') {
-        return Err(format!("invalid ref name `{name}`: invalid leading/trailing character"));
+        return Err(format!(
+            "invalid ref name `{name}`: invalid leading/trailing character"
+        ));
     }
     if name.contains("//") || name.contains("..") || name.contains("@{") || name == "@" {
-        return Err(format!("invalid ref name `{name}`: contains forbidden Git ref sequence"));
+        return Err(format!(
+            "invalid ref name `{name}`: contains forbidden Git ref sequence"
+        ));
     }
     for ch in name.chars() {
         if ch.is_control()

@@ -1571,11 +1571,18 @@ impl VepoStore {
                     }
                 }
                 // 4. Retained verdicts and their constituent candidates
-                if let Ok(mut stmt) = self.conn.prepare("SELECT candidate_delta_id, record_json FROM verdicts") {
-                    if let Ok(rows) = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))) {
+                if let Ok(mut stmt) = self
+                    .conn
+                    .prepare("SELECT candidate_delta_id, record_json FROM verdicts")
+                {
+                    if let Ok(rows) =
+                        stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+                    {
                         for (cand, json) in rows.flatten() {
                             push_root(cand);
-                            if let Ok(v) = serde_json::from_str::<crate::interface::VerdictRecord>(&json) {
+                            if let Ok(v) =
+                                serde_json::from_str::<crate::interface::VerdictRecord>(&json)
+                            {
                                 for pid in v.pinned_delta_ids {
                                     push_root(pid);
                                 }
@@ -1833,10 +1840,7 @@ impl VepoStore {
         Ok(None)
     }
 
-    pub fn put_assumption(
-        &self,
-        a: &crate::interface::AssumptionRecord,
-    ) -> Result<(), StoreError> {
+    pub fn put_assumption(&self, a: &crate::interface::AssumptionRecord) -> Result<(), StoreError> {
         let json = serde_json::to_string(a)?;
         self.conn.execute(
             "INSERT OR REPLACE INTO assumptions

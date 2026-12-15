@@ -585,7 +585,11 @@ pub fn publish_commit_onto_head_cas(
     )?;
     if !tracked_status.trim().is_empty() {
         return Err(PublishCasError::DirtyHost(
-            tracked_status.lines().take(5).collect::<Vec<_>>().join(", "),
+            tracked_status
+                .lines()
+                .take(5)
+                .collect::<Vec<_>>()
+                .join(", "),
         ));
     }
 
@@ -593,7 +597,8 @@ pub fn publish_commit_onto_head_cas(
     for rel in touched_paths {
         let host_path = repo_root.join(rel);
         if host_path.exists() {
-            let tracked = run_git(repo_root, &["ls-files", "--error-unmatch", "--", rel], &[]).is_ok();
+            let tracked =
+                run_git(repo_root, &["ls-files", "--error-unmatch", "--", rel], &[]).is_ok();
             if !tracked {
                 return Err(PublishCasError::DirtyHost(format!(
                     "untracked/ignored file `{rel}` would be overwritten"
@@ -618,10 +623,7 @@ pub fn publish_commit_onto_head_cas(
     }
 
     // 4. Phase 1: atomic CAS ref update
-    let target_ref = pin
-        .symbolic_branch_ref
-        .as_deref()
-        .unwrap_or("HEAD");
+    let target_ref = pin.symbolic_branch_ref.as_deref().unwrap_or("HEAD");
     if let Err(e) = run_git(
         repo_root,
         &["update-ref", target_ref, commit_oid, &pin.head_oid],

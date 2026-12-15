@@ -137,7 +137,11 @@ impl VerificationPolicy {
             h.update(b"\0");
         }
         h.update(format!("{:?}\0", self.min_evidence).as_bytes());
-        h.update(if self.history_sensitive { b"1\0" } else { b"0\0" });
+        h.update(if self.history_sensitive {
+            b"1\0"
+        } else {
+            b"0\0"
+        });
         h.update(self.reruns_on_flaky.to_le_bytes().as_slice());
         h.update(self.timeout_sec.to_le_bytes().as_slice());
         format!("blake3:{}", h.finalize().to_hex())

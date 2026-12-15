@@ -4862,7 +4862,13 @@ fn v1_interface_switch_verify_logs_and_land_require_verified() {
     assert_eq!(rc, 0, "edit failed: {err}");
 
     // `vepo land --require-verified` MUST fail before verification (POLICY_REQUIRED or VERIFY_FAILED)
-    let (rc, _, _) = v(&["land", "fix-v1", "--require-verified", "--verify-cmd", "true"]);
+    let (rc, _, _) = v(&[
+        "land",
+        "fix-v1",
+        "--require-verified",
+        "--verify-cmd",
+        "true",
+    ]);
     assert_eq!(rc, 6, "unverified land must exit 6 (VERIFY_FAILED)");
 
     // Run `vepo verify fix-v1 --json -- true` and retrieve persisted log via `vepo logs`

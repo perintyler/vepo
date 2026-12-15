@@ -1747,7 +1747,9 @@ fn dispatch_tool<'a>(
             let store = ensure_writable_store(repo_root, store)?;
             let steps = args["steps"].as_u64().unwrap_or(1) as usize;
             let d = store.rewind(&dref, steps).map_err(|e| e.to_string())?;
-            Ok(json!({ "schema_version": vepo_core::SCHEMA_VERSION, "delta_id": d.id.0, "ops_count": d.ops.len() }))
+            Ok(
+                json!({ "schema_version": vepo_core::SCHEMA_VERSION, "delta_id": d.id.0, "ops_count": d.ops.len() }),
+            )
         }
         "vepo_redo" => {
             let dref = resolve_writable_delta(repo_root, args)?;
@@ -1776,7 +1778,10 @@ fn dispatch_tool<'a>(
                 return Err("IMMUTABLE_TARGET: cannot drop a bare delta_id; specify a ref".into());
             }
             let store = ensure_writable_store(repo_root, store)?;
-            let last_id = store.get_ref_id(dref).map_err(|e| e.to_string())?.map(|id| id.0);
+            let last_id = store
+                .get_ref_id(dref)
+                .map_err(|e| e.to_string())?
+                .map(|id| id.0);
             let deleted = store.delete_ref(dref).map_err(|e| e.to_string())?;
             if !deleted {
                 return Err(format!("UNKNOWN_REF: ref `{dref}` not found"));
@@ -1798,19 +1803,23 @@ fn dispatch_tool<'a>(
                     .into_iter()
                     .map(|(id, ts)| json!({ "delta_id": id.0, "created_at": ts }))
                     .collect();
-                return Ok(json!({ "schema_version": vepo_core::SCHEMA_VERSION, "entries": entries }));
+                return Ok(
+                    json!({ "schema_version": vepo_core::SCHEMA_VERSION, "entries": entries }),
+                );
             }
             let dref = resolve_explicit_or_env_or_slot_delta(repo_root, args)
                 .ok_or("TARGET_REQUIRED: specify `delta`")?;
             let hist = store.history(&dref, limit).map_err(|e| e.to_string())?;
             let entries: Vec<Value> = hist
                 .into_iter()
-                .map(|d| json!({
-                    "delta_id": d.id.0,
-                    "base_oid": d.base.git_oid,
-                    "ops_count": d.ops.len(),
-                    "message": d.provenance.message,
-                }))
+                .map(|d| {
+                    json!({
+                        "delta_id": d.id.0,
+                        "base_oid": d.base.git_oid,
+                        "ops_count": d.ops.len(),
+                        "message": d.provenance.message,
+                    })
+                })
                 .collect();
             Ok(json!({ "schema_version": vepo_core::SCHEMA_VERSION, "entries": entries }))
         }
@@ -1828,8 +1837,8 @@ fn dispatch_tool<'a>(
                 .join(".vepo")
                 .join("logs")
                 .join(format!("{log_id}.{ext}"));
-            let bytes = std::fs::read(&path)
-                .map_err(|_| format!("log `{log_id}` ({ext}) not found"))?;
+            let bytes =
+                std::fs::read(&path).map_err(|_| format!("log `{log_id}` ({ext}) not found"))?;
             let start = offset.min(bytes.len());
             let end = start.saturating_add(limit).min(bytes.len());
             let chunk = String::from_utf8_lossy(&bytes[start..end]).to_string();
@@ -1847,7 +1856,9 @@ fn dispatch_tool<'a>(
             match action {
                 "list" => {
                     let did = match args["delta"].as_str() {
-                        Some(t) if !t.is_empty() => Some(store.resolve(t).map_err(|e| e.to_string())?.id.0),
+                        Some(t) if !t.is_empty() => {
+                            Some(store.resolve(t).map_err(|e| e.to_string())?.id.0)
+                        }
                         _ => None,
                     };
                     let list = store
@@ -1869,9 +1880,7 @@ fn dispatch_tool<'a>(
                     let cand = args["candidate_delta_id"]
                         .as_str()
                         .ok_or("missing `candidate_delta_id`")?;
-                    store
-                        .ack_assumption(aid, cand)
-                        .map_err(|e| e.to_string())?;
+                    store.ack_assumption(aid, cand).map_err(|e| e.to_string())?;
                     Ok(json!({ "schema_version": vepo_core::SCHEMA_VERSION, "acked": true }))
                 }
                 other => Err(format!("unknown assumptions action `{other}`")),

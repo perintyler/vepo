@@ -11,7 +11,7 @@ use vepo_core::{
     Advisories, CompareCandidate, CompareCell, CompareResult, CounterfactualCheck,
     CounterfactualMatrix, CounterfactualSplit, CounterfactualVerdict, Delta, DeltaOp,
     EvidenceLevel, ExecutionMeta, ExecutionPhasesMs, InconclusiveReason, Provenance,
-    StandardVerdict, VerdictRecord, VepoConfig, VepoStore, WorkerTier, SCHEMA_VERSION,
+    StandardVerdict, VepoConfig, VepoStore, VerdictRecord, WorkerTier, SCHEMA_VERSION,
 };
 use vepo_direct::VirtualView;
 use vepo_project::{run_in_virtual_checkout, MountOpts, Projector};
@@ -41,7 +41,10 @@ pub fn persist_bounded_log(
     let _ = fs::write(logs_dir.join(format!("{log_id}.stdout")), stdout.as_bytes());
     let _ = fs::write(logs_dir.join(format!("{log_id}.stderr")), stderr.as_bytes());
     let combined = format!("{stdout}{stderr}");
-    let _ = fs::write(logs_dir.join(format!("{log_id}.combined")), combined.as_bytes());
+    let _ = fs::write(
+        logs_dir.join(format!("{log_id}.combined")),
+        combined.as_bytes(),
+    );
 
     let trunc_out = stdout.len() > max_inline_bytes;
     let trunc_err = stderr.len() > max_inline_bytes;
@@ -99,7 +102,12 @@ pub struct ParsedTestOutput {
 
 /// Parse structured test output from `cargo test`, `pytest`, or `vitest`/`jest`.
 /// Falls back to `ExitCodeOnly` for opaque commands.
-pub fn parse_test_output(command: &[String], stdout: &str, stderr: &str, exit_code: i32) -> ParsedTestOutput {
+pub fn parse_test_output(
+    command: &[String],
+    stdout: &str,
+    stderr: &str,
+    exit_code: i32,
+) -> ParsedTestOutput {
     let combined = format!("{stdout}\n{stderr}");
     let cmd_str = command.join(" ");
 
@@ -232,10 +240,16 @@ pub fn parse_test_output(command: &[String], stdout: &str, stderr: &str, exit_co
 }
 
 /// Heuristic test-op classification (path-based + AST declaration key heuristic).
-pub fn is_test_op(op: &DeltaOp, explicit_test_paths: &[String], explicit_test_ops: &[String]) -> bool {
+pub fn is_test_op(
+    op: &DeltaOp,
+    explicit_test_paths: &[String],
+    explicit_test_ops: &[String],
+) -> bool {
     let op_id = format!("{}::{}", op.path, op.key);
     if !explicit_test_ops.is_empty() {
-        return explicit_test_ops.iter().any(|x| x == &op_id || x == &op.key);
+        return explicit_test_ops
+            .iter()
+            .any(|x| x == &op_id || x == &op.key);
     }
     if !explicit_test_paths.is_empty() {
         return explicit_test_paths.iter().any(|p| op.path.contains(p));
@@ -275,7 +289,11 @@ pub fn collect_manifest_contents(view: &VirtualView<'_>) -> BTreeMap<String, Vec
 }
 
 /// Compute a deterministic `policy_digest` for an ad-hoc command or named policy.
-pub fn compute_ad_hoc_policy_digest(mode: &str, command: &[String], min_evidence: EvidenceLevel) -> String {
+pub fn compute_ad_hoc_policy_digest(
+    mode: &str,
+    command: &[String],
+    min_evidence: EvidenceLevel,
+) -> String {
     let p = vepo_core::VerificationPolicy {
         mode: mode.to_string(),
         command: command.to_vec(),
@@ -419,8 +437,14 @@ pub fn run_counterfactual_verify(
         } else {
             "path_and_ast_heuristic".to_string()
         },
-        test_ops: test_ops.iter().map(|o| format!("{}::{}", o.path, o.key)).collect(),
-        impl_ops: impl_ops.iter().map(|o| format!("{}::{}", o.path, o.key)).collect(),
+        test_ops: test_ops
+            .iter()
+            .map(|o| format!("{}::{}", o.path, o.key))
+            .collect(),
+        impl_ops: impl_ops
+            .iter()
+            .map(|o| format!("{}::{}", o.path, o.key))
+            .collect(),
         regression_test_ids: explicit_test_ids.to_vec(),
     };
 
@@ -521,7 +545,9 @@ pub fn run_counterfactual_verify(
             inconclusive_reason = Some(InconclusiveReason::ZeroTestsExecuted);
             CounterfactualVerdict::Inconclusive
         } else if !explicit_test_ids.is_empty()
-            && !explicit_test_ids.iter().any(|t| f_base.contains(t.as_str()))
+            && !explicit_test_ids
+                .iter()
+                .any(|t| f_base.contains(t.as_str()))
         {
             CounterfactualVerdict::NotReproduced
         } else if f_base.iter().all(|t| p_fix.contains(t)) {
