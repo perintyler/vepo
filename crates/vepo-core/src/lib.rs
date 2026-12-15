@@ -33,6 +33,7 @@ pub use store::{GcGuard, OpLogEntry, StoreError, VepoStore};
 pub use types::{
     is_slot_marker_path, validate_rel_path, BaseRef, BlobId, ComposeResult, Conflict, ConflictSide,
     Delta, DeltaId, DeltaOp, HashId, MaterializedFile, OpKind, OpTier, PathError, Provenance,
+    SLOT_MARKER_FILES,
 };
 
 #[cfg(test)]
@@ -569,15 +570,20 @@ mod tests {
         assert!(is_slot_marker_path(".vepo-skeleton-ready"));
         assert!(!is_slot_marker_path("src/.vepo-slot-intent-added"));
         assert!(!is_slot_marker_path(".vepo-slotted.txt"));
+        assert!(!is_slot_marker_path(".vepo-slot-notes"));
 
         let made = Delta::new(
             vec![],
             sample_base(),
-            vec![marker(".vepo-slot-intent-added"), marker("a.txt")],
+            vec![
+                marker(".vepo-slot-intent-added"),
+                marker(".vepo-slot-notes"),
+                marker("a.txt"),
+            ],
             vec![],
             Provenance::new("t", "new"),
         );
-        assert_eq!(made.ops, vec![marker("a.txt")]);
+        assert_eq!(made.ops, vec![marker(".vepo-slot-notes"), marker("a.txt")]);
 
         // A Delta stored before markers were filtered keeps its row and id; readers never
         // see the marker op.

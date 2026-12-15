@@ -434,10 +434,40 @@ fn skip_marker_matches(dst: &Path, source: &Path, stamp: SystemTime) -> Option<S
     (Path::new(src) == source && nanos == stamp_nanos(stamp).to_string()).then(|| why.to_string())
 }
 
-/// Exclusive per-Slot-dir seeding lock (`flock`; released when the holder exits).
+/// Probe whether another open file description currently holds a conflicting `flock` on `file`.
+///
+/// Explicitly calls `LOCK_UN` after a successful probe so a concurrent `fork()` in another thread
+/// cannot inherit the open file description and keep the probe's temporary `LOCK_EX` alive until
+/// the child calls `exec()`.
+#[cfg(unix)]
+fn flock_probe_is_held(file: &File) -> bool {
+    use std::os::unix::io::AsRawFd;
+    let fd = file.as_raw_fd();
+    let got = unsafe { libc::flock(fd, libc::LOCK_EX | libc::LOCK_NB) } == 0;
+    if got {
+        unsafe {
+            libc::flock(fd, libc::LOCK_UN);
+        }
+        false
+    } else {
+        true
+    }
+}
+
+/// Exclusive per-Slot-dir seeding lock (`flock`; released when the holder drops or exits).
 struct SeedLock {
     #[allow(dead_code)]
     file: File,
+}
+
+#[cfg(unix)]
+impl Drop for SeedLock {
+    fn drop(&mut self) {
+        use std::os::unix::io::AsRawFd;
+        unsafe {
+            libc::flock(self.file.as_raw_fd(), libc::LOCK_UN);
+        }
+    }
 }
 
 impl SeedLock {
@@ -462,12 +492,10 @@ impl SeedLock {
     fn is_held(path: &Path) -> bool {
         #[cfg(unix)]
         {
-            use std::os::unix::io::AsRawFd;
             let Ok(f) = File::open(path) else {
                 return false;
             };
-            let rc = unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
-            rc != 0
+            flock_probe_is_held(&f)
         }
         #[cfg(not(unix))]
         {
@@ -577,14 +605,12 @@ fn profile_dirs(dir: &Path) -> Vec<PathBuf> {
 fn build_in_progress(dir: &Path) -> bool {
     #[cfg(unix)]
     {
-        use std::os::unix::io::AsRawFd;
         for profile in profile_dirs(dir) {
             for name in CARGO_LOCK_FILES {
                 let Ok(f) = File::open(profile.join(name)) else {
                     continue;
                 };
-                let got = unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0;
-                if !got {
+                if flock_probe_is_held(&f) {
                     return true;
                 }
             }
@@ -1703,6 +1729,55 @@ mod tests {
             let out = seed_target_dir_mode(&dst, c, auto(1 << 30), SeedMode::Background);
             assert!(matches!(out, SeedOutcome::Seeded { .. }), "{out:?}");
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn seed_lock_drop_releases_flock_even_with_inherited_dup_fd() {
+        use std::os::unix::io::AsRawFd;
+        let tmp = tempfile::tempdir().unwrap();
+        let lock_path = tmp.path().join(".slot-1.seed-lock");
+        let held = SeedLock::acquire(&lock_path).unwrap();
+        // Simulate a concurrent thread calling `fork()` while `held` is open: the child
+        // temporarily holds a duplicated fd referring to the same open file description
+        // until `exec()` closes CLOEXEC fds.
+        let dup_fd = unsafe { libc::dup(held.file.as_raw_fd()) };
+        assert!(dup_fd >= 0);
+        drop(held);
+        let still_held = SeedLock::is_held(&lock_path);
+        unsafe {
+            libc::close(dup_fd);
+        }
+        assert!(
+            !still_held,
+            "SeedLock drop must explicitly LOCK_UN so a dup'd/fork-inherited fd cannot keep the lock held"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn flock_probe_releases_lock_even_with_inherited_dup_fd() {
+        use std::os::unix::io::AsRawFd;
+        let tmp = tempfile::tempdir().unwrap();
+        let lock_path = tmp.path().join(".cargo-lock");
+        fs::write(&lock_path, "").unwrap();
+        let f = File::open(&lock_path).unwrap();
+        // Simulate a concurrent `fork()` duplicating `f`'s open file description while
+        // `build_in_progress` / `SeedLock::is_held` probes the lock.
+        let dup_fd = unsafe { libc::dup(f.as_raw_fd()) };
+        assert!(dup_fd >= 0);
+        assert!(!flock_probe_is_held(&f));
+        drop(f);
+        // A second probe on a fresh open file description must not see a stale lock.
+        let f2 = File::open(&lock_path).unwrap();
+        let second_held = flock_probe_is_held(&f2);
+        unsafe {
+            libc::close(dup_fd);
+        }
+        assert!(
+            !second_held,
+            "flock_probe_is_held must explicitly LOCK_UN so a dup'd/fork-inherited fd cannot cause false busy/NoSource"
+        );
     }
 
     #[test]

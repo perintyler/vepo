@@ -32,7 +32,7 @@ Each Slot's `slot-N` directory is its own copy or clone of the repository's warm
 
 ## What is never removed
 
-- Entries of a Slot whose `slot-N.lock` is held by a live lease. The cache is machine-wide, so the owning repo is found by scanning the Slot pools (`~/.vepo/*`, `~/.cache/vepo/skeletons/*`) for `.vepo-repo-root` markers and hashing the recorded root.
+- Entries of a Slot whose `slot-N.lock` is held by a live lease. The cache is machine-wide, so the owning repo is found by scanning the Slot pools (`~/.vepo/slots.noindex/*` on macOS, `~/.vepo/*`, `~/.cache/vepo/skeletons/*`) for `.vepo-repo-root` markers and hashing the recorded root.
 - Entries with a held cargo build lock (`.cargo-lock`, directly or in a profile directory), and the current `CARGO_TARGET_DIR` (an empty value counts as unset).
 - Entries of a repo that cannot be resolved from any pool marker (usually a deleted throwaway repo) cannot be proven idle per Slot, so the size cap and `--all-caches` remove them only after they have been unused for a day. The age rule applies to them as usual.
 - Linux `vepo run` overlay slots are not covered by lease detection. Their locks live in `/tmp/vepo-linux-slots/<hash>/slot-N.lock` and carry no `.vepo-repo-root` marker, so the pruner cannot map them to a cache entry. A cache entry used by such a run is protected only by the cargo-lock check and by the age and idle rules above.
@@ -49,6 +49,11 @@ Liveness and last-used time are read during a scan, and sizing every entry takes
 
 ## Slot pool safety and recovery data
 
-vepo deletes inside a Slot pool (`~/.vepo/<repo>/`) only names it creates: `slot-N`, `slot-N.lock`, legacy `<base12>` directories, `.trash-*` and `.vepo-repo-root`. Orphaned pools (source repo gone) are emptied of those names and removed only if nothing else is left. Unknown directories, for example an agent's `agent-recovery/`, are never deleted.
+vepo deletes inside a Slot pool (`~/.vepo/slots.noindex/<repo>/` on macOS, `~/.vepo/<repo>/` on Linux) only names it creates: `slot-N`, `slot-N.lock`, legacy `<base12>` directories, `.trash-*` and `.vepo-repo-root`. Orphaned pools (source repo gone) are emptied of those names and removed only if nothing else is left. Unknown directories, for example an agent's `agent-recovery/`, are never deleted.
 
 vepo's own recovery data (a Slot checkout refused at unmount, kept with all untracked files) is written to `~/.vepo/.recovery-<random>/worktree`, next to the repo pools and not inside any of them. No gc path touches it.
+
+## macOS Slot behaviour
+
+- **Spotlight exclusion (`.noindex`):** On macOS, default Slot pools live under `~/.vepo/slots.noindex/<repo>/` (unless `VEPO_SKELETON_DIR` is set). Spotlight skips directories ending in `.noindex` without requiring `sudo`, preventing `mdworker_shared`/`mds_stores` from indexing newly projected Slots. If a legacy `~/.vepo/<repo>/` pool has an active lease lock, vepo continues using it until the lease ends rather than moving a live pool. Build-output caches under `~/.cache/vepo` (`cargo-target`, `dep-envs`) are intentionally left in place to preserve existing warm caches.
+- **Concurrent large Slots (`kern.maxvnodes`):** On a 16 GB Mac, `kern.maxvnodes` (~249,689 vnodes) holds roughly 2.5 Linux-kernel-sized trees (~97,000 files each). With three or more kernel-sized trees open concurrently (e.g. host checkout plus two or more large Slots), vnode cache thrashing slows every `git status` from ~160–175 ms to ~300–410 ms. Keep at most one or two concurrent kernel-sized Slots open on 16 GB Macs.

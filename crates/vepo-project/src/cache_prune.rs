@@ -202,9 +202,13 @@ pub fn default_pool_bases() -> Vec<PathBuf> {
     }
     if let Some(home) = std::env::var_os("HOME") {
         let home = PathBuf::from(home);
+        #[cfg(target_os = "macos")]
+        bases.push(home.join(".vepo").join("slots.noindex"));
         bases.push(home.join(".vepo"));
         bases.push(home.join(".cache").join("vepo").join("skeletons"));
     } else {
+        #[cfg(target_os = "macos")]
+        bases.push(std::env::temp_dir().join("vepo-skeletons.noindex"));
         bases.push(std::env::temp_dir().join("vepo-skeletons"));
     }
     let mut seen = HashSet::new();

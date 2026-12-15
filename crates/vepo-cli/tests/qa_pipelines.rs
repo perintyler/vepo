@@ -2537,11 +2537,13 @@ fn codex_seamlessness_default_base_auto_trust_and_gc_dual_sweep() {
         String::from_utf8_lossy(&out_shim.stderr)
     );
     let cfg_after = fs::read_to_string(&codex_cfg).unwrap();
+    #[cfg(target_os = "macos")]
+    let expected_pool_base = fake_home.path().join(".vepo").join("slots.noindex");
+    #[cfg(not(target_os = "macos"))]
+    let expected_pool_base = fake_home.path().join(".vepo");
     let expected_slot = format!(
         "[projects.\"{}/slot-0\"]",
-        fake_home
-            .path()
-            .join(".vepo")
+        expected_pool_base
             .join(canon_p.file_name().unwrap())
             .display()
     );

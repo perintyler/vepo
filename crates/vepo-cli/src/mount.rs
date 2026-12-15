@@ -36,11 +36,7 @@ pub(crate) fn group_ops(ops: &[DeltaOp]) -> BTreeMap<String, Vec<DeltaOp>> {
 
 fn should_skip_watch_path(rel: &str) -> bool {
     rel.is_empty()
-        || rel == ".vepo-skeleton-ready"
-        || rel == ".vepo-slot-dirty"
-        || rel == ".vepo-slot-meta"
-        || rel == ".vepo-slot-intent-added"
-        || rel == ".vepo-slot-btrfs"
+        || vepo_core::is_slot_marker_path(rel)
         || rel.starts_with(".git/")
         || rel == ".git"
         || rel.starts_with(".vepo/")

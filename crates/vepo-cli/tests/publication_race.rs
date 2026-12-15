@@ -411,3 +411,74 @@ fn open_save_after_another_writer_changed_the_same_path_is_not_reported_as_saved
         "export const editor = 2;\n"
     );
 }
+
+#[test]
+fn open_does_not_publish_partially_written_truncated_file() {
+    let fx = Fixture::new();
+    // Editor simulates truncate-then-write saves: waits for the poll loop to be running,
+    // performs 3 cycles of truncating `src/lib.ts` to 0 bytes for 90ms (strictly shorter
+    // than `--poll-ms 150`, so at most one poll can observe any 0-byte window) and writing
+    // complete content, then sleeps briefly so the final write settles before exit.
+    let editor = fx.editor_script(
+        "sleep 0.25\n\
+         for i in 1 2 3; do\n\
+           : > \"$1/src/lib.ts\"\n\
+           sleep 0.09\n\
+           printf 'export const finalValue = %d;\\n' \"$i\" > \"$1/src/lib.ts\"\n\
+           sleep 0.05\n\
+         done\n\
+         printf 'export const finalValue = 42;\\n' > \"$1/src/lib.ts\"\n\
+         sleep 0.35\n",
+    );
+    let log = fx.ctl.join("open-truncate.stderr");
+    let mut open = fx
+        .vepo()
+        .args(["open", "work", "--poll-ms", "150", "--editor"])
+        .arg(&editor)
+        .stdout(Stdio::null())
+        .stderr(Stdio::from(fs::File::create(&log).unwrap()))
+        .spawn()
+        .unwrap();
+
+    assert_eq!(
+        wait_exit(&mut open, Duration::from_secs(30)),
+        Some(0),
+        "stderr:\n{}",
+        fs::read_to_string(&log).unwrap_or_default()
+    );
+    let stderr = fs::read_to_string(&log).unwrap();
+
+    // Final tip must contain the complete file.
+    assert_eq!(
+        fx.read("src/lib.ts").as_deref(),
+        Ok("export const finalValue = 42;\n"),
+        "final tip missing complete write; stderr:\n{stderr}"
+    );
+
+    // Every auto-lifted Delta published during `vepo open` must hold complete content —
+    // never the transient 0-byte truncated state.
+    let published_ids: Vec<&str> = stderr
+        .lines()
+        .filter_map(|l| {
+            let rest = l.split("auto-lifted save -> `work` (").nth(1)?;
+            rest.strip_suffix(')')
+        })
+        .collect();
+    assert!(
+        !published_ids.is_empty(),
+        "expected at least one published save; stderr:\n{stderr}"
+    );
+    for id in published_ids {
+        let out = fx.vepo().args(["read", id, "src/lib.ts"]).output().unwrap();
+        assert!(
+            out.status.success(),
+            "vepo read {id} src/lib.ts failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let body = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            !body.is_empty(),
+            "vepo open published a truncated 0-byte file in Delta {id}; stderr:\n{stderr}"
+        );
+    }
+}
