@@ -350,6 +350,22 @@ impl MacWarmSkeletonProjector {
         Ok(())
     }
 
+    /// Returns `true` if `self.base_oid` tracks at least one path at or beneath `rel`.
+    fn has_tracked_under(&self, rel: &Path) -> bool {
+        if self.base_oid.len() != 40 {
+            return false;
+        }
+        let rel_posix = rel.to_string_lossy().replace('\\', "/");
+        Command::new("git")
+            .arg("-C")
+            .arg(&self.repo_root)
+            .args(["ls-tree", "--name-only", &self.base_oid, "--", &rel_posix])
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .is_some_and(|o| !o.stdout.is_empty())
+    }
+
     // Guarantee `slot_dir/node_modules` matches the Delta's declared dependency identity (`dep_env_key`).
     pub fn sync_slot_deps(
         &self,
@@ -357,10 +373,23 @@ impl MacWarmSkeletonProjector {
         view: &VirtualView<'_>,
         opts: &MountOpts,
     ) -> Result<(), ProjectError> {
+        let host_nm = self.repo_root.join("node_modules");
+        let slot_nm = slot_dir.join("node_modules");
+        // Tracked content always wins over the dependency-sharing shortcut: if Git or the
+        // Delta tracks files under `node_modules/`, never delete or symlink it.
+        if ((host_nm.exists() || slot_nm.exists())
+            && self.has_tracked_under(Path::new("node_modules")))
+            || view
+                .touched_paths()
+                .iter()
+                .any(|p| p == "node_modules" || p.starts_with("node_modules/"))
+        {
+            return Ok(());
+        }
         let Some(delta_key) = Self::compute_dep_env_key_from_view(view) else {
             if !opts.writable_deps
                 && Self::compute_dep_inputs_key_from_host_files(&self.repo_root).is_some()
-                && slot_dir.join("node_modules").is_dir()
+                && slot_nm.is_dir()
             {
                 return Err(ProjectError::Backend(
                     "Delta removed dependency inputs but host packages remain in the Slot".into(),
@@ -369,8 +398,6 @@ impl MacWarmSkeletonProjector {
             return Ok(());
         };
         let host_key = Self::compute_dep_env_key_from_host(&self.repo_root);
-        let host_nm = self.repo_root.join("node_modules");
-        let slot_nm = slot_dir.join("node_modules");
         let dep_marker = slot_dir.join(".vepo-slot-dep-key");
         let prev_key = fs::read_to_string(&dep_marker)
             .ok()
@@ -1220,9 +1247,12 @@ impl MacWarmSkeletonProjector {
         for p in &changed {
             if let Some(pkg_dir) = p.strip_suffix("/package.json") {
                 let _ = fs::remove_file(slot_dir.join(".vepo-slot-dep-key"));
-                let ws_nm = slot_dir.join(pkg_dir).join("node_modules");
-                if ws_nm.exists() || ws_nm.symlink_metadata().is_ok() {
-                    let _ = fs::remove_dir_all(&ws_nm);
+                let ws_nm_rel = PathBuf::from(pkg_dir).join("node_modules");
+                if !self.has_tracked_under(&ws_nm_rel) {
+                    let ws_nm = slot_dir.join(&ws_nm_rel);
+                    if ws_nm.exists() || ws_nm.symlink_metadata().is_ok() {
+                        let _ = fs::remove_dir_all(&ws_nm);
+                    }
                 }
             }
         }
@@ -1548,10 +1578,18 @@ impl MacWarmSkeletonProjector {
                     }
                     if name == "node_modules" {
                         if let Ok(rel) = path.strip_prefix(&self.repo_root) {
-                            nm_dirs.push(rel.to_path_buf());
+                            let has_tracked = tracked_dirs
+                                .as_ref()
+                                .is_some_and(|tdirs| tdirs.contains(rel));
+                            if !has_tracked {
+                                nm_dirs.push(rel.to_path_buf());
+                                it.skip_current_dir();
+                                continue;
+                            }
+                        } else {
+                            it.skip_current_dir();
+                            continue;
                         }
-                        it.skip_current_dir();
-                        continue;
                     }
                     if let Ok(rel) = path.strip_prefix(&self.repo_root) {
                         if let Some(ref tdirs) = tracked_dirs {
@@ -1947,8 +1985,12 @@ impl Projector for MacWarmSkeletonProjector {
                 let name = entry.file_name().to_string_lossy();
                 if name == "node_modules" {
                     if let Ok(rel) = p.strip_prefix(&self.repo_root) {
+                        let rel_posix = rel.to_string_lossy().replace('\\', "/");
                         let dst_nm = slot_dir.join(rel);
-                        if !dst_nm.exists() {
+                        let touched_by_delta = delta_touched
+                            .iter()
+                            .any(|dp| dp == &rel_posix || dp.starts_with(&format!("{rel_posix}/")));
+                        if !dst_nm.exists() && !self.has_tracked_under(rel) && !touched_by_delta {
                             let _ = self.project_node_modules(p, &dst_nm);
                         }
                     }
