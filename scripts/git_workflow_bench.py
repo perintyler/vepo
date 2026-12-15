@@ -262,7 +262,8 @@ def run_steps(steps: list[Step], case: Case) -> float:
 DISK_ROOT: Path | None = None
 
 
-def run_cases(cases: list[Case], iterations: int, warmup: int) -> None:
+def run_cases(cases: list[Case], iterations: int, warmup: int,
+              on_round: Callable[[int], None] | None = None) -> None:
     for i in range(warmup + iterations):
         for case in cases:  # interleave tools within each iteration
             if len(case.failures) >= 2:
@@ -302,6 +303,9 @@ def run_cases(cases: list[Case], iterations: int, warmup: int) -> None:
                     except Exception as exc:  # noqa: BLE001
                         case.failures.append(f"teardown: {exc}"[:400])
 
+        if i >= warmup and on_round is not None:
+            on_round(i - warmup + 1)
+
 
 def summarize(case: Case) -> dict:
     s = sorted(case.samples)
@@ -333,6 +337,7 @@ def summarize(case: Case) -> dict:
 
 class Env:
     def __init__(self, fx: Fixture, pristine: Path, work: Path, vepo: Path):
+        self.slot_focus = False
         self.fx = fx
         self.pristine = pristine
         self.work = work / fx.name
@@ -432,20 +437,21 @@ def scenario_start_edit(E: Env) -> list[Case]:
         teardown=lambda s: (E.git(g, "switch", "-q", "main"), E.git(g, "branch", "-qD", s["n"])),
     ))
 
-    w = E.copy("worktree")
-    wt = E.work / "worktree" / "wt-line"
-    cases.append(Case(
-        "start+edit", "git worktree",
-        setup=lambda: {"n": "line"},
-        steps=lambda s: [
-            Step("worktree add", ["git", "worktree", "add", "-q", "-b", s["n"], str(wt)], w, E.env),
-            Step("edit", fn=lambda: E.apply(wt, ea)),
-            Step("commit", ["git", *GIT_ID, "commit", "-qam", "edit"], wt, E.env),
-        ],
-        verify=lambda s: None if E.git(w, "show", f"{s['n']}:{ea.path}").stdout == want else "content",
-        teardown=lambda s: (E.git(w, "worktree", "remove", "--force", str(wt)), E.git(w, "branch", "-qD", s["n"])),
-        note="tracked files only; no dependencies in the new worktree",
-    ))
+    if not E.slot_focus:
+        w = E.copy("worktree")
+        wt = E.work / "worktree" / "wt-line"
+        cases.append(Case(
+            "start+edit", "git worktree",
+            setup=lambda: {"n": "line"},
+            steps=lambda s: [
+                Step("worktree add", ["git", "worktree", "add", "-q", "-b", s["n"], str(wt)], w, E.env),
+                Step("edit", fn=lambda: E.apply(wt, ea)),
+                Step("commit", ["git", *GIT_ID, "commit", "-qam", "edit"], wt, E.env),
+            ],
+            verify=lambda s: None if E.git(w, "show", f"{s['n']}:{ea.path}").stdout == want else "content",
+            teardown=lambda s: (E.git(w, "worktree", "remove", "--force", str(wt)), E.git(w, "branch", "-qD", s["n"])),
+            note="tracked files only; no dependencies in the new worktree",
+        ))
 
     if fx.sparse_dir:
         sp = E.copy("sparse")
@@ -494,7 +500,7 @@ def scenario_start_edit(E: Env) -> list[Case]:
             note="golden image built before timing (clove init)",
         ))
 
-    if shutil.which("jj"):
+    if not E.slot_focus and shutil.which("jj"):
         j = E.copy("jj")
         sh(["jj", "git", "init", "--colocate"], j, E.env)
         sh(["jj", "st"], j, E.env)
@@ -667,29 +673,30 @@ def scenario_open_n(E: Env, n: int) -> list[Case]:
                     return f"{p}: smoke failed: {(r.stderr or r.stdout)[-200:]}"
         return None
 
-    w = E.copy(f"worktree-open{n}")
+    if not E.slot_focus:
+        w = E.copy(f"worktree-open{n}")
 
-    def wt_steps(s):
-        steps = []
-        for i in range(n):
-            p = E.work / f"worktree-open{n}" / f"wt{i}"
-            steps.append(Step("worktree add", ["git", "worktree", "add", "-q", "--detach", str(p), "main"], w, E.env))
-            for cmd in fx.worktree_deps:
-                steps.append(Step("deps", [c.replace("{main}", str(w)) for c in cmd], p, E.env))
-        return steps
+        def wt_steps(s):
+            steps = []
+            for i in range(n):
+                p = E.work / f"worktree-open{n}" / f"wt{i}"
+                steps.append(Step("worktree add", ["git", "worktree", "add", "-q", "--detach", str(p), "main"], w, E.env))
+                for cmd in fx.worktree_deps:
+                    steps.append(Step("deps", [c.replace("{main}", str(w)) for c in cmd], p, E.env))
+            return steps
 
-    def wt_teardown(s):
-        for i in range(n):
-            p = E.work / f"worktree-open{n}" / f"wt{i}"
-            E.git(w, "worktree", "remove", "--force", str(p), check=False)
-        E.git(w, "worktree", "prune")
+        def wt_teardown(s):
+            for i in range(n):
+                p = E.work / f"worktree-open{n}" / f"wt{i}"
+                E.git(w, "worktree", "remove", "--force", str(p), check=False)
+            E.git(w, "worktree", "prune")
 
-    cases.append(Case(
-        f"open {n}", "git worktree", setup=lambda: {}, steps=wt_steps,
-        verify=lambda s: runnable([E.work / f"worktree-open{n}" / f"wt{i}" for i in range(n)], s),
-        teardown=wt_teardown,
-        note="sequential; deps: " + (" ".join(fx.worktree_deps[0]) if fx.worktree_deps else "none"),
-    ))
+        cases.append(Case(
+            f"open {n}", "git worktree", setup=lambda: {}, steps=wt_steps,
+            verify=lambda s: runnable([E.work / f"worktree-open{n}" / f"wt{i}" for i in range(n)], s),
+            teardown=wt_teardown,
+            note="sequential; deps: " + (" ".join(fx.worktree_deps[0]) if fx.worktree_deps else "none"),
+        ))
 
     if fx.sparse_dir:
         sp = E.copy(f"sparse-open{n}")
@@ -739,7 +746,7 @@ def scenario_open_n(E: Env, n: int) -> list[Case]:
             note="clove new from a golden image built before timing (clove init)",
         ))
 
-    if shutil.which("wt"):
+    if not E.slot_focus and shutil.which("wt"):
         t = E.copy(f"wt-open{n}")
         (t / ".worktreeinclude").write_text("node_modules/\n.venv/\n")
         E.git(t, "add", "-f", ".worktreeinclude")
@@ -1219,6 +1226,13 @@ def render_markdown(results: list[dict]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def write_json(path: Path, payload: dict) -> None:
+    """Publish a complete snapshot even if a later write is interrupted."""
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(payload, indent=2))
+    tmp.replace(path)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--vepo", required=True)
@@ -1230,15 +1244,19 @@ def main() -> int:
     ap.add_argument("--work", default=None, help="work directory (default: <out>/work)")
     ap.add_argument("--out", default="bench-results")
     ap.add_argument("--keep-work", action="store_true")
+    ap.add_argument("--slot-focus", action="store_true",
+                    help="Only openN and start-edit. Skip full worktrees, Worktrunk and jj including fixture setup.")
     args = ap.parse_args()
 
+    if args.slot_focus and set(args.scenarios.split(",")) - {"open1", "open4", "open16", "start-edit"}:
+        ap.error("--slot-focus requires explicit open1, open4, open16 or start-edit scenarios")
     vepo = Path(args.vepo).resolve()
     out = Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     work = Path(args.work).resolve() if args.work else out / "work"
     results = []
     meta = {"machine": machine(), "tools": tool_versions(str(vepo)), "started": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-            "iterations": args.iterations, "warmup": args.warmup}
+            "iterations": args.iterations, "warmup": args.warmup, "slot_focus": args.slot_focus}
     for repo_name in args.repos.split(","):
         fx = FIXTURES[repo_name]
         pristine = ensure_fixture(fx, Path(args.cache))
@@ -1250,6 +1268,7 @@ def main() -> int:
             if repo_name == "linux" and scen == "open16":
                 continue
             E = Env(fx, pristine, work, vepo)
+            E.slot_focus = args.slot_focus
             global DISK_ROOT
             DISK_ROOT = E.work
             print(f"[{repo_name}] {scen} ...", flush=True)
@@ -1260,14 +1279,25 @@ def main() -> int:
                 print(f"  setup failed: {exc}", flush=True)
                 E.clove_cleanup()
                 continue
-            run_cases(cases, args.iterations, args.warmup)
+
+            def save_round(completed: int) -> None:
+                # A checkpoint is diagnostic. Only finished scenarios enter results.json.
+                write_json(out / "progress.json", {
+                    "meta": meta, "repo": repo_name, "scenario": scen,
+                    "completed": completed, "partial": True,
+                    "rows": [summarize(case) for case in cases],
+                })
+                print(f"  [{repo_name}] {scen} round {completed}/{args.iterations}", flush=True)
+
+            run_cases(cases, args.iterations, args.warmup, save_round)
             for c in cases:
                 r = summarize(c)
                 r["repo"] = repo_name
                 results.append(r)
                 med = f"{r['median_ms']:.1f} ms" if r.get("median_ms") is not None else "FAILED"
                 print(f"  {c.tool:34s} {med:>12s}  {('; '.join(c.failures))[:160]}", flush=True)
-            (out / "results.json").write_text(json.dumps({"meta": meta, "results": results}, indent=2))
+            write_json(out / "results.json", {"meta": meta, "results": results})
+            (out / "progress.json").unlink(missing_ok=True)
             E.clove_cleanup()
             if not args.keep_work:
                 shutil.rmtree(E.work, ignore_errors=True)
@@ -1275,8 +1305,9 @@ def main() -> int:
         meta["loadavg_end"] = os.getloadavg()
     except OSError:
         pass
-    (out / "results.json").write_text(json.dumps({"meta": meta, "results": results}, indent=2))
-    (out / "results.md").write_text(render_markdown(results))
+    write_json(out / "results.json", {"meta": meta, "results": results})
+    heading = "Focused Slot comparison (excludes full worktrees, Worktrunk and jj).\n" if args.slot_focus else ""
+    (out / "results.md").write_text(heading + render_markdown(results))
     print(f"\nwrote {out / 'results.json'} and {out / 'results.md'}")
     return 0
 
