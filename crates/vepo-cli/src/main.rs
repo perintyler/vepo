@@ -2648,6 +2648,9 @@ fn main() -> Result<()> {
                     };
                     file_cache.insert(clean_p, Some(new_bytes));
                 }
+                // Hold the shared publication lock from the first lifted blob until the ref
+                // moves, so a concurrent `vepo gc` cannot sweep the blobs in between.
+                let _pub_guard = store.acquire_pub_lock()?;
                 for (clean_p, new_opt) in file_cache {
                     let base_entry =
                         vepo_direct::read_base_file(&repo_root, Some(&d.base.git_oid), &clean_p)?;
@@ -2881,6 +2884,10 @@ fn main() -> Result<()> {
                 {
                     let mut changed_any = false;
                     let mut next_ops = cur.ops.clone();
+                    // Shared publication lock, held from the first blob `lift_file` writes
+                    // until the ref points at the new Delta, so a concurrent `vepo gc` cannot
+                    // sweep the blobs in between. Released before the poll sleep below.
+                    let mut pub_guard = None;
                     for w in raw.writes {
                         if classifier.is_artifact(&w.path, false) {
                             continue;
@@ -2899,6 +2906,9 @@ fn main() -> Result<()> {
                             &w.path,
                         )?
                         .map(|(b, _)| b);
+                        if pub_guard.is_none() {
+                            pub_guard = Some(store.acquire_pub_lock()?);
+                        }
                         let lifted = vepo_lift::lift_file(
                             &w.path,
                             base_b.as_deref(),
@@ -2911,6 +2921,7 @@ fn main() -> Result<()> {
                         changed_any = true;
                     }
                     if changed_any {
+                        test_publish_barrier("open");
                         let next = vepo_core::Delta::new(
                             vec![cur.id.clone()],
                             cur.base.clone(),
@@ -2926,6 +2937,7 @@ fn main() -> Result<()> {
                         );
                         cur = next;
                     }
+                    drop(pub_guard);
                 }
                 if done {
                     break;
@@ -4320,9 +4332,15 @@ fn main() -> Result<()> {
                 return Ok(());
             }
 
-            let new_delta =
-                rebase_delta_onto(&repo_root, &store, &target, &d, &new_oid, &onto)?;
-            store.cas_ref(&target, &d.id, &new_delta.id)?;
+            let new_delta = {
+                // Hold the shared publication lock from the first re-lifted blob until the
+                // ref moves, so a concurrent `vepo gc` cannot sweep the blobs in between.
+                let _pub_guard = store.acquire_pub_lock()?;
+                let new_delta =
+                    rebase_delta_onto(&repo_root, &store, &target, &d, &new_oid, &onto)?;
+                store.cas_ref(&target, &d.id, &new_delta.id)?;
+                new_delta
+            };
             println!(
                 "Rebased `{target}` onto {} -> {} ({} ops, {} conflicts)",
                 &new_oid[..new_oid.len().min(12)],
@@ -4621,6 +4639,8 @@ fn main() -> Result<()> {
                 let d = store.resolve(name)?;
                 if d.base.git_oid != pinned_head {
                     if auto_rebase {
+                        // Shared publication lock across re-lift and ref move (see `rebase`).
+                        let _pub_guard = store.acquire_pub_lock()?;
                         let rebased = rebase_delta_onto(
                             &repo_root,
                             &store,
@@ -5901,6 +5921,24 @@ fn rebase_delta_onto(
     );
     store.put_delta(&new_delta)?;
     Ok(new_delta)
+}
+
+/// Test-only barrier between lifting a save and publishing its Delta. Debug builds only: when
+/// `VEPO_TEST_PUBLISH_BARRIER` names a directory, write `<site>.reached` there and wait (at most
+/// 60 s) for `<site>.release`. Release builds compile this to nothing.
+pub(crate) fn test_publish_barrier(site: &str) {
+    #[cfg(debug_assertions)]
+    if let Some(dir) = std::env::var_os("VEPO_TEST_PUBLISH_BARRIER") {
+        let dir = PathBuf::from(dir);
+        let _ = fs::write(dir.join(format!("{site}.reached")), b"");
+        let release = dir.join(format!("{site}.release"));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while !release.exists() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+    #[cfg(not(debug_assertions))]
+    let _ = site;
 }
 
 /// Return the last `max_chars` characters of `s` (UTF-8 safe, trimmed).

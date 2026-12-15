@@ -30,6 +30,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A `vepo gc` that ran while `vepo open`, `vepo mount`, `vepo edit --batch`, the MCP batch edit or `vepo rebase` was saving could delete file contents that the save was about to record, leaving a Delta whose files could not be read. These commands now hold off garbage collection from the first content written until the Delta is recorded.
+
 - Dependency selection now includes Bun lockfiles, npm shrinkwrap and Yarn configuration. Reopen an active lease after dependency inputs change to refresh installed packages.
 
 - Slot saves pause when Git switches away from the Delta base or a checkout is in progress. Lease checkpoints can be retried after switching back. If an editor or live mount closes with rejected work, Vepo reports the recovery directory containing the unsaved files.
