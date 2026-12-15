@@ -1624,6 +1624,120 @@ fn slot_retarget_refuses_to_overwrite_unsaved_write_the_watcher_missed() {
     assert_eq!(run_ok(&repo, &vepo, &["read", "w", "b.txt"]), "beta-B\n");
 }
 
+/// Store a child of `ref_name`'s Delta that also carries a file op on vepo's own
+/// `.vepo-slot-intent-added` marker, as a watcher capture could before the lease ignored it.
+/// Built field by field because `Delta::new` drops marker ops.
+fn put_delta_with_marker_op(repo: &Path, ref_name: &str, marker: &str, extra: &[(&str, &str)]) {
+    use vepo_core::{Delta, DeltaOp, OpKind, OpTier, Provenance, VepoStore};
+    let store = VepoStore::open(repo).unwrap();
+    let parent = store.resolve(ref_name).unwrap();
+    let mut ops: Vec<DeltaOp> = parent.ops.clone();
+    for (path, contents) in [(".vepo-slot-intent-added", marker)]
+        .into_iter()
+        .chain(extra.iter().copied())
+    {
+        ops.retain(|o| o.path != path);
+        ops.push(DeltaOp {
+            path: path.to_string(),
+            tier: OpTier::Blob,
+            key: "file:*".to_string(),
+            op: OpKind::PutBlob {
+                blob: store.cas().put(contents.as_bytes()).unwrap(),
+                executable: false,
+                base_hash: None,
+            },
+        });
+    }
+    let parents = vec![parent.id.clone()];
+    let provenance = Provenance::new("pre-fix-capture", "marker op");
+    let id = Delta::compute_id(&parents, &parent.base, &ops, &[], &provenance);
+    let delta = Delta {
+        id,
+        parents,
+        base: parent.base.clone(),
+        ops,
+        conflicts: Vec::new(),
+        provenance,
+    };
+    store.put_delta_and_set_ref(&delta, ref_name).unwrap();
+}
+
+/// A Delta captured before the lease ignored `.vepo-slot-intent-added` holds that marker as a
+/// file op. Mount must not project it, a later revision changing it must not trip the unsaved
+/// write guard (the watcher never saves the marker, so the refusal could never be resolved),
+/// and export must not commit it.
+#[test]
+fn slot_marker_op_in_stored_delta_is_never_user_content() {
+    let tmp = TempDir::new().unwrap();
+    let repo = tmp.path().join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    fs::write(repo.join("a.txt"), "alpha base\n").unwrap();
+    fs::write(repo.join("b.txt"), "beta base\n").unwrap();
+    init_git_repo(&repo);
+    let vepo = vepo_bin();
+    run_ok(&repo, &vepo, &["init"]);
+    run_ok(&repo, &vepo, &["new", "w"]);
+    put_delta_with_marker_op(&repo, "w", "stale/one.txt\n", &[("a.txt", "alpha-W\n")]);
+
+    let slot_dir = PathBuf::from(run_ok(&repo, &vepo, &["slot", "create", "w"]).trim());
+    let mut guard = SlotGuard::new(repo.clone(), "w");
+    assert_eq!(
+        fs::read_to_string(slot_dir.join("a.txt")).unwrap(),
+        "alpha-W\n"
+    );
+    let marker = slot_dir.join(".vepo-slot-intent-added");
+    assert!(
+        !fs::read_to_string(&marker)
+            .unwrap_or_default()
+            .contains("stale/"),
+        "mount projected the Delta's marker op into the Slot"
+    );
+
+    // A later revision changes the marker op (and a real file) while the Slot is live.
+    put_delta_with_marker_op(&repo, "w", "stale/two.txt\n", &[("b.txt", "beta-W\n")]);
+    let out = run_cmd(&repo, &vepo, &["slot", "sync", "w"], &[]);
+    assert!(
+        out.status.success(),
+        "sync must not refuse over vepo's own marker; stderr:\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        fs::read_to_string(slot_dir.join("b.txt")).unwrap(),
+        "beta-W\n"
+    );
+    assert!(
+        !fs::read_to_string(&marker)
+            .unwrap_or_default()
+            .contains("stale/"),
+        "sync wrote the Delta's marker op into the Slot"
+    );
+    let read = run_cmd(&repo, &vepo, &["read", "w", ".vepo-slot-intent-added"], &[]);
+    assert!(
+        !String::from_utf8_lossy(&read.stdout).contains("stale/"),
+        "the marker op is still visible as Delta content"
+    );
+
+    run_ok(&repo, &vepo, &["slot", "remove", "w"]);
+    guard.disarm();
+
+    run_ok(&repo, &vepo, &["export", "w", "--branch", "vepo/w"]);
+    let tree = Command::new("git")
+        .arg("-C")
+        .arg(&repo)
+        .args(["ls-tree", "-r", "--name-only", "vepo/w"])
+        .output()
+        .unwrap();
+    let tree = String::from_utf8_lossy(&tree.stdout);
+    assert!(
+        tree.lines().any(|l| l == "b.txt"),
+        "export lost the real edit:\n{tree}"
+    );
+    assert!(
+        !tree.contains(".vepo-slot-"),
+        "export committed a Slot marker:\n{tree}"
+    );
+}
+
 /// The refusal `do_sync` raises for a path it would overwrite while the Slot holds unsaved
 /// content there (the overlap error of a checkpoint says "changed concurrently" instead).
 const UNSAVED_REFUSAL: &str = "unsaved writes on path(s) the new revision also changes";

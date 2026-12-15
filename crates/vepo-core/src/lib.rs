@@ -31,8 +31,8 @@ pub use interface::{
 };
 pub use store::{GcGuard, OpLogEntry, StoreError, VepoStore};
 pub use types::{
-    validate_rel_path, BaseRef, BlobId, ComposeResult, Conflict, ConflictSide, Delta, DeltaId,
-    DeltaOp, HashId, MaterializedFile, OpKind, OpTier, PathError, Provenance,
+    is_slot_marker_path, validate_rel_path, BaseRef, BlobId, ComposeResult, Conflict, ConflictSide,
+    Delta, DeltaId, DeltaOp, HashId, MaterializedFile, OpKind, OpTier, PathError, Provenance,
 };
 
 #[cfg(test)]
@@ -555,5 +555,49 @@ mod tests {
         for h in handles {
             h.join().unwrap();
         }
+    }
+
+    #[test]
+    fn slot_marker_ops_are_dropped_on_create_and_hidden_on_read() {
+        let marker = |path: &str| DeltaOp {
+            path: path.into(),
+            tier: OpTier::Blob,
+            key: "file:*".into(),
+            op: OpKind::DeleteFile,
+        };
+        assert!(is_slot_marker_path(".vepo-slot-intent-added"));
+        assert!(is_slot_marker_path(".vepo-skeleton-ready"));
+        assert!(!is_slot_marker_path("src/.vepo-slot-intent-added"));
+        assert!(!is_slot_marker_path(".vepo-slotted.txt"));
+
+        let made = Delta::new(
+            vec![],
+            sample_base(),
+            vec![marker(".vepo-slot-intent-added"), marker("a.txt")],
+            vec![],
+            Provenance::new("t", "new"),
+        );
+        assert_eq!(made.ops, vec![marker("a.txt")]);
+
+        // A Delta stored before markers were filtered keeps its row and id; readers never
+        // see the marker op.
+        let dir = TempDir::new().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+        let ops = vec![marker(".vepo-slot-intent-added"), marker("a.txt")];
+        let prov = Provenance::new("t", "old capture");
+        let id = Delta::compute_id(&[], &sample_base(), &ops, &[], &prov);
+        let old = Delta {
+            id: id.clone(),
+            parents: vec![],
+            base: sample_base(),
+            ops,
+            conflicts: vec![],
+            provenance: prov,
+        };
+        store.put_delta_and_set_ref(&old, "old").unwrap();
+        let read = store.get_delta(&id).unwrap();
+        assert_eq!(read.id, id);
+        assert_eq!(read.ops, vec![marker("a.txt")]);
+        assert_eq!(store.resolve("old").unwrap().ops, vec![marker("a.txt")]);
     }
 }

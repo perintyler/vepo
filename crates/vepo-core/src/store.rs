@@ -1142,14 +1142,17 @@ impl VepoStore {
             validate_rel_path(&op.path)?;
         }
 
-        Ok(Delta {
+        let mut delta = Delta {
             id,
             parents,
             base: serde_json::from_str(base_json)?,
             ops,
             conflicts: serde_json::from_str(conflicts_json)?,
             provenance: serde_json::from_str(prov_json)?,
-        })
+        };
+        // Read-side only: the stored row keeps any old marker op, readers never see it.
+        delta.strip_slot_markers();
+        Ok(delta)
     }
 
     fn group_ops_by_path(ops: &[DeltaOp]) -> std::collections::BTreeMap<String, Vec<DeltaOp>> {
