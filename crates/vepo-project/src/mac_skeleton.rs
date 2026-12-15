@@ -583,11 +583,46 @@ impl MacWarmSkeletonProjector {
         eprintln!(
             "[vepo deps] dependencies differ from host — running private setup (`{cmd_str}`)..."
         );
-        let out = Command::new("sh")
-            .args(["-c", &cmd_str])
-            .current_dir(slot_dir)
-            .env("pnpm_config_verify_deps_before_run", "false")
-            .output()?;
+        let progress_path = opts.startup_progress_path.clone();
+        let out = std::thread::scope(|s| {
+            let stop =
+                std::sync::Arc::new((std::sync::Mutex::new(false), std::sync::Condvar::new()));
+            let keepalive = progress_path.map(|path| {
+                let stop_bg = std::sync::Arc::clone(&stop);
+                s.spawn(move || {
+                    let progress = crate::StartupProgress::new(Some(path));
+                    let mut ticks = 0u64;
+                    let (lock, cvar) = &*stop_bg;
+                    let mut done = lock.lock().unwrap();
+                    while !*done {
+                        let (guard, timeout) = cvar
+                            .wait_timeout(done, std::time::Duration::from_secs(1))
+                            .unwrap();
+                        done = guard;
+                        if !*done && timeout.timed_out() {
+                            ticks += 1;
+                            progress.tick("deps-install", ticks, 0);
+                        }
+                    }
+                })
+            });
+            let res = Command::new("sh")
+                .args(["-c", &cmd_str])
+                .current_dir(slot_dir)
+                .env("pnpm_config_verify_deps_before_run", "false")
+                .output();
+            {
+                let (lock, cvar) = &*stop;
+                if let Ok(mut done) = lock.lock() {
+                    *done = true;
+                    cvar.notify_all();
+                }
+            }
+            if let Some(h) = keepalive {
+                let _ = h.join();
+            }
+            res
+        })?;
         if !out.status.success() {
             let _ = fs::remove_file(&dep_marker);
             let stderr = String::from_utf8_lossy(&out.stderr);
@@ -1278,6 +1313,7 @@ impl MacWarmSkeletonProjector {
     fn ensure_slot_warm(
         &self,
         slot_dir: &Path,
+        progress: &crate::StartupProgress,
     ) -> Result<(bool, u128, Option<PendingIndexChild>), ProjectError> {
         let marker = slot_dir.join(".vepo-skeleton-ready");
         let dirty = slot_dir.join(".vepo-slot-dirty");
@@ -1560,12 +1596,18 @@ impl MacWarmSkeletonProjector {
 
             let classifier = SplitPlaneClassifier::for_repo(&self.repo_root);
 
+            progress.phase("scan");
+            let mut scanned: u64 = 0;
             let mut it = WalkDir::new(&self.repo_root).into_iter();
             while let Some(entry_res) = it.next() {
                 let entry = match entry_res {
                     Ok(e) => e,
                     Err(_) => continue,
                 };
+                scanned += 1;
+                if scanned & 255 == 0 {
+                    progress.tick("scan", scanned, 0);
+                }
                 let path = entry.path();
                 if path == self.repo_root {
                     continue;
@@ -1640,31 +1682,73 @@ impl MacWarmSkeletonProjector {
                 }
             }
 
-            for d in &dirs_to_create {
+            progress.phase("mkdir");
+            let total_dirs = dirs_to_create.len() as u64;
+            for (idx, d) in dirs_to_create.iter().enumerate() {
                 fs::create_dir_all(slot_dir.join(d))?;
+                if (idx + 1) & 255 == 0 {
+                    progress.tick("mkdir", (idx + 1) as u64, total_dirs);
+                }
             }
-            subtrees_to_clone.par_iter().for_each(|rel| {
-                let _ = apfs_clonefile(&self.repo_root.join(rel), &slot_dir.join(rel));
-            });
+            if !subtrees_to_clone.is_empty() {
+                progress.phase("clone-subtrees");
+                let total_subtrees = subtrees_to_clone.len() as u64;
+                let done_subtrees = std::sync::atomic::AtomicU64::new(0);
+                subtrees_to_clone.par_iter().for_each(|rel| {
+                    let _ = apfs_clonefile(&self.repo_root.join(rel), &slot_dir.join(rel));
+                    let done = done_subtrees.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                    progress.tick("clone-subtrees", done, total_subtrees);
+                });
+            }
 
-            files_to_clone
-                .par_iter()
-                .try_for_each(|rel| -> std::io::Result<()> {
-                    let src = self.repo_root.join(rel);
-                    let dst = slot_dir.join(rel);
-                    let meta = fs::symlink_metadata(&src)?;
-                    if meta.file_type().is_symlink() {
-                        let target = fs::read_link(&src)?;
-                        #[cfg(unix)]
-                        std::os::unix::fs::symlink(target, &dst)?;
-                        Ok(())
-                    } else {
-                        apfs_clonefile(&src, &dst)
-                    }
-                })?;
+            if !files_to_clone.is_empty() {
+                progress.phase("copy-files");
+                let total_files = files_to_clone.len() as u64;
+                let done_files = std::sync::atomic::AtomicU64::new(0);
+                let test_copy_delay_ms = (std::env::var("VEPO_TEST_HOOKS").as_deref() == Ok("1"))
+                    .then(|| {
+                        std::env::var("VEPO_TEST_COPY_DELAY_MS")
+                            .ok()
+                            .and_then(|v| v.parse::<u64>().ok())
+                    })
+                    .flatten()
+                    .unwrap_or(0);
+                files_to_clone
+                    .par_iter()
+                    .try_for_each(|rel| -> std::io::Result<()> {
+                        if test_copy_delay_ms > 0 {
+                            std::thread::sleep(std::time::Duration::from_millis(
+                                test_copy_delay_ms,
+                            ));
+                        }
+                        let src = self.repo_root.join(rel);
+                        let dst = slot_dir.join(rel);
+                        let meta = fs::symlink_metadata(&src)?;
+                        let res = if meta.file_type().is_symlink() {
+                            let target = fs::read_link(&src)?;
+                            #[cfg(unix)]
+                            std::os::unix::fs::symlink(target, &dst)?;
+                            Ok(())
+                        } else {
+                            apfs_clonefile(&src, &dst)
+                        };
+                        let done =
+                            done_files.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                        progress.tick("copy-files", done, total_files);
+                        res
+                    })?;
+            }
 
-            for nm_rel in &nm_dirs {
-                self.project_node_modules(&self.repo_root.join(nm_rel), &slot_dir.join(nm_rel))?;
+            if !nm_dirs.is_empty() {
+                progress.phase("node-modules");
+                let total_nm = nm_dirs.len() as u64;
+                for (idx, nm_rel) in nm_dirs.iter().enumerate() {
+                    self.project_node_modules(
+                        &self.repo_root.join(nm_rel),
+                        &slot_dir.join(nm_rel),
+                    )?;
+                    progress.tick("node-modules", (idx + 1) as u64, total_nm);
+                }
             }
 
             for venv_name in [".venv", "venv"] {
@@ -1678,6 +1762,7 @@ impl MacWarmSkeletonProjector {
             // Create a lightweight read-only-backed `.git/` inside the slot (~6 inodes, 0 bytes copied)
             // in pure Rust (zero `git rev-parse` subprocesses) so BOTH ordinary clones AND linked
             // Git worktrees get a real slot-owned `.git/` whose `HEAD` accurately reflects `self.base_oid`.
+            progress.phase("git-index");
             if let Some((host_git_dir, common_git)) = resolve_git_dirs(&self.repo_root) {
                 let slot_git = slot_dir.join(".git");
                 let _ = fs::create_dir_all(&slot_git);
@@ -1714,7 +1799,7 @@ impl MacWarmSkeletonProjector {
                 current_git_head_oid(&self.repo_root).as_deref() != Some(self.base_oid.as_str());
             if let Some(diff_stdout) = h_diff.and_then(|h| h.join().ok().flatten()) {
                 if !diff_stdout.is_empty() {
-                    self.hydrate_non_head_base_from_diff(slot_dir, &diff_stdout)?;
+                    self.hydrate_non_head_base_from_diff(slot_dir, &diff_stdout, progress)?;
                     need_index_reset = true;
                 }
             }
@@ -1743,11 +1828,17 @@ impl MacWarmSkeletonProjector {
         &self,
         slot_dir: &Path,
         diff_stdout: &[u8],
+        progress: &crate::StartupProgress,
     ) -> Result<(), ProjectError> {
-        for raw in diff_stdout.split(|&b| b == 0) {
-            if raw.is_empty() {
-                continue;
-            }
+        let entries: Vec<&[u8]> = diff_stdout
+            .split(|&b| b == 0)
+            .filter(|r| !r.is_empty())
+            .collect();
+        let total = entries.len() as u64;
+        if total > 0 {
+            progress.phase("hydrate-base");
+        }
+        for (idx, raw) in entries.into_iter().enumerate() {
             let rel = String::from_utf8_lossy(raw);
             let rel = rel.as_ref();
             let Ok(clean_rel) = validate_rel_path(rel) else {
@@ -1768,6 +1859,7 @@ impl MacWarmSkeletonProjector {
                     let _ = fs::set_permissions(&dst, fs::Permissions::from_mode(0o755));
                 }
             }
+            progress.tick("hydrate-base", (idx + 1) as u64, total);
         }
         Ok(())
     }
@@ -1968,9 +2060,10 @@ impl Projector for MacWarmSkeletonProjector {
         Self::check_external_deps(view)?;
         let delta_touched: std::collections::HashSet<String> =
             view.touched_paths().into_iter().collect();
+        let progress = crate::StartupProgress::new(opts.startup_progress_path.clone());
         let (slot_index, slot_dir, slot_lock) = self.acquire_slot(&delta_touched)?;
         let (is_cold_rebuild, cold_ms, mut pending_index_child) =
-            self.ensure_slot_warm(&slot_dir)?;
+            self.ensure_slot_warm(&slot_dir, &progress)?;
         let t0 = Instant::now();
 
         // If the host built workspace `dist/` directories (e.g. `sdk/dist`, `engine/*/dist`)
@@ -2318,6 +2411,7 @@ impl Projector for MacWarmSkeletonProjector {
         }
 
         // Ensure `slot_dir/node_modules` matches the Delta's declared dependency identity (`dep_env_key`).
+        progress.phase("deps");
         self.sync_slot_deps(&slot_dir, view, opts)?;
 
         // Allow ephemeral writes inside the slot even under `--no-capture` / `vepo verify`

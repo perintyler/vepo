@@ -6890,6 +6890,7 @@ fn run_in_slot(repo_root: &Path, op_id: &str, args: RunArgs) -> Result<i32> {
         skip_pre_snapshot: false,
         direct_seatbelt: true,
         parent_op_id: Some(op_id.to_string()),
+        startup_progress_path: None,
     };
     let ref_update = if is_git_rev {
         None

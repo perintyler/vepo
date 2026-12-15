@@ -122,6 +122,9 @@ pub struct MountOpts {
     pub direct_seatbelt: bool,
     /// Optional parent operation ID for local metrics correlation.
     pub parent_op_id: Option<String>,
+    /// Optional progress file path updated during slow Slot materialization so a waiting client
+    /// can distinguish active progress from a stalled daemon.
+    pub startup_progress_path: Option<PathBuf>,
 }
 
 impl Default for MountOpts {
@@ -150,7 +153,76 @@ impl Default for MountOpts {
             skip_pre_snapshot: false,
             direct_seatbelt: false,
             parent_op_id: None,
+            startup_progress_path: None,
         }
+    }
+}
+
+/// Lightweight, throttled startup progress reporter written by a lease daemon during Slot
+/// materialization and polled by the waiting client so slow copies (e.g. large trees without
+/// reflinks) do not hit a fixed wall-clock deadline while genuinely stalled daemons still time out.
+pub struct StartupProgress {
+    path: Option<PathBuf>,
+    started: std::time::Instant,
+    last_write_ms: std::sync::atomic::AtomicU64,
+    seq: std::sync::atomic::AtomicU64,
+}
+
+impl StartupProgress {
+    const TICK_INTERVAL_MS: u64 = 200;
+
+    pub fn new(path: Option<PathBuf>) -> Self {
+        Self {
+            path,
+            started: std::time::Instant::now(),
+            last_write_ms: std::sync::atomic::AtomicU64::new(0),
+            seq: std::sync::atomic::AtomicU64::new(0),
+        }
+    }
+
+    /// Record a phase transition immediately (unthrottled).
+    pub fn phase(&self, phase: &str) {
+        let Some(ref path) = self.path else {
+            return;
+        };
+        let elapsed_ms = self.started.elapsed().as_millis() as u64;
+        self.last_write_ms
+            .store(elapsed_ms, std::sync::atomic::Ordering::Relaxed);
+        let seq = self.seq.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+        let _ = std::fs::write(path, format!("{seq} {phase}\n"));
+    }
+
+    /// Record incremental progress within a phase, throttled across all threads.
+    pub fn tick(&self, phase: &str, done: u64, total: u64) {
+        let Some(ref path) = self.path else {
+            return;
+        };
+        let elapsed_ms = self.started.elapsed().as_millis() as u64;
+        let prev = self
+            .last_write_ms
+            .load(std::sync::atomic::Ordering::Relaxed);
+        if elapsed_ms.saturating_sub(prev) < Self::TICK_INTERVAL_MS {
+            return;
+        }
+        if self
+            .last_write_ms
+            .compare_exchange(
+                prev,
+                elapsed_ms,
+                std::sync::atomic::Ordering::AcqRel,
+                std::sync::atomic::Ordering::Relaxed,
+            )
+            .is_err()
+        {
+            return;
+        }
+        let seq = self.seq.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+        let msg = if total > 0 {
+            format!("{seq} {phase} {done}/{total}\n")
+        } else {
+            format!("{seq} {phase} {done}\n")
+        };
+        let _ = std::fs::write(path, msg);
     }
 }
 

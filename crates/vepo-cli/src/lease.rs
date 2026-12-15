@@ -266,6 +266,41 @@ fn spawn_cache_prune_if_due(repo_root: &Path) {
     }
 }
 
+const LEASE_PROGRESS_PATH_ENV: &str = "VEPO_LEASE_PROGRESS_PATH";
+
+fn lease_progress_path_for_attempt(repo_root: &Path, target: &str) -> PathBuf {
+    static ATTEMPT_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = ATTEMPT_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let pid = std::process::id();
+    let meta = lease_meta_path(repo_root, target);
+    let stem = meta.file_stem().and_then(|s| s.to_str()).unwrap_or("lease");
+    meta.with_file_name(format!("{stem}.{pid}.{seq}.progress"))
+}
+
+fn lease_start_stall_timeout() -> Duration {
+    const DEFAULT_SECS: u64 = 30;
+    if std::env::var("VEPO_TEST_HOOKS").as_deref() == Ok("1") {
+        if let Ok(ms) = std::env::var("VEPO_LEASE_START_STALL_TIMEOUT_MS") {
+            if let Ok(ms) = ms.trim().parse::<u64>() {
+                if ms > 0 {
+                    return Duration::from_millis(ms);
+                }
+            }
+        }
+    }
+    Duration::from_secs(DEFAULT_SECS)
+}
+
+#[cfg(unix)]
+struct ProgressFileGuard(PathBuf);
+
+#[cfg(unix)]
+impl Drop for ProgressFileGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
 /// Ensure a background lease daemon is running for `target` and return `(meta, already_active)`.
 pub fn start_lease_meta(repo_root: &Path, target: &str) -> Result<(LeaseMeta, bool)> {
     let res = start_lease_meta_inner(repo_root, target);
@@ -312,9 +347,11 @@ fn start_lease_meta_inner(repo_root: &Path, target: &str) -> Result<(LeaseMeta, 
     }
     let exe = std::env::current_exe().context("cannot resolve current vepo binary")?;
     let err_log_path = lease_meta_path(repo_root, target).with_extension("stderr.log");
+    let progress_path = lease_progress_path_for_attempt(repo_root, target);
     if let Some(parent) = err_log_path.parent() {
         let _ = fs::create_dir_all(parent);
     }
+    let _ = fs::remove_file(&progress_path);
     let stderr_stdio = fs::File::create(&err_log_path)
         .map(Stdio::from)
         .unwrap_or_else(|_| Stdio::null());
@@ -322,6 +359,7 @@ fn start_lease_meta_inner(repo_root: &Path, target: &str) -> Result<(LeaseMeta, 
         .arg("-C")
         .arg(repo_root)
         .args(["lease", "start", target, "--foreground"])
+        .env(LEASE_PROGRESS_PATH_ENV, &progress_path)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(stderr_stdio)
@@ -329,8 +367,10 @@ fn start_lease_meta_inner(repo_root: &Path, target: &str) -> Result<(LeaseMeta, 
         .context("failed to spawn lease daemon")?;
 
     let started = Instant::now();
-    let deadline = started + Duration::from_secs(30);
-    while Instant::now() < deadline {
+    let stall_timeout = lease_start_stall_timeout();
+    let mut last_progress = started;
+    let mut last_progress_marker = String::new();
+    while last_progress.elapsed() < stall_timeout {
         if sock.exists()
             && send_lease_req(
                 &sock,
@@ -341,13 +381,22 @@ fn start_lease_meta_inner(repo_root: &Path, target: &str) -> Result<(LeaseMeta, 
             )
             .is_ok()
         {
+            let _ = fs::remove_file(&progress_path);
             let meta_raw = fs::read_to_string(lease_meta_path(repo_root, target))?;
             let meta: LeaseMeta = serde_json::from_str(&meta_raw)?;
             return Ok((meta, false));
         }
         if let Ok(Some(status)) = child.try_wait() {
+            let _ = fs::remove_file(&progress_path);
             let err = fs::read_to_string(&err_log_path).unwrap_or_default();
             bail!("lease daemon exited early ({status}): {}", err.trim());
+        }
+        if let Ok(marker) = fs::read_to_string(&progress_path) {
+            let trimmed = marker.trim();
+            if !trimmed.is_empty() && trimmed != last_progress_marker {
+                last_progress_marker = trimmed.to_string();
+                last_progress = Instant::now();
+            }
         }
         let elapsed_ms = started.elapsed().as_millis();
         let sleep_ms = if elapsed_ms < 25 {
@@ -363,7 +412,18 @@ fn start_lease_meta_inner(repo_root: &Path, target: &str) -> Result<(LeaseMeta, 
     }
     let _ = child.kill();
     let _ = child.wait();
-    bail!("timed out waiting for lease daemon on `{target}`");
+    let _ = fs::remove_file(&progress_path);
+    if last_progress_marker.is_empty() {
+        bail!(
+            "timed out waiting for lease daemon on `{target}` (no progress for {:.1}s)",
+            stall_timeout.as_secs_f64()
+        );
+    } else {
+        bail!(
+            "timed out waiting for lease daemon on `{target}` (no progress for {:.1}s; last phase: {last_progress_marker})",
+            stall_timeout.as_secs_f64()
+        );
+    }
 }
 
 /// Start a leased warm execution slot for `target` (background daemon by default).
@@ -396,6 +456,24 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     use std::os::unix::net::UnixListener;
 
     let store = VepoStore::open(repo_root)?;
+    let leases_dir = store.vepo_dir().join("leases");
+    let _ = fs::create_dir_all(&leases_dir);
+    let progress_path = std::env::var_os(LEASE_PROGRESS_PATH_ENV)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| lease_progress_path_for_attempt(repo_root, target));
+    let progress_guard = ProgressFileGuard(progress_path.clone());
+    let progress = vepo_project::StartupProgress::new(Some(progress_path.clone()));
+    progress.phase("init");
+    if std::env::var("VEPO_TEST_HOOKS").as_deref() == Ok("1") {
+        if let Ok(ms) = std::env::var("VEPO_TEST_STALL_STARTUP_MS") {
+            if let Ok(ms) = ms.trim().parse::<u64>() {
+                if ms > 0 {
+                    std::thread::sleep(Duration::from_millis(ms));
+                }
+            }
+        }
+    }
     let cfg = VepoConfig::load(repo_root);
     let mut cur = store.resolve(target)?;
     let projector = MacWarmSkeletonProjector::new(repo_root, &cur.base.git_oid);
@@ -414,15 +492,19 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         // Lease daemons track writes via FSEvents and fall back to `git status` on overflow,
         // avoiding a synchronous full-tree `stat` walk across thousands of files on startup.
         skip_pre_snapshot: true,
+        startup_progress_path: Some(progress_path.clone()),
         ..Default::default()
     };
     opts.artifact_overlay_dir = vepo_project::find_artifact_cache_dir(&store, &cur);
+    progress.phase("mount");
     let lazy = vepo_project::lazy_slot::LazySlot::try_mount(&projector, &view, &opts)?;
     let checkout = match &lazy {
         Some(slot) => slot.checkout.clone(),
         None => projector.mount(&view, &opts)?,
     };
+    progress.phase("services");
     let service_lease = ServiceLease::start(repo_root, checkout.slot_index, &cfg.services)?;
+    progress.phase("watch");
     let sandbox_off = cfg.sandbox.as_deref() == Some("off");
     #[cfg(target_os = "macos")]
     let cached_seatbelt_profile = if sandbox_off {
@@ -511,8 +593,6 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         watcher.watch(&canonical_mount, RecursiveMode::Recursive)?;
     }
 
-    let leases_dir = store.vepo_dir().join("leases");
-    fs::create_dir_all(&leases_dir)?;
     let sock_path = lease_sock_path(repo_root, target);
     let meta_path = lease_meta_path(repo_root, target);
 
@@ -527,9 +607,11 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         compose_project: compose_project.clone(),
         services: service_lease.env().clone(),
     };
+    progress.phase("bind");
     fs::write(&meta_path, serde_json::to_string_pretty(&meta)?)?;
     let _ = fs::remove_file(&sock_path);
     let listener = UnixListener::bind(&sock_path)?;
+    drop(progress_guard);
     vepo_project::lease_client::write_slot_meta(
         &checkout.mount_path,
         &vepo_project::lease_client::SlotMeta {

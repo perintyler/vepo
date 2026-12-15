@@ -1675,3 +1675,96 @@ fn slot_roll_forward_preserves_tracked_node_modules_when_package_json_changes() 
     run_ok(&repo, &vepo, &["slot", "remove", "d2"]);
     guard2.disarm();
 }
+
+#[test]
+fn slot_create_waits_while_copy_makes_progress_and_times_out_on_stall() {
+    let tmp = TempDir::new().unwrap();
+    let repo = tmp.path().join("repo");
+    fs::create_dir_all(&repo).unwrap();
+
+    for i in 0..80 {
+        fs::write(repo.join(format!("f{i:03}.txt")), format!("content-{i}\n")).unwrap();
+    }
+    init_git_repo(&repo);
+
+    let vepo = vepo_bin();
+    run_ok(&repo, &vepo, &["init"]);
+    run_ok(&repo, &vepo, &["new", "slow-copy"]);
+    run_ok(&repo, &vepo, &["new", "stalled"]);
+
+    let assert_no_stale_progress_files = |context: &str| {
+        let leases_dir = repo.join(".vepo/leases");
+        if let Ok(rd) = fs::read_dir(&leases_dir) {
+            let stale: Vec<PathBuf> = rd
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("progress"))
+                .collect();
+            assert!(
+                stale.is_empty(),
+                "expected no stale .progress files after {context}, found: {stale:?}"
+            );
+        }
+    };
+
+    // 1. Slow copy (~1.4s with 2 rayon threads * 35ms/file across 80 files) exceeds the 700ms
+    // stall timeout, but succeeds because StartupProgress reports file copy progress every 200ms.
+    let t_slow = std::time::Instant::now();
+    let out = Command::new(&vepo)
+        .args(["slot", "create", "slow-copy"])
+        .current_dir(&repo)
+        .env("VEPO_LAZY_SLOT", "0")
+        .env("VEPO_TEST_HOOKS", "1")
+        .env("VEPO_LEASE_START_STALL_TIMEOUT_MS", "700")
+        .env("VEPO_TEST_COPY_DELAY_MS", "35")
+        .env("RAYON_NUM_THREADS", "2")
+        .output()
+        .expect("spawn vepo slot create slow-copy");
+    let slow_elapsed = t_slow.elapsed();
+    assert!(
+        out.status.success(),
+        "expected slow-but-progressing slot create to succeed, stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        slow_elapsed >= std::time::Duration::from_millis(700),
+        "expected slow copy to genuinely outlive the 700ms stall timeout, took {slow_elapsed:?}"
+    );
+    assert_no_stale_progress_files("slow-copy success");
+    let slot_dir = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim());
+    let mut guard = SlotGuard::new(repo.clone(), "slow-copy");
+    assert_eq!(
+        fs::read_to_string(slot_dir.join("f079.txt")).unwrap(),
+        "content-79\n"
+    );
+    run_ok(&repo, &vepo, &["slot", "remove", "slow-copy"]);
+    guard.disarm();
+
+    // 2. A genuinely stalled daemon (no progress for > 500ms) still times out cleanly and
+    // reports the last observed startup phase.
+    let t0 = std::time::Instant::now();
+    let stalled_out = Command::new(&vepo)
+        .args(["slot", "create", "stalled"])
+        .current_dir(&repo)
+        .env("VEPO_LAZY_SLOT", "0")
+        .env("VEPO_TEST_HOOKS", "1")
+        .env("VEPO_LEASE_START_STALL_TIMEOUT_MS", "500")
+        .env("VEPO_TEST_STALL_STARTUP_MS", "5000")
+        .output()
+        .expect("spawn vepo slot create stalled");
+    assert!(
+        !stalled_out.status.success(),
+        "expected stalled daemon to time out"
+    );
+    let stderr = String::from_utf8_lossy(&stalled_out.stderr);
+    assert!(
+        stderr.contains("timed out waiting for lease daemon") && stderr.contains("last phase:"),
+        "expected timeout message with last phase, got: {stderr}"
+    );
+    assert!(
+        t0.elapsed() < std::time::Duration::from_secs(4),
+        "stalled daemon should have timed out near 500ms, took {:?}",
+        t0.elapsed()
+    );
+    assert_no_stale_progress_files("stalled timeout");
+}
