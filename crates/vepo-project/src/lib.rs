@@ -296,6 +296,15 @@ pub struct RunOutcome {
     pub new_delta_id: Option<String>,
 }
 
+/// Emit a single timing line to stderr when `VEPO_SLOT_TRACE=1`.
+/// Lease daemons redirect stderr to `.vepo/leases/<hash>.stderr.log`, so
+/// callers can read phase timings without altering stdout or IPC schemas.
+pub fn trace_slot_phase(name: &str, start: std::time::Instant) {
+    if std::env::var("VEPO_SLOT_TRACE").as_deref() == Ok("1") {
+        eprintln!("vepo-slot-phase {name} {}", start.elapsed().as_micros());
+    }
+}
+
 pub trait Projector {
     fn mount(
         &self,

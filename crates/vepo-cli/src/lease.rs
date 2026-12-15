@@ -1,4 +1,5 @@
 use anyhow::{bail, Context, Result};
+#[cfg(not(target_os = "linux"))]
 use notify::{Event, EventKind, RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -105,12 +106,14 @@ pub struct LeaseResp {
     pub last_autosave_error: Option<String>,
 }
 
-struct DirtyJournal {
-    dirty_paths: BTreeSet<String>,
-    all_touched_paths: BTreeSet<String>,
-    needs_rescan: bool,
-    rescan_gen: u64,
-    had_incomplete_scan: bool,
+pub(crate) struct DirtyJournal {
+    pub(crate) dirty_paths: BTreeSet<String>,
+    pub(crate) all_touched_paths: BTreeSet<String>,
+    pub(crate) needs_rescan: bool,
+    pub(crate) rescan_gen: u64,
+    pub(crate) had_incomplete_scan: bool,
+    pub(crate) watcher_registering: bool,
+    pub(crate) watcher_dead: bool,
 }
 
 fn now_unix_secs() -> u64 {
@@ -120,7 +123,7 @@ fn now_unix_secs() -> u64 {
         .unwrap_or(0)
 }
 
-fn should_skip_watch_path(rel: &str) -> bool {
+pub(crate) fn should_skip_watch_path(rel: &str) -> bool {
     rel.is_empty()
         || rel == ".vepo-skeleton-ready"
         || rel == ".vepo-slot-dirty"
@@ -455,6 +458,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     use std::os::unix::io::AsRawFd;
     use std::os::unix::net::UnixListener;
 
+    let daemon_start = Instant::now();
     let store = VepoStore::open(repo_root)?;
     let leases_dir = store.vepo_dir().join("leases");
     let _ = fs::create_dir_all(&leases_dir);
@@ -497,11 +501,13 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     };
     opts.artifact_overlay_dir = vepo_project::find_artifact_cache_dir(&store, &cur);
     progress.phase("mount");
+    let project_start = Instant::now();
     let lazy = vepo_project::lazy_slot::LazySlot::try_mount(&projector, &view, &opts)?;
     let checkout = match &lazy {
         Some(slot) => slot.checkout.clone(),
         None => projector.mount(&view, &opts)?,
     };
+    vepo_project::trace_slot_phase("projection", project_start);
     progress.phase("services");
     let service_lease = ServiceLease::start(repo_root, checkout.slot_index, &cfg.services)?;
     progress.phase("watch");
@@ -526,72 +532,94 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
 
     let canonical_mount =
         fs::canonicalize(&checkout.mount_path).unwrap_or_else(|_| checkout.mount_path.clone());
+    let defer_watcher = cfg!(target_os = "linux") && lazy.is_none();
     let journal = Arc::new(Mutex::new(DirtyJournal {
         dirty_paths: BTreeSet::new(),
         all_touched_paths: BTreeSet::new(),
-        needs_rescan: false,
-        rescan_gen: 0,
+        needs_rescan: defer_watcher,
+        rescan_gen: u64::from(defer_watcher),
         had_incomplete_scan: false,
+        watcher_registering: defer_watcher,
+        watcher_dead: false,
     }));
 
-    let j_clone = Arc::clone(&journal);
-    let cm_clone = canonical_mount.clone();
-    let mp_clone = checkout.mount_path.clone();
     let (cookie_tx, cookie_rx) = std::sync::mpsc::channel::<()>();
     // Do not follow symlinks into dependency trees (`.venv`, `node_modules/.pnpm`, ...): they are
     // not source, and following them makes Linux inotify registration walk every installed
     // package (macOS FSEvents never follows them).
-    let mut watcher = notify::RecommendedWatcher::new(
-        move |res: notify::Result<Event>| {
-            let Ok(mut j) = j_clone.lock() else {
-                return;
-            };
-            match res {
-                Ok(ev) => {
-                    if ev.need_rescan() {
-                        j.needs_rescan = true;
-                        j.rescan_gen = j.rescan_gen.wrapping_add(1);
-                    }
-                    if matches!(
-                        ev.kind,
-                        EventKind::Create(_)
-                            | EventKind::Modify(_)
-                            | EventKind::Remove(_)
-                            | EventKind::Any
-                    ) {
-                        for p in ev.paths {
-                            let rel_opt = p
-                                .strip_prefix(&cm_clone)
-                                .or_else(|_| p.strip_prefix(&mp_clone))
-                                .ok();
-                            if let Some(rel_p) = rel_opt {
-                                let rel = rel_p.to_string_lossy().replace('\\', "/");
-                                if rel == ".vepo-slot-cookie" {
-                                    let _ = cookie_tx.send(());
-                                    continue;
-                                }
-                                if !should_skip_watch_path(&rel) {
-                                    j.dirty_paths.insert(rel.clone());
-                                    j.all_touched_paths.insert(rel);
+    // On Linux, use our direct inotify watcher without `IN_OPEN` (notify 8.2 subscribes to
+    // `IN_OPEN` on every directory, slowing down read-only traversals like `git status`) and
+    // register watches asynchronously so the lease answers its first request immediately.
+    let watch_start = Instant::now();
+    #[cfg(target_os = "linux")]
+    let watcher_guard = if lazy.is_none() {
+        Some(crate::linux_watcher::LinuxInotifyWatcher::spawn(
+            canonical_mount.clone(),
+            Arc::clone(&journal),
+            cookie_tx,
+        )?)
+    } else {
+        None
+    };
+    #[cfg(not(target_os = "linux"))]
+    let watcher_guard = {
+        let j_clone = Arc::clone(&journal);
+        let cm_clone = canonical_mount.clone();
+        let mp_clone = checkout.mount_path.clone();
+        let mut watcher = notify::RecommendedWatcher::new(
+            move |res: notify::Result<Event>| {
+                let Ok(mut j) = j_clone.lock() else {
+                    return;
+                };
+                match res {
+                    Ok(ev) => {
+                        if ev.need_rescan() {
+                            j.needs_rescan = true;
+                            j.rescan_gen = j.rescan_gen.wrapping_add(1);
+                        }
+                        if matches!(
+                            ev.kind,
+                            EventKind::Create(_)
+                                | EventKind::Modify(_)
+                                | EventKind::Remove(_)
+                                | EventKind::Any
+                        ) {
+                            for p in ev.paths {
+                                let rel_opt = p
+                                    .strip_prefix(&cm_clone)
+                                    .or_else(|_| p.strip_prefix(&mp_clone))
+                                    .ok();
+                                if let Some(rel_p) = rel_opt {
+                                    let rel = rel_p.to_string_lossy().replace('\\', "/");
+                                    if rel == ".vepo-slot-cookie" {
+                                        let _ = cookie_tx.send(());
+                                        continue;
+                                    }
+                                    if !should_skip_watch_path(&rel) {
+                                        j.dirty_paths.insert(rel.clone());
+                                        j.all_touched_paths.insert(rel);
+                                    }
                                 }
                             }
                         }
                     }
+                    Err(_) => {
+                        j.needs_rescan = true;
+                        j.rescan_gen = j.rescan_gen.wrapping_add(1);
+                        j.had_incomplete_scan = true;
+                    }
                 }
-                Err(_) => {
-                    j.needs_rescan = true;
-                    j.rescan_gen = j.rescan_gen.wrapping_add(1);
-                    j.had_incomplete_scan = true;
-                }
-            }
-        },
-        notify::Config::default().with_follow_symlinks(false),
-    )?;
-    // Recursive inotify registration would enumerate the entire virtual tree.
-    // The virtual filesystem already records every write and whiteout.
-    if lazy.is_none() {
-        watcher.watch(&canonical_mount, RecursiveMode::Recursive)?;
-    }
+            },
+            notify::Config::default().with_follow_symlinks(false),
+        )?;
+        // Recursive inotify registration would enumerate the entire virtual tree.
+        // The virtual filesystem already records every write and whiteout.
+        if lazy.is_none() {
+            watcher.watch(&canonical_mount, RecursiveMode::Recursive)?;
+        }
+        watcher
+    };
+    vepo_project::trace_slot_phase("watcher", watch_start);
 
     let sock_path = lease_sock_path(repo_root, target);
     let meta_path = lease_meta_path(repo_root, target);
@@ -633,9 +661,10 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
 
     // Non-blocking background pre-warm: honor `cfg.workspace.index_prewarm` and `VEPO_SLOT_PREWARM=0`
     // (avoiding multi-GB RSS spikes on execution-only workers).
-    let prewarm_enabled = std::env::var("VEPO_SLOT_PREWARM").as_deref() != Ok("0")
+    let prewarm = lazy.is_none()
+        && std::env::var("VEPO_SLOT_PREWARM").as_deref() != Ok("0")
         && cfg.workspace.index_prewarm != vepo_core::IndexPrewarmPolicy::Never;
-    if lazy.is_none() && prewarm_enabled {
+    if prewarm {
         let bg_repo = repo_root.to_path_buf();
         let bg_delta = cur.clone();
         let _ = std::thread::Builder::new()
@@ -648,7 +677,17 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             });
     }
 
-    let classifier = SplitPlaneClassifier::for_repo(repo_root);
+    // Build the split-plane classifier lazily on first untracked checkpoint file or `rg`/`files`
+    // query so lease startup does not block on a depth-6 walk of the host repository.
+    let classifier_cell: std::cell::OnceCell<SplitPlaneClassifier> = std::cell::OnceCell::new();
+    let get_classifier = || -> &SplitPlaneClassifier {
+        classifier_cell.get_or_init(|| {
+            let classifier_start = Instant::now();
+            let c = SplitPlaneClassifier::for_repo(repo_root);
+            vepo_project::trace_slot_phase("classifier", classifier_start);
+            c
+        })
+    };
     let mut cur_ops_by_path = group_ops(&cur.ops);
     let mut last_committed_id = cur.id.clone();
 
@@ -802,14 +841,22 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 .collect();
             (paths, false, 0)
         } else {
-            while cookie_rx.try_recv().is_ok() {}
-            let seq = cookie_seq.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let cookie_path = checkout.mount_path.join(".vepo-slot-cookie");
-            let _ = fs::write(&cookie_path, seq.to_le_bytes());
-            let cookie_arrived = cookie_rx.recv_timeout(Duration::from_millis(50)).is_ok();
+            let already_needs_rescan = journal
+                .lock()
+                .map(|j| j.needs_rescan || j.watcher_registering || j.watcher_dead)
+                .unwrap_or(true);
+            let cookie_arrived = if already_needs_rescan {
+                false
+            } else {
+                while cookie_rx.try_recv().is_ok() {}
+                let seq = cookie_seq.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let cookie_path = checkout.mount_path.join(".vepo-slot-cookie");
+                let _ = fs::write(&cookie_path, seq.to_le_bytes());
+                cookie_rx.recv_timeout(Duration::from_millis(50)).is_ok()
+            };
             let mut j = journal.lock().unwrap();
             let d = std::mem::take(&mut j.dirty_paths);
-            let r = j.needs_rescan || !cookie_arrived;
+            let r = j.needs_rescan || j.watcher_registering || j.watcher_dead || !cookie_arrived;
             let gen = j.rescan_gen;
             (d, r, gen)
         };
@@ -864,7 +911,8 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     for p in &discovered {
                         j.all_touched_paths.insert(p.clone());
                     }
-                    if j.rescan_gen == seen_rescan_gen {
+                    if j.rescan_gen == seen_rescan_gen && !j.watcher_registering && !j.watcher_dead
+                    {
                         j.needs_rescan = false;
                     }
                 }
@@ -892,7 +940,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 let base_entry =
                     vepo_direct::read_base_file(repo_root, Some(&cur.base.git_oid), &clean)?;
                 let is_tracked = base_entry.is_some() || cur.ops.iter().any(|o| o.path == clean);
-                if !is_tracked && classifier.is_artifact(&clean, false) {
+                if !is_tracked && get_classifier().is_artifact(&clean, false) {
                     ignored_count += 1;
                     continue;
                 }
@@ -1169,6 +1217,8 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     let mut last_warmed_head = vepo_git::current_head(repo_root).ok();
     let listener_fd = listener.as_raw_fd();
     let mut final_end_reply: Option<(std::os::unix::net::UnixStream, String)> = None;
+    let mut end_captured = false;
+    vepo_project::trace_slot_phase("daemon_ready", daemon_start);
 
     let maybe_autosave = |cur: &mut Delta,
                           cur_ops_by_path: &mut BTreeMap<String, Vec<DeltaOp>>,
@@ -1185,7 +1235,12 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         let is_dirty = lazy.is_some()
             || journal
                 .lock()
-                .map(|j| !j.dirty_paths.is_empty() || j.needs_rescan)
+                .map(|j| {
+                    !j.dirty_paths.is_empty()
+                        || j.needs_rescan
+                        || j.watcher_registering
+                        || j.watcher_dead
+                })
                 .unwrap_or(false);
         if is_dirty {
             match do_checkpoint(
@@ -1213,7 +1268,12 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             let is_dirty = lazy.is_some()
                 || journal
                     .lock()
-                    .map(|j| !j.dirty_paths.is_empty() || j.needs_rescan)
+                    .map(|j| {
+                        !j.dirty_paths.is_empty()
+                            || j.needs_rescan
+                            || j.watcher_registering
+                            || j.watcher_dead
+                    })
                     .unwrap_or(false);
             let poll_timeout_ms = if is_dirty {
                 interval
@@ -1242,7 +1302,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     &mut last_autosave_unix,
                     &mut last_autosave_error,
                 );
-                if lazy.is_none() && last_head_check.elapsed() >= Duration::from_secs(5) {
+                if prewarm && last_head_check.elapsed() >= Duration::from_secs(5) {
                     last_head_check = Instant::now();
                     if let Ok(head_oid) = vepo_git::current_head(repo_root) {
                         if last_warmed_head.as_deref() != Some(head_oid.as_str()) {
@@ -1606,6 +1666,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 };
                 match cp_res {
                     Ok((lifted, ignored, delta_id)) => {
+                        end_captured = req.capture;
                         should_exit = true;
                         LeaseResp {
                             ok: true,
@@ -1643,7 +1704,12 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             "rg" | "files" => {
                 let (needs_rescan, dirty_snapshot) = journal
                     .lock()
-                    .map(|j| (j.needs_rescan, j.dirty_paths.clone()))
+                    .map(|j| {
+                        (
+                            j.needs_rescan || j.watcher_registering || j.watcher_dead,
+                            j.dirty_paths.clone(),
+                        )
+                    })
                     .unwrap_or((true, BTreeSet::new()));
                 if needs_rescan {
                     LeaseResp {
@@ -1657,7 +1723,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                         &checkout.mount_path,
                         &cur,
                         store.cas(),
-                        &classifier,
+                        get_classifier(),
                         &dirty_snapshot,
                         &q,
                     )
@@ -1698,18 +1764,30 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         );
     }
 
-    drop(watcher);
+    drop(watcher_guard);
     let _ = fs::remove_file(checkout.mount_path.join(".vepo-slot-cookie"));
     vepo_project::lease_client::remove_slot_meta(&checkout.mount_path);
-    // Pass exact touched paths to unmount, or `None` (forcing a full unmount scan) if
-    // a rescan is still pending or any scan/watcher error occurred.
+    // Pass exact touched paths to unmount, or fall back to a `git status` dirty scan when
+    // `skip_pre_snapshot` left `checkout.pre_snapshot` empty so unmount never treats every
+    // file in the slot as changed.
     if let Ok(j) = journal.lock() {
+        let unmount_paths = if end_captured
+            && !j.watcher_registering
+            && !j.needs_rescan
+            && !j.watcher_dead
+            && !j.had_incomplete_scan
+        {
+            Some(j.all_touched_paths.iter().cloned().collect())
+        } else {
+            resolve_unmount_changed_paths(
+                &j,
+                checkout.pre_snapshot.is_empty(),
+                &checkout.mount_path,
+                &cur_ops_by_path,
+            )
+        };
         if let Ok(mut guard) = checkout.captured_changed_paths.lock() {
-            if j.needs_rescan || j.had_incomplete_scan {
-                *guard = None;
-            } else {
-                *guard = Some(j.all_touched_paths.iter().cloned().collect());
-            }
+            *guard = unmount_paths;
         }
     }
     let _ = fs::remove_file(&sock_path);
@@ -1748,6 +1826,38 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         let _ = stream.flush();
     }
     Ok(())
+}
+
+/// Determine the exact path list to pass to `projector.unmount()`.
+///
+/// When a rescan is still pending (e.g., background Linux watcher registration has not
+/// finished yet, or a watcher overflow/error occurred) and `skip_pre_snapshot` left
+/// `checkout.pre_snapshot` empty, returning `None` would cause `unmount()` to treat every
+/// file in the slot as changed and rewrite the whole tree from Git. Fall back to a
+/// `git status` dirty scan instead so only genuinely modified/untracked paths are restored.
+#[cfg(unix)]
+fn resolve_unmount_changed_paths(
+    j: &DirtyJournal,
+    pre_snapshot_is_empty: bool,
+    mount_path: &Path,
+    cur_ops_by_path: &BTreeMap<String, Vec<DeltaOp>>,
+) -> Option<Vec<String>> {
+    if !j.needs_rescan && !j.watcher_registering && !j.watcher_dead && !j.had_incomplete_scan {
+        return Some(j.all_touched_paths.iter().cloned().collect());
+    }
+    if pre_snapshot_is_empty && mount_path.join(".git/index").is_file() {
+        if let Some(git_dirty) = scan_slot_dirty_paths_git(mount_path) {
+            let mut combined = j.all_touched_paths.clone();
+            for p in git_dirty {
+                combined.insert(p);
+            }
+            for p in cur_ops_by_path.keys() {
+                combined.insert(p.clone());
+            }
+            return Some(combined.into_iter().collect());
+        }
+    }
+    None
 }
 
 /// Fast fallback dirty-path discovery for leased slots when FSEvents overflows and
@@ -2511,5 +2621,53 @@ mod tests {
         let parsed: OldDaemonReq = serde_json::from_str(&raw_meta).unwrap();
         assert_eq!(parsed.op, "checkpoint");
         assert!(parsed.capture);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn watcher_dead_forces_rescan_and_blocks_unchecked_unmount_fast_path() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let j = DirtyJournal {
+            dirty_paths: BTreeSet::new(),
+            all_touched_paths: ["a.txt".to_string()].into_iter().collect(),
+            needs_rescan: true,
+            rescan_gen: 3,
+            had_incomplete_scan: true,
+            watcher_registering: false,
+            watcher_dead: true,
+        };
+        // Even with `needs_rescan == false` simulated, `watcher_dead` must prevent
+        // `resolve_unmount_changed_paths` from returning the unchecked `all_touched_paths` set.
+        let mut j_cleared_rescan = DirtyJournal {
+            dirty_paths: BTreeSet::new(),
+            all_touched_paths: ["a.txt".to_string()].into_iter().collect(),
+            needs_rescan: false,
+            rescan_gen: 3,
+            had_incomplete_scan: false,
+            watcher_registering: false,
+            watcher_dead: true,
+        };
+        let ops = BTreeMap::new();
+        assert!(
+            resolve_unmount_changed_paths(&j, false, tmp.path(), &ops).is_none(),
+            "dead watcher without git fallback must not trust all_touched_paths"
+        );
+        assert!(
+            resolve_unmount_changed_paths(&j_cleared_rescan, false, tmp.path(), &ops).is_none(),
+            "watcher_dead alone must prevent unchecked unmount fast path"
+        );
+        // Simulate checkpoint clear condition: must NOT clear `needs_rescan` when `watcher_dead`.
+        j_cleared_rescan.needs_rescan = true;
+        let seen_gen = j_cleared_rescan.rescan_gen;
+        if j_cleared_rescan.rescan_gen == seen_gen
+            && !j_cleared_rescan.watcher_registering
+            && !j_cleared_rescan.watcher_dead
+        {
+            j_cleared_rescan.needs_rescan = false;
+        }
+        assert!(
+            j_cleared_rescan.needs_rescan,
+            "checkpoint must not clear needs_rescan when watcher_dead is true"
+        );
     }
 }

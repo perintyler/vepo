@@ -399,6 +399,43 @@ fn diff_git_trees_with_oids(
     Some(chunks?.into_iter().flatten().collect())
 }
 
+/// Return `true` if `rel` is a tracked directory (tree object) in `base_oid`.
+pub fn is_tracked_tree_in_git_oid(repo_root: &Path, base_oid: &str, rel: &str) -> bool {
+    if base_oid.len() != 40 || rel.is_empty() {
+        return false;
+    }
+    let check_gix = || -> Option<bool> {
+        let repo = open_cached_gix_repo(repo_root)?;
+        let oid = gix::ObjectId::from_hex(base_oid.as_bytes()).ok()?;
+        let tree_id = repo
+            .find_object(oid)
+            .ok()?
+            .try_into_commit()
+            .ok()?
+            .tree_id()
+            .ok()?
+            .detach();
+        let tree = repo.find_object(tree_id).ok()?.try_into_tree().ok()?;
+        Some(
+            tree.lookup_entry_by_path(rel)
+                .ok()
+                .flatten()
+                .is_some_and(|e| e.mode().is_tree()),
+        )
+    };
+    if let Some(is_tree) = check_gix() {
+        return is_tree;
+    }
+    let spec = format!("{base_oid}:{rel}");
+    std::process::Command::new("git")
+        .arg("-C")
+        .arg(repo_root)
+        .args(["cat-file", "-t", &spec])
+        .output()
+        .ok()
+        .is_some_and(|out| out.status.success() && out.stdout.trim_ascii() == b"tree")
+}
+
 pub fn read_entries_from_git_oid(
     repo_root: &Path,
     base_oid: &str,
