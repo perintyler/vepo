@@ -2506,9 +2506,20 @@ impl Projector for MacWarmSkeletonProjector {
 
         #[cfg(not(target_os = "macos"))]
         let output = {
-            let _ = readonly_paths;
-            let mut cmd = Command::new(program);
-            cmd.args(args).current_dir(&checkout.mount_path);
+            #[cfg(target_os = "linux")]
+            let mut cmd = crate::linux_overlay::directory_command(program, args, readonly_paths)?;
+            #[cfg(not(target_os = "linux"))]
+            let mut cmd = {
+                if !readonly_paths.is_empty() {
+                    return Err(ProjectError::Backend(
+                        "readonly paths unsupported on this platform".into(),
+                    ));
+                }
+                let mut cmd = Command::new(program);
+                cmd.args(args);
+                cmd
+            };
+            cmd.current_dir(&checkout.mount_path);
             for (k, v) in extra_env {
                 cmd.env(k, v);
             }
