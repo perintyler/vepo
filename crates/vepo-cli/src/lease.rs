@@ -1455,6 +1455,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     let mut last_checkpoint = Instant::now();
     let mut last_autosave_unix: Option<u64> = None;
     let mut last_autosave_error: Option<String> = None;
+    let mut autosave_paused_missing_ref = false;
     let mut last_head_check = Instant::now();
     let mut last_warmed_head = vepo_git::current_head(repo_root).ok();
     let listener_fd = listener.as_raw_fd();
@@ -1467,7 +1468,11 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                           last_committed_id: &mut DeltaId,
                           last_checkpoint: &mut Instant,
                           last_autosave_unix: &mut Option<u64>,
-                          last_autosave_error: &mut Option<String>| {
+                          last_autosave_error: &mut Option<String>,
+                          autosave_paused_missing_ref: &mut bool| {
+        if *autosave_paused_missing_ref {
+            return;
+        }
         let Some(interval) = autosave_interval else {
             return;
         };
@@ -1498,6 +1503,13 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     *last_autosave_error = None;
                 }
                 Err(e) => {
+                    let missing_ref = matches!(
+                        e.downcast_ref::<StoreError>(),
+                        Some(StoreError::NotFound(_))
+                    ) || store.get_ref_id(target).ok().flatten().is_none();
+                    if missing_ref {
+                        *autosave_paused_missing_ref = true;
+                    }
                     *last_autosave_error = Some(e.to_string());
                 }
             }
@@ -1507,16 +1519,17 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
 
     loop {
         if let Some(interval) = autosave_interval {
-            let is_dirty = lazy.is_some()
-                || journal
-                    .lock()
-                    .map(|j| {
-                        !j.dirty_paths.is_empty()
-                            || j.needs_rescan
-                            || j.watcher_registering
-                            || j.watcher_dead
-                    })
-                    .unwrap_or(false);
+            let is_dirty = !autosave_paused_missing_ref
+                && (lazy.is_some()
+                    || journal
+                        .lock()
+                        .map(|j| {
+                            !j.dirty_paths.is_empty()
+                                || j.needs_rescan
+                                || j.watcher_registering
+                                || j.watcher_dead
+                        })
+                        .unwrap_or(false));
             let poll_timeout_ms = if is_dirty {
                 interval
                     .saturating_sub(last_checkpoint.elapsed())
@@ -1533,7 +1546,11 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             // SAFETY: `pfd` points to a valid `libc::pollfd` for the open `listener_fd`.
             let poll_rc = unsafe { libc::poll(&mut pfd, 1, poll_timeout_ms) };
             if poll_rc == 0 {
-                if !repo_root.exists() || !checkout.mount_path.exists() {
+                if !repo_root.exists()
+                    || !store.vepo_dir().exists()
+                    || !checkout.mount_path.exists()
+                    || !sock_path.exists()
+                {
                     break;
                 }
                 maybe_autosave(
@@ -1543,6 +1560,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     &mut last_checkpoint,
                     &mut last_autosave_unix,
                     &mut last_autosave_error,
+                    &mut autosave_paused_missing_ref,
                 );
                 if prewarm && last_head_check.elapsed() >= Duration::from_secs(5) {
                     last_head_check = Instant::now();
@@ -1603,6 +1621,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     &mut last_checkpoint,
                     &mut last_autosave_unix,
                     &mut last_autosave_error,
+                    &mut autosave_paused_missing_ref,
                 );
                 continue;
             }
@@ -1636,6 +1655,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     &mut last_checkpoint,
                     &mut last_autosave_unix,
                     &mut last_autosave_error,
+                    &mut autosave_paused_missing_ref,
                 );
                 continue;
             }
@@ -2051,6 +2071,9 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         let _ = writeln!(stream, "{payload}");
         let _ = stream.flush();
 
+        if resp.ok && matches!(req.op.as_str(), "sync" | "sync_all" | "checkpoint") {
+            autosave_paused_missing_ref = false;
+        }
         maybe_autosave(
             &mut cur,
             &mut cur_ops_by_path,
@@ -2058,6 +2081,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             &mut last_checkpoint,
             &mut last_autosave_unix,
             &mut last_autosave_error,
+            &mut autosave_paused_missing_ref,
         );
     }
 
