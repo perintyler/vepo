@@ -106,7 +106,7 @@ enum LeaseCmd {
     /// Perform final checkpoint and cleanly release the leased slot
     End {
         target: String,
-        /// Skip final write capture before releasing the slot
+        /// Skip final write capture. Staged changes still block native Slot release
         #[arg(long)]
         no_capture: bool,
     },
@@ -152,14 +152,18 @@ enum SlotCmd {
         #[arg(long)]
         json: bool,
     },
-    /// Final-capture edits from a slot into its Delta and release the warm slot back to the pool
+    /// Save working files to the Delta and release the directory for reuse.
+    ///
+    /// A native Slot with staged changes stays open. Inspect `git diff --cached` there
+    /// and preserve any staged-only content before unstaging. Use `vepo slot path <name>`
+    /// to return to the same directory without releasing it.
     Remove {
         /// Delta name or slot directory path (optional when --from-hook is set)
         target: Option<String>,
         /// Read Codex/Claude hook JSON (`worktree_path` / `cwd`) from stdin; exits 0 quietly if not a vepo slot
         #[arg(long)]
         from_hook: bool,
-        /// Skip final write capture before releasing the slot
+        /// Skip final write capture. Staged changes still block native Slot release
         #[arg(long)]
         no_capture: bool,
         /// Also drop the Delta ref after releasing the slot
@@ -2722,6 +2726,12 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                                     }
                                 }
                             };
+                            // Recheck under the lock, including old pools that have
+                            // staged work but were marked clean by an earlier daemon.
+                            if !vepo_project::mac_skeleton::slot_available(&entry_path) {
+                                skipped_busy_skeletons += 1;
+                                continue;
+                            }
                             if dry_run {
                                 if !json {
                                     println!(
@@ -2753,6 +2763,10 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                                 skipped_busy_skeletons += 1;
                                 continue;
                             }
+                            let Some(_guard) = vepo_project::cache_prune::hold_legacy_pool(&entry_path) else {
+                                skipped_busy_skeletons += 1;
+                                continue;
+                            };
                             if dry_run {
                                 if !json {
                                     println!(

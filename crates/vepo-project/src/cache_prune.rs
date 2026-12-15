@@ -455,6 +455,42 @@ pub fn is_vepo_owned_pool_child(name: &str) -> bool {
     is_slot_dir_name(base)
 }
 
+/// Keep idle Slot locks until the owning pool has been reclaimed.
+pub struct PoolGuard(Vec<SlotGuard>);
+
+/// Legacy per-commit directories can hold staged changes just like current pools.
+pub fn hold_legacy_pool(pool: &Path) -> Option<PoolGuard> {
+    hold_pool(pool, false).ok().flatten()
+}
+
+fn hold_pool(pool: &Path, include_legacy: bool) -> io::Result<Option<PoolGuard>> {
+    // Take the locks before removing any pool metadata. A kept Slot
+    // must retain both its lock file and the marker identifying its repo.
+    let mut guards = Vec::new();
+    for entry in fs::read_dir(pool)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !entry.file_type()?.is_dir() {
+            continue;
+        }
+        if include_legacy && is_legacy_base_dir_name(&name) {
+            let Some(nested) = hold_pool(&entry.path(), false)? else {
+                return Ok(None);
+            };
+            guards.extend(nested.0);
+        } else if is_slot_dir_name(&name) {
+            let Some(lock) = try_hold(&pool.join(format!("{name}.lock"))) else {
+                return Ok(None);
+            };
+            if !crate::mac_skeleton::slot_available(&entry.path()) {
+                return Ok(None);
+            }
+            guards.push(lock);
+        }
+    }
+    Ok(Some(PoolGuard(guards)))
+}
+
 /// Remove only vepo-owned children (see `is_vepo_owned_pool_child`) of a repo Slot pool via
 /// `reclaim`, then `rmdir` the pool if nothing else is left. Unknown children (for example an
 /// agent's recovery folder) are never touched, and the pool dir then stays. Returns whether
@@ -463,6 +499,9 @@ pub fn remove_owned_pool_contents(
     pool: &Path,
     reclaim: &dyn Fn(&Path) -> io::Result<()>,
 ) -> io::Result<bool> {
+    let Some(_guard) = hold_pool(pool, true)? else {
+        return Ok(false);
+    };
     for e in fs::read_dir(pool)?.flatten() {
         let name = e.file_name().to_string_lossy().to_string();
         if !is_vepo_owned_pool_child(&name) {

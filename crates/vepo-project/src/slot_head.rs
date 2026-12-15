@@ -50,8 +50,25 @@ impl HeadMoved {
     }
 }
 
+/// Git invoked by Vepo must use the directory it was given, even in a hook
+/// or shell that exports the caller's repository and staging area.
+pub fn git_command() -> Command {
+    let mut cmd = Command::new("git");
+    for key in [
+        "GIT_INDEX_FILE",
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_COMMON_DIR",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    ] {
+        cmd.env_remove(key);
+    }
+    cmd
+}
+
 fn git(slot_dir: &Path, args: &[&str]) -> Option<String> {
-    let out = Command::new("git")
+    let out = git_command()
         .arg("-C")
         .arg(slot_dir)
         .args(args)
@@ -78,6 +95,60 @@ pub fn slot_git_dir(slot_dir: &Path) -> Option<PathBuf> {
     } else {
         slot_dir.join(p)
     })
+}
+
+/// Check the native Slot's private index. A Delta can represent the working
+/// files, but cannot also preserve an independently staged version of them.
+/// Compare to the Slot's HEAD so a completed local commit is still capturable.
+/// Intent-to-add entries are projection metadata and contribute no staged blob.
+pub fn check_slot_index(slot: &Path) -> Result<(), crate::ProjectError> {
+    let refuse = |reason: &str| {
+        crate::ProjectError::Backend(format!(
+            "Cannot release or reuse Slot {}: {reason}. Inspect `git status` and `git diff --cached` in the Slot. Preserve staged changes before unstaging them, then retry.",
+            slot.display()
+        ))
+    };
+    let git_dir = slot_git_dir(slot).ok_or_else(|| refuse("missing Git directory"))?;
+    let busy = || {
+        ["index.lock", "HEAD.lock"]
+            .iter()
+            .any(|name| git_dir.join(name).try_exists().unwrap_or(true))
+    };
+    if busy() {
+        return Err(refuse("Git update in progress"));
+    }
+    if !git_dir.symlink_metadata().is_ok_and(|m| m.is_dir())
+        || !git_dir
+            .join("index")
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_file())
+    {
+        return Err(refuse("missing or invalid Git index"));
+    }
+    let result = git_command()
+        .current_dir(slot)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        // Resolve the gitfile or directory from the child's working directory.
+        .arg("--git-dir=.git")
+        .args([
+            "--work-tree=.",
+            "diff",
+            "--cached",
+            "--quiet",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--ignore-submodules=none",
+            "--ita-invisible-in-index",
+            "HEAD",
+            "--",
+        ])
+        .output()
+        .map_err(|_| refuse("could not run Git"))?;
+    match result.status.code() {
+        Some(0) if !busy() => Ok(()),
+        Some(1) => Err(refuse("staged changes are private to this Slot")),
+        _ => Err(refuse("could not verify the Git index")),
+    }
 }
 
 /// The Slot's current `HEAD` commit, or `None` when the Slot has no Git directory.
@@ -304,7 +375,7 @@ mod tests {
     use tempfile::TempDir;
 
     fn run(dir: &Path, args: &[&str]) -> String {
-        let out = Command::new("git")
+        let out = git_command()
             .current_dir(dir)
             .args(args)
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
@@ -337,6 +408,21 @@ mod tests {
         let other = run(p, &["rev-parse", "HEAD"]);
         run(p, &["switch", "-q", "main"]);
         (d, base, other)
+    }
+
+    #[test]
+    fn index_check_resolves_relative_slot_once() {
+        let (d, _, _) = repo();
+        let cwd = std::env::current_dir().unwrap();
+        let mut rel = PathBuf::new();
+        for _ in cwd.components().skip(1) {
+            rel.push("..");
+        }
+        rel.extend(d.path().components().skip(1));
+        check_slot_index(&rel).unwrap();
+        fs::write(d.path().join("a.txt"), "private").unwrap();
+        run(d.path(), &["add", "a.txt"]);
+        assert!(check_slot_index(&rel).is_err());
     }
 
     #[test]

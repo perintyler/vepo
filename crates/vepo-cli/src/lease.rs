@@ -143,7 +143,7 @@ fn slot_has_git_index(slot_dir: &Path) -> bool {
 }
 
 fn git_out(dir: &Path, args: &[&str]) -> Option<Vec<u8>> {
-    let out = Command::new("git")
+    let out = vepo_project::slot_head::git_command()
         .arg("-C")
         .arg(dir)
         .env("GIT_OPTIONAL_LOCKS", "0")
@@ -373,7 +373,7 @@ fn git_respects_file_mode(slot_dir: &Path) -> bool {
     }
     #[cfg(unix)]
     {
-        let Ok(out) = Command::new("git")
+        let Ok(out) = vepo_project::slot_head::git_command()
             .arg("-C")
             .arg(slot_dir)
             .args(["config", "--type=bool", "core.fileMode"])
@@ -1360,6 +1360,31 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                             discovered.push(p.clone());
                             candidate_paths.insert(p);
                         }
+                        // Git status compares with HEAD, which may itself carry
+                        // Slot commits the watcher missed. Include deletions too.
+                        let dir = &checkout.mount_path;
+                        if vepo_project::slot_head::slot_head_oid(dir).as_deref()
+                            != Some(&cur.base.git_oid)
+                        {
+                            let names = git_out(
+                                dir,
+                                &[
+                                    "diff",
+                                    "--name-only",
+                                    "--no-renames",
+                                    "-z",
+                                    &cur.base.git_oid,
+                                    "HEAD",
+                                    "--",
+                                ],
+                            )
+                            .context("failed to enumerate committed Slot changes")?;
+                            for name in names.split(|b| *b == 0).filter(|n| !n.is_empty()) {
+                                let path = std::str::from_utf8(name)?.to_owned();
+                                discovered.push(path.clone());
+                                candidate_paths.insert(path);
+                            }
+                        }
                         for p in cur_ops_by_path.keys() {
                             discovered.push(p.clone());
                             candidate_paths.insert(p.clone());
@@ -2243,18 +2268,30 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 }
             }
             "end" => {
-                let cp_res = if req.capture {
-                    do_checkpoint(
+                // Check before checkpointing, including --no-capture and --drop.
+                // A refusal follows the ordinary error path and keeps the lease live.
+                let check_index = || -> Result<()> {
+                    if lazy.is_none() {
+                        vepo_project::slot_head::check_slot_index(&checkout.mount_path)?;
+                    }
+                    Ok(())
+                };
+                let cp_res = (|| -> Result<_> {
+                    check_index()?;
+                    if !req.capture {
+                        return Ok((0, 0, last_committed_id.0.clone()));
+                    }
+                    let captured = do_checkpoint(
                         &mut cur,
                         &mut cur_ops_by_path,
                         &mut last_committed_id,
                         vepo_core::events::SaveOrigin::LeaseEnd,
                         req.run_id.as_deref(),
                         req.events_off.unwrap_or(false),
-                    )
-                } else {
-                    Ok((0, 0, last_committed_id.0.clone()))
-                };
+                    )?;
+                    check_index()?;
+                    Ok(captured)
+                })();
                 // Before closing, move the Slot's local files the Delta does not hold to a
                 // recovery folder. If any cannot be moved, refuse and keep the lease (metadata,
                 // socket, Slot) running, so the Slot stays findable and `slot remove` can retry.
@@ -2784,7 +2821,7 @@ fn resolve_unmount_changed_paths(
 /// `skip_pre_snapshot` was enabled.
 #[cfg(unix)]
 fn scan_slot_dirty_paths_git(slot_dir: &Path) -> Option<Vec<String>> {
-    let out = Command::new("git")
+    let out = vepo_project::slot_head::git_command()
         .arg("-C")
         .arg(slot_dir)
         .env("GIT_OPTIONAL_LOCKS", "0")
@@ -2961,6 +2998,19 @@ pub fn end_lease_resp(
     parent_op_id: Option<&str>,
 ) -> Result<LeaseResp> {
     let sock = lease_sock_path(repo_root, target);
+    // A daemon started before an upgrade may not implement the release guard.
+    // Protect its index before asking it to end, even for an explicit discard.
+    if sock.exists() {
+        let meta: LeaseMeta =
+            serde_json::from_slice(&fs::read(lease_meta_path(repo_root, target))?)?;
+        let dir = Path::new(&meta.slot_dir);
+        if dir
+            .file_name()
+            .is_some_and(|n| vepo_project::cache_prune::is_slot_dir_name(&n.to_string_lossy()))
+        {
+            vepo_project::slot_head::check_slot_index(dir)?;
+        }
+    }
     send_lease_req(
         &sock,
         &LeaseReq {
