@@ -19,11 +19,26 @@ pub enum PathError {
     InvalidChars(String),
 }
 
-/// True for the files vepo itself writes into a Slot root for bookkeeping
-/// (`.vepo-skeleton-ready` and every `.vepo-slot-*` marker). They are never user content: a
-/// Delta op on one of these paths is an old capture accident, not an edit.
+/// Exact root-level bookkeeping files vepo writes into a Slot directory.
+/// They are never user content; any other `.vepo-slot-*` path (e.g. a user-tracked
+/// `.vepo-slot-notes`) is treated as ordinary repository content.
+pub const SLOT_MARKER_FILES: &[&str] = &[
+    ".vepo-skeleton-ready",
+    ".vepo-slot-dirty",
+    ".vepo-slot-applied",
+    ".vepo-slot-dep-key",
+    ".vepo-slot-cookie",
+    ".vepo-slot-meta",
+    ".vepo-slot-btrfs",
+    ".vepo-slot-intent-added",
+    ".vepo-slot-quarantined",
+];
+
+/// True for the exact root-level bookkeeping files vepo itself writes into a Slot root
+/// (see [`SLOT_MARKER_FILES`]). They are never user content: a Delta op on one of these
+/// paths is an old capture accident, not an edit.
 pub fn is_slot_marker_path(path: &str) -> bool {
-    !path.contains('/') && (path == ".vepo-skeleton-ready" || path.starts_with(".vepo-slot-"))
+    SLOT_MARKER_FILES.contains(&path)
 }
 
 /// Strictly validate and normalize a repo-relative POSIX path.

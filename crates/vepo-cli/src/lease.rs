@@ -216,16 +216,7 @@ fn now_unix_secs() -> u64 {
 
 pub(crate) fn should_skip_watch_path(rel: &str) -> bool {
     rel.is_empty()
-        || rel == ".vepo-skeleton-ready"
-        || rel == ".vepo-slot-dirty"
-        || rel == ".vepo-slot-applied"
-        || rel == ".vepo-slot-dep-key"
-        || rel == ".vepo-slot-cookie"
-        || rel == ".vepo-slot-meta"
-        || rel == ".vepo-slot-btrfs"
-        // Written by `mount()` to track intent-to-add index entries. If the watcher captured
-        // it, it was lifted into the Delta and deleted on release, orphaning those entries.
-        || rel == ".vepo-slot-intent-added"
+        || vepo_core::is_slot_marker_path(rel)
         || rel.starts_with(".git/")
         || rel == ".git"
         || rel.starts_with(".vepo/")

@@ -1956,16 +1956,7 @@ impl MacWarmSkeletonProjector {
                 "venv",
                 ".venv",
             ];
-            const MARKERS: &[&str] = &[
-                ".vepo-skeleton-ready",
-                ".vepo-slot-dirty",
-                ".vepo-slot-applied",
-                ".vepo-slot-dep-key",
-                ".vepo-slot-cookie",
-                ".vepo-slot-intent-added",
-                ".vepo-slot-meta",
-                ".vepo-slot-btrfs",
-            ];
+            const MARKERS: &[&str] = vepo_core::SLOT_MARKER_FILES;
             let Ok(rd) = fs::read_dir(dir) else {
                 return;
             };
