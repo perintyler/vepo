@@ -912,7 +912,10 @@ impl MacWarmSkeletonProjector {
                                 if let Ok(oid_dirs) = fs::read_dir(&rp) {
                                     for oid_entry in oid_dirs.flatten() {
                                         let op = oid_entry.path();
-                                        if !op.is_dir()
+                                        // Shared metadata belongs to all Slots in this pool.
+                                        // Never evict it as an independent cache entry.
+                                        if oid_entry.file_name() == ".git-slots"
+                                            || !op.is_dir()
                                             || !crate::cache_prune::is_vepo_owned_pool_child(
                                                 &oid_entry.file_name().to_string_lossy(),
                                             )
@@ -3621,6 +3624,20 @@ pub fn slot_available(dir: &Path) -> bool {
         if let Err(err) = crate::slot_head::check_slot_index(dir) {
             eprintln!("vepo: {err}");
             return false;
+        }
+    }
+    // A moved checkout still points back to its old private Git directory.
+    // Reusing that number must not overwrite staged data held there.
+    let private = private_slot_git_dir(dir);
+    if private.try_exists().unwrap_or(true) {
+        let same = crate::slot_git_dir(dir).is_some_and(|active| {
+            active == private || matches!((active.canonicalize(), private.canonicalize()), (Ok(a), Ok(b)) if a == b)
+        });
+        if !same {
+            if let Err(err) = crate::slot_head::check_detached_index(&private) {
+                eprintln!("vepo: {err}");
+                return false;
+            }
         }
     }
     true

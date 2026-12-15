@@ -467,6 +467,7 @@ fn hold_pool(pool: &Path, include_legacy: bool) -> io::Result<Option<PoolGuard>>
     // Take the locks before removing any pool metadata. A kept Slot
     // must retain both its lock file and the marker identifying its repo.
     let mut guards = Vec::new();
+    let mut slots = HashSet::new();
     for entry in fs::read_dir(pool)? {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -479,14 +480,26 @@ fn hold_pool(pool: &Path, include_legacy: bool) -> io::Result<Option<PoolGuard>>
             };
             guards.extend(nested.0);
         } else if is_slot_dir_name(&name) {
-            let Some(lock) = try_hold(&pool.join(format!("{name}.lock"))) else {
-                return Ok(None);
-            };
-            if !crate::mac_skeleton::slot_available(&entry.path()) {
-                return Ok(None);
+            slots.insert(name);
+        } else if name == ".git-slots" {
+            // Private indexes can outlive their checkout directories.
+            for child in fs::read_dir(entry.path())? {
+                let name = child?.file_name().to_string_lossy().into_owned();
+                if !is_slot_dir_name(&name) {
+                    return Ok(None);
+                }
+                slots.insert(name);
             }
-            guards.push(lock);
         }
+    }
+    for name in slots {
+        let Some(lock) = try_hold(&pool.join(format!("{name}.lock"))) else {
+            return Ok(None);
+        };
+        if !crate::mac_skeleton::slot_available(&pool.join(&name)) {
+            return Ok(None);
+        }
+        guards.push(lock);
     }
     Ok(Some(PoolGuard(guards)))
 }
