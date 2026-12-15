@@ -6,15 +6,18 @@ First run of the `everyday` scenario group in [`scripts/git_workflow_bench.py`](
 |---|---|
 | [`tables.md`](tables.md) | One table per fixture: operations down, tools across, medians |
 | [`results.md`](results.md) | Every row with median, p25–p75, iteration count and what the tool does in that state |
+| [`FOLLOWUP.md`](FOLLOWUP.md) | Follow-up investigation and corrections, 2026-12-15 |
 | [`summary.md`](summary.md) | vepo against the fastest other tool in each row (the suite's usual summary) |
 | `vue.json`, `linux.json`, `chromium.json` | Raw results, tool versions, `uptime` at start and end |
+
+> **Corrected on 2026-12-15.** A follow-up investigation ([FOLLOWUP.md](FOLLOWUP.md)) found that the Chromium figure for recording work (3.02 s for vepo) was inflated by the order tools ran in. It also explains the Slot slowdown and the Slot timeout. Affected statements below are marked.
 
 ## Result in short
 
 - **vepo does not scan a working tree, so its status and diff do not grow with the repository.** `vepo status` takes 4–5 ms on all three fixtures. On Chromium that compares with 1.47 s for plain Git, 336 ms for tuned Git and 27 ms for tuned Git in a sparse checkout. This is not like-for-like: see [What is not like-for-like](#what-is-not-like-for-like).
 - **`vepo diff` of 100 edited files ties tuned Git in a sparse checkout** on the kernel (37.4 against 36.9 ms) and Chromium (35.8 against 36.4 ms), and beats tuned Git on the full tree (49.8 and 122.8 ms).
 - **vepo loses on vuejs/core.** Every status and diff row is 1.3–1.7× slower than plain Git, and recording 10 files takes 26.6 ms against 9.8 ms.
-- **vepo loses on recording work at scale.** `vepo edit` + `vepo land` on Chromium takes 3.02 s against 0.57 s for tuned Git and 1.42 s for plain Git. On the kernel it is 152.9 ms against 142.6 ms for tuned Git.
+- **vepo loses on recording work at scale.** `vepo edit` + `vepo land` on Chromium takes 3.02 s against 0.57 s for tuned Git and 1.42 s for plain Git. On the kernel it is 152.9 ms against 142.6 ms for tuned Git. **Corrected:** without jj running just before it, vepo takes 1.14 s on Chromium (1.9× slower than tuned Git, faster than plain Git), and in an equally tuned repository it is faster than Git (410 against 623 ms). See [FOLLOWUP.md](FOLLOWUP.md).
 - **A Slot makes `git status` slower:** 1.2× on vue and 1.3× on the kernel. `git diff` in a Slot is not slower.
 - **`vepo slot create` fails on Chromium** on this machine: it times out after 30 s waiting for the lease daemon, so the Slot rows for Chromium could not be measured.
 
@@ -96,7 +99,7 @@ Three states: **clean**, **100 edited** (warm, after the edits) and **cold**. Co
 
 | Fixture | Operation | Tuned Git | vepo | |
 |---|---|---:|---:|---|
-| Chromium | Record 10 edited files | 571.5 ms | 3.02 s | 5.3× slower. `vepo land` is 3.00 s of it |
+| Chromium | Record 10 edited files | 571.5 ms | 3.02 s | 5.3× slower. `vepo land` is 3.00 s of it. **Corrected:** an ordering effect; 1.14 s without it ([FOLLOWUP.md](FOLLOWUP.md)) |
 | Kernel | Record 10 edited files | 142.6 ms | 152.9 ms | 1.07× slower. `vepo land` is 146.4 ms |
 | Kernel | `diff`, 100 edited, against tuned Git in a sparse checkout | 36.9 ms | 37.4 ms | Tie (tuned Git on the full tree: 49.8 ms) |
 | Chromium | `git status` in a Slot | not measured | failed | `vepo slot create` times out |
@@ -122,8 +125,8 @@ On vue, tuned Git is itself 2–7× slower than plain Git on warm status and dif
 | Kernel: `git diff`, 100 edited | 100.6 ms | 92.4 ms | 85.7 ms |
 
 - **`git status` in a Slot is slower** than in a worktree: 1.2× on vue, 1.3× on the kernel. On vue, `git diff` of 100 edits is also 1.2× slower.
-- **The Slot's lease daemon is the cause on vue.** With the daemon paused (`SIGSTOP`), `git status` in the Slot took 2.62 ms against 2.57 ms in the main checkout; with it running, 3.48 against 2.56 ms (medians of 60 runs, measured separately from the benchmark). The daemon uses almost no CPU. Git's trace shows the extra time in the untracked-file directory scan. I did not establish the mechanism, and did not repeat the test on the kernel.
-- **On Chromium, `vepo slot create` fails** with `timed out waiting for lease daemon`. The wait is a fixed 30 s in `crates/vepo-cli/src/lease.rs`. Four attempts in a row each failed after 30 s, with 3.6–4.5 GB of a roughly 6 GB tree copied each time, so retrying does not get further.
+- **The Slot's lease daemon is the cause on vue.** With the daemon paused (`SIGSTOP`), `git status` in the Slot took 2.62 ms against 2.57 ms in the main checkout; with it running, 3.48 against 2.56 ms (medians of 60 runs, measured separately from the benchmark). The daemon uses almost no CPU. Git's trace shows the extra time in the untracked-file directory scan. I did not establish the mechanism, and did not repeat the test on the kernel. **Since found:** the daemon's inotify mask includes `IN_OPEN`, and `git status` opens every directory ([FOLLOWUP.md](FOLLOWUP.md)).
+- **On Chromium, `vepo slot create` fails** with `timed out waiting for lease daemon`. The wait is a fixed 30 s in `crates/vepo-cli/src/lease.rs`. Four attempts in a row each failed after 30 s, with 3.6–4.5 GB of a roughly 6 GB tree copied each time, so retrying does not get further. **Since found:** the Slot needs about 51 s to copy; started another way, it works but is missing 868 tracked files ([FOLLOWUP.md](FOLLOWUP.md)).
 
 ## Other observations
 
