@@ -3364,7 +3364,16 @@ fn main() -> Result<()> {
         } => {
             // Fast-path: if an active lease exists for `target` (and no custom backend/readonly/env overrides),
             // execute directly inside the leased slot with 0 full-tree snapshots and 0 redundant DB opens!
-            if (backend == "auto" || backend == "mac-skeleton")
+            // A `--no-capture` run never does: its writes would stay in the leased Slot and be saved
+            // later. `plan_capture_off_run` decides where it executes instead.
+            if no_capture {
+                match vepo_project::lease_client::plan_capture_off_run(&repo_root, &target)
+                    .map_err(anyhow::Error::msg)?
+                {
+                    // Falls through to the ordinary path below with capture disabled.
+                    vepo_project::lease_client::CaptureOffExecution::OwnSlot => {}
+                }
+            } else if (backend == "auto" || backend == "mac-skeleton")
                 && (readonly.is_empty() || cfg!(target_os = "linux"))
                 && env_file.is_none()
                 && on_mount.is_none()
@@ -3379,7 +3388,6 @@ fn main() -> Result<()> {
                     &target,
                     &command,
                     &readonly,
-                    no_capture,
                     no_sandbox,
                     manifest.as_deref(),
                 )? {

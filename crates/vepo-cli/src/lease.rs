@@ -1078,6 +1078,21 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     ..Default::default()
                 }
             }
+            // A checkpoint request that says `capture: false` saves nothing, whoever sends it.
+            // Unsaved Slot work stays pending for the next real checkpoint.
+            "checkpoint" if !req.capture => LeaseResp {
+                ok: true,
+                delta_id: Some(cur.id.0.clone()),
+                base_oid: Some(cur.base.git_oid.clone()),
+                slot_index: checkout.slot_index,
+                slot_dir: Some(checkout.mount_path.display().to_string()),
+                compose_project: Some(compose_project.clone()),
+                services: service_lease.env().clone(),
+                sandbox_off,
+                last_autosave_unix,
+                last_autosave_error: last_autosave_error.clone(),
+                ..Default::default()
+            },
             "checkpoint" => match do_checkpoint(&mut cur, &mut cur_ops_by_path) {
                 Ok((lifted, ignored)) => {
                     last_checkpoint = Instant::now();
@@ -1513,12 +1528,13 @@ pub fn cmd_lease_ls(repo_root: &Path) -> Result<()> {
 
 /// Fast-path execution inside an active leased slot (`vepo run` auto-reuses an active lease).
 /// Returns `Ok(Some(exit_code))` if an active lease handled the command, or `Ok(None)` if no lease is active.
+/// The command's writes are checkpointed into the Delta, so this is only for runs with capture on;
+/// `vepo_project::lease_client::plan_capture_off_run` places the others.
 pub fn try_run_in_lease(
     repo_root: &Path,
     target: &str,
     command: &[String],
     _readonly: &[String],
-    no_capture: bool,
     no_sandbox: bool,
     manifest_path: Option<&Path>,
 ) -> Result<Option<i32>> {
@@ -1652,19 +1668,15 @@ pub fn try_run_in_lease(
     #[cfg(not(unix))]
     let exit_code = status.code().unwrap_or(-1);
 
-    let (lifted, ignored) = if !no_capture {
-        let cp = send_lease_req(
-            &sock,
-            &LeaseReq {
-                op: "checkpoint".into(),
-                capture: true,
-                rg_req: None,
-            },
-        )?;
-        (cp.lifted, cp.artifacts_ignored)
-    } else {
-        (0, 0)
-    };
+    let cp = send_lease_req(
+        &sock,
+        &LeaseReq {
+            op: "checkpoint".into(),
+            capture: true,
+            rg_req: None,
+        },
+    )?;
+    let (lifted, ignored) = (cp.lifted, cp.artifacts_ignored);
 
     eprintln!(
         "[vepo] lease=slot-{} mount={}ms exec={}ms exit={} lifted={} artifacts_ignored={}",

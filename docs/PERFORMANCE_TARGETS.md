@@ -40,6 +40,8 @@ Every target is verified automatically by [`scripts/perf_gate.py`](../scripts/pe
 | `merge_driver_file_ms` | Standalone `vepo merge-driver` per file | **8.4–10 ms** | M4 `git merge-file`: 7–11 ms; `Mergiraf`: 17–21 ms | **≤ 15 ms** | ≤ 10 ms |
 | `spawn_4_agents_ms` | 4 × `vepo new` | **84.3 ms** | `git worktree` ×4 (no deps): 169–749 ms | **≤ 60 ms** | ≤ 30 ms |
 
+> **Known regression, 2026-12-15: `lease_exec_nocap_3k_ms` is not met.** A `--no-capture` run no longer executes in the leased Slot, because a lease saves whatever is in its Slot and could save that run's writes later. It runs in its own Slot, so it now costs what an unleased warm run costs (`warm_slot_3k_ms`). Measured on Linux x86_64 (2-core Xeon 2.10 GHz, ext4, 3k files, median of 20): **4.5 ms** before, **32.9 ms** after; a second pair under more load gave 4.9 ms and 40.6 ms. Not measured on the M4. The **≤ 25 ms** target stands and `scripts/perf_gate.py` reports this metric as failing until it is met. It is expected to be recovered by command-scoped isolation (disposable per-command writes), not by returning to the shared Slot.
+
 ---
 
 ## P2 — Scale, Disk & Memory Hygiene
