@@ -2387,6 +2387,11 @@ impl Projector for MacWarmSkeletonProjector {
             work_dir: None,
             cold_ms,
             mount_ms: t0.elapsed().as_millis(),
+            warmth: if is_cold_rebuild {
+                vepo_core::events::RunWarmth::Cold
+            } else {
+                vepo_core::events::RunWarmth::Warm
+            },
             slot_index,
             readonly_slot,
             slot_lock: Some(slot_lock),
@@ -2410,14 +2415,16 @@ impl Projector for MacWarmSkeletonProjector {
         let t0 = Instant::now();
 
         #[cfg(target_os = "macos")]
-        let output = if checkout.no_sandbox {
+        let (output, exec_us) = if checkout.no_sandbox {
             let _ = readonly_paths;
             let mut cmd = Command::new(program);
             cmd.args(args).current_dir(&checkout.mount_path);
             for (k, v) in extra_env {
                 cmd.env(k, v);
             }
-            crate::run_command_exec(&mut cmd, checkout.stream_output, checkout.pty)?
+            let t_exec = Instant::now();
+            let out = crate::run_command_exec(&mut cmd, checkout.stream_output, checkout.pty)?;
+            (out, t_exec.elapsed().as_micros() as u64)
         } else if checkout.direct_seatbelt {
             let profile = crate::build_macos_seatbelt_profile(
                 &self.repo_root,
@@ -2431,14 +2438,16 @@ impl Projector for MacWarmSkeletonProjector {
                 cmd.env(k, v);
             }
             crate::apply_macos_seatbelt_pre_exec(&mut cmd, profile)?;
+            let t_exec = Instant::now();
             match crate::run_command_exec(&mut cmd, checkout.stream_output, checkout.pty) {
-                Ok(out) => out,
+                Ok(out) => (out, t_exec.elapsed().as_micros() as u64),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                     return Ok(ExecReport {
                         exit_code: 127,
                         stdout: String::new(),
                         stderr: format!("vepo: command not found: {program}\n"),
                         duration_ms: t0.elapsed().as_millis(),
+                        duration_us: t_exec.elapsed().as_micros() as u64,
                     });
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
@@ -2447,6 +2456,7 @@ impl Projector for MacWarmSkeletonProjector {
                         stdout: String::new(),
                         stderr: format!("vepo: command not found: {program}\n"),
                         duration_ms: t0.elapsed().as_millis(),
+                        duration_us: t_exec.elapsed().as_micros() as u64,
                     });
                 }
                 Err(e) => return Err(e.into()),
@@ -2467,7 +2477,9 @@ impl Projector for MacWarmSkeletonProjector {
             for (k, v) in extra_env {
                 cmd.env(k, v);
             }
+            let t_exec = Instant::now();
             let out = crate::run_command_exec(&mut cmd, checkout.stream_output, checkout.pty)?;
+            let elapsed_us = t_exec.elapsed().as_micros() as u64;
             let se_err = String::from_utf8_lossy(&out.stderr);
             if out.status.code() == Some(71)
                 && se_err.contains("sandbox-exec: execvp(")
@@ -2484,6 +2496,7 @@ impl Projector for MacWarmSkeletonProjector {
                     stdout: String::from_utf8_lossy(&out.stdout).to_string(),
                     stderr: format!("vepo: command not found: {program}\n"),
                     duration_ms: t0.elapsed().as_millis(),
+                    duration_us: elapsed_us,
                 });
             }
             if out.status.code() == Some(71)
@@ -2499,14 +2512,17 @@ impl Projector for MacWarmSkeletonProjector {
                 for (k, v) in extra_env {
                     fb.env(k, v);
                 }
-                crate::run_command_exec(&mut fb, checkout.stream_output, checkout.pty)?
+                let t_fb = Instant::now();
+                let fb_out =
+                    crate::run_command_exec(&mut fb, checkout.stream_output, checkout.pty)?;
+                (fb_out, t_fb.elapsed().as_micros() as u64)
             } else {
-                out
+                (out, elapsed_us)
             }
         };
 
         #[cfg(not(target_os = "macos"))]
-        let output = {
+        let (output, exec_us) = {
             #[cfg(target_os = "linux")]
             let mut cmd = crate::linux_overlay::directory_command(program, args, readonly_paths)?;
             #[cfg(not(target_os = "linux"))]
@@ -2524,7 +2540,9 @@ impl Projector for MacWarmSkeletonProjector {
             for (k, v) in extra_env {
                 cmd.env(k, v);
             }
-            crate::run_command_exec(&mut cmd, checkout.stream_output, checkout.pty)?
+            let t_exec = Instant::now();
+            let out = crate::run_command_exec(&mut cmd, checkout.stream_output, checkout.pty)?;
+            (out, t_exec.elapsed().as_micros() as u64)
         };
 
         #[cfg(unix)]
@@ -2543,6 +2561,7 @@ impl Projector for MacWarmSkeletonProjector {
             stdout: String::from_utf8_lossy(&output.stdout).to_string(),
             stderr: String::from_utf8_lossy(&output.stderr).to_string(),
             duration_ms: t0.elapsed().as_millis(),
+            duration_us: exec_us,
         })
     }
 

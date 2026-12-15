@@ -124,10 +124,12 @@ pub fn checkpoint_active_lease_at_sock(
     let _ = stream.set_write_timeout(Some(Duration::from_millis(200)));
     let _ = stream.set_read_timeout(Some(read_timeout));
 
-    if let Err(e) = stream
-        .write_all(b"{\"op\":\"checkpoint\",\"capture\":true}\n")
-        .and_then(|()| stream.flush())
-    {
+    let payload: &[u8] = if vepo_core::events::events_enabled() {
+        b"{\"op\":\"checkpoint\",\"capture\":true}\n"
+    } else {
+        b"{\"op\":\"checkpoint\",\"capture\":true,\"events_off\":true}\n"
+    };
+    if let Err(e) = stream.write_all(payload).and_then(|()| stream.flush()) {
         if matches!(
             e.kind(),
             io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
