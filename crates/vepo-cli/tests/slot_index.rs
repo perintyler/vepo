@@ -232,3 +232,23 @@ fn index_release_keeps_committed_delta_addition() {
     assert_eq!(fs::read_to_string(a.join("new")).unwrap(), "committed");
     repo.slot(&["remove", "alpha"]);
 }
+
+#[test]
+fn index_private_directory_without_checkout_stays_recoverable() {
+    let repo = Repo::new();
+    let slot = PathBuf::from(repo.slot(&["create", "alpha"]));
+    repo.slot(&["remove", "alpha"]);
+    let pool = slot.parent().unwrap();
+    let moved = repo.home.path().join("saved");
+    fs::rename(&slot, &moved).unwrap();
+    fs::write(moved.join("tracked"), "private").unwrap();
+    repo.git(&moved, &["add", "tracked"]);
+    assert!(!vepo_project::mac_skeleton::slot_available(&slot));
+    assert!(
+        !vepo_project::cache_prune::remove_owned_pool_contents(pool, &|p| fs::remove_dir_all(p))
+            .unwrap()
+    );
+    assert_eq!(repo.git(&moved, &["show", ":tracked"]), "private");
+    repo.git(&moved, &["restore", "--staged", "tracked"]);
+    assert!(vepo_project::mac_skeleton::slot_available(&slot));
+}

@@ -102,13 +102,26 @@ pub fn slot_git_dir(slot_dir: &Path) -> Option<PathBuf> {
 /// Compare to the Slot's HEAD so a completed local commit is still capturable.
 /// Intent-to-add entries are projection metadata and contribute no staged blob.
 pub fn check_slot_index(slot: &Path) -> Result<(), crate::ProjectError> {
+    check_index_at(slot, None)
+}
+
+/// The checkout can have moved while its private Git directory still holds
+/// staged content. A cached diff needs only HEAD and the index.
+pub(crate) fn check_detached_index(git_dir: &Path) -> Result<(), crate::ProjectError> {
+    check_index_at(git_dir, Some(git_dir))
+}
+
+fn check_index_at(slot: &Path, detached: Option<&Path>) -> Result<(), crate::ProjectError> {
     let refuse = |reason: &str| {
         crate::ProjectError::Backend(format!(
             "Cannot release or reuse Slot {}: {reason}. Inspect `git status` and `git diff --cached` in the Slot. Preserve staged changes before unstaging them, then retry.",
             slot.display()
         ))
     };
-    let git_dir = slot_git_dir(slot).ok_or_else(|| refuse("missing Git directory"))?;
+    let git_dir = detached
+        .map(Path::to_path_buf)
+        .or_else(|| slot_git_dir(slot))
+        .ok_or_else(|| refuse("missing Git directory"))?;
     let busy = || {
         ["index.lock", "HEAD.lock"]
             .iter()
@@ -129,7 +142,11 @@ pub fn check_slot_index(slot: &Path) -> Result<(), crate::ProjectError> {
         .current_dir(slot)
         .env("GIT_OPTIONAL_LOCKS", "0")
         // Resolve the gitfile or directory from the child's working directory.
-        .arg("--git-dir=.git")
+        .arg(if detached.is_some() {
+            "--git-dir=."
+        } else {
+            "--git-dir=.git"
+        })
         .args([
             "--work-tree=.",
             "diff",
