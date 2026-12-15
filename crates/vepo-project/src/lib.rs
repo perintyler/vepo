@@ -1,4 +1,9 @@
+mod git_lower;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub mod lazy_slot;
 pub mod lease_client;
+#[cfg(target_os = "linux")]
+mod linux_fuse;
 pub mod linux_overlay;
 pub mod mac_fskit;
 pub mod mac_skeleton;

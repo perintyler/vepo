@@ -439,6 +439,11 @@ impl VfsSocketServer {
         &self.socket_path
     }
 
+    #[cfg(target_os = "macos")]
+    pub(crate) fn changed_paths(&self) -> Vec<String> {
+        self.engine.lock().unwrap().changed_paths()
+    }
+
     pub fn capture_writes(&self) -> RawWriteSet {
         self.engine.lock().unwrap().capture_writes()
     }

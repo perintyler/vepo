@@ -222,6 +222,8 @@ struct ActiveFskitMount {
 /// Zero-copy persistent VFS mount backed by `VfsEngine` over a Unix domain socket and a
 /// 64 KiB `VEPOFS01` synthetic block device attached via `hdiutil` + `mount -F -t vepo`.
 pub struct MacFSKitProjector {
+    #[cfg(target_os = "macos")]
+    lease_base: Option<String>,
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     repo_root: PathBuf,
     #[cfg(unix)]
@@ -234,9 +236,23 @@ impl MacFSKitProjector {
             .unwrap_or_else(|_| repo_root.as_ref().to_path_buf());
         Self {
             repo_root,
+            #[cfg(target_os = "macos")]
+            lease_base: None,
             #[cfg(unix)]
             active: Arc::new(Mutex::new(HashMap::new())),
         }
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn for_lease(root: &Path, base: &str) -> Self {
+        let mut projector = Self::new(root);
+        projector.lease_base = Some(base.to_owned());
+        projector
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn changed_paths(&self, mount: &Path) -> Vec<String> {
+        self.active.lock().unwrap()[mount].server.changed_paths()
     }
 
     #[cfg(target_os = "macos")]
@@ -328,14 +344,17 @@ impl Projector for MacFSKitProjector {
         #[cfg(target_os = "macos")]
         {
             let t0 = Instant::now();
-            let diag = detect_fskit_status();
-            if !diag.ready_to_mount {
-                return Err(ProjectError::Backend(format!(
-                    "mac-fskit is not ready: {}",
-                    diag.next_step
-                )));
+            // An explicit lease request can try the mount directly. The SDK
+            // and extension inventory is only needed for diagnostics.
+            if self.lease_base.is_none() {
+                let diag = detect_fskit_status();
+                if !diag.ready_to_mount {
+                    return Err(ProjectError::Backend(format!(
+                        "mac-fskit is not ready: {}",
+                        diag.next_step
+                    )));
+                }
             }
-
             let seq = FSKIT_MOUNT_COUNTER.fetch_add(1, Ordering::Relaxed);
             let mount_id = format!("fskit-{}-{seq}", std::process::id());
             let delta_id = opts
@@ -356,7 +375,7 @@ impl Projector for MacFSKitProjector {
             let socket_path = sock_dir.join(format!("{mount_id}.sock"));
             let image_path = fskit_dir.join(format!("{mount_id}.img"));
 
-            let engine = VfsEngine::new(
+            let mut engine = VfsEngine::new(
                 &self.repo_root,
                 &volume_name,
                 &delta_id,
@@ -367,6 +386,11 @@ impl Projector for MacFSKitProjector {
             )
             .map_err(|e| ProjectError::Backend(format!("VfsEngine init failed: {e}")))?;
 
+            if let Some(base) = &self.lease_base {
+                engine
+                    .pin_git(base)
+                    .map_err(|e| ProjectError::Backend(e.to_string()))?;
+            }
             let server = VfsSocketServer::start(&socket_path, engine, auth_token.clone())?;
 
             let sb = VepoSuperblock {

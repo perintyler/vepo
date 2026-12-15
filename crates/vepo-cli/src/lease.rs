@@ -317,7 +317,11 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         ..Default::default()
     };
     opts.artifact_overlay_dir = vepo_project::find_artifact_cache_dir(&store, &cur);
-    let checkout = projector.mount(&view, &opts)?;
+    let lazy = vepo_project::lazy_slot::LazySlot::try_mount(&projector, &view, &opts)?;
+    let checkout = match &lazy {
+        Some(slot) => slot.checkout.clone(),
+        None => projector.mount(&view, &opts)?,
+    };
     let service_lease = ServiceLease::start(repo_root, checkout.slot_index, &cfg.services)?;
     let sandbox_off = cfg.sandbox.as_deref() == Some("off");
     #[cfg(target_os = "macos")]
@@ -404,7 +408,11 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         },
         notify::Config::default().with_follow_symlinks(false),
     )?;
-    watcher.watch(&canonical_mount, RecursiveMode::Recursive)?;
+    // Recursive inotify registration would enumerate the entire virtual tree.
+    // The virtual filesystem already records every write and whiteout.
+    if lazy.is_none() {
+        watcher.watch(&canonical_mount, RecursiveMode::Recursive)?;
+    }
 
     let leases_dir = store.vepo_dir().join("leases");
     fs::create_dir_all(&leases_dir)?;
@@ -437,7 +445,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
 
     // Non-blocking background pre-warm: build/mmap VTR7 trigram + VSYM2 symbol indices right after
     // socket bind so both indices are hot in RAM before the agent finishes Turn 1.
-    {
+    if lazy.is_none() {
         let bg_repo = repo_root.to_path_buf();
         let bg_delta = cur.clone();
         let _ = std::thread::Builder::new()
@@ -459,6 +467,9 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         if let Ok(Some(latest_id)) = store.get_ref_id(target) {
             if latest_id != cur.id {
                 let latest = store.get_delta(&latest_id)?;
+                if lazy.is_some() && latest.base.git_oid != cur.base.git_oid {
+                    bail!("base changed, reopen the lazy Slot");
+                }
                 let new_ops_by_path = group_ops(&latest.ops);
                 let new_view = VirtualView::for_delta(repo_root, &latest, store.cas());
                 let mut synced = Vec::new();
@@ -532,12 +543,19 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         // Watchman-style cookie-file barrier: guarantees all preceding FSEvents/inotify
         // events have been delivered in ~1-3ms on fast hosts, while safely falling back
         // to a full rescan if a busy VM delays FSEvents past 50ms.
-        while cookie_rx.try_recv().is_ok() {}
-        let seq = cookie_seq.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let cookie_path = checkout.mount_path.join(".vepo-slot-cookie");
-        let _ = fs::write(&cookie_path, seq.to_le_bytes());
-        let cookie_arrived = cookie_rx.recv_timeout(Duration::from_millis(50)).is_ok();
-        let (dirty, rescan, seen_rescan_gen) = {
+        let (dirty, rescan, seen_rescan_gen) = if let Some(slot) = &lazy {
+            let paths = slot
+                .changed_paths()
+                .into_iter()
+                .filter(|p| !should_skip_watch_path(p))
+                .collect();
+            (paths, false, 0)
+        } else {
+            while cookie_rx.try_recv().is_ok() {}
+            let seq = cookie_seq.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let cookie_path = checkout.mount_path.join(".vepo-slot-cookie");
+            let _ = fs::write(&cookie_path, seq.to_le_bytes());
+            let cookie_arrived = cookie_rx.recv_timeout(Duration::from_millis(50)).is_ok();
             let mut j = journal.lock().unwrap();
             let d = std::mem::take(&mut j.dirty_paths);
             let r = j.needs_rescan || !cookie_arrived;
@@ -809,10 +827,11 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         if last_checkpoint.elapsed() < interval {
             return;
         }
-        let is_dirty = journal
-            .lock()
-            .map(|j| !j.dirty_paths.is_empty() || j.needs_rescan)
-            .unwrap_or(false);
+        let is_dirty = lazy.is_some()
+            || journal
+                .lock()
+                .map(|j| !j.dirty_paths.is_empty() || j.needs_rescan)
+                .unwrap_or(false);
         if is_dirty {
             match do_checkpoint(cur, cur_ops_by_path) {
                 Ok(_) => {
@@ -829,10 +848,11 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
 
     loop {
         if let Some(interval) = autosave_interval {
-            let is_dirty = journal
-                .lock()
-                .map(|j| !j.dirty_paths.is_empty() || j.needs_rescan)
-                .unwrap_or(false);
+            let is_dirty = lazy.is_some()
+                || journal
+                    .lock()
+                    .map(|j| !j.dirty_paths.is_empty() || j.needs_rescan)
+                    .unwrap_or(false);
             let poll_timeout_ms = if is_dirty {
                 interval
                     .saturating_sub(last_checkpoint.elapsed())
@@ -859,7 +879,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     &mut last_autosave_unix,
                     &mut last_autosave_error,
                 );
-                if last_head_check.elapsed() >= Duration::from_secs(5) {
+                if lazy.is_none() && last_head_check.elapsed() >= Duration::from_secs(5) {
                     last_head_check = Instant::now();
                     if let Ok(head_oid) = vepo_git::current_head(repo_root) {
                         if last_warmed_head.as_deref() != Some(head_oid.as_str()) {
@@ -1228,7 +1248,14 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     let _ = fs::remove_file(&meta_path);
     drop(service_lease);
     let slot_index = checkout.slot_index;
-    if let Err(e) = projector.unmount(checkout) {
+    let unmount = if let Some(slot) = lazy {
+        drop(checkout);
+        drop(slot);
+        Ok(())
+    } else {
+        projector.unmount(checkout)
+    };
+    if let Err(e) = unmount {
         if let Some((mut stream, _payload)) = final_end_reply {
             let err_resp = LeaseResp {
                 ok: false,

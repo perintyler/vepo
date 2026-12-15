@@ -167,6 +167,7 @@ fn current_uid_gid() -> (u32, u32) {
 /// 2. `delta`: touched files/symlinks/deletions from the active `vepo` `VirtualView`.
 /// 3. `repo_root`: zero-copy read-only passthrough to host repo (including `node_modules`, `.venv`, etc.).
 pub struct VfsEngine {
+    git: Option<crate::git_lower::GitLower>,
     repo_root: PathBuf,
     volume_name: String,
     delta_id: String,
@@ -206,6 +207,7 @@ impl VfsEngine {
         ino_to_path.insert(ROOT_INO, String::new());
 
         let mut engine = Self {
+            git: None,
             repo_root,
             volume_name: volume_name.into(),
             delta_id: delta_id.into(),
@@ -229,6 +231,21 @@ impl VfsEngine {
         };
         engine.load_delta_layer(view, virtual_env_file)?;
         Ok(engine)
+    }
+
+    /// A persistent leased mount must outlive host edits and branch switches.
+    pub(crate) fn pin_git(&mut self, base: &str) -> Result<(), VfsError> {
+        let git = crate::git_lower::GitLower::open(&self.repo_root, base)?;
+        self.delta_files.insert(
+            ".git".into(),
+            DeltaEntry::File {
+                bytes: git.gitfile(),
+                executable: false,
+            },
+        );
+        self.readonly_paths.push(".git".into());
+        self.git = Some(git);
+        Ok(())
     }
 
     fn load_delta_layer(
@@ -313,6 +330,9 @@ impl VfsEngine {
         virtual_env_file: Option<&str>,
         discard_upper: bool,
     ) -> Result<SwitchDeltaReport, VfsError> {
+        if self.git.is_some() {
+            return Err(VfsError::PermissionDenied);
+        }
         // Track previously delta-touched paths so we can rotate their inodes on switch
         // (prevents stale kernel UBC page cache hits while keeping `node_modules` inodes warm).
         let mut stale_paths: BTreeSet<String> = self.delta_files.keys().cloned().collect();
@@ -640,6 +660,27 @@ impl VfsEngine {
             });
         }
 
+        if let Some(git) = &mut self.git {
+            let (kind, mode, size) = git.stat(rel)?;
+            let (sec, nsec) = self.mount_time;
+            return Ok(VfsAttr {
+                ino,
+                parent_ino,
+                kind,
+                size,
+                mode,
+                uid: self.uid,
+                gid: self.gid,
+                nlink: if kind == VfsItemKind::Directory { 2 } else { 1 },
+                atime_sec: sec,
+                atime_nsec: nsec,
+                mtime_sec: sec,
+                mtime_nsec: nsec,
+                ctime_sec: sec,
+                ctime_nsec: nsec,
+            });
+        }
+
         // 3. Fall through to host repo (zero-copy read-only passthrough)
         let host = self.host_path(rel);
         let meta = fs::symlink_metadata(&host).map_err(|e| {
@@ -760,7 +801,9 @@ impl VfsEngine {
         let mut names: BTreeSet<String> = BTreeSet::new();
 
         // 1. Host repo directory entries (only if dir is not whiteouted)
-        if !self.is_whiteouted(dir_rel) {
+        if let Some(git) = &mut self.git {
+            names.extend(git.children(dir_rel)?);
+        } else if !self.is_whiteouted(dir_rel) {
             let host = self.host_path(dir_rel);
             if let Ok(rd) = fs::read_dir(&host) {
                 for entry in rd.flatten() {
@@ -817,8 +860,11 @@ impl VfsEngine {
         let mut out = Vec::with_capacity(names.len());
         for name in names {
             let child_rel = Self::join_rel(dir_rel, &name);
-            if let Ok(attr) = self.attr_for_path(&child_rel) {
-                out.push((name, attr.ino, attr.kind));
+            match self.attr_for_path(&child_rel) {
+                Ok(attr) => out.push((name, attr.ino, attr.kind)),
+                Err(VfsError::NotFound) => {}
+                Err(e) if self.git.is_some() => return Err(e),
+                Err(_) => {}
             }
         }
         Ok(out)
@@ -866,10 +912,18 @@ impl VfsEngine {
         if let Some(UpperEntry::File { bytes, .. }) = self.upper.get(&rel) {
             return Ok(slice_bytes(bytes, offset, len));
         }
+        if rel == ".git" {
+            if let Some(git) = &mut self.git {
+                git.ensure_index()?;
+            }
+        }
         if let Some(DeltaEntry::File { bytes, .. }) = self.delta_files.get(&rel) {
             return Ok(slice_bytes(bytes, offset, len));
         }
 
+        if let Some(git) = &mut self.git {
+            return Ok(slice_bytes(&git.blob(&rel)?, offset, len));
+        }
         // Direct range read from host file (zero full-file copy for large files)
         let host = self.host_path(&rel);
         let mut f = fs::File::open(&host)?;
@@ -897,6 +951,8 @@ impl VfsEngine {
         }
         let bytes = if let Some(DeltaEntry::File { bytes, .. }) = self.delta_files.get(rel) {
             bytes.clone()
+        } else if let Some(git) = &mut self.git {
+            git.blob(rel)?
         } else {
             fs::read(self.host_path(rel))?
         };
@@ -1034,11 +1090,20 @@ impl VfsEngine {
         if let Some(DeltaEntry::Symlink { target }) = self.delta_files.get(&rel) {
             return Ok(target.clone());
         }
+        if let Some(git) = &mut self.git {
+            return String::from_utf8(git.blob(&rel)?)
+                .map_err(|e| VfsError::Io(std::io::Error::other(e)));
+        }
         let target = fs::read_link(self.host_path(&rel))?;
         Ok(target.to_string_lossy().to_string())
     }
 
-    fn exists_in_lower(&self, rel: &str) -> bool {
+    fn needs_whiteout(&self, rel: &str) -> bool {
+        // A lease can have checkpointed an upper-only file. Its later
+        // deletion must remain visible to the next checkpoint.
+        if self.git.is_some() {
+            return true;
+        }
         if self.delta_files.contains_key(rel) || self.delta_dirs.contains(rel) {
             return true;
         }
@@ -1060,7 +1125,7 @@ impl VfsEngine {
                 return Err(VfsError::NotEmpty);
             }
         }
-        if self.exists_in_lower(&child_rel) {
+        if self.needs_whiteout(&child_rel) {
             self.upper.insert(child_rel, UpperEntry::Whiteout);
         } else {
             self.upper.remove(&child_rel);
@@ -1106,7 +1171,7 @@ impl VfsEngine {
                         mtime_nsec: nsec,
                     },
                 );
-                if self.exists_in_lower(&old_rel) {
+                if self.needs_whiteout(&old_rel) {
                     self.upper.insert(old_rel.clone(), UpperEntry::Whiteout);
                 } else {
                     self.upper.remove(&old_rel);
@@ -1122,7 +1187,7 @@ impl VfsEngine {
                         mtime_nsec: nsec,
                     },
                 );
-                if self.exists_in_lower(&old_rel) {
+                if self.needs_whiteout(&old_rel) {
                     self.upper.insert(old_rel.clone(), UpperEntry::Whiteout);
                 } else {
                     self.upper.remove(&old_rel);
@@ -1189,9 +1254,23 @@ impl VfsEngine {
                     .cloned()
                     .collect();
                 for k in old_upper_keys {
-                    self.upper.remove(&k);
+                    if self.git.is_some() {
+                        self.upper.insert(k, UpperEntry::Whiteout);
+                    } else {
+                        self.upper.remove(&k);
+                    }
                 }
-                if self.exists_in_lower(&old_rel) {
+                // A moved directory deletes each of its old leaves. A
+                // directory-only whiteout would miss those at checkpoint.
+                if self.git.is_some() {
+                    for (dst, entry) in &copied {
+                        if !matches!(entry, UpperEntry::Dir { .. }) {
+                            let old = format!("{old_rel}{}", &dst[new_rel.len()..]);
+                            self.upper.insert(old, UpperEntry::Whiteout);
+                        }
+                    }
+                }
+                if self.needs_whiteout(&old_rel) {
                     self.upper.insert(old_rel.clone(), UpperEntry::Whiteout);
                 }
                 for (k, v) in copied {
@@ -1277,6 +1356,14 @@ impl VfsEngine {
     }
 
     /// O(dirty files) write capture — zero full-tree scanning!
+    pub(crate) fn changed_paths(&self) -> Vec<String> {
+        self.upper
+            .keys()
+            .filter(|p| !Self::is_macos_volume_metadata(p))
+            .cloned()
+            .collect()
+    }
+
     pub fn capture_writes(&self) -> RawWriteSet {
         let classifier = SplitPlaneClassifier::for_repo(&self.repo_root);
         let mut writes = Vec::new();

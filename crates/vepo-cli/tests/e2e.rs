@@ -4139,6 +4139,15 @@ fn store_wal_survives_process_kill_and_gc_checkpoints_it() {
 /// `vepo run`, never the host's installed packages. `setup_cmd` stands in for the package manager.
 #[test]
 fn diverged_lockfile_gets_its_own_dependencies_in_slots_and_runs() {
+    check_diverged_lockfile(false);
+}
+
+#[test]
+fn lazy_slot_keeps_diverged_lockfile_install() {
+    check_diverged_lockfile(true);
+}
+
+fn check_diverged_lockfile(lazy: bool) {
     let tmp = setup_repo();
     let p = tmp.path();
     fs::write(
@@ -4187,6 +4196,7 @@ fn diverged_lockfile_gets_its_own_dependencies_in_slots_and_runs() {
     let pool = TempDir::new().unwrap();
     let out = std::process::Command::new(vepo_bin())
         .args(["slot", "create", "b"])
+        .env("VEPO_LAZY_SLOT", if lazy { "1" } else { "0" })
         .current_dir(p)
         .env("VEPO_SKELETON_DIR", pool.path())
         .output()
@@ -4224,4 +4234,102 @@ fn diverged_lockfile_gets_its_own_dependencies_in_slots_and_runs() {
     assert_eq!(rc, 0, "vepo run for line B saw the host's dep-a: {err}");
     // The host checkout keeps its own dependencies.
     assert!(p.join("node_modules/dep-a").exists());
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+#[ignore = "needs enabled VepoFS extension or /dev/fuse and fusermount3"]
+fn lazy_slot_pins_untouched_trees_and_checkpoints_writes() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let tmp = setup_repo();
+    let repo = tmp.path();
+    let pool = TempDir::new().unwrap();
+    let v = |args: &[&str]| {
+        let output = Command::new(vepo_bin())
+            .current_dir(repo)
+            .env("VEPO_LAZY_SLOT", "1")
+            .env("VEPO_SKELETON_DIR", pool.path())
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    fs::create_dir_all(repo.join("outside/deep")).unwrap();
+    let file = repo.join("outside/deep/tool");
+    fs::write(&file, "#!/bin/sh\necho pinned\n").unwrap();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
+    symlink("deep/tool", repo.join("outside/link")).unwrap();
+    assert_eq!(run_cmd(repo, "git", &["add", "."], None).0, 0);
+    assert_eq!(
+        run_cmd(repo, "git", &["commit", "-qm", "outside"], None).0,
+        0
+    );
+    let head = run_cmd(repo, "git", &["rev-parse", "HEAD"], None).1;
+    v(&["init"]);
+    v(&["new", "lazy"]);
+    v(&["rm", "lazy", "src/obsolete.ts"]);
+    assert_eq!(
+        run_cmd(
+            repo,
+            vepo_bin(),
+            &["edit", "lazy", "src/lib.ts", "--stdin"],
+            Some("export const edited = true;\n")
+        )
+        .0,
+        0
+    );
+    fs::write(&file, "advanced host").unwrap();
+    assert_eq!(
+        run_cmd(repo, "git", &["commit", "-qam", "later"], None).0,
+        0
+    );
+    fs::write(repo.join("outside/extra"), "untracked").unwrap();
+    let slot = std::path::PathBuf::from(v(&["slot", "create", "lazy"]));
+    assert!(slot.join(".git").is_file(), "expected lazy gitfile");
+    let private_git = fs::read_dir(repo.join(".vepo"))
+        .unwrap()
+        .flatten()
+        .find(|e| e.file_name().to_string_lossy().starts_with("vepo-git-"))
+        .unwrap()
+        .path();
+    assert!(!private_git.join("index").exists());
+    assert_eq!(run_cmd(&slot, "git", &["rev-parse", "HEAD"], None).1, head);
+    assert!(private_git.join("index").is_file());
+    assert_eq!(
+        run_cmd(&slot, "git", &["ls-files", "outside/deep/tool"], None).1,
+        "outside/deep/tool\n"
+    );
+    assert!(!slot.join("src/obsolete.ts").exists());
+    assert_eq!(
+        fs::read_to_string(slot.join("src/lib.ts")).unwrap(),
+        "export const edited = true;\n"
+    );
+    fs::write(&file, "dirty host").unwrap();
+    assert!(!slot.join("outside/extra").exists());
+    assert_eq!(fs::read_dir(slot.join("outside")).unwrap().count(), 2);
+    assert_eq!(
+        fs::read_link(slot.join("outside/link")).unwrap(),
+        Path::new("deep/tool")
+    );
+    assert_eq!(run_cmd(&slot, "./outside/link", &[], None).1, "pinned\n");
+    fs::write(slot.join("outside/new"), "local\n").unwrap();
+    v(&["lease", "checkpoint", "lazy"]);
+    assert_eq!(v(&["read", "lazy", "outside/new"]), "local");
+    fs::rename(slot.join("outside/new"), slot.join("outside/deep/tool")).unwrap();
+    v(&["lease", "checkpoint", "lazy"]);
+    assert_eq!(v(&["read", "lazy", "outside/deep/tool"]), "local");
+    assert_eq!(fs::read_to_string(file).unwrap(), "dirty host");
+    fs::remove_file(slot.join("outside/deep/tool")).unwrap();
+    v(&["lease", "checkpoint", "lazy"]);
+    v(&["slot", "remove", "lazy"]);
+    assert!(!slot.exists());
+    let reopened = std::path::PathBuf::from(v(&["slot", "create", "lazy"]));
+    assert!(!reopened.join("outside/deep/tool").exists());
+    assert!(!reopened.join("outside/new").exists());
+    v(&["slot", "remove", "lazy"]);
 }

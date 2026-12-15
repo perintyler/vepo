@@ -6,11 +6,13 @@ license.workspace = true
 
 [dependencies]
 blake3.workspace = true
+gix.workspace = true
 ignore.workspace = true
 libc.workspace = true
 rayon.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tempfile.workspace = true
 thiserror.workspace = true
 toml.workspace = true
 walkdir.workspace = true
@@ -18,5 +20,5 @@ vepo-core = { path = "../vepo-core" }
 vepo-direct = { path = "../vepo-direct" }
 vepo-lift = { path = "../vepo-lift" }
 
-[dev-dependencies]
-tempfile.workspace = true
+[target.'cfg(target_os = "linux")'.dependencies]
+fuser = { version = "0.15", default-features = false, features = ["abi-7-31"] }

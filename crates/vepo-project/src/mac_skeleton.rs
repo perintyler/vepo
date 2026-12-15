@@ -161,6 +161,10 @@ impl MacWarmSkeletonProjector {
         }
     }
 
+    pub(crate) fn repo_root(&self) -> &Path {
+        &self.repo_root
+    }
+
     pub fn pool_path(&self) -> &Path {
         &self.pool_root
     }
@@ -817,7 +821,7 @@ impl MacWarmSkeletonProjector {
         total
     }
 
-    fn acquire_slot(
+    pub(crate) fn acquire_slot(
         &self,
         delta_touched: &std::collections::HashSet<String>,
     ) -> Result<(usize, PathBuf, Arc<File>), ProjectError> {
@@ -3053,7 +3057,7 @@ fn git_blob_sha1_hex(data: &[u8]) -> String {
 
 /// O(1) default local secret/config file discovery when `opts.sync_files` is empty.
 /// Never runs a recursive `WalkDir` over the repository tree.
-fn discover_default_sync_files(repo_root: &Path) -> Vec<String> {
+pub(crate) fn discover_default_sync_files(repo_root: &Path) -> Vec<String> {
     let mut found = BTreeSet::new();
     const ROOT_CANDIDATES: &[&str] = &[
         ".env",
