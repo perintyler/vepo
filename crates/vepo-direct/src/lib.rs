@@ -6816,4 +6816,117 @@ export function handleSubmit(payload: SubmitPayload): string {
             .collect();
         assert_eq!(lines, vec![(2, true), (3, false)]);
     }
+
+    /// Regression for a quadratic scan: patterns whose greedy class used to admit `\n`
+    /// (`[^"]*`, `\s*`, `\W*`, `[^;]*`) must stay one linear pass per file. With per-line
+    /// restarts these inputs cost about lines * bytes (tens of GB here) and never finish.
+    #[test]
+    fn grep_scan_is_linear_for_classes_that_used_to_cross_newlines() {
+        const LINES: usize = 60_000;
+        let mut log = Vec::new();
+        for i in 0..LINES {
+            log.extend_from_slice(format!("info request {i} served in 3ms\n").as_bytes());
+        }
+        log.extend_from_slice(b"ERROR at the end\n");
+        let mut blanks = vec![b'\n'; LINES];
+        blanks.extend_from_slice(b"  x\n");
+        let mut semis = Vec::new();
+        for i in 0..LINES {
+            semis.extend_from_slice(format!("let v{i} = {i}\n").as_bytes());
+        }
+        semis.extend_from_slice(b"end;\n");
+
+        let cases: [(&str, &[u8], usize); 5] = [
+            (r#"[^"]*ERROR"#, &log, LINES + 1),
+            (r"\s*x", &blanks, LINES + 1),
+            (r"\W*x", &blanks, LINES + 1),
+            (r"[^;]*;", &semis, LINES + 1),
+            (r#"[^"]*NOWHERE"#, &log, 0),
+        ];
+        let start = std::time::Instant::now();
+        for (pattern, bytes, line) in cases {
+            let compiled = CompiledGrep::new(pattern, &GrepOptions::default()).unwrap();
+            let got: Vec<usize> = compiled
+                .scan_bytes("f", bytes, &GrepOptions::default())
+                .map(|h| h.lines.iter().map(|l| l.line_number).collect())
+                .unwrap_or_default();
+            let want = if line == 0 { vec![] } else { vec![line] };
+            assert_eq!(got, want, "{pattern:?}");
+        }
+        // Linear scans of ~5 MB take well under a second even in a debug build; the old
+        // quadratic behaviour needed minutes. The bound is generous for loaded CI machines.
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(20),
+            "line-oriented scan took {:?}",
+            start.elapsed()
+        );
+    }
+
+    #[test]
+    fn newline_pattern_is_an_error_in_every_grep_entry_point() {
+        let dir = TempDir::new().unwrap();
+        init_git_repo(dir.path());
+        fs::write(dir.path().join("a.txt"), "alpha\nbeta\n").unwrap();
+        git_cmd(dir.path(), &["add", "."]);
+        git_cmd(dir.path(), &["commit", "-m", "seed"]);
+        let head = git_cmd(dir.path(), &["rev-parse", "HEAD"]);
+        let store = VepoStore::init(dir.path()).unwrap();
+        let d0 = store
+            .create_delta(
+                Some("agent"),
+                vec![],
+                BaseRef {
+                    repo_root: dir.path().display().to_string(),
+                    git_oid: head,
+                },
+                vec![],
+                Provenance::new("agent", "init"),
+            )
+            .unwrap();
+        let view = VirtualView::for_delta(dir.path(), &d0, store.cas());
+
+        let check = |r: Result<(), DirectError>, what: &str| {
+            let err = r.err().unwrap_or_else(|| panic!("{what} must be rejected"));
+            assert!(
+                err.to_string().contains("is not allowed in a regex"),
+                "{what}: {err}"
+            );
+        };
+        for indexed in [false, true] {
+            if indexed {
+                view.ensure_trigram_index().expect("trigram index built");
+            }
+            for (pat, fixed) in [
+                ("alpha\\nbeta", false),
+                ("alpha\nbeta", false),
+                ("alpha\nbeta", true),
+            ] {
+                let opts = GrepOptions {
+                    fixed_strings: fixed,
+                    ..GrepOptions::default()
+                };
+                let label = format!("{pat:?} fixed={fixed} indexed={indexed}");
+                if !fixed {
+                    check(view.grep(pat, 10).map(|_| ()), &format!("grep {label}"));
+                    check(
+                        view.grep_in_paths(pat, 10, &["a.txt".to_string()])
+                            .map(|_| ()),
+                        &format!("grep_in_paths {label}"),
+                    );
+                }
+                check(
+                    view.grep_with_options(pat, &opts).map(|_| ()),
+                    &format!("grep_with_options {label}"),
+                );
+                check(
+                    view.grep_complete_with_options(pat, &opts).map(|_| ()),
+                    &format!("grep_complete_with_options {label}"),
+                );
+                check(
+                    CompiledGrep::new(pat, &opts).map(|_| ()),
+                    &format!("CompiledGrep {label}"),
+                );
+            }
+        }
+    }
 }

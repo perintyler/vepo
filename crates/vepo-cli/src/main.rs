@@ -3039,7 +3039,18 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 }
             } else {
                 vepo_direct::set_defer_cold_index_build(true);
-                let matches = view.grep_in_paths(&pattern, max, &paths)?;
+                let matches = match view.grep_in_paths(&pattern, max, &paths) {
+                    Ok(m) => m,
+                    // An unusable pattern (invalid, or one that needs a newline) is an
+                    // error, exit 2 as in grep/ripgrep, never exit 1 ("no matches").
+                    Err(e @ vepo_direct::DirectError::Regex(_)) => {
+                        eprintln!("vepo grep: {e}");
+                        return Err(
+                            CliExit::new(2, vepo_core::events::Outcome::InvalidInput).into()
+                        );
+                    }
+                    Err(e) => return Err(e.into()),
+                };
                 let count = matches.len();
                 for m in matches {
                     let tag = if m.from_delta { "[Δ]" } else { "   " };
