@@ -202,9 +202,13 @@ pub fn default_pool_bases() -> Vec<PathBuf> {
     }
     if let Some(home) = std::env::var_os("HOME") {
         let home = PathBuf::from(home);
+        #[cfg(target_os = "macos")]
+        bases.push(home.join(".vepo").join("slots.noindex"));
         bases.push(home.join(".vepo"));
         bases.push(home.join(".cache").join("vepo").join("skeletons"));
     } else {
+        #[cfg(target_os = "macos")]
+        bases.push(std::env::temp_dir().join("vepo-skeletons.noindex"));
         bases.push(std::env::temp_dir().join("vepo-skeletons"));
     }
     let mut seen = HashSet::new();
@@ -651,7 +655,7 @@ fn remove_entry(path: &Path) -> bool {
     if let Some(stamp) = stamp_path(path) {
         let _ = fs::remove_file(stamp);
     }
-    let _ = fs::remove_dir_all(&aside);
+    let _ = crate::mac_skeleton::remove_dir_all_one_fs(&aside);
     true
 }
 
@@ -845,8 +849,8 @@ fn sweep_leftovers(opts: &PruneOptions, report: &mut PruneReport) {
                 }
                 let bytes = disk_usage(&c.path());
                 let removed = opts.dry_run
-                    || if c.path().is_dir() {
-                        fs::remove_dir_all(c.path()).is_ok()
+                    || if c.file_type().map(|ft| ft.is_dir()).unwrap_or(false) {
+                        crate::mac_skeleton::remove_dir_all_one_fs(&c.path()).is_ok()
                     } else {
                         fs::remove_file(c.path()).is_ok()
                     };

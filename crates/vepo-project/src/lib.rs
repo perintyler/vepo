@@ -23,7 +23,9 @@ pub use mac_fskit::{
     decode_superblock_image, detect_fskit_status, encode_superblock_image, FskitDiagnostics,
     FskitMountRecord, MacFSKitProjector, VepoSuperblock,
 };
-pub use mac_skeleton::{hydrate_worktree, HydrateReport, MacWarmSkeletonProjector};
+pub use mac_skeleton::{
+    hydrate_worktree, remove_dir_all_one_fs, HydrateReport, MacWarmSkeletonProjector,
+};
 pub use mac_vm::MacMicroVMProjector;
 pub use remote_overlay::RemoteOverlayProjector;
 pub use slot_head::{check_checkout_head, check_slot_head, CaptureStamp, HeadMoved};

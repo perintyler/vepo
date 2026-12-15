@@ -120,16 +120,63 @@ impl MacWarmSkeletonProjector {
             h = h.wrapping_mul(0x100000001b3);
         }
         let repo_hash = format!("{h:016x}");
-        let cache_base = std::env::var_os("VEPO_SKELETON_DIR")
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".vepo")))
-            .unwrap_or_else(|| std::env::temp_dir().join("vepo-skeletons"));
-        let pool_root = Self::resolve_pool_root_in(&cache_base, &repo_root, &repo_hash);
+        let pool_root = if let Some(dir) = std::env::var_os("VEPO_SKELETON_DIR") {
+            Self::resolve_pool_root_in(&PathBuf::from(dir), &repo_root, &repo_hash)
+        } else if let Some(home) = std::env::var_os("HOME") {
+            let home = PathBuf::from(home);
+            Self::resolve_pool_root_for_home(&home, &repo_root, &repo_hash)
+        } else {
+            let fallback = std::env::temp_dir().join(Self::default_temp_skeleton_dir_name());
+            Self::resolve_pool_root_in(&fallback, &repo_root, &repo_hash)
+        };
         Self {
             repo_root,
             base_oid: base_oid.to_string(),
             repo_hash,
             pool_root,
+        }
+    }
+
+    fn default_temp_skeleton_dir_name() -> &'static str {
+        #[cfg(target_os = "macos")]
+        {
+            "vepo-skeletons.noindex"
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            "vepo-skeletons"
+        }
+    }
+
+    fn resolve_pool_root_for_home(home: &Path, repo_root: &Path, repo_hash: &str) -> PathBuf {
+        #[cfg(target_os = "macos")]
+        {
+            // On macOS, place Slot pools under `~/.vepo/slots.noindex` so Spotlight skips
+            // indexing newly projected worktrees without requiring sudo. If a legacy
+            // `~/.vepo/<repo>` pool already has an active lease (flock held), keep using
+            // that legacy pool so nothing in use moves under a running lease.
+            let legacy_base = home.join(".vepo");
+            let legacy_pool = Self::resolve_pool_root_in(&legacy_base, repo_root, repo_hash);
+            if legacy_pool.is_dir() && crate::is_skeleton_pool_busy(&legacy_pool) {
+                let marker_matches = fs::read_to_string(legacy_pool.join(".vepo-repo-root"))
+                    .ok()
+                    .map(|raw| {
+                        let t = raw.trim();
+                        !t.is_empty()
+                            && fs::canonicalize(t).unwrap_or_else(|_| PathBuf::from(t)) == repo_root
+                    })
+                    .unwrap_or(false);
+                if marker_matches {
+                    return legacy_pool;
+                }
+            }
+            let noindex_base = legacy_base.join("slots.noindex");
+            Self::resolve_pool_root_in(&noindex_base, repo_root, repo_hash)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let base = home.join(".vepo");
+            Self::resolve_pool_root_in(&base, repo_root, repo_hash)
         }
     }
 
@@ -678,22 +725,12 @@ impl MacWarmSkeletonProjector {
                 let _ = crate::btrfs_snapshot::remove_subvolume(p);
                 return;
             }
-            if explicit_cap.is_none() {
-                // Reclaim asynchronously via detached `rm -rf` so a huge orphaned skeleton
+            if explicit_cap.is_none() && spawn_rm_rf_one_fs(p) {
+                // Reclaim asynchronously via detached one-fs `rm -rf` so a huge orphaned skeleton
                 // cache never blocks `mount()` / `vepo slot create` on the critical path.
-                let spawned = Command::new("rm")
-                    .arg("-rf")
-                    .arg(p)
-                    .stdin(std::process::Stdio::null())
-                    .stdout(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null())
-                    .spawn()
-                    .is_ok();
-                if spawned {
-                    return;
-                }
+                return;
             }
-            let _ = fs::remove_dir_all(p);
+            let _ = remove_dir_all_one_fs(p);
         };
         // 1. Remove legacy per-commit `<base12>` subdirs inside `<repo_hash>/`
         // (repo-wide slots now live directly at `slot-0`, `slot-1`, ...).
@@ -845,7 +882,7 @@ impl MacWarmSkeletonProjector {
                                 {
                                     crate::btrfs_snapshot::remove_subvolume(&pool_path).is_ok()
                                 } else {
-                                    fs::remove_dir_all(&pool_path).is_ok()
+                                    remove_dir_all_one_fs(&pool_path).is_ok()
                                 };
                                 if removed {
                                     total_bytes = total_bytes.saturating_sub(sz);
@@ -1412,7 +1449,7 @@ impl MacWarmSkeletonProjector {
                         .unwrap_or(false);
                 if sib_clean {
                     if slot_dir.exists() {
-                        let _ = fs::remove_dir_all(slot_dir);
+                        let _ = remove_dir_all_one_fs(slot_dir);
                     }
                     if apfs_clonefile(&sibling, slot_dir).is_ok() {
                         let _ = fs::remove_file(slot_dir.join(".vepo-slot-cookie"));
@@ -1445,15 +1482,7 @@ impl MacWarmSkeletonProjector {
                 .pool_root
                 .join(format!(".trash-{}-{}", std::process::id(), nanos));
             if fs::rename(slot_dir, &candidate).is_ok() {
-                let spawned = Command::new("rm")
-                    .arg("-rf")
-                    .arg(&candidate)
-                    .stdin(std::process::Stdio::null())
-                    .stdout(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null())
-                    .spawn()
-                    .is_ok();
-                if !spawned {
+                if !spawn_rm_rf_one_fs(&candidate) {
                     sync_trash_dir = Some(candidate);
                 }
             } else {
@@ -1975,16 +2004,7 @@ impl MacWarmSkeletonProjector {
                 "venv",
                 ".venv",
             ];
-            const MARKERS: &[&str] = &[
-                ".vepo-skeleton-ready",
-                ".vepo-slot-dirty",
-                ".vepo-slot-applied",
-                ".vepo-slot-dep-key",
-                ".vepo-slot-cookie",
-                ".vepo-slot-intent-added",
-                ".vepo-slot-meta",
-                ".vepo-slot-btrfs",
-            ];
+            const MARKERS: &[&str] = vepo_core::SLOT_MARKER_FILES;
             let Ok(rd) = fs::read_dir(dir) else {
                 return;
             };
@@ -2093,6 +2113,38 @@ impl MacWarmSkeletonProjector {
             }
         }
         snap
+    }
+
+    /// Return the subset of `paths` that are tracked in the current base (`self.base_oid`).
+    /// Used to guard `force_remove_index_entries` and `.vepo-slot-intent-added` so a stale
+    /// intent-to-add entry that outlived a base change never removes a real tracked index entry.
+    fn base_tracked_paths(&self, paths: &[String]) -> BTreeSet<String> {
+        let mut tracked = BTreeSet::new();
+        if paths.is_empty() {
+            return tracked;
+        }
+        if self.base_oid.len() == 40 {
+            if let Some(entries) =
+                vepo_direct::read_entries_from_git_oid(&self.repo_root, &self.base_oid, paths)
+            {
+                for (path, entry) in paths.iter().zip(entries) {
+                    if entry.is_some() {
+                        tracked.insert(path.clone());
+                    }
+                }
+                return tracked;
+            }
+        }
+        for path in paths {
+            if vepo_direct::read_base_file(&self.repo_root, Some(&self.base_oid), path)
+                .ok()
+                .flatten()
+                .is_some()
+            {
+                tracked.insert(path.clone());
+            }
+        }
+        tracked
     }
 }
 
@@ -2523,7 +2575,13 @@ impl Projector for MacWarmSkeletonProjector {
             })
             .unwrap_or_default();
         let new_intent_set: BTreeSet<String> = newly_added_paths.iter().cloned().collect();
-        let stale_intent: Vec<String> = prev_intent.difference(&new_intent_set).cloned().collect();
+        let raw_stale_intent: Vec<String> =
+            prev_intent.difference(&new_intent_set).cloned().collect();
+        let base_tracked_stale = self.base_tracked_paths(&raw_stale_intent);
+        let stale_intent: Vec<String> = raw_stale_intent
+            .into_iter()
+            .filter(|p| !base_tracked_stale.contains(p))
+            .collect();
         let added_intent: Vec<String> = new_intent_set.difference(&prev_intent).cloned().collect();
         if (!stale_intent.is_empty() || !added_intent.is_empty())
             && slot_dir.join(".git/index").is_file()
@@ -2550,6 +2608,14 @@ impl Projector for MacWarmSkeletonProjector {
             keep.extend(failed_removals);
             if !keep.is_empty() {
                 let _ = fs::write(&intent_marker, keep.join("\n"));
+            } else {
+                let _ = fs::remove_file(&intent_marker);
+            }
+        } else if !base_tracked_stale.is_empty() {
+            // Base-tracked entries were dropped from the stale set without touching the index;
+            // rewrite or remove the marker so they never persist.
+            if !newly_added_paths.is_empty() {
+                let _ = fs::write(&intent_marker, newly_added_paths.join("\n"));
             } else {
                 let _ = fs::remove_file(&intent_marker);
             }
@@ -3059,13 +3125,23 @@ impl Projector for MacWarmSkeletonProjector {
         let intent_marker = slot_dir.join(".vepo-slot-intent-added");
         if intent_marker.is_file() {
             if let Ok(raw) = fs::read_to_string(&intent_marker) {
+                let all_intent: Vec<String> = raw
+                    .lines()
+                    .map(str::trim)
+                    .filter(|l| !l.is_empty())
+                    .map(str::to_string)
+                    .collect();
+                let base_tracked = self.base_tracked_paths(&all_intent);
                 let mut to_remove_intent: Vec<String> = Vec::new();
                 let mut retained_intent: Vec<String> = Vec::new();
-                for line in raw.lines().map(str::trim).filter(|l| !l.is_empty()) {
-                    if to_restore.contains(line) {
-                        to_remove_intent.push(line.to_string());
+                for path in all_intent {
+                    if base_tracked.contains(&path) {
+                        continue;
+                    }
+                    if to_restore.contains(&path) {
+                        to_remove_intent.push(path);
                     } else {
-                        retained_intent.push(line.to_string());
+                        retained_intent.push(path);
                     }
                 }
                 if !to_remove_intent.is_empty() && slot_dir.join(".git/index").is_file() {
@@ -3074,7 +3150,7 @@ impl Projector for MacWarmSkeletonProjector {
                 }
                 if retained_intent.is_empty() {
                     let _ = fs::remove_file(&intent_marker);
-                } else if !to_remove_intent.is_empty() {
+                } else if !to_remove_intent.is_empty() || !base_tracked.is_empty() {
                     let _ = fs::write(&intent_marker, retained_intent.join("\n"));
                 }
             }
@@ -3649,45 +3725,178 @@ fn merge_env_content(existing: &str, overrides: &str) -> String {
 /// with `mount()` and `snapshot_source_tree()`.
 type PendingIndexChild = (std::process::Child, bool);
 
-/// Remove a directory tree in parallel across top-level and second-level subdirectories.
-pub(crate) fn remove_dir_all_par(dir: &Path) -> std::io::Result<()> {
-    fn rm_par(path: &Path, depth: usize) -> std::io::Result<()> {
-        let Ok(rd) = fs::read_dir(path) else {
-            return fs::remove_dir_all(path);
+/// Spawn a detached `rm -rf` restricted to a single filesystem so it never crosses mount points.
+/// On macOS, invokes `/bin/rm -x` explicitly to avoid GNU coreutils `rm` in `PATH` rejecting `-x`.
+fn spawn_rm_rf_one_fs(path: &Path) -> bool {
+    #[cfg(target_os = "macos")]
+    let mut rm_cmd = Command::new("/bin/rm");
+    #[cfg(not(target_os = "macos"))]
+    let mut rm_cmd = Command::new("rm");
+    rm_cmd.arg("-rf");
+    #[cfg(target_os = "linux")]
+    rm_cmd.arg("--one-file-system");
+    #[cfg(target_os = "macos")]
+    rm_cmd.arg("-x");
+    rm_cmd
+        .arg(path)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .is_ok()
+}
+
+/// Remove a directory tree without crossing mount-point device boundaries.
+///
+/// On Unix, captures `st_dev` of `dir` via `symlink_metadata`, walks without following
+/// symlinks, refuses to descend into or delete any child whose `st_dev != root_dev`
+/// (preserving mounted filesystems), and removes only entries on `root_dev`.
+pub fn remove_dir_all_one_fs(dir: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        remove_dir_all_with_dev_check_impl(dir, &|_, m| Some(m.dev()), false)
+    }
+    #[cfg(not(unix))]
+    {
+        match fs::symlink_metadata(dir) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e),
+            Ok(m) if m.file_type().is_symlink() || !m.file_type().is_dir() => fs::remove_file(dir),
+            Ok(_) => fs::remove_dir_all(dir),
+        }
+    }
+}
+
+/// Remove a directory tree using `dev_of` to enforce a single-filesystem device boundary.
+///
+/// Any child whose `dev_of(child)` differs from `dev_of(dir)` (or returns `None`) is left
+/// untouched and never descended into. Symlinks are unlinked as links and never followed.
+#[cfg(test)]
+pub(crate) fn remove_dir_all_with_dev_check<F>(dir: &Path, dev_of: &F) -> std::io::Result<()>
+where
+    F: Fn(&Path) -> Option<u64> + Sync,
+{
+    remove_dir_all_with_dev_check_impl(dir, &|p, _| dev_of(p), false)
+}
+
+fn remove_dir_all_with_dev_check_impl<F>(
+    dir: &Path,
+    dev_of: &F,
+    parallel: bool,
+) -> std::io::Result<()>
+where
+    F: Fn(&Path, &fs::Metadata) -> Option<u64> + Sync,
+{
+    fn rm_rec<F>(
+        path: &Path,
+        root_dev: u64,
+        dev_of: &F,
+        depth: usize,
+        parallel: bool,
+    ) -> std::io::Result<()>
+    where
+        F: Fn(&Path, &fs::Metadata) -> Option<u64> + Sync,
+    {
+        let rd = match fs::read_dir(path) {
+            Ok(rd) => rd,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e),
         };
         let mut subdirs = Vec::new();
         let mut files = Vec::new();
-        for entry in rd.flatten() {
+        let mut first_err: Option<std::io::Error> = None;
+        for entry in rd {
+            let entry = match entry {
+                Ok(e) => e,
+                Err(e) => {
+                    first_err.get_or_insert(e);
+                    continue;
+                }
+            };
             let p = entry.path();
-            if entry.file_type().map(|ft| ft.is_dir()).unwrap_or(false) {
-                subdirs.push(p);
-            } else {
+            let meta = match fs::symlink_metadata(&p) {
+                Ok(m) => m,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => {
+                    first_err.get_or_insert(e);
+                    continue;
+                }
+            };
+            if dev_of(&p, &meta) != Some(root_dev) {
+                // Never descend into or delete entries on a different device (mount point).
+                continue;
+            }
+            if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
                 files.push(p);
+            } else {
+                subdirs.push(p);
             }
         }
         for f in files {
-            let _ = fs::remove_file(f);
-        }
-        if depth < 2 && subdirs.len() > 1 {
-            subdirs.par_iter().for_each(|sub| {
-                let _ = fs::remove_dir_all(sub);
-            });
-        } else if depth < 2 && subdirs.len() == 1 {
-            let _ = rm_par(&subdirs[0], depth + 1);
-        } else {
-            for sub in subdirs {
-                let _ = fs::remove_dir_all(sub);
+            if let Err(e) = fs::remove_file(&f) {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    first_err.get_or_insert(e);
+                }
             }
         }
-        fs::remove_dir_all(path)
+        if parallel && depth < 2 && subdirs.len() > 1 {
+            subdirs.par_iter().for_each(|sub| {
+                let _ = rm_rec(sub, root_dev, dev_of, depth + 1, false);
+            });
+        } else if parallel && depth < 2 && subdirs.len() == 1 {
+            if let Err(e) = rm_rec(&subdirs[0], root_dev, dev_of, depth + 1, true) {
+                first_err.get_or_insert(e);
+            }
+        } else {
+            for sub in subdirs {
+                if let Err(e) = rm_rec(&sub, root_dev, dev_of, depth + 1, false) {
+                    first_err.get_or_insert(e);
+                }
+            }
+        }
+        match fs::remove_dir(path) {
+            Ok(()) => match first_err {
+                Some(e) => Err(e),
+                None => Ok(()),
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => match first_err {
+                Some(fe) => Err(fe),
+                None => Ok(()),
+            },
+            Err(e) => Err(e),
+        }
     }
+
     // A symlink is removed as a link: `read_dir` would follow it and delete the target's files.
-    match fs::symlink_metadata(dir) {
-        Err(_) => return Ok(()),
-        Ok(m) if m.file_type().is_symlink() => return fs::remove_file(dir),
-        Ok(_) => {}
+    let root_meta = match fs::symlink_metadata(dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+        Ok(m) if m.file_type().is_symlink() || !m.file_type().is_dir() => {
+            return fs::remove_file(dir);
+        }
+        Ok(m) => m,
+    };
+    let Some(root_dev) = dev_of(dir, &root_meta) else {
+        return Err(std::io::Error::other(
+            "unable to determine device id for root directory",
+        ));
+    };
+    rm_rec(dir, root_dev, dev_of, 0, parallel)
+}
+
+/// Remove a directory tree in parallel across top-level and second-level subdirectories,
+/// without crossing mount-point device boundaries.
+pub(crate) fn remove_dir_all_par(dir: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        remove_dir_all_with_dev_check_impl(dir, &|_, m| Some(m.dev()), true)
     }
-    rm_par(dir, 0)
+    #[cfg(not(unix))]
+    {
+        remove_dir_all_one_fs(dir)
+    }
 }
 
 /// Resolve `(git_dir, common_git_dir)` in pure Rust (zero `git rev-parse` subprocesses),
@@ -3862,23 +4071,36 @@ pub(crate) fn ensure_slot_git_info_excludes(slot_git: &Path, common_git: &Path) 
         }
     }
     let exclude = slot_info.join("exclude");
-    let existing = if exclude.is_file() {
+    let raw_existing = if exclude.is_file() {
         fs::read_to_string(&exclude).unwrap_or_default()
     } else {
         fs::read_to_string(host_info.join("exclude")).unwrap_or_default()
     };
-    let markers = [
-        ".vepo-skeleton-ready",
-        ".vepo-slot-*",
-        ".vepo-repo-root",
-        ".worktrees/",
-    ];
+    // Strip legacy wildcard lines (`.vepo-slot-*` / `/.vepo-slot-*`) from reused slots so
+    // user-tracked files like `.vepo-slot-notes` are never hidden from `git status`.
+    let mut had_legacy_wildcard = false;
+    let mut existing = String::with_capacity(raw_existing.len());
+    for line in raw_existing.lines() {
+        let trimmed = line.trim();
+        if trimmed == ".vepo-slot-*" || trimmed == "/.vepo-slot-*" {
+            had_legacy_wildcard = true;
+            continue;
+        }
+        existing.push_str(line);
+        existing.push('\n');
+    }
+    let mut markers: Vec<String> = vepo_core::SLOT_MARKER_FILES
+        .iter()
+        .map(|m| format!("/{m}"))
+        .collect();
+    markers.push("/.vepo-repo-root".to_string());
+    markers.push(".worktrees/".to_string());
     let missing: Vec<&str> = markers
         .iter()
-        .copied()
+        .map(String::as_str)
         .filter(|m| !existing.lines().any(|l| l.trim() == *m))
         .collect();
-    if !missing.is_empty() || !exclude.is_file() {
+    if had_legacy_wildcard || !missing.is_empty() || !exclude.is_file() {
         let mut updated = existing;
         if !updated.is_empty() && !updated.ends_with('\n') {
             updated.push('\n');
@@ -4557,10 +4779,10 @@ mod tests {
 
         let checkout = proj.mount(&view, &MountOpts::default()).unwrap();
 
-        // Simulate untracked `.worktrees/` and `.vepo-slot-*` markers inside the slot
+        // Simulate untracked `.worktrees/` and exact vepo slot markers inside the slot
         fs::create_dir_all(checkout.mount_path.join(".worktrees/wt-1")).unwrap();
         fs::write(checkout.mount_path.join(".worktrees/wt-1/file.txt"), "x\n").unwrap();
-        fs::write(checkout.mount_path.join(".vepo-slot-custom"), "y\n").unwrap();
+        fs::write(checkout.mount_path.join(".vepo-slot-dirty"), "y\n").unwrap();
         fs::write(checkout.mount_path.join(".vepo-repo-root"), "z\n").unwrap();
 
         // Verify slot `.git/info` is a real directory (not a symlink) and host exclude is untouched
@@ -4574,8 +4796,12 @@ mod tests {
         );
         let slot_exclude = fs::read_to_string(slot_info.join("exclude")).unwrap();
         assert!(slot_exclude.contains(".worktrees/"));
-        assert!(slot_exclude.contains(".vepo-slot-*"));
-        assert!(slot_exclude.contains(".vepo-repo-root"));
+        assert!(slot_exclude.contains("/.vepo-slot-dirty"));
+        assert!(
+            !slot_exclude.contains(".vepo-slot-*"),
+            "slot exclude must use exact marker names, not wildcard"
+        );
+        assert!(slot_exclude.contains("/.vepo-repo-root"));
 
         // 2. `git status --short --branch` shows real symbolic branch and ZERO ghost entries!
         let st = Command::new("git")
@@ -4656,14 +4882,30 @@ mod tests {
         fs::write(host_git.join("info/exclude"), "*.host-custom\n").unwrap();
         fs::write(host_git.join("info/attributes"), "*.rs merge=vepo\n").unwrap();
 
+        // Pre-populate a legacy wildcard exclude to verify migration strips `.vepo-slot-*`.
+        fs::create_dir_all(slot_git.join("info")).unwrap();
+        fs::write(
+            slot_git.join("info/exclude"),
+            "*.host-custom\n.vepo-slot-*\n",
+        )
+        .unwrap();
+
         ensure_slot_git_info_excludes(&slot_git, &host_git);
 
         let slot_exclude = fs::read_to_string(slot_git.join("info/exclude")).unwrap();
         assert!(slot_exclude.contains("*.host-custom"));
         assert!(slot_exclude.contains(".worktrees/"));
-        assert!(slot_exclude.contains(".vepo-slot-*"));
-        assert!(slot_exclude.contains(".vepo-repo-root"));
-        assert!(slot_exclude.contains(".vepo-skeleton-ready"));
+        assert!(
+            !slot_exclude.contains(".vepo-slot-*"),
+            "legacy wildcard must be stripped from slot exclude"
+        );
+        for m in vepo_core::SLOT_MARKER_FILES {
+            assert!(
+                slot_exclude.lines().any(|l| l.trim() == format!("/{m}")),
+                "slot exclude missing /{m}"
+            );
+        }
+        assert!(slot_exclude.contains("/.vepo-repo-root"));
         assert!(slot_git.join("info/attributes").exists());
 
         // Host exclude must NOT be modified
@@ -4710,6 +4952,312 @@ mod tests {
         )
         .unwrap();
         assert_eq!(warn_if_warm_deps_stale(&repo, &slot), None);
+    }
+
+    #[test]
+    fn remove_dir_all_one_fs_and_par_delete_nested_trees() {
+        let tmp = tempfile::tempdir().unwrap();
+
+        let tree1 = tmp.path().join("tree1");
+        fs::create_dir_all(tree1.join("a/b/c")).unwrap();
+        fs::create_dir_all(tree1.join("d/e")).unwrap();
+        fs::write(tree1.join("root.txt"), "root").unwrap();
+        fs::write(tree1.join("a/b/c/deep.txt"), "deep").unwrap();
+        fs::write(tree1.join("d/e/other.txt"), "other").unwrap();
+
+        remove_dir_all_one_fs(&tree1).unwrap();
+        assert!(!tree1.exists());
+        // Removing a non-existent path is a no-op.
+        remove_dir_all_one_fs(&tree1).unwrap();
+
+        let tree2 = tmp.path().join("tree2");
+        fs::create_dir_all(tree2.join("s1/x")).unwrap();
+        fs::create_dir_all(tree2.join("s2/y")).unwrap();
+        fs::create_dir_all(tree2.join("s3/z")).unwrap();
+        fs::write(tree2.join("s1/x/1.txt"), "1").unwrap();
+        fs::write(tree2.join("s2/y/2.txt"), "2").unwrap();
+        fs::write(tree2.join("s3/z/3.txt"), "3").unwrap();
+
+        remove_dir_all_par(&tree2).unwrap();
+        assert!(!tree2.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn remove_dir_all_one_fs_does_not_follow_symlinks_to_external_dirs() {
+        let tmp = tempfile::tempdir().unwrap();
+        let external = tmp.path().join("external");
+        fs::create_dir_all(external.join("nested")).unwrap();
+        fs::write(external.join("nested/keep.txt"), "keep").unwrap();
+
+        // 1. Nested symlink inside tree pointing to external directory.
+        let tree = tmp.path().join("tree");
+        fs::create_dir_all(tree.join("sub")).unwrap();
+        fs::write(tree.join("sub/delete_me.txt"), "bye").unwrap();
+        let nested_link = tree.join("sub/ext_link");
+        std::os::unix::fs::symlink(&external, &nested_link).unwrap();
+
+        remove_dir_all_one_fs(&tree).unwrap();
+        assert!(!tree.exists());
+        assert!(external.join("nested/keep.txt").is_file());
+        assert_eq!(
+            fs::read_to_string(external.join("nested/keep.txt")).unwrap(),
+            "keep"
+        );
+
+        // 2. Top-level symlink passed directly.
+        let top_link = tmp.path().join("top_link");
+        std::os::unix::fs::symlink(&external, &top_link).unwrap();
+        remove_dir_all_one_fs(&top_link).unwrap();
+        assert!(top_link.symlink_metadata().is_err());
+        assert!(external.join("nested/keep.txt").is_file());
+    }
+
+    #[test]
+    fn remove_dir_all_with_dev_check_refuses_to_cross_mount_boundary() {
+        for parallel in [false, true] {
+            let tmp = tempfile::tempdir().unwrap();
+            let root = tmp.path().join("trash");
+            let mnt = root.join("sub/mnt");
+            fs::create_dir_all(mnt.join("nested")).unwrap();
+            fs::write(mnt.join("inside.txt"), "mounted-data").unwrap();
+            fs::write(mnt.join("nested/deep.txt"), "deep-mounted-data").unwrap();
+
+            // Sibling files and directories on the same device as `root`.
+            fs::create_dir_all(root.join("same_dev_dir/a")).unwrap();
+            fs::write(root.join("same_dev_dir/a/file.txt"), "gone").unwrap();
+            fs::write(root.join("sub/sibling.txt"), "gone").unwrap();
+            fs::write(root.join("top.txt"), "gone").unwrap();
+
+            let mnt_for_check = mnt.clone();
+            let dev_of = |p: &Path| -> Option<u64> {
+                if p.starts_with(&mnt_for_check) {
+                    Some(2)
+                } else {
+                    Some(1)
+                }
+            };
+
+            let res = if parallel {
+                remove_dir_all_with_dev_check_impl(&root, &|p, _| dev_of(p), true)
+            } else {
+                remove_dir_all_with_dev_check(&root, &dev_of)
+            };
+
+            // Root cannot be rmdir'd because the mount point was preserved inside it.
+            assert!(
+                res.is_err(),
+                "expected Err when mount point remains (parallel={parallel})"
+            );
+            // Everything on `root_dev` (1) was deleted.
+            assert!(!root.join("top.txt").exists());
+            assert!(!root.join("same_dev_dir").exists());
+            assert!(!root.join("sub/sibling.txt").exists());
+            // Everything on the mounted device (2) was preserved untouched.
+            assert!(mnt.is_dir());
+            assert_eq!(
+                fs::read_to_string(mnt.join("inside.txt")).unwrap(),
+                "mounted-data"
+            );
+            assert_eq!(
+                fs::read_to_string(mnt.join("nested/deep.txt")).unwrap(),
+                "deep-mounted-data"
+            );
+        }
+    }
+
+    #[test]
+    fn remove_dir_all_with_dev_check_preserves_entry_when_dev_unknown() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("trash");
+        let unknown = root.join("unknown_dev");
+        fs::create_dir_all(&unknown).unwrap();
+        fs::write(unknown.join("keep.txt"), "safe").unwrap();
+        fs::write(root.join("delete.txt"), "gone").unwrap();
+
+        let unknown_for_check = unknown.clone();
+        let res = remove_dir_all_with_dev_check(&root, &|p: &Path| {
+            if p.starts_with(&unknown_for_check) {
+                None
+            } else {
+                Some(1)
+            }
+        });
+
+        assert!(res.is_err());
+        assert!(!root.join("delete.txt").exists());
+        assert_eq!(
+            fs::read_to_string(unknown.join("keep.txt")).unwrap(),
+            "safe"
+        );
+    }
+
+    #[test]
+    fn mount_does_not_force_remove_base_tracked_intent_entry() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        let pool = tmp.path().join("pool");
+        fs::create_dir_all(&repo).unwrap();
+        fs::write(repo.join("README.md"), "base\n").unwrap();
+
+        let run_git = |dir: &Path, args: &[&str]| {
+            let out = Command::new("git")
+                .args(args)
+                .current_dir(dir)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "git {:?} failed in {}: {}",
+                args,
+                dir.display(),
+                String::from_utf8_lossy(&out.stderr)
+            );
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        };
+
+        run_git(&repo, &["init", "-q", "-b", "main"]);
+        run_git(&repo, &["config", "user.email", "test@vepo.dev"]);
+        run_git(&repo, &["config", "user.name", "Test"]);
+        run_git(&repo, &["add", "."]);
+        run_git(&repo, &["commit", "-q", "-m", "base A"]);
+        let base_a = run_git(&repo, &["rev-parse", "HEAD"]);
+
+        let cas = vepo_core::CasStore::open(tmp.path().join("cas")).unwrap();
+        let make_proj = |base_oid: &str| MacWarmSkeletonProjector {
+            repo_root: fs::canonicalize(&repo).unwrap(),
+            base_oid: base_oid.to_string(),
+            repo_hash: "0000000000000001".to_string(),
+            pool_root: pool.clone(),
+        };
+
+        // 1. Mount & unmount on base A so slot-0 is warm at base A.
+        let proj_a = make_proj(&base_a);
+        let view_a = VirtualView::new(&repo, &[], &cas);
+        let checkout_a = proj_a.mount(&view_a, &MountOpts::default()).unwrap();
+        let slot_dir = checkout_a.mount_path.clone();
+        proj_a.unmount(checkout_a).unwrap();
+
+        // 2. Advance base to commit B which now tracks `src/promoted.txt`.
+        fs::create_dir_all(repo.join("src")).unwrap();
+        fs::write(repo.join("src/promoted.txt"), "now tracked in base\n").unwrap();
+        run_git(&repo, &["add", "src/promoted.txt"]);
+        run_git(&repo, &["commit", "-q", "-m", "base B tracks promoted.txt"]);
+        let base_b = run_git(&repo, &["rev-parse", "HEAD"]);
+
+        // Simulate a leftover `.vepo-slot-intent-added` entry from before the base change
+        // (e.g. a failed index removal that outlived commit A -> commit B).
+        let intent_marker = slot_dir.join(".vepo-slot-intent-added");
+        fs::write(&intent_marker, "src/promoted.txt\n").unwrap();
+
+        // 3. Mount on base B: slot rolls forward to base B and must NOT force-remove
+        // `src/promoted.txt` from `.git/index`.
+        let proj_b = make_proj(&base_b);
+        let view_b = VirtualView::new(&repo, &[], &cas);
+        let checkout_b = proj_b.mount(&view_b, &MountOpts::default()).unwrap();
+        assert_eq!(checkout_b.mount_path, slot_dir);
+
+        let ls = Command::new("git")
+            .args(["ls-files", "--error-unmatch", "src/promoted.txt"])
+            .current_dir(&checkout_b.mount_path)
+            .output()
+            .unwrap();
+        assert!(
+            ls.status.success(),
+            "src/promoted.txt must remain tracked in slot .git/index; stderr: {}",
+            String::from_utf8_lossy(&ls.stderr)
+        );
+
+        let st = run_git(&checkout_b.mount_path, &["status", "--porcelain"]);
+        assert!(
+            st.is_empty(),
+            "slot git status must be clean after mount, got:\n{st}"
+        );
+
+        let remaining_intent = fs::read_to_string(&intent_marker).unwrap_or_default();
+        assert!(
+            !remaining_intent
+                .lines()
+                .any(|l| l.trim() == "src/promoted.txt"),
+            "base-tracked path must be dropped from .vepo-slot-intent-added, got:\n{remaining_intent}"
+        );
+
+        proj_b.unmount(checkout_b).unwrap();
+    }
+
+    #[test]
+    fn unmount_does_not_force_remove_base_tracked_intent_entry() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        let pool = tmp.path().join("pool");
+        fs::create_dir_all(repo.join("src")).unwrap();
+        fs::write(repo.join("src/promoted.txt"), "tracked in base\n").unwrap();
+
+        let run_git = |dir: &Path, args: &[&str]| {
+            let out = Command::new("git")
+                .args(args)
+                .current_dir(dir)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "git {:?} failed in {}: {}",
+                args,
+                dir.display(),
+                String::from_utf8_lossy(&out.stderr)
+            );
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        };
+
+        run_git(&repo, &["init", "-q", "-b", "main"]);
+        run_git(&repo, &["config", "user.email", "test@vepo.dev"]);
+        run_git(&repo, &["config", "user.name", "Test"]);
+        run_git(&repo, &["add", "."]);
+        run_git(&repo, &["commit", "-q", "-m", "base"]);
+        let base_oid = run_git(&repo, &["rev-parse", "HEAD"]);
+
+        let cas = vepo_core::CasStore::open(tmp.path().join("cas")).unwrap();
+        let proj = MacWarmSkeletonProjector {
+            repo_root: fs::canonicalize(&repo).unwrap(),
+            base_oid: base_oid.clone(),
+            repo_hash: "0000000000000002".to_string(),
+            pool_root: pool,
+        };
+        let view = VirtualView::new(&repo, &[], &cas);
+        let checkout = proj.mount(&view, &MountOpts::default()).unwrap();
+        let slot_dir = checkout.mount_path.clone();
+
+        // Simulate a base-tracked path present in `.vepo-slot-intent-added` AND modified
+        // in the slot so `unmount()` puts it in `to_restore`.
+        fs::write(slot_dir.join("src/promoted.txt"), "ephemeral edit\n").unwrap();
+        let intent_marker = slot_dir.join(".vepo-slot-intent-added");
+        fs::write(&intent_marker, "src/promoted.txt\nkeep_untracked.txt\n").unwrap();
+
+        proj.unmount(checkout).unwrap();
+
+        let ls = Command::new("git")
+            .args(["ls-files", "--error-unmatch", "src/promoted.txt"])
+            .current_dir(&slot_dir)
+            .output()
+            .unwrap();
+        assert!(
+            ls.status.success(),
+            "src/promoted.txt must remain tracked in slot .git/index after unmount; stderr: {}",
+            String::from_utf8_lossy(&ls.stderr)
+        );
+
+        let st = run_git(&slot_dir, &["status", "--porcelain"]);
+        assert!(
+            st.is_empty(),
+            "slot git status must be clean after unmount, got:\n{st}"
+        );
+
+        let remaining_intent = fs::read_to_string(&intent_marker).unwrap_or_default();
+        assert_eq!(
+            remaining_intent.trim(),
+            "keep_untracked.txt",
+            "base-tracked path must be dropped from .vepo-slot-intent-added while non-base entries remain"
+        );
     }
 
     #[test]
