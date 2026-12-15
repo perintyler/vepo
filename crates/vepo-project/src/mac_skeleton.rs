@@ -435,7 +435,7 @@ impl MacWarmSkeletonProjector {
             .output()
             .ok()
             .filter(|o| o.status.success())
-            .is_some_and(|o| !o.stdout.is_empty())
+            .is_none_or(|o| !o.stdout.is_empty())
     }
 
     // Guarantee `slot_dir/node_modules` matches the Delta's declared dependency identity (`dep_env_key`).
@@ -445,39 +445,147 @@ impl MacWarmSkeletonProjector {
         view: &VirtualView<'_>,
         opts: &MountOpts,
     ) -> Result<(), ProjectError> {
+        // Cover discovery, removal and copying as well as the package manager.
+        // Dropping the sender wakes the reporter on every return path.
+        with_dep_progress(opts.startup_progress_path.as_deref(), || {
+            self.prepare_modules(slot_dir, view, opts)
+        })
+    }
+
+    fn prepare_modules(
+        &self,
+        slot_dir: &Path,
+        view: &VirtualView<'_>,
+        opts: &MountOpts,
+    ) -> Result<(), ProjectError> {
         let host_nm = self.repo_root.join("node_modules");
         let slot_nm = slot_dir.join("node_modules");
-        // Tracked content always wins over the dependency-sharing shortcut: if Git or the
-        // Delta tracks files under `node_modules/`, never delete or symlink it.
-        if ((host_nm.exists() || slot_nm.exists())
-            && self.has_tracked_under(Path::new("node_modules")))
-            || view
-                .touched_paths()
-                .iter()
-                .any(|p| p == "node_modules" || p.starts_with("node_modules/"))
+        let dep_marker = slot_dir.join(".vepo-slot-dep-key");
+        let prev_key = fs::read_to_string(&dep_marker)
+            .ok()
+            .map(|s| s.trim().to_owned());
+        let was_writable = prev_key.as_deref() == Some("writable");
+        let key = Self::compute_dep_env_key_from_view(view);
+        let host_inputs = Self::compute_dep_inputs_key_from_host_files(&self.repo_root);
+        let changed = key != host_inputs;
+        let installing = changed && (!opts.writable_deps || opts.install_diverged_deps);
+        let touched = view.touched_paths();
+        let owned = |rel: &Path| {
+            !touched.iter().any(|p| Path::new(p).starts_with(rel)) && !self.has_tracked_under(rel)
+        };
+
+        // Discover at the same depth as the cold projection. Scan both sides
+        // so a package removed from the host cannot survive in a reused Slot.
+        let mut workspaces = BTreeSet::new();
+        let (includes, excludes) = workspace_patterns(slot_dir);
+        let workspace_project = !includes.is_empty();
+        let refresh_nested =
+            opts.writable_deps || was_writable || (installing && workspace_project);
+        for root in [self.repo_root.as_path(), slot_dir]
+            .into_iter()
+            .filter(|_| refresh_nested)
+        {
+            let mut it = WalkDir::new(root).min_depth(1).into_iter();
+            while let Some(entry) = it.next() {
+                let entry = entry.map_err(std::io::Error::from)?;
+                let name = entry.file_name();
+                let rel = entry.path().strip_prefix(root).expect("walked below root");
+                if name == "node_modules" {
+                    if entry.file_type().is_dir() {
+                        it.skip_current_dir();
+                    }
+                    if rel != Path::new("node_modules") {
+                        workspaces.insert(rel.to_owned());
+                    }
+                } else if entry.file_type().is_dir()
+                    && matches!(
+                        name.to_str(),
+                        Some(
+                            ".git"
+                                | ".vepo"
+                                | ".worktrees"
+                                | ".pnpm-store"
+                                | ".venv"
+                                | "venv"
+                                | "target"
+                                | ".build"
+                                | ".next"
+                                | ".turbo"
+                                | "DerivedData"
+                        )
+                    )
+                {
+                    it.skip_current_dir();
+                }
+            }
+        }
+        let has_nested = !workspaces.is_empty();
+        for rel in workspaces {
+            let src = self.repo_root.join(&rel);
+            let dst = slot_dir.join(&rel);
+            if !owned(&rel)
+                || rel
+                    .ancestors()
+                    .skip(1)
+                    .any(|p| slot_dir.join(p).is_symlink() || self.repo_root.join(p).is_symlink())
+            {
+                continue;
+            }
+            let parent = rel
+                .parent()
+                .unwrap_or(Path::new(""))
+                .to_string_lossy()
+                .replace('\\', "/");
+            let member = includes.iter().any(|pat| glob_match(pat, &parent))
+                && !excludes.iter().any(|pat| glob_match(pat, &parent));
+            if installing && member {
+                // setup_cmd must prepare the entire workspace from the Delta.
+                remove_dir_all_par(&dst)?;
+            } else if opts.writable_deps && src.is_dir() {
+                replace_writable_modules(&self.repo_root, slot_dir, &src, &dst)?;
+            } else if (was_writable && !opts.keep_artifacts) || opts.writable_deps || !dst.exists()
+            {
+                remove_dir_all_par(&dst)?;
+                if src.is_dir() {
+                    self.project_node_modules(&src, &dst)?;
+                }
+            }
+        }
+
+        if (slot_nm.exists() || host_nm.exists() || key.is_some())
+            && !owned(Path::new("node_modules"))
         {
             return Ok(());
         }
-        let Some(delta_key) = Self::compute_dep_env_key_from_view(view) else {
-            if opts.writable_deps && host_nm.is_dir() {
-                replace_writable_modules(&host_nm, &slot_nm)?;
-            }
-            if !opts.writable_deps
-                && Self::compute_dep_inputs_key_from_host_files(&self.repo_root).is_some()
-                && slot_nm.is_dir()
-            {
+        let Some(delta_key) = key else {
+            if !opts.writable_deps && host_inputs.is_some() && slot_nm.is_dir() {
                 return Err(ProjectError::Backend(
                     "Delta removed dependency inputs but host packages remain in the Slot".into(),
                 ));
             }
+            if !host_nm.exists() && !slot_nm.exists() && !has_nested {
+                return Ok(());
+            }
+            if opts.writable_deps {
+                if host_nm.is_dir() {
+                    replace_writable_modules(&self.repo_root, slot_dir, &host_nm, &slot_nm)?;
+                } else if was_writable {
+                    remove_dir_all_par(&slot_nm)?;
+                }
+                fs::write(&dep_marker, "writable")?;
+            } else if was_writable && !opts.keep_artifacts {
+                remove_dir_all_par(&slot_nm)?;
+                if host_nm.is_dir() {
+                    self.project_node_modules(&host_nm, &slot_nm)?;
+                }
+                fs::remove_file(&dep_marker)?;
+            }
             return Ok(());
         };
         let host_key = Self::compute_dep_env_key_from_host(&self.repo_root);
-        let dep_marker = slot_dir.join(".vepo-slot-dep-key");
-        let prev_key = fs::read_to_string(&dep_marker)
-            .ok()
-            .map(|s| s.trim().to_string());
-
+        // A cache entry contains only the root installation. It cannot restore
+        // packages or relative links installed in individual workspaces.
+        let need_workspace_install = workspace_project && installing;
         // Preserve a prior writable `node_modules/.pnpm` directory across `--keep-artifacts` runs
         // when `--writable-deps` is not explicitly re-specified.
         let slot_pnpm_is_real_dir = slot_nm
@@ -517,9 +625,13 @@ impl MacWarmSkeletonProjector {
         // A writable lease can edit package files in place. A private .pnpm
         // directory with links to the host packages still forwards those writes.
         // Seed from the matching host even if a previous Slot used the same key.
-        if host_key.as_deref() == Some(delta_key.as_str()) && host_nm.is_dir() && !missing_ws_nm {
+        if !need_workspace_install
+            && host_key.as_deref() == Some(delta_key.as_str())
+            && host_nm.is_dir()
+            && !missing_ws_nm
+        {
             if opts.writable_deps {
-                replace_writable_modules(&host_nm, &slot_nm)?;
+                replace_writable_modules(&self.repo_root, slot_dir, &host_nm, &slot_nm)?;
                 fs::write(&dep_marker, "writable")?;
             } else {
                 if prev_key.as_deref() != Some(delta_key.as_str()) {
@@ -537,10 +649,9 @@ impl MacWarmSkeletonProjector {
         // user's command (`pnpm install --lockfile-only`, `pnpm add`, etc.) can update deps directly.
         // Lease Slots (`install_diverged_deps`) instead install unless a cached install for exactly
         // these dependency inputs exists: seeding the host's packages would be the wrong versions.
-        let diverged_cache_ready = self.dep_cache_dir(&delta_key).join("node_modules").is_dir();
-        let delta_changed_dep_inputs =
-            Self::compute_dep_inputs_key_from_host_files(&self.repo_root).as_deref()
-                != Some(delta_key.as_str());
+        let diverged_cache_ready =
+            !need_workspace_install && self.dep_cache_dir(&delta_key).join("node_modules").is_dir();
+        let delta_changed_dep_inputs = changed;
         if opts.writable_deps
             && (!opts.install_diverged_deps || diverged_cache_ready || !delta_changed_dep_inputs)
         {
@@ -555,7 +666,7 @@ impl MacWarmSkeletonProjector {
                 None
             };
             if let Some(src) = seed_src {
-                replace_writable_modules(src, &slot_nm)?;
+                replace_writable_modules(&self.repo_root, slot_dir, src, &slot_nm)?;
             } else if prev_key.is_some() {
                 remove_dir_all_par(&slot_nm)?;
             }
@@ -563,14 +674,18 @@ impl MacWarmSkeletonProjector {
             return Ok(());
         }
 
-        if !missing_ws_nm && prev_key.as_deref() == Some(delta_key.as_str()) && slot_nm.is_dir() {
+        if !need_workspace_install
+            && !missing_ws_nm
+            && prev_key.as_deref() == Some(delta_key.as_str())
+            && slot_nm.is_dir()
+        {
             warn_if_warm_deps_stale(&self.repo_root, slot_dir);
             return Ok(());
         }
 
         let cache_dir = self.dep_cache_dir(&delta_key);
         let cache_nm = cache_dir.join("node_modules");
-        if !missing_ws_nm && cache_nm.is_dir() {
+        if !need_workspace_install && !missing_ws_nm && cache_nm.is_dir() {
             if slot_nm.exists() || slot_nm.symlink_metadata().is_ok() {
                 let _ = fs::remove_dir_all(&slot_nm);
                 let _ = fs::remove_file(&slot_nm);
@@ -609,7 +724,7 @@ impl MacWarmSkeletonProjector {
             }
         });
         let Some(cmd_str) = install_cmd else {
-            if delta_changed_dep_inputs && slot_nm.is_dir() {
+            if delta_changed_dep_inputs && (slot_nm.is_dir() || need_workspace_install) {
                 return Err(ProjectError::Backend("Dependency inputs changed without a supported lockfile. Configure setup_cmd or use --writable-deps for a manual installation.".into()));
             }
             return Ok(());
@@ -627,46 +742,11 @@ impl MacWarmSkeletonProjector {
         eprintln!(
             "[vepo deps] dependencies differ from host — running private setup (`{cmd_str}`)..."
         );
-        let progress_path = opts.startup_progress_path.clone();
-        let out = std::thread::scope(|s| {
-            let stop =
-                std::sync::Arc::new((std::sync::Mutex::new(false), std::sync::Condvar::new()));
-            let keepalive = progress_path.map(|path| {
-                let stop_bg = std::sync::Arc::clone(&stop);
-                s.spawn(move || {
-                    let progress = crate::StartupProgress::new(Some(path));
-                    let mut ticks = 0u64;
-                    let (lock, cvar) = &*stop_bg;
-                    let mut done = lock.lock().unwrap();
-                    while !*done {
-                        let (guard, timeout) = cvar
-                            .wait_timeout(done, std::time::Duration::from_secs(1))
-                            .unwrap();
-                        done = guard;
-                        if !*done && timeout.timed_out() {
-                            ticks += 1;
-                            progress.tick("deps-install", ticks, 0);
-                        }
-                    }
-                })
-            });
-            let res = Command::new("sh")
-                .args(["-c", &cmd_str])
-                .current_dir(slot_dir)
-                .env("pnpm_config_verify_deps_before_run", "false")
-                .output();
-            {
-                let (lock, cvar) = &*stop;
-                if let Ok(mut done) = lock.lock() {
-                    *done = true;
-                    cvar.notify_all();
-                }
-            }
-            if let Some(h) = keepalive {
-                let _ = h.join();
-            }
-            res
-        })?;
+        let out = Command::new("sh")
+            .args(["-c", &cmd_str])
+            .current_dir(slot_dir)
+            .env("pnpm_config_verify_deps_before_run", "false")
+            .output()?;
         if !out.status.success() {
             let _ = fs::remove_file(&dep_marker);
             let stderr = String::from_utf8_lossy(&out.stderr);
@@ -683,7 +763,9 @@ impl MacWarmSkeletonProjector {
             )));
         }
 
-        if slot_nm.is_dir() {
+        if need_workspace_install {
+            fs::write(&dep_marker, "writable")?;
+        } else if slot_nm.is_dir() {
             if let Some(parent) = cache_nm.parent() {
                 let _ = fs::create_dir_all(parent);
             }
@@ -696,7 +778,14 @@ impl MacWarmSkeletonProjector {
                 }
             }
             crate::cache_prune::touch_last_used(&cache_dir);
-            let _ = fs::write(&dep_marker, &delta_key);
+            fs::write(
+                &dep_marker,
+                if opts.writable_deps {
+                    "writable"
+                } else {
+                    &delta_key
+                },
+            )?;
         }
         Ok(())
     }
@@ -2243,7 +2332,7 @@ impl Projector for MacWarmSkeletonProjector {
 
         // If the host built workspace `dist/` directories (e.g. `sdk/dist`, `engine/*/dist`)
         // AFTER this skeleton was warmed (or rolled forward), APFS-clone any missing `dist/` dir into the slot.
-        if !is_cold_rebuild || opts.writable_deps {
+        if !is_cold_rebuild {
             let mut it = WalkDir::new(&self.repo_root).max_depth(3).into_iter();
             while let Some(Ok(entry)) = it.next() {
                 let p = entry.path();
@@ -2252,33 +2341,6 @@ impl Projector for MacWarmSkeletonProjector {
                 }
                 let name = entry.file_name().to_string_lossy();
                 if name == "node_modules" {
-                    if let Ok(rel) = p.strip_prefix(&self.repo_root) {
-                        let rel_posix = rel.to_string_lossy().replace('\\', "/");
-                        let dst_nm = slot_dir.join(rel);
-                        let touched_by_delta = delta_touched
-                            .iter()
-                            .any(|dp| dp == &rel_posix || dp.starts_with(&format!("{rel_posix}/")));
-                        if opts.writable_deps {
-                            // sync_slot_deps chooses the root installation from
-                            // the Delta's lockfile. Mirror package-local links
-                            // without resolving them into the host installation.
-                            if rel != Path::new("node_modules")
-                                && !touched_by_delta
-                                && !self.has_tracked_under(rel)
-                                && rel
-                                    .ancestors()
-                                    .skip(1)
-                                    .all(|a| !slot_dir.join(a).is_symlink())
-                            {
-                                replace_writable_modules(p, &dst_nm)?;
-                            }
-                        } else if !dst_nm.exists()
-                            && !self.has_tracked_under(rel)
-                            && !touched_by_delta
-                        {
-                            let _ = self.project_node_modules(p, &dst_nm);
-                        }
-                    }
                     it.skip_current_dir();
                     continue;
                 }
@@ -3659,6 +3721,32 @@ fn clean_yaml_pattern(raw: &str) -> String {
         .to_string()
 }
 
+// A nested package may be a fixture or an independent project. Only a
+// declared member belongs to the root install command.
+fn workspace_patterns(root: &Path) -> (Vec<String>, Vec<String>) {
+    if let Ok(yaml) = fs::read_to_string(root.join("pnpm-workspace.yaml")) {
+        return parse_pnpm_workspace_patterns(&yaml);
+    }
+    let mut includes = Vec::new();
+    let mut excludes = Vec::new();
+    if let Some(json) = fs::read(root.join("package.json"))
+        .ok()
+        .and_then(|buf| serde_json::from_slice::<serde_json::Value>(&buf).ok())
+    {
+        let ws = &json["workspaces"];
+        if let Some(patterns) = ws.as_array().or_else(|| ws["packages"].as_array()) {
+            for pat in patterns.iter().filter_map(|v| v.as_str()) {
+                if let Some(pat) = pat.strip_prefix('!') {
+                    excludes.push(pat.to_owned());
+                } else {
+                    includes.push(pat.to_owned());
+                }
+            }
+        }
+    }
+    (includes, excludes)
+}
+
 fn parse_pnpm_workspace_patterns(yaml: &str) -> (Vec<String>, Vec<String>) {
     let mut includes = Vec::new();
     let mut excludes = Vec::new();
@@ -4289,17 +4377,87 @@ pub struct HydrateReport {
     pub elapsed_ms: u128,
 }
 
+fn with_dep_progress<T>(path: Option<&Path>, work: impl FnOnce() -> T) -> T {
+    let Some(path) = path else {
+        return work();
+    };
+    std::thread::scope(|scope| {
+        let (stop, rx) = std::sync::mpsc::channel::<()>();
+        scope.spawn(move || {
+            let progress = crate::StartupProgress::new(Some(path.to_owned()));
+            let mut ticks = 0;
+            while let Err(std::sync::mpsc::RecvTimeoutError::Timeout) =
+                rx.recv_timeout(std::time::Duration::from_millis(500))
+            {
+                ticks += 1;
+                progress.tick("deps-install", ticks, 0);
+            }
+        });
+        let result = work();
+        drop(stop);
+        result
+    })
+}
+
 /// Refresh from a private copy, retaining pnpm's relative links inside that
 /// copy. Never populate an old projection in place: it may contain host links.
 /// A symlinked virtual store needs its own copy as well.
-fn replace_writable_modules(src: &Path, dst: &Path) -> std::io::Result<()> {
+fn replace_writable_modules(
+    host: &Path,
+    slot: &Path,
+    src: &Path,
+    dst: &Path,
+) -> std::io::Result<()> {
     remove_dir_all_par(dst)?;
-    clone_or_copy_dir(src, dst)?;
+    let source_root = fs::canonicalize(src)?;
+    clone_or_copy_dir(&source_root, dst)?;
     let store = dst.join(".pnpm");
     if store.is_symlink() {
         let source = fs::canonicalize(src.join(".pnpm"))?;
         fs::remove_file(&store)?;
         clone_or_copy_dir(&source, &store)?;
+    }
+    // An absolute link into the host (or a linked virtual store) still
+    // points outside a clone. Use relative paths so sibling clones work too.
+    #[cfg(unix)]
+    {
+        let canonical_host = fs::canonicalize(host)?;
+        let canonical_store = fs::canonicalize(src.join(".pnpm")).ok();
+        for entry in WalkDir::new(dst) {
+            let entry = entry?;
+            if !entry.file_type().is_symlink() {
+                continue;
+            }
+            let link = fs::read_link(entry.path())?;
+            if !link.is_absolute() {
+                continue;
+            }
+            let mapped = canonical_store
+                .as_ref()
+                .and_then(|base| link.strip_prefix(base).ok())
+                .map(|rel| store.join(rel))
+                .or_else(|| {
+                    link.strip_prefix(&source_root)
+                        .ok()
+                        .map(|rel| dst.join(rel))
+                })
+                .or_else(|| {
+                    link.strip_prefix(host)
+                        .or_else(|_| link.strip_prefix(&canonical_host))
+                        .ok()
+                        .map(|rel| slot.join(rel))
+                });
+            if let Some(target) = mapped {
+                let parent = entry.path().parent().expect("nested symlink");
+                let mut relative = PathBuf::new();
+                for _ in parent.strip_prefix(slot).expect("under slot").components() {
+                    relative.push("..");
+                }
+                relative.push(target.strip_prefix(slot).expect("mapped to slot"));
+                fs::remove_file(entry.path())?;
+                std::os::unix::fs::symlink(relative, entry.path())?;
+            }
+        }
     }
     Ok(())
 }
@@ -5676,6 +5834,190 @@ mod tests {
             "original"
         );
         proj.unmount(b).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn writable_absolute_package_links_stay_in_slot() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        let slot = tmp.path().join("slot");
+        let src = repo.join("node_modules");
+        let dst = slot.join("node_modules");
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(&slot).unwrap();
+        for (name, path) in [
+            ("widget", "node_modules/.pnpm/widget/node_modules/widget"),
+            ("ui", "packages/ui"),
+        ] {
+            fs::create_dir_all(repo.join(path)).unwrap();
+            fs::write(repo.join(path).join("index.js"), "host").unwrap();
+            std::os::unix::fs::symlink(repo.join(path), src.join(name)).unwrap();
+        }
+        fs::create_dir_all(slot.join("packages/ui")).unwrap();
+        replace_writable_modules(&repo, &slot, &src, &dst).unwrap();
+        for name in ["widget", "ui"] {
+            fs::write(dst.join(name).join("index.js"), "changed").unwrap();
+            assert_eq!(
+                fs::read_to_string(src.join(name).join("index.js")).unwrap(),
+                "host"
+            );
+        }
+    }
+
+    #[test]
+    fn writable_fixture_manifest_does_not_require_workspace_install() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        let slot = tmp.path().join("slot");
+        for root in [&repo, &slot] {
+            fs::create_dir_all(root.join("test/fixtures")).unwrap();
+            fs::write(root.join("test/fixtures/package.json"), "{}").unwrap();
+        }
+        fs::write(repo.join("package.json"), "{}").unwrap();
+        let new = br#"{"version":"1.0.1"}"#;
+        fs::write(slot.join("package.json"), new).unwrap();
+        let cas = vepo_core::CasStore::open(tmp.path().join("cas")).unwrap();
+        let ops = [vepo_core::DeltaOp {
+            path: "package.json".into(),
+            tier: vepo_core::OpTier::Blob,
+            key: "file:*".into(),
+            op: vepo_core::OpKind::PutBlob {
+                blob: cas.put(new).unwrap(),
+                executable: false,
+                base_hash: None,
+            },
+        }];
+        let view = VirtualView::new(&repo, &ops, &cas);
+        let proj = MacWarmSkeletonProjector::new(&repo, "HEAD");
+        proj.sync_slot_deps(
+            &slot,
+            &view,
+            &MountOpts {
+                writable_deps: true,
+                install_diverged_deps: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn writable_deep_install_does_not_survive_readonly_assignment() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        let slot = tmp.path().join("slot");
+        fs::create_dir_all(&slot).unwrap();
+        for dir in ["apps/team/ui/node_modules/plain", "node_modules/plain"] {
+            fs::create_dir_all(repo.join(dir)).unwrap();
+            fs::write(repo.join(dir).join("index.js"), "host").unwrap();
+        }
+        fs::write(repo.join("apps/team/ui/package.json"), "{}").unwrap();
+        let cas = vepo_core::CasStore::open(tmp.path().join("cas")).unwrap();
+        let view = VirtualView::new(&repo, &[], &cas);
+        let proj = MacWarmSkeletonProjector::new(&repo, "HEAD");
+        let paths = [
+            "apps/team/ui/node_modules/plain/index.js",
+            "node_modules/plain/index.js",
+        ];
+        let writable = MountOpts {
+            writable_deps: true,
+            ..Default::default()
+        };
+        proj.sync_slot_deps(&slot, &view, &writable).unwrap();
+        for path in paths {
+            fs::write(slot.join(path), "slot edit").unwrap();
+            assert_eq!(fs::read_to_string(repo.join(path)).unwrap(), "host");
+        }
+        proj.sync_slot_deps(&slot, &view, &MountOpts::default())
+            .unwrap();
+        for path in paths {
+            assert_eq!(fs::read_to_string(slot.join(path)).unwrap(), "host");
+        }
+    }
+
+    #[test]
+    fn diverged_workspace_reinstalls_instead_of_mixing_host_and_cached_versions() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        let slot = tmp.path().join("slot");
+        let nested = "packages/app/node_modules/widget";
+        fs::create_dir_all(repo.join(nested)).unwrap();
+        fs::create_dir_all(slot.join("packages/app")).unwrap();
+        fs::write(repo.join(nested).join("version"), "host").unwrap();
+        fs::write(
+            repo.join("package.json"),
+            r#"{"workspaces":["packages/*"]}"#,
+        )
+        .unwrap();
+        fs::write(repo.join("package-lock.json"), "v1").unwrap();
+        fs::write(
+            slot.join("package.json"),
+            r#"{"workspaces":["packages/*"]}"#,
+        )
+        .unwrap();
+        fs::write(slot.join("package-lock.json"), "v2").unwrap();
+        let other = "tools/independent/node_modules/tool";
+        fs::create_dir_all(repo.join(other)).unwrap();
+        fs::write(repo.join(other).join("version"), "independent").unwrap();
+        let cas = vepo_core::CasStore::open(tmp.path().join("cas")).unwrap();
+        let ops = [vepo_core::DeltaOp {
+            path: "package-lock.json".into(),
+            tier: vepo_core::OpTier::Blob,
+            key: "file:*".into(),
+            op: vepo_core::OpKind::PutBlob {
+                blob: cas.put(b"v2").unwrap(),
+                executable: false,
+                base_hash: None,
+            },
+        }];
+        let view = VirtualView::new(&repo, &ops, &cas);
+        let proj = MacWarmSkeletonProjector::new(&repo, "HEAD");
+        let opts = MountOpts {
+            writable_deps: true,
+            install_diverged_deps: true,
+            setup_cmd: Some(format!(
+                "mkdir -p node_modules {nested} && cp package-lock.json {nested}/version"
+            )),
+            ..Default::default()
+        };
+        for _ in 0..2 {
+            proj.sync_slot_deps(&slot, &view, &opts).unwrap();
+            assert_eq!(
+                fs::read_to_string(slot.join(other).join("version")).unwrap(),
+                "independent"
+            );
+            assert_eq!(
+                fs::read_to_string(slot.join(nested).join("version")).unwrap(),
+                "v2"
+            );
+            fs::write(slot.join(nested).join("version"), "private").unwrap();
+            assert_eq!(
+                fs::read_to_string(repo.join(nested).join("version")).unwrap(),
+                "host"
+            );
+        }
+    }
+
+    #[test]
+    fn dependency_progress_updates_during_a_long_refresh() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("progress");
+        with_dep_progress(Some(&path), || {
+            let start = Instant::now();
+            let mut first = None;
+            while start.elapsed() < std::time::Duration::from_secs(5) {
+                if let Ok(value) = fs::read_to_string(&path) {
+                    if value.contains("deps-install")
+                        && first.get_or_insert_with(|| value.clone()) != &value
+                    {
+                        return;
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            panic!("dependency refresh did not report progress twice");
+        });
     }
 
     fn init_stat_repo(repo: &Path) {
