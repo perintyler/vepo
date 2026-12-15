@@ -54,6 +54,7 @@ const DEFAULT_COPY_CAP_GB: u64 = 8;
 pub const FOREGROUND_BUDGET: Duration = Duration::from_secs(3);
 
 /// Free space that must remain after a full copy.
+#[cfg(not(target_os = "macos"))]
 const COPY_FREE_SPACE_MARGIN: u64 = 1 << 30;
 
 /// Short, stable identifier of a repository: BLAKE3 of the canonicalized repo root, first 8 hex chars.
