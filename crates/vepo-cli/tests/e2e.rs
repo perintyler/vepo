@@ -219,7 +219,7 @@ fn cli_mcp_stdio_roundtrip() {
         "{}",
         lines[0]
     );
-    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 21);
+    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 22);
     assert!(lines[2]["result"]["content"][0]["text"]
         .as_str()
         .unwrap()

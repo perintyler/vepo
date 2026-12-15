@@ -175,7 +175,7 @@ impl McpToolKind {
             "vepo_edit" => Self::VepoEdit,
             "vepo_batch_edit" => Self::VepoBatchEdit,
             "vepo_compose" => Self::VepoCompose,
-            "vepo_run" => Self::VepoRun,
+            "vepo_run" | "vepo_check" => Self::VepoRun,
             "vepo_export" => Self::VepoExport,
             "vepo_status" => Self::VepoStatus,
             "vepo_diff" => Self::VepoDiff,

@@ -780,3 +780,46 @@ fn mcp_readonly_paths_hold_on_the_lease_path_and_for_capture_off_runs() {
     assert_eq!(f.delta_file("work", "allowed.txt").as_deref(), Some("ok\n"));
     f.lease_end("work");
 }
+
+/// `vepo check` / MCP `vepo_check` are always capture-off: their writes must not stay in the
+/// leased Slot or reach the Delta, however the lease gets saved afterwards.
+#[test]
+fn check_with_active_lease_never_leaves_writes_in_slot_or_delta() {
+    let mut f = Fixture::new(AUTOSAVE_SECS);
+    fs::write(
+        f.repo.join("vepo.toml"),
+        format!("check_cmd = {WRITE_SCRIPT:?}\n"),
+    )
+    .unwrap();
+    f.vepo_ok(&["new", "work"]);
+    let slot = f.lease_start("work");
+    let before = f.delta_id("work");
+
+    let (rc, out, err) = f.vepo(&["check", "work"]);
+    assert_eq!(rc, 0, "vepo check failed\nstdout:\n{out}\nstderr:\n{err}");
+    assert!(err.contains("[vepo check] passed in "), "{err}");
+    assert!(
+        !err.contains("lease=slot-"),
+        "check must not run in the leased Slot: {err}"
+    );
+    let (is_error, text) = f.mcp_tool("vepo_check", json!({ "delta": "work" }));
+    assert!(!is_error, "MCP vepo_check failed: {text}");
+    let outcome: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(outcome["exit_code"], 0, "{outcome}");
+    assert_ne!(outcome["leased"], true, "{outcome}");
+
+    std::thread::sleep(Duration::from_secs(2 * AUTOSAVE_SECS) + Duration::from_millis(500));
+    f.vepo_ok(&["slot", "sync", "work"]);
+    assert!(!slot.join("src/capture_off_new.ts").exists());
+    assert_eq!(
+        fs::read_to_string(slot.join("src/lib.ts")).unwrap(),
+        ORIGINAL_LIB
+    );
+    f.lease_end("work");
+    assert_eq!(f.delta_id("work"), before);
+    assert_eq!(
+        f.delta_file("work", "src/lib.ts").as_deref(),
+        Some(ORIGINAL_LIB)
+    );
+    assert!(f.delta_file("work", "src/capture_off_new.ts").is_none());
+}

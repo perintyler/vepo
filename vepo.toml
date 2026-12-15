@@ -1,0 +1,6 @@
+# vepo configuration for this repository (see README, "Fast per-repo checks").
+backend = "auto"
+
+# `vepo check <delta> [-- <args>]` and the MCP `vepo_check` tool run this in a Slot of the Delta.
+# scripts/check.sh runs fmt, then clippy and tests for the changed crates and their dependents.
+check_cmd = "scripts/check.sh"
