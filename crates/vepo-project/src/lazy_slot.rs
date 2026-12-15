@@ -28,6 +28,7 @@ impl LazySlot {
         if std::env::var("VEPO_LAZY_SLOT").as_deref() != Ok("1") {
             return Ok(None);
         }
+        MacWarmSkeletonProjector::check_external_deps(view)?;
         let root = skeleton.repo_root();
         let Some(base) = view.base_oid().filter(|s| s.len() == 40) else {
             return Ok(None);

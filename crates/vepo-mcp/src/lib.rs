@@ -1184,11 +1184,16 @@ fn dispatch_tool<'a>(
                 env_templates: cfg.env.clone(),
                 services: cfg.services.clone(),
                 sync_files: cfg.sync_files.clone(),
+                setup_cmd: cfg.setup_cmd.clone(),
                 delta_name: Some(dref.clone()),
                 ..Default::default()
             };
 
-            let projector: Box<dyn Projector> = if cfg!(target_os = "linux") {
+            let dep_view = VirtualView::for_delta(repo_root, &d, store.cas());
+            let projector: Box<dyn Projector> = if cfg!(target_os = "linux")
+                && MacWarmSkeletonProjector::compute_dep_env_key_from_view(&dep_view)
+                    == MacWarmSkeletonProjector::compute_dep_inputs_key_from_host_files(repo_root)
+            {
                 Box::new(LinuxOverlayProjector::new(
                     repo_root,
                     &d.base.git_oid,
@@ -1433,9 +1438,14 @@ fn dispatch_tool<'a>(
                 env_templates: cfg.env.clone(),
                 services: cfg.services.clone(),
                 sync_files: cfg.sync_files.clone(),
+                setup_cmd: cfg.setup_cmd.clone(),
                 ..Default::default()
             };
-            let projector: Box<dyn Projector> = if cfg!(target_os = "linux") {
+            let dep_view = VirtualView::for_delta(repo_root, &composed, store.cas());
+            let projector: Box<dyn Projector> = if cfg!(target_os = "linux")
+                && MacWarmSkeletonProjector::compute_dep_env_key_from_view(&dep_view)
+                    == MacWarmSkeletonProjector::compute_dep_inputs_key_from_host_files(repo_root)
+            {
                 Box::new(LinuxOverlayProjector::new(
                     repo_root,
                     &composed.base.git_oid,

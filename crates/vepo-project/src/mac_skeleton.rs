@@ -306,6 +306,60 @@ impl MacWarmSkeletonProjector {
         base.join(repo_hash).join(dep_key)
     }
 
+    /// Check dependency environments which a JS lockfile hash cannot describe.
+    /// Compare actual input bytes so a different Git base is covered too.
+    pub fn check_external_deps(view: &VirtualView<'_>) -> Result<(), ProjectError> {
+        let root = view.repo_root();
+        let changed = |path: &str| -> Result<bool, ProjectError> {
+            let disk = match fs::read(root.join(path)) {
+                Ok(bytes) => Some(bytes),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                Err(e) => return Err(e.into()),
+            };
+            Ok(view.read_file(path)?.map(|v| v.0) != disk)
+        };
+        if root.join(".venv").is_dir()
+            || root.join("venv").is_dir()
+            || std::env::var_os("VIRTUAL_ENV").is_some()
+        {
+            for path in [
+                "uv.lock",
+                "poetry.lock",
+                "pyproject.toml",
+                "requirements.txt",
+            ] {
+                if changed(path)? {
+                    return Err(ProjectError::Backend(format!(
+                        "{path} differs from the host. Vepo cannot reuse its Python environment safely. Use a separate Git worktree and install the Delta dependencies there."
+                    )));
+                }
+            }
+        }
+        let touched = view.touched_paths();
+        for path in ["Gemfile.lock", "Gemfile", "Cargo.lock", "Cargo.toml"] {
+            if (root.join(path).is_file() || touched.iter().any(|p| p == path)) && changed(path)? {
+                let advice = if path.starts_with("Cargo") {
+                    "use cargo --locked with a private target directory"
+                } else {
+                    "use bundle exec with a private bundle"
+                };
+                eprintln!("[vepo deps] {path} differs from the host. Vepo does not provision this dependency environment. For reproducible tests, {advice}.");
+                break;
+            }
+        }
+        for path in touched {
+            if (path.ends_with("/package.json")
+                || path.ends_with(".patch")
+                || path.ends_with(".pnp.cjs"))
+                && changed(&path)?
+            {
+                eprintln!("[vepo deps] Workspace, patch or PnP inputs changed. Root lockfile isolation alone cannot verify the installed packages. Check the workspace install before trusting test results.");
+                break;
+            }
+        }
+        Ok(())
+    }
+
     // Guarantee `slot_dir/node_modules` matches the Delta's declared dependency identity (`dep_env_key`).
     pub fn sync_slot_deps(
         &self,
@@ -423,7 +477,7 @@ impl MacWarmSkeletonProjector {
                     let _ = fs::remove_dir_all(&slot_nm);
                     let _ = fs::remove_file(&slot_nm);
                 }
-                let _ = clone_or_copy_dir(src, &slot_nm);
+                clone_or_copy_dir(src, &slot_nm)?;
             }
             let slot_pnpm = slot_nm.join(".pnpm");
             if slot_pnpm
@@ -440,7 +494,7 @@ impl MacWarmSkeletonProjector {
                     });
                 if let Some(src_pnpm) = real_pnpm {
                     let _ = fs::remove_file(&slot_pnpm);
-                    let _ = clone_or_copy_dir(&src_pnpm, &slot_pnpm);
+                    clone_or_copy_dir(&src_pnpm, &slot_pnpm)?;
                 }
             }
             let _ = fs::write(&dep_marker, "writable");
@@ -459,7 +513,7 @@ impl MacWarmSkeletonProjector {
                 let _ = fs::remove_dir_all(&slot_nm);
                 let _ = fs::remove_file(&slot_nm);
             }
-            apfs_clonefile(&cache_nm, &slot_nm)?;
+            clone_or_copy_dir(&cache_nm, &slot_nm)?;
             let _ = fs::write(&dep_marker, &delta_key);
             warn_if_warm_deps_stale(&self.repo_root, slot_dir);
             return Ok(());
@@ -504,7 +558,7 @@ impl MacWarmSkeletonProjector {
             let _ = fs::remove_file(&slot_nm);
         }
         if !delta_changed_dep_inputs && host_nm.is_dir() {
-            apfs_clonefile(&host_nm, &slot_nm)?;
+            clone_or_copy_dir(&host_nm, &slot_nm)?;
         }
 
         eprintln!(
@@ -535,12 +589,13 @@ impl MacWarmSkeletonProjector {
             if let Some(parent) = cache_nm.parent() {
                 let _ = fs::create_dir_all(parent);
             }
-            let tmp_cache = cache_dir.join(format!("node_modules.tmp-{}", std::process::id()));
-            let _ = fs::remove_dir_all(&tmp_cache);
-            if apfs_clonefile(&slot_nm, &tmp_cache).is_ok()
-                && fs::rename(&tmp_cache, &cache_nm).is_err()
-            {
-                let _ = fs::remove_dir_all(&tmp_cache);
+            // Publish only complete copies. Threads and processes preparing
+            // the same key use distinct staging paths on the same filesystem.
+            if let Ok(stage) = tempfile::tempdir_in(&cache_dir) {
+                let staged = stage.path().join("node_modules");
+                if clone_or_copy_dir(&slot_nm, &staged).is_ok() {
+                    let _ = fs::rename(&staged, &cache_nm);
+                }
             }
             let _ = fs::write(&dep_marker, &delta_key);
         }
@@ -1958,6 +2013,7 @@ impl Projector for MacWarmSkeletonProjector {
         view: &VirtualView<'_>,
         opts: &MountOpts,
     ) -> Result<MountedCheckout, ProjectError> {
+        Self::check_external_deps(view)?;
         let delta_touched: std::collections::HashSet<String> =
             view.touched_paths().into_iter().collect();
         let (slot_index, slot_dir, slot_lock) = self.acquire_slot(&delta_touched)?;
@@ -3651,7 +3707,8 @@ fn clone_or_copy_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
         }
     }
     fs::create_dir_all(dst)?;
-    for entry in WalkDir::new(src).into_iter().flatten() {
+    for entry in WalkDir::new(src) {
+        let entry = entry?;
         let p = entry.path();
         let Ok(rel) = p.strip_prefix(src) else {
             continue;
@@ -3666,14 +3723,14 @@ fn clone_or_copy_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
         } else if ft.is_symlink() {
             let link = fs::read_link(p)?;
             #[cfg(unix)]
-            let _ = std::os::unix::fs::symlink(link, &target);
+            std::os::unix::fs::symlink(link, &target)?;
             #[cfg(not(unix))]
             let _ = fs::write(&target, link.to_string_lossy().as_bytes());
         } else if ft.is_file() {
             if let Some(parent) = target.parent() {
                 fs::create_dir_all(parent)?;
             }
-            let _ = apfs_clonefile(p, &target);
+            apfs_clonefile(p, &target)?;
         }
     }
     Ok(())
