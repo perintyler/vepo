@@ -54,6 +54,28 @@ jobs:
       - name: Test workspace
         run: cargo test --workspace
 
+      - name: Run live btrfs snapshot suite on loopback image
+        if: runner.os == 'Linux'
+        run: |
+          if ! command -v mkfs.btrfs >/dev/null 2>&1 || ! command -v btrfs >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y btrfs-progs
+          fi
+          rm -f /tmp/vepo-btrfs.img
+          truncate -s 512M /tmp/vepo-btrfs.img
+          mkfs.btrfs -q /tmp/vepo-btrfs.img
+          sudo mkdir -p /tmp/vepo-btrfs-mnt
+          sudo mount -o loop,user_subvol_rm_allowed /tmp/vepo-btrfs.img /tmp/vepo-btrfs-mnt
+          sudo chown "$(id -u):$(id -g)" /tmp/vepo-btrfs-mnt
+          df -T /tmp/vepo-btrfs-mnt
+          VEPO_TEST_BTRFS_DIR=/tmp/vepo-btrfs-mnt cargo test -p vepo-cli --test btrfs_snapshot -- --nocapture
+
+      - name: Cleanup btrfs loopback mount
+        if: always() && runner.os == 'Linux'
+        run: |
+          sudo umount /tmp/vepo-btrfs-mnt || true
+          sudo rmdir /tmp/vepo-btrfs-mnt || true
+          rm -f /tmp/vepo-btrfs.img
+
       # The Python harness tests run even if the Rust tests failed: one suite must not hide the other.
       - name: Test the benchmark lock and load record
         if: ${{ !cancelled() }}
