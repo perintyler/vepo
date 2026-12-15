@@ -624,10 +624,7 @@ pub fn run_in_virtual_checkout(
                         delta.base.clone(),
                         next_ops,
                         delta.conflicts.clone(),
-                        Provenance::new(
-                            "vepo-run",
-                            format!("exec: {program} {}", args.join(" ")),
-                        ),
+                        Provenance::new("vepo-run", format!("exec: {program} {}", args.join(" "))),
                     );
                     store.put_delta(&next_delta)?;
                     if let Some(r) = ref_to_update {

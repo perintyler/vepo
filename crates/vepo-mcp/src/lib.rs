@@ -1778,13 +1778,11 @@ fn handle_rpc_request<'a>(
 ) -> JsonRpcResp {
     #[cfg(test)]
     {
-        static TEST_DATA_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+        static TEST_DATA_DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
         if std::env::var_os("VEPO_DATA_DIR").is_none() {
             let dir = TEST_DATA_DIR.get_or_init(|| {
-                let p = std::env::temp_dir().join(format!(
-                    "vepo-mcp-test-events-{}",
-                    std::process::id()
-                ));
+                let p = std::env::temp_dir()
+                    .join(format!("vepo-mcp-test-events-{}", std::process::id()));
                 let _ = std::fs::create_dir_all(&p);
                 p
             });

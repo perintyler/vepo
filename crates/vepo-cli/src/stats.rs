@@ -1,0 +1,594 @@
+use anyhow::{bail, Result};
+use chrono::{Duration, NaiveDate, Utc};
+use serde::Serialize;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::Path;
+use vepo_core::events::{
+    events_dir, parse_event_filename, Event, EventKind, Language, Outcome, RunWarmth,
+};
+
+pub const STATS_SCHEMA_VERSION: u32 = 1;
+pub const MIN_PERCENTILE_SAMPLES: usize = 20;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LatencySummary {
+    pub samples: usize,
+    pub p50_us: Option<u64>,
+    pub p95_us: Option<u64>,
+}
+
+impl LatencySummary {
+    pub fn from_samples(mut samples: Vec<u64>) -> Self {
+        let count = samples.len();
+        if count < MIN_PERCENTILE_SAMPLES {
+            return Self {
+                samples: count,
+                p50_us: None,
+                p95_us: None,
+            };
+        }
+        samples.sort_unstable();
+        Self {
+            samples: count,
+            p50_us: percentile_sorted(&samples, 50),
+            p95_us: percentile_sorted(&samples, 95),
+        }
+    }
+
+    pub fn format_human(&self) -> String {
+        match (self.p50_us, self.p95_us) {
+            (Some(p50), Some(p95)) => format!(
+                "p50={}  p95={}  (n={})",
+                format_us(p50),
+                format_us(p95),
+                self.samples
+            ),
+            _ => format!("n/a ({} samples)", self.samples),
+        }
+    }
+}
+
+/// Nearest-rank percentile on a sorted slice of microsecond durations.
+pub fn percentile_sorted(sorted: &[u64], pct: u32) -> Option<u64> {
+    if sorted.is_empty() {
+        return None;
+    }
+    let n = sorted.len();
+    let rank = (n * pct as usize).div_ceil(100);
+    let idx = rank.saturating_sub(1).min(n - 1);
+    Some(sorted[idx])
+}
+
+fn format_us(us: u64) -> String {
+    if us < 1_000 {
+        format!("{us}us")
+    } else if us < 1_000_000 {
+        format!("{:.2}ms", us as f64 / 1_000.0)
+    } else {
+        format!("{:.2}s", us as f64 / 1_000_000.0)
+    }
+}
+
+pub fn parse_since(spec: &str) -> Result<Duration> {
+    let s = spec.trim();
+    if s.len() < 2 {
+        bail!("invalid --since duration `{spec}` (expected e.g. 24h, 7d, 30d)");
+    }
+    let (num_str, unit) = s.split_at(s.len() - 1);
+    let n: i64 = num_str
+        .parse()
+        .map_err(|_| anyhow::anyhow!("invalid --since duration `{spec}`"))?;
+    if n <= 0 {
+        bail!("--since duration must be positive: `{spec}`");
+    }
+    match unit {
+        "m" => Ok(Duration::minutes(n)),
+        "h" => Ok(Duration::hours(n)),
+        "d" => Ok(Duration::days(n)),
+        "w" => Ok(Duration::weeks(n)),
+        _ => bail!("invalid --since unit `{unit}` in `{spec}` (use m, h, d, or w)"),
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BuildSummary {
+    pub sha: String,
+    pub dirty: bool,
+    pub events: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RunOverheadReport {
+    pub cold: LatencySummary,
+    pub warm: LatencySummary,
+    pub leased: LatencySummary,
+    pub unknown: LatencySummary,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DeclarationCoverage {
+    pub declaration: u64,
+    pub line: u64,
+    pub blob: u64,
+    pub total: u64,
+    pub declaration_pct: f64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SaveReport {
+    pub total: usize,
+    pub by_outcome: BTreeMap<Outcome, usize>,
+    pub large_saves: usize,
+    pub large_changes: usize,
+    pub large_deletes: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct StatsReport {
+    pub schema: u32,
+    pub window: String,
+    pub total_events: usize,
+    pub commands_total: usize,
+    pub active_days: usize,
+    pub builds: Vec<BuildSummary>,
+    pub operations: BTreeMap<String, LatencySummary>,
+    pub run_overhead: RunOverheadReport,
+    pub declaration_coverage: BTreeMap<Language, DeclarationCoverage>,
+    pub failures_by_category: BTreeMap<Outcome, usize>,
+    pub saves: SaveReport,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CompareOpRow {
+    pub a: LatencySummary,
+    pub b: LatencySummary,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CompareReport {
+    pub schema: u32,
+    pub window: String,
+    pub sha_a: String,
+    pub sha_b: String,
+    pub operations: BTreeMap<String, CompareOpRow>,
+}
+
+fn load_events_from_dir(dir: &Path, cutoff_date: Option<NaiveDate>) -> Vec<Event> {
+    if !dir.is_dir() {
+        return Vec::new();
+    }
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut files = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name_str) = name.to_str() else {
+            continue;
+        };
+        let Some(date) = parse_event_filename(name_str) else {
+            continue;
+        };
+        if let Some(min_date) = cutoff_date {
+            if date < min_date {
+                continue;
+            }
+        }
+        files.push(entry.path());
+    }
+    files.sort();
+
+    let mut out = Vec::new();
+    for path in files {
+        let Ok(raw) = fs::read_to_string(&path) else {
+            continue;
+        };
+        for line in raw.lines() {
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if let Ok(ev) = serde_json::from_str::<Event>(trimmed) {
+                out.push(ev);
+            }
+        }
+    }
+    out
+}
+
+fn op_label_and_duration(ev: &Event) -> (String, u64) {
+    match &ev.kind {
+        EventKind::Command {
+            command,
+            duration_us,
+            ..
+        } => (format!("cmd:{}", command.as_str()), *duration_us),
+        EventKind::Run { total_us, .. } => ("run".to_string(), *total_us),
+        EventKind::Save { duration_us, .. } => ("save".to_string(), *duration_us),
+        EventKind::McpTool {
+            tool, duration_us, ..
+        } => (format!("mcp:{}", tool.as_str()), *duration_us),
+    }
+}
+
+pub fn build_stats_report(events: &[Event], window: String) -> StatsReport {
+    let mut commands_total = 0usize;
+    let mut active_days: BTreeSet<NaiveDate> = BTreeSet::new();
+    let mut build_counts: BTreeMap<(String, bool), usize> = BTreeMap::new();
+    let mut op_samples: BTreeMap<String, Vec<u64>> = BTreeMap::new();
+    let mut cold_overhead = Vec::new();
+    let mut warm_overhead = Vec::new();
+    let mut leased_overhead = Vec::new();
+    let mut unknown_overhead = Vec::new();
+    let mut lang_totals: BTreeMap<Language, (u64, u64, u64)> = BTreeMap::new();
+    let mut failures: BTreeMap<Outcome, usize> = BTreeMap::new();
+    let mut saves_total = 0usize;
+    let mut saves_by_outcome: BTreeMap<Outcome, usize> = BTreeMap::new();
+    let mut large_saves = 0usize;
+    let mut large_changes = 0usize;
+    let mut large_deletes = 0usize;
+
+    for ev in events {
+        active_days.insert(ev.time.date_naive());
+        *build_counts
+            .entry((ev.build.sha.clone(), ev.build.dirty))
+            .or_insert(0) += 1;
+
+        let (label, dur) = op_label_and_duration(ev);
+        op_samples.entry(label).or_default().push(dur);
+
+        match &ev.kind {
+            EventKind::Command { outcome, .. } => {
+                commands_total += 1;
+                if !outcome.is_ok() {
+                    *failures.entry(*outcome).or_insert(0) += 1;
+                }
+            }
+            EventKind::Run {
+                total_us,
+                exec_us,
+                warmth,
+                leased,
+                ..
+            } => {
+                let overhead = total_us.saturating_sub(*exec_us);
+                if *leased {
+                    leased_overhead.push(overhead);
+                } else {
+                    match warmth {
+                        RunWarmth::Cold => cold_overhead.push(overhead),
+                        RunWarmth::Warm => warm_overhead.push(overhead),
+                        RunWarmth::Unknown => unknown_overhead.push(overhead),
+                    }
+                }
+            }
+            EventKind::Save {
+                outcome,
+                tiers_by_lang,
+                large_change,
+                large_delete,
+                ..
+            } => {
+                saves_total += 1;
+                *saves_by_outcome.entry(*outcome).or_insert(0) += 1;
+                if !outcome.is_ok() {
+                    *failures.entry(*outcome).or_insert(0) += 1;
+                }
+                if *large_change {
+                    large_changes += 1;
+                }
+                if *large_delete {
+                    large_deletes += 1;
+                }
+                if *large_change || *large_delete {
+                    large_saves += 1;
+                }
+                for (lang, tc) in tiers_by_lang {
+                    let e = lang_totals.entry(*lang).or_insert((0, 0, 0));
+                    e.0 += tc.declaration as u64;
+                    e.1 += tc.line as u64;
+                    e.2 += tc.blob as u64;
+                }
+            }
+            EventKind::McpTool { outcome, .. } => {
+                if !outcome.is_ok() {
+                    *failures.entry(*outcome).or_insert(0) += 1;
+                }
+            }
+        }
+    }
+
+    let builds = build_counts
+        .into_iter()
+        .map(|((sha, dirty), count)| BuildSummary {
+            sha,
+            dirty,
+            events: count,
+        })
+        .collect();
+
+    let operations = op_samples
+        .into_iter()
+        .map(|(k, v)| (k, LatencySummary::from_samples(v)))
+        .collect();
+
+    let declaration_coverage = lang_totals
+        .into_iter()
+        .filter_map(|(lang, (d, l, b))| {
+            let total = d + l + b;
+            if total == 0 {
+                return None;
+            }
+            let pct = (d as f64 * 100.0) / total as f64;
+            Some((
+                lang,
+                DeclarationCoverage {
+                    declaration: d,
+                    line: l,
+                    blob: b,
+                    total,
+                    declaration_pct: (pct * 10.0).round() / 10.0,
+                },
+            ))
+        })
+        .collect();
+
+    StatsReport {
+        schema: STATS_SCHEMA_VERSION,
+        window,
+        total_events: events.len(),
+        commands_total,
+        active_days: active_days.len(),
+        builds,
+        operations,
+        run_overhead: RunOverheadReport {
+            cold: LatencySummary::from_samples(cold_overhead),
+            warm: LatencySummary::from_samples(warm_overhead),
+            leased: LatencySummary::from_samples(leased_overhead),
+            unknown: LatencySummary::from_samples(unknown_overhead),
+        },
+        declaration_coverage,
+        failures_by_category: failures,
+        saves: SaveReport {
+            total: saves_total,
+            by_outcome: saves_by_outcome,
+            large_saves,
+            large_changes,
+            large_deletes,
+        },
+    }
+}
+
+pub fn build_compare_report(
+    events: &[Event],
+    window: String,
+    sha_a: &str,
+    sha_b: &str,
+) -> CompareReport {
+    let mut samples_a: BTreeMap<String, Vec<u64>> = BTreeMap::new();
+    let mut samples_b: BTreeMap<String, Vec<u64>> = BTreeMap::new();
+    let mut all_ops: BTreeSet<String> = BTreeSet::new();
+
+    for ev in events {
+        let (label, dur) = op_label_and_duration(ev);
+        if ev.build.sha.starts_with(sha_a) {
+            all_ops.insert(label.clone());
+            samples_a.entry(label.clone()).or_default().push(dur);
+        }
+        if ev.build.sha.starts_with(sha_b) {
+            all_ops.insert(label.clone());
+            samples_b.entry(label).or_default().push(dur);
+        }
+    }
+
+    let mut operations = BTreeMap::new();
+    for op in all_ops {
+        let a = LatencySummary::from_samples(samples_a.remove(&op).unwrap_or_default());
+        let b = LatencySummary::from_samples(samples_b.remove(&op).unwrap_or_default());
+        operations.insert(op, CompareOpRow { a, b });
+    }
+
+    CompareReport {
+        schema: STATS_SCHEMA_VERSION,
+        window,
+        sha_a: sha_a.to_string(),
+        sha_b: sha_b.to_string(),
+        operations,
+    }
+}
+
+fn print_stats_human(r: &StatsReport) {
+    println!("vepo stats (window: {})", r.window);
+    println!(
+        "Commands: {}  |  Active days: {}  |  Total events: {}",
+        r.commands_total, r.active_days, r.total_events
+    );
+    println!();
+
+    println!("Builds seen:");
+    if r.builds.is_empty() {
+        println!("  (none)");
+    } else {
+        for b in &r.builds {
+            let state = if b.dirty { "dirty" } else { "clean" };
+            println!("  {} ({})  {} events", b.sha, state, b.events);
+        }
+    }
+    println!();
+
+    println!("Operations:");
+    if r.operations.is_empty() {
+        println!("  (none)");
+    } else {
+        for (op, sum) in &r.operations {
+            println!("  {:<24} {}", op, sum.format_human());
+        }
+    }
+    println!();
+
+    println!("Run overhead (total - exec):");
+    println!("  {:<12} {}", "cold", r.run_overhead.cold.format_human());
+    println!("  {:<12} {}", "warm", r.run_overhead.warm.format_human());
+    println!(
+        "  {:<12} {}",
+        "leased",
+        r.run_overhead.leased.format_human()
+    );
+    if r.run_overhead.unknown.samples > 0 {
+        println!(
+            "  {:<12} {}",
+            "unknown",
+            r.run_overhead.unknown.format_human()
+        );
+    }
+    println!();
+
+    println!("Declaration coverage by language:");
+    if r.declaration_coverage.is_empty() {
+        println!("  (none)");
+    } else {
+        for (lang, cov) in &r.declaration_coverage {
+            println!(
+                "  {:<12} {:5.1}%  (decl={} line={} blob={})",
+                lang.as_str(),
+                cov.declaration_pct,
+                cov.declaration,
+                cov.line,
+                cov.blob
+            );
+        }
+    }
+    println!();
+
+    println!("Failures by category:");
+    if r.failures_by_category.is_empty() {
+        println!("  (none)");
+    } else {
+        for (cat, count) in &r.failures_by_category {
+            println!("  {:<20} {}", cat.as_str(), count);
+        }
+    }
+    println!();
+
+    println!(
+        "Saves: {} total (large: {}, >=100 changed: {}, >=50 deleted: {})",
+        r.saves.total, r.saves.large_saves, r.saves.large_changes, r.saves.large_deletes
+    );
+    for (outcome, count) in &r.saves.by_outcome {
+        println!("  {:<20} {}", outcome.as_str(), count);
+    }
+}
+
+fn print_compare_human(c: &CompareReport) {
+    println!(
+        "vepo stats --compare {} vs {} (window: {})",
+        c.sha_a, c.sha_b, c.window
+    );
+    if c.operations.is_empty() {
+        println!("  (no matching events)");
+        return;
+    }
+    println!("  {:<24} {:<34} {}", "operation", c.sha_a, c.sha_b);
+    for (op, row) in &c.operations {
+        println!(
+            "  {:<24} {:<34} {}",
+            op,
+            row.a.format_human(),
+            row.b.format_human()
+        );
+    }
+}
+
+pub fn cmd_stats(
+    since: Option<&str>,
+    all: bool,
+    json: bool,
+    compare: Option<&[String]>,
+) -> Result<()> {
+    let now = Utc::now();
+    let (window, cutoff) = if all {
+        ("all".to_string(), None)
+    } else {
+        let spec = since.unwrap_or("7d");
+        let dur = parse_since(spec)?;
+        (spec.to_string(), Some(now - dur))
+    };
+
+    let cutoff_date = cutoff.map(|c| (c - Duration::days(1)).date_naive());
+    let mut events = match events_dir() {
+        Some(dir) => load_events_from_dir(&dir, cutoff_date),
+        None => Vec::new(),
+    };
+    if let Some(c) = cutoff {
+        events.retain(|e| e.time >= c);
+    }
+
+    if let Some(shas) = compare {
+        if shas.len() != 2 {
+            bail!("--compare requires two build SHAs");
+        }
+        let report = build_compare_report(&events, window, &shas[0], &shas[1]);
+        if json {
+            println!("{}", serde_json::to_string(&report)?);
+        } else {
+            print_compare_human(&report);
+        }
+    } else {
+        let report = build_stats_report(&events, window);
+        if json {
+            println!("{}", serde_json::to_string(&report)?);
+        } else {
+            print_stats_human(&report);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn percentiles_match_hand_computed_values() {
+        // 20 samples: 1..=20 -> p50 = ceil(10)=10th = 10, p95 = ceil(19)=19th = 19
+        let s20: Vec<u64> = (1..=20).collect();
+        let sum20 = LatencySummary::from_samples(s20);
+        assert_eq!(sum20.samples, 20);
+        assert_eq!(sum20.p50_us, Some(10));
+        assert_eq!(sum20.p95_us, Some(19));
+
+        // 100 samples: 1..=100 -> p50 = 50, p95 = 95
+        let s100: Vec<u64> = (1..=100).rev().collect(); // unsorted input
+        let sum100 = LatencySummary::from_samples(s100);
+        assert_eq!(sum100.samples, 100);
+        assert_eq!(sum100.p50_us, Some(50));
+        assert_eq!(sum100.p95_us, Some(95));
+
+        // 25 samples: 10, 20, ..., 250 -> p50 = 13th = 130, p95 = ceil(23.75)=24th = 240
+        let s25: Vec<u64> = (1..=25).map(|i| i * 10).collect();
+        let sum25 = LatencySummary::from_samples(s25);
+        assert_eq!(sum25.samples, 25);
+        assert_eq!(sum25.p50_us, Some(130));
+        assert_eq!(sum25.p95_us, Some(240));
+
+        // Under 20 samples: n/a (19 samples)
+        let s19: Vec<u64> = (1..=19).collect();
+        let sum19 = LatencySummary::from_samples(s19);
+        assert_eq!(sum19.samples, 19);
+        assert_eq!(sum19.p50_us, None);
+        assert_eq!(sum19.p95_us, None);
+        assert_eq!(sum19.format_human(), "n/a (19 samples)");
+    }
+
+    #[test]
+    fn parse_since_handles_units_and_rejects_bad_input() {
+        assert_eq!(parse_since("24h").unwrap(), Duration::hours(24));
+        assert_eq!(parse_since("7d").unwrap(), Duration::days(7));
+        assert_eq!(parse_since("2w").unwrap(), Duration::weeks(2));
+        assert_eq!(parse_since("30m").unwrap(), Duration::minutes(30));
+        assert!(parse_since("0d").is_err());
+        assert!(parse_since("abc").is_err());
+        assert!(parse_since("7x").is_err());
+    }
+}

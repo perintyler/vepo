@@ -174,9 +174,19 @@ fn privacy_marker_never_appears_in_events_dir() {
     let secret_file = format!("src/{marker}.ts");
     let missing_file = format!("missing/{marker}.ts");
 
-    assert_eq!(run_vepo(repo.path(), data_dir.path(), &["init"], &[], None).0, 0);
     assert_eq!(
-        run_vepo(repo.path(), data_dir.path(), &["new", &delta_name], &[], None).0,
+        run_vepo(repo.path(), data_dir.path(), &["init"], &[], None).0,
+        0
+    );
+    assert_eq!(
+        run_vepo(
+            repo.path(),
+            data_dir.path(),
+            &["new", &delta_name],
+            &[],
+            None
+        )
+        .0,
         0
     );
     assert_eq!(
@@ -205,7 +215,14 @@ fn privacy_marker_never_appears_in_events_dir() {
         run_vepo(
             repo.path(),
             data_dir.path(),
-            &["run", &delta_name, "--", "sh", "-c", &format!("echo {marker} > /dev/null")],
+            &[
+                "run",
+                &delta_name,
+                "--",
+                "sh",
+                "-c",
+                &format!("echo {marker} > /dev/null")
+            ],
             &[],
             None,
         )
@@ -290,25 +307,40 @@ fn privacy_marker_never_appears_in_events_dir() {
         }),
     );
     assert_eq!(
-        run_vepo(repo.path(), data_dir.path(), &["mcp"], &[], Some(&mcp_input)).0,
+        run_vepo(
+            repo.path(),
+            data_dir.path(),
+            &["mcp"],
+            &[],
+            Some(&mcp_input)
+        )
+        .0,
         0
     );
 
     let events = read_all_events(data_dir.path());
     assert!(
-        events.iter().any(|e| matches!(e.kind, EventKind::Command { .. })),
+        events
+            .iter()
+            .any(|e| matches!(e.kind, EventKind::Command { .. })),
         "expected command events"
     );
     assert!(
-        events.iter().any(|e| matches!(e.kind, EventKind::Run { .. })),
+        events
+            .iter()
+            .any(|e| matches!(e.kind, EventKind::Run { .. })),
         "expected run events"
     );
     assert!(
-        events.iter().any(|e| matches!(e.kind, EventKind::Save { .. })),
+        events
+            .iter()
+            .any(|e| matches!(e.kind, EventKind::Save { .. })),
         "expected save events"
     );
     assert!(
-        events.iter().any(|e| matches!(e.kind, EventKind::McpTool { .. })),
+        events
+            .iter()
+            .any(|e| matches!(e.kind, EventKind::McpTool { .. })),
         "expected mcp_tool events"
     );
 
@@ -330,7 +362,10 @@ fn vepo_events_off_creates_no_files_and_suppresses_lease_request() {
     let data_dir = TempDir::new().unwrap();
     let off = &[("VEPO_EVENTS", "off")];
 
-    assert_eq!(run_vepo(repo.path(), data_dir.path(), &["init"], off, None).0, 0);
+    assert_eq!(
+        run_vepo(repo.path(), data_dir.path(), &["init"], off, None).0,
+        0
+    );
     assert_eq!(
         run_vepo(repo.path(), data_dir.path(), &["new", "d1"], off, None).0,
         0
@@ -354,7 +389,14 @@ fn vepo_events_off_creates_no_files_and_suppresses_lease_request() {
     // Start a lease with recording ON, then run a mutating command with VEPO_EVENTS=off:
     // the client must tell the daemon not to record for that request.
     assert_eq!(
-        run_vepo(repo.path(), data_dir.path(), &["lease", "start", "d1"], &[], None).0,
+        run_vepo(
+            repo.path(),
+            data_dir.path(),
+            &["lease", "start", "d1"],
+            &[],
+            None
+        )
+        .0,
         0
     );
     let before_count = read_all_events(data_dir.path()).len();
@@ -375,7 +417,14 @@ fn vepo_events_off_creates_no_files_and_suppresses_lease_request() {
         "VEPO_EVENTS=off on a leased run must suppress both client run and daemon save events"
     );
     assert_eq!(
-        run_vepo(repo.path(), data_dir.path(), &["lease", "end", "d1"], off, None).0,
+        run_vepo(
+            repo.path(),
+            data_dir.path(),
+            &["lease", "end", "d1"],
+            off,
+            None
+        )
+        .0,
         0
     );
 }
@@ -423,8 +472,14 @@ fn leased_run_produces_exactly_one_run_and_one_save_and_counts_only_delta_diff()
     let repo = setup_git_repo();
     let data_dir = TempDir::new().unwrap();
 
-    assert_eq!(run_vepo(repo.path(), data_dir.path(), &["init"], &[], None).0, 0);
-    assert_eq!(run_vepo(repo.path(), data_dir.path(), &["new", "work"], &[], None).0, 0);
+    assert_eq!(
+        run_vepo(repo.path(), data_dir.path(), &["init"], &[], None).0,
+        0
+    );
+    assert_eq!(
+        run_vepo(repo.path(), data_dir.path(), &["new", "work"], &[], None).0,
+        0
+    );
 
     // Pre-populate Delta with 5 modified files (src/f0.ts .. src/f4.ts)
     for i in 0..5 {
@@ -433,7 +488,15 @@ fn leased_run_produces_exactly_one_run_and_one_save_and_counts_only_delta_diff()
             run_vepo(
                 repo.path(),
                 data_dir.path(),
-                &["edit", "work", &path, "--replace", &format!("return {i};"), "--with", &format!("return {i} + 10;")],
+                &[
+                    "edit",
+                    "work",
+                    &path,
+                    "--replace",
+                    &format!("return {i};"),
+                    "--with",
+                    &format!("return {i} + 10;")
+                ],
                 &[],
                 None,
             )
@@ -443,7 +506,14 @@ fn leased_run_produces_exactly_one_run_and_one_save_and_counts_only_delta_diff()
     }
 
     assert_eq!(
-        run_vepo(repo.path(), data_dir.path(), &["lease", "start", "work"], &[], None).0,
+        run_vepo(
+            repo.path(),
+            data_dir.path(),
+            &["lease", "start", "work"],
+            &[],
+            None
+        )
+        .0,
         0
     );
 
@@ -479,15 +549,25 @@ fn leased_run_produces_exactly_one_run_and_one_save_and_counts_only_delta_diff()
         .iter()
         .filter(|e| matches!(e.kind, EventKind::Save { .. }))
         .collect();
-    assert_eq!(runs1.len(), 1, "leased run must produce exactly 1 run event");
-    assert_eq!(saves1.len(), 1, "leased run must produce exactly 1 save event");
+    assert_eq!(
+        runs1.len(),
+        1,
+        "leased run must produce exactly 1 run event"
+    );
+    assert_eq!(
+        saves1.len(),
+        1,
+        "leased run must produce exactly 1 save event"
+    );
     assert_eq!(
         saves1[0].parent_op_id.as_deref(),
         Some(runs1[0].op_id.as_str()),
         "save event should link to run op_id via run_id"
     );
     match &runs1[0].kind {
-        EventKind::Run { leased, capture, .. } => {
+        EventKind::Run {
+            leased, capture, ..
+        } => {
             assert!(*leased);
             assert!(*capture);
         }
@@ -506,9 +586,15 @@ fn leased_run_produces_exactly_one_run_and_one_save_and_counts_only_delta_diff()
             assert_eq!(*origin, SaveOrigin::LeaseCheckpoint);
             assert_eq!(*outcome, Outcome::Ok);
             assert_eq!(*files_added, 0);
-            assert_eq!(*files_modified, 1, "must count only the 1 changed file, not earlier 5");
+            assert_eq!(
+                *files_modified, 1,
+                "must count only the 1 changed file, not earlier 5"
+            );
             assert_eq!(*files_deleted, 0);
-            let ts = tiers_by_lang.get(&Language::TypeScript).copied().unwrap_or_default();
+            let ts = tiers_by_lang
+                .get(&Language::TypeScript)
+                .copied()
+                .unwrap_or_default();
             assert_eq!(ts.declaration, 1, "only src/lib.ts edit should be counted");
             assert_eq!(ts.line, 0);
             assert_eq!(ts.blob, 0);
@@ -519,7 +605,14 @@ fn leased_run_produces_exactly_one_run_and_one_save_and_counts_only_delta_diff()
     // 2. Clean checkpoint (no changes) must produce 0 save events
     let _ = fs::remove_dir_all(data_dir.path().join("events"));
     assert_eq!(
-        run_vepo(repo.path(), data_dir.path(), &["lease", "checkpoint", "work"], &[], None).0,
+        run_vepo(
+            repo.path(),
+            data_dir.path(),
+            &["lease", "checkpoint", "work"],
+            &[],
+            None
+        )
+        .0,
         0
     );
     let clean_saves = read_all_events(data_dir.path())
@@ -554,7 +647,12 @@ fn leased_run_produces_exactly_one_run_and_one_save_and_counts_only_delta_diff()
         .collect();
     assert_eq!(saves3.len(), 1);
     match &saves3[0].kind {
-        EventKind::Save { files_added, files_modified, files_deleted, .. } => {
+        EventKind::Save {
+            files_added,
+            files_modified,
+            files_deleted,
+            ..
+        } => {
             assert_eq!((*files_added, *files_modified, *files_deleted), (0, 1, 0));
         }
         _ => unreachable!(),
@@ -586,7 +684,13 @@ fn leased_run_produces_exactly_one_run_and_one_save_and_counts_only_delta_diff()
         .collect();
     assert_eq!(saves4.len(), 1);
     match &saves4[0].kind {
-        EventKind::Save { files_added, files_modified, files_deleted, tiers_by_lang, .. } => {
+        EventKind::Save {
+            files_added,
+            files_modified,
+            files_deleted,
+            tiers_by_lang,
+            ..
+        } => {
             assert_eq!((*files_added, *files_modified, *files_deleted), (0, 1, 0));
             assert!(tiers_by_lang.is_empty(), "revert to base lifts 0 ops");
         }
@@ -612,14 +716,26 @@ fn leased_run_produces_exactly_one_run_and_one_save_and_counts_only_delta_diff()
         .collect();
     assert_eq!(saves5.len(), 1);
     match &saves5[0].kind {
-        EventKind::Save { files_added, files_modified, files_deleted, .. } => {
+        EventKind::Save {
+            files_added,
+            files_modified,
+            files_deleted,
+            ..
+        } => {
             assert_eq!((*files_added, *files_modified, *files_deleted), (0, 0, 1));
         }
         _ => unreachable!(),
     }
 
     assert_eq!(
-        run_vepo(repo.path(), data_dir.path(), &["lease", "end", "work"], &[], None).0,
+        run_vepo(
+            repo.path(),
+            data_dir.path(),
+            &["lease", "end", "work"],
+            &[],
+            None
+        )
+        .0,
         0
     );
 }
@@ -630,27 +746,52 @@ fn process_exit_records_command_and_excluded_commands_do_not() {
     let data_dir = TempDir::new().unwrap();
 
     // Excluded commands: --version, --help, help-all
-    assert_eq!(run_vepo(repo.path(), data_dir.path(), &["--version"], &[], None).0, 0);
-    assert_eq!(run_vepo(repo.path(), data_dir.path(), &["--help"], &[], None).0, 0);
-    assert_eq!(run_vepo(repo.path(), data_dir.path(), &["help-all"], &[], None).0, 0);
+    assert_eq!(
+        run_vepo(repo.path(), data_dir.path(), &["--version"], &[], None).0,
+        0
+    );
+    assert_eq!(
+        run_vepo(repo.path(), data_dir.path(), &["--help"], &[], None).0,
+        0
+    );
+    assert_eq!(
+        run_vepo(repo.path(), data_dir.path(), &["help-all"], &[], None).0,
+        0
+    );
     assert!(
         read_all_events(data_dir.path()).is_empty(),
         "--version, --help, help-all must not record events"
     );
 
-    assert_eq!(run_vepo(repo.path(), data_dir.path(), &["init"], &[], None).0, 0);
-    assert_eq!(run_vepo(repo.path(), data_dir.path(), &["new", "d"], &[], None).0, 0);
+    assert_eq!(
+        run_vepo(repo.path(), data_dir.path(), &["init"], &[], None).0,
+        0
+    );
+    assert_eq!(
+        run_vepo(repo.path(), data_dir.path(), &["new", "d"], &[], None).0,
+        0
+    );
     let _ = fs::remove_dir_all(data_dir.path().join("events"));
 
     // Command ending through process::exit (non-zero child exit)
-    let (rc, _, _) = run_vepo(repo.path(), data_dir.path(), &["run", "d", "--", "false"], &[], None);
+    let (rc, _, _) = run_vepo(
+        repo.path(),
+        data_dir.path(),
+        &["run", "d", "--", "false"],
+        &[],
+        None,
+    );
     assert_ne!(rc, 0);
     let events = read_all_events(data_dir.path());
     let cmds: Vec<&Event> = events
         .iter()
         .filter(|e| matches!(e.kind, EventKind::Command { .. }))
         .collect();
-    assert_eq!(cmds.len(), 1, "process::exit path must still record command event");
+    assert_eq!(
+        cmds.len(),
+        1,
+        "process::exit path must still record command event"
+    );
     match &cmds[0].kind {
         EventKind::Command { outcome, .. } => {
             assert_eq!(*outcome, Outcome::CommandFailed);
@@ -680,4 +821,191 @@ fn default_data_dir_untouched_by_test_helpers() {
         "default data directory {} must remain untouched when test helpers run",
         default_dir.display()
     );
+}
+
+#[test]
+fn vepo_stats_writes_nothing_and_reports_summary_json_and_compare() {
+    let repo = setup_git_repo();
+    let empty_data = TempDir::new().unwrap();
+
+    // 1. `vepo stats` on a non-existent events dir succeeds and creates nothing
+    let (rc0, out0, _) = run_vepo(repo.path(), empty_data.path(), &["stats"], &[], None);
+    assert_eq!(rc0, 0);
+    assert!(out0.contains("Commands: 0"));
+    assert!(
+        !empty_data.path().join("events").exists(),
+        "vepo stats must write nothing"
+    );
+
+    // 2. Write synthetic events spanning two builds (20 samples for build A, 10 for build B)
+    let data_dir = TempDir::new().unwrap();
+    let ev_dir = data_dir.path().join("events");
+    fs::create_dir_all(&ev_dir).unwrap();
+    let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
+    let ev_file = ev_dir.join(format!("{today}.jsonl"));
+    let mut lines = String::new();
+    let now = chrono::Utc::now();
+
+    for i in 1..=20u64 {
+        let cmd_ev = Event {
+            schema: 1,
+            time: now,
+            build: vepo_core::events::EventBuild {
+                sha: "aaaaaaa".into(),
+                dirty: false,
+            },
+            repo_id: Some("r1".into()),
+            op_id: format!("a-cmd-{i}"),
+            parent_op_id: None,
+            kind: EventKind::Command {
+                command: vepo_core::events::CommandKind::Read,
+                outcome: if i == 20 {
+                    Outcome::NotFound
+                } else {
+                    Outcome::Ok
+                },
+                duration_us: i * 100,
+            },
+        };
+        lines.push_str(&serde_json::to_string(&cmd_ev).unwrap());
+        lines.push('\n');
+
+        let run_ev = Event {
+            schema: 1,
+            time: now,
+            build: vepo_core::events::EventBuild {
+                sha: "aaaaaaa".into(),
+                dirty: false,
+            },
+            repo_id: Some("r1".into()),
+            op_id: format!("a-run-{i}"),
+            parent_op_id: None,
+            kind: EventKind::Run {
+                total_us: 10_000 + i * 100,
+                exec_us: 10_000,
+                mount_us: 500,
+                warmth: vepo_core::events::RunWarmth::Warm,
+                leased: true,
+                capture: true,
+                exit_class: vepo_core::events::ExitClass::Zero,
+            },
+        };
+        lines.push_str(&serde_json::to_string(&run_ev).unwrap());
+        lines.push('\n');
+    }
+    for i in 1..=10u64 {
+        let cmd_ev = Event {
+            schema: 1,
+            time: now,
+            build: vepo_core::events::EventBuild {
+                sha: "bbbbbbb".into(),
+                dirty: true,
+            },
+            repo_id: Some("r1".into()),
+            op_id: format!("b-cmd-{i}"),
+            parent_op_id: None,
+            kind: EventKind::Command {
+                command: vepo_core::events::CommandKind::Read,
+                outcome: Outcome::Ok,
+                duration_us: i * 200,
+            },
+        };
+        lines.push_str(&serde_json::to_string(&cmd_ev).unwrap());
+        lines.push('\n');
+    }
+    // Add one large save with TypeScript tiers
+    let mut tiers = std::collections::BTreeMap::new();
+    tiers.insert(
+        Language::TypeScript,
+        vepo_core::events::TierCounts {
+            declaration: 3,
+            line: 1,
+            blob: 0,
+        },
+    );
+    let save_ev = Event {
+        schema: 1,
+        time: now,
+        build: vepo_core::events::EventBuild {
+            sha: "aaaaaaa".into(),
+            dirty: false,
+        },
+        repo_id: Some("r1".into()),
+        op_id: "a-save-1".into(),
+        parent_op_id: None,
+        kind: EventKind::Save {
+            origin: SaveOrigin::LeaseCheckpoint,
+            outcome: Outcome::Ok,
+            duration_us: 5000,
+            files_added: 100,
+            files_modified: 1,
+            files_deleted: 0,
+            tiers_by_lang: tiers,
+            large_change: true,
+            large_delete: false,
+        },
+    };
+    lines.push_str(&serde_json::to_string(&save_ev).unwrap());
+    lines.push('\n');
+    fs::write(&ev_file, &lines).unwrap();
+    let before_bytes = fs::read(&ev_file).unwrap();
+
+    // 3. Human output
+    let (rc_h, out_h, _) = run_vepo(repo.path(), data_dir.path(), &["stats"], &[], None);
+    assert_eq!(rc_h, 0);
+    assert!(out_h.contains("Commands: 30"));
+    assert!(out_h.contains("aaaaaaa (clean)"));
+    assert!(out_h.contains("bbbbbbb (dirty)"));
+    assert!(out_h.contains("n/a (0 samples)")); // cold & warm have 0 samples
+    assert!(out_h.contains("typescript"));
+    assert!(out_h.contains("75.0%"));
+    assert!(out_h.contains("not_found"));
+    assert!(out_h.contains("large: 1"));
+
+    // 4. JSON output
+    let (rc_j, out_j, _) = run_vepo(
+        repo.path(),
+        data_dir.path(),
+        &["stats", "--json"],
+        &[],
+        None,
+    );
+    assert_eq!(rc_j, 0);
+    let v: serde_json::Value = serde_json::from_str(out_j.trim()).unwrap();
+    assert_eq!(v["schema"], 1);
+    assert_eq!(v["commands_total"], 30);
+    assert_eq!(v["run_overhead"]["leased"]["p50_us"], 1000);
+    assert_eq!(v["run_overhead"]["leased"]["p95_us"], 1900);
+    assert!(v["run_overhead"]["cold"]["p50_us"].is_null());
+    assert_eq!(v["saves"]["large_saves"], 1);
+
+    // 5. Compare output (build A has 20 samples -> figures; build B has 10 -> n/a)
+    let (rc_c, out_c, _) = run_vepo(
+        repo.path(),
+        data_dir.path(),
+        &["stats", "--compare", "aaaaaaa", "bbbbbbb"],
+        &[],
+        None,
+    );
+    assert_eq!(rc_c, 0);
+    assert!(out_c.contains("cmd:read"));
+    assert!(out_c.contains("n/a (10 samples)"));
+
+    let (rc_cj, out_cj, _) = run_vepo(
+        repo.path(),
+        data_dir.path(),
+        &["stats", "--compare", "aaaaaaa", "bbbbbbb", "--json"],
+        &[],
+        None,
+    );
+    assert_eq!(rc_cj, 0);
+    let cj: serde_json::Value = serde_json::from_str(out_cj.trim()).unwrap();
+    assert_eq!(cj["schema"], 1);
+    assert_eq!(cj["operations"]["cmd:read"]["a"]["p50_us"], 1000);
+    assert_eq!(cj["operations"]["cmd:read"]["a"]["p95_us"], 1900);
+    assert!(cj["operations"]["cmd:read"]["b"]["p50_us"].is_null());
+    assert_eq!(cj["operations"]["cmd:read"]["b"]["samples"], 10);
+
+    // Verify `vepo stats` wrote nothing to the events file
+    assert_eq!(fs::read(&ev_file).unwrap(), before_bytes);
 }

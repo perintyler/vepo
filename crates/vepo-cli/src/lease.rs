@@ -628,10 +628,8 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         let mut save_added: u32 = 0;
         let mut save_modified: u32 = 0;
         let mut save_deleted: u32 = 0;
-        let mut save_tiers: BTreeMap<
-            vepo_core::events::Language,
-            vepo_core::events::TierCounts,
-        > = BTreeMap::new();
+        let mut save_tiers: BTreeMap<vepo_core::events::Language, vepo_core::events::TierCounts> =
+            BTreeMap::new();
         let run_result: Result<(usize, usize)> = (|| {
             if rescan {
                 let mut discovered: Vec<String> = Vec::new();

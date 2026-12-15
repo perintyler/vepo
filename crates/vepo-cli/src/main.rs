@@ -319,7 +319,10 @@ enum Cmd {
         _line_number: bool,
     },
     /// Zero-checkout Tree-sitter symbol outline of a file in Base ⊕ Delta
-    Symbols { target: String, path: String },
+    Symbols {
+        target: String,
+        path: String,
+    },
     /// Zero-checkout file listing of Base ⊕ Delta (or any Git rev like HEAD), optionally under a directory
     Ls {
         target: String,
@@ -505,7 +508,9 @@ enum Cmd {
         switch: Option<String>,
     },
     /// Cleanly unmount a pinned `vepo mount <target>` session and release its slot
-    Unmount { target: String },
+    Unmount {
+        target: String,
+    },
     /// Inspect and control macOS 15.4+ FSKit zero-copy VFS mounts (`vepo fskit status|ls|switch`)
     #[command(hide = true)]
     Fskit {
@@ -670,6 +675,21 @@ enum Cmd {
         command: Vec<String>,
     },
     /// Start the `vepo` MCP server over stdio
+    /// Summarize local usage, run overhead, lifting coverage, and failures
+    Stats {
+        /// Time window (e.g. `24h`, `7d`, `30d`); default `7d`
+        #[arg(long)]
+        since: Option<String>,
+        /// Include all recorded events regardless of age
+        #[arg(long)]
+        all: bool,
+        /// Emit a single JSON object with a `schema` field
+        #[arg(long)]
+        json: bool,
+        /// Compare p50 and p95 per operation for two build SHAs side by side
+        #[arg(long, num_args = 2, value_names = ["SHA_A", "SHA_B"])]
+        compare: Option<Vec<String>>,
+    },
     Mcp,
     /// Git / jj / Worktrunk semantic 3-way merge driver (`vepo merge-driver %O %A %B %P`)
     MergeDriver {
@@ -689,7 +709,9 @@ enum Cmd {
     HelpAll,
     /// Build the grep trigram index for a base commit (spawned in the background by `vepo grep`)
     #[command(name = "__build-index", hide = true)]
-    BuildIndex { base: String },
+    BuildIndex {
+        base: String,
+    },
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1253,7 +1275,7 @@ fn command_kind_for(cmd: &Cmd) -> Option<vepo_core::events::CommandKind> {
         Cmd::Queue { .. } => C::Queue,
         Cmd::MergeDriver { .. } => C::MergeDriver,
         Cmd::BuildIndex { .. } => C::BuildIndex,
-        Cmd::Mcp | Cmd::HelpAll => return None,
+        Cmd::Mcp | Cmd::HelpAll | Cmd::Stats { .. } => return None,
     })
 }
 
@@ -1332,7 +1354,6 @@ fn main() -> Result<()> {
 }
 
 fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
-
     let is_try_cmd = matches!(&cli.cmd, Cmd::Try { .. });
     match cli.cmd {
         Cmd::Init { detect } => {
@@ -5269,6 +5290,14 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 return Err(CliExit::new(1, vepo_core::events::Outcome::CommandFailed).into());
             }
         }
+        Cmd::Stats {
+            since,
+            all,
+            json,
+            compare,
+        } => {
+            stats::cmd_stats(since.as_deref(), all, json, compare.as_deref())?;
+        }
         Cmd::Mcp => {
             let effective_repo = find_repo_root_from_slot_path(&repo_root).unwrap_or(repo_root);
             vepo_mcp::serve_stdio(&effective_repo)?;
@@ -6065,3 +6094,5 @@ mod mount;
 mod rg_shim;
 
 mod setup;
+
+mod stats;
