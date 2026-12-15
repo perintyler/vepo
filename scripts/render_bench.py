@@ -183,7 +183,8 @@ def pivot(metas: dict, rows: list[dict]) -> str:
             out.append(f"| {SCENARIO_LABEL.get(scen, scen)} | " + " | ".join(line) + " |")
         for r in rows:
             if r["repo"] == repo and r["tool"] == "(setup)":
-                out.append(f"\n`{r['scenario']}` did not run: {(r.get('failures') or ['?'])[0].splitlines()[0][:200]}")
+                why = " ".join((r.get("failures") or ["?"])[0].split())
+                out.append(f"\n`{r['scenario']}` did not run: {why[:300]}")
     return "\n".join(out) + "\n"
 
 
