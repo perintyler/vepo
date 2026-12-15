@@ -114,6 +114,10 @@ pub(crate) struct DirtyJournal {
     pub(crate) had_incomplete_scan: bool,
     pub(crate) watcher_registering: bool,
     pub(crate) watcher_dead: bool,
+    /// `rescan_gen` of the rescan requested only because deferred Linux watcher registration
+    /// finished. While it is the current generation, no overflow, directory move or watcher
+    /// error has asked for a rescan since.
+    pub(crate) registration_rescan_gen: Option<u64>,
 }
 
 fn now_unix_secs() -> u64 {
@@ -542,6 +546,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         had_incomplete_scan: false,
         watcher_registering: defer_watcher,
         watcher_dead: false,
+        registration_rescan_gen: None,
     }));
 
     let (cookie_tx, cookie_rx) = std::sync::mpsc::channel::<()>();
@@ -1703,6 +1708,14 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 }
             }
             "rg" | "files" => {
+                if lazy.is_none() {
+                    reconcile_pending_rescan(
+                        &journal,
+                        checkout.pre_snapshot.is_empty(),
+                        &checkout.mount_path,
+                        &cur_ops_by_path,
+                    );
+                }
                 let (needs_rescan, dirty_snapshot) = journal
                     .lock()
                     .map(|j| {
@@ -1827,6 +1840,55 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         let _ = stream.flush();
     }
     Ok(())
+}
+
+/// Settle the rescan left pending by deferred Linux watcher registration, without publishing
+/// a Delta.
+///
+/// When registration finishes, writes made before a directory's watch existed were not
+/// observed, so a rescan is pending and the `rg`/`files` fast path falls back to real `rg`.
+/// Only a checkpoint used to settle it, so with autosave off the fast path never came back on
+/// Linux. This runs the same `git status` discovery as the checkpoint rescan and records the
+/// result (plus the Delta's own paths) as dirty, so those paths are read from disk.
+///
+/// Rescans requested for any other reason (overflow, directory move, watcher error) keep the
+/// previous behaviour and stay pending until the next checkpoint.
+#[cfg(unix)]
+fn reconcile_pending_rescan(
+    journal: &Mutex<DirtyJournal>,
+    pre_snapshot_is_empty: bool,
+    mount_path: &Path,
+    cur_ops_by_path: &BTreeMap<String, Vec<DeltaOp>>,
+) {
+    let seen_rescan_gen = match journal.lock() {
+        Ok(j)
+            if j.needs_rescan
+                && !j.watcher_registering
+                && !j.watcher_dead
+                && j.registration_rescan_gen == Some(j.rescan_gen) =>
+        {
+            j.rescan_gen
+        }
+        _ => return,
+    };
+    if !pre_snapshot_is_empty || !mount_path.join(".git/index").is_file() {
+        return;
+    }
+    let Some(git_dirty) = scan_slot_dirty_paths_git(mount_path) else {
+        return;
+    };
+    let Ok(mut j) = journal.lock() else {
+        return;
+    };
+    for p in git_dirty.iter().chain(cur_ops_by_path.keys()) {
+        j.dirty_paths.insert(p.clone());
+        j.all_touched_paths.insert(p.clone());
+    }
+    // Events that arrived during the scan are already in the journal; a new rescan request
+    // (overflow, directory move, watcher death) raced the scan, so leave it pending.
+    if j.rescan_gen == seen_rescan_gen && !j.watcher_registering && !j.watcher_dead {
+        j.needs_rescan = false;
+    }
 }
 
 /// Determine the exact path list to pass to `projector.unmount()`.
@@ -2636,6 +2698,7 @@ mod tests {
             had_incomplete_scan: true,
             watcher_registering: false,
             watcher_dead: true,
+            registration_rescan_gen: None,
         };
         // Even with `needs_rescan == false` simulated, `watcher_dead` must prevent
         // `resolve_unmount_changed_paths` from returning the unchecked `all_touched_paths` set.
@@ -2647,6 +2710,7 @@ mod tests {
             had_incomplete_scan: false,
             watcher_registering: false,
             watcher_dead: true,
+            registration_rescan_gen: None,
         };
         let ops = BTreeMap::new();
         assert!(
@@ -2670,5 +2734,78 @@ mod tests {
             j_cleared_rescan.needs_rescan,
             "checkpoint must not clear needs_rescan when watcher_dead is true"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn registration_rescan_is_settled_by_git_scan_but_other_rescans_stay_pending() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let slot = tmp.path();
+        let git = |args: &[&str]| {
+            let ok = Command::new("git")
+                .arg("-C")
+                .arg(slot)
+                .args(args)
+                .output()
+                .unwrap()
+                .status
+                .success();
+            assert!(ok, "git {args:?} failed");
+        };
+        fs::write(slot.join("clean.txt"), "clean\n").unwrap();
+        fs::write(slot.join("edited.txt"), "before\n").unwrap();
+        git(&["init", "-q", "-b", "main"]);
+        git(&["add", "."]);
+        git(&[
+            "-c",
+            "user.email=t@example.invalid",
+            "-c",
+            "user.name=t",
+            "commit",
+            "-q",
+            "-m",
+            "base",
+        ]);
+        // Written while the watcher was still registering, so no event recorded them.
+        fs::write(slot.join("edited.txt"), "after\n").unwrap();
+        fs::write(slot.join("created.txt"), "new\n").unwrap();
+
+        let journal_after_registration = |registration_gen: Option<u64>| {
+            Mutex::new(DirtyJournal {
+                dirty_paths: BTreeSet::new(),
+                all_touched_paths: BTreeSet::new(),
+                needs_rescan: true,
+                rescan_gen: 2,
+                had_incomplete_scan: false,
+                watcher_registering: false,
+                watcher_dead: false,
+                registration_rescan_gen: registration_gen,
+            })
+        };
+        let delta_ops: BTreeMap<String, Vec<DeltaOp>> =
+            [("from_delta.txt".to_string(), Vec::new())]
+                .into_iter()
+                .collect();
+
+        let settled = journal_after_registration(Some(2));
+        reconcile_pending_rescan(&settled, true, slot, &delta_ops);
+        let j = settled.lock().unwrap();
+        assert!(!j.needs_rescan, "registration rescan must be settled");
+        let dirty: Vec<&str> = j.dirty_paths.iter().map(String::as_str).collect();
+        assert_eq!(dirty, ["created.txt", "edited.txt", "from_delta.txt"]);
+        assert_eq!(j.all_touched_paths, j.dirty_paths);
+        drop(j);
+
+        // A later overflow / directory move bumped the generation: keep falling back.
+        let overflowed = journal_after_registration(Some(1));
+        reconcile_pending_rescan(&overflowed, true, slot, &delta_ops);
+        let j = overflowed.lock().unwrap();
+        assert!(j.needs_rescan && j.dirty_paths.is_empty());
+        drop(j);
+
+        // Without a usable git scan the rescan stays pending.
+        let snapshot_slot = journal_after_registration(Some(2));
+        reconcile_pending_rescan(&snapshot_slot, false, slot, &delta_ops);
+        assert!(snapshot_slot.lock().unwrap().needs_rescan);
     }
 }

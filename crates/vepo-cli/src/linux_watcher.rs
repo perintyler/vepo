@@ -222,6 +222,9 @@ fn run_watcher_loop(
         if was_registering {
             j.needs_rescan = true;
             j.rescan_gen = j.rescan_gen.wrapping_add(1);
+            // This rescan only covers writes made before their directory's watch existed; the
+            // lease may settle it with a `git status` scan (see `reconcile_pending_rescan`).
+            j.registration_rescan_gen = Some(j.rescan_gen);
         }
         if init_res.is_err() {
             j.watcher_dead = true;
@@ -422,6 +425,7 @@ mod tests {
             had_incomplete_scan: false,
             watcher_registering: registering,
             watcher_dead: false,
+            registration_rescan_gen: None,
         }))
     }
 
@@ -637,6 +641,11 @@ mod tests {
             j.rescan_gen > initial_gen,
             "rescan_gen must increment on watcher_registering false transition (was {initial_gen}, now {})",
             j.rescan_gen
+        );
+        assert_eq!(
+            j.registration_rescan_gen,
+            Some(j.rescan_gen),
+            "the pending rescan must be marked as the registration rescan so the lease can settle it"
         );
     }
 
