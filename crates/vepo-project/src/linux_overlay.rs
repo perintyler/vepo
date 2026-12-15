@@ -987,7 +987,7 @@ fn any_path_git_ignored(repo_root: &Path, paths: &[&str]) -> bool {
         .arg(repo_root)
         .args(["check-ignore", "-z", "--stdin"])
         .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()
     else {
@@ -999,12 +999,12 @@ fn any_path_git_ignored(repo_root: &Path, paths: &[&str]) -> bool {
             let _ = stdin.write_all(&[0]);
         }
     }
-    let Ok(out) = child.wait_with_output() else {
+    let Ok(status) = child.wait() else {
         return true;
     };
     // `git check-ignore` exits 0 if at least one path is ignored, 1 if none are ignored,
     // and 128 on fatal error (fail closed -> fall back to in-overlay git add).
-    out.status.code() != Some(1)
+    status.code() != Some(1)
 }
 
 fn prune_overlay_index_cache(cache_dir: &Path, max_entries: usize, keep_path: &Path) {
