@@ -31,6 +31,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A run with capture off (`vepo run --no-capture`, MCP `vepo_run` with `capture: false`) could save its file changes into the Delta when a lease was active for it: the MCP run checkpointed them at once, and both left them in the leased Slot, where the next autosave, checkpoint, `vepo slot sync` or `vepo lease end` saved them. Such a run now gets its own Slot and never touches the leased one. The lease first saves its own unsaved work so the run sees it; if that save fails, the run fails. These runs now cost what an unleased run costs, so the 25 ms target for a leased `--no-capture` run is not met for now (see the note in `docs/PERFORMANCE_TARGETS.md`); the target stands.
+
 - A `vepo gc` that ran while `vepo open`, `vepo mount`, `vepo edit --batch`, the MCP batch edit or `vepo rebase` was saving could delete file contents that the save was about to record, leaving a Delta whose files could not be read. These commands now hold off garbage collection from the first content written until the Delta is recorded.
 
 - `vepo open` reported `auto-lifted save` even when another writer had changed the Delta in the meantime and the save was not recorded; later saves in the session were then lost as well. A save is now reported only once the Delta holds it. If the other writer changed different files, the save is recorded on top of their change. If they changed the same file, that save is not recorded, `vepo open` says so, the file in the Slot is left as is, and when the editor closes Vepo reports the recovery directory containing it.
