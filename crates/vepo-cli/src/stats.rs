@@ -130,6 +130,8 @@ pub struct SaveReport {
 pub struct StatsReport {
     pub schema: u32,
     pub window: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub build_filter: Option<String>,
     pub total_events: usize,
     pub commands_total: usize,
     pub active_days: usize,
@@ -376,6 +378,7 @@ pub fn build_stats_report(events: &[Event], window: String) -> StatsReport {
     StatsReport {
         schema: STATS_SCHEMA_VERSION,
         window,
+        build_filter: None,
         total_events: events.len(),
         commands_total,
         active_days: active_days.len(),
@@ -408,6 +411,48 @@ fn matches_build_selector(build: &vepo_core::events::EventBuild, selector: &str)
         !prefix.is_empty() && build.dirty && build.sha.starts_with(prefix)
     } else {
         !build.dirty && build.sha.starts_with(selector)
+    }
+}
+
+/// Filter selector for `vepo stats --build <selector>`.
+///
+/// Supports `current` (exact match for the running binary's `(sha, dirty)`),
+/// `<sha>-dirty` / `<sha>:dirty` (dirty builds only), `<sha>-clean` / `<sha>:clean`
+/// (clean builds only), or a bare `<sha>` prefix (matches both clean and dirty).
+fn matches_build_filter(
+    build: &vepo_core::events::EventBuild,
+    selector: &str,
+    current: &vepo_core::events::EventBuild,
+) -> bool {
+    let sel = selector.trim();
+    if sel.eq_ignore_ascii_case("current") {
+        return build.sha == current.sha && build.dirty == current.dirty;
+    }
+    if let Some(prefix) = sel
+        .strip_suffix("-dirty")
+        .or_else(|| sel.strip_suffix(":dirty"))
+    {
+        !prefix.is_empty() && build.dirty && build.sha.starts_with(prefix)
+    } else if let Some(prefix) = sel
+        .strip_suffix("-clean")
+        .or_else(|| sel.strip_suffix(":clean"))
+    {
+        !prefix.is_empty() && !build.dirty && build.sha.starts_with(prefix)
+    } else {
+        !sel.is_empty() && build.sha.starts_with(sel)
+    }
+}
+
+fn format_build_filter_label(selector: &str, current: &vepo_core::events::EventBuild) -> String {
+    let sel = selector.trim();
+    if sel.eq_ignore_ascii_case("current") {
+        if current.dirty {
+            format!("{}-dirty", current.sha)
+        } else {
+            current.sha.clone()
+        }
+    } else {
+        sel.to_string()
     }
 }
 
@@ -476,7 +521,11 @@ pub fn build_compare_report(
 }
 
 fn print_stats_human(r: &StatsReport) {
-    println!("vepo stats (window: {})", r.window);
+    if let Some(bf) = &r.build_filter {
+        println!("vepo stats (window: {}, build: {})", r.window, bf);
+    } else {
+        println!("vepo stats (window: {})", r.window);
+    }
     println!(
         "Commands: {}  |  Active days: {}  |  Total events: {}",
         r.commands_total, r.active_days, r.total_events
@@ -589,7 +638,11 @@ pub fn cmd_stats(
     all: bool,
     json: bool,
     compare: Option<&[String]>,
+    build_filter: Option<&str>,
 ) -> Result<()> {
+    if compare.is_some() && build_filter.is_some() {
+        bail!("--build cannot be combined with --compare");
+    }
     let now = Utc::now();
     let (window, cutoff) = if all {
         ("all".to_string(), None)
@@ -613,6 +666,17 @@ pub fn cmd_stats(
     if let Some(c) = cutoff {
         events.retain(|e| e.time >= c);
     }
+    let resolved_build_filter = if let Some(sel) = build_filter {
+        let trimmed = sel.trim();
+        if trimmed.is_empty() {
+            bail!("--build requires a non-empty SHA prefix or `current`");
+        }
+        let current = vepo_core::events::EventBuild::current();
+        events.retain(|e| matches_build_filter(&e.build, trimmed, &current));
+        Some(format_build_filter_label(trimmed, &current))
+    } else {
+        None
+    };
 
     if let Some(shas) = compare {
         if shas.len() != 2 || shas[0].trim().is_empty() || shas[1].trim().is_empty() {
@@ -625,7 +689,8 @@ pub fn cmd_stats(
             print_compare_human(&report);
         }
     } else {
-        let report = build_stats_report(&events, window);
+        let mut report = build_stats_report(&events, window);
+        report.build_filter = resolved_build_filter;
         if json {
             println!("{}", serde_json::to_string(&report)?);
         } else {
@@ -767,5 +832,42 @@ mod tests {
             None
         );
         assert_eq!(report.failures_by_category.len(), 1);
+    }
+
+    #[test]
+    fn build_filter_matches_current_bare_dirty_and_clean_selectors() {
+        let cur_dirty = vepo_core::events::EventBuild {
+            sha: "59db197".into(),
+            dirty: true,
+        };
+        let cur_clean = vepo_core::events::EventBuild {
+            sha: "59db197".into(),
+            dirty: false,
+        };
+        let other = vepo_core::events::EventBuild {
+            sha: "6d8ab0d".into(),
+            dirty: true,
+        };
+
+        // `current` matches exact (sha, dirty) of running binary
+        assert!(matches_build_filter(&cur_dirty, "current", &cur_dirty));
+        assert!(!matches_build_filter(&cur_clean, "current", &cur_dirty));
+        assert!(!matches_build_filter(&other, "current", &cur_dirty));
+        assert_eq!(
+            format_build_filter_label("current", &cur_dirty),
+            "59db197-dirty"
+        );
+        assert_eq!(format_build_filter_label("current", &cur_clean), "59db197");
+
+        // Bare SHA prefix matches both clean and dirty
+        assert!(matches_build_filter(&cur_dirty, "59db", &cur_dirty));
+        assert!(matches_build_filter(&cur_clean, "59db", &cur_dirty));
+        assert!(!matches_build_filter(&other, "59db", &cur_dirty));
+
+        // Explicit -dirty / -clean suffixes
+        assert!(matches_build_filter(&cur_dirty, "59db-dirty", &cur_dirty));
+        assert!(!matches_build_filter(&cur_clean, "59db-dirty", &cur_dirty));
+        assert!(matches_build_filter(&cur_clean, "59db-clean", &cur_dirty));
+        assert!(!matches_build_filter(&cur_dirty, "59db-clean", &cur_dirty));
     }
 }
