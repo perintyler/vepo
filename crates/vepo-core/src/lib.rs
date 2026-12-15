@@ -12,7 +12,7 @@ pub use algebra::{
 };
 pub use build::{build_info, set_build_info, BuildInfo};
 pub use cas::{CasError, CasStore};
-pub use config::{HooksConfig, RemoteConfig, ServiceConfig, VepoConfig};
+pub use config::{CacheConfig, HooksConfig, RemoteConfig, ServiceConfig, VepoConfig};
 pub use store::{GcGuard, OpLogEntry, StoreError, VepoStore};
 pub use types::{
     validate_rel_path, BaseRef, BlobId, ComposeResult, Conflict, ConflictSide, Delta, DeltaId,

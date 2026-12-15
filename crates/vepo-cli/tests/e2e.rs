@@ -4,6 +4,35 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use tempfile::TempDir;
 
+/// A `vepo serve` child that is stopped with SIGTERM (so it cleans up its server process group)
+/// and reaped, also when a test assertion fails.
+struct ServeGuard(std::process::Child, bool);
+
+impl ServeGuard {
+    fn stop(&mut self) {
+        if self.1 {
+            return;
+        }
+        self.1 = true;
+        unsafe { libc::kill(self.0.id() as i32, libc::SIGTERM) };
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while std::time::Instant::now() < deadline {
+            if matches!(self.0.try_wait(), Ok(Some(_))) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+impl Drop for ServeGuard {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
 mod common;
 
 fn vepo_bin() -> &'static str {
@@ -2905,42 +2934,48 @@ fn phase3a_streaming_apply_try_and_cross_slot_dep_identity_acceptance() {
         let port_b = free_port();
 
         // Round 1: `feat` gets slot-0 (v2), `sibling` gets slot-1 (v1)
-        let mut srv_feat = Command::new(vepo_bin())
-            .current_dir(p)
-            .args([
-                "serve",
-                "feat",
-                "--port",
-                &port_a.to_string(),
-                "--poll-ms",
-                "50",
-                "--",
-                "node",
-                "server.js",
-            ])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
+        let mut srv_feat = ServeGuard(
+            Command::new(vepo_bin())
+                .current_dir(p)
+                .args([
+                    "serve",
+                    "feat",
+                    "--port",
+                    &port_a.to_string(),
+                    "--poll-ms",
+                    "50",
+                    "--",
+                    "node",
+                    "server.js",
+                ])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap(),
+            false,
+        );
         assert_eq!(wait_http(port_a, "2.0.0"), "2.0.0", "feat should load v2");
 
-        let mut srv_sib = Command::new(vepo_bin())
-            .current_dir(p)
-            .args([
-                "serve",
-                "sibling",
-                "--port",
-                &port_b.to_string(),
-                "--poll-ms",
-                "50",
-                "--",
-                "node",
-                "server.js",
-            ])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
+        let mut srv_sib = ServeGuard(
+            Command::new(vepo_bin())
+                .current_dir(p)
+                .args([
+                    "serve",
+                    "sibling",
+                    "--port",
+                    &port_b.to_string(),
+                    "--poll-ms",
+                    "50",
+                    "--",
+                    "node",
+                    "server.js",
+                ])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap(),
+            false,
+        );
         assert_eq!(
             wait_http(port_b, "1.0.0"),
             "1.0.0",
@@ -2948,54 +2983,58 @@ fn phase3a_streaming_apply_try_and_cross_slot_dep_identity_acceptance() {
         );
 
         // Stop both so we can swap slots!
-        let _ = srv_feat.kill();
-        let _ = srv_feat.wait();
-        let _ = srv_sib.kill();
-        let _ = srv_sib.wait();
+        srv_feat.stop();
+        srv_sib.stop();
 
         // Round 2: Start `sibling` FIRST (lands in slot-0 where feat ran v2!) and `feat` SECOND (slot-1)!
         let port_a2 = free_port();
         let port_b2 = free_port();
-        let mut srv_sib2 = Command::new(vepo_bin())
-            .current_dir(p)
-            .args([
-                "serve",
-                "sibling",
-                "--port",
-                &port_b2.to_string(),
-                "--poll-ms",
-                "50",
-                "--",
-                "node",
-                "server.js",
-            ])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
+        let mut srv_sib2 = ServeGuard(
+            Command::new(vepo_bin())
+                .current_dir(p)
+                .args([
+                    "serve",
+                    "sibling",
+                    "--port",
+                    &port_b2.to_string(),
+                    "--poll-ms",
+                    "50",
+                    "--",
+                    "node",
+                    "server.js",
+                ])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap(),
+            false,
+        );
         assert_eq!(
             wait_http(port_b2, "1.0.0"),
             "1.0.0",
             "sibling in slot-0 was contaminated by feat's v2!"
         );
 
-        let mut srv_feat2 = Command::new(vepo_bin())
-            .current_dir(p)
-            .args([
-                "serve",
-                "feat",
-                "--port",
-                &port_a2.to_string(),
-                "--poll-ms",
-                "50",
-                "--",
-                "node",
-                "server.js",
-            ])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
+        let mut srv_feat2 = ServeGuard(
+            Command::new(vepo_bin())
+                .current_dir(p)
+                .args([
+                    "serve",
+                    "feat",
+                    "--port",
+                    &port_a2.to_string(),
+                    "--poll-ms",
+                    "50",
+                    "--",
+                    "node",
+                    "server.js",
+                ])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap(),
+            false,
+        );
         assert_eq!(
             wait_http(port_a2, "2.0.0"),
             "2.0.0",
@@ -3010,10 +3049,8 @@ fn phase3a_streaming_apply_try_and_cross_slot_dep_identity_acceptance() {
             "live serve did not reload deps to v1 after rewind!"
         );
 
-        let _ = srv_sib2.kill();
-        let _ = srv_sib2.wait();
-        let _ = srv_feat2.kill();
-        let _ = srv_feat2.wait();
+        srv_sib2.stop();
+        srv_feat2.stop();
 
         // Host must still have v1 untouched
         assert!(

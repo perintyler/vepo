@@ -292,17 +292,7 @@ impl MacWarmSkeletonProjector {
 
     fn dep_cache_dir(&self, dep_key: &str) -> PathBuf {
         let repo_hash = &self.repo_hash;
-        let base = std::env::var_os("VEPO_DEP_CACHE_DIR")
-            .map(PathBuf::from)
-            .or_else(|| {
-                std::env::var_os("HOME").map(|home| {
-                    PathBuf::from(home)
-                        .join(".cache")
-                        .join("vepo")
-                        .join("dep-envs")
-                })
-            })
-            .unwrap_or_else(|| std::env::temp_dir().join("vepo-dep-envs"));
+        let base = crate::cache_prune::dep_envs_base();
         base.join(repo_hash).join(dep_key)
     }
 
@@ -464,6 +454,7 @@ impl MacWarmSkeletonProjector {
             && (!opts.install_diverged_deps || diverged_cache_ready || !delta_changed_dep_inputs)
         {
             let cache_dir = self.dep_cache_dir(&delta_key);
+            crate::cache_prune::touch_last_used(&cache_dir);
             let cache_nm = cache_dir.join("node_modules");
             let seed_src = if cache_nm.is_dir() {
                 Some(&cache_nm)
@@ -514,6 +505,7 @@ impl MacWarmSkeletonProjector {
                 let _ = fs::remove_file(&slot_nm);
             }
             clone_or_copy_dir(&cache_nm, &slot_nm)?;
+            crate::cache_prune::touch_last_used(&cache_dir);
             let _ = fs::write(&dep_marker, &delta_key);
             warn_if_warm_deps_stale(&self.repo_root, slot_dir);
             return Ok(());
@@ -597,6 +589,7 @@ impl MacWarmSkeletonProjector {
                     let _ = fs::rename(&staged, &cache_nm);
                 }
             }
+            crate::cache_prune::touch_last_used(&cache_dir);
             let _ = fs::write(&dep_marker, &delta_key);
         }
         Ok(())
@@ -635,8 +628,9 @@ impl MacWarmSkeletonProjector {
                     continue;
                 }
                 let name = entry.file_name().to_string_lossy().to_string();
-                if !name.starts_with("slot-")
-                    && !name.starts_with(".trash-")
+                // Allow-list: only legacy `<base12>` dirs vepo itself created. Any other
+                // directory (e.g. an agent's recovery folder) is left alone.
+                if crate::cache_prune::is_legacy_base_dir_name(&name)
                     && !crate::is_skeleton_pool_busy(&p)
                 {
                     reclaim_dir(&p);
@@ -666,7 +660,11 @@ impl MacWarmSkeletonProjector {
                                     })
                                     .unwrap_or(false);
                             if !any_busy {
-                                reclaim_dir(&p);
+                                // Remove only what vepo created; unknown children keep the dir.
+                                let _ = crate::cache_prune::remove_owned_pool_contents(&p, &|d| {
+                                    reclaim_dir(d);
+                                    Ok(())
+                                });
                             }
                         }
                     }
@@ -699,12 +697,6 @@ impl MacWarmSkeletonProjector {
                     let _ = fs::write(&sweep_stamp, b"1");
                     let cache_base_owned = cache_base.to_path_buf();
                     let pool_root_owned = self.pool_root.clone();
-                    let repo_hash_owned = self.repo_hash.clone();
-                    let repo_hash8_owned =
-                        blake3::hash(self.repo_root.to_string_lossy().as_bytes())
-                            .to_hex()
-                            .to_string()[..8]
-                            .to_string();
                     let run_sweep = move || {
                         let max_bytes = max_gb.saturating_mul(1024 * 1024 * 1024);
                         let mut pools: Vec<(std::time::SystemTime, u64, PathBuf)> = Vec::new();
@@ -718,7 +710,11 @@ impl MacWarmSkeletonProjector {
                                 if let Ok(oid_dirs) = fs::read_dir(&rp) {
                                     for oid_entry in oid_dirs.flatten() {
                                         let op = oid_entry.path();
-                                        if !op.is_dir() {
+                                        if !op.is_dir()
+                                            || !crate::cache_prune::is_vepo_owned_pool_child(
+                                                &oid_entry.file_name().to_string_lossy(),
+                                            )
+                                        {
                                             continue;
                                         }
                                         let mtime = oid_entry
@@ -732,50 +728,8 @@ impl MacWarmSkeletonProjector {
                                 }
                             }
                         }
-                        // Also include sibling `cargo-target/` and `dep-envs/` caches under `~/.cache/vepo/`
-                        // in the global LRU cap so stale Rust targets and dep envs don't grow unbounded.
-                        let vepo_cache_root = if std::env::var_os("VEPO_SKELETON_DIR").is_some() {
-                            cache_base_owned.parent().map(Path::to_path_buf)
-                        } else {
-                            std::env::var_os("HOME")
-                                .map(|h| PathBuf::from(h).join(".cache").join("vepo"))
-                        };
-                        if let Some(vepo_cache_root) = vepo_cache_root {
-                            for sub_name in ["cargo-target", "dep-envs"] {
-                                let sub_root = vepo_cache_root.join(sub_name);
-                                let Ok(repo_dirs) = fs::read_dir(&sub_root) else {
-                                    continue;
-                                };
-                                for repo_entry in repo_dirs.flatten() {
-                                    let rp = repo_entry.path();
-                                    if !rp.is_dir() {
-                                        continue;
-                                    }
-                                    let rname =
-                                        repo_entry.file_name().to_string_lossy().to_string();
-                                    // Skip current repo's active cargo-target/dep-envs directory.
-                                    if rname == repo_hash_owned || rname == repo_hash8_owned {
-                                        continue;
-                                    }
-                                    let Ok(entries) = fs::read_dir(&rp) else {
-                                        continue;
-                                    };
-                                    for e in entries.flatten() {
-                                        let ep = e.path();
-                                        if !ep.is_dir() {
-                                            continue;
-                                        }
-                                        let mtime = e
-                                            .metadata()
-                                            .and_then(|m| m.modified())
-                                            .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
-                                        let sz = Self::dir_size_bytes(&ep);
-                                        total_bytes = total_bytes.saturating_add(sz);
-                                        pools.push((mtime, sz, ep));
-                                    }
-                                }
-                            }
-                        }
+                        // `cargo-target/` and `dep-envs/` are pruned separately by
+                        // `cache_prune` (age + size policy, skipping live leases).
                         if total_bytes > max_bytes {
                             pools.sort_by_key(|p| p.0);
                             for (_, sz, pool_path) in pools {
