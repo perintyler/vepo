@@ -45,47 +45,90 @@ pub fn slot_guidance(slot: &str, delta: &str) -> String {
         .replace(DELTA_PLACEHOLDER, delta)
 }
 
-/// Discover a `.vepo-slot-meta` at or above `canon_cwd` that is genuinely live and owns
-/// `canon_cwd`:
+const MAX_SLOT_META_BYTES: u64 = 64 * 1024;
+const MAX_DELTA_BYTES: usize = 256;
+
+fn is_safe_delta(delta: &str) -> bool {
+    !delta.is_empty()
+        && delta.len() <= MAX_DELTA_BYTES
+        && !delta
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '\'' | '"' | '\\'))
+}
+
+fn validate_slot_meta(
+    dir: &Path,
+    canon_cwd: &Path,
+    meta_path: &Path,
+) -> Option<(SlotMeta, PathBuf)> {
+    let file_meta = std::fs::symlink_metadata(meta_path).ok()?;
+    if !file_meta.file_type().is_file() || file_meta.len() > MAX_SLOT_META_BYTES {
+        return None;
+    }
+    let bytes = std::fs::read(meta_path).ok()?;
+    let meta: SlotMeta = serde_json::from_slice(&bytes).ok()?;
+    if !is_safe_delta(&meta.delta) {
+        return None;
+    }
+    let slot_path = Path::new(&meta.slot_dir);
+    let sock_path = Path::new(&meta.sock_path);
+    if !slot_path.is_absolute() || !sock_path.is_absolute() {
+        return None;
+    }
+    let sock_name = sock_path.file_name().and_then(|n| n.to_str())?;
+    if !sock_name.starts_with("vepo-l-") || !sock_name.ends_with(".sock") {
+        return None;
+    }
+    let canon_meta_dir = std::fs::canonicalize(dir).ok()?;
+    let canon_slot = std::fs::canonicalize(slot_path).ok()?;
+    if canon_slot != canon_meta_dir || !canon_cwd.starts_with(&canon_slot) {
+        return None;
+    }
+    let sock_meta = std::fs::symlink_metadata(sock_path).ok()?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{FileTypeExt, MetadataExt};
+        if !sock_meta.file_type().is_socket() {
+            return None;
+        }
+        let my_uid = unsafe { libc::geteuid() };
+        if sock_meta.uid() != my_uid {
+            return None;
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        if sock_meta.file_type().is_symlink() {
+            return None;
+        }
+    }
+    Some((meta, canon_slot))
+}
+
+/// Discover a `.vepo-slot-meta` at or above `cwd` that is genuinely live and owns `cwd`:
+/// - `cwd` is canonicalized first so non-canonical or symlinked callers work reliably,
+/// - `.vepo-slot-meta` must be a regular file (not a symlink/FIFO/device) of at most 64 KiB,
+/// - `meta.delta` must be safe single-line text (non-empty, <= 256 bytes, no quotes,
+///   backslashes, or control characters),
 /// - `meta.slot_dir` and `meta.sock_path` must be absolute paths,
 /// - `canonicalize(&meta.slot_dir)` must succeed and match the canonical directory where
 ///   `.vepo-slot-meta` was found (rejecting `""`, `"."`, `"/"`, or copied/forged meta files),
 /// - `canon_cwd` must be inside `canon_slot`, and
-/// - `meta.sock_path` must exist on disk and (on Unix) be a Unix domain socket owned by the
-///   current effective UID (`geteuid()`), preventing untrusted repos from pointing at regular
-///   files or another user's socket.
-pub fn discover_live_slot_meta(canon_cwd: &Path) -> Option<(SlotMeta, PathBuf)> {
-    let mut cur = Some(canon_cwd);
+/// - `meta.sock_path` must have a vepo lease socket filename (`vepo-l-*.sock`), must not be a
+///   symlink, and (on Unix) must be a Unix domain socket owned by the current effective UID
+///   (`geteuid()`), preventing untrusted repos from pointing at regular files or another user's
+///   socket.
+///
+/// Any invalid, forged, or dead `.vepo-slot-meta` is skipped and discovery continues walking up
+/// to parent directories so a bad nested fixture cannot break an enclosing live Slot.
+pub fn discover_live_slot_meta(cwd: &Path) -> Option<(SlotMeta, PathBuf)> {
+    let canon_cwd = std::fs::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
+    let mut cur: Option<&Path> = Some(canon_cwd.as_path());
     for _ in 0..32 {
         let dir = cur?;
         let p = dir.join(crate::lease_client::SLOT_META_FILE);
-        if let Ok(bytes) = std::fs::read(&p) {
-            let meta: SlotMeta = serde_json::from_slice(&bytes).ok()?;
-            let slot_path = Path::new(&meta.slot_dir);
-            let sock_path = Path::new(&meta.sock_path);
-            if !slot_path.is_absolute() || !sock_path.is_absolute() {
-                return None;
-            }
-            let canon_meta_dir = std::fs::canonicalize(dir).ok()?;
-            let canon_slot = std::fs::canonicalize(slot_path).ok()?;
-            if canon_slot != canon_meta_dir || !canon_cwd.starts_with(&canon_slot) {
-                return None;
-            }
-            let sock_meta = std::fs::metadata(sock_path).ok()?;
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::{FileTypeExt, MetadataExt};
-                if !sock_meta.file_type().is_socket() {
-                    return None;
-                }
-                let my_uid = unsafe { libc::geteuid() };
-                if sock_meta.uid() != my_uid {
-                    return None;
-                }
-            }
-            #[cfg(not(unix))]
-            let _ = sock_meta;
-            return Some((meta, canon_slot));
+        if let Some(found) = validate_slot_meta(dir, &canon_cwd, &p) {
+            return Some(found);
         }
         cur = dir.parent();
     }
@@ -128,10 +171,8 @@ pub fn slot_guidance_for_cwd(cwd: &Path, env: &dyn Fn(&str) -> Option<OsString>)
         return Some(slot_guidance(&slot_str, &delta));
     }
 
-    let canon_cwd = std::fs::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
-    let (meta, _) = discover_live_slot_meta(&canon_cwd)?;
-    let delta = env_delta.unwrap_or(meta.delta);
-    Some(slot_guidance(&meta.slot_dir, &delta))
+    let (meta, _) = discover_live_slot_meta(cwd)?;
+    Some(slot_guidance(&meta.slot_dir, &meta.delta))
 }
 
 /// Commands that run on the host side of a Slot and so never count as a Slot bypass, even when a
@@ -292,7 +333,7 @@ mod tests {
         let slot = tmp.path().join("slot");
         let sub = slot.join("a/b");
         std::fs::create_dir_all(&sub).unwrap();
-        let sock = tmp.path().join("slot.sock");
+        let sock = tmp.path().join("vepo-l-slot.sock");
         #[cfg(unix)]
         let _listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
         #[cfg(not(unix))]
@@ -310,6 +351,11 @@ mod tests {
         let g = slot_guidance_for_cwd(&sub, &env_of(&[])).unwrap();
         assert!(g.contains(&format!("({}, Delta metadelta)", slot.display())));
         assert!(!g.contains("<delta>"));
+        // When VEPO_SLOT_DIR is unset, a stale VEPO_DELTA must NOT override live meta.delta.
+        let stale_delta_only = env_of(&[("VEPO_DELTA", OsStr::new("stale-delta"))]);
+        let g2 = slot_guidance_for_cwd(&sub, &stale_delta_only).unwrap();
+        assert!(g2.contains("Delta metadelta"), "expected live delta: {g2}");
+        assert!(!g2.contains("stale-delta"), "unexpected stale delta: {g2}");
     }
 
     #[test]
@@ -390,7 +436,7 @@ mod tests {
         let slot_a = tmp.path().join("slot-0");
         let slot_b = tmp.path().join("slot-6");
         let slot_b_sub = slot_b.join("crates/foo");
-        let sock_b = tmp.path().join("slot-6.sock");
+        let sock_b = tmp.path().join("vepo-l-slot-6.sock");
         std::fs::create_dir_all(&slot_a).unwrap();
         std::fs::create_dir_all(&slot_b_sub).unwrap();
         #[cfg(unix)]
@@ -427,6 +473,11 @@ mod tests {
         {
             let link = tmp.path().join("link-to-b");
             std::os::unix::fs::symlink(&slot_b_sub, &link).unwrap();
+            // Non-canonical caller passed directly to discover_live_slot_meta also succeeds.
+            let (meta_link, canon_slot_link) =
+                discover_live_slot_meta(&link).expect("discover via symlink");
+            assert_eq!(meta_link.delta, "delta-b");
+            assert_eq!(canon_slot_link, std::fs::canonicalize(&slot_b).unwrap());
             let g_link = slot_guidance_for_cwd(&link, &stale_env).unwrap();
             assert!(
                 g_link.contains("delta-b"),
@@ -457,10 +508,14 @@ mod tests {
         std::fs::create_dir_all(&untrusted).unwrap();
         std::fs::create_dir_all(&slot_a).unwrap();
 
-        let regular_file = root.join("not-a-socket.txt");
+        let regular_file = root.join("vepo-l-not-a-socket.sock");
         std::fs::write(&regular_file, "hi").unwrap();
-        let real_sock = root.join("real.sock");
+        let real_sock = root.join("vepo-l-real.sock");
         let _listener = std::os::unix::net::UnixListener::bind(&real_sock).unwrap();
+        let non_vepo_sock = root.join("other-daemon.sock");
+        let _other_listener = std::os::unix::net::UnixListener::bind(&non_vepo_sock).unwrap();
+        let symlink_sock = root.join("vepo-l-symlink.sock");
+        std::os::unix::fs::symlink(&real_sock, &symlink_sock).unwrap();
 
         let stale_env = env_of(&[
             ("VEPO_SLOT_DIR", slot_a.as_os_str()),
@@ -512,5 +567,111 @@ mod tests {
         assert!(discover_live_slot_meta(&untrusted).is_none());
         assert_eq!(slot_guidance_for_cwd(&untrusted, &env_of(&[])), None);
         assert!(outside_slot_event(&untrusted, &stale_env).is_some());
+
+        // Case 4: real socket, but non-vepo socket filename.
+        crate::lease_client::write_slot_meta(
+            &untrusted,
+            &SlotMeta {
+                delta: "ok-delta".into(),
+                sock_path: non_vepo_sock.display().to_string(),
+                slot_dir: untrusted.display().to_string(),
+                repo_root: untrusted.display().to_string(),
+            },
+        )
+        .unwrap();
+        assert!(discover_live_slot_meta(&untrusted).is_none());
+
+        // Case 5: symlinked socket (even with valid vepo-l-*.sock name).
+        crate::lease_client::write_slot_meta(
+            &untrusted,
+            &SlotMeta {
+                delta: "ok-delta".into(),
+                sock_path: symlink_sock.display().to_string(),
+                slot_dir: untrusted.display().to_string(),
+                repo_root: untrusted.display().to_string(),
+            },
+        )
+        .unwrap();
+        assert!(discover_live_slot_meta(&untrusted).is_none());
+
+        // Case 6: unsafe delta values (empty, too long, newline, quote, backslash, control char).
+        let long_delta = "a".repeat(MAX_DELTA_BYTES + 1);
+        for bad_delta in [
+            "",
+            long_delta.as_str(),
+            "foo\nbar",
+            "foo\rbar",
+            "foo'bar",
+            "foo\"bar",
+            "foo\\bar",
+            "foo\tbar",
+        ] {
+            crate::lease_client::write_slot_meta(
+                &untrusted,
+                &SlotMeta {
+                    delta: bad_delta.into(),
+                    sock_path: real_sock.display().to_string(),
+                    slot_dir: untrusted.display().to_string(),
+                    repo_root: untrusted.display().to_string(),
+                },
+            )
+            .unwrap();
+            assert!(
+                discover_live_slot_meta(&untrusted).is_none(),
+                "expected bad delta {bad_delta:?} to be rejected"
+            );
+        }
+
+        // Case 7: oversized .vepo-slot-meta (> 64 KiB).
+        let meta_path = untrusted.join(crate::lease_client::SLOT_META_FILE);
+        std::fs::write(&meta_path, vec![b' '; (MAX_SLOT_META_BYTES as usize) + 1]).unwrap();
+        assert!(discover_live_slot_meta(&untrusted).is_none());
+
+        // Case 8: symlinked .vepo-slot-meta.
+        let real_meta = root.join("real-meta.json");
+        std::fs::write(
+            &real_meta,
+            serde_json::to_vec(&SlotMeta {
+                delta: "ok-delta".into(),
+                sock_path: real_sock.display().to_string(),
+                slot_dir: untrusted.display().to_string(),
+                repo_root: untrusted.display().to_string(),
+            })
+            .unwrap(),
+        )
+        .unwrap();
+        std::fs::remove_file(&meta_path).unwrap();
+        std::os::unix::fs::symlink(&real_meta, &meta_path).unwrap();
+        assert!(discover_live_slot_meta(&untrusted).is_none());
+
+        // Case 9: invalid nested .vepo-slot-meta inside a live outer Slot must continue walking
+        // up and still discover the enclosing live Slot.
+        let outer_slot = root.join("outer-slot");
+        let nested_fixture = outer_slot.join("tests/fixture");
+        std::fs::create_dir_all(&nested_fixture).unwrap();
+        crate::lease_client::write_slot_meta(
+            &outer_slot,
+            &SlotMeta {
+                delta: "outer-delta".into(),
+                sock_path: real_sock.display().to_string(),
+                slot_dir: outer_slot.display().to_string(),
+                repo_root: root.display().to_string(),
+            },
+        )
+        .unwrap();
+        crate::lease_client::write_slot_meta(
+            &nested_fixture,
+            &SlotMeta {
+                delta: "INJECTED\nLINE".into(),
+                sock_path: regular_file.display().to_string(),
+                slot_dir: nested_fixture.display().to_string(),
+                repo_root: root.display().to_string(),
+            },
+        )
+        .unwrap();
+        let (found_meta, found_slot) =
+            discover_live_slot_meta(&nested_fixture).expect("should fall through to outer slot");
+        assert_eq!(found_meta.delta, "outer-delta");
+        assert_eq!(found_slot, outer_slot);
     }
 }

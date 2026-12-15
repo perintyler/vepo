@@ -94,13 +94,13 @@ enum SlotResolveFallback {
 
 /// Resolve `(sock_path, canon_slot, canon_cwd, cwd_rel)` for the `rg` shim.
 ///
-/// - Outside any Slot with no lease env vars: skips `canonicalize(&cwd)` completely and
-///   returns `no_sock_env` immediately after `discover_slot_meta(cwd)` returns `None`.
-/// - Inside `VEPO_SLOT_DIR` with a live `VEPO_LEASE_SOCK`: skips `.vepo-slot-meta` discovery.
-/// - Outside `VEPO_SLOT_DIR` (or if `VEPO_LEASE_SOCK` is stale after a daemon restart):
-///   checks `discover_live_slot_meta(&canon_cwd)` (existing UID-owned socket + matching
-///   `slot_dir`) so a process in `slot-B` with stale `VEPO_SLOT_DIR=slot-A` routes to `slot-B`
-///   instead of falling back as a false `outside_slot` bypass, while a dead/stale `.vepo-slot-meta`
+/// Canonicalizes `cwd` once and resolves in precedence order:
+/// - Inside `VEPO_SLOT_DIR` with a live `VEPO_LEASE_SOCK`: uses the env fast path and skips
+///   `.vepo-slot-meta` discovery.
+/// - Otherwise (no env, outside `VEPO_SLOT_DIR`, or stale `VEPO_LEASE_SOCK` after a daemon
+///   restart): walks up from `canon_cwd` via `discover_live_slot_meta(&canon_cwd)` so a
+///   process in `slot-B` with stale `VEPO_SLOT_DIR=slot-A` routes to `slot-B` instead of
+///   falling back as a false `outside_slot` bypass, while an invalid/dead `.vepo-slot-meta`
 ///   still properly reports a genuine bypass for a live `VEPO_SLOT_DIR=slot-A`.
 fn resolve_slot_for_cwd(
     cwd: &Path,
@@ -619,9 +619,9 @@ mod tests {
         std::fs::create_dir_all(&outside).unwrap();
         std::fs::create_dir_all(&bogus_dir).unwrap();
 
-        let sock_a = root.join("slot-0.sock");
-        let sock_a_restarted = root.join("slot-0-new.sock");
-        let sock_b = root.join("slot-6.sock");
+        let sock_a = root.join("vepo-l-slot-0.sock");
+        let sock_a_restarted = root.join("vepo-l-slot-0-new.sock");
+        let sock_b = root.join("vepo-l-slot-6.sock");
         #[cfg(unix)]
         let mut listener_a = Some(std::os::unix::net::UnixListener::bind(&sock_a).unwrap());
         #[cfg(unix)]
@@ -738,7 +738,7 @@ mod tests {
             Err(SlotResolveFallback::Reason("no_sock_env"))
         );
 
-        // 8. Partial env (VEPO_LEASE_SOCK only) outside any slot -> no_slot_env.
+        // 8. Partial env: VEPO_LEASE_SOCK only -> no_slot_env; VEPO_SLOT_DIR only -> no_sock_env.
         let sock_only = |k: &str| {
             if k == "VEPO_LEASE_SOCK" {
                 Some(sock_a.as_os_str().to_os_string())
@@ -750,9 +750,21 @@ mod tests {
             resolve_slot_for_cwd(&outside, &sock_only),
             Err(SlotResolveFallback::Reason("no_slot_env"))
         );
+        let slot_only = |k: &str| {
+            if k == "VEPO_SLOT_DIR" {
+                Some(slot_a.as_os_str().to_os_string())
+            } else {
+                None
+            }
+        };
+        assert_eq!(
+            resolve_slot_for_cwd(&outside, &slot_only),
+            Err(SlotResolveFallback::Reason("no_sock_env"))
+        );
 
-        // 9. Symlinked ancestor into live slot-6 resolves via .vepo-slot-meta, while forged
-        //    regular-file sock_path is rejected.
+        // 9. Symlinked ancestor into live slot-6 resolves via .vepo-slot-meta, forged
+        //    regular-file sock_path is rejected, and an invalid nested .vepo-slot-meta inside
+        //    live slot-6 still resolves to outer slot-6.
         #[cfg(unix)]
         {
             listener_b = Some(std::os::unix::net::UnixListener::bind(&sock_b).unwrap());
@@ -764,6 +776,52 @@ mod tests {
             assert_eq!(sock_l, sock_b);
             assert_eq!(canon_l, slot_b);
             assert_eq!(rel_l, "crates/foo");
+
+            // Forged regular-file sock_path (even with vepo-l-*.sock name) is rejected.
+            let forged_dir = root.join("forged-repo");
+            std::fs::create_dir_all(&forged_dir).unwrap();
+            let fake_sock = root.join("vepo-l-fake.sock");
+            std::fs::write(&fake_sock, "not a socket").unwrap();
+            write_slot_meta(
+                &forged_dir,
+                &SlotMeta {
+                    delta: "forged".into(),
+                    sock_path: fake_sock.display().to_string(),
+                    slot_dir: forged_dir.display().to_string(),
+                    repo_root: outside.display().to_string(),
+                },
+            )
+            .unwrap();
+            assert_eq!(
+                resolve_slot_for_cwd(&forged_dir, &empty_env),
+                Err(SlotResolveFallback::Reason("no_sock_env"))
+            );
+            assert_eq!(
+                resolve_slot_for_cwd(&forged_dir, &stale_env),
+                Err(SlotResolveFallback::Bypass {
+                    cwd: forged_dir.clone(),
+                    slot_dir: slot_a.clone(),
+                })
+            );
+
+            // Invalid nested .vepo-slot-meta inside live outer slot-6 falls through to slot-6.
+            let nested_fixture = slot_b_sub.join("fixture");
+            std::fs::create_dir_all(&nested_fixture).unwrap();
+            write_slot_meta(
+                &nested_fixture,
+                &SlotMeta {
+                    delta: "bad-nested".into(),
+                    sock_path: fake_sock.display().to_string(),
+                    slot_dir: nested_fixture.display().to_string(),
+                    repo_root: outside.display().to_string(),
+                },
+            )
+            .unwrap();
+            let (sock_n, canon_n, _, rel_n) = resolve_slot_for_cwd(&nested_fixture, &stale_env)
+                .expect("invalid nested meta should fall through to outer slot-6");
+            assert_eq!(sock_n, sock_b);
+            assert_eq!(canon_n, slot_b);
+            assert_eq!(rel_n, "crates/foo/fixture");
 
             let _ = (&listener_a, &listener_b);
         }
