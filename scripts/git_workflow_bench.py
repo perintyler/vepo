@@ -1491,6 +1491,10 @@ class Lane:
         if self.dirty != want_dirty:
             self.set_dirty(want_dirty)
             self.dirty = want_dirty
+            # Git compares whole-second mtimes unless built with USE_NSEC: a file written in the
+            # same second as the index is "racily clean" and gets re-hashed by every later
+            # command. Let the second pass so the settling commands below leave a steady state.
+            time.sleep(1.1)
         self.settle()
         if state == "cold":
             self.chill()
