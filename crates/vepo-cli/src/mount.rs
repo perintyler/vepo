@@ -40,6 +40,7 @@ fn should_skip_watch_path(rel: &str) -> bool {
         || rel == ".vepo-slot-dirty"
         || rel == ".vepo-slot-meta"
         || rel == ".vepo-slot-intent-added"
+        || rel == ".vepo-slot-btrfs"
         || rel.starts_with(".git/")
         || rel == ".git"
         || rel.starts_with(".vepo/")

@@ -146,6 +146,18 @@ enum SlotCmd {
         #[arg(long)]
         json: bool,
     },
+    /// Build (or remove) a read-only btrfs snapshot seed keyed by Git tree OID (Linux btrfs only; opt-in via VEPO_BTRFS_SNAPSHOT=1)
+    Seed {
+        /// Base git commit/ref whose tree to seed (default: HEAD)
+        #[arg(long)]
+        base: Option<String>,
+        /// Remove an existing seed for the resolved Git tree OID instead of building it
+        #[arg(long)]
+        remove: bool,
+        /// Emit structured JSON metadata
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -2292,7 +2304,16 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                                     );
                                 }
                                 removed_skeletons += 1;
-                            } else if fs::remove_dir_all(&entry_path).is_ok() {
+                            } else if if entry_path
+                                .join(vepo_project::btrfs_snapshot::SLOT_BTRFS_MARKER)
+                                .is_file()
+                            {
+                                vepo_project::btrfs_snapshot::remove_subvolume(&entry_path)
+                            } else {
+                                fs::remove_dir_all(&entry_path)
+                            }
+                            .is_ok()
+                            {
                                 removed_skeletons += 1;
                             }
                             continue;
@@ -2314,7 +2335,16 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                                     );
                                 }
                                 removed_skeletons += 1;
-                            } else if fs::remove_dir_all(&entry_path).is_ok() {
+                            } else if if entry_path
+                                .join(vepo_project::btrfs_snapshot::SLOT_BTRFS_MARKER)
+                                .is_file()
+                            {
+                                vepo_project::btrfs_snapshot::remove_subvolume(&entry_path)
+                            } else {
+                                fs::remove_dir_all(&entry_path)
+                            }
+                            .is_ok()
+                            {
                                 removed_skeletons += 1;
                             }
                         }
@@ -4217,6 +4247,48 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                             "{:<20} slot={}  pid={}  {}",
                             meta.delta, meta.slot_index, meta.pid, meta.slot_dir
                         );
+                    }
+                }
+            }
+            SlotCmd::Seed { base, remove, json } => {
+                let effective_repo =
+                    find_repo_root_from_slot_path(&repo_root).unwrap_or_else(|| repo_root.clone());
+                let cfg = vepo_core::VepoConfig::load(&effective_repo);
+                let base_oid = resolve_effective_base(&effective_repo, base.as_deref(), &cfg)?;
+                if remove {
+                    let (tree_oid, removed) =
+                        vepo_project::btrfs_snapshot::remove_seed(&effective_repo, &base_oid)?;
+                    if json {
+                        println!(
+                            "{}",
+                            serde_json::to_string_pretty(&serde_json::json!({
+                                "tree_oid": tree_oid,
+                                "removed": removed,
+                            }))?
+                        );
+                    } else if removed {
+                        println!("Removed btrfs seed for tree {tree_oid}");
+                    } else {
+                        println!("No btrfs seed found for tree {tree_oid}");
+                    }
+                } else {
+                    let report =
+                        vepo_project::btrfs_snapshot::build_seed(&effective_repo, &base_oid)?;
+                    if json {
+                        println!(
+                            "{}",
+                            serde_json::to_string_pretty(&serde_json::json!({
+                                "tree_oid": report.tree_oid,
+                                "path": report.path.display().to_string(),
+                                "reused": report.reused,
+                                "total_ms": report.total_ms,
+                                "checkout_ms": report.checkout_ms,
+                                "settle_ms": report.settle_ms,
+                                "refresh_ms": report.refresh_ms,
+                            }))?
+                        );
+                    } else {
+                        println!("{}", report.path.display());
                     }
                 }
             }

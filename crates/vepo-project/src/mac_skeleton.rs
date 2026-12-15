@@ -1239,6 +1239,7 @@ impl MacWarmSkeletonProjector {
     fn ensure_slot_warm(
         &self,
         slot_dir: &Path,
+        allow_btrfs_snapshot: bool,
     ) -> Result<(bool, u128, Option<PendingIndexChild>), ProjectError> {
         let marker = slot_dir.join(".vepo-skeleton-ready");
         let dirty = slot_dir.join(".vepo-slot-dirty");
@@ -1279,6 +1280,18 @@ impl MacWarmSkeletonProjector {
         }
 
         let t0 = Instant::now();
+        // Opt-in Linux btrfs snapshot fast path: when a read-only tree seed exists on btrfs
+        // for `self.base_oid`'s tree OID, snapshot it in ~5 ms instead of cloning every file.
+        if allow_btrfs_snapshot
+            && crate::btrfs_snapshot::try_snapshot_seed(
+                &self.repo_root,
+                &self.pool_root,
+                slot_dir,
+                &self.base_oid,
+            )?
+        {
+            return Ok((true, t0.elapsed().as_millis(), None));
+        }
         // Fast sibling slot cloning on macOS: if another idle slot (e.g. `slot-0`) is already warm
         // at the exact same `base_oid`, APFS `clonefile(2)` it into `slot_dir` in <15ms instead of
         // walking and cloning the entire host repository (~150ms).
@@ -1800,6 +1813,7 @@ impl MacWarmSkeletonProjector {
                 ".vepo-slot-cookie",
                 ".vepo-slot-intent-added",
                 ".vepo-slot-meta",
+                ".vepo-slot-btrfs",
             ];
             let Ok(rd) = fs::read_dir(dir) else {
                 return;
@@ -1923,8 +1937,10 @@ impl Projector for MacWarmSkeletonProjector {
             view.touched_paths().into_iter().collect();
         let (slot_index, slot_dir, slot_lock) = self.acquire_slot(&delta_touched)?;
         let seed_start = Instant::now();
+        let allow_btrfs_snapshot = crate::btrfs_snapshot::is_enabled()
+            && crate::btrfs_snapshot::is_source_only_eligible(&self.repo_root, view, opts);
         let (is_cold_rebuild, cold_ms, mut pending_index_child) =
-            self.ensure_slot_warm(&slot_dir)?;
+            self.ensure_slot_warm(&slot_dir, allow_btrfs_snapshot)?;
         crate::trace_slot_phase("skeleton", seed_start);
         let t0 = Instant::now();
 
@@ -3372,7 +3388,7 @@ fn merge_env_content(existing: &str, overrides: &str) -> String {
 type PendingIndexChild = (std::process::Child, bool);
 
 /// Remove a directory tree in parallel across top-level and second-level subdirectories.
-fn remove_dir_all_par(dir: &Path) -> std::io::Result<()> {
+pub(crate) fn remove_dir_all_par(dir: &Path) -> std::io::Result<()> {
     fn rm_par(path: &Path, depth: usize) -> std::io::Result<()> {
         let Ok(rd) = fs::read_dir(path) else {
             return fs::remove_dir_all(path);
@@ -3411,7 +3427,7 @@ fn remove_dir_all_par(dir: &Path) -> std::io::Result<()> {
 
 /// Resolve `(git_dir, common_git_dir)` in pure Rust (zero `git rev-parse` subprocesses),
 /// supporting both ordinary `.git/` directories and linked Git worktree `.git` files.
-fn resolve_git_dirs(repo_root: &Path) -> Option<(PathBuf, PathBuf)> {
+pub(crate) fn resolve_git_dirs(repo_root: &Path) -> Option<(PathBuf, PathBuf)> {
     let dot_git = repo_root.join(".git");
     if dot_git.is_dir() {
         let canon = fs::canonicalize(&dot_git).unwrap_or(dot_git);
@@ -3483,7 +3499,12 @@ pub(crate) fn current_git_head_oid(repo_root: &Path) -> Option<String> {
 /// branch names (`## main`, `## feature/foo`) work in `git status --short --branch` while
 /// `git rev-parse HEAD` stays strictly frozen at `base_oid` even if the host repo commits to
 /// the same branch while this slot is warm.
-fn freeze_slot_git_head(slot_git: &Path, common_git: &Path, head_content: &str, base_oid: &str) {
+pub(crate) fn freeze_slot_git_head(
+    slot_git: &Path,
+    common_git: &Path,
+    head_content: &str,
+    base_oid: &str,
+) {
     if !slot_git.is_dir() {
         return;
     }
@@ -3544,7 +3565,7 @@ fn freeze_slot_git_head(slot_git: &Path, common_git: &Path, head_content: &str, 
 /// seeding `info/exclude` from `common_git/info/exclude` if present, symlinking any sibling `info/*`
 /// entries (such as `info/attributes`), and excluding vepo slot markers & `.worktrees/` so `git status`
 /// inside a slot stays spotless.
-fn ensure_slot_git_info_excludes(slot_git: &Path, common_git: &Path) {
+pub(crate) fn ensure_slot_git_info_excludes(slot_git: &Path, common_git: &Path) {
     if !slot_git.is_dir() {
         return;
     }

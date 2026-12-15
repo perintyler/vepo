@@ -1,3 +1,4 @@
+pub mod btrfs_snapshot;
 pub mod cache_prune;
 pub mod cargo_target;
 mod git_lower;
