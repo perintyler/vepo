@@ -515,14 +515,7 @@ impl Projector for LinuxOverlayProjector {
             }
         }
 
-        // Enforce readonly_paths via read-only bind mounts inside the private mount namespace!
-        for ro in readonly_paths {
-            let clean = validate_rel_path(ro)?;
-            let esc = shell_escape(&clean);
-            setup.push_str(&format!(
-                " && if [ -e {esc} ]; then mount --bind {esc} {esc} && mount -o remount,ro,bind {esc}; fi"
-            ));
-        }
+        setup.push_str(&readonly_mounts(readonly_paths)?);
 
         let shell_cmd = format!("{setup} && exec \"$@\"");
 
@@ -654,6 +647,43 @@ impl Projector for LinuxOverlayProjector {
         }
         Ok(())
     }
+}
+
+// Resolve the path inside the projection. A missing path or symlink is
+// ambiguous, so stop before the user's command instead of skipping the rule.
+fn readonly_mounts(paths: &[String]) -> Result<String, ProjectError> {
+    let mut setup = String::new();
+    for path in paths {
+        let rel = validate_rel_path(path)?;
+        let esc = shell_escape(&format!("./{rel}"));
+        setup.push_str(&format!(
+            r#" && {{ [ -e {esc} ] && [ "$(realpath -e {esc})" = "$(pwd -P)/"{clean} ] || {{ echo 'vepo: --readonly requires an existing path without symlinks' >&2; exit 1; }}; }} && mount --bind {esc} {esc} && mount -o remount,ro,bind {esc}"#,
+            clean = shell_escape(&rel),
+        ));
+    }
+    Ok(setup)
+}
+
+/// Apply the same path rules in a private mount namespace for both
+/// directory-backed runs and commands dispatched to a live lease.
+#[cfg(target_os = "linux")]
+pub fn directory_command(
+    program: &str,
+    args: &[String],
+    paths: &[String],
+) -> Result<Command, ProjectError> {
+    if paths.is_empty() {
+        let mut cmd = Command::new(program);
+        cmd.args(args);
+        return Ok(cmd);
+    }
+    let mut cmd = Command::new("unshare");
+    cmd.args(["-r", "-m", "sh", "-c"])
+        .arg(format!(r#"true{} && exec "$@""#, readonly_mounts(paths)?))
+        .arg("--")
+        .arg(program)
+        .args(args);
+    Ok(cmd)
 }
 
 pub(crate) fn shell_escape(s: &str) -> String {

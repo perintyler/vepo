@@ -1489,6 +1489,7 @@ pub fn try_run_in_lease(
     repo_root: &Path,
     target: &str,
     command: &[String],
+    _readonly: &[String],
     no_capture: bool,
     no_sandbox: bool,
     manifest_path: Option<&Path>,
@@ -1543,7 +1544,13 @@ pub fn try_run_in_lease(
                 c
             }
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(target_os = "linux")]
+        {
+            let mut paths = VepoConfig::load(repo_root).readonly_paths;
+            paths.extend_from_slice(_readonly);
+            vepo_project::linux_overlay::directory_command(&command[0], &command[1..], &paths)?
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         {
             let _ = disable_sandbox;
             let mut c = Command::new(&command[0]);

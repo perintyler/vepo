@@ -4576,3 +4576,51 @@ fn slot_head_lease_retries_after_checkout_and_accepts_local_commit() {
         0
     );
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_readonly_protects_overlay_directory_and_lease_runs() {
+    let dir = setup_repo();
+    let p = dir.path();
+    let v = |args: &[&str]| run_cmd(p, vepo_bin(), args, None);
+    assert_eq!(v(&["init"]).0, 0);
+    assert_eq!(v(&["new", "work"]).0, 0);
+    let script = r#"
+        set -e
+        test -r src/lib.ts
+        if sh -c 'echo changed > src/lib.ts'; then exit 41; fi
+        if touch src/new.ts; then exit 42; fi
+        if rm src/obsolete.ts; then exit 43; fi
+        if mv src/lib.ts moved; then exit 44; fi
+        echo ok > scratch
+        echo checked
+    "#;
+    for backend in ["linux-overlay", "mac-skeleton", "auto"] {
+        if backend == "auto" {
+            assert_eq!(v(&["lease", "start", "work"]).0, 0);
+        }
+        let (rc, out, err) = v(&[
+            "run",
+            "work",
+            "--backend",
+            backend,
+            "--readonly",
+            "src/",
+            "--no-capture",
+            "--",
+            "sh",
+            "-c",
+            script,
+        ]);
+        if backend == "auto" {
+            let _ = v(&["lease", "end", "work", "--no-capture"]);
+            assert!(err.contains("lease=slot-"), "{err}");
+        }
+        assert_eq!(rc, 0, "{backend} {out} {err}");
+        assert!(out.contains("checked"));
+        assert!(!p.join("scratch").exists());
+    }
+    let (rc, out, _) = v(&["run", "work", "--readonly", "absent", "--", "echo", "ran"]);
+    assert_ne!(rc, 0);
+    assert!(!out.contains("ran"));
+}

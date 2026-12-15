@@ -167,3 +167,7 @@ Every structured lift must pass a byte-exact round-trip check against the edited
 ## License
 
 [GPL-3.0](LICENSE)
+
+### Linux read-only paths
+
+With the Linux overlay, directory backend or an active lease, `vepo run name --readonly tests -- command` makes the projected `tests` directory read-only for that command and its subprocesses. The same applies to `readonly_paths` in `vepo.toml`. Use existing repository-relative paths without symlink components. A missing path, missing mount tools or unavailable user namespaces stops the command. Other directories remain writable. Direct shell access to a leased directory is outside the scope of this flag.

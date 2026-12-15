@@ -3261,7 +3261,7 @@ fn main() -> Result<()> {
             // Fast-path: if an active lease exists for `target` (and no custom backend/readonly/env overrides),
             // execute directly inside the leased slot with 0 full-tree snapshots and 0 redundant DB opens!
             if (backend == "auto" || backend == "mac-skeleton")
-                && readonly.is_empty()
+                && (readonly.is_empty() || cfg!(target_os = "linux"))
                 && env_file.is_none()
                 && on_mount.is_none()
                 && on_teardown.is_none()
@@ -3274,6 +3274,7 @@ fn main() -> Result<()> {
                     &repo_root,
                     &target,
                     &command,
+                    &readonly,
                     no_capture,
                     no_sandbox,
                     manifest.as_deref(),
@@ -3325,21 +3326,17 @@ fn main() -> Result<()> {
             // The Linux overlay uses the host checkout (including `node_modules`) as its lower
             // layer and cannot give a Delta whose lockfile differs from the host its own
             // dependencies. Use the Slot projector there, which installs and caches them.
-            // `--readonly`, network isolation and `--sudo` are enforced by the overlay's mount
-            // namespace, so they keep the overlay (with a warning) rather than lose enforcement.
+            // Linux directory Slots also enforce readonly paths. Network isolation
+            // and sudo still need the overlay, which cannot replace host dependencies.
+            let effective = if backend == "auto" { cfg.backend.as_str() } else { &backend };
             let backend = if cfg!(target_os = "linux")
-                && backend == "auto"
-                && cfg.backend.as_str() == "auto"
+                && matches!(effective, "auto" | "linux-overlay")
                 && deps_diverge_from_host(&repo_root, &d, &store)
             {
-                if eff_readonly.is_empty() && !net_isolate && !sudo {
-                    "mac-skeleton".to_string()
-                } else {
-                    eprintln!(
-                        "[vepo] warning: `{target}` changes dependency inputs, but --readonly/--net-isolate/--sudo need the overlay backend, which uses the host's installed dependencies"
-                    );
-                    backend
+                if net_isolate || sudo || effective == "linux-overlay" {
+                    bail!("Linux overlay cannot isolate changed dependencies. Use the directory backend without --net-isolate or --sudo.");
                 }
+                "mac-skeleton".to_string()
             } else {
                 backend
             };
