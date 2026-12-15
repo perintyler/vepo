@@ -53,7 +53,10 @@ Stored results live in ~/.cache/vepo-bench/baselines and are keyed by tool versi
 fixture commit, scenario, machine and the hash of this file and of proc_sampler.py.
 
 Fixtures are cloned into --cache (default ~/.cache/vepo-bench/fixtures) at pinned
-commits. Each tool gets its own APFS/reflink copy of the fixture, and vepo's
+commits (`--pin name=<sha>` overrides one for a run); a cached fixture built from another
+commit is prepared again. results.json records each fixture's URL, upstream commit and HEAD,
+and the vepo revision from `vepo --version`; render_bench.py publishes no row without a
+clean revision. Each tool gets its own APFS/reflink copy of the fixture, and vepo's
 caches are redirected into the work directory so nothing outside it is touched
 except `~/.cache/vepo-bench`.
 """
@@ -103,7 +106,9 @@ class Edit:
 class Fixture:
     name: str
     url: str
-    commit: str
+    # Upstream commit the fixture is checked out at. None fetches the default branch tip once
+    # (recorded in results, but not reproducible); `--pin name=<sha>` sets it for one run.
+    commit: str | None
     edit_a: Edit
     edit_b: Edit
     literal: str
@@ -241,20 +246,55 @@ def validate_fixture(fx: Fixture, repo: Path) -> None:
         raise RuntimeError(f"{fx.name}: fixture checkout is dirty")
 
 
+FIXTURE_MARKER = ".bench-ready"
+
+
+def fixture_base(repo: Path) -> dict | None:
+    """What a prepared fixture was built from ({"url", "commit"}), or None if unknown.
+    Fixtures prepared before this was recorded have a marker that says only `ok`."""
+    try:
+        data = json.loads((repo / FIXTURE_MARKER).read_text())
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def cached_fixture_matches(fx: Fixture, repo: Path) -> bool:
+    """A prepared fixture can be reused only if it was built from the configured URL and
+    pinned commit. A marker from before the commit was recorded is accepted when the pinned
+    commit is the fixture's HEAD or its parent chain (the harness adds fixture commits on top)."""
+    if not (repo / FIXTURE_MARKER).exists():
+        return False
+    base = fixture_base(repo)
+    if base is not None:
+        return base.get("url") == fx.url and (fx.commit is None or base.get("commit") == fx.commit)
+    if fx.commit is None:
+        return False
+    p = sh(["git", "merge-base", "--is-ancestor", fx.commit, "HEAD"], cwd=repo, check=False)
+    return p.returncode == 0
+
+
 def ensure_fixture(fx: Fixture, cache: Path) -> Path:
     repo = cache / fx.name
-    marker = repo / ".bench-ready"
-    if marker.exists():
+    if cached_fixture_matches(fx, repo):
         validate_fixture(fx, repo)
+        if fixture_base(repo) is None:  # an older marker: record what it was built from
+            (repo / FIXTURE_MARKER).write_text(json.dumps({"url": fx.url, "commit": fx.commit}) + "\n")
         return repo
     if repo.exists():
+        if (repo / FIXTURE_MARKER).exists():
+            print(f"[{fx.name}] cached fixture is not at the pinned commit {fx.commit}; preparing it again", flush=True)
         shutil.rmtree(repo)
     cache.mkdir(parents=True, exist_ok=True)
-    # Every fixture is pinned: fetch exactly `fx.commit` (depth 1), never a moving branch tip.
+    # A pinned fixture fetches exactly `fx.commit` (depth 1), never a moving branch tip. An
+    # unpinned one takes the default branch tip once and records which commit that was.
     sh(["git", "init", "-q", "-b", "main", str(repo)], cwd=cache)
     sh(["git", "remote", "add", "origin", fx.url], cwd=repo)
-    sh(["git", "fetch", "-q", "--depth", "1", "origin", fx.commit], cwd=repo)
+    sh(["git", "fetch", "-q", "--depth", "1", "origin", fx.commit or "HEAD"], cwd=repo)
     sh(["git", "checkout", "-q", "-B", "main", "FETCH_HEAD"], cwd=repo)
+    upstream = sh(["git", "rev-parse", "HEAD"], cwd=repo).stdout.strip()
+    if fx.commit and upstream != fx.commit:
+        raise RuntimeError(f"{fx.name}: fetched {upstream}, not the pinned commit {fx.commit}")
     # On case-insensitive filesystems some repos (Linux) contain colliding paths that make
     # every tool see a dirty tree. Drop them in one fixture commit so all tools share a clean HEAD.
     files = sh(["git", "ls-files"], cwd=repo).stdout.splitlines()
@@ -281,10 +321,33 @@ def ensure_fixture(fx: Fixture, cache: Path) -> Path:
     if sh(["git", "status", "--porcelain", "--untracked-files=no"], cwd=repo).stdout.strip():
         sh(["git", *GIT_ID, "commit", "-qam", "bench fixture: files rewritten by the dependency installer"], cwd=repo)
     validate_fixture(fx, repo)
-    marker.write_text("ok\n")
+    (repo / FIXTURE_MARKER).write_text(json.dumps({"url": fx.url, "commit": upstream}) + "\n")
     with open(repo / ".git" / "info" / "exclude", "a") as fh:
-        fh.write("\n.bench-ready\n")
+        fh.write(f"\n{FIXTURE_MARKER}\n")
     return repo
+
+
+def fixture_record(fx: Fixture, repo: Path) -> dict:
+    """What results record about a fixture: the repository URL, the upstream commit it was
+    checked out at, whether that commit was pinned, and the fixture's HEAD (the upstream commit
+    plus any fixture commits the harness added, which is what every tool starts from)."""
+    base = fixture_base(repo) or {}
+    return {
+        "url": fx.url,
+        "commit": base.get("commit"),
+        "pinned": fx.commit is not None,
+        "head": sh(["git", "rev-parse", "HEAD"], repo).stdout.strip(),
+        "tracked_files": len(sh(["git", "ls-files"], repo).stdout.splitlines()),
+    }
+
+
+def apply_pins(pins: list[str]) -> None:
+    """`--pin name=<commit>`: check the named fixture out at that commit for this run."""
+    for pin in pins:
+        name, _, commit = pin.partition("=")
+        if name not in FIXTURES or not re.fullmatch(r"[0-9a-f]{40}", commit):
+            raise SystemExit(f"--pin {pin}: expected <fixture>=<40-hex commit>, fixtures: {', '.join(FIXTURES)}")
+        FIXTURES[name] = dataclasses.replace(FIXTURES[name], commit=commit)
 
 
 # --------------------------------------------------------------------------- timing
@@ -1654,6 +1717,16 @@ def binary_identity(vepo: Path) -> dict:
     return info
 
 
+def unpublishable_binary(binary: dict) -> str | None:
+    """Why results from this binary can't be proof, or None: a published number has to name
+    the clean revision it measured."""
+    if not binary.get("revision"):
+        return f"the vepo binary reports no revision ({binary.get('version') or 'no --version output'})"
+    if binary.get("dirty"):
+        return f"the vepo binary was built from a dirty tree ({binary['revision']})"
+    return None
+
+
 METRIC_NOTES = {
     "max_ms / p95_ms": "worst and 95th-percentile wall time; nearest rank, so p95 is the maximum when n < 20 (p95_is_max)",
     "cpu_ms": "cpu_waited_ms + cpu_detached_ms: user + system CPU of the tool's whole process tree, median per iteration",
@@ -1914,6 +1987,8 @@ def main() -> int:
     ap.add_argument("--baselines", default=None,
                     help="directory of stored competitor results (default: ~/.cache/vepo-bench/baselines)")
     ap.add_argument("--cache", default=str(Path.home() / ".cache" / "vepo-bench" / "fixtures"))
+    ap.add_argument("--pin", action="append", default=[], metavar="FIXTURE=COMMIT",
+                    help="check a fixture out at this upstream commit instead of the one configured in FIXTURES")
     ap.add_argument("--work", default=None, help="work directory (default: <out>/work)")
     ap.add_argument("--out", default="bench-results")
     ap.add_argument("--keep-work", action="store_true")
@@ -1943,6 +2018,7 @@ def main() -> int:
         ap.error("--save-baselines needs a run that measures every tool: --tier proof or compare, without --slot-focus")
     if args.slot_focus and set(args.scenarios.split(",")) - {"open1", "open4", "open16", "start-edit"}:
         ap.error("--slot-focus requires explicit open1, open4, open16 or start-edit scenarios")
+    apply_pins(args.pin)
     vepo = Path(args.vepo).resolve()
     out = Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -1953,6 +2029,9 @@ def main() -> int:
             "iterations": args.iterations, "warmup": args.warmup, "slot_focus": args.slot_focus,
             "tier": args.tier, "measured_tools": sorted(tools) if tools else "all", "harness_version": HARNESS_VERSION}
     meta["binary"] = binary_identity(vepo)
+    if why := unpublishable_binary(meta["binary"]):
+        # The run still measures; render_bench.py refuses its rows as proof.
+        print(f"warning: {why}; render_bench.py will not publish this run", flush=True)
     meta["filesystems"] = filesystems(work, Path(args.cache))
     meta["run_conditions"] = {
         "order": "round 1 runs the tools in the scenario's order; later rounds follow a Williams design "
@@ -1986,10 +2065,7 @@ def main() -> int:
     for repo_name in args.repos.split(","):
         fx = FIXTURES[repo_name]
         pristine = ensure_fixture(fx, Path(args.cache))
-        meta.setdefault("fixtures", {})[repo_name] = {
-            "url": fx.url, "head": sh(["git", "rev-parse", "HEAD"], pristine).stdout.strip(),
-            "tracked_files": len(sh(["git", "ls-files"], pristine).stdout.splitlines()),
-        }
+        meta.setdefault("fixtures", {})[repo_name] = fixture_record(fx, pristine)
         anchor_ms = None
         if store:
             anchor_ms = measure_anchor(Env(fx, pristine, work, vepo))

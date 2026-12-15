@@ -1,46 +1,20 @@
+> **Exploratory, not proof: not for the README or GOAL.md.**
+>
+> - linux: load average 32.2 at start on 10 cores (above half the cores) [linux.json]
+> - linux: no tier recorded (predates tiers), not proof [linux.json]
+> - linux: no vepo revision recorded (meta.binary from `vepo --version`) [linux.json]
+> - vue: load average 11.9 at start on 10 cores (above half the cores) [vue-open.json]
+> - vue: no tier recorded (predates tiers), not proof [vue-open.json]
+> - vue: no vepo revision recorded (meta.binary from `vepo --version`) [vue-open.json]
 
-## vue
-
-`https://github.com/vuejs/core` at `3a88522cdc53` (705 tracked files). Apple M4, macOS-15.8.3-arm64-arm-64bit-Mach-O. 7 timed iterations after 1 warmup, tools interleaved per iteration. Load average at start 11.9, 10.9, 18.5.
-
-Tools: vepo `vepo 0.1.0`, git `git version 2.53.0`, jj `jj 0.48.0`, worktrunk `wt v0.84.0`, ripgrep `ripgrep 15.2.0`, mergiraf `mergiraf 0.20.0`
-
-
-### Open 1 runnable directory
-
-| Tool | Median | p25–p75 | n | Disk growth | Notes |
-|---|---:|---:|---:|---:|---|
-| git worktree | 1.89 s | 1.62 s–1.96 s | 7 | 20.2 MB | sequential; deps: pnpm install --offline --frozen-lockfile --config.confirmModulesPurge=false |
-| Worktrunk | 3.29 s | 3.04 s–3.51 s | 7 | 16.8 MB | wt switch --create + wt step copy-ignored (reflink copies of node_modules/.venv) |
-| vepo slot (cold pool) | 240.0 ms | 193.2 ms–265.6 ms | 7 | 0.2 MB | sequential; pool deleted before each iteration |
-| vepo slot (warm pool) | 134.2 ms | 105.3 ms–185.6 ms | 7 | -0.0 MB | sequential; slots released by the previous iteration are reused |
-| **vepo new (no directory)** | 9.2 ms | 8.6 ms–11.0 ms | 7 | 0.0 MB | lines of work that are edited without a checkout |
-
-### Open 4 runnable directories
-
-| Tool | Median | p25–p75 | n | Disk growth | Notes |
-|---|---:|---:|---:|---:|---|
-| git worktree | 7.26 s | 6.68 s–7.64 s | 7 | 69.8 MB | sequential; deps: pnpm install --offline --frozen-lockfile --config.confirmModulesPurge=false |
-| Worktrunk | 13.02 s | 12.85 s–14.04 s | 7 | 72.9 MB | wt switch --create + wt step copy-ignored (reflink copies of node_modules/.venv) |
-| vepo slot (cold pool) | 827.6 ms | 802.2 ms–1.12 s | 7 | 2.6 MB | sequential; pool deleted before each iteration |
-| vepo slot (warm pool) | 438.0 ms | 412.2 ms–560.0 ms | 7 | -0.2 MB | sequential; slots released by the previous iteration are reused |
-| **vepo new (no directory)** | 34.0 ms | 32.4 ms–35.2 ms | 7 | 0.0 MB | lines of work that are edited without a checkout |
-
-### Open 16 runnable directories
-
-| Tool | Median | p25–p75 | n | Disk growth | Notes |
-|---|---:|---:|---:|---:|---|
-| git worktree | 29.41 s | 27.01 s–32.38 s | 7 | 313.6 MB | sequential; deps: pnpm install --offline --frozen-lockfile --config.confirmModulesPurge=false |
-| Worktrunk | 65.92 s | 55.07 s–78.46 s | 7 | 303.5 MB | wt switch --create + wt step copy-ignored (reflink copies of node_modules/.venv) |
-| vepo slot (cold pool) | 3.57 s | 3.23 s–4.47 s | 7 | 9.1 MB | sequential; pool deleted before each iteration |
-| vepo slot (warm pool) | 1.97 s | 1.70 s–2.48 s | 7 | -0.1 MB | sequential; slots released by the previous iteration are reused |
-| **vepo new (no directory)** | 161.9 ms | 145.7 ms–174.0 ms | 7 | 0.0 MB | lines of work that are edited without a checkout |
 
 ## linux
 
-`https://github.com/torvalds/linux` at `bf5628ff6d9e` (97,376 tracked files). Apple M4, macOS-15.8.3-arm64-arm-64bit-Mach-O. 5 timed iterations after 1 warmup, tools interleaved per iteration. Load average at start 32.2, 40.9, 29.9.
+`https://github.com/torvalds/linux` at fixture HEAD `bf5628ff6d9e` (pinned upstream commit not recorded) (97,376 tracked files). Apple M4, macOS-15.8.3-arm64-arm-64bit-Mach-O. 5 timed iterations after 1 warmup, tools interleaved per iteration. Load average at start 32.2, 40.9, 29.9.
 
 Tools: vepo `vepo 0.1.0`, git `git version 2.53.0`, jj `jj 0.48.0`, worktrunk `wt v0.84.0`, ripgrep `ripgrep 15.2.0`, mergiraf `mergiraf 0.20.0`
+
+vepo revision: not recorded. Tier: not recorded. Exploratory, not proof.
 
 
 ### Start a line of work and record one edit
@@ -92,3 +66,42 @@ Tools: vepo `vepo 0.1.0`, git `git version 2.53.0`, jj `jj 0.48.0`, worktrunk `w
 | git grep | 5.78 s | 5.40 s–5.83 s | 5 | 2.3 MB |  |
 | vepo grep (cold index) | 1.25 s | 1.15 s–1.41 s | 5 | 0.1 MB | index directory deleted before each iteration |
 | **vepo grep (warm index)** | 94.8 ms | 88.8 ms–97.7 ms | 5 | 0.0 MB | index built before timing |
+
+## vue
+
+`https://github.com/vuejs/core` at fixture HEAD `3a88522cdc53` (pinned upstream commit not recorded) (705 tracked files). Apple M4, macOS-15.8.3-arm64-arm-64bit-Mach-O. 7 timed iterations after 1 warmup, tools interleaved per iteration. Load average at start 11.9, 10.9, 18.5.
+
+Tools: vepo `vepo 0.1.0`, git `git version 2.53.0`, jj `jj 0.48.0`, worktrunk `wt v0.84.0`, ripgrep `ripgrep 15.2.0`, mergiraf `mergiraf 0.20.0`
+
+vepo revision: not recorded. Tier: not recorded. Exploratory, not proof.
+
+
+### Open 1 runnable directory
+
+| Tool | Median | p25–p75 | n | Disk growth | Notes |
+|---|---:|---:|---:|---:|---|
+| git worktree | 1.89 s | 1.62 s–1.96 s | 7 | 20.2 MB | sequential; deps: pnpm install --offline --frozen-lockfile --config.confirmModulesPurge=false |
+| Worktrunk | 3.29 s | 3.04 s–3.51 s | 7 | 16.8 MB | wt switch --create + wt step copy-ignored (reflink copies of node_modules/.venv) |
+| vepo slot (cold pool) | 240.0 ms | 193.2 ms–265.6 ms | 7 | 0.2 MB | sequential; pool deleted before each iteration |
+| vepo slot (warm pool) | 134.2 ms | 105.3 ms–185.6 ms | 7 | -0.0 MB | sequential; slots released by the previous iteration are reused |
+| **vepo new (no directory)** | 9.2 ms | 8.6 ms–11.0 ms | 7 | 0.0 MB | lines of work that are edited without a checkout |
+
+### Open 4 runnable directories
+
+| Tool | Median | p25–p75 | n | Disk growth | Notes |
+|---|---:|---:|---:|---:|---|
+| git worktree | 7.26 s | 6.68 s–7.64 s | 7 | 69.8 MB | sequential; deps: pnpm install --offline --frozen-lockfile --config.confirmModulesPurge=false |
+| Worktrunk | 13.02 s | 12.85 s–14.04 s | 7 | 72.9 MB | wt switch --create + wt step copy-ignored (reflink copies of node_modules/.venv) |
+| vepo slot (cold pool) | 827.6 ms | 802.2 ms–1.12 s | 7 | 2.6 MB | sequential; pool deleted before each iteration |
+| vepo slot (warm pool) | 438.0 ms | 412.2 ms–560.0 ms | 7 | -0.2 MB | sequential; slots released by the previous iteration are reused |
+| **vepo new (no directory)** | 34.0 ms | 32.4 ms–35.2 ms | 7 | 0.0 MB | lines of work that are edited without a checkout |
+
+### Open 16 runnable directories
+
+| Tool | Median | p25–p75 | n | Disk growth | Notes |
+|---|---:|---:|---:|---:|---|
+| git worktree | 29.41 s | 27.01 s–32.38 s | 7 | 313.6 MB | sequential; deps: pnpm install --offline --frozen-lockfile --config.confirmModulesPurge=false |
+| Worktrunk | 65.92 s | 55.07 s–78.46 s | 7 | 303.5 MB | wt switch --create + wt step copy-ignored (reflink copies of node_modules/.venv) |
+| vepo slot (cold pool) | 3.57 s | 3.23 s–4.47 s | 7 | 9.1 MB | sequential; pool deleted before each iteration |
+| vepo slot (warm pool) | 1.97 s | 1.70 s–2.48 s | 7 | -0.1 MB | sequential; slots released by the previous iteration are reused |
+| **vepo new (no directory)** | 161.9 ms | 145.7 ms–174.0 ms | 7 | 0.0 MB | lines of work that are edited without a checkout |

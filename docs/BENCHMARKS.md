@@ -2,7 +2,41 @@
 
 Head-to-head measurements of everyday editing and Git workflows, following the proof rules in [GOAL.md](../GOAL.md). Every tool runs the same scenario on the same pinned fixture and machine, and a single plain Git checkout is always a baseline. Outputs are checked before a timing counts, and losses are reported next to wins.
 
-Original matrix: 2026-12-12, vepo built from the working tree after `1251492`.
+## Current verdicts
+
+No result below meets the proof rules in [GOAL.md](../GOAL.md): every Git baseline is untuned (the harness sets no fsmonitor, untracked cache, commit-graph or sparse index), every macOS run was made on a loaded laptop, and no result file records the vepo revision it measured. `render_bench.py` therefore renders all of them as exploratory. Each verdict uses the quietest measurement available. Every row predates the 15 December changes on `main` (interface v1, lease startup, Slot index sync), so each needs a rerun at a recorded revision before it can be published as proof.
+
+| Operation | Verdict | vepo vs best alternative | Source |
+|---|---|---|---|
+| Start a line of work and record one edit, Linux kernel | **Win** | 8.1 vs 127.5 ms (`git switch -c` + `commit -am`, untuned); macOS 24 vs 273 ms (loaded) | [CL], [quiet](benchmarks/2026-12-14-quiet/summary.md) |
+| Start and edit, small repositories | Tie or loss | vuejs/core 7.9 vs 9.2 ms; requests 8.7 vs 8.1 ms | [CL] |
+| Repeat search (warm index), Linux kernel | **Win** | 84 vs 449 ms (ripgrep), 5.4×. The 47× on macOS came from a loaded laptop. A cold index build uses about 50 s of CPU and 2.6 GB after `vepo grep` returns | [CL]; research note at `da5f17b` |
+| First search query (cold index) | **Loss** | Kernel 632 vs 449 ms (literal), 623 vs 440 ms (regex); vuejs/core 14.4 vs 6.4 ms (literal), 12.5 vs 8.8 ms (regex) | [CL] |
+| Combine two lines of work into a named result | **Win** | 1.2–1.8× against `git merge-tree` + `commit-tree` + `branch` | [CL] |
+| Combine into a bare tree | **Loss** | `git merge-tree` alone is 1.2–1.8× faster | [CL] |
+| Eight agents in parallel, vuejs/core, search to land | **Win, 1.35×** | 10.5 vs 14.2 s (ext4), 10.4 vs 14.4 s (btrfs). The 2.5× and 7.3× below were measured at load average 42–50 and are not reproduced | [CL] |
+| Untracked file left in a directory before a switch | **Win** | Visible in the next line of work in 0 of 5 runs (reopened Slot) against 5 of 5 (any reused Git directory, until `git clean`) | [SEQ] |
+| Open runnable directories, vuejs/core | Win, narrow against clove | open 4: 222 vs 296 ms (clove, btrfs); 387 ms vs 2.49 s (Worktrunk, ext4). open 16 on ext4: 1.45 vs 1.17 s against clove, a loss (2 valid clove samples) | [CL] |
+| Open directories, Linux kernel, cold Slot | **Loss, 8–20×** | open 1: 3.95 vs 0.38 s (sparse worktree, ext4); 2.78 vs 0.34 s (sparse) and 0.72 s (clove) on btrfs. open 4: 15.7 vs 0.80 s (ext4); 10.8 vs 0.91 s (sparse) and 2.12 s (clove) on btrfs. macOS: 4.02 vs 0.63 s and 14.2 vs 1.57 s | [CL], [quiet](benchmarks/2026-12-14-quiet/summary.md) |
+| Open directories, Linux kernel, warm Slot pool | Tie for 1, loss for 4 on Linux; tie on macOS | 312 vs 378 ms; 1.42 vs 0.80 s; macOS 1.48 vs 1.57 s | [CL], [quiet](benchmarks/2026-12-14-quiet/summary.md) |
+| Switch and test; edit and test (test time dominates) | Tie | vuejs/core 3.84 vs 3.86 s; edit and test 1.84 vs 1.87 s. Through `vepo run` / `vepo edit` + `run` on ext4 it loses: 1,206 vs 453 ms and 550 vs 226 ms on requests | [CL] |
+| Switch between lines with different lockfiles | Tie | 3.98 vs 4.08 s | [CL] |
+| Rust builds in Slots, 1–8 concurrent | Tie | Within about 2% of a plain checkout at every concurrency | research note at `da5f17b` |
+| `git status` inside a Slot | Tie | 120 vs 119 ms (kernel, Linux, after the lease fix) | research note |
+| Record and land against tuned Git (fsmonitor, untracked cache) | Tie on the kernel, loss on Chromium | Record 10 edited files: 152.9 vs 142.6 ms; Chromium 1.14 vs 0.62 s in the harness (in one ad-hoc run on an equally tuned repository vepo took 410 against 623 ms) | [EV] |
+| Millisecond operations on small repositories | Loss or tie | requests: land 8.9 vs 8.2 ms; start and edit 8.7 vs 8.1 ms | [CL] |
+
+[CL]: https://github.com/perintyler/vepo/tree/bench/cloud-linux-2026-12-14/docs/benchmarks/2026-12-14-cloud-linux
+[SEQ]: https://github.com/perintyler/vepo/tree/bench/retained-worktree-sequence/docs/benchmarks/2026-12-15-sequence
+[EV]: https://github.com/perintyler/vepo/tree/bench/everyday-commands/docs/benchmarks/2026-12-14-everyday-linux
+
+Sources: **CL** is a 2-vCPU Firecracker VM, ext4 with a loop-mounted btrfs repeat, idle, vepo `d911353`, Git 2.43.0 untuned, on the unmerged branch `bench/cloud-linux-2026-12-14`. **SEQ** is the sequence benchmark at vepo `7a63a7d` on the unmerged branch `bench/retained-worktree-sequence`. **EV** is the everyday-commands run against Git with Watchman fsmonitor, vepo `60c6bad`/`202aef3`, on the unmerged branch `bench/everyday-commands`. "Research note" means a measurement in the project's research notes that is not in this repository.
+
+The kernel comparison is not exactly like for like: a cold Slot holds the whole tree and the sparse worktree only `lib/`. clove holds the whole tree as well and also wins.
+
+## The 12 December matrix
+
+Measured 2026-12-12, vepo built from the working tree after `1251492`. These results are exploratory: they record no tier and no vepo revision, the Mac was loaded and Git was untuned. The kernel "open" rows compare against a full `git worktree` only; see [Current verdicts](#current-verdicts) for the sparse-worktree and clove results.
 
 | Platform | Machine | Filesystem | Tools |
 |---|---|---|---|
@@ -15,6 +49,7 @@ The Mac was shared with other work during the runs (load averages 4–13), so di
 - The open-N results verified only that each directory contained the source files. The suite now also runs a dependency smoke check (untimed) in every opened directory: importing the test dependencies for requests, `vitest --version` for vue. It passes for all tools on both repos, but the timings above predate it.
 - The Linux-kernel cases have only 3 timed iterations, and the first regex search there varies by several times with page cache.
 - The kernel fixture was a depth-1 clone of the default branch, which happened to be `c7e6e95`. The suite now fetches that commit explicitly.
+- The commit in these result files (`meta.fixtures.*.head`) is the fixture's HEAD, which includes the harness's own fixture commit on top of the upstream commit (case-colliding paths dropped, or the lockfile rewritten by pnpm). In a fixture cache, `3a88522` (vue, 14 December) is such a commit on `c38f697` and `bf5628f` (kernel) one on `c7e6e95`, so those files measured the documented upstream commits. `59bf32f` and `58123ed` (12 December, macOS) came from an earlier cache and can no longer be checked. The harness now records the upstream commit separately (`commit`); the fixture commit on top can still differ between machines with the pnpm or Git version.
 
 ## Sixteen agents on Linux
 
@@ -78,7 +113,7 @@ The Linux fixture drops 13 paths that collide on case-insensitive APFS, in one f
 
 Medians of three interleaved runs on macOS (Apple M4), 2026-12-14. The machine was heavily loaded by other work (load average 42–50), and disk growth is measured physically on a shared volume, so it is noisy: individual `git worktree` runs ranged from 77 MB to 1.1 GB. Raw runs: [`benchmarks/2026-12-14-e2e/macos.json`](benchmarks/2026-12-14-e2e/macos.json).
 
-vepo finished 2.5× faster than `git worktree` and 7.3× faster than Worktrunk, and grew disk use the least. Its peak memory was the highest. That peak is the eight test runs (vitest and its workers), not vepo: each lease daemon uses 6–10 MB on this repository. vepo's agents reach the test step sooner, so their test runs overlap more. Worktrunk's slower setup staggers them, which is why its peak is lower.
+Under that load vepo finished 2.5× faster than `git worktree` and 7.3× faster than Worktrunk, and grew disk use the least. On an idle 2-vCPU VM the same benchmark gives vepo 10.5 s against 14.2 s for both, 1.35× ([CL]). Its peak memory was the highest. That peak is the eight test runs (vitest and its workers), not vepo: each lease daemon uses 6–10 MB on this repository. vepo's agents reach the test step sooner, so their test runs overlap more. Worktrunk's slower setup staggers them, which is why its peak is lower.
 
 **Linux** (Ubuntu VM on the same M4, btrfs, 6 vCPUs, load average 13–22 at the start of the runs; [raw runs](benchmarks/2026-12-14-e2e/linux.json)):
 
@@ -112,7 +147,7 @@ Re-run on 2026-12-14 on macOS with 7 iterations for vue and 5 for the Linux kern
 | Search, first query (literal / regex) | `git grep` 3.15 / 5.78 s | — | — | ripgrep 2.50 / 2.50 s | **1.38 / 1.25 s** |
 | Search, repeat query (literal / regex) | `git grep` 3.15 / 5.78 s | — | — | ripgrep 2.50 / 2.50 s | **55 / 95 ms** |
 
-**A new loss:** when you only need one directory of a huge repository, a sparse worktree opens faster than a cold vepo Slot (0.63 s against 4.02 s for one, 1.57 s against 14.2 s for four). The two aren't equivalent: the Slot contains the whole tree, and the sparse checkout only `lib/`. A warm Slot ties or beats it, and editing without any directory (`vepo new` + `vepo edit`, 24 ms) is 28× faster than the sparse worktree's start-and-edit.
+**A loss:** a sparse worktree opens faster than a cold vepo Slot on the kernel (0.63 s against 4.02 s for one, 1.57 s against 14.2 s for four). The two aren't equivalent: the Slot contains the whole tree, and the sparse checkout only `lib/`, but clove, which holds the whole tree, also beats a cold Slot on Linux ([Current verdicts](#current-verdicts)). On macOS a warm Slot ties the sparse worktree (1.48 s against 1.57 s for four); on an idle Linux VM four warm Slots lose (1.42 s against 0.80 s). Editing without any directory (`vepo new` + `vepo edit`, 24 ms) is not opening a directory; compare it with the sparse worktree's start-and-edit (693 ms).
 
 ## Switching between lines with different lockfiles
 
@@ -125,13 +160,13 @@ Line B removes one dev dependency (`markdown-table`) from vuejs/core, so its `pa
 | `git worktree`, already open (B's install done before timing) | 7.2 s | 15.4 s |
 | Single checkout: `git switch` + `pnpm install --offline` | 9.7 s | 13.8 s |
 
-Medians of 5 runs ([macOS](benchmarks/2026-12-14-lockfile/macos.json), [Linux](benchmarks/2026-12-14-lockfile/linux.json)); both machines were loaded, so spreads are wide. On Linux, one `git worktree` iteration failed a vue test on its 5-second timeout under load.
+Medians of 5 runs ([macOS](benchmarks/2026-12-14-lockfile/macos.json), [Linux](benchmarks/2026-12-14-lockfile/linux.json)); both machines were loaded (load average 32–52 on macOS, 13 in the VM), so spreads are wide. On an idle VM the scenario is a tie: 3.98 s for an open vepo Slot against 4.08 s for an open `git worktree` ([CL]). On Linux, one `git worktree` iteration failed a vue test on its 5-second timeout under load.
 
 This scenario exposed a real bug, now fixed. A Slot for a Delta that changed its lockfile got the host's installed packages instead of its own. On Linux, `vepo run` did the same through the overlay backend. vepo now installs (and caches) dependencies for such Deltas, and on Linux routes those runs through the Slot projector. The exception is when `--readonly`, `--net-isolate` or `--sudo` needs the overlay: vepo then keeps the overlay and warns. `diverged_lockfile_gets_its_own_dependencies_in_slots_and_runs` covers this.
 
-## Summary
+## Summary of the 12 December matrix
 
-vepo against the fastest non-vepo tool in each scenario. vepo's figure uses a cold Slot pool and a cold search index. Warm-pool and warm-index results are in the per-tool tables.
+The 12 December matrix, vepo against the fastest non-vepo tool that run measured. vepo's figure uses a cold Slot pool and a cold search index, except in the repeat-query row. Exploratory, like the rest of that run: where a quieter run disagrees, [Current verdicts](#current-verdicts) has it.
 
 | Operation | Repo | macOS | Linux |
 |---|---|---|---|
@@ -140,12 +175,12 @@ vepo against the fastest non-vepo tool in each scenario. vepo's figure uses a co
 | | linux | **8.8× faster** (61 vs 531 ms) | **2.3× faster** (37 vs 84 ms) |
 | Open 4 runnable directories | requests | **1.2× faster** (179 vs 213 ms) | **1.5× faster** (30 vs 47 ms) |
 | | vue | **7.5× faster** (0.94 vs 7.04 s) | **11.3× faster** (0.17 vs 1.90 s) |
-| | linux | **4.8× faster** (16.7 vs 79.8 s) | **4.9× faster** (11.8 vs 58.1 s) |
+| | linux | Full worktree only: 16.7 vs 79.8 s. Sparse worktree: **9.0× slower** (14.2 vs 1.57 s) | Full worktree only: 11.8 vs 58.1 s. Sparse worktree, idle VM: **19.7× slower** (15.7 vs 0.80 s) |
 | Open 16 runnable directories | requests | **1.1× faster** (0.78 vs 0.87 s) | **1.2× faster** (163 vs 197 ms) |
 | | vue | **7.1× faster** (3.78 vs 27.0 s) | **13.4× faster** (0.62 vs 8.36 s) |
 | Search, first query (literal) | requests | tie (13.9 vs 14.0 ms) | 1.7× slower (2.2 vs 1.3 ms) |
 | | vue | **1.1× faster** (14.3 vs 15.2 ms) | 1.9× slower (3.7 vs 1.9 ms) |
-| | linux | **1.7× faster** (1.47 vs 2.55 s) | **1.8× faster** (0.32 vs 0.58 s) |
+| | linux | **1.7× faster** (1.47 vs 2.55 s) | **1.8× faster** (0.32 vs 0.58 s); 1.4× slower on an idle VM (632 vs 449 ms) |
 | Search, first query (regex) | requests | **1.3× faster** (15.3 vs 19.5 ms) | **2.4× faster** (2.5 vs 6.0 ms) |
 | | vue | **1.7× faster** (14.9 vs 25.2 ms) | **2.0× faster** (3.9 vs 7.6 ms) |
 | | linux | **1.8× faster** (1.47 vs 2.62 s) | 1.4× slower (1.08 vs 0.75 s) |
@@ -167,13 +202,16 @@ vepo against the fastest non-vepo tool in each scenario. vepo's figure uses a co
 ## Where vepo does not win
 
 - **Bare `git merge-tree`.** It writes a tree object that nothing references and is 1.1–1.6× faster than `vepo compose` in most cases. Turning that tree into a reusable line of work takes `commit-tree` and `branch` too: the "named result" rows, which vepo wins in every case except the Linux kernel on Linux (3.1 vs 2.8 ms). Kernel C files have no Tree-sitter lifting here, so vepo composes them as line hunks.
+- **Cold directories on a large repository.** On the Linux kernel a cold Slot opens 8–20× slower than a sparse worktree and 3.9–5.1× slower than clove (whole tree) on Linux, 9× slower than a sparse worktree on macOS. A Slot was also not ready for Git when it opened: before #23 the first `git status` in a cold kernel Slot took about 12 s on macOS (fixed in code, not re-measured).
+- **First search query.** On an idle VM a cold-index `vepo grep` loses to ripgrep on the kernel (632 vs 449 ms) and on vuejs/core (12.5 vs 8.8 ms, regex), and the kernel index build keeps running for about 8 s after the command returns.
+- **Recording against tuned Git at Chromium scale**: 1.14 s against 0.62 s in the harness ([EV]).
 - **Small, millisecond-scale operations on Linux.** There a Git command completes in 1–3 ms, and vepo's process startup alone is about 0.9 ms against Git's 0.4 ms. These are still slower:
   - literal search on the two small repos: first query 2.2 vs 1.3 ms and 3.7 vs 1.9 ms, repeat query on requests 2.05 vs 1.3 ms;
   - landing on requests: 3.5 vs 2.8 ms.
 - **Repeat search on a 130-file repo on macOS**: 16.6 ms against `git grep`'s 14.0 ms. Below 200 files vepo scans without an index, so a repeat query costs the same as the first.
 - **First regex search on the Linux kernel on Linux.** 1.08 s against ripgrep's 0.75 s. Repeat queries use the index and take 80 ms.
-- **`vepo run` for one-off commands** adds about 40–60 ms of Slot setup per invocation over running in a directory that is already open: it projects a fresh view and reverts what the command wrote. For edit-and-test loops, open a Slot with `vepo slot create` and run commands in it. Those are the "already open" rows, which tie a plain checkout.
-- **Cold Slot creation on the Linux kernel** takes 2–4 s for one directory. That still beats `git worktree` (6.9–19 s), but reusing a warm Slot takes 0.15–0.37 s.
+- **`vepo run` for one-off commands** adds Slot setup per invocation over running in a directory that is already open, about 55 ms on macOS and 320–370 ms on ext4 ([CL]): it projects a fresh view and reverts what the command wrote. For edit-and-test loops, open a Slot with `vepo slot create` and run commands in it. Those are the "already open" rows, which tie a plain checkout.
+- **Cold Slot creation on the Linux kernel** takes 2–4 s for one directory. That beats a full `git worktree` (6.9–19 s) but loses to a sparse worktree and clove (above); reusing a warm Slot takes 0.15–0.37 s.
 
 ## Merge quality
 
@@ -208,7 +246,18 @@ python3 scripts/render_bench.py bench-results/results.json --full bench-results/
 python3 scripts/merge_replay_bench.py --vepo target/release/vepo --controlled --multi-lang
 ```
 
-`git_workflow_bench.py` has three tiers. The tables in this file come from `--tier proof` only, and `render_bench.py` refuses the others.
+`git_workflow_bench.py` has three tiers. Only `--tier proof` results can be published, and `render_bench.py` refuses the others. No table in this file comes from a proof run yet (see [Current verdicts](#current-verdicts)).
+
+A proof row also needs the vepo revision: every `results.json` records `meta.binary` (SHA-256 of the binary and the revision and dirty flag from `vepo --version`), and `render_bench.py` refuses a file whose binary reports no revision or a dirty tree. A file that records no tier, as every file from before the tiers, is not proof either. With `--draft`, the summary marks every row `proof` or `exploratory` and gives the vepo revision it measured, and lists each source file's tier and fixture commits. The archived summaries under `docs/benchmarks/` are rendered that way:
+
+```bash
+cd docs/benchmarks/2026-12-14-quiet
+python3 ../../../scripts/render_bench.py linux.json vue-open.json --draft --summary summary.md --full results.md
+```
+
+The summary picks, for each operation, only the vepo variants that perform it. `vepo new (no directory)` creates a Delta and opens no directory, so it is never an "open" result. Cold Slot pools are "open"; a warm pool is its own row ("Reopen N directories from a warm Slot pool"). A cold search index is the first query and a warm one the repeat query, each its own row.
+
+Fixtures are pinned in `FIXTURES` and fetched at exactly that commit; a cached fixture prepared from another commit is prepared again. `--pin vue=<40-hex commit>` checks one fixture out at another commit for a run. Results record each fixture's `url`, upstream `commit`, whether it was `pinned`, and its `head` (the upstream commit plus the harness's fixture commits, which every tool starts from). `agent_e2e_bench.py` records the same fixture fields and the vepo binary.
 
 | Tier | Measures | Iterations | Use it for |
 |---|---|---|---|
@@ -251,7 +300,7 @@ A field the run could not measure is absent, never zero. Processes left running 
 - A Git file monitor does not name its repository on its command line, so one started by anything else on the machine during a scenario is counted for the Git rows.
 - Cache state covers the tools' own caches only; nothing drops the page cache or restarts a daemon between iterations.
 
-`render_bench.py` checks every file it is given: if any one of them is a noisy run or not proof tier, it renders nothing without `--draft`, whatever the other files are. Result files write paths under the home directory with `~`.
+`render_bench.py` checks every file it is given: if any one of them is a noisy run (for files from before the load record, a start load above half the cores), not proof tier, or lacks a clean vepo revision, it renders nothing without `--draft`, whatever the other files are. Result files write paths under the home directory with `~`.
 
 Only one benchmark runs on a machine at a time. Every harness in `scripts/` takes a lock at `~/.cache/vepo-bench/lock` ([`scripts/bench_guard.py`](../scripts/bench_guard.py)) and waits if another holds it; set `VEPO_BENCH_LOCK=refuse` to exit with status 75 instead. `python3 scripts/bench_guard.py` shows who holds it. A harness also waits for benchmarks started from a checkout that predates the lock: Python processes running a `scripts/<harness>.py` of this repository (told by the script's path, so a `bench.py` elsewhere is ignored) that have not registered under `~/.cache/vepo-bench/participants/`. A harness registers before it first asks for the lock, so two that are waiting never hold each other up. The lock is per machine, so it does not cover a VM and its host together.
 

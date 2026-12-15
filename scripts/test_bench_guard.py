@@ -317,8 +317,12 @@ class RenderTest(unittest.TestCase):
             self.assertFalse(full.exists())
             p = subprocess.run(cmd + ["--draft"], capture_output=True, text=True)
             self.assertEqual(p.returncode, 0, p.stderr)
-            self.assertIn("Draft: not for docs", full.read_text())
+            self.assertIn("Exploratory, not proof", full.read_text())
             meta["load"]["noisy"] = False
+            res.write_text(json.dumps({"meta": meta, "results": []}))
+            # Quiet, but with no tier and no vepo revision: still not proof.
+            self.assertEqual(subprocess.run(cmd, capture_output=True, text=True).returncode, 2)
+            meta.update(tier="proof", binary={"revision": "abc1234", "dirty": False})
             res.write_text(json.dumps({"meta": meta, "results": []}))
             self.assertEqual(subprocess.run(cmd, capture_output=True, text=True).returncode, 0)
 
