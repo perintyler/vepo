@@ -1407,9 +1407,11 @@ impl MacWarmSkeletonProjector {
                     if apfs_clonefile(&sibling, slot_dir).is_ok() {
                         let _ = fs::remove_file(slot_dir.join(".vepo-slot-cookie"));
                         let _ = fs::remove_file(slot_dir.join(".vepo-slot-meta"));
+                        let slot_git = slot_dir.join(".git");
                         if let Some((_, common_git)) = resolve_git_dirs(&self.repo_root) {
-                            ensure_slot_git_info_excludes(&slot_dir.join(".git"), &common_git);
+                            ensure_slot_git_info_excludes(&slot_git, &common_git);
                         }
+                        sync_slot_index_stats(slot_dir, &slot_git.join("index"), None);
                         drop(sib_lock);
                         return Ok((false, t0.elapsed().as_millis(), None));
                     }
@@ -1840,6 +1842,13 @@ impl MacWarmSkeletonProjector {
                     .arg(slot_dir)
                     .args(["read-tree", &self.base_oid])
                     .output();
+            }
+            // Rewrite `.git/index` stat cache entries to match the cloned/hydrated files on disk
+            // without re-hashing content. Cloned files have new inodes/ctimes (and `read-tree`
+            // writes zeroed stat data), so without this the first `git status` (or `vepo slot
+            // remove`'s fallback `git status`) re-reads and re-hashes every tracked file.
+            if slot_git.join("index").is_file() {
+                sync_slot_index_stats(slot_dir, &slot_git.join("index"), None);
             }
 
             Ok(())
@@ -2467,7 +2476,7 @@ impl Projector for MacWarmSkeletonProjector {
             let wait_start = Instant::now();
             let ok = child.wait().map(|s| s.success()).unwrap_or(false);
             crate::trace_slot_phase("index_wait", wait_start);
-            if !ok && used_update_index {
+            let ran_read_tree = if !ok && used_update_index {
                 let _ = Command::new("git")
                     .arg("-C")
                     .arg(&slot_dir)
@@ -2475,6 +2484,18 @@ impl Projector for MacWarmSkeletonProjector {
                     .stdout(std::process::Stdio::null())
                     .stderr(std::process::Stdio::null())
                     .status();
+                true
+            } else {
+                !used_update_index
+            };
+            // `git read-tree` resets stat data to zero across all entries; resync stat metadata
+            // for untouched base files (excluding Delta-touched paths so Git still reports them).
+            if ran_read_tree && slot_dir.join(".git/index").is_file() {
+                sync_slot_index_stats(
+                    &slot_dir,
+                    &slot_dir.join(".git/index"),
+                    Some(&delta_touched),
+                );
             }
         }
 
@@ -3860,6 +3881,68 @@ pub(crate) fn ensure_slot_git_info_excludes(slot_git: &Path, common_git: &Path) 
     }
 }
 
+/// Update every unconflicted working-tree entry's cached `stat` fields in `index_path` to match
+/// the projected file currently on disk in `slot_dir`, without reading or re-hashing file bytes.
+///
+/// Safe whenever `slot_dir` has just been projected to match `index_path`'s tree (cold clone,
+/// sibling clone, or post-`git read-tree` roll-forward). Any path listed in `exclude_paths`
+/// (e.g. files already modified by a Delta overlay) is skipped so Git continues to detect it as
+/// modified. Best-effort: if `index_path` cannot be opened or written, Git falls back to its
+/// normal refresh on first `git status`.
+pub(crate) fn sync_slot_index_stats(
+    slot_dir: &Path,
+    index_path: &Path,
+    exclude_paths: Option<&std::collections::HashSet<String>>,
+) {
+    let t0 = Instant::now();
+    let Ok(mut index) =
+        gix::index::File::at(index_path, gix::hash::Kind::Sha1, true, Default::default())
+    else {
+        return;
+    };
+    let (entries, path_backing) = index.entries_mut_and_pathbacking();
+    entries.par_iter_mut().for_each(|entry| {
+        use gix::index::entry::{Flags, Mode, Stage, Stat};
+        if entry.stage() != Stage::Unconflicted
+            || entry.mode == Mode::COMMIT
+            || entry.mode == Mode::DIR
+            || entry
+                .flags
+                .intersects(Flags::SKIP_WORKTREE | Flags::INTENT_TO_ADD)
+        {
+            return;
+        }
+        let rel_bytes = entry.path_in(path_backing);
+        if let Some(excluded) = exclude_paths {
+            if let Ok(rel_str) = std::str::from_utf8(rel_bytes.as_ref()) {
+                if excluded.contains(rel_str) {
+                    return;
+                }
+            }
+        }
+        #[cfg(unix)]
+        let rel_path = {
+            use std::os::unix::ffi::OsStrExt;
+            Path::new(std::ffi::OsStr::from_bytes(rel_bytes.as_ref()))
+        };
+        #[cfg(not(unix))]
+        let rel_path = match std::str::from_utf8(rel_bytes.as_ref()) {
+            Ok(s) => Path::new(s),
+            Err(_) => return,
+        };
+        let full = slot_dir.join(rel_path);
+        if let Ok(meta) = gix::index::fs::Metadata::from_path_no_follow(&full) {
+            if !meta.is_dir() {
+                if let Ok(stat) = Stat::from_fs(&meta) {
+                    entry.stat = stat;
+                }
+            }
+        }
+    });
+    let _ = index.write(gix::index::write::Options::default());
+    crate::trace_slot_phase("index_stat_sync", t0);
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct HydrateReport {
     pub node_modules: usize,
@@ -4617,5 +4700,242 @@ mod tests {
         )
         .unwrap();
         assert_eq!(warn_if_warm_deps_stale(&repo, &slot), None);
+    }
+
+    #[test]
+    fn cold_slot_first_git_status_does_not_rehash_tracked_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        let pool_base = tmp.path().join("pool");
+        fs::create_dir_all(&repo).unwrap();
+        fs::create_dir_all(&pool_base).unwrap();
+
+        let git = |dir: &Path, args: &[&str]| {
+            let out = Command::new("git")
+                .arg("-C")
+                .arg(dir)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "git {args:?} failed: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            String::from_utf8_lossy(&out.stdout).to_string()
+        };
+
+        git(&repo, &["init", "-q"]);
+        git(&repo, &["config", "user.email", "test@example.com"]);
+        git(&repo, &["config", "user.name", "Test"]);
+        for d in 0..20 {
+            let sub = repo.join(format!("d{d:02}"));
+            fs::create_dir_all(&sub).unwrap();
+            for f in 0..100 {
+                fs::write(
+                    sub.join(format!("f{f:03}.txt")),
+                    format!("content-{d}-{f}\n"),
+                )
+                .unwrap();
+            }
+        }
+        git(&repo, &["add", "."]);
+        git(&repo, &["commit", "-q", "-m", "init 2000 files"]);
+        // Cross a 1-second boundary so file mtimes are strictly older than the index mtime
+        // (matching real repositories and avoiding Git's racy-git rehash of same-second files).
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        git(&repo, &["status", "--porcelain"]);
+
+        let base_oid = git(&repo, &["rev-parse", "HEAD"]).trim().to_string();
+        let store = vepo_core::VepoStore::init(&repo).unwrap();
+        let view = VirtualView::new(&repo, &[], store.cas());
+        let proj = MacWarmSkeletonProjector {
+            repo_root: fs::canonicalize(&repo).unwrap(),
+            base_oid: base_oid.clone(),
+            repo_hash: "0123456789abcdef".into(),
+            pool_root: pool_base.join("repo"),
+        };
+
+        let check_no_rehash = |slot_path: &Path, label: &str| {
+            let trace_file = tmp.path().join(format!("trace-{label}.log"));
+            let out = Command::new("git")
+                .arg("-C")
+                .arg(slot_path)
+                .env("GIT_TRACE2_PERF", &trace_file)
+                .args(["status", "--porcelain"])
+                .output()
+                .unwrap();
+            assert!(out.status.success());
+            assert!(
+                out.stdout.is_empty(),
+                "{label}: expected clean git status, got:\n{}",
+                String::from_utf8_lossy(&out.stdout)
+            );
+            let trace = fs::read_to_string(&trace_file).unwrap();
+            assert!(
+                trace.contains("refresh/sum_scan:0"),
+                "{label}: first git status rehashed files instead of sum_scan:0; trace:\n{trace}"
+            );
+            assert!(
+                !trace.contains("label:do_write_index"),
+                "{label}: first git status rewrote .git/index; trace:\n{trace}"
+            );
+        };
+
+        // 1. Cold Slot (slot-0)
+        let checkout0 = proj.mount(&view, &MountOpts::default()).unwrap();
+        check_no_rehash(&checkout0.mount_path, "cold-slot-0");
+
+        // 2. Sibling-cloned Slot (slot-1) while slot-0 is held
+        let checkout1 = proj.mount(&view, &MountOpts::default()).unwrap();
+        check_no_rehash(&checkout1.mount_path, "sibling-slot-1");
+
+        // 3. Verify Git's default stat checking is intact (not weakened by checkStat=minimal):
+        // a same-size edit in slot-0 is detected immediately.
+        let edited = checkout0.mount_path.join("d00/f000.txt");
+        fs::write(&edited, "CONTENT-0-0\n").unwrap();
+        let st = git(&checkout0.mount_path, &["status", "--porcelain"]);
+        assert!(
+            st.contains("d00/f000.txt"),
+            "expected same-size edit to be detected by git status, got: {st}"
+        );
+
+        proj.unmount(checkout1).unwrap();
+        proj.unmount(checkout0).unwrap();
+    }
+
+    #[test]
+    fn dirty_host_cold_slot_and_large_roll_forward_do_not_rehash_unchanged_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        let pool_base = tmp.path().join("pool");
+        fs::create_dir_all(&repo).unwrap();
+        fs::create_dir_all(&pool_base).unwrap();
+
+        let git = |dir: &Path, args: &[&str]| {
+            let out = Command::new("git")
+                .arg("-C")
+                .arg(dir)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "git {args:?} failed: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            String::from_utf8_lossy(&out.stdout).to_string()
+        };
+
+        git(&repo, &["init", "-q"]);
+        git(&repo, &["config", "user.email", "test@example.com"]);
+        git(&repo, &["config", "user.name", "Test"]);
+        for d in 0..10 {
+            let sub = repo.join(format!("d{d:02}"));
+            fs::create_dir_all(&sub).unwrap();
+            for f in 0..50 {
+                fs::write(sub.join(format!("f{f:03}.txt")), format!("v1-{d}-{f}\n")).unwrap();
+            }
+        }
+        git(&repo, &["add", "."]);
+        git(&repo, &["commit", "-q", "-m", "v1"]);
+        let base_v1 = git(&repo, &["rev-parse", "HEAD"]).trim().to_string();
+
+        // Dirty an uncommitted file on the host so `ensure_slot_warm` takes the `need_index_reset`
+        // (`git read-tree <base_oid>`) path.
+        fs::write(repo.join("d00/f000.txt"), "uncommitted-host-edit\n").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+
+        let store = vepo_core::VepoStore::init(&repo).unwrap();
+        let view_v1 = VirtualView::new(&repo, &[], store.cas());
+        let proj_v1 = MacWarmSkeletonProjector {
+            repo_root: fs::canonicalize(&repo).unwrap(),
+            base_oid: base_v1.clone(),
+            repo_hash: "fedcba9876543210".into(),
+            pool_root: pool_base.join("repo"),
+        };
+
+        let checkout_dirty = proj_v1.mount(&view_v1, &MountOpts::default()).unwrap();
+        let trace_dirty = tmp.path().join("trace-dirty.log");
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(&checkout_dirty.mount_path)
+            .env("GIT_TRACE2_PERF", &trace_dirty)
+            .args(["status", "--porcelain"])
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        assert!(out.stdout.is_empty());
+        let trace = fs::read_to_string(&trace_dirty).unwrap();
+        // Only the 1 hydrated file written in the current second may be racy; the other 499 must not rehash.
+        let scanned: usize = trace
+            .lines()
+            .find_map(|l| l.split("refresh/sum_scan:").nth(1))
+            .and_then(|s| s.trim().parse().ok())
+            .expect("missing refresh/sum_scan in GIT_TRACE2_PERF");
+        assert!(
+            scanned <= 2,
+            "dirty-host cold slot rehashed {scanned}/500 files (expected <=2); trace:\n{trace}"
+        );
+        proj_v1.unmount(checkout_dirty).unwrap();
+
+        // Now advance HEAD by 40 files (>32 threshold) to force `roll_forward_slot` to run
+        // `git read-tree <base_v2>`, while overlaying a Delta write on `d09/f049.txt`.
+        fs::write(repo.join("d00/f000.txt"), "v1-0-0\n").unwrap();
+        for f in 0..40 {
+            fs::write(repo.join(format!("d01/f{f:03}.txt")), format!("v2-1-{f}\n")).unwrap();
+        }
+        git(&repo, &["add", "."]);
+        git(&repo, &["commit", "-q", "-m", "v2 (40 files)"]);
+        let base_v2 = git(&repo, &["rev-parse", "HEAD"]).trim().to_string();
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+
+        let blob = store.cas().put(b"delta-edit\n").unwrap();
+        let ops = vec![vepo_core::DeltaOp {
+            path: "d09/f049.txt".into(),
+            tier: vepo_core::OpTier::Blob,
+            key: "file:*".into(),
+            op: vepo_core::OpKind::PutBlob {
+                blob,
+                executable: false,
+                base_hash: None,
+            },
+        }];
+        let view_v2 = VirtualView::new(&repo, &ops, store.cas());
+        let proj_v2 = MacWarmSkeletonProjector {
+            repo_root: fs::canonicalize(&repo).unwrap(),
+            base_oid: base_v2,
+            repo_hash: "fedcba9876543210".into(),
+            pool_root: pool_base.join("repo"),
+        };
+
+        let checkout_rf = proj_v2.mount(&view_v2, &MountOpts::default()).unwrap();
+        let trace_rf = tmp.path().join("trace-rf.log");
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(&checkout_rf.mount_path)
+            .env("GIT_TRACE2_PERF", &trace_rf)
+            .args(["status", "--porcelain"])
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        let st_out = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            st_out.contains("M d09/f049.txt") || st_out.contains(" M d09/f049.txt"),
+            "Delta-edited file must still be detected as modified after roll-forward, got:\n{st_out}"
+        );
+        let trace = fs::read_to_string(&trace_rf).unwrap();
+        let scanned: usize = trace
+            .lines()
+            .find_map(|l| l.split("refresh/sum_scan:").nth(1))
+            .and_then(|s| s.trim().parse().ok())
+            .expect("missing refresh/sum_scan in GIT_TRACE2_PERF");
+        // At most the 40 newly-written roll-forward files (same-second racy) + 1 Delta file,
+        // NEVER all 500 tracked files.
+        assert!(
+            scanned <= 45,
+            "large roll-forward rehashed {scanned}/500 files (expected <=45); trace:\n{trace}"
+        );
+        proj_v2.unmount(checkout_rf).unwrap();
     }
 }
