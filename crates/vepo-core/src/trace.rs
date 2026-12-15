@@ -15,10 +15,13 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 pub const TRACE_SCHEMA_VERSION: u32 = 1;
+const MAX_MCP_ARGS_BYTES: usize = 64 * 1024;
+const MAX_ERROR_BYTES: usize = 512;
 
 /// Safe, non-secret environment variables relevant to shim/CLI/MCP routing.
 const ALLOWLISTED_ENV_VARS: &[&str] = &[
     "VEPO_DELTA",
+    "VEPO_TASK",
     "VEPO_SLOT",
     "VEPO_SLOT_DIR",
     "VEPO_LEASE",
@@ -91,12 +94,17 @@ pub struct TraceRecord {
 /// Returns the configured trace log path when `VEPO_TRACE_LOG` is set and non-empty.
 pub fn trace_log_path() -> Option<PathBuf> {
     let raw = std::env::var_os("VEPO_TRACE_LOG")?;
-    let s = raw.to_string_lossy();
-    let trimmed = s.trim();
-    if trimmed.is_empty() {
+    if raw.is_empty() {
         return None;
     }
-    Some(PathBuf::from(trimmed))
+    if let Some(s) = raw.to_str() {
+        let trimmed = s.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        return Some(PathBuf::from(trimmed));
+    }
+    Some(PathBuf::from(raw))
 }
 
 /// Fast check for whether trace recording is enabled.
@@ -125,6 +133,14 @@ fn current_build() -> TraceBuild {
     }
 }
 
+fn canonical_cwd_string(cwd: Option<&Path>) -> Option<String> {
+    let raw = cwd
+        .map(PathBuf::from)
+        .or_else(|| std::env::current_dir().ok())?;
+    let canon = fs::canonicalize(&raw).unwrap_or(raw);
+    Some(canon.display().to_string())
+}
+
 fn write_record_to_path(path: &Path, rec: &TraceRecord) {
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
@@ -135,35 +151,76 @@ fn write_record_to_path(path: &Path, rec: &TraceRecord) {
         return;
     };
     line.push('\n');
-    if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(path) {
+
+    let mut opts = OpenOptions::new();
+    opts.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let Ok(mut f) = opts.open(path) else {
+        return;
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::io::AsRawFd;
+        let fd = f.as_raw_fd();
+        let locked = unsafe { libc::flock(fd, libc::LOCK_EX) } == 0;
+        let _ = f.write_all(line.as_bytes());
+        if locked {
+            unsafe {
+                libc::flock(fd, libc::LOCK_UN);
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    {
         let _ = f.write_all(line.as_bytes());
     }
 }
 
-fn record_payload(
+fn record_payload_to_path(
+    path: &Path,
     cwd: Option<&Path>,
     repo_root: Option<&Path>,
     duration_us: u64,
     payload: TracePayload,
 ) {
-    let Some(path) = trace_log_path() else {
-        return;
-    };
-    let resolved_cwd = cwd
-        .map(PathBuf::from)
-        .or_else(|| std::env::current_dir().ok())
-        .map(|p| p.display().to_string());
     let rec = TraceRecord {
         schema: TRACE_SCHEMA_VERSION,
         time: Utc::now(),
         build: current_build(),
-        cwd: resolved_cwd,
+        cwd: canonical_cwd_string(cwd),
         repo_root: repo_root.map(|p| p.display().to_string()),
         duration_us,
         env: collect_safe_env(),
         payload,
     };
-    write_record_to_path(&path, &rec);
+    write_record_to_path(path, &rec);
+}
+
+fn truncate_utf8(s: &str, max_bytes: usize) -> String {
+    if s.len() <= max_bytes {
+        return s.to_string();
+    }
+    let mut end = max_bytes;
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}...", &s[..end])
+}
+
+fn bound_mcp_arguments(arguments: &serde_json::Value) -> serde_json::Value {
+    match serde_json::to_string(arguments) {
+        Ok(serialized) if serialized.len() > MAX_MCP_ARGS_BYTES => {
+            serde_json::json!({
+                "_truncated": true,
+                "bytes": serialized.len(),
+            })
+        }
+        _ => arguments.clone(),
+    }
 }
 
 /// Record an `rg` shim invocation (either fast-path or fallback).
@@ -178,9 +235,9 @@ pub fn record_rg_shim(
     exit_code: Option<i32>,
     stdout: Option<&str>,
 ) {
-    if !is_enabled() {
+    let Some(path) = trace_log_path() else {
         return;
-    }
+    };
     let (stdout_bytes, stdout_lines, stdout_blake3) = match stdout {
         Some(s) => (
             Some(s.len()),
@@ -189,7 +246,8 @@ pub fn record_rg_shim(
         ),
         None => (None, None, None),
     };
-    record_payload(
+    record_payload_to_path(
+        &path,
         cwd,
         repo_root,
         duration_us,
@@ -214,10 +272,11 @@ pub fn record_cli(
     outcome: Option<&str>,
     duration_us: u64,
 ) {
-    if !is_enabled() {
+    let Some(path) = trace_log_path() else {
         return;
-    }
-    record_payload(
+    };
+    record_payload_to_path(
+        &path,
         None,
         repo_root,
         duration_us,
@@ -240,9 +299,9 @@ pub fn record_mcp(
     error: Option<&str>,
     duration_us: u64,
 ) {
-    if !is_enabled() {
+    let Some(path) = trace_log_path() else {
         return;
-    }
+    };
     let (result_bytes, result_blake3) = match result_text {
         Some(s) => (
             Some(s.len()),
@@ -250,24 +309,15 @@ pub fn record_mcp(
         ),
         None => (None, None),
     };
-    let truncated_error = error.map(|e| {
-        if e.len() > 512 {
-            let mut end = 512;
-            while !e.is_char_boundary(end) {
-                end -= 1;
-            }
-            format!("{}...", &e[..end])
-        } else {
-            e.to_string()
-        }
-    });
-    record_payload(
+    let truncated_error = error.map(|e| truncate_utf8(e, MAX_ERROR_BYTES));
+    record_payload_to_path(
+        &path,
         None,
         repo_root,
         duration_us,
         TracePayload::Mcp {
             tool: tool.to_string(),
-            arguments: arguments.clone(),
+            arguments: bound_mcp_arguments(arguments),
             ok,
             result_bytes,
             result_blake3,
@@ -279,7 +329,10 @@ pub fn record_mcp(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Mutex;
     use tempfile::TempDir;
+
+    static ENV_LOCK: Mutex<()> = Mutex::new(());
 
     #[test]
     fn write_and_roundtrip_trace_records() {
@@ -329,14 +382,108 @@ mod tests {
         };
         write_record_to_path(&path, &cli_rec);
 
+        let mcp_rec = TraceRecord {
+            schema: TRACE_SCHEMA_VERSION,
+            time: Utc::now(),
+            build: TraceBuild {
+                sha: "deadbeef".into(),
+                dirty: false,
+            },
+            cwd: Some("/tmp/repo".into()),
+            repo_root: Some("/tmp/repo".into()),
+            duration_us: 9012,
+            env: BTreeMap::from([("VEPO_TASK".into(), "feat".into())]),
+            payload: TracePayload::Mcp {
+                tool: "vepo_grep".into(),
+                arguments: serde_json::json!({"pattern": "foo"}),
+                ok: true,
+                result_bytes: Some(42),
+                result_blake3: Some(blake3::hash(b"match").to_hex().to_string()),
+                error: None,
+            },
+        };
+        write_record_to_path(&path, &mcp_rec);
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600, "trace file must be created with 0600 permissions");
+        }
+
         let raw = fs::read_to_string(&path).unwrap();
         let lines: Vec<&str> = raw.lines().collect();
-        assert_eq!(lines.len(), 2);
+        assert_eq!(lines.len(), 3);
         let parsed0: TraceRecord = serde_json::from_str(lines[0]).unwrap();
         let parsed1: TraceRecord = serde_json::from_str(lines[1]).unwrap();
+        let parsed2: TraceRecord = serde_json::from_str(lines[2]).unwrap();
         assert_eq!(parsed0, rg_rec);
         assert_eq!(parsed1, cli_rec);
+        assert_eq!(parsed2, mcp_rec);
         assert!(lines[0].contains("\"surface\":\"rg_shim\""));
         assert!(lines[1].contains("\"surface\":\"cli\""));
+        assert!(lines[2].contains("\"surface\":\"mcp\""));
+    }
+
+    #[test]
+    fn truncate_utf8_respects_char_boundaries() {
+        // Each '🦀' is 4 bytes; 200 crabs = 800 bytes > 512.
+        let s = "🦀".repeat(200);
+        let out = truncate_utf8(&s, MAX_ERROR_BYTES);
+        assert!(out.ends_with("..."));
+        assert!(out.len() <= MAX_ERROR_BYTES + 3);
+        assert_eq!(out.trim_end_matches("...").len() % 4, 0);
+    }
+
+    #[test]
+    fn bound_mcp_arguments_truncates_oversized_payload() {
+        let small = serde_json::json!({"path": "src/main.rs"});
+        assert_eq!(bound_mcp_arguments(&small), small);
+
+        let huge = serde_json::json!({"content": "a".repeat(MAX_MCP_ARGS_BYTES + 100)});
+        let bounded = bound_mcp_arguments(&huge);
+        assert_eq!(bounded["_truncated"], serde_json::json!(true));
+        assert!(bounded["bytes"].as_u64().unwrap() as usize > MAX_MCP_ARGS_BYTES);
+    }
+
+    #[test]
+    fn env_allowlist_and_trace_log_path_toggle() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        let prev_trace = std::env::var_os("VEPO_TRACE_LOG");
+        let prev_task = std::env::var_os("VEPO_TASK");
+        let prev_secret = std::env::var_os("OPENAI_API_KEY");
+
+        std::env::remove_var("VEPO_TRACE_LOG");
+        assert!(!is_enabled());
+        assert!(trace_log_path().is_none());
+
+        std::env::set_var("VEPO_TRACE_LOG", "   ");
+        assert!(!is_enabled());
+
+        std::env::set_var("VEPO_TRACE_LOG", "/tmp/vepo-test-trace.jsonl");
+        assert!(is_enabled());
+        assert_eq!(
+            trace_log_path(),
+            Some(PathBuf::from("/tmp/vepo-test-trace.jsonl"))
+        );
+
+        std::env::set_var("VEPO_TASK", "my-task");
+        std::env::set_var("OPENAI_API_KEY", "sk-secret-do-not-record");
+        let safe = collect_safe_env();
+        assert_eq!(safe.get("VEPO_TASK").map(String::as_str), Some("my-task"));
+        assert!(!safe.contains_key("OPENAI_API_KEY"));
+
+        match prev_trace {
+            Some(v) => std::env::set_var("VEPO_TRACE_LOG", v),
+            None => std::env::remove_var("VEPO_TRACE_LOG"),
+        }
+        match prev_task {
+            Some(v) => std::env::set_var("VEPO_TASK", v),
+            None => std::env::remove_var("VEPO_TASK"),
+        }
+        match prev_secret {
+            Some(v) => std::env::set_var("OPENAI_API_KEY", v),
+            None => std::env::remove_var("OPENAI_API_KEY"),
+        }
     }
 }

@@ -1531,7 +1531,12 @@ fn main() -> Result<()> {
     }
     let t0 = std::time::Instant::now();
     let trace_args: Option<Vec<String>> = if vepo_core::trace::is_enabled() {
-        Some(std::env::args().skip(1).collect())
+        Some(
+            std::env::args_os()
+                .skip(1)
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect(),
+        )
     } else {
         None
     };
