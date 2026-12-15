@@ -279,13 +279,18 @@ fn mount_save_survives_gc_between_lift_and_publish() {
 }
 
 /// An editor that saves twice: `$1` at once, then `$2` after `$CTL/go` appears. It stays open
-/// until `$CTL/exit` appears. Each save is `<relative path>=<content>`.
+/// until `$CTL/exit` appears. Each save is `(relative path, content)`.
+///
+/// Each save is written to `$CTL` and renamed into place, so `vepo open` sees the old bytes or
+/// the new ones and never the empty file a shell `>` redirection leaves between truncating and
+/// writing. `vepo open` polls, and would record such an empty file as one more save (or refuse
+/// it with one more message), which these tests count.
 fn two_save_editor(fx: &Fixture, first: (&str, &str), second: (&str, &str)) -> PathBuf {
     fx.editor_script(&format!(
         r#"printf '%s' "$1" > "$CTL/mount_path"
-printf '%s\n' '{}' > "$1/{}"
+printf '%s\n' '{}' > "$CTL/save.tmp" && mv "$CTL/save.tmp" "$1/{}"
 while [ ! -f "$CTL/go" ]; do sleep 0.05; done
-printf '%s\n' '{}' > "$1/{}"
+printf '%s\n' '{}' > "$CTL/save.tmp" && mv "$CTL/save.tmp" "$1/{}"
 while [ ! -f "$CTL/exit" ]; do sleep 0.05; done
 "#,
         first.1, first.0, second.1, second.0
