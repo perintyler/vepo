@@ -1,0 +1,337 @@
+//! `vepo serve` must not leave server processes behind on any exit path.
+//!
+//! The served command is `sh -c '... sleep 1000 & ...; wait'`, so there is a direct child (the
+//! shell) and a grandchild (the sleep). Their pids are recorded to files and checked afterwards.
+#![cfg(unix)]
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+use tempfile::TempDir;
+
+fn vepo_bin() -> &'static str {
+    env!("CARGO_BIN_EXE_vepo")
+}
+
+fn run(cwd: &Path, bin: &str, args: &[&str], stdin: Option<&str>) -> i32 {
+    use std::io::Write;
+    let mut cmd = Command::new(bin);
+    cmd.current_dir(cwd)
+        .args(args)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    if stdin.is_some() {
+        cmd.stdin(Stdio::piped());
+    }
+    let mut c = cmd.spawn().unwrap();
+    if let Some(d) = stdin {
+        c.stdin.take().unwrap().write_all(d.as_bytes()).unwrap();
+    }
+    c.wait().unwrap().code().unwrap_or(-1)
+}
+
+/// True if `pid` exists and is not a zombie.
+fn alive(pid: i32) -> bool {
+    if unsafe { libc::kill(pid, 0) } != 0 {
+        return false;
+    }
+    let out = Command::new("ps")
+        .args(["-o", "stat=", "-p", &pid.to_string()])
+        .output()
+        .unwrap();
+    let stat = String::from_utf8_lossy(&out.stdout);
+    let stat = stat.trim();
+    !stat.is_empty() && !stat.starts_with('Z')
+}
+
+fn wait_until(what: &str, timeout: Duration, mut f: impl FnMut() -> bool) {
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        if f() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    panic!("timed out waiting for {what}");
+}
+
+fn read_pids(path: &Path) -> Vec<i32> {
+    fs::read_to_string(path)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| l.trim().parse().ok())
+        .collect()
+}
+
+/// Kills every recorded pid (and its group) when dropped, so a failing assertion cannot leak.
+struct Cleanup {
+    pidfiles: Vec<PathBuf>,
+    vepo: Vec<i32>,
+}
+
+impl Drop for Cleanup {
+    fn drop(&mut self) {
+        for v in &self.vepo {
+            unsafe { libc::kill(*v, libc::SIGKILL) };
+        }
+        for f in &self.pidfiles {
+            for pid in read_pids(f) {
+                unsafe {
+                    libc::kill(-pid, libc::SIGKILL);
+                    libc::kill(pid, libc::SIGKILL);
+                }
+            }
+        }
+        // Watchdogs exit on their own once their group is gone.
+    }
+}
+
+struct Fixture {
+    // Dropped first: it reads the pid files, which live in `_tmp`.
+    cleanup: Cleanup,
+    _tmp: TempDir,
+    repo: PathBuf,
+    direct: PathBuf,
+    grand: PathBuf,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let tmp = TempDir::new().unwrap();
+        // Slot pools are keyed by the repo directory name, so make it unique per test.
+        let repo = tmp.path().join(format!(
+            "repo-{}",
+            tmp.path().file_name().unwrap().to_string_lossy()
+        ));
+        fs::create_dir_all(&repo).unwrap();
+        let p = repo.as_path();
+        run(p, "git", &["init", "-b", "main"], None);
+        run(p, "git", &["config", "user.email", "t@vepo.local"], None);
+        run(p, "git", &["config", "user.name", "T"], None);
+        fs::write(p.join("package.json"), "{\"name\":\"x\"}\n").unwrap();
+        fs::write(p.join("a.txt"), "a\n").unwrap();
+        run(p, "git", &["add", "."], None);
+        run(p, "git", &["commit", "-m", "init"], None);
+        assert_eq!(run(p, vepo_bin(), &["init"], None), 0);
+        assert_eq!(run(p, vepo_bin(), &["new", "feat"], None), 0);
+        assert_eq!(
+            run(
+                p,
+                vepo_bin(),
+                &["edit", "feat", "a.txt", "--stdin"],
+                Some("b\n")
+            ),
+            0
+        );
+        let direct = tmp.path().join("direct.pids");
+        let grand = tmp.path().join("grand.pids");
+        Fixture {
+            cleanup: Cleanup {
+                pidfiles: vec![direct.clone(), grand.clone()],
+                vepo: vec![],
+            },
+            _tmp: tmp,
+            repo,
+            direct,
+            grand,
+        }
+    }
+
+    fn serve(&mut self) -> Child {
+        // Direct child: the shell. Grandchild: a sleep in the same process group.
+        let script = format!(
+            "echo $$ >> '{}'; sleep 1000 & echo $! >> '{}'; wait",
+            self.direct.display(),
+            self.grand.display()
+        );
+        let child = Command::new(vepo_bin())
+            .current_dir(&self.repo)
+            .args([
+                "serve",
+                "feat",
+                "--poll-ms",
+                "50",
+                "--",
+                "sh",
+                "-c",
+                &script,
+            ])
+            .stdout(Stdio::null())
+            .stderr(fs::File::create(self._tmp.path().join("serve.log")).unwrap())
+            .spawn()
+            .unwrap();
+        self.cleanup.vepo.push(child.id() as i32);
+        child
+    }
+
+    /// Waits until the n-th server incarnation has started; returns (direct, grandchild).
+    fn started(&self, n: usize) -> (i32, i32) {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while read_pids(&self.direct).len() < n || read_pids(&self.grand).len() < n {
+            assert!(
+                Instant::now() < deadline,
+                "server incarnation {n} did not start; serve log:\n{}",
+                fs::read_to_string(self._tmp.path().join("serve.log")).unwrap_or_default()
+            );
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        (
+            read_pids(&self.direct)[n - 1],
+            read_pids(&self.grand)[n - 1],
+        )
+    }
+}
+
+fn assert_gone(pids: &[i32], why: &str) {
+    wait_until(why, Duration::from_secs(8), || {
+        pids.iter().all(|p| !alive(*p))
+    });
+}
+
+fn signal_exit(sig: i32) {
+    let mut fx = Fixture::new();
+    let mut vepo = fx.serve();
+    let (d, g) = fx.started(1);
+    assert!(alive(d) && alive(g));
+    unsafe { libc::kill(vepo.id() as i32, sig) };
+    let status = vepo.wait().unwrap();
+    use std::os::unix::process::ExitStatusExt;
+    assert!(
+        status.signal().is_none(),
+        "vepo should exit by itself: {status:?}"
+    );
+    // Cleanup is synchronous: nothing may be left once `vepo serve` has exited.
+    assert!(!alive(d), "direct child survived");
+    assert!(!alive(g), "grandchild survived");
+}
+
+#[test]
+fn serve_sigterm_kills_whole_group() {
+    signal_exit(libc::SIGTERM);
+}
+
+#[test]
+fn serve_sigint_kills_whole_group() {
+    signal_exit(libc::SIGINT);
+}
+
+#[test]
+fn serve_sighup_kills_whole_group() {
+    signal_exit(libc::SIGHUP);
+}
+
+#[test]
+fn serve_sigkill_watchdog_kills_whole_group() {
+    let mut fx = Fixture::new();
+    let mut vepo = fx.serve();
+    let (d, g) = fx.started(1);
+    unsafe { libc::kill(vepo.id() as i32, libc::SIGKILL) };
+    vepo.wait().unwrap();
+    assert_gone(&[d, g], "children to die after SIGKILL of vepo serve");
+}
+
+#[test]
+fn serve_normal_exit_of_command_leaves_nothing() {
+    let fx = Fixture::new();
+    // Command exits by itself after leaving a background sleep behind in its group.
+    let script = format!(
+        "sleep 1000 & echo $! >> '{}'; echo $$ >> '{}'",
+        fx.grand.display(),
+        fx.direct.display()
+    );
+    let st = Command::new(vepo_bin())
+        .current_dir(&fx.repo)
+        .args([
+            "serve",
+            "feat",
+            "--poll-ms",
+            "50",
+            "--",
+            "sh",
+            "-c",
+            &script,
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        st.status.success(),
+        "{:?}: {}",
+        st.status,
+        String::from_utf8_lossy(&st.stderr)
+    );
+    let g = fx.started(1).1;
+    assert!(!alive(g), "background grandchild survived normal exit");
+}
+
+#[test]
+fn serve_restart_on_dependency_change_kills_old_group() {
+    let mut fx = Fixture::new();
+    let mut vepo = fx.serve();
+    let (d1, g1) = fx.started(1);
+    // Changing package.json changes the dependency key and restarts the server command.
+    assert_eq!(
+        run(
+            &fx.repo,
+            vepo_bin(),
+            &["edit", "feat", "package.json", "--stdin"],
+            Some("{\"name\":\"x\",\"version\":\"2\"}\n")
+        ),
+        0
+    );
+    let (d2, g2) = fx.started(2);
+    assert_ne!(d1, d2);
+    assert!(!alive(d1), "old direct child survived restart");
+    assert!(!alive(g1), "old grandchild survived restart");
+    assert!(alive(d2) && alive(g2));
+    unsafe { libc::kill(vepo.id() as i32, libc::SIGTERM) };
+    vepo.wait().unwrap();
+    assert!(!alive(d2) && !alive(g2));
+}
+
+#[test]
+fn serve_kills_stale_group_of_previous_killed_run() {
+    let mut fx = Fixture::new();
+    let mut vepo = fx.serve();
+    let (d1, g1) = fx.started(1);
+    // Find and kill the watchdog so only the pidfile can clean up, then SIGKILL vepo serve.
+    let pidfile_dir = fx.repo.join(".vepo/serve");
+    let mut pgid = 0;
+    wait_until("pidfile", Duration::from_secs(10), || {
+        pgid = fs::read_dir(&pidfile_dir)
+            .into_iter()
+            .flatten()
+            .filter_map(|e| fs::read_to_string(e.ok()?.path()).ok())
+            .find_map(|t| t.lines().next().and_then(|l| l.parse().ok()))
+            .unwrap_or(0);
+        pgid > 0
+    });
+    assert_eq!(pgid, d1, "pidfile records the server's process group");
+    wait_until("watchdog", Duration::from_secs(10), || {
+        Command::new("pgrep")
+            .args(["-f", &format!("__serve-watchdog {}$", vepo.id())])
+            .output()
+            .map(|o| !o.stdout.is_empty())
+            .unwrap_or(false)
+    });
+    let pg = Command::new("pgrep")
+        .args(["-f", &format!("__serve-watchdog {}$", vepo.id())])
+        .output()
+        .unwrap();
+    for w in String::from_utf8_lossy(&pg.stdout).lines() {
+        unsafe { libc::kill(w.trim().parse().unwrap(), libc::SIGKILL) };
+    }
+    unsafe { libc::kill(vepo.id() as i32, libc::SIGKILL) };
+    vepo.wait().unwrap();
+    // Linux PDEATHSIG kills the shell; the grandchild is orphaned but still in the old group.
+    assert!(
+        alive(g1),
+        "precondition: orphaned group member must still run"
+    );
+    let mut vepo2 = fx.serve();
+    let (d2, g2) = fx.started(2);
+    assert_gone(&[d1, g1], "stale group to be killed by the next serve");
+    unsafe { libc::kill(vepo2.id() as i32, libc::SIGTERM) };
+    vepo2.wait().unwrap();
+    assert!(!alive(d2) && !alive(g2));
+}

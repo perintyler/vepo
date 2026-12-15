@@ -56,3 +56,4 @@ args = ["mcp"]
    `vepo_verify({ "deltas": ["feat-auth"], "command": ["pnpm", "test"] })`
 5. Human 5-minute preview from your normal terminal:
    `vepo try feat-auth`
+   (`vepo try` and `vepo serve` run the command in its own process group and kill the whole group when they exit, on SIGTERM/SIGINT/SIGHUP, and, through a watchdog process, even when they are SIGKILLed. A terminal stdin is replaced by `/dev/null` for the command.)

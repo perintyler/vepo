@@ -1197,6 +1197,11 @@ fn main() -> Result<()> {
             rg_shim::exec_or_run();
         }
     }
+    {
+        if std::env::args().nth(1).as_deref() == Some(serve_proc::WATCHDOG_ARG) {
+            serve_proc::run_watchdog();
+        }
+    }
     let cli = Cli::parse();
     let repo_root = match cli.repo {
         Some(p) => fs::canonicalize(&p).unwrap_or(p),
@@ -4101,6 +4106,10 @@ fn main() -> Result<()> {
             } else {
                 bail!("pass `-- <command>` or configure `preview_cmd = \"...\"` in vepo.toml");
             };
+            let serve_pidfile = serve_proc::pidfile_path(store.vepo_dir(), &target);
+            if let Some(pgid) = serve_proc::reap_stale(&serve_pidfile) {
+                eprintln!("[vepo serve] killed stale server process group {pgid} from a previous run of `{target}`");
+            }
             let mut cur = store.resolve(&target)?;
             if is_try {
                 let head = current_head(&repo_root).unwrap_or_default();
@@ -4167,7 +4176,7 @@ fn main() -> Result<()> {
                             .contains("sandbox_apply: Operation not permitted")
                 })
                 .unwrap_or(false);
-            let spawn_server = || -> Result<std::process::Child> {
+            let spawn_server = || -> Result<serve_proc::ServeChild> {
                 let mut child_cmd = {
                     #[cfg(target_os = "macos")]
                     {
@@ -4209,45 +4218,35 @@ fn main() -> Result<()> {
                 for (k, v) in _serve_services.env() {
                     child_cmd.env(k, v);
                 }
-                #[cfg(unix)]
-                {
-                    use std::os::unix::process::CommandExt;
-                    unsafe {
-                        child_cmd.pre_exec(|| {
-                            libc::setpgid(0, 0);
-                            Ok(())
-                        });
-                    }
-                }
-                Ok(child_cmd.spawn()?)
+                Ok(serve_proc::ServeChild::spawn(
+                    &mut child_cmd,
+                    serve_pidfile.clone(),
+                )?)
             };
 
-            let kill_pg = |c: &mut std::process::Child| {
-                #[cfg(unix)]
-                {
-                    let pid = c.id() as libc::pid_t;
-                    if pid > 0 {
-                        unsafe {
-                            libc::kill(-pid, libc::SIGTERM);
-                        }
-                        std::thread::sleep(std::time::Duration::from_millis(30));
-                        unsafe {
-                            libc::kill(-pid, libc::SIGKILL);
-                        }
-                    }
-                }
-                let _ = c.kill();
-                let _ = c.wait();
-            };
-
+            serve_proc::install_signal_handlers();
             let mut child = spawn_server()?;
             let poll_dur = std::time::Duration::from_millis(poll_ms);
 
+            let mut caught_signal: Option<i32> = None;
             let exit_code = loop {
                 if let Some(status) = child.try_wait()? {
                     break status.code().unwrap_or(0);
                 }
-                std::thread::sleep(poll_dur);
+                if let Some(sig) = serve_proc::pending_signal() {
+                    caught_signal = Some(sig);
+                    break 128 + sig;
+                }
+                let wake = std::time::Instant::now() + poll_dur;
+                while std::time::Instant::now() < wake && serve_proc::pending_signal().is_none() {
+                    std::thread::sleep(
+                        wake.saturating_duration_since(std::time::Instant::now())
+                            .min(std::time::Duration::from_millis(20)),
+                    );
+                }
+                if serve_proc::pending_signal().is_some() {
+                    continue;
+                }
 
                 // Poll only the ref ID while idle (1-row SQLite PK lookup, zero JSON deserialization).
                 let latest_id = match store.get_ref_id(&target) {
@@ -4358,7 +4357,7 @@ fn main() -> Result<()> {
                             eprintln!(
                                 "[vepo serve] dependencies changed on `{target}` — syncing install and restarting server..."
                             );
-                            kill_pg(&mut child);
+                            child.stop();
                             match projector.sync_slot_deps(
                                 &checkout.mount_path,
                                 &latest_view,
@@ -4390,14 +4389,14 @@ fn main() -> Result<()> {
                 }
             };
 
-            kill_pg(&mut child);
+            child.stop();
             projector.unmount(checkout)?;
             if is_try {
                 eprintln!("[vepo try] Next steps:");
                 eprintln!("  Accept:  vepo land {target} --delete -m \"land {target}\"");
                 eprintln!("  Discard: vepo drop {target}");
             }
-            if exit_code != 0 {
+            if caught_signal.is_some() || exit_code != 0 {
                 std::process::exit(exit_code);
             }
         }
@@ -6049,5 +6048,7 @@ mod lease;
 mod mount;
 
 mod rg_shim;
+
+mod serve_proc;
 
 mod setup;

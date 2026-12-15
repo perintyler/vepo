@@ -11,6 +11,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `scripts/git_workflow_bench.py`: head-to-head benchmark of everyday workflows against a single Git checkout, `git worktree`, jj, Worktrunk, ripgrep and `git grep` on pinned real repositories, with output checks before timings count; `scripts/render_bench.py` renders results. Results in `docs/BENCHMARKS.md`.
 - Editing, history and Slot commands (`read`, `grep`, `symbols`, `ls`, `edit`, `rm`, `mv`, `fork`, `list`, `log`, `op`, `undo`, `rewind`, `rebase`, `unmount`, `gc`) are listed in `vepo --help`.
 
+### Fixed
+
+- `vepo serve` and `vepo try` no longer leave their server process behind. The command runs in its own process group, and the whole group gets SIGTERM, a 2 s grace period, then SIGKILL on every exit path: normal exit, error, panic, restart after a dependency change (which now waits until the old group is gone), and SIGTERM, SIGINT or SIGHUP. If `vepo serve` is killed with SIGKILL, a small watchdog process kills the group (plus `PR_SET_PDEATHSIG` on Linux), and the next `vepo serve` for the same Delta kills a group recorded in `.vepo/serve/` by a run that died. When stdin is a terminal the command gets `/dev/null` instead, because a background process group would be stopped by a terminal read.
+
 ### Changed
 
 - `vepo land` writes the commit in-process (gitoxide) and runs a single `git merge --ff-only`, which also guards local changes; it no longer runs `git status` or `git fast-import` (2.0× faster than `git switch` + `git merge --ff-only` on the Linux kernel).
