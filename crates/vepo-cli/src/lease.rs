@@ -1,4 +1,5 @@
 use anyhow::{bail, Context, Result};
+#[cfg(not(target_os = "linux"))]
 use notify::{Event, EventKind, RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -103,13 +104,13 @@ pub struct LeaseResp {
     pub last_autosave_error: Option<String>,
 }
 
-struct DirtyJournal {
-    dirty_paths: BTreeSet<String>,
-    all_touched_paths: BTreeSet<String>,
-    needs_rescan: bool,
-    rescan_gen: u64,
-    had_incomplete_scan: bool,
-    watcher_registering: bool,
+pub(crate) struct DirtyJournal {
+    pub(crate) dirty_paths: BTreeSet<String>,
+    pub(crate) all_touched_paths: BTreeSet<String>,
+    pub(crate) needs_rescan: bool,
+    pub(crate) rescan_gen: u64,
+    pub(crate) had_incomplete_scan: bool,
+    pub(crate) watcher_registering: bool,
 }
 
 fn now_unix_secs() -> u64 {
@@ -119,7 +120,7 @@ fn now_unix_secs() -> u64 {
         .unwrap_or(0)
 }
 
-fn should_skip_watch_path(rel: &str) -> bool {
+pub(crate) fn should_skip_watch_path(rel: &str) -> bool {
     rel.is_empty()
         || rel == ".vepo-skeleton-ready"
         || rel == ".vepo-slot-dirty"
@@ -456,107 +457,82 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         watcher_registering: defer_watcher,
     }));
 
-    let j_clone = Arc::clone(&journal);
-    let cm_clone = canonical_mount.clone();
-    let mp_clone = checkout.mount_path.clone();
     let (cookie_tx, cookie_rx) = std::sync::mpsc::channel::<()>();
     // Do not follow symlinks into dependency trees (`.venv`, `node_modules/.pnpm`, ...): they are
     // not source, and following them makes Linux inotify registration walk every installed
     // package (macOS FSEvents never follows them).
+    // On Linux, use our direct inotify watcher without `IN_OPEN` (notify 8.2 subscribes to
+    // `IN_OPEN` on every directory, slowing down read-only traversals like `git status`) and
+    // register watches asynchronously so the lease answers its first request immediately.
     let watch_start = Instant::now();
-    let mut watcher = notify::RecommendedWatcher::new(
-        move |res: notify::Result<Event>| {
-            let Ok(mut j) = j_clone.lock() else {
-                return;
-            };
-            match res {
-                Ok(ev) => {
-                    if ev.need_rescan() {
-                        j.needs_rescan = true;
-                        j.rescan_gen = j.rescan_gen.wrapping_add(1);
-                    }
-                    if matches!(
-                        ev.kind,
-                        EventKind::Create(_)
-                            | EventKind::Modify(_)
-                            | EventKind::Remove(_)
-                            | EventKind::Any
-                    ) {
-                        for p in ev.paths {
-                            let rel_opt = p
-                                .strip_prefix(&cm_clone)
-                                .or_else(|_| p.strip_prefix(&mp_clone))
-                                .ok();
-                            if let Some(rel_p) = rel_opt {
-                                let rel = rel_p.to_string_lossy().replace('\\', "/");
-                                if rel == ".vepo-slot-cookie" {
-                                    let _ = cookie_tx.send(());
-                                    continue;
-                                }
-                                if !should_skip_watch_path(&rel) {
-                                    j.dirty_paths.insert(rel.clone());
-                                    j.all_touched_paths.insert(rel);
+    #[cfg(target_os = "linux")]
+    let watcher_guard = if lazy.is_none() {
+        Some(crate::linux_watcher::LinuxInotifyWatcher::spawn(
+            canonical_mount.clone(),
+            Arc::clone(&journal),
+            cookie_tx,
+        )?)
+    } else {
+        None
+    };
+    #[cfg(not(target_os = "linux"))]
+    let watcher_guard = {
+        let j_clone = Arc::clone(&journal);
+        let cm_clone = canonical_mount.clone();
+        let mp_clone = checkout.mount_path.clone();
+        let mut watcher = notify::RecommendedWatcher::new(
+            move |res: notify::Result<Event>| {
+                let Ok(mut j) = j_clone.lock() else {
+                    return;
+                };
+                match res {
+                    Ok(ev) => {
+                        if ev.need_rescan() {
+                            j.needs_rescan = true;
+                            j.rescan_gen = j.rescan_gen.wrapping_add(1);
+                        }
+                        if matches!(
+                            ev.kind,
+                            EventKind::Create(_)
+                                | EventKind::Modify(_)
+                                | EventKind::Remove(_)
+                                | EventKind::Any
+                        ) {
+                            for p in ev.paths {
+                                let rel_opt = p
+                                    .strip_prefix(&cm_clone)
+                                    .or_else(|_| p.strip_prefix(&mp_clone))
+                                    .ok();
+                                if let Some(rel_p) = rel_opt {
+                                    let rel = rel_p.to_string_lossy().replace('\\', "/");
+                                    if rel == ".vepo-slot-cookie" {
+                                        let _ = cookie_tx.send(());
+                                        continue;
+                                    }
+                                    if !should_skip_watch_path(&rel) {
+                                        j.dirty_paths.insert(rel.clone());
+                                        j.all_touched_paths.insert(rel);
+                                    }
                                 }
                             }
                         }
                     }
-                }
-                Err(_) => {
-                    j.needs_rescan = true;
-                    j.rescan_gen = j.rescan_gen.wrapping_add(1);
-                    j.had_incomplete_scan = true;
-                }
-            }
-        },
-        notify::Config::default().with_follow_symlinks(false),
-    )?;
-    // Recursive inotify registration would enumerate the entire virtual tree.
-    // The virtual filesystem already records every write and whiteout.
-    // On Linux native slots, register recursive inotify watches in a background thread so the
-    // lease answers its first request immediately; until registration completes, `needs_rescan`
-    // and `watcher_registering` keep checkpoints on the `git status` rescan path.
-    let watcher_holder: Arc<Mutex<Option<notify::RecommendedWatcher>>> = Arc::new(Mutex::new(None));
-    let watcher_stopped = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    if defer_watcher {
-        let bg_mount = canonical_mount.clone();
-        let bg_journal = Arc::clone(&journal);
-        let bg_holder = Arc::clone(&watcher_holder);
-        let bg_stopped = Arc::clone(&watcher_stopped);
-        if let Err(e) = std::thread::Builder::new()
-            .name("vepo-watcher-init".to_string())
-            .spawn(move || {
-                let bg_start = Instant::now();
-                let res = watcher.watch(&bg_mount, RecursiveMode::Recursive);
-                vepo_project::trace_slot_phase("watcher_bg", bg_start);
-                if let Ok(mut j) = bg_journal.lock() {
-                    j.watcher_registering = false;
-                    if res.is_err() {
+                    Err(_) => {
                         j.needs_rescan = true;
                         j.rescan_gen = j.rescan_gen.wrapping_add(1);
                         j.had_incomplete_scan = true;
                     }
                 }
-                if res.is_ok() && !bg_stopped.load(std::sync::atomic::Ordering::Acquire) {
-                    if let Ok(mut h) = bg_holder.lock() {
-                        *h = Some(watcher);
-                    }
-                }
-            })
-        {
-            if let Ok(mut j) = journal.lock() {
-                j.watcher_registering = false;
-                j.needs_rescan = true;
-                j.rescan_gen = j.rescan_gen.wrapping_add(1);
-                j.had_incomplete_scan = true;
-            }
-            eprintln!("vepo-lease: failed to spawn watcher init thread: {e}");
+            },
+            notify::Config::default().with_follow_symlinks(false),
+        )?;
+        // Recursive inotify registration would enumerate the entire virtual tree.
+        // The virtual filesystem already records every write and whiteout.
+        if lazy.is_none() {
+            watcher.watch(&canonical_mount, RecursiveMode::Recursive)?;
         }
-    } else if lazy.is_none() {
-        watcher.watch(&canonical_mount, RecursiveMode::Recursive)?;
-        if let Ok(mut h) = watcher_holder.lock() {
-            *h = Some(watcher);
-        }
-    }
+        watcher
+    };
     vepo_project::trace_slot_phase("watcher", watch_start);
 
     let leases_dir = store.vepo_dir().join("leases");
@@ -1638,10 +1614,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         );
     }
 
-    watcher_stopped.store(true, std::sync::atomic::Ordering::Release);
-    if let Ok(mut h) = watcher_holder.lock() {
-        h.take();
-    }
+    drop(watcher_guard);
     let _ = fs::remove_file(checkout.mount_path.join(".vepo-slot-cookie"));
     vepo_project::lease_client::remove_slot_meta(&checkout.mount_path);
     // Pass exact touched paths to unmount, or fall back to a `git status` dirty scan when

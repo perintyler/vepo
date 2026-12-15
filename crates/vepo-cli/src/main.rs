@@ -6534,6 +6534,8 @@ fn truncate_tail(s: &str, max_chars: usize) -> String {
 
 mod export;
 mod lease;
+#[cfg(target_os = "linux")]
+mod linux_watcher;
 
 mod mount;
 
