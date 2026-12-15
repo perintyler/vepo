@@ -357,6 +357,7 @@ class Env:
         )
         self.test_env = dict(self.env)
         self.test_env.update(fx.test_env)
+        self.clove_repos: list[Path] = []
 
     def copy(self, tool: str) -> Path:
         dst = self.work / tool / self.fx.name
@@ -367,6 +368,19 @@ class Env:
         # untimed so no tool (Git, jj or vepo) pays for the copy.
         sh(["git", "update-index", "-q", "--refresh"], dst, self.env, check=False)
         return dst
+
+    def clove_init(self, repo: Path) -> None:
+        """Build clove's golden image for `repo` (untimed setup): base = local `main`, no fetch,
+        so clones start from the pinned fixture commit."""
+        for key, value in (("base", "main"), ("fetch", "false")):
+            sh(["clove", "config", "set", key, value, "--layer", "you"], repo, self.env)
+        sh(["clove", "init", "-y", "--json"], repo, self.env)
+        self.clove_repos.append(repo)
+
+    def clove_cleanup(self) -> None:
+        for repo in self.clove_repos:
+            sh(["clove", "deinit", "--all", "--force"], repo, self.env, check=False)
+        self.clove_repos.clear()
 
     def git(self, repo: Path, *args: str, check=True):
         return sh(["git", *GIT_ID, *args], cwd=repo, env=self.env, check=check)
@@ -441,6 +455,35 @@ def scenario_start_edit(E: Env) -> list[Case]:
             verify=lambda s: None if E.git(sp, "show", f"{s['n']}:{ea.path}").stdout == want else "content",
             teardown=lambda s: (E.git(sp, "worktree", "remove", "--force", str(spw)), E.git(sp, "branch", "-qD", s["n"])),
             note=f"cone-mode sparse checkout of {fx.sparse_dir}/ only",
+        ))
+
+    if shutil.which("clove"):
+        cs = E.copy("clove")
+        E.clove_init(cs)
+
+        def cs_steps(s):
+            def new():
+                out = sh(["clove", "new", s["n"], "--base", "main", "--no-fetch", "--no-cd", "--json"], cs, E.env).stdout
+                s["path"] = Path(json.loads(out)["path"])
+
+            return [
+                Step("clove new", fn=new),
+                Step("edit", fn=lambda: E.apply(s["path"], ea)),
+                Step("commit", fn=lambda: sh(["git", *GIT_ID, "commit", "-qam", "edit"], s["path"], E.env)),
+            ]
+
+        cases.append(Case(
+            "start+edit", "clove",
+            setup=lambda: {"n": "line"},
+            steps=cs_steps,
+            verify=lambda s: None if E.git(cs, "show", f"{s['n']}:{ea.path}").stdout == want else "content",
+            # `clove rm` keeps a branch holding commits the base lacks; delete it so the next
+            # iteration starts a fresh line of work.
+            teardown=lambda s: (
+                sh(["clove", "rm", "--all", "--purge", "--force"], cs, E.env, check=False),
+                E.git(cs, "branch", "-D", s["n"], check=False),
+            ),
+            note="golden image built before timing (clove init)",
         ))
 
     if shutil.which("jj"):
@@ -664,6 +707,28 @@ def scenario_open_n(E: Env, n: int) -> list[Case]:
             verify=lambda s: runnable([E.work / f"sparse-open{n}" / f"sp{i}" for i in range(n)], s, sparse=True),
             teardown=sp_teardown,
             note=f"cone-mode sparse checkout of {fx.sparse_dir}/ only (not the whole tree)",
+        ))
+
+    if shutil.which("clove"):
+        cl = E.copy(f"clove-open{n}")
+        E.clove_init(cl)
+
+        def cl_steps(s):
+            s["paths"] = []
+
+            def make(i):
+                def f():
+                    out = sh(["clove", "new", f"s{i}", "--base", "main", "--no-fetch", "--no-cd", "--json"], cl, E.env).stdout
+                    s["paths"].append(Path(json.loads(out)["path"]))
+                return f
+
+            return [Step("clove new", fn=make(i)) for i in range(n)]
+
+        cases.append(Case(
+            f"open {n}", "clove", setup=lambda: {}, steps=cl_steps,
+            verify=lambda s: runnable(s["paths"]),
+            teardown=lambda s: sh(["clove", "rm", "--all", "--purge", "--force"], cl, E.env, check=False),
+            note="clove new from a golden image built before timing (clove init)",
         ))
 
     if shutil.which("wt"):
@@ -1105,7 +1170,7 @@ def tool_versions(vepo: str) -> dict:
     out = {}
     for name, argv in {
         "vepo": [vepo, "--version"], "git": ["git", "--version"], "jj": ["jj", "--version"],
-        "worktrunk": ["wt", "--version"], "ripgrep": ["rg", "--version"], "mergiraf": ["mergiraf", "--version"],
+        "worktrunk": ["wt", "--version"], "clove": ["clove", "--version"], "ripgrep": ["rg", "--version"], "mergiraf": ["mergiraf", "--version"],
     }.items():
         try:
             out[name] = subprocess.run(argv, capture_output=True, text=True).stdout.splitlines()[0]
@@ -1185,6 +1250,7 @@ def main() -> int:
             except Exception as exc:  # noqa: BLE001
                 results.append({"repo": repo_name, "scenario": scen, "tool": "(setup)", "n": 0, "failures": [str(exc)[:800]]})
                 print(f"  setup failed: {exc}", flush=True)
+                E.clove_cleanup()
                 continue
             run_cases(cases, args.iterations, args.warmup)
             for c in cases:
@@ -1194,6 +1260,7 @@ def main() -> int:
                 med = f"{r['median_ms']:.1f} ms" if r.get("median_ms") is not None else "FAILED"
                 print(f"  {c.tool:34s} {med:>12s}  {('; '.join(c.failures))[:160]}", flush=True)
             (out / "results.json").write_text(json.dumps({"meta": meta, "results": results}, indent=2))
+            E.clove_cleanup()
             if not args.keep_work:
                 shutil.rmtree(E.work, ignore_errors=True)
     try:
