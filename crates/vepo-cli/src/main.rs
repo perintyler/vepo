@@ -2853,9 +2853,32 @@ fn main() -> Result<()> {
             let poll_dur = std::time::Duration::from_millis(poll_ms);
             let mut last_hashes: BTreeMap<String, String> = BTreeMap::new();
 
+            let mut head_warned = false;
             loop {
                 let done = child.try_wait()?.is_some();
-                if let Ok(raw) = projector.capture_writes(&checkout) {
+                let captured = vepo_project::CaptureStamp::begin(&checkout, &cur.base.git_oid).and_then(|stamp| {
+                    let raw = projector.capture_writes(&checkout);
+                    stamp.verify(&checkout, &cur.base.git_oid).map(|()| raw)
+                });
+                let raw = match captured {
+                    Ok(raw) => {
+                        head_warned = false;
+                        raw?
+                    }
+                    Err(moved) => {
+                        if done {
+                            let saved = vepo_project::slot_head::preserve_slot(&checkout)?;
+                            bail!("{} Unsaved files preserved at {}", moved.message(&saved, &target), saved.display());
+                        }
+                        if !head_warned {
+                            eprintln!("vepo: {}", moved.message(&checkout.mount_path, &target));
+                            head_warned = true;
+                        }
+                        std::thread::sleep(poll_dur);
+                        continue;
+                    }
+                };
+                {
                     let mut changed_any = false;
                     let mut next_ops = cur.ops.clone();
                     for w in raw.writes {

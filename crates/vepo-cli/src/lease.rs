@@ -461,14 +461,21 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     let classifier = SplitPlaneClassifier::for_repo(repo_root);
     let mut cur_ops_by_path = group_ops(&cur.ops);
 
+    let refused = |moved: vepo_project::HeadMoved| {
+        anyhow::anyhow!(
+            "{} The files are still in the Slot.",
+            moved.message(&checkout.mount_path, target)
+        )
+    };
     let do_sync = |cur: &mut Delta,
                    cur_ops_by_path: &mut BTreeMap<String, Vec<DeltaOp>>|
      -> Result<()> {
+        vepo_project::check_checkout_head(&checkout, &cur.base.git_oid).map_err(refused)?;
         if let Ok(Some(latest_id)) = store.get_ref_id(target) {
             if latest_id != cur.id {
                 let latest = store.get_delta(&latest_id)?;
-                if lazy.is_some() && latest.base.git_oid != cur.base.git_oid {
-                    bail!("base changed, reopen the lazy Slot");
+                if latest.base.git_oid != cur.base.git_oid {
+                    bail!("base changed, reopen the Slot");
                 }
                 let new_ops_by_path = group_ops(&latest.ops);
                 let new_view = VirtualView::for_delta(repo_root, &latest, store.cas());
@@ -540,6 +547,8 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     let do_checkpoint = |cur: &mut Delta,
                          cur_ops_by_path: &mut BTreeMap<String, Vec<DeltaOp>>|
      -> Result<(usize, usize)> {
+        let stamp =
+            vepo_project::CaptureStamp::begin(&checkout, &cur.base.git_oid).map_err(refused)?;
         // Watchman-style cookie-file barrier: guarantees all preceding FSEvents/inotify
         // events have been delivered in ~1-3ms on fast hosts, while safely falling back
         // to a full rescan if a busy VM delays FSEvents past 50ms.
@@ -693,6 +702,9 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 lifted_ops_by_path.insert(clean.clone(), lifted);
             }
 
+            stamp
+                .verify(&checkout, &cur.base.git_oid)
+                .map_err(refused)?;
             let lifted_count = lifted_ops_by_path.len();
             if lifted_count > 0 {
                 let apply_lifted = |base_ops: &[DeltaOp]| -> Vec<DeltaOp> {
@@ -1284,6 +1296,7 @@ fn scan_slot_dirty_paths_git(slot_dir: &Path) -> Option<Vec<String>> {
     let out = Command::new("git")
         .arg("-C")
         .arg(slot_dir)
+        .env("GIT_OPTIONAL_LOCKS", "0")
         .args(["status", "--porcelain", "-z", "--untracked-files=all"])
         .output()
         .ok()?;

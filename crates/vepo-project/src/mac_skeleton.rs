@@ -1257,7 +1257,18 @@ impl MacWarmSkeletonProjector {
     ) -> Result<(bool, u128, Option<PendingIndexChild>), ProjectError> {
         let marker = slot_dir.join(".vepo-skeleton-ready");
         let dirty = slot_dir.join(".vepo-slot-dirty");
-        if !dirty.exists() {
+        // A tool in the previous session may have moved Git HEAD (checkout, pull, reset). The
+        // files and index then belong to another commit, so the Slot is not warm at this base:
+        // rebuild it rather than reuse it.
+        // Compare with the previous marker so a legitimate base change can
+        // still use roll_forward_slot.
+        let previous = fs::read_to_string(&marker).unwrap_or_default();
+        let head_moved =
+            is_full_git_oid(previous.trim()) && !slot_at_base(slot_dir, previous.trim());
+        if head_moved {
+            let _ = fs::remove_file(&marker);
+        }
+        if !dirty.exists() && !head_moved {
             if let Ok(prev_raw) = fs::read_to_string(&marker) {
                 let prev = prev_raw.trim();
                 if prev == self.base_oid {
@@ -1307,6 +1318,7 @@ impl MacWarmSkeletonProjector {
                     continue;
                 }
                 let sib_clean = !sibling.join(".vepo-slot-dirty").exists()
+                    && slot_at_base(&sibling, &self.base_oid)
                     && fs::read_to_string(sibling.join(".vepo-skeleton-ready"))
                         .map(|s| s.trim() == self.base_oid)
                         .unwrap_or(false);
@@ -2911,6 +2923,7 @@ impl Projector for MacWarmSkeletonProjector {
                     continue;
                 }
                 let is_clean = !candidate.join(".vepo-slot-dirty").exists()
+                    && slot_at_base(&candidate, &self.base_oid)
                     && fs::read_to_string(candidate.join(".vepo-skeleton-ready"))
                         .map(|s| s.trim() == self.base_oid)
                         .unwrap_or(false);
@@ -2970,7 +2983,11 @@ impl Projector for MacWarmSkeletonProjector {
     }
 }
 
-fn is_full_git_oid(s: &str) -> bool {
+fn slot_at_base(dir: &Path, base: &str) -> bool {
+    current_git_head_oid(dir).as_deref() == Some(base) && crate::check_slot_head(dir, base).is_ok()
+}
+
+pub(crate) fn is_full_git_oid(s: &str) -> bool {
     s.len() == 40 && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
@@ -3452,7 +3469,7 @@ fn resolve_git_dirs(repo_root: &Path) -> Option<(PathBuf, PathBuf)> {
 }
 
 /// Resolve current `HEAD` commit OID in pure Rust (zero `git` subprocesses).
-fn current_git_head_oid(repo_root: &Path) -> Option<String> {
+pub(crate) fn current_git_head_oid(repo_root: &Path) -> Option<String> {
     let (git_dir, common_dir) = resolve_git_dirs(repo_root)?;
     let head = fs::read_to_string(git_dir.join("HEAD")).ok()?;
     let trimmed = head.trim();
@@ -3518,6 +3535,17 @@ fn freeze_slot_git_head(slot_git: &Path, common_git: &Path, head_content: &str, 
     }
 
     let _ = fs::write(slot_git.join("HEAD"), head_content);
+    // A reused Slot starts a new history: drop the previous session's HEAD reflog so
+    // `slot_head::check_slot_head` judges only moves made since this reset. Never follow a
+    // symlinked `logs` into the host repository.
+    let slot_logs = slot_git.join("logs");
+    if slot_logs
+        .symlink_metadata()
+        .map(|m| m.file_type().is_dir())
+        .unwrap_or(false)
+    {
+        let _ = fs::remove_file(slot_logs.join("HEAD"));
+    }
 
     // If HEAD is symbolic (`ref: refs/heads/...`), pin that branch ref in the slot to `base_oid`.
     if let Some(ref_rel) = head_content.trim().strip_prefix("ref: ") {

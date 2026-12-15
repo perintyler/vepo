@@ -30,6 +30,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Slot saves pause when Git switches away from the Delta base or a checkout is in progress. Lease checkpoints can be retried after switching back. If an editor or live mount closes with rejected work, Vepo reports the recovery directory containing the unsaved files.
+
 - The optional Mergiraf fallback could accept merges that invent code (for example `a + b + 2` and `a * b` merged to `a * b + 2`) or resolve a deliberate import-binding conflict; external merges are now accepted only if every line either side wrote survives, and semantic import conflicts are never auto-resolved.
 - pnpm 10+ lockfiles (an env document followed by the main lockfile) no longer make warm `node_modules` look stale and trigger a private `pnpm install`.
 - `vepo compose` could drop a blank line where `git merge-file` merged cleanly.

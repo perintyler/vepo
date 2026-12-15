@@ -903,11 +903,28 @@ fn bidirectional_live_mount_and_unmount() {
 
 #[test]
 fn mount_daemon_and_in_place_switch() {
+    check_mount_switch(false);
+}
+
+#[test]
+fn slot_head_mount_switch_across_bases() {
+    check_mount_switch(true);
+}
+
+fn check_mount_switch(change_base: bool) {
     let tmp = setup_repo();
     let p = tmp.path();
 
     assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
     assert_eq!(run_cmd(p, vepo_bin(), &["new", "alpha"], None).0, 0);
+    if change_base {
+        fs::write(p.join("src/extra.ts"), "extra").unwrap();
+        assert_eq!(run_cmd(p, "git", &["add", "src/extra.ts"], None).0, 0);
+        assert_eq!(
+            run_cmd(p, "git", &["commit", "-qm", "second base"], None).0,
+            0
+        );
+    }
     assert_eq!(run_cmd(p, vepo_bin(), &["new", "beta"], None).0, 0);
     assert_eq!(
         run_cmd(
@@ -964,6 +981,16 @@ fn mount_daemon_and_in_place_switch() {
     }
     assert!(switched_ok, "mount did not switch in-place to beta");
 
+    if change_base {
+        assert_eq!(
+            run_cmd(&mount_link, "git", &["rev-parse", "HEAD"], None).1,
+            run_cmd(p, "git", &["rev-parse", "HEAD"], None).1
+        );
+        assert_eq!(
+            fs::read_to_string(mount_link.join("src/extra.ts")).unwrap(),
+            "extra"
+        );
+    }
     // Verify human edits after switch lift into `beta` (not `alpha`).
     fs::write(
         mount_link.join("src/which.ts"),
@@ -4332,4 +4359,220 @@ fn lazy_slot_pins_untouched_trees_and_checkpoints_writes() {
     assert!(!reopened.join("outside/deep/tool").exists());
     assert!(!reopened.join("outside/new").exists());
     v(&["slot", "remove", "lazy"]);
+}
+
+/// A tool that moves Git HEAD inside a Slot (checkout, pull, reset) must not have the other
+/// commit's content saved as edits to the Delta; commits made inside the Slot still count.
+#[test]
+fn slot_head_moved_off_base_is_not_saved_as_edits() {
+    let dir = setup_repo();
+    let p = dir.path();
+    // A second commit elsewhere that touches a different file.
+    run_cmd(p, "git", &["switch", "-qc", "other"], None);
+    fs::write(p.join("src/other.ts"), "export const other = 2;\n").unwrap();
+    run_cmd(p, "git", &["add", "."], None);
+    run_cmd(p, "git", &["commit", "-qm", "other"], None);
+    let other = run_cmd(p, "git", &["rev-parse", "HEAD"], None)
+        .1
+        .trim()
+        .to_string();
+    run_cmd(p, "git", &["switch", "-q", "main"], None);
+
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "line"], None).0, 0);
+
+    // 1. Checking out another commit inside `vepo run` is refused, and nothing is recorded.
+    let script = format!("git checkout -q --detach {other} && echo '// edited' >> src/lib.ts");
+    let (rc, _out, err) = run_cmd(
+        p,
+        vepo_bin(),
+        &["run", "line", "--", "sh", "-c", &script],
+        None,
+    );
+    assert_ne!(rc, 0, "run that moved HEAD should fail");
+    assert!(
+        err.contains("moved from the Delta's base"),
+        "unexpected error: {err}"
+    );
+    let (_, diff, _) = run_cmd(p, vepo_bin(), &["diff", "line"], None);
+    assert!(
+        !diff.contains("other.ts"),
+        "other commit leaked into the Delta: {diff}"
+    );
+    assert!(
+        !diff.contains("// edited"),
+        "edit after the checkout was saved: {diff}"
+    );
+
+    // 2. The next run reuses the Slot with HEAD back at the base: it succeeds, saves its edit,
+    //    and sees none of the other commit's files. (Commits inside `vepo run` are blocked by
+    //    its sandbox; the slot_head unit tests cover commits made in a lease Slot.)
+    let script = "test ! -e src/other.ts && printf 'export const added = 3;\\n' >> src/lib.ts";
+    let (rc, _out, err) = run_cmd(
+        p,
+        vepo_bin(),
+        &["run", "line", "--", "sh", "-c", script],
+        None,
+    );
+    assert_eq!(rc, 0, "run after a refused HEAD move failed: {err}");
+    let (_, diff, _) = run_cmd(p, vepo_bin(), &["diff", "line"], None);
+    assert!(diff.contains("added"), "edit missing: {diff}");
+    assert!(
+        !diff.contains("other.ts"),
+        "other commit leaked into the Delta: {diff}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn slot_head_editor_exit_preserves_rejected_work() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = setup_repo();
+    let p = dir.path();
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "work"], None).0, 0);
+    let editor = p.join("test-editor");
+    fs::write(
+        &editor,
+        r#"#!/bin/sh
+set -e
+cd "$1"
+git switch --orphan empty
+echo precious > untracked.txt
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&editor, fs::Permissions::from_mode(0o755)).unwrap();
+    let (rc, _, err) = run_cmd(
+        p,
+        vepo_bin(),
+        &["open", "work", "--editor", editor.to_str().unwrap()],
+        None,
+    );
+    assert_ne!(rc, 0);
+    let saved = Path::new(
+        err.split("Unsaved files preserved at ")
+            .nth(1)
+            .unwrap_or_else(|| panic!("{err}"))
+            .lines()
+            .next()
+            .unwrap(),
+    );
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["run", "work", "--", "test", "-f", "src/lib.ts"],
+            None
+        )
+        .0,
+        0
+    );
+    assert_eq!(
+        fs::read_to_string(saved.join("untracked.txt")).unwrap(),
+        "precious\n"
+    );
+    assert!(!run_cmd(p, vepo_bin(), &["diff", "work"], None)
+        .1
+        .contains("untracked.txt"));
+    fs::remove_dir_all(saved).unwrap();
+    fs::remove_dir(saved.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn slot_head_mount_holds_both_sync_directions() {
+    let dir = setup_repo();
+    let p = dir.path();
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "work"], None).0, 0);
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["mount", "work", "--daemon", "--poll-ms", "25"],
+            None
+        )
+        .0,
+        0
+    );
+    let slot = p.join(".vepo/mounts/work");
+    fs::write(slot.join(".git/index.lock"), "").unwrap();
+    fs::write(slot.join("src/lib.ts"), "precious\n").unwrap();
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "work", "src/lib.ts", "--stdin"],
+            Some("remote\n")
+        )
+        .0,
+        0
+    );
+    std::thread::sleep(std::time::Duration::from_millis(350));
+    let disk = fs::read_to_string(slot.join("src/lib.ts")).unwrap();
+    let (rc, _, err) = run_cmd(p, vepo_bin(), &["unmount", "work"], None);
+    assert_eq!(disk, "precious\n");
+    assert_ne!(rc, 0);
+    let saved = Path::new(
+        err.split("Unsaved files preserved at ")
+            .nth(1)
+            .unwrap_or_else(|| panic!("{err}"))
+            .lines()
+            .next()
+            .unwrap(),
+    );
+    assert_eq!(
+        fs::read_to_string(saved.join("src/lib.ts")).unwrap(),
+        "precious\n"
+    );
+    assert!(
+        run_cmd(p, vepo_bin(), &["read", "work", "src/lib.ts"], None)
+            .1
+            .contains("remote")
+    );
+    fs::remove_dir_all(saved).unwrap();
+    fs::remove_dir(saved.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn slot_head_lease_retries_after_checkout_and_accepts_local_commit() {
+    let dir = setup_repo();
+    let p = dir.path();
+    let base = run_cmd(p, "git", &["rev-parse", "HEAD"], None).1;
+    fs::write(p.join("src/foreign.ts"), "foreign\n").unwrap();
+    assert_eq!(run_cmd(p, "git", &["add", "."], None).0, 0);
+    assert_eq!(run_cmd(p, "git", &["commit", "-qm", "other"], None).0, 0);
+    let other = run_cmd(p, "git", &["rev-parse", "HEAD"], None).1;
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+    assert_eq!(
+        run_cmd(p, vepo_bin(), &["new", "work", "--base", base.trim()], None).0,
+        0
+    );
+    let (rc, out, err) = run_cmd(p, vepo_bin(), &["slot", "create", "work"], None);
+    assert_eq!(rc, 0, "{err}");
+    let slot = Path::new(out.trim());
+    let switch = |oid: &str| {
+        let (rc, _, err) = run_cmd(slot, "git", &["switch", "--detach", oid.trim()], None);
+        assert_eq!(rc, 0, "{err}");
+    };
+    switch(&other);
+    fs::write(slot.join("src/precious.ts"), "local\n").unwrap();
+    let checkpoint = || run_cmd(p, vepo_bin(), &["lease", "checkpoint", "work"], None);
+    assert_ne!(checkpoint().0, 0);
+    assert!(!run_cmd(p, vepo_bin(), &["diff", "work"], None)
+        .1
+        .contains("foreign"));
+    switch(&base);
+    assert_eq!(run_cmd(slot, "git", &["add", "src/precious.ts"], None).0, 0);
+    assert_eq!(run_cmd(slot, "git", &["commit", "-qm", "mine"], None).0, 0);
+    let (rc, _, err) = checkpoint();
+    assert_eq!(rc, 0, "{err}");
+    assert_eq!(
+        run_cmd(p, vepo_bin(), &["read", "work", "src/precious.ts"], None).1,
+        "local\n"
+    );
+    assert_eq!(
+        run_cmd(p, vepo_bin(), &["slot", "remove", "work"], None).0,
+        0
+    );
 }
