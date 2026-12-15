@@ -53,6 +53,19 @@ pub enum ProjectError {
     SlotHeadMoved(String),
 }
 
+/// Map a typed `ProjectError` directly to a privacy-safe `Outcome` without substring matching.
+pub fn outcome_from_project_error(err: &ProjectError) -> vepo_core::events::Outcome {
+    use vepo_core::events::Outcome;
+    match err {
+        ProjectError::SlotHeadMoved(_) => Outcome::HeadMoved,
+        ProjectError::Store(e) => Outcome::from_store_error(e),
+        ProjectError::InvalidPath(_) => Outcome::InvalidInput,
+        ProjectError::Io(_) => Outcome::Io,
+        ProjectError::Direct(_) | ProjectError::Lift(_) => Outcome::Store,
+        ProjectError::Backend(_) => Outcome::Lease,
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct MountOpts {
     /// Optional synthesized `.env` content projected only inside the virtual checkout.
@@ -552,6 +565,14 @@ pub fn run_in_virtual_checkout(
                 // CAS blobs before the referencing Delta is committed to SQLite.
                 let _pub_guard = store.acquire_pub_lock()?;
                 let mut next_ops: Vec<DeltaOp> = delta.ops.clone();
+                // Precompute per-path existence in `delta` in memory so large saves
+                // never pay an extra Git/CAS `view.read_file` per changed file.
+                let mut delta_path_exists: std::collections::HashMap<&str, bool> =
+                    std::collections::HashMap::with_capacity(delta.ops.len());
+                for op in &delta.ops {
+                    let exists = !matches!(op.op, vepo_core::OpKind::DeleteFile);
+                    delta_path_exists.insert(op.path.as_str(), exists);
+                }
 
                 for w in raw_writes.writes {
                     if opts.sync_files.iter().any(|s| s == &w.path) {
@@ -560,7 +581,7 @@ pub fn run_in_virtual_checkout(
                     }
                     let base_entry = read_base_file(repo_root, Some(&delta.base.git_oid), &w.path)?;
                     let is_tracked =
-                        base_entry.is_some() || delta.ops.iter().any(|o| o.path == w.path);
+                        base_entry.is_some() || delta_path_exists.contains_key(w.path.as_str());
                     if !is_tracked && classifier.is_artifact(&w.path, false) {
                         if classifier.is_cacheable_build_artifact(&w.path) {
                             if let Some(bytes) = w.content {
@@ -575,8 +596,10 @@ pub fn run_in_virtual_checkout(
                     if !capture_to_delta {
                         continue;
                     }
-                    let existed_before = view.read_file(&w.path).ok().flatten().is_some()
-                        || view.symlink_target(&w.path).is_some();
+                    let existed_before = delta_path_exists
+                        .get(w.path.as_str())
+                        .copied()
+                        .unwrap_or_else(|| base_entry.is_some());
                     let exists_after = w.content.is_some() || w.symlink_target.is_some();
                     let had_base = base_entry.is_some();
                     let lifted = if let Some(sym_target) = w.symlink_target {
@@ -703,7 +726,7 @@ pub fn run_in_virtual_checkout(
                             Some(repo_root),
                             Some(&run_op_id),
                             vepo_core::events::SaveOrigin::Run,
-                            vepo_core::events::Outcome::from_error_message(&e.to_string()),
+                            outcome_from_project_error(e),
                             save_dur_us,
                             save_added,
                             save_modified,

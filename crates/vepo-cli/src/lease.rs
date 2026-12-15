@@ -40,6 +40,19 @@ struct LeaseReq {
     events_off: Option<bool>,
 }
 
+fn classify_lease_error(err: &anyhow::Error) -> vepo_core::events::Outcome {
+    if let Some(pe) = err.downcast_ref::<vepo_project::ProjectError>() {
+        return vepo_project::outcome_from_project_error(pe);
+    }
+    if let Some(se) = err.downcast_ref::<StoreError>() {
+        return vepo_core::events::Outcome::from_store_error(se);
+    }
+    if err.downcast_ref::<std::io::Error>().is_some() {
+        return vepo_core::events::Outcome::Io;
+    }
+    vepo_core::events::Outcome::from_error_message(&err.to_string())
+}
+
 fn req_events_off() -> Option<bool> {
     (!vepo_core::events::events_enabled()).then_some(true)
 }
@@ -468,11 +481,12 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     let classifier = SplitPlaneClassifier::for_repo(repo_root);
     let mut cur_ops_by_path = group_ops(&cur.ops);
 
-    let refused = |moved: vepo_project::HeadMoved| {
-        anyhow::anyhow!(
+    let refused = |moved: vepo_project::HeadMoved| -> anyhow::Error {
+        vepo_project::ProjectError::SlotHeadMoved(format!(
             "{} The files are still in the Slot.",
             moved.message(&checkout.mount_path, target)
-        )
+        ))
+        .into()
     };
     // A long-lived lease can outlive the dependency identity it was
     // installed for. Checkpointing edits also advances cur, so compare with
@@ -590,7 +604,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                         Some(repo_root),
                         parent_op_id,
                         origin,
-                        vepo_core::events::Outcome::from_error_message(&e.to_string()),
+                        classify_lease_error(&e),
                         t_save.elapsed().as_micros() as u64,
                         0,
                         0,
@@ -720,8 +734,13 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     if cur_view.symlink_target(&clean).as_deref() == Some(target_str.as_str()) {
                         continue;
                     }
-                    let existed_before = cur_view.read_file(&clean)?.is_some()
-                        || cur_view.symlink_target(&clean).is_some();
+                    let existed_before = cur_ops_by_path
+                        .get(&clean)
+                        .map(|ops| {
+                            !ops.iter()
+                                .any(|o| matches!(o.op, vepo_core::OpKind::DeleteFile))
+                        })
+                        .unwrap_or_else(|| base_entry.is_some());
                     if existed_before {
                         save_modified = save_modified.saturating_add(1);
                     } else {
@@ -900,7 +919,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                         Some(repo_root),
                         parent_op_id,
                         origin,
-                        vepo_core::events::Outcome::from_error_message(&e.to_string()),
+                        classify_lease_error(e),
                         save_dur_us,
                         save_added,
                         save_modified,

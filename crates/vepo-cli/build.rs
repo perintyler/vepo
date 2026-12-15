@@ -18,6 +18,22 @@ fn git_stdout(args: &[&str]) -> Option<String> {
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
 
+    // Watch every workspace crate's source directory so editing any tracked source file
+    // without staging immediately flips the embedded build identity from `clean` to `dirty`.
+    for dir in [
+        "src",
+        "../vepo-core/src",
+        "../vepo-lift/src",
+        "../vepo-direct/src",
+        "../vepo-git/src",
+        "../vepo-project/src",
+        "../vepo-mcp/src",
+    ] {
+        if Path::new(dir).exists() {
+            println!("cargo:rerun-if-changed={dir}");
+        }
+    }
+
     if let Some(head_path) = git_stdout(&["rev-parse", "--git-path", "HEAD"]) {
         if Path::new(&head_path).exists() {
             println!("cargo:rerun-if-changed={head_path}");

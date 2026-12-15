@@ -1223,13 +1223,9 @@ fn dispatch_tool<'a>(
             }
             // Fast-path: execute inside active lease with merged vepo.toml + request readonly_paths [RB-6]
             if capture {
-                if let Some(leased_val) = try_mcp_run_in_lease(
-                    repo_root,
-                    &dref,
-                    &cmd,
-                    &merged_readonly,
-                    Some(op_id),
-                )? {
+                if let Some(leased_val) =
+                    try_mcp_run_in_lease(repo_root, &dref, &cmd, &merged_readonly, Some(op_id))?
+                {
                     return Ok(leased_val);
                 }
             }

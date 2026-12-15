@@ -1336,7 +1336,15 @@ fn main() -> Result<()> {
                 std::process::exit(exit.code);
             }
             if let Some(kind) = cmd_kind {
-                let outcome = vepo_core::events::Outcome::from_error_message(&e.to_string());
+                let outcome = if let Some(pe) = e.downcast_ref::<vepo_project::ProjectError>() {
+                    vepo_project::outcome_from_project_error(pe)
+                } else if let Some(se) = e.downcast_ref::<vepo_core::StoreError>() {
+                    vepo_core::events::Outcome::from_store_error(se)
+                } else if e.downcast_ref::<std::io::Error>().is_some() {
+                    vepo_core::events::Outcome::Io
+                } else {
+                    vepo_core::events::Outcome::from_error_message(&e.to_string())
+                };
                 vepo_core::events::record_command(
                     Some(&repo_root),
                     &op_id,

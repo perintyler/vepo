@@ -262,6 +262,20 @@ impl Outcome {
         }
     }
 
+    /// Map a `StoreError` directly to a privacy-safe category enum without substring matching.
+    pub fn from_store_error(err: &crate::store::StoreError) -> Self {
+        use crate::store::StoreError as E;
+        match err {
+            E::NotFound(_) => Self::NotFound,
+            E::NotInitialized(_) => Self::NotInitialized,
+            E::ConcurrentUpdate { .. } => Self::ConcurrentUpdate,
+            E::BaseMismatch { .. } => Self::BaseMismatch,
+            E::InvalidPath(_) => Self::InvalidInput,
+            E::Io(_) => Self::Io,
+            E::Sql(_) | E::Cas(_) | E::Json(_) => Self::Store,
+        }
+    }
+
     /// Map an arbitrary error message to a small privacy-safe category enum.
     /// The message itself is never persisted.
     pub fn from_error_message(msg: &str) -> Self {
@@ -270,10 +284,13 @@ impl Outcome {
             Self::NotInitialized
         } else if lower.contains("changed concurrently") || lower.contains("concurrent") {
             Self::ConcurrentUpdate
-        } else if lower.contains("head moved")
+        } else if lower.contains("git head is at")
+            || lower.contains("head moved")
             || lower.contains("moved head")
             || lower.contains("switched away from")
             || lower.contains("checkout is in progress")
+            || lower.contains("unborn head")
+            || lower.contains("git operation is in progress")
         {
             Self::HeadMoved
         } else if lower.contains("different base") || lower.contains("base mismatch") {
@@ -557,6 +574,18 @@ pub fn new_op_id() -> String {
     random_hex(8)
 }
 
+/// Validate a cross-process operation ID (e.g. `LeaseReq.run_id`).
+/// Only ASCII hex strings of length 8..=64 are accepted; arbitrary strings are rejected
+/// so untrusted IPC payloads can never inject free-form text into event files.
+pub fn sanitize_op_id(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if (8..=64).contains(&trimmed.len()) && trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Some(trimmed.to_ascii_lowercase())
+    } else {
+        None
+    }
+}
+
 /// Read or create the random repository ID stored in `<repo_root>/.vepo/store-id`.
 /// Never creates `.vepo/` if the repository is not initialized; never returns an error.
 pub fn repo_id(repo_root: &Path) -> Option<String> {
@@ -681,7 +710,7 @@ pub fn make_event(
         build: EventBuild::current(),
         repo_id: repo_root.and_then(repo_id),
         op_id,
-        parent_op_id,
+        parent_op_id: parent_op_id.and_then(|p| sanitize_op_id(&p)),
         kind,
     }
 }

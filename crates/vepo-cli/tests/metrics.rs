@@ -987,22 +987,24 @@ fn vepo_stats_writes_nothing_and_reports_summary_json_and_compare() {
     assert!(v["run_overhead"]["cold"]["p50_us"].is_null());
     assert_eq!(v["saves"]["large_saves"], 1);
 
-    // 5. Compare output (build A has 20 samples -> figures; build B has 10 -> n/a)
+    // 5. Compare output: clean selector excludes dirty build B; `-dirty` selects it,
+    //    and `run_overhead:leased` is included in compare rows.
     let (rc_c, out_c, _) = run_vepo(
         repo.path(),
         data_dir.path(),
-        &["stats", "--compare", "aaaaaaa", "bbbbbbb"],
+        &["stats", "--compare", "aaaaaaa", "bbbbbbb-dirty"],
         &[],
         None,
     );
     assert_eq!(rc_c, 0);
     assert!(out_c.contains("cmd:read"));
+    assert!(out_c.contains("run_overhead:leased"));
     assert!(out_c.contains("n/a (10 samples)"));
 
     let (rc_cj, out_cj, _) = run_vepo(
         repo.path(),
         data_dir.path(),
-        &["stats", "--compare", "aaaaaaa", "bbbbbbb", "--json"],
+        &["stats", "--compare", "aaaaaaa", "bbbbbbb-dirty", "--json"],
         &[],
         None,
     );
@@ -1011,9 +1013,175 @@ fn vepo_stats_writes_nothing_and_reports_summary_json_and_compare() {
     assert_eq!(cj["schema"], 1);
     assert_eq!(cj["operations"]["cmd:read"]["a"]["p50_us"], 1000);
     assert_eq!(cj["operations"]["cmd:read"]["a"]["p95_us"], 1900);
+    assert_eq!(cj["operations"]["run_overhead:leased"]["a"]["p50_us"], 1000);
     assert!(cj["operations"]["cmd:read"]["b"]["p50_us"].is_null());
     assert_eq!(cj["operations"]["cmd:read"]["b"]["samples"], 10);
 
+    // Clean selector `bbbbbbb` must NOT match dirty build `bbbbbbb`
+    let (rc_clean_only, out_clean_only, _) = run_vepo(
+        repo.path(),
+        data_dir.path(),
+        &["stats", "--compare", "aaaaaaa", "bbbbbbb", "--json"],
+        &[],
+        None,
+    );
+    assert_eq!(rc_clean_only, 0);
+    let co: serde_json::Value = serde_json::from_str(out_clean_only.trim()).unwrap();
+    assert_eq!(co["operations"]["cmd:read"]["b"]["samples"], 0);
+
+    // Huge `--since` must return an error cleanly, never panic
+    let (rc_huge, _, _) = run_vepo(
+        repo.path(),
+        data_dir.path(),
+        &["stats", "--since", "1000000000d"],
+        &[],
+        None,
+    );
+    assert_ne!(rc_huge, 0);
+
     // Verify `vepo stats` wrote nothing to the events file
     assert_eq!(fs::read(&ev_file).unwrap(), before_bytes);
+}
+
+#[test]
+fn untrusted_lease_run_id_is_sanitized_and_head_moved_records_head_moved_outcome() {
+    use std::io::{BufRead, BufReader};
+    use std::os::unix::net::UnixStream;
+
+    let repo = setup_git_repo();
+    let data_dir = TempDir::new().unwrap();
+
+    // Create a second commit on another branch so we can switch HEAD inside the slot
+    let git = |cwd: &Path, args: &[&str]| {
+        let st = Command::new("git")
+            .current_dir(cwd)
+            .args(args)
+            .status()
+            .unwrap();
+        assert!(st.success(), "git {args:?} failed");
+    };
+    git(repo.path(), &["checkout", "-b", "other"]);
+    fs::write(repo.path().join("other.txt"), "other\n").unwrap();
+    git(repo.path(), &["add", "."]);
+    git(repo.path(), &["commit", "-m", "other"]);
+    let other_sha = String::from_utf8(
+        Command::new("git")
+            .current_dir(repo.path())
+            .args(["rev-parse", "HEAD"])
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap()
+    .trim()
+    .to_string();
+    git(repo.path(), &["checkout", "main"]);
+
+    assert_eq!(
+        run_vepo(repo.path(), data_dir.path(), &["init"], &[], None).0,
+        0
+    );
+    assert_eq!(
+        run_vepo(repo.path(), data_dir.path(), &["new", "guard"], &[], None).0,
+        0
+    );
+    assert_eq!(
+        run_vepo(
+            repo.path(),
+            data_dir.path(),
+            &["lease", "start", "guard"],
+            &[],
+            None
+        )
+        .0,
+        0
+    );
+
+    let slot_path = run_vepo(
+        repo.path(),
+        data_dir.path(),
+        &["slot", "path", "guard"],
+        &[],
+        None,
+    )
+    .1
+    .trim()
+    .to_string();
+    let sock_path = vepo_project::lease_client::lease_sock_path(repo.path(), "guard");
+
+    // 1. Edit a file in the slot and send a raw socket checkpoint with a secret marker in `run_id`
+    let _ = fs::remove_dir_all(data_dir.path().join("events"));
+    fs::write(
+        Path::new(&slot_path).join("src/lib.ts"),
+        "export const x = 99;\n",
+    )
+    .unwrap();
+    let bad_marker = "MARKER_secret/path/customer-acme.ts";
+    {
+        let mut s = UnixStream::connect(&sock_path).unwrap();
+        let req = serde_json::json!({
+            "op": "checkpoint",
+            "capture": true,
+            "run_id": bad_marker,
+        });
+        writeln!(s, "{req}").unwrap();
+        s.flush().unwrap();
+        let mut line = String::new();
+        BufReader::new(s).read_line(&mut line).unwrap();
+        let resp: serde_json::Value = serde_json::from_str(line.trim()).unwrap();
+        assert_eq!(resp["ok"], true);
+    }
+    let evs = read_all_events(data_dir.path());
+    let saves: Vec<&Event> = evs
+        .iter()
+        .filter(|e| matches!(e.kind, EventKind::Save { .. }))
+        .collect();
+    assert_eq!(saves.len(), 1);
+    assert_eq!(
+        saves[0].parent_op_id, None,
+        "non-hex client run_id must be rejected"
+    );
+    for entry in fs::read_dir(data_dir.path().join("events")).unwrap() {
+        let content = fs::read_to_string(entry.unwrap().path()).unwrap();
+        assert!(
+            !content.contains(bad_marker),
+            "untrusted run_id leaked into event log"
+        );
+    }
+
+    // 2. Move Git HEAD inside the slot to `other` commit and trigger a checkpoint -> must record `head_moved`
+    let _ = fs::remove_dir_all(data_dir.path().join("events"));
+    git(Path::new(&slot_path), &["checkout", "--detach", &other_sha]);
+    let (rc_cp, _, _) = run_vepo(
+        repo.path(),
+        data_dir.path(),
+        &["lease", "checkpoint", "guard"],
+        &[],
+        None,
+    );
+    assert_ne!(rc_cp, 0);
+    let evs_hm = read_all_events(data_dir.path());
+    let hm_saves: Vec<&Event> = evs_hm
+        .iter()
+        .filter(|e| matches!(e.kind, EventKind::Save { .. }))
+        .collect();
+    assert_eq!(hm_saves.len(), 1);
+    match &hm_saves[0].kind {
+        EventKind::Save { outcome, .. } => {
+            assert_eq!(
+                *outcome,
+                Outcome::HeadMoved,
+                "HEAD-moved refusal must be classified as head_moved, not lease"
+            );
+        }
+        _ => unreachable!(),
+    }
+
+    let _ = run_vepo(
+        repo.path(),
+        data_dir.path(),
+        &["lease", "end", "guard", "--no-capture"],
+        &[],
+        None,
+    );
 }

@@ -230,6 +230,19 @@ pub fn build_stats_report(events: &[Event], window: String) -> StatsReport {
     let mut large_changes = 0usize;
     let mut large_deletes = 0usize;
 
+    // Collect parent_op_ids of failed saves so we don't double-count both the save
+    // failure and its parent command/MCP error in `failures_by_category`.
+    let mut failed_save_parents: BTreeSet<String> = BTreeSet::new();
+    for ev in events {
+        if let EventKind::Save { outcome, .. } = &ev.kind {
+            if !outcome.is_ok() {
+                if let Some(pid) = &ev.parent_op_id {
+                    failed_save_parents.insert(pid.clone());
+                }
+            }
+        }
+    }
+
     for ev in events {
         active_days.insert(ev.time.date_naive());
         *build_counts
@@ -242,7 +255,10 @@ pub fn build_stats_report(events: &[Event], window: String) -> StatsReport {
         match &ev.kind {
             EventKind::Command { outcome, .. } => {
                 commands_total += 1;
-                if !outcome.is_ok() {
+                if !outcome.is_ok()
+                    && *outcome != Outcome::CommandFailed
+                    && !failed_save_parents.contains(&ev.op_id)
+                {
                     *failures.entry(*outcome).or_insert(0) += 1;
                 }
             }
@@ -293,7 +309,10 @@ pub fn build_stats_report(events: &[Event], window: String) -> StatsReport {
                 }
             }
             EventKind::McpTool { outcome, .. } => {
-                if !outcome.is_ok() {
+                if !outcome.is_ok()
+                    && *outcome != Outcome::CommandFailed
+                    && !failed_save_parents.contains(&ev.op_id)
+                {
                     *failures.entry(*outcome).or_insert(0) += 1;
                 }
             }
@@ -361,6 +380,17 @@ pub fn build_stats_report(events: &[Event], window: String) -> StatsReport {
     }
 }
 
+fn matches_build_selector(build: &vepo_core::events::EventBuild, selector: &str) -> bool {
+    if let Some(prefix) = selector
+        .strip_suffix("-dirty")
+        .or_else(|| selector.strip_suffix(":dirty"))
+    {
+        !prefix.is_empty() && build.dirty && build.sha.starts_with(prefix)
+    } else {
+        !build.dirty && build.sha.starts_with(selector)
+    }
+}
+
 pub fn build_compare_report(
     events: &[Event],
     window: String,
@@ -372,14 +402,40 @@ pub fn build_compare_report(
     let mut all_ops: BTreeSet<String> = BTreeSet::new();
 
     for ev in events {
-        let (label, dur) = op_label_and_duration(ev);
-        if ev.build.sha.starts_with(sha_a) {
-            all_ops.insert(label.clone());
-            samples_a.entry(label.clone()).or_default().push(dur);
+        let match_a = matches_build_selector(&ev.build, sha_a);
+        let match_b = matches_build_selector(&ev.build, sha_b);
+        if !match_a && !match_b {
+            continue;
         }
-        if ev.build.sha.starts_with(sha_b) {
+        let mut entries: Vec<(String, u64)> = vec![op_label_and_duration(ev)];
+        if let EventKind::Run {
+            total_us,
+            exec_us,
+            warmth,
+            leased,
+            ..
+        } = &ev.kind
+        {
+            let overhead = total_us.saturating_sub(*exec_us);
+            let bucket = if *leased {
+                "run_overhead:leased"
+            } else {
+                match warmth {
+                    RunWarmth::Cold => "run_overhead:cold",
+                    RunWarmth::Warm => "run_overhead:warm",
+                    RunWarmth::Unknown => "run_overhead:unknown",
+                }
+            };
+            entries.push((bucket.to_string(), overhead));
+        }
+        for (label, dur) in entries {
             all_ops.insert(label.clone());
-            samples_b.entry(label).or_default().push(dur);
+            if match_a {
+                samples_a.entry(label.clone()).or_default().push(dur);
+            }
+            if match_b {
+                samples_b.entry(label).or_default().push(dur);
+            }
         }
     }
 
@@ -513,10 +569,16 @@ pub fn cmd_stats(
     } else {
         let spec = since.unwrap_or("7d");
         let dur = parse_since(spec)?;
-        (spec.to_string(), Some(now - dur))
+        let c = now
+            .checked_sub_signed(dur)
+            .ok_or_else(|| anyhow::anyhow!("--since duration out of range: `{spec}`"))?;
+        (spec.to_string(), Some(c))
     };
 
-    let cutoff_date = cutoff.map(|c| (c - Duration::days(1)).date_naive());
+    let cutoff_date = cutoff.and_then(|c| {
+        c.checked_sub_signed(Duration::days(1))
+            .map(|d| d.date_naive())
+    });
     let mut events = match events_dir() {
         Some(dir) => load_events_from_dir(&dir, cutoff_date),
         None => Vec::new(),
