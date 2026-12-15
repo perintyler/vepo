@@ -63,6 +63,8 @@ impl StatSource {
     }
 
     /// Load a Slot's index as a stat source only if its `.git` carries [`STAT_TRUST_MARKER`].
+    /// Used by the macOS-only sibling Slot clone.
+    #[cfg(target_os = "macos")]
     pub(crate) fn load_trusted_slot(
         slot_git: &Path,
         index_path: &Path,
