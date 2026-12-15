@@ -1,0 +1,5 @@
+before:  01:29:10 up  1:19,  0 user,  load average: 1.96, 2.92, 2.07
+mid1:  01:36:44 up  1:27,  0 user,  load average: 3.02, 2.93, 2.35
+mid2:  01:52:22 up  1:42,  0 user,  load average: 2.33, 2.61, 2.52
+before-e2e:  01:54:22 up  1:44,  0 user,  load average: 0.31, 1.74, 2.21
+after:  01:56:53 up  1:47,  0 user,  load average: 8.30, 4.75, 3.29
