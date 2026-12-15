@@ -158,8 +158,12 @@ def main():
                    help="comma-separated strategies, e.g. lazy,graph,sparse")
     p.add_argument("--resume", action="store_true", help="continue verified rounds in --out")
     p.add_argument("--reuse-images", action="store_true", help="keep prepared donors under --reuse")
+    p.add_argument("--observe-live-seconds", type=int, default=0,
+                   help="sample idle worker RSS, then measure first vepo grep after the timed samples")
     p.add_argument("--sudo-delete", action="store_true")
     args = p.parse_args()
+    if args.observe_live_seconds and (args.methods != ["live"] or args.observe_live_seconds < 0):
+        p.error("idle observation requires --methods live and a positive interval")
     if args.iterations < 1:
         p.error("positive iteration count required")
     if subprocess.run(["pgrep", "-f", "git_workflow_bench"], stdout=subprocess.DEVNULL).returncode == 0:
@@ -183,7 +187,10 @@ def main():
     outside = (repo / header).read_bytes() if args.size == "full" else None
     data = dict(machine=machine(), tools=tool_versions(e.vepo), **info, reused=reused,
                 expected=expected, iterations=args.iterations, samples=[], builds=[], failures=[])
+    prewarm = env.get("VEPO_SLOT_PREWARM") != "0"
+    data.update(prewarm=prewarm, observe_live_seconds=args.observe_live_seconds)
     signature = hashlib.sha256()
+    signature.update(str((prewarm, args.observe_live_seconds)).encode())
     for file in (args.vepo, Path(__file__), Path(__file__).with_name("slot_research.py"),
                  Path(__file__).with_name("slot_snapshot_bench.py"), Path(__file__).with_name("git_workflow_bench.py")):
         signature.update(file.read_bytes())
@@ -230,7 +237,22 @@ def main():
         try:
             if b"previous worker output" not in (path / SOURCE).read_bytes():
                 raise RuntimeError("wrong resident state")
+            if args.observe_live_seconds:
+                data["resident"]["idle_rss_mb"] = [lease_rss(repo, worker)]
+                for _ in range(args.observe_live_seconds):
+                    time.sleep(1)
+                    data["resident"]["idle_rss_mb"].append(lease_rss(repo, worker))
             yield path
+            if args.observe_live_seconds:
+                # Search the requested Delta after the worker has returned to
+                # its previous state. Check the exact generated source path.
+                index = Path(live_env["VEPO_INDEX_DIR"])
+                data["resident"]["index_mb"] = sum(f.stat().st_size for f in index.rglob("*.tri")) / 1e6
+                start = time.perf_counter()
+                hits = live_command("grep", requested, "child tree generated")
+                data["resident"]["grep_ms"] = elapsed(start)
+                if SOURCE not in hits or "child tree generated" not in hits:
+                    raise RuntimeError("missing generator match")
         finally:
             start = time.perf_counter()
             live_command("slot", "remove", worker)

@@ -111,3 +111,15 @@ python3 scripts/slot_lifecycle_bench.py --vepo target/release/vepo \
 To pause cleanly, create an empty file named `pause` in the output directory. After the current round and cleanup, remove the file and repeat the same command with `--resume`. The harness keeps only complete verified rounds. It rejects mismatched source revisions, methods, executable and harness hashes, machine or expected outputs. A resumed study records prior setup and incomplete samples in `history`. Use a fresh uninterrupted run for proof. A hard interruption can leave leases, scratch directories and mounts to clean up.
 
 With `--reuse-images` the harness also keeps prepared images under the private fixture's `lifecycle-images` directory. This requires exclusive use and the original Git object database. The recorded build cost on a cache hit is historical. An explicit hit never supplies a first-ever timing. Without this option the harness removes the images after the run.
+
+## Isolating search prewarming
+
+`VEPO_SLOT_PREWARM=0` disables the native lease's background search-index build and its idle HEAD refresh. It does not disable explicit searches or change the default. For a worker used only to execute code, this can reduce memory pressure. A subsequent unindexed search can be expensive.
+
+Run the following twice sequentially with `PREWARM` set to 1 and 0 respectively. Each invocation gets a fresh index and pool. The first samples are taken once per second during the idle window. After three timed lifecycles the harness checks that the first explicit `vepo grep` finds the generator and reports its time separately. This measures a single startup and first search for each mode.
+
+```sh
+VEPO_SLOT_PREWARM="$PREWARM" python3 scripts/slot_lifecycle_bench.py \
+  --vepo target/release/vepo --reuse /tmp/slot-inputs --methods live \
+  --out "/tmp/worker-$PREWARM" --iterations 3 --observe-live-seconds 15
+```
