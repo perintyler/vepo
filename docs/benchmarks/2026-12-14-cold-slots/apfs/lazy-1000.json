@@ -1,0 +1,59 @@
+{
+  "machine": {
+    "platform": "macOS-15.8.3-arm64-arm-64bit-Mach-O",
+    "machine": "arm64",
+    "cpus": 10,
+    "cpu": "Apple M4",
+    "loadavg_start": [
+      48.8359375,
+      66.91357421875,
+      71.92333984375
+    ]
+  },
+  "tools": {
+    "vepo": "vepo 0.1.0",
+    "git": "git version 2.53.0",
+    "jj": "jj 0.48.0",
+    "worktrunk": "wt v0.84.0",
+    "clove": "clove 0.1.50",
+    "ripgrep": "ripgrep 15.2.0",
+    "mergiraf": "mergiraf 0.20.0"
+  },
+  "upstream": "bf5628ff6d9e805453af9be230c43e590d7440dc",
+  "parent": "2ec45928a99855ee627fc94b7a013d1d77626af3",
+  "target": "98fb1be42d55216c60d4231b48b7ab2f1b6b082d",
+  "tracked": 1000,
+  "setup_ms": 9220.624,
+  "stage": "explore",
+  "reused": false,
+  "budget_ms": 722.01,
+  "iterations": 1,
+  "trees": {
+    "2ec45928a99855ee627fc94b7a013d1d77626af3": "45a25cd92d3c1c86b73af8f295595097693bb581",
+    "98fb1be42d55216c60d4231b48b7ab2f1b6b082d": "ab0d0dbd08d07d3514aac954fcb2b255fbfcbd0c"
+  },
+  "files": 921,
+  "digest": "169316d61996944801cb09ff2a4f48337784c1ad533d0fa24116d59eaf42e891",
+  "output": "1bc2f35471c1a3f37489ff02b6d15d66794c3c7a22c3a7f8bdd81da81a992bb2",
+  "builds": [],
+  "samples": [
+    {
+      "method": "lazy",
+      "iteration": 0,
+      "lease_ms": 1929.883,
+      "open_ms": 1931.54,
+      "disk_mb": 1.589248,
+      "read_ms": 4.305,
+      "compile_ms": 914.938,
+      "scan_ms": 685.358,
+      "total_ms": 3536.466,
+      "git_ms": 79.535,
+      "attach_ms": 1403.814,
+      "mount_ms": 109.369,
+      "projection_ms": 1603.6,
+      "watcher_ms": 0.302,
+      "index_init_ms": 46.756
+    }
+  ],
+  "failures": []
+}

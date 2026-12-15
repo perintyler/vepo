@@ -1,0 +1,57 @@
+{
+  "machine": {
+    "platform": "Linux-7.2.12-orbstack-00394-gbecdd6130068-aarch64-with-glibc2.39",
+    "machine": "aarch64",
+    "cpus": 6,
+    "loadavg_start": [
+      3.14111328125,
+      4.7197265625,
+      7.07861328125
+    ]
+  },
+  "tools": {
+    "vepo": "vepo 0.1.0",
+    "git": "git version 2.43.0",
+    "jj": "jj 0.48.0",
+    "worktrunk": "wt 0.84.0",
+    "clove": null,
+    "ripgrep": "ripgrep 14.1.0",
+    "mergiraf": "mergiraf 0.20.0"
+  },
+  "upstream": "bf5628ff6d9e805453af9be230c43e590d7440dc",
+  "parent": "4dbe7ba8c74d3c6fa007681e62035c1f338e4dba",
+  "target": "e55ca65d93423d1462365523241f6e49d6ed9579",
+  "tracked": 10000,
+  "setup_ms": 9185.965,
+  "stage": "explore",
+  "reused": false,
+  "budget_ms": null,
+  "iterations": 1,
+  "trees": {
+    "4dbe7ba8c74d3c6fa007681e62035c1f338e4dba": "ab574156a1ed4b65237593f0e3c42a7c5180606a",
+    "e55ca65d93423d1462365523241f6e49d6ed9579": "adb31e987794f8bb4796eddc8fffb0b8e5f47f9a"
+  },
+  "files": 921,
+  "digest": "169316d61996944801cb09ff2a4f48337784c1ad533d0fa24116d59eaf42e891",
+  "output": "1bc2f35471c1a3f37489ff02b6d15d66794c3c7a22c3a7f8bdd81da81a992bb2",
+  "builds": [],
+  "samples": [
+    {
+      "method": "lazy",
+      "iteration": 0,
+      "lease_ms": 139.62,
+      "open_ms": 139.824,
+      "disk_mb": 0.0,
+      "read_ms": 0.6,
+      "compile_ms": 61.837,
+      "scan_ms": 285.757,
+      "total_ms": 488.096,
+      "git_ms": 496.87,
+      "mount_ms": 28.869,
+      "projection_ms": 50.5,
+      "watcher_ms": 0.147,
+      "index_init_ms": 478.823
+    }
+  ],
+  "failures": []
+}
