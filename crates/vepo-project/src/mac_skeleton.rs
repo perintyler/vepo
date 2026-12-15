@@ -40,7 +40,6 @@ fn apfs_clonefile(src: &Path, dst: &Path) -> std::io::Result<()> {
     use std::os::unix::io::AsRawFd;
     const FICLONE: libc::c_ulong = 0x4004_9409;
     let meta = fs::symlink_metadata(src)?;
-    let src_mtime = meta.modified().ok();
     if meta.file_type().is_file() {
         let src_f = File::open(src)?;
         let dst_f = fs::OpenOptions::new()
@@ -51,15 +50,26 @@ fn apfs_clonefile(src: &Path, dst: &Path) -> std::io::Result<()> {
         let rc = unsafe { libc::ioctl(dst_f.as_raw_fd(), FICLONE as _, src_f.as_raw_fd()) };
         if rc == 0 {
             fs::set_permissions(dst, meta.permissions())?;
-            if let Some(mtime) = src_mtime {
-                let _ = dst_f.set_modified(mtime);
-            }
             return Ok(());
         }
         drop(dst_f);
         let _ = fs::remove_file(dst);
     }
     fs::copy(src, dst)?;
+    Ok(())
+}
+
+/// Clone `src` to `dst` keeping the source modification time, as APFS `clonefile(2)` does.
+///
+/// Used only when building a Slot from the host tree: the copy then looks exactly as old as the
+/// host file (so build tools see consistent mtimes) and the Slot index stat entries recorded for
+/// it are not "racy" (newer than the index) on Git builds that compare whole seconds. Other
+/// callers (restores, overlays, sync files) keep `apfs_clonefile`'s fresh mtime so build tools
+/// never see a rewritten file as older than its outputs.
+#[cfg(target_os = "linux")]
+fn clone_file_preserving_mtime(src: &Path, dst: &Path) -> std::io::Result<()> {
+    let src_mtime = fs::symlink_metadata(src)?.modified().ok();
+    apfs_clonefile(src, dst)?;
     if let Some(mtime) = src_mtime {
         let _ = fs::OpenOptions::new()
             .write(true)
@@ -67,6 +77,11 @@ fn apfs_clonefile(src: &Path, dst: &Path) -> std::io::Result<()> {
             .and_then(|f| f.set_modified(mtime));
     }
     Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn clone_file_preserving_mtime(src: &Path, dst: &Path) -> std::io::Result<()> {
+    apfs_clonefile(src, dst)
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
@@ -1796,7 +1811,7 @@ impl MacWarmSkeletonProjector {
                             std::os::unix::fs::symlink(target, &dst)?;
                             Ok(())
                         } else {
-                            apfs_clonefile(&src, &dst)
+                            clone_file_preserving_mtime(&src, &dst)
                         };
                         let done =
                             done_files.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
