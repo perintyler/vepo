@@ -82,6 +82,8 @@ Re-run on 2026-12-14 on macOS with 7 iterations for vue and 5 for the Linux kern
 
 The opening win on Linux depends on the workload. In a separate three-round run, compilation, traversal and first Git use brought lazy and sparse to about 1.56 s each including opening. For a sequence of compatible Deltas, retaining a native lease shortened time to a passing CRC generator test from 610 to 102 ms on Linux and 1,691 to 468 ms on macOS. This requires an existing worker. The [lazy prototype](LAZY_SLOTS.md) remains opt-in.
 
+**Whole lifecycle.** The [nine-way comparison](benchmarks/2026-12-14-cold-slots/results.md#whole-lifecycle) also times recursive search, compilation, traversal and teardown. Sparse beat every cold Slot on both hosts. The live native worker finished in 1.26 s on Mac and 0.47 s on Linux, against 2.27 and 0.60 s for a newly created sparse checkout. Preparing that worker took 9.71 and 6.08 s. In an isolated trial, disabling index prewarming reduced Linux lease RSS after 15 seconds from 974 MB to 33 MB, while increasing first full-repository `vepo grep` from 195 ms to 6.53 s.
+
 ## Switching between lines with different lockfiles
 
 Line B removes one dev dependency (`markdown-table`) from vuejs/core, so its `package.json` and `pnpm-lock.yaml` differ from `main`. Each tool switches to B and runs the tests, then switches back to `main` and runs them again. A run counts only if `markdown-table` resolves on `main` and does not on B, meaning the installed packages match each lockfile.

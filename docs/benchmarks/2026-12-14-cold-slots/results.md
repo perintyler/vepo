@@ -28,6 +28,19 @@ Three rotating rounds on each platform verified identical output for all 54 samp
 
 Each check used the same child commit and required the same 138 search hits, CRC output and 921-file digest. Search used sorted ripgrep output over `lib/`, including a repeat query. Every complete projection also served the unpredicted header outside the cone. The harness keeps the resident worker allocated while other methods run, which can cause background index and memory contention. With three samples on a busy host, small differences are inconclusive. [Reproduction instructions](../../LAZY_SLOTS.md#lifecycle-comparison) and single-run checks on [Mac](apfs/life-1000.json) and [Linux](btrfs/life-1000.json) are included.
 
+### Why keep the index optional on a worker?
+
+Index preparation accounted for a large part of the resident cost in a separate, targeted [prewarm experiment](../../LAZY_SLOTS.md#isolating-search-prewarming). Each row starts with an empty pool and fresh search cache. We sampled lease RSS at startup and once per second for 15 seconds, ran three verified live transitions, then searched for the generator banner with `vepo grep`. This search covers the whole repository. It is separate from the two timed ripgrep searches in the lifecycle study.
+
+| Host and mode | Highest sampled RSS, MB | Idle RSS at 15 s, MB | Trigram file before search, MB | First grep, ms |
+|---|---:|---:|---:|---:|
+| [Mac, default](apfs/resident-1.json) | 1,943 | 730 | 170 | 190 |
+| [Mac, opt-out](apfs/resident-0.json) | 33 | 16 | 0 | 1,679 |
+| [Linux, default](btrfs/resident-1.json) | 2,641 | 974 | 170 | 195 |
+| [Linux, opt-out](btrfs/resident-0.json) | 33 | 33 | 0 | 6,529 |
+
+Each memory trajectory and first search is a single observation. RSS includes mapped pages and can fall after inactivity. A low reading at the end of a long trial can hide a large allocation earlier. The Mac opt-out trial verified the result but failed to remove scratch because the cold search spawned a detached index writer. The harness now waits for the final file. In fresh opt-out reruns, first grep returned in [1.76 s on Mac](apfs/resident-deferred.json) and [6.84 s on Linux](btrfs/resident-deferred.json). The index took **another 6.70 and 13.44 s** respectively to finish. Keep prewarming for search-heavy sessions. `VEPO_SLOT_PREWARM=0` is an experiment for execution-only workers.
+
 ### Turnaround for research
 
 On the already prepared 97,376-file VM fixture a [single graph-hinted lifecycle](btrfs/speed-graph.json) took 4.41 s wall time including harness setup and verification. Extending that run to two samples with `--resume` took another 1.93 s. Both trials started with new empty pools. These are exploratory turnaround observations, separate from candidate timings. Use `--methods` to skip unrelated setup and `--slot-focus` in the workflow suite to omit full-worktree competitors.

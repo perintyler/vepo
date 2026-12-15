@@ -253,6 +253,14 @@ def main():
                 data["resident"]["grep_ms"] = elapsed(start)
                 if SOURCE not in hits or "child tree generated" not in hits:
                     raise RuntimeError("missing generator match")
+                # Cold grep can return before its detached builder atomically
+                # publishes the index. Never race that writer during cleanup.
+                wait = time.perf_counter()
+                while not any(index.rglob(target[:16] + ".tri")):
+                    if elapsed(wait) > 120_000:
+                        raise RuntimeError("background index did not finish, preserving scratch")
+                    time.sleep(0.05)
+                data["resident"]["post_grep_index_wait_ms"] = elapsed(wait)
         finally:
             start = time.perf_counter()
             live_command("slot", "remove", worker)
