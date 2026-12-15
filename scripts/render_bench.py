@@ -35,6 +35,19 @@ SCENARIO_LABEL = {
 ORDER = list(SCENARIO_LABEL)
 
 
+# Rows marked stored come from an earlier run (compare tier). Keep in step with
+# COMPARE_MIN_DIFFERENCE in git_workflow_bench.py.
+CROSS_RUN_BAND = 0.15
+CROSS_RUN_NOTE = (
+    "Compare tier, for orientation only: rows marked stored were measured in an earlier run. "
+    f"Differences under about {CROSS_RUN_BAND:.0%} are not meaningful."
+)
+
+
+def label(r: dict) -> str:
+    return r["tool"] + (", stored" if r.get("source") == "stored" else "")
+
+
 def is_vepo(tool: str) -> bool:
     return tool.startswith("vepo")
 
@@ -84,10 +97,16 @@ def summary(rows: list[dict], exclude_vepo: set[str]) -> str:
         best_alt = min(alts, key=lambda r: r["median_ms"])
         best_v = min(vs, key=lambda r: r["median_ms"])
         ratio = best_alt["median_ms"] / best_v["median_ms"]
-        verdict = f"**{ratio:.1f}× faster**" if ratio >= 1.05 else (f"{ratio:.2f}× (tie)" if ratio >= 0.95 else f"{1 / ratio:.1f}× slower")
+        # A stored row was measured in another run (compare tier): differences under about
+        # 15% between runs are not meaningful, so they are not called wins or losses.
+        cross_run = best_alt.get("source") == "stored" or best_v.get("source") == "stored"
+        if cross_run and 1 - CROSS_RUN_BAND < ratio < 1 + CROSS_RUN_BAND:
+            verdict = f"{ratio:.2f}× (not meaningful: under {CROSS_RUN_BAND:.0%} across runs)"
+        else:
+            verdict = f"**{ratio:.1f}× faster**" if ratio >= 1.05 else (f"{ratio:.2f}× (tie)" if ratio >= 0.95 else f"{1 / ratio:.1f}× slower")
         out.append(
             f"| {SCENARIO_LABEL.get(label_key, label_key)} | {repo} | {fmt(single['median_ms']) if single else '—'} "
-            f"| {fmt(best_alt['median_ms'])} ({best_alt['tool']}) | {fmt(best_v['median_ms'])} ({best_v['tool']}) | {verdict} |"
+            f"| {fmt(best_alt['median_ms'])} ({label(best_alt)}) | {fmt(best_v['median_ms'])} ({label(best_v)}) | {verdict} |"
         )
     return "\n".join(out) + "\n"
 
@@ -121,6 +140,9 @@ def full(metas: dict, rows: list[dict]) -> str:
                     continue
                 name = f"**{r['tool']}**" if r["median_ms"] == best else r["tool"]
                 note = r.get("note", "")
+                if r.get("source") == "stored":
+                    name += " *(stored)*"
+                    note = (note + "; " if note else "") + f"stored {r['stored']['measured'][:10]}, not measured in this run"
                 if r.get("failures"):
                     note += f" ({len(r['failures'])} failed iterations)"
                 disk = r.get("disk_growth_mb_median")
@@ -139,20 +161,27 @@ def main() -> int:
     ap.add_argument("--exclude-vepo", action="append", default=[], help="vepo rows to leave out of the summary")
     ap.add_argument(
         "--draft", action="store_true",
-        help="render results that can't be published (a noisy run) anyway, under a banner",
+        help="render results that can't be published (a noisy run, or not proof tier) anyway, under a banner",
     )
     a = ap.parse_args()
     metas, rows = load(a.results)
     noisy = [why for repo, (meta, _) in metas.items() if (why := bench_guard.refuse_noisy(meta, repo))]
+    # Published tables come from proof-tier runs only. Results that predate tiers carry no
+    # tier and were all full runs.
+    noisy += [f"{repo}: {meta['tier']}-tier run, not proof" for repo, (meta, _) in metas.items()
+              if meta.get("tier", "proof") != "proof"]
     banner = ""
     if noisy:
         if not a.draft:
             for why in noisy:
                 print(f"render_bench: refusing {why}", file=sys.stderr)
-            print("render_bench: noisy runs can't feed docs/ or the README; rerun on a quiet machine "
-                  "(--draft renders them under a banner).", file=sys.stderr)
+            print("render_bench: only quiet proof-tier runs can feed docs/ or the README "
+                  "(--draft renders these under a banner).", file=sys.stderr)
             return 2
-        banner = "> **Noisy run: not for docs or the README.** " + " ".join(noisy) + "\n\n"
+        banner = "> **Draft: not for docs or the README.** " + " ".join(noisy) + "\n"
+        if any(meta.get("tier") == "compare" for meta, _ in metas.values()):
+            banner += ">\n> " + CROSS_RUN_NOTE + "\n"
+        banner += "\n"
     s = banner + summary(rows, set(a.exclude_vepo))
     if a.summary:
         Path(a.summary).write_text(s)
