@@ -541,7 +541,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "vepo_status",
-            "description": "Show Git HEAD, active Deltas, op/conflict counts, and behind-HEAD status.",
+            "description": "Show Git HEAD, active Deltas, op/conflict counts, and each Delta's base relation to HEAD by Git ancestry (base_relation: same, behind, ahead, diverged, unrelated or unknown; behind_head is true only when the base is strictly behind HEAD).",
             "inputSchema": { "type": "object", "properties": {} }
         },
         {

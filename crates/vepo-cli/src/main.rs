@@ -865,7 +865,8 @@ enum Cmd {
         /// Delete landed Delta refs after landing
         #[arg(long)]
         delete: bool,
-        /// Automatically rebase any queued Delta whose base differs from pinned HEAD before composing
+        /// Automatically rebase any queued Delta whose base is strictly behind pinned HEAD before
+        /// composing (a base ahead of, diverged from or unrelated to HEAD is reported as failed, not rebased)
         #[arg(long)]
         auto_rebase: bool,
         /// Automatically drop conflicts when all composed conflicts are on regenerable lockfiles
@@ -5893,6 +5894,32 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             for name in &deltas {
                 let d = store.resolve(name)?;
                 if d.base.git_oid != pinned_head {
+                    // Same rule as `vepo rebase`: only a base strictly behind HEAD is
+                    // re-anchored; any other relation would drop commits the Delta is built on.
+                    let rel =
+                        vepo_git::ancestry::base_relation(&repo_root, &d.base.git_oid, &pinned_head);
+                    if auto_rebase && !rel.is_behind() {
+                        solo_failed.push(name.clone());
+                        solo_failures.insert(
+                            name.clone(),
+                            serde_json::json!({
+                                "exit_code": serde_json::Value::Null,
+                                "error_tail": format!(
+                                    "refusing to auto-rebase: {}",
+                                    base_mismatch_message(
+                                        &rel,
+                                        name,
+                                        &d.base.git_oid,
+                                        &pinned_head,
+                                        "queue it",
+                                        "",
+                                    )
+                                ),
+                                "base_relation": rel.label(),
+                            }),
+                        );
+                        continue;
+                    }
                     if auto_rebase {
                         // Shared publication lock across re-lift and ref move (see `rebase`).
                         let _pub_guard = store.acquire_pub_lock()?;
@@ -5924,9 +5951,15 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                         eligible_deltas.push(name.clone());
                     } else {
                         bail!(
-                            "delta `{name}` is anchored at {}, but HEAD is {}; rebase onto HEAD first (or pass `--auto-rebase`)",
-                            &d.base.git_oid[..d.base.git_oid.len().min(12)],
-                            &pinned_head[..pinned_head.len().min(12)]
+                            "{}",
+                            base_mismatch_message(
+                                &rel,
+                                name,
+                                &d.base.git_oid,
+                                &pinned_head,
+                                "queue it",
+                                " (or pass `--auto-rebase`)",
+                            )
                         );
                     }
                 } else {
@@ -7435,8 +7468,22 @@ fn status_base_note(name: &str, rel: &vepo_git::ancestry::BaseRelation, has_ops:
 
 /// Why `vepo land` refuses a Delta whose base is not HEAD, with advice that fits the relation.
 fn land_base_mismatch_message(repo_root: &Path, target: &str, base: &str, head: &str) -> String {
-    use vepo_git::ancestry::BaseRelation as R;
     let rel = vepo_git::ancestry::base_relation(repo_root, base, head);
+    base_mismatch_message(&rel, target, base, head, "land", "")
+}
+
+/// Advice for a command (`land`, `queue`) that needs a Delta anchored at HEAD, consistent with
+/// what `vepo rebase` accepts: rebase is advised only for a base strictly behind HEAD.
+/// `behind_alt` is appended to that advice (e.g. " (or pass `--auto-rebase`)").
+fn base_mismatch_message(
+    rel: &vepo_git::ancestry::BaseRelation,
+    target: &str,
+    base: &str,
+    head: &str,
+    verb: &str,
+    behind_alt: &str,
+) -> String {
+    use vepo_git::ancestry::BaseRelation as R;
     let short = |s: &str| s[..s.len().min(12)].to_string();
     let prefix = format!(
         "delta `{target}` is anchored at {}, but HEAD is {} ({})",
@@ -7446,17 +7493,20 @@ fn land_base_mismatch_message(repo_root: &Path, target: &str, base: &str, head: 
     );
     match rel {
         R::Behind { .. } | R::Same => {
-            format!("{prefix}; run `vepo rebase {target} --onto HEAD` first")
+            format!("{prefix}; run `vepo rebase {target} --onto HEAD` first{behind_alt}")
         }
         R::Ahead { .. } => format!(
-            "{prefix}; HEAD lacks commits the Delta is built on. Bring the branch up to the base first (e.g. `git merge --ff-only {}`), then land",
+            "{prefix}; HEAD lacks commits the Delta is built on. Bring the branch up to the base first (e.g. `git merge --ff-only {}`), then {verb}",
             short(base)
         ),
         R::Diverged { .. } => format!(
-            "{prefix}; landing needs the base's own commits on this branch first (merge or rebase them in with Git), then `vepo rebase {target} --onto HEAD`"
+            "{prefix}; the base's own commits must be on this branch first (merge or rebase them in with Git), then `vepo rebase {target} --onto HEAD` and {verb}"
         ),
-        R::Unrelated | R::Unknown { .. } => format!(
+        R::Unrelated => format!(
             "{prefix}; check out a branch that contains the base, or re-anchor explicitly with `vepo rebase {target} --onto HEAD --force`"
+        ),
+        R::Unknown { .. } => format!(
+            "{prefix}; resolve that first, or re-anchor explicitly with `vepo rebase {target} --onto HEAD --force`"
         ),
     }
 }
