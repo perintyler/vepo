@@ -2460,3 +2460,114 @@ fn touch_tracked_dir_in_slot_and_unmount_preserves_dir() {
         "pub fn beta() -> u32 { 2 }\n"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn lease_pauses_autosave_on_dropped_ref_and_exits_when_socket_removed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let repo = tmp.path().join("repo");
+    let skel = tmp.path().join("skel");
+    let events_dir = tmp.path().join("events");
+    fs::create_dir_all(&repo).unwrap();
+    fs::create_dir_all(&skel).unwrap();
+    fs::create_dir_all(&events_dir).unwrap();
+
+    let vepo = vepo_bin();
+    let git = |dir: &Path, args: &[&str]| {
+        let out = Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "git {args:?} failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["config", "user.email", "test@vepo.dev"]);
+    git(&repo, &["config", "user.name", "Test"]);
+    fs::write(repo.join("a.txt"), "base\n").unwrap();
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-q", "-m", "init"]);
+
+    let run_env = |args: &[&str]| {
+        let out = Command::new(&vepo)
+            .args(args)
+            .current_dir(&repo)
+            .env("VEPO_SKELETON_DIR", &skel)
+            .env("VEPO_EVENTS_DIR", &events_dir)
+            .env("VEPO_LEASE_AUTOSAVE_SECS", "1")
+            .env("VEPO_LAZY_SLOT", "0")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "vepo {args:?} failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+
+    run_env(&["init"]);
+    run_env(&["new", "orphan-delta"]);
+    let slot_dir = PathBuf::from(run_env(&["slot", "create", "orphan-delta"]));
+
+    // Read lease pid & sock_path from `.vepo/leases/*.json`.
+    let lease_json_path = fs::read_dir(repo.join(".vepo/leases"))
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| p.extension().and_then(|s| s.to_str()) == Some("json"))
+        .expect("expected lease metadata json");
+    let lease_meta: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&lease_json_path).unwrap()).unwrap();
+    let pid = lease_meta["pid"].as_u64().unwrap() as libc::pid_t;
+    let sock_path = PathBuf::from(lease_meta["sock_path"].as_str().unwrap());
+
+    // Drop the Delta ref out from under the running lease, then dirty a file in the Slot.
+    run_env(&["drop", "orphan-delta"]);
+    fs::write(slot_dir.join("a.txt"), "edited-after-drop\n").unwrap();
+
+    // Wait across ~3.5 autosave intervals (1s each); autosave should record the missing-ref
+    // failure at most once instead of spamming on every 1s tick.
+    std::thread::sleep(Duration::from_millis(3500));
+    let mut not_found_saves = 0usize;
+    if let Ok(entries) = fs::read_dir(&events_dir) {
+        for entry in entries.flatten() {
+            if let Ok(raw) = fs::read_to_string(entry.path()) {
+                for line in raw.lines() {
+                    if line.contains("\"kind\":\"save\"")
+                        && line.contains("\"outcome\":\"not_found\"")
+                    {
+                        not_found_saves += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        not_found_saves <= 1,
+        "expected at most 1 not_found save event after ref dropped, got {not_found_saves}"
+    );
+
+    // Removing the listener socket must cause the orphaned daemon to self-exit within ~3s.
+    fs::remove_file(&sock_path).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut exited = false;
+    while Instant::now() < deadline {
+        if unsafe { libc::kill(pid, 0) } != 0 {
+            exited = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    if !exited {
+        unsafe { libc::kill(pid, libc::SIGKILL) };
+    }
+    assert!(
+        exited,
+        "lease daemon (pid {pid}) did not self-exit after its socket was removed"
+    );
+}
