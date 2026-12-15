@@ -5230,6 +5230,11 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 return Ok(());
             }
             check_rebase_relation(&repo_root, &target, &d.base.git_oid, &new_oid, &onto, force)?;
+            // Never move a line's base under unsaved work in the User Primary Workspace.
+            if let Some(msg) = workspace_mgr::rebase_refusal(&repo_root, &store, &target) {
+                eprintln!("Error: {msg}");
+                return Err(CliExit::new(7, vepo_core::events::Outcome::CommandFailed).into());
+            }
 
             let new_delta = {
                 // Hold the shared publication lock from the first re-lifted blob until the
@@ -6040,6 +6045,18 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                         continue;
                     }
                     if auto_rebase {
+                        if let Some(msg) = workspace_mgr::rebase_refusal(&repo_root, &store, name)
+                        {
+                            solo_failed.push(name.clone());
+                            solo_failures.insert(
+                                name.clone(),
+                                serde_json::json!({
+                                    "exit_code": serde_json::Value::Null,
+                                    "error_tail": format!("refusing to auto-rebase: {msg}"),
+                                }),
+                            );
+                            continue;
+                        }
                         // Shared publication lock across re-lift and ref move (see `rebase`).
                         let _pub_guard = store.acquire_pub_lock()?;
                         let rebased = rebase_delta_onto(

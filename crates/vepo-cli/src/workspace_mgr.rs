@@ -730,6 +730,24 @@ fn plan_save(
                 );
             }
             let cur_delta = store.get_delta(&cur)?;
+            if cur_delta.base.git_oid != prev_delta.base.git_oid {
+                // The line was rebased since the workspace was projected. Composing merges ops
+                // only, so saving would put the line back on the old base (undoing the rebase)
+                // and turn upstream changes into the line's own edits.
+                let mut q = prev_ws.clone();
+                q.state = WorkspaceState::QuarantinedDirty;
+                q.pending_writes = true;
+                q.reuse_eligible = false;
+                q.owner_pid = None;
+                let _ = store.upsert_workspace(&q);
+                bail!(
+                    "BASE_CHANGED: `{save_target}` was rebased (base {} -> {}) while the workspace held unsaved work projected on the old base; saving it would undo the rebase. Nothing was changed on disk and the workspace is quarantined at {}. Save the work with `vepo workspace recover {} --as <new-ref>`",
+                    short_oid(&prev_delta.base.git_oid),
+                    short_oid(&cur_delta.base.git_oid),
+                    ws_dir.display(),
+                    prev_ws.workspace_id
+                );
+            }
             let composed = compose_deltas_with_lca(&[&cur_delta, &disk_delta], Some(prev_delta));
             if !composed.is_clean() {
                 let mut q = prev_ws.clone();
@@ -763,6 +781,10 @@ fn plan_save(
             prev_ws.workspace_id
         ),
     }
+}
+
+fn short_oid(oid: &str) -> &str {
+    &oid[..oid.len().min(12)]
 }
 
 /// True when `ancestor` is `id` or reachable from it through Delta parents.
@@ -1647,6 +1669,18 @@ pub fn switch_primary_workspace(
 /// `--force` drops anyway; the work stays on disk and the next switch refuses until it is saved
 /// with `vepo workspace recover user-primary --as <new-ref>`.
 pub fn drop_refusal(repo_root: &Path, store: &VepoStore, target: &str) -> Option<String> {
+    bound_dirty_refusal(repo_root, store, target).map(|m| format!("{m}, or pass --force"))
+}
+
+/// Why `vepo rebase <ref>` (or `queue --auto-rebase`) must refuse because of the User Primary
+/// Workspace, if it must: the workspace is on `<ref>` and holds unsaved work projected on the
+/// current base. Rebasing under it would leave that work unattributable (the next switch
+/// refuses with `BASE_CHANGED`), so it is refused up front.
+pub fn rebase_refusal(repo_root: &Path, store: &VepoStore, target: &str) -> Option<String> {
+    bound_dirty_refusal(repo_root, store, target)
+}
+
+fn bound_dirty_refusal(repo_root: &Path, store: &VepoStore, target: &str) -> Option<String> {
     let ws = store.get_workspace(PRIMARY_WORKSPACE_ID).ok()??;
     if ws.bound_ref.as_deref() != Some(target) {
         return None;
@@ -1655,7 +1689,7 @@ pub fn drop_refusal(repo_root: &Path, store: &VepoStore, target: &str) -> Option
         needs_recovery(&ws) || primary_has_unsaved_work(repo_root, store, &ws).unwrap_or(true);
     dirty.then(|| {
         format!(
-            "DIRTY_WORKSPACE: the User Primary Workspace at {} is on `{target}` and holds unsaved work; switch away first (`vepo switch <other-ref>` saves it into `{target}`), or save it elsewhere with `vepo workspace recover {PRIMARY_WORKSPACE_ID} --as <new-ref>`, or pass --force",
+            "DIRTY_WORKSPACE: the User Primary Workspace at {} is on `{target}` and holds unsaved work; switch away first (`vepo switch <other-ref>` saves it into `{target}`), or save it elsewhere with `vepo workspace recover {PRIMARY_WORKSPACE_ID} --as <new-ref>`",
             ws.path
         )
     })

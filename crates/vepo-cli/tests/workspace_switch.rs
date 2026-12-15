@@ -686,6 +686,70 @@ fn dropped_or_recreated_ref_does_not_receive_workspace_work() {
     assert_eq!(read_line_file(p, "A", "a.txt").as_deref(), Some("a base\n"));
 }
 
+// Review round 2: saving into a line that was rebased used to compose ops onto the old base,
+// silently undoing the rebase. `vepo rebase` now refuses a line the workspace holds unsaved
+// work for, and a line rebased under a projection is never saved into (BASE_CHANGED).
+#[test]
+fn rebased_line_is_never_put_back_on_its_old_base() {
+    let dir = setup();
+    let p = dir.path();
+    vepo_ok(p, &["new", "A"]);
+    vepo_ok(p, &["new", "B"]);
+    edit_line(p, "A", "b.txt", "b of A\n");
+    let ws = switch(p, "A");
+    fs::write(ws.join("a.txt"), "unsaved for A\n").unwrap();
+    fs::write(p.join("src/calc.py"), "def add(a, b):\n    return b + a\n").unwrap();
+    git(p, &["commit", "-q", "-am", "main moves"]);
+
+    // 1. Workspace on A with unsaved work: `vepo rebase A` refuses (exit 7), nothing changes.
+    let (rc, _, err) = run(p, vepo_bin(), &["rebase", "A"], None);
+    assert_eq!(
+        rc, 7,
+        "rebase under unsaved workspace work must refuse: {err}"
+    );
+    assert!(err.contains("DIRTY_WORKSPACE"), "{err}");
+    assert_eq!(
+        fs::read_to_string(ws.join("a.txt")).unwrap(),
+        "unsaved for A\n"
+    );
+
+    // 2. Workspace on A and clean: the rebase is allowed. Edits made afterwards in the
+    //    workspace (still projected on the old base) are never saved into the rebased A.
+    git(&ws, &["checkout", "--", "a.txt"]);
+    vepo_ok(p, &["rebase", "A"]);
+    let m2 = git(p, &["rev-parse", "HEAD"]).trim().to_string();
+    fs::write(ws.join("a.txt"), "edited on the old base\n").unwrap();
+    let (rc, _, err) = run(p, vepo_bin(), &["switch", "B"], None);
+    assert_ne!(rc, 0, "saving into a rebased line must refuse");
+    assert!(err.contains("BASE_CHANGED"), "{err}");
+    assert_eq!(workspace_entry(p)["state"], "quarantined_dirty");
+    assert_eq!(read_line_file(p, "A", "a.txt").as_deref(), Some("a base\n"));
+    assert_eq!(read_line_file(p, "A", "b.txt").as_deref(), Some("b of A\n"));
+    assert_eq!(
+        fs::read_to_string(ws.join("a.txt")).unwrap(),
+        "edited on the old base\n"
+    );
+
+    // The work is recoverable, and A is still on its new base.
+    vepo_ok(p, &["workspace", "recover", "user-primary", "--as", "kept"]);
+    assert_eq!(
+        read_line_file(p, "kept", "a.txt").as_deref(),
+        Some("edited on the old base\n")
+    );
+    switch(p, "A");
+    assert_eq!(
+        git(&ws, &["rev-parse", "HEAD"]).trim(),
+        m2,
+        "A's rebase was undone"
+    );
+    assert_eq!(fs::read_to_string(ws.join("a.txt")).unwrap(), "a base\n");
+    assert_eq!(fs::read_to_string(ws.join("b.txt")).unwrap(), "b of A\n");
+    assert_eq!(
+        fs::read_to_string(ws.join("src/calc.py")).unwrap(),
+        "def add(a, b):\n    return b + a\n"
+    );
+}
+
 /// Tiny deterministic PRNG (xorshift64*), so the sequence test needs no extra crates.
 struct Rng(u64);
 impl Rng {
