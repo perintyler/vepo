@@ -128,8 +128,8 @@ pub fn check_slot_index(slot: &Path) -> Result<(), crate::ProjectError> {
     let result = git_command()
         .current_dir(slot)
         .env("GIT_OPTIONAL_LOCKS", "0")
-        .arg("--git-dir")
-        .arg(&git_dir)
+        // Resolve the gitfile or directory from the child's working directory.
+        .arg("--git-dir=.git")
         .args([
             "--work-tree=.",
             "diff",
@@ -408,6 +408,21 @@ mod tests {
         let other = run(p, &["rev-parse", "HEAD"]);
         run(p, &["switch", "-q", "main"]);
         (d, base, other)
+    }
+
+    #[test]
+    fn index_check_resolves_relative_slot_once() {
+        let (d, _, _) = repo();
+        let cwd = std::env::current_dir().unwrap();
+        let mut rel = PathBuf::new();
+        for _ in cwd.components().skip(1) {
+            rel.push("..");
+        }
+        rel.extend(d.path().components().skip(1));
+        check_slot_index(&rel).unwrap();
+        fs::write(d.path().join("a.txt"), "private").unwrap();
+        run(d.path(), &["add", "a.txt"]);
+        assert!(check_slot_index(&rel).is_err());
     }
 
     #[test]
