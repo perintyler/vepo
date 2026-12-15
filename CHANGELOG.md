@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `vepo check [<delta>] [-- <args>]` and the MCP tool `vepo_check` run the `check_cmd` from `vepo.toml` in a Slot of a Delta without capturing writes, print the wall time and exit with the command's exit code. This repository sets `check_cmd = "scripts/check.sh"`, which runs `cargo fmt --check`, then clippy and tests for only the changed crates and their dependents.
 - `scripts/git_workflow_bench.py`: head-to-head benchmark of everyday workflows against a single Git checkout, `git worktree`, jj, Worktrunk, ripgrep and `git grep` on pinned real repositories, with output checks before timings count; `scripts/render_bench.py` renders results. Results in `docs/BENCHMARKS.md`.
 - Editing, history and Slot commands (`read`, `grep`, `symbols`, `ls`, `edit`, `rm`, `mv`, `fork`, `list`, `log`, `op`, `undo`, `rewind`, `rebase`, `unmount`, `gc`) are listed in `vepo --help`.
 
