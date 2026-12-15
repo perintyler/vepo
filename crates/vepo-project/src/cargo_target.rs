@@ -254,40 +254,98 @@ pub fn seed_target_dir_mode(
     if !dir_is_empty_or_missing(dst) {
         return SeedOutcome::AlreadyPopulated;
     }
-    let Some((src, stamp)) = select_seed_source_stamped(candidates, dst) else {
-        return SeedOutcome::NoSource;
-    };
-    if let Some(why) = skip_marker_matches(dst, &src, stamp) {
-        return SeedOutcome::Skipped(format!("previously skipped: {why}"));
+    // The freshest candidate is often a sibling Slot that was itself seeded moments ago (a fresh
+    // clone's directories carry new mtimes) and whose own `cargo build` can start while we clone
+    // it. That discards the clone; fall back to the next candidate (e.g. the idle primary
+    // `target/`) instead of leaving this Slot cold. The foreground budget covers all attempts.
+    let deadline = (mode == SeedMode::Foreground).then(|| Instant::now() + FOREGROUND_BUDGET);
+    let mut lock: Option<Option<SeedLock>> = None;
+    let mut changed: Vec<PathBuf> = Vec::new();
+    loop {
+        let remaining: Vec<PathBuf> = candidates
+            .iter()
+            .filter(|c| !changed.contains(c))
+            .cloned()
+            .collect();
+        let Some((src, stamp)) = select_seed_source_stamped(&remaining, dst) else {
+            return if changed.is_empty() {
+                SeedOutcome::NoSource
+            } else {
+                SeedOutcome::Skipped(SOURCE_CHANGED.into())
+            };
+        };
+        if let Some(why) = skip_marker_matches(dst, &src, stamp) {
+            return SeedOutcome::Skipped(format!("previously skipped: {why}"));
+        }
+        if lock.is_none() {
+            match acquire_seed_lock(dst, mode) {
+                Ok(l) => lock = Some(l),
+                Err(out) => return out,
+            }
+        }
+        match seed_from(dst, &src, stamp, policy, deadline) {
+            SeedOutcome::Skipped(why) if why == SOURCE_CHANGED => {
+                if deadline.is_some_and(|d| Instant::now() > d) {
+                    return SeedOutcome::Skipped(why);
+                }
+                changed.push(src);
+            }
+            out => return out,
+        }
     }
+}
+
+const SOURCE_CHANGED: &str = "source changed while seeding";
+
+/// Create `dst`'s parent and take this Slot dir's seeding lock: one seeder per Slot dir at a time;
+/// the background worker holds the lock for its whole run, the foreground only checks it.
+fn acquire_seed_lock(dst: &Path, mode: SeedMode) -> Result<Option<SeedLock>, SeedOutcome> {
     let Some(parent) = dst.parent() else {
-        return SeedOutcome::Failed("destination has no parent".into());
+        return Err(SeedOutcome::Failed("destination has no parent".into()));
     };
     if let Err(e) = fs::create_dir_all(parent) {
-        return SeedOutcome::Failed(e.to_string());
+        return Err(SeedOutcome::Failed(e.to_string()));
     }
     let name = dst
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    // One seeder per Slot dir at a time: the background worker holds this lock for its whole run.
     let lock_path = parent.join(format!(".{name}.seed-lock"));
-    let _lock = match mode {
+    match mode {
         SeedMode::Background => match SeedLock::acquire(&lock_path) {
-            Some(l) => Some(l),
-            None => return SeedOutcome::Skipped("another seed is in progress".into()),
+            Some(l) => Ok(Some(l)),
+            None => Err(SeedOutcome::Skipped("another seed is in progress".into())),
         },
         SeedMode::Foreground => {
             if SeedLock::is_held(&lock_path) {
-                return SeedOutcome::Skipped("a background copy is in progress".into());
+                return Err(SeedOutcome::Skipped(
+                    "a background copy is in progress".into(),
+                ));
             }
-            None
+            Ok(None)
         }
+    }
+}
+
+/// Clone `src` (chosen at warm stamp `stamp`) into a staging dir and rename it onto the empty `dst`.
+fn seed_from(
+    dst: &Path,
+    src: &Path,
+    stamp: SystemTime,
+    policy: SeedPolicy,
+    deadline: Option<Instant>,
+) -> SeedOutcome {
+    let Some(parent) = dst.parent() else {
+        return SeedOutcome::Failed("destination has no parent".into());
     };
+    let name = dst
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let src = src.to_path_buf();
     remove_stale_staging(parent, &name);
     let staging = parent.join(format!(".seed-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&staging);
-    let deadline = (mode == SeedMode::Foreground).then(|| Instant::now() + FOREGROUND_BUDGET);
     let discard = |staging: &Path| {
         let _ = fs::remove_dir_all(staging);
     };
@@ -302,7 +360,7 @@ pub fn seed_target_dir_mode(
             // The clone can take a while: make sure the source stayed idle and unchanged.
             if build_in_progress(&src) || warm_stamp(&src) != Some(stamp) {
                 discard(&staging);
-                return SeedOutcome::Skipped("source changed while seeding".into());
+                return SeedOutcome::Skipped(SOURCE_CHANGED.into());
             }
             // `dst` is empty or missing: rename replaces an empty directory atomically. If another
             // process populated it meanwhile the rename fails and the staging copy is discarded.
@@ -1352,6 +1410,52 @@ mod tests {
         fs::write(slot2.join("Cargo.toml"), "[package]\n").unwrap();
         assert!(!link_slot_target_dir(&slot2, &cache));
         assert!(slot2.join("target").join("tracked.txt").is_file());
+    }
+
+    /// Concurrent Slot allocations: the freshest candidate is a sibling Slot that was seeded a
+    /// moment ago and starts its own build while we clone it. The clone is discarded, and the
+    /// Slot must then be seeded from the next candidate instead of staying cold.
+    #[test]
+    fn seed_falls_back_to_next_candidate_when_the_freshest_source_changes_meanwhile() {
+        let tmp = tempfile::tempdir().unwrap();
+        let primary = tmp.path().join("primary-target");
+        let sibling = tmp.path().join("cache").join("slot-0");
+        fake_target(&primary, 100, "primary");
+        fake_target(&sibling, 10, "sibling");
+        let dst = tmp.path().join("cache").join("slot-1");
+        let s = sibling.clone();
+        hooks::AFTER_CLONE.with(|h| {
+            *h.borrow_mut() = Some(Box::new(move || {
+                // The sibling's build touches its profile dir.
+                File::open(s.join("debug"))
+                    .unwrap()
+                    .set_modified(SystemTime::now())
+                    .unwrap();
+            }))
+        });
+        let policy = SeedPolicy::Auto {
+            copy_cap_bytes: 1 << 30,
+        };
+        let out = seed_target_dir(&dst, &[primary.clone(), sibling.clone()], policy);
+        hooks::AFTER_CLONE.with(|h| *h.borrow_mut() = None);
+        if matches!(out, SeedOutcome::CopyDeferred { .. }) {
+            return; // filesystem cannot reflink; the foreground path defers to a background copy
+        }
+        assert!(
+            matches!(&out, SeedOutcome::Seeded { source, .. } if *source == primary),
+            "{out:?}"
+        );
+        assert_eq!(
+            fs::read_to_string(dst.join("debug/deps/libx.rlib")).unwrap(),
+            "primary"
+        );
+        let leftovers: Vec<String> = fs::read_dir(dst.parent().unwrap())
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.starts_with(".seed-slot"))
+            .collect();
+        assert!(leftovers.is_empty(), "{leftovers:?}");
     }
 
     #[cfg(not(target_os = "macos"))]
