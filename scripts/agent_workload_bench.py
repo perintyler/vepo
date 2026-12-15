@@ -40,6 +40,8 @@ import tempfile
 import time
 from pathlib import Path
 
+import bench_guard  # noqa: E402  (scripts/ is on sys.path when run as a script)
+
 
 def run(cmd: list[str], cwd: Path, env: dict[str, str] | None = None, check: bool = True) -> subprocess.CompletedProcess:
     return subprocess.run(cmd, cwd=str(cwd), env=env, capture_output=True, text=True, check=check)
@@ -371,7 +373,7 @@ def main() -> int:
         g = bench_pooled_worktree_workload(base_repo, tasks, args.slots)
 
     if args.json:
-        print(json.dumps({"vepo": v, "pooled_git": g}, indent=2))
+        print(json.dumps({"vepo": v, "pooled_git": g, "load": bench_guard.record()}, indent=2))
     else:
         print(f"=== Multi-Agent Workload Benchmark ({args.candidates} candidates, {args.slots} warm slots, {args.dep_files} dep files) ===")
         print(f"{'Metric':38s} | {'Vepo':>14s} | {'Pooled Git':>14s}")
@@ -386,4 +388,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(bench_guard.main("agent_workload_bench", main, own_load=4))

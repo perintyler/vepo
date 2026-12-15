@@ -40,6 +40,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import bench_guard  # noqa: E402  (scripts/ is on sys.path when run as a script)
+
 
 DEFAULT_VEPO_BIN = "/Users/tyler/repos/vepo/target/release/vepo"
 DEFAULT_CACHE_DIR = "/tmp/vepo-oss-qa-cache"
@@ -1235,6 +1237,7 @@ def main() -> int:
                     "real_rg": real_rg,
                     "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                     "results": results,
+                    "load": bench_guard.record(),
                 },
                 indent=2,
             )
@@ -1247,4 +1250,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(bench_guard.main("oss_workflow_qa", main))

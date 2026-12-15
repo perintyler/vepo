@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Repeatable performance benchmark suite for vepo (core + Gaps 1-7 targets)."""
+"""Repeatable performance benchmark suite for vepo (core + Gaps 1-7 targets).
+
+usage: python3 scripts/bench.py        (takes no arguments; binary from $VEPO_BIN)
+"""
 
 # Keep benchmark/QA runs out of the user's real ~/.local/share/vepo/events
 import atexit as _vepo_atexit, os as _vepo_os, shutil as _vepo_shutil, tempfile as _vepo_tempfile
@@ -9,6 +12,8 @@ if not _vepo_os.environ.get("VEPO_DATA_DIR"):
     _vepo_atexit.register(_vepo_shutil.rmtree, _vepo_data_dir, True)
 
 import os, sys, time, subprocess, tempfile, shutil
+
+import bench_guard  # noqa: E402  (scripts/ is on sys.path when run as a script)
 
 VEPO = os.environ.get("VEPO_BIN", "/Users/tyler/repos/vepo/target/release/vepo")
 
@@ -124,4 +129,4 @@ def main():
         shutil.rmtree(td, ignore_errors=True)
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(bench_guard.main("bench", main, usage=__doc__))

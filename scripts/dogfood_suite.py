@@ -52,6 +52,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import bench_guard  # noqa: E402  (scripts/ is on sys.path when run as a script)
+
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -875,6 +877,7 @@ def main() -> int:
         "platform": f"{platform.system()} {platform.machine()}",
         "passed": passed,
         "total": len(all_checks),
+        "load": bench_guard.record(),
         "metrics": flat_metrics,
         "checks": [asdict(c) for c in all_checks],
         "head_to_head": head_to_head_data,
@@ -899,4 +902,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(bench_guard.main("dogfood_suite", main, own_load=4))

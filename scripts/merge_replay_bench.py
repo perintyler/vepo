@@ -42,6 +42,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+import bench_guard  # noqa: E402  (scripts/ is on sys.path when run as a script)
+
 
 def run(cmd: list[str], cwd: Path | None = None, env: dict[str, str] | None = None, check: bool = True) -> subprocess.CompletedProcess:
     return subprocess.run(
@@ -629,10 +631,11 @@ def main() -> int:
             )
 
     if args.json:
+        report["load"] = bench_guard.record()
         print(json.dumps(report, indent=2))
 
     return 1 if failed else 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(bench_guard.main("merge_replay_bench", main))

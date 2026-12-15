@@ -18,6 +18,8 @@ import subprocess
 import tempfile
 import time
 
+import bench_guard  # noqa: E402  (scripts/ is on sys.path when run as a script)
+
 
 def measure(versions, count):
     with tempfile.TemporaryDirectory() as tmp:
@@ -69,10 +71,17 @@ def measure(versions, count):
     return samples
 
 
-if __name__ == "__main__":
+def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("before", type=Path)
     parser.add_argument("after", type=Path)
     parser.add_argument("--count", type=int, default=50)
     args = parser.parse_args()
-    print(json.dumps(measure({"before": args.before.resolve(), "after": args.after.resolve()}, args.count), indent=2))
+    samples = measure({"before": args.before.resolve(), "after": args.after.resolve()}, args.count)
+    samples["load"] = bench_guard.record()
+    print(json.dumps(samples, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(bench_guard.main("run_overhead", main))

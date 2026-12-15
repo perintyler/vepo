@@ -47,6 +47,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import git_workflow_bench as gwb  # noqa: E402
+import bench_guard  # noqa: E402
+from proc_sampler import PeakRss  # noqa: E402
 
 SOURCE_TASKS = [
     # (file, anchor line that opens a function body, search symbol, spec)
@@ -92,58 +94,6 @@ def edited(anchor: str, i: int) -> str:
 
 def spec_cmd(spec: str) -> list[str]:
     return [VITEST, "run", f"packages/shared/__tests__/{spec}", "--reporter=dot", TIMEOUT]
-
-
-class PeakRss:
-    """Sample the summed RSS of this process's descendants plus detached vepo lease daemons
-    working under `work`."""
-
-    def __init__(self, work: Path):
-        self.work = str(work)
-        self.peak_kb = 0
-        self._stop = threading.Event()
-        self._t = threading.Thread(target=self._run, daemon=True)
-
-    def _sample(self) -> int:
-        out = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,rss=,command="], capture_output=True, text=True).stdout
-        procs = {}
-        for line in out.splitlines():
-            parts = line.split(None, 3)
-            if len(parts) < 3:
-                continue
-            pid, ppid, rss = int(parts[0]), int(parts[1]), int(parts[2])
-            procs[pid] = (ppid, rss, parts[3] if len(parts) > 3 else "")
-        me = os.getpid()
-        total = 0
-        for pid, (ppid, rss, cmd) in procs.items():
-            if pid == me:
-                continue
-            p, seen = pid, 0
-            desc = False
-            while p in procs and seen < 64:
-                if procs[p][0] == me:
-                    desc = True
-                    break
-                p, seen = procs[p][0], seen + 1
-            if desc or ("lease start" in cmd and self.work in cmd):
-                total += rss
-        return total
-
-    def _run(self):
-        while not self._stop.is_set():
-            try:
-                self.peak_kb = max(self.peak_kb, self._sample())
-            except Exception:  # noqa: BLE001
-                pass
-            time.sleep(0.1)
-
-    def __enter__(self):
-        self._t.start()
-        return self
-
-    def __exit__(self, *a):
-        self._stop.set()
-        self._t.join()
 
 
 def run(argv, cwd, env, check=True):
@@ -311,9 +261,12 @@ def main() -> int:
     ap.add_argument("--flows", default="git worktree,Worktrunk,vepo")
     args = ap.parse_args()
     TASKS = (SOURCE_TASKS + TEST_TASKS)[:args.agents]
+    if bench_guard.current():
+        bench_guard.current().own_load = args.agents
     machine = gwb.machine()
     out = Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
+    bench_guard.watch_disk(out)
     vepo = Path(args.vepo).resolve()
     fx = gwb.FIXTURES["vue"]
     pristine = gwb.ensure_fixture(fx, Path(args.cache))
@@ -340,10 +293,11 @@ def main() -> int:
         }
     meta = {"machine": machine, "tools": gwb.tool_versions(str(vepo)), "tasks": len(TASKS),
             "fixture": {"url": fx.url, "head": subprocess.run(["git", "rev-parse", "HEAD"], cwd=pristine, capture_output=True, text=True).stdout.strip()}}
+    meta["load"] = bench_guard.record()
     (out / "e2e.json").write_text(json.dumps({"meta": meta, "summary": summary, "runs": results}, indent=2))
     print(json.dumps(summary, indent=2))
     return 0 if all(r.get("correct") for r in results) else 1
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(bench_guard.main("agent_e2e_bench", main, own_load=8))
