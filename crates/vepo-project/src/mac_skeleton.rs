@@ -4193,6 +4193,24 @@ pub(crate) fn current_git_head_oid(repo_root: &Path) -> Option<String> {
 /// branch names (`## main`, `## feature/foo`) work in `git status --short --branch` while
 /// `git rev-parse HEAD` stays strictly frozen at `base_oid` even if the host repo commits to
 /// the same branch while this slot is warm.
+fn copy_git_ref_entry(src: &Path, dst: &Path) {
+    let Ok(meta) = fs::symlink_metadata(src) else {
+        return;
+    };
+    if meta.file_type().is_file() {
+        let _ = fs::copy(src, dst);
+    } else if meta.file_type().is_dir() {
+        if fs::create_dir_all(dst).is_err() {
+            return;
+        }
+        if let Ok(rd) = fs::read_dir(src) {
+            for e in rd.flatten() {
+                copy_git_ref_entry(&e.path(), &dst.join(e.file_name()));
+            }
+        }
+    }
+}
+
 pub(crate) fn freeze_slot_git_head(
     slot_git: &Path,
     common_git: &Path,
@@ -4213,7 +4231,8 @@ pub(crate) fn freeze_slot_git_head(
     }
     let _ = fs::create_dir_all(&slot_refs);
 
-    // Symlink `refs/remotes` and `refs/tags` (and any non-heads subdirs) so `origin/main` etc. resolve.
+    // Copy `refs/remotes` and `refs/tags` (and any non-heads subdirs) into the Slot's private
+    // gitdir so `origin/main` and tags resolve without symlinking into the host repository.
     let host_refs = common_git.join("refs");
     if let Ok(rd) = fs::read_dir(&host_refs) {
         for entry in rd.flatten() {
@@ -4221,10 +4240,17 @@ pub(crate) fn freeze_slot_git_head(
             if name == "heads" {
                 continue;
             }
+            let src = entry.path();
             let dst = slot_refs.join(&name);
+            if dst
+                .symlink_metadata()
+                .map(|m| m.file_type().is_symlink())
+                .unwrap_or(false)
+            {
+                let _ = fs::remove_file(&dst);
+            }
             if dst.symlink_metadata().is_err() {
-                #[cfg(unix)]
-                let _ = std::os::unix::fs::symlink(entry.path(), &dst);
+                copy_git_ref_entry(&src, &dst);
             }
         }
     }
