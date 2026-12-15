@@ -4248,6 +4248,8 @@ fn lazy_slot_pins_untouched_trees_and_checkpoints_writes() {
         let output = Command::new(vepo_bin())
             .current_dir(repo)
             .env("VEPO_LAZY_SLOT", "1")
+            .env("VEPO_SLOT_PREFETCH", "1")
+            .env("VEPO_SLOT_ENTRY", "src/lib.ts")
             .env("VEPO_SKELETON_DIR", pool.path())
             .args(args)
             .output()

@@ -21,6 +21,7 @@ pub(crate) struct GitLower {
     sizes: HashMap<ObjectId, u64>,
     git_dir: tempfile::TempDir,
     index_ready: bool,
+    pub(crate) prefetched: std::collections::BTreeMap<String, Vec<u8>>,
 }
 
 fn io(e: impl std::fmt::Display) -> VfsError {
@@ -66,6 +67,7 @@ impl GitLower {
             sizes: HashMap::new(),
             git_dir,
             index_ready: false,
+            prefetched: Default::default(),
         })
     }
 

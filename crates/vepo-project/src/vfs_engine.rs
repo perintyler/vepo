@@ -235,7 +235,32 @@ impl VfsEngine {
 
     /// A persistent leased mount must outlive host edits and branch switches.
     pub(crate) fn pin_git(&mut self, base: &str) -> Result<(), VfsError> {
-        let git = crate::git_lower::GitLower::open(&self.repo_root, base)?;
+        let mut git = crate::git_lower::GitLower::open(&self.repo_root, base)?;
+        if std::env::var("VEPO_SLOT_PREFETCH").as_deref() == Ok("1") {
+            let start = std::time::Instant::now();
+            let entry = std::env::var("VEPO_SLOT_ENTRY")
+                .ok()
+                .and_then(|p| validate_rel_path(&p).ok());
+            let roots = self.delta_files.keys().cloned().chain(entry);
+            git.prefetched = crate::slot_prefetch::collect(
+                roots,
+                |rel| match self.delta_files.get(rel) {
+                    Some(DeltaEntry::File { bytes, .. }) => Some(bytes.as_slice()),
+                    _ => None,
+                },
+                |rel, budget| {
+                    if self.delta_deleted.contains(rel) || self.delta_files.contains_key(rel) {
+                        return None;
+                    }
+                    let (kind, _, size) = git.stat(rel).ok()?;
+                    if kind != VfsItemKind::File || size > budget as u64 {
+                        return None;
+                    }
+                    git.blob(rel).ok()
+                },
+            );
+            crate::trace_slot_phase("prefetch", start);
+        }
         self.delta_files.insert(
             ".git".into(),
             DeltaEntry::File {
@@ -922,6 +947,9 @@ impl VfsEngine {
         }
 
         if let Some(git) = &mut self.git {
+            if let Some(bytes) = git.prefetched.get(&rel) {
+                return Ok(slice_bytes(bytes, offset, len));
+            }
             return Ok(slice_bytes(&git.blob(&rel)?, offset, len));
         }
         // Direct range read from host file (zero full-file copy for large files)

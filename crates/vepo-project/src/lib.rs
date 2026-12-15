@@ -9,6 +9,7 @@ pub mod mac_fskit;
 pub mod mac_skeleton;
 pub mod mac_vm;
 pub mod remote_overlay;
+mod slot_prefetch;
 pub mod split_plane;
 pub mod vfs_engine;
 pub mod vfs_server;
