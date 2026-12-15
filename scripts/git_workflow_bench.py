@@ -228,6 +228,7 @@ class Case:
     note: str = ""
     samples: list[float] = field(default_factory=list)
     disk_mb: list[float] = field(default_factory=list)
+    first_use: list[dict] = field(default_factory=list)
     breakdown: dict[str, list[float]] = field(default_factory=dict)
     failures: list[str] = field(default_factory=list)
 
@@ -264,10 +265,17 @@ def run_cases(cases: list[Case], iterations: int, warmup: int) -> None:
                 used0 = shutil.disk_usage(DISK_ROOT).used if DISK_ROOT else None
                 ms = run_steps(case.steps(state), case)
                 used1 = shutil.disk_usage(DISK_ROOT).used if DISK_ROOT else None
+                # Keep first use separate. A lazy checkout can defer both blob
+                # loads and Git's index until the corresponding first read.
                 why = case.verify(state)
+                first_use = state.get("first_use")
                 if why:
                     raise RuntimeError(f"wrong result: {why}")
                 if i >= warmup:
+                    if first_use and used0 is not None:
+                        first_use["total_disk_mb"] = round((shutil.disk_usage(DISK_ROOT).used - used0) / 1e6, 3)
+                        first_use["open_ms"] = round(ms, 3)
+                        case.first_use.append(first_use)
                     case.samples.append(ms)
                     if used0 is not None:
                         case.disk_mb.append((used1 - used0) / 1e6)
@@ -305,6 +313,8 @@ def summarize(case: Case) -> dict:
             min_ms=round(s[0], 2),
             breakdown_median_ms={k: round(statistics.median(v), 2) for k, v in case.breakdown.items() if v},
         )
+    if case.first_use:
+        out["first_use"] = case.first_use
     if case.disk_mb:
         out["disk_growth_mb_median"] = round(statistics.median(case.disk_mb), 1)
     return out
@@ -322,6 +332,7 @@ class Env:
         self.work.mkdir(parents=True, exist_ok=True)
         vc = self.work / "vepo-cache"
         self.env = dict(os.environ)
+        self.env.pop("VEPO_LAZY_SLOT", None)
         self.env.update(
             VEPO_SKELETON_DIR=str(vc / "skeletons"),
             VEPO_CACHE_DIR=str(vc / "cache"),
@@ -576,12 +587,29 @@ def scenario_open_n(E: Env, n: int) -> list[Case]:
     cases = []
     probe = fx.edit_a.path
 
-    def runnable(paths) -> str | None:
+    expected = (E.pristine / probe).read_bytes()
+    lazy_trial = os.environ.get("VEPO_BENCH_LAZY_SLOT") == "1"
+
+    def runnable(paths, state=None, *, sparse=False, lazy=False) -> str | None:
         """Untimed: every directory has the source file and, where the fixture has dependencies,
         can actually load them."""
+        first = {} if state is None else state.setdefault("first_use", {})
         for p in paths:
-            if not (Path(p) / probe).exists():
-                return f"{p}: {probe} missing"
+            start = time.perf_counter()
+            if not (Path(p) / probe).is_file() or (Path(p) / probe).read_bytes() != expected:
+                return f"{p}: {probe} missing or wrong content"
+            if lazy_trial:
+                first["probe_ms"] = first.get("probe_ms", 0) + (time.perf_counter() - start) * 1000
+                if lazy and fx.sparse_dir and not (Path(p) / ".git").is_file():
+                    return f"{p}: expected a virtual mount"
+                start = time.perf_counter()
+                if E.git(Path(p), "ls-files", "--error-unmatch", "--", probe).stdout.strip() != probe:
+                    return f"{p}: wrong Git index"
+                first["git_ms"] = first.get("git_ms", 0) + (time.perf_counter() - start) * 1000
+                if fx.name == "linux" and not sparse:
+                    other = "include/linux/kernel.h"
+                    if (Path(p) / other).read_bytes() != (E.pristine / other).read_bytes():
+                        return f"{p}: wrong out-of-cone content"
             if fx.smoke:
                 r = sh(fx.smoke, Path(p), E.test_env, check=False)
                 if r.returncode != 0:
@@ -607,7 +635,7 @@ def scenario_open_n(E: Env, n: int) -> list[Case]:
 
     cases.append(Case(
         f"open {n}", "git worktree", setup=lambda: {}, steps=wt_steps,
-        verify=lambda s: runnable([E.work / f"worktree-open{n}" / f"wt{i}" for i in range(n)]),
+        verify=lambda s: runnable([E.work / f"worktree-open{n}" / f"wt{i}" for i in range(n)], s),
         teardown=wt_teardown,
         note="sequential; deps: " + (" ".join(fx.worktree_deps[0]) if fx.worktree_deps else "none"),
     ))
@@ -633,7 +661,7 @@ def scenario_open_n(E: Env, n: int) -> list[Case]:
 
         cases.append(Case(
             f"open {n}", f"git worktree (sparse: {fx.sparse_dir}/)", setup=lambda: {}, steps=sp_steps,
-            verify=lambda s: runnable([E.work / f"sparse-open{n}" / f"sp{i}" for i in range(n)]),
+            verify=lambda s: runnable([E.work / f"sparse-open{n}" / f"sp{i}" for i in range(n)], s, sparse=True),
             teardown=sp_teardown,
             note=f"cone-mode sparse checkout of {fx.sparse_dir}/ only (not the whole tree)",
         ))
@@ -664,7 +692,7 @@ def scenario_open_n(E: Env, n: int) -> list[Case]:
 
         cases.append(Case(
             f"open {n}", "Worktrunk", setup=lambda: {}, steps=wtr_steps,
-            verify=lambda s: runnable(wt_paths()) if len(wt_paths()) == n else "missing worktrees",
+            verify=lambda s: runnable(wt_paths(), s) if len(wt_paths()) == n else "missing worktrees",
             teardown=wtr_teardown, note="wt switch --create + wt step copy-ignored (reflink copies of node_modules/.venv)",
         ))
 
@@ -673,7 +701,7 @@ def scenario_open_n(E: Env, n: int) -> list[Case]:
 
     def v_teardown(s):
         for i in range(n):
-            E.v(v, "slot", "remove", f"s{i}", check=False)
+            E.v(v, "slot", "remove", f"s{i}", check=s.get("lazy", False))
             E.v(v, "drop", f"s{i}", check=False)
 
     def v_verify(s):
@@ -683,7 +711,7 @@ def scenario_open_n(E: Env, n: int) -> list[Case]:
             if not p:
                 return f"slot s{i} missing"
             paths.append(Path(p))
-        return runnable(paths)
+        return runnable(paths, s, lazy=s.get("lazy", False))
 
     cases.append(Case(
         f"open {n}", "vepo slot (cold pool)",
@@ -697,6 +725,29 @@ def scenario_open_n(E: Env, n: int) -> list[Case]:
         steps=lambda s: [Step("slot create", [E.vepo, "slot", "create", f"s{i}"], v, E.env) for i in range(n)],
         verify=v_verify, teardown=v_teardown, note="sequential; slots released by the previous iteration are reused",
     ))
+    if lazy_trial:
+        # Isolate this case from the skeleton, dependency and index caches
+        # of both native rows. The initialized Git checkout is shared.
+        cache = E.work / "lazy-cache"
+        env = dict(E.env, VEPO_LAZY_SLOT="1", VEPO_SKELETON_DIR=str(cache / "pool"),
+                   VEPO_INDEX_DIR=str(cache / "index"), VEPO_CACHE_DIR=str(cache / "cache"),
+                   VEPO_DEP_CACHE_DIR=str(cache / "deps"))
+
+        def empty_cache():
+            # Never recursively remove a cache containing a live mount.
+            if cache.exists():
+                if any((cache / "pool").glob("*/lazy-*")):
+                    raise RuntimeError("lazy mount still present after teardown")
+                shutil.rmtree(cache)
+            return {"lazy": True}
+
+        cases.append(Case(
+            f"open {n}", "vepo slot (lazy trial, cold)",
+            setup=empty_cache,
+            steps=lambda s: [Step("slot create", [E.vepo, "slot", "create", f"s{i}"], v, env) for i in range(n)],
+            verify=v_verify, teardown=v_teardown,
+            note="VEPO_LAZY_SLOT=1, empty caches, native fallback for dependency projects",
+        ))
     cases.append(Case(
         f"open {n}", "vepo new (no directory)",
         setup=lambda: {},
