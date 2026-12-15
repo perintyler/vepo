@@ -7407,6 +7407,7 @@ fn run_in_slot(repo_root: &Path, op_id: &str, args: RunArgs) -> Result<i32> {
     // execute directly inside the leased slot with 0 full-tree snapshots and 0 redundant DB opens!
     // A `--no-capture` run never does: its writes would stay in the leased Slot and be saved
     // later. `plan_capture_off_run` decides where it executes instead.
+    let t_lease_probe = std::time::Instant::now();
     if no_capture {
         match vepo_project::lease_client::plan_capture_off_run(repo_root, &target)
             .map_err(anyhow::Error::msg)?
@@ -7436,6 +7437,8 @@ fn run_in_slot(repo_root: &Path, op_id: &str, args: RunArgs) -> Result<i32> {
             return Ok(exit_code);
         }
     }
+    vepo_project::trace_slot_phase("cli_lease_probe", t_lease_probe);
+    let t_init_resolve = std::time::Instant::now();
     let store = VepoStore::open(repo_root)?;
     let resolved = store.resolve(&target);
     // Refuse to execute a conflicted Delta (prevents running stale/base tree with exit 0).
@@ -7537,6 +7540,7 @@ fn run_in_slot(repo_root: &Path, op_id: &str, args: RunArgs) -> Result<i32> {
     } else {
         Some(target.as_str())
     };
+    vepo_project::trace_slot_phase("cli_init_resolve", t_init_resolve);
     let outcome = run_in_virtual_checkout(
         projector.as_ref(),
         &store,
