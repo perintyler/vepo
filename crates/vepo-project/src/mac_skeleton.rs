@@ -896,11 +896,13 @@ impl MacWarmSkeletonProjector {
         slot_dir: &Path,
         prev_base: &str,
     ) -> Result<Option<Option<PendingIndexChild>>, ProjectError> {
+        let diff_start = Instant::now();
         let Some(raw_diff) =
             vepo_direct::diff_git_trees(&self.repo_root, prev_base, &self.base_oid)
         else {
             return Ok(None);
         };
+        crate::trace_slot_phase("tree_diff", diff_start);
         // On macOS, when >250 files changed and the host repo's HEAD already matches `self.base_oid`,
         // falling back to `ensure_slot_warm`'s O(1) APFS subtree `clonefile` from `repo_root`
         // (~160-200ms) is 2-3x faster than writing hundreds/thousands of individual files (~385-550ms).
@@ -1920,8 +1922,10 @@ impl Projector for MacWarmSkeletonProjector {
         let delta_touched: std::collections::HashSet<String> =
             view.touched_paths().into_iter().collect();
         let (slot_index, slot_dir, slot_lock) = self.acquire_slot(&delta_touched)?;
+        let seed_start = Instant::now();
         let (is_cold_rebuild, cold_ms, mut pending_index_child) =
             self.ensure_slot_warm(&slot_dir)?;
+        crate::trace_slot_phase("skeleton", seed_start);
         let t0 = Instant::now();
 
         // If the host built workspace `dist/` directories (e.g. `sdk/dist`, `engine/*/dist`)
@@ -2268,7 +2272,9 @@ impl Projector for MacWarmSkeletonProjector {
         // BEFORE returning the checkout to `exec()`, so `slot_dir/.git/index` is guaranteed
         // consistent while its latency stayed overlapped with `mount()` + `snapshot_source_tree`.
         if let Some((ref mut child, used_update_index)) = pending_index_child {
+            let wait_start = Instant::now();
             let ok = child.wait().map(|s| s.success()).unwrap_or(false);
+            crate::trace_slot_phase("index_wait", wait_start);
             if !ok && used_update_index {
                 let _ = Command::new("git")
                     .arg("-C")

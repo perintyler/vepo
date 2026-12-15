@@ -393,6 +393,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     use std::os::unix::io::AsRawFd;
     use std::os::unix::net::UnixListener;
 
+    let daemon_start = Instant::now();
     let store = VepoStore::open(repo_root)?;
     let cfg = VepoConfig::load(repo_root);
     let mut cur = store.resolve(target)?;
@@ -415,11 +416,13 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         ..Default::default()
     };
     opts.artifact_overlay_dir = vepo_project::find_artifact_cache_dir(&store, &cur);
+    let project_start = Instant::now();
     let lazy = vepo_project::lazy_slot::LazySlot::try_mount(&projector, &view, &opts)?;
     let checkout = match &lazy {
         Some(slot) => slot.checkout.clone(),
         None => projector.mount(&view, &opts)?,
     };
+    vepo_project::trace_slot_phase("projection", project_start);
     let service_lease = ServiceLease::start(repo_root, checkout.slot_index, &cfg.services)?;
     let sandbox_off = cfg.sandbox.as_deref() == Some("off");
     #[cfg(target_os = "macos")]
@@ -457,6 +460,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     // Do not follow symlinks into dependency trees (`.venv`, `node_modules/.pnpm`, ...): they are
     // not source, and following them makes Linux inotify registration walk every installed
     // package (macOS FSEvents never follows them).
+    let watch_start = Instant::now();
     let mut watcher = notify::RecommendedWatcher::new(
         move |res: notify::Result<Event>| {
             let Ok(mut j) = j_clone.lock() else {
@@ -508,6 +512,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     if lazy.is_none() {
         watcher.watch(&canonical_mount, RecursiveMode::Recursive)?;
     }
+    vepo_project::trace_slot_phase("watcher", watch_start);
 
     let leases_dir = store.vepo_dir().join("leases");
     fs::create_dir_all(&leases_dir)?;
@@ -562,7 +567,9 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             });
     }
 
+    let classifier_start = Instant::now();
     let classifier = SplitPlaneClassifier::for_repo(repo_root);
+    vepo_project::trace_slot_phase("classifier", classifier_start);
     let mut cur_ops_by_path = group_ops(&cur.ops);
 
     let refused = |moved: vepo_project::HeadMoved| -> anyhow::Error {
@@ -1044,6 +1051,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     let mut last_warmed_head = vepo_git::current_head(repo_root).ok();
     let listener_fd = listener.as_raw_fd();
     let mut final_end_reply: Option<(std::os::unix::net::UnixStream, String)> = None;
+    vepo_project::trace_slot_phase("daemon_ready", daemon_start);
 
     let maybe_autosave = |cur: &mut Delta,
                           cur_ops_by_path: &mut BTreeMap<String, Vec<DeltaOp>>,
