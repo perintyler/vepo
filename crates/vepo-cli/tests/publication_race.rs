@@ -1,11 +1,12 @@
 #![cfg(unix)]
-//! Saves made through `vepo open` and `vepo mount` racing `vepo gc`.
+//! Saves made through `vepo open` and `vepo mount` racing `vepo gc` and other writers.
 //!
-//! The tests stop the publisher between lifting a save and publishing its Delta with
+//! The gc tests stop the publisher between lifting a save and publishing its Delta with
 //! `VEPO_TEST_PUBLISH_BARRIER` (honoured by debug builds only), run `vepo gc` there, and then
 //! check that every file of the published Delta still reads back.
 
 use std::fs;
+use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
@@ -18,7 +19,7 @@ struct Fixture {
     home: PathBuf,
     skeletons: PathBuf,
     indexes: PathBuf,
-    /// Barrier files for `VEPO_TEST_PUBLISH_BARRIER`, and the editor script.
+    /// Barrier files for `VEPO_TEST_PUBLISH_BARRIER`, and control files for editor scripts.
     ctl: PathBuf,
 }
 
@@ -68,6 +69,7 @@ impl Fixture {
             .env("HOME", &self.home)
             .env("VEPO_SKELETON_DIR", &self.skeletons)
             .env("VEPO_INDEX_DIR", &self.indexes)
+            .env("CTL", &self.ctl)
             .env_remove("VEPO_TEST_PUBLISH_BARRIER")
             .env_remove("VEPO_BASE")
             .env_remove("VEPO_TASK")
@@ -101,6 +103,30 @@ impl Fixture {
         } else {
             Err(String::from_utf8_lossy(&out.stderr).to_string())
         }
+    }
+
+    /// Another writer: `vepo edit work <path> --stdin`.
+    fn edit(&self, path: &str, content: &str) {
+        let mut child = self
+            .vepo()
+            .args(["edit", "work", path, "--stdin"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(content.as_bytes())
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(
+            out.status.success(),
+            "vepo edit work {path} failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
     }
 
     fn editor_script(&self, body: &str) -> PathBuf {
@@ -248,5 +274,134 @@ fn mount_save_survives_gc_between_lift_and_publish() {
     assert!(
         !gc_finished_early,
         "`vepo gc` ran to completion while `vepo mount` was between lift and publish"
+    );
+}
+
+/// An editor that saves twice: `$1` at once, then `$2` after `$CTL/go` appears. It stays open
+/// until `$CTL/exit` appears. Each save is `<relative path>=<content>`.
+fn two_save_editor(fx: &Fixture, first: (&str, &str), second: (&str, &str)) -> PathBuf {
+    fx.editor_script(&format!(
+        r#"printf '%s' "$1" > "$CTL/mount_path"
+printf '%s\n' '{}' > "$1/{}"
+while [ ! -f "$CTL/go" ]; do sleep 0.05; done
+printf '%s\n' '{}' > "$1/{}"
+while [ ! -f "$CTL/exit" ]; do sleep 0.05; done
+"#,
+        first.1, first.0, second.1, second.0
+    ))
+}
+
+fn saves_reported(stderr: &str) -> usize {
+    stderr.matches("auto-lifted save").count()
+}
+
+#[test]
+fn open_save_after_another_writer_changed_a_different_path_keeps_both() {
+    let fx = Fixture::new();
+    let editor = two_save_editor(
+        &fx,
+        ("src/first.ts", "export const first = 1;"),
+        ("src/second.ts", "export const second = 2;"),
+    );
+    let (mut open, log) = fx.spawn_open(&editor, false);
+    let stderr = || fs::read_to_string(&log).unwrap_or_default();
+
+    let first_saved = wait_until(Duration::from_secs(60), || fx.read("src/first.ts").is_ok());
+    if first_saved {
+        // Another process moves the ref between the editor's two saves.
+        fx.edit("src/agent.ts", "export const agent = 7;\n");
+    }
+    fs::write(fx.ctl.join("go"), b"").unwrap();
+    wait_until(Duration::from_secs(10), || saves_reported(&stderr()) >= 2);
+    fs::write(fx.ctl.join("exit"), b"").unwrap();
+    let rc = wait_exit(&mut open, Duration::from_secs(60));
+    let stderr = stderr();
+    assert!(first_saved, "first save never recorded: {stderr}");
+    assert_eq!(rc, Some(0), "vepo open failed: {stderr}");
+
+    assert_eq!(
+        fx.read("src/agent.ts").as_deref(),
+        Ok("export const agent = 7;\n"),
+        "the other writer's change is missing from the Delta"
+    );
+    assert_eq!(
+        fx.read("src/first.ts").as_deref(),
+        Ok("export const first = 1;\n")
+    );
+    assert_eq!(
+        fx.read("src/second.ts").as_deref(),
+        Ok("export const second = 2;\n"),
+        "the editor's second save is missing from the Delta; vepo open said: {stderr}"
+    );
+    assert_eq!(saves_reported(&stderr), 2, "{stderr}");
+}
+
+#[test]
+fn open_save_after_another_writer_changed_the_same_path_is_not_reported_as_saved() {
+    let fx = Fixture::new();
+    let editor = two_save_editor(
+        &fx,
+        ("src/lib.ts", "export const editor = 1;"),
+        ("src/lib.ts", "export const editor = 2;"),
+    );
+    let (mut open, log) = fx.spawn_open(&editor, false);
+    let stderr = || fs::read_to_string(&log).unwrap_or_default();
+
+    let first_saved = wait_until(Duration::from_secs(60), || {
+        fx.read("src/lib.ts").as_deref() == Ok("export const editor = 1;\n")
+    });
+    if first_saved {
+        fx.edit("src/lib.ts", "export const agent = 7;\n");
+    }
+    fs::write(fx.ctl.join("go"), b"").unwrap();
+    // Wait until vepo open has dealt with the second save, one way or the other.
+    wait_until(Duration::from_secs(10), || {
+        let s = stderr();
+        s.contains("not recorded") || saves_reported(&s) >= 2
+    });
+    let slot = PathBuf::from(fs::read_to_string(fx.ctl.join("mount_path")).unwrap());
+    let on_disk = fs::read_to_string(slot.join("src/lib.ts"));
+    fs::write(fx.ctl.join("exit"), b"").unwrap();
+    let rc = wait_exit(&mut open, Duration::from_secs(60));
+    let stderr = stderr();
+    assert!(first_saved, "first save never recorded: {stderr}");
+
+    assert_eq!(
+        saves_reported(&stderr),
+        1,
+        "vepo open reported a save that the Delta does not hold: {stderr}"
+    );
+    // One line when the save is refused (the exit error names the path again).
+    let not_recorded: Vec<&str> = stderr
+        .lines()
+        .filter(|l| l.starts_with("[vepo open] save of") && l.contains("not recorded"))
+        .collect();
+    assert_eq!(not_recorded.len(), 1, "{stderr}");
+    assert!(not_recorded[0].contains("src/lib.ts"), "{stderr}");
+    assert_eq!(
+        fx.read("src/lib.ts").as_deref(),
+        Ok("export const agent = 7;\n"),
+        "the other writer's content is not what the Delta holds"
+    );
+    assert_eq!(
+        on_disk.as_deref().ok(),
+        Some("export const editor = 2;\n"),
+        "the editor's file was changed on disk"
+    );
+
+    // The session ends by handing the unrecorded file back instead of deleting it.
+    assert_ne!(rc, Some(0), "{stderr}");
+    let saved = Path::new(
+        stderr
+            .split("Unsaved files preserved at ")
+            .nth(1)
+            .unwrap_or_else(|| panic!("{stderr}"))
+            .lines()
+            .next()
+            .unwrap(),
+    );
+    assert_eq!(
+        fs::read_to_string(saved.join("src/lib.ts")).unwrap(),
+        "export const editor = 2;\n"
     );
 }

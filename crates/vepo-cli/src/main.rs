@@ -2855,6 +2855,12 @@ fn main() -> Result<()> {
             let classifier = vepo_project::SplitPlaneClassifier::for_repo(&repo_root);
             let poll_dur = std::time::Duration::from_millis(poll_ms);
             let mut last_hashes: BTreeMap<String, String> = BTreeMap::new();
+            // Each path's ops as the Slot's files reflect them: the Delta this session
+            // mounted, then every save it recorded. A path whose ops in `target` differ was
+            // changed by another writer, and this session's files do not contain that change.
+            let mut seen_ops = mount::group_ops(&cur.ops);
+            // Paths whose latest save is not in `target`.
+            let mut unrecorded = std::collections::BTreeSet::<String>::new();
 
             let mut head_warned = false;
             loop {
@@ -2882,8 +2888,8 @@ fn main() -> Result<()> {
                     }
                 };
                 {
-                    let mut changed_any = false;
-                    let mut next_ops = cur.ops.clone();
+                    // This round's saves: path -> lifted ops (none when it is back at the base).
+                    let mut saved: BTreeMap<String, Vec<vepo_core::DeltaOp>> = BTreeMap::new();
                     // Shared publication lock, held from the first blob `lift_file` writes
                     // until the ref points at the new Delta, so a concurrent `vepo gc` cannot
                     // sweep the blobs in between. Released before the poll sleep below.
@@ -2916,26 +2922,99 @@ fn main() -> Result<()> {
                             w.executable,
                             store.cas(),
                         )?;
-                        next_ops.retain(|op| op.path != w.path);
-                        next_ops.extend(lifted);
-                        changed_any = true;
+                        saved.insert(w.path, lifted);
                     }
-                    if changed_any {
+                    if !saved.is_empty() {
                         test_publish_barrier("open");
-                        let next = vepo_core::Delta::new(
-                            vec![cur.id.clone()],
-                            cur.base.clone(),
-                            next_ops,
-                            cur.conflicts.clone(),
-                            Provenance::new("vepo-open", format!("IDE save in {editor}")),
-                        );
-                        store.put_delta(&next)?;
-                        let _ = store.cas_ref(&target, &cur.id, &next.id);
-                        eprintln!(
-                            "[vepo open] auto-lifted save -> `{target}` ({})",
-                            next.id.short()
-                        );
-                        cur = next;
+                        // Publish on the current tip of `target`. If another writer moved the
+                        // ref, rebuild the save on the new tip and try again.
+                        let mut tip = cur.clone();
+                        for _ in 0..4 {
+                            let theirs = mount::group_ops(&tip.ops);
+                            saved.retain(|p, _| {
+                                if theirs.get(p) == seen_ops.get(p) {
+                                    return true;
+                                }
+                                eprintln!(
+                                    "[vepo open] save of `{p}` was not recorded in `{target}`: another writer changed it in `{target}` during this session. Your file is left as is in {}.",
+                                    checkout.mount_path.display()
+                                );
+                                unrecorded.insert(p.clone());
+                                false
+                            });
+                            if saved.is_empty() {
+                                cur = tip;
+                                break;
+                            }
+                            let mut ops = tip.ops.clone();
+                            ops.retain(|op| !saved.contains_key(&op.path));
+                            ops.extend(saved.values().flatten().cloned());
+                            let next = vepo_core::Delta::new(
+                                vec![tip.id.clone()],
+                                tip.base.clone(),
+                                ops,
+                                tip.conflicts.clone(),
+                                Provenance::new("vepo-open", format!("IDE save in {editor}")),
+                            );
+                            match store.put_delta_and_cas_ref(&next, &target, &tip.id) {
+                                Ok(_) => {
+                                    eprintln!(
+                                        "[vepo open] auto-lifted save -> `{target}` ({})",
+                                        next.id.short()
+                                    );
+                                    for (p, ops) in std::mem::take(&mut saved) {
+                                        unrecorded.remove(&p);
+                                        if ops.is_empty() {
+                                            seen_ops.remove(&p);
+                                        } else {
+                                            seen_ops.insert(p, ops);
+                                        }
+                                    }
+                                    cur = next;
+                                    break;
+                                }
+                                Err(vepo_core::StoreError::ConcurrentUpdate { .. }) => {
+                                    match store.resolve_ref_delta(&target)? {
+                                        Some(latest)
+                                            if latest.base.git_oid == tip.base.git_oid =>
+                                        {
+                                            tip = latest;
+                                        }
+                                        other => {
+                                            let why = if other.is_some() {
+                                                "was moved to another base commit"
+                                            } else {
+                                                "no longer names a Delta"
+                                            };
+                                            for p in std::mem::take(&mut saved).into_keys() {
+                                                eprintln!(
+                                                    "[vepo open] save of `{p}` was not recorded: `{target}` {why}. Your file is left as is in {}.",
+                                                    checkout.mount_path.display()
+                                                );
+                                                unrecorded.insert(p);
+                                            }
+                                            break;
+                                        }
+                                    }
+                                }
+                                Err(e) => return Err(e.into()),
+                            }
+                        }
+                        if !saved.is_empty() {
+                            // Out of retries: forget the hashes so the next poll tries again.
+                            eprintln!(
+                                "[vepo open] save of {} is not recorded yet: `{target}` kept changing; trying again.",
+                                saved
+                                    .keys()
+                                    .map(|p| format!("`{p}`"))
+                                    .collect::<Vec<_>>()
+                                    .join(", ")
+                            );
+                            for p in saved.into_keys() {
+                                last_hashes.remove(&p);
+                                unrecorded.insert(p);
+                            }
+                        }
                     }
                     drop(pub_guard);
                 }
@@ -2943,6 +3022,19 @@ fn main() -> Result<()> {
                     break;
                 }
                 std::thread::sleep(poll_dur);
+            }
+            if !unrecorded.is_empty() {
+                // Hand the files back instead of deleting them with the Slot.
+                let kept = vepo_project::slot_head::preserve_slot(&checkout)?;
+                bail!(
+                    "saves of {} were not recorded in `{target}`. Unsaved files preserved at {}",
+                    unrecorded
+                        .iter()
+                        .map(|p| format!("`{p}`"))
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                    kept.display()
+                );
             }
             projector.unmount(checkout)?;
         }

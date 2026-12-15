@@ -26,7 +26,7 @@ fn safe_mount_name(target: &str) -> String {
         .collect()
 }
 
-fn group_ops(ops: &[DeltaOp]) -> BTreeMap<String, Vec<DeltaOp>> {
+pub(crate) fn group_ops(ops: &[DeltaOp]) -> BTreeMap<String, Vec<DeltaOp>> {
     let mut m: BTreeMap<String, Vec<DeltaOp>> = BTreeMap::new();
     for op in ops {
         m.entry(op.path.clone()).or_default().push(op.clone());
