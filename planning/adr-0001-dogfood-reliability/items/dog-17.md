@@ -1,37 +1,37 @@
-# dog-17: Preserving a checkout survives a kill at any point, and old recovery folders are reconciled
+# dog-17: `vepo gc` and a daily storage sample are recorded
 
-Milestone A · plan phase 2.2 · was part of dog-07 in revision 1 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
+Producers · r2 dog-40 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
 
-**Deliver.** `preserve_slot` writes an `intent` record (repository, base, Delta, reason) before it renames, and marks it `preserved` after. A reconciler pairs leftovers. Today a kill between rename and message leaves a folder nobody can attribute (finding 6).
+**Deliver.** Two maintenance facts, numbers only: what a cleanup freed, and how big things are over time.
 
 **Done when**
 
-1. Kill after intent, before rename: the next `reconcile` finds the checkout still in the pool and removes the intent.
-2. Kill after rename, before `preserved`: `reconcile` finds the moved worktree and completes the record with base and Delta from the intent.
-3. Disk full while writing the intent: the rename does not happen and the caller gets an error naming the Slot path.
-4. A `.recovery-*/worktree` with no record (from the HEAD-movement fix) is adopted as `legacy` with unknown base and Delta; nothing infers them from the worktree's current HEAD.
-5. `reconcile` is idempotent and safe to run from two processes.
+1. A real `vepo gc` (any mode) records one `gc`: mode enum, Deltas pruned, blobs pruned, bytes freed as the command already computes them, duration. `--dry-run` records no `gc` and, as an excluded command, no `command`.
+2. A `storage` sample: store bytes (`.vepo/objects` + database), per-repository cache bytes, Slot pool bytes for this repository, each optional. Taken by `vepo gc` and by the lease daemon after its first successful checkpoint of a UTC day, off the request path. Never by an ordinary foreground command, `stats` or `notes`.
+3. At most one sample per store per UTC day across processes (a marker file in the data directory, created exclusively).
+4. A directory that cannot be read leaves its field absent; absent is distinct from zero in the decoded event.
+5. The sampler is bounded: it stops after 250 ms and records what it has, marking the sample `partial`.
 
 **Files.**
-- May touch: `crates/vepo-project/src/slot_head.rs`, `crates/vepo-core/src/recovery.rs`, `crates/vepo-cli/tests/recover_crash.rs`, `changelog.d/dog-17.md`
+- May touch: `crates/vepo-cli/src/main.rs`, `crates/vepo-cli/src/lease.rs`, `crates/vepo-cli/src/instrument.rs`, `crates/vepo-cli/tests/events_maintenance.rs`, `changelog.d/dog-17.md`
 - Must not touch: `.github/**`, `GOAL.md`, `docs/BENCHMARKS.md`, `Cargo.lock`, `CHANGELOG.md`
 
-New in this item or an earlier one (not on `main` at `e0d2e0c`): `crates/vepo-core/src/recovery.rs`, `crates/vepo-cli/tests/recover_crash.rs`, `changelog.d/dog-17.md`. Every other path was checked with `git cat-file -e origin/main:<path>`.
+Not on `main` at `fac12cc` (new here or in an earlier item): `crates/vepo-cli/src/instrument.rs`, `crates/vepo-cli/tests/events_maintenance.rs`, `changelog.d/dog-17.md`. Every other path was checked with `git cat-file -e origin/main:<path>`.
 
-**Size budget.** Normal (`<= 300` non-test changed lines). Estimate: about 240, from reading the code; not measured.
+**Size budget.** Normal (`<= 300` non-test changed lines). Estimate: about 190, a judgment from reading the code and the second review's figures; not measured.
 
-**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-cli --test recover_crash`; `cargo test -p vepo-project slot_head`. Mac run: none (the hosted `macos-latest` job runs the same tests).
+**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-cli --test events_maintenance`. Mac run: none (the hosted `macos-latest` job runs the same tests).
 
-**Risk.** Data-loss path. Two reviews.
+**Risk.** None.
 
 **Removes a feature?** No.
 
 **Path.** Normal.
 
-**New behaviour.** Off by default? Not applicable.
+**New behaviour.** Off by default? Not applicable: recording is on by default with an off switch (owner's plan); nothing here changes what a stored Delta means.
 
 **Depends on.** dog-16
 
-**Stop if.** `preserve_slot`'s callers cannot supply the Delta and base without changes outside these files. Also stop if a new dependency is needed (`Cargo.lock` is in Must not touch).
+**Stop if.** A Done-when line cannot be met inside the listed files. Also stop if a new dependency is needed (`Cargo.lock` is in Must not touch), or if the work will pass 300 non-test lines.
 
-**Changelog.** One fragment, `changelog.d/dog-17.md`, in this pull request; the milestone's closing item compiles it.
+**Changelog.** One fragment, `changelog.d/dog-17.md`, in this pull request (tests-only items too: one line saying what was measured or proven).

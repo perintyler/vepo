@@ -1,34 +1,37 @@
-# dog-14: A matrix test covers every publisher and every trigger
+# dog-14: A leased run is one `run` event from the client, linked to the daemon's save
 
-Milestone A · plan phase 2.1 · was part of dog-06 in revision 1 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
+Producers · r2 dog-36 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
 
-**Deliver.** Test-only. The review found four publishers (`run_in_virtual_checkout`; the daemon's `do_checkpoint`; the `vepo open` loop; the mount loop) and more ways to reach them. One table-driven test is the coverage claim; a `grep` for `capture_writes` is not.
+**Deliver.** For a leased run the client executes the child and the daemon saves. The client records the `run`; it passes its `op` so the daemon's `save` links back. One run is never counted twice.
 
 **Done when**
 
-1. Rows: ordinary run; leased run (CLI); leased run (MCP); explicit checkpoint; autosave; `slot sync`; lease end; `slot rm`; MCP cached read that checkpoints; open; mount. Columns: under threshold saves; over threshold refuses or holds; override saves once; HEAD moved wins over override; staggered writes trip the window.
-2. A source check fails the test if a new call to `put_delta`, `put_delta_and_cas_ref` or `put_delta_and_set_ref` appears outside an allowlist of reviewed call sites (direct edits, compose, rebase, restore are listed with the reason they are not Slot saves).
-3. The VM and remote backends are exercised or explicitly listed as limited: their HEAD check sees local staging only (decision 15).
-4. The test names its publisher and trigger in each failure message.
+1. `vepo run` with an active lease records: one `command`, one `run` (leased, with sync time as projection, the child's execution time, and the checkpoint round trip as publication), and the daemon records one `save` whose `parent_op` is the run's `op`.
+2. The checkpoint request gains an optional `op` field. A daemon built before this item ignores it (byte fixture of the old request form still parses in the new daemon; the new request parses in a daemon built at `e0d2e0c`, tested with that binary).
+3. The client learns whether the daemon reports events from an optional field in the reply; absent means no. `run.daemon_events` is `no` then, and stats can exclude or separate those runs.
+4. A leased run whose child fails, whose sync fails, or whose checkpoint reply is lost each record exactly one `run` with the matching exit class, and no second `run` when the client falls back to the ordinary path.
+5. `--no-capture` with a lease: one `run`, capture off; no `save` is expected from the daemon for it.
 
 **Files.**
-- May touch: `crates/vepo-cli/tests/writeback_matrix.rs`
-- Must not touch: `.github/**`, `GOAL.md`, `docs/BENCHMARKS.md`, `Cargo.lock`, `CHANGELOG.md`, `crates/*/src/**`, `scripts/**`
+- May touch: `crates/vepo-cli/src/main.rs`, `crates/vepo-cli/src/lease.rs`, `crates/vepo-project/src/lease_client.rs`, `crates/vepo-cli/src/instrument.rs`, `crates/vepo-cli/tests/events_leased_run.rs`, `changelog.d/dog-14.md`
+- Must not touch: `.github/**`, `GOAL.md`, `docs/BENCHMARKS.md`, `Cargo.lock`, `CHANGELOG.md`
 
-New in this item or an earlier one (not on `main` at `e0d2e0c`): `crates/vepo-cli/tests/writeback_matrix.rs`. Every other path was checked with `git cat-file -e origin/main:<path>`.
+Not on `main` at `fac12cc` (new here or in an earlier item): `crates/vepo-cli/src/instrument.rs`, `crates/vepo-cli/tests/events_leased_run.rs`, `changelog.d/dog-14.md`. Every other path was checked with `git cat-file -e origin/main:<path>`.
 
-**Size budget.** Exception: `<= 0` non-test changed lines (tests only).
+**Size budget.** Normal (`<= 300` non-test changed lines). Estimate: about 220, a judgment from reading the code and the second review's figures; not measured.
 
-**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-cli --test writeback_matrix`. Mac run: none (the hosted `macos-latest` job runs the same tests).
+**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-cli --test events_leased_run`; `cargo test -p vepo-project lease_client`; `cargo test -p vepo-cli --test agent_contract`. Mac run: none (the hosted `macos-latest` job runs the same tests).
 
-**Risk.** None in the change; it is the proof of ADR Done-when 3. Two reviews.
+**Risk.** None.
 
 **Removes a feature?** No.
 
 **Path.** Normal.
 
-**New behaviour.** Off by default? Not applicable.
+**New behaviour.** Off by default? Not applicable: recording is on by default with an off switch (owner's plan); nothing here changes what a stored Delta means.
 
 **Depends on.** dog-13
 
-**Stop if.** A row fails: stop, report it, and open an item (do not fix it here). Also stop if a new dependency is needed (`Cargo.lock` is in Must not touch).
+**Stop if.** The bug-fix pull request for capture-off leased runs changes this path: rebase on it first. Also stop if a new dependency is needed (`Cargo.lock` is in Must not touch), or if the work will pass 300 non-test lines.
+
+**Changelog.** One fragment, `changelog.d/dog-14.md`, in this pull request (tests-only items too: one line saying what was measured or proven).

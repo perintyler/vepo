@@ -1,37 +1,38 @@
-# dog-03: `vepo open`, `vepo mount` and batch edits publish under the publication lock, and a failed publish is an error
+# dog-03: Event fields can only be numbers, booleans, times and closed enums, enforced by the compiler
 
-Milestone A · plan phase 2 · new in revision 2 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
+Event contract · r2 dog-29 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
 
-**Deliver.** Existing defect, found by the review (finding 4) and confirmed on `main`: `vepo open` and `vepo mount` create blobs before taking the publication lock, so a concurrent `vepo gc` can sweep them; `vepo open` also ignores a failed `cas_ref` and prints success. Fix it before any item adds more GC.
+**Deliver.** The machinery and the shared vocabulary, before any event kind exists. A field type must implement a sealed `Scalar` trait, and `Scalar` is implemented only for integers, `bool`, a timestamp, opaque ids, and enums declared through one macro. There is no implementation for strings, paths, byte arrays, slices or vectors.
 
 **Done when**
 
-1. With a barrier between lift and publish in `vepo open`, a concurrent `vepo gc` leaves every blob of the published Delta readable.
-2. The same for `vepo mount`, for CLI and MCP batch edit, and for `vepo rebase`.
-3. A `cas_ref` that loses a race in `vepo open` is reported and the save retried against the new ref or held; `auto-lifted save` is printed only after the ref moved.
-4. No prompt or sleep happens while the lock is held (a test asserts the lock is free while `vepo open` waits between polls).
-5. The barrier is a test-only hook compiled under `cfg(test)` or an env var read only in debug builds.
+1. A `payload!` macro defines a payload struct and emits, per field, a compile-time assertion that the field's type is `Scalar` (or `Option` of one). A `compile_fail` doc test shows a `String` field, a `PathBuf` field, a `[u8; 32]` field and a `Vec<u8>` field are each rejected.
+2. Opaque ids (`RepoId`, `OpId`) are newtypes over fixed-size integers whose only constructors are in `events_ids` (dog-07); they cannot be built from a string or bytes elsewhere.
+3. Shared enums, each with an explicit `other` (and, where input can be invalid, `unknown`): `Command` (one variant per CLI subcommand, plus `other`), `Tool` (one per MCP tool, plus `vepo_note`, `unknown`, `malformed`), `Language` (from a file extension: includes `typescript`, `javascript`, `python`, `rust`, `go`, `swift`, `ruby`, `erb`, `vue`, `json`, `yaml`, `toml`, `markdown`, `other`), `Backend`, `ErrorCategory` (`head_moved`, `conflict`, `not_found`, `usage`, `io`, `timeout`, `child_failed`, `other`), `Tier` (`declaration`, `line`, `blob`), `SaveOrigin`, `SaveOutcome`, `SlotState`.
+4. Size buckets are enums with fixed, documented boundaries: files changed (`0`, `1`, `2-9`, `10-99`, `100-999`, `1000+`), tracked files and bytes likewise; the boundary values are tested on both sides.
+5. The header every event carries: `schema: u16`, `time` (UTC milliseconds), `build: BuildId`, `repo: Option<RepoId>`, `op: OpId`, `parent_op: Option<OpId>`.
+6. Serialization of every enum is a fixed lowercase token; a test pins each token so a rename is a visible diff.
 
 **Files.**
-- May touch: `crates/vepo-cli/src/main.rs`, `crates/vepo-cli/src/mount.rs`, `crates/vepo-mcp/src/lib.rs`, `crates/vepo-core/src/store.rs`, `crates/vepo-cli/tests/publication_race.rs`, `changelog.d/dog-03.md`
+- May touch: `crates/vepo-core/src/events.rs`, `crates/vepo-core/src/lib.rs`, `changelog.d/dog-03.md`
 - Must not touch: `.github/**`, `GOAL.md`, `docs/BENCHMARKS.md`, `Cargo.lock`, `CHANGELOG.md`
 
-New in this item or an earlier one (not on `main` at `e0d2e0c`): `crates/vepo-cli/tests/publication_race.rs`, `changelog.d/dog-03.md`. Every other path was checked with `git cat-file -e origin/main:<path>`.
+Not on `main` at `fac12cc` (new here or in an earlier item): `crates/vepo-core/src/events.rs`, `changelog.d/dog-03.md`. Every other path was checked with `git cat-file -e origin/main:<path>`.
 
-**Size budget.** Normal (`<= 300` non-test changed lines). Estimate: about 220, from reading the code; not measured.
+**Size budget.** Normal (`<= 300` non-test changed lines). Estimate: about 250, a judgment from reading the code and the second review's figures; not measured.
 
-**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-cli --test publication_race`; `cargo test -p vepo-core store`; `cargo test -p vepo-cli --test lifecycle_chaos`. Mac run: none (the hosted `macos-latest` job runs the same tests).
+**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-core events` (includes the `compile_fail` doc tests). Mac run: none (the hosted `macos-latest` job runs the same tests).
 
-**Risk.** Store publication and GC interaction; data-loss path. Two reviews.
+**Risk.** Privacy boundary (builds or stores event payloads). Two reviews.
 
 **Removes a feature?** No.
 
 **Path.** Normal.
 
-**New behaviour.** Off by default? Not applicable.
+**New behaviour.** Off by default? Not applicable: recording is on by default with an off switch (owner's plan); nothing here changes what a stored Delta means.
 
-**Depends on.** dog-01
+**Depends on.** dog-02
 
-**Stop if.** Holding the lock across a whole mount batch blocks `vepo gc` for more than a few hundred milliseconds. Also stop if a new dependency is needed (`Cargo.lock` is in Must not touch).
+**Stop if.** A consumer needs a field that cannot be expressed as a number, boolean, time or closed enum. Also stop if a new dependency is needed (`Cargo.lock` is in Must not touch), or if the work will pass 300 non-test lines.
 
-**Changelog.** One fragment, `changelog.d/dog-03.md`, in this pull request; the milestone's closing item compiles it.
+**Changelog.** One fragment, `changelog.d/dog-03.md`, in this pull request (tests-only items too: one line saying what was measured or proven).

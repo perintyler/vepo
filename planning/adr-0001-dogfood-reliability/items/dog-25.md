@@ -1,38 +1,38 @@
-# dog-25: The installer builds a revision outside the working tree and stages an immutable version
+# dog-25: Notes are stored apart from events
 
-Milestone A · plan phase 1 · was part of dog-02 in revision 1 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
+Notes · r2 dog-51 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
 
-**Deliver.** `scripts/dogfood-install.sh <rev>`, first half: export, build, smoke test, stage. It does not switch anything yet.
+**Deliver.** A notes store in `vepo-core`. Notes hold the user's own words, so they live in their own directory and are not governed by the recording switch.
 
 **Done when**
 
-1. It builds from `git archive` of `<rev>` into a temp dir with `VEPO_BUILD_SHA` set; uncommitted changes in the checkout never reach the binary (test: dirty checkout, installed binary says `clean`).
-2. Smoke test: `--version --full` equals the full sha and `clean`; `init`, `new`, `edit`, `read`, `run` in a temp repository with a scratch home, data directory and Slot pool.
-3. The version directory `versions/<full sha>/` is assembled under a temp name and renamed into place only when complete; an existing one is verified by binary hash and reused, never rewritten.
-4. For the first installation (no `current` link), a revision that does not contain `0ed7a5e` is refused. Later installs do not check ancestry.
-5. Two installers running at once: one waits on a lock.
-6. `VEPO_DOGFOOD_PREFIX` relocates everything, and the script sets `HOME`, `VEPO_DATA_DIR` and `VEPO_SKELETON_DIR` for its children under it.
+1. A note: id, time, text (up to 2,000 characters), source (`cli` or `mcp`), state (`open` or `resolved`), store id (optional), and the `op` and kind of the most recent event for that store written in the 10 minutes before the note (strictly less than 10 minutes; if two events share a time, the later in file order).
+2. Notes are scoped by the raw store id, read from `.vepo/store-id`; writing a note creates that file if absent (the user asked to store something). No note text, and nothing derived from it, is ever written under `<data>/events/`: a test writes a note with a marker and a `command` event in the same process and searches the events directory.
+3. One file per note under `<data>/notes/`, written by temp file and rename, 0600.
+4. `list(scope, since, include_resolved)` orders by time then id; `resolve(id)` is idempotent and returns whether it changed anything; an unknown id is a typed error.
+5. With recording off, notes work and carry no operation link.
+6. A binary built before this item is unaffected by a `notes/` directory (it never reads the data directory).
 
 **Files.**
-- May touch: `scripts/dogfood-install.sh`, `crates/vepo-cli/tests/dogfood_install_build.rs`, `changelog.d/dog-25.md`
+- May touch: `crates/vepo-core/src/notes.rs`, `crates/vepo-core/src/lib.rs`, `changelog.d/dog-25.md`
 - Must not touch: `.github/**`, `GOAL.md`, `docs/BENCHMARKS.md`, `Cargo.lock`, `CHANGELOG.md`
 
-New in this item or an earlier one (not on `main` at `e0d2e0c`): `scripts/dogfood-install.sh`, `crates/vepo-cli/tests/dogfood_install_build.rs`, `changelog.d/dog-25.md`. Every other path was checked with `git cat-file -e origin/main:<path>`.
+Not on `main` at `fac12cc` (new here or in an earlier item): `crates/vepo-core/src/notes.rs`, `changelog.d/dog-25.md`. Every other path was checked with `git cat-file -e origin/main:<path>`.
 
-**Size budget.** Normal (`<= 300` non-test changed lines). Estimate: about 180, from reading the code; not measured.
+**Size budget.** Normal (`<= 300` non-test changed lines). Estimate: about 220, a judgment from reading the code and the second review's figures; not measured.
 
-**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-cli --test dogfood_install_build` (real build of the current commit, behind `--ignored` on CI if it exceeds the job's time; a stub build otherwise). Mac run, before merge, on a Mac with a scratch `HOME`: `VEPO_DOGFOOD_PREFIX=$(mktemp -d) ./scripts/dogfood-install.sh HEAD`.
+**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-core notes`. Mac run before merge: `cargo test -p vepo-core notes` (file modes).
 
-**Risk.** Install path. Two reviews.
+**Risk.** Stores user-written text beside telemetry. Two reviews.
 
 **Removes a feature?** No.
 
 **Path.** Normal.
 
-**New behaviour.** Off by default? Not applicable.
+**New behaviour.** Off by default? Not applicable: recording is on by default with an off switch (owner's plan); nothing here changes what a stored Delta means.
 
-**Depends on.** dog-01
+**Depends on.** dog-23
 
-**Stop if.** `git archive` loses something the build needs (submodules, LFS). Also stop if a new dependency is needed (`Cargo.lock` is in Must not touch).
+**Stop if.** A Done-when line cannot be met inside the listed files. Also stop if a new dependency is needed (`Cargo.lock` is in Must not touch), or if the work will pass 300 non-test lines.
 
-**Changelog.** One fragment, `changelog.d/dog-25.md`, in this pull request; the milestone's closing item compiles it.
+**Changelog.** One fragment, `changelog.d/dog-25.md`, in this pull request (tests-only items too: one line saying what was measured or proven).

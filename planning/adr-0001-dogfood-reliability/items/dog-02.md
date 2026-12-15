@@ -1,35 +1,37 @@
-# dog-02: A shared test harness reproduces the incident and drives every save path
+# dog-02: A per-user data directory, a user config file, and the recording switch
 
-Milestone A · plan phase 2 · new in revision 2 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
+Identity · r2 dog-16, dog-32 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
 
-**Deliver.** Test-only. A helper module that builds a repository with 3,449 tracked files, rewrites them all at once or staggered over time, and starts each save path (run, leased run, lease autosave, open, mount). ork asks for this harness in wave 1 so later items test the real shape (review, waves).
+**Deliver.** Where recorded data lives, where user-level settings live, and the rule for whether anything is recorded. The rule for bad input is: do not record.
 
 **Done when**
 
-1. `common::bulk::repo(n)` builds an initialized vepo repository with `n` tracked files in a temp dir with its own `HOME`, data directory and Slot pool.
-2. `rewrite_all()` and `rewrite_staggered(batch, gap)` change every file; `delete(n)` removes n files.
-3. `common::store_fixture()` returns a repository whose store and Deltas were written by `main` at `e0d2e0c` (checked-in tarball), for compatibility tests.
-4. A self-test proves that on `main` today the 3,449-file rewrite **does** enter a Delta through `vepo run` (the assertion later items invert).
-5. Nothing here touches the real home: the self-test fails if `$HOME` of the test process is read.
+1. `data_dir()` is `$VEPO_DATA_DIR`, else `$XDG_DATA_HOME/vepo`, else `~/.local/share/vepo`; created 0700 on first write. With `HOME` unset and no override it returns an error, never a temp dir.
+2. `user_config()` reads `$XDG_CONFIG_HOME/vepo/config.toml`, else `~/.config/vepo/config.toml`. Keys in this item: `events` (`on` or `off`), `events_retention_days` (integer ≥ 1, default 90).
+3. `recording()` resolves, in order: `VEPO_EVENTS=on|off` (an explicit choice wins either way); else the config value; else on. A config file that does not parse, an unknown `events` value, a retention below 1, or any other value of `VEPO_EVENTS`: **off**, with one warning on stderr that names the file or variable and none of its contents.
+4. `recording()` reads at most one small file and creates nothing. A test runs every public function of this item with recording off and asserts the data directory does not exist afterwards.
+5. The result is cached per process for at most 5 seconds, so a long-running daemon follows a changed setting without re-reading on every operation.
 
 **Files.**
-- May touch: `crates/vepo-cli/tests/common/mod.rs`, `crates/vepo-cli/tests/common/bulk.rs`, `crates/vepo-cli/tests/harness_selftest.rs`, `crates/vepo-cli/tests/fixtures/store_e0d2e0c.tar.gz`
-- Must not touch: `.github/**`, `GOAL.md`, `docs/BENCHMARKS.md`, `Cargo.lock`, `CHANGELOG.md`, `crates/*/src/**`, `scripts/**`
+- May touch: `crates/vepo-core/src/data_dir.rs`, `crates/vepo-core/src/user_config.rs`, `crates/vepo-core/src/lib.rs`, `changelog.d/dog-02.md`
+- Must not touch: `.github/**`, `GOAL.md`, `docs/BENCHMARKS.md`, `Cargo.lock`, `CHANGELOG.md`
 
-New in this item or an earlier one (not on `main` at `e0d2e0c`): `crates/vepo-cli/tests/common/mod.rs`, `crates/vepo-cli/tests/common/bulk.rs`, `crates/vepo-cli/tests/harness_selftest.rs`, `crates/vepo-cli/tests/fixtures/store_e0d2e0c.tar.gz`. Every other path was checked with `git cat-file -e origin/main:<path>`.
+Not on `main` at `fac12cc` (new here or in an earlier item): `crates/vepo-core/src/data_dir.rs`, `crates/vepo-core/src/user_config.rs`, `changelog.d/dog-02.md`. Every other path was checked with `git cat-file -e origin/main:<path>`.
 
-**Size budget.** Exception: `<= 0` non-test changed lines (tests only).
+**Size budget.** Normal (`<= 300` non-test changed lines). Estimate: about 200, a judgment from reading the code and the second review's figures; not measured.
 
-**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-cli --test harness_selftest`. Mac run: none (the hosted `macos-latest` job runs the same tests).
+**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-core data_dir`; `cargo test -p vepo-core user_config`. Mac run before merge: `cargo test -p vepo-core data_dir` (directory modes on APFS).
 
-**Risk.** None.
+**Risk.** Decides whether anything is recorded. Two reviews.
 
 **Removes a feature?** No.
 
 **Path.** Normal.
 
-**New behaviour.** Off by default? Not applicable.
+**New behaviour.** Off by default? Not applicable: recording is on by default with an off switch (owner's plan); nothing here changes what a stored Delta means.
 
-**Depends on.** nothing
+**Depends on.** dog-01
 
-**Stop if.** A 3,449-file fixture makes the suite more than about 20 s slower on the hosted runner (then use it once and a 200-file variant elsewhere). Also stop if a new dependency is needed (`Cargo.lock` is in Must not touch).
+**Stop if.** The owner answers decision 2 (where user settings live) differently. Also stop if a new dependency is needed (`Cargo.lock` is in Must not touch), or if the work will pass 300 non-test lines.
+
+**Changelog.** One fragment, `changelog.d/dog-02.md`, in this pull request (tests-only items too: one line saying what was measured or proven).

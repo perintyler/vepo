@@ -1,23 +1,23 @@
-# Planning: ADR 0001, dogfooding and reliability
+# Planning: ADR 0001, local metrics for vepo
 
 Planning files only. No code changes. Written to the `ork` protocol (`perintyler/ork-1`: the `spec-adr` skill, `protocol/templates/adr-spec.md` and `protocol/templates/item.md`), run in Mode B because `vepo` has no gate.
 
 | File | What it is |
 | --- | --- |
-| [MODULE-MAP.md](MODULE-MAP.md) | Where the code is: the four publishers and how they are reached, invariants, test commands, risk paths. Against `main` at `e0d2e0c` |
-| [adr-spec.md](adr-spec.md) | The owner's plan as a specification: non-goals, 15 owner decisions, invariants, named flows, contracts, 14 Done-when lines |
-| [SLICE-LEDGER.md](SLICE-LEDGER.md) | 62 items in 32 waves, the mapping to the plan's eight pull requests, and the size |
-| [items/](items/) | One file per item (`dog-01` to `dog-62`) |
-| [REVIEW-1.md](REVIEW-1.md) | The review of revision 1 and how revision 2 answers each finding |
+| [adr-spec.md](adr-spec.md) | What is being built and why: record how vepo behaves in daily use, locally, and report it with `vepo stats` |
+| [MODULE-MAP.md](MODULE-MAP.md) | Where the code is, against `main` at `fac12cc` |
+| [SLICE-LEDGER.md](SLICE-LEDGER.md) | 28 items in 22 waves |
+| [items/](items/) | One file per item (`dog-01` to `dog-28`) |
+| [REVIEW-2.md](REVIEW-2.md) | The second review and where each finding went |
+| [deferred/](deferred/) | Everything cut from this ADR: the 62 tickets of revision 2, the answer to the first review, and what was learned |
 
 ## Status
 
-**Draft, revision 2.**
+**Draft, revision 3. Not reviewed.**
 
-1. **Twelve of fifteen owner decisions are pending** (1 and 10 are answered; 2 is handled by detection) ([adr-spec.md section 3](adr-spec.md#3-owner-decisions-human-led)). The ledger is built on the assumed answer to each.
-2. **Revision 1 was reviewed** at `b3786dabe`: CHANGES NEEDED. That review read the tickets and the code, so it was not the spec-only critic that `spec-adr` stage 3 describes. **Revision 2 has not been reviewed.**
-3. **The work is several times larger than the plan estimated.** See the ledger.
-4. Item files are not GitHub issues (Mode B does not need them).
+1. Revisions 1 and 2 were each reviewed CHANGES NEEDED. On 2026-12-14 the owner cut the ADR to metrics only.
+2. Owner decisions 2, 4, 5, 6 and 8 in [adr-spec.md section 3](adr-spec.md#3-owner-decisions-human-led) are assumed, not answered. Decision 3 is settled by a measurement inside the work.
+3. Item files are not GitHub issues (Mode B does not need them).
 
 ## Check the waves
 
@@ -25,4 +25,4 @@ Planning files only. No code changes. Written to the `ork` protocol (`perintyler
 node <ork checkout>/scripts/agent/footprint.mjs waves planning/adr-0001-dogfood-reliability/items --strict
 ```
 
-Last result: `PASS 32 waves, 0 unserialized overlap(s)`.
+Last result: `PASS 22 waves, 0 unserialized overlap(s)`.

@@ -1,76 +1,58 @@
-# Module map: ADR 0001 (dogfooding and reliability)
+# Module map: ADR 0001 (local metrics for vepo)
 
-Revision 2, against `main` at `e0d2e0c`. Rewritten after the review of revision 1, which found the save paths miscounted. Existing paths were checked with `git cat-file -e origin/main:<path>`; files this ADR will add are named as new in each item, not here. Code is cited by function name; line numbers drift (three pull requests merged while revision 1 was in review).
+Revision 3, written against `main` at `fac12cc`. Existing paths were checked with `git cat-file -e origin/main:<path>`. Code is cited by function name; `main` took twelve pull requests on the day this was written, so line numbers are not given.
 
-Marks: **[checked]** read in the code at `e0d2e0c` while writing this revision. **[review]** taken from the reviewer's comment on pull request #2 and not re-read.
+Marks: **[checked]** read in the code while writing this plan. **[review]** taken from the two review comments on pull request #2; the second review re-verified the first's claims at `e0d2e0c` and corrected three, which are applied here.
 
-## 1. Who publishes a Slot's files into a Delta
+## 1. Where things are recorded from
 
-Four publishers. Each lifts files and moves a named ref.
+Events come from four kinds of process. This table is why the producers are split the way they are.
 
-| Publisher | Where | Publishes with | Reached by |
-| --- | --- | --- | --- |
-| Ordinary run | `run_in_virtual_checkout` in `crates/vepo-project/src/lib.rs` | `put_delta` then a ref update, with `acquire_pub_lock` held from the lift [checked] | `vepo run` with no usable lease; MCP `vepo_run` with no lease; `vepo verify` and `queue` call it with capture off [review] |
-| Lease daemon | the `do_checkpoint` closure in `crates/vepo-cli/src/lease.rs` | `put_delta_and_cas_ref` [review] | explicit `checkpoint` request; **autosave** every `VEPO_LEASE_AUTOSAVE_SECS` (default 15) [checked]; `sync`; lease `end`; `vepo slot rm`; MCP reads that checkpoint first [review]; **leased runs** (next table) |
-| `vepo open` | the poll loop in `crates/vepo-cli/src/main.rs` | `put_delta`, then `cas_ref` whose result is discarded [checked] | editor saves, once per poll |
-| Live mount | the watcher loop in `crates/vepo-cli/src/mount.rs` | `put_delta_and_cas_ref` [checked] | watcher batches (15 ms drain window [review]) |
-
-**Leased runs never reach the first publisher.** Both are what daily clients use:
-
-| Client | Function | What it does |
+| Process | Entry point | What it will record |
 | --- | --- | --- |
-| CLI `vepo run` | `try_run_in_lease` in `lease.rs`, tried first when the backend is `auto` or `mac-skeleton` and no special flags are set [checked] | runs in the live Slot, then asks the daemon to checkpoint |
-| MCP `vepo_run` | `try_mcp_run_in_lease` in `crates/vepo-mcp/src/lib.rs` [checked] | the same; it sends `checkpoint` carrying the caller's `capture` value, and reports any failed reply as `lease checkpoint failed`, losing the reason [checked] |
+| CLI (`vepo <cmd>`) | `main()` in `crates/vepo-cli/src/main.rs`: `enum Cmd` with nested enums for `lease` and `slot`, one `match`, a `HelpAll` arm, and 13 direct `process::exit` calls [checked] | `command`; `run` and `save` for ordinary runs; `run` for leased runs |
+| Lease daemon | the daemon loop in `crates/vepo-cli/src/lease.rs`; saves happen in the `do_checkpoint` closure [checked] | `save` for checkpoint, autosave, sync, end; a daily `storage` sample |
+| `vepo open`, `vepo mount` | the poll loop in `main.rs`; the watcher loop in `crates/vepo-cli/src/mount.rs` [checked] | `save` |
+| MCP server (`vepo mcp`) | request dispatch in `crates/vepo-mcp/src/lib.rs`; 21 tools [checked] | `mcp_tool`; `run` (and `save` when unleased) for `vepo_run` |
 
-Not Slot publishers (they write Deltas from explicit inputs, not from a directory): direct `edit`, `rm`, `mv` and batch edit (CLI and MCP), `compose`, `rebase`, `resolve`. `serve` and `try` project and unmount; `apply` writes the host checkout [review].
+## 2. The four places a Slot's files are saved into a Delta
 
-## 2. Other entry points
-
-| Subsystem | Files | Notes |
+| Publisher | Where | Reached by |
 | --- | --- | --- |
-| CLI | `crates/vepo-cli/src/main.rs` (about 5,900 lines) | `enum Cmd`, one `match` in `main()`, nested enums for `lease` and `slot`, a `HelpAll` arm that lists commands, 13 direct `process::exit` calls [checked]. Modules `lease`, `mount`, `rg_shim`, `setup` are declared at the end of the file. |
-| HEAD guard | `crates/vepo-project/src/slot_head.rs` | `check_slot_head`, `check_checkout_head`, `CaptureStamp`, `preserve_slot` (renames the checkout to `<pool>/.recovery-XXXX/worktree`; writes no record) [checked]. Merged in `0ed7a5e`. For the VM and remote backends the check sees local staging, not the guest [review]. |
-| Preserve callers | `main.rs` (`vepo open`), `mount.rs` | `mount.rs` preserves only when the checkout has a Slot lock; the FSKit projector returns `slot_lock: None` [checked], so an FSKit mount is torn down without preserving [review]. |
-| Lease protocol | `LeaseReq`, `LeaseResp`, `send_lease_req` in `lease.rs`; `crates/vepo-project/src/lease_client.rs` | One JSON line each way. No version, no build, no typed refusal. The orphan path sends `end` with capture, then again without, then removes the socket [checked]. |
-| Store | `crates/vepo-core/src/store.rs` | `put_delta` (takes the publication lock itself, after the caller has lifted), `cas_ref` (updates an existing ref), `put_delta_and_cas_ref`, `put_delta_and_set_ref`; an `op_log` table behind `vepo op` and `vepo undo` [checked]. No create-only ref [review]. |
-| GC | `gc_prune_unreferenced(_locked)` in `store.rs`; `sweep_unreferenced` in `crates/vepo-core/src/cas.rs`; the `Cmd::Gc` arm in `main.rs` | The store's dry run takes the exclusive lock and `BEGIN IMMEDIATE` [checked]; it skips blob marking and reports zero bytes [review]. Whether op-log targets are GC roots is not established [review]. |
-| Slot pool | `crates/vepo-project/src/mac_skeleton.rs`, `linux_overlay.rs` | Pool under `$VEPO_SKELETON_DIR`, else `~/.vepo`, else `~/.cache/vepo/skeletons`, else a temp dir. A size sweep and a legacy non-Slot cleanup both delete directories [review]. Linux makes fresh upper and work directories per mount [review]. |
-| Config | `VepoConfig::load` in `crates/vepo-core/src/config.rs` | Per repository (`vepo.toml`). On a parse error it warns and returns defaults [review]: unsuitable for a safety threshold. No user-level config exists. |
-| MCP | `crates/vepo-mcp/src/lib.rs` | 21 tools; `cli_mcp_stdio_roundtrip` in `crates/vepo-cli/tests/e2e.rs` asserts the set [review]. `serverInfo` carries no build. A session is bound to one repository. |
-| Setup | `crates/vepo-cli/src/setup.rs` | Writes agent integrations using `std::env::current_exe()` [checked], so an integration can pin a versioned path. |
-| Lifting | `crates/vepo-lift/src/` | `ts_lift.rs` serves several languages; `vue_lift.rs` can produce both structural and line edits [review]; `hunk_lift.rs` is the line fallback. Tiers are `OpTier` in `crates/vepo-core/src/types.rs`. |
-| Scripts | `scripts/perf_gate.py`, `bench.py`, `reliability_harness.py`, `dogfood_suite.py` | Not run by CI. `perf_gate.py` has no argument for an external workload [checked]. |
-| CI | `.github/workflows/ci.yml` | fmt, Clippy, `cargo test --workspace` on Linux and macOS; a Linux isolation job. |
+| Ordinary run | `run_in_virtual_checkout` in `crates/vepo-project/src/lib.rs`; returns `RunOutcome` (`cold_ms`, `mount_ms`, lifted and ignored files). It builds the outcome before unmount and returns errors without it [review] | `vepo run` and MCP `vepo_run` when no lease is used; `verify` and `queue` with capture off |
+| Lease daemon | `do_checkpoint` in `lease.rs` | explicit `checkpoint`; **autosave** every `VEPO_LEASE_AUTOSAVE_SECS` (default 15) [checked]; CLI `slot sync` (the wire `sync` is inbound only) [review]; `lease end`; `slot remove`; MCP reads that checkpoint a live lease [review]; leased runs |
+| `vepo open` | poll loop in `main.rs` | editor saves, per poll |
+| Live mount | watcher loop in `mount.rs` | watcher batches |
 
-## 3. Boundaries and invariants
+**Leased runs** execute the child in the client and save in the daemon: CLI `try_run_in_lease` (`lease.rs`), MCP `try_mcp_run_in_lease` (`crates/vepo-mcp/src/lib.rs`) [checked]. The daemon never sees the child's start and end. This is why the client writes the `run` event and the daemon writes the `save`.
 
-- **A guard on `run_in_virtual_checkout` alone protects neither the lease path nor the editors.** Coverage is a matrix of publisher × trigger (dog-14), not a list of `capture_writes` callers: the daemon's journal and lazy paths and the mount loop often do not call it [review].
-- **Saves are incremental and frequent.** A threshold applied to one save is defeated by many small saves; the guard needs a window (dog-05).
-- **Existing defects found while mapping**, each with an item: `vepo open` and `vepo mount` lift before the publication lock, so GC can sweep a blob about to be published, and `vepo open` ignores a failed `cas_ref` and reports success (dog-03); MCP's leased run sends a checkpoint when `capture` is false (dog-11).
-- **Old daemons outlive an upgrade.** A lease started by yesterday's binary keeps autosaving with yesterday's rules until it is ended.
-- **Crate direction:** `vepo-core` ← `vepo-lift` ← `vepo-direct` ← `vepo-git` and `vepo-project` (siblings) ← `vepo-mcp` ← `vepo-cli`. Anything the daemon, MCP or the recorder shares must live in `vepo-core` or `vepo-project`.
-- **`main.rs` is the queue.** 27 of 62 items touch it; they are serialized.
+## 3. Other things the items rely on
 
-## 4. Test commands
+| Subject | Where | Notes |
+| --- | --- | --- |
+| Version string | `#[command(version)]` on the `Cli` struct in `main.rs`; `CARGO_PKG_VERSION` is also used for the runtime manifest and MCP `serverInfo` [checked] | No build script exists in `crates/vepo-cli` |
+| Lease wire | `LeaseReq { op, capture, rg_req }`, `LeaseResp { ok, error, … }` in `lease.rs`, one JSON line each way; `LeaseMeta` holds the daemon's pid and Slot [checked]. Client helpers in `crates/vepo-project/src/lease_client.rs` | Both structs use `#[serde(default)]`, so an added optional field is ignored by an older peer; dog-14 proves it with an old binary rather than assuming it |
+| Lifting tiers | `OpTier` in `crates/vepo-core/src/types.rs`; lifters in `crates/vepo-lift/src/` (`ts_lift.rs` shared by several languages, `vue_lift.rs` with structural and line results, Ruby and ERB added on 2026-12-14, `hunk_lift.rs` as the line fallback) [checked: files; review: Vue] | dog-12's tests read the lifter's actual tier; they do not assume one |
+| Errors | `ProjectError` (`vepo-project`), `StoreError` (`vepo-core`), `anyhow` at the CLI | Categories come from these types, not from message text |
+| Store | `crates/vepo-core/src/store.rs` (SQLite at `.vepo/vepo.db`), `cas.rs` (`.vepo/objects`). `vepo gc` in the `Cmd::Gc` arm computes pruned counts and bytes freed [checked] | No per-store identity exists; dog-07 adds `.vepo/store-id` |
+| Config | `VepoConfig::load` reads `vepo.toml` per repository; on a parse error it warns and returns defaults [review] | Not used for the recording switch. No user-level config exists |
+| MCP tool test | `cli_mcp_stdio_roundtrip` in `crates/vepo-cli/tests/e2e.rs` asserts the tool list has 21 entries, not their names [review] | dog-27 strengthens it to exact names |
+| Dependencies of `vepo-core` | `blake3`, `chrono`, `libc`, `memmap2`, `rusqlite` (bundled), `serde`, `serde_json`, `thiserror`, `toml`, `zstd`, `similar`; `tempfile` is dev-only [checked] | Keyed BLAKE3 is available. OS randomness must come from one of these (`libc`), or dog-07 stops |
+| Performance scripts | `scripts/perf_gate.py` (targets in `docs/PERFORMANCE_TARGETS.md`; builds its own fixture), `scripts/run_overhead.py` (lease dispatch timing, added 2026-12-14) [checked] | Neither runs in CI |
+| CI | `.github/workflows/ci.yml`: fmt, Clippy, `cargo test --workspace` on Linux and macOS | Not changed by this ADR |
+
+## 4. Boundaries
+
+- **Crate direction:** `vepo-core` ← `vepo-lift` ← `vepo-direct` ← `vepo-git` and `vepo-project` ← `vepo-mcp` ← `vepo-cli`. The event types, store, stats model and notes live in `vepo-core` so the daemon, MCP and the CLI share them. `BuildId` is set by the binary and read from `vepo-core`.
+- **`vepo-mcp` is a library** started by `vepo mcp`; it has no build identity of its own.
+- **Three defects on `main`** found by the reviews are being fixed in a separate pull request: `vepo open` and `vepo mount` create blobs outside the publication lock; `vepo open` ignores a failed `cas_ref`; MCP's leased run checkpoints with `capture` false. dog-14 and dog-16 touch the same code and rebase on that fix.
+- **`main.rs` is the queue:** 11 of 28 items touch it.
+
+## 5. Test commands
 
 | What | Command |
 | --- | --- |
 | Static | `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings` |
 | Everything | `cargo test --workspace` (needs `rg`) |
 | One suite | `cargo test -p vepo-cli --test <e2e\|agent_contract\|lifecycle_chaos\|chaos_simulator\|qa_pipelines\|real_dev_simulation\|rg_shim_parity\|webapp_serve>` |
-| Reliability replays | `python3 scripts/reliability_harness.py` (local) |
 | Performance | `cargo build --release && python3 scripts/perf_gate.py` (local) |
-
-## 5. Risk paths (ork RULES R2, R5, R6 mapped to this repository)
-
-| Trigger | Where | Consequence |
-| --- | --- | --- |
-| Safety boundary | the guard, the window, the lease protocol and every publisher | Two reviews |
-| Data-loss path | preserve, recovery records, restore, discard | Two reviews |
-| Deletes data | `store.rs`, `cas.rs`, sweepers, event retention, automatic GC | Two reviews |
-| Privacy boundary | every item that builds an event payload or stores user text | Two reviews |
-| Install path | `scripts/dogfood-install.sh`, build identity, `setup.rs` | Two reviews |
-| Mac proof before merge (R5) | installer; data-directory modes; FSKit; `mac_skeleton.rs`; free-space measurement | 9 items name a Mac run. There is no Mac agent for this repository: the owner runs them |
-| Trust root | `.github/**` | No item touches it |
-| Dependencies | `Cargo.lock` is in every item's Must not touch | An item that needs a crate stops |
-| Off by default (R6) | automatic GC | Ships off. Event retention deletes its own files by default: decision 9 |

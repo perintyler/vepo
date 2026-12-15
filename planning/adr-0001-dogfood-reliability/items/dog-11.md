@@ -1,38 +1,39 @@
-# dog-11: Leased runs from the CLI and from MCP go through the daemon's guard, and `capture: false` publishes nothing
+# dog-11: An ordinary run reports its phases, on success and on failure
 
-Milestone A · plan phase 2.1 · was part of dog-04 in revision 1 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
+Producers · r2 dog-34 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
 
-**Deliver.** `try_run_in_lease` (CLI) and `try_mcp_run_in_lease` (MCP) run in the live Slot and then send a checkpoint, so they never reach dog-10's code. Both are what daily clients use. MCP also sends a checkpoint when `capture` is false (finding 1).
+**Deliver.** `run_in_virtual_checkout` returns timings even when it fails, and the caller records one `run` event after teardown.
 
 **Done when**
 
-1. The harness's rewrite through `vepo run` **with an active lease** is refused with the same text as without one.
-2. The same through MCP `vepo_run` with a lease returns a tool error carrying signal and counts; `allow_bulk_save: true` saves once.
-3. `vepo run --allow-bulk-save` with a lease passes the override for the held version only.
-4. MCP `vepo_run` with `capture: false` and a lease leaves the Delta id unchanged even when the command wrote files (today it can publish).
-5. A refused leased run leaves the files in the Slot and says so; nothing suggests re-running the command.
-6. Each of: lease present or absent × CLI or MCP × capture on or off × under or over threshold × HEAD moved or not, has a row in the test table.
+1. Phase timings are returned through a small struct that the function fills as it goes and returns in both `Ok` and `Err` (the error type gains nothing; the function's signature gains an out-parameter or a wrapper result). `RunOutcome`'s existing fields and every existing struct literal of it compile unchanged.
+2. With a child that sleeps 200 ms: execution is 200 ms ± 20 ms; the phases sum to within 5 ms of the total, where the total is measured by the same monotonic clock around the same call and any unattributed remainder is reported in a `residual` field rather than hidden.
+3. A run whose child exits non-zero, a run refused because HEAD moved, and a run whose mount fails each record one `run` with the phases that were reached and the right exit class; phases not reached are absent, not zero.
+4. Teardown is measured: the event is written after unmount returns. A teardown that is skipped (a preserved checkout) is absent.
+5. `--no-capture`: capture, lifting and publication are absent; the event is still written.
+6. Slot state uses what exists today: `cold` when `cold_ms` > 0, else `warm`. Rebuild reasons are deferred.
+7. The ordinary MCP `vepo_run` path gets the same timings back, for dog-15 to record.
 
 **Files.**
-- May touch: `crates/vepo-cli/src/main.rs`, `crates/vepo-cli/src/lease.rs`, `crates/vepo-mcp/src/lib.rs`, `crates/vepo-cli/tests/bulk_save_leased_run.rs`, `changelog.d/dog-11.md`
+- May touch: `crates/vepo-project/src/lib.rs`, `crates/vepo-cli/src/main.rs`, `crates/vepo-cli/src/instrument.rs`, `crates/vepo-cli/tests/events_run.rs`, `changelog.d/dog-11.md`
 - Must not touch: `.github/**`, `GOAL.md`, `docs/BENCHMARKS.md`, `Cargo.lock`, `CHANGELOG.md`
 
-New in this item or an earlier one (not on `main` at `e0d2e0c`): `crates/vepo-cli/tests/bulk_save_leased_run.rs`, `changelog.d/dog-11.md`. Every other path was checked with `git cat-file -e origin/main:<path>`.
+Not on `main` at `fac12cc` (new here or in an earlier item): `crates/vepo-cli/src/instrument.rs`, `crates/vepo-cli/tests/events_run.rs`, `changelog.d/dog-11.md`. Every other path was checked with `git cat-file -e origin/main:<path>`.
 
-**Size budget.** Normal (`<= 300` non-test changed lines). Estimate: about 230, from reading the code; not measured.
+**Size budget.** Normal (`<= 300` non-test changed lines). Estimate: about 250, a judgment from reading the code and the second review's figures; not measured.
 
-**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-cli --test bulk_save_leased_run`; `cargo test -p vepo-mcp`; `cargo test -p vepo-cli --test agent_contract`. Mac run: none (the hosted `macos-latest` job runs the same tests).
+**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-cli --test events_run`; `cargo test -p vepo-project`; `cargo test -p vepo-mcp`. Mac run: none (the hosted `macos-latest` job runs the same tests).
 
-**Risk.** Safety boundary; data-loss path. Two reviews.
+**Risk.** None.
 
 **Removes a feature?** No.
 
 **Path.** Normal.
 
-**New behaviour.** Off by default? Not applicable.
+**New behaviour.** Off by default? Not applicable: recording is on by default with an off switch (owner's plan); nothing here changes what a stored Delta means.
 
 **Depends on.** dog-10
 
-**Stop if.** An existing client depends on `capture: false` still checkpointing. Also stop if a new dependency is needed (`Cargo.lock` is in Must not touch).
+**Stop if.** A Done-when line cannot be met inside the listed files. Also stop if a new dependency is needed (`Cargo.lock` is in Must not touch), or if the work will pass 300 non-test lines.
 
-**Changelog.** One fragment, `changelog.d/dog-11.md`, in this pull request; the milestone's closing item compiles it.
+**Changelog.** One fragment, `changelog.d/dog-11.md`, in this pull request (tests-only items too: one line saying what was measured or proven).

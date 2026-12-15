@@ -1,166 +1,139 @@
-# ADR 0001: Dogfooding and reliability
+# ADR 0001: Local metrics for vepo
 
-**Status:** Draft, revision 2. Not locked: owner decisions in section 3 are pending. Revision 1 was reviewed at `b3786dabe` (CHANGES NEEDED, 15 blocking findings); this revision answers them and has not itself been reviewed.
-**Ceremony tier:** Tier C (data-loss protection, data-deleting maintenance, an install and rollback path)
-**Module map:** [MODULE-MAP.md](MODULE-MAP.md) · **Slice ledger:** [SLICE-LEDGER.md](SLICE-LEDGER.md) · **Review answered:** [REVIEW-1.md](REVIEW-1.md)
-**Source:** the owner's "Vepo dogfooding and reliability plan" (phases 1 to 6).
+**Status:** Draft, revision 3. Not locked. Revisions 1 and 2 were reviewed (CHANGES NEEDED at `b3786dabe` and at `7d62e6991`); this revision narrows the scope and has not been reviewed.
+**Ceremony tier:** Tier C (a privacy boundary and a new on-disk format)
+**Module map:** [MODULE-MAP.md](MODULE-MAP.md) · **Slice ledger:** [SLICE-LEDGER.md](SLICE-LEDGER.md) · **Deferred:** [deferred/DEFERRED.md](deferred/DEFERRED.md) · **Review 2 answered:** [REVIEW-2.md](REVIEW-2.md)
+**Source:** the owner's "Vepo dogfooding and reliability plan", phases 1 (build identity), 3, 4 and part of 5.
 
 ## 1. Problem & outcome
 
-Make `vepo` safe to use as the default development environment across the owner's projects, and make everyday use feed the roadmap. When done, the tool itself answers: which build am I running; how much time does vepo add; where does it fall back; is it protecting my work; what should be fixed next; did the last release help.
+The owner already uses `vepo` for most of his work. Nothing records how it behaves there. When this is done, the tool answers from its own local records: which build ran; how much time vepo adds beyond the user's command; where edits fall back from declaration-level to line-level lifting; what fails and how often; how often a save is unusually large; and whether one build is faster than the one before.
 
-It matters because one unguarded save already put 3,449 files into a Delta, and a development build can today replace the binary every other project depends on.
+It matters because every other improvement in the plan (a save guard, recovery, automatic cleanup) should be chosen and judged from this evidence, and two rounds of planning them without it produced more open questions each time.
 
 ## 2. Non-goals
 
-- Cloud telemetry or hosted analytics. Nothing leaves the machine.
-- A graphical dashboard. New language support (fallbacks are measured, not fixed).
-- Speculative performance rewrites.
-- Merging or deploying what the weekly review proposes, without the owner.
-- Changing the Delta storage model, unless an item demonstrates the need and stops for a decision.
-- Fixing the VM and remote backends' HEAD check (it sees local staging only). The limit is tested and documented (decision 15).
-- Making `vepo read` checkpoint a lease. It stays read-only (decision 12).
-- A gate, labels or an issues board for `vepo` (ork Mode B).
+Each of these was in revision 2 and is deferred, with its tickets and review findings kept in [deferred/DEFERRED.md](deferred/DEFERRED.md):
+
+- A bulk-save guard. Large saves are **counted** here, not blocked or warned about.
+- Recovery (`vepo recover`) and any change to how refused work is kept.
+- The installer. The docs give a one-line manual install.
+- Automatic GC, and "reclaimable space" in the storage report.
+- The weekly review script and synthetic workloads.
+- Slot rebuild reasons; events for recovery.
+- MCP tools that read notes or statistics.
+
+Also not here: cloud telemetry of any kind; a dashboard; new language support; the three defects found on `main` during review (a separate pull request).
 
 ## 3. Owner decisions (human-led)
 
-"Assumed" is what the ledger is built on. Decisions 1 and 10 were answered by the owner on 2026-12-14; decision 2 was answered "not known". The rest are pending.
-
-| # | Decision | Options | Cost / Risk | Assumed |
+| # | Decision | Options | Cost / Risk | State |
 | --- | --- | --- | --- | --- |
-| 1 | Changelog and docs per pull request | (a) every PR edits `CHANGELOG.md` and docs, as the plan says / (b) all at milestone close / (c) every PR adds a fragment `changelog.d/<item>.md`; the closing item compiles them and writes the user docs | (a) every item collides on one file: no parallel work. (b) nothing per PR. (c) changelog text ships with each PR; user docs still lag to milestone close, which departs from the plan | **(c), owner, 2026-12-14** |
-| 2 | Install location | (a) `~/.local/share/vepo/versions/<sha>/`, `~/.local/bin/vepo` symlink / (b) elsewhere | (a) an existing binary there becomes version `pre-dogfood` | (a). The owner does not know where his current `vepo` is, so the installer finds it with `command -v vepo` and reports a `PATH` conflict instead of assuming (dog-26) |
-| 3 | User-level settings | (a) `~/.config/vepo/config.toml`, environment overrides it / (b) environment only / (c) per-repo `vepo.toml` | (a) a new file; settings and data live under different roots (`~/.config`, `~/.local/share`). (b) nothing persists. (c) repeated per project and committed | (a) |
-| 4 | Event storage design | append-only files or SQLite | Measured by dog-30 with a stated rule; the owner sees the numbers before dog-31 starts | by measurement |
-| 5 | What happens to refused work | The disposition table in section 4 | Preserving more costs disk until discarded; preserving less loses work | the table |
-| 6 | Automatic GC default | (a) off / (b) on with an off switch | (b) first unasked deletion happens on the daily machine | (a) |
-| 7 | Thresholds and window | 100 changed, 50 deleted, 25% with a floor of 20, over a 60-second window per Delta | Too tight: prompts on refactors. Too loose: misses the next incident | as listed |
-| 8 | This pull request | (a) never merged, kept as the record / (b) merge `planning/**` | — | undecided; nothing depends on it |
-| 9 | Event retention deletes old event files by default | (a) yes, 90 days, own files only / (b) keep forever unless asked | (a) is the one thing that deletes by default; an exception to "nothing new deletes unasked". (b) grows without bound | (a) |
-| 10 | Leases started by an older build | (a) a new client refuses to save through a daemon without the guard and says to restart the lease / (b) warn and save anyway | (a) after each upgrade, open leases must be restarted once. (b) the guard is silently absent exactly when it is assumed | **(a), owner, 2026-12-14** |
-| 11 | FSKit mounts that stop with unsaved work | (a) copy changed files to recovery before teardown / (b) refuse interactive FSKit mounts while the guard is on | (a) needs a Mac proof with the extension. (b) removes a backend | (a) |
-| 12 | `vepo read` | stays read-only / checkpoints a live lease first | The second makes a read able to trip a refusal | read-only |
-| 13 | What MCP notes and stats can see | (a) the session's repository only / (b) all repositories | (b) lets any agent session read notes and aggregates from other projects | (a) |
-| 14 | GC and `vepo undo` | Deltas named by op-log entries younger than N days are GC roots; N = 14 | Larger N keeps more; without it, automatic GC can shorten undo | 14 days |
-| 15 | VM and remote backends | bulk guard applies; HEAD-guard limit documented and tested, not fixed here | A HEAD move inside a guest is not seen | as stated |
+| 1 | Scope | metrics only / all five areas | — | **Metrics only. Owner, 2026-12-14** |
+| 2 | Where user-level settings live | (a) `~/.config/vepo/config.toml`, with `VEPO_EVENTS` overriding / (b) environment only | (a) one new file. (b) nothing persists | Assumed (a) |
+| 3 | Event store design | append-only daily files / SQLite | Decided by dog-05's measurement and stated rule; the owner sees the numbers in that pull request before dog-06 starts | By measurement |
+| 4 | Old event files are deleted after 90 days by default | (a) yes / (b) keep until asked | (a) is the only thing here that deletes without a command, and only its own files. (b) grows without bound | Assumed (a). Pending |
+| 5 | Where the overhead budget is proven | (a) the owner's Mac and one named Linux machine, output attached to the pull request / (b) a new CI job | (a) not repeatable by CI. (b) changes `.github/`, a trust root | Assumed (a) |
+| 6 | What an agent can do through MCP | (a) write a note; read nothing / (b) also read notes and stats | (b) lets any agent session read user-level data | Assumed (a) |
+| 7 | Changelog and docs | a fragment per pull request; user docs once, in the closing item | Docs lag the code until the end | **Owner, 2026-12-14** |
+| 8 | Large-save flags | 100 changed, 50 deleted; fixed constants, not configurable | They only label events; changing them later relabels nothing already recorded | Assumed |
+| 9 | This pull request | never merged, kept as the record / merge `planning/**` | — | Undecided; nothing depends on it |
 
 ## 4. Design assumptions & invariants
 
-- **Four publishers, one guard.** `run_in_virtual_checkout`, the daemon's `do_checkpoint`, the `vepo open` loop and the mount loop each feed one collector and one decision function before lifting. Coverage is proven by a publisher × trigger matrix (dog-14).
-- **The guard judges distinct changes to one Delta within a window** (decision 7), not a single save: saves happen every poll, every watcher batch and every 15 seconds.
-- **Thresholds fail closed.** An unreadable or invalid `[safety]` refuses saves; it never falls back to defaults or to off.
-- **Order:** HEAD guard first; no flag bypasses it. An override approves one held set, identified by version; if the set changed, the override is refused.
-- **Interactive asks, unattended refuses or holds.** Interactive means stdin and stderr are terminals. Prompts never happen under the publication lock.
-- **A refusal is typed** on the lease wire: refused, unsupported and transport failure are different answers, and a refusal is never retried or followed by a discard.
-- **Disposition of refused work (decision 5):**
-
-  | Where | Refused work | Recovery record |
-  | --- | --- | --- |
-  | Ordinary `vepo run`, unattended | discarded with the Slot; the message says so and does not call a re-run equivalent | none |
-  | Ordinary `vepo run`, declined at a terminal | checkout preserved | `preserved` |
-  | Anything in a leased Slot (run, checkpoint, autosave, sync, end) | stays in the Slot, held | `held`, from the first refusal; becomes `preserved` if the daemon dies |
-  | `vepo open`, `vepo mount` at exit | checkout preserved by rename | `preserved` |
-  | FSKit mount at exit | changed files copied before teardown | `preserved` |
-
-- **Publication is atomic with respect to GC:** the lock is held from the first blob written to the ref moved, on every publisher (dog-03).
-- **Recovery is durable and create-only.** Intent is recorded before the rename. A record is bound to its repository and base. `restore` uses an atomic create-if-absent, never overwrites, and requires an explicit flag to import a tree that sits on another commit. Only `discard` deletes, after checking what it is about to delete.
-- **No sweeper, GC mode or automatic cleanup removes a registered recovery**, and the proof is a restore afterwards.
-- **Events hold numbers, booleans, times and closed enums.** No type in the schema can hold a string. Payloads are built by functions that take the rich value and return counts. Unknown values map to `other`.
-- **Recording never fails or noticeably slows an operation:** under 1 ms median added per command, measured per command with recording on and off.
-- **When a setting is unreadable, the cautious reading wins:** recording off; automatic GC off; saves refused.
-- **One owner per event.** A leased run is one `run` event from the daemon, linked to the client's event by `parent_op`.
-- **The report model lives in `vepo-core`** and is the only source for the CLI, MCP, the weekly script and the workload generator. `stats` and `notes` never write.
-- **`vepo stats --storage` and `vepo gc` share one candidate computation.**
-- **Versions are immutable; a switch is one `rename(2)`; there is never a moment without a `vepo`.**
-- **Nothing deletes without a command unless turned on**, except event retention (decision 9).
-- **New files are ignored by older builds.** Rolling back never loses access to preserved work: it is a plain directory at the printed path.
+- **Local only.** No code path here opens a network connection.
+- **Events hold numbers, booleans, times and closed enums, and the compiler enforces it.** A payload field's type must implement a sealed trait that strings, paths, byte arrays and vectors do not. Values from an open world map to `other` or `unknown`.
+- **Paths are looked at in one place per producer** (a function from lifted operations to counts) and never leave it.
+- **A repository is an opaque id** derived, with a per-machine random key, from a random per-store identity. Not from its path, name or any Delta.
+- **When in doubt, do not record.** A setting that cannot be read turns recording off. With recording off, no file or directory is created by any instrumentation call.
+- **Recording never fails an operation and is bounded:** `record` returns within 5 ms in every failure mode tested, and dropped events are counted.
+- **Budget:** under 1 ms median added per command, recording on against off, measured per command with matched daemons.
+- **Counting rules are fixed before producers exist** (dog-04): one `command` or `mcp_tool` per top-level invocation; one `run` per run, written by the process that executed the child; one `save` per publish attempt, written by the process that attempted it. Failures are totalled from the top-level events only.
+- **Each event carries the build of the process that wrote it.** A leased run therefore can have a client and a daemon on different builds; the `run` says whether its daemon reports events, and stats keeps such runs apart.
+- **Saves are recorded at all four publishers** (ordinary run, lease daemon, `vepo open`, live mount). If the last two are cut, the report lists them as not instrumented.
+- **The report is one typed model in `vepo-core`**, built by a pure function from events, a clock, the current build and an optional live-size snapshot. Small samples give `null`, never a figure. Same inputs, same bytes.
+- **`vepo stats` and `vepo notes` write nothing.**
+- **Notes are the user's words:** stored apart from events, never copied into them, unaffected by the recording switch.
+- **Older builds are unaffected** by the new files (`.vepo/store-id`, the data directory); proven with a binary built before the change.
 - **No new dependency, no `.github/**` change.** An item that needs either stops.
 
 ## 5. Named flows
 
-- **`install`:** archive `<rev>` → build → smoke test in a scratch home → stage `versions/<sha>/` → lock → switch → list stale daemons and pinned integrations.
-- **`rollback`:** switch to `previous`; no compiler runs.
-- **`bulk-refused`** (unattended run), **`bulk-confirmed`** (terminal), **`bulk-held`** (lease, open, mount) → **`release`** by `--allow-bulk-save` for the held version.
-- **`old-daemon`:** client asks `hello` → `unsupported` → client declines to save through it and says how to restart the lease.
-- **`preserve`:** intent record → rename or copy → `preserved` → message with path and id. **`reconcile`** completes or cancels a half-done preserve.
-- **`restore`:** diff shown → (foreign HEAD: explicit flag) → lift against recorded base → create-if-absent → record `restored`.
-- **`record-event`:** typed payload → append; failure swallowed, bounded.
-- **`auto-gc`:** policy says run → reservation → one detached ordinary `gc` → `gc` event. Never recursive.
-- **`weekly-review`:** stats JSON + notes JSON for 7 days → at most three ranked recommendations → the owner decides.
+- **`record`:** operation ends → typed payload → `recording()`? → append → (once per process) maybe prune. Any failure: counted, swallowed.
+- **`leased-run`:** client `command` → client runs child in the leased Slot → client asks daemon to checkpoint, passing its `op` → daemon writes `save` with `parent_op` → client writes `run`.
+- **`autosave`:** daemon timer → something to save → `save` with origin `autosave`, no parent.
+- **`stats`:** read window → aggregate → suppress small samples → model → text or JSON. Reads only.
+- **`compare`:** pick `current` and `previous` clean builds → like-for-like keys → changes or `insufficient`.
+- **`note`:** text → note file, linked to the latest event within 10 minutes.
 
 ## 6. Minimal schema & interface contracts
 
 ```text
-vepo --version [--full]           -> vepo 0.1.0 (0ed7a5e, clean)
-scripts/dogfood-install.sh <rev> | --rollback | --list [--strict]
-vepo run <delta> --allow-bulk-save -- <cmd>      MCP vepo_run {allow_bulk_save}
-vepo lease checkpoint <delta> --allow-bulk-save  vepo mount <delta> --allow-bulk-save
-vepo recover [--all] | show <id> | diff <id> [--base <c>]
-           | restore <id> [--into <name>] [--accept-foreign-head] | discard <id> [--yes] [--legacy]
-vepo stats [--since <dur>|--all] [--performance|--coverage|--safety|--storage] [--compare <sha> <sha>] [--json]
-vepo note "<text>" ; vepo notes [--since <dur>] [--resolved] [--all-repos] [--json] ; vepo notes resolve <id>
-vepo setup --check-paths
-MCP: vepo_note, vepo_notes, vepo_stats (session repository only) -> 24 tools
+vepo --version [--full]            -> vepo 0.1.0 (0ed7a5e, clean)
+vepo stats [--since <dur>|--all] [--performance|--coverage|--safety|--storage]
+           [--compare <build> <build>] [--json]
+vepo note "<text>" ; vepo notes [--since <dur>] [--resolved] [--all-repos] [--json]
+vepo notes resolve <id>
+MCP: + vepo_note {text} -> {id}        (22 tools; write-only)
 
-lease wire: + hello -> {protocol, capabilities[], build}; replies: ok | refused{reason, signal, counts, version} | unsupported
-vepo.toml [safety]: bulk_changed_files=100 bulk_deleted_files=50 bulk_changed_percent=25
-                    bulk_percent_min_files=20 bulk_window_secs=60
-~/.config/vepo/config.toml: events="on" events_retention_days=90 undo_retention_days=14
-                    auto_gc="off" auto_gc_max_store_gb=20 auto_gc_min_free_gb=10 auto_gc_min_interval="6h"
-env: VEPO_DATA_DIR  VEPO_EVENTS  VEPO_AUTO_GC  VEPO_DOGFOOD_PREFIX
-~/.local/share/vepo/: versions/<full sha>/  events/  recovery/  notes/
-changelog.d/<item>.md: one fragment per pull request
+~/.config/vepo/config.toml:  events = "on"   events_retention_days = 90
+env: VEPO_EVENTS=on|off   VEPO_DATA_DIR
+~/.local/share/vepo/:  events/  notes/  key
+<repo>/.vepo/store-id
+lease wire: checkpoint request + optional "op"; reply + optional "events": true
+changelog.d/<item>.md, changelog.d/MANIFEST
 
-event (all kinds): schema, time, build, repo_id, op_id, [parent_op], [peer_build], kind, payload
-kinds: command run lease_checkpoint sync mount_save mcp_tool refused_save recovery gc storage
-recovery record: schema, id, state(intent|preserved|held|restored|discarding|discarded|legacy),
-                 repo, base?, delta?, reason, time, location
+event header: schema, time, build{version, sha, dirty}, repo?, op, parent_op?
+kinds:   command   mcp_tool   run   save   gc   storage
+run:     backend, slot(cold|warm), leased, capture, phases{projection, execution, capture,
+         lifting, publication, teardown}?, residual, total, exit, daemon_events
+save:    origin(run|checkpoint|autosave|sync|end|open|mount), outcome(saved|refused_head|failed),
+         journal|rescan(+reason), duration, added, modified, deleted, buckets,
+         tiers[language][declaration|line|blob], large_changed, large_deleted
+model:   schema, window, build, recording, instrumented_origins, data_quality,
+         usage, performance[], overhead[], coverage[], reliability, storage, comparison, opportunities
 ```
 
 ## 7. Risk & boundary triggers
 
 `vepo` has no gate. Under ork's `orchestrate` skill, Mode B: a reviewer is never the author; two blind reviews where listed; hosted CI green at the reviewed head; no weakened check; each merge needs the owner's written yes.
 
-- **Two reviews:** 43 of 62 items: everything on a save, recovery, GC, install or privacy path. The list errs wide on purpose. Single review: test harness, read-only reporting, arithmetic, scripts, docs.
-- **Data / migration:** no store schema change is planned; `create_ref_if_absent` adds a function, not a table. New data lives in new directories.
+- **Two reviews (15 of 28):** the recording switch; every item that defines, builds or stores an event payload; retention; the notes store, its CLI and its MCP tool.
+- **Single review:** build identity, the design measurement, run phase timing, leased-run linking, GC and storage sampling, the benchmark, all stats items, docs.
+- **Data / migration:** no store schema change. One new file in `.vepo/` (`store-id`), ignored by older builds.
 - **Trust root:** none. **System pass:** not applicable.
-- **Mac proof before merge (R5):** 9 items (installer, directory modes, FSKit, the macOS projector and sweeper, free-space, the storage-design measurement, overhead). The owner runs them; hosted macOS covers the rest.
-- **Off by default (R6):** automatic GC. Exception by decision: event retention.
-- **Existing tests that must keep their assertions (R8):** the MCP tool-set test; the `e2e` path-line checks for preserved worktrees; the no-capture semantics; `lifecycle_chaos` overlap guarantees; the store's dry-run-frees-nothing assertion; `perf_gate.py` thresholds.
+- **Mac run before merge (5 items):** build identity, directory modes, the design measurement, the overhead measurement, note file modes. The owner runs them.
+- **Off by default (R6):** nothing here changes what a stored Delta means or what an older build can read. Recording is on by default as the plan asks. Retention deletes by default: decision 4.
+- **Existing assertions that must survive (R8):** the MCP tool test in `e2e.rs` (strengthened from a count to the exact names); the `e2e` no-capture cases; `lifecycle_chaos`; `agent_contract`; `perf_gate.py` thresholds.
 
 ## 8. Verification strategy
 
-- **Harness first (wave 1):** dog-02 builds the 3,449-file incident, staggered writes and a store fixture from `e0d2e0c`.
-- **Coverage:** the matrix test (dog-14) and a source check that fails on a new unreviewed `put_delta*` call site.
-- **Races:** deterministic barriers between lift and publish (dog-03), reused by the destructive suite (dog-54).
-- **Crash points:** kill at each step of preserve, handoff, discard and append.
-- **Privacy:** schema types that cannot hold strings; marker tests against decoded events and raw files, through the real CLI, daemon and MCP writers.
-- **Mutation:** dog-54 lists one mutation per protection, tried in a throwaway worktree.
-- **Performance:** paired on/off per command (dog-41); `perf_gate.py` before and after instrumented items.
-- **Mid-plan audit:** after milestone A and after dog-41, reconcile this spec against merged pull requests (drift log) and re-run the waves.
+- **Types first:** `compile_fail` tests show a string, path or byte field cannot be added to a payload.
+- **Probes through real writers:** marker strings in names, paths, arguments, patterns, error messages and output, driven through the real CLI, lease daemon, mount and MCP server; events searched raw, as hex and as base64, and decoded against the documented field list.
+- **Counting:** a table of expected events per scenario, for same-build and mixed-build client and daemon (dog-04), checked by each producer's tests.
+- **Crash and failure:** kill during append and during pruning; read-only and full data directories.
+- **Determinism:** golden model JSON and golden text from a checked-in event fixture and clock.
+- **Performance:** paired on/off per command with verified arms (dog-18); `perf_gate.py` before and after the daemon item.
+- **Compatibility:** a binary built at `e0d2e0c` against a store and a lease from the new code, and the reverse.
+- **Audit:** after dog-18, reconcile this spec against the merged pull requests and re-run the waves.
 
 ## 9. Done when (ADR-level)
 
-1. `vepo --version --full` names the commit of the running build; the lease daemon and MCP server report theirs.
-2. After `cargo build --release` in the checkout, and after a failed install, the installed link and binary hash are unchanged; `--rollback` runs no compiler (dog-26).
-3. The harness's 3,449-file rewrite, at once or staggered, cannot enter a Delta through any row of the publisher × trigger matrix without a confirmation or `--allow-bulk-save` for that held set. `recover restore` is the one named exemption (dog-14).
-4. A refactor over the thresholds saves with one confirmation or flag, and the next small save needs none.
-5. Work refused in an interactive session or a lease is listed by `vepo recover` after Slot reuse, a kill at any step and every GC mode, and restores into a new Delta (dog-24).
-6. A publish from any publisher concurrent with `vepo gc` leaves a readable Delta (dog-03, dog-54).
-7. Each producer (CLI, daemon, open, mount, MCP) has a test with a successful and a failed operation that yields the expected events, counted once; eight concurrent writers lose none.
-8. No event can contain a path, name, argument or error text: by type, and by marker tests through each real writer.
-9. Median added time per command with recording on is under 1 ms on the hosted Linux runner and the owner's Mac (dog-41).
-10. `vepo stats` reports overhead apart from execution, compares two builds like for like with byte-identical output for the same events, and marks small samples instead of giving a figure.
-11. Reclaimable bytes in `vepo stats --storage` equal `vepo gc --dry-run`, and on a quiescent store equal what `vepo gc` frees, per category (dog-45, dog-46).
-12. `vepo note "<text>"` is one command; an agent can do the same through MCP and cannot read another repository's notes.
-13. Automatic GC, off, starts no process; on, removes known garbage and nothing the destructive suite protects, including what `undo` needs.
-14. The weekly script reads a week of stats and notes, writes at most three ranked recommendations and nothing else, and the loop has been walked once with the owner (dog-62).
+1. `vepo --version --full` names the commit and dirty state of the running build, and every event carries the build of the process that wrote it (dog-01, dog-03).
+2. With recording off, by environment, by config, or by a config that cannot be read, no file is created anywhere by vepo's instrumentation (dog-02, dog-06, dog-07).
+3. An event payload cannot contain a string, path or byte array (compile-time), and markers driven through the real CLI, daemon, mount and MCP server appear nowhere in the event files (dog-03, dog-09, dog-10, dog-13, dog-15, dog-16).
+4. Each scenario in dog-04's table produces exactly the listed events, for same-build and mixed-build pairs; eight concurrent writers lose no acknowledged event (dog-06, dog-11 to dog-16).
+5. Median added time per command with recording on is under 1.0 ms for each measured command, on the owner's Mac and one Linux machine, with the output attached (dog-18).
+6. `vepo stats` reports run overhead apart from execution time, coverage per language by tier, failures by category, saves by outcome and the count of large saves, and gives `n/a` with the sample count instead of a figure below 20 samples (dog-21, dog-22).
+7. `vepo stats --compare` compares two builds on matching keys only, and the same events and clock give byte-identical JSON (dog-23, dog-24).
+8. `vepo stats` and `vepo notes` leave every file under the data directory and the repository unchanged (dog-22, dog-26).
+9. `vepo note "<text>"` is one command; an agent can write a note through MCP and no MCP tool returns notes or statistics (dog-25 to dog-27).
 
 ## 10. Spec drift log
 
-| Date / PR | What changed | Why |
+| Date | What changed | Why |
 | --- | --- | --- |
-| 2026-12-14, rev 1 | Draft from the owner's plan; 8 pull requests became 32 items | ork's 300-line limit |
-| 2026-12-14, rev 2 | 32 items became 62. Guard moved from "five call sites" to four publishers with a window and a typed lease protocol. New items for three existing defects. Recovery made crash-safe, repo-bound and create-only. Event schema and report model defined before producers. GC estimate rebuilt. Automatic GC lost its byte budget and gained undo roots and a reservation. Changelog by fragments. Rebased onto `main` at `e0d2e0c` | Review of `b3786dabe`: 15 blocking findings, 15 of 32 items estimated over 300 lines. See [REVIEW-1.md](REVIEW-1.md) |
-| 2026-12-14, rev 2 | Owner answered decisions 1 (c) and 10 (a). Decision 2: current install location unknown, so dog-26 detects it | Asked in chat |
-| 2026-12-14, rev 2 | Deviations from the plan that remain: user docs at milestone close (decision 1); unattended refused runs discard (decision 5); automatic GC off (decision 6); first install must contain `0ed7a5e`, later ones are not checked | Stated so the owner can overrule each |
+| 2026-12-14, rev 1 | Draft from the owner's plan: 32 items across installer, save guard, recovery, events, stats, notes, automatic GC, weekly review | — |
+| 2026-12-14, rev 2 | 62 items | Review 1: 15 blocking findings |
+| 2026-12-14, rev 3 | 28 items, metrics only. Guard, recovery, installer, automatic GC and weekly script deferred. Large saves counted, not blocked. Storage report shows sizes only. MCP note tool is write-only. Written against `main` at `fac12cc` | Review 2: 16 blocking findings and "too big"; then the owner: the ADR is meant to collect metrics, he already uses vepo daily, do not complicate it |
+| 2026-12-14, rev 3 | Three defects on `main` found by the reviews are handled in a separate pull request, not here | Owner |

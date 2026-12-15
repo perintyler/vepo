@@ -1,37 +1,37 @@
-# dog-24: Recovery data survives Slot reuse, kills at every step, and every GC mode
+# dog-24: `vepo stats --compare` and a short Opportunities list
 
-Milestone A · plan phase 2.2 · was part of dog-10 in revision 1 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
+Stats · r2 dog-49 · ADR 0001 ([spec](../adr-spec.md), [ledger](../SLICE-LEDGER.md))
 
-**Deliver.** The sweepers and `vepo gc` account for registered recoveries explicitly, and the proof is that a restore still works afterwards.
+**Deliver.** The flag, the Change column and three ranked lines.
 
 **Done when**
 
-1. After each of: filling and releasing the whole Slot pool; the size sweep with the pool over its limit; the legacy non-Slot cleanup; `gc`, `gc --all`, `gc --prune-landed`: `recover restore` of a prior record still produces the same Delta.
-2. Positive control in the same test: an unregistered stale directory beside it **is** swept.
-3. `gc --dry-run` does not list recoveries as reclaimable; `gc --json` reports pending recoveries as count and bytes.
-4. The base commit's objects a record needs remain readable after `gc --all` (Slots link Git objects to the host).
-5. Kill at each transition of dog-17 and dog-19 followed by a sweep leaves a restorable record.
+1. `vepo stats --compare <a> <b>` renders dog-23's result as text and in `--json` (`comparison`).
+2. The default report's Performance and Overhead rows gain a Change column from `current` against `previous`; with no `previous` the column is absent and one line says why.
+3. Opportunities, in `opportunities`, at most three, by a fixed rule documented in one function: first, any language whose line-tier share of edits is over 20% with at least 20 edits, ordered by line-tier edit count; then any compared row slower at p95 with sufficient data, ordered by absolute microseconds added per week (difference × samples); then, if `large_saves` is non-zero, one line giving the count. Ties by key order.
+4. A sufficient-data regression of 4% appears if it is in the top three by that rule; nothing is hidden by a percentage cut-off.
+5. Golden text and JSON for a comparison fixture.
 
 **Files.**
-- May touch: `crates/vepo-project/src/mac_skeleton.rs`, `crates/vepo-project/src/linux_overlay.rs`, `crates/vepo-cli/src/main.rs`, `crates/vepo-cli/tests/recover_survives.rs`, `changelog.d/dog-24.md`
+- May touch: `crates/vepo-core/src/stats_compare.rs`, `crates/vepo-cli/src/stats.rs`, `crates/vepo-cli/src/main.rs`, `crates/vepo-cli/tests/stats_compare.rs`, `crates/vepo-cli/tests/fixtures/stats/compare.golden.txt`, `changelog.d/dog-24.md`
 - Must not touch: `.github/**`, `GOAL.md`, `docs/BENCHMARKS.md`, `Cargo.lock`, `CHANGELOG.md`
 
-New in this item or an earlier one (not on `main` at `e0d2e0c`): `crates/vepo-cli/tests/recover_survives.rs`, `changelog.d/dog-24.md`. Every other path was checked with `git cat-file -e origin/main:<path>`.
+Not on `main` at `fac12cc` (new here or in an earlier item): `crates/vepo-core/src/stats_compare.rs`, `crates/vepo-cli/src/stats.rs`, `crates/vepo-cli/tests/stats_compare.rs`, `crates/vepo-cli/tests/fixtures/stats/compare.golden.txt`, `changelog.d/dog-24.md`. Every other path was checked with `git cat-file -e origin/main:<path>`.
 
-**Size budget.** Normal (`<= 300` non-test changed lines). Estimate: about 190, from reading the code; not measured.
+**Size budget.** Normal (`<= 300` non-test changed lines). Estimate: about 245, a judgment from reading the code and the second review's figures; not measured.
 
-**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-cli --test recover_survives`; `cargo test -p vepo-cli --test lifecycle_chaos`. Mac run, before merge, on a Mac with a scratch `HOME`: `cargo test -p vepo-cli --test recover_survives` (the sweeper is `mac_skeleton.rs`).
+**Run.** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test -p vepo-cli --test stats_compare`; `cargo test -p vepo-core stats_compare`. Mac run: none (the hosted `macos-latest` job runs the same tests).
 
-**Risk.** GC and sweepers. Two reviews.
+**Risk.** None.
 
 **Removes a feature?** No.
 
 **Path.** Normal.
 
-**New behaviour.** Off by default? Not applicable.
+**New behaviour.** Off by default? Not applicable: recording is on by default with an off switch (owner's plan); nothing here changes what a stored Delta means.
 
-**Depends on.** dog-23, dog-19
+**Depends on.** dog-23, dog-22
 
-**Stop if.** A Done-when line cannot be met inside the listed files. Also stop if a new dependency is needed (`Cargo.lock` is in Must not touch).
+**Stop if.** A Done-when line cannot be met inside the listed files. Also stop if a new dependency is needed (`Cargo.lock` is in Must not touch), or if the work will pass 300 non-test lines.
 
-**Changelog.** One fragment, `changelog.d/dog-24.md`, in this pull request; the milestone's closing item compiles it.
+**Changelog.** One fragment, `changelog.d/dog-24.md`, in this pull request (tests-only items too: one line saying what was measured or proven).
