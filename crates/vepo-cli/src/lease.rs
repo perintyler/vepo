@@ -676,7 +676,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                          origin: vepo_core::events::SaveOrigin,
                          parent_op_id: Option<&str>,
                          suppress_events: bool|
-     -> Result<(usize, usize)> {
+     -> Result<(usize, usize, String)> {
         let t_save = Instant::now();
         let stamp = match vepo_project::CaptureStamp::begin(&checkout, &cur.base.git_oid)
             .map_err(refused)
@@ -728,7 +728,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         let mut save_deleted: u32 = 0;
         let mut save_tiers: BTreeMap<vepo_core::events::Language, vepo_core::events::TierCounts> =
             BTreeMap::new();
-        let run_result: Result<(usize, usize)> = (|| {
+        let run_result: Result<(usize, usize, String)> = (|| {
             if rescan {
                 let mut discovered: Vec<String> = Vec::new();
                 if checkout.pre_snapshot.is_empty()
@@ -779,7 +779,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             }
 
             if candidate_paths.is_empty() {
-                return Ok((0, 0));
+                return Ok((0, 0, cur.id.0.clone()));
             }
 
             // Hold a shared GC publication lock across `lift_file` (`cas.put`) through
@@ -891,6 +891,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 .verify(&checkout, &cur.base.git_oid)
                 .map_err(refused)?;
             let lifted_count = lifted_ops_by_path.len();
+            let mut committed_id = cur.id.0.clone();
             if lifted_count > 0 {
                 let apply_lifted = |base_ops: &[DeltaOp]| -> Vec<DeltaOp> {
                     let mut out: Vec<DeltaOp> = base_ops
@@ -913,6 +914,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 );
                 match store.put_delta_and_cas_ref(&next, target, &cur.id) {
                     Ok(_) => {
+                        committed_id = next.id.0.clone();
                         *cur_ops_by_path = group_ops(&next.ops);
                         *cur = next;
                     }
@@ -959,8 +961,21 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                             );
                             match store.put_delta_and_cas_ref(&rebased, target, &latest.id) {
                                 Ok(_) => {
-                                    *cur_ops_by_path = group_ops(&rebased.ops);
-                                    *cur = rebased;
+                                    committed_id = rebased.id.0.clone();
+                                    if latest.id == cur.id {
+                                        *cur_ops_by_path = group_ops(&rebased.ops);
+                                        *cur = rebased;
+                                    } else {
+                                        // Ref `target` now points to `rebased` (lifted writes
+                                        // merged onto `latest`), while the Slot directory on disk
+                                        // still holds `cur` + lifted writes (`next`), not
+                                        // `latest`'s other changes. Keep `*cur` and
+                                        // `*cur_ops_by_path` reflecting disk so the following
+                                        // `do_sync` applies `latest`'s diff to the Slot directory
+                                        // and any intervening checkpoint still detects overlaps.
+                                        *cur_ops_by_path = group_ops(&next.ops);
+                                        *cur = next;
+                                    }
                                     rebased_ok = true;
                                     break;
                                 }
@@ -978,13 +993,13 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     Err(e) => return Err(e.into()),
                 }
             }
-            Ok((lifted_count, ignored_count))
+            Ok((lifted_count, ignored_count, committed_id))
         })();
 
         if !suppress_events {
             let save_dur_us = t_save.elapsed().as_micros() as u64;
             match &run_result {
-                Ok((lifted_count, _)) if *lifted_count > 0 => {
+                Ok((lifted_count, _, _)) if *lifted_count > 0 => {
                     vepo_core::events::record_save(
                         Some(repo_root),
                         parent_op_id,
@@ -1359,13 +1374,13 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 req.run_id.as_deref(),
                 req.events_off.unwrap_or(false),
             ) {
-                Ok((lifted, ignored)) => {
+                Ok((lifted, ignored, delta_id)) => {
                     last_checkpoint = Instant::now();
                     last_autosave_error = None;
                     LeaseResp {
                         ok: true,
                         error: None,
-                        delta_id: Some(cur.id.0.clone()),
+                        delta_id: Some(delta_id),
                         base_oid: Some(cur.base.git_oid.clone()),
                         slot_index: checkout.slot_index,
                         slot_dir: Some(checkout.mount_path.display().to_string()),
@@ -1403,7 +1418,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 req.run_id.as_deref(),
                 req.events_off.unwrap_or(false),
             ) {
-                Ok((lifted, ignored)) => {
+                Ok((lifted, ignored, _)) => {
                     last_checkpoint = Instant::now();
                     last_autosave_error = None;
                     match do_sync(&mut cur, &mut cur_ops_by_path) {
@@ -1467,15 +1482,15 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                         req.events_off.unwrap_or(false),
                     )
                 } else {
-                    Ok((0, 0))
+                    Ok((0, 0, cur.id.0.clone()))
                 };
                 match cp_res {
-                    Ok((lifted, ignored)) => {
+                    Ok((lifted, ignored, delta_id)) => {
                         should_exit = true;
                         LeaseResp {
                             ok: true,
                             error: None,
-                            delta_id: Some(cur.id.0.clone()),
+                            delta_id: Some(delta_id),
                             base_oid: Some(cur.base.git_oid.clone()),
                             slot_index: checkout.slot_index,
                             slot_dir: Some(checkout.mount_path.display().to_string()),

@@ -1190,3 +1190,121 @@ fn slot_sync_conflict_retry_then_remove_succeeds() {
     let final_other = run_ok(&repo, &vepo, &["read", "s", "src/other.ts"]);
     assert_eq!(final_other, slot_other);
 }
+
+#[test]
+fn slot_retarget_with_pending_writes_applies_new_target_to_disk() {
+    let tmp = TempDir::new().unwrap();
+    let repo = tmp.path().join("repo");
+    fs::create_dir_all(&repo).unwrap();
+
+    fs::write(repo.join("a.txt"), "alpha base\n").unwrap();
+    fs::write(repo.join("b.txt"), "beta base\n").unwrap();
+    fs::write(repo.join("c.txt"), "gamma base\n").unwrap();
+    init_git_repo(&repo);
+
+    let vepo = vepo_bin();
+    run_ok(&repo, &vepo, &["init"]);
+    run_ok(&repo, &vepo, &["new", "a"]);
+    run_ok(
+        &repo,
+        &vepo,
+        &[
+            "edit",
+            "a",
+            "a.txt",
+            "--replace",
+            "alpha base",
+            "--with",
+            "alpha-A",
+        ],
+    );
+    run_ok(&repo, &vepo, &["fork", "a", "b"]);
+    run_ok(
+        &repo,
+        &vepo,
+        &[
+            "edit",
+            "b",
+            "b.txt",
+            "--replace",
+            "beta base",
+            "--with",
+            "beta-B",
+        ],
+    );
+    run_ok(&repo, &vepo, &["new", "c"]);
+    run_ok(
+        &repo,
+        &vepo,
+        &[
+            "edit",
+            "c",
+            "c.txt",
+            "--replace",
+            "gamma base",
+            "--with",
+            "gamma-C",
+        ],
+    );
+    run_ok(&repo, &vepo, &["fork", "a", "w"]);
+
+    let slot_dir = PathBuf::from(run_ok(&repo, &vepo, &["slot", "create", "w"]).trim());
+    let mut guard = SlotGuard::new(repo.clone(), "w");
+
+    // Write an untracked file in the live Slot, then retarget `w` to `b` via `fork --force`.
+    fs::write(slot_dir.join("untracked-probe.txt"), "left behind\n").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    run_ok(&repo, &vepo, &["fork", "b", "w", "--force"]);
+    run_ok(&repo, &vepo, &["slot", "sync", "w"]);
+
+    // Both the ref AND the Slot directory on disk must reflect `b`'s edit plus the lifted write.
+    assert_eq!(run_ok(&repo, &vepo, &["read", "w", "b.txt"]), "beta-B\n");
+    assert_eq!(
+        run_ok(&repo, &vepo, &["read", "w", "untracked-probe.txt"]),
+        "left behind\n"
+    );
+    assert_eq!(
+        fs::read_to_string(slot_dir.join("b.txt")).unwrap(),
+        "beta-B\n",
+        "Slot directory on disk still has old Delta content after retarget + sync"
+    );
+    assert_eq!(
+        fs::read_to_string(slot_dir.join("a.txt")).unwrap(),
+        "alpha-A\n"
+    );
+    assert_eq!(
+        fs::read_to_string(slot_dir.join("untracked-probe.txt")).unwrap(),
+        "left behind\n"
+    );
+
+    // Also verify retargeting to a sibling Delta (`c`, which does not have `a`'s or `b`'s edits)
+    // while another pending write exists restores `a.txt`/`b.txt` to base and applies `c.txt`.
+    fs::write(slot_dir.join("probe2.txt"), "second write\n").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    run_ok(&repo, &vepo, &["fork", "c", "w", "--force"]);
+    run_ok(&repo, &vepo, &["slot", "sync", "w"]);
+
+    assert_eq!(
+        fs::read_to_string(slot_dir.join("c.txt")).unwrap(),
+        "gamma-C\n"
+    );
+    assert_eq!(
+        fs::read_to_string(slot_dir.join("a.txt")).unwrap(),
+        "alpha base\n"
+    );
+    assert_eq!(
+        fs::read_to_string(slot_dir.join("b.txt")).unwrap(),
+        "beta base\n"
+    );
+    assert_eq!(
+        fs::read_to_string(slot_dir.join("probe2.txt")).unwrap(),
+        "second write\n"
+    );
+    assert_eq!(
+        run_ok(&repo, &vepo, &["read", "w", "probe2.txt"]),
+        "second write\n"
+    );
+
+    run_ok(&repo, &vepo, &["slot", "remove", "w"]);
+    guard.disarm();
+}
