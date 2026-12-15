@@ -227,12 +227,8 @@ fn protected_paths(cargo_target_dir: Option<std::ffi::OsString>) -> Vec<PathBuf>
 
 /// `CARGO_TARGET_DIR` vepo hands to slot `slot_index` of `repo_root`.
 pub fn cargo_target_slot_dir(repo_root: &Path, slot_index: usize) -> PathBuf {
-    let canon = fs::canonicalize(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
-    let h8 = blake3::hash(canon.to_string_lossy().as_bytes())
-        .to_hex()
-        .to_string();
     cargo_target_base()
-        .join(&h8[..8])
+        .join(crate::cargo_target::repo_hash8(repo_root))
         .join(format!("slot-{slot_index}"))
 }
 
@@ -361,7 +357,8 @@ fn flock_held(_path: &Path) -> bool {
 
 /// Lock files Cargo creates in a profile directory. A running build holds `.cargo-lock` shared
 /// and the other two exclusive, so an exclusive probe on any of them detects it.
-const CARGO_LOCK_FILES: [&str; 3] = [".cargo-lock", ".cargo-build-lock", ".cargo-artifact-lock"];
+pub const CARGO_LOCK_FILES: [&str; 3] =
+    [".cargo-lock", ".cargo-build-lock", ".cargo-artifact-lock"];
 
 /// True if a cargo build is running in the target dir `dir`: one of Cargo's lock files is held
 /// in `dir`, `dir/<profile>` or `dir/<triple>/<profile>`.
@@ -829,7 +826,7 @@ fn try_remove(
 }
 
 fn sweep_leftovers(opts: &PruneOptions, report: &mut PruneReport) {
-    for (_, sub_root) in cache_roots(opts) {
+    for (cargo, sub_root) in cache_roots(opts) {
         let Ok(repos) = fs::read_dir(sub_root) else {
             continue;
         };
@@ -837,12 +834,23 @@ fn sweep_leftovers(opts: &PruneOptions, report: &mut PruneReport) {
             let Ok(children) = fs::read_dir(repo.path()) else {
                 continue;
             };
-            for c in children.flatten() {
-                if !c.file_name().to_string_lossy().starts_with(TRASH_PREFIX) {
+            let children: Vec<_> = children.flatten().collect();
+            for c in &children {
+                let name = c.file_name().to_string_lossy().into_owned();
+                let leftover = name.starts_with(TRASH_PREFIX)
+                    || (cargo && seed_staging_orphaned(opts, &repo.path(), c, &name))
+                    || (cargo && seed_marker_orphaned(&repo.path(), &children, &name));
+                if !leftover {
                     continue;
                 }
                 let bytes = disk_usage(&c.path());
-                if opts.dry_run || fs::remove_dir_all(c.path()).is_ok() {
+                let removed = opts.dry_run
+                    || if c.path().is_dir() {
+                        fs::remove_dir_all(c.path()).is_ok()
+                    } else {
+                        fs::remove_file(c.path()).is_ok()
+                    };
+                if removed {
                     report.bytes_freed = report.bytes_freed.saturating_add(bytes);
                     report.removed.push(PrunedEntry {
                         path: c.path(),
@@ -853,6 +861,43 @@ fn sweep_leftovers(opts: &PruneOptions, report: &mut PruneReport) {
             }
         }
     }
+}
+
+/// Age after which a `.seed-slot-N-<pid>` staging dir (see `cargo_target`) is considered orphaned.
+const SEED_STAGING_MAX_AGE: Duration = Duration::from_secs(3600);
+
+/// `.seed-<slot>-<pid>` staging directory of an interrupted seed: older than an hour by mtime and
+/// not being written by a live background copy (which holds `.<slot>.seed-lock`).
+fn seed_staging_orphaned(
+    opts: &PruneOptions,
+    repo_dir: &Path,
+    c: &fs::DirEntry,
+    name: &str,
+) -> bool {
+    let Some(rest) = name.strip_prefix(".seed-") else {
+        return false;
+    };
+    let Some((slot, _pid)) = rest.rsplit_once('-') else {
+        return false;
+    };
+    if !c.path().is_dir() || flock_held(&repo_dir.join(format!(".{slot}.seed-lock"))) {
+        return false;
+    }
+    let Ok(m) = c.metadata().and_then(|m| m.modified()) else {
+        return false;
+    };
+    age_of(opts.now, m) >= SEED_STAGING_MAX_AGE
+}
+
+/// A seed skip marker (`.slot-N.seed-skip`) or lock file (`.slot-N.seed-lock`) whose Slot dir is gone.
+fn seed_marker_orphaned(repo_dir: &Path, siblings: &[fs::DirEntry], name: &str) -> bool {
+    let Some(slot) = name.strip_prefix('.').and_then(|n| {
+        n.strip_suffix(".seed-skip")
+            .or_else(|| n.strip_suffix(".seed-lock"))
+    }) else {
+        return false;
+    };
+    !siblings.iter().any(|o| o.file_name() == slot) && !flock_held(&repo_dir.join(name))
 }
 
 /// Drop orphaned stamp files and now-empty hex repo dirs (non-recursive `rmdir`, so anything
@@ -978,6 +1023,53 @@ mod tests {
             dry_run: false,
             protected: vec![],
         }
+    }
+
+    #[test]
+    fn sweeps_orphaned_seed_staging_dirs_and_markers() {
+        use std::os::unix::io::AsRawFd;
+        let f = fixture();
+        let live = make_entry(&f, "cargo-target", "aaaaaaaa", "slot-0", 4, 1.0);
+        let repo = live.parent().unwrap().to_path_buf();
+        let age = |p: &Path, secs: u64| {
+            fs::File::open(p)
+                .unwrap()
+                .set_modified(f.now - Duration::from_secs(secs))
+                .unwrap();
+        };
+        let mk = |name: &str, secs: u64| {
+            let d = repo.join(name);
+            fs::create_dir_all(d.join("debug")).unwrap();
+            fs::write(d.join("debug/x"), "x").unwrap();
+            age(&d, secs);
+            d
+        };
+        let old = mk(".seed-slot-3-4242", 2 * 3600);
+        let fresh = mk(".seed-slot-3-4343", 60);
+        // Old staging dir of a still-running background copy: its lock is held.
+        let busy = mk(".seed-slot-5-4444", 2 * 3600);
+        let busy_lock = repo.join(".slot-5.seed-lock");
+        let lock_file = fs::File::create(&busy_lock).unwrap();
+        assert_eq!(
+            unsafe { libc::flock(lock_file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
+            0
+        );
+        // Markers: one for a Slot that still exists, two whose Slot dir is gone.
+        fs::write(repo.join(".slot-0.seed-skip"), "x\n1\nwhy\n").unwrap();
+        fs::write(repo.join(".slot-9.seed-skip"), "x\n1\nwhy\n").unwrap();
+        fs::write(repo.join(".slot-9.seed-lock"), "").unwrap();
+
+        let r = prune(&opts(&f, CachePolicy::default()));
+        assert!(!old.exists(), "old orphaned staging dir kept");
+        assert!(fresh.exists(), "recent staging dir (maybe in use) removed");
+        assert!(busy.exists(), "staging dir of a running copy removed");
+        assert!(busy_lock.exists(), "held seed lock removed");
+        assert!(!repo.join(".slot-9.seed-skip").exists());
+        assert!(!repo.join(".slot-9.seed-lock").exists());
+        assert!(repo.join(".slot-0.seed-skip").exists());
+        assert!(live.exists());
+        assert!(r.removed.iter().any(|e| e.path == old));
+        drop(lock_file);
     }
 
     #[test]

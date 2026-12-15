@@ -6,25 +6,55 @@
 //! are workspace-relative, so Slots with different edits would otherwise fight over the same files).
 //!
 //! A brand new (empty) Slot directory is seeded from the freshest warm directory that exists for the
-//! repository: the primary checkout's `target/` or a sibling `slot-M` directory. Seeding is a
-//! copy-on-write clone where the filesystem has one (APFS `clonefile`, Linux `FICLONE`); on filesystems
-//! without it a full copy is made only when the source is below a size cap, otherwise the Slot starts
-//! cold. Hard links are never shared with the source (Cargo rewrites files in place, so that would be
+//! repository: the primary checkout's `target/` or a sibling `slot-M` directory. Each Slot therefore
+//! holds its own copy (or copy-on-write clone) of the target; the cache pruner counts clones at their
+//! apparent size, so idle, unleased Slot directories can be evicted and are re-seeded on next use.
+//!
+//! Seeding is only ever done synchronously when it is cheap:
+//!
+//! * a copy-on-write clone (APFS `clonefile`, Linux `FICLONE`) made within a small time budget
+//!   ([`FOREGROUND_BUDGET`]). Whether the destination filesystem can reflink is probed with one file
+//!   *before* the source is inventoried.
+//! * Where the filesystem cannot reflink (e.g. ext4), a multi-GB copy would blow the lease-start
+//!   deadline, so it is done off the critical path: a detached `vepo seed-target` child (own process
+//!   group, null stdio, reaped by a thread) stages the copy and renames it into place only if the
+//!   destination is still empty. A Slot whose cargo gets there first simply stays cold. The child is only
+//!   spawned when the running executable is the `vepo` binary (library callers such as test binaries
+//!   or `vepo-mcp` cannot reliably find it, so they skip the copy and the Slot starts cold).
+//!
+//! A full copy is skipped when the source exceeds `VEPO_CARGO_TARGET_SEED_MAX_GB` or the destination
+//! filesystem lacks `source size + margin` free space. Skipped seeds are recorded in a dot-prefixed
+//! marker next to the Slot dir (source path + its warm stamp) so an unchanged, unusable source is not
+//! re-inventoried on every `vepo run`. Before a staged clone is renamed into place the source is
+//! re-checked (no build started, stamp unchanged); otherwise the staging dir is discarded.
+//!
+//! Hard links are never shared with the source (Cargo rewrites files in place, so that would be
 //! unsafe), but hard links *inside* the source are re-created inside the copy.
 //!
 //! This module is the only place that computes the repository hash and the cache paths; every caller
 //! (`vepo run`, `vepo slot env`, `vepo slot create --json`, the MCP server, Slot materialization) goes
-//! through it so they cannot disagree.
+//! through it so they cannot disagree. The path helpers live in `cache_prune` (the pruner of the same
+//! directories) and are re-exported here.
 
 #[cfg(not(target_os = "macos"))]
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
+
+use crate::cache_prune::CARGO_LOCK_FILES;
+pub use crate::cache_prune::{cargo_target_base, cargo_target_slot_dir, vepo_cache_home};
 
 /// Default cap for a full (non-CoW) copy when seeding, in GiB. `VEPO_CARGO_TARGET_SEED_MAX_GB` overrides.
 const DEFAULT_COPY_CAP_GB: u64 = 8;
+
+/// Longest a clone may take on the lease-start / `vepo run` path before it is abandoned (and, if a
+/// reflink works, retried in the background).
+pub const FOREGROUND_BUDGET: Duration = Duration::from_secs(3);
+
+/// Free space that must remain after a full copy.
+const COPY_FREE_SPACE_MARGIN: u64 = 1 << 30;
 
 /// Short, stable identifier of a repository: BLAKE3 of the canonicalized repo root, first 8 hex chars.
 ///
@@ -35,39 +65,16 @@ pub fn repo_hash8(repo_root: &Path) -> String {
     blake3::hash(canon.to_string_lossy().as_bytes()).to_hex()[..8].to_string()
 }
 
-/// `~/.cache/vepo` (or a temp-dir fallback when `HOME` is unset).
-pub fn vepo_cache_home() -> PathBuf {
-    std::env::var_os("HOME")
-        .map(|h| PathBuf::from(h).join(".cache").join("vepo"))
-        .unwrap_or_else(|| std::env::temp_dir().join("vepo-cache"))
-}
-
-/// `~/.cache/vepo/cargo-target` (the directory other tooling prunes as `<sub>/<repo_hash8>/<name>`).
-pub fn cargo_target_base() -> PathBuf {
-    std::env::var_os("HOME")
-        .map(|h| {
-            PathBuf::from(h)
-                .join(".cache")
-                .join("vepo")
-                .join("cargo-target")
-        })
-        .unwrap_or_else(|| std::env::temp_dir().join("vepo-cargo-target"))
-}
-
 /// `~/.cache/vepo/cargo-target/<repo_hash8>`.
 pub fn cargo_target_repo_dir(repo_root: &Path) -> PathBuf {
     cargo_target_base().join(repo_hash8(repo_root))
 }
 
-/// `~/.cache/vepo/cargo-target/<repo_hash8>/slot-N`: the `CARGO_TARGET_DIR` of Slot `slot_index`.
-pub fn cargo_target_slot_dir(repo_root: &Path, slot_index: usize) -> PathBuf {
-    cargo_target_repo_dir(repo_root).join(format!("slot-{slot_index}"))
-}
-
 /// How a new Slot target directory may be seeded (`VEPO_CARGO_TARGET_SEED`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SeedPolicy {
-    /// Reflink when possible, otherwise copy if the source is at most `copy_cap_bytes`. (Default.)
+    /// Reflink when possible, otherwise copy (in the background) if the source is at most
+    /// `copy_cap_bytes`. (Default.)
     Auto { copy_cap_bytes: u64 },
     /// Reflink only; never fall back to a full copy.
     ReflinkOnly,
@@ -97,6 +104,14 @@ impl SeedPolicy {
     }
 }
 
+/// Where a seed runs: on the latency-sensitive path (reflink only, time-budgeted) or in the detached
+/// background worker (full copy allowed, no deadline).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SeedMode {
+    Foreground,
+    Background,
+}
+
 /// What `seed_target_dir` did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SeedOutcome {
@@ -109,26 +124,96 @@ pub enum SeedOutcome {
     AlreadyPopulated,
     /// No candidate holds a usable, idle Cargo build directory.
     NoSource,
-    /// Disabled, or the filesystem cannot reflink and a copy is not allowed (policy or size cap).
-    Skipped(&'static str),
+    /// Disabled, or the filesystem cannot reflink and a copy is not allowed (policy, size cap, free
+    /// space), or an unchanged source was already found unusable.
+    Skipped(String),
+    /// Foreground only: the clone is not cheap (no reflink, or over the time budget). A background
+    /// copy from `source` (warm stamp `stamp`) should be started.
+    CopyDeferred {
+        source: PathBuf,
+        stamp: SystemTime,
+    },
     Failed(String),
 }
 
 /// Ensure `~/.cache/vepo/cargo-target/<hash>/slot-N` exists and, for a Rust repo, is warm.
 ///
-/// Idempotent and cheap when the directory already has content. Never fails: a Slot without a seed is
-/// merely cold.
+/// Idempotent and cheap when the directory already has content or a seed was already skipped. Never
+/// fails and never copies synchronously: a Slot without a seed is merely cold.
 pub fn prepare_slot_cargo_target_dir(repo_root: &Path, slot_index: usize) -> PathBuf {
     let dst = cargo_target_slot_dir(repo_root, slot_index);
     if repo_root.join("Cargo.toml").is_file() {
         let repo_dir = cargo_target_repo_dir(repo_root);
         let candidates = seed_candidates(repo_root, &repo_dir, &dst);
-        let _ = seed_target_dir(&dst, &candidates, SeedPolicy::from_env());
+        let policy = SeedPolicy::from_env();
+        if let SeedOutcome::CopyDeferred { source, stamp } =
+            seed_target_dir_mode(&dst, &candidates, policy, SeedMode::Foreground)
+        {
+            if !spawn_background_seed(repo_root, slot_index) {
+                write_skip_marker(
+                    &dst,
+                    &source,
+                    stamp,
+                    "no vepo binary to run the background copy",
+                );
+            }
+        }
     }
     let _ = fs::create_dir_all(&dst);
     // Mark the entry as in use for the cache pruner (`cache_prune`).
     crate::cache_prune::touch_last_used(&dst);
     dst
+}
+
+/// Body of the hidden `vepo seed-target` command: the detached full-copy seed of Slot `slot_index`.
+/// Best effort; returns the outcome for logging.
+pub fn seed_in_background(repo_root: &Path, slot_index: usize) -> SeedOutcome {
+    let dst = cargo_target_slot_dir(repo_root, slot_index);
+    let repo_dir = cargo_target_repo_dir(repo_root);
+    let candidates = seed_candidates(repo_root, &repo_dir, &dst);
+    seed_target_dir_mode(
+        &dst,
+        &candidates,
+        SeedPolicy::from_env(),
+        SeedMode::Background,
+    )
+}
+
+/// Start `vepo seed-target` detached. Returns false when it cannot be started (the running
+/// executable is not `vepo`, or spawning failed).
+fn spawn_background_seed(repo_root: &Path, slot_index: usize) -> bool {
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
+    let is_vepo = exe.file_stem().is_some_and(|n| n == "vepo");
+    if !is_vepo {
+        return false;
+    }
+    let mut cmd = std::process::Command::new(exe);
+    cmd.current_dir(repo_root)
+        .arg("seed-target")
+        .arg("--repo")
+        .arg(repo_root)
+        .arg("--slot")
+        .arg(slot_index.to_string())
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    match cmd.spawn() {
+        Ok(mut child) => {
+            // Reap off the hot path so a long-lived caller (lease daemon, MCP server) leaves no zombie.
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+            true
+        }
+        Err(_) => false,
+    }
 }
 
 /// Candidate seed sources for `dst`: the primary checkout's `target/` and every sibling `slot-M`.
@@ -150,17 +235,30 @@ pub fn seed_candidates(repo_root: &Path, repo_dir: &Path, dst: &Path) -> Vec<Pat
     out
 }
 
-/// Seed `dst` (missing or empty) from the freshest of `candidates`. See the module docs.
+/// Seed `dst` (missing or empty) from the freshest of `candidates` on the latency-sensitive path:
+/// reflink only, within [`FOREGROUND_BUDGET`]. See the module docs.
 pub fn seed_target_dir(dst: &Path, candidates: &[PathBuf], policy: SeedPolicy) -> SeedOutcome {
+    seed_target_dir_mode(dst, candidates, policy, SeedMode::Foreground)
+}
+
+pub fn seed_target_dir_mode(
+    dst: &Path,
+    candidates: &[PathBuf],
+    policy: SeedPolicy,
+    mode: SeedMode,
+) -> SeedOutcome {
     if policy == SeedPolicy::Off {
-        return SeedOutcome::Skipped("disabled by VEPO_CARGO_TARGET_SEED=off");
+        return SeedOutcome::Skipped("disabled by VEPO_CARGO_TARGET_SEED=off".into());
     }
     if !dir_is_empty_or_missing(dst) {
         return SeedOutcome::AlreadyPopulated;
     }
-    let Some(src) = select_seed_source(candidates, dst) else {
+    let Some((src, stamp)) = select_seed_source_stamped(candidates, dst) else {
         return SeedOutcome::NoSource;
     };
+    if let Some(why) = skip_marker_matches(dst, &src, stamp) {
+        return SeedOutcome::Skipped(format!("previously skipped: {why}"));
+    }
     let Some(parent) = dst.parent() else {
         return SeedOutcome::Failed("destination has no parent".into());
     };
@@ -171,11 +269,40 @@ pub fn seed_target_dir(dst: &Path, candidates: &[PathBuf], policy: SeedPolicy) -
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
+    // One seeder per Slot dir at a time: the background worker holds this lock for its whole run.
+    let lock_path = parent.join(format!(".{name}.seed-lock"));
+    let _lock = match mode {
+        SeedMode::Background => match SeedLock::acquire(&lock_path) {
+            Some(l) => Some(l),
+            None => return SeedOutcome::Skipped("another seed is in progress".into()),
+        },
+        SeedMode::Foreground => {
+            if SeedLock::is_held(&lock_path) {
+                return SeedOutcome::Skipped("a background copy is in progress".into());
+            }
+            None
+        }
+    };
     remove_stale_staging(parent, &name);
     let staging = parent.join(format!(".seed-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&staging);
-    match clone_tree(&src, &staging, policy) {
+    let deadline = (mode == SeedMode::Foreground).then(|| Instant::now() + FOREGROUND_BUDGET);
+    let discard = |staging: &Path| {
+        let _ = fs::remove_dir_all(staging);
+    };
+    match clone_tree(&src, &staging, policy, deadline) {
         Ok(reflinked) => {
+            #[cfg(test)]
+            hooks::AFTER_CLONE.with(|h| {
+                if let Some(f) = h.borrow().as_ref() {
+                    f();
+                }
+            });
+            // The clone can take a while: make sure the source stayed idle and unchanged.
+            if build_in_progress(&src) || warm_stamp(&src) != Some(stamp) {
+                discard(&staging);
+                return SeedOutcome::Skipped("source changed while seeding".into());
+            }
             // `dst` is empty or missing: rename replaces an empty directory atomically. If another
             // process populated it meanwhile the rename fails and the staging copy is discarded.
             match fs::rename(&staging, dst) {
@@ -184,7 +311,7 @@ pub fn seed_target_dir(dst: &Path, candidates: &[PathBuf], policy: SeedPolicy) -
                     reflinked,
                 },
                 Err(_) => {
-                    let _ = fs::remove_dir_all(&staging);
+                    discard(&staging);
                     if dir_is_empty_or_missing(dst) {
                         SeedOutcome::Failed("could not move seeded directory into place".into())
                     } else {
@@ -193,12 +320,17 @@ pub fn seed_target_dir(dst: &Path, candidates: &[PathBuf], policy: SeedPolicy) -
                 }
             }
         }
+        Err(CloneError::NeedsCopy) => {
+            discard(&staging);
+            SeedOutcome::CopyDeferred { source: src, stamp }
+        }
         Err(CloneError::Skipped(why)) => {
-            let _ = fs::remove_dir_all(&staging);
+            discard(&staging);
+            write_skip_marker(dst, &src, stamp, &why);
             SeedOutcome::Skipped(why)
         }
         Err(CloneError::Io(e)) => {
-            let _ = fs::remove_dir_all(&staging);
+            discard(&staging);
             SeedOutcome::Failed(e.to_string())
         }
     }
@@ -208,6 +340,81 @@ fn dir_is_empty_or_missing(p: &Path) -> bool {
     match fs::read_dir(p) {
         Ok(mut rd) => rd.next().is_none(),
         Err(_) => !p.exists(),
+    }
+}
+
+// --- skip marker and seed lock -----------------------------------------------------------------
+
+fn stamp_nanos(t: SystemTime) -> u128 {
+    t.duration_since(SystemTime::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0)
+}
+
+fn skip_marker_path(dst: &Path) -> Option<PathBuf> {
+    let name = dst.file_name()?.to_string_lossy().into_owned();
+    Some(dst.parent()?.join(format!(".{name}.seed-skip")))
+}
+
+/// Record that seeding `dst` from `source` (at warm stamp `stamp`) is not possible, so the next call
+/// with an unchanged source costs a few stats instead of an inventory walk. Best effort.
+pub fn write_skip_marker(dst: &Path, source: &Path, stamp: SystemTime, why: &str) {
+    if let Some(m) = skip_marker_path(dst) {
+        let _ = fs::write(
+            m,
+            format!("{}\n{}\n{}\n", source.display(), stamp_nanos(stamp), why),
+        );
+    }
+}
+
+/// The recorded reason when a skip marker exists for exactly this source and warm stamp.
+fn skip_marker_matches(dst: &Path, source: &Path, stamp: SystemTime) -> Option<String> {
+    let text = fs::read_to_string(skip_marker_path(dst)?).ok()?;
+    let mut lines = text.lines();
+    let (src, nanos, why) = (lines.next()?, lines.next()?, lines.next().unwrap_or(""));
+    (Path::new(src) == source && nanos == stamp_nanos(stamp).to_string()).then(|| why.to_string())
+}
+
+/// Exclusive per-Slot-dir seeding lock (`flock`; released when the holder exits).
+struct SeedLock {
+    #[allow(dead_code)]
+    file: File,
+}
+
+impl SeedLock {
+    #[cfg(unix)]
+    fn acquire(path: &Path) -> Option<Self> {
+        use std::os::unix::io::AsRawFd;
+        let file = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(path)
+            .ok()?;
+        (unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0)
+            .then_some(SeedLock { file })
+    }
+
+    #[cfg(not(unix))]
+    fn acquire(path: &Path) -> Option<Self> {
+        File::create(path).ok().map(|file| SeedLock { file })
+    }
+
+    fn is_held(path: &Path) -> bool {
+        #[cfg(unix)]
+        {
+            use std::os::unix::io::AsRawFd;
+            let Ok(f) = File::open(path) else {
+                return false;
+            };
+            let rc = unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+            rc != 0
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = path;
+            false
+        }
     }
 }
 
@@ -237,10 +444,7 @@ fn remove_stale_staging(parent: &Path, name: &str) {
     }
 }
 
-/// Lock files Cargo keeps in a profile directory (`.cargo-lock`; `.cargo-build-lock` and
-/// `.cargo-artifact-lock` since the split build-directory locks). All three are dropped from a seed.
-const CARGO_LOCK_FILES: [&str; 3] = [".cargo-lock", ".cargo-build-lock", ".cargo-artifact-lock"];
-
+#[cfg(not(target_os = "macos"))]
 fn is_cargo_lock_file(name: &std::ffi::OsStr) -> bool {
     CARGO_LOCK_FILES.iter().any(|l| name == *l)
 }
@@ -335,6 +539,11 @@ fn build_in_progress(dir: &Path) -> bool {
 /// Pick the freshest usable candidate: a real directory (not `dst`) with Cargo build output and no
 /// build running in it. Ties go to the earlier candidate.
 pub fn select_seed_source(candidates: &[PathBuf], dst: &Path) -> Option<PathBuf> {
+    select_seed_source_stamped(candidates, dst).map(|(p, _)| p)
+}
+
+/// [`select_seed_source`] plus the warm stamp it was chosen at.
+fn select_seed_source_stamped(candidates: &[PathBuf], dst: &Path) -> Option<(PathBuf, SystemTime)> {
     let dst_canon = fs::canonicalize(dst).ok();
     let mut best: Option<(SystemTime, PathBuf)> = None;
     for c in candidates {
@@ -356,12 +565,15 @@ pub fn select_seed_source(candidates: &[PathBuf], dst: &Path) -> Option<PathBuf>
             best = Some((stamp, c.clone()));
         }
     }
-    best.map(|(_, p)| p)
+    best.map(|(t, p)| (p, t))
 }
 
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 enum CloneError {
-    Skipped(&'static str),
+    /// Permanently (for this source state) not seedable; recorded in a skip marker.
+    Skipped(String),
+    /// Foreground only: not cheap enough for the hot path.
+    NeedsCopy,
     Io(io::Error),
 }
 
@@ -372,17 +584,23 @@ impl From<io::Error> for CloneError {
 }
 
 /// Clone `src` into the not-yet-existing `dst`. Returns true when no data was physically copied.
-fn clone_tree(src: &Path, dst: &Path, policy: SeedPolicy) -> Result<bool, CloneError> {
+/// `deadline` is set on the latency-sensitive path (reflink only, time-budgeted).
+fn clone_tree(
+    src: &Path,
+    dst: &Path,
+    policy: SeedPolicy,
+    deadline: Option<Instant>,
+) -> Result<bool, CloneError> {
     #[cfg(target_os = "macos")]
     {
-        let _ = policy;
+        let _ = (policy, deadline);
         macos_clonefile(src, dst)?;
         remove_cargo_locks(dst);
         Ok(true)
     }
     #[cfg(not(target_os = "macos"))]
     {
-        walk_clone(src, dst, policy)
+        walk_clone(src, dst, policy, deadline)
     }
 }
 
@@ -413,9 +631,45 @@ fn remove_cargo_locks(root: &Path) {
         .into_iter()
         .flatten()
     {
-        if is_cargo_lock_file(e.file_name()) {
+        if CARGO_LOCK_FILES.iter().any(|l| e.file_name() == *l) {
             let _ = fs::remove_file(e.path());
         }
+    }
+}
+
+/// Test-only knobs (thread-local, so parallel tests do not interfere).
+#[cfg(test)]
+#[allow(dead_code)]
+mod hooks {
+    use std::cell::{Cell, RefCell};
+    thread_local! {
+        pub static NO_REFLINK: Cell<bool> = const { Cell::new(false) };
+        pub static FREE_SPACE: Cell<Option<u64>> = const { Cell::new(None) };
+        pub static AFTER_CLONE: RefCell<Option<Box<dyn Fn()>>> = RefCell::new(None);
+    }
+}
+
+/// Free bytes on the filesystem holding `path` (an existing directory), if it can be determined.
+pub fn free_space(path: &Path) -> Option<u64> {
+    #[cfg(test)]
+    if let Some(v) = hooks::FREE_SPACE.with(|c| c.get()) {
+        return Some(v);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let c = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
+        let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+        if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 {
+            return None;
+        }
+        #[allow(clippy::unnecessary_cast)]
+        Some((st.f_bavail as u64).saturating_mul(st.f_frsize as u64))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        None
     }
 }
 
@@ -427,17 +681,57 @@ enum Item {
     HardLink(PathBuf, PathBuf),
 }
 
+/// First non-empty regular file (not a Cargo lock file) below `src`: the reflink probe sample.
 #[cfg(not(target_os = "macos"))]
-fn walk_clone(src: &Path, dst: &Path, policy: SeedPolicy) -> Result<bool, CloneError> {
+fn find_sample_file(src: &Path) -> Option<PathBuf> {
+    walkdir::WalkDir::new(src)
+        .min_depth(1)
+        .into_iter()
+        .flatten()
+        .find(|e| {
+            e.file_type().is_file()
+                && !is_cargo_lock_file(e.file_name())
+                && e.metadata().is_ok_and(|m| m.len() > 0)
+        })
+        .map(|e| e.into_path())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn walk_clone(
+    src: &Path,
+    dst: &Path,
+    policy: SeedPolicy,
+    deadline: Option<Instant>,
+) -> Result<bool, CloneError> {
     use rayon::prelude::*;
     use std::os::unix::fs::MetadataExt;
 
-    // 1. Inventory the tree (symlinks are not followed; hard links inside the source are remembered).
+    let timed_out = || deadline.is_some_and(|d| Instant::now() > d);
+
+    // 1. Can the destination filesystem reflink? Decided from one file, before any inventory.
+    fs::create_dir(dst)?;
+    let reflink = match find_sample_file(src) {
+        Some(f) => probe_reflink(&f, dst),
+        None => true,
+    };
+    if !reflink {
+        if policy == SeedPolicy::ReflinkOnly {
+            return Err(CloneError::Skipped("filesystem cannot reflink".into()));
+        }
+        if deadline.is_some() {
+            // A full copy does not belong on the hot path: hand it to the background worker.
+            return Err(CloneError::NeedsCopy);
+        }
+    }
+
+    // 2. Inventory the tree (symlinks are not followed; hard links inside the source are remembered).
     let mut items: Vec<Item> = Vec::new();
     let mut total_bytes: u64 = 0;
-    let mut first_file: Option<PathBuf> = None;
     let mut seen: HashMap<(u64, u64), PathBuf> = HashMap::new();
     for entry in walkdir::WalkDir::new(src).min_depth(1) {
+        if timed_out() {
+            return Err(CloneError::NeedsCopy);
+        }
         let entry = entry.map_err(io::Error::from)?;
         let rel = entry.path().strip_prefix(src).unwrap().to_path_buf();
         let ft = entry.file_type();
@@ -462,32 +756,30 @@ fn walk_clone(src: &Path, dst: &Path, policy: SeedPolicy) -> Result<bool, CloneE
                 }
             }
             total_bytes += md.len();
-            if first_file.is_none() && md.len() > 0 {
-                first_file = Some(entry.path().to_path_buf());
-            }
             items.push(Item::File(rel));
         }
     }
 
-    fs::create_dir(dst)?;
-    // 2. Decide how to copy file data.
-    let reflink = match &first_file {
-        Some(f) => probe_reflink(f, dst),
-        None => true,
-    };
+    // 3. A full copy needs the size cap and enough free space on the destination filesystem.
     if !reflink {
-        match policy {
-            SeedPolicy::ReflinkOnly => return Err(CloneError::Skipped("filesystem cannot reflink")),
-            SeedPolicy::Auto { copy_cap_bytes } if total_bytes > copy_cap_bytes => {
+        if let SeedPolicy::Auto { copy_cap_bytes } = policy {
+            if total_bytes > copy_cap_bytes {
                 return Err(CloneError::Skipped(
-                    "filesystem cannot reflink and the source exceeds VEPO_CARGO_TARGET_SEED_MAX_GB",
-                ))
+                    "filesystem cannot reflink and the source exceeds VEPO_CARGO_TARGET_SEED_MAX_GB"
+                        .into(),
+                ));
             }
-            _ => {}
+        }
+        if free_space(dst)
+            .is_some_and(|free| free < total_bytes.saturating_add(COPY_FREE_SPACE_MARGIN))
+        {
+            return Err(CloneError::Skipped(
+                "filesystem cannot reflink and has too little free space for a full copy".into(),
+            ));
         }
     }
 
-    // 3. Directories first (sequential), then file data in parallel, then links.
+    // 4. Directories first (sequential), then file data in parallel, then links.
     for it in &items {
         if let Item::Dir(rel) = it {
             fs::create_dir_all(dst.join(rel))?;
@@ -497,9 +789,12 @@ fn walk_clone(src: &Path, dst: &Path, policy: SeedPolicy) -> Result<bool, CloneE
         .iter()
         .filter_map(|i| if let Item::File(r) = i { Some(r) } else { None })
         .collect();
-    files
-        .par_iter()
-        .try_for_each(|rel| clone_file(&src.join(rel), &dst.join(rel), reflink))?;
+    files.par_iter().try_for_each(|rel| {
+        if timed_out() {
+            return Err(CloneError::NeedsCopy);
+        }
+        clone_file(&src.join(rel), &dst.join(rel), reflink).map_err(CloneError::Io)
+    })?;
     for it in &items {
         match it {
             Item::Link(rel, target) => std::os::unix::fs::symlink(target, dst.join(rel))?,
@@ -507,7 +802,7 @@ fn walk_clone(src: &Path, dst: &Path, policy: SeedPolicy) -> Result<bool, CloneE
             _ => {}
         }
     }
-    // 4. Directory permissions last (a read-only directory would block the steps above).
+    // 5. Directory permissions last (a read-only directory would block the steps above).
     for it in items.iter().rev() {
         if let Item::Dir(rel) = it {
             if let Ok(md) = fs::metadata(src.join(rel)) {
@@ -548,6 +843,14 @@ fn reflink_file(src: &Path, dst: &Path) -> io::Result<()> {
 /// Can `FICLONE` copy a file from `sample` into the destination filesystem?
 #[cfg(not(target_os = "macos"))]
 fn probe_reflink(sample: &Path, dst_dir: &Path) -> bool {
+    #[cfg(test)]
+    if hooks::NO_REFLINK.with(|c| c.get()) {
+        return false;
+    }
+    // Hidden switch so integration tests can exercise the no-reflink path on any filesystem.
+    if std::env::var_os("VEPO_CARGO_TARGET_SEED_NO_REFLINK").is_some() {
+        return false;
+    }
     let probe = dst_dir.join(".reflink-probe");
     let ok = reflink_file(sample, &probe).is_ok();
     let _ = fs::remove_file(&probe);
@@ -576,7 +879,7 @@ fn clone_file(src: &Path, dst: &Path, reflink: bool) -> io::Result<()> {
 /// Make `<slot_dir>/target` point at the Slot's cache directory, so a Cargo started in the Slot with
 /// no `CARGO_TARGET_DIR` (an agent shell opened with cwd = Slot) still builds incrementally.
 ///
-/// Conservative: only a missing path, an empty directory or an existing symlink is replaced; a real,
+/// Conservative: only a missing path, an empty directory or an existing untracked symlink is replaced; a real,
 /// non-empty `target/` (possibly tracked content) is left alone. The link is also added to the Slot's
 /// own `.git/info/exclude` so `git status` in the Slot stays clean. Returns true when the link is in
 /// place afterwards.
@@ -593,7 +896,8 @@ pub fn link_slot_target_dir(slot_dir: &Path, cargo_dir: &Path) -> bool {
                     exclude_target_in_slot_git(slot_dir);
                     return true;
                 }
-                if fs::remove_file(&link).is_err() {
+                // A `target` symlink that is part of the Slot's own tree is not ours to replace.
+                if tracked_in_git(slot_dir, "target") || fs::remove_file(&link).is_err() {
                     return false;
                 }
             }
@@ -616,6 +920,19 @@ pub fn link_slot_target_dir(slot_dir: &Path, cargo_dir: &Path) -> bool {
         let _ = (slot_dir, cargo_dir);
         false
     }
+}
+
+/// True when `path` (relative to `slot_dir`) is in the Slot's git index. False when git is unavailable
+/// or `slot_dir` is not a repository (nothing can be tracked then).
+fn tracked_in_git(slot_dir: &Path, path: &str) -> bool {
+    std::process::Command::new("git")
+        .arg("-C")
+        .arg(slot_dir)
+        .args(["ls-files", "-z", "--", path])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .is_ok_and(|o| o.status.success() && !o.stdout.is_empty())
 }
 
 fn exclude_target_in_slot_git(slot_dir: &Path) {
@@ -834,12 +1151,13 @@ mod tests {
 
         let dst = tmp.path().join("cache").join("slot-1");
         fs::create_dir_all(&dst).unwrap(); // pre-created empty dir, as `slot env` does
-        let out = seed_target_dir(
+        let out = seed_target_dir_mode(
             &dst,
             std::slice::from_ref(&src),
             SeedPolicy::Auto {
                 copy_cap_bytes: 1 << 30,
             },
+            SeedMode::Background,
         );
         assert!(matches!(out, SeedOutcome::Seeded { .. }), "{out:?}");
         let d = dst.join("debug").join("deps");
@@ -883,7 +1201,13 @@ mod tests {
             .flatten()
             .map(|e| e.file_name().to_string_lossy().into_owned())
             .collect();
-        assert_eq!(names, vec!["slot-1".to_string()]);
+        assert_eq!(
+            names
+                .iter()
+                .filter(|n| !n.ends_with(".seed-lock"))
+                .collect::<Vec<_>>(),
+            vec!["slot-1"]
+        );
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -893,12 +1217,13 @@ mod tests {
         let src = tmp.path().join("src");
         fake_target_new(&src, 100, "payload");
         let dst = tmp.path().join("slot-1");
-        let out = seed_target_dir(
+        let out = seed_target_dir_mode(
             &dst,
             std::slice::from_ref(&src),
             SeedPolicy::Auto {
                 copy_cap_bytes: 1 << 30,
             },
+            SeedMode::Background,
         );
         assert!(matches!(out, SeedOutcome::Seeded { .. }), "{out:?}");
         for l in LOCKS {
@@ -963,7 +1288,12 @@ mod tests {
         let dst = tmp.path().join("slot-0");
         // A zero cap forbids a full copy. If the test filesystem can reflink the seed legitimately
         // succeeds without copying; either way no partial directory may remain.
-        let out = seed_target_dir(&dst, &[src], SeedPolicy::Auto { copy_cap_bytes: 0 });
+        let out = seed_target_dir_mode(
+            &dst,
+            &[src],
+            SeedPolicy::Auto { copy_cap_bytes: 0 },
+            SeedMode::Background,
+        );
         match out {
             SeedOutcome::Skipped(_) => assert!(!dst.exists() || dir_is_empty_or_missing(&dst)),
             SeedOutcome::Seeded { reflinked, .. } => assert!(reflinked),
@@ -1021,5 +1351,278 @@ mod tests {
         fs::write(slot2.join("Cargo.toml"), "[package]\n").unwrap();
         assert!(!link_slot_target_dir(&slot2, &cache));
         assert!(slot2.join("target").join("tracked.txt").is_file());
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    mod seeding {
+        use super::*;
+
+        fn auto(cap: u64) -> SeedPolicy {
+            SeedPolicy::Auto {
+                copy_cap_bytes: cap,
+            }
+        }
+
+        fn no_reflink() {
+            hooks::NO_REFLINK.with(|c| c.set(true));
+        }
+
+        fn names(dir: &Path) -> Vec<String> {
+            let mut v: Vec<String> = fs::read_dir(dir)
+                .unwrap()
+                .flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect();
+            v.sort();
+            v
+        }
+
+        #[test]
+        fn foreground_defers_a_full_copy_without_reflink() {
+            no_reflink();
+            let tmp = tempfile::tempdir().unwrap();
+            let src = tmp.path().join("src");
+            fake_target(&src, 10, "payload");
+            let dst = tmp.path().join("cache").join("slot-1");
+            let out = seed_target_dir(&dst, std::slice::from_ref(&src), auto(1 << 30));
+            assert!(matches!(out, SeedOutcome::CopyDeferred { .. }), "{out:?}");
+            assert!(dir_is_empty_or_missing(&dst));
+            // No staging dir and no skip marker: the background worker decides.
+            assert!(names(dst.parent().unwrap()).is_empty());
+        }
+
+        #[test]
+        fn background_copies_without_reflink_and_lands_in_place() {
+            no_reflink();
+            let tmp = tempfile::tempdir().unwrap();
+            let src = tmp.path().join("src");
+            fake_target(&src, 10, "payload");
+            let dst = tmp.path().join("cache").join("slot-1");
+            let out = seed_target_dir_mode(
+                &dst,
+                std::slice::from_ref(&src),
+                auto(1 << 30),
+                SeedMode::Background,
+            );
+            assert!(
+                matches!(
+                    out,
+                    SeedOutcome::Seeded {
+                        reflinked: false,
+                        ..
+                    }
+                ),
+                "{out:?}"
+            );
+            assert_eq!(
+                fs::read_to_string(dst.join("debug/deps/libx.rlib")).unwrap(),
+                "payload"
+            );
+            assert!(!dst.join("debug/.cargo-lock").exists());
+            let n = names(dst.parent().unwrap());
+            assert!(n.iter().all(|f| !f.starts_with(".seed-slot")), "{n:?}");
+        }
+
+        #[test]
+        fn background_copy_does_not_overwrite_a_slot_that_got_content() {
+            no_reflink();
+            let tmp = tempfile::tempdir().unwrap();
+            let src = tmp.path().join("src");
+            fake_target(&src, 10, "payload");
+            let dst = tmp.path().join("cache").join("slot-1");
+            let d = dst.clone();
+            hooks::AFTER_CLONE.with(|h| {
+                *h.borrow_mut() = Some(Box::new(move || {
+                    fs::create_dir_all(&d).unwrap();
+                    fs::write(d.join("cargo-was-here"), "x").unwrap();
+                }))
+            });
+            let out = seed_target_dir_mode(
+                &dst,
+                std::slice::from_ref(&src),
+                auto(1 << 30),
+                SeedMode::Background,
+            );
+            hooks::AFTER_CLONE.with(|h| *h.borrow_mut() = None);
+            assert_eq!(out, SeedOutcome::AlreadyPopulated);
+            assert_eq!(names(&dst), vec!["cargo-was-here".to_string()]);
+            assert!(!names(dst.parent().unwrap())
+                .iter()
+                .any(|n| n.starts_with(".seed-slot")));
+        }
+
+        #[test]
+        fn clone_is_discarded_when_the_source_changed_meanwhile() {
+            let tmp = tempfile::tempdir().unwrap();
+            let src = tmp.path().join("src");
+            fake_target(&src, 100, "payload");
+            let dst = tmp.path().join("cache").join("slot-1");
+            let s = src.clone();
+            hooks::AFTER_CLONE.with(|h| {
+                *h.borrow_mut() = Some(Box::new(move || {
+                    // A build touched the profile dir.
+                    File::open(s.join("debug"))
+                        .unwrap()
+                        .set_modified(SystemTime::now())
+                        .unwrap();
+                }))
+            });
+            let out = seed_target_dir(&dst, std::slice::from_ref(&src), auto(1 << 30));
+            hooks::AFTER_CLONE.with(|h| *h.borrow_mut() = None);
+            if matches!(out, SeedOutcome::CopyDeferred { .. }) {
+                return; // filesystem cannot reflink; covered by the background tests
+            }
+            assert!(
+                matches!(&out, SeedOutcome::Skipped(w) if w.contains("changed")),
+                "{out:?}"
+            );
+            assert!(dir_is_empty_or_missing(&dst));
+            assert!(names(dst.parent().unwrap()).is_empty());
+        }
+
+        #[test]
+        fn clone_is_discarded_when_a_build_started_meanwhile() {
+            use std::os::unix::io::AsRawFd;
+            let tmp = tempfile::tempdir().unwrap();
+            let src = tmp.path().join("src");
+            fake_target(&src, 100, "payload");
+            let dst = tmp.path().join("cache").join("slot-1");
+            let held: std::rc::Rc<std::cell::RefCell<Option<File>>> = Default::default();
+            let (h2, p) = (held.clone(), src.join("debug/.cargo-lock"));
+            hooks::AFTER_CLONE.with(|h| {
+                *h.borrow_mut() = Some(Box::new(move || {
+                    // A build starts: take the Cargo lock and keep it past the recheck.
+                    let f = File::open(&p).unwrap();
+                    assert_eq!(
+                        unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
+                        0
+                    );
+                    *h2.borrow_mut() = Some(f);
+                }))
+            });
+            let out = seed_target_dir(&dst, std::slice::from_ref(&src), auto(1 << 30));
+            hooks::AFTER_CLONE.with(|h| *h.borrow_mut() = None);
+            if matches!(out, SeedOutcome::CopyDeferred { .. }) {
+                return; // filesystem cannot reflink; covered by the background tests
+            }
+            assert!(
+                matches!(&out, SeedOutcome::Skipped(w) if w.contains("changed")),
+                "{out:?}"
+            );
+            assert!(dir_is_empty_or_missing(&dst));
+            assert!(names(dst.parent().unwrap()).is_empty());
+        }
+
+        #[test]
+        fn unusable_source_is_remembered_until_it_changes() {
+            no_reflink();
+            let tmp = tempfile::tempdir().unwrap();
+            let src = tmp.path().join("src");
+            fake_target(&src, 100, "payload");
+            let dst = tmp.path().join("cache").join("slot-1");
+            let c = std::slice::from_ref(&src);
+            // Over the cap: the background worker records a skip marker.
+            let out = seed_target_dir_mode(&dst, c, auto(0), SeedMode::Background);
+            assert!(matches!(out, SeedOutcome::Skipped(_)), "{out:?}");
+            assert!(tmp.path().join("cache/.slot-1.seed-skip").is_file());
+            // Unchanged source: answered from the marker, without touching the filesystem further.
+            let out = seed_target_dir(&dst, c, auto(1 << 30));
+            assert!(
+                matches!(&out, SeedOutcome::Skipped(w) if w.starts_with("previously skipped")),
+                "{out:?}"
+            );
+            // A source that changed is looked at again.
+            File::open(src.join("debug"))
+                .unwrap()
+                .set_modified(SystemTime::now())
+                .unwrap();
+            let out = seed_target_dir(&dst, c, auto(1 << 30));
+            assert!(matches!(out, SeedOutcome::CopyDeferred { .. }), "{out:?}");
+        }
+
+        #[test]
+        fn reflink_only_policy_records_a_skip_without_copying() {
+            no_reflink();
+            let tmp = tempfile::tempdir().unwrap();
+            let src = tmp.path().join("src");
+            fake_target(&src, 100, "payload");
+            let dst = tmp.path().join("cache").join("slot-1");
+            let out = seed_target_dir(&dst, std::slice::from_ref(&src), SeedPolicy::ReflinkOnly);
+            assert!(matches!(out, SeedOutcome::Skipped(_)), "{out:?}");
+            assert!(tmp.path().join("cache/.slot-1.seed-skip").is_file());
+            assert!(dir_is_empty_or_missing(&dst));
+        }
+
+        #[test]
+        fn background_copy_needs_free_space() {
+            no_reflink();
+            hooks::FREE_SPACE.with(|c| c.set(Some(1000)));
+            let tmp = tempfile::tempdir().unwrap();
+            let src = tmp.path().join("src");
+            fake_target(&src, 100, "payload");
+            let dst = tmp.path().join("cache").join("slot-1");
+            let out = seed_target_dir_mode(
+                &dst,
+                std::slice::from_ref(&src),
+                auto(1 << 30),
+                SeedMode::Background,
+            );
+            hooks::FREE_SPACE.with(|c| c.set(None));
+            assert!(
+                matches!(&out, SeedOutcome::Skipped(w) if w.contains("free space")),
+                "{out:?}"
+            );
+            assert!(dir_is_empty_or_missing(&dst));
+            assert!(free_space(tmp.path()).is_some_and(|f| f > 0));
+        }
+
+        #[test]
+        fn only_one_background_seeder_per_slot() {
+            no_reflink();
+            let tmp = tempfile::tempdir().unwrap();
+            let src = tmp.path().join("src");
+            fake_target(&src, 100, "payload");
+            let dst = tmp.path().join("cache").join("slot-1");
+            fs::create_dir_all(dst.parent().unwrap()).unwrap();
+            let held = SeedLock::acquire(&tmp.path().join("cache/.slot-1.seed-lock")).unwrap();
+            let c = std::slice::from_ref(&src);
+            for mode in [SeedMode::Foreground, SeedMode::Background] {
+                let out = seed_target_dir_mode(&dst, c, auto(1 << 30), mode);
+                assert!(matches!(out, SeedOutcome::Skipped(_)), "{mode:?} {out:?}");
+            }
+            drop(held);
+            let out = seed_target_dir_mode(&dst, c, auto(1 << 30), SeedMode::Background);
+            assert!(matches!(out, SeedOutcome::Seeded { .. }), "{out:?}");
+        }
+    }
+
+    #[test]
+    fn link_slot_target_leaves_a_tracked_symlink_alone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let slot = tmp.path().join("slot");
+        let cache = tmp.path().join("cache").join("slot-0");
+        fs::create_dir_all(&slot).unwrap();
+        fs::create_dir_all(&cache).unwrap();
+        fs::write(slot.join("Cargo.toml"), "[package]\n").unwrap();
+        std::os::unix::fs::symlink("/somewhere/else", slot.join("target")).unwrap();
+        let git = |args: &[&str]| {
+            let ok = std::process::Command::new("git")
+                .args(["-c", "user.email=t@t", "-c", "user.name=t"])
+                .args(args)
+                .current_dir(&slot)
+                .output()
+                .unwrap()
+                .status
+                .success();
+            assert!(ok, "git {args:?}");
+        };
+        git(&["init", "-q"]);
+        git(&["add", "-A"]);
+        git(&["commit", "-q", "-m", "x"]);
+        assert!(!link_slot_target_dir(&slot, &cache));
+        assert_eq!(
+            fs::read_link(slot.join("target")).unwrap(),
+            PathBuf::from("/somewhere/else")
+        );
     }
 }

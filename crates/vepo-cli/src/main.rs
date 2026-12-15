@@ -260,6 +260,17 @@ enum Cmd {
         #[arg(long)]
         auto: bool,
     },
+    /// Detached full-copy seed of a Slot's cargo target dir (spawned by `vepo run` / `vepo slot create`
+    /// where the filesystem cannot reflink)
+    #[command(name = "seed-target", hide = true)]
+    SeedTarget {
+        /// Repository root the Slot belongs to
+        #[arg(long)]
+        repo: PathBuf,
+        /// Slot index
+        #[arg(long)]
+        slot: usize,
+    },
     /// Show Delta DAG history
     Log {
         target: String,
@@ -1277,7 +1288,7 @@ fn command_kind_for(cmd: &Cmd) -> Option<vepo_core::events::CommandKind> {
         Cmd::Drop { .. } => C::Drop,
         Cmd::Gc { .. } => C::Gc,
         // Hidden daily housekeeping child: not a user command, so no event per spawn.
-        Cmd::CachePrune { .. } => return None,
+        Cmd::CachePrune { .. } | Cmd::SeedTarget { .. } => return None,
         Cmd::Log { .. } => C::Log,
         Cmd::Op { .. } => C::Op,
         Cmd::Undo { .. } => C::Undo,
@@ -2549,6 +2560,9 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
         }
         Cmd::CachePrune { auto } => {
             lease::run_cache_prune(&repo_root, auto);
+        }
+        Cmd::SeedTarget { repo, slot } => {
+            let _ = vepo_project::cargo_target::seed_in_background(&repo, slot);
         }
         Cmd::List => {
             let store = VepoStore::open_readonly(&repo_root)?;

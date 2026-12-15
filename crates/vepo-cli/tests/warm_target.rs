@@ -33,6 +33,24 @@ fn run_ok(cwd: &Path, bin: impl AsRef<Path>, args: &[&str], home: &Path) -> Stri
     String::from_utf8_lossy(&out.stdout).to_string()
 }
 
+/// Removes a Slot when dropped, so a failing assertion never leaves a lease daemon behind.
+struct SlotGuard {
+    repo: PathBuf,
+    home: PathBuf,
+    name: &'static str,
+}
+
+impl Drop for SlotGuard {
+    fn drop(&mut self) {
+        let _ = run(
+            &self.repo,
+            vepo_bin(),
+            &["slot", "remove", self.name, "--no-capture"],
+            &self.home,
+        );
+    }
+}
+
 fn export_value(env_out: &str, key: &str) -> String {
     let prefix = format!("export {key}=\"");
     env_out
@@ -62,7 +80,7 @@ fn fixture() -> Fixture {
     )
     .unwrap();
     fs::write(repo.join("src/lib.rs"), "pub fn f() -> u32 { 1 }\n").unwrap();
-    fs::write(repo.join(".gitignore"), "/target\n").unwrap();
+    fs::write(repo.join(".gitignore"), "target/\n").unwrap();
     let git = |args: &[&str]| {
         let out = Command::new("git")
             .args(args)
@@ -118,11 +136,10 @@ fn vepo_run_exports_seeded_per_slot_cargo_target_dir() {
         .unwrap()
         .to_string_lossy()
         .starts_with("slot-"));
-    assert!(
-        ctd.join("debug/build").is_dir(),
-        "new Slot target dir was not seeded from the warm primary target/: {}",
-        ctd.display()
-    );
+    // Instant with reflink; where the filesystem cannot reflink the copy lands in the background.
+    wait_for("seed from the warm primary target/", || {
+        ctd.join("debug/build").is_dir()
+    });
     // A second run reuses the directory and never re-seeds over existing content.
     fs::write(ctd.join("keep"), "x").unwrap();
     let again = PathBuf::from(run_ok(&f.repo, vepo_bin(), &print, &f.home));
@@ -134,6 +151,11 @@ fn vepo_run_exports_seeded_per_slot_cargo_target_dir() {
 fn slot_env_json_and_target_symlink_agree() {
     let f = fixture();
     let v = vepo_bin();
+    let _guard = SlotGuard {
+        repo: f.repo.clone(),
+        home: f.home.clone(),
+        name: "w1",
+    };
     let json = run_ok(&f.repo, &v, &["slot", "create", "w1", "--json"], &f.home);
     let create: serde_json::Value = serde_json::from_str(&json).unwrap();
     let ctd = PathBuf::from(create["env"]["CARGO_TARGET_DIR"].as_str().unwrap());
@@ -144,7 +166,7 @@ fn slot_env_json_and_target_symlink_agree() {
         ctd
     );
     assert_eq!(ctd.parent().unwrap(), expected_repo_cache(&f));
-    assert!(ctd.join("debug/build").is_dir(), "not seeded");
+    wait_for("seed", || ctd.join("debug/build").is_dir());
 
     // An agent shell started in the Slot with no env at all resolves `target/` to the same dir.
     assert_eq!(fs::read_link(slot_dir.join("target")).unwrap(), ctd);
@@ -163,6 +185,7 @@ fn slot_env_json_and_target_symlink_agree() {
     let b = run(&slot_dir, "cargo", &["build", "--offline", "-q"], &f.home);
     assert!(b.status.success(), "{}", String::from_utf8_lossy(&b.stderr));
     run_ok(&f.repo, &v, &["slot", "remove", "w1"], &f.home);
+    drop(_guard);
     let diff = run_ok(&f.repo, &v, &["diff", "w1", "--ops-only"], &f.home);
     assert!(
         !diff.contains("target"),
@@ -174,6 +197,14 @@ fn slot_env_json_and_target_symlink_agree() {
 fn two_slots_build_concurrently_in_separate_dirs() {
     let f = fixture();
     let v = vepo_bin();
+    let _guards: Vec<SlotGuard> = ["c1", "c2"]
+        .into_iter()
+        .map(|name| SlotGuard {
+            repo: f.repo.clone(),
+            home: f.home.clone(),
+            name,
+        })
+        .collect();
     let mut dirs = Vec::new();
     for name in ["c1", "c2"] {
         let p = PathBuf::from(run_ok(&f.repo, &v, &["slot", "create", name], &f.home).trim());
@@ -200,12 +231,106 @@ fn two_slots_build_concurrently_in_separate_dirs() {
     for t in [&t0, &t1] {
         assert!(t.join("debug/libwarmdemo.rlib").is_file());
     }
-    for name in ["c1", "c2"] {
-        run_ok(
-            &f.repo,
-            &v,
-            &["slot", "remove", name, "--no-capture"],
-            &f.home,
+}
+
+fn run_env(cwd: &Path, args: &[&str], home: &Path, envs: &[(&str, &str)]) -> String {
+    let out = Command::new(vepo_bin())
+        .args(args)
+        .current_dir(cwd)
+        .env("HOME", home)
+        .env_remove("CARGO_TARGET_DIR")
+        .envs(envs.iter().copied())
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{args:?} failed\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).to_string()
+}
+
+fn wait_for(what: &str, mut cond: impl FnMut() -> bool) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while !cond() {
+        assert!(std::time::Instant::now() < deadline, "timed out: {what}");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+/// Without reflink the full copy must not run inside `slot create` (30 s lease-start deadline): the
+/// command returns with a cold directory and a detached `vepo seed-target` lands the copy later.
+#[cfg(target_os = "linux")]
+#[test]
+fn without_reflink_the_copy_happens_in_the_background() {
+    let f = fixture();
+    let _guard = SlotGuard {
+        repo: f.repo.clone(),
+        home: f.home.clone(),
+        name: "bg1",
+    };
+    let json = run_env(
+        &f.repo,
+        &["slot", "create", "bg1", "--json"],
+        &f.home,
+        &[("VEPO_CARGO_TARGET_SEED_NO_REFLINK", "1")],
+    );
+    let create: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let ctd = PathBuf::from(create["env"]["CARGO_TARGET_DIR"].as_str().unwrap());
+    wait_for("background copy to land", || {
+        ctd.join("debug/build").is_dir()
+    });
+    // No staging dir is left behind, and the primary's lock files were not copied.
+    let repo_dir = ctd.parent().unwrap();
+    for e in fs::read_dir(repo_dir).unwrap().flatten() {
+        assert!(
+            !e.file_name().to_string_lossy().starts_with(".seed-"),
+            "staging left: {:?}",
+            e.path()
         );
     }
+    assert!(!ctd.join("debug/.cargo-lock").exists());
+}
+
+/// A source that cannot be copied (here: over the size cap) is recorded once; later `vepo run`s do
+/// not retry until the source changes.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_skipped_seed_is_not_retried_on_every_run() {
+    let f = fixture();
+    let envs = [
+        ("VEPO_CARGO_TARGET_SEED_NO_REFLINK", "1"),
+        ("VEPO_CARGO_TARGET_SEED_MAX_GB", "0"),
+    ];
+    let args = ["run", "--no-capture", "HEAD", "--", "true"];
+    run_env(&f.repo, &args, &f.home, &envs);
+    let repo_dir = expected_repo_cache(&f);
+    let marker = || {
+        fs::read_dir(&repo_dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.path())
+            .find(|p| p.to_string_lossy().ends_with(".seed-skip"))
+    };
+    wait_for("skip marker", || marker().is_some());
+    let marker = marker().unwrap();
+    let before = fs::read_to_string(&marker).unwrap();
+    let mtime = fs::metadata(&marker).unwrap().modified().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    run_env(&f.repo, &args, &f.home, &envs);
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert_eq!(fs::read_to_string(&marker).unwrap(), before);
+    assert_eq!(fs::metadata(&marker).unwrap().modified().unwrap(), mtime);
+    let slot = marker
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .trim_start_matches('.')
+        .trim_end_matches(".seed-skip")
+        .to_string();
+    assert!(
+        fs::read_dir(repo_dir.join(slot)).unwrap().next().is_none(),
+        "skipped seed left content"
+    );
 }

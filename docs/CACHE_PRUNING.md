@@ -28,6 +28,8 @@ max_age_days = 7
 
 Sizes are allocated disk blocks (hard links counted once, symlinks not followed). APFS `clonefile`d data shares blocks on disk but is counted at its apparent size, so the measured total can exceed real disk use.
 
+Each Slot's `slot-N` directory is its own copy or clone of the repository's warm target (see the README), so an idle Slot directory without a lease is evicted like any other entry and seeded again on its next use. Leftovers of seeding next to the Slot directories are swept too: `.seed-slot-N-<pid>` staging directories older than an hour (unless a background copy still holds `.slot-N.seed-lock`) and `.slot-N.seed-skip` / `.slot-N.seed-lock` files whose `slot-N` directory no longer exists. A shell left in a Slot whose lease ended keeps a dangling `target` link after its directory is pruned, until the next `vepo run` or `vepo slot create`.
+
 ## What is never removed
 
 - Entries of a Slot whose `slot-N.lock` is held by a live lease. The cache is machine-wide, so the owning repo is found by scanning the Slot pools (`~/.vepo/*`, `~/.cache/vepo/skeletons/*`) for `.vepo-repo-root` markers and hashing the recorded root.
