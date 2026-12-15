@@ -3427,6 +3427,11 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             let classifier = vepo_project::SplitPlaneClassifier::for_repo(&repo_root);
             let poll_dur = std::time::Duration::from_millis(poll_ms);
             let mut last_hashes: BTreeMap<String, String> = BTreeMap::new();
+            // Pending writes that must observe identical (size, mtime, content_hash) across two
+            // consecutive polls before publishing while the editor is still running, so a
+            // truncate-then-write editor does not publish a 0-byte or half-written file.
+            type PendingSettle = (Option<(u64, Option<std::time::SystemTime>)>, String);
+            let mut pending_settle: BTreeMap<String, PendingSettle> = BTreeMap::new();
             // Each path's ops as the Slot's files reflect them: the Delta this session
             // mounted, then every save it recorded. A path whose ops in `target` differ was
             // changed by another writer, and this session's files do not contain that change.
@@ -3466,6 +3471,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     // until the ref points at the new Delta, so a concurrent `vepo gc` cannot
                     // sweep the blobs in between. Released before the poll sleep below.
                     let mut pub_guard = None;
+                    let mut seen_this_poll = std::collections::BTreeSet::<String>::new();
                     for w in raw.writes {
                         if classifier.is_artifact(&w.path, false) {
                             continue;
@@ -3475,8 +3481,21 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                             None => "<deleted>".to_string(),
                         };
                         if last_hashes.get(&w.path) == Some(&h) {
+                            pending_settle.remove(&w.path);
                             continue;
                         }
+                        if !done {
+                            seen_this_poll.insert(w.path.clone());
+                            let disk_stat = fs::symlink_metadata(checkout.mount_path.join(&w.path))
+                                .ok()
+                                .map(|m| (m.len(), m.modified().ok()));
+                            let snap = (disk_stat, h.clone());
+                            if pending_settle.get(&w.path) != Some(&snap) {
+                                pending_settle.insert(w.path.clone(), snap);
+                                continue;
+                            }
+                        }
+                        pending_settle.remove(&w.path);
                         last_hashes.insert(w.path.clone(), h);
                         let base_b = vepo_direct::read_base_file(
                             &repo_root,
@@ -3495,6 +3514,9 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                             store.cas(),
                         )?;
                         saved.insert(w.path, lifted);
+                    }
+                    if !done {
+                        pending_settle.retain(|p, _| seen_this_poll.contains(p));
                     }
                     if !saved.is_empty() {
                         test_publish_barrier("open");
