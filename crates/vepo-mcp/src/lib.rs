@@ -2681,6 +2681,40 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
             .unwrap()
             .contains("CollapsedTagKeys.vue"));
 
+        // 2b. A pattern that can only match across a newline is an error, never an empty
+        // (complete-looking) result, through both the plain and the options code paths.
+        for (id, args) in [
+            (20, json!({ "pattern": "Value\\nPrefix" })),
+            (21, json!({ "pattern": "Value\nPrefix" })),
+            (
+                22,
+                json!({ "pattern": "Value\\nPrefix", "ignore_case": true }),
+            ),
+            (
+                23,
+                json!({ "pattern": "Value\nPrefix", "fixed_strings": true }),
+            ),
+        ] {
+            let r = handle_rpc_request(
+                &dir,
+                &mut store,
+                &cas,
+                &mut cache,
+                json!(id),
+                "tools/call",
+                &json!({ "name": "vepo_grep", "arguments": args }),
+            );
+            let res = r.result.unwrap();
+            assert_eq!(res["isError"], json!(true), "newline pattern {args}: {res}");
+            assert!(
+                res["content"][0]["text"]
+                    .as_str()
+                    .unwrap()
+                    .contains("is not allowed in a regex"),
+                "newline pattern {args}: {res}"
+            );
+        }
+
         // 3. `vepo_read` and `vepo_find_files` without `delta` arg
         let r_read = handle_rpc_request(
             &dir,
