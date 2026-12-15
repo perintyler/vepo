@@ -1294,7 +1294,9 @@ fn main() -> Result<()> {
         }
     }
     {
-        if std::env::args().nth(1).as_deref() == Some(serve_proc::WATCHDOG_ARG) {
+        if std::env::args_os().nth(1).as_deref()
+            == Some(std::ffi::OsStr::new(serve_proc::WATCHDOG_ARG))
+        {
             serve_proc::run_watchdog();
         }
     }
@@ -4284,8 +4286,8 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             } else {
                 bail!("pass `-- <command>` or configure `preview_cmd = \"...\"` in vepo.toml");
             };
-            let serve_pidfile = serve_proc::pidfile_path(store.vepo_dir(), &target);
-            if let Some(pgid) = serve_proc::reap_stale(&serve_pidfile) {
+            let serve_pidfile = serve_proc::pid_dir(store.vepo_dir(), &target);
+            for pgid in serve_proc::reap_stale(&serve_pidfile) {
                 eprintln!("[vepo serve] killed stale server process group {pgid} from a previous run of `{target}`");
             }
             let mut cur = store.resolve(&target)?;
@@ -4398,7 +4400,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 }
                 Ok(serve_proc::ServeChild::spawn(
                     &mut child_cmd,
-                    serve_pidfile.clone(),
+                    &serve_pidfile,
                 )?)
             };
 
@@ -4408,12 +4410,12 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
 
             let mut caught_signal: Option<i32> = None;
             let exit_code = loop {
-                if let Some(status) = child.try_wait()? {
-                    break status.code().unwrap_or(0);
-                }
                 if let Some(sig) = serve_proc::pending_signal() {
                     caught_signal = Some(sig);
                     break 128 + sig;
+                }
+                if let Some(status) = child.try_wait()? {
+                    break status.code().unwrap_or(0);
                 }
                 let wake = std::time::Instant::now() + poll_dur;
                 while std::time::Instant::now() < wake && serve_proc::pending_signal().is_none() {
@@ -4543,13 +4545,19 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                             ) {
                                 Ok(()) => {
                                     cur_dep_key = new_dep_key;
-                                    child = spawn_server()?;
+                                    // A signal that arrived during the sync means: clean up, do not respawn.
+                                    if serve_proc::pending_signal().is_none() {
+                                        child = spawn_server()?;
+                                    }
                                 }
                                 Err(e) => {
                                     eprintln!(
                                         "[vepo serve] WARNING: dependency sync failed — preview is STALE: {e}"
                                     );
-                                    child = spawn_server()?;
+                                    // A signal that arrived during the sync means: clean up, do not respawn.
+                                    if serve_proc::pending_signal().is_none() {
+                                        child = spawn_server()?;
+                                    }
                                 }
                             }
                         }

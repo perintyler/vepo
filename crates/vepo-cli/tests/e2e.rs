@@ -6,10 +6,14 @@ use tempfile::TempDir;
 
 /// A `vepo serve` child that is stopped with SIGTERM (so it cleans up its server process group)
 /// and reaped, also when a test assertion fails.
-struct ServeGuard(std::process::Child);
+struct ServeGuard(std::process::Child, bool);
 
 impl ServeGuard {
     fn stop(&mut self) {
+        if self.1 {
+            return;
+        }
+        self.1 = true;
         unsafe { libc::kill(self.0.id() as i32, libc::SIGTERM) };
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         while std::time::Instant::now() < deadline {
@@ -2945,6 +2949,7 @@ fn phase3a_streaming_apply_try_and_cross_slot_dep_identity_acceptance() {
                 .stderr(Stdio::null())
                 .spawn()
                 .unwrap(),
+            false,
         );
         assert_eq!(wait_http(port_a, "2.0.0"), "2.0.0", "feat should load v2");
 
@@ -2966,6 +2971,7 @@ fn phase3a_streaming_apply_try_and_cross_slot_dep_identity_acceptance() {
                 .stderr(Stdio::null())
                 .spawn()
                 .unwrap(),
+            false,
         );
         assert_eq!(
             wait_http(port_b, "1.0.0"),
@@ -2998,6 +3004,7 @@ fn phase3a_streaming_apply_try_and_cross_slot_dep_identity_acceptance() {
                 .stderr(Stdio::null())
                 .spawn()
                 .unwrap(),
+            false,
         );
         assert_eq!(
             wait_http(port_b2, "1.0.0"),
@@ -3023,6 +3030,7 @@ fn phase3a_streaming_apply_try_and_cross_slot_dep_identity_acceptance() {
                 .stderr(Stdio::null())
                 .spawn()
                 .unwrap(),
+            false,
         );
         assert_eq!(
             wait_http(port_a2, "2.0.0"),

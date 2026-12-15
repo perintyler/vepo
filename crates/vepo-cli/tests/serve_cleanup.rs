@@ -142,13 +142,28 @@ impl Fixture {
     }
 
     fn serve(&mut self) -> Child {
+        self.serve_opts(false)
+    }
+
+    /// `ignore_hup`: start vepo with SIGHUP ignored, as under `nohup`.
+    fn serve_opts(&mut self, ignore_hup: bool) -> Child {
+        use std::os::unix::process::CommandExt;
         // Direct child: the shell. Grandchild: a sleep in the same process group.
         let script = format!(
             "echo $$ >> '{}'; sleep 1000 & echo $! >> '{}'; wait",
             self.direct.display(),
             self.grand.display()
         );
-        let child = Command::new(vepo_bin())
+        let mut cmd = Command::new(vepo_bin());
+        if ignore_hup {
+            unsafe {
+                cmd.pre_exec(|| {
+                    libc::signal(libc::SIGHUP, libc::SIG_IGN);
+                    Ok(())
+                });
+            }
+        }
+        let child = cmd
             .current_dir(&self.repo)
             .args([
                 "serve",
@@ -304,6 +319,8 @@ fn serve_kills_stale_group_of_previous_killed_run() {
         pgid = fs::read_dir(&pidfile_dir)
             .into_iter()
             .flatten()
+            .filter_map(|e| fs::read_dir(e.ok()?.path()).ok())
+            .flatten()
             .filter_map(|e| fs::read_to_string(e.ok()?.path()).ok())
             .find_map(|t| t.lines().next().and_then(|l| l.parse().ok()))
             .unwrap_or(0);
@@ -337,4 +354,110 @@ fn serve_kills_stale_group_of_previous_killed_run() {
     unsafe { libc::kill(vepo2.id() as i32, libc::SIGTERM) };
     vepo2.wait().unwrap();
     assert!(!alive(d2) && !alive(g2));
+}
+
+#[test]
+fn serve_keeps_ignored_signals_ignored() {
+    let mut fx = Fixture::new();
+    let mut vepo = fx.serve_opts(true);
+    let (d, g) = fx.started(1);
+    unsafe { libc::kill(vepo.id() as i32, libc::SIGHUP) };
+    std::thread::sleep(Duration::from_millis(700));
+    assert!(
+        vepo.try_wait().unwrap().is_none(),
+        "SIGHUP must stay ignored"
+    );
+    assert!(alive(d) && alive(g));
+    unsafe { libc::kill(vepo.id() as i32, libc::SIGTERM) };
+    vepo.wait().unwrap();
+    assert!(!alive(d) && !alive(g));
+}
+
+#[test]
+fn non_utf8_argument_is_a_usage_error_not_a_panic() {
+    use std::os::unix::ffi::OsStrExt;
+    let out = Command::new(vepo_bin())
+        .arg(std::ffi::OsStr::from_bytes(b"\xff"))
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{err}");
+    assert!(!err.contains("panicked"), "{err}");
+}
+
+/// Zombie `vepo` children of `parent` (the watchdogs). Other children, such as the detached
+/// `rm -rf` of the slot code, are not what this checks.
+fn zombie_children(parent: u32) -> Vec<String> {
+    let out = Command::new("ps")
+        .args(["-A", "-o", "pid=,ppid=,stat=,comm="])
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter(|l| {
+            let f: Vec<&str> = l.split_whitespace().collect();
+            f.len() >= 4
+                && f[3].contains("vepo")
+                && f[1] == parent.to_string()
+                && f[2].starts_with('Z')
+        })
+        .map(str::to_string)
+        .collect()
+}
+
+#[test]
+fn serve_restarts_leave_no_zombie_watchdogs() {
+    let mut fx = Fixture::new();
+    let mut vepo = fx.serve();
+    fx.started(1);
+    for n in 2..=3 {
+        assert_eq!(
+            run(
+                &fx.repo,
+                vepo_bin(),
+                &["edit", "feat", "package.json", "--stdin"],
+                Some(&format!("{{\"name\":\"x\",\"version\":\"{n}\"}}\n"))
+            ),
+            0
+        );
+        fx.started(n);
+    }
+    let z = zombie_children(vepo.id());
+    assert_eq!(z, Vec::<String>::new());
+    unsafe { libc::kill(vepo.id() as i32, libc::SIGTERM) };
+    vepo.wait().unwrap();
+}
+
+#[test]
+fn concurrent_serves_of_one_delta_keep_separate_records() {
+    let mut fx = Fixture::new();
+    let mut first = fx.serve();
+    let (d1, g1) = fx.started(1);
+    let mut second = fx.serve();
+    let (d2, g2) = fx.started(2);
+    // The second serve must not have treated the first's live group as stale.
+    assert!(
+        alive(d1) && alive(g1),
+        "second serve killed the first's server"
+    );
+    let records = || -> usize {
+        fs::read_dir(fx.repo.join(".vepo/serve"))
+            .unwrap()
+            .flat_map(|e| fs::read_dir(e.unwrap().path()).unwrap())
+            .count()
+    };
+    assert_eq!(records(), 2);
+    unsafe { libc::kill(second.id() as i32, libc::SIGTERM) };
+    second.wait().unwrap();
+    assert!(!alive(d2) && !alive(g2));
+    assert_eq!(
+        records(),
+        1,
+        "stopping one serve must keep the other's record"
+    );
+    assert!(alive(d1) && alive(g1));
+    unsafe { libc::kill(first.id() as i32, libc::SIGTERM) };
+    first.wait().unwrap();
+    assert!(!alive(d1) && !alive(g1));
+    assert_eq!(records(), 0);
 }
