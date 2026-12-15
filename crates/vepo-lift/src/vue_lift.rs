@@ -372,9 +372,9 @@ fn has_unique_block_kinds(blocks: &[VueScriptBlock]) -> bool {
     setup_count <= 1 && script_count <= 1
 }
 
-/// Lift edits inside a single `<script>` or `<script setup>` block of a `.vue` SFC into Tier-1
+/// Lift edits inside either or both script blocks of a `.vue` SFC into Tier-1
 /// commutative AST `DeltaOp`s. Returns `None` if anything outside the script block changed (e.g.
-/// `<template>`, `<style>`, or `<script>` tag attributes), if multiple script blocks changed, or
+/// `<template>`, `<style>`, or `<script>` tag attributes), or
 /// if Tier-1 AST lifting does not round-trip cleanly.
 pub fn lift_vue(path: &str, base: &[u8], edited: &[u8]) -> Option<Vec<DeltaOp>> {
     let base_blocks = extract_vue_script_blocks(base);
@@ -390,38 +390,25 @@ pub fn lift_vue(path: &str, base: &[u8], edited: &[u8]) -> Option<Vec<DeltaOp>> 
     // Ensure matching block structure and byte-exact equality for everything outside script bodies.
     let mut b_pos = 0usize;
     let mut e_pos = 0usize;
-    let mut changed_idx: Option<usize> = None;
-
-    for (idx, (b, e)) in base_blocks.iter().zip(edit_blocks.iter()).enumerate() {
+    let mut result = Vec::new();
+    for (b, e) in base_blocks.iter().zip(&edit_blocks) {
         if b.is_setup != e.is_setup || b.lang != e.lang {
             return None;
         }
         if base[b_pos..b.content_start] != edited[e_pos..e.content_start] {
             return None;
         }
-        if base[b.content_start..b.content_end] != edited[e.content_start..e.content_end] {
-            if changed_idx.is_some() {
-                // Multiple script blocks changed in a single edit: defer to Tier-2.
+        let before = &base[b.content_start..b.content_end];
+        let after = &edited[e.content_start..e.content_end];
+        if before != after {
+            let SourceLiftOutcome::ExactTier1(mut ops) =
+                ts_lift::lift_and_verify_source(b.lang, path, before, after)
+            else {
+                return None;
+            };
+            if ops.is_empty() {
                 return None;
             }
-            changed_idx = Some(idx);
-        }
-        b_pos = b.content_end;
-        e_pos = e.content_end;
-    }
-
-    if base[b_pos..] != edited[e_pos..] {
-        return None;
-    }
-
-    let idx = changed_idx?;
-    let b = &base_blocks[idx];
-    let e = &edit_blocks[idx];
-    let base_slice = &base[b.content_start..b.content_end];
-    let edit_slice = &edited[e.content_start..e.content_end];
-
-    match ts_lift::lift_and_verify_source(b.lang, path, base_slice, edit_slice) {
-        SourceLiftOutcome::ExactTier1(mut ops) if !ops.is_empty() => {
             let prefix = if b.is_setup {
                 SETUP_KEY_PREFIX
             } else {
@@ -430,10 +417,13 @@ pub fn lift_vue(path: &str, base: &[u8], edited: &[u8]) -> Option<Vec<DeltaOp>> 
             for op in &mut ops {
                 op.key = format!("{prefix}{}", op.key);
             }
-            Some(ops)
+            result.extend(ops);
         }
-        _ => None,
+        b_pos = b.content_end;
+        e_pos = e.content_end;
     }
+
+    (!result.is_empty() && base[b_pos..] == edited[e_pos..]).then_some(result)
 }
 
 /// Replay Tier-1 Vue script `DeltaOp`s onto the matching `<script>` / `<script setup>` block(s)
@@ -863,6 +853,12 @@ const count = 20;
   <div>{{ count }}</div>
 </template>
 "#;
+        // One editor save may update both declarations. It must be
+        // equivalent to composing independent structural edits.
+        let combined = lift_file("src/Dual.vue", Some(base), Some(expected), false, &cas).unwrap();
+        assert_eq!(combined.len(), 2);
+        assert!(combined.iter().all(|op| op.tier == OpTier::Structural));
+        assert_eq!(project_vue(base, &combined).as_deref(), Some(&expected[..]));
         assert_eq!(proj, expected);
     }
 }
