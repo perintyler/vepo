@@ -50,6 +50,7 @@ pub fn should_skip_watch_path(rel: &str) -> bool {
         || rel == ".vepo-slot-applied"
         || rel == ".vepo-slot-dep-key"
         || rel == ".vepo-slot-cookie"
+        || rel == ".vepo-slot-btrfs"
     {
         return true;
     }

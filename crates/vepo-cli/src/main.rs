@@ -2335,16 +2335,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                                     );
                                 }
                                 removed_skeletons += 1;
-                            } else if if entry_path
-                                .join(vepo_project::btrfs_snapshot::SLOT_BTRFS_MARKER)
-                                .is_file()
-                            {
-                                vepo_project::btrfs_snapshot::remove_subvolume(&entry_path)
-                            } else {
-                                fs::remove_dir_all(&entry_path)
-                            }
-                            .is_ok()
-                            {
+                            } else if fs::remove_dir_all(&entry_path).is_ok() {
                                 removed_skeletons += 1;
                             }
                         }
@@ -2398,7 +2389,15 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                                     removed_skeletons += 1;
                                 } else if vepo_project::cache_prune::remove_owned_pool_contents(
                                     &p,
-                                    &|d| fs::remove_dir_all(d),
+                                    &|d| {
+                                        if d.join(vepo_project::btrfs_snapshot::SLOT_BTRFS_MARKER)
+                                            .is_file()
+                                        {
+                                            vepo_project::btrfs_snapshot::remove_subvolume(d)
+                                        } else {
+                                            fs::remove_dir_all(d)
+                                        }
+                                    },
                                 )
                                 .unwrap_or(false)
                                 {

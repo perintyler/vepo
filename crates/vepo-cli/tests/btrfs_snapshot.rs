@@ -49,6 +49,7 @@ fn init_source_repo(dir: &Path) -> (String, String, String) {
             fs::Permissions::from_mode(0o755),
         )
         .unwrap();
+        std::os::unix::fs::symlink("keep.txt", dir.join("src/link_keep")).unwrap();
     }
 
     git(dir, &["add", "."]);
@@ -135,6 +136,115 @@ fn btrfs_snapshot_dependency_project_takes_existing_path() {
     assert!(!vepo_project::btrfs_snapshot::is_source_only_eligible(
         td.path(),
         &view,
+        &opts
+    ));
+    fs::remove_dir_all(td.path().join("node_modules")).unwrap();
+
+    // `opts.writable_deps = true` disqualifies.
+    let mut opts_writable = opts.clone();
+    opts_writable.writable_deps = true;
+    assert!(!vepo_project::btrfs_snapshot::is_source_only_eligible(
+        td.path(),
+        &view,
+        &opts_writable
+    ));
+}
+
+#[test]
+fn btrfs_snapshot_nested_dependency_and_base_only_manifests_excluded() {
+    let td = TempDir::new().unwrap();
+    let (commit1, _, _) = init_source_repo(td.path());
+    let store = vepo_core::VepoStore::init(td.path()).unwrap();
+    let delta = store
+        .create_delta(
+            Some("d-nested"),
+            vec![],
+            vepo_core::BaseRef {
+                repo_root: td.path().display().to_string(),
+                git_oid: commit1.clone(),
+            },
+            vec![],
+            vepo_core::Provenance::new("test", "nested"),
+        )
+        .unwrap();
+    let view = vepo_direct::VirtualView::for_delta(td.path(), &delta, store.cas());
+    let opts = vepo_project::MountOpts::default();
+
+    assert!(vepo_project::btrfs_snapshot::is_source_only_eligible(
+        td.path(),
+        &view,
+        &opts
+    ));
+
+    // Nested `frontend/package.json` + `frontend/node_modules` disqualifies.
+    fs::create_dir_all(td.path().join("frontend/node_modules")).unwrap();
+    fs::write(
+        td.path().join("frontend/package.json"),
+        "{\"name\":\"frontend\"}\n",
+    )
+    .unwrap();
+    assert!(!vepo_project::btrfs_snapshot::is_source_only_eligible(
+        td.path(),
+        &view,
+        &opts
+    ));
+    fs::remove_file(td.path().join("frontend/package.json")).unwrap();
+    assert!(!vepo_project::btrfs_snapshot::is_source_only_eligible(
+        td.path(),
+        &view,
+        &opts
+    ));
+    fs::remove_dir_all(td.path().join("frontend")).unwrap();
+
+    // Nested `apps/web/dist` directory disqualifies.
+    fs::create_dir_all(td.path().join("apps/web/dist")).unwrap();
+    assert!(!vepo_project::btrfs_snapshot::is_source_only_eligible(
+        td.path(),
+        &view,
+        &opts
+    ));
+    fs::remove_dir_all(td.path().join("apps")).unwrap();
+
+    // Nested `crates/foo/Cargo.toml` disqualifies.
+    fs::create_dir_all(td.path().join("crates/foo")).unwrap();
+    fs::write(
+        td.path().join("crates/foo/Cargo.toml"),
+        "[package]\nname = \"foo\"\n",
+    )
+    .unwrap();
+    assert!(!vepo_project::btrfs_snapshot::is_source_only_eligible(
+        td.path(),
+        &view,
+        &opts
+    ));
+    fs::remove_dir_all(td.path().join("crates")).unwrap();
+
+    // Base-OID-only `.gitmodules` (present in base commit, deleted from host working tree) disqualifies.
+    fs::write(
+        td.path().join(".gitmodules"),
+        "[submodule \"sub\"]\n\tpath = sub\n\turl = https://example.com/sub.git\n",
+    )
+    .unwrap();
+    git(td.path(), &["add", ".gitmodules"]);
+    git(td.path(), &["commit", "-m", "add gitmodules"]);
+    let sub_commit = git(td.path(), &["rev-parse", "HEAD"]);
+    fs::remove_file(td.path().join(".gitmodules")).unwrap();
+    let delta_sub = store
+        .create_delta(
+            Some("d-sub"),
+            vec![],
+            vepo_core::BaseRef {
+                repo_root: td.path().display().to_string(),
+                git_oid: sub_commit,
+            },
+            vec![],
+            vepo_core::Provenance::new("test", "sub"),
+        )
+        .unwrap();
+    let view_sub = vepo_direct::VirtualView::for_delta(td.path(), &delta_sub, store.cas());
+    assert!(!vepo_project::btrfs_snapshot::is_source_only_eligible(
+        td.path(),
+        &view_sub,
         &opts
     ));
 }
@@ -323,10 +433,74 @@ fn btrfs_snapshot_live_correctness_suite() {
                         base_hash: None,
                     },
                 },
+                vepo_core::DeltaOp {
+                    path: "src/link_added".into(),
+                    tier: vepo_core::OpTier::Blob,
+                    key: "file:*".into(),
+                    op: vepo_core::OpKind::PutSymlink {
+                        target: "added.txt".into(),
+                    },
+                },
             ],
             vepo_core::Provenance::new("test", "delta-a"),
         )
         .unwrap();
+
+    // 2b. Default-off gating: with VEPO_BTRFS_SNAPSHOT unset or "0", an existing valid seed
+    // on btrfs must be ignored and cold Slot creation must take the native path.
+    for mode in [None, Some("0")] {
+        let name = match mode {
+            None => "default-off-unset",
+            Some(_) => "default-off-zero",
+        };
+        let off_skel = state.join(format!("skeletons-{name}"));
+        fs::create_dir_all(&off_skel).unwrap();
+        let mut cmd = Command::new(vepo_bin());
+        cmd.arg("-C")
+            .arg(&repo)
+            .args(["slot", "create", name, "--base", &commit1])
+            .env("VEPO_SKELETON_DIR", &off_skel)
+            .env("VEPO_BTRFS_SEED_DIR", &seed_dir)
+            .env("VEPO_INDEX_DIR", state.join("index"))
+            .env("VEPO_CACHE_DIR", state.join("cache"))
+            .env("VEPO_DEP_CACHE_DIR", state.join("deps"))
+            .env("VEPO_NO_SHIM", "1")
+            .env("VEPO_SLOT_PREWARM", "0");
+        match mode {
+            None => {
+                cmd.env_remove("VEPO_BTRFS_SNAPSHOT");
+            }
+            Some(v) => {
+                cmd.env("VEPO_BTRFS_SNAPSHOT", v);
+            }
+        }
+        let off_out = cmd.output().expect("vepo slot create should execute");
+        assert!(
+            off_out.status.success(),
+            "default-off slot create ({name}) failed: {}",
+            String::from_utf8_lossy(&off_out.stderr)
+        );
+        let off_slot = PathBuf::from(String::from_utf8_lossy(&off_out.stdout).trim());
+        assert!(
+            !off_slot
+                .join(vepo_project::btrfs_snapshot::SLOT_BTRFS_MARKER)
+                .exists(),
+            "VEPO_BTRFS_SNAPSHOT={mode:?} must ignore existing valid seed on btrfs"
+        );
+        let rm_off = Command::new(vepo_bin())
+            .arg("-C")
+            .arg(&repo)
+            .args(["slot", "remove", name, "--drop"])
+            .env("VEPO_SKELETON_DIR", &off_skel)
+            .env("VEPO_BTRFS_SEED_DIR", &seed_dir)
+            .env("VEPO_INDEX_DIR", state.join("index"))
+            .env("VEPO_CACHE_DIR", state.join("cache"))
+            .env("VEPO_DEP_CACHE_DIR", state.join("deps"))
+            .env("VEPO_NO_SHIM", "1")
+            .output()
+            .expect("vepo slot remove should execute");
+        assert!(rm_off.status.success());
+    }
 
     // 3. Open Slot A from the btrfs snapshot.
     let a_out = run_vepo(&repo, &["slot", "create", "delta-a"], true);
@@ -343,17 +517,30 @@ fn btrfs_snapshot_live_correctness_suite() {
         "Slot A must have been created via btrfs snapshot"
     );
 
-    // Verify HEAD and index match base commit1.
+    // Verify HEAD, slot-local `.git/config` `[include]` + `core.checkStat = minimal`, and index.
     assert_eq!(git(&slot_a, &["rev-parse", "HEAD"]), commit1);
+    assert_eq!(git(&slot_a, &["config", "--get", "user.name"]), "Vepo Test");
+    assert_eq!(
+        git(&slot_a, &["config", "--get", "core.checkStat"]),
+        "minimal"
+    );
     assert!(
         git(&slot_a, &["diff", "--cached", "--name-only"]).is_empty(),
         "staged index must match base HEAD"
     );
 
-    // Verify Delta edits, deletions, mode changes, and new file.
+    // Verify Delta edits, deletions, mode changes, symlinks, and new file.
     assert_eq!(
         fs::read_to_string(slot_a.join("src/keep.txt")).unwrap(),
         "unchanged\n"
+    );
+    assert_eq!(
+        fs::read_link(slot_a.join("src/link_keep")).unwrap(),
+        PathBuf::from("keep.txt")
+    );
+    assert_eq!(
+        fs::read_link(slot_a.join("src/link_added")).unwrap(),
+        PathBuf::from("added.txt")
     );
     assert_eq!(
         fs::read_to_string(slot_a.join("src/edit.txt")).unwrap(),
@@ -391,6 +578,7 @@ fn btrfs_snapshot_live_correctness_suite() {
         status_lines,
         vec![
             " A src/added.txt",
+            " A src/link_added",
             " D src/delete_me.txt",
             " M src/drop_exec.sh",
             " M src/edit.txt",
@@ -498,4 +686,35 @@ fn btrfs_snapshot_live_correctness_suite() {
     let _ = run_vepo(&dep_repo, &["slot", "seed", "--remove"], true);
     let _ = vepo_project::btrfs_snapshot::remove_subvolume(&slot_a);
     let _ = vepo_project::btrfs_snapshot::remove_subvolume(&slot_b);
+
+    // 9. Corrupt/incomplete seed_dir recovery: pre-create an empty/invalid directory at
+    // `seed_dir/<tree_oid>` and verify `vepo slot seed` recovers and builds a valid RO seed.
+    fs::create_dir_all(&seed_path).unwrap();
+    fs::write(seed_path.join("junk.txt"), "corrupt\n").unwrap();
+    assert!(!vepo_project::btrfs_snapshot::is_valid_seed(
+        &seed_path, &tree_oid
+    ));
+    let recover_out = run_vepo(&repo, &["slot", "seed", "--base", &commit1, "--json"], true);
+    assert!(
+        recover_out.status.success(),
+        "build_seed must recover from corrupt seed_dir: {}",
+        String::from_utf8_lossy(&recover_out.stderr)
+    );
+    let recover_json: serde_json::Value =
+        serde_json::from_slice(&recover_out.stdout).expect("valid recover seed json");
+    assert_eq!(recover_json["reused"].as_bool(), Some(false));
+    assert!(vepo_project::btrfs_snapshot::is_valid_seed(
+        &seed_path, &tree_oid
+    ));
+    assert!(
+        fs::write(seed_path.join("should_fail.txt"), "nope").is_err(),
+        "recovered seed must be read-only"
+    );
+    assert!(run_vepo(
+        &repo,
+        &["slot", "seed", "--remove", "--base", &commit1],
+        true
+    )
+    .status
+    .success());
 }

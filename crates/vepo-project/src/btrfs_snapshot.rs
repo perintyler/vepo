@@ -27,7 +27,29 @@ pub const SEED_INDEX_FILE: &str = ".vepo-seed-index";
 pub const SLOT_BTRFS_MARKER: &str = ".vepo-slot-btrfs";
 
 #[cfg(target_os = "linux")]
-const BTRFS_SUPER_MAGIC: i64 = 0x9123_683e;
+const BTRFS_SUPER_MAGIC: u32 = 0x9123_683e;
+
+fn now_nanos() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0)
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn format_git_config_string(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for ch in s.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            _ => out.push(ch),
+        }
+    }
+    out.push('"');
+    out
+}
 
 /// Returns true only when the user explicitly opts in with `VEPO_BTRFS_SNAPSHOT=1`.
 pub fn is_enabled() -> bool {
@@ -60,7 +82,7 @@ pub fn is_btrfs(path: &Path) -> bool {
             };
             let mut st: libc::statfs = unsafe { std::mem::zeroed() };
             let rc = unsafe { libc::statfs(cpath.as_ptr(), &mut st) };
-            return rc == 0 && (st.f_type as i64) == BTRFS_SUPER_MAGIC;
+            return rc == 0 && (st.f_type as u32) == BTRFS_SUPER_MAGIC;
         }
         cur = p.parent();
     }
@@ -72,13 +94,68 @@ pub fn is_btrfs(_path: &Path) -> bool {
     false
 }
 
+/// Read the 16-byte btrfs filesystem UUID (`fsid`) via `BTRFS_IOC_FS_INFO`.
+///
+/// Unlike `statfs.f_fsid` (into which the Linux btrfs driver XORs each subvolume's
+/// `root_id`, causing two subvolumes on the *same* btrfs filesystem to report different
+/// `statfs.f_fsid` values), `BTRFS_IOC_FS_INFO.fsid` is identical for every subvolume
+/// on the same btrfs filesystem and distinct across separate btrfs filesystems.
+#[cfg(target_os = "linux")]
+fn btrfs_fs_uuid(path: &Path) -> Option<[u8; 16]> {
+    use std::os::unix::io::AsRawFd;
+
+    // `_IOR(0x94, 31, struct btrfs_ioctl_fs_info_args)` (struct size = 1024 bytes).
+    const BTRFS_IOC_FS_INFO: libc::Ioctl = 0x8400_941f_u32 as libc::Ioctl;
+
+    let mut cur = Some(path);
+    while let Some(p) = cur {
+        if p.exists() {
+            if !is_btrfs(p) {
+                return None;
+            }
+            let file = fs::File::open(p).ok()?;
+            let mut buf = [0u8; 1024];
+            let rc = unsafe { libc::ioctl(file.as_raw_fd(), BTRFS_IOC_FS_INFO, buf.as_mut_ptr()) };
+            if rc != 0 {
+                return None;
+            }
+            let mut fsid = [0u8; 16];
+            // `struct btrfs_ioctl_fs_info_args`: max_id (u64, 0..8), num_devices (u64, 8..16),
+            // fsid ([u8; 16], 16..32).
+            fsid.copy_from_slice(&buf[16..32]);
+            return Some(fsid);
+        }
+        cur = p.parent();
+    }
+    None
+}
+
+/// Check whether `a` and `b` reside on the *same* btrfs filesystem (matching `BTRFS_SUPER_MAGIC`
+/// and `BTRFS_IOC_FS_INFO.fsid`).
+#[cfg(target_os = "linux")]
+pub fn same_btrfs_fs(a: &Path, b: &Path) -> bool {
+    match (btrfs_fs_uuid(a), btrfs_fs_uuid(b)) {
+        (Some(fa), Some(fb)) => fa == fb,
+        _ => false,
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn same_btrfs_fs(_a: &Path, _b: &Path) -> bool {
+    false
+}
+
 /// Conservative source-only eligibility gate.
 ///
 /// Any dependency-bearing project (JS/Python/Rust manifests or installed trees,
 /// submodules, setup commands, services, synced local config/secrets, env templates,
-/// or artifact overlays) takes the existing native skeleton path unchanged.
+/// writable deps, or artifact overlays) takes the existing native skeleton path unchanged.
 pub fn is_source_only_eligible(repo_root: &Path, view: &VirtualView<'_>, opts: &MountOpts) -> bool {
-    if opts.setup_cmd.is_some()
+    // Explicit `vepo run --writable-deps` (or `writable_deps = true` in `vepo.toml`) sets
+    // `writable_deps: true` with `install_diverged_deps: false`. Lease Slots (`vepo slot create`)
+    // set both unconditionally even on source-only repos, so only reject explicit `--writable-deps`.
+    if (opts.writable_deps && !opts.install_diverged_deps)
+        || opts.setup_cmd.is_some()
         || !opts.services.is_empty()
         || !opts.sync_files.is_empty()
         || !opts.env_templates.is_empty()
@@ -87,16 +164,38 @@ pub fn is_source_only_eligible(repo_root: &Path, view: &VirtualView<'_>, opts: &
         || ["node_modules", ".venv", "venv", "Cargo.toml", ".gitmodules"]
             .iter()
             .any(|p| repo_root.join(p).exists())
+        || view.read_file(".gitmodules").ok().flatten().is_some()
+        || view.read_file("Cargo.toml").ok().flatten().is_some()
         || MacWarmSkeletonProjector::compute_dep_inputs_key_from_host_files(repo_root).is_some()
         || MacWarmSkeletonProjector::compute_dep_env_key_from_view(view).is_some()
         || view
             .touched_paths()
             .iter()
-            .any(|p| p.ends_with("package.json"))
+            .any(|p| p.ends_with("package.json") || p.ends_with("Cargo.toml") || p == ".gitmodules")
     {
         return false;
     }
-    true
+
+    // Reject repos with nested dependency trees or build output dirs (bounded depth-3 walk,
+    // skipping `.git` and `.vepo` so large source-only repos stay <2 ms).
+    let has_nested_dep_or_dist = walkdir::WalkDir::new(repo_root)
+        .max_depth(3)
+        .into_iter()
+        .filter_entry(|e| {
+            e.depth() == 0 || !matches!(e.file_name().to_str(), Some(".git" | ".vepo"))
+        })
+        .filter_map(Result::ok)
+        .any(|e| {
+            if e.depth() == 0 {
+                return false;
+            }
+            match e.file_name().to_str() {
+                Some("package.json" | "Cargo.toml") => true,
+                Some("node_modules" | "dist") => e.file_type().is_dir(),
+                _ => false,
+            }
+        });
+    !has_nested_dep_or_dist
 }
 
 /// Resolve the 40-hex Git tree OID for `commit_oid`, using in-process `gix` first and
@@ -146,6 +245,25 @@ pub struct SeedBuildReport {
     pub refresh_ms: u128,
 }
 
+#[cfg(target_os = "linux")]
+fn try_btrfs_subvolume_delete(path: &Path) -> bool {
+    let _ = Command::new("btrfs")
+        .args(["property", "set", "-ts"])
+        .arg(path)
+        .args(["ro", "false"])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+    Command::new("btrfs")
+        .args(["subvolume", "delete"])
+        .arg(path)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
 /// Remove a btrfs subvolume (read-only or writable).
 ///
 /// Clears the read-only property if set, tries O(1) `btrfs subvolume delete` first
@@ -157,27 +275,54 @@ pub fn remove_subvolume(path: &Path) -> std::io::Result<()> {
         return Ok(());
     }
     #[cfg(target_os = "linux")]
-    {
-        let _ = Command::new("btrfs")
-            .args(["property", "set", "-ts"])
-            .arg(path)
-            .args(["ro", "false"])
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status();
-        let deleted = Command::new("btrfs")
-            .args(["subvolume", "delete"])
-            .arg(path)
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false);
-        if deleted {
-            return Ok(());
-        }
+    if try_btrfs_subvolume_delete(path) {
+        return Ok(());
     }
     remove_dir_all_par(path)
+}
+
+#[cfg(target_os = "linux")]
+fn flock_exclusive_blocking(file: &fs::File) -> std::io::Result<()> {
+    use std::os::unix::io::AsRawFd;
+    loop {
+        let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) };
+        if rc == 0 {
+            return Ok(());
+        }
+        let err = std::io::Error::last_os_error();
+        if err.kind() != std::io::ErrorKind::Interrupted {
+            return Err(err);
+        }
+    }
+}
+
+/// Sweep orphaned `.staging-<tree12>-<pid>-<nanos>` directories whose creator PID is dead.
+#[cfg(target_os = "linux")]
+fn sweep_stale_staging_dirs(seeds_root: &Path) {
+    let Ok(rd) = fs::read_dir(seeds_root) else {
+        return;
+    };
+    for entry in rd.flatten() {
+        let name = entry.file_name();
+        let Some(name_str) = name.to_str() else {
+            continue;
+        };
+        if !name_str.starts_with(".staging-") {
+            continue;
+        }
+        let parts: Vec<&str> = name_str.split('-').collect();
+        // Format: .staging-<tree12>-<pid>-<nanos>
+        let Some(pid) = parts.get(2).and_then(|s| s.parse::<libc::pid_t>().ok()) else {
+            continue;
+        };
+        if pid <= 0 {
+            continue;
+        }
+        let rc = unsafe { libc::kill(pid, 0) };
+        if rc != 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH) {
+            let _ = remove_subvolume(&entry.path());
+        }
+    }
 }
 
 /// Build (or reuse) a read-only btrfs seed subvolume for the Git tree of `base_oid`.
@@ -215,6 +360,30 @@ pub fn build_seed(repo_root: &Path, base_oid: &str) -> Result<SeedBuildReport, P
         });
     }
 
+    // Serialize concurrent `build_seed` calls for the same tree OID so they never
+    // duplicate full checkouts, and safely recover from any prior crashed/corrupt seed.
+    let lock_path = seeds_root.join(format!(".{tree_oid}.lock"));
+    let _lock_file = fs::OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .truncate(false)
+        .open(&lock_path)?;
+    flock_exclusive_blocking(&_lock_file)?;
+
+    if is_valid_seed(&seed_dir, &tree_oid) {
+        return Ok(SeedBuildReport {
+            tree_oid,
+            path: seed_dir,
+            reused: true,
+            total_ms: t_total.elapsed().as_millis(),
+            checkout_ms: 0,
+            settle_ms: 0,
+            refresh_ms: 0,
+        });
+    }
+    sweep_stale_staging_dirs(&seeds_root);
+
     let (_, common_git) = resolve_git_dirs(&repo_root).ok_or_else(|| {
         ProjectError::Backend(format!(
             "failed to resolve Git directory for `{}`",
@@ -222,15 +391,11 @@ pub fn build_seed(repo_root: &Path, base_oid: &str) -> Result<SeedBuildReport, P
         ))
     })?;
 
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
     let staging = seeds_root.join(format!(
         ".staging-{}-{}-{}",
         &tree_oid[..12],
         std::process::id(),
-        nanos
+        now_nanos()
     ));
     let create_out = Command::new("btrfs")
         .args(["subvolume", "create"])
@@ -250,6 +415,7 @@ pub fn build_seed(repo_root: &Path, base_oid: &str) -> Result<SeedBuildReport, P
     let build_res = (|| -> Result<(u128, u128, u128), ProjectError> {
         let t_checkout = Instant::now();
         let out = Command::new("git")
+            .args(["-c", "core.sparseCheckout=false"])
             .arg("--git-dir")
             .arg(&common_git)
             .arg("--work-tree")
@@ -274,6 +440,7 @@ pub fn build_seed(repo_root: &Path, base_oid: &str) -> Result<SeedBuildReport, P
 
         let t_refresh = Instant::now();
         let refresh = Command::new("git")
+            .args(["-c", "core.sparseCheckout=false"])
             .arg("--git-dir")
             .arg(&common_git)
             .arg("--work-tree")
@@ -313,6 +480,24 @@ pub fn build_seed(repo_root: &Path, base_oid: &str) -> Result<SeedBuildReport, P
             return Err(err);
         }
     };
+
+    // If a corrupt/incomplete `seed_dir` exists at the destination, move it aside
+    // atomically and remove it before publishing `staging`.
+    if (seed_dir.exists() || seed_dir.symlink_metadata().is_ok())
+        && !is_valid_seed(&seed_dir, &tree_oid)
+    {
+        let removing_tmp = seeds_root.join(format!(
+            ".removing-{}-{}-{}",
+            &tree_oid[..12],
+            std::process::id(),
+            now_nanos()
+        ));
+        if fs::rename(&seed_dir, &removing_tmp).is_ok() {
+            let _ = remove_subvolume(&removing_tmp);
+        } else {
+            let _ = remove_subvolume(&seed_dir);
+        }
+    }
 
     if let Err(err) = fs::rename(&staging, &seed_dir) {
         let _ = remove_subvolume(&staging);
@@ -355,19 +540,36 @@ pub fn remove_seed(repo_root: &Path, base_oid: &str) -> Result<(String, bool), P
         ProjectError::Backend(format!("failed to resolve Git tree OID for `{base_oid}`"))
     })?;
     let projector = MacWarmSkeletonProjector::new(&repo_root, base_oid);
-    let seed_dir = seeds_root_for_pool(projector.pool_path()).join(&tree_oid);
-    if !seed_dir.exists() {
+    let seeds_root = seeds_root_for_pool(projector.pool_path());
+    let seed_dir = seeds_root.join(&tree_oid);
+    if !seed_dir.exists() && seed_dir.symlink_metadata().is_err() {
         return Ok((tree_oid, false));
     }
-    remove_subvolume(&seed_dir)?;
-    Ok((tree_oid, true))
+    // Atomically move the seed out of its canonical path before clearing `ro=false`
+    // and deleting it, so concurrent `try_snapshot_seed` calls can never snapshot a
+    // half-deleted or writable seed.
+    let removing_tmp = seeds_root.join(format!(
+        ".removing-{}-{}-{}",
+        &tree_oid[..tree_oid.len().min(12)],
+        std::process::id(),
+        now_nanos()
+    ));
+    match fs::rename(&seed_dir, &removing_tmp) {
+        Ok(()) => {
+            remove_subvolume(&removing_tmp)?;
+            Ok((tree_oid, true))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok((tree_oid, false)),
+        Err(e) => Err(ProjectError::Io(e)),
+    }
 }
 
 /// Attempt to materialize `slot_dir` by snapshotting a matching btrfs tree seed.
 ///
 /// Returns `Ok(true)` if the Slot was created from a btrfs snapshot and its Git state
 /// is ready at `base_oid`. Returns `Ok(false)` when no valid seed exists or the pool/seed
-/// is not on btrfs (caller falls through to the existing native path unchanged).
+/// do not share the same btrfs filesystem (caller falls through to the existing native path
+/// unchanged).
 #[cfg(target_os = "linux")]
 pub(crate) fn try_snapshot_seed(
     repo_root: &Path,
@@ -385,35 +587,31 @@ pub(crate) fn try_snapshot_seed(
     if !is_valid_seed(&seed_dir, &tree_oid) {
         return Ok(false);
     }
-    if !is_btrfs(pool_root) || !is_btrfs(&seed_dir) {
+    if !same_btrfs_fs(pool_root, &seed_dir) {
         return Ok(false);
     }
     let Some((host_git_dir, common_git)) = resolve_git_dirs(repo_root) else {
         return Ok(false);
     };
 
-    // Move any stale/dirty existing slot directory out of the way in O(1) so
-    // `btrfs subvolume snapshot` gets a non-existent destination path.
+    // Clear any stale/dirty existing slot directory so `btrfs subvolume snapshot` gets a
+    // non-existent destination path. Try O(1) `btrfs subvolume delete` first if it is a
+    // btrfs subvolume; otherwise rename aside in O(1) and reclaim in a detached thread
+    // (avoiding zombie `rm -rf` children).
     if slot_dir.exists() || slot_dir.symlink_metadata().is_ok() {
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        let trash = pool_root.join(format!(".trash-{}-{}", std::process::id(), nanos));
-        if fs::rename(slot_dir, &trash).is_ok() {
-            let spawned = Command::new("rm")
-                .arg("-rf")
-                .arg(&trash)
-                .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .spawn()
-                .is_ok();
-            if !spawned {
-                let _ = remove_subvolume(&trash);
+        let deleted_inline =
+            slot_dir.join(SLOT_BTRFS_MARKER).is_file() && try_btrfs_subvolume_delete(slot_dir);
+        if !deleted_inline {
+            let trash = pool_root.join(format!(".trash-{}-{}", std::process::id(), now_nanos()));
+            if fs::rename(slot_dir, &trash).is_ok() {
+                if !try_btrfs_subvolume_delete(&trash) {
+                    std::thread::spawn(move || {
+                        let _ = remove_subvolume(&trash);
+                    });
+                }
+            } else {
+                remove_subvolume(slot_dir)?;
             }
-        } else {
-            remove_subvolume(slot_dir)?;
         }
     }
 
@@ -436,12 +634,26 @@ pub(crate) fn try_snapshot_seed(
     let setup_res = (|| -> Result<(), ProjectError> {
         let slot_git = slot_dir.join(".git");
         fs::create_dir_all(&slot_git)?;
-        for item in ["objects", "packed-refs", "config", "hooks"] {
+        for item in ["objects", "packed-refs", "hooks"] {
             let src_i = common_git.join(item);
             if src_i.exists() {
                 std::os::unix::fs::symlink(&src_i, slot_git.join(item))?;
             }
         }
+        // Write a slot-local `.git/config` that includes `common_git/config` and sets
+        // `core.checkStat = minimal` so prebuilt seed index entries do not trigger a 100%
+        // rehash on Git builds compiled with `USE_STDEV` when the snapshot's `st_dev`
+        // differs from the staging subvolume's `st_dev`.
+        let mut slot_config = String::new();
+        let common_config = common_git.join("config");
+        if common_config.exists() {
+            slot_config.push_str("[include]\n\tpath = ");
+            slot_config.push_str(&format_git_config_string(&common_config.to_string_lossy()));
+            slot_config.push('\n');
+        }
+        slot_config.push_str("[core]\n\tcheckStat = minimal\n");
+        fs::write(slot_git.join("config"), slot_config)?;
+
         ensure_slot_git_info_excludes(&slot_git, &common_git);
 
         let host_head_matches = current_git_head_oid(repo_root).as_deref() == Some(base_oid);
@@ -508,5 +720,17 @@ mod tests {
         fs::write(td.path().join(SEED_INDEX_FILE), b"DIRC").unwrap();
         assert!(is_valid_seed(td.path(), &tree_oid));
         assert!(!is_valid_seed(td.path(), &"b".repeat(40)));
+    }
+
+    #[test]
+    fn format_git_config_string_escapes_quotes_and_backslashes() {
+        assert_eq!(
+            format_git_config_string("/work/my repo/.git/config"),
+            "\"/work/my repo/.git/config\""
+        );
+        assert_eq!(
+            format_git_config_string(r#"/tmp/a"b\c"#),
+            r#""/tmp/a\"b\\c""#
+        );
     }
 }

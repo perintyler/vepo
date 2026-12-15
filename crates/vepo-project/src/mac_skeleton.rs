@@ -602,6 +602,10 @@ impl MacWarmSkeletonProjector {
         let repo_skel_dir = &self.pool_root;
         let explicit_cap = std::env::var("VEPO_MAX_CACHE_GB").ok();
         let reclaim_dir = |p: &Path| {
+            if p.join(crate::btrfs_snapshot::SLOT_BTRFS_MARKER).is_file() {
+                let _ = crate::btrfs_snapshot::remove_subvolume(p);
+                return;
+            }
             if explicit_cap.is_none() {
                 // Reclaim asynchronously via detached `rm -rf` so a huge orphaned skeleton
                 // cache never blocks `mount()` / `vepo slot create` on the critical path.
@@ -763,7 +767,15 @@ impl MacWarmSkeletonProjector {
                                 } else {
                                     None
                                 };
-                                if fs::remove_dir_all(&pool_path).is_ok() {
+                                let removed = if pool_path
+                                    .join(crate::btrfs_snapshot::SLOT_BTRFS_MARKER)
+                                    .is_file()
+                                {
+                                    crate::btrfs_snapshot::remove_subvolume(&pool_path).is_ok()
+                                } else {
+                                    fs::remove_dir_all(&pool_path).is_ok()
+                                };
+                                if removed {
                                     total_bytes = total_bytes.saturating_sub(sz);
                                 }
                             }
