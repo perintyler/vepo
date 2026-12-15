@@ -9,7 +9,10 @@ use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
 
+mod common;
+
 fn vepo_bin() -> PathBuf {
+    let _ = common::ensure_isolated_data_dir();
     PathBuf::from(env!("CARGO_BIN_EXE_vepo"))
 }
 

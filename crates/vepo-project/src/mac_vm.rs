@@ -103,6 +103,7 @@ impl Projector for MacMicroVMProjector {
             work_dir: Some(PathBuf::from(guest_base)),
             cold_ms: 0,
             mount_ms: t0.elapsed().as_millis(),
+            warmth: vepo_core::events::RunWarmth::Unknown,
             slot_index: 0,
             readonly_slot: false,
             slot_lock: None,
@@ -176,15 +177,18 @@ impl Projector for MacMicroVMProjector {
             cmd_args = guest_args_str,
         );
 
+        let t_exec = Instant::now();
         let output = Command::new("limactl")
             .args(["shell", &self.vm_name, "--", "bash", "-c", &guest_script])
             .output()?;
+        let exec_us = t_exec.elapsed().as_micros() as u64;
 
         Ok(ExecReport {
             exit_code: output.status.code().unwrap_or(-1),
             stdout: String::from_utf8_lossy(&output.stdout).to_string(),
             stderr: String::from_utf8_lossy(&output.stderr).to_string(),
             duration_ms: t0.elapsed().as_millis(),
+            duration_us: exec_us,
         })
     }
 

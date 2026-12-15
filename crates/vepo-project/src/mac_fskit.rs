@@ -461,6 +461,7 @@ impl Projector for MacFSKitProjector {
                 work_dir: None,
                 cold_ms: 0,
                 mount_ms: t0.elapsed().as_millis(),
+                warmth: vepo_core::events::RunWarmth::Unknown,
                 slot_index: 0,
                 readonly_slot: opts.readonly_slot,
                 slot_lock: None,
@@ -487,12 +488,15 @@ impl Projector for MacFSKitProjector {
         cmd.args(args)
             .current_dir(&checkout.mount_path)
             .envs(extra_env);
+        let t_exec = Instant::now();
         let out = cmd.output()?;
+        let exec_us = t_exec.elapsed().as_micros() as u64;
         Ok(ExecReport {
             exit_code: out.status.code().unwrap_or(-1),
             stdout: String::from_utf8_lossy(&out.stdout).to_string(),
             stderr: String::from_utf8_lossy(&out.stderr).to_string(),
             duration_ms: t0.elapsed().as_millis(),
+            duration_us: exec_us,
         })
     }
 

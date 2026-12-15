@@ -4,7 +4,10 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use tempfile::TempDir;
 
+mod common;
+
 fn vepo_bin() -> &'static str {
+    let _ = common::ensure_isolated_data_dir();
     env!("CARGO_BIN_EXE_vepo")
 }
 
@@ -4693,12 +4696,37 @@ fn linux_readonly_protects_overlay_directory_and_lease_runs() {
         ]);
         if backend == "auto" {
             let _ = v(&["lease", "end", "work", "--no-capture"]);
-            assert!(err.contains("lease=slot-"), "{err}");
+            // A `--no-capture` run never executes in the leased Slot; it takes the
+            // directory path in its own Slot, where the same rules apply.
+            assert!(!err.contains("lease=slot-"), "{err}");
         }
         assert_eq!(rc, 0, "{backend} {out} {err}");
         assert!(out.contains("checked"));
         assert!(!p.join("scratch").exists());
     }
+    // A captured run is dispatched to the live lease. It uses its own Delta because
+    // the allowed `scratch` write is saved.
+    assert_eq!(v(&["new", "leased"]).0, 0);
+    assert_eq!(v(&["lease", "start", "leased"]).0, 0);
+    let (rc, out, err) = v(&[
+        "run",
+        "leased",
+        "--readonly",
+        "src/",
+        "--",
+        "sh",
+        "-c",
+        script,
+    ]);
+    let _ = v(&["lease", "end", "leased", "--no-capture"]);
+    assert!(err.contains("lease=slot-"), "{err}");
+    assert_eq!(rc, 0, "leased {out} {err}");
+    assert!(out.contains("checked"));
+    assert!(!p.join("scratch").exists());
+    let base_lib = fs::read_to_string(p.join("src/lib.ts")).unwrap();
+    assert_eq!(v(&["read", "leased", "src/lib.ts"]).1, base_lib);
+    assert_eq!(v(&["read", "leased", "src/obsolete.ts"]).0, 0);
+    assert_ne!(v(&["read", "leased", "src/new.ts"]).0, 0);
     let (rc, out, _) = v(&["run", "work", "--readonly", "absent", "--", "echo", "ran"]);
     assert_ne!(rc, 0);
     assert!(!out.contains("ran"));

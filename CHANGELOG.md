@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - Agent sessions are told to stay in their Slot: the generated Codex shim, `scripts/vepo-codex` and the `vepo mcp` `initialize` `instructions` share one guidance text (build/test/check in the Slot, no primary checkout or git worktrees, no `git commit`/`git push` in the Slot, open PRs with `vepo export <delta> --push --pr`, keep scratch data outside the Slot pool). Re-run `vepo setup codex --global` to regenerate the installed `codex` shim. A leased process running outside its Slot is detected (`VEPO_DEBUG` prints a `slot_bypass` line); metrics recording is left as a `TODO(local-metrics)`.
+- Local privacy-safe operational metrics (`~/.local/share/vepo/events/<UTC-date>.jsonl`, overridable with `VEPO_DATA_DIR`, disabled with `VEPO_EVENTS=off`, 90-day retention) recording `command`, `run`, `save`, and `mcp_tool` events, build identity in `vepo --version`, and `vepo stats` (`--since`, `--all`, `--json`, `--compare`).
 - `scripts/git_workflow_bench.py`: head-to-head benchmark of everyday workflows against a single Git checkout, `git worktree`, jj, Worktrunk, ripgrep and `git grep` on pinned real repositories, with output checks before timings count; `scripts/render_bench.py` renders results. Results in `docs/BENCHMARKS.md`.
 - Editing, history and Slot commands (`read`, `grep`, `symbols`, `ls`, `edit`, `rm`, `mv`, `fork`, `list`, `log`, `op`, `undo`, `rewind`, `rebase`, `unmount`, `gc`) are listed in `vepo --help`.
 
@@ -30,6 +31,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `scripts/git_workflow_bench.py` runs a dependency smoke check in every opened directory, and pins every fixture, including the Linux kernel, to an exact commit.
 
 ### Fixed
+
+- A run with capture off (`vepo run --no-capture`, MCP `vepo_run` with `capture: false`) could save its file changes into the Delta when a lease was active for it: the MCP run checkpointed them at once, and both left them in the leased Slot, where the next autosave, checkpoint, `vepo slot sync` or `vepo lease end` saved them. Such a run now gets its own Slot and never touches the leased one. The lease first saves its own unsaved work so the run sees it; if that save fails, the run fails. These runs now cost what an unleased run costs, so the 25 ms target for a leased `--no-capture` run is not met for now (see the note in `docs/PERFORMANCE_TARGETS.md`); the target stands.
 
 - A `vepo gc` that ran while `vepo open`, `vepo mount`, `vepo edit --batch`, the MCP batch edit or `vepo rebase` was saving could delete file contents that the save was about to record, leaving a Delta whose files could not be read. These commands now hold off garbage collection from the first content written until the Delta is recorded.
 

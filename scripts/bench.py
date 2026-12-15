@@ -1,5 +1,13 @@
 #!/usr/bin/env python3
 """Repeatable performance benchmark suite for vepo (core + Gaps 1-7 targets)."""
+
+# Keep benchmark/QA runs out of the user's real ~/.local/share/vepo/events
+import atexit as _vepo_atexit, os as _vepo_os, shutil as _vepo_shutil, tempfile as _vepo_tempfile
+if not _vepo_os.environ.get("VEPO_DATA_DIR"):
+    _vepo_data_dir = _vepo_tempfile.mkdtemp(prefix="vepo-bench-data-")
+    _vepo_os.environ["VEPO_DATA_DIR"] = _vepo_data_dir
+    _vepo_atexit.register(_vepo_shutil.rmtree, _vepo_data_dir, True)
+
 import os, sys, time, subprocess, tempfile, shutil
 
 VEPO = os.environ.get("VEPO_BIN", "/Users/tyler/repos/vepo/target/release/vepo")

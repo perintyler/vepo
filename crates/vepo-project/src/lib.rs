@@ -54,6 +54,19 @@ pub enum ProjectError {
     SlotHeadMoved(String),
 }
 
+/// Map a typed `ProjectError` directly to a privacy-safe `Outcome` without substring matching.
+pub fn outcome_from_project_error(err: &ProjectError) -> vepo_core::events::Outcome {
+    use vepo_core::events::Outcome;
+    match err {
+        ProjectError::SlotHeadMoved(_) => Outcome::HeadMoved,
+        ProjectError::Store(e) => Outcome::from_store_error(e),
+        ProjectError::InvalidPath(_) => Outcome::InvalidInput,
+        ProjectError::Io(_) => Outcome::Io,
+        ProjectError::Direct(_) | ProjectError::Lift(_) => Outcome::Store,
+        ProjectError::Backend(_) => Outcome::Lease,
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct MountOpts {
     /// Optional synthesized `.env` content projected only inside the virtual checkout.
@@ -105,6 +118,8 @@ pub struct MountOpts {
     /// When true on macOS (single-threaded callers only), apply the Seatbelt profile directly via
     /// `sandbox_init` in `pre_exec` instead of spawning `/usr/bin/sandbox-exec`.
     pub direct_seatbelt: bool,
+    /// Optional parent operation ID for local metrics correlation.
+    pub parent_op_id: Option<String>,
 }
 
 impl Default for MountOpts {
@@ -132,6 +147,7 @@ impl Default for MountOpts {
             no_sandbox: false,
             skip_pre_snapshot: false,
             direct_seatbelt: false,
+            parent_op_id: None,
         }
     }
 }
@@ -148,6 +164,8 @@ pub struct MountedCheckout {
     /// Cold slot preparation time (skeleton build) in ms; 0 when slot was already warm.
     pub cold_ms: u128,
     pub mount_ms: u128,
+    /// Projector-reported cold/warm state (Unknown if projector does not distinguish).
+    pub warmth: vepo_core::events::RunWarmth,
     /// Slot index in the Warm Skeleton pool (used to inject `VEPO_SLOT` and `VEPO_PORT_OFFSET`).
     pub slot_index: usize,
     /// When true, the slot is kernel-locked read-only (Seatbelt) during `exec`, eliminating full-tree snapshotting.
@@ -175,6 +193,8 @@ pub struct ExecReport {
     pub stdout: String,
     pub stderr: String,
     pub duration_ms: u128,
+    #[serde(default)]
+    pub duration_us: u64,
 }
 
 #[derive(Debug, Clone)]
@@ -305,15 +325,28 @@ pub fn run_in_virtual_checkout(
     opts: &MountOpts,
     capture_to_delta: bool,
 ) -> Result<RunOutcome, ProjectError> {
+    #[cfg(test)]
+    {
+        static TEST_DATA_DIR: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
+        if std::env::var_os("VEPO_DATA_DIR").is_none() {
+            let dir = TEST_DATA_DIR.get_or_init(|| tempfile::TempDir::new().unwrap());
+            std::env::set_var("VEPO_DATA_DIR", dir.path());
+        }
+    }
+    let t_total = std::time::Instant::now();
+    let run_op_id = vepo_core::events::new_op_id();
     let view = VirtualView::for_delta(repo_root, delta, store.cas());
     let mut mount_opts = opts.clone();
     mount_opts.capture_writes = capture_to_delta;
     if mount_opts.artifact_overlay_dir.is_none() {
         mount_opts.artifact_overlay_dir = find_artifact_cache_dir(store, delta);
     }
+    let t_mount = std::time::Instant::now();
     let checkout = projector.mount(&view, &mount_opts)?;
+    let mount_us = t_mount.elapsed().as_micros() as u64;
     let cold_ms = checkout.cold_ms;
     let mount_ms = checkout.mount_ms;
+    let warmth = checkout.warmth;
 
     // Auto-inject deterministic per-slot isolation env vars (`VEPO_DELTA`, `VEPO_DELTA_ID`,
     // `VEPO_BASE_OID`, `VEPO_SLOT`, `VEPO_PORT_OFFSET`, `COMPOSE_PROJECT_NAME`).
@@ -430,6 +463,8 @@ pub fn run_in_virtual_checkout(
     }
 
     let mut auto_manifest_to_clean: Option<PathBuf> = None;
+    let mut recorded_exec_us: u64 = 0;
+    let mut recorded_exit_class = vepo_core::events::ExitClass::Error;
 
     // Guarantee `unmount()` ALWAYS executes even if exec, capture_writes, or lifting returns an error!
     let body_res: Result<RunOutcome, ProjectError> = (|| {
@@ -483,6 +518,8 @@ pub fn run_in_virtual_checkout(
         }
 
         let exec = projector.exec(&checkout, program, args, &eff_env, &opts.readonly_paths)?;
+        recorded_exec_us = exec.duration_us;
+        recorded_exit_class = vepo_core::events::ExitClass::from_exit_code(exec.exit_code);
 
         let mut source_files_lifted = Vec::new();
         let mut artifact_files_ignored = Vec::new();
@@ -496,136 +533,211 @@ pub fn run_in_virtual_checkout(
         let preserve_artifacts =
             opts.keep_artifacts || (!capture_to_delta && ref_to_update.is_some());
         if capture_to_delta || preserve_artifacts {
-            let refused = |moved: HeadMoved| {
-                let name = delta_label.as_deref().unwrap_or(&delta.id.0);
-                ProjectError::SlotHeadMoved(format!(
-                    "{} The command's file changes were discarded. Run it again without moving HEAD.",
-                    moved.message(&checkout.mount_path, name)
-                ))
-            };
-            let stamp = capture_to_delta
-                .then(|| CaptureStamp::begin(&checkout, &delta.base.git_oid))
-                .transpose()
-                .map_err(&refused)?;
-            let raw_writes = projector.capture_writes(&checkout)?;
-            if let Some(stamp) = stamp {
-                stamp
-                    .verify(&checkout, &delta.base.git_oid)
-                    .map_err(refused)?;
-            }
-            artifact_files_ignored.extend(raw_writes.ignored_artifacts);
-            let classifier = SplitPlaneClassifier::for_repo(repo_root);
-            // Hold a shared GC publication lock across `lift_file` (`cas.put`) through
-            // `put_delta_and_set_ref` so a concurrent `vepo gc` cannot sweep newly written
-            // CAS blobs before the referencing Delta is committed to SQLite.
-            let _pub_guard = store.acquire_pub_lock()?;
-            let mut next_ops: Vec<DeltaOp> = delta.ops.clone();
-
-            for w in raw_writes.writes {
-                if opts.sync_files.iter().any(|s| s == &w.path) {
-                    artifact_files_ignored.push(w.path);
-                    continue;
-                }
-                let base_entry = read_base_file(repo_root, Some(&delta.base.git_oid), &w.path)?;
-                let is_tracked = base_entry.is_some() || delta.ops.iter().any(|o| o.path == w.path);
-                if !is_tracked && classifier.is_artifact(&w.path, false) {
-                    if classifier.is_cacheable_build_artifact(&w.path) {
-                        if let Some(bytes) = w.content {
-                            cacheable_artifacts.push((w.path.clone(), bytes));
-                        } else {
-                            deleted_cacheable_artifacts.push(w.path.clone());
-                        }
-                    }
-                    artifact_files_ignored.push(w.path);
-                    continue;
-                }
-                if !capture_to_delta {
-                    continue;
-                }
-                let lifted = if let Some(sym_target) = w.symlink_target {
-                    vec![DeltaOp {
-                        path: w.path.clone(),
-                        tier: vepo_core::OpTier::Blob,
-                        key: "file:*".to_string(),
-                        op: vepo_core::OpKind::PutSymlink { target: sym_target },
-                    }]
-                } else {
-                    let (base_bytes, base_exec) = match base_entry {
-                        Some((b, e)) => (Some(b), e),
-                        None => (None, false),
-                    };
-                    lift_file_with_mode(
-                        &w.path,
-                        base_bytes.as_deref(),
-                        w.content.as_deref(),
-                        base_exec,
-                        w.executable,
-                        store.cas(),
-                    )?
+            let t_save = std::time::Instant::now();
+            let mut save_added: u32 = 0;
+            let mut save_modified: u32 = 0;
+            let mut save_deleted: u32 = 0;
+            let mut save_tiers: BTreeMap<
+                vepo_core::events::Language,
+                vepo_core::events::TierCounts,
+            > = BTreeMap::new();
+            let save_res: Result<(), ProjectError> = (|| {
+                let refused = |moved: HeadMoved| {
+                    let name = delta_label.as_deref().unwrap_or(&delta.id.0);
+                    ProjectError::SlotHeadMoved(format!(
+                        "{} The command's file changes were discarded. Run it again without moving HEAD.",
+                        moved.message(&checkout.mount_path, name)
+                    ))
                 };
-                next_ops.retain(|op| op.path != w.path);
-                next_ops.extend(lifted);
-                source_files_lifted.push(w.path);
-            }
-
-            let target_artifact_delta_id = if !source_files_lifted.is_empty() {
-                let next_delta = Delta::new(
-                    vec![delta.id.clone()],
-                    delta.base.clone(),
-                    next_ops,
-                    delta.conflicts.clone(),
-                    Provenance::new("vepo-run", format!("exec: {program} {}", args.join(" "))),
-                );
-                store.put_delta(&next_delta)?;
-                if let Some(r) = ref_to_update {
-                    store.cas_ref(r, &delta.id, &next_delta.id)?;
+                let stamp = capture_to_delta
+                    .then(|| CaptureStamp::begin(&checkout, &delta.base.git_oid))
+                    .transpose()
+                    .map_err(&refused)?;
+                let raw_writes = projector.capture_writes(&checkout)?;
+                if let Some(stamp) = stamp {
+                    stamp
+                        .verify(&checkout, &delta.base.git_oid)
+                        .map_err(refused)?;
                 }
-                new_delta_id = Some(next_delta.id.0.clone());
-                next_delta.id.0
-            } else {
-                delta.id.0.clone()
-            };
+                artifact_files_ignored.extend(raw_writes.ignored_artifacts);
+                let classifier = SplitPlaneClassifier::for_repo(repo_root);
+                // Hold a shared GC publication lock across `lift_file` (`cas.put`) through
+                // `put_delta_and_set_ref` so a concurrent `vepo gc` cannot sweep newly written
+                // CAS blobs before the referencing Delta is committed to SQLite.
+                let _pub_guard = store.acquire_pub_lock()?;
+                let mut next_ops: Vec<DeltaOp> = delta.ops.clone();
+                // Precompute per-path existence in `delta` in memory so large saves
+                // never pay an extra Git/CAS `view.read_file` per changed file.
+                let mut delta_path_exists: std::collections::HashMap<&str, bool> =
+                    std::collections::HashMap::with_capacity(delta.ops.len());
+                for op in &delta.ops {
+                    let exists = !matches!(op.op, vepo_core::OpKind::DeleteFile);
+                    delta_path_exists.insert(op.path.as_str(), exists);
+                }
 
-            // Persist cacheable build artifacts (`dist/`, `build/`, `*.tsbuildinfo`) under `.vepo/artifacts/<delta_id>/`
-            if !cacheable_artifacts.is_empty() || !deleted_cacheable_artifacts.is_empty() {
-                let art_dir = store
-                    .vepo_dir()
-                    .join("artifacts")
-                    .join(&target_artifact_delta_id);
-                let _ = std::fs::create_dir_all(&art_dir);
-                if target_artifact_delta_id != delta.id.0 {
-                    if let Some(prev_art_dir) = &mount_opts.artifact_overlay_dir {
-                        if prev_art_dir.is_dir() && prev_art_dir != &art_dir {
-                            for entry in walkdir::WalkDir::new(prev_art_dir).into_iter().flatten() {
-                                if !entry.file_type().is_file() {
-                                    continue;
-                                }
-                                if let Ok(rel_p) = entry.path().strip_prefix(prev_art_dir) {
-                                    let dst = art_dir.join(rel_p);
-                                    if let Some(p) = dst.parent() {
-                                        let _ = std::fs::create_dir_all(p);
+                for w in raw_writes.writes {
+                    if opts.sync_files.iter().any(|s| s == &w.path) {
+                        artifact_files_ignored.push(w.path);
+                        continue;
+                    }
+                    let base_entry = read_base_file(repo_root, Some(&delta.base.git_oid), &w.path)?;
+                    let is_tracked =
+                        base_entry.is_some() || delta_path_exists.contains_key(w.path.as_str());
+                    if !is_tracked && classifier.is_artifact(&w.path, false) {
+                        if classifier.is_cacheable_build_artifact(&w.path) {
+                            if let Some(bytes) = w.content {
+                                cacheable_artifacts.push((w.path.clone(), bytes));
+                            } else {
+                                deleted_cacheable_artifacts.push(w.path.clone());
+                            }
+                        }
+                        artifact_files_ignored.push(w.path);
+                        continue;
+                    }
+                    if !capture_to_delta {
+                        continue;
+                    }
+                    let existed_before = delta_path_exists
+                        .get(w.path.as_str())
+                        .copied()
+                        .unwrap_or_else(|| base_entry.is_some());
+                    let exists_after = w.content.is_some() || w.symlink_target.is_some();
+                    let had_base = base_entry.is_some();
+                    let lifted = if let Some(sym_target) = w.symlink_target {
+                        vec![DeltaOp {
+                            path: w.path.clone(),
+                            tier: vepo_core::OpTier::Blob,
+                            key: "file:*".to_string(),
+                            op: vepo_core::OpKind::PutSymlink { target: sym_target },
+                        }]
+                    } else {
+                        let (base_bytes, base_exec) = match base_entry {
+                            Some((b, e)) => (Some(b), e),
+                            None => (None, false),
+                        };
+                        lift_file_with_mode(
+                            &w.path,
+                            base_bytes.as_deref(),
+                            w.content.as_deref(),
+                            base_exec,
+                            w.executable,
+                            store.cas(),
+                        )?
+                    };
+                    match (existed_before, exists_after) {
+                        (false, true) => save_added = save_added.saturating_add(1),
+                        (true, true) => save_modified = save_modified.saturating_add(1),
+                        (true, false) => save_deleted = save_deleted.saturating_add(1),
+                        (false, false) => {}
+                    }
+                    if had_base && exists_after {
+                        vepo_core::events::accumulate_lifted_tiers(
+                            &mut save_tiers,
+                            &w.path,
+                            &lifted,
+                        );
+                    }
+                    next_ops.retain(|op| op.path != w.path);
+                    next_ops.extend(lifted);
+                    source_files_lifted.push(w.path);
+                }
+
+                let target_artifact_delta_id = if !source_files_lifted.is_empty() {
+                    let next_delta = Delta::new(
+                        vec![delta.id.clone()],
+                        delta.base.clone(),
+                        next_ops,
+                        delta.conflicts.clone(),
+                        Provenance::new("vepo-run", format!("exec: {program} {}", args.join(" "))),
+                    );
+                    store.put_delta(&next_delta)?;
+                    if let Some(r) = ref_to_update {
+                        store.cas_ref(r, &delta.id, &next_delta.id)?;
+                    }
+                    new_delta_id = Some(next_delta.id.0.clone());
+                    next_delta.id.0
+                } else {
+                    delta.id.0.clone()
+                };
+
+                // Persist cacheable build artifacts (`dist/`, `build/`, `*.tsbuildinfo`) under `.vepo/artifacts/<delta_id>/`
+                if !cacheable_artifacts.is_empty() || !deleted_cacheable_artifacts.is_empty() {
+                    let art_dir = store
+                        .vepo_dir()
+                        .join("artifacts")
+                        .join(&target_artifact_delta_id);
+                    let _ = std::fs::create_dir_all(&art_dir);
+                    if target_artifact_delta_id != delta.id.0 {
+                        if let Some(prev_art_dir) = &mount_opts.artifact_overlay_dir {
+                            if prev_art_dir.is_dir() && prev_art_dir != &art_dir {
+                                for entry in
+                                    walkdir::WalkDir::new(prev_art_dir).into_iter().flatten()
+                                {
+                                    if !entry.file_type().is_file() {
+                                        continue;
                                     }
-                                    let _ = copy_or_clonefile(entry.path(), &dst);
+                                    if let Ok(rel_p) = entry.path().strip_prefix(prev_art_dir) {
+                                        let dst = art_dir.join(rel_p);
+                                        if let Some(p) = dst.parent() {
+                                            let _ = std::fs::create_dir_all(p);
+                                        }
+                                        let _ = copy_or_clonefile(entry.path(), &dst);
+                                    }
                                 }
                             }
                         }
                     }
-                }
-                for rel in &deleted_cacheable_artifacts {
-                    if let Ok(clean) = vepo_core::validate_rel_path(rel) {
-                        let _ = std::fs::remove_file(art_dir.join(&clean));
+                    for rel in &deleted_cacheable_artifacts {
+                        if let Ok(clean) = vepo_core::validate_rel_path(rel) {
+                            let _ = std::fs::remove_file(art_dir.join(&clean));
+                        }
+                    }
+                    for (rel, bytes) in cacheable_artifacts {
+                        if let Ok(clean) = vepo_core::validate_rel_path(&rel) {
+                            let dst = art_dir.join(&clean);
+                            if let Some(p) = dst.parent() {
+                                let _ = std::fs::create_dir_all(p);
+                            }
+                            let _ = std::fs::write(&dst, &bytes);
+                        }
                     }
                 }
-                for (rel, bytes) in cacheable_artifacts {
-                    if let Ok(clean) = vepo_core::validate_rel_path(&rel) {
-                        let dst = art_dir.join(&clean);
-                        if let Some(p) = dst.parent() {
-                            let _ = std::fs::create_dir_all(p);
+                Ok(())
+            })();
+            if capture_to_delta {
+                let save_dur_us = t_save.elapsed().as_micros() as u64;
+                match &save_res {
+                    Ok(()) => {
+                        if save_added > 0 || save_modified > 0 || save_deleted > 0 {
+                            vepo_core::events::record_save(
+                                Some(repo_root),
+                                Some(&run_op_id),
+                                vepo_core::events::SaveOrigin::Run,
+                                vepo_core::events::Outcome::Ok,
+                                save_dur_us,
+                                save_added,
+                                save_modified,
+                                save_deleted,
+                                save_tiers,
+                            );
                         }
-                        let _ = std::fs::write(&dst, &bytes);
+                    }
+                    Err(e) => {
+                        vepo_core::events::record_save(
+                            Some(repo_root),
+                            Some(&run_op_id),
+                            vepo_core::events::SaveOrigin::Run,
+                            outcome_from_project_error(e),
+                            save_dur_us,
+                            save_added,
+                            save_modified,
+                            save_deleted,
+                            save_tiers,
+                        );
                     }
                 }
             }
+            save_res?;
         }
 
         if let Some(hook) = &opts.on_teardown_hook {
@@ -654,6 +766,19 @@ pub fn run_in_virtual_checkout(
     if let Some(p) = auto_manifest_to_clean {
         let _ = std::fs::remove_file(p);
     }
+    let total_us = t_total.elapsed().as_micros() as u64;
+    vepo_core::events::record_run(
+        Some(repo_root),
+        &run_op_id,
+        opts.parent_op_id.as_deref(),
+        total_us,
+        recorded_exec_us,
+        mount_us,
+        warmth,
+        false,
+        capture_to_delta,
+        recorded_exit_class,
+    );
     let outcome = body_res?;
     unmount_res?;
     Ok(outcome)

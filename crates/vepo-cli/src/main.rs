@@ -16,7 +16,7 @@ use vepo_project::{
 #[derive(Parser)]
 #[command(
     name = "vepo",
-    version,
+    version = env!("VEPO_BUILD_VERSION"),
     about = "Edit, combine and land changes to a Git repository without checking it out. A directory (Slot) is materialized only when something has to run.",
     after_help = "Edit without a checkout:\n  vepo new <name>                          Start a line of work (a Delta) at HEAD\n  vepo read | grep | symbols <name> ...    Read and search the repo as of that Delta\n  vepo edit <name> <path> --replace A --with B\n                                           Edit; the change is recorded immediately\n  vepo land <name>                         Commit it onto the current branch\n\nRun something:\n  vepo run <name> -- <cmd>                 Run in a dependency-warm Slot\n  vepo slot create <name>                  Keep a Slot open as an ordinary directory\n\nCombine:\n  vepo compose <a> <b> --as <out>          Merge per declaration and structured key\n  vepo queue --land <a> <b> -- <test>      Test combinations and land what passes\n\nRun `vepo help-all` for every subcommand."
 )]
@@ -669,6 +669,21 @@ enum Cmd {
         #[arg(last = true)]
         command: Vec<String>,
     },
+    /// Summarize local usage, run overhead, lifting coverage, and failures
+    Stats {
+        /// Time window (e.g. `24h`, `7d`, `30d`); default `7d`
+        #[arg(long)]
+        since: Option<String>,
+        /// Include all recorded events regardless of age
+        #[arg(long)]
+        all: bool,
+        /// Emit a single JSON object with a `schema` field
+        #[arg(long)]
+        json: bool,
+        /// Compare p50 and p95 per operation for two build SHAs side by side
+        #[arg(long, num_args = 2, value_names = ["SHA_A", "SHA_B"])]
+        compare: Option<Vec<String>>,
+    },
     /// Start the `vepo` MCP server over stdio
     Mcp,
     /// Git / jj / Worktrunk semantic 3-way merge driver (`vepo merge-driver %O %A %B %P`)
@@ -1184,7 +1199,88 @@ fn compute_conflict_radar(
     warnings
 }
 
+#[derive(Debug)]
+struct CliExit {
+    code: i32,
+    outcome: vepo_core::events::Outcome,
+}
+
+impl CliExit {
+    fn new(code: i32, outcome: vepo_core::events::Outcome) -> Self {
+        Self { code, outcome }
+    }
+}
+
+impl std::fmt::Display for CliExit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "exit {}", self.code)
+    }
+}
+
+impl std::error::Error for CliExit {}
+
+fn command_kind_for(cmd: &Cmd) -> Option<vepo_core::events::CommandKind> {
+    use vepo_core::events::CommandKind as C;
+    Some(match cmd {
+        Cmd::Init { .. } => C::Init,
+        Cmd::New { .. } => C::New,
+        Cmd::Fork { .. } => C::Fork,
+        Cmd::Status { .. } => C::Status,
+        Cmd::Doctor { .. } => C::Doctor,
+        Cmd::Watch { .. } => C::Watch,
+        Cmd::Top { .. } => C::Top,
+        Cmd::List => C::List,
+        Cmd::Drop { .. } => C::Drop,
+        Cmd::Gc { .. } => C::Gc,
+        Cmd::Log { .. } => C::Log,
+        Cmd::Op { .. } => C::Op,
+        Cmd::Undo { .. } => C::Undo,
+        Cmd::Rewind { .. } => C::Rewind,
+        Cmd::Unrecord { .. } => C::Unrecord,
+        Cmd::Read { .. } => C::Read,
+        Cmd::Grep { .. } => C::Grep,
+        Cmd::Symbols { .. } => C::Symbols,
+        Cmd::Ls { .. } => C::Ls,
+        Cmd::Edit { .. } => C::Edit,
+        Cmd::Rm { .. } => C::Rm,
+        Cmd::Mv { .. } => C::Mv,
+        Cmd::Split { .. } => C::Split,
+        Cmd::Open { .. } => C::Open,
+        Cmd::Diff { .. } => C::Diff,
+        Cmd::Compose { .. } => C::Compose,
+        Cmd::Conflicts { .. } => C::Conflicts,
+        Cmd::Resolve { .. } => C::Resolve,
+        Cmd::Run { .. } => C::Run,
+        Cmd::Mount { .. } => C::Mount,
+        Cmd::Unmount { .. } => C::Unmount,
+        Cmd::Fskit { .. } => C::Fskit,
+        Cmd::Lease {
+            sub: LeaseCmd::Start {
+                foreground: true, ..
+            },
+        } => return None,
+        Cmd::Lease { .. } => C::Lease,
+        Cmd::Slot { .. } => C::Slot,
+        Cmd::Setup { .. } => C::Setup,
+        Cmd::Hydrate { .. } => C::Hydrate,
+        Cmd::Serve { .. } => C::Serve,
+        Cmd::Try { .. } => C::Try,
+        Cmd::Apply { .. } => C::Apply,
+        Cmd::Rebase { .. } => C::Rebase,
+        Cmd::Verify { .. } => C::Verify,
+        Cmd::Export { .. } => C::Export,
+        Cmd::Land { .. } => C::Land,
+        Cmd::Queue { .. } => C::Queue,
+        Cmd::MergeDriver { .. } => C::MergeDriver,
+        Cmd::BuildIndex { .. } | Cmd::Mcp | Cmd::HelpAll | Cmd::Stats { .. } => return None,
+    })
+}
+
 fn main() -> Result<()> {
+    vepo_core::set_build_info(vepo_core::BuildInfo {
+        sha: env!("VEPO_GIT_SHA"),
+        dirty: env!("VEPO_GIT_DIRTY") == "true",
+    });
     #[cfg(unix)]
     unsafe {
         libc::signal(libc::SIGPIPE, libc::SIG_DFL);
@@ -1197,10 +1293,11 @@ fn main() -> Result<()> {
             rg_shim::exec_or_run();
         }
     }
-    // Cheap: reads one env var and returns unless this process holds a live lease.
-    vepo_project::slot_guidance::observe_process(vepo_project::slot_guidance::BypassSurface::Cli);
+    let t0 = std::time::Instant::now();
     let cli = Cli::parse();
-    let repo_root = match cli.repo {
+    let cmd_kind = command_kind_for(&cli.cmd);
+    let op_id = vepo_core::events::new_op_id();
+    let repo_root = match cli.repo.clone() {
         Some(p) => fs::canonicalize(&p).unwrap_or(p),
         None => {
             let cwd = std::env::current_dir()?;
@@ -1210,6 +1307,58 @@ fn main() -> Result<()> {
         }
     };
 
+    let res = run_cli(cli, repo_root.clone(), &op_id);
+    let duration_us = t0.elapsed().as_micros() as u64;
+    match res {
+        Ok(()) => {
+            if let Some(kind) = cmd_kind {
+                vepo_core::events::record_command(
+                    Some(&repo_root),
+                    &op_id,
+                    kind,
+                    vepo_core::events::Outcome::Ok,
+                    duration_us,
+                );
+            }
+            Ok(())
+        }
+        Err(e) => {
+            if let Some(exit) = e.downcast_ref::<CliExit>() {
+                if let Some(kind) = cmd_kind {
+                    vepo_core::events::record_command(
+                        Some(&repo_root),
+                        &op_id,
+                        kind,
+                        exit.outcome,
+                        duration_us,
+                    );
+                }
+                std::process::exit(exit.code);
+            }
+            if let Some(kind) = cmd_kind {
+                let outcome = if let Some(pe) = e.downcast_ref::<vepo_project::ProjectError>() {
+                    vepo_project::outcome_from_project_error(pe)
+                } else if let Some(se) = e.downcast_ref::<vepo_core::StoreError>() {
+                    vepo_core::events::Outcome::from_store_error(se)
+                } else if e.downcast_ref::<std::io::Error>().is_some() {
+                    vepo_core::events::Outcome::Io
+                } else {
+                    vepo_core::events::Outcome::from_error_message(&e.to_string())
+                };
+                vepo_core::events::record_command(
+                    Some(&repo_root),
+                    &op_id,
+                    kind,
+                    outcome,
+                    duration_us,
+                );
+            }
+            Err(e)
+        }
+    }
+}
+
+fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
     let is_try_cmd = matches!(&cli.cmd, Cmd::Try { .. });
     match cli.cmd {
         Cmd::Init { detect } => {
@@ -2512,7 +2661,7 @@ fn main() -> Result<()> {
                     );
                 }
                 if count == 0 {
-                    std::process::exit(1);
+                    return Err(CliExit::new(1, vepo_core::events::Outcome::Ok).into());
                 }
             } else {
                 vepo_direct::set_defer_cold_index_build(true);
@@ -2531,7 +2680,7 @@ fn main() -> Result<()> {
                     );
                 }
                 if count == 0 {
-                    std::process::exit(1);
+                    return Err(CliExit::new(1, vepo_core::events::Outcome::Ok).into());
                 }
             }
         }
@@ -3119,7 +3268,9 @@ fn main() -> Result<()> {
                     // Diff tools conventionally exit 0 (identical) or 1 (differences found);
                     // propagate any higher error exit code.
                     if code > 1 {
-                        std::process::exit(code);
+                        return Err(
+                            CliExit::new(code, vepo_core::events::Outcome::CommandFailed).into(),
+                        );
                     }
                 }
                 return Ok(());
@@ -3268,7 +3419,7 @@ fn main() -> Result<()> {
                 );
             }
             if fail_on_conflict && composed.has_conflicts() {
-                std::process::exit(2);
+                return Err(CliExit::new(2, vepo_core::events::Outcome::Conflict).into());
             }
         }
         Cmd::Conflicts { target, json } => {
@@ -3366,7 +3517,16 @@ fn main() -> Result<()> {
         } => {
             // Fast-path: if an active lease exists for `target` (and no custom backend/readonly/env overrides),
             // execute directly inside the leased slot with 0 full-tree snapshots and 0 redundant DB opens!
-            if (backend == "auto" || backend == "mac-skeleton")
+            // A `--no-capture` run never does: its writes would stay in the leased Slot and be saved
+            // later. `plan_capture_off_run` decides where it executes instead.
+            if no_capture {
+                match vepo_project::lease_client::plan_capture_off_run(&repo_root, &target)
+                    .map_err(anyhow::Error::msg)?
+                {
+                    // Falls through to the ordinary path below with capture disabled.
+                    vepo_project::lease_client::CaptureOffExecution::OwnSlot => {}
+                }
+            } else if (backend == "auto" || backend == "mac-skeleton")
                 && (readonly.is_empty() || cfg!(target_os = "linux"))
                 && env_file.is_none()
                 && on_mount.is_none()
@@ -3381,12 +3541,16 @@ fn main() -> Result<()> {
                     &target,
                     &command,
                     &readonly,
-                    no_capture,
                     no_sandbox,
                     manifest.as_deref(),
+                    Some(op_id),
                 )? {
                     if exit_code != 0 {
-                        std::process::exit(exit_code);
+                        return Err(CliExit::new(
+                            exit_code,
+                            vepo_core::events::Outcome::CommandFailed,
+                        )
+                        .into());
                     }
                     return Ok(());
                 }
@@ -3400,7 +3564,7 @@ fn main() -> Result<()> {
                         "Cannot run `{target}`: {} unresolved conflict(s) (run `vepo conflicts {target}` and `vepo resolve` first)",
                         d_chk.conflicts.len()
                     );
-                    std::process::exit(2);
+                    return Err(CliExit::new(2, vepo_core::events::Outcome::Conflict).into());
                 }
             }
             let cfg = VepoConfig::load(&repo_root);
@@ -3480,6 +3644,7 @@ fn main() -> Result<()> {
                 no_sandbox: effective_no_sandbox,
                 skip_pre_snapshot: false,
                 direct_seatbelt: true,
+                parent_op_id: Some(op_id.to_string()),
             };
             let ref_update = if is_git_rev {
                 None
@@ -3527,7 +3692,11 @@ fn main() -> Result<()> {
                         "[vepo hint] pnpm tried to mutate read-only node_modules/.pnpm — re-run with --writable-deps"
                     );
                 }
-                std::process::exit(outcome.exec.exit_code);
+                return Err(CliExit::new(
+                    outcome.exec.exit_code,
+                    vepo_core::events::Outcome::CommandFailed,
+                )
+                .into());
             }
         }
         Cmd::Mount {
@@ -3663,10 +3832,10 @@ fn main() -> Result<()> {
                 lease::cmd_lease_start(&repo_root, &target, foreground)?;
             }
             LeaseCmd::Checkpoint { target } => {
-                lease::cmd_lease_checkpoint(&repo_root, &target)?;
+                lease::cmd_lease_checkpoint(&repo_root, &target, Some(op_id))?;
             }
             LeaseCmd::End { target, no_capture } => {
-                lease::cmd_lease_end(&repo_root, &target, no_capture)?;
+                lease::cmd_lease_end(&repo_root, &target, no_capture, Some(op_id))?;
             }
             LeaseCmd::Ls => {
                 lease::cmd_lease_ls(&repo_root)?;
@@ -3866,7 +4035,9 @@ fn main() -> Result<()> {
                     .unwrap_or_else(|| repo_root.clone());
                 let (delta_name, slot_dir, resp) =
                     if !raw_target.contains('/') && !raw_target.starts_with('.') {
-                        if let Ok(r) = lease::sync_lease_resp(&effective_repo, &raw_target) {
+                        if let Ok(r) =
+                            lease::sync_lease_resp(&effective_repo, &raw_target, Some(op_id))
+                        {
                             let sdir = r.slot_dir.clone().unwrap_or_default();
                             (raw_target.clone(), sdir, r)
                         } else {
@@ -3876,7 +4047,7 @@ fn main() -> Result<()> {
                                 }
                                 bail!("no active slot found for `{raw_target}`");
                             };
-                            let r = lease::sync_lease_resp(&effective_repo, &meta.delta)?;
+                            let r = lease::sync_lease_resp(&effective_repo, &meta.delta, Some(op_id))?;
                             (meta.delta, meta.slot_dir, r)
                         }
                     } else {
@@ -3886,7 +4057,7 @@ fn main() -> Result<()> {
                             }
                             bail!("no active slot found for `{raw_target}`");
                         };
-                        let r = lease::sync_lease_resp(&effective_repo, &meta.delta)?;
+                        let r = lease::sync_lease_resp(&effective_repo, &meta.delta, Some(op_id))?;
                         (meta.delta, meta.slot_dir, r)
                     };
                 if json {
@@ -3929,7 +4100,12 @@ fn main() -> Result<()> {
                     }
                     bail!("no active slot found for `{raw_target}`");
                 };
-                let resp = lease::end_lease_resp(&effective_repo, &meta.delta, !no_capture)?;
+                let resp = lease::end_lease_resp(
+                    &effective_repo,
+                    &meta.delta,
+                    !no_capture,
+                    Some(op_id),
+                )?;
                 let mut dropped = false;
                 let mut drop_note: Option<&'static str> = None;
                 if drop_ref {
@@ -4400,7 +4576,9 @@ fn main() -> Result<()> {
                 eprintln!("  Discard: vepo drop {target}");
             }
             if exit_code != 0 {
-                std::process::exit(exit_code);
+                return Err(
+                    CliExit::new(exit_code, vepo_core::events::Outcome::CommandFailed).into(),
+                );
             }
         }
         Cmd::Rebase { target, onto } => {
@@ -4477,7 +4655,7 @@ fn main() -> Result<()> {
                         c.reason
                     );
                 }
-                std::process::exit(2);
+                return Err(CliExit::new(2, vepo_core::events::Outcome::Conflict).into());
             }
             let cfg = VepoConfig::load(&repo_root);
             let (projector, supports_streaming) = select_projector(
@@ -4497,6 +4675,7 @@ fn main() -> Result<()> {
                 manifest_path: manifest,
                 stream_output: supports_streaming,
                 setup_cmd: cfg.setup_cmd.clone(),
+                parent_op_id: Some(op_id.to_string()),
                 ..Default::default()
             };
             let outcome = run_in_virtual_checkout(
@@ -4529,7 +4708,11 @@ fn main() -> Result<()> {
                 outcome.exec.exit_code
             );
             if outcome.exec.exit_code != 0 {
-                std::process::exit(outcome.exec.exit_code);
+                return Err(CliExit::new(
+                    outcome.exec.exit_code,
+                    vepo_core::events::Outcome::CommandFailed,
+                )
+                .into());
             }
         }
         Cmd::Export {
@@ -4795,6 +4978,7 @@ fn main() -> Result<()> {
                     services: cfg.services.clone(),
                     sync_files: cfg.sync_files.clone(),
                     setup_cmd: cfg.setup_cmd.clone(),
+                    parent_op_id: Some(op_id.to_string()),
                     ..Default::default()
                 };
                 let verify_opts_parallel = MountOpts {
@@ -5233,11 +5417,19 @@ fn main() -> Result<()> {
                     solo_failed.len(),
                     incompatible.len()
                 );
-                std::process::exit(3);
+                return Err(CliExit::new(3, vepo_core::events::Outcome::CommandFailed).into());
             }
             if accepted.is_empty() {
-                std::process::exit(1);
+                return Err(CliExit::new(1, vepo_core::events::Outcome::CommandFailed).into());
             }
+        }
+        Cmd::Stats {
+            since,
+            all,
+            json,
+            compare,
+        } => {
+            stats::cmd_stats(since.as_deref(), all, json, compare.as_deref())?;
         }
         Cmd::Mcp => {
             let effective_repo = find_repo_root_from_slot_path(&repo_root).unwrap_or(repo_root);
@@ -5380,7 +5572,7 @@ fn main() -> Result<()> {
                     fs::write(dest, fallback)?;
                 }
             }
-            std::process::exit(1);
+            return Err(CliExit::new(1, vepo_core::events::Outcome::Conflict).into());
         }
         Cmd::BuildIndex { base } => {
             vepo_direct::prebuild_trigram_index(&repo_root, &base);
@@ -6053,3 +6245,5 @@ mod mount;
 mod rg_shim;
 
 mod setup;
+
+mod stats;
