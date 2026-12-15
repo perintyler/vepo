@@ -119,6 +119,16 @@ Opt in per repository with `vepo init`, then wire your harness by integration ti
 
 Run `vepo doctor` to verify shims, repo opt-in, active slots, indexes, and backend readiness. Inside any leased slot, `rg` and `vepo mcp` auto-discover the active slot via `.vepo-slot-meta`, and global `vepo mcp` never creates `.vepo/` in non-opted-in repos.
 
+## Local metrics
+
+`vepo` records lightweight, local-only operational metrics so you can inspect which build ran, how much overhead `vepo` adds on top of your command, where lifting falls back from declarations to lines or blobs, what fails, and how often saves are large.
+
+- **What is recorded:** four event kinds (`command`, `run`, `save`, `mcp_tool`) containing only numbers, booleans, timestamps, enums (command/tool/language/outcome categories), build identity (`sha`, `dirty`), a random repository ID (`.vepo/store-id`), and random operation IDs.
+- **What is never recorded:** file names, paths, command arguments, error messages, Delta names, or file contents. Nothing is ever sent over the network.
+- **Where files live:** `~/.local/share/vepo/events/<UTC-date>.jsonl` (override the base directory with `VEPO_DATA_DIR`), created with `0700` directory and `0600` file permissions and automatically pruned after 90 days.
+- **Inspecting metrics:** run `vepo stats` (defaults to `--since 7d`; supports `--since 24h`, `--all`, `--json`, and `--compare <sha> <sha>`). `vepo stats` is strictly read-only.
+- **Turning it off:** set `VEPO_EVENTS=off`. Commands record nothing and create no files; clients also tell active lease daemons not to record for that request (background autosave ticks honor the daemon's startup environment until the lease is restarted).
+
 ## Why shouldn't I use vepo?
 
 - **You only run 1-2 long-lived branches at a time:** `git worktree` or Worktrunk is simpler and has zero extra machinery.

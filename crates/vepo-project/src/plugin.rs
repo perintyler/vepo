@@ -147,6 +147,7 @@ impl Projector for PluginProjector {
             work_dir: None,
             cold_ms: 0,
             mount_ms: t0.elapsed().as_millis(),
+            warmth: vepo_core::events::RunWarmth::Unknown,
             slot_index: 0,
             readonly_slot: !opts.capture_writes,
             slot_lock: None,
@@ -267,6 +268,7 @@ impl Projector for PluginProjector {
             stdout: resp.stdout,
             stderr: resp.stderr,
             duration_ms: t0.elapsed().as_millis(),
+            duration_us: t0.elapsed().as_micros() as u64,
         })
     }
 

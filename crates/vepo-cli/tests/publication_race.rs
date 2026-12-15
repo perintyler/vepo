@@ -67,6 +67,7 @@ impl Fixture {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_vepo"));
         cmd.current_dir(&self.repo)
             .env("HOME", &self.home)
+            .env("VEPO_DATA_DIR", self.home.join("vepo-data"))
             .env("VEPO_SKELETON_DIR", &self.skeletons)
             .env("VEPO_INDEX_DIR", &self.indexes)
             .env("CTL", &self.ctl)
