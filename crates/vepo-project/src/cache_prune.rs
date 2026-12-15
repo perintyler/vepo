@@ -298,21 +298,28 @@ fn flock_held(_path: &Path) -> bool {
     false
 }
 
-/// True if cargo holds its build lock in `dir/.cargo-lock` or `dir/<profile>/.cargo-lock`.
+/// Lock files Cargo creates in a profile directory. A running build holds `.cargo-lock` shared
+/// and the other two exclusive, so an exclusive probe on any of them detects it.
+const CARGO_LOCK_FILES: [&str; 3] = [".cargo-lock", ".cargo-build-lock", ".cargo-artifact-lock"];
+
+/// True if a cargo build is running in the target dir `dir`: one of Cargo's lock files is held
+/// in `dir`, `dir/<profile>` or `dir/<triple>/<profile>`.
 fn cargo_lock_held(dir: &Path) -> bool {
-    if flock_held(&dir.join(".cargo-lock")) {
-        return true;
-    }
-    if let Ok(rd) = fs::read_dir(dir) {
-        for e in rd.flatten() {
-            if e.file_type().map(|t| t.is_dir()).unwrap_or(false)
-                && flock_held(&e.path().join(".cargo-lock"))
-            {
-                return true;
-            }
+    fn held_at(dir: &Path, depth: usize) -> bool {
+        if CARGO_LOCK_FILES.iter().any(|n| flock_held(&dir.join(n))) {
+            return true;
         }
+        if depth == 0 {
+            return false;
+        }
+        let Ok(rd) = fs::read_dir(dir) else {
+            return false;
+        };
+        rd.flatten().any(|e| {
+            e.file_type().map(|t| t.is_dir()).unwrap_or(false) && held_at(&e.path(), depth - 1)
+        })
     }
-    false
+    held_at(dir, 2)
 }
 
 fn fnv_hash16(path: &str) -> String {
@@ -894,15 +901,23 @@ mod tests {
         fs::create_dir_all(pool.join("slot-0")).unwrap();
         let lock = fs::File::create(pool.join("slot-0.lock")).unwrap();
         assert_eq!(unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) }, 0);
-        // cargo holds its build lock in an unknown repo's target dir.
+        // cargo holds its build lock in an unknown repo's target dir: `.cargo-lock` shared, as
+        // a real build does.
         let cl = fs::File::create(locked_unknown.join("debug/.cargo-lock")).unwrap();
-        assert_eq!(unsafe { libc::flock(cl.as_raw_fd(), libc::LOCK_EX) }, 0);
+        assert_eq!(unsafe { libc::flock(cl.as_raw_fd(), libc::LOCK_SH) }, 0);
+        // A cross-compiling build: `<triple>/<profile>/.cargo-build-lock` held exclusively.
+        let cross = make_entry(&f, "cargo-target", "eeeeeeee", "slot-0", 4, 30.0);
+        fs::create_dir_all(cross.join("aarch64-apple-darwin/release")).unwrap();
+        let bl =
+            fs::File::create(cross.join("aarch64-apple-darwin/release/.cargo-build-lock")).unwrap();
+        assert_eq!(unsafe { libc::flock(bl.as_raw_fd(), libc::LOCK_EX) }, 0);
 
         let r = prune(&opts(&f, CachePolicy::default()));
         assert!(leased.exists(), "leased slot must survive");
         assert!(locked_unknown.exists(), ".cargo-lock holder must survive");
+        assert!(cross.exists(), ".cargo-build-lock holder must survive");
         assert!(!idle.exists(), "idle old slot of the same repo is pruned");
-        assert_eq!(r.skipped_live.len(), 2);
+        assert_eq!(r.skipped_live.len(), 3);
     }
 
     #[test]
