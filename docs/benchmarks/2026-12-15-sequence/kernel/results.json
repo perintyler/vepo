@@ -1,0 +1,4049 @@
+{
+  "fixture": "kernel",
+  "machine": {
+    "platform": "Linux-7.0.0-1021-gcp-x86_64-with-glibc2.39",
+    "machine": "x86_64",
+    "cpus": 8,
+    "loadavg_start": [
+      0.64794921875,
+      1.3349609375,
+      1.38427734375
+    ]
+  },
+  "tools": {
+    "vepo": "vepo 0.1.0",
+    "git": "git version 2.43.0",
+    "jj": null,
+    "worktrunk": null,
+    "clove": null,
+    "ripgrep": "ripgrep 14.1.0",
+    "mergiraf": null
+  },
+  "revision": "7a63a7d3a21851efe13694cd93085386a20d67c2",
+  "vepo_sha256": "9051509eb42917f0b8bd1ec9593107cd9e7fb95c2f1cb575001daed3ff8553b2",
+  "harness_sha256": "9078cd5f211723155e32e44e06d52f0b2db5dd2ed57734cace295e171be4aeec",
+  "base": "003da90eef17475f6814e1914a6820a5f431bc56",
+  "commits": {
+    "base": "003da90eef17475f6814e1914a6820a5f431bc56",
+    "a": "e1f06b1cc43058e57a42fed5d2b2c5ac16d004a7",
+    "b1": "ba429463e0a0d4e5833db175d58a219de143ca81",
+    "b2": "1208be12293dbee49ea4810cf6e0660d4cf55ec7",
+    "c": "df3574293a9bdb0c00829dc2f41eba35571e09a1",
+    "a2": "100ef2636558e10e88969e8c1444f1b8ef09e109",
+    "d": "97fc344f3be8765fdbbe33feb7e8e8852c16b795"
+  },
+  "sequence": [
+    "b1",
+    "b2",
+    "c",
+    "a",
+    "a2",
+    "a",
+    "d",
+    "b1",
+    "c",
+    "a"
+  ],
+  "rounds": 5,
+  "warmup": 1,
+  "methods": [
+    "plain",
+    "worktree",
+    "worktree-tuned",
+    "reopen",
+    "live",
+    "live-noprewarm"
+  ],
+  "settle_s": 15,
+  "target_dir": "per directory, never shared",
+  "expected": {
+    "a": "c1b56508c2fa96945b6a8edfd50528cc48704ce24e38fd0310bee79cd0188cea",
+    "b1": "354756bf45f8ef34b9e85923f7ff27dc3fd103bd1dd3380ee8963fd1b73d5072",
+    "b2": "6e8933b54a85e024528799df04fb1a7d962d7b2288991f9f7fb92443f7275f2a",
+    "c": "bc81a59e715e05f30f0c7e99f764a12a72d9d946a9332c05a9ed3322ecbd6e95",
+    "a2": "e526ab8ad724c19f66242f58b0f57b0539f5ea4114e4cb6b1be6f8e2a9974145",
+    "d": "91e8ac83613efd18499e992ac4ca72d52c35352ae4331455917a0666870b16eb"
+  },
+  "stale_trap": null,
+  "reference_setup_ms": 1378.043,
+  "runs": [
+    {
+      "method": "plain",
+      "round": 0,
+      "warmup": true,
+      "transitions": [
+        {
+          "state": "b1",
+          "ready_ms": 407.427,
+          "rewritten": 1,
+          "build_ms": 44.803,
+          "probe_ms": 0.784,
+          "pass_ms": 453.014
+        },
+        {
+          "state": "b2",
+          "ready_ms": 102.371,
+          "rewritten": 2,
+          "build_ms": 44.126,
+          "probe_ms": 0.805,
+          "pass_ms": 147.302
+        },
+        {
+          "state": "c",
+          "ready_ms": 100.399,
+          "rewritten": 1,
+          "build_ms": 43.682,
+          "probe_ms": 0.707,
+          "pass_ms": 144.788
+        },
+        {
+          "state": "a",
+          "ready_ms": 101.892,
+          "rewritten": 2,
+          "build_ms": 43.617,
+          "probe_ms": 0.731,
+          "pass_ms": 146.24
+        },
+        {
+          "state": "a2",
+          "ready_ms": 101.048,
+          "rewritten": 1,
+          "build_ms": 44.408,
+          "probe_ms": 0.752,
+          "pass_ms": 146.208
+        },
+        {
+          "state": "a",
+          "ready_ms": 99.941,
+          "rewritten": 1,
+          "build_ms": 44.379,
+          "probe_ms": 0.725,
+          "pass_ms": 145.045
+        },
+        {
+          "state": "d",
+          "ready_ms": 101.92,
+          "rewritten": 2,
+          "build_ms": 44.057,
+          "probe_ms": 0.767,
+          "pass_ms": 146.744
+        },
+        {
+          "state": "b1",
+          "ready_ms": 100.03,
+          "rewritten": 2,
+          "build_ms": 44.03,
+          "probe_ms": 0.807,
+          "pass_ms": 144.867
+        },
+        {
+          "state": "c",
+          "ready_ms": 100.614,
+          "rewritten": 1,
+          "build_ms": 43.655,
+          "probe_ms": 0.754,
+          "pass_ms": 145.023
+        },
+        {
+          "state": "a",
+          "ready_ms": 100.277,
+          "rewritten": 2,
+          "build_ms": 44.431,
+          "probe_ms": 0.76,
+          "pass_ms": 145.468
+        }
+      ],
+      "alloc_ms": 8148.031,
+      "cold_build_ms": 44.293,
+      "sequence_ms": 1764.699,
+      "dirty": {
+        "leaked": true,
+        "passed": true,
+        "pass_ms": 146.165,
+        "clean_ms": 89.199,
+        "after_clean": false
+      },
+      "disk_mb": 981.2992,
+      "teardown_ms": 1881.169,
+      "total_ms": 11838.192
+    },
+    {
+      "method": "worktree",
+      "round": 0,
+      "warmup": true,
+      "transitions": [
+        {
+          "state": "b1",
+          "ready_ms": 120.68,
+          "rewritten": 1,
+          "build_ms": 43.943,
+          "probe_ms": 0.8,
+          "pass_ms": 165.423
+        },
+        {
+          "state": "b2",
+          "ready_ms": 121.77,
+          "rewritten": 2,
+          "build_ms": 44.56,
+          "probe_ms": 0.799,
+          "pass_ms": 167.129
+        },
+        {
+          "state": "c",
+          "ready_ms": 121.001,
+          "rewritten": 1,
+          "build_ms": 43.927,
+          "probe_ms": 0.775,
+          "pass_ms": 165.703
+        },
+        {
+          "state": "a",
+          "ready_ms": 121.698,
+          "rewritten": 2,
+          "build_ms": 43.481,
+          "probe_ms": 0.73,
+          "pass_ms": 165.909
+        },
+        {
+          "state": "a2",
+          "ready_ms": 121.544,
+          "rewritten": 1,
+          "build_ms": 44.434,
+          "probe_ms": 0.735,
+          "pass_ms": 166.713
+        },
+        {
+          "state": "a",
+          "ready_ms": 86.706,
+          "rewritten": 1,
+          "build_ms": 44.331,
+          "probe_ms": 0.741,
+          "pass_ms": 131.778
+        },
+        {
+          "state": "d",
+          "ready_ms": 85.849,
+          "rewritten": 2,
+          "build_ms": 43.709,
+          "probe_ms": 0.818,
+          "pass_ms": 130.376
+        },
+        {
+          "state": "b1",
+          "ready_ms": 86.863,
+          "rewritten": 2,
+          "build_ms": 44.493,
+          "probe_ms": 0.782,
+          "pass_ms": 132.138
+        },
+        {
+          "state": "c",
+          "ready_ms": 85.622,
+          "rewritten": 1,
+          "build_ms": 44.478,
+          "probe_ms": 0.791,
+          "pass_ms": 130.891
+        },
+        {
+          "state": "a",
+          "ready_ms": 87.099,
+          "rewritten": 2,
+          "build_ms": 43.777,
+          "probe_ms": 0.73,
+          "pass_ms": 131.606
+        }
+      ],
+      "alloc_ms": 250.784,
+      "cold_build_ms": 43.696,
+      "sequence_ms": 1487.666,
+      "dirty": {
+        "leaked": true,
+        "passed": true,
+        "pass_ms": 133.475,
+        "clean_ms": 20.222,
+        "after_clean": false
+      },
+      "disk_mb": 0.0,
+      "teardown_ms": 20.728,
+      "total_ms": 1802.874
+    },
+    {
+      "method": "worktree-tuned",
+      "round": 0,
+      "warmup": true,
+      "transitions": [
+        {
+          "state": "b1",
+          "ready_ms": 37.469,
+          "rewritten": 1,
+          "build_ms": 42.301,
+          "probe_ms": 0.68,
+          "pass_ms": 80.45
+        },
+        {
+          "state": "b2",
+          "ready_ms": 37.373,
+          "rewritten": 2,
+          "build_ms": 42.047,
+          "probe_ms": 0.662,
+          "pass_ms": 80.082
+        },
+        {
+          "state": "c",
+          "ready_ms": 37.156,
+          "rewritten": 1,
+          "build_ms": 42.057,
+          "probe_ms": 0.675,
+          "pass_ms": 79.888
+        },
+        {
+          "state": "a",
+          "ready_ms": 37.519,
+          "rewritten": 2,
+          "build_ms": 42.782,
+          "probe_ms": 0.703,
+          "pass_ms": 81.004
+        },
+        {
+          "state": "a2",
+          "ready_ms": 37.404,
+          "rewritten": 1,
+          "build_ms": 42.425,
+          "probe_ms": 0.699,
+          "pass_ms": 80.528
+        },
+        {
+          "state": "a",
+          "ready_ms": 37.641,
+          "rewritten": 1,
+          "build_ms": 41.918,
+          "probe_ms": 0.69,
+          "pass_ms": 80.249
+        },
+        {
+          "state": "d",
+          "ready_ms": 37.232,
+          "rewritten": 2,
+          "build_ms": 42.888,
+          "probe_ms": 0.687,
+          "pass_ms": 80.807
+        },
+        {
+          "state": "b1",
+          "ready_ms": 37.294,
+          "rewritten": 2,
+          "build_ms": 41.804,
+          "probe_ms": 0.724,
+          "pass_ms": 79.822
+        },
+        {
+          "state": "c",
+          "ready_ms": 3.955,
+          "rewritten": 1,
+          "build_ms": 41.407,
+          "probe_ms": 0.682,
+          "pass_ms": 46.044
+        },
+        {
+          "state": "a",
+          "ready_ms": 3.887,
+          "rewritten": 2,
+          "build_ms": 41.073,
+          "probe_ms": 0.656,
+          "pass_ms": 45.616
+        }
+      ],
+      "alloc_ms": 71.713,
+      "cold_build_ms": 43.145,
+      "sequence_ms": 734.49,
+      "dirty": {
+        "leaked": true,
+        "passed": true,
+        "pass_ms": 49.858,
+        "clean_ms": 2.199,
+        "after_clean": false
+      },
+      "disk_mb": 0.0,
+      "teardown_ms": 19.9,
+      "total_ms": 869.248
+    },
+    {
+      "method": "reopen",
+      "round": 0,
+      "warmup": true,
+      "transitions": [
+        {
+          "state": "b1",
+          "ready_ms": 327.383,
+          "rewritten": 1,
+          "build_ms": 44.224,
+          "probe_ms": 0.781,
+          "pass_ms": 372.388,
+          "same_pid": false,
+          "lease_rss_mb": 21.098496
+        },
+        {
+          "state": "b2",
+          "ready_ms": 324.847,
+          "rewritten": 2,
+          "build_ms": 44.583,
+          "probe_ms": 0.797,
+          "pass_ms": 370.227,
+          "same_pid": false,
+          "lease_rss_mb": 21.31968
+        },
+        {
+          "state": "c",
+          "ready_ms": 323.772,
+          "rewritten": 1,
+          "build_ms": 44.324,
+          "probe_ms": 0.775,
+          "pass_ms": 368.871,
+          "same_pid": false,
+          "lease_rss_mb": 21.004288
+        },
+        {
+          "state": "a",
+          "ready_ms": 324.626,
+          "rewritten": 2,
+          "build_ms": 44.255,
+          "probe_ms": 0.804,
+          "pass_ms": 369.685,
+          "same_pid": false,
+          "lease_rss_mb": 21.495808
+        },
+        {
+          "state": "a2",
+          "ready_ms": 322.485,
+          "rewritten": 1,
+          "build_ms": 44.257,
+          "probe_ms": 0.794,
+          "pass_ms": 367.536,
+          "same_pid": false,
+          "lease_rss_mb": 21.090304
+        },
+        {
+          "state": "a",
+          "ready_ms": 323.359,
+          "rewritten": 1,
+          "build_ms": 44.138,
+          "probe_ms": 0.747,
+          "pass_ms": 368.244,
+          "same_pid": false,
+          "lease_rss_mb": 21.000192
+        },
+        {
+          "state": "d",
+          "ready_ms": 323.972,
+          "rewritten": 2,
+          "build_ms": 44.582,
+          "probe_ms": 0.823,
+          "pass_ms": 369.377,
+          "same_pid": false,
+          "lease_rss_mb": 21.417984
+        },
+        {
+          "state": "b1",
+          "ready_ms": 325.195,
+          "rewritten": 2,
+          "build_ms": 44.545,
+          "probe_ms": 0.78,
+          "pass_ms": 370.52,
+          "same_pid": false,
+          "lease_rss_mb": 21.168128
+        },
+        {
+          "state": "c",
+          "ready_ms": 323.068,
+          "rewritten": 1,
+          "build_ms": 44.248,
+          "probe_ms": 0.788,
+          "pass_ms": 368.104,
+          "same_pid": false,
+          "lease_rss_mb": 21.041152
+        },
+        {
+          "state": "a",
+          "ready_ms": 324.646,
+          "rewritten": 2,
+          "build_ms": 44.553,
+          "probe_ms": 0.785,
+          "pass_ms": 369.984,
+          "same_pid": false,
+          "lease_rss_mb": 21.450752
+        }
+      ],
+      "alloc_ms": 2185.116,
+      "cold_build_ms": 44.665,
+      "idle_rss_mb": 1008.76288,
+      "sequence_ms": 3694.936,
+      "dirty": {
+        "leaked": false,
+        "passed": true,
+        "pass_ms": 372.07,
+        "in_delta": false
+      },
+      "disk_mb": -809.730048,
+      "teardown_ms": 1726.524,
+      "total_ms": 7651.241,
+      "peak_rss_mb": 2684.665856
+    },
+    {
+      "method": "live",
+      "round": 0,
+      "warmup": true,
+      "transitions": [
+        {
+          "state": "b1",
+          "ready_ms": 7.418,
+          "rewritten": 1,
+          "build_ms": 43.893,
+          "probe_ms": 0.734,
+          "pass_ms": 52.045,
+          "same_pid": true,
+          "lease_rss_mb": 1120.956416
+        },
+        {
+          "state": "b2",
+          "ready_ms": 6.588,
+          "rewritten": 2,
+          "build_ms": 42.727,
+          "probe_ms": 0.719,
+          "pass_ms": 50.034,
+          "same_pid": true,
+          "lease_rss_mb": 1120.956416
+        },
+        {
+          "state": "c",
+          "ready_ms": 6.463,
+          "rewritten": 1,
+          "build_ms": 42.765,
+          "probe_ms": 0.705,
+          "pass_ms": 49.933,
+          "same_pid": true,
+          "lease_rss_mb": 1120.956416
+        },
+        {
+          "state": "a",
+          "ready_ms": 6.653,
+          "rewritten": 2,
+          "build_ms": 43.211,
+          "probe_ms": 0.786,
+          "pass_ms": 50.65,
+          "same_pid": true,
+          "lease_rss_mb": 1120.956416
+        },
+        {
+          "state": "a2",
+          "ready_ms": 6.601,
+          "rewritten": 1,
+          "build_ms": 43.247,
+          "probe_ms": 0.736,
+          "pass_ms": 50.584,
+          "same_pid": true,
+          "lease_rss_mb": 1120.956416
+        },
+        {
+          "state": "a",
+          "ready_ms": 6.822,
+          "rewritten": 1,
+          "build_ms": 43.051,
+          "probe_ms": 0.76,
+          "pass_ms": 50.633,
+          "same_pid": true,
+          "lease_rss_mb": 1120.956416
+        },
+        {
+          "state": "d",
+          "ready_ms": 6.778,
+          "rewritten": 2,
+          "build_ms": 42.588,
+          "probe_ms": 0.718,
+          "pass_ms": 50.084,
+          "same_pid": true,
+          "lease_rss_mb": 1120.956416
+        },
+        {
+          "state": "b1",
+          "ready_ms": 6.683,
+          "rewritten": 2,
+          "build_ms": 42.814,
+          "probe_ms": 0.697,
+          "pass_ms": 50.194,
+          "same_pid": true,
+          "lease_rss_mb": 1120.956416
+        },
+        {
+          "state": "c",
+          "ready_ms": 6.587,
+          "rewritten": 1,
+          "build_ms": 43.242,
+          "probe_ms": 0.724,
+          "pass_ms": 50.553,
+          "same_pid": true,
+          "lease_rss_mb": 1120.956416
+        },
+        {
+          "state": "a",
+          "ready_ms": 6.693,
+          "rewritten": 2,
+          "build_ms": 42.933,
+          "probe_ms": 0.703,
+          "pass_ms": 50.329,
+          "same_pid": true,
+          "lease_rss_mb": 1120.956416
+        }
+      ],
+      "alloc_ms": 2195.839,
+      "cold_build_ms": 44.991,
+      "idle_rss_mb": 1120.89088,
+      "sequence_ms": 505.039,
+      "dirty": {
+        "leaked": false,
+        "passed": true,
+        "pass_ms": 53.101,
+        "in_delta": false
+      },
+      "disk_mb": 47.325184,
+      "teardown_ms": 1721.526,
+      "total_ms": 4467.395,
+      "peak_rss_mb": 2714.533888
+    },
+    {
+      "method": "live-noprewarm",
+      "round": 0,
+      "warmup": true,
+      "transitions": [
+        {
+          "state": "b1",
+          "ready_ms": 7.572,
+          "rewritten": 1,
+          "build_ms": 44.379,
+          "probe_ms": 0.797,
+          "pass_ms": 52.748,
+          "same_pid": true,
+          "lease_rss_mb": 35.4304
+        },
+        {
+          "state": "b2",
+          "ready_ms": 7.498,
+          "rewritten": 2,
+          "build_ms": 44.27,
+          "probe_ms": 0.762,
+          "pass_ms": 52.53,
+          "same_pid": true,
+          "lease_rss_mb": 35.495936
+        },
+        {
+          "state": "c",
+          "ready_ms": 6.698,
+          "rewritten": 1,
+          "build_ms": 43.27,
+          "probe_ms": 0.772,
+          "pass_ms": 50.74,
+          "same_pid": true,
+          "lease_rss_mb": 35.495936
+        },
+        {
+          "state": "a",
+          "ready_ms": 6.92,
+          "rewritten": 2,
+          "build_ms": 43.543,
+          "probe_ms": 0.785,
+          "pass_ms": 51.248,
+          "same_pid": true,
+          "lease_rss_mb": 35.495936
+        },
+        {
+          "state": "a2",
+          "ready_ms": 6.478,
+          "rewritten": 1,
+          "build_ms": 43.086,
+          "probe_ms": 0.79,
+          "pass_ms": 50.354,
+          "same_pid": true,
+          "lease_rss_mb": 35.495936
+        },
+        {
+          "state": "a",
+          "ready_ms": 6.569,
+          "rewritten": 1,
+          "build_ms": 43.165,
+          "probe_ms": 0.832,
+          "pass_ms": 50.566,
+          "same_pid": true,
+          "lease_rss_mb": 35.495936
+        },
+        {
+          "state": "d",
+          "ready_ms": 6.632,
+          "rewritten": 2,
+          "build_ms": 43.329,
+          "probe_ms": 0.798,
+          "pass_ms": 50.759,
+          "same_pid": true,
+          "lease_rss_mb": 35.495936
+        },
+        {
+          "state": "b1",
+          "ready_ms": 6.849,
+          "rewritten": 2,
+          "build_ms": 43.673,
+          "probe_ms": 0.81,
+          "pass_ms": 51.332,
+          "same_pid": true,
+          "lease_rss_mb": 35.495936
+        },
+        {
+          "state": "c",
+          "ready_ms": 6.644,
+          "rewritten": 1,
+          "build_ms": 43.24,
+          "probe_ms": 0.759,
+          "pass_ms": 50.643,
+          "same_pid": true,
+          "lease_rss_mb": 35.495936
+        },
+        {
+          "state": "a",
+          "ready_ms": 6.503,
+          "rewritten": 2,
+          "build_ms": 42.372,
+          "probe_ms": 0.768,
+          "pass_ms": 49.643,
+          "same_pid": true,
+          "lease_rss_mb": 35.495936
+        }
+      ],
+      "alloc_ms": 2219.273,
+      "cold_build_ms": 44.875,
+      "idle_rss_mb": 35.364864,
+      "sequence_ms": 510.563,
+      "dirty": {
+        "leaked": false,
+        "passed": true,
+        "pass_ms": 52.946,
+        "in_delta": false
+      },
+      "disk_mb": -43.675648,
+      "teardown_ms": 1706.947,
+      "total_ms": 4481.658,
+      "peak_rss_mb": 35.561472
+    },
+    {
+      "method": "worktree",
+      "round": 1,
+      "warmup": false,
+      "transitions": [
+        {
+          "state": "b1",
+          "ready_ms": 124.228,
+          "rewritten": 1,
+          "build_ms": 45.059,
+          "probe_ms": 0.786,
+          "pass_ms": 170.073
+        },
+        {
+          "state": "b2",
+          "ready_ms": 123.29,
+          "rewritten": 2,
+          "build_ms": 44.863,
+          "probe_ms": 0.813,
+          "pass_ms": 168.966
+        },
+        {
+          "state": "c",
+          "ready_ms": 86.49,
+          "rewritten": 1,
+          "build_ms": 44.752,
+          "probe_ms": 0.798,
+          "pass_ms": 132.04
+        },
+        {
+          "state": "a",
+          "ready_ms": 87.001,
+          "rewritten": 2,
+          "build_ms": 44.172,
+          "probe_ms": 0.817,
+          "pass_ms": 131.99
+        },
+        {
+          "state": "a2",
+          "ready_ms": 85.649,
+          "rewritten": 1,
+          "build_ms": 44.22,
+          "probe_ms": 0.796,
+          "pass_ms": 130.665
+        },
+        {
+          "state": "a",
+          "ready_ms": 85.145,
+          "rewritten": 1,
+          "build_ms": 44.491,
+          "probe_ms": 0.78,
+          "pass_ms": 130.416
+        },
+        {
+          "state": "d",
+          "ready_ms": 87.649,
+          "rewritten": 2,
+          "build_ms": 44.115,
+          "probe_ms": 0.805,
+          "pass_ms": 132.569
+        },
+        {
+          "state": "b1",
+          "ready_ms": 87.661,
+          "rewritten": 2,
+          "build_ms": 44.007,
+          "probe_ms": 0.798,
+          "pass_ms": 132.466
+        },
+        {
+          "state": "c",
+          "ready_ms": 87.454,
+          "rewritten": 1,
+          "build_ms": 43.753,
+          "probe_ms": 0.745,
+          "pass_ms": 131.952
+        },
+        {
+          "state": "a",
+          "ready_ms": 86.496,
+          "rewritten": 2,
+          "build_ms": 44.357,
+          "probe_ms": 0.78,
+          "pass_ms": 131.633
+        }
+      ],
+      "alloc_ms": 253.67,
+      "cold_build_ms": 44.486,
+      "sequence_ms": 1392.77,
+      "dirty": {
+        "leaked": true,
+        "passed": true,
+        "pass_ms": 134.092,
+        "clean_ms": 21.049,
+        "after_clean": false
+      },
+      "disk_mb": 0.0,
+      "teardown_ms": 21.236,
+      "total_ms": 1712.162
+    },
+    {
+      "method": "worktree-tuned",
+      "round": 1,
+      "warmup": false,
+      "transitions": [
+        {
+          "state": "b1",
+          "ready_ms": 37.335,
+          "rewritten": 1,
+          "build_ms": 42.821,
+          "probe_ms": 0.7,
+          "pass_ms": 80.856
+        },
+        {
+          "state": "b2",
+          "ready_ms": 37.383,
+          "rewritten": 2,
+          "build_ms": 43.965,
+          "probe_ms": 0.811,
+          "pass_ms": 82.159
+        },
+        {
+          "state": "c",
+          "ready_ms": 4.148,
+          "rewritten": 1,
+          "build_ms": 42.777,
+          "probe_ms": 0.781,
+          "pass_ms": 47.706
+        },
+        {
+          "state": "a",
+          "ready_ms": 4.183,
+          "rewritten": 2,
+          "build_ms": 42.495,
+          "probe_ms": 0.734,
+          "pass_ms": 47.412
+        },
+        {
+          "state": "a2",
+          "ready_ms": 4.081,
+          "rewritten": 1,
+          "build_ms": 42.211,
+          "probe_ms": 0.703,
+          "pass_ms": 46.995
+        },
+        {
+          "state": "a",
+          "ready_ms": 3.846,
+          "rewritten": 1,
+          "build_ms": 41.844,
+          "probe_ms": 0.725,
+          "pass_ms": 46.415
+        },
+        {
+          "state": "d",
+          "ready_ms": 3.916,
+          "rewritten": 2,
+          "build_ms": 41.943,
+          "probe_ms": 0.703,
+          "pass_ms": 46.562
+        },
+        {
+          "state": "b1",
+          "ready_ms": 3.914,
+          "rewritten": 2,
+          "build_ms": 42.544,
+          "probe_ms": 0.735,
+          "pass_ms": 47.193
+        },
+        {
+          "state": "c",
+          "ready_ms": 3.908,
+          "rewritten": 1,
+          "build_ms": 42.475,
+          "probe_ms": 0.705,
+          "pass_ms": 47.088
+        },
+        {
+          "state": "a",
+          "ready_ms": 3.941,
+          "rewritten": 2,
+          "build_ms": 41.737,
+          "probe_ms": 0.731,
+          "pass_ms": 46.409
+        }
+      ],
+      "alloc_ms": 70.772,
+      "cold_build_ms": 43.436,
+      "sequence_ms": 538.795,
+      "dirty": {
+        "leaked": true,
+        "passed": true,
+        "pass_ms": 49.882,
+        "clean_ms": 2.196,
+        "after_clean": false
+      },
+      "disk_mb": 0.0,
+      "teardown_ms": 19.985,
+      "total_ms": 672.988
+    },
+    {
+      "method": "reopen",
+      "round": 1,
+      "warmup": false,
+      "transitions": [
+        {
+          "state": "b1",
+          "ready_ms": 327.64,
+          "rewritten": 1,
+          "build_ms": 44.061,
+          "probe_ms": 0.774,
+          "pass_ms": 372.475,
+          "same_pid": false,
+          "lease_rss_mb": 21.102592
+        },
+        {
+          "state": "b2",
+          "ready_ms": 325.242,
+          "rewritten": 2,
+          "build_ms": 44.567,
+          "probe_ms": 0.81,
+          "pass_ms": 370.619,
+          "same_pid": false,
+          "lease_rss_mb": 21.356544
+        },
+        {
+          "state": "c",
+          "ready_ms": 325.306,
+          "rewritten": 1,
+          "build_ms": 44.47,
+          "probe_ms": 0.793,
+          "pass_ms": 370.569,
+          "same_pid": false,
+          "lease_rss_mb": 21.159936
+        },
+        {
+          "state": "a",
+          "ready_ms": 326.203,
+          "rewritten": 2,
+          "build_ms": 44.519,
+          "probe_ms": 0.783,
+          "pass_ms": 371.505,
+          "same_pid": false,
+          "lease_rss_mb": 20.992
+        },
+        {
+          "state": "a2",
+          "ready_ms": 324.088,
+          "rewritten": 1,
+          "build_ms": 44.05,
+          "probe_ms": 0.788,
+          "pass_ms": 368.926,
+          "same_pid": false,
+          "lease_rss_mb": 20.97152
+        },
+        {
+          "state": "a",
+          "ready_ms": 324.27,
+          "rewritten": 1,
+          "build_ms": 44.339,
+          "probe_ms": 0.786,
+          "pass_ms": 369.395,
+          "same_pid": false,
+          "lease_rss_mb": 21.147648
+        },
+        {
+          "state": "d",
+          "ready_ms": 325.814,
+          "rewritten": 2,
+          "build_ms": 44.196,
+          "probe_ms": 0.793,
+          "pass_ms": 370.803,
+          "same_pid": false,
+          "lease_rss_mb": 21.069824
+        },
+        {
+          "state": "b1",
+          "ready_ms": 325.135,
+          "rewritten": 2,
+          "build_ms": 44.141,
+          "probe_ms": 0.779,
+          "pass_ms": 370.055,
+          "same_pid": false,
+          "lease_rss_mb": 21.352448
+        },
+        {
+          "state": "c",
+          "ready_ms": 324.205,
+          "rewritten": 1,
+          "build_ms": 44.553,
+          "probe_ms": 0.816,
+          "pass_ms": 369.574,
+          "same_pid": false,
+          "lease_rss_mb": 21.23776
+        },
+        {
+          "state": "a",
+          "ready_ms": 325.148,
+          "rewritten": 2,
+          "build_ms": 44.478,
+          "probe_ms": 0.795,
+          "pass_ms": 370.421,
+          "same_pid": false,
+          "lease_rss_mb": 21.344256
+        }
+      ],
+      "alloc_ms": 2187.563,
+      "cold_build_ms": 45.768,
+      "idle_rss_mb": 1034.653696,
+      "sequence_ms": 3704.342,
+      "dirty": {
+        "leaked": false,
+        "passed": true,
+        "pass_ms": 371.303,
+        "in_delta": false
+      },
+      "disk_mb": -0.303104,
+      "teardown_ms": 1777.874,
+      "total_ms": 7715.547,
+      "peak_rss_mb": 2805.497856
+    },
+    {
+      "method": "live",
+      "round": 1,
+      "warmup": false,
+      "transitions": [
+        {
+          "state": "b1",
+          "ready_ms": 7.446,
+          "rewritten": 1,
+          "build_ms": 44.171,
+          "probe_ms": 0.732,
+          "pass_ms": 52.349,
+          "same_pid": true,
+          "lease_rss_mb": 1104.408576
+        },
+        {
+          "state": "b2",
+          "ready_ms": 6.678,
+          "rewritten": 2,
+          "build_ms": 43.046,
+          "probe_ms": 0.77,
+          "pass_ms": 50.494,
+          "same_pid": true,
+          "lease_rss_mb": 1104.408576
+        },
+        {
+          "state": "c",
+          "ready_ms": 6.313,
+          "rewritten": 1,
+          "build_ms": 42.233,
+          "probe_ms": 0.702,
+          "pass_ms": 49.248,
+          "same_pid": true,
+          "lease_rss_mb": 1104.408576
+        },
+        {
+          "state": "a",
+          "ready_ms": 6.274,
+          "rewritten": 2,
+          "build_ms": 41.827,
+          "probe_ms": 0.703,
+          "pass_ms": 48.804,
+          "same_pid": true,
+          "lease_rss_mb": 1104.408576
+        },
+        {
+          "state": "a2",
+          "ready_ms": 6.43,
+          "rewritten": 1,
+          "build_ms": 42.991,
+          "probe_ms": 0.725,
+          "pass_ms": 50.146,
+          "same_pid": true,
+          "lease_rss_mb": 1104.408576
+        },
+        {
+          "state": "a",
+          "ready_ms": 6.29,
+          "rewritten": 1,
+          "build_ms": 42.262,
+          "probe_ms": 0.728,
+          "pass_ms": 49.28,
+          "same_pid": true,
+          "lease_rss_mb": 1104.408576
+        },
+        {
+          "state": "d",
+          "ready_ms": 6.178,
+          "rewritten": 2,
+          "build_ms": 41.85,
+          "probe_ms": 0.671,
+          "pass_ms": 48.699,
+          "same_pid": true,
+          "lease_rss_mb": 1104.408576
+        },
+        {
+          "state": "b1",
+          "ready_ms": 6.632,
+          "rewritten": 2,
+          "build_ms": 43.026,
+          "probe_ms": 0.699,
+          "pass_ms": 50.357,
+          "same_pid": true,
+          "lease_rss_mb": 1104.408576
+        },
+        {
+          "state": "c",
+          "ready_ms": 6.266,
+          "rewritten": 1,
+          "build_ms": 42.354,
+          "probe_ms": 0.794,
+          "pass_ms": 49.414,
+          "same_pid": true,
+          "lease_rss_mb": 1104.408576
+        },
+        {
+          "state": "a",
+          "ready_ms": 5.863,
+          "rewritten": 2,
+          "build_ms": 41.774,
+          "probe_ms": 0.684,
+          "pass_ms": 48.321,
+          "same_pid": true,
+          "lease_rss_mb": 1104.408576
+        }
+      ],
+      "alloc_ms": 2228.413,
+      "cold_build_ms": 45.085,
+      "idle_rss_mb": 1104.408576,
+      "sequence_ms": 497.112,
+      "dirty": {
+        "leaked": false,
+        "passed": true,
+        "pass_ms": 53.076,
+        "in_delta": false
+      },
+      "disk_mb": 31.756288,
+      "teardown_ms": 1787.5,
+      "total_ms": 4558.11,
+      "peak_rss_mb": 2658.336768
+    },
+    {
+      "method": "live-noprewarm",
+      "round": 1,
+      "warmup": false,
+      "transitions": [
+        {
+          "state": "b1",
+          "ready_ms": 7.434,
+          "rewritten": 1,
+          "build_ms": 44.576,
+          "probe_ms": 0.816,
+          "pass_ms": 52.826,
+          "same_pid": true,
+          "lease_rss_mb": 35.647488
+        },
+        {
+          "state": "b2",
+          "ready_ms": 7.444,
+          "rewritten": 2,
+          "build_ms": 45.554,
+          "probe_ms": 0.773,
+          "pass_ms": 53.771,
+          "same_pid": true,
+          "lease_rss_mb": 35.713024
+        },
+        {
+          "state": "c",
+          "ready_ms": 7.175,
+          "rewritten": 1,
+          "build_ms": 45.275,
+          "probe_ms": 0.752,
+          "pass_ms": 53.202,
+          "same_pid": true,
+          "lease_rss_mb": 35.713024
+        },
+        {
+          "state": "a",
+          "ready_ms": 7.392,
+          "rewritten": 2,
+          "build_ms": 44.485,
+          "probe_ms": 0.855,
+          "pass_ms": 52.732,
+          "same_pid": true,
+          "lease_rss_mb": 35.713024
+        },
+        {
+          "state": "a2",
+          "ready_ms": 6.987,
+          "rewritten": 1,
+          "build_ms": 44.26,
+          "probe_ms": 0.868,
+          "pass_ms": 52.115,
+          "same_pid": true,
+          "lease_rss_mb": 35.713024
+        },
+        {
+          "state": "a",
+          "ready_ms": 6.579,
+          "rewritten": 1,
+          "build_ms": 43.719,
+          "probe_ms": 0.765,
+          "pass_ms": 51.063,
+          "same_pid": true,
+          "lease_rss_mb": 35.713024
+        },
+        {
+          "state": "d",
+          "ready_ms": 6.694,
+          "rewritten": 2,
+          "build_ms": 43.994,
+          "probe_ms": 0.753,
+          "pass_ms": 51.441,
+          "same_pid": true,
+          "lease_rss_mb": 35.713024
+        },
+        {
+          "state": "b1",
+          "ready_ms": 6.847,
+          "rewritten": 2,
+          "build_ms": 42.492,
+          "probe_ms": 0.738,
+          "pass_ms": 50.077,
+          "same_pid": true,
+          "lease_rss_mb": 35.713024
+        },
+        {
+          "state": "c",
+          "ready_ms": 6.454,
+          "rewritten": 1,
+          "build_ms": 42.763,
+          "probe_ms": 0.744,
+          "pass_ms": 49.961,
+          "same_pid": true,
+          "lease_rss_mb": 35.713024
+        },
+        {
+          "state": "a",
+          "ready_ms": 6.375,
+          "rewritten": 2,
+          "build_ms": 42.413,
+          "probe_ms": 0.692,
+          "pass_ms": 49.48,
+          "same_pid": true,
+          "lease_rss_mb": 35.713024
+        }
+      ],
+      "alloc_ms": 2246.907,
+      "cold_build_ms": 44.613,
+      "idle_rss_mb": 35.581952,
+      "sequence_ms": 516.668,
+      "dirty": {
+        "leaked": false,
+        "passed": true,
+        "pass_ms": 52.903,
+        "in_delta": false
+      },
+      "disk_mb": 34.52928,
+      "teardown_ms": 1712.118,
+      "total_ms": 4520.306,
+      "peak_rss_mb": 35.77856
+    },
+    {
+      "method": "plain",
+      "round": 1,
+      "warmup": false,
+      "transitions": [
+        {
+          "state": "b1",
+          "ready_ms": 189.612,
+          "rewritten": 1,
+          "build_ms": 44.543,
+          "probe_ms": 0.802,
+          "pass_ms": 234.957
+        },
+        {
+          "state": "b2",
+          "ready_ms": 180.052,
+          "rewritten": 2,
+          "build_ms": 44.071,
+          "probe_ms": 0.756,
+          "pass_ms": 224.879
+        },
+        {
+          "state": "c",
+          "ready_ms": 178.569,
+          "rewritten": 1,
+          "build_ms": 44.554,
+          "probe_ms": 0.757,
+          "pass_ms": 223.88
+        },
+        {
+          "state": "a",
+          "ready_ms": 102.079,
+          "rewritten": 2,
+          "build_ms": 44.357,
+          "probe_ms": 0.741,
+          "pass_ms": 147.177
+        },
+        {
+          "state": "a2",
+          "ready_ms": 101.88,
+          "rewritten": 1,
+          "build_ms": 44.528,
+          "probe_ms": 0.726,
+          "pass_ms": 147.134
+        },
+        {
+          "state": "a",
+          "ready_ms": 101.037,
+          "rewritten": 1,
+          "build_ms": 44.557,
+          "probe_ms": 0.804,
+          "pass_ms": 146.398
+        },
+        {
+          "state": "d",
+          "ready_ms": 102.888,
+          "rewritten": 2,
+          "build_ms": 43.633,
+          "probe_ms": 0.745,
+          "pass_ms": 147.266
+        },
+        {
+          "state": "b1",
+          "ready_ms": 103.303,
+          "rewritten": 2,
+          "build_ms": 44.33,
+          "probe_ms": 0.771,
+          "pass_ms": 148.404
+        },
+        {
+          "state": "c",
+          "ready_ms": 101.775,
+          "rewritten": 1,
+          "build_ms": 44.494,
+          "probe_ms": 0.786,
+          "pass_ms": 147.055
+        },
+        {
+          "state": "a",
+          "ready_ms": 102.595,
+          "rewritten": 2,
+          "build_ms": 44.35,
+          "probe_ms": 0.771,
+          "pass_ms": 147.716
+        }
+      ],
+      "alloc_ms": 8188.192,
+      "cold_build_ms": 48.041,
+      "sequence_ms": 1714.866,
+      "dirty": {
+        "leaked": true,
+        "passed": true,
+        "pass_ms": 148.299,
+        "clean_ms": 89.78,
+        "after_clean": false
+      },
+      "disk_mb": 1495.973888,
+      "teardown_ms": 1873.486,
+      "total_ms": 11824.585
+    },
+    {
+      "method": "worktree-tuned",
+      "round": 2,
+      "warmup": false,
+      "transitions": [
+        {
+          "state": "b1",
+          "ready_ms": 37.746,
+          "rewritten": 1,
+          "build_ms": 43.407,
+          "probe_ms": 0.734,
+          "pass_ms": 81.887
+        },
+        {
+          "state": "b2",
+          "ready_ms": 37.772,
+          "rewritten": 2,
+          "build_ms": 43.332,
+          "probe_ms": 0.692,
+          "pass_ms": 81.796
+        },
+        {
+          "state": "c",
+          "ready_ms": 37.708,
+          "rewritten": 1,
+          "build_ms": 41.989,
+          "probe_ms": 0.699,
+          "pass_ms": 80.396
+        },
+        {
+          "state": "a",
+          "ready_ms": 37.525,
+          "rewritten": 2,
+          "build_ms": 42.992,
+          "probe_ms": 0.758,
+          "pass_ms": 81.275
+        },
+        {
+          "state": "a2",
+          "ready_ms": 37.605,
+          "rewritten": 1,
+          "build_ms": 42.465,
+          "probe_ms": 0.749,
+          "pass_ms": 80.819
+        },
+        {
+          "state": "a",
+          "ready_ms": 3.916,
+          "rewritten": 1,
+          "build_ms": 43.213,
+          "probe_ms": 0.693,
+          "pass_ms": 47.822
+        },
+        {
+          "state": "d",
+          "ready_ms": 4.301,
+          "rewritten": 2,
+          "build_ms": 42.431,
+          "probe_ms": 0.747,
+          "pass_ms": 47.479
+        },
+        {
+          "state": "b1",
+          "ready_ms": 4.105,
+          "rewritten": 2,
+          "build_ms": 42.81,
+          "probe_ms": 0.689,
+          "pass_ms": 47.604
+        },
+        {
+          "state": "c",
+          "ready_ms": 4.039,
+          "rewritten": 1,
+          "build_ms": 42.88,
+          "probe_ms": 0.737,
+          "pass_ms": 47.656
+        },
+        {
+          "state": "a",
+          "ready_ms": 3.971,
+          "rewritten": 2,
+          "build_ms": 42.219,
+          "probe_ms": 0.705,
+          "pass_ms": 46.895
+        }
+      ],
+      "alloc_ms": 72.498,
+      "cold_build_ms": 44.103,
+      "sequence_ms": 643.629,
+      "dirty": {
+        "leaked": true,
+        "passed": true,
+        "pass_ms": 50.31,
+        "clean_ms": 2.237,
+        "after_clean": false
+      },
+      "disk_mb": 0.0,
+      "teardown_ms": 20.093,
+      "total_ms": 780.323
+    },
+    {
+      "method": "reopen",
+      "round": 2,
+      "warmup": false,
+      "transitions": [
+        {
+          "state": "b1",
+          "ready_ms": 329.057,
+          "rewritten": 1,
+          "build_ms": 44.388,
+          "probe_ms": 0.843,
+          "pass_ms": 374.288,
+          "same_pid": false,
+          "lease_rss_mb": 21.241856
+        },
+        {
+          "state": "b2",
+          "ready_ms": 326.506,
+          "rewritten": 2,
+          "build_ms": 44.153,
+          "probe_ms": 0.781,
+          "pass_ms": 371.44,
+          "same_pid": false,
+          "lease_rss_mb": 21.479424
+        },
+        {
+          "state": "c",
+          "ready_ms": 325.386,
+          "rewritten": 1,
+          "build_ms": 44.488,
+          "probe_ms": 0.804,
+          "pass_ms": 370.678,
+          "same_pid": false,
+          "lease_rss_mb": 21.209088
+        },
+        {
+          "state": "a",
+          "ready_ms": 327.226,
+          "rewritten": 2,
+          "build_ms": 44.685,
+          "probe_ms": 0.819,
+          "pass_ms": 372.73,
+          "same_pid": false,
+          "lease_rss_mb": 21.528576
+        },
+        {
+          "state": "a2",
+          "ready_ms": 326.374,
+          "rewritten": 1,
+          "build_ms": 44.542,
+          "probe_ms": 0.784,
+          "pass_ms": 371.7,
+          "same_pid": false,
+          "lease_rss_mb": 21.143552
+        },
+        {
+          "state": "a",
+          "ready_ms": 325.888,
+          "rewritten": 1,
+          "build_ms": 44.305,
+          "probe_ms": 0.784,
+          "pass_ms": 370.977,
+          "same_pid": false,
+          "lease_rss_mb": 20.836352
+        },
+        {
+          "state": "d",
+          "ready_ms": 325.841,
+          "rewritten": 2,
+          "build_ms": 44.394,
+          "probe_ms": 0.809,
+          "pass_ms": 371.044,
+          "same_pid": false,
+          "lease_rss_mb": 21.164032
+        },
+        {
+          "state": "b1",
+          "ready_ms": 327.326,
+          "rewritten": 2,
+          "build_ms": 44.369,
+          "probe_ms": 0.823,
+          "pass_ms": 372.518,
+          "same_pid": false,
+          "lease_rss_mb": 21.07392
+        },
+        {
+          "state": "c",
+          "ready_ms": 330.952,
+          "rewritten": 1,
+          "build_ms": 44.883,
+          "probe_ms": 0.792,
+          "pass_ms": 376.627,
+          "same_pid": false,
+          "lease_rss_mb": 21.385216
+        },
+        {
+          "state": "a",
+          "ready_ms": 326.246,
+          "rewritten": 2,
+          "build_ms": 44.409,
+          "probe_ms": 0.798,
+          "pass_ms": 371.453,
+          "same_pid": false,
+          "lease_rss_mb": 21.213184
+        }
+      ],
+      "alloc_ms": 2253.546,
+      "cold_build_ms": 44.618,
+      "idle_rss_mb": 1061.814272,
+      "sequence_ms": 3723.455,
+      "dirty": {
+        "leaked": false,
+        "passed": true,
+        "pass_ms": 373.04,
+        "in_delta": false
+      },
+      "disk_mb": -884.740096,
+      "teardown_ms": 1738.954,
+      "total_ms": 7760.573,
+      "peak_rss_mb": 2736.9472
+    },
+    {
+      "method": "live",
+      "round": 2,
+      "warmup": false,
+      "transitions": [
+        {
+          "state": "b1",
+          "ready_ms": 7.246,
+          "rewritten": 1,
+          "build_ms": 44.127,
+          "probe_ms": 0.776,
+          "pass_ms": 52.149,
+          "same_pid": true,
+          "lease_rss_mb": 1020.207104
+        },
+        {
+          "state": "b2",
+          "ready_ms": 6.606,
+          "rewritten": 2,
+          "build_ms": 42.079,
+          "probe_ms": 0.726,
+          "pass_ms": 49.411,
+          "same_pid": true,
+          "lease_rss_mb": 1020.207104
+        },
+        {
+          "state": "c",
+          "ready_ms": 6.123,
+          "rewritten": 1,
+          "build_ms": 42.162,
+          "probe_ms": 0.713,
+          "pass_ms": 48.998,
+          "same_pid": true,
+          "lease_rss_mb": 1020.207104
+        },
+        {
+          "state": "a",
+          "ready_ms": 6.184,
+          "rewritten": 2,
+          "build_ms": 41.798,
+          "probe_ms": 0.701,
+          "pass_ms": 48.683,
+          "same_pid": true,
+          "lease_rss_mb": 1020.207104
+        },
+        {
+          "state": "a2",
+          "ready_ms": 6.041,
+          "rewritten": 1,
+          "build_ms": 41.844,
+          "probe_ms": 0.726,
+          "pass_ms": 48.611,
+          "same_pid": true,
+          "lease_rss_mb": 1020.207104
+        },
+        {
+          "state": "a",
+          "ready_ms": 6.245,
+          "rewritten": 1,
+          "build_ms": 42.217,
+          "probe_ms": 0.705,
+          "pass_ms": 49.167,
+          "same_pid": true,
+          "lease_rss_mb": 1020.207104
+        },
+        {
+          "state": "d",
+          "ready_ms": 6.45,
+          "rewritten": 2,
+          "build_ms": 42.389,
+          "probe_ms": 0.737,
+          "pass_ms": 49.576,
+          "same_pid": true,
+          "lease_rss_mb": 1020.207104
+        },
+        {
+          "state": "b1",
+          "ready_ms": 6.757,
+          "rewritten": 2,
+          "build_ms": 42.923,
+          "probe_ms": 0.769,
+          "pass_ms": 50.449,
+          "same_pid": true,
+          "lease_rss_mb": 1020.207104
+        },
+        {
+          "state": "c",
+          "ready_ms": 6.441,
+          "rewritten": 1,
+          "build_ms": 42.251,
+          "probe_ms": 0.726,
+          "pass_ms": 49.418,
+          "same_pid": true,
+          "lease_rss_mb": 1020.207104
+        },
+        {
+          "state": "a",
+          "ready_ms": 6.646,
+          "rewritten": 2,
+          "build_ms": 43.014,
+          "probe_ms": 0.748,
+          "pass_ms": 50.408,
+          "same_pid": true,
+          "lease_rss_mb": 1020.207104
+        }
+      ],
+      "alloc_ms": 2197.699,
+      "cold_build_ms": 44.6,
+      "idle_rss_mb": 1020.141568,
+      "sequence_ms": 496.87,
+      "dirty": {
+        "leaked": false,
+        "passed": true,
+        "pass_ms": 52.763,
+        "in_delta": false
+      },
+      "disk_mb": 8.425472,
+      "teardown_ms": 1691.595,
+      "total_ms": 4430.764,
+      "peak_rss_mb": 2674.794496
+    },
+    {
+      "method": "live-noprewarm",
+      "round": 2,
+      "warmup": false,
+      "transitions": [
+        {
+          "state": "b1",
+          "ready_ms": 7.415,
+          "rewritten": 1,
+          "build_ms": 44.213,
+          "probe_ms": 0.827,
+          "pass_ms": 52.455,
+          "same_pid": true,
+          "lease_rss_mb": 35.618816
+        },
+        {
+          "state": "b2",
+          "ready_ms": 6.62,
+          "rewritten": 2,
+          "build_ms": 42.761,
+          "probe_ms": 0.763,
+          "pass_ms": 50.144,
+          "same_pid": true,
+          "lease_rss_mb": 35.684352
+        },
+        {
+          "state": "c",
+          "ready_ms": 6.204,
+          "rewritten": 1,
+          "build_ms": 42.097,
+          "probe_ms": 0.717,
+          "pass_ms": 49.018,
+          "same_pid": true,
+          "lease_rss_mb": 35.684352
+        },
+        {
+          "state": "a",
+          "ready_ms": 6.507,
+          "rewritten": 2,
+          "build_ms": 42.804,
+          "probe_ms": 0.71,
+          "pass_ms": 50.021,
+          "same_pid": true,
+          "lease_rss_mb": 35.684352
+        },
+        {
+          "state": "a2",
+          "ready_ms": 6.915,
+          "rewritten": 1,
+          "build_ms": 45.441,
+          "probe_ms": 0.772,
+          "pass_ms": 53.128,
+          "same_pid": true,
+          "lease_rss_mb": 35.684352
+        },
+        {
+          "state": "a",
+          "ready_ms": 6.644,
+          "rewritten": 1,
+          "build_ms": 43.766,
+          "probe_ms": 0.798,
+          "pass_ms": 51.208,
+          "same_pid": true,
+          "lease_rss_mb": 35.684352
+        },
+        {
+          "state": "d",
+          "ready_ms": 7.203,
+          "rewritten": 2,
+          "build_ms": 43.648,
+          "probe_ms": 0.729,
+          "pass_ms": 51.58,
+          "same_pid": true,
+          "lease_rss_mb": 35.684352
+        },
+        {
+          "state": "b1",
+          "ready_ms": 6.842,
+          "rewritten": 2,
+          "build_ms": 42.367,
+          "probe_ms": 0.71,
+          "pass_ms": 49.919,
+          "same_pid": true,
+          "lease_rss_mb": 35.684352
+        },
+        {
+          "state": "c",
+          "ready_ms": 6.034,
+          "rewritten": 1,
+          "build_ms": 41.98,
+          "probe_ms": 0.732,
+          "pass_ms": 48.746,
+          "same_pid": true,
+          "lease_rss_mb": 35.684352
+        },
+        {
+          "state": "a",
+          "ready_ms": 6.481,
+          "rewritten": 2,
+          "build_ms": 41.306,
+          "probe_ms": 0.75,
+          "pass_ms": 48.537,
+          "same_pid": true,
+          "lease_rss_mb": 35.684352
+        }
+      ],
+      "alloc_ms": 2167.556,
+      "cold_build_ms": 45.161,
+      "idle_rss_mb": 35.55328,
+      "sequence_ms": 504.756,
+      "dirty": {
+        "leaked": false,
+        "passed": true,
+        "pass_ms": 52.685,
+        "in_delta": false
+      },
+      "disk_mb": 137.924608,
+      "teardown_ms": 1678.587,
+      "total_ms": 4396.06,
+      "peak_rss_mb": 35.684352
+    },
+    {
+      "method": "plain",
+      "round": 2,
+      "warmup": false,
+      "transitions": [
+        {
+          "state": "b1",
+          "ready_ms": 545.903,
+          "rewritten": 1,
+          "build_ms": 44.439,
+          "probe_ms": 0.743,
+          "pass_ms": 591.085
+        },
+        {
+          "state": "b2",
+          "ready_ms": 99.427,
+          "rewritten": 2,
+          "build_ms": 43.674,
+          "probe_ms": 0.743,
+          "pass_ms": 143.844
+        },
+        {
+          "state": "c",
+          "ready_ms": 101.464,
+          "rewritten": 1,
+          "build_ms": 44.668,
+          "probe_ms": 0.759,
+          "pass_ms": 146.891
+        },
+        {
+          "state": "a",
+          "ready_ms": 101.914,
+          "rewritten": 2,
+          "build_ms": 44.45,
+          "probe_ms": 0.757,
+          "pass_ms": 147.121
+        },
+        {
+          "state": "a2",
+          "ready_ms": 102.243,
+          "rewritten": 1,
+          "build_ms": 44.21,
+          "probe_ms": 0.762,
+          "pass_ms": 147.215
+        },
+        {
+          "state": "a",
+          "ready_ms": 110.857,
+          "rewritten": 1,
+          "build_ms": 44.737,
+          "probe_ms": 0.797,
+          "pass_ms": 156.391
+        },
+        {
+          "state": "d",
+          "ready_ms": 128.53,
+          "rewritten": 2,
+          "build_ms": 46.413,
+          "probe_ms": 0.874,
+          "pass_ms": 175.817
+        },
+        {
+          "state": "b1",
+          "ready_ms": 108.493,
+          "rewritten": 2,
+          "build_ms": 44.955,
+          "probe_ms": 0.813,
+          "pass_ms": 154.261
+        },
+        {
+          "state": "c",
+          "ready_ms": 107.255,
+          "rewritten": 1,
+          "build_ms": 45.091,
+          "probe_ms": 0.793,
+          "pass_ms": 153.139
+        },
+        {
+          "state": "a",
+          "ready_ms": 101.12,
+          "rewritten": 2,
+          "build_ms": 44.212,
+          "probe_ms": 0.771,
+          "pass_ms": 146.103
+        }
+      ],
+      "alloc_ms": 8165.768,
+      "cold_build_ms": 47.439,
+      "sequence_ms": 1961.867,
+      "dirty": {
+        "leaked": true,
+        "passed": true,
+        "pass_ms": 147.548,
+        "clean_ms": 88.384,
+        "after_clean": false
+      },
+      "disk_mb": 1834.827776,
+      "teardown_ms": 1875.65,
+      "total_ms": 12050.724
+    },
+    {
+      "method": "worktree",
+      "round": 2,
+      "warmup": false,
+      "transitions": [
+        {
+          "state": "b1",
+          "ready_ms": 122.77,
+          "rewritten": 1,
+          "build_ms": 43.466,
+          "probe_ms": 0.723,
+          "pass_ms": 166.959
+        },
+        {
+          "state": "b2",
+          "ready_ms": 120.911,
+          "rewritten": 2,
+          "build_ms": 44.518,
+          "probe_ms": 0.747,
+          "pass_ms": 166.176
+        },
+        {
+          "state": "c",
+          "ready_ms": 123.404,
+          "rewritten": 1,
+          "build_ms": 44.561,
+          "probe_ms": 0.763,
+          "pass_ms": 168.728
+        },
+        {
+          "state": "a",
+          "ready_ms": 84.739,
+          "rewritten": 2,
+          "build_ms": 43.459,
+          "probe_ms": 0.753,
+          "pass_ms": 128.951
+        },
+        {
+          "state": "a2",
+          "ready_ms": 82.71,
+          "rewritten": 1,
+          "build_ms": 44.478,
+          "probe_ms": 0.773,
+          "pass_ms": 127.961
+        },
+        {
+          "state": "a",
+          "ready_ms": 85.782,
+          "rewritten": 1,
+          "build_ms": 44.033,
+          "probe_ms": 0.725,
+          "pass_ms": 130.54
+        },
+        {
+          "state": "d",
+          "ready_ms": 85.091,
+          "rewritten": 2,
+          "build_ms": 43.559,
+          "probe_ms": 0.785,
+          "pass_ms": 129.435
+        },
+        {
+          "state": "b1",
+          "ready_ms": 85.649,
+          "rewritten": 2,
+          "build_ms": 43.855,
+          "probe_ms": 0.782,
+          "pass_ms": 130.286
+        },
+        {
+          "state": "c",
+          "ready_ms": 85.816,
+          "rewritten": 1,
+          "build_ms": 44.378,
+          "probe_ms": 0.759,
+          "pass_ms": 130.953
+        },
+        {
+          "state": "a",
+          "ready_ms": 85.101,
+          "rewritten": 2,
+          "build_ms": 44.145,
+          "probe_ms": 0.774,
+          "pass_ms": 130.02
+        }
+      ],
+      "alloc_ms": 248.663,
+      "cold_build_ms": 45.374,
+      "sequence_ms": 1410.009,
+      "dirty": {
+        "leaked": true,
+        "passed": true,
+        "pass_ms": 134.746,
+        "clean_ms": 21.084,
+        "after_clean": false
+      },
+      "disk_mb": 0.0,
+      "teardown_ms": 20.207,
+      "total_ms": 1724.253
+    },
+    {
+      "method": "reopen",
+      "round": 3,
+      "warmup": false,
+      "transitions": [
+        {
+          "state": "b1",
+          "ready_ms": 328.907,
+          "rewritten": 1,
+          "build_ms": 44.267,
+          "probe_ms": 0.79,
+          "pass_ms": 373.964,
+          "same_pid": false,
+          "lease_rss_mb": 21.233664
+        },
+        {
+          "state": "b2",
+          "ready_ms": 325.334,
+          "rewritten": 2,
+          "build_ms": 44.217,
+          "probe_ms": 0.79,
+          "pass_ms": 370.341,
+          "same_pid": false,
+          "lease_rss_mb": 21.352448
+        },
+        {
+          "state": "c",
+          "ready_ms": 326.06,
+          "rewritten": 1,
+          "build_ms": 44.181,
+          "probe_ms": 0.793,
+          "pass_ms": 371.034,
+          "same_pid": false,
+          "lease_rss_mb": 21.286912
+        },
+        {
+          "state": "a",
+          "ready_ms": 325.392,
+          "rewritten": 2,
+          "build_ms": 44.198,
+          "probe_ms": 0.766,
+          "pass_ms": 370.356,
+          "same_pid": false,
+          "lease_rss_mb": 21.336064
+        },
+        {
+          "state": "a2",
+          "ready_ms": 325.787,
+          "rewritten": 1,
+          "build_ms": 44.469,
+          "probe_ms": 0.81,
+          "pass_ms": 371.066,
+          "same_pid": false,
+          "lease_rss_mb": 21.21728
+        },
+        {
+          "state": "a",
+          "ready_ms": 325.262,
+          "rewritten": 1,
+          "build_ms": 44.258,
+          "probe_ms": 0.819,
+          "pass_ms": 370.339,
+          "same_pid": false,
+          "lease_rss_mb": 21.315584
+        },
+        {
+          "state": "d",
+          "ready_ms": 327.288,
+          "rewritten": 2,
+          "build_ms": 43.965,
+          "probe_ms": 0.781,
+          "pass_ms": 372.034,
+          "same_pid": false,
+          "lease_rss_mb": 21.27872
+        },
+        {
+          "state": "b1",
+          "ready_ms": 326.24,
+          "rewritten": 2,
+          "build_ms": 44.25,
+          "probe_ms": 0.793,
+          "pass_ms": 371.283,
+          "same_pid": false,
+          "lease_rss_mb": 21.168128
+        },
+        {
+          "state": "c",
+          "ready_ms": 325.197,
+          "rewritten": 1,
+          "build_ms": 44.295,
+          "probe_ms": 0.793,
+          "pass_ms": 370.285,
+          "same_pid": false,
+          "lease_rss_mb": 21.38112
+        },
+        {
+          "state": "a",
+          "ready_ms": 325.812,
+          "rewritten": 2,
+          "build_ms": 44.169,
+          "probe_ms": 0.771,
+          "pass_ms": 370.752,
+          "same_pid": false,
+          "lease_rss_mb": 21.348352
+        }
+      ],
+      "alloc_ms": 2200.829,
+      "cold_build_ms": 44.543,
+      "idle_rss_mb": 1056.096256,
+      "sequence_ms": 3711.454,
+      "dirty": {
+        "leaked": false,
+        "passed": true,
+        "pass_ms": 371.613,
+        "in_delta": false
+      },
+      "disk_mb": -932.59776,
+      "teardown_ms": 1740.383,
+      "total_ms": 7697.209,
+      "peak_rss_mb": 2738.438144
+    },
+    {
+      "method": "live",
+      "round": 3,
+      "warmup": false,
+      "transitions": [
+        {
+          "state": "b1",
+          "ready_ms": 7.204,
+          "rewritten": 1,
+          "build_ms": 44.111,
+          "probe_ms": 0.772,
+          "pass_ms": 52.087,
+          "same_pid": true,
+          "lease_rss_mb": 1018.978304
+        },
+        {
+          "state": "b2",
+          "ready_ms": 6.634,
+          "rewritten": 2,
+          "build_ms": 42.509,
+          "probe_ms": 0.717,
+          "pass_ms": 49.86,
+          "same_pid": true,
+          "lease_rss_mb": 1018.978304
+        },
+        {
+          "state": "c",
+          "ready_ms": 6.288,
+          "rewritten": 1,
+          "build_ms": 42.032,
+          "probe_ms": 0.724,
+          "pass_ms": 49.044,
+          "same_pid": true,
+          "lease_rss_mb": 1018.978304
+        },
+        {
+          "state": "a",
+          "ready_ms": 6.29,
+          "rewritten": 2,
+          "build_ms": 42.819,
+          "probe_ms": 0.73,
+          "pass_ms": 49.839,
+          "same_pid": true,
+          "lease_rss_mb": 1018.978304
+        },
+        {
+          "state": "a2",
+          "ready_ms": 6.076,
+          "rewritten": 1,
+          "build_ms": 42.672,
+          "probe_ms": 0.701,
+          "pass_ms": 49.449,
+          "same_pid": true,
+          "lease_rss_mb": 1018.978304
+        },
+        {
+          "state": "a",
+          "ready_ms": 6.064,
+          "rewritten": 1,
+          "build_ms": 41.367,
+          "probe_ms": 0.686,
+          "pass_ms": 48.117,
+          "same_pid": true,
+          "lease_rss_mb": 1018.978304
+        },
+        {
+          "state": "d",
+          "ready_ms": 6.32,
+          "rewritten": 2,
+          "build_ms": 42.02,
+          "probe_ms": 0.725,
+          "pass_ms": 49.065,
+          "same_pid": true,
+          "lease_rss_mb": 1018.978304
+        },
+        {
+          "state": "b1",
+          "ready_ms": 7.714,
+          "rewritten": 2,
+          "build_ms": 41.896,
+          "probe_ms": 0.706,
+          "pass_ms": 50.316,
+          "same_pid": true,
+          "lease_rss_mb": 1018.978304
+        },
+        {
+          "state": "c",
+          "ready_ms": 6.783,
+          "rewritten": 1,
+          "build_ms": 42.259,
+          "probe_ms": 0.684,
+          "pass_ms": 49.726,
+          "same_pid": true,
+          "lease_rss_mb": 1018.978304
+        },
+        {
+          "state": "a",
+          "ready_ms": 6.593,
+          "rewritten": 2,
+          "build_ms": 42.575,
+          "probe_ms": 0.74,
+          "pass_ms": 49.908,
+          "same_pid": true,
+          "lease_rss_mb": 1018.978304
+        }
+      ],
+      "alloc_ms": 2224.954,
+      "cold_build_ms": 44.541,
+      "idle_rss_mb": 1018.978304,
+      "sequence_ms": 497.411,
+      "dirty": {
+        "leaked": false,
+        "passed": true,
+        "pass_ms": 52.996,
+        "in_delta": false
+      },
+      "disk_mb": 71.892992,
+      "teardown_ms": 1736.405,
+      "total_ms": 4503.311,
+      "peak_rss_mb": 2709.639168
+    },
+    {
+      "method": "live-noprewarm",
+      "round": 3,
+      "warmup": false,
+      "transitions": [
+        {
+          "state": "b1",
+          "ready_ms": 7.628,
+          "rewritten": 1,
+          "build_ms": 44.38,
+          "probe_ms": 0.739,
+          "pass_ms": 52.747,
+          "same_pid": true,
+          "lease_rss_mb": 35.598336
+        },
+        {
+          "state": "b2",
+          "ready_ms": 6.826,
+          "rewritten": 2,
+          "build_ms": 43.206,
+          "probe_ms": 0.75,
+          "pass_ms": 50.782,
+          "same_pid": true,
+          "lease_rss_mb": 35.663872
+        },
+        {
+          "state": "c",
+          "ready_ms": 6.575,
+          "rewritten": 1,
+          "build_ms": 42.279,
+          "probe_ms": 0.722,
+          "pass_ms": 49.576,
+          "same_pid": true,
+          "lease_rss_mb": 35.663872
+        },
+        {
+          "state": "a",
+          "ready_ms": 6.325,
+          "rewritten": 2,
+          "build_ms": 41.832,
+          "probe_ms": 0.695,
+          "pass_ms": 48.852,
+          "same_pid": true,
+          "lease_rss_mb": 35.663872
+        },
+        {
+          "state": "a2",
+          "ready_ms": 5.985,
+          "rewritten": 1,
+          "build_ms": 41.625,
+          "probe_ms": 0.734,
+          "pass_ms": 48.344,
+          "same_pid": true,
+          "lease_rss_mb": 35.663872
+        },
+        {
+          "state": "a",
+          "ready_ms": 6.154,
+          "rewritten": 1,
+          "build_ms": 42.64,
+          "probe_ms": 0.704,
+          "pass_ms": 49.498,
+          "same_pid": true,
+          "lease_rss_mb": 35.663872
+        },
+        {
+          "state": "d",
+          "ready_ms": 6.34,
+          "rewritten": 2,
+          "build_ms": 42.395,
+          "probe_ms": 0.721,
+          "pass_ms": 49.456,
+          "same_pid": true,
+          "lease_rss_mb": 35.663872
+        },
+        {
+          "state": "b1",
+          "ready_ms": 6.191,
+          "rewritten": 2,
+          "build_ms": 41.62,
+          "probe_ms": 0.696,
+          "pass_ms": 48.507,
+          "same_pid": true,
+          "lease_rss_mb": 35.663872
+        },
+        {
+          "state": "c",
+          "ready_ms": 5.956,
+          "rewritten": 1,
+          "build_ms": 42.369,
+          "probe_ms": 0.731,
+          "pass_ms": 49.056,
+          "same_pid": true,
+          "lease_rss_mb": 35.663872
+        },
+        {
+          "state": "a",
+          "ready_ms": 6.252,
+          "rewritten": 2,
+          "build_ms": 41.486,
+          "probe_ms": 0.691,
+          "pass_ms": 48.429,
+          "same_pid": true,
+          "lease_rss_mb": 35.663872
+        }
+      ],
+      "alloc_ms": 2208.832,
+      "cold_build_ms": 44.672,
+      "idle_rss_mb": 35.467264,
+      "sequence_ms": 495.247,
+      "dirty": {
+        "leaked": false,
+        "passed": true,
+        "pass_ms": 52.497,
+        "in_delta": false
+      },
+      "disk_mb": 48.386048,
+      "teardown_ms": 1714.044,
+      "total_ms": 4462.795,
+      "peak_rss_mb": 35.729408
+    },
+    {
+      "method": "plain",
+      "round": 3,
+      "warmup": false,
+      "transitions": [
+        {
+          "state": "b1",
+          "ready_ms": 588.724,
+          "rewritten": 1,
+          "build_ms": 44.116,
+          "probe_ms": 0.8,
+          "pass_ms": 633.64
+        },
+        {
+          "state": "b2",
+          "ready_ms": 102.362,
+          "rewritten": 2,
+          "build_ms": 44.041,
+          "probe_ms": 0.801,
+          "pass_ms": 147.204
+        },
+        {
+          "state": "c",
+          "ready_ms": 102.525,
+          "rewritten": 1,
+          "build_ms": 44.304,
+          "probe_ms": 0.738,
+          "pass_ms": 147.567
+        },
+        {
+          "state": "a",
+          "ready_ms": 101.01,
+          "rewritten": 2,
+          "build_ms": 44.445,
+          "probe_ms": 0.737,
+          "pass_ms": 146.192
+        },
+        {
+          "state": "a2",
+          "ready_ms": 100.468,
+          "rewritten": 1,
+          "build_ms": 44.253,
+          "probe_ms": 0.718,
+          "pass_ms": 145.439
+        },
+        {
+          "state": "a",
+          "ready_ms": 102.827,
+          "rewritten": 1,
+          "build_ms": 44.141,
+          "probe_ms": 0.792,
+          "pass_ms": 147.76
+        },
+        {
+          "state": "d",
+          "ready_ms": 100.529,
+          "rewritten": 2,
+          "build_ms": 44.177,
+          "probe_ms": 0.751,
+          "pass_ms": 145.457
+        },
+        {
+          "state": "b1",
+          "ready_ms": 103.015,
+          "rewritten": 2,
+          "build_ms": 44.37,
+          "probe_ms": 0.763,
+          "pass_ms": 148.148
+        },
+        {
+          "state": "c",
+          "ready_ms": 103.022,
+          "rewritten": 1,
+          "build_ms": 43.477,
+          "probe_ms": 0.778,
+          "pass_ms": 147.277
+        },
+        {
+          "state": "a",
+          "ready_ms": 100.679,
+          "rewritten": 2,
+          "build_ms": 45.092,
+          "probe_ms": 0.813,
+          "pass_ms": 146.584
+        }
+      ],
+      "alloc_ms": 8159.443,
+      "cold_build_ms": 47.98,
+      "sequence_ms": 1955.268,
+      "dirty": {
+        "leaked": true,
+        "passed": true,
+        "pass_ms": 150.16,
+        "clean_ms": 89.306,
+        "after_clean": false
+      },
+      "disk_mb": 1453.350912,
+      "teardown_ms": 1857.256,
+      "total_ms": 12019.947
+    },
+    {
+      "method": "worktree",
+      "round": 3,
+      "warmup": false,
+      "transitions": [
+        {
+          "state": "b1",
+          "ready_ms": 123.078,
+          "rewritten": 1,
+          "build_ms": 44.417,
+          "probe_ms": 0.772,
+          "pass_ms": 168.267
+        },
+        {
+          "state": "b2",
+          "ready_ms": 122.8,
+          "rewritten": 2,
+          "build_ms": 44.191,
+          "probe_ms": 0.775,
+          "pass_ms": 167.766
+        },
+        {
+          "state": "c",
+          "ready_ms": 86.693,
+          "rewritten": 1,
+          "build_ms": 44.405,
+          "probe_ms": 0.751,
+          "pass_ms": 131.849
+        },
+        {
+          "state": "a",
+          "ready_ms": 86.604,
+          "rewritten": 2,
+          "build_ms": 44.124,
+          "probe_ms": 0.766,
+          "pass_ms": 131.494
+        },
+        {
+          "state": "a2",
+          "ready_ms": 86.553,
+          "rewritten": 1,
+          "build_ms": 44.103,
+          "probe_ms": 0.742,
+          "pass_ms": 131.398
+        },
+        {
+          "state": "a",
+          "ready_ms": 85.826,
+          "rewritten": 1,
+          "build_ms": 44.528,
+          "probe_ms": 0.774,
+          "pass_ms": 131.128
+        },
+        {
+          "state": "d",
+          "ready_ms": 86.053,
+          "rewritten": 2,
+          "build_ms": 44.309,
+          "probe_ms": 0.763,
+          "pass_ms": 131.125
+        },
+        {
+          "state": "b1",
+          "ready_ms": 85.874,
+          "rewritten": 2,
+          "build_ms": 44.258,
+          "probe_ms": 0.806,
+          "pass_ms": 130.938
+        },
+        {
+          "state": "c",
+          "ready_ms": 86.644,
+          "rewritten": 1,
+          "build_ms": 44.547,
+          "probe_ms": 0.771,
+          "pass_ms": 131.962
+        },
+        {
+          "state": "a",
+          "ready_ms": 87.103,
+          "rewritten": 2,
+          "build_ms": 44.361,
+          "probe_ms": 0.785,
+          "pass_ms": 132.249
+        }
+      ],
+      "alloc_ms": 252.613,
+      "cold_build_ms": 44.894,
+      "sequence_ms": 1388.176,
+      "dirty": {
+        "leaked": true,
+        "passed": true,
+        "pass_ms": 131.756,
+        "clean_ms": 19.733,
+        "after_clean": false
+      },
+      "disk_mb": 0.0,
+      "teardown_ms": 21.006,
+      "total_ms": 1706.689
+    },
+    {
+      "method": "worktree-tuned",
+      "round": 3,
+      "warmup": false,
+      "transitions": [
+        {
+          "state": "b1",
+          "ready_ms": 37.922,
+          "rewritten": 1,
+          "build_ms": 44.148,
+          "probe_ms": 0.737,
+          "pass_ms": 82.807
+        },
+        {
+          "state": "b2",
+          "ready_ms": 38.179,
+          "rewritten": 2,
+          "build_ms": 43.479,
+          "probe_ms": 0.728,
+          "pass_ms": 82.386
+        },
+        {
+          "state": "c",
+          "ready_ms": 37.833,
+          "rewritten": 1,
+          "build_ms": 43.56,
+          "probe_ms": 0.715,
+          "pass_ms": 82.108
+        },
+        {
+          "state": "a",
+          "ready_ms": 38.05,
+          "rewritten": 2,
+          "build_ms": 43.542,
+          "probe_ms": 0.726,
+          "pass_ms": 82.318
+        },
+        {
+          "state": "a2",
+          "ready_ms": 4.218,
+          "rewritten": 1,
+          "build_ms": 43.681,
+          "probe_ms": 0.736,
+          "pass_ms": 48.635
+        },
+        {
+          "state": "a",
+          "ready_ms": 4.266,
+          "rewritten": 1,
+          "build_ms": 43.69,
+          "probe_ms": 0.733,
+          "pass_ms": 48.689
+        },
+        {
+          "state": "d",
+          "ready_ms": 4.138,
+          "rewritten": 2,
+          "build_ms": 42.282,
+          "probe_ms": 0.734,
+          "pass_ms": 47.154
+        },
+        {
+          "state": "b1",
+          "ready_ms": 3.982,
+          "rewritten": 2,
+          "build_ms": 42.144,
+          "probe_ms": 0.687,
+          "pass_ms": 46.813
+        },
+        {
+          "state": "c",
+          "ready_ms": 3.928,
+          "rewritten": 1,
+          "build_ms": 41.568,
+          "probe_ms": 0.649,
+          "pass_ms": 46.145
+        },
+        {
+          "state": "a",
+          "ready_ms": 3.932,
+          "rewritten": 2,
+          "build_ms": 41.441,
+          "probe_ms": 0.732,
+          "pass_ms": 46.105
+        }
+      ],
+      "alloc_ms": 71.143,
+      "cold_build_ms": 43.697,
+      "sequence_ms": 613.16,
+      "dirty": {
+        "leaked": true,
+        "passed": true,
+        "pass_ms": 49.794,
+        "clean_ms": 2.182,
+        "after_clean": false
+      },
+      "disk_mb": 0.0,
+      "teardown_ms": 19.766,
+      "total_ms": 747.766
+    },
+    {
+      "method": "live",
+      "round": 4,
+      "warmup": false,
+      "transitions": [
+        {
+          "state": "b1",
+          "ready_ms": 7.539,
+          "rewritten": 1,
+          "build_ms": 44.092,
+          "probe_ms": 0.727,
+          "pass_ms": 52.358,
+          "same_pid": true,
+          "lease_rss_mb": 1051.344896
+        },
+        {
+          "state": "b2",
+          "ready_ms": 6.686,
+          "rewritten": 2,
+          "build_ms": 42.347,
+          "probe_ms": 0.701,
+          "pass_ms": 49.734,
+          "same_pid": true,
+          "lease_rss_mb": 1051.344896
+        },
+        {
+          "state": "c",
+          "ready_ms": 6.242,
+          "rewritten": 1,
+          "build_ms": 42.154,
+          "probe_ms": 0.757,
+          "pass_ms": 49.153,
+          "same_pid": true,
+          "lease_rss_mb": 1051.344896
+        },
+        {
+          "state": "a",
+          "ready_ms": 6.442,
+          "rewritten": 2,
+          "build_ms": 42.662,
+          "probe_ms": 0.716,
+          "pass_ms": 49.82,
+          "same_pid": true,
+          "lease_rss_mb": 1051.344896
+        },
+        {
+          "state": "a2",
+          "ready_ms": 6.1,
+          "rewritten": 1,
+          "build_ms": 41.82,
+          "probe_ms": 0.706,
+          "pass_ms": 48.626,
+          "same_pid": true,
+          "lease_rss_mb": 1051.344896
+        },
+        {
+          "state": "a",
+          "ready_ms": 6.07,
+          "rewritten": 1,
+          "build_ms": 41.708,
+          "probe_ms": 0.7,
+          "pass_ms": 48.478,
+          "same_pid": true,
+          "lease_rss_mb": 1051.344896
+        },
+        {
+          "state": "d",
+          "ready_ms": 6.134,
+          "rewritten": 2,
+          "build_ms": 41.547,
+          "probe_ms": 0.681,
+          "pass_ms": 48.362,
+          "same_pid": true,
+          "lease_rss_mb": 1051.344896
+        },
+        {
+          "state": "b1",
+          "ready_ms": 6.198,
+          "rewritten": 2,
+          "build_ms": 42.253,
+          "probe_ms": 0.707,
+          "pass_ms": 49.158,
+          "same_pid": true,
+          "lease_rss_mb": 1051.344896
+        },
+        {
+          "state": "c",
+          "ready_ms": 6.075,
+          "rewritten": 1,
+          "build_ms": 41.92,
+          "probe_ms": 0.731,
+          "pass_ms": 48.726,
+          "same_pid": true,
+          "lease_rss_mb": 1051.344896
+        },
+        {
+          "state": "a",
+          "ready_ms": 6.276,
+          "rewritten": 2,
+          "build_ms": 42.45,
+          "probe_ms": 0.694,
+          "pass_ms": 49.42,
+          "same_pid": true,
+          "lease_rss_mb": 1051.344896
+        }
+      ],
+      "alloc_ms": 2185.974,
+      "cold_build_ms": 44.884,
+      "idle_rss_mb": 1051.344896,
+      "sequence_ms": 493.835,
+      "dirty": {
+        "leaked": false,
+        "passed": true,
+        "pass_ms": 52.794,
+        "in_delta": false
+      },
+      "disk_mb": -934.87104,
+      "teardown_ms": 1748.341,
+      "total_ms": 4473.034,
+      "peak_rss_mb": 2737.229824
+    },
+    {
+      "method": "live-noprewarm",
+      "round": 4,
+      "warmup": false,
+      "transitions": [
+        {
+          "state": "b1",
+          "ready_ms": 7.25,
+          "rewritten": 1,
+          "build_ms": 43.834,
+          "probe_ms": 0.766,
+          "pass_ms": 51.85,
+          "same_pid": true,
+          "lease_rss_mb": 35.602432
+        },
+        {
+          "state": "b2",
+          "ready_ms": 6.96,
+          "rewritten": 2,
+          "build_ms": 43.304,
+          "probe_ms": 0.761,
+          "pass_ms": 51.025,
+          "same_pid": true,
+          "lease_rss_mb": 35.667968
+        },
+        {
+          "state": "c",
+          "ready_ms": 6.502,
+          "rewritten": 1,
+          "build_ms": 43.003,
+          "probe_ms": 0.706,
+          "pass_ms": 50.211,
+          "same_pid": true,
+          "lease_rss_mb": 35.667968
+        },
+        {
+          "state": "a",
+          "ready_ms": 6.541,
+          "rewritten": 2,
+          "build_ms": 42.258,
+          "probe_ms": 0.73,
+          "pass_ms": 49.529,
+          "same_pid": true,
+          "lease_rss_mb": 35.667968
+        },
+        {
+          "state": "a2",
+          "ready_ms": 6.287,
+          "rewritten": 1,
+          "build_ms": 42.203,
+          "probe_ms": 0.781,
+          "pass_ms": 49.271,
+          "same_pid": true,
+          "lease_rss_mb": 35.667968
+        },
+        {
+          "state": "a",
+          "ready_ms": 6.068,
+          "rewritten": 1,
+          "build_ms": 41.977,
+          "probe_ms": 0.751,
+          "pass_ms": 48.796,
+          "same_pid": true,
+          "lease_rss_mb": 35.667968
+        },
+        {
+          "state": "d",
+          "ready_ms": 6.203,
+          "rewritten": 2,
+          "build_ms": 41.958,
+          "probe_ms": 0.713,
+          "pass_ms": 48.874,
+          "same_pid": true,
+          "lease_rss_mb": 35.667968
+        },
+        {
+          "state": "b1",
+          "ready_ms": 6.745,
+          "rewritten": 2,
+          "build_ms": 43.496,
+          "probe_ms": 0.766,
+          "pass_ms": 51.007,
+          "same_pid": true,
+          "lease_rss_mb": 35.667968
+        },
+        {
+          "state": "c",
+          "ready_ms": 6.461,
+          "rewritten": 1,
+          "build_ms": 43.405,
+          "probe_ms": 0.796,
+          "pass_ms": 50.662,
+          "same_pid": true,
+          "lease_rss_mb": 35.667968
+        },
+        {
+          "state": "a",
+          "ready_ms": 6.548,
+          "rewritten": 2,
+          "build_ms": 42.97,
+          "probe_ms": 0.756,
+          "pass_ms": 50.274,
+          "same_pid": true,
+          "lease_rss_mb": 35.667968
+        }
+      ],
+      "alloc_ms": 2189.491,
+      "cold_build_ms": 44.76,
+      "idle_rss_mb": 35.536896,
+      "sequence_ms": 501.499,
+      "dirty": {
+        "leaked": false,
+        "passed": true,
+        "pass_ms": 52.958,
+        "in_delta": false
+      },
+      "disk_mb": 61.0304,
+      "teardown_ms": 1788.079,
+      "total_ms": 4523.829,
+      "peak_rss_mb": 35.79904
+    },
+    {
+      "method": "plain",
+      "round": 4,
+      "warmup": false,
+      "transitions": [
+        {
+          "state": "b1",
+          "ready_ms": 267.849,
+          "rewritten": 1,
+          "build_ms": 44.457,
+          "probe_ms": 0.78,
+          "pass_ms": 313.086
+        },
+        {
+          "state": "b2",
+          "ready_ms": 259.598,
+          "rewritten": 2,
+          "build_ms": 44.709,
+          "probe_ms": 0.764,
+          "pass_ms": 305.071
+        },
+        {
+          "state": "c",
+          "ready_ms": 101.495,
+          "rewritten": 1,
+          "build_ms": 44.4,
+          "probe_ms": 0.729,
+          "pass_ms": 146.624
+        },
+        {
+          "state": "a",
+          "ready_ms": 100.89,
+          "rewritten": 2,
+          "build_ms": 44.482,
+          "probe_ms": 0.71,
+          "pass_ms": 146.082
+        },
+        {
+          "state": "a2",
+          "ready_ms": 103.47,
+          "rewritten": 1,
+          "build_ms": 44.53,
+          "probe_ms": 0.743,
+          "pass_ms": 148.743
+        },
+        {
+          "state": "a",
+          "ready_ms": 101.084,
+          "rewritten": 1,
+          "build_ms": 44.133,
+          "probe_ms": 0.816,
+          "pass_ms": 146.033
+        },
+        {
+          "state": "d",
+          "ready_ms": 103.522,
+          "rewritten": 2,
+          "build_ms": 44.706,
+          "probe_ms": 0.713,
+          "pass_ms": 148.941
+        },
+        {
+          "state": "b1",
+          "ready_ms": 102.183,
+          "rewritten": 2,
+          "build_ms": 44.695,
+          "probe_ms": 0.83,
+          "pass_ms": 147.708
+        },
+        {
+          "state": "c",
+          "ready_ms": 103.044,
+          "rewritten": 1,
+          "build_ms": 44.16,
+          "probe_ms": 0.728,
+          "pass_ms": 147.932
+        },
+        {
+          "state": "a",
+          "ready_ms": 101.188,
+          "rewritten": 2,
+          "build_ms": 44.275,
+          "probe_ms": 0.77,
+          "pass_ms": 146.233
+        }
+      ],
+      "alloc_ms": 8168.782,
+      "cold_build_ms": 48.786,
+      "sequence_ms": 1796.453,
+      "dirty": {
+        "leaked": true,
+        "passed": true,
+        "pass_ms": 149.291,
+        "clean_ms": 90.159,
+        "after_clean": false
+      },
+      "disk_mb": 1116.585984,
+      "teardown_ms": 1862.447,
+      "total_ms": 11876.468
+    },
+    {
+      "method": "worktree",
+      "round": 4,
+      "warmup": false,
+      "transitions": [
+        {
+          "state": "b1",
+          "ready_ms": 124.944,
+          "rewritten": 1,
+          "build_ms": 45.035,
+          "probe_ms": 0.742,
+          "pass_ms": 170.721
+        },
+        {
+          "state": "b2",
+          "ready_ms": 86.687,
+          "rewritten": 2,
+          "build_ms": 43.683,
+          "probe_ms": 0.767,
+          "pass_ms": 131.137
+        },
+        {
+          "state": "c",
+          "ready_ms": 86.73,
+          "rewritten": 1,
+          "build_ms": 44.851,
+          "probe_ms": 0.802,
+          "pass_ms": 132.383
+        },
+        {
+          "state": "a",
+          "ready_ms": 86.7,
+          "rewritten": 2,
+          "build_ms": 44.851,
+          "probe_ms": 0.796,
+          "pass_ms": 132.347
+        },
+        {
+          "state": "a2",
+          "ready_ms": 86.464,
+          "rewritten": 1,
+          "build_ms": 44.616,
+          "probe_ms": 0.794,
+          "pass_ms": 131.874
+        },
+        {
+          "state": "a",
+          "ready_ms": 85.799,
+          "rewritten": 1,
+          "build_ms": 44.013,
+          "probe_ms": 0.758,
+          "pass_ms": 130.57
+        },
+        {
+          "state": "d",
+          "ready_ms": 85.022,
+          "rewritten": 2,
+          "build_ms": 44.466,
+          "probe_ms": 0.8,
+          "pass_ms": 130.288
+        },
+        {
+          "state": "b1",
+          "ready_ms": 87.307,
+          "rewritten": 2,
+          "build_ms": 44.499,
+          "probe_ms": 0.761,
+          "pass_ms": 132.567
+        },
+        {
+          "state": "c",
+          "ready_ms": 86.736,
+          "rewritten": 1,
+          "build_ms": 44.223,
+          "probe_ms": 0.77,
+          "pass_ms": 131.729
+        },
+        {
+          "state": "a",
+          "ready_ms": 86.488,
+          "rewritten": 2,
+          "build_ms": 44.377,
+          "probe_ms": 0.769,
+          "pass_ms": 131.634
+        }
+      ],
+      "alloc_ms": 251.253,
+      "cold_build_ms": 44.116,
+      "sequence_ms": 1355.25,
+      "dirty": {
+        "leaked": true,
+        "passed": true,
+        "pass_ms": 134.459,
+        "clean_ms": 20.392,
+        "after_clean": false
+      },
+      "disk_mb": 0.0,
+      "teardown_ms": 25.39,
+      "total_ms": 1676.009
+    },
+    {
+      "method": "worktree-tuned",
+      "round": 4,
+      "warmup": false,
+      "transitions": [
+        {
+          "state": "b1",
+          "ready_ms": 37.73,
+          "rewritten": 1,
+          "build_ms": 43.179,
+          "probe_ms": 0.68,
+          "pass_ms": 81.589
+        },
+        {
+          "state": "b2",
+          "ready_ms": 4.27,
+          "rewritten": 2,
+          "build_ms": 43.311,
+          "probe_ms": 0.699,
+          "pass_ms": 48.28
+        },
+        {
+          "state": "c",
+          "ready_ms": 4.15,
+          "rewritten": 1,
+          "build_ms": 42.63,
+          "probe_ms": 0.728,
+          "pass_ms": 47.508
+        },
+        {
+          "state": "a",
+          "ready_ms": 4.059,
+          "rewritten": 2,
+          "build_ms": 43.056,
+          "probe_ms": 0.718,
+          "pass_ms": 47.833
+        },
+        {
+          "state": "a2",
+          "ready_ms": 4.032,
+          "rewritten": 1,
+          "build_ms": 42.944,
+          "probe_ms": 0.699,
+          "pass_ms": 47.675
+        },
+        {
+          "state": "a",
+          "ready_ms": 4.047,
+          "rewritten": 1,
+          "build_ms": 42.956,
+          "probe_ms": 0.742,
+          "pass_ms": 47.745
+        },
+        {
+          "state": "d",
+          "ready_ms": 4.082,
+          "rewritten": 2,
+          "build_ms": 41.804,
+          "probe_ms": 0.72,
+          "pass_ms": 46.606
+        },
+        {
+          "state": "b1",
+          "ready_ms": 4.009,
+          "rewritten": 2,
+          "build_ms": 42.228,
+          "probe_ms": 0.726,
+          "pass_ms": 46.963
+        },
+        {
+          "state": "c",
+          "ready_ms": 4.074,
+          "rewritten": 1,
+          "build_ms": 42.226,
+          "probe_ms": 0.726,
+          "pass_ms": 47.026
+        },
+        {
+          "state": "a",
+          "ready_ms": 4.021,
+          "rewritten": 2,
+          "build_ms": 42.531,
+          "probe_ms": 0.729,
+          "pass_ms": 47.281
+        }
+      ],
+      "alloc_ms": 71.007,
+      "cold_build_ms": 43.11,
+      "sequence_ms": 508.506,
+      "dirty": {
+        "leaked": true,
+        "passed": true,
+        "pass_ms": 50.399,
+        "clean_ms": 2.243,
+        "after_clean": false
+      },
+      "disk_mb": 0.0,
+      "teardown_ms": 23.518,
+      "total_ms": 646.141
+    },
+    {
+      "method": "reopen",
+      "round": 4,
+      "warmup": false,
+      "transitions": [
+        {
+          "state": "b1",
+          "ready_ms": 328.165,
+          "rewritten": 1,
+          "build_ms": 44.831,
+          "probe_ms": 0.832,
+          "pass_ms": 373.828,
+          "same_pid": false,
+          "lease_rss_mb": 21.086208
+        },
+        {
+          "state": "b2",
+          "ready_ms": 326.902,
+          "rewritten": 2,
+          "build_ms": 44.464,
+          "probe_ms": 0.863,
+          "pass_ms": 372.229,
+          "same_pid": false,
+          "lease_rss_mb": 20.992
+        },
+        {
+          "state": "c",
+          "ready_ms": 326.438,
+          "rewritten": 1,
+          "build_ms": 44.807,
+          "probe_ms": 0.838,
+          "pass_ms": 372.083,
+          "same_pid": false,
+          "lease_rss_mb": 21.356544
+        },
+        {
+          "state": "a",
+          "ready_ms": 326.111,
+          "rewritten": 2,
+          "build_ms": 44.605,
+          "probe_ms": 0.788,
+          "pass_ms": 371.504,
+          "same_pid": false,
+          "lease_rss_mb": 21.184512
+        },
+        {
+          "state": "a2",
+          "ready_ms": 325.12,
+          "rewritten": 1,
+          "build_ms": 44.808,
+          "probe_ms": 0.83,
+          "pass_ms": 370.758,
+          "same_pid": false,
+          "lease_rss_mb": 21.364736
+        },
+        {
+          "state": "a",
+          "ready_ms": 324.537,
+          "rewritten": 1,
+          "build_ms": 44.492,
+          "probe_ms": 0.791,
+          "pass_ms": 369.82,
+          "same_pid": false,
+          "lease_rss_mb": 20.975616
+        },
+        {
+          "state": "d",
+          "ready_ms": 325.272,
+          "rewritten": 2,
+          "build_ms": 44.529,
+          "probe_ms": 0.799,
+          "pass_ms": 370.6,
+          "same_pid": false,
+          "lease_rss_mb": 21.229568
+        },
+        {
+          "state": "b1",
+          "ready_ms": 325.001,
+          "rewritten": 2,
+          "build_ms": 44.83,
+          "probe_ms": 0.839,
+          "pass_ms": 370.67,
+          "same_pid": false,
+          "lease_rss_mb": 21.168128
+        },
+        {
+          "state": "c",
+          "ready_ms": 325.745,
+          "rewritten": 1,
+          "build_ms": 44.632,
+          "probe_ms": 0.818,
+          "pass_ms": 371.195,
+          "same_pid": false,
+          "lease_rss_mb": 21.221376
+        },
+        {
+          "state": "a",
+          "ready_ms": 324.605,
+          "rewritten": 2,
+          "build_ms": 44.943,
+          "probe_ms": 0.811,
+          "pass_ms": 370.359,
+          "same_pid": false,
+          "lease_rss_mb": 21.315584
+        }
+      ],
+      "alloc_ms": 2257.212,
+      "cold_build_ms": 45.215,
+      "idle_rss_mb": 1111.744512,
+      "sequence_ms": 3713.046,
+      "dirty": {
+        "leaked": false,
+        "passed": true,
+        "pass_ms": 373.334,
+        "in_delta": false
+      },
+      "disk_mb": -780.087296,
+      "teardown_ms": 1715.09,
+      "total_ms": 7730.563,
+      "peak_rss_mb": 2691.01056
+    },
+    {
+      "method": "live-noprewarm",
+      "round": 5,
+      "warmup": false,
+      "transitions": [
+        {
+          "state": "b1",
+          "ready_ms": 7.721,
+          "rewritten": 1,
+          "build_ms": 44.701,
+          "probe_ms": 0.734,
+          "pass_ms": 53.156,
+          "same_pid": true,
+          "lease_rss_mb": 35.270656
+        },
+        {
+          "state": "b2",
+          "ready_ms": 6.655,
+          "rewritten": 2,
+          "build_ms": 42.653,
+          "probe_ms": 0.826,
+          "pass_ms": 50.134,
+          "same_pid": true,
+          "lease_rss_mb": 35.336192
+        },
+        {
+          "state": "c",
+          "ready_ms": 6.354,
+          "rewritten": 1,
+          "build_ms": 42.032,
+          "probe_ms": 0.711,
+          "pass_ms": 49.097,
+          "same_pid": true,
+          "lease_rss_mb": 35.336192
+        },
+        {
+          "state": "a",
+          "ready_ms": 6.573,
+          "rewritten": 2,
+          "build_ms": 42.534,
+          "probe_ms": 0.69,
+          "pass_ms": 49.797,
+          "same_pid": true,
+          "lease_rss_mb": 35.336192
+        },
+        {
+          "state": "a2",
+          "ready_ms": 6.076,
+          "rewritten": 1,
+          "build_ms": 41.957,
+          "probe_ms": 0.733,
+          "pass_ms": 48.766,
+          "same_pid": true,
+          "lease_rss_mb": 35.336192
+        },
+        {
+          "state": "a",
+          "ready_ms": 5.897,
+          "rewritten": 1,
+          "build_ms": 42.789,
+          "probe_ms": 0.824,
+          "pass_ms": 49.51,
+          "same_pid": true,
+          "lease_rss_mb": 35.336192
+        },
+        {
+          "state": "d",
+          "ready_ms": 6.696,
+          "rewritten": 2,
+          "build_ms": 42.664,
+          "probe_ms": 0.723,
+          "pass_ms": 50.083,
+          "same_pid": true,
+          "lease_rss_mb": 35.336192
+        },
+        {
+          "state": "b1",
+          "ready_ms": 6.511,
+          "rewritten": 2,
+          "build_ms": 42.114,
+          "probe_ms": 0.733,
+          "pass_ms": 49.358,
+          "same_pid": true,
+          "lease_rss_mb": 35.336192
+        },
+        {
+          "state": "c",
+          "ready_ms": 6.321,
+          "rewritten": 1,
+          "build_ms": 43.075,
+          "probe_ms": 0.796,
+          "pass_ms": 50.192,
+          "same_pid": true,
+          "lease_rss_mb": 35.336192
+        },
+        {
+          "state": "a",
+          "ready_ms": 6.253,
+          "rewritten": 2,
+          "build_ms": 41.889,
+          "probe_ms": 0.774,
+          "pass_ms": 48.916,
+          "same_pid": true,
+          "lease_rss_mb": 35.336192
+        }
+      ],
+      "alloc_ms": 2184.165,
+      "cold_build_ms": 44.798,
+      "idle_rss_mb": 35.139584,
+      "sequence_ms": 499.009,
+      "dirty": {
+        "leaked": false,
+        "passed": true,
+        "pass_ms": 53.09,
+        "in_delta": false
+      },
+      "disk_mb": -7.327744,
+      "teardown_ms": 1722.961,
+      "total_ms": 4450.933,
+      "peak_rss_mb": 35.401728
+    },
+    {
+      "method": "plain",
+      "round": 5,
+      "warmup": false,
+      "transitions": [
+        {
+          "state": "b1",
+          "ready_ms": 333.334,
+          "rewritten": 1,
+          "build_ms": 44.316,
+          "probe_ms": 0.785,
+          "pass_ms": 378.435
+        },
+        {
+          "state": "b2",
+          "ready_ms": 326.68,
+          "rewritten": 2,
+          "build_ms": 43.96,
+          "probe_ms": 0.771,
+          "pass_ms": 371.411
+        },
+        {
+          "state": "c",
+          "ready_ms": 103.506,
+          "rewritten": 1,
+          "build_ms": 44.37,
+          "probe_ms": 0.785,
+          "pass_ms": 148.661
+        },
+        {
+          "state": "a",
+          "ready_ms": 102.504,
+          "rewritten": 2,
+          "build_ms": 44.385,
+          "probe_ms": 0.732,
+          "pass_ms": 147.621
+        },
+        {
+          "state": "a2",
+          "ready_ms": 101.447,
+          "rewritten": 1,
+          "build_ms": 43.76,
+          "probe_ms": 0.796,
+          "pass_ms": 146.003
+        },
+        {
+          "state": "a",
+          "ready_ms": 100.871,
+          "rewritten": 1,
+          "build_ms": 44.644,
+          "probe_ms": 0.776,
+          "pass_ms": 146.291
+        },
+        {
+          "state": "d",
+          "ready_ms": 100.941,
+          "rewritten": 2,
+          "build_ms": 44.45,
+          "probe_ms": 0.732,
+          "pass_ms": 146.123
+        },
+        {
+          "state": "b1",
+          "ready_ms": 103.268,
+          "rewritten": 2,
+          "build_ms": 44.235,
+          "probe_ms": 0.733,
+          "pass_ms": 148.236
+        },
+        {
+          "state": "c",
+          "ready_ms": 102.883,
+          "rewritten": 1,
+          "build_ms": 44.506,
+          "probe_ms": 0.821,
+          "pass_ms": 148.21
+        },
+        {
+          "state": "a",
+          "ready_ms": 100.887,
+          "rewritten": 2,
+          "build_ms": 44.132,
+          "probe_ms": 0.741,
+          "pass_ms": 145.76
+        }
+      ],
+      "alloc_ms": 8175.908,
+      "cold_build_ms": 48.25,
+      "sequence_ms": 1926.751,
+      "dirty": {
+        "leaked": true,
+        "passed": true,
+        "pass_ms": 145.747,
+        "clean_ms": 90.739,
+        "after_clean": false
+      },
+      "disk_mb": 1459.781632,
+      "teardown_ms": 1892.165,
+      "total_ms": 12043.074
+    },
+    {
+      "method": "worktree",
+      "round": 5,
+      "warmup": false,
+      "transitions": [
+        {
+          "state": "b1",
+          "ready_ms": 123.706,
+          "rewritten": 1,
+          "build_ms": 43.953,
+          "probe_ms": 0.757,
+          "pass_ms": 168.416
+        },
+        {
+          "state": "b2",
+          "ready_ms": 120.985,
+          "rewritten": 2,
+          "build_ms": 44.166,
+          "probe_ms": 0.691,
+          "pass_ms": 165.842
+        },
+        {
+          "state": "c",
+          "ready_ms": 121.182,
+          "rewritten": 1,
+          "build_ms": 44.437,
+          "probe_ms": 0.741,
+          "pass_ms": 166.36
+        },
+        {
+          "state": "a",
+          "ready_ms": 122.336,
+          "rewritten": 2,
+          "build_ms": 44.374,
+          "probe_ms": 0.781,
+          "pass_ms": 167.491
+        },
+        {
+          "state": "a2",
+          "ready_ms": 126.948,
+          "rewritten": 1,
+          "build_ms": 45.254,
+          "probe_ms": 0.881,
+          "pass_ms": 173.083
+        },
+        {
+          "state": "a",
+          "ready_ms": 89.25,
+          "rewritten": 1,
+          "build_ms": 44.944,
+          "probe_ms": 0.771,
+          "pass_ms": 134.965
+        },
+        {
+          "state": "d",
+          "ready_ms": 86.769,
+          "rewritten": 2,
+          "build_ms": 44.364,
+          "probe_ms": 0.69,
+          "pass_ms": 131.823
+        },
+        {
+          "state": "b1",
+          "ready_ms": 87.544,
+          "rewritten": 2,
+          "build_ms": 44.307,
+          "probe_ms": 0.697,
+          "pass_ms": 132.548
+        },
+        {
+          "state": "c",
+          "ready_ms": 85.65,
+          "rewritten": 1,
+          "build_ms": 43.78,
+          "probe_ms": 0.689,
+          "pass_ms": 130.119
+        },
+        {
+          "state": "a",
+          "ready_ms": 87.248,
+          "rewritten": 2,
+          "build_ms": 44.533,
+          "probe_ms": 0.692,
+          "pass_ms": 132.473
+        }
+      ],
+      "alloc_ms": 251.023,
+      "cold_build_ms": 43.546,
+      "sequence_ms": 1503.12,
+      "dirty": {
+        "leaked": true,
+        "passed": true,
+        "pass_ms": 133.832,
+        "clean_ms": 21.211,
+        "after_clean": false
+      },
+      "disk_mb": 0.0,
+      "teardown_ms": 21.134,
+      "total_ms": 1818.823
+    },
+    {
+      "method": "worktree-tuned",
+      "round": 5,
+      "warmup": false,
+      "transitions": [
+        {
+          "state": "b1",
+          "ready_ms": 38.063,
+          "rewritten": 1,
+          "build_ms": 43.526,
+          "probe_ms": 0.747,
+          "pass_ms": 82.336
+        },
+        {
+          "state": "b2",
+          "ready_ms": 38.125,
+          "rewritten": 2,
+          "build_ms": 43.676,
+          "probe_ms": 0.755,
+          "pass_ms": 82.556
+        },
+        {
+          "state": "c",
+          "ready_ms": 37.963,
+          "rewritten": 1,
+          "build_ms": 43.453,
+          "probe_ms": 0.699,
+          "pass_ms": 82.115
+        },
+        {
+          "state": "a",
+          "ready_ms": 37.898,
+          "rewritten": 2,
+          "build_ms": 43.681,
+          "probe_ms": 0.766,
+          "pass_ms": 82.345
+        },
+        {
+          "state": "a2",
+          "ready_ms": 38.141,
+          "rewritten": 1,
+          "build_ms": 43.46,
+          "probe_ms": 0.769,
+          "pass_ms": 82.37
+        },
+        {
+          "state": "a",
+          "ready_ms": 37.692,
+          "rewritten": 1,
+          "build_ms": 43.389,
+          "probe_ms": 0.777,
+          "pass_ms": 81.858
+        },
+        {
+          "state": "d",
+          "ready_ms": 38.752,
+          "rewritten": 2,
+          "build_ms": 44.011,
+          "probe_ms": 0.775,
+          "pass_ms": 83.538
+        },
+        {
+          "state": "b1",
+          "ready_ms": 4.267,
+          "rewritten": 2,
+          "build_ms": 42.434,
+          "probe_ms": 0.771,
+          "pass_ms": 47.472
+        },
+        {
+          "state": "c",
+          "ready_ms": 4.107,
+          "rewritten": 1,
+          "build_ms": 43.019,
+          "probe_ms": 0.781,
+          "pass_ms": 47.907
+        },
+        {
+          "state": "a",
+          "ready_ms": 4.286,
+          "rewritten": 2,
+          "build_ms": 43.264,
+          "probe_ms": 0.78,
+          "pass_ms": 48.33
+        }
+      ],
+      "alloc_ms": 71.778,
+      "cold_build_ms": 44.412,
+      "sequence_ms": 720.827,
+      "dirty": {
+        "leaked": true,
+        "passed": true,
+        "pass_ms": 50.609,
+        "clean_ms": 2.328,
+        "after_clean": false
+      },
+      "disk_mb": -1058.127872,
+      "teardown_ms": 19.959,
+      "total_ms": 856.976
+    },
+    {
+      "method": "reopen",
+      "round": 5,
+      "warmup": false,
+      "transitions": [
+        {
+          "state": "b1",
+          "ready_ms": 334.125,
+          "rewritten": 1,
+          "build_ms": 44.715,
+          "probe_ms": 0.818,
+          "pass_ms": 379.658,
+          "same_pid": false,
+          "lease_rss_mb": 21.450752
+        },
+        {
+          "state": "b2",
+          "ready_ms": 326.126,
+          "rewritten": 2,
+          "build_ms": 44.683,
+          "probe_ms": 0.86,
+          "pass_ms": 371.669,
+          "same_pid": false,
+          "lease_rss_mb": 21.123072
+        },
+        {
+          "state": "c",
+          "ready_ms": 326.253,
+          "rewritten": 1,
+          "build_ms": 44.092,
+          "probe_ms": 0.822,
+          "pass_ms": 371.167,
+          "same_pid": false,
+          "lease_rss_mb": 21.389312
+        },
+        {
+          "state": "a",
+          "ready_ms": 324.687,
+          "rewritten": 2,
+          "build_ms": 44.45,
+          "probe_ms": 0.798,
+          "pass_ms": 369.935,
+          "same_pid": false,
+          "lease_rss_mb": 21.34016
+        },
+        {
+          "state": "a2",
+          "ready_ms": 325.689,
+          "rewritten": 1,
+          "build_ms": 44.63,
+          "probe_ms": 0.852,
+          "pass_ms": 371.171,
+          "same_pid": false,
+          "lease_rss_mb": 21.11488
+        },
+        {
+          "state": "a",
+          "ready_ms": 326.805,
+          "rewritten": 1,
+          "build_ms": 44.599,
+          "probe_ms": 0.799,
+          "pass_ms": 372.203,
+          "same_pid": false,
+          "lease_rss_mb": 20.979712
+        },
+        {
+          "state": "d",
+          "ready_ms": 325.812,
+          "rewritten": 2,
+          "build_ms": 44.572,
+          "probe_ms": 0.843,
+          "pass_ms": 371.227,
+          "same_pid": false,
+          "lease_rss_mb": 21.254144
+        },
+        {
+          "state": "b1",
+          "ready_ms": 331.72,
+          "rewritten": 2,
+          "build_ms": 44.439,
+          "probe_ms": 0.84,
+          "pass_ms": 376.999,
+          "same_pid": false,
+          "lease_rss_mb": 21.188608
+        },
+        {
+          "state": "c",
+          "ready_ms": 328.987,
+          "rewritten": 1,
+          "build_ms": 44.665,
+          "probe_ms": 0.83,
+          "pass_ms": 374.482,
+          "same_pid": false,
+          "lease_rss_mb": 21.13536
+        },
+        {
+          "state": "a",
+          "ready_ms": 324.903,
+          "rewritten": 2,
+          "build_ms": 44.419,
+          "probe_ms": 0.805,
+          "pass_ms": 370.127,
+          "same_pid": false,
+          "lease_rss_mb": 21.200896
+        }
+      ],
+      "alloc_ms": 2178.309,
+      "cold_build_ms": 45.409,
+      "idle_rss_mb": 1099.771904,
+      "sequence_ms": 3728.638,
+      "dirty": {
+        "leaked": false,
+        "passed": true,
+        "pass_ms": 376.325,
+        "in_delta": false
+      },
+      "disk_mb": 70.5536,
+      "teardown_ms": 1736.616,
+      "total_ms": 7688.972,
+      "peak_rss_mb": 2708.29568
+    },
+    {
+      "method": "live",
+      "round": 5,
+      "warmup": false,
+      "transitions": [
+        {
+          "state": "b1",
+          "ready_ms": 7.359,
+          "rewritten": 1,
+          "build_ms": 43.703,
+          "probe_ms": 0.764,
+          "pass_ms": 51.826,
+          "same_pid": true,
+          "lease_rss_mb": 1102.286848
+        },
+        {
+          "state": "b2",
+          "ready_ms": 6.766,
+          "rewritten": 2,
+          "build_ms": 42.895,
+          "probe_ms": 0.729,
+          "pass_ms": 50.39,
+          "same_pid": true,
+          "lease_rss_mb": 1102.286848
+        },
+        {
+          "state": "c",
+          "ready_ms": 6.454,
+          "rewritten": 1,
+          "build_ms": 43.313,
+          "probe_ms": 0.808,
+          "pass_ms": 50.575,
+          "same_pid": true,
+          "lease_rss_mb": 1102.286848
+        },
+        {
+          "state": "a",
+          "ready_ms": 6.695,
+          "rewritten": 2,
+          "build_ms": 42.565,
+          "probe_ms": 0.775,
+          "pass_ms": 50.035,
+          "same_pid": true,
+          "lease_rss_mb": 1102.286848
+        },
+        {
+          "state": "a2",
+          "ready_ms": 6.447,
+          "rewritten": 1,
+          "build_ms": 42.826,
+          "probe_ms": 0.815,
+          "pass_ms": 50.088,
+          "same_pid": true,
+          "lease_rss_mb": 1102.286848
+        },
+        {
+          "state": "a",
+          "ready_ms": 6.432,
+          "rewritten": 1,
+          "build_ms": 42.555,
+          "probe_ms": 0.709,
+          "pass_ms": 49.696,
+          "same_pid": true,
+          "lease_rss_mb": 1102.286848
+        },
+        {
+          "state": "d",
+          "ready_ms": 6.342,
+          "rewritten": 2,
+          "build_ms": 42.336,
+          "probe_ms": 0.708,
+          "pass_ms": 49.386,
+          "same_pid": true,
+          "lease_rss_mb": 1102.286848
+        },
+        {
+          "state": "b1",
+          "ready_ms": 6.394,
+          "rewritten": 2,
+          "build_ms": 42.548,
+          "probe_ms": 0.745,
+          "pass_ms": 49.687,
+          "same_pid": true,
+          "lease_rss_mb": 1102.286848
+        },
+        {
+          "state": "c",
+          "ready_ms": 6.529,
+          "rewritten": 1,
+          "build_ms": 42.348,
+          "probe_ms": 0.718,
+          "pass_ms": 49.595,
+          "same_pid": true,
+          "lease_rss_mb": 1102.286848
+        },
+        {
+          "state": "a",
+          "ready_ms": 6.289,
+          "rewritten": 2,
+          "build_ms": 42.352,
+          "probe_ms": 0.72,
+          "pass_ms": 49.361,
+          "same_pid": true,
+          "lease_rss_mb": 1102.286848
+        }
+      ],
+      "alloc_ms": 2225.414,
+      "cold_build_ms": 44.868,
+      "idle_rss_mb": 1102.286848,
+      "sequence_ms": 500.639,
+      "dirty": {
+        "leaked": false,
+        "passed": true,
+        "pass_ms": 52.955,
+        "in_delta": false
+      },
+      "disk_mb": 41.521152,
+      "teardown_ms": 1717.354,
+      "total_ms": 4488.275,
+      "peak_rss_mb": 2682.028032
+    }
+  ]
+}
