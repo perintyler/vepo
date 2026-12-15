@@ -126,6 +126,8 @@ pub fn prepare_slot_cargo_target_dir(repo_root: &Path, slot_index: usize) -> Pat
         let _ = seed_target_dir(&dst, &candidates, SeedPolicy::from_env());
     }
     let _ = fs::create_dir_all(&dst);
+    // Mark the entry as in use for the cache pruner (`cache_prune`).
+    crate::cache_prune::touch_last_used(&dst);
     dst
 }
 

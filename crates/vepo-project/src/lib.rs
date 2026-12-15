@@ -1,3 +1,4 @@
+pub mod cache_prune;
 pub mod cargo_target;
 mod git_lower;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -418,9 +419,7 @@ pub fn run_in_virtual_checkout(
     }
     // Ecosystem build-cache parity: persist Go, C/C++ (ccache), and Gradle caches outside skeletons
     // so incremental builds survive across new base commits and parallel slots.
-    let vepo_cache_home = std::env::var_os("HOME")
-        .map(|h| PathBuf::from(h).join(".cache").join("vepo"))
-        .unwrap_or_else(|| std::env::temp_dir().join("vepo-cache"));
+    let vepo_cache_home = cache_prune::vepo_cache_home();
     if repo_root.join("go.mod").is_file()
         && !eff_env.contains_key("GOCACHE")
         && std::env::var_os("GOCACHE").is_none()

@@ -20,7 +20,7 @@ $ vepo diff fix-auth --ops-only
 $ vepo land fix-auth                                  # one commit on the current branch
 ```
 
-Tools that need a directory, such as an editor or a coding agent, get a persistent Slot: `vepo slot create fix-auth` prints its path, and `vepo run fix-auth -- codex "fix token expiry"` runs an agent in one.
+Tools that need a directory, such as an editor or a coding agent, get a persistent Slot: `vepo slot create fix-auth` prints its path, and `vepo run fix-auth -- codex "fix token expiry"` runs an agent in one. An agent in a Slot opens its pull request with `vepo export fix-auth --pr`, which writes the branch, pushes it and calls `gh pr create` on the host, so nothing is committed in the Slot.
 
 Rust repositories get a warm build in every Slot. Each Slot builds into its own `~/.cache/vepo/cargo-target/<repo_hash8>/slot-N`, and a new one is seeded from the freshest existing build of that repository (the primary checkout's `target/` or another Slot's directory) using copy-on-write clones (APFS `clonefile`, Linux `FICLONE`); where the filesystem cannot clone, a full copy is made only if the source is under `VEPO_CARGO_TARGET_SEED_MAX_GB` (default 8), and `VEPO_CARGO_TARGET_SEED=off` disables seeding. `vepo run`, `vepo slot env`, `vepo slot create --json` and MCP `vepo_run` set `CARGO_TARGET_DIR` to it, and a Slot's `target/` is a symlink to it, so a shell started directly in the Slot builds incrementally too. A `CARGO_TARGET_DIR` already set in the calling environment of `vepo run` is respected. Source files in a new Slot are newer than the seeded build's dep-info, so the first build recompiles the workspace's own crates but not its dependencies.
 

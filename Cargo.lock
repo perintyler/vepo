@@ -2263,6 +2263,7 @@ name = "vepo-git"
 version = "0.1.0"
 dependencies = [
  "gix",
+ "libc",
  "tempfile",
  "thiserror",
  "vepo-core",
