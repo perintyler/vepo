@@ -74,6 +74,14 @@ Re-run on 2026-12-14 on macOS with 7 iterations for vue and 5 for the Linux kern
 
 **A new loss:** when you only need one directory of a huge repository, a sparse worktree opens faster than a cold vepo Slot (0.63 s against 4.02 s for one, 1.57 s against 14.2 s for four). The two aren't equivalent: the Slot contains the whole tree, and the sparse checkout only `lib/`. A warm Slot ties or beats it, and editing without any directory (`vepo new` + `vepo edit`, 24 ms) is 28× faster than the sparse worktree's start-and-edit.
 
+### Cold Slot research
+
+[Workflow results, execution study and raw samples](benchmarks/2026-12-14-cold-slots/results.md) cover the same kernel commit on both hosts. In five verified interleaved samples, the experimental Git-backed Slot on Linux opened one directory in **80 ms** and four in **613 ms**, against 2.79 and 5.13 s for sparse and 1.67 and 7.74 s for clove with a prepared image. The native Linux rows had warmup timeouts. Linux disk counters were inconclusive.
+
+**macOS still loses on cold opening.** In the new run sparse took 0.72 and 2.31 s, lazy took 1.24 and 5.74 s, and clove took 3.23 and 16.74 s. Lazy grew disk use by 0.7 and 3.3 MB at open, rising to 10.9 and 77.8 MB after verification including Git index creation. Sparse grew by 24.4 and 102 MB at open.
+
+The opening win on Linux depends on the workload. In a separate three-round run, compilation, traversal and first Git use brought lazy and sparse to about 1.56 s each including opening. For a sequence of compatible Deltas, retaining a native lease shortened time to a passing CRC generator test from 610 to 102 ms on Linux and 1,691 to 468 ms on macOS. This requires an existing worker. The [lazy prototype](LAZY_SLOTS.md) remains opt-in.
+
 ## Switching between lines with different lockfiles
 
 Line B removes one dev dependency (`markdown-table`) from vuejs/core, so its `package.json` and `pnpm-lock.yaml` differ from `main`. Each tool switches to B and runs the tests, then switches back to `main` and runs them again. A run counts only if `markdown-table` resolves on `main` and does not on B, meaning the installed packages match each lockfile.
