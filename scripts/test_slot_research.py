@@ -2,13 +2,38 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 
-from git_workflow_bench import Env, FIXTURES
+from git_workflow_bench import Case, Env, FIXTURES, run_cases, scenario_open_n, scenario_start_edit
 from slot_lifecycle_bench import measured, nearest
 from slot_research import SOURCE, fixture, leaderboard, subset
 
 
 class ResearchTest(unittest.TestCase):
+    def test_focus_skips_expensive_setup_and_retains_controls(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("shutil.which", return_value="installed"):
+            root = Path(tmp)
+            fx = FIXTURES["linux"]
+            path = root / fx.edit_a.path
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(fx.edit_a.old)
+            e = Env(fx, root, root / "scratch", Path("/usr/bin/true"))
+            e.slot_focus = True
+            e.copy = Mock(return_value=root)
+            e.clove_init = Mock()
+            e.v = Mock()
+            cases = scenario_open_n(e, 4) + scenario_start_edit(e)
+            self.assertEqual([c.args[0] for c in e.copy.call_args_list],
+                             ["sparse-open4", "clove-open4", "vepo-open4", "git", "sparse", "clove", "vepo"])
+            self.assertIn("git (single checkout)", {case.tool for case in cases})
+            self.assertEqual(sum(case.tool == "clove" for case in cases), 2)
+
+    def test_checkpoints_follow_verified_rounds_and_exclude_warmup(self):
+        history = []
+        case = Case("test", "dummy", dict, lambda _: [], lambda _: None, lambda _: None)
+        run_cases([case], 3, 1, lambda n: history.append((n, len(case.samples))))
+        self.assertEqual(history, [(1, 1), (2, 2), (3, 3)])
+
     def test_scales_keep_workload_and_are_nested(self):
         entries = [b"mode hash\tlib/a"] + [f"mode hash\tsrc/{i}".encode() for i in range(10010)]
         small = subset(entries, 1000)

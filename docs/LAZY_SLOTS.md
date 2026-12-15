@@ -88,3 +88,13 @@ The fixture fixes the kernel tree and changes the CRC64 generator banner. Both l
 The lifecycle clock runs from acquiring the directory until normal release. It includes a first read, `git show :path`, two recursive ripgrep searches in `lib/`, compilation, running the generator, a content digest, verification and memory probes. Outputs must agree with the single-checkout reference. The live native worker transitions from a different generator to the requested source and back. Its original allocation and final shutdown are recorded separately. The warm pool uses a released native Slot. The cold native row releases normally and records forced pool deletion separately. Snapshot teardown includes detaching and deleting the fork. The raw file also records the first-ever image lifecycle and the separate costs of retaining both seeds.
 
 Lease memory is sampled RSS at open and before release. Command memory is per-command peak RSS from `wait4`. These measurements are separate and cannot be added to obtain simultaneous peak usage. They exclude filesystem caches, shared system services such as the FSKit extension, and any unobserved daemon peaks. Disk readings are changes in volume usage. See the [results and limitations](benchmarks/2026-12-14-cold-slots/results.md).
+
+### Faster workflow comparisons
+
+Use `--slot-focus` for a fresh comparison of the relevant workflows without setting up full Git worktrees, Worktrunk or jj. This still runs the sparse baseline where the fixture declares a cone, clove when installed, the single-checkout start-and-edit control and the ordinary vepo cases. Use the full suite for claims about omitted competitors. Never splice a previous competitor timing into an interleaved run. Each measured round also writes `progress.json` atomically until the completed scenario appears in `results.json`.
+
+```sh
+VEPO_BENCH_LAZY_SLOT=1 python3 scripts/git_workflow_bench.py \
+  --vepo target/release/vepo --repos linux,vue \
+  --scenarios open1,open4,start-edit --iterations 5 --slot-focus --out focused
+```
