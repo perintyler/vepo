@@ -34,6 +34,12 @@ struct LeaseReq {
     capture: bool,
     #[serde(default)]
     rg_req: Option<crate::rg_shim::RgQuery>,
+    /// `export`: run `vepo export` (commit, push, PR) on the host on behalf of a sandboxed Slot.
+    #[serde(default)]
+    export: Option<crate::export::ExportReq>,
+    /// `export`: the repository the client resolved; the daemon refuses to act on another one.
+    #[serde(default)]
+    repo_root: Option<String>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -67,6 +73,8 @@ pub struct LeaseResp {
     pub rg_exit: Option<i32>,
     #[serde(default)]
     pub rg_fallback: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub export: Option<crate::export::ExportOut>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_autosave_unix: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -183,6 +191,8 @@ pub fn start_lease_meta(repo_root: &Path, target: &str) -> Result<(LeaseMeta, bo
                 op: "ping".into(),
                 capture: false,
                 rg_req: None,
+                export: None,
+                repo_root: None,
             },
         )
         .is_ok()
@@ -202,6 +212,8 @@ pub fn start_lease_meta(repo_root: &Path, target: &str) -> Result<(LeaseMeta, bo
                 op: "end".into(),
                 capture,
                 rg_req: None,
+                export: None,
+                repo_root: None,
             };
             if send_lease_req(&sock, &req).is_ok() {
                 break;
@@ -237,6 +249,8 @@ pub fn start_lease_meta(repo_root: &Path, target: &str) -> Result<(LeaseMeta, bo
                     op: "ping".into(),
                     capture: false,
                     rg_req: None,
+                    export: None,
+                    repo_root: None,
                 },
             )
             .is_ok()
@@ -1061,6 +1075,52 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     ..Default::default()
                 },
             },
+            "export" => {
+                let canon = |p: &Path| fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+                let same_repo = req
+                    .repo_root
+                    .as_deref()
+                    .is_some_and(|r| canon(Path::new(r)) == canon(repo_root));
+                match (req.export.as_ref(), same_repo) {
+                    (Some(ereq), true) => {
+                        let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
+                        // Lift the Slot's pending edits first so the export sees the latest Delta.
+                        let pre = if ereq.target == target {
+                            do_checkpoint(&mut cur, &mut cur_ops_by_path).map(|_| ())
+                        } else {
+                            Ok(())
+                        };
+                        match pre.and_then(|()| crate::export::run_export(repo_root, ereq)) {
+                            Ok(out) => LeaseResp {
+                                ok: true,
+                                slot_index: checkout.slot_index,
+                                export: Some(out),
+                                ..Default::default()
+                            },
+                            Err(e) => LeaseResp {
+                                ok: false,
+                                error: Some(format!("{e:#}")),
+                                slot_index: checkout.slot_index,
+                                ..Default::default()
+                            },
+                        }
+                    }
+                    (Some(_), false) => LeaseResp {
+                        ok: false,
+                        error: Some(
+                            "repo mismatch: lease daemon serves a different repository".into(),
+                        ),
+                        slot_index: checkout.slot_index,
+                        ..Default::default()
+                    },
+                    (None, _) => LeaseResp {
+                        ok: false,
+                        error: Some("export request missing payload".into()),
+                        slot_index: checkout.slot_index,
+                        ..Default::default()
+                    },
+                }
+            }
             "debug_force_rescan" if std::env::var("VEPO_TEST_HOOKS").as_deref() == Ok("1") => {
                 if let Ok(mut j) = journal.lock() {
                     j.needs_rescan = true;
@@ -1355,6 +1415,57 @@ fn run_lease_daemon(_repo_root: &Path, _target: &str) -> Result<()> {
     bail!("leased execution requires Unix")
 }
 
+/// Run `vepo export` on the host through the lease daemon named by `VEPO_LEASE_SOCK`.
+///
+/// Returns `Ok(None)` when there is no usable daemon (variable unset, socket gone, older daemon
+/// without the `export` op, or a daemon serving another repository) so the caller can export in
+/// the current process. A daemon-side failure is returned as an error and is not retried locally.
+#[cfg(unix)]
+pub fn export_via_lease(
+    repo_root: &Path,
+    req: &crate::export::ExportReq,
+) -> Result<Option<crate::export::ExportOut>> {
+    use std::os::unix::net::UnixStream;
+    let Some(sock) = std::env::var_os("VEPO_LEASE_SOCK").filter(|v| !v.is_empty()) else {
+        return Ok(None);
+    };
+    let Ok(mut stream) = UnixStream::connect(&sock) else {
+        return Ok(None);
+    };
+    // Push and PR creation can take a while; the daemon replies when they finish.
+    stream.set_read_timeout(Some(Duration::from_secs(600)))?;
+    let line = serde_json::to_string(&LeaseReq {
+        op: "export".into(),
+        capture: false,
+        rg_req: None,
+        export: Some(req.clone()),
+        repo_root: Some(repo_root.display().to_string()),
+    })?;
+    writeln!(stream, "{line}")?;
+    stream.flush()?;
+    let mut reader = BufReader::new(stream);
+    let mut resp_line = String::new();
+    reader.read_line(&mut resp_line)?;
+    let resp: LeaseResp = serde_json::from_str(resp_line.trim())
+        .with_context(|| format!("invalid lease response: {resp_line}"))?;
+    if !resp.ok {
+        let err = resp.error.unwrap_or_else(|| "unknown error".into());
+        if err.starts_with("repo mismatch") || err.starts_with("unknown lease op") {
+            return Ok(None);
+        }
+        bail!("{err}");
+    }
+    Ok(resp.export)
+}
+
+#[cfg(not(unix))]
+pub fn export_via_lease(
+    _repo_root: &Path,
+    _req: &crate::export::ExportReq,
+) -> Result<Option<crate::export::ExportOut>> {
+    Ok(None)
+}
+
 pub fn cmd_lease_checkpoint(repo_root: &Path, target: &str) -> Result<()> {
     let sock = lease_sock_path(repo_root, target);
     let resp = send_lease_req(
@@ -1363,6 +1474,8 @@ pub fn cmd_lease_checkpoint(repo_root: &Path, target: &str) -> Result<()> {
             op: "checkpoint".into(),
             capture: true,
             rg_req: None,
+            export: None,
+            repo_root: None,
         },
     )?;
     println!(
@@ -1386,6 +1499,8 @@ pub fn sync_lease_resp(repo_root: &Path, target: &str) -> Result<LeaseResp> {
             op: "sync_all".into(),
             capture: true,
             rg_req: None,
+            export: None,
+            repo_root: None,
         },
     ) {
         return Ok(resp);
@@ -1396,6 +1511,8 @@ pub fn sync_lease_resp(repo_root: &Path, target: &str) -> Result<LeaseResp> {
             op: "checkpoint".into(),
             capture: true,
             rg_req: None,
+            export: None,
+            repo_root: None,
         },
     )?;
     let mut synced = send_lease_req(
@@ -1404,6 +1521,8 @@ pub fn sync_lease_resp(repo_root: &Path, target: &str) -> Result<LeaseResp> {
             op: "sync".into(),
             capture: false,
             rg_req: None,
+            export: None,
+            repo_root: None,
         },
     )?;
     synced.lifted = cp.lifted;
@@ -1420,6 +1539,8 @@ pub fn end_lease_resp(repo_root: &Path, target: &str, capture: bool) -> Result<L
             op: "end".into(),
             capture,
             rg_req: None,
+            export: None,
+            repo_root: None,
         },
     )
 }
@@ -1444,6 +1565,8 @@ pub fn list_active_leases(repo_root: &Path) -> Result<Vec<LeaseMeta>> {
                         op: "ping".into(),
                         capture: false,
                         rg_req: None,
+                        export: None,
+                        repo_root: None,
                     },
                 )
                 .is_ok();
@@ -1527,6 +1650,8 @@ pub fn try_run_in_lease(
             op: "sync".into(),
             capture: false,
             rg_req: None,
+            export: None,
+            repo_root: None,
         },
     ) {
         Ok(r) => r,
@@ -1653,6 +1778,8 @@ pub fn try_run_in_lease(
                 op: "checkpoint".into(),
                 capture: true,
                 rg_req: None,
+                export: None,
+                repo_root: None,
             },
         )?;
         (cp.lifted, cp.artifacts_ignored)
