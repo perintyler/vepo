@@ -1,4 +1,5 @@
 pub mod algebra;
+pub mod build;
 pub mod cas;
 pub mod config;
 pub mod store;
@@ -8,6 +9,7 @@ pub use algebra::{
     compose_deltas, compose_deltas_with_lca, diff3_merge_nway, resolve_conflict,
     resolve_conflict_side,
 };
+pub use build::{build_info, set_build_info, BuildInfo};
 pub use cas::{CasError, CasStore};
 pub use config::{HooksConfig, RemoteConfig, ServiceConfig, VepoConfig};
 pub use store::{GcGuard, OpLogEntry, StoreError, VepoStore};

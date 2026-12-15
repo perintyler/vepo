@@ -16,7 +16,7 @@ use vepo_project::{
 #[derive(Parser)]
 #[command(
     name = "vepo",
-    version,
+    version = env!("VEPO_BUILD_VERSION"),
     about = "Edit, combine and land changes to a Git repository without checking it out. A directory (Slot) is materialized only when something has to run.",
     after_help = "Edit without a checkout:\n  vepo new <name>                          Start a line of work (a Delta) at HEAD\n  vepo read | grep | symbols <name> ...    Read and search the repo as of that Delta\n  vepo edit <name> <path> --replace A --with B\n                                           Edit; the change is recorded immediately\n  vepo land <name>                         Commit it onto the current branch\n\nRun something:\n  vepo run <name> -- <cmd>                 Run in a dependency-warm Slot\n  vepo slot create <name>                  Keep a Slot open as an ordinary directory\n\nCombine:\n  vepo compose <a> <b> --as <out>          Merge per declaration and structured key\n  vepo queue --land <a> <b> -- <test>      Test combinations and land what passes\n\nRun `vepo help-all` for every subcommand."
 )]
@@ -1185,6 +1185,10 @@ fn compute_conflict_radar(
 }
 
 fn main() -> Result<()> {
+    vepo_core::set_build_info(vepo_core::BuildInfo {
+        sha: env!("VEPO_GIT_SHA"),
+        dirty: env!("VEPO_GIT_DIRTY") == "true",
+    });
     #[cfg(unix)]
     unsafe {
         libc::signal(libc::SIGPIPE, libc::SIG_DFL);
