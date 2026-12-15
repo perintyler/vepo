@@ -275,18 +275,52 @@ pub fn lease_meta_path(repo_root: &Path, target: &str) -> PathBuf {
         .join(format!("{}.json", &h[..16]))
 }
 
+const LEASE_FAST_READ_TIMEOUT_SECS: u64 = 30;
+const LEASE_SYNC_READ_TIMEOUT_SECS: u64 = 120;
+const LEASE_SYNC_TIMEOUT_ENV: &str = "VEPO_LEASE_SYNC_TIMEOUT_SECS";
+
+fn lease_read_timeout(op: &str) -> Duration {
+    match op {
+        "sync_all" | "checkpoint" | "end" => {
+            if let Ok(raw) = std::env::var(LEASE_SYNC_TIMEOUT_ENV) {
+                if let Ok(secs) = raw.trim().parse::<u64>() {
+                    if secs > 0 {
+                        return Duration::from_secs(secs);
+                    }
+                }
+            }
+            Duration::from_secs(LEASE_SYNC_READ_TIMEOUT_SECS)
+        }
+        _ => Duration::from_secs(LEASE_FAST_READ_TIMEOUT_SECS),
+    }
+}
+
 #[cfg(unix)]
 fn send_lease_req(sock_path: &Path, req: &LeaseReq) -> Result<LeaseResp> {
     use std::os::unix::net::UnixStream;
     let mut stream = UnixStream::connect(sock_path)
         .with_context(|| format!("failed to connect to lease socket {}", sock_path.display()))?;
-    stream.set_read_timeout(Some(Duration::from_secs(30)))?;
+    let timeout = lease_read_timeout(&req.op);
+    stream.set_read_timeout(Some(timeout))?;
     let line = serde_json::to_string(req)?;
     writeln!(stream, "{line}")?;
     stream.flush()?;
     let mut reader = BufReader::new(stream);
     let mut resp_line = String::new();
-    reader.read_line(&mut resp_line)?;
+    if let Err(err) = reader.read_line(&mut resp_line) {
+        if matches!(
+            err.kind(),
+            std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+        ) {
+            bail!(
+                "lease `{}` timed out after {}s while waiting for the daemon; \
+                 the daemon may still be completing it (run `vepo slot ls` or retry `vepo slot sync` to observe the result)",
+                req.op,
+                timeout.as_secs()
+            );
+        }
+        return Err(err.into());
+    }
     let resp: LeaseResp = serde_json::from_str(resp_line.trim())
         .with_context(|| format!("invalid lease response: {resp_line}"))?;
     if !resp.ok {
@@ -3031,5 +3065,109 @@ mod tests {
         assert!(mixed.contains(": b.txt, .env (slot edits preserved at /slot; "));
         assert!(mixed.contains("checkpoint or resolve b.txt before syncing; .env are ignored"));
         assert!(mixed.ends_with("move, delete or un-ignore them before syncing)"));
+    }
+
+    static SYNC_TIMEOUT_ENV_LOCK: Mutex<()> = Mutex::new(());
+
+    struct EnvGuard {
+        key: &'static str,
+        prev: Option<std::ffi::OsString>,
+    }
+
+    impl EnvGuard {
+        fn set(key: &'static str, val: Option<&str>) -> Self {
+            let prev = std::env::var_os(key);
+            match val {
+                Some(v) => std::env::set_var(key, v),
+                None => std::env::remove_var(key),
+            }
+            Self { key, prev }
+        }
+    }
+
+    impl Drop for EnvGuard {
+        fn drop(&mut self) {
+            if let Some(v) = &self.prev {
+                std::env::set_var(self.key, v);
+            } else {
+                std::env::remove_var(self.key);
+            }
+        }
+    }
+
+    #[test]
+    fn lease_read_timeout_uses_longer_default_for_sync_ops_and_env_override() {
+        let _lock = SYNC_TIMEOUT_ENV_LOCK.lock().unwrap();
+        {
+            let _unset = EnvGuard::set(LEASE_SYNC_TIMEOUT_ENV, None);
+            assert_eq!(lease_read_timeout("sync_all"), Duration::from_secs(120));
+            assert_eq!(lease_read_timeout("checkpoint"), Duration::from_secs(120));
+            assert_eq!(lease_read_timeout("end"), Duration::from_secs(120));
+            assert_eq!(lease_read_timeout("ping"), Duration::from_secs(30));
+            assert_eq!(lease_read_timeout("rg"), Duration::from_secs(30));
+        }
+        {
+            let _override = EnvGuard::set(LEASE_SYNC_TIMEOUT_ENV, Some("5"));
+            assert_eq!(lease_read_timeout("sync_all"), Duration::from_secs(5));
+            assert_eq!(lease_read_timeout("checkpoint"), Duration::from_secs(5));
+            assert_eq!(lease_read_timeout("end"), Duration::from_secs(5));
+            assert_eq!(lease_read_timeout("ping"), Duration::from_secs(30));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sync_all_timeout_explains_daemon_may_still_complete_and_socket_stays_usable() {
+        use std::os::unix::net::UnixListener;
+
+        let _lock = SYNC_TIMEOUT_ENV_LOCK.lock().unwrap();
+        let _env_guard = EnvGuard::set(LEASE_SYNC_TIMEOUT_ENV, Some("1"));
+
+        let tmp = tempfile::Builder::new()
+            .prefix("vl-to-")
+            .tempdir_in("/tmp")
+            .unwrap();
+        let sock_path = tmp.path().join("lease.sock");
+        let listener = UnixListener::bind(&sock_path).unwrap();
+
+        let server = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut req_line = String::new();
+            let _ = reader.read_line(&mut req_line);
+            std::thread::sleep(Duration::from_millis(2200));
+            let mut writer = stream;
+            let _ = writeln!(writer, "{{\"ok\":true}}");
+        });
+
+        let err = send_lease_req(
+            &sock_path,
+            &LeaseReq {
+                op: "sync_all".into(),
+                capture: true,
+                ..Default::default()
+            },
+        )
+        .expect_err("sync_all should time out after VEPO_LEASE_SYNC_TIMEOUT_SECS");
+
+        let msg = err.to_string();
+        assert!(
+            msg.contains("sync_all") && msg.contains("timed out"),
+            "unexpected timeout message: {msg}"
+        );
+        assert!(
+            msg.contains("may still be completing"),
+            "timeout message must state daemon may still be completing sync: {msg}"
+        );
+        assert!(
+            msg.contains("vepo slot ls") && msg.contains("vepo slot sync"),
+            "timeout message must tell user how to observe result: {msg}"
+        );
+        assert!(
+            !is_lease_socket_unusable(&err),
+            "timeout must not mark lease socket unusable"
+        );
+
+        server.join().unwrap();
     }
 }
