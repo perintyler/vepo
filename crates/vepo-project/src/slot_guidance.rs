@@ -17,7 +17,7 @@
 //! Host-side commands never count as a bypass, because they legitimately run from the primary
 //! checkout (the Codex shim itself evals `vepo slot env` and then runs `vepo slot remove` from
 //! there). The exempt list ([`HOST_SIDE_COMMANDS`], applied in `vepo-cli`'s `main`): `slot`,
-//! `lease`, `stats`, `setup`, `gc`, `cache-prune`, `help-all`, `merge-driver` and the hidden
+//! `lease`, `stats`, `setup`, `gc`, `cache-prune`, `seed-target`, `help-all`, `merge-driver` and the hidden
 //! `__build-index`. `vepo mcp` is a host-side server too: it is exempt while its cwd is inside the
 //! Slot's host repo root (from the Slot's `.vepo-slot-meta`), and counts only when started from
 //! somewhere else. Real agent work (`run`, `diff`, `edit`, `grep`, ...) from outside the Slot
@@ -82,6 +82,7 @@ pub const HOST_SIDE_COMMANDS: &[&str] = &[
     "setup",
     "gc",
     "cache-prune",
+    "seed-target",
     "help-all",
     "merge-driver",
     "__build-index",

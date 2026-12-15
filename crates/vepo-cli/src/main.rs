@@ -5735,6 +5735,7 @@ fn is_host_side_cmd(cmd: &Cmd) -> bool {
             | Cmd::Setup { .. }
             | Cmd::Gc { .. }
             | Cmd::CachePrune { .. }
+            | Cmd::SeedTarget { .. }
             | Cmd::HelpAll
             | Cmd::MergeDriver { .. }
             | Cmd::BuildIndex { .. }
