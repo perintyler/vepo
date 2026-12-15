@@ -321,6 +321,7 @@ impl Projector for LinuxOverlayProjector {
         opts: &MountOpts,
     ) -> Result<MountedCheckout, ProjectError> {
         let t0 = Instant::now();
+        crate::MacWarmSkeletonProjector::check_external_deps(view)?;
         let seq = OVERLAY_COUNTER.fetch_add(1, Ordering::Relaxed);
         let run_id = format!("ovl-{}-{seq}", std::process::id());
         // Always place upper/work/base_lower OUTSIDE repo_root lowerdir (required by Linux overlayfs!)

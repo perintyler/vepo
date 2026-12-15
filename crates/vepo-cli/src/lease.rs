@@ -483,6 +483,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             };
             let effective = latest.as_ref().unwrap_or(cur);
             let next_view = VirtualView::for_delta(repo_root, effective, store.cas());
+            MacWarmSkeletonProjector::check_external_deps(&next_view)?;
             if MacWarmSkeletonProjector::compute_dep_env_key_from_view(&next_view)
                 != installed_inputs
             {

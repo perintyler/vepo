@@ -4162,6 +4162,39 @@ fn store_wal_survives_process_kill_and_gc_checkpoints_it() {
     assert!(out.contains("return a + b + 20;"), "{out}");
 }
 
+#[test]
+fn python_lock_changes_refuse_host_virtualenv() {
+    let repo = setup_repo();
+    let p = repo.path();
+    fs::create_dir(p.join(".venv")).unwrap();
+    fs::write(p.join(".venv/version"), "host").unwrap();
+    for lock in ["uv.lock", "poetry.lock"] {
+        fs::write(p.join(lock), "A").unwrap();
+        assert_eq!(run_cmd(p, "git", &["add", lock], None).0, 0);
+    }
+    assert_eq!(
+        run_cmd(p, "git", &["commit", "-qm", "python inputs"], None).0,
+        0
+    );
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+    for (name, lock) in [("uv", "uv.lock"), ("poetry", "poetry.lock")] {
+        assert_eq!(run_cmd(p, vepo_bin(), &["new", name], None).0, 0);
+        assert_eq!(
+            run_cmd(p, vepo_bin(), &["edit", name, lock, "--stdin"], Some("B")).0,
+            0
+        );
+        let (rc, _, err) = run_cmd(
+            p,
+            vepo_bin(),
+            &["run", name, "--", "cat", ".venv/version"],
+            None,
+        );
+        assert_ne!(rc, 0);
+        assert!(err.contains("Python environment"), "{err}");
+        assert_eq!(fs::read_to_string(p.join(".venv/version")).unwrap(), "host");
+    }
+}
+
 /// A Delta whose lockfile differs from the host's must get its own dependencies in a Slot and in
 /// `vepo run`, never the host's installed packages. `setup_cmd` stands in for the package manager.
 #[test]
