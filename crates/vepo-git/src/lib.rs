@@ -240,14 +240,14 @@ pub fn export_to_branch_with_parents(
         }
     }
     let ref_name = format!("refs/heads/{branch_name}");
-    if !force {
-        if let Ok(wt_out) = run_git(repo_root, &["worktree", "list", "--porcelain"], &[]) {
-            let needle = format!("branch {ref_name}");
-            if wt_out.lines().any(|l| l.trim() == needle) {
-                return Err(GitError::GitCmd(format!(
-                    "refusing to export onto checked-out branch `{branch_name}` (would desync working tree/index); use `vepo land` or pass --force"
-                )));
-            }
+    // Spec §3.6 & §9 #5: refuse overwriting a branch checked out in host or any linked worktree,
+    // even when `--force` is passed.
+    if let Ok(wt_out) = run_git(repo_root, &["worktree", "list", "--porcelain"], &[]) {
+        let needle = format!("branch {ref_name}");
+        if wt_out.lines().any(|l| l.trim() == needle) {
+            return Err(GitError::GitCmd(format!(
+                "refusing to export onto checked-out branch `{branch_name}` (checked out in host or linked worktree; would desync working tree/index); use `vepo land` instead"
+            )));
         }
     }
     // Check if branch already exists and moved past base_oid
@@ -514,20 +514,165 @@ pub fn export_to_branch_with_parents(
 }
 
 fn export_marker_path(repo_root: &Path, branch_name: &str) -> std::path::PathBuf {
-    let safe: String = branch_name
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
+    let key = blake3::hash(branch_name.as_bytes()).to_hex();
     repo_root
         .join(".vepo")
         .join("exports")
-        .join(format!("{safe}.state"))
+        .join(format!("{}.state", &key[..24]))
+}
+
+/// Triple-pinned publication target `(repo_identity, symbolic_branch_ref, head_oid)` (§3.6 & §9 #4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PublishTargetPin {
+    pub repo_identity: String,
+    pub symbolic_branch_ref: Option<String>,
+    pub head_oid: String,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum PublishCasError {
+    #[error("branch switched concurrently (expected {expected:?}, found {actual:?})")]
+    BranchMoved {
+        expected: Option<String>,
+        actual: Option<String>,
+    },
+    #[error("HEAD moved concurrently (expected {expected}, found {actual})")]
+    HeadMoved { expected: String, actual: String },
+    #[error("host working tree has dirty tracked files or colliding untracked paths: {0}")]
+    DirtyHost(String),
+    #[error("ref `{branch}` advanced to {commit_oid} but host checkout sync failed: {reason} (recover with `git reset --hard HEAD` or `vepo doctor`)")]
+    SyncIncomplete {
+        branch: String,
+        commit_oid: String,
+        reason: String,
+    },
+    #[error("git error: {0}")]
+    Git(#[from] GitError),
+}
+
+/// Capture the triple-pinned host publication identity: `(repo_identity, symbolic_branch_ref, head_oid)`.
+pub fn pin_host_head(repo_root: &Path) -> Result<PublishTargetPin, GitError> {
+    let canon = std::fs::canonicalize(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
+    let head_oid = resolve_commit(repo_root, "HEAD")?;
+    let symbolic_branch_ref = run_git(repo_root, &["symbolic-ref", "-q", "HEAD"], &[])
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    Ok(PublishTargetPin {
+        repo_identity: canon.display().to_string(),
+        symbolic_branch_ref,
+        head_oid,
+    })
+}
+
+/// Atomically publish `commit_oid` onto the host repository's pinned `HEAD` (§3.6 & §9 #4):
+/// 1. Refuses if host has any dirty tracked files or untracked/ignored collisions with `touched_paths`.
+/// 2. Re-checks `(symbolic_branch_ref, head_oid)` before CAS `git update-ref` so a concurrent
+///    branch switch at the same commit OID is rejected with `BranchMoved`.
+/// 3. Synchronizes the clean host index and working tree; returns `SyncIncomplete` if ref update
+///    succeeded but checkout sync failed.
+pub fn publish_commit_onto_head_cas(
+    repo_root: &Path,
+    pin: &PublishTargetPin,
+    commit_oid: &str,
+    touched_paths: &[String],
+) -> Result<String, PublishCasError> {
+    // 1. Verify no dirty tracked files in host checkout
+    let tracked_status = run_git(
+        repo_root,
+        &["status", "--porcelain", "--untracked-files=no"],
+        &[],
+    )?;
+    if !tracked_status.trim().is_empty() {
+        return Err(PublishCasError::DirtyHost(
+            tracked_status.lines().take(5).collect::<Vec<_>>().join(", "),
+        ));
+    }
+
+    // 2. Verify no untracked/ignored file collisions on touched paths that are not tracked at HEAD
+    for rel in touched_paths {
+        let host_path = repo_root.join(rel);
+        if host_path.exists() {
+            let tracked = run_git(repo_root, &["ls-files", "--error-unmatch", "--", rel], &[]).is_ok();
+            if !tracked {
+                return Err(PublishCasError::DirtyHost(format!(
+                    "untracked/ignored file `{rel}` would be overwritten"
+                )));
+            }
+        }
+    }
+
+    // 3. Re-verify symbolic branch and HEAD OID (prevents advancing wrong branch at same OID)
+    let now_pin = pin_host_head(repo_root)?;
+    if now_pin.symbolic_branch_ref != pin.symbolic_branch_ref {
+        return Err(PublishCasError::BranchMoved {
+            expected: pin.symbolic_branch_ref.clone(),
+            actual: now_pin.symbolic_branch_ref,
+        });
+    }
+    if now_pin.head_oid != pin.head_oid {
+        return Err(PublishCasError::HeadMoved {
+            expected: pin.head_oid.clone(),
+            actual: now_pin.head_oid,
+        });
+    }
+
+    // 4. Phase 1: atomic CAS ref update
+    let target_ref = pin
+        .symbolic_branch_ref
+        .as_deref()
+        .unwrap_or("HEAD");
+    if let Err(e) = run_git(
+        repo_root,
+        &["update-ref", target_ref, commit_oid, &pin.head_oid],
+        &[],
+    ) {
+        let after = pin_host_head(repo_root).ok();
+        if let Some(a) = after {
+            if a.head_oid != pin.head_oid {
+                return Err(PublishCasError::HeadMoved {
+                    expected: pin.head_oid.clone(),
+                    actual: a.head_oid,
+                });
+            }
+        }
+        return Err(PublishCasError::Git(e));
+    }
+
+    // 5. Phase 2: synchronize clean host index and working tree
+    if let Err(e) = run_git(repo_root, &["read-tree", "-u", "--reset", commit_oid], &[]) {
+        return Err(PublishCasError::SyncIncomplete {
+            branch: target_ref.to_string(),
+            commit_oid: commit_oid.to_string(),
+            reason: e.to_string(),
+        });
+    }
+
+    Ok(commit_oid.to_string())
+}
+
+/// Mirror a vepo ref as a read-only Git ref under `refs/vepo/<ref_name>` (§1.1, §4.1, §7).
+/// Best-effort: returns `Ok(())` if `repo_root` is not a Git repository.
+pub fn sync_vepo_ref_mirror(
+    repo_root: &Path,
+    ref_name: &str,
+    commit_oid: &str,
+) -> Result<(), GitError> {
+    if !repo_root.join(".git").exists() {
+        return Ok(());
+    }
+    let full_ref = format!("refs/vepo/{ref_name}");
+    run_git(repo_root, &["update-ref", &full_ref, commit_oid], &[])?;
+    Ok(())
+}
+
+/// Delete a mirrored read-only Git ref under `refs/vepo/<ref_name>`.
+pub fn delete_vepo_ref_mirror(repo_root: &Path, ref_name: &str) {
+    if !repo_root.join(".git").exists() {
+        return;
+    }
+    let full_ref = format!("refs/vepo/{ref_name}");
+    let _ = run_git(repo_root, &["update-ref", "-d", &full_ref], &[]);
 }
 
 pub fn read_export_marker(
@@ -1100,5 +1245,79 @@ mod tests {
             run_git(root, &["show", "vepo/append:delta_only.txt"], &[]).unwrap(),
             "from delta"
         );
+    }
+
+    #[test]
+    fn publish_cas_rejects_branch_switch_at_same_oid_and_dirty_host() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        run_git(root, &["init", "-b", "main"], &[]).unwrap();
+        run_git(root, &["config", "user.email", "t@e.com"], &[]).unwrap();
+        run_git(root, &["config", "user.name", "Test"], &[]).unwrap();
+        std::fs::write(root.join("a.txt"), "hello\n").unwrap();
+        run_git(root, &["add", "."], &[]).unwrap();
+        run_git(root, &["commit", "-m", "init"], &[]).unwrap();
+
+        let pin = pin_host_head(root).unwrap();
+        assert_eq!(pin.symbolic_branch_ref.as_deref(), Some("refs/heads/main"));
+
+        // Switch to a different branch at the EXACT SAME commit OID
+        run_git(root, &["checkout", "-b", "other"], &[]).unwrap();
+        let err = publish_commit_onto_head_cas(root, &pin, &pin.head_oid, &[]).unwrap_err();
+        assert!(
+            matches!(err, PublishCasError::BranchMoved { .. }),
+            "expected BranchMoved, got {err:?}"
+        );
+
+        // Switch back to main and dirty a tracked file
+        run_git(root, &["checkout", "main"], &[]).unwrap();
+        std::fs::write(root.join("a.txt"), "dirty\n").unwrap();
+        let err = publish_commit_onto_head_cas(root, &pin, &pin.head_oid, &[]).unwrap_err();
+        assert!(
+            matches!(err, PublishCasError::DirtyHost(_)),
+            "expected DirtyHost, got {err:?}"
+        );
+    }
+
+    #[test]
+    fn export_force_refuses_checked_out_branch() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        run_git(root, &["init", "-b", "main"], &[]).unwrap();
+        run_git(root, &["config", "user.email", "t@e.com"], &[]).unwrap();
+        run_git(root, &["config", "user.name", "Test"], &[]).unwrap();
+        std::fs::write(root.join("a.txt"), "hello\n").unwrap();
+        run_git(root, &["add", "."], &[]).unwrap();
+        run_git(root, &["commit", "-m", "init"], &[]).unwrap();
+        let base_oid = resolve_commit(root, "HEAD").unwrap();
+
+        let store = VepoStore::init(root).unwrap();
+        let d0 = store
+            .create_delta(
+                Some("x"),
+                vec![],
+                BaseRef {
+                    repo_root: root.display().to_string(),
+                    git_oid: base_oid.clone(),
+                },
+                vec![],
+                Provenance::new("agent", "init"),
+            )
+            .unwrap();
+        let view = VirtualView::for_delta(root, &d0, store.cas());
+        let err = export_to_branch_with_parents(
+            root,
+            &view,
+            &base_oid,
+            "main",
+            "should fail",
+            true,
+            false,
+            Some(d0.id.as_str()),
+            false,
+            &[],
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("checked-out branch"));
     }
 }
