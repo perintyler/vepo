@@ -421,6 +421,17 @@ fn tool_definitions() -> Value {
             }
         },
         {
+            "name": "vepo_check",
+            "description": "Run the repo's configured `check_cmd` (vepo.toml) in an ephemeral Slot of a Delta without capturing writes into the Delta. Returns exit_code, passed, wall_ms and the command output (exec.stdout/stderr).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "delta": { "type": "string", "description": "Optional Delta ref/ID (defaults to VEPO_DELTA, VEPO_TASK, or active slot)" },
+                    "args": { "type": "array", "items": { "type": "string" }, "description": "Optional extra arguments appended to `check_cmd`" }
+                }
+            }
+        },
+        {
             "name": "vepo_export",
             "description": "Export a Delta to a Git branch without touching the working tree or committing in the Slot. For multiple lines of work, preview the intended inputs with vepo_compose first. To open a pull request without any Git write in the Slot, pass pr=true (implies push=true): the host writes the branch (default `vepo/<delta name>` when branch is omitted), pushes it to `remote`, and runs `gh pr create` (title/body default to the commit message; optional base, draft). Re-calling after more edits fast-forwards the branch and returns the existing PR URL. Returns {branch, commit_oid, pushed, remote, pr_url}; if the PR cannot be opened (gh missing, unauthenticated, non-GitHub remote) the branch is still pushed and the call returns an error saying so.",
             "inputSchema": {
@@ -555,6 +566,89 @@ fn ensure_writable_store<'s>(
         *store = Some(s);
     }
     Ok(store.as_ref().unwrap())
+}
+
+/// Run `cmd` in a Slot of Delta `dref` (shared by `vepo_run` and `vepo_check`); returns the run outcome as JSON.
+fn run_in_delta_slot(
+    repo_root: &Path,
+    op_id: &str,
+    store: &VepoStore,
+    dref: &str,
+    cmd: &[String],
+    capture: bool,
+    readonly_paths: Vec<String>,
+) -> Result<Value, String> {
+    // A run with capture off never executes in an active leased Slot: its writes would
+    // stay there and be saved later. `plan_capture_off_run` decides where it executes.
+    if !capture {
+        match vepo_project::lease_client::plan_capture_off_run(repo_root, dref)? {
+            // Falls through to `run_in_virtual_checkout` below with capture disabled.
+            vepo_project::lease_client::CaptureOffExecution::OwnSlot => {}
+        }
+    }
+    let d = store.resolve(dref).map_err(|e| e.to_string())?;
+    if d.has_conflicts() {
+        return Err(format!(
+                "cannot run delta `{dref}` with {} unresolved conflict(s); inspect with `vepo_conflicts` and resolve with `vepo_resolve` first",
+                d.conflicts.len()
+            ));
+    }
+    let cfg = vepo_core::VepoConfig::load(repo_root);
+    let mut merged_readonly = cfg.readonly_paths.clone();
+    for p in readonly_paths {
+        if !merged_readonly.contains(&p) {
+            merged_readonly.push(p);
+        }
+    }
+    // Fast-path: execute inside active lease with merged vepo.toml + request readonly_paths [RB-6]
+    if capture {
+        if let Some(leased_val) =
+            try_mcp_run_in_lease(repo_root, dref, cmd, &merged_readonly, Some(op_id))?
+        {
+            return Ok(leased_val);
+        }
+    }
+    let opts = MountOpts {
+        readonly_paths: merged_readonly,
+        env_templates: cfg.env.clone(),
+        services: cfg.services.clone(),
+        sync_files: cfg.sync_files.clone(),
+        setup_cmd: cfg.setup_cmd.clone(),
+        delta_name: Some(dref.to_string()),
+        parent_op_id: Some(op_id.to_string()),
+        ..Default::default()
+    };
+
+    let dep_view = VirtualView::for_delta(repo_root, &d, store.cas());
+    let projector: Box<dyn Projector> = if cfg!(target_os = "linux")
+        && MacWarmSkeletonProjector::compute_dep_env_key_from_view(&dep_view)
+            == MacWarmSkeletonProjector::compute_dep_inputs_key_from_host_files(repo_root)
+    {
+        Box::new(LinuxOverlayProjector::new(
+            repo_root,
+            &d.base.git_oid,
+            false,
+            false,
+        ))
+    } else {
+        Box::new(MacWarmSkeletonProjector::new(repo_root, &d.base.git_oid))
+    };
+
+    let outcome = run_in_virtual_checkout(
+        projector.as_ref(),
+        store,
+        repo_root,
+        &d,
+        Some(dref),
+        &cmd[0],
+        &cmd[1..],
+        &BTreeMap::new(),
+        &opts,
+        capture,
+    )
+    .map_err(|e| e.to_string())?;
+
+    serde_json::to_value(&outcome).map_err(|e| e.to_string())
 }
 
 fn dispatch_tool<'a>(
@@ -1203,78 +1297,42 @@ fn dispatch_tool<'a>(
                         .collect()
                 })
                 .unwrap_or_default();
-
-            // A run with capture off never executes in an active leased Slot: its writes would
-            // stay there and be saved later. `plan_capture_off_run` decides where it executes.
-            if !capture {
-                match vepo_project::lease_client::plan_capture_off_run(repo_root, &dref)? {
-                    // Falls through to `run_in_virtual_checkout` below with capture disabled.
-                    vepo_project::lease_client::CaptureOffExecution::OwnSlot => {}
-                }
-            }
-            let d = store.resolve(&dref).map_err(|e| e.to_string())?;
-            if d.has_conflicts() {
-                return Err(format!(
-                    "cannot run delta `{dref}` with {} unresolved conflict(s); inspect with `vepo_conflicts` and resolve with `vepo_resolve` first",
-                    d.conflicts.len()
-                ));
-            }
-            let cfg = vepo_core::VepoConfig::load(repo_root);
-            let mut merged_readonly = cfg.readonly_paths.clone();
-            for p in readonly_paths {
-                if !merged_readonly.contains(&p) {
-                    merged_readonly.push(p);
-                }
-            }
-            // Fast-path: execute inside active lease with merged vepo.toml + request readonly_paths [RB-6]
-            if capture {
-                if let Some(leased_val) =
-                    try_mcp_run_in_lease(repo_root, &dref, &cmd, &merged_readonly, Some(op_id))?
-                {
-                    return Ok(leased_val);
-                }
-            }
-            let opts = MountOpts {
-                readonly_paths: merged_readonly,
-                env_templates: cfg.env.clone(),
-                services: cfg.services.clone(),
-                sync_files: cfg.sync_files.clone(),
-                setup_cmd: cfg.setup_cmd.clone(),
-                delta_name: Some(dref.clone()),
-                parent_op_id: Some(op_id.to_string()),
-                ..Default::default()
-            };
-
-            let dep_view = VirtualView::for_delta(repo_root, &d, store.cas());
-            let projector: Box<dyn Projector> = if cfg!(target_os = "linux")
-                && MacWarmSkeletonProjector::compute_dep_env_key_from_view(&dep_view)
-                    == MacWarmSkeletonProjector::compute_dep_inputs_key_from_host_files(repo_root)
-            {
-                Box::new(LinuxOverlayProjector::new(
-                    repo_root,
-                    &d.base.git_oid,
-                    false,
-                    false,
-                ))
-            } else {
-                Box::new(MacWarmSkeletonProjector::new(repo_root, &d.base.git_oid))
-            };
-
-            let outcome = run_in_virtual_checkout(
-                projector.as_ref(),
-                store,
+            run_in_delta_slot(
                 repo_root,
-                &d,
-                Some(&dref),
-                &cmd[0],
-                &cmd[1..],
-                &BTreeMap::new(),
-                &opts,
+                op_id,
+                store,
+                &dref,
+                &cmd,
                 capture,
+                readonly_paths,
             )
-            .map_err(|e| e.to_string())?;
-
-            serde_json::to_value(&outcome).map_err(|e| e.to_string())
+        }
+        "vepo_check" => {
+            let cfg = vepo_core::VepoConfig::load(repo_root);
+            let extra: Vec<String> = args["args"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let cmd = cfg.check_argv(&extra).ok_or_else(|| {
+                "no `check_cmd` configured: add e.g. `check_cmd = \"scripts/check.sh\"` to vepo.toml"
+                    .to_string()
+            })?;
+            let dref = resolve_writable_delta(repo_root, args)?;
+            let store = ensure_writable_store(repo_root, store)?;
+            let started = std::time::Instant::now();
+            // Verification only: never lift the check command's source writes into the Delta.
+            let mut out =
+                run_in_delta_slot(repo_root, op_id, store, &dref, &cmd, false, Vec::new())?;
+            let wall_ms = started.elapsed().as_millis() as u64;
+            let exit_code = out["exec"]["exit_code"].as_i64().unwrap_or(-1);
+            out["exit_code"] = json!(exit_code);
+            out["wall_ms"] = json!(wall_ms);
+            out["passed"] = json!(exit_code == 0);
+            Ok(out)
         }
         "vepo_export" => {
             let dref = resolve_writable_delta(repo_root, args)?;
@@ -2130,6 +2188,102 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
         assert!(
             txt.contains("CUSTOM_FROM_TOML=slot-"),
             "expected vepo.toml .env in MCP run: {txt}"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn mcp_check_runs_check_cmd_without_capturing_writes() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        let dir = std::env::temp_dir().join(format!(
+            "vepo-mcp-check-ut-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let git = |args: &[&str]| {
+            assert!(Command::new("git")
+                .arg("-C")
+                .arg(&dir)
+                .args(args)
+                .status()
+                .unwrap()
+                .success());
+        };
+        git(&["init", "-q"]);
+        git(&["config", "user.email", "t@t.dev"]);
+        git(&["config", "user.name", "Test"]);
+        std::fs::write(dir.join("app.txt"), "hello\n").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-q", "-m", "init"]);
+
+        let mut store = Some(VepoStore::init(&dir).unwrap());
+        let cas = CasStore::open_readonly(dir.join(".vepo").join("objects"));
+        let mut cache = None;
+        dispatch_tool(
+            &dir,
+            &mut store,
+            &cas,
+            &mut cache,
+            "vepo_delta_create",
+            &json!({"name": "d1"}),
+            "test-op",
+        )
+        .unwrap();
+        let mut call = |args: Value| {
+            dispatch_tool(
+                &dir,
+                &mut store,
+                &cas,
+                &mut cache,
+                "vepo_check",
+                &args,
+                "test-op",
+            )
+        };
+
+        // Not configured: clear error naming the key to add.
+        let err = call(json!({"delta": "d1"})).unwrap_err();
+        assert!(err.contains("check_cmd"), "{err}");
+
+        std::fs::write(
+            dir.join("vepo.toml"),
+            "check_cmd = \"echo checked; echo written > written.txt; test -f app.txt\"\n",
+        )
+        .unwrap();
+        let ok = call(json!({"delta": "d1"})).unwrap();
+        assert_eq!(ok["exit_code"], 0);
+        assert_eq!(ok["passed"], true);
+        assert!(ok["wall_ms"].as_u64().is_some());
+        assert!(
+            ok["exec"]["stdout"].as_str().unwrap().contains("checked"),
+            "{ok}"
+        );
+
+        // Extra args are appended to check_cmd; a failing command reports its exit code.
+        std::fs::write(dir.join("vepo.toml"), "check_cmd = \"echo got\"\n").unwrap();
+        let args_out = call(json!({"delta": "d1", "args": ["a b", "c"]})).unwrap();
+        assert!(
+            args_out["exec"]["stdout"]
+                .as_str()
+                .unwrap()
+                .contains("got a b c"),
+            "{args_out}"
+        );
+        std::fs::write(dir.join("vepo.toml"), "check_cmd = \"exit 3\"\n").unwrap();
+        let failed = call(json!({"delta": "d1"})).unwrap();
+        assert_eq!(failed["exit_code"], 3);
+        assert_eq!(failed["passed"], false);
+
+        // Source writes made by the check command are not lifted into the Delta.
+        let d = store.as_ref().unwrap().resolve("d1").unwrap();
+        assert!(
+            d.ops.is_empty(),
+            "check must not capture writes: {:?}",
+            d.ops
         );
 
         let _ = std::fs::remove_dir_all(&dir);

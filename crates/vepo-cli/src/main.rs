@@ -496,6 +496,14 @@ enum Cmd {
         #[arg(last = true, required = true)]
         command: Vec<String>,
     },
+    /// Run the repo's `check_cmd` (vepo.toml) in a Slot of a Delta without capturing writes; prints wall time, exits with the command's exit code
+    Check {
+        /// Delta (or Git rev) to check; defaults to `$VEPO_DELTA`, `$VEPO_TASK`, or the current leased Slot's Delta
+        delta: Option<String>,
+        /// Extra arguments appended to `check_cmd`
+        #[arg(last = true)]
+        args: Vec<String>,
+    },
     /// Pin a bidirectional live mount for VS Code / Cursor / Zed / Neovim (auto-lifts saves & syncs agent edits)
     Mount {
         target: String,
@@ -1288,7 +1296,7 @@ fn command_kind_for(cmd: &Cmd) -> Option<vepo_core::events::CommandKind> {
         Cmd::Compose { .. } => C::Compose,
         Cmd::Conflicts { .. } => C::Conflicts,
         Cmd::Resolve { .. } => C::Resolve,
-        Cmd::Run { .. } => C::Run,
+        Cmd::Run { .. } | Cmd::Check { .. } => C::Run,
         Cmd::Mount { .. } => C::Mount,
         Cmd::Unmount { .. } => C::Unmount,
         Cmd::Fskit { .. } => C::Fskit,
@@ -3608,188 +3616,80 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             manifest,
             command,
         } => {
-            // Fast-path: if an active lease exists for `target` (and no custom backend/readonly/env overrides),
-            // execute directly inside the leased slot with 0 full-tree snapshots and 0 redundant DB opens!
-            // A `--no-capture` run never does: its writes would stay in the leased Slot and be saved
-            // later. `plan_capture_off_run` decides where it executes instead.
-            if no_capture {
-                match vepo_project::lease_client::plan_capture_off_run(&repo_root, &target)
-                    .map_err(anyhow::Error::msg)?
-                {
-                    // Falls through to the ordinary path below with capture disabled.
-                    vepo_project::lease_client::CaptureOffExecution::OwnSlot => {}
-                }
-            } else if (backend == "auto" || backend == "mac-skeleton")
-                && (readonly.is_empty() || cfg!(target_os = "linux"))
-                && env_file.is_none()
-                && on_mount.is_none()
-                && on_teardown.is_none()
-                && !writable_deps
-                && !keep_artifacts
-                && !pty
-                && !net_isolate
-            {
-                if let Some(exit_code) = lease::try_run_in_lease(
-                    &repo_root,
-                    &target,
-                    &command,
-                    &readonly,
+            let code = run_in_slot(
+                &repo_root,
+                op_id,
+                RunArgs {
+                    target,
+                    backend,
+                    vm,
+                    remote_host,
+                    remote_repo,
+                    sudo,
+                    net_isolate,
                     no_sandbox,
-                    manifest.as_deref(),
-                    Some(op_id),
-                )? {
-                    if exit_code != 0 {
-                        return Err(CliExit::new(
-                            exit_code,
-                            vepo_core::events::Outcome::CommandFailed,
-                        )
-                        .into());
-                    }
-                    return Ok(());
-                }
+                    readonly,
+                    env_file,
+                    on_mount,
+                    on_teardown,
+                    no_capture,
+                    keep_artifacts,
+                    writable_deps,
+                    pty,
+                    manifest,
+                    command,
+                },
+            )?;
+            if code != 0 {
+                return Err(CliExit::new(code, vepo_core::events::Outcome::CommandFailed).into());
             }
-            let store = VepoStore::open(&repo_root)?;
-            let resolved = store.resolve(&target);
-            // Refuse to execute a conflicted Delta (prevents running stale/base tree with exit 0).
-            if let Ok(d_chk) = &resolved {
-                if d_chk.has_conflicts() {
-                    eprintln!(
-                        "Cannot run `{target}`: {} unresolved conflict(s) (run `vepo conflicts {target}` and `vepo resolve` first)",
-                        d_chk.conflicts.len()
-                    );
-                    return Err(CliExit::new(2, vepo_core::events::Outcome::Conflict).into());
-                }
-            }
+        }
+        Cmd::Check { delta, args } => {
             let cfg = VepoConfig::load(&repo_root);
-            let effective_no_sandbox = no_sandbox || cfg.sandbox.as_deref() == Some("off");
-            let (d, is_git_rev) = match resolved {
-                Ok(d) => (d, false),
-                Err(e) if no_capture => {
-                    let oid = resolve_commit(&repo_root, &target).map_err(|_| e)?;
-                    let d = vepo_core::Delta::new(
-                        vec![],
-                        BaseRef {
-                            repo_root: repo_root.display().to_string(),
-                            git_oid: oid,
-                        },
-                        vec![],
-                        vec![],
-                        Provenance::new("git-ro", format!("run --no-capture on {target}")),
-                    );
-                    (d, true)
-                }
-                Err(e) => return Err(e.into()),
+            let Some(command) = cfg.check_argv(&args) else {
+                bail!(
+                    "no `check_cmd` configured: add e.g. `check_cmd = \"scripts/check.sh\"` to {}",
+                    repo_root.join("vepo.toml").display()
+                );
             };
-            let (virtual_env_file, env_templates) = match env_file {
-                Some(p) => (Some(fs::read_to_string(p)?), BTreeMap::new()),
-                None => (None, cfg.env.clone()),
+            let target = match delta.filter(|d| !d.is_empty()).or_else(|| default_check_delta(&repo_root)) {
+                Some(t) => t,
+                None => bail!(
+                    "no Delta given: run `vepo check <delta>` (or set VEPO_DELTA, or run inside a leased Slot)"
+                ),
             };
-            let mut eff_readonly = cfg.readonly_paths.clone();
-            eff_readonly.extend(readonly);
-            // The Linux overlay uses the host checkout (including `node_modules`) as its lower
-            // layer and cannot give a Delta whose lockfile differs from the host its own
-            // dependencies. Use the Slot projector there, which installs and caches them.
-            // Linux directory Slots also enforce readonly paths. Network isolation
-            // and sudo still need the overlay, which cannot replace host dependencies.
-            let effective = if backend == "auto" { cfg.backend.as_str() } else { &backend };
-            let backend = if cfg!(target_os = "linux")
-                && matches!(effective, "auto" | "linux-overlay")
-                && deps_diverge_from_host(&repo_root, &d, &store)
-            {
-                if net_isolate || sudo || effective == "linux-overlay" {
-                    bail!("Linux overlay cannot isolate changed dependencies. Use the directory backend without --net-isolate or --sudo.");
-                }
-                "mac-skeleton".to_string()
-            } else {
-                backend
-            };
-            let (projector, supports_streaming) = select_projector(
+            let started = std::time::Instant::now();
+            // Verification must not write into the Delta: run with `--no-capture` (also lets
+            // `<delta>` be a plain Git rev). A formatter run by `check_cmd` that rewrites sources
+            // therefore changes the throwaway Slot only; check_cmd should verify (`fmt --check`),
+            // not fix.
+            let code = run_in_slot(
                 &repo_root,
-                &d.base.git_oid,
-                &backend,
-                &cfg,
-                vm.as_deref(),
-                remote_host.as_deref(),
-                remote_repo.as_deref(),
-                sudo,
-                net_isolate,
+                op_id,
+                RunArgs {
+                    target,
+                    backend: "auto".to_string(),
+                    vm: None,
+                    remote_host: None,
+                    remote_repo: None,
+                    sudo: false,
+                    net_isolate: false,
+                    no_sandbox: false,
+                    readonly: Vec::new(),
+                    env_file: None,
+                    on_mount: None,
+                    on_teardown: None,
+                    no_capture: true,
+                    keep_artifacts: false,
+                    writable_deps: false,
+                    pty: false,
+                    manifest: None,
+                    command,
+                },
             )?;
-            let opts = MountOpts {
-                virtual_env_file,
-                env_templates,
-                readonly_paths: eff_readonly,
-                on_mount_hook: on_mount.or_else(|| cfg.hooks.on_mount.clone()),
-                on_teardown_hook: on_teardown.or_else(|| cfg.hooks.on_teardown.clone()),
-                capture_writes: !no_capture,
-                artifact_overlay_dir: None,
-                writable_deps: writable_deps || cfg.writable_deps,
-                install_diverged_deps: false,
-                delta_name: Some(target.clone()),
-                services: cfg.services.clone(),
-                sync_files: cfg.sync_files.clone(),
-                manifest_path: manifest,
-                stream_output: supports_streaming,
-                setup_cmd: cfg.setup_cmd.clone(),
-                keep_artifacts,
-                pty,
-                net_isolate,
-                readonly_slot: false,
-                no_sandbox: effective_no_sandbox,
-                skip_pre_snapshot: false,
-                direct_seatbelt: true,
-                parent_op_id: Some(op_id.to_string()),
-            };
-            let ref_update = if is_git_rev {
-                None
-            } else {
-                Some(target.as_str())
-            };
-            let outcome = run_in_virtual_checkout(
-                projector.as_ref(),
-                &store,
-                &repo_root,
-                &d,
-                ref_update,
-                &command[0],
-                &command[1..],
-                &BTreeMap::new(),
-                &opts,
-                !no_capture,
-            )?;
-            if !opts.stream_output {
-                print!("{}", outcome.exec.stdout);
-                eprint!("{}", outcome.exec.stderr);
-            }
-            let cold_part = if outcome.cold_ms > 0 {
-                format!("cold={}ms ", outcome.cold_ms)
-            } else {
-                String::new()
-            };
-            eprintln!(
-                "[vepo] {cold_part}mount={}ms exec={}ms exit={} lifted={} artifacts_ignored={}",
-                outcome.mount_ms,
-                outcome.exec.duration_ms,
-                outcome.exec.exit_code,
-                outcome.source_files_lifted.len(),
-                outcome.artifact_files_ignored.len(),
-            );
-            if outcome.exec.exit_code != 0 {
-                if !writable_deps
-                    && (outcome
-                        .exec
-                        .stderr
-                        .contains("ERR_PNPM_PACKAGE_MANAGER_CREATE_SLOT_DIR")
-                        || outcome.exec.stderr.contains("ERR_PNPM_CMD_SHIM_WRITE_SHIM"))
-                {
-                    eprintln!(
-                        "[vepo hint] pnpm tried to mutate read-only node_modules/.pnpm — re-run with --writable-deps"
-                    );
-                }
-                return Err(CliExit::new(
-                    outcome.exec.exit_code,
-                    vepo_core::events::Outcome::CommandFailed,
-                )
-                .into());
+            eprintln!("{}", check_summary_line(code, started.elapsed()));
+            if code != 0 {
+                return Err(CliExit::new(code, vepo_core::events::Outcome::CommandFailed).into());
             }
         }
         Cmd::Mount {
@@ -6009,6 +5909,250 @@ fn build_commit_message(
         trailers.push(format!("Vepo-Agent: {author}"));
     }
     format!("{base}\n\n{}", trailers.join("\n"))
+}
+
+/// Arguments of `vepo run` (shared with `vepo check`).
+struct RunArgs {
+    target: String,
+    backend: String,
+    vm: Option<String>,
+    remote_host: Option<String>,
+    remote_repo: Option<String>,
+    sudo: bool,
+    net_isolate: bool,
+    no_sandbox: bool,
+    readonly: Vec<String>,
+    env_file: Option<PathBuf>,
+    on_mount: Option<String>,
+    on_teardown: Option<String>,
+    no_capture: bool,
+    keep_artifacts: bool,
+    writable_deps: bool,
+    pty: bool,
+    manifest: Option<PathBuf>,
+    command: Vec<String>,
+}
+
+/// Run `command` in an ephemeral Slot of `target` and return its exit code (the body of `vepo run`).
+fn run_in_slot(repo_root: &Path, op_id: &str, args: RunArgs) -> Result<i32> {
+    let RunArgs {
+        target,
+        backend,
+        vm,
+        remote_host,
+        remote_repo,
+        sudo,
+        net_isolate,
+        no_sandbox,
+        readonly,
+        env_file,
+        on_mount,
+        on_teardown,
+        no_capture,
+        keep_artifacts,
+        writable_deps,
+        pty,
+        manifest,
+        command,
+    } = args;
+    // Fast-path: if an active lease exists for `target` (and no custom backend/readonly/env overrides),
+    // execute directly inside the leased slot with 0 full-tree snapshots and 0 redundant DB opens!
+    // A `--no-capture` run never does: its writes would stay in the leased Slot and be saved
+    // later. `plan_capture_off_run` decides where it executes instead.
+    if no_capture {
+        match vepo_project::lease_client::plan_capture_off_run(repo_root, &target)
+            .map_err(anyhow::Error::msg)?
+        {
+            // Falls through to the ordinary path below with capture disabled.
+            vepo_project::lease_client::CaptureOffExecution::OwnSlot => {}
+        }
+    } else if (backend == "auto" || backend == "mac-skeleton")
+        && (readonly.is_empty() || cfg!(target_os = "linux"))
+        && env_file.is_none()
+        && on_mount.is_none()
+        && on_teardown.is_none()
+        && !writable_deps
+        && !keep_artifacts
+        && !pty
+        && !net_isolate
+    {
+        if let Some(exit_code) = lease::try_run_in_lease(
+            repo_root,
+            &target,
+            &command,
+            &readonly,
+            no_sandbox,
+            manifest.as_deref(),
+            Some(op_id),
+        )? {
+            return Ok(exit_code);
+        }
+    }
+    let store = VepoStore::open(repo_root)?;
+    let resolved = store.resolve(&target);
+    // Refuse to execute a conflicted Delta (prevents running stale/base tree with exit 0).
+    if let Ok(d_chk) = &resolved {
+        if d_chk.has_conflicts() {
+            eprintln!(
+                "Cannot run `{target}`: {} unresolved conflict(s) (run `vepo conflicts {target}` and `vepo resolve` first)",
+                d_chk.conflicts.len()
+            );
+            return Err(CliExit::new(2, vepo_core::events::Outcome::Conflict).into());
+        }
+    }
+    let cfg = VepoConfig::load(repo_root);
+    let effective_no_sandbox = no_sandbox || cfg.sandbox.as_deref() == Some("off");
+    let (d, is_git_rev) = match resolved {
+        Ok(d) => (d, false),
+        Err(e) if no_capture => {
+            let oid = resolve_commit(repo_root, &target).map_err(|_| e)?;
+            let d = vepo_core::Delta::new(
+                vec![],
+                BaseRef {
+                    repo_root: repo_root.display().to_string(),
+                    git_oid: oid,
+                },
+                vec![],
+                vec![],
+                Provenance::new("git-ro", format!("run --no-capture on {target}")),
+            );
+            (d, true)
+        }
+        Err(e) => return Err(e.into()),
+    };
+    let (virtual_env_file, env_templates) = match env_file {
+        Some(p) => (Some(fs::read_to_string(p)?), BTreeMap::new()),
+        None => (None, cfg.env.clone()),
+    };
+    let mut eff_readonly = cfg.readonly_paths.clone();
+    eff_readonly.extend(readonly);
+    // The Linux overlay uses the host checkout (including `node_modules`) as its lower
+    // layer and cannot give a Delta whose lockfile differs from the host its own
+    // dependencies. Use the Slot projector there, which installs and caches them.
+    // Linux directory Slots also enforce readonly paths. Network isolation
+    // and sudo still need the overlay, which cannot replace host dependencies.
+    let effective = if backend == "auto" {
+        cfg.backend.as_str()
+    } else {
+        &backend
+    };
+    let backend = if cfg!(target_os = "linux")
+        && matches!(effective, "auto" | "linux-overlay")
+        && deps_diverge_from_host(repo_root, &d, &store)
+    {
+        if net_isolate || sudo || effective == "linux-overlay" {
+            bail!("Linux overlay cannot isolate changed dependencies. Use the directory backend without --net-isolate or --sudo.");
+        }
+        "mac-skeleton".to_string()
+    } else {
+        backend
+    };
+    let (projector, supports_streaming) = select_projector(
+        repo_root,
+        &d.base.git_oid,
+        &backend,
+        &cfg,
+        vm.as_deref(),
+        remote_host.as_deref(),
+        remote_repo.as_deref(),
+        sudo,
+        net_isolate,
+    )?;
+    let opts = MountOpts {
+        virtual_env_file,
+        env_templates,
+        readonly_paths: eff_readonly,
+        on_mount_hook: on_mount.or_else(|| cfg.hooks.on_mount.clone()),
+        on_teardown_hook: on_teardown.or_else(|| cfg.hooks.on_teardown.clone()),
+        capture_writes: !no_capture,
+        artifact_overlay_dir: None,
+        writable_deps: writable_deps || cfg.writable_deps,
+        install_diverged_deps: false,
+        delta_name: Some(target.clone()),
+        services: cfg.services.clone(),
+        sync_files: cfg.sync_files.clone(),
+        manifest_path: manifest,
+        stream_output: supports_streaming,
+        setup_cmd: cfg.setup_cmd.clone(),
+        keep_artifacts,
+        pty,
+        net_isolate,
+        readonly_slot: false,
+        no_sandbox: effective_no_sandbox,
+        skip_pre_snapshot: false,
+        direct_seatbelt: true,
+        parent_op_id: Some(op_id.to_string()),
+    };
+    let ref_update = if is_git_rev {
+        None
+    } else {
+        Some(target.as_str())
+    };
+    let outcome = run_in_virtual_checkout(
+        projector.as_ref(),
+        &store,
+        repo_root,
+        &d,
+        ref_update,
+        &command[0],
+        &command[1..],
+        &BTreeMap::new(),
+        &opts,
+        !no_capture,
+    )?;
+    if !opts.stream_output {
+        print!("{}", outcome.exec.stdout);
+        eprint!("{}", outcome.exec.stderr);
+    }
+    let cold_part = if outcome.cold_ms > 0 {
+        format!("cold={}ms ", outcome.cold_ms)
+    } else {
+        String::new()
+    };
+    eprintln!(
+        "[vepo] {cold_part}mount={}ms exec={}ms exit={} lifted={} artifacts_ignored={}",
+        outcome.mount_ms,
+        outcome.exec.duration_ms,
+        outcome.exec.exit_code,
+        outcome.source_files_lifted.len(),
+        outcome.artifact_files_ignored.len(),
+    );
+    if outcome.exec.exit_code != 0
+        && !writable_deps
+        && (outcome
+            .exec
+            .stderr
+            .contains("ERR_PNPM_PACKAGE_MANAGER_CREATE_SLOT_DIR")
+            || outcome.exec.stderr.contains("ERR_PNPM_CMD_SHIM_WRITE_SHIM"))
+    {
+        eprintln!(
+            "[vepo hint] pnpm tried to mutate read-only node_modules/.pnpm — re-run with --writable-deps"
+        );
+    }
+    Ok(outcome.exec.exit_code)
+}
+
+/// Delta used by `vepo check` when none is given: `VEPO_DELTA`, `VEPO_TASK`, or the leased Slot's Delta.
+fn default_check_delta(repo_root: &Path) -> Option<String> {
+    ["VEPO_DELTA", "VEPO_TASK"]
+        .iter()
+        .find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty()))
+        .or_else(|| {
+            let cwd = std::env::current_dir().ok()?;
+            vepo_project::lease_client::discover_slot_meta_for_repo(&cwd, repo_root)
+                .map(|m| m.delta)
+                .filter(|d| !d.is_empty())
+        })
+}
+
+/// Final line printed by `vepo check`, e.g. `[vepo check] passed in 12.3s`.
+fn check_summary_line(code: i32, wall: std::time::Duration) -> String {
+    let secs = wall.as_secs_f64();
+    if code == 0 {
+        format!("[vepo check] passed in {secs:.1}s")
+    } else {
+        format!("[vepo check] failed (exit {code}) in {secs:.1}s")
+    }
 }
 
 /// Build the full slot environment variable map shared by `vepo slot create --json` and `vepo slot env`.
