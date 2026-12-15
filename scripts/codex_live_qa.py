@@ -934,7 +934,7 @@ def s1_shim_single_edit_and_land(sandbox_root: Path, cfg: Config) -> tuple[str, 
     if "multiply" not in diff_out:
         raise CheckError(f"Expected `multiply` in `vepo diff`, got:\n{snippet(diff_out, 800)}")
 
-    require_ok([str(cfg.vepo_bin), "land", task], repo_dir, env, "vepo land cx-s1")
+    require_ok([str(cfg.vepo_bin), "land", task, "--include-new"], repo_dir, env, "vepo land cx-s1")
     test_out, _, _ = require_ok(["node", "math.test.mjs"], repo_dir, env, "node math.test.mjs (s1)")
 
     notes = [
@@ -1050,7 +1050,7 @@ def s2_shim_multifile_new_delete_git_ls(
             f"`vepo run {task} -- git ls-files` did not include `src/helper.ts`; got: {sorted(listed_files)}"
         )
 
-    require_ok([str(cfg.vepo_bin), "land", task], repo_dir, env, "vepo land cx-s2")
+    require_ok([str(cfg.vepo_bin), "land", task, "--include-new"], repo_dir, env, "vepo land cx-s2")
     if not (repo_dir / "src" / "helper.ts").is_file():
         raise CheckError("src/helper.ts missing after `vepo land`")
     if (repo_dir / "legacy.txt").exists():
@@ -1485,7 +1485,7 @@ def s5_vepo_codex_and_manual_slot_sync(
     host_diff = assert_host_untouched(before_snap, repo_dir, scenario)
     tel = collect_telemetry(sandbox_root, scenario, [wrap_res, manual_res], host_diff)
 
-    require_ok([str(cfg.vepo_bin), "land", "cx-manual"], repo_dir, env, "vepo land cx-manual")
+    require_ok([str(cfg.vepo_bin), "land", "cx-manual", "--include-new"], repo_dir, env, "vepo land cx-manual")
     test_out, _, _ = require_ok(["node", "math.test.mjs"], repo_dir, env, "node math.test.mjs (s5)")
 
     notes = [
@@ -1657,7 +1657,7 @@ def s_messy_monorepo(sandbox_root: Path, cfg: Config) -> tuple[str, list[str], T
             f"Expected `formatTaxRate` in `vepo diff {task}`, got:\n{snippet(diff_out, 800)}"
         )
 
-    require_ok([str(cfg.vepo_bin), "land", task], repo_dir, env, "vepo land cx-messy")
+    require_ok([str(cfg.vepo_bin), "land", task, "--include-new"], repo_dir, env, "vepo land cx-messy")
 
     # Verify dirty host files survived landing intact
     vue_text = (repo_dir / "app/javascript/components/BillingCard.vue").read_text(encoding="utf-8")

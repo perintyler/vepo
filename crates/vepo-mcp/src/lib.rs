@@ -639,11 +639,12 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "vepo_drop",
-            "description": "Delete a named Delta ref (explicit `delta` required; never inherited).",
+            "description": "Delete a named Delta ref (explicit `delta` required; never inherited). An open Slot for the Delta is closed first; refused with DIRTY_WORKSPACE while that Slot holds unsaved changes unless force is true, which saves them as a new ref `recovered/<delta>-<unix time>` before dropping.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "delta": { "type": "string" }
+                    "delta": { "type": "string" },
+                    "force": { "type": "boolean", "description": "Save the open Slot's unsaved changes as `recovered/<delta>-<time>`, close it, then drop" }
                 },
                 "required": ["delta"]
             }
@@ -1817,6 +1818,13 @@ fn dispatch_tool<'a>(
                 return Err("IMMUTABLE_TARGET: cannot drop a bare delta_id; specify a ref".into());
             }
             let store = ensure_writable_store(repo_root, store)?;
+            if store.get_ref_id(dref).map_err(|e| e.to_string())?.is_none() {
+                return Err(format!("UNKNOWN_REF: ref `{dref}` not found"));
+            }
+            // Spec §3.3: refuse while the Delta's open Slot holds unsaved work, unless `force`
+            // (which saves it as `recovered/<ref>-<time>` first). A saved Slot is closed.
+            let force = args["force"].as_bool().unwrap_or(false);
+            let prep = vepo_project::lease_client::prepare_drop(repo_root, store, dref, force)?;
             let last_id = store
                 .get_ref_id(dref)
                 .map_err(|e| e.to_string())?
@@ -1829,6 +1837,10 @@ fn dispatch_tool<'a>(
                 "schema_version": vepo_core::SCHEMA_VERSION,
                 "dropped_ref": dref,
                 "last_delta_id": last_id,
+                "closed_slot": prep.closed_slot,
+                "recovered_ref": prep.recovered_ref,
+                "preserved_dir": prep.preserved_dir,
+                "preserved_paths": prep.preserved_paths,
             }))
         }
         "vepo_log" => {

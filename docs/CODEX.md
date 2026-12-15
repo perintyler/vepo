@@ -36,8 +36,10 @@ vepo slot remove feat-auth
 
 # 4. Inspect, verify, and land cleanly on your host checkout
 vepo diff feat-auth
-vepo land feat-auth --delete
+vepo land feat-auth --delete   # add --include-new to commit files the agent created
 ```
+
+`vepo land` lists the files it will add, modify and delete. Files the agent created in the Slot were only picked up from disk, so `land` asks before committing them on a terminal and otherwise refuses with `NEW_FILES_UNCONFIRMED` until you pass `--include-new` (alias `--yes`). Files written with `vepo edit` or the MCP edit tools, or staged or committed with Git in the Slot, need no confirmation. `vepo slot remove` moves gitignored local files (for example `.env`) that the Delta does not hold to a `.recovery-<delta>-*` folder beside the Slot pool and prints it; `vepo gc` removes a repository's recovery folders older than 30 days, and those older than 7 days beyond the newest 20; it never removes one younger than 7 days.
 
 ## Opening a pull request from a Slot
 
