@@ -110,6 +110,7 @@ impl Projector for RemoteOverlayProjector {
             work_dir: Some(PathBuf::from(remote_tmp)),
             cold_ms: 0,
             mount_ms: t0.elapsed().as_millis(),
+            warmth: vepo_core::events::RunWarmth::Unknown,
             slot_index: 0,
             readonly_slot: false,
             slot_lock: None,
@@ -177,15 +178,18 @@ impl Projector for RemoteOverlayProjector {
             cmd_args
         );
 
+        let t_exec = Instant::now();
         let output = Command::new("ssh")
             .args([&self.remote_host, &remote_cmd])
             .output()?;
+        let exec_us = t_exec.elapsed().as_micros() as u64;
 
         Ok(ExecReport {
             exit_code: output.status.code().unwrap_or(-1),
             stdout: String::from_utf8_lossy(&output.stdout).to_string(),
             stderr: String::from_utf8_lossy(&output.stderr).to_string(),
             duration_ms: t0.elapsed().as_millis(),
+            duration_us: exec_us,
         })
     }
 
