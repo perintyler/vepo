@@ -72,6 +72,15 @@ pub fn exec_or_run() -> ! {
     let canon_slot = std::fs::canonicalize(&slot_dir).unwrap_or(slot_dir);
     let canon_cwd = std::fs::canonicalize(&cwd).unwrap_or(cwd);
     let Ok(rel_cwd_path) = canon_cwd.strip_prefix(&canon_slot) else {
+        vepo_project::slot_guidance::record_slot_bypass(
+            vepo_project::slot_guidance::BypassSurface::RgShim,
+            &vepo_project::slot_guidance::SlotBypass {
+                cwd: canon_cwd.clone(),
+                slot_dir: canon_slot.clone(),
+            },
+            None,
+            None,
+        );
         log_rg_shim_event("fallback", "outside_slot", t0, &raw_args);
         exec_real_rg(&raw_args);
     };

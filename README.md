@@ -20,7 +20,17 @@ $ vepo diff fix-auth --ops-only
 $ vepo land fix-auth                                  # one commit on the current branch
 ```
 
-Tools that need a directory, such as an editor or a coding agent, get a persistent Slot: `vepo slot create fix-auth` prints its path, and `vepo run fix-auth -- codex "fix token expiry"` runs an agent in one.
+Tools that need a directory, such as an editor or a coding agent, get a persistent Slot: `vepo slot create fix-auth` prints its path, and `vepo run fix-auth -- codex "fix token expiry"` runs an agent in one. An agent in a Slot opens its pull request with `vepo export fix-auth --pr`, which writes the branch, pushes it and calls `gh pr create` on the host, so nothing is committed in the Slot.
+
+Rust repositories get a warm build in every Slot. Each Slot builds into its own `~/.cache/vepo/cargo-target/<repo_hash8>/slot-N`, and a new one is seeded from the freshest existing build of that repository (the primary checkout's `target/` or another Slot's directory). `vepo run`, `vepo slot env`, `vepo slot create --json` and MCP `vepo_run` set `CARGO_TARGET_DIR` to it, and a Slot's `target/` is a symlink to it (a `target` symlink tracked in the Slot's own git index is left alone), so a shell started directly in the Slot builds incrementally too. A `CARGO_TARGET_DIR` already set in the calling environment of `vepo run` is respected. Source files in a new Slot are newer than the seeded build's dep-info, so the first build recompiles the workspace's own crates but not its dependencies.
+
+Seeding never delays a lease or a `vepo run`. Where the filesystem has copy-on-write clones (APFS `clonefile`, Linux `FICLONE`), the clone happens inline within a 3 s budget. Where it does not (for example ext4), a detached, hidden `vepo seed-target` process copies the source into a staging directory and renames it into place only if the Slot's directory is still empty; a Slot whose first build starts earlier simply stays cold. The copy is skipped when the source is larger than `VEPO_CARGO_TARGET_SEED_MAX_GB` (default 8) or the destination lacks free space for it, and the skip is remembered per source (a dot-file next to the Slot directory) so an unchanged source is not re-examined on every `vepo run`. The source is also re-checked just before the rename; if a build started or finished in it meanwhile, the copy is dropped. `VEPO_CARGO_TARGET_SEED=off` disables seeding and `VEPO_CARGO_TARGET_SEED=reflink` allows clones only. The background copy is only started by the `vepo` binary itself; other embedders of `vepo-project` leave the Slot cold on filesystems without clones.
+
+Things to know:
+
+- Every Slot holds its own copy or clone of the target directory. The cache pruner (10 GB / 7 days by default) counts clones at their apparent size, so idle Slot directories without a lease are evicted and seeded again on their next use (cheap on APFS, a background copy elsewhere).
+- After a prune, a shell still sitting in a Slot whose lease has ended has a dangling `target` link until the next `vepo run` or `vepo slot create` recreates the directory.
+- On Linux, the overlay Slot index used by `vepo run` and a lease on pool Slot 0 can map to the same `CARGO_TARGET_DIR` (both derive the path from the Slot index); do not rely on per-Slot isolation between those two.
 
 When two lines of work edit the same file (`math.py`), plain `git merge` conflicts. `vepo` composes per declaration, tests the combined tree in a warm slot, filters out failing candidates, and lands only what passes:
 
@@ -123,7 +133,8 @@ Run `vepo doctor` to verify shims, repo opt-in, active slots, indexes, and backe
 
 `vepo` records lightweight, local-only operational metrics so you can inspect which build ran, how much overhead `vepo` adds on top of your command, where lifting falls back from declarations to lines or blobs, what fails, and how often saves are large.
 
-- **What is recorded:** four event kinds (`command`, `run`, `save`, `mcp_tool`) containing only numbers, booleans, timestamps, enums (command/tool/language/outcome categories), build identity (`sha`, `dirty`), a random repository ID (`.vepo/store-id`), and random operation IDs.
+- **What is recorded:** five event kinds (`command`, `run`, `save`, `mcp_tool`, `slot_bypass`) containing only numbers, booleans, timestamps, enums (command/tool/language/outcome categories), build identity (`sha`, `dirty`), a random repository ID (`.vepo/store-id`), and random operation IDs.
+- **`slot_bypass`:** emitted at most once per process when a process holding a lease (`VEPO_SLOT_DIR` and `VEPO_LEASE_SOCK` set) runs with its working directory outside that Slot. It carries only the surface (`cli`, `rg_shim` or `mcp`), never a path; `vepo stats` shows the counts. The `cli` and `mcp` surfaces only detect env-based leases (`VEPO_LEASE_SOCK` set: `vepo slot env` / `slot create --json` flows such as the Codex shim); zero-env `.vepo-slot-meta` flows (Claude Code, Cursor) are only seen by the `rg_shim` surface. Host-side commands (`slot`, `lease`, `stats`, `setup`, `gc`, `cache-prune`, `help-all`, `merge-driver`) never count, and `vepo mcp` started inside the Slot's host repo does not either.
 - **What is never recorded:** file names, paths, command arguments, error messages, Delta names, or file contents. Nothing is ever sent over the network.
 - **Where files live:** `~/.local/share/vepo/events/<UTC-date>.jsonl` (override the base directory with `VEPO_DATA_DIR`), created with `0700` directory and `0600` file permissions and automatically pruned after 90 days.
 - **Inspecting metrics:** run `vepo stats` (defaults to `--since 7d`; supports `--since 24h`, `--all`, `--json`, and `--compare <sha> <sha>`). `vepo stats` is strictly read-only.
@@ -147,6 +158,24 @@ Run `vepo doctor` to verify shims, repo opt-in, active slots, indexes, and backe
 | **Windows** | Unsupported | Unsupported | Not planned for initial releases. |
 
 **Sandbox and dependency scope:** `vepo run --readonly <path>` enforces read-only paths via Seatbelt on macOS (nested Seatbelt may warn and continue without an inner policy) and mount namespaces on Linux. Raw `vepo slot` checkouts run external agents directly without Seatbelt. To give each slot a private copy-on-write `node_modules` for mutable installs, pass `--writable-deps` or set `writable_deps = true` in `vepo.toml`.
+
+### Fast per-repo checks
+
+Set `check_cmd` in `vepo.toml` to the command that verifies a change quickly (this repository uses [`scripts/check.sh`](scripts/check.sh): `cargo fmt --check`, then clippy and tests for only the changed crates and their dependents; CI still runs the full suite):
+
+```toml
+check_cmd = "scripts/check.sh"
+```
+
+```console
+$ vepo check fix-auth                   # runs check_cmd in a Slot of the Delta (Delta defaults to $VEPO_DELTA or the current leased Slot's)
+[vepo check] passed in 12.3s
+$ vepo check fix-auth -- my_test        # extra args are appended to check_cmd
+```
+
+`vepo check` goes through the same path as `vepo run` (same Slot, environment and `CARGO_TARGET_DIR`) but always with `--no-capture`: a check verifies, so source writes it makes are discarded instead of lifted into the Delta. A formatter that rewrites files should therefore run as `fmt --check`, not `fmt`. The exit code is the command's, the last line is the wall time, and the MCP tool `vepo_check` (`delta`, `args`) returns `exit_code`, `passed`, `wall_ms` and the output. Without `check_cmd`, it fails and says what to add.
+
+`check_cmd` is read from the host checkout's `vepo.toml`, not the Delta's, so a Delta cannot change what the check runs; a Delta that adds or edits `check_cmd` takes effect once it lands.
 
 ## FAQ
 

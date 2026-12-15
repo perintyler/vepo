@@ -15,6 +15,15 @@ pub struct RemoteConfig {
     pub repo: Option<String>,
 }
 
+/// `[cache]` in `vepo.toml`: limits for the machine-wide `~/.cache/vepo/{cargo-target,dep-envs}`
+/// caches (defaults: 10 GB, 7 days). `VEPO_CACHE_MAX_GB` / `VEPO_CACHE_MAX_AGE_DAYS` override;
+/// `VEPO_CACHE_AUTO_PRUNE=0` disables the automatic daily prune at lease start.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct CacheConfig {
+    pub max_size_gb: Option<f64>,
+    pub max_age_days: Option<f64>,
+}
+
 fn default_ready_timeout_ms() -> u64 {
     2000
 }
@@ -84,6 +93,10 @@ pub struct VepoConfig {
     /// Optional default preview command for zero-arg `vepo try <delta>` / `vepo serve <delta>`.
     #[serde(default)]
     pub preview_cmd: Option<String>,
+    /// Optional fast verification command run by `vepo check [<delta>] [-- <extra args>]` (and the MCP
+    /// `vepo_check` tool) in a Slot of the Delta. Extra args are appended to it, shell-quoted.
+    #[serde(default)]
+    pub check_cmd: Option<String>,
     /// Sandbox mode on macOS/Linux: `"default"`, `"fs-only"`, or `"off"` (disables Seatbelt for GUI/Playwright repos).
     #[serde(default)]
     pub sandbox: Option<String>,
@@ -96,6 +109,9 @@ pub struct VepoConfig {
     /// Optional external merge fallback when algebraic + diff3 + CST merge still conflicts: `"auto"` (default: use `mergiraf` if on PATH) or `"off"`.
     #[serde(default)]
     pub merge_fallback: Option<String>,
+    /// Cache pruning limits (`[cache]`).
+    #[serde(default)]
+    pub cache: CacheConfig,
 }
 
 fn default_backend() -> String {
@@ -116,15 +132,36 @@ impl Default for VepoConfig {
             sync_files: Vec::new(),
             setup_cmd: None,
             preview_cmd: None,
+            check_cmd: None,
             sandbox: None,
             default_base: None,
             writable_deps: false,
             merge_fallback: None,
+            cache: CacheConfig::default(),
         }
     }
 }
 
 impl VepoConfig {
+    /// Argv that runs `check_cmd` through `sh -c`, with `extra_args` appended to it as separate,
+    /// properly quoted words (`sh -c '<check_cmd> "$@"' vepo-check <args>...`).
+    /// Returns `None` when `check_cmd` is unset or blank.
+    pub fn check_argv(&self, extra_args: &[String]) -> Option<Vec<String>> {
+        let cmd = self.check_cmd.as_deref()?.trim();
+        if cmd.is_empty() {
+            return None;
+        }
+        let mut argv = vec!["sh".to_string(), "-c".to_string()];
+        if extra_args.is_empty() {
+            argv.push(cmd.to_string());
+        } else {
+            argv.push(format!("{cmd} \"$@\""));
+            argv.push("vepo-check".to_string());
+            argv.extend(extra_args.iter().cloned());
+        }
+        Some(argv)
+    }
+
     /// Load `<repo>/vepo.toml` if present, or return defaults.
     pub fn load(repo_root: &Path) -> Self {
         let p = repo_root.join("vepo.toml");
@@ -317,6 +354,8 @@ pub fn detect_default_config(repo_root: &Path) -> String {
     out.push_str("backend = \"auto\"\n");
     out.push_str("# Sandbox mode: \"default\" | \"fs-only\" | \"off\" (use \"off\" for macOS GUI / Playwright apps)\n");
     out.push_str("# sandbox = \"default\"\n");
+    out.push_str("# Fast per-repo verification, run by `vepo check [<delta>] [-- <args>]` / MCP `vepo_check`:\n");
+    out.push_str("# check_cmd = \"scripts/check.sh\"\n");
 
     if has_pnpm_ws {
         out.push_str("\n# pnpm monorepo dependency setup when lockfile changes\n");
@@ -328,7 +367,7 @@ pub fn detect_default_config(repo_root: &Path) -> String {
         out.push_str("\n# SwiftPM dependency resolution when Package.resolved changes\n");
         out.push_str("setup_cmd = \"swift package resolve\"\n");
     } else if has_cargo {
-        out.push_str("\n# Rust builds automatically share a per-slot CARGO_TARGET_DIR outside the skeleton.\n");
+        out.push_str("\n# Rust builds automatically use a warm, per-slot CARGO_TARGET_DIR outside the skeleton.\n");
     }
 
     if has_wrangler {
@@ -366,6 +405,14 @@ pub fn detect_default_config(repo_root: &Path) -> String {
         out.push_str("# url = \"http://127.0.0.1:8123\"\n");
     }
 
+    out.push_str(
+        "\n# Machine-wide build caches under ~/.cache/vepo (cargo-target, dep-envs) are pruned\n",
+    );
+    out.push_str(
+        "# automatically (at most daily) by age, then least-recently-used until under the cap.\n",
+    );
+    out.push_str("# [cache]\n# max_size_gb = 10\n# max_age_days = 7\n");
+
     out
 }
 
@@ -373,6 +420,15 @@ pub fn detect_default_config(repo_root: &Path) -> String {
 mod tests {
     use super::*;
     use tempfile::TempDir;
+
+    #[test]
+    fn parses_cache_section() {
+        let cfg: VepoConfig =
+            toml::from_str("[cache]\nmax_size_gb = 2.5\nmax_age_days = 3\n").unwrap();
+        assert_eq!(cfg.cache.max_size_gb, Some(2.5));
+        assert_eq!(cfg.cache.max_age_days, Some(3.0));
+        assert!(VepoConfig::default().cache.max_size_gb.is_none());
+    }
 
     #[test]
     fn parses_default_base() {
@@ -384,6 +440,34 @@ default_base = "origin/main"
 
         let empty: VepoConfig = toml::from_str("").unwrap();
         assert_eq!(empty.default_base, None);
+    }
+
+    #[test]
+    fn parses_check_cmd_and_builds_argv() {
+        let cfg: VepoConfig = toml::from_str("check_cmd = \"scripts/check.sh\"\n").unwrap();
+        assert_eq!(cfg.check_cmd.as_deref(), Some("scripts/check.sh"));
+        assert_eq!(
+            cfg.check_argv(&[]).unwrap(),
+            vec!["sh", "-c", "scripts/check.sh"]
+        );
+        let argv = cfg.check_argv(&["-p".into(), "a b".into()]).unwrap();
+        assert_eq!(
+            argv,
+            vec![
+                "sh",
+                "-c",
+                "scripts/check.sh \"$@\"",
+                "vepo-check",
+                "-p",
+                "a b"
+            ]
+        );
+
+        let empty: VepoConfig = toml::from_str("").unwrap();
+        assert_eq!(empty.check_cmd, None);
+        assert!(empty.check_argv(&[]).is_none());
+        let blank: VepoConfig = toml::from_str("check_cmd = \"  \"\n").unwrap();
+        assert!(blank.check_argv(&[]).is_none());
     }
 
     #[test]
