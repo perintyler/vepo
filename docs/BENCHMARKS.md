@@ -203,7 +203,7 @@ Speed only counts if the merged result is right. [`scripts/merge_replay_bench.py
 ```bash
 cargo build --release -p vepo-cli
 python3 scripts/git_workflow_bench.py --vepo target/release/vepo \
-    --repos requests,vue,linux --iterations 7 --out bench-results
+    --repos requests,vue,linux --tier proof --out bench-results
 python3 scripts/render_bench.py bench-results/results.json --full bench-results/results.md
 python3 scripts/merge_replay_bench.py --vepo target/release/vepo --controlled --multi-lang
 ```
@@ -212,9 +212,11 @@ python3 scripts/merge_replay_bench.py --vepo target/release/vepo --controlled --
 
 | Tier | Measures | Iterations | Use it for |
 |---|---|---|---|
-| `--tier explore` | vepo only | 1, no warm-up | checking whether a change moved a number |
+| `--tier explore` (default) | vepo only | 1, no warm-up | checking whether a change moved a number |
 | `--tier compare` | vepo, against competitor results stored by an earlier run on this machine | 3 after 1 warm-up | orientation only: differences under about 15% are not meaningful |
-| `--tier proof` (default) | every tool | 7 after 1 warm-up | published numbers |
+| `--tier proof` | every tool | 7 after 1 warm-up | published numbers |
+
+A run without `--tier` is an explore run, the cheapest one, so a forgotten flag can't start an hour-long run on a shared machine. Ask for a proof run explicitly. Publication does not depend on the default: every `results.json` records its tier in `meta.tier`, `results.md` of any other tier opens with a "not for docs or the README" banner, and `render_bench.py` refuses anything that is not a quiet proof run unless given `--draft`. The first line a run prints names its tier and says when it was the default, and the last line repeats the tier.
 
 `--tools` picks the tool families to measure in the explore and compare tiers: `git`, `worktree`, `sparse`, `worktrunk`, `clove`, `jj`, `ripgrep`, `git-grep`, `vepo`. `--iterations` and `--warmup` override a tier's defaults.
 
@@ -263,10 +265,12 @@ For quick comparisons, use a fresh output directory and select just the workflow
 
 ```sh
 python3 scripts/git_workflow_bench.py --vepo target/release/vepo \
-    --repos linux --scenarios open1,start-edit --iterations 1 \
+    --repos linux --scenarios open1,start-edit --tools vepo,clove,sparse,git \
     --slot-focus --out bench-slot-trial
 ```
 
-`--slot-focus` skips full Git worktree, Worktrunk and jj setup and trials. It retains vepo, clove when installed, sparse worktrees where the fixture has a cone, and the single-checkout control for start-edit. Select from `open1`, `open4`, `open16` and `start-edit` explicitly. The kernel fixture still skips `open16`. Omit the flag for the full comparison. Keep published comparisons within the same interleaved run.
+This is an explore run (the default tier: one iteration, no warm-up); `--tools` brings in the other directory workflows.
+
+`--slot-focus` skips full Git worktree, Worktrunk and jj setup and trials. It retains vepo, clove when installed, sparse worktrees where the fixture has a cone, and the single-checkout control for start-edit. Select from `open1`, `open4`, `open16` and `start-edit` explicitly. The kernel fixture still skips `open16`. Omit `--slot-focus` and `--tools` and pass `--tier proof` for the full comparison. Keep published comparisons within the same interleaved run.
 
 Both modes write `progress.json` atomically after each measured round, including failures and verified sample counts. Warmups do not count. On interruption the last complete round is available for diagnosis. When a scenario finishes, the runner publishes `results.json` and removes the checkpoint. Start a fresh run for final results. With `VEPO_BENCH_LAZY_SLOT=1`, clove now records the same first-read and first-Git measurements as the other directory workflows.
