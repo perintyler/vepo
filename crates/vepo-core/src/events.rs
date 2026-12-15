@@ -458,6 +458,25 @@ impl TierCounts {
     }
 }
 
+/// Which vepo entry point observed a leased process running outside its Slot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SlotBypassSurface {
+    Cli,
+    RgShim,
+    Mcp,
+}
+
+impl SlotBypassSurface {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Cli => "cli",
+            Self::RgShim => "rg_shim",
+            Self::Mcp => "mcp",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum EventKind {
@@ -491,6 +510,8 @@ pub enum EventKind {
         outcome: Outcome,
         duration_us: u64,
     },
+    /// A process holding a live lease ran with its cwd outside its Slot. Carries no paths.
+    SlotBypass { surface: SlotBypassSurface },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -804,6 +825,26 @@ pub fn record_save(
             large_change: total_changed >= 100,
             large_delete: files_deleted >= 50,
         },
+    );
+    record(&ev);
+}
+
+/// Record that a leased process ran outside its Slot. At most one event per process
+/// (a session can invoke vepo thousands of times; each process reports once).
+pub fn record_slot_bypass(
+    repo_root: Option<&Path>,
+    parent_op_id: Option<&str>,
+    surface: SlotBypassSurface,
+) {
+    static REPORTED: AtomicBool = AtomicBool::new(false);
+    if !events_enabled() || REPORTED.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let ev = make_event(
+        repo_root,
+        new_op_id(),
+        parent_op_id.map(str::to_string),
+        EventKind::SlotBypass { surface },
     );
     record(&ev);
 }

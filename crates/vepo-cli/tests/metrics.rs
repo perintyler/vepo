@@ -8,7 +8,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use tempfile::TempDir;
-use vepo_core::events::{Event, EventKind, Language, Outcome, SaveOrigin};
+use vepo_core::events::{Event, EventKind, Language, Outcome, SaveOrigin, SlotBypassSurface};
 
 fn vepo_bin() -> &'static str {
     let _ = common::ensure_isolated_data_dir();
@@ -1183,5 +1183,277 @@ fn untrusted_lease_run_id_is_sanitized_and_head_moved_records_head_moved_outcome
         &["lease", "end", "guard", "--no-capture"],
         &[],
         None,
+    );
+}
+
+#[test]
+fn slot_bypass_event_recorded_once_per_surface_without_paths() {
+    let repo = setup_git_repo();
+    let data = TempDir::new().unwrap();
+    let slot = TempDir::new().unwrap();
+    let slot_sub = slot.path().join("sub");
+    fs::create_dir_all(&slot_sub).unwrap();
+    let sock = slot.path().join("lease.sock");
+    fs::write(&sock, "").unwrap();
+    let (slot_s, sock_s) = (slot.path().to_str().unwrap(), sock.to_str().unwrap());
+    let lease = [("VEPO_SLOT_DIR", slot_s), ("VEPO_LEASE_SOCK", sock_s)];
+
+    let bypasses = |data: &Path| -> Vec<Event> {
+        read_all_events(data)
+            .into_iter()
+            .filter(|e| matches!(e.kind, EventKind::SlotBypass { .. }))
+            .collect()
+    };
+
+    // Outside the Slot, CLI surface: exactly one event, no path fields anywhere in the line.
+    run_vepo(repo.path(), data.path(), &["status"], &lease, None);
+    let evs = bypasses(data.path());
+    assert_eq!(evs.len(), 1, "{evs:?}");
+    assert_eq!(
+        evs[0].kind,
+        EventKind::SlotBypass {
+            surface: SlotBypassSurface::Cli
+        }
+    );
+    let raw: String = fs::read_dir(data.path().join("events"))
+        .unwrap()
+        .flatten()
+        .map(|e| fs::read_to_string(e.path()).unwrap())
+        .collect();
+    let line = raw.lines().find(|l| l.contains("slot_bypass")).unwrap();
+    assert!(!line.contains(slot_s) && !line.contains(repo.path().to_str().unwrap()));
+    assert!(line.contains(r#""surface":"cli""#));
+
+    // MCP surface.
+    run_vepo(
+        repo.path(),
+        data.path(),
+        &["mcp"],
+        &lease,
+        Some("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}\n"),
+    );
+    // rg shim surface (argv[0] == rg).
+    let bin_dir = TempDir::new().unwrap();
+    let rg = bin_dir.path().join("rg");
+    std::os::unix::fs::symlink(vepo_bin(), &rg).unwrap();
+    let _ = Command::new(&rg)
+        .arg("alpha")
+        .current_dir(repo.path())
+        .env("VEPO_DATA_DIR", data.path())
+        .env_remove("VEPO_EVENTS")
+        .envs(lease)
+        .stdin(Stdio::null())
+        .output();
+    let mut surfaces: Vec<_> = bypasses(data.path())
+        .into_iter()
+        .map(|e| match e.kind {
+            EventKind::SlotBypass { surface } => surface,
+            _ => unreachable!(),
+        })
+        .collect();
+    surfaces.sort();
+    assert_eq!(
+        surfaces,
+        vec![
+            SlotBypassSurface::Cli,
+            SlotBypassSurface::RgShim,
+            SlotBypassSurface::Mcp
+        ]
+    );
+
+    // `vepo stats --json` surfaces the counts.
+    let (_, out, _) = run_vepo(
+        repo.path(),
+        data.path(),
+        &["stats", "--all", "--json"],
+        &[],
+        None,
+    );
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["slot_bypasses"]["cli"], 1);
+    assert_eq!(v["slot_bypasses"]["rg_shim"], 1);
+    assert_eq!(v["slot_bypasses"]["mcp"], 1);
+
+    // Inside the Slot: none. No lease env: none. Metrics off: none.
+    let data2 = TempDir::new().unwrap();
+    run_vepo(&slot_sub, data2.path(), &["status"], &lease, None);
+    run_vepo(repo.path(), data2.path(), &["status"], &[], None);
+    assert!(bypasses(data2.path()).is_empty());
+    let data3 = TempDir::new().unwrap();
+    let mut off = lease.to_vec();
+    off.push(("VEPO_EVENTS", "off"));
+    run_vepo(repo.path(), data3.path(), &["status"], &off, None);
+    assert!(read_all_events(data3.path()).is_empty());
+    assert!(!data3.path().join("events").exists());
+}
+
+fn bypass_surfaces(data: &Path) -> Vec<SlotBypassSurface> {
+    read_all_events(data)
+        .into_iter()
+        .filter_map(|e| match e.kind {
+            EventKind::SlotBypass { surface } => Some(surface),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn host_side_commands_and_host_mcp_never_record_bypass() {
+    let repo = setup_git_repo();
+    let data = TempDir::new().unwrap();
+    let slot = TempDir::new().unwrap();
+    let sock = slot.path().join("lease.sock");
+    fs::write(&sock, "").unwrap();
+    let (slot_s, sock_s) = (slot.path().to_str().unwrap(), sock.to_str().unwrap());
+    let meta = serde_json::json!({
+        "delta": "d1", "sock_path": sock_s, "slot_dir": slot_s,
+        "repo_root": repo.path().canonicalize().unwrap(),
+    });
+    fs::write(slot.path().join(".vepo-slot-meta"), meta.to_string()).unwrap();
+    let lease = [("VEPO_SLOT_DIR", slot_s), ("VEPO_LEASE_SOCK", sock_s)];
+    let init = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}\n";
+
+    for args in [
+        &["slot", "ls"][..],
+        &["stats", "--all"][..],
+        &["gc", "--dry-run"][..],
+        &["setup", "nonexistent-target"][..],
+    ] {
+        run_vepo(repo.path(), data.path(), args, &lease, None);
+    }
+    // `vepo mcp` started from the Slot's host repo (primary checkout) is a host-side server.
+    run_vepo(repo.path(), data.path(), &["mcp"], &lease, Some(init));
+    assert_eq!(
+        bypass_surfaces(data.path()),
+        vec![],
+        "host-side must not count"
+    );
+
+    // Real agent work from the primary checkout still counts, once per process.
+    run_vepo(
+        repo.path(),
+        data.path(),
+        &["grep", "d1", "alpha"],
+        &lease,
+        None,
+    );
+    run_vepo(repo.path(), data.path(), &["diff", "nope"], &lease, None);
+    assert_eq!(
+        bypass_surfaces(data.path()),
+        vec![SlotBypassSurface::Cli, SlotBypassSurface::Cli]
+    );
+
+    // An MCP server started somewhere else entirely does count.
+    let elsewhere = TempDir::new().unwrap();
+    let data2 = TempDir::new().unwrap();
+    run_vepo(
+        elsewhere.path(),
+        data2.path(),
+        &["--repo", repo.path().to_str().unwrap(), "mcp"],
+        &lease,
+        Some(init),
+    );
+    assert_eq!(bypass_surfaces(data2.path()), vec![SlotBypassSurface::Mcp]);
+}
+
+/// Runs the real generated Codex shim (`vepo setup codex --shim-dir`) against a fake `codex`.
+/// `fake_body` is the shell the fake codex executes (cwd = the shim's cwd, the primary checkout).
+fn run_codex_shim_session(fake_body: &str) -> (TempDir, Vec<SlotBypassSurface>, String) {
+    let repo = setup_git_repo();
+    let data = TempDir::new().unwrap();
+    let home = TempDir::new().unwrap();
+    let shim_dir = TempDir::new().unwrap();
+    let fake_dir = TempDir::new().unwrap();
+    let vepo_dir = Path::new(vepo_bin()).parent().unwrap().to_path_buf();
+    let base_env = |c: &mut Command| {
+        c.env("HOME", home.path())
+            .env("VEPO_DATA_DIR", data.path())
+            .env("VEPO_SKELETON_DIR", home.path().join(".vepo"))
+            .env("XDG_CACHE_HOME", home.path().join(".cache"))
+            .env_remove("VEPO_EVENTS")
+            .env_remove("VEPO_LEASE_SOCK")
+            .env_remove("VEPO_SLOT_DIR");
+    };
+    let vepo = |args: &[&str]| {
+        let mut c = Command::new(vepo_bin());
+        base_env(&mut c);
+        let out = c.current_dir(repo.path()).args(args).output().unwrap();
+        assert!(
+            out.status.success(),
+            "vepo {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    vepo(&["init"]);
+    vepo(&[
+        "setup",
+        "codex",
+        "--shim-dir",
+        shim_dir.path().to_str().unwrap(),
+    ]);
+    let fake = fake_dir.path().join("codex");
+    fs::write(&fake, format!("#!/usr/bin/env bash\n{fake_body}\n")).unwrap();
+    fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
+    // Setup events (from the commands above, no lease env) are not what we assert on.
+    let _ = fs::remove_dir_all(data.path().join("events"));
+
+    let path = format!(
+        "{}:{}:{}",
+        shim_dir.path().display(),
+        fake_dir.path().display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let mut c = Command::new(shim_dir.path().join("codex"));
+    base_env(&mut c);
+    let out = c
+        .current_dir(repo.path())
+        .env("PATH", format!("{}:{path}", vepo_dir.display()))
+        .env("VEPO_BIN", vepo_bin())
+        .env("VEPO_TASK", "shim-task")
+        .env("VEPO_REAL_CODEX", &fake)
+        .env("VEPO_CODEX_AUTO_TRUST", "0")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr).to_string();
+    assert!(out.status.success(), "shim failed: {stderr}");
+    let surfaces = bypass_surfaces(data.path());
+    drop((shim_dir, fake_dir, home));
+    (data, surfaces, stderr)
+}
+
+#[test]
+fn codex_shim_well_behaved_session_records_no_bypass() {
+    // A session that stays in its Slot (-C <slot>), plus Codex starting `vepo mcp` from the
+    // primary checkout and the shim's own `slot env` / `slot remove` calls.
+    let (_data, surfaces, stderr) = run_codex_shim_session(
+        r#"
+echo "lease=${VEPO_SLOT_DIR:-unset}" >&2
+[ -n "${VEPO_LEASE_SOCK:-}" ] || { echo "no lease env" >&2; exit 9; }
+printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}\n' | vepo mcp >/dev/null
+( cd "$VEPO_SLOT_DIR" && vepo status >/dev/null )
+"#,
+    );
+    assert!(stderr.contains("lease="), "{stderr}");
+    assert_eq!(
+        surfaces,
+        vec![],
+        "false slot_bypass from a normal shim session"
+    );
+}
+
+#[test]
+fn codex_shim_misbehaving_session_records_one_bypass() {
+    let (_data, surfaces, stderr) = run_codex_shim_session(
+        r#"
+vepo grep shim-task alpha >/dev/null || true
+vepo diff shim-task >/dev/null || true
+"#,
+    );
+    // Each misbehaving vepo process counts once.
+    assert_eq!(
+        surfaces,
+        vec![SlotBypassSurface::Cli, SlotBypassSurface::Cli],
+        "{stderr}"
     );
 }

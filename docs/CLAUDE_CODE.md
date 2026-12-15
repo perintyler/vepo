@@ -41,6 +41,12 @@ Or manually merge [`examples/claude/settings.json`](../examples/claude/settings.
 }
 ```
 
+## Staying in the Slot
+
+When it runs in a Slot, the `vepo mcp` server sends the following in its `initialize` `instructions` (nothing outside a Slot) (Claude Code shows it to the model; Codex gets the same text from its shim), defined once in `crates/vepo-project/src/slot_guidance.rs`:
+
+> You are working in a vepo Slot (<slot dir>, Delta <delta>), an isolated checkout with warm builds. Build, test and check here; if vepo.toml sets check_cmd, run `vepo check` (Delta defaults to the current Slot). Do not cd to the primary checkout and do not create git worktrees. Do not run git commit or git push in the Slot: open the PR with `vepo export <delta> --push --pr --title <t> --body <b>` (or the MCP vepo_export tool with push and pr). Keep recovery and scratch data outside the Slot pool (~/.vepo/...): use $TMPDIR or ~/.cache/<name>. Prefer vepo MCP tools (vepo_grep, vepo_find_files, vepo_context, vepo_find_symbol, vepo_read) for fast indexed repo search and symbol/outline reads; fall back to rg for untracked/node_modules files.
+
 ## Workflow
 
 ```bash
