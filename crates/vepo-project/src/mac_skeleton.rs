@@ -867,8 +867,15 @@ impl MacWarmSkeletonProjector {
         if let Some(best) = compatible_clean.or(incompatible_warm) {
             return Ok(best);
         }
-        // Pass 2: take the first unlocked slot (to roll forward incrementally or cold-build).
+        // Pass 2: take the first unlocked CLEAN slot (to roll forward incrementally or cold-build).
+        // Spec §9 #1: NEVER wipe or reuse a slot marked dirty or quarantined from a crash/failed capture.
         for idx in 0..64 {
+            let slot_dir = self.pool_root.join(format!("slot-{idx}"));
+            if slot_dir.join(".vepo-slot-dirty").exists()
+                || slot_dir.join(".vepo-slot-quarantined").exists()
+            {
+                continue;
+            }
             let lock_path = self.pool_root.join(format!("slot-{idx}.lock"));
             let file = OpenOptions::new()
                 .create(true)
@@ -877,7 +884,11 @@ impl MacWarmSkeletonProjector {
                 .truncate(false)
                 .open(&lock_path)?;
             if try_flock_exclusive(&file) {
-                let slot_dir = self.pool_root.join(format!("slot-{idx}"));
+                if slot_dir.join(".vepo-slot-dirty").exists()
+                    || slot_dir.join(".vepo-slot-quarantined").exists()
+                {
+                    continue;
+                }
                 return Ok((idx, slot_dir, Arc::new(file)));
             }
         }
@@ -2102,6 +2113,7 @@ impl Projector for MacWarmSkeletonProjector {
                         .map(|existing| existing == bytes)
                         .unwrap_or(false);
                 if !bytes_unchanged {
+                    let prev_mtime = fs::metadata(&dst).ok().and_then(|m| m.modified().ok());
                     if dst.exists() || dst.symlink_metadata().is_ok() {
                         let _ = fs::remove_file(&dst);
                     }
@@ -2109,6 +2121,19 @@ impl Projector for MacWarmSkeletonProjector {
                         fs::create_dir_all(parent)?;
                     }
                     fs::write(&dst, &bytes)?;
+                    // Spec §3.3 & §9 #3: guarantee strictly monotonic mtime on changed/rewound files
+                    // so incremental compilers (cargo/tsc/make) always recompile affected targets.
+                    if let Some(prev) = prev_mtime {
+                        if let Ok(cur) = fs::metadata(&dst).and_then(|m| m.modified()) {
+                            if cur <= prev {
+                                if let Ok(f) = OpenOptions::new().write(true).open(&dst) {
+                                    let _ = f.set_modified(
+                                        prev + std::time::Duration::from_millis(1),
+                                    );
+                                }
+                            }
+                        }
+                    }
                 }
                 #[cfg(unix)]
                 {

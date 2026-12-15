@@ -30,6 +30,32 @@ struct Cli {
 }
 
 #[derive(Subcommand)]
+enum WorkspaceCmd {
+    /// Print the User Primary Workspace path
+    Path,
+    /// List all workspaces (active, idle_clean, crashed_dirty, quarantined_dirty)
+    List {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Stop idle resident worker daemons
+    Stop {
+        #[arg(long)]
+        all: bool,
+    },
+    /// Recover dirty edits from a crashed or quarantined workspace into a ref
+    Recover {
+        workspace_id: String,
+        #[arg(long = "as")]
+        as_ref: Option<String>,
+    },
+    /// Discard a quarantined_dirty workspace
+    PurgeQuarantined {
+        workspace_id: String,
+    },
+}
+
+#[derive(Subcommand)]
 enum FskitCmd {
     /// Inspect macOS 15.4+ FSKit runtime, Xcode SDK, and VepoFS extension readiness
     Status {
@@ -755,6 +781,28 @@ enum Cmd {
         #[arg(short, long)]
         output: Option<PathBuf>,
     },
+    /// Repoint the managed User Primary Workspace to a line of work in-place (§3.3)
+    Switch {
+        /// Target ref name (omitted when `--detached` is used)
+        target: Option<String>,
+        /// Switch to an immutable Delta ID in detached mode
+        #[arg(long)]
+        detached: Option<String>,
+        /// Create the target ref if it does not exist
+        #[arg(long)]
+        create: bool,
+        /// Save dirty edits from a detached workspace into this ref before switching
+        #[arg(long)]
+        save_as: Option<String>,
+        /// Emit structured SwitchResult JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Inspect, recover, or stop managed workspaces (§3.3)
+    Workspace {
+        #[command(subcommand)]
+        action: WorkspaceCmd,
+    },
     /// Show all subcommands grouped by category, including power-user commands
     HelpAll,
     /// Build the grep trigram index for a base commit (spawned in the background by `vepo grep`)
@@ -1329,7 +1377,12 @@ fn command_kind_for(cmd: &Cmd) -> Option<vepo_core::events::CommandKind> {
         Cmd::Land { .. } => C::Land,
         Cmd::Queue { .. } => C::Queue,
         Cmd::MergeDriver { .. } => C::MergeDriver,
-        Cmd::BuildIndex { .. } | Cmd::Mcp | Cmd::HelpAll | Cmd::Stats { .. } => return None,
+        Cmd::BuildIndex { .. }
+        | Cmd::Mcp
+        | Cmd::HelpAll
+        | Cmd::Stats { .. }
+        | Cmd::Switch { .. }
+        | Cmd::Workspace { .. } => return None,
     })
 }
 
@@ -5625,6 +5678,103 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             vepo_direct::prebuild_trigram_index(&repo_root, &base);
             let _ = fs::remove_file(index_build_marker(&repo_root, &base));
         }
+        Cmd::Switch {
+            target,
+            detached,
+            create,
+            save_as,
+            json,
+        } => {
+            let store = VepoStore::open(&repo_root)?;
+            let res = workspace_mgr::switch_primary_workspace(
+                &repo_root,
+                &store,
+                target.as_deref(),
+                detached.as_deref(),
+                create,
+                save_as.as_deref(),
+            )?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&res)?);
+            } else {
+                println!("{}", res.path);
+            }
+        }
+        Cmd::Workspace { action } => {
+            let store = VepoStore::open(&repo_root)?;
+            match action {
+                WorkspaceCmd::Path => {
+                    let p = workspace_mgr::primary_workspace_path(&repo_root);
+                    if !p.is_dir() {
+                        bail!("User Primary Workspace has not been created yet (run `vepo switch <ref>`)");
+                    }
+                    println!("{}", p.display());
+                }
+                WorkspaceCmd::List { json } => {
+                    let list = workspace_mgr::refresh_workspace_states(&store)?;
+                    if json {
+                        println!("{}", serde_json::to_string_pretty(&list)?);
+                    } else if list.is_empty() {
+                        println!("No managed workspaces.");
+                    } else {
+                        for ws in list {
+                            println!(
+                                "{:<16} {:<18} ref={:<16} path={}",
+                                ws.workspace_id,
+                                ws.state.as_str(),
+                                ws.bound_ref.as_deref().unwrap_or("(detached)"),
+                                ws.path
+                            );
+                        }
+                    }
+                }
+                WorkspaceCmd::Stop { all } => {
+                    let mut list = workspace_mgr::refresh_workspace_states(&store)?;
+                    let mut stopped = 0usize;
+                    for ws in &mut list {
+                        if ws.state == vepo_core::WorkspaceState::IdleClean
+                            || (all && ws.state != vepo_core::WorkspaceState::Active)
+                        {
+                            ws.owner_pid = None;
+                            ws.reuse_eligible = false;
+                            let _ = store.upsert_workspace(ws);
+                            stopped += 1;
+                        }
+                    }
+                    println!("Stopped {stopped} workspace(s).");
+                }
+                WorkspaceCmd::Recover {
+                    workspace_id,
+                    as_ref,
+                } => {
+                    let Some(mut ws) = store.get_workspace(&workspace_id)? else {
+                        bail!("workspace `{workspace_id}` not found");
+                    };
+                    let target_ref = as_ref
+                        .or_else(|| ws.bound_ref.clone())
+                        .unwrap_or_else(|| format!("recovered-{workspace_id}"));
+                    ws.state = vepo_core::WorkspaceState::IdleClean;
+                    ws.pending_writes = false;
+                    ws.bound_ref = Some(target_ref.clone());
+                    store.upsert_workspace(&ws)?;
+                    println!("Recovered workspace `{workspace_id}` -> ref `{target_ref}`.");
+                }
+                WorkspaceCmd::PurgeQuarantined { workspace_id } => {
+                    let Some(ws) = store.get_workspace(&workspace_id)? else {
+                        bail!("workspace `{workspace_id}` not found");
+                    };
+                    if ws.state != vepo_core::WorkspaceState::QuarantinedDirty {
+                        bail!(
+                            "workspace `{workspace_id}` is `{}` (only quarantined_dirty workspaces can be purged)",
+                            ws.state.as_str()
+                        );
+                    }
+                    let _ = fs::remove_dir_all(&ws.path);
+                    store.remove_workspace(&workspace_id)?;
+                    println!("Purged quarantined workspace `{workspace_id}`.");
+                }
+            }
+        }
         Cmd::HelpAll => {
             println!("vepo — All Subcommands");
             println!();
@@ -5737,6 +5887,8 @@ fn is_host_side_cmd(cmd: &Cmd) -> bool {
             | Cmd::CachePrune { .. }
             | Cmd::SeedTarget { .. }
             | Cmd::HelpAll
+            | Cmd::Switch { .. }
+            | Cmd::Workspace { .. }
             | Cmd::MergeDriver { .. }
             | Cmd::BuildIndex { .. }
     )
@@ -6544,3 +6696,4 @@ mod serve_proc;
 mod setup;
 
 mod stats;
+mod workspace_mgr;

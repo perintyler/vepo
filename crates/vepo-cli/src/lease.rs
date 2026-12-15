@@ -547,9 +547,11 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         vepo_project::cargo_target::link_slot_target_dir(&checkout.mount_path, &cargo_dir);
     }
 
-    // Non-blocking background pre-warm: build/mmap VTR7 trigram + VSYM2 symbol indices right after
-    // socket bind so both indices are hot in RAM before the agent finishes Turn 1.
-    if lazy.is_none() {
+    // Non-blocking background pre-warm: honor `cfg.workspace.index_prewarm` and `VEPO_SLOT_PREWARM=0`
+    // (avoiding multi-GB RSS spikes on execution-only workers).
+    let prewarm_enabled = std::env::var("VEPO_SLOT_PREWARM").as_deref() != Ok("0")
+        && cfg.workspace.index_prewarm != vepo_core::IndexPrewarmPolicy::Never;
+    if lazy.is_none() && prewarm_enabled {
         let bg_repo = repo_root.to_path_buf();
         let bg_delta = cur.clone();
         let _ = std::thread::Builder::new()
