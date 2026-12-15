@@ -2,6 +2,7 @@ pub mod algebra;
 pub mod build;
 pub mod cas;
 pub mod config;
+pub mod events;
 pub mod store;
 pub mod types;
 

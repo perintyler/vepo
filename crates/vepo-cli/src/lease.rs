@@ -27,13 +27,21 @@ pub struct LeaseMeta {
     pub services: BTreeMap<String, String>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 struct LeaseReq {
     op: String,
     #[serde(default)]
     capture: bool,
     #[serde(default)]
     rg_req: Option<crate::rg_shim::RgQuery>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    run_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    events_off: Option<bool>,
+}
+
+fn req_events_off() -> Option<bool> {
+    (!vepo_core::events::events_enabled()).then_some(true)
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -181,8 +189,7 @@ pub fn start_lease_meta(repo_root: &Path, target: &str) -> Result<(LeaseMeta, bo
             &sock,
             &LeaseReq {
                 op: "ping".into(),
-                capture: false,
-                rg_req: None,
+                ..Default::default()
             },
         )
         .is_ok()
@@ -201,7 +208,8 @@ pub fn start_lease_meta(repo_root: &Path, target: &str) -> Result<(LeaseMeta, bo
             let req = LeaseReq {
                 op: "end".into(),
                 capture,
-                rg_req: None,
+                events_off: req_events_off(),
+                ..Default::default()
             };
             if send_lease_req(&sock, &req).is_ok() {
                 break;
@@ -235,8 +243,7 @@ pub fn start_lease_meta(repo_root: &Path, target: &str) -> Result<(LeaseMeta, bo
                 &sock,
                 &LeaseReq {
                     op: "ping".into(),
-                    capture: false,
-                    rg_req: None,
+                    ..Default::default()
                 },
             )
             .is_ok()
@@ -567,10 +574,33 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
 
     let cookie_seq = std::sync::atomic::AtomicU64::new(0);
     let do_checkpoint = |cur: &mut Delta,
-                         cur_ops_by_path: &mut BTreeMap<String, Vec<DeltaOp>>|
+                         cur_ops_by_path: &mut BTreeMap<String, Vec<DeltaOp>>,
+                         origin: vepo_core::events::SaveOrigin,
+                         parent_op_id: Option<&str>,
+                         suppress_events: bool|
      -> Result<(usize, usize)> {
-        let stamp =
-            vepo_project::CaptureStamp::begin(&checkout, &cur.base.git_oid).map_err(refused)?;
+        let t_save = Instant::now();
+        let stamp = match vepo_project::CaptureStamp::begin(&checkout, &cur.base.git_oid)
+            .map_err(refused)
+        {
+            Ok(s) => s,
+            Err(e) => {
+                if !suppress_events {
+                    vepo_core::events::record_save(
+                        Some(repo_root),
+                        parent_op_id,
+                        origin,
+                        vepo_core::events::Outcome::from_error_message(&e.to_string()),
+                        t_save.elapsed().as_micros() as u64,
+                        0,
+                        0,
+                        0,
+                        BTreeMap::new(),
+                    );
+                }
+                return Err(e);
+            }
+        };
         // Watchman-style cookie-file barrier: guarantees all preceding FSEvents/inotify
         // events have been delivered in ~1-3ms on fast hosts, while safely falling back
         // to a full rescan if a busy VM delays FSEvents past 50ms.
@@ -595,6 +625,13 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         };
 
         let mut candidate_paths: BTreeSet<String> = dirty;
+        let mut save_added: u32 = 0;
+        let mut save_modified: u32 = 0;
+        let mut save_deleted: u32 = 0;
+        let mut save_tiers: BTreeMap<
+            vepo_core::events::Language,
+            vepo_core::events::TierCounts,
+        > = BTreeMap::new();
         let run_result: Result<(usize, usize)> = (|| {
             if rescan {
                 let mut discovered: Vec<String> = Vec::new();
@@ -685,15 +722,27 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     if cur_view.symlink_target(&clean).as_deref() == Some(target_str.as_str()) {
                         continue;
                     }
-                    lifted_ops_by_path.insert(
-                        clean.clone(),
-                        vec![DeltaOp {
-                            path: clean.clone(),
-                            tier: vepo_core::OpTier::Blob,
-                            key: "file:*".to_string(),
-                            op: vepo_core::OpKind::PutSymlink { target: target_str },
-                        }],
-                    );
+                    let existed_before = cur_view.read_file(&clean)?.is_some()
+                        || cur_view.symlink_target(&clean).is_some();
+                    if existed_before {
+                        save_modified = save_modified.saturating_add(1);
+                    } else {
+                        save_added = save_added.saturating_add(1);
+                    }
+                    let sym_ops = vec![DeltaOp {
+                        path: clean.clone(),
+                        tier: vepo_core::OpTier::Blob,
+                        key: "file:*".to_string(),
+                        op: vepo_core::OpKind::PutSymlink { target: target_str },
+                    }];
+                    if base_entry.is_some() {
+                        vepo_core::events::accumulate_lifted_tiers(
+                            &mut save_tiers,
+                            &clean,
+                            &sym_ops,
+                        );
+                    }
+                    lifted_ops_by_path.insert(clean.clone(), sym_ops);
                     continue;
                 }
                 let disk_entry = if sym_meta.as_ref().is_some_and(|m| m.file_type().is_file()) {
@@ -705,6 +754,10 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 if disk_entry == cur_entry && cur_view.symlink_target(&clean).is_none() {
                     continue;
                 }
+                let existed_before =
+                    cur_entry.is_some() || cur_view.symlink_target(&clean).is_some();
+                let exists_after = disk_entry.is_some();
+                let had_base = base_entry.is_some();
                 let (base_bytes, base_exec) = match base_entry {
                     Some((b, e)) => (Some(b), e),
                     None => (None, false),
@@ -721,6 +774,15 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     disk_exec,
                     store.cas(),
                 )?;
+                match (existed_before, exists_after) {
+                    (false, true) => save_added = save_added.saturating_add(1),
+                    (true, true) => save_modified = save_modified.saturating_add(1),
+                    (true, false) => save_deleted = save_deleted.saturating_add(1),
+                    (false, false) => {}
+                }
+                if had_base && exists_after {
+                    vepo_core::events::accumulate_lifted_tiers(&mut save_tiers, &clean, &lifted);
+                }
                 lifted_ops_by_path.insert(clean.clone(), lifted);
             }
 
@@ -818,6 +880,38 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             Ok((lifted_count, ignored_count))
         })();
 
+        if !suppress_events {
+            let save_dur_us = t_save.elapsed().as_micros() as u64;
+            match &run_result {
+                Ok((lifted_count, _)) if *lifted_count > 0 => {
+                    vepo_core::events::record_save(
+                        Some(repo_root),
+                        parent_op_id,
+                        origin,
+                        vepo_core::events::Outcome::Ok,
+                        save_dur_us,
+                        save_added,
+                        save_modified,
+                        save_deleted,
+                        save_tiers,
+                    );
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    vepo_core::events::record_save(
+                        Some(repo_root),
+                        parent_op_id,
+                        origin,
+                        vepo_core::events::Outcome::from_error_message(&e.to_string()),
+                        save_dur_us,
+                        save_added,
+                        save_modified,
+                        save_deleted,
+                        save_tiers,
+                    );
+                }
+            }
+        }
         if let Err(e) = run_result {
             if let Ok(mut j) = journal.lock() {
                 for p in candidate_paths {
@@ -867,7 +961,13 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 .map(|j| !j.dirty_paths.is_empty() || j.needs_rescan)
                 .unwrap_or(false);
         if is_dirty {
-            match do_checkpoint(cur, cur_ops_by_path) {
+            match do_checkpoint(
+                cur,
+                cur_ops_by_path,
+                vepo_core::events::SaveOrigin::LeaseAutosave,
+                None,
+                false,
+            ) {
                 Ok(_) => {
                     *last_autosave_unix = Some(now_unix_secs());
                     *last_autosave_error = None;
@@ -1072,7 +1172,13 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     ..Default::default()
                 }
             }
-            "checkpoint" => match do_checkpoint(&mut cur, &mut cur_ops_by_path) {
+            "checkpoint" => match do_checkpoint(
+                &mut cur,
+                &mut cur_ops_by_path,
+                vepo_core::events::SaveOrigin::LeaseCheckpoint,
+                req.run_id.as_deref(),
+                req.events_off.unwrap_or(false),
+            ) {
                 Ok((lifted, ignored)) => {
                     last_checkpoint = Instant::now();
                     last_autosave_error = None;
@@ -1110,7 +1216,13 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     ..Default::default()
                 },
             },
-            "sync_all" => match do_checkpoint(&mut cur, &mut cur_ops_by_path) {
+            "sync_all" => match do_checkpoint(
+                &mut cur,
+                &mut cur_ops_by_path,
+                vepo_core::events::SaveOrigin::LeaseCheckpoint,
+                req.run_id.as_deref(),
+                req.events_off.unwrap_or(false),
+            ) {
                 Ok((lifted, ignored)) => {
                     last_checkpoint = Instant::now();
                     last_autosave_error = None;
@@ -1167,7 +1279,13 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             },
             "end" => {
                 let cp_res = if req.capture {
-                    do_checkpoint(&mut cur, &mut cur_ops_by_path)
+                    do_checkpoint(
+                        &mut cur,
+                        &mut cur_ops_by_path,
+                        vepo_core::events::SaveOrigin::LeaseEnd,
+                        req.run_id.as_deref(),
+                        req.events_off.unwrap_or(false),
+                    )
                 } else {
                     Ok((0, 0))
                 };
@@ -1362,7 +1480,8 @@ pub fn cmd_lease_checkpoint(repo_root: &Path, target: &str) -> Result<()> {
         &LeaseReq {
             op: "checkpoint".into(),
             capture: true,
-            rg_req: None,
+            events_off: req_events_off(),
+            ..Default::default()
         },
     )?;
     println!(
@@ -1385,7 +1504,8 @@ pub fn sync_lease_resp(repo_root: &Path, target: &str) -> Result<LeaseResp> {
         &LeaseReq {
             op: "sync_all".into(),
             capture: true,
-            rg_req: None,
+            events_off: req_events_off(),
+            ..Default::default()
         },
     ) {
         return Ok(resp);
@@ -1395,15 +1515,15 @@ pub fn sync_lease_resp(repo_root: &Path, target: &str) -> Result<LeaseResp> {
         &LeaseReq {
             op: "checkpoint".into(),
             capture: true,
-            rg_req: None,
+            events_off: req_events_off(),
+            ..Default::default()
         },
     )?;
     let mut synced = send_lease_req(
         &sock,
         &LeaseReq {
             op: "sync".into(),
-            capture: false,
-            rg_req: None,
+            ..Default::default()
         },
     )?;
     synced.lifted = cp.lifted;
@@ -1419,7 +1539,8 @@ pub fn end_lease_resp(repo_root: &Path, target: &str, capture: bool) -> Result<L
         &LeaseReq {
             op: "end".into(),
             capture,
-            rg_req: None,
+            events_off: req_events_off(),
+            ..Default::default()
         },
     )
 }
@@ -1442,8 +1563,7 @@ pub fn list_active_leases(repo_root: &Path) -> Result<Vec<LeaseMeta>> {
                     Path::new(&meta.sock_path),
                     &LeaseReq {
                         op: "ping".into(),
-                        capture: false,
-                        rg_req: None,
+                        ..Default::default()
                     },
                 )
                 .is_ok();
@@ -1507,6 +1627,7 @@ pub fn cmd_lease_ls(repo_root: &Path) -> Result<()> {
 
 /// Fast-path execution inside an active leased slot (`vepo run` auto-reuses an active lease).
 /// Returns `Ok(Some(exit_code))` if an active lease handled the command, or `Ok(None)` if no lease is active.
+#[allow(clippy::too_many_arguments)]
 pub fn try_run_in_lease(
     repo_root: &Path,
     target: &str,
@@ -1515,18 +1636,20 @@ pub fn try_run_in_lease(
     no_capture: bool,
     no_sandbox: bool,
     manifest_path: Option<&Path>,
+    parent_op_id: Option<&str>,
 ) -> Result<Option<i32>> {
     let sock = lease_sock_path(repo_root, target);
     if !sock.exists() {
         return Ok(None);
     }
+    let t_total = Instant::now();
+    let run_op_id = vepo_core::events::new_op_id();
     let t_sync = Instant::now();
     let sync_resp = match send_lease_req(
         &sock,
         &LeaseReq {
             op: "sync".into(),
-            capture: false,
-            rg_req: None,
+            ..Default::default()
         },
     ) {
         Ok(r) => r,
@@ -1544,7 +1667,8 @@ pub fn try_run_in_lease(
         }
         Err(e) => return Err(e),
     };
-    let mount_ms = t_sync.elapsed().as_millis();
+    let mount_us = t_sync.elapsed().as_micros() as u64;
+    let mount_ms = (mount_us / 1000) as u128;
     let slot_dir = PathBuf::from(sync_resp.slot_dir.context("lease missing slot_dir")?);
     let delta_id = sync_resp.delta_id.unwrap_or_default();
     let base_oid = sync_resp.base_oid.unwrap_or_default();
@@ -1634,7 +1758,8 @@ pub fn try_run_in_lease(
         .stdout(Stdio::inherit())
         .stderr(Stdio::inherit())
         .status()?;
-    let exec_ms = t_exec.elapsed().as_millis();
+    let exec_us = t_exec.elapsed().as_micros() as u64;
+    let exec_ms = (exec_us / 1000) as u128;
     #[cfg(unix)]
     let exit_code = {
         use std::os::unix::process::ExitStatusExt;
@@ -1646,19 +1771,35 @@ pub fn try_run_in_lease(
     #[cfg(not(unix))]
     let exit_code = status.code().unwrap_or(-1);
 
-    let (lifted, ignored) = if !no_capture {
-        let cp = send_lease_req(
+    let cp_res = if !no_capture {
+        send_lease_req(
             &sock,
             &LeaseReq {
                 op: "checkpoint".into(),
                 capture: true,
-                rg_req: None,
+                run_id: Some(run_op_id.clone()),
+                events_off: req_events_off(),
+                ..Default::default()
             },
-        )?;
-        (cp.lifted, cp.artifacts_ignored)
+        )
+        .map(|cp| (cp.lifted, cp.artifacts_ignored))
     } else {
-        (0, 0)
+        Ok((0, 0))
     };
+    let total_us = t_total.elapsed().as_micros() as u64;
+    vepo_core::events::record_run(
+        Some(repo_root),
+        &run_op_id,
+        parent_op_id,
+        total_us,
+        exec_us,
+        mount_us,
+        vepo_core::events::RunWarmth::Warm,
+        true,
+        !no_capture,
+        vepo_core::events::ExitClass::from_exit_code(exit_code),
+    );
+    let (lifted, ignored) = cp_res?;
 
     eprintln!(
         "[vepo] lease=slot-{} mount={}ms exec={}ms exit={} lifted={} artifacts_ignored={}",
@@ -1938,5 +2079,43 @@ fn handle_lease_rg_query(
         rg_stdout: Some(out),
         rg_exit: Some(if matched_any { 0 } else { 1 }),
         ..Default::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lease_req_omits_optional_metrics_fields_and_is_ignored_by_old_daemon() {
+        let minimal = LeaseReq {
+            op: "checkpoint".into(),
+            capture: true,
+            ..Default::default()
+        };
+        let raw_min = serde_json::to_string(&minimal).unwrap();
+        assert!(!raw_min.contains("run_id"));
+        assert!(!raw_min.contains("events_off"));
+
+        let with_meta = LeaseReq {
+            op: "checkpoint".into(),
+            capture: true,
+            run_id: Some("0123456789abcdef".into()),
+            events_off: Some(true),
+            ..Default::default()
+        };
+        let raw_meta = serde_json::to_string(&with_meta).unwrap();
+        assert!(raw_meta.contains("\"run_id\":\"0123456789abcdef\""));
+        assert!(raw_meta.contains("\"events_off\":true"));
+
+        #[derive(Deserialize)]
+        struct OldDaemonReq {
+            op: String,
+            #[serde(default)]
+            capture: bool,
+        }
+        let parsed: OldDaemonReq = serde_json::from_str(&raw_meta).unwrap();
+        assert_eq!(parsed.op, "checkpoint");
+        assert!(parsed.capture);
     }
 }
