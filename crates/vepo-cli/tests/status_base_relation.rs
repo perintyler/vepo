@@ -460,3 +460,164 @@ fn status_says_unknown_not_zero_when_the_slot_lease_cannot_be_reached() {
     assert_eq!(unreachable[0]["delta"], "feat");
     assert!(unreachable[0]["unsaved_changes"].is_null());
 }
+
+/// A depth-1 clone whose HEAD moved forward by a depth-1 fetch: the Delta's base is really
+/// behind HEAD, but the shallow history does not connect them.
+fn shallow_fixture() -> Fixture {
+    let fx = Fixture::new();
+    let upstream = fx.repo.parent().unwrap().join("upstream");
+    let git_in = |dir: &Path, args: &[&str]| {
+        let out = Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    fs::create_dir_all(&upstream).unwrap();
+    git_in(&upstream, &["init", "-q", "-b", "main"]);
+    git_in(&upstream, &["config", "user.email", "status@vepo.test"]);
+    git_in(&upstream, &["config", "user.name", "vepo"]);
+    for (file, body) in [("a.txt", "a0\n"), ("b.txt", "b1\n")] {
+        fs::write(upstream.join(file), body).unwrap();
+        git_in(&upstream, &["add", file]);
+        git_in(&upstream, &["commit", "-q", "-m", file]);
+    }
+    fs::remove_dir_all(&fx.repo).unwrap();
+    let url = format!("file://{}", upstream.display());
+    git_in(
+        fx.repo.parent().unwrap(),
+        &["clone", "-q", "--depth", "1", &url, "repo"],
+    );
+    fx.git(&["config", "user.email", "status@vepo.test"]);
+    fx.git(&["config", "user.name", "vepo"]);
+    fx.vepo_ok(&["init"]);
+    fx.vepo_ok(&["new", "shallow"]);
+    fx.vepo_ok(&[
+        "edit",
+        "shallow",
+        "a.txt",
+        "--replace",
+        "a0",
+        "--with",
+        "edited",
+    ]);
+
+    fs::write(upstream.join("c.txt"), "c\n").unwrap();
+    git_in(&upstream, &["add", "c.txt"]);
+    git_in(&upstream, &["commit", "-q", "-m", "c.txt"]);
+    fx.git(&["fetch", "-q", "--depth", "1", "origin", "main"]);
+    fx.git(&["reset", "-q", "--hard", "origin/main"]);
+    assert_eq!(fx.git(&["rev-parse", "--is-shallow-repository"]), "true");
+    fx
+}
+
+#[test]
+fn shallow_clone_reports_unknown_base_relation_not_unrelated() {
+    let fx = shallow_fixture();
+
+    let line = Fixture::status_line(&fx.vepo_ok(&["status"]), "shallow");
+    assert!(line.contains("git fetch --unshallow"), "{line}");
+    assert!(!line.contains("no history"), "{line}");
+    assert!(!line.contains("vepo rebase"), "{line}");
+
+    let d = Fixture::delta_json(&fx.status_json(), "shallow");
+    assert_eq!(d["base_relation"], "unknown", "{d}");
+    assert_eq!(d["behind_head"], false, "{d}");
+
+    let (rc, _, err) = fx.vepo(&["rebase", "shallow"]);
+    assert_ne!(rc, 0);
+    assert!(err.contains("git fetch --unshallow"), "{err}");
+    assert!(!err.contains("no history"), "{err}");
+
+    let (rc, _, err) = fx.vepo(&["land", "shallow", "-m", "x"]);
+    assert_ne!(rc, 0);
+    assert!(err.contains("git fetch --unshallow"), "{err}");
+
+    // After unshallowing, the real relation (behind) is visible again.
+    fx.git(&["fetch", "-q", "--unshallow", "origin"]);
+    let d = Fixture::delta_json(&fx.status_json(), "shallow");
+    assert_eq!(d["base_relation"], "behind", "{d}");
+}
+
+/// Deltas whose edits re-anchor cleanly onto HEAD, so only an ancestry check stops
+/// `--auto-rebase` from silently dropping their base's own commits.
+fn queue_fixture() -> Fixture {
+    let fx = ancestry_fixture();
+    fx.vepo_ok(&["new", "ahead-a", "--base", "upstream"]);
+    fx.vepo_ok(&[
+        "edit",
+        "ahead-a",
+        "a.txt",
+        "--replace",
+        "a0",
+        "--with",
+        "ahead-a",
+    ]);
+    fx.vepo_ok(&["new", "diverged-a", "--base", "side"]);
+    fx.vepo_ok(&[
+        "edit",
+        "diverged-a",
+        "a.txt",
+        "--replace",
+        "a0",
+        "--with",
+        "diverged-a",
+    ]);
+    fx
+}
+
+#[test]
+fn queue_auto_rebase_only_rebases_bases_strictly_behind_head() {
+    let fx = queue_fixture();
+    let before = fx.status_json();
+    let (_, out, err) = fx.vepo(&[
+        "queue",
+        "--auto-rebase",
+        "--json",
+        "behind",
+        "ahead-a",
+        "diverged-a",
+        "--",
+        "true",
+    ]);
+    let after = fx.status_json();
+    for name in ["ahead-a", "diverged-a"] {
+        let b = Fixture::delta_json(&before, name);
+        let a = Fixture::delta_json(&after, name);
+        assert_eq!(
+            a["id"], b["id"],
+            "{name} must not be re-anchored\n{out}\n{err}"
+        );
+        assert_eq!(a["base_oid"], b["base_oid"], "{name}");
+    }
+    assert!(out.contains("refusing to auto-rebase"), "{out}\n{err}");
+    // The strictly-behind Delta is still rebased.
+    let behind = Fixture::delta_json(&after, "behind");
+    assert_eq!(behind["base_relation"], "same", "{behind}\n{out}\n{err}");
+    assert_eq!(fx.vepo_ok(&["read", "ahead-a", "c.txt"]), "c\n");
+}
+
+#[test]
+fn queue_without_auto_rebase_gives_the_same_advice_as_rebase() {
+    let fx = queue_fixture();
+    let (rc, _, err) = fx.vepo(&["queue", "ahead-a", "--", "true"]);
+    assert_ne!(rc, 0);
+    assert!(err.contains("ahead of HEAD"), "{err}");
+    assert!(!err.contains("rebase onto HEAD first"), "{err}");
+    assert!(!err.contains("--auto-rebase"), "{err}");
+
+    let (rc, _, err) = fx.vepo(&["queue", "diverged-a", "--", "true"]);
+    assert_ne!(rc, 0);
+    assert!(err.contains("diverged from HEAD"), "{err}");
+    assert!(!err.contains("--auto-rebase"), "{err}");
+
+    let (rc, _, err) = fx.vepo(&["queue", "behind", "--", "true"]);
+    assert_ne!(rc, 0);
+    assert!(err.contains("vepo rebase behind --onto HEAD"), "{err}");
+    assert!(err.contains("--auto-rebase"), "{err}");
+}

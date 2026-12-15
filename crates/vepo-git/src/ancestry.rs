@@ -110,31 +110,55 @@ fn is_commit(repo_root: &Path, rev: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// Reason given when a shallow clone hides the history between two commits.
+pub const SHALLOW_REASON: &str =
+    "shallow repository: the history connecting them is not fetched; run `git fetch --unshallow`";
+
+/// True when `repo_root` is a shallow clone (`git rev-parse --is-shallow-repository`).
+pub fn is_shallow(repo_root: &Path) -> bool {
+    git(repo_root, &["rev-parse", "--is-shallow-repository"])
+        .map(|o| o.status.success() && String::from_utf8_lossy(&o.stdout).trim() == "true")
+        .unwrap_or(false)
+}
+
 /// Classify `base` relative to `target` (both commit oids or revisions) by Git ancestry.
 pub fn base_relation(repo_root: &Path, base: &str, target: &str) -> BaseRelation {
     if base == target && !base.is_empty() {
         return BaseRelation::Same;
     }
+    let shallow_note = |r: String| {
+        if is_shallow(repo_root) {
+            format!("{r}; {SHALLOW_REASON}")
+        } else {
+            r
+        }
+    };
     if base.is_empty() || !is_commit(repo_root, base) {
         return BaseRelation::Unknown {
-            reason: format!(
+            reason: shallow_note(format!(
                 "base {} is not a commit in this repository",
                 &base[..base.len().min(12)]
-            ),
+            )),
         };
     }
     if target.is_empty() || !is_commit(repo_root, target) {
         return BaseRelation::Unknown {
-            reason: format!(
+            reason: shallow_note(format!(
                 "{} is not a commit in this repository",
                 &target[..target.len().min(12)]
-            ),
+            )),
         };
     }
-    // `git merge-base` exits 1 with no output when the histories are unrelated.
+    // `git merge-base` exits 1 with no output when the histories are unrelated, and also when
+    // a shallow clone has cut the history that connects them: then the relation is unknown.
     match git(repo_root, &["merge-base", base, target]) {
         Ok(o) if o.status.success() => {}
         Ok(o) if o.status.code() == Some(1) && o.stdout.is_empty() && o.stderr.is_empty() => {
+            if is_shallow(repo_root) {
+                return BaseRelation::Unknown {
+                    reason: SHALLOW_REASON.to_string(),
+                };
+            }
             return BaseRelation::Unrelated;
         }
         Ok(o) => {
@@ -211,6 +235,34 @@ mod tests {
         run(dir, &["add", file]);
         run(dir, &["commit", "-q", "-m", file]);
         run(dir, &["rev-parse", "HEAD"])
+    }
+
+    #[test]
+    fn shallow_history_gap_is_unknown_not_unrelated() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let up = tmp.path().join("up");
+        std::fs::create_dir_all(&up).unwrap();
+        run(&up, &["init", "-q", "-b", "main"]);
+        commit(&up, "a.txt", "0");
+        let c1 = commit(&up, "a.txt", "1");
+        let url = format!("file://{}", up.display());
+        run(tmp.path(), &["clone", "-q", "--depth", "1", &url, "clone"]);
+        let clone = tmp.path().join("clone");
+        let c2 = commit(&up, "a.txt", "2");
+        run(&clone, &["fetch", "-q", "--depth", "1", "origin", "main"]);
+        assert!(is_shallow(&clone));
+        let rel = base_relation(&clone, &c1, &c2);
+        assert_eq!(
+            rel,
+            BaseRelation::Unknown {
+                reason: SHALLOW_REASON.to_string()
+            }
+        );
+        run(&clone, &["fetch", "-q", "--unshallow", "origin"]);
+        assert_eq!(
+            base_relation(&clone, &c1, &c2),
+            BaseRelation::Behind { behind: 1 }
+        );
     }
 
     #[test]
