@@ -99,8 +99,8 @@ elif [ -z "$ALL" ]; then
     # Working tree vs base covers commits since base plus staged and unstaged edits.
     CHANGED="$(
       {
-        git diff --name-only --no-renames "$BASE"
-        git ls-files --others --exclude-standard
+        git -c core.quotepath=off diff --name-only --no-renames "$BASE"
+        git -c core.quotepath=off ls-files --others --exclude-standard
       } | sort -u
     )"
   fi

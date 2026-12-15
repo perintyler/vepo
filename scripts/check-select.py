@@ -26,6 +26,8 @@ ALL_TRIGGERS_EXACT = {
     "scripts/check.sh",
     "scripts/check-select.py",
 }
+# Scripts that vepo-cli's integration tests execute or read.
+SCRIPTS_RUN_BY_CLI_TESTS = {"scripts/vepo-wt", "scripts/vepo-codex"}
 ALL_TRIGGER_PREFIXES = (".github/workflows/", ".cargo/", "rust-toolchain")
 
 changed = [l for l in os.environ["CHANGED_PATHS"].split("\n") if l.strip()]
@@ -43,7 +45,10 @@ for path in changed:
             reasons.append(f"{path} -> {dir_to_name[d]}")
         else:
             force_all = force_all or f"{path} is in an unknown crate directory"
-    # anything else (docs, markdown, other scripts): no Rust effect, formatting only
+    elif path in SCRIPTS_RUN_BY_CLI_TESTS and "vepo-cli" in pkgs:
+        direct.add("vepo-cli")
+        reasons.append(f"{path} -> vepo-cli (its tests run this script)")
+    # anything else (docs, markdown): no Rust effect, formatting only
 
 if force_all:
     clippy = test = sorted(pkgs)

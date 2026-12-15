@@ -112,3 +112,10 @@ fn extra_args_go_to_the_test_step_and_check_all_overrides_changes() {
     assert!(steps[2].ends_with(" -- my_filter"), "{out}");
     assert!(steps[2].contains("-p vepo-core"), "{out}");
 }
+
+#[test]
+fn script_run_by_cli_tests_selects_vepo_cli() {
+    let (code, out) = dry_run(&["scripts/vepo-wt"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("scripts/vepo-wt -> vepo-cli"), "{out}");
+}

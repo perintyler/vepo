@@ -148,15 +148,6 @@ Run `vepo doctor` to verify shims, repo opt-in, active slots, indexes, and backe
 
 **Sandbox and dependency scope:** `vepo run --readonly <path>` enforces read-only paths via Seatbelt on macOS (nested Seatbelt may warn and continue without an inner policy) and mount namespaces on Linux. Raw `vepo slot` checkouts run external agents directly without Seatbelt. To give each slot a private copy-on-write `node_modules` for mutable installs, pass `--writable-deps` or set `writable_deps = true` in `vepo.toml`.
 
-## FAQ
-
-**Does `vepo` replace `git` or `jj`?**
-No. `vepo` layers on top of any existing Git repository without altering Git history until you run `vepo land` or `vepo queue --land`, which write ordinary Git commits and branches.
-
-**Is `vepo` a security sandbox?**
-No. It isolates working directories so parallel agents do not clobber each other or your host checkout, with best-effort OS `--readonly` protection during `vepo run`. Do not treat it as a VM boundary for untrusted code.
-
-**What happens when AST lifting fails or sees unsupported syntax?**
 ### Fast per-repo checks
 
 Set `check_cmd` in `vepo.toml` to the command that verifies a change quickly (this repository uses [`scripts/check.sh`](scripts/check.sh): `cargo fmt --check`, then clippy and tests for only the changed crates and their dependents; CI still runs the full suite):
@@ -173,6 +164,17 @@ $ vepo check fix-auth -- my_test        # extra args are appended to check_cmd
 
 `vepo check` goes through the same path as `vepo run` (same Slot, environment and `CARGO_TARGET_DIR`) but always with `--no-capture`: a check verifies, so source writes it makes are discarded instead of lifted into the Delta. A formatter that rewrites files should therefore run as `fmt --check`, not `fmt`. The exit code is the command's, the last line is the wall time, and the MCP tool `vepo_check` (`delta`, `args`) returns `exit_code`, `passed`, `wall_ms` and the output. Without `check_cmd`, it fails and says what to add.
 
+`check_cmd` is read from the host checkout's `vepo.toml`, not the Delta's, so a Delta cannot change what the check runs; a Delta that adds or edits `check_cmd` takes effect once it lands.
+
+## FAQ
+
+**Does `vepo` replace `git` or `jj`?**
+No. `vepo` layers on top of any existing Git repository without altering Git history until you run `vepo land` or `vepo queue --land`, which write ordinary Git commits and branches.
+
+**Is `vepo` a security sandbox?**
+No. It isolates working directories so parallel agents do not clobber each other or your host checkout, with best-effort OS `--readonly` protection during `vepo run`. Do not treat it as a VM boundary for untrusted code.
+
+**What happens when AST lifting fails or sees unsupported syntax?**
 Every structured lift must pass a byte-exact round-trip check against the edited file ([`crates/vepo-lift/src/lib.rs`](crates/vepo-lift/src/lib.rs)). If it fails or encounters unsupported syntax, `vepo` falls back cleanly to anchored line hunks and then to a content-addressed blob, so files are never silently corrupted.
 
 ## Documentation
