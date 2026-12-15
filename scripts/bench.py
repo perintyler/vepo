@@ -10,6 +10,8 @@ if not _vepo_os.environ.get("VEPO_DATA_DIR"):
 
 import os, sys, time, subprocess, tempfile, shutil
 
+import bench_guard  # noqa: E402  (scripts/ is on sys.path when run as a script)
+
 VEPO = os.environ.get("VEPO_BIN", "/Users/tyler/repos/vepo/target/release/vepo")
 
 def run(cmd, cwd, stdin=None):
@@ -124,4 +126,4 @@ def main():
         shutil.rmtree(td, ignore_errors=True)
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(bench_guard.main("bench", main))

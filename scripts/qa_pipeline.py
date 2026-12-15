@@ -40,6 +40,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import bench_guard  # noqa: E402  (scripts/ is on sys.path when run as a script)
+
 
 BUDGETS_MS = {
     "a_warm_mount_ms": 200.0,
@@ -875,6 +877,7 @@ def main() -> int:
         "results": [asdict(r) for r in results],
         "metrics": metrics,
         "budget_breaches": budget_breaches,
+        "load": bench_guard.record(),
     }
     (out_dir / f"{ts}-{sha}.json").write_text(json.dumps(payload, indent=2) + "\n")
     (out_dir / f"{ts}-{sha}.md").write_text(md)
@@ -887,4 +890,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(bench_guard.main("qa_pipeline", main))

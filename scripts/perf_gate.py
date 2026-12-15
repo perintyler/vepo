@@ -39,6 +39,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import bench_guard  # noqa: E402  (scripts/ is on sys.path when run as a script)
+
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -1120,6 +1122,7 @@ def main() -> int:
             "scale_profile": args.scale_profile,
             **run_meta,
         },
+        "load": bench_guard.record(),
     }
     args.out_dir.mkdir(parents=True, exist_ok=True)
     (args.out_dir / "latest.json").write_text(json.dumps(report, indent=2) + "\n")
@@ -1132,4 +1135,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(bench_guard.main("perf_gate", main))

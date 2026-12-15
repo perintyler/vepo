@@ -19,6 +19,8 @@ import subprocess
 import tempfile
 from time import perf_counter
 
+import bench_guard  # noqa: E402  (scripts/ is on sys.path when run as a script)
+
 
 def measure(command, cwd, env, content=None):
     start = perf_counter()
@@ -129,8 +131,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix="vepo-parallel-") as tmp:
         results = [fixture(Path(tmp), size, args.widths, args.repeats, args.binary.resolve())
                    for size in args.sizes]
-    print(json.dumps({"platform": platform.platform(), "results": results}, indent=2))
+    print(json.dumps({"platform": platform.platform(), "results": results, "load": bench_guard.record()}, indent=2))
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(bench_guard.main("bench_parallel", main, own_load=8))

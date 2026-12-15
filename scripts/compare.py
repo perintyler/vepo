@@ -38,6 +38,8 @@ import tempfile
 import time
 from pathlib import Path
 
+import bench_guard  # noqa: E402  (scripts/ is on sys.path when run as a script)
+
 
 def default_vepo_bin() -> str:
     env_bin = os.environ.get("VEPO_BIN")
@@ -814,6 +816,7 @@ def main():
             "dep_files": args.dep_files,
             "base_repo_kb": base_kb,
             "external_baselines": probe_external_baselines(tmp_root),
+            "load": bench_guard.record(),
         }
         if args.readiness:
             meta["mode"] = "readiness"
@@ -835,4 +838,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(bench_guard.main("compare", main, own_load=4))

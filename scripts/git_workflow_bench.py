@@ -44,6 +44,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
+import bench_guard  # noqa: E402  (scripts/ is on sys.path when run as a script)
+
 # --------------------------------------------------------------------------- fixtures
 
 
@@ -1198,6 +1200,16 @@ def machine() -> dict:
     return info
 
 
+def noisy_banner(meta: dict) -> str:
+    load = meta.get("load") or {}
+    if not load.get("noisy"):
+        return ""
+    return (
+        "> **Noisy run: not for docs or the README.** " + "; ".join(load["noisy_reasons"]) + ".\n"
+        "> Rerun on a quiet machine before publishing any number from this file.\n"
+    )
+
+
 def render_markdown(results: list[dict]) -> str:
     lines = []
     by = {}
@@ -1236,6 +1248,7 @@ def main() -> int:
     out = Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     work = Path(args.work).resolve() if args.work else out / "work"
+    bench_guard.watch_disk(work)
     results = []
     meta = {"machine": machine(), "tools": tool_versions(str(vepo)), "started": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
             "iterations": args.iterations, "warmup": args.warmup}
@@ -1267,6 +1280,7 @@ def main() -> int:
                 results.append(r)
                 med = f"{r['median_ms']:.1f} ms" if r.get("median_ms") is not None else "FAILED"
                 print(f"  {c.tool:34s} {med:>12s}  {('; '.join(c.failures))[:160]}", flush=True)
+            meta["load"] = bench_guard.record()
             (out / "results.json").write_text(json.dumps({"meta": meta, "results": results}, indent=2))
             E.clove_cleanup()
             if not args.keep_work:
@@ -1275,11 +1289,12 @@ def main() -> int:
         meta["loadavg_end"] = os.getloadavg()
     except OSError:
         pass
+    meta["load"] = bench_guard.record()
     (out / "results.json").write_text(json.dumps({"meta": meta, "results": results}, indent=2))
-    (out / "results.md").write_text(render_markdown(results))
+    (out / "results.md").write_text(noisy_banner(meta) + render_markdown(results))
     print(f"\nwrote {out / 'results.json'} and {out / 'results.md'}")
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(bench_guard.main("git_workflow_bench", main))

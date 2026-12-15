@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `scripts/bench_guard.py`: every benchmark harness takes one machine-wide lock (`~/.cache/vepo-bench/lock`), so two runs never overlap, and records load average, swap and free disk at the start and end of the run. Runs on a busy machine are marked noisy, and `scripts/render_bench.py` refuses to render them for docs.
 - Local privacy-safe operational metrics (`~/.local/share/vepo/events/<UTC-date>.jsonl`, overridable with `VEPO_DATA_DIR`, disabled with `VEPO_EVENTS=off`, 90-day retention) recording `command`, `run`, `save`, and `mcp_tool` events, build identity in `vepo --version`, and `vepo stats` (`--since`, `--all`, `--json`, `--compare`).
 - `scripts/git_workflow_bench.py`: head-to-head benchmark of everyday workflows against a single Git checkout, `git worktree`, jj, Worktrunk, ripgrep and `git grep` on pinned real repositories, with output checks before timings count; `scripts/render_bench.py` renders results. Results in `docs/BENCHMARKS.md`.
 - Editing, history and Slot commands (`read`, `grep`, `symbols`, `ls`, `edit`, `rm`, `mv`, `fork`, `list`, `log`, `op`, `undo`, `rewind`, `rebase`, `unmount`, `gc`) are listed in `vepo --help`.
