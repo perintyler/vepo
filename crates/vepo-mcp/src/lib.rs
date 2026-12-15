@@ -88,6 +88,7 @@ fn try_mcp_run_in_lease(
     target: &str,
     cmd: &[String],
     readonly_paths: &[String],
+    parent_op_id: Option<&str>,
 ) -> Result<Option<Value>, String> {
     use std::io::BufReader;
     use std::os::unix::net::UnixStream;
@@ -95,9 +96,19 @@ fn try_mcp_run_in_lease(
     if !sock.exists() {
         return Ok(None);
     }
-    let send = |op: &str, cap: bool| -> Option<Value> {
+    let t_total = std::time::Instant::now();
+    let run_op_id = vepo_core::events::new_op_id();
+    let events_off = !vepo_core::events::events_enabled();
+    let send = |op: &str, cap: bool, run_id: Option<&str>| -> Option<Value> {
         let mut s = UnixStream::connect(&sock).ok()?;
-        let line = serde_json::to_string(&json!({ "op": op, "capture": cap })).ok()?;
+        let mut payload = json!({ "op": op, "capture": cap });
+        if let Some(rid) = run_id {
+            payload["run_id"] = json!(rid);
+        }
+        if events_off {
+            payload["events_off"] = json!(true);
+        }
+        let line = serde_json::to_string(&payload).ok()?;
         s.write_all(line.as_bytes()).ok()?;
         s.write_all(b"\n").ok()?;
         s.flush().ok()?;
@@ -111,10 +122,11 @@ fn try_mcp_run_in_lease(
         }
     };
     let t_sync = std::time::Instant::now();
-    let Some(sync_v) = send("sync", false) else {
+    let Some(sync_v) = send("sync", false, None) else {
         return Ok(None);
     };
-    let mount_ms = t_sync.elapsed().as_millis();
+    let mount_us = t_sync.elapsed().as_micros() as u64;
+    let mount_ms = (mount_us / 1000) as u128;
     let slot_dir = sync_v["slot_dir"]
         .as_str()
         .ok_or("lease missing slot_dir")?;
@@ -123,7 +135,6 @@ fn try_mcp_run_in_lease(
     let base_oid = sync_v["base_oid"].as_str().unwrap_or("");
     let compose_project = sync_v["compose_project"].as_str().unwrap_or("");
 
-    let t_exec = std::time::Instant::now();
     let mut c = {
         #[cfg(target_os = "macos")]
         {
@@ -166,14 +177,37 @@ fn try_mcp_run_in_lease(
             }
         }
     }
+    let t_exec = std::time::Instant::now();
     let out = c.output().map_err(|e| e.to_string())?;
-    let exec_ms = t_exec.elapsed().as_millis();
-    let chk = send("checkpoint", true)
-        .ok_or_else(|| format!("lease checkpoint failed for `{target}`"))?;
+    let exec_us = t_exec.elapsed().as_micros() as u64;
+    let exec_ms = (exec_us / 1000) as u128;
+    let exit_code = {
+        use std::os::unix::process::ExitStatusExt;
+        out.status
+            .code()
+            .or_else(|| out.status.signal().map(|s| 128 + s))
+            .unwrap_or(-1)
+    };
+    let chk_res = send("checkpoint", true, Some(&run_op_id))
+        .ok_or_else(|| format!("lease checkpoint failed for `{target}`"));
+    let total_us = t_total.elapsed().as_micros() as u64;
+    vepo_core::events::record_run(
+        Some(repo_root),
+        &run_op_id,
+        parent_op_id,
+        total_us,
+        exec_us,
+        mount_us,
+        vepo_core::events::RunWarmth::Warm,
+        true,
+        true,
+        vepo_core::events::ExitClass::from_exit_code(exit_code),
+    );
+    let chk = chk_res?;
     let new_did = chk["delta_id"].as_str().map(str::to_string);
     Ok(Some(json!({
         "exec": {
-            "exit_code": out.status.code().unwrap_or(-1),
+            "exit_code": exit_code,
             "stdout": String::from_utf8_lossy(&out.stdout),
             "stderr": String::from_utf8_lossy(&out.stderr),
             "duration_ms": exec_ms,
@@ -194,6 +228,7 @@ fn try_mcp_run_in_lease(
     _target: &str,
     _cmd: &[String],
     _readonly_paths: &[String],
+    _parent_op_id: Option<&str>,
 ) -> Result<Option<Value>, String> {
     Ok(None)
 }
@@ -531,6 +566,7 @@ fn ensure_writable_store<'s>(
 /// Run `cmd` in a Slot of Delta `dref` (shared by `vepo_run` and `vepo_check`); returns the run outcome as JSON.
 fn run_in_delta_slot(
     repo_root: &Path,
+    op_id: &str,
     store: &VepoStore,
     dref: &str,
     cmd: &[String],
@@ -561,7 +597,9 @@ fn run_in_delta_slot(
     }
     // Fast-path: execute inside active lease with merged vepo.toml + request readonly_paths [RB-6]
     if capture {
-        if let Some(leased_val) = try_mcp_run_in_lease(repo_root, dref, cmd, &merged_readonly)? {
+        if let Some(leased_val) =
+            try_mcp_run_in_lease(repo_root, dref, cmd, &merged_readonly, Some(op_id))?
+        {
             return Ok(leased_val);
         }
     }
@@ -572,6 +610,7 @@ fn run_in_delta_slot(
         sync_files: cfg.sync_files.clone(),
         setup_cmd: cfg.setup_cmd.clone(),
         delta_name: Some(dref.to_string()),
+        parent_op_id: Some(op_id.to_string()),
         ..Default::default()
     };
 
@@ -614,6 +653,7 @@ fn dispatch_tool<'a>(
     cached_view: &mut Option<CachedView<'a>>,
     name: &str,
     args: &Value,
+    op_id: &str,
 ) -> Result<Value, String> {
     match name {
         "vepo_delta_create" => {
@@ -1252,7 +1292,15 @@ fn dispatch_tool<'a>(
                         .collect()
                 })
                 .unwrap_or_default();
-            run_in_delta_slot(repo_root, store, &dref, &cmd, capture, readonly_paths)
+            run_in_delta_slot(
+                repo_root,
+                op_id,
+                store,
+                &dref,
+                &cmd,
+                capture,
+                readonly_paths,
+            )
         }
         "vepo_check" => {
             let cfg = vepo_core::VepoConfig::load(repo_root);
@@ -1272,7 +1320,8 @@ fn dispatch_tool<'a>(
             let store = ensure_writable_store(repo_root, store)?;
             let started = std::time::Instant::now();
             // Verification only: never lift the check command's source writes into the Delta.
-            let mut out = run_in_delta_slot(repo_root, store, &dref, &cmd, false, Vec::new())?;
+            let mut out =
+                run_in_delta_slot(repo_root, op_id, store, &dref, &cmd, false, Vec::new())?;
             let wall_ms = started.elapsed().as_millis() as u64;
             let exit_code = out["exec"]["exit_code"].as_i64().unwrap_or(-1);
             out["exit_code"] = json!(exit_code);
@@ -1499,6 +1548,7 @@ fn dispatch_tool<'a>(
                 services: cfg.services.clone(),
                 sync_files: cfg.sync_files.clone(),
                 setup_cmd: cfg.setup_cmd.clone(),
+                parent_op_id: Some(op_id.to_string()),
                 ..Default::default()
             };
             let dep_view = VirtualView::for_delta(repo_root, &composed, store.cas());
@@ -1793,6 +1843,19 @@ fn handle_rpc_request<'a>(
     method: &str,
     params: &Value,
 ) -> JsonRpcResp {
+    #[cfg(test)]
+    {
+        static TEST_DATA_DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+        if std::env::var_os("VEPO_DATA_DIR").is_none() {
+            let dir = TEST_DATA_DIR.get_or_init(|| {
+                let p = std::env::temp_dir()
+                    .join(format!("vepo-mcp-test-events-{}", std::process::id()));
+                let _ = std::fs::create_dir_all(&p);
+                p
+            });
+            std::env::set_var("VEPO_DATA_DIR", dir);
+        }
+    }
     match method {
         "initialize" => JsonRpcResp {
             jsonrpc: "2.0",
@@ -1847,8 +1910,20 @@ fn handle_rpc_request<'a>(
                     };
                 }
             };
-            match dispatch_tool(repo_root, store, cas, cached_view, name, args) {
+            let op_id = vepo_core::events::new_op_id();
+            let t0 = std::time::Instant::now();
+            let tool_kind = vepo_core::events::McpToolKind::from_tool_name(name);
+            let res = dispatch_tool(repo_root, store, cas, cached_view, name, args, &op_id);
+            let duration_us = t0.elapsed().as_micros() as u64;
+            match res {
                 Ok(val) => {
+                    vepo_core::events::record_mcp_tool(
+                        Some(repo_root),
+                        &op_id,
+                        tool_kind,
+                        vepo_core::events::Outcome::Ok,
+                        duration_us,
+                    );
                     let text = match val {
                         Value::String(s) => s,
                         other => serde_json::to_string(&other).unwrap_or_default(),
@@ -1862,15 +1937,24 @@ fn handle_rpc_request<'a>(
                         error: None,
                     }
                 }
-                Err(msg) => JsonRpcResp {
-                    jsonrpc: "2.0",
-                    id,
-                    result: Some(json!({
-                        "isError": true,
-                        "content": [{ "type": "text", "text": msg }]
-                    })),
-                    error: None,
-                },
+                Err(msg) => {
+                    vepo_core::events::record_mcp_tool(
+                        Some(repo_root),
+                        &op_id,
+                        tool_kind,
+                        vepo_core::events::Outcome::from_error_message(&msg),
+                        duration_us,
+                    );
+                    JsonRpcResp {
+                        jsonrpc: "2.0",
+                        id,
+                        result: Some(json!({
+                            "isError": true,
+                            "content": [{ "type": "text", "text": msg }]
+                        })),
+                        error: None,
+                    }
+                }
             }
         }
         other => JsonRpcResp {
@@ -1958,6 +2042,7 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
                 &mut cache,
                 "vepo_delta_create",
                 &json!({"name": name}),
+                "test-op",
             )
             .unwrap();
         }
@@ -1968,6 +2053,7 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
             &mut cache,
             "vepo_delta_list",
             &json!({}),
+            "test-op",
         )
         .unwrap();
         assert_eq!(before["deltas"][0]["base_oid"].as_str().unwrap().len(), 40);
@@ -1978,6 +2064,7 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
             &mut cache,
             "vepo_compose",
             &json!({"deltas": ["left","right"]}),
+            "test-op",
         )
         .unwrap();
         assert_eq!(result["base_oid"], before["deltas"][0]["base_oid"]);
@@ -1990,7 +2077,8 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
                 &cas,
                 &mut cache,
                 "vepo_delta_list",
-                &json!({})
+                &json!({}),
+                "test-op",
             )
             .unwrap()
         );
@@ -2000,7 +2088,8 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
             &cas,
             &mut cache,
             "vepo_compose",
-            &json!({"deltas": ["left",null]})
+            &json!({"deltas": ["left",null]}),
+            "test-op",
         )
         .is_err());
 
@@ -2132,10 +2221,20 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
             &mut cache,
             "vepo_delta_create",
             &json!({"name": "d1"}),
+            "test-op",
         )
         .unwrap();
-        let mut call =
-            |args: Value| dispatch_tool(&dir, &mut store, &cas, &mut cache, "vepo_check", &args);
+        let mut call = |args: Value| {
+            dispatch_tool(
+                &dir,
+                &mut store,
+                &cas,
+                &mut cache,
+                "vepo_check",
+                &args,
+                "test-op",
+            )
+        };
 
         // Not configured: clear error naming the key to add.
         let err = call(json!({"delta": "d1"})).unwrap_err();

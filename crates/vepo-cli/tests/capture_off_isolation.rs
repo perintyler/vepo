@@ -66,6 +66,7 @@ impl Fixture {
         cmd.args(args)
             .current_dir(&self.repo)
             .env("HOME", &self.home)
+            .env("VEPO_DATA_DIR", self.home.join("vepo-data"))
             .env("VEPO_SKELETON_DIR", &self.skeleton_dir)
             .env("VEPO_INDEX_DIR", &self.index_dir)
             .env("VEPO_LEASE_AUTOSAVE_SECS", self.autosave_secs.to_string());

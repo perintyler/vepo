@@ -103,6 +103,7 @@ impl LazySlot {
                 work_dir: None,
                 cold_ms: 0,
                 mount_ms: start.elapsed().as_millis(),
+                warmth: vepo_core::events::RunWarmth::Unknown,
                 slot_index: index,
                 readonly_slot: false,
                 slot_lock: Some(lock),
