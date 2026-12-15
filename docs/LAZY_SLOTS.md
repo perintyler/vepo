@@ -98,3 +98,16 @@ VEPO_BENCH_LAZY_SLOT=1 python3 scripts/git_workflow_bench.py \
   --vepo target/release/vepo --repos linux,vue \
   --scenarios open1,open4,start-edit --iterations 5 --slot-focus --out focused
 ```
+
+For development, select just the lifecycle methods under investigation. The harness still computes the independent reference outputs. It skips unrequested donors, native workers and competing tools. A first run creates a private checkout. Reuse that input path for the next iteration and give each new experiment its own output path.
+
+```sh
+python3 scripts/slot_lifecycle_bench.py --vepo target/release/vepo \
+  --reuse /tmp/slot-inputs --out /tmp/probe --methods graph --size 1000 --iterations 1
+python3 scripts/slot_lifecycle_bench.py --vepo target/release/vepo \
+  --reuse /tmp/slot-inputs --out /tmp/finalists --methods lazy,graph,sparse --iterations 3
+```
+
+To pause cleanly, create an empty file named `pause` in the output directory. After the current round and cleanup, remove the file and repeat the same command with `--resume`. The harness keeps only complete verified rounds. It rejects mismatched source revisions, methods, executable and harness hashes, machine or expected outputs. A resumed study records prior setup and incomplete samples in `history`. Use a fresh uninterrupted run for proof. A hard interruption can leave leases, scratch directories and mounts to clean up.
+
+With `--reuse-images` the harness also keeps prepared images under the private fixture's `lifecycle-images` directory. This requires exclusive use and the original Git object database. The recorded build cost on a cache hit is historical. An explicit hit never supplies a first-ever timing. Without this option the harness removes the images after the run.

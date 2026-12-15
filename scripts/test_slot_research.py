@@ -1,3 +1,4 @@
+import argparse
 import os
 import tempfile
 import unittest
@@ -5,11 +6,27 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from git_workflow_bench import Case, Env, FIXTURES, run_cases, scenario_open_n, scenario_start_edit
-from slot_lifecycle_bench import measured, nearest
+from slot_lifecycle_bench import measured, nearest, resume, selection
 from slot_research import SOURCE, fixture, leaderboard, subset
 
 
 class ResearchTest(unittest.TestCase):
+    def test_resume_uses_only_whole_rounds_with_matching_inputs(self):
+        fields = dict(signature="same", methods=["lazy", "graph"], expected="digest", tools={}, target="oid")
+        old = dict(fields, samples=[1, 2, 3], machine={}, completed=1, failures=["bad"], builds=[])
+        new = dict(fields, iterations=3)
+        resume(old, new)
+        self.assertEqual(new["samples"], [1, 2])
+        self.assertEqual(new["history"][0]["partial"], [3])
+        self.assertEqual(new["history"][0]["failures"], ["bad"])
+        for field in fields:
+            with self.assertRaises(ValueError):
+                resume(old, dict(new, **{field: "changed"}))
+        self.assertEqual(selection("lazy,graph,sparse"), ["lazy", "graph", "sparse"])
+        for invalid in ("lazy,lazy", "other", ""):
+            with self.assertRaises(argparse.ArgumentTypeError):
+                selection(invalid)
+
     def test_focus_skips_expensive_setup_and_retains_controls(self):
         with tempfile.TemporaryDirectory() as tmp, patch("shutil.which", return_value="installed"):
             root = Path(tmp)

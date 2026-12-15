@@ -6,6 +6,7 @@ from collections import deque
 import hashlib
 import json
 import os
+import platform
 from pathlib import Path
 import shutil
 import statistics
@@ -119,6 +120,32 @@ def keys_present(rows, key):
     return all(key in r for r in rows)
 
 
+METHODS = ("plain", "sparse", "native", "lazy", "graph", "snapshot", "snapshot+roll", "warm", "live")
+
+
+def selection(raw):
+    methods = raw.split(",")
+    if set(methods) - set(METHODS) or len(set(methods)) != len(methods):
+        raise argparse.ArgumentTypeError("choose distinct methods from " + ",".join(METHODS))
+    return methods
+
+
+def resume(previous, current):
+    """Keep complete interleaved rounds. Preserve earlier partials as diagnostics."""
+    for field in ("signature", "target", "methods", "tools", "expected"):
+        if previous[field] != current[field]:
+            raise ValueError(f"cannot resume with changed {field}")
+    completed = previous["completed"]
+    if completed > current["iterations"]:
+        raise ValueError("requested fewer rounds than already completed")
+    count = completed * len(current["methods"])
+    current["samples"] = previous["samples"][:count]
+    current["completed"] = completed
+    current["history"] = previous.get("history", []) + [
+        dict(machine=previous["machine"], completed=completed, partial=previous["samples"][count:],
+             failures=previous["failures"], builds=previous["builds"], resident=previous.get("resident"))]
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--vepo", type=Path, required=True)
@@ -127,6 +154,10 @@ def main():
     p.add_argument("--cache", type=Path, default=Path.home() / ".cache/vepo-bench/fixtures")
     p.add_argument("--size", choices=("1000", "10000", "full"), default="full")
     p.add_argument("--iterations", type=int, default=3)
+    p.add_argument("--methods", type=selection, default=list(METHODS),
+                   help="comma-separated strategies, e.g. lazy,graph,sparse")
+    p.add_argument("--resume", action="store_true", help="continue verified rounds in --out")
+    p.add_argument("--reuse-images", action="store_true", help="keep prepared donors under --reuse")
     p.add_argument("--sudo-delete", action="store_true")
     args = p.parse_args()
     if args.iterations < 1:
@@ -134,9 +165,14 @@ def main():
     if subprocess.run(["pgrep", "-f", "git_workflow_bench"], stdout=subprocess.DEVNULL).returncode == 0:
         raise RuntimeError("another benchmark is running")
     out = args.out.resolve()
-    out.mkdir(parents=True, exist_ok=False)
+    previous_run = json.loads((out / "results.json").read_text()) if args.resume else None
+    out.mkdir(parents=True, exist_ok=args.resume)
+    invocation = uuid.uuid4().hex[:10]
+    scratch_root = out / ("work-" + invocation)
+    methods = args.methods
+    setup = time.perf_counter()
     fx = FIXTURES["linux"]
-    e = Env(fx, ensure_fixture(fx, args.cache.resolve()), out / "work", args.vepo.resolve())
+    e = Env(fx, ensure_fixture(fx, args.cache.resolve()), scratch_root, args.vepo.resolve())
     repo, info, modified, reused = fixture(e, args.reuse.resolve(), args.size)
     parent, target = info["parent"], info["target"]
     env = dict(e.env, VEPO_SLOT_TRACE="1", VEPO_LAZY_SLOT="0", VEPO_SLOT_PREFETCH="0")
@@ -147,17 +183,34 @@ def main():
     outside = (repo / header).read_bytes() if args.size == "full" else None
     data = dict(machine=machine(), tools=tool_versions(e.vepo), **info, reused=reused,
                 expected=expected, iterations=args.iterations, samples=[], builds=[], failures=[])
-    images = Images(e.work, args.sudo_delete)
+    signature = hashlib.sha256()
+    for file in (args.vepo, Path(__file__), Path(__file__).with_name("slot_research.py"),
+                 Path(__file__).with_name("slot_snapshot_bench.py"), Path(__file__).with_name("git_workflow_bench.py")):
+        signature.update(file.read_bytes())
+    signature.update(str((platform.node(), sys.platform, out.stat().st_dev, args.reuse_images)).encode())
+    data.update(signature=signature.hexdigest(), methods=methods, completed=0, setup_ms=elapsed(setup))
+    if previous_run is not None:
+        resume(previous_run, data)
+        if data["completed"] == args.iterations:
+            print("All requested rounds are already complete.")
+            shutil.rmtree(scratch_root)
+            return 0
+    image_home = repo.parent / "lifecycle-images" if args.reuse_images else e.work
+    image_home.mkdir(exist_ok=True)
+    if image_home.stat().st_dev != out.stat().st_dev:
+        p.error("keep images and scratch on the same volume")
+    images = Images(image_home, args.sudo_delete)
     trees = {rev: e.git(repo, "rev-parse", rev + "^{tree}").stdout.strip() for rev in (parent, target)}
     warm = e.work / "warm"
-    prefix = "life-" + uuid.uuid4().hex[:8]
+    prefix = "life-" + invocation
     worker, previous, requested = [prefix + suffix for suffix in ("-worker", "-old", "-new")]
     live_env = dict(env, VEPO_SKELETON_DIR=str(e.work / "resident"))
-    methods = ["plain", "sparse", "native", "lazy", "graph", "snapshot", "snapshot+roll", "warm", "live"]
     virtual = ("lazy", "graph")
 
     def record():
-        (out / "results.json").write_text(json.dumps(data, indent=2) + "\n")
+        tmp = out / "results.json.tmp"
+        tmp.write_text(json.dumps(data, indent=2) + "\n")
+        tmp.replace(out / "results.json")
         (out / "leaderboard.md").write_text(report(data))
 
     def live_command(*cmd):
@@ -277,37 +330,59 @@ def main():
         return row
 
     with contextlib.ExitStack() as cleanup:
-        for rev in (target, parent):
+        record()
+        for method, rev in (("snapshot", target), ("snapshot+roll", parent)):
+            if method not in methods:
+                continue
             key = trees[rev]
+            metadata = image_home / (key + ".json")
+            if args.reuse_images and metadata.is_file() and images.file(key).exists():
+                original = json.loads(metadata.read_text())
+                if original["repo"] != str(repo) or original["tree"] != key or original["commit"] != rev:
+                    raise RuntimeError("image belongs to a different fixture")
+                data["builds"].append(dict(original, reused=True))
+                record()
+                continue
             before = used(out)
             start = time.perf_counter()
             images.build(key, repo, rev, env)
-            cleanup.callback(images.remove, key)
-            build = dict(tree=key, ms=elapsed(start), disk_mb=(used(out) - before) / 1e6)
+            build = dict(tree=key, ms=elapsed(start), disk_mb=(used(out) - before) / 1e6, reused=False)
+            if args.reuse_images:
+                metadata.write_text(json.dumps(dict(build, repo=str(repo), commit=rev)))
+            else:
+                cleanup.callback(images.remove, key)
             data["builds"].append(build)
             record()
             if rev == target:
-                build["first"] = sample("snapshot", "first-image")
+                build["first"] = sample("snapshot", "first-image-" + invocation)
                 build["first_lifecycle_ms"] = elapsed(start)
                 record()
-        data["builds"].append(sample("warm", "prepare-warm"))
-        record()
-        live_root = cleanup.enter_context(resident())
-        for i in range(args.iterations):
-            offset = i * 4 % len(methods)
+        if "warm" in methods:
+            data["builds"].append(sample("warm", "prepare-warm-" + invocation))
+            record()
+        if "live" in methods:
+            live_root = cleanup.enter_context(resident())
+        for i in range(data["completed"], args.iterations):
+            offset = i * (4 if len(methods) == 9 else 1) % len(methods)
             order = methods[offset:] + methods[:offset]
             for method in order:
-                label = method.replace("+", "-") + "-" + str(i)
+                label = prefix + "-" + method.replace("+", "-") + "-" + str(i)
                 try:
                     data["samples"].append(sample(method, label))
                 except Exception as exc:
                     data["failures"].append(dict(label=label, error=str(exc)))
                     print("FAILED", label, exc, flush=True)
                 record()
+            if not data["failures"]:
+                data["completed"] = i + 1
+                record()
+            if (out / "pause").exists():
+                print("Stopping at a round boundary. Remove the pause file before --resume.", flush=True)
+                break
     print(report(data), flush=True)
     if data["failures"]:
         return 1
-    shutil.rmtree(out / "work")
+    shutil.rmtree(scratch_root)
     return 0
 
 
