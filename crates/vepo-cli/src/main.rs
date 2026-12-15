@@ -605,15 +605,19 @@ enum Cmd {
         #[arg(last = true, required = true)]
         command: Vec<String>,
     },
-    /// Export a Delta to a real Git branch without touching the working tree
+    /// Export a Delta to a real Git branch without touching the working tree; optionally push it and open a pull request
+    #[command(
+        after_help = "Opening a pull request from a Slot (no Git writes in the Slot):\n  vepo export <delta> --pr --title \"Fix X\" --body-file body.md\nThe branch (default `vepo/<delta>`) is written, pushed and a PR opened on the host. Re-running after more edits fast-forwards the branch and reports the existing PR."
+    )]
     Export {
         target: String,
+        /// Branch to write (defaults to `vepo/<delta name>` when `--push` or `--pr` is given)
         #[arg(short, long)]
-        branch: String,
+        branch: Option<String>,
         /// Commit message (defaults to Delta provenance message + Vepo trailers)
         #[arg(short, long)]
         message: Option<String>,
-        /// Append a fast-forward follow-up commit on top of an existing branch tip (no force-push)
+        /// Append a fast-forward follow-up commit on top of an existing branch tip (no force-push). Implied by `--push`/`--pr` unless `--force`.
         #[arg(long)]
         append: bool,
         /// Additional Git parent commit/ref to include, creating a 2-parent merge commit (e.g. `--merge-parent origin/master`). Adds ancestry only. Integrate the other parent's changes before exporting.
@@ -627,6 +631,27 @@ enum Cmd {
         /// Git remote name used with `--push` (defaults to `origin`)
         #[arg(long, default_value = "origin")]
         remote: String,
+        /// Open a GitHub pull request for the pushed branch with `gh` (implies `--push`)
+        #[arg(long)]
+        pr: bool,
+        /// Pull request title (defaults to the first line of the commit message)
+        #[arg(long)]
+        title: Option<String>,
+        /// Pull request body (defaults to the rest of the commit message without Vepo trailers)
+        #[arg(long, conflicts_with = "body_file")]
+        body: Option<String>,
+        /// Read the pull request body from a file (`-` for stdin)
+        #[arg(long)]
+        body_file: Option<String>,
+        /// Pull request base branch (defaults to the repository's default branch)
+        #[arg(long)]
+        base: Option<String>,
+        /// Open the pull request as a draft
+        #[arg(long)]
+        draft: bool,
+        /// Print the result as JSON: {branch, commit, pushed, remote, pr_url}
+        #[arg(long)]
+        json: bool,
     },
     /// One-shot land: export a clean Delta and fast-forward the current Git branch
     Land {
@@ -4724,67 +4749,95 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             force,
             push,
             remote,
+            pr,
+            title,
+            body,
+            body_file,
+            base,
+            draft,
+            json,
         } => {
-            let store = VepoStore::open(&repo_root)?;
-            let d = store.resolve(&target)?;
-            if d.has_conflicts() {
-                bail!(
-                    "cannot export delta `{target}` with {} unresolved conflict(s)",
-                    d.conflicts.len()
-                );
-            }
-            let view = VirtualView::for_delta(&repo_root, &d, store.cas());
-            let is_descendant_of_prev = if append {
-                vepo_git::read_export_marker(&repo_root, &branch)
-                    .and_then(|(_, _, prev_did)| prev_did)
-                    .map(|prev_did| {
-                        prev_did == d.id.0
-                            || store
-                                .is_ancestor(&vepo_core::HashId(prev_did), &d.id)
-                                .unwrap_or(false)
-                    })
-                    .unwrap_or(false)
-            } else {
-                false
+            let body = match body_file.as_deref() {
+                Some("-") => {
+                    let mut buf = String::new();
+                    std::io::stdin().read_to_string(&mut buf)?;
+                    Some(buf)
+                }
+                Some(path) => Some(
+                    fs::read_to_string(path)
+                        .with_context(|| format!("failed to read --body-file `{path}`"))?,
+                ),
+                None => body,
             };
-            let commit_msg =
-                build_commit_message(&store, message.as_deref(), &target, &d, "Export");
-            let extra_parents: Vec<String> = merge_parent.into_iter().collect();
-            let oid = vepo_git::export_to_branch_with_parents(
-                &repo_root,
-                &view,
-                &d.base.git_oid,
-                &branch,
-                &commit_msg,
-                force,
+            let req = export::ExportReq {
+                target,
+                branch,
+                message,
                 append,
-                Some(&d.id.0),
-                is_descendant_of_prev,
-                &extra_parents,
-            )?;
-            if push {
-                let mut pcmd = std::process::Command::new("git");
-                pcmd.arg("-C").arg(&repo_root).arg("push");
-                if force && !append {
-                    pcmd.arg("--force-with-lease");
-                }
-                pcmd.arg(&remote).arg(&branch);
-                let out = pcmd.output()?;
-                if !out.status.success() {
-                    bail!(
-                        "exported `{branch}` ({}) but `git push {remote} {branch}` failed: {}",
-                        &oid[..oid.len().min(12)],
-                        String::from_utf8_lossy(&out.stderr).trim()
-                    );
-                }
+                merge_parent,
+                force,
+                push: push || pr,
+                remote,
+                pr,
+                title,
+                body,
+                base,
+                draft,
+            };
+            // From a Slot the sandboxed process cannot write the repository's `.git` or reach the
+            // network: let the host-side lease daemon do the export/push/PR when one is reachable.
+            let out = match lease::export_via_lease(&repo_root, &req, Some(op_id))? {
+                Some(out) => out,
+                None => export::run_export(&repo_root, &req, false)?,
+            };
+            let short = &out.commit[..out.commit.len().min(12)];
+            if json {
                 println!(
-                    "Exported `{target}` -> branch `{branch}` ({}) and pushed to `{remote}` without touching working tree",
-                    &oid[..oid.len().min(12)]
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "branch": out.branch,
+                        "commit": out.commit,
+                        "pushed": out.pushed,
+                        "remote": out.remote,
+                        "pr_url": out.pr_url,
+                        "pr_existed": out.pr_existed,
+                        "unchanged": out.unchanged,
+                        "pr_error": out.pr_error,
+                    }))?
                 );
             } else {
-                println!(
-                    "Exported `{target}` -> branch `{branch}` ({}) without touching working tree",
-                    &oid[..oid.len().min(12)]
+                let tail = if out.unchanged {
+                    " (unchanged since the last export)"
+                } else {
+                    ""
+                };
+                match &out.remote {
+                    Some(r) if out.pushed => println!(
+                        "Exported `{}` -> branch `{}` ({short}) and pushed to `{r}` without touching working tree{tail}",
+                        out.target, out.branch
+                    ),
+                    _ => println!(
+                        "Exported `{}` -> branch `{}` ({short}) without touching working tree{tail}",
+                        out.target, out.branch
+                    ),
+                }
+                if let Some(err) = &out.pr_error {
+                    eprintln!("Pull request not opened: {err}");
+                }
+                if let Some(url) = &out.pr_url {
+                    if out.pr_existed {
+                        println!(
+                            "Pull request already exists for `{}`; it was updated by the push.",
+                            out.branch
+                        );
+                    }
+                    println!("{url}");
+                }
+            }
+            if pr && out.pr_url.is_none() {
+                bail!(
+                    "could not open or find a pull request for `{}` (the branch itself was pushed)",
+                    out.branch
                 );
             }
         }
@@ -6238,6 +6291,7 @@ fn truncate_tail(s: &str, max_chars: usize) -> String {
     }
 }
 
+mod export;
 mod lease;
 
 mod mount;

@@ -34,6 +34,12 @@ struct LeaseReq {
     capture: bool,
     #[serde(default)]
     rg_req: Option<crate::rg_shim::RgQuery>,
+    /// `export`: run `vepo export` (commit, push, PR) on the host on behalf of a sandboxed Slot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    export: Option<crate::export::ExportReq>,
+    /// `export`: the repository the client resolved; the daemon refuses to act on another one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    repo_root: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     run_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -88,6 +94,8 @@ pub struct LeaseResp {
     pub rg_exit: Option<i32>,
     #[serde(default)]
     pub rg_fallback: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub export: Option<crate::export::ExportOut>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_autosave_unix: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1178,6 +1186,70 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     ..Default::default()
                 },
             },
+            "export" => {
+                let canon = |p: &Path| fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+                let same_repo = req
+                    .repo_root
+                    .as_deref()
+                    .is_some_and(|r| canon(Path::new(r)) == canon(repo_root));
+                match (req.export.as_ref(), same_repo) {
+                    (Some(ereq), true) => {
+                        let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
+                        // Lift the Slot's pending edits first so the export sees the latest Delta.
+                        // The request may name this lease's Delta by ref, alias or id: compare the
+                        // resolved Delta, and export through the lease's ref once it advanced.
+                        let mut ereq = ereq.clone();
+                        let is_lease_delta = store
+                            .resolve(&ereq.target)
+                            .map(|d| {
+                                d.id == cur.id
+                                    || store.resolve(target).map(|t| t.id == d.id).unwrap_or(false)
+                            })
+                            .unwrap_or(false);
+                        let pre = if is_lease_delta {
+                            ereq.target = target.to_string();
+                            do_checkpoint(
+                                &mut cur,
+                                &mut cur_ops_by_path,
+                                vepo_core::events::SaveOrigin::LeaseCheckpoint,
+                                req.run_id.as_deref(),
+                                req.events_off.unwrap_or(false),
+                            )
+                            .map(|_| ())
+                        } else {
+                            Ok(())
+                        };
+                        match pre.and_then(|()| crate::export::run_export(repo_root, &ereq, true)) {
+                            Ok(out) => LeaseResp {
+                                ok: true,
+                                slot_index: checkout.slot_index,
+                                export: Some(out),
+                                ..Default::default()
+                            },
+                            Err(e) => LeaseResp {
+                                ok: false,
+                                error: Some(format!("{e:#}")),
+                                slot_index: checkout.slot_index,
+                                ..Default::default()
+                            },
+                        }
+                    }
+                    (Some(_), false) => LeaseResp {
+                        ok: false,
+                        error: Some(
+                            "repo mismatch: lease daemon serves a different repository".into(),
+                        ),
+                        slot_index: checkout.slot_index,
+                        ..Default::default()
+                    },
+                    (None, _) => LeaseResp {
+                        ok: false,
+                        error: Some("export request missing payload".into()),
+                        slot_index: checkout.slot_index,
+                        ..Default::default()
+                    },
+                }
+            }
             "debug_force_rescan" if std::env::var("VEPO_TEST_HOOKS").as_deref() == Ok("1") => {
                 if let Ok(mut j) = journal.lock() {
                     j.needs_rescan = true;
@@ -1503,6 +1575,60 @@ fn scan_slot_dirty_paths_git(slot_dir: &Path) -> Option<Vec<String>> {
 #[cfg(not(unix))]
 fn run_lease_daemon(_repo_root: &Path, _target: &str) -> Result<()> {
     bail!("leased execution requires Unix")
+}
+
+/// Run `vepo export` on the host through the lease daemon named by `VEPO_LEASE_SOCK`.
+///
+/// Returns `Ok(None)` when there is no usable daemon (variable unset, socket gone, older daemon
+/// without the `export` op, or a daemon serving another repository) so the caller can export in
+/// the current process. A daemon-side failure is returned as an error and is not retried locally.
+#[cfg(unix)]
+pub fn export_via_lease(
+    repo_root: &Path,
+    req: &crate::export::ExportReq,
+    parent_op_id: Option<&str>,
+) -> Result<Option<crate::export::ExportOut>> {
+    use std::os::unix::net::UnixStream;
+    let Some(sock) = std::env::var_os("VEPO_LEASE_SOCK").filter(|v| !v.is_empty()) else {
+        return Ok(None);
+    };
+    let Ok(mut stream) = UnixStream::connect(&sock) else {
+        return Ok(None);
+    };
+    // Push and PR creation can take a while; the daemon replies when they finish.
+    stream.set_read_timeout(Some(Duration::from_secs(600)))?;
+    let line = serde_json::to_string(&LeaseReq {
+        op: "export".into(),
+        export: Some(req.clone()),
+        repo_root: Some(repo_root.display().to_string()),
+        run_id: parent_op_id.map(str::to_string),
+        events_off: req_events_off(),
+        ..Default::default()
+    })?;
+    writeln!(stream, "{line}")?;
+    stream.flush()?;
+    let mut reader = BufReader::new(stream);
+    let mut resp_line = String::new();
+    reader.read_line(&mut resp_line)?;
+    let resp: LeaseResp = serde_json::from_str(resp_line.trim())
+        .with_context(|| format!("invalid lease response: {resp_line}"))?;
+    if !resp.ok {
+        let err = resp.error.unwrap_or_else(|| "unknown error".into());
+        if err.starts_with("repo mismatch") || err.starts_with("unknown lease op") {
+            return Ok(None);
+        }
+        bail!("{err}");
+    }
+    Ok(resp.export)
+}
+
+#[cfg(not(unix))]
+pub fn export_via_lease(
+    _repo_root: &Path,
+    _req: &crate::export::ExportReq,
+    _parent_op_id: Option<&str>,
+) -> Result<Option<crate::export::ExportOut>> {
+    Ok(None)
 }
 
 pub fn cmd_lease_checkpoint(
