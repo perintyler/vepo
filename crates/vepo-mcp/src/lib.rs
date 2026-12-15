@@ -3393,6 +3393,10 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
         use std::os::unix::fs::PermissionsExt;
         use std::os::unix::net::UnixListener;
 
+        // Serialize with tests that spawn `git` subprocesses so a concurrent `fork()` cannot
+        // momentarily inherit `listener`'s fd after `drop(listener)` before `exec()`.
+        let _guard = ENV_LOCK.lock().unwrap();
+
         let dir = std::env::temp_dir().join(format!(
             "vepo-mcp-lease-err-{}",
             std::time::SystemTime::now()
