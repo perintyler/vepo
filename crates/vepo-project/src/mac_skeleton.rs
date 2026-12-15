@@ -459,6 +459,9 @@ impl MacWarmSkeletonProjector {
             return Ok(());
         }
         let Some(delta_key) = Self::compute_dep_env_key_from_view(view) else {
+            if opts.writable_deps && host_nm.is_dir() {
+                replace_writable_modules(&host_nm, &slot_nm)?;
+            }
             if !opts.writable_deps
                 && Self::compute_dep_inputs_key_from_host_files(&self.repo_root).is_some()
                 && slot_nm.is_dir()
@@ -511,29 +514,18 @@ impl MacWarmSkeletonProjector {
             return Ok(());
         }
 
-        // Fast path: Delta deps match host AND host has `node_modules` AND no workspace package is missing deps.
+        // A writable lease can edit package files in place. A private .pnpm
+        // directory with links to the host packages still forwards those writes.
+        // Seed from the matching host even if a previous Slot used the same key.
         if host_key.as_deref() == Some(delta_key.as_str()) && host_nm.is_dir() && !missing_ws_nm {
-            if prev_key.as_deref() != Some(delta_key.as_str()) {
-                if slot_nm.exists() || slot_nm.symlink_metadata().is_ok() {
-                    let _ = fs::remove_dir_all(&slot_nm);
-                    let _ = fs::remove_file(&slot_nm);
-                }
-                self.project_node_modules(&host_nm, &slot_nm)?;
-            }
             if opts.writable_deps {
-                let slot_pnpm = slot_nm.join(".pnpm");
-                let host_pnpm = host_nm.join(".pnpm");
-                if slot_pnpm
-                    .symlink_metadata()
-                    .map(|m| m.file_type().is_symlink())
-                    .unwrap_or(false)
-                    && host_pnpm.is_dir()
-                {
-                    let _ = fs::remove_file(&slot_pnpm);
-                    let _ = project_writable_pnpm_dir(&host_pnpm, &slot_pnpm);
-                }
-                let _ = fs::write(&dep_marker, "writable");
+                replace_writable_modules(&host_nm, &slot_nm)?;
+                fs::write(&dep_marker, "writable")?;
             } else {
+                if prev_key.as_deref() != Some(delta_key.as_str()) {
+                    remove_dir_all_par(&slot_nm)?;
+                    self.project_node_modules(&host_nm, &slot_nm)?;
+                }
                 let _ = fs::write(&dep_marker, &delta_key);
                 warn_if_warm_deps_stale(&self.repo_root, slot_dir);
             }
@@ -563,31 +555,11 @@ impl MacWarmSkeletonProjector {
                 None
             };
             if let Some(src) = seed_src {
-                if slot_nm.exists() || slot_nm.symlink_metadata().is_ok() {
-                    let _ = fs::remove_dir_all(&slot_nm);
-                    let _ = fs::remove_file(&slot_nm);
-                }
-                clone_or_copy_dir(src, &slot_nm)?;
+                replace_writable_modules(src, &slot_nm)?;
+            } else if prev_key.is_some() {
+                remove_dir_all_par(&slot_nm)?;
             }
-            let slot_pnpm = slot_nm.join(".pnpm");
-            if slot_pnpm
-                .symlink_metadata()
-                .map(|m| m.file_type().is_symlink())
-                .unwrap_or(false)
-            {
-                let real_pnpm = fs::canonicalize(&slot_pnpm)
-                    .ok()
-                    .filter(|p| p.is_dir())
-                    .or_else(|| {
-                        let hp = host_nm.join(".pnpm");
-                        hp.is_dir().then_some(hp)
-                    });
-                if let Some(src_pnpm) = real_pnpm {
-                    let _ = fs::remove_file(&slot_pnpm);
-                    clone_or_copy_dir(&src_pnpm, &slot_pnpm)?;
-                }
-            }
-            let _ = fs::write(&dep_marker, "writable");
+            fs::write(&dep_marker, "writable")?;
             return Ok(());
         }
 
@@ -2271,7 +2243,7 @@ impl Projector for MacWarmSkeletonProjector {
 
         // If the host built workspace `dist/` directories (e.g. `sdk/dist`, `engine/*/dist`)
         // AFTER this skeleton was warmed (or rolled forward), APFS-clone any missing `dist/` dir into the slot.
-        if !is_cold_rebuild {
+        if !is_cold_rebuild || opts.writable_deps {
             let mut it = WalkDir::new(&self.repo_root).max_depth(3).into_iter();
             while let Some(Ok(entry)) = it.next() {
                 let p = entry.path();
@@ -2286,7 +2258,24 @@ impl Projector for MacWarmSkeletonProjector {
                         let touched_by_delta = delta_touched
                             .iter()
                             .any(|dp| dp == &rel_posix || dp.starts_with(&format!("{rel_posix}/")));
-                        if !dst_nm.exists() && !self.has_tracked_under(rel) && !touched_by_delta {
+                        if opts.writable_deps {
+                            // sync_slot_deps chooses the root installation from
+                            // the Delta's lockfile. Mirror package-local links
+                            // without resolving them into the host installation.
+                            if rel != Path::new("node_modules")
+                                && !touched_by_delta
+                                && !self.has_tracked_under(rel)
+                                && rel
+                                    .ancestors()
+                                    .skip(1)
+                                    .all(|a| !slot_dir.join(a).is_symlink())
+                            {
+                                replace_writable_modules(p, &dst_nm)?;
+                            }
+                        } else if !dst_nm.exists()
+                            && !self.has_tracked_under(rel)
+                            && !touched_by_delta
+                        {
                             let _ = self.project_node_modules(p, &dst_nm);
                         }
                     }
@@ -2356,23 +2345,6 @@ impl Projector for MacWarmSkeletonProjector {
 
         // Mark slot dirty BEFORE mutating so a crash mid-run triggers a clean rebuild next time.
         fs::write(slot_dir.join(".vepo-slot-dirty"), b"dirty")?;
-
-        // If `--writable-deps` is requested, replace the `.pnpm` symlink with a real local `.pnpm`
-        // directory (1-level symlinks for package entries + cloned `lock.yaml`) in ~20ms so `pnpm`
-        // can add/remove/replace packages in this slot without mutating host `node_modules/.pnpm`.
-        if opts.writable_deps {
-            let slot_pnpm = slot_dir.join("node_modules").join(".pnpm");
-            let host_pnpm = self.repo_root.join("node_modules").join(".pnpm");
-            if slot_pnpm
-                .symlink_metadata()
-                .map(|m| m.file_type().is_symlink())
-                .unwrap_or(false)
-                && host_pnpm.is_dir()
-            {
-                let _ = fs::remove_file(&slot_pnpm);
-                let _ = project_writable_pnpm_dir(&host_pnpm, &slot_pnpm);
-            }
-        }
 
         // Load any previously projected paths left in this slot for incremental swap.
         let applied_marker = slot_dir.join(".vepo-slot-applied");
@@ -4317,27 +4289,17 @@ pub struct HydrateReport {
     pub elapsed_ms: u128,
 }
 
-/// Materialize a writable local `.pnpm` virtual store directory in O(packages) (~20ms) instead of
-/// deep-cloning 200,000+ nested files via `clonefile(2)` (~30s). Each top-level package entry is a
-/// symlink back to host `.pnpm/<pkg>` while `lock.yaml` and top-level files are CoW-cloned, so
-/// `pnpm install` / `pnpm add` adds/unlinks entries inside `$SLOT/node_modules/.pnpm/` without
-/// ever mutating the host repo's `.pnpm` store.
-fn project_writable_pnpm_dir(host_pnpm: &Path, slot_pnpm: &Path) -> std::io::Result<()> {
-    fs::create_dir_all(slot_pnpm)?;
-    for entry in fs::read_dir(host_pnpm)? {
-        let entry = entry?;
-        let name = entry.file_name();
-        let src_e = entry.path();
-        let dst_e = slot_pnpm.join(&name);
-        let ft = entry.file_type()?;
-        if ft.is_file() {
-            let _ = apfs_clonefile(&src_e, &dst_e);
-        } else {
-            #[cfg(unix)]
-            let _ = std::os::unix::fs::symlink(&src_e, &dst_e);
-            #[cfg(not(unix))]
-            let _ = clone_or_copy_dir(&src_e, &dst_e);
-        }
+/// Refresh from a private copy, retaining pnpm's relative links inside that
+/// copy. Never populate an old projection in place: it may contain host links.
+/// A symlinked virtual store needs its own copy as well.
+fn replace_writable_modules(src: &Path, dst: &Path) -> std::io::Result<()> {
+    remove_dir_all_par(dst)?;
+    clone_or_copy_dir(src, dst)?;
+    let store = dst.join(".pnpm");
+    if store.is_symlink() {
+        let source = fs::canonicalize(src.join(".pnpm"))?;
+        fs::remove_file(&store)?;
+        clone_or_copy_dir(&source, &store)?;
     }
     Ok(())
 }
@@ -5650,6 +5612,57 @@ mod tests {
 
     fn porcelain(dir: &Path) -> String {
         git_ok(dir, &["status", "--porcelain"])
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn writable_modules_keep_package_edits_out_of_host_and_next_slot() {
+        use std::os::unix::fs::symlink;
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        init_stat_repo(&repo);
+        fs::write(repo.join(".gitignore"), "node_modules/\n").unwrap();
+        fs::write(repo.join("package.json"), "{}\n").unwrap();
+        fs::create_dir_all(repo.join("packages/app/node_modules")).unwrap();
+        fs::write(repo.join("packages/app/package.json"), "{}\n").unwrap();
+        let store_path = ".pnpm/widget@1/node_modules/widget";
+        let modules = repo.join("node_modules");
+        fs::create_dir_all(modules.join(store_path)).unwrap();
+        fs::create_dir_all(modules.join("plain")).unwrap();
+        fs::write(modules.join("plain/index.js"), "plain").unwrap();
+        fs::write(modules.join(store_path).join("index.js"), "original").unwrap();
+        symlink(store_path, modules.join("widget")).unwrap();
+        symlink(
+            "../../../node_modules/widget",
+            repo.join("packages/app/node_modules/widget"),
+        )
+        .unwrap();
+        let base = commit_all(&repo, "base");
+        let store = vepo_core::VepoStore::init(&repo).unwrap();
+        let view = VirtualView::new(&repo, &[], store.cas());
+        let proj = stat_projector(&repo, &base, &tmp.path().join("pool"));
+        let opts = MountOpts {
+            writable_deps: true,
+            install_diverged_deps: true,
+            ..Default::default()
+        };
+        let a = proj.mount(&view, &opts).unwrap();
+        let dir = a.mount_path.clone();
+        let plain = "node_modules/plain/index.js";
+        let link = "node_modules/widget/index.js";
+        let nested = "packages/app/node_modules/widget/index.js";
+        fs::write(dir.join(plain), "private").unwrap();
+        fs::write(dir.join(nested), "private").unwrap();
+        assert_eq!(fs::read_to_string(dir.join(link)).unwrap(), "private");
+        assert_eq!(fs::read_to_string(repo.join(plain)).unwrap(), "plain");
+        assert_eq!(fs::read_to_string(repo.join(link)).unwrap(), "original");
+        proj.unmount(a).unwrap();
+
+        let b = proj.mount(&view, &opts).unwrap();
+        assert_eq!(b.mount_path, dir);
+        assert_eq!(fs::read_to_string(dir.join(plain)).unwrap(), "plain");
+        assert_eq!(fs::read_to_string(dir.join(nested)).unwrap(), "original");
+        proj.unmount(b).unwrap();
     }
 
     fn init_stat_repo(repo: &Path) {
