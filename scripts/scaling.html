@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Parallel workflows · Vepo benchmarks</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f7f6f1;color:#172e30;font:16px/1.5 system-ui,sans-serif}
+main{width:min(966px,92vw);margin:36px auto 64px}header,.heading,nav{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid #bcc9c5;padding-bottom:16px}header strong{font-size:24px;letter-spacing:-1.4px}
+small,th,.tag{font:600 12px/1.6 ui-monospace,monospace;letter-spacing:.06em;text-transform:uppercase;color:#476465}
+h1{font-size:clamp(32px,5vw,56px);letter-spacing:-.055em;line-height:1.08;margin:38px 0 12px}h2{font-size:22px;letter-spacing:-.035em;margin:0}
+p{max-width:78ch;color:#455e60;margin:8px 0 18px}section{padding:clamp(14px,3vw,28px);background:white;border:1px solid #ced9d5;border-radius:12px;margin:24px 0}
+button{padding:8px 12px;border:1px solid #bbc9c7;border-radius:6px;background:white;color:inherit;cursor:pointer;font:inherit;font-size:14px}button[aria-pressed=true]{color:white;background:#14494a;border-color:#14494a}
+nav{gap:5px;justify-content:flex-start}.bar{display:grid;grid-template-columns:115px 1fr 78px;align-items:center;gap:10px;margin:19px 0;font-variant-numeric:tabular-nums}
+.track{background:#eef1ee;height:22px;border-radius:3px}.fill{height:100%;background:#78979d;border-radius:3px}.vepo{background:#00796b}
+.bar strong{text-align:right}.scroll{overflow:auto}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:12px 8px;white-space:nowrap;border-bottom:1px solid #e2e8e6}
+th:first-child,td:first-child{text-align:left;padding-left:0}a{color:#006858;text-underline-offset:3px}footer{font-size:14px}#status{color:#006858}
+@media(max-width:540px){.bar{grid-template-columns:86px 1fr 63px;gap:6px;font-size:13px}td,th{font-size:11px;letter-spacing:0;padding:8px 3px}th{white-space:normal}td:last-child,th:last-child{padding-right:0}header small{font-size:10px}}
+</style>
+<main>
+<header><strong>vepo / benchmarks</strong><small>Linux ARM64 · 14 Dec 2026</small></header>
+<h1>16 agents in Vue core</h1>
+<p>Each agent finds its target, edits a file and runs a focused spec. Integration combines the work, runs the shared package suite and checks that all edits landed on a clean branch.</p>
+<section><div class="heading"><h2>Median wall time</h2><nav aria-label="Timing phase">
+<button aria-pressed="true" data-key="total">Total</button><button aria-pressed="false" data-key="agents">Agents</button><button aria-pressed="false" data-key="integrate">Integration</button></nav></div>
+<div id="bars" aria-live="polite"></div>
+<p id="status"></p>
+<div class="scroll"><table><thead><tr><th>Workflow</th><th>Fastest</th><th>Slowest</th><th>Peak RSS¹</th><th>Passed</th></tr></thead><tbody id="results"></tbody></table></div>
+<p>¹ Median of sampled peak process memory. The three workflows ran in interleaved rounds. Lower times are better. <a href="linux-16.json">Raw runs</a></p></section>
+<section><h2>Vepo scaling probes</h2><p>One separate run per worker count. More workers do more work. These probes show variability and cannot establish a speedup curve.</p>
+<div class="scroll"><table><thead><tr><th>Agents</th><th>Worker p50</th><th>Worker p95</th><th>Total</th><th>Peak RSS</th></tr></thead><tbody id="probes"></tbody></table></div></section>
+<footer><h2>Reading the results</h2>
+<p>Vepo ab0f3c0, Git 2.43.0 and Worktrunk 0.84.0 ran on a shared OrbStack VM with six CPUs and 6 GB RAM. The fixture uses eight source annotations and eight executable test additions. A fresh working directory uses already provisioned package caches. Starting one-minute load was 3.42. The volume also served other writes, so its free-space deltas are unsuitable for ranking disk use.</p>
+<a href="../../BENCHMARKS.md">Methods and earlier benchmarks</a></footer>
+</main>
+<script>
+const {comparison,probes}=/*DATA*/;
+const seconds=n=>n.toFixed(2)+' s';
+function draw(phase){
+ const metric=r=>phase==='total'?r.total_s:r.phases_s[phase];
+ const rows=Object.entries(comparison.summary).map(([name,stats])=>{
+   const runs=comparison.runs.filter(r=>r.flow===name&&r.correct);
+   return {name,stats,values:runs.map(metric),median:stats[phase+'_s_median']};
+ }).sort((a,b)=>a.median-b.median);
+ const max=Math.max(...rows.map(r=>r.median));
+ document.querySelector('#bars').innerHTML=rows.map(r=>'<div class="bar"><span>'+r.name+'</span><div class="track"><div class="fill '+r.name+'" style="width:'+100*r.median/max+'%"></div></div><strong>'+seconds(r.median)+'</strong></div>').join('');
+ document.querySelector('#results').innerHTML=rows.map(r=>'<tr><td>'+r.name+'</td><td>'+seconds(Math.min(...r.values))+'</td><td>'+seconds(Math.max(...r.values))+'</td><td>'+Math.round(r.stats.peak_rss_mb_median)+' MB</td><td>'+r.stats.runs_correct+'</td></tr>').join('');
+ document.querySelector('#status').textContent=comparison.runs.filter(r=>r.correct).length+' of '+comparison.runs.length+' runs passed all checks.';
+ for(const b of document.querySelectorAll('button'))b.setAttribute('aria-pressed',b.dataset.key===phase);
+}
+document.querySelector('#probes').innerHTML=probes.map(({meta,runs:[r]})=>'<tr><td><a href="probe-'+meta.tasks+'.json">'+meta.tasks+'</a></td><td>'+seconds(r.phases_s.agent_p50)+'</td><td>'+seconds(r.phases_s.agent_p95)+'</td><td>'+seconds(r.total_s)+'</td><td>'+Math.round(r.peak_rss_mb)+' MB</td></tr>').join('');
+for(const b of document.querySelectorAll('button'))b.addEventListener('click',()=>draw(b.dataset.key));
+draw('total');
+</script></html>
