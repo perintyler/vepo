@@ -474,7 +474,7 @@ def scenario_start_edit(E: Env) -> list[Case]:
 
         cases.append(Case(
             "start+edit", "clove",
-            setup=lambda: {"n": "line"},
+            setup=lambda: {"n": f"line-{time.monotonic_ns()}"},
             steps=cs_steps,
             verify=lambda s: None if E.git(cs, "show", f"{s['n']}:{ea.path}").stdout == want else "content",
             # `clove rm` keeps a branch holding commits the base lacks; delete it so the next
@@ -726,7 +726,7 @@ def scenario_open_n(E: Env, n: int) -> list[Case]:
 
         cases.append(Case(
             f"open {n}", "clove", setup=lambda: {}, steps=cl_steps,
-            verify=lambda s: runnable(s["paths"]),
+            verify=lambda s: runnable(s["paths"], s),
             teardown=lambda s: sh(["clove", "rm", "--all", "--purge", "--force"], cl, E.env, check=False),
             note="clove new from a golden image built before timing (clove init)",
         ))
