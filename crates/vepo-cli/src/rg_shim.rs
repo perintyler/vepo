@@ -93,6 +93,16 @@ pub fn exec_or_run() -> ! {
 
     if let Some((exit_code, stdout)) = send_rg_to_lease(&sock_path, &query) {
         log_rg_shim_event("fast_path", "ok", t0, &raw_args);
+        vepo_core::trace::record_rg_shim(
+            Some(&canon_cwd),
+            None,
+            &raw_args,
+            "fast_path",
+            "ok",
+            t0.elapsed().as_micros() as u64,
+            Some(exit_code),
+            Some(&stdout),
+        );
         let mut out = std::io::stdout().lock();
         let _ = out.write_all(stdout.as_bytes());
         let _ = out.flush();
@@ -104,6 +114,18 @@ pub fn exec_or_run() -> ! {
 }
 
 fn log_rg_shim_event(mode: &str, reason: &str, t0: std::time::Instant, args: &[String]) {
+    if mode != "fast_path" {
+        vepo_core::trace::record_rg_shim(
+            None,
+            None,
+            args,
+            mode,
+            reason,
+            t0.elapsed().as_micros() as u64,
+            None,
+            None,
+        );
+    }
     let Ok(log_path) = std::env::var("VEPO_RG_SHIM_LOG") else {
         return;
     };

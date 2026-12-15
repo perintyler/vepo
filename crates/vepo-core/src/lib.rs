@@ -5,6 +5,7 @@ pub mod config;
 pub mod events;
 pub mod interface;
 pub mod store;
+pub mod trace;
 pub mod types;
 
 pub use algebra::{

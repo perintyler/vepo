@@ -1530,6 +1530,16 @@ fn main() -> Result<()> {
         }
     }
     let t0 = std::time::Instant::now();
+    let trace_args: Option<Vec<String>> = if vepo_core::trace::is_enabled() {
+        Some(
+            std::env::args_os()
+                .skip(1)
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect(),
+        )
+    } else {
+        None
+    };
     let cli = Cli::parse();
     let cmd_kind = command_kind_for(&cli.cmd);
     let is_mcp = matches!(cli.cmd, Cmd::Mcp);
@@ -1568,6 +1578,18 @@ fn main() -> Result<()> {
                     duration_us,
                 );
             }
+            if !is_mcp {
+                if let Some(args) = &trace_args {
+                    vepo_core::trace::record_cli(
+                        Some(&repo_root),
+                        args,
+                        cmd_kind.map(|k| k.as_str()),
+                        0,
+                        Some("ok"),
+                        duration_us,
+                    );
+                }
+            }
             Ok(())
         }
         Err(e) => {
@@ -1581,18 +1603,30 @@ fn main() -> Result<()> {
                         duration_us,
                     );
                 }
+                if !is_mcp {
+                    if let Some(args) = &trace_args {
+                        vepo_core::trace::record_cli(
+                            Some(&repo_root),
+                            args,
+                            cmd_kind.map(|k| k.as_str()),
+                            exit.code,
+                            Some(exit.outcome.as_str()),
+                            duration_us,
+                        );
+                    }
+                }
                 std::process::exit(exit.code);
             }
+            let outcome = if let Some(pe) = e.downcast_ref::<vepo_project::ProjectError>() {
+                vepo_project::outcome_from_project_error(pe)
+            } else if let Some(se) = e.downcast_ref::<vepo_core::StoreError>() {
+                vepo_core::events::Outcome::from_store_error(se)
+            } else if e.downcast_ref::<std::io::Error>().is_some() {
+                vepo_core::events::Outcome::Io
+            } else {
+                vepo_core::events::Outcome::from_error_message(&e.to_string())
+            };
             if let Some(kind) = cmd_kind {
-                let outcome = if let Some(pe) = e.downcast_ref::<vepo_project::ProjectError>() {
-                    vepo_project::outcome_from_project_error(pe)
-                } else if let Some(se) = e.downcast_ref::<vepo_core::StoreError>() {
-                    vepo_core::events::Outcome::from_store_error(se)
-                } else if e.downcast_ref::<std::io::Error>().is_some() {
-                    vepo_core::events::Outcome::Io
-                } else {
-                    vepo_core::events::Outcome::from_error_message(&e.to_string())
-                };
                 vepo_core::events::record_command(
                     Some(&repo_root),
                     &op_id,
@@ -1600,6 +1634,18 @@ fn main() -> Result<()> {
                     outcome,
                     duration_us,
                 );
+            }
+            if !is_mcp {
+                if let Some(args) = &trace_args {
+                    vepo_core::trace::record_cli(
+                        Some(&repo_root),
+                        args,
+                        cmd_kind.map(|k| k.as_str()),
+                        1,
+                        Some(outcome.as_str()),
+                        duration_us,
+                    );
+                }
             }
             Err(e)
         }
