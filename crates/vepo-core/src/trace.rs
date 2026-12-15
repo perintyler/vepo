@@ -408,7 +408,10 @@ mod tests {
         {
             use std::os::unix::fs::PermissionsExt;
             let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
-            assert_eq!(mode, 0o600, "trace file must be created with 0600 permissions");
+            assert_eq!(
+                mode, 0o600,
+                "trace file must be created with 0600 permissions"
+            );
         }
 
         let raw = fs::read_to_string(&path).unwrap();
