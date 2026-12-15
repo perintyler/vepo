@@ -977,6 +977,9 @@ impl MacWarmSkeletonProjector {
             if !try_flock_exclusive(&file) {
                 continue;
             }
+            if !slot_available(&slot_dir) {
+                continue;
+            }
             let intent_marker = slot_dir.join(".vepo-slot-intent-added");
             let slot_intents: Vec<String> = fs::read_to_string(&intent_marker)
                 .ok()
@@ -1020,9 +1023,7 @@ impl MacWarmSkeletonProjector {
                 .truncate(false)
                 .open(&lock_path)?;
             if try_flock_exclusive(&file) {
-                if slot_dir.join(".vepo-slot-dirty").exists()
-                    || slot_dir.join(".vepo-slot-quarantined").exists()
-                {
+                if !slot_available(&slot_dir) {
                     continue;
                 }
                 return Ok((idx, slot_dir, Arc::new(file)));
@@ -1178,6 +1179,12 @@ impl MacWarmSkeletonProjector {
         } else {
             None
         };
+
+        if slot_git.is_dir() && !changed.is_empty() && read_tree_child.is_none() {
+            return Err(ProjectError::Backend(
+                "could not start Slot index update".into(),
+            ));
+        }
 
         // Pass A: Deletions first (handles file <-> directory swaps cleanly) + prune empty parent dirs.
         for (rel, entry) in changed.iter().zip(entries.iter()) {
@@ -1490,7 +1497,7 @@ impl MacWarmSkeletonProjector {
                 if !try_flock_shared(&sib_lock) {
                     continue;
                 }
-                let sib_clean = !sibling.join(".vepo-slot-dirty").exists()
+                let sib_clean = slot_available(&sibling)
                     && slot_at_base(&sibling, &self.base_oid)
                     && fs::read_to_string(sibling.join(".vepo-skeleton-ready"))
                         .map(|s| s.trim() == self.base_oid)
@@ -1935,17 +1942,11 @@ impl MacWarmSkeletonProjector {
                         .unwrap_or_else(|_| "ref: refs/heads/main\n".into())
                 };
                 freeze_slot_git_head(&slot_git, &common_git, &head_content, &self.base_oid);
-                let host_idx = host_git_dir.join("index");
-                if host_head_matches && host_idx.is_file() {
-                    let _ = apfs_clonefile(&host_idx, &slot_git.join("index"));
-                }
             }
 
             // Hydrate any tracked paths that differ between the host working tree and `self.base_oid`
             // (covers BOTH non-HEAD bases like `--base origin/master` AND dirty uncommitted host edits!),
             // reusing the `git diff` output that already ran concurrently above.
-            let mut need_index_reset =
-                current_git_head_oid(&self.repo_root).as_deref() != Some(self.base_oid.as_str());
             let mut hydrated: std::collections::HashSet<String> = Default::default();
             let diff_out = match early_diff {
                 Some(d) => d,
@@ -1954,7 +1955,6 @@ impl MacWarmSkeletonProjector {
             if let Some(diff_stdout) = diff_out {
                 if !diff_stdout.is_empty() {
                     self.hydrate_non_head_base_from_diff(slot_dir, &diff_stdout, progress)?;
-                    need_index_reset = true;
                     hydrated.extend(
                         diff_stdout
                             .split(|&b| b == 0)
@@ -1963,12 +1963,12 @@ impl MacWarmSkeletonProjector {
                     );
                 }
             }
-            // Whenever the host had staged/unstaged changes or a different HEAD, reset the slot's
-            // `.git/index` to `self.base_oid` so `git status --short --branch` inside the slot
-            // starts 100% clean (never leaking thousands of ghost `A`/`M`/`D` entries into agents).
+            // Always build a cold index from the base. Even an empty diff against
+            // the working files can hide staged-only bytes in the host index.
+            // The host still supplies verified stat hints for matching blobs.
             let slot_git = slot_dir.join(".git");
             let mut index_ok = true;
-            if slot_git.is_dir() && (need_index_reset || !slot_git.join("index").is_file()) {
+            if slot_git.is_dir() {
                 index_ok = Command::new("git")
                     .arg("--git-dir")
                     .arg(&slot_git)
@@ -1977,6 +1977,11 @@ impl MacWarmSkeletonProjector {
                     .args(["read-tree", read_tree_target(&self.base_oid)])
                     .output()
                     .is_ok_and(|o| o.status.success());
+            }
+            if !index_ok && is_full_git_oid(&self.base_oid) {
+                return Err(ProjectError::Backend(
+                    "failed to initialize Slot index from base".into(),
+                ));
             }
             // `mount()` refreshes the index stat cache after its own writes (cloned files have
             // new inodes/ctimes and `read-tree` zeroes stat data, so otherwise the first `git
@@ -2654,6 +2659,14 @@ impl Projector for MacWarmSkeletonProjector {
             } else {
                 ok && !pending.used_update_index
             };
+            if !ok && !read_tree_ok {
+                if let Some(prev) = &pending.prev_index {
+                    let _ = fs::remove_file(prev);
+                }
+                return Err(ProjectError::Backend(
+                    "failed to update Slot index to new base".into(),
+                ));
+            }
             if read_tree_ok {
                 // The pre-`read-tree` index vouches for Slot files left untouched since Git (or
                 // a verified sync) recorded their stat data.
@@ -3321,7 +3334,7 @@ impl Projector for MacWarmSkeletonProjector {
                 if !try_flock_shared(&lock) {
                     continue;
                 }
-                let is_clean = !candidate.join(".vepo-slot-dirty").exists()
+                let is_clean = slot_available(&candidate)
                     && slot_at_base(&candidate, &self.base_oid)
                     && fs::read_to_string(candidate.join(".vepo-skeleton-ready"))
                         .map(|s| s.trim() == self.base_oid)
@@ -3357,10 +3370,12 @@ impl Projector for MacWarmSkeletonProjector {
                 if !try_flock_exclusive(&dst_lock) {
                     continue;
                 }
-                let already_warm = !dst_dir.join(".vepo-slot-dirty").exists()
-                    && fs::read_to_string(dst_dir.join(".vepo-skeleton-ready"))
-                        .map(|s| s.trim() == self.base_oid)
-                        .unwrap_or(false);
+                if !slot_available(&dst_dir) {
+                    continue;
+                }
+                let already_warm = fs::read_to_string(dst_dir.join(".vepo-skeleton-ready"))
+                    .map(|s| s.trim() == self.base_oid)
+                    .unwrap_or(false);
                 if already_warm {
                     warm_count += 1;
                     continue;
@@ -3447,6 +3462,28 @@ pub(crate) fn prune_empty_parents(slot_dir: &Path, removed: &Path) {
         }
         cur = p.parent();
     }
+}
+
+/// Called under the pool lock, before roll-forward, cloning or cold rebuild.
+/// Older daemons could leave a private staged blob in an apparently clean Slot.
+/// Leave the whole directory intact for recovery, even on a base mismatch.
+fn slot_available(dir: &Path) -> bool {
+    if [".vepo-slot-dirty", ".vepo-slot-quarantined"]
+        .iter()
+        .any(|marker| dir.join(marker).try_exists().unwrap_or(true))
+    {
+        return false;
+    }
+    if dir.join(".git").try_exists().unwrap_or(true)
+        || fs::read_to_string(dir.join(".vepo-skeleton-ready"))
+            .is_ok_and(|base| is_full_git_oid(base.trim()))
+    {
+        if let Err(err) = crate::slot_head::check_slot_index(dir) {
+            eprintln!("vepo: {err}");
+            return false;
+        }
+    }
+    true
 }
 
 fn slot_at_base(dir: &Path, base: &str) -> bool {
@@ -5533,8 +5570,7 @@ mod tests {
         git(&repo, &["commit", "-q", "-m", "v1"]);
         let base_v1 = git(&repo, &["rev-parse", "HEAD"]).trim().to_string();
 
-        // Dirty an uncommitted file on the host so `ensure_slot_warm` takes the `need_index_reset`
-        // (`git read-tree <base_oid>`) path.
+        // Force hydration of a dirty host path alongside the cold index build.
         fs::write(repo.join("d00/f000.txt"), "uncommitted-host-edit\n").unwrap();
         std::thread::sleep(std::time::Duration::from_millis(1100));
 
@@ -5749,9 +5785,9 @@ mod tests {
     }
 
     /// B3: host HEAD and working tree at the base but a different blob staged: `git diff <base>`
-    /// is empty, the host index is reused, and the staged entry must not be vouched clean.
+    /// is empty. The staged blob belongs to the host alone.
     #[test]
-    fn cold_slot_keeps_staged_host_blob_distinct_from_working_tree() {
+    fn cold_slot_never_inherits_staged_host_blob() {
         let tmp = tempfile::tempdir().unwrap();
         let repo = tmp.path().join("repo");
         let pool = tmp.path().join("pool");
@@ -5770,11 +5806,9 @@ mod tests {
         let view = VirtualView::new(&repo, &[], store.cas());
         let proj = stat_projector(&repo, &base, &pool);
         let checkout = proj.mount(&view, &MountOpts::default()).unwrap();
-        assert_eq!(
-            porcelain(&checkout.mount_path).trim(),
-            "MM a.txt",
-            "Slot must keep the staged blob and report the working tree differs from it"
-        );
+        assert_eq!(porcelain(&checkout.mount_path).trim(), "");
+        crate::slot_head::check_slot_index(&checkout.mount_path).unwrap();
+        assert_eq!(porcelain(&repo).trim(), "MM a.txt");
         proj.unmount(checkout).unwrap();
     }
 
@@ -5993,10 +6027,9 @@ mod tests {
         proj_v2.unmount(checkout).unwrap();
     }
 
-    /// B6: when the roll-forward `git read-tree` fails, the index still holds the previous base;
-    /// nothing may stamp the new base's files as clean against those blobs.
+    /// A failed roll-forward must never expose a previous base's index to the new task.
     #[test]
-    fn failed_roll_forward_read_tree_never_stamps_new_files_clean() {
+    fn failed_roll_forward_read_tree_refuses_checkout() {
         let tmp = tempfile::tempdir().unwrap();
         let repo = tmp.path().join("repo");
         let pool = tmp.path().join("pool");
@@ -6019,25 +6052,15 @@ mod tests {
         let v2 = commit_all(&repo, "v2");
         let proj_v2 = stat_projector(&repo, &v2, &pool);
         TEST_FAIL_READ_TREE.with(|f| f.set(true));
-        TEST_PAUSE_BEFORE_INDEX_SYNC.with(|p| p.set(true));
         let checkout = proj_v2.mount(&view, &MountOpts::default());
-        TEST_PAUSE_BEFORE_INDEX_SYNC.with(|p| p.set(false));
         TEST_FAIL_READ_TREE.with(|f| f.set(false));
-        let checkout = checkout.unwrap();
-        assert_eq!(
-            checkout.mount_path, slot,
-            "expected a roll-forward of the same Slot"
-        );
-        let st = porcelain(&checkout.mount_path);
-        let worktree_modified = st
-            .lines()
-            .filter(|l| l.as_bytes().get(1) == Some(&b'M') && l.contains("d01/"))
-            .count();
-        assert_eq!(
-            worktree_modified, 40,
-            "index kept the previous base, so every rolled-forward file differs from it:\n{st}"
-        );
-        proj_v2.unmount(checkout).unwrap();
+        let err = checkout.expect_err("stale index must prevent checkout");
+        assert!(err.to_string().contains("failed to update Slot index"));
+        assert!(slot.join(".vepo-slot-dirty").is_file());
+        let retry = proj_v2.mount(&view, &MountOpts::default()).unwrap();
+        assert_ne!(retry.mount_path, slot);
+        assert_eq!(porcelain(&retry.mount_path).trim(), "");
+        proj_v2.unmount(retry).unwrap();
     }
 
     /// B5 (macOS sibling clone): a leftover in an idle sibling Slot is cloned into the new Slot

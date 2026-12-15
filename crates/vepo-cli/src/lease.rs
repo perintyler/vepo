@@ -1961,18 +1961,30 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 }
             }
             "end" => {
-                let cp_res = if req.capture {
-                    do_checkpoint(
+                // Check before checkpointing, including --no-capture and --drop.
+                // A refusal follows the ordinary error path and keeps the lease live.
+                let check_index = || -> Result<()> {
+                    if lazy.is_none() {
+                        vepo_project::slot_head::check_slot_index(&checkout.mount_path)?;
+                    }
+                    Ok(())
+                };
+                let cp_res = (|| -> Result<_> {
+                    check_index()?;
+                    if !req.capture {
+                        return Ok((0, 0, last_committed_id.0.clone()));
+                    }
+                    let captured = do_checkpoint(
                         &mut cur,
                         &mut cur_ops_by_path,
                         &mut last_committed_id,
                         vepo_core::events::SaveOrigin::LeaseEnd,
                         req.run_id.as_deref(),
                         req.events_off.unwrap_or(false),
-                    )
-                } else {
-                    Ok((0, 0, last_committed_id.0.clone()))
-                };
+                    )?;
+                    check_index()?;
+                    Ok(captured)
+                })();
                 match cp_res {
                     Ok((lifted, ignored, delta_id)) => {
                         end_captured = req.capture;

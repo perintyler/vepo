@@ -79,6 +79,61 @@ fn slot_git_dir(slot_dir: &Path) -> Option<PathBuf> {
     })
 }
 
+/// Check the native Slot's private index. A Delta can represent the working
+/// files, but cannot also preserve an independently staged version of them.
+/// Compare to the Slot's HEAD so a completed local commit is still capturable.
+/// Intent-to-add entries are projection metadata and contribute no staged blob.
+pub fn check_slot_index(slot: &Path) -> Result<(), crate::ProjectError> {
+    let git_dir = slot.join(".git");
+    let refuse = |reason: &str| {
+        crate::ProjectError::Backend(format!(
+            "Cannot release or reuse Slot {}: {reason}. Inspect `git status` and `git diff --cached` in the Slot. Preserve staged changes before unstaging them, then retry.",
+            slot.display()
+        ))
+    };
+    let busy = || {
+        ["index.lock", "HEAD.lock"]
+            .iter()
+            .any(|name| git_dir.join(name).try_exists().unwrap_or(true))
+    };
+    if busy() {
+        return Err(refuse("Git update in progress"));
+    }
+    if !git_dir.symlink_metadata().is_ok_and(|m| m.is_dir())
+        || !git_dir
+            .join("index")
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_file())
+    {
+        return Err(refuse("missing or invalid Git index"));
+    }
+    let result = Command::new("git")
+        .current_dir(slot)
+        .env_remove("GIT_INDEX_FILE")
+        .env_remove("GIT_COMMON_DIR")
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .args([
+            "--git-dir=.git",
+            "--work-tree=.",
+            "diff",
+            "--cached",
+            "--quiet",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--ignore-submodules=none",
+            "--ita-invisible-in-index",
+            "HEAD",
+            "--",
+        ])
+        .output()
+        .map_err(|_| refuse("could not run Git"))?;
+    match result.status.code() {
+        Some(0) if !busy() => Ok(()),
+        Some(1) => Err(refuse("staged changes are private to this Slot")),
+        _ => Err(refuse("could not verify the Git index")),
+    }
+}
+
 /// The Slot's current `HEAD` commit, or `None` when the Slot has no Git directory.
 pub fn slot_head_oid(slot_dir: &Path) -> Option<String> {
     slot_git_dir(slot_dir)?;
