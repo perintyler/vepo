@@ -20,9 +20,20 @@ fn vepo_bin() -> &'static str {
 }
 
 fn run(cwd: &Path, bin: &str, args: &[&str], stdin: Option<&str>) -> (i32, String, String) {
+    run_env(cwd, bin, args, stdin, &[])
+}
+
+fn run_env(
+    cwd: &Path,
+    bin: &str,
+    args: &[&str],
+    stdin: Option<&str>,
+    env: &[(&str, &str)],
+) -> (i32, String, String) {
     let mut cmd = Command::new(bin);
     cmd.current_dir(cwd)
         .args(args)
+        .envs(env.iter().copied())
         .env("GIT_AUTHOR_DATE", "2026-01-01T00:00:00Z")
         .env("GIT_COMMITTER_DATE", "2026-01-01T00:00:00Z")
         .stdout(Stdio::piped())
@@ -475,6 +486,206 @@ fn switch_refuses_to_overwrite_unattributable_ignored_file() {
     );
 }
 
+fn edit_line(repo: &Path, line: &str, path: &str, content: &str) {
+    let (rc, _, err) = run(
+        repo,
+        vepo_bin(),
+        &["edit", line, path, "--stdin"],
+        Some(content),
+    );
+    assert_eq!(rc, 0, "vepo edit {line} {path}: {err}");
+}
+
+// Review blocker 1: a switch killed after saving the outgoing line but before the workspace
+// record was updated left the record naming the outgoing line's old Delta, so the next switch
+// captured the half-written directory (the target's files) into the outgoing line.
+#[test]
+fn interrupted_switch_never_saves_target_content_into_outgoing_line() {
+    let dir = setup();
+    let p = dir.path();
+    for l in ["A", "B", "C"] {
+        vepo_ok(p, &["new", l]);
+    }
+    for f in ["b1.txt", "b2.txt", "b3.txt"] {
+        edit_line(p, "B", f, &format!("{f} of B\n"));
+    }
+    edit_line(p, "B", "a.txt", "a of B\n");
+    let ws = switch(p, "A");
+    fs::write(ws.join("a.txt"), "a of A\n").unwrap();
+    fs::write(ws.join("NOTE.txt"), "note of A\n").unwrap();
+
+    let (rc, out, err) = run_env(
+        p,
+        vepo_bin(),
+        &["switch", "B"],
+        None,
+        &[("VEPO_TEST_ABORT_SWITCH_AFTER_WRITES", "2")],
+    );
+    assert_eq!(
+        rc, 86,
+        "the test hook must kill the switch mid-write: {out} {err}"
+    );
+    // A's work was saved before anything was written ...
+    assert_eq!(read_line_file(p, "A", "a.txt").as_deref(), Some("a of A\n"));
+    assert_eq!(
+        read_line_file(p, "A", "NOTE.txt").as_deref(),
+        Some("note of A\n")
+    );
+    // ... and the record says a transition was interrupted.
+    assert_eq!(workspace_entry(p)["state"], "quarantined_dirty");
+
+    let (rc, _, err) = run(p, vepo_bin(), &["switch", "C"], None);
+    assert_ne!(rc, 0, "switch after an interrupted switch must refuse");
+    assert!(
+        err.contains("QUARANTINED") && err.contains("interrupted"),
+        "{err}"
+    );
+    let (rc, _, err) = run(
+        p,
+        vepo_bin(),
+        &["workspace", "recover", "user-primary"],
+        None,
+    );
+    assert_ne!(rc, 0, "recovering into the outgoing line must refuse");
+    assert!(err.contains("QUARANTINED"), "{err}");
+
+    vepo_ok(
+        p,
+        &["workspace", "recover", "user-primary", "--as", "rescued"],
+    );
+    switch(p, "C");
+    for f in ["b1.txt", "b2.txt", "b3.txt"] {
+        assert_eq!(read_line_file(p, "A", f), None, "B's {f} reached A");
+    }
+    assert_eq!(read_line_file(p, "A", "a.txt").as_deref(), Some("a of A\n"));
+    assert_eq!(
+        read_line_file(p, "B", "NOTE.txt"),
+        None,
+        "A's file reached B"
+    );
+    assert_eq!(read_line_file(p, "B", "a.txt").as_deref(), Some("a of B\n"));
+    assert_eq!(fs::read_to_string(ws.join("a.txt")).unwrap(), "a base\n");
+    assert!(!ws.join("NOTE.txt").exists());
+}
+
+// Review blocker 2: `workspace list` rewrote the whole record from a copy read without the
+// lock, which can put an old binding back over a concurrent switch. With the lock held (as a
+// switch holds it) list must not write anything.
+#[test]
+fn workspace_list_does_not_rewrite_record_while_switch_holds_lock() {
+    use std::os::unix::io::AsRawFd;
+    let dir = setup();
+    let p = dir.path();
+    vepo_ok(p, &["new", "A"]);
+    let ws = switch(p, "A");
+    fs::write(ws.join("a.txt"), "dirty\n").unwrap();
+
+    let lock = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(p.join(".vepo/workspaces/primary.lock"))
+        .unwrap();
+    assert_eq!(
+        unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
+        0
+    );
+    let w = workspace_entry(p);
+    assert_eq!(
+        w["state"], "idle_clean",
+        "record rewritten under a held lock: {w}"
+    );
+    let (rc, _, err) = run(p, vepo_bin(), &["switch", "A"], None);
+    assert_ne!(rc, 0);
+    assert!(err.contains("LOCK_BUSY"), "{err}");
+    unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_UN) };
+    drop(lock);
+
+    let w = workspace_entry(p);
+    assert_eq!(w["state"], "active", "{w}");
+    assert_eq!(w["bound_ref"], "A");
+}
+
+// Should-fix: --save-as is refused when the workspace is on a ref (it used to be ignored) and
+// never merges into an existing ref.
+#[test]
+fn save_as_is_only_for_detached_workspaces_and_only_new_refs() {
+    let dir = setup();
+    let p = dir.path();
+    vepo_ok(p, &["new", "A"]);
+    vepo_ok(p, &["new", "B"]);
+    edit_line(p, "A", "a.txt", "a of A\n");
+    let ws = switch(p, "A");
+    fs::write(ws.join("b.txt"), "b on A\n").unwrap();
+    let (rc, _, err) = run(p, vepo_bin(), &["switch", "B", "--save-as", "X"], None);
+    assert_ne!(rc, 0);
+    assert!(err.contains("SAVE_AS_NOT_DETACHED"), "{err}");
+    assert_eq!(fs::read_to_string(ws.join("b.txt")).unwrap(), "b on A\n");
+
+    let out = vepo_ok(p, &["switch", "B", "--json"]);
+    let _ = out;
+    let a_id = {
+        let out = vepo_ok(p, &["switch", "A", "--json"]);
+        let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+        v["delta_id"].as_str().unwrap().to_string()
+    };
+    vepo_ok(p, &["switch", "--detached", &a_id]);
+    fs::write(ws.join("detached.txt"), "detached work\n").unwrap();
+    let (rc, _, err) = run(p, vepo_bin(), &["switch", "B", "--save-as", "B"], None);
+    assert_ne!(rc, 0, "merging detached work into existing B must refuse");
+    assert!(err.contains("REF_EXISTS"), "{err}");
+    assert_eq!(read_line_file(p, "B", "detached.txt"), None);
+    vepo_ok(p, &["switch", "B", "--save-as", "fresh"]);
+    assert_eq!(
+        read_line_file(p, "fresh", "detached.txt").as_deref(),
+        Some("detached work\n")
+    );
+    assert_eq!(
+        read_line_file(p, "fresh", "b.txt").as_deref(),
+        Some("b on A\n")
+    );
+}
+
+// Should-fix: a dropped or re-created ref is never silently (re)filled with the workspace's
+// work, and `vepo drop` refuses while the workspace holds unsaved work for the ref.
+#[test]
+fn dropped_or_recreated_ref_does_not_receive_workspace_work() {
+    let dir = setup();
+    let p = dir.path();
+    vepo_ok(p, &["new", "A"]);
+    vepo_ok(p, &["new", "B"]);
+    let ws = switch(p, "A");
+    fs::write(ws.join("a.txt"), "unsaved for A\n").unwrap();
+
+    let (rc, _, err) = run(p, vepo_bin(), &["drop", "A"], None);
+    assert_eq!(
+        rc, 7,
+        "drop of the workspace's dirty line must refuse: {err}"
+    );
+    assert!(err.contains("DIRTY_WORKSPACE"), "{err}");
+    vepo_ok(p, &["drop", "A", "--force"]);
+
+    let (rc, _, err) = run(p, vepo_bin(), &["switch", "B"], None);
+    assert_ne!(rc, 0);
+    assert!(err.contains("REF_MISSING"), "{err}");
+    vepo_ok(p, &["new", "A"]);
+    let (rc, _, err) = run(p, vepo_bin(), &["switch", "B"], None);
+    assert_ne!(rc, 0);
+    assert!(err.contains("REF_REPLACED"), "{err}");
+    assert_eq!(read_line_file(p, "A", "a.txt").as_deref(), Some("a base\n"));
+    assert_eq!(
+        fs::read_to_string(ws.join("a.txt")).unwrap(),
+        "unsaved for A\n"
+    );
+
+    vepo_ok(p, &["workspace", "recover", "user-primary", "--as", "kept"]);
+    assert_eq!(
+        read_line_file(p, "kept", "a.txt").as_deref(),
+        Some("unsaved for A\n")
+    );
+    switch(p, "B");
+    assert_eq!(read_line_file(p, "A", "a.txt").as_deref(), Some("a base\n"));
+}
+
 /// Tiny deterministic PRNG (xorshift64*), so the sequence test needs no extra crates.
 struct Rng(u64);
 impl Rng {
@@ -489,25 +700,89 @@ impl Rng {
     }
 }
 
+/// One path's content in a model: `F-:<text>` regular file, `Fx:<text>` executable file,
+/// `L:<target>` symlink.
 type View = BTreeMap<String, String>;
+
+fn disk_entry(ws: &Path, rel: &str) -> Option<String> {
+    use std::os::unix::fs::PermissionsExt;
+    let full = ws.join(rel);
+    let meta = fs::symlink_metadata(&full).ok()?;
+    if meta.file_type().is_symlink() {
+        return Some(format!(
+            "L:{}",
+            fs::read_link(&full).unwrap().to_string_lossy()
+        ));
+    }
+    if !meta.is_file() {
+        return None;
+    }
+    let exec = meta.permissions().mode() & 0o111 != 0;
+    Some(format!(
+        "{}:{}",
+        if exec { "Fx" } else { "F-" },
+        fs::read_to_string(&full).unwrap()
+    ))
+}
 
 fn disk_view(ws: &Path, paths: &BTreeSet<String>) -> View {
     paths
         .iter()
-        .filter_map(|rel| {
-            fs::read_to_string(ws.join(rel))
-                .ok()
-                .map(|c| (rel.clone(), c))
-        })
+        .filter_map(|rel| disk_entry(ws, rel).map(|e| (rel.clone(), e)))
         .collect()
 }
 
-/// Random edits (tracked edits, deletions, new untracked files in new directories) and random
-/// switches across lines with two different bases. After every switch the directory must equal
-/// the target line's model and every line's saved content must equal its own model.
+/// Remove `rel` (file, symlink or directory tree) and empty parents, as a person would.
+fn remove_any(ws: &Path, rel: &str) {
+    let full = ws.join(rel);
+    match fs::symlink_metadata(&full) {
+        Ok(m) if m.is_dir() => fs::remove_dir_all(&full).unwrap(),
+        Ok(_) => fs::remove_file(&full).unwrap(),
+        Err(_) => {}
+    }
+}
+
+/// Make room for a file at `rel`: drop model entries that are its parent paths or live under it.
+fn clear_conflicts(ws: &Path, model: &mut View, rel: &str) {
+    let under = format!("{rel}/");
+    let conflicting: Vec<String> = model
+        .keys()
+        .filter(|k| k.starts_with(&under) || rel.starts_with(&format!("{k}/")))
+        .cloned()
+        .collect();
+    for k in conflicting {
+        remove_any(ws, &k);
+        model.remove(&k);
+    }
+    let full = ws.join(rel);
+    if fs::symlink_metadata(&full).is_ok_and(|m| m.is_dir()) {
+        fs::remove_dir_all(&full).unwrap();
+    }
+    let mut parent = Path::new(rel).parent();
+    while let Some(par) = parent.filter(|x| !x.as_os_str().is_empty()) {
+        let f = ws.join(par);
+        if fs::symlink_metadata(&f).is_ok_and(|m| !m.is_dir()) {
+            fs::remove_file(&f).unwrap();
+        }
+        parent = par.parent();
+    }
+}
+
+/// What `vepo read` prints for a model entry.
+fn read_form(entry: &str) -> String {
+    entry.split_once(':').unwrap().1.to_string()
+}
+
+/// Random edits (tracked edits, deletions, new untracked files in new directories, executable
+/// bits, symlinks, file <-> directory changes, Git-ignored files) and random switches across lines
+/// with two different bases, some of them killed mid-write and recovered into a new line. After
+/// every completed switch the directory must equal the target line's model, ignored files must be
+/// untouched, and the outgoing line's saved content must equal its own model; at the end every
+/// line equals its model.
 #[test]
 fn randomized_switch_sequences_never_lose_or_mix_work() {
-    for seed in [0x9E37_79B9_7F4A_7C15u64, 7, 1234567, 0xDEAD_BEEF] {
+    use std::os::unix::fs::PermissionsExt;
+    for seed in [0x9E37_79B9_7F4A_7C15u64, 1234567, 0xDEAD_BEEF, 42] {
         let dir = setup();
         let p = dir.path();
         git(p, &["checkout", "-q", "-b", "upstream"]);
@@ -524,52 +799,73 @@ fn randomized_switch_sequences_never_lose_or_mix_work() {
             (".gitignore", "*.log\ntarget/\n"),
         ]
         .into_iter()
-        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .map(|(k, v)| (k.to_string(), format!("F-:{v}")))
         .collect();
         let mut base_up = base_main.clone();
-        base_up.insert("up.txt".into(), "upstream only\n".into());
-        base_up.insert("b.txt".into(), "b upstream\n".into());
+        base_up.insert("up.txt".into(), "F-:upstream only\n".into());
+        base_up.insert("b.txt".into(), "F-:b upstream\n".into());
 
-        let lines = ["l0", "l1", "l2"];
-        let mut models: BTreeMap<&str, View> = BTreeMap::new();
+        let mut lines: Vec<String> = vec!["l0".into(), "l1".into(), "l2".into()];
+        let mut models: BTreeMap<String, View> = BTreeMap::new();
+        let mut on_upstream: BTreeSet<String> = BTreeSet::new();
         vepo_ok(p, &["new", "l0"]);
         vepo_ok(p, &["new", "l1"]);
         vepo_ok(p, &["new", "l2", "--base", "upstream"]);
-        models.insert("l0", base_main.clone());
-        models.insert("l1", base_main.clone());
-        models.insert("l2", base_up.clone());
+        models.insert("l0".into(), base_main.clone());
+        models.insert("l1".into(), base_main.clone());
+        models.insert("l2".into(), base_up.clone());
+        on_upstream.insert("l2".into());
 
+        let candidate_new = [
+            "new1.txt",
+            "dir/new2.txt",
+            "dir/sub/new3.txt",
+            "z.txt",
+            "node",
+            "node/child.txt",
+        ];
         let mut known: BTreeSet<String> = base_up.keys().cloned().collect();
-        let candidate_new = ["new1.txt", "dir/new2.txt", "dir/sub/new3.txt", "z.txt"];
         known.extend(candidate_new.iter().map(|s| s.to_string()));
+        known.insert("link".into());
+        let ignored_paths = ["scratch.log", "target/out.bin"];
+        let mut ignored: BTreeMap<String, String> = BTreeMap::new();
 
         let mut rng = Rng(seed);
-        let mut current = "l0";
-        let ws = switch(p, current);
-        for step in 0..24 {
-            match rng.below(6) {
+        let mut current = "l0".to_string();
+        let ws = switch(p, &current);
+        let mut interrupts = 0;
+        for step in 0..30 {
+            let ctx = format!("seed {seed} step {step}");
+            match rng.below(10) {
                 0 | 1 => {
-                    // edit an existing file of the current view (or create a new one)
-                    let model = models.get_mut(current).unwrap();
-                    let path = if rng.below(2) == 0 && !model.is_empty() {
+                    // write a file of the current view (or a new one; may turn a file into a
+                    // directory or back)
+                    let model = models.get_mut(&current).unwrap();
+                    let path = if rng.below(2) == 0 {
                         let keys: Vec<_> = model
-                            .keys()
-                            .filter(|k| *k != ".gitignore")
-                            .cloned()
+                            .iter()
+                            .filter(|(k, v)| *k != ".gitignore" && v.starts_with('F'))
+                            .map(|(k, _)| k.clone())
                             .collect();
                         keys[rng.below(keys.len())].clone()
                     } else {
                         candidate_new[rng.below(candidate_new.len())].to_string()
                     };
-                    let content = format!("{current} step {step} seed {seed}\n");
+                    clear_conflicts(&ws, model, &path);
+                    let text = format!("{current} {ctx}\n");
                     let full = ws.join(&path);
+                    let exec = model.get(&path).is_some_and(|e| e.starts_with("Fx"));
+                    remove_any(&ws, &path);
                     fs::create_dir_all(full.parent().unwrap()).unwrap();
-                    fs::write(&full, &content).unwrap();
-                    model.insert(path, content);
+                    fs::write(&full, &text).unwrap();
+                    if exec {
+                        fs::set_permissions(&full, fs::Permissions::from_mode(0o755)).unwrap();
+                    }
+                    model.insert(path, format!("{}:{text}", if exec { "Fx" } else { "F-" }));
                 }
                 2 => {
                     // delete a file of the current view
-                    let model = models.get_mut(current).unwrap();
+                    let model = models.get_mut(&current).unwrap();
                     let keys: Vec<_> = model
                         .keys()
                         .filter(|k| *k != ".gitignore")
@@ -577,94 +873,168 @@ fn randomized_switch_sequences_never_lose_or_mix_work() {
                         .collect();
                     if !keys.is_empty() {
                         let path = keys[rng.below(keys.len())].clone();
-                        fs::remove_file(ws.join(&path)).unwrap();
+                        remove_any(&ws, &path);
                         model.remove(&path);
                     }
                 }
                 3 => {
+                    // toggle the executable bit of a regular file
+                    let model = models.get_mut(&current).unwrap();
+                    let keys: Vec<_> = model
+                        .iter()
+                        .filter(|(k, v)| *k != ".gitignore" && v.starts_with('F'))
+                        .map(|(k, _)| k.clone())
+                        .collect();
+                    if !keys.is_empty() {
+                        let path = keys[rng.below(keys.len())].clone();
+                        let entry = model[&path].clone();
+                        let to_exec = entry.starts_with("F-");
+                        let mode = if to_exec { 0o755 } else { 0o644 };
+                        fs::set_permissions(ws.join(&path), fs::Permissions::from_mode(mode))
+                            .unwrap();
+                        model.insert(
+                            path,
+                            format!(
+                                "{}:{}",
+                                if to_exec { "Fx" } else { "F-" },
+                                read_form(&entry)
+                            ),
+                        );
+                    }
+                }
+                4 => {
+                    // (re)point a symlink
+                    let model = models.get_mut(&current).unwrap();
+                    let target = ["a.txt", "b.txt", "missing-target"][rng.below(3)];
+                    clear_conflicts(&ws, model, "link");
+                    remove_any(&ws, "link");
+                    std::os::unix::fs::symlink(target, ws.join("link")).unwrap();
+                    model.insert("link".into(), format!("L:{target}"));
+                }
+                5 => {
+                    // a Git-ignored local file: belongs to no line and must survive switches
+                    let path = ignored_paths[rng.below(ignored_paths.len())];
+                    let text = format!("ignored {ctx}\n");
+                    let full = ws.join(path);
+                    fs::create_dir_all(full.parent().unwrap()).unwrap();
+                    fs::write(&full, &text).unwrap();
+                    ignored.insert(path.to_string(), text);
+                }
+                6 => {
                     // another line advances outside the workspace (`vepo edit`)
-                    let others: Vec<&str> =
-                        lines.iter().copied().filter(|l| *l != current).collect();
-                    let line = others[rng.below(others.len())];
-                    let path = candidate_new[rng.below(candidate_new.len())];
-                    let content = format!("{line} via edit step {step} seed {seed}\n");
-                    let (rc, _, err) = run(
-                        p,
-                        vepo_bin(),
-                        &["edit", line, path, "--stdin"],
-                        Some(&content),
-                    );
-                    assert_eq!(rc, 0, "{err}");
-                    models
-                        .get_mut(line)
-                        .unwrap()
-                        .insert(path.to_string(), content);
+                    let others: Vec<String> =
+                        lines.iter().filter(|l| **l != current).cloned().collect();
+                    let line = others[rng.below(others.len())].clone();
+                    let path = ["new1.txt", "z.txt", "dir/new2.txt"][rng.below(3)];
+                    let model = models.get_mut(&line).unwrap();
+                    if model.keys().any(|k| k.starts_with(&format!("{path}/")))
+                        || model.get(path).is_some_and(|e| !e.starts_with("F-"))
+                    {
+                        continue;
+                    }
+                    let text = format!("{line} via edit {ctx}\n");
+                    edit_line(p, &line, path, &text);
+                    model.insert(path.to_string(), format!("F-:{text}"));
                 }
                 _ => {
-                    let outgoing = current;
-                    let target = lines[rng.below(lines.len())];
-                    let ws2 = switch(p, target);
-                    assert_eq!(ws2, ws);
-                    current = target;
+                    let outgoing = current.clone();
+                    let target = lines[rng.below(lines.len())].clone();
+                    let interrupt = rng.below(5) == 0;
+                    let abort_at = rng.below(3).to_string();
+                    let env: Vec<(&str, &str)> = if interrupt {
+                        vec![("VEPO_TEST_ABORT_SWITCH_AFTER_WRITES", abort_at.as_str())]
+                    } else {
+                        vec![]
+                    };
+                    let (rc, out, err) = run_env(p, vepo_bin(), &["switch", &target], None, &env);
+                    // The outgoing line holds exactly its own work, whether or not the switch
+                    // finished.
+                    for path in &known {
+                        assert_eq!(
+                            read_line_file(p, &outgoing, path),
+                            models[&outgoing].get(path).map(|e| read_form(e)),
+                            "{ctx}: `{outgoing}` saved wrong content for {path}"
+                        );
+                    }
+                    if rc == 86 {
+                        // Killed mid-write: the workspace must refuse to switch and recover
+                        // into a new line whose content is exactly what is on disk.
+                        interrupts += 1;
+                        let (rc2, _, err2) = run(p, vepo_bin(), &["switch", &outgoing], None);
+                        assert_ne!(rc2, 0, "{ctx}: switch after interruption must refuse");
+                        assert!(err2.contains("QUARANTINED"), "{ctx}: {err2}");
+                        let rescued = format!("r{step}");
+                        vepo_ok(
+                            p,
+                            &["workspace", "recover", "user-primary", "--as", &rescued],
+                        );
+                        let view = disk_view(&ws, &known);
+                        models.insert(rescued.clone(), view);
+                        if on_upstream.contains(&outgoing) {
+                            on_upstream.insert(rescued.clone());
+                        }
+                        lines.push(rescued.clone());
+                        current = rescued;
+                    } else {
+                        assert_eq!(rc, 0, "{ctx}: switch to {target} failed: {out} {err}");
+                        current = target;
+                    }
                     assert_eq!(
                         disk_view(&ws, &known),
-                        models[current],
-                        "seed {seed} step {step}: directory differs from `{current}`"
+                        models[&current],
+                        "{ctx}: directory differs from `{current}`"
                     );
+                    for (path, text) in &ignored {
+                        assert_eq!(
+                            fs::read_to_string(ws.join(path)).ok().as_ref(),
+                            Some(text),
+                            "{ctx}: ignored file {path} changed"
+                        );
+                    }
+                    let upstream = on_upstream.contains(&current);
                     let expected_head = git(
                         p,
-                        &[
-                            "rev-parse",
-                            if current == "l2" { "upstream" } else { "main" },
-                        ],
+                        &["rev-parse", if upstream { "upstream" } else { "main" }],
                     );
                     assert_eq!(
                         git(&ws, &["rev-parse", "HEAD"]),
                         expected_head,
-                        "seed {seed} step {step}: HEAD"
+                        "{ctx}: HEAD"
                     );
                     assert_eq!(
                         git(&ws, &["diff", "--cached", "--name-only"]),
                         "",
-                        "seed {seed} step {step}: index"
+                        "{ctx}: index"
                     );
-                    let base = if current == "l2" {
-                        &base_up
-                    } else {
-                        &base_main
-                    };
+                    let base = if upstream { &base_up } else { &base_main };
                     let dirty: BTreeSet<String> = status_porcelain(&ws)
                         .lines()
                         .map(|l| l[3..].to_string())
                         .collect();
                     let expect_dirty: BTreeSet<String> = known
                         .iter()
-                        .filter(|k| base.get(*k) != models[current].get(*k))
+                        .filter(|k| base.get(*k) != models[&current].get(*k))
                         .cloned()
                         .collect();
-                    assert_eq!(dirty, expect_dirty, "seed {seed} step {step}: git status");
-                    // The outgoing line holds exactly its own work.
-                    for path in &known {
-                        assert_eq!(
-                            read_line_file(p, outgoing, path).as_ref(),
-                            models[outgoing].get(path),
-                            "seed {seed} step {step}: `{outgoing}` saved wrong content for {path}"
-                        );
-                    }
+                    assert_eq!(dirty, expect_dirty, "{ctx}: git status");
                 }
             }
         }
         // Save the current line too, then check every line's stored content.
-        let other = lines.iter().find(|l| **l != current).unwrap();
-        switch(p, other);
-        for line in lines {
+        let other = lines.iter().find(|l| **l != current).unwrap().clone();
+        switch(p, &other);
+        for line in &lines {
             for path in &known {
                 assert_eq!(
-                    read_line_file(p, line, path).as_ref(),
-                    models[line].get(path),
+                    read_line_file(p, line, path),
+                    models[line].get(path).map(|e| read_form(e)),
                     "seed {seed}: `{line}` holds wrong content for {path}"
                 );
             }
         }
+        eprintln!(
+            "seed {seed}: {} lines, {interrupts} interrupted switches",
+            lines.len()
+        );
     }
 }

@@ -1555,9 +1555,11 @@ impl VepoStore {
                 for row in stmt.query_map([], |r| r.get::<_, String>(0))? {
                     push_root(row?);
                 }
-                // 2. Active, crashed_dirty, and quarantined_dirty workspace bindings (§9 #6)
+                // 2. Every workspace binding (§9 #6). An `idle_clean` workspace still shows its
+                //    Delta (a detached User Primary Workspace may have no ref), and its unsaved
+                //    work is captured against that Delta later, so it is kept in every state.
                 if let Ok(mut stmt) = self.conn.prepare(
-                    "SELECT bound_delta_id FROM workspaces WHERE state IN ('active', 'crashed_dirty', 'quarantined_dirty') AND bound_delta_id IS NOT NULL",
+                    "SELECT bound_delta_id FROM workspaces WHERE bound_delta_id IS NOT NULL",
                 ) {
                     if let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(0)) {
                         for id in rows.flatten() {
@@ -2115,6 +2117,66 @@ mod tests {
         assert_eq!(ro_repo.get_ref_id("agent-a").unwrap(), Some(d2.id.clone()));
         let ro_vepo = VepoStore::open_readonly(dir.path().join(".vepo")).unwrap();
         assert_eq!(ro_vepo.get_ref_id("agent-a").unwrap(), Some(d2.id));
+    }
+
+    /// A Delta bound to a workspace is a gc root in every state, including `idle_clean`: a
+    /// detached User Primary Workspace may be the only thing that names it, and the workspace's
+    /// unsaved work is later captured against it.
+    #[test]
+    fn gc_keeps_delta_bound_to_idle_clean_workspace() {
+        use crate::interface::{
+            DiskAccounting, WorkerTier, WorkspaceClass, WorkspaceInfo, WorkspaceState,
+        };
+        let dir = TempDir::new().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+        let blob = store.put_blob(b"bound workspace content").unwrap();
+        let bound = store
+            .create_delta(
+                Some("tmp"),
+                vec![],
+                test_base(dir.path()),
+                vec![DeltaOp {
+                    path: "f.txt".to_string(),
+                    tier: OpTier::Blob,
+                    key: "file:*".to_string(),
+                    op: OpKind::PutBlob {
+                        blob: blob.clone(),
+                        executable: false,
+                        base_hash: None,
+                    },
+                }],
+                Provenance::new("a", "bound"),
+            )
+            .unwrap();
+        assert!(store.delete_ref("tmp").unwrap());
+        store
+            .upsert_workspace(&WorkspaceInfo {
+                workspace_id: "user-primary".into(),
+                class: WorkspaceClass::UserPrimary,
+                state: WorkspaceState::IdleClean,
+                path: dir.path().join("ws").display().to_string(),
+                bound_ref: None,
+                bound_delta_id: Some(bound.id.0.clone()),
+                owner_pid: None,
+                deps_fingerprint: None,
+                readiness: WorkerTier::Live,
+                last_used_at: String::new(),
+                idle_sec: 0,
+                pending_writes: false,
+                reuse_eligible: false,
+                rss_mb: 0,
+                disk: DiskAccounting {
+                    logical_mb: 0.0,
+                    physical_mb: 0.0,
+                    shared_mb: 0.0,
+                    unknown: true,
+                },
+            })
+            .unwrap();
+        let (pruned, _, _) = store.gc_prune_unreferenced(false).unwrap();
+        assert_eq!(pruned, 0);
+        assert!(store.get_delta(&bound.id).is_ok());
+        assert!(store.cas().contains(&blob));
     }
 
     #[test]

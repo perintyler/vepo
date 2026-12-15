@@ -2412,6 +2412,17 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     missing.push(target);
                     continue;
                 }
+                // Spec §3.3: never drop the line the User Primary Workspace holds unsaved work for.
+                if !force {
+                    if let Some(msg) =
+                        workspace_mgr::drop_refusal(&repo_root, &store, &target)
+                    {
+                        eprintln!("Error: {msg}");
+                        return Err(
+                            CliExit::new(7, vepo_core::events::Outcome::CommandFailed).into()
+                        );
+                    }
+                }
                 // Spec §3.3: never strand an open Slot or its unsaved work.
                 let prep = match vepo_project::lease_client::prepare_drop(
                     &repo_root, &store, &target, force,
@@ -6758,6 +6769,11 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     let mut list = workspace_mgr::refresh_workspace_states(&repo_root, &store)?;
                     let mut stopped = 0usize;
                     for ws in &mut list {
+                        // The User Primary Workspace runs no worker daemon, and rewriting its
+                        // whole record here could race a switch.
+                        if ws.class == vepo_core::WorkspaceClass::UserPrimary {
+                            continue;
+                        }
                         if ws.state == vepo_core::WorkspaceState::IdleClean
                             || (all && ws.state != vepo_core::WorkspaceState::Active)
                         {
@@ -6790,14 +6806,22 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     let Some(ws) = store.get_workspace(&workspace_id)? else {
                         bail!("workspace `{workspace_id}` not found");
                     };
-                    if ws.state != vepo_core::WorkspaceState::QuarantinedDirty {
+                    if !workspace_mgr::needs_recovery(&ws) {
                         bail!(
-                            "workspace `{workspace_id}` is `{}` (only quarantined_dirty workspaces can be purged)",
+                            "workspace `{workspace_id}` is `{}` (only quarantined_dirty or crashed_dirty workspaces can be purged)",
                             ws.state.as_str()
                         );
                     }
                     let _ = fs::remove_dir_all(&ws.path);
                     store.remove_workspace(&workspace_id)?;
+                    if workspace_id == workspace_mgr::PRIMARY_WORKSPACE_ID {
+                        workspace_mgr::clear_transition_journal(&repo_root);
+                        let _ = std::process::Command::new("git")
+                            .arg("-C")
+                            .arg(&repo_root)
+                            .args(["worktree", "prune"])
+                            .output();
+                    }
                     println!("Purged quarantined workspace `{workspace_id}`.");
                 }
             }
