@@ -668,22 +668,12 @@ impl MacWarmSkeletonProjector {
                 let _ = crate::btrfs_snapshot::remove_subvolume(p);
                 return;
             }
-            if explicit_cap.is_none() {
-                // Reclaim asynchronously via detached `rm -rf` so a huge orphaned skeleton
+            if explicit_cap.is_none() && spawn_rm_rf_one_fs(p) {
+                // Reclaim asynchronously via detached one-fs `rm -rf` so a huge orphaned skeleton
                 // cache never blocks `mount()` / `vepo slot create` on the critical path.
-                let spawned = Command::new("rm")
-                    .arg("-rf")
-                    .arg(p)
-                    .stdin(std::process::Stdio::null())
-                    .stdout(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null())
-                    .spawn()
-                    .is_ok();
-                if spawned {
-                    return;
-                }
+                return;
             }
-            let _ = fs::remove_dir_all(p);
+            let _ = remove_dir_all_one_fs(p);
         };
         // 1. Remove legacy per-commit `<base12>` subdirs inside `<repo_hash>/`
         // (repo-wide slots now live directly at `slot-0`, `slot-1`, ...).
@@ -835,7 +825,7 @@ impl MacWarmSkeletonProjector {
                                 {
                                     crate::btrfs_snapshot::remove_subvolume(&pool_path).is_ok()
                                 } else {
-                                    fs::remove_dir_all(&pool_path).is_ok()
+                                    remove_dir_all_one_fs(&pool_path).is_ok()
                                 };
                                 if removed {
                                     total_bytes = total_bytes.saturating_sub(sz);
@@ -1433,20 +1423,7 @@ impl MacWarmSkeletonProjector {
                 .pool_root
                 .join(format!(".trash-{}-{}", std::process::id(), nanos));
             if fs::rename(slot_dir, &candidate).is_ok() {
-                let mut rm_cmd = Command::new("rm");
-                rm_cmd.arg("-rf");
-                #[cfg(target_os = "linux")]
-                rm_cmd.arg("--one-file-system");
-                #[cfg(target_os = "macos")]
-                rm_cmd.arg("-x");
-                let spawned = rm_cmd
-                    .arg(&candidate)
-                    .stdin(std::process::Stdio::null())
-                    .stdout(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null())
-                    .spawn()
-                    .is_ok();
-                if !spawned {
+                if !spawn_rm_rf_one_fs(&candidate) {
                     sync_trash_dir = Some(candidate);
                 }
             } else {
@@ -3623,16 +3600,37 @@ fn merge_env_content(existing: &str, overrides: &str) -> String {
 /// with `mount()` and `snapshot_source_tree()`.
 type PendingIndexChild = (std::process::Child, bool);
 
+/// Spawn a detached `rm -rf` restricted to a single filesystem so it never crosses mount points.
+/// On macOS, invokes `/bin/rm -x` explicitly to avoid GNU coreutils `rm` in `PATH` rejecting `-x`.
+fn spawn_rm_rf_one_fs(path: &Path) -> bool {
+    #[cfg(target_os = "macos")]
+    let mut rm_cmd = Command::new("/bin/rm");
+    #[cfg(not(target_os = "macos"))]
+    let mut rm_cmd = Command::new("rm");
+    rm_cmd.arg("-rf");
+    #[cfg(target_os = "linux")]
+    rm_cmd.arg("--one-file-system");
+    #[cfg(target_os = "macos")]
+    rm_cmd.arg("-x");
+    rm_cmd
+        .arg(path)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .is_ok()
+}
+
 /// Remove a directory tree without crossing mount-point device boundaries.
 ///
 /// On Unix, captures `st_dev` of `dir` via `symlink_metadata`, walks without following
 /// symlinks, refuses to descend into or delete any child whose `st_dev != root_dev`
 /// (preserving mounted filesystems), and removes only entries on `root_dev`.
-pub(crate) fn remove_dir_all_one_fs(dir: &Path) -> std::io::Result<()> {
+pub fn remove_dir_all_one_fs(dir: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        remove_dir_all_with_dev_check(dir, &|p| fs::symlink_metadata(p).ok().map(|m| m.dev()))
+        remove_dir_all_with_dev_check_impl(dir, &|_, m| Some(m.dev()), false)
     }
     #[cfg(not(unix))]
     {
@@ -3649,11 +3647,12 @@ pub(crate) fn remove_dir_all_one_fs(dir: &Path) -> std::io::Result<()> {
 ///
 /// Any child whose `dev_of(child)` differs from `dev_of(dir)` (or returns `None`) is left
 /// untouched and never descended into. Symlinks are unlinked as links and never followed.
+#[cfg(test)]
 pub(crate) fn remove_dir_all_with_dev_check<F>(dir: &Path, dev_of: &F) -> std::io::Result<()>
 where
     F: Fn(&Path) -> Option<u64> + Sync,
 {
-    remove_dir_all_with_dev_check_impl(dir, dev_of, false)
+    remove_dir_all_with_dev_check_impl(dir, &|p, _| dev_of(p), false)
 }
 
 fn remove_dir_all_with_dev_check_impl<F>(
@@ -3662,7 +3661,7 @@ fn remove_dir_all_with_dev_check_impl<F>(
     parallel: bool,
 ) -> std::io::Result<()>
 where
-    F: Fn(&Path) -> Option<u64> + Sync,
+    F: Fn(&Path, &fs::Metadata) -> Option<u64> + Sync,
 {
     fn rm_rec<F>(
         path: &Path,
@@ -3672,7 +3671,7 @@ where
         parallel: bool,
     ) -> std::io::Result<()>
     where
-        F: Fn(&Path) -> Option<u64> + Sync,
+        F: Fn(&Path, &fs::Metadata) -> Option<u64> + Sync,
     {
         let rd = match fs::read_dir(path) {
             Ok(rd) => rd,
@@ -3699,7 +3698,7 @@ where
                     continue;
                 }
             };
-            if dev_of(&p) != Some(root_dev) {
+            if dev_of(&p, &meta) != Some(root_dev) {
                 // Never descend into or delete entries on a different device (mount point).
                 continue;
             }
@@ -3745,15 +3744,15 @@ where
     }
 
     // A symlink is removed as a link: `read_dir` would follow it and delete the target's files.
-    match fs::symlink_metadata(dir) {
+    let root_meta = match fs::symlink_metadata(dir) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(e),
         Ok(m) if m.file_type().is_symlink() || !m.file_type().is_dir() => {
             return fs::remove_file(dir);
         }
-        Ok(_) => {}
-    }
-    let Some(root_dev) = dev_of(dir) else {
+        Ok(m) => m,
+    };
+    let Some(root_dev) = dev_of(dir, &root_meta) else {
         return Err(std::io::Error::other(
             "unable to determine device id for root directory",
         ));
@@ -3767,11 +3766,7 @@ pub(crate) fn remove_dir_all_par(dir: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        remove_dir_all_with_dev_check_impl(
-            dir,
-            &|p| fs::symlink_metadata(p).ok().map(|m| m.dev()),
-            true,
-        )
+        remove_dir_all_with_dev_check_impl(dir, &|_, m| Some(m.dev()), true)
     }
     #[cfg(not(unix))]
     {
@@ -4824,7 +4819,7 @@ mod tests {
             };
 
             let res = if parallel {
-                remove_dir_all_with_dev_check_impl(&root, &dev_of, true)
+                remove_dir_all_with_dev_check_impl(&root, &|p, _| dev_of(p), true)
             } else {
                 remove_dir_all_with_dev_check(&root, &dev_of)
             };

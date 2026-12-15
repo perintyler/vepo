@@ -2490,7 +2490,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                             {
                                 vepo_project::btrfs_snapshot::remove_subvolume(&entry_path)
                             } else {
-                                fs::remove_dir_all(&entry_path)
+                                vepo_project::remove_dir_all_one_fs(&entry_path)
                             }
                             .is_ok()
                             {
@@ -2564,7 +2564,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                             {
                                 vepo_project::btrfs_snapshot::remove_subvolume(&entry_path)
                             } else {
-                                fs::remove_dir_all(&entry_path)
+                                vepo_project::remove_dir_all_one_fs(&entry_path)
                             }
                             .is_ok()
                             {
@@ -2589,7 +2589,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                                     );
                                 }
                                 removed_skeletons += 1;
-                            } else if fs::remove_dir_all(&entry_path).is_ok() {
+                            } else if vepo_project::remove_dir_all_one_fs(&entry_path).is_ok() {
                                 removed_skeletons += 1;
                             }
                         }
@@ -2649,7 +2649,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                                         {
                                             vepo_project::btrfs_snapshot::remove_subvolume(d)
                                         } else {
-                                            fs::remove_dir_all(d)
+                                            vepo_project::remove_dir_all_one_fs(d)
                                         }
                                     },
                                 )
