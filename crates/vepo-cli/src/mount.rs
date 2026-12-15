@@ -26,7 +26,7 @@ fn safe_mount_name(target: &str) -> String {
         .collect()
 }
 
-fn group_ops(ops: &[DeltaOp]) -> BTreeMap<String, Vec<DeltaOp>> {
+pub(crate) fn group_ops(ops: &[DeltaOp]) -> BTreeMap<String, Vec<DeltaOp>> {
     let mut m: BTreeMap<String, Vec<DeltaOp>> = BTreeMap::new();
     for op in ops {
         m.entry(op.path.clone()).or_default().push(op.clone());
@@ -220,6 +220,10 @@ pub fn cmd_mount(
             // Note: Do NOT silently advance `cur = latest` here without syncing Phase B first,
             // or a delayed inotify/FSEvents event would swallow external agent edits before Phase B writes them!
             if !dirty_disk_paths.is_empty() {
+                // Shared publication lock, held from the first blob `lift_file` writes until
+                // the ref points at the new Delta, so a concurrent `vepo gc` cannot sweep the
+                // blobs in between. Dropped at the end of this block, before the next wait.
+                let mut pub_guard = None;
                 let mut next_ops = cur.ops.clone();
                 let mut lifted_paths = Vec::new();
                 let mut pending_hashes = HashMap::new();
@@ -260,6 +264,9 @@ pub fn cmd_mount(
                         continue;
                     }
 
+                    if pub_guard.is_none() {
+                        pub_guard = Some(store.acquire_pub_lock()?);
+                    }
                     let lifted = vepo_lift::lift_file(
                         &clean,
                         base_bytes.as_deref(),
@@ -280,6 +287,7 @@ pub fn cmd_mount(
                 }
                 last_written_hash.extend(pending_hashes);
                 if !lifted_paths.is_empty() {
+                    crate::test_publish_barrier("mount");
                     let lifted_set: BTreeSet<String> = lifted_paths.iter().cloned().collect();
                     let lifted_only: Vec<DeltaOp> = next_ops
                         .iter()
@@ -349,6 +357,7 @@ pub fn cmd_mount(
                         );
                     }
                 }
+                drop(pub_guard);
             }
 
             if vepo_project::check_checkout_head(&checkout, &cur.base.git_oid).is_err() {

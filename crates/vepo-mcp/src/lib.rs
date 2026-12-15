@@ -1075,6 +1075,9 @@ fn dispatch_tool<'a>(
                 file_cache.insert(clean_p, Some(new_bytes));
             }
             let mut digests: BTreeMap<String, String> = BTreeMap::new();
+            // Hold the shared publication lock from the first lifted blob until the ref moves,
+            // so a concurrent `vepo gc` cannot sweep the blobs in between.
+            let _pub_guard = store.acquire_pub_lock().map_err(|e| e.to_string())?;
             for (clean_p, new_opt) in file_cache {
                 if let Some(ref b) = new_opt {
                     digests.insert(clean_p.clone(), blake3::hash(b).to_hex().to_string());
