@@ -90,7 +90,16 @@ class Images:
                 raise RuntimeError(f"image missing at {point}")
             yield point
         finally:
-            run(self.work, "hdiutil", "detach", point)
+            # Disk Arbitration can keep a just-written APFS image busy
+            # briefly after checkout or lease shutdown. Never force detach.
+            for delay in (0.2, 0.5, 1, 2, 4, None):
+                try:
+                    run(self.work, "hdiutil", "detach", point)
+                    break
+                except subprocess.CalledProcessError as error:
+                    if error.returncode != 16 or delay is None:
+                        raise
+                    time.sleep(delay)
             if point.exists():
                 point.rmdir()
 
