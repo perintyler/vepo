@@ -2,6 +2,17 @@
 
 Wire `vepo` into Claude Code or Codex via MCP so agents read, edit (with optimistic `expected_digest` concurrency), verify, and compose Deltas without ever dirtying your host working tree.
 
+## Integrating parallel work
+
+When the task calls for combining work, use `vepo_delta_list` to find the intended inputs and check their `base_oid`. Inspect each diff. A shared base alone does not imply that two tasks belong together.
+
+1. Call `vepo_compose` with the selected Delta IDs and omit `as_ref`. This creates a candidate without moving any named ref.
+2. Inspect `clean` and `conflicts`. Resolve overlaps before publishing. A clean result still needs tests.
+3. Run `vepo_verify` on the same IDs with the project's test command. Use immutable IDs so a concurrent edit cannot change the candidate during review.
+4. If publication is authorized, name the verified combination with a fresh `as_ref` or export the candidate ID. Leave unrelated Deltas alone.
+
+For Git-first workflows, `vepo setup merge-driver` installs the existing driver for the current repository. This is optional.
+
 ## 1. MCP Server Registration
 
 The fastest way to register `vepo mcp` (plus hooks) is via `vepo setup`:
