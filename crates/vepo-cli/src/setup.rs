@@ -207,9 +207,11 @@ fn remove_json_object_key(json_path: &Path, parent_key: &str, entry_key: &str) -
 const SHIM_GUIDANCE_MARKER: &str = "@@VEPO_SLOT_GUIDANCE@@";
 
 /// The shared guidance with the shim's shell variables spliced in. It is placed inside a
-/// single-quoted shell string, so `$SLOT`/`$TASK` are expanded by closing and reopening the quotes.
+/// single-quoted shell string that becomes a TOML basic string, so the shell variables
+/// `$SLOT_TOML`/`$TASK_TOML` (the Slot path and Delta with `\` and `"` escaped) are expanded by
+/// closing and reopening the quotes.
 pub(crate) fn shim_guidance() -> String {
-    slot_guidance("'\"$SLOT\"'", "'\"$TASK\"'")
+    slot_guidance("'\"$SLOT_TOML\"'", "'\"$TASK_TOML\"'")
 }
 
 fn codex_shim_script() -> String {
@@ -448,6 +450,8 @@ for arg in "$@"; do
       ;;
   esac
 done
+SLOT_TOML="$(printf '%s' "$SLOT" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
+TASK_TOML="$(printf '%s' "$TASK" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
 DEV_INSTR='developer_instructions="@@VEPO_SLOT_GUIDANCE@@"'
 
 if [ "$IS_RESUME" -eq 1 ]; then
@@ -1704,16 +1708,30 @@ mod tests {
     /// Evaluate the `DEV_INSTR=...` assignment found in `script` with SLOT/TASK/SLOT_DIR set.
     #[cfg(unix)]
     fn eval_dev_instr(script: &str) -> String {
-        let line = script
+        eval_dev_instr_with(script, "/slots/slot-7", "feat-x")
+    }
+
+    #[cfg(unix)]
+    fn eval_dev_instr_with(script: &str, slot: &str, task: &str) -> String {
+        let lines: Vec<&str> = script
             .lines()
-            .find(|l| l.starts_with("  DEV_INSTR=") || l.starts_with("DEV_INSTR="))
-            .expect("DEV_INSTR assignment");
+            .map(str::trim_start)
+            .filter(|l| {
+                l.starts_with("DEV_INSTR=")
+                    || l.starts_with("SLOT_TOML=")
+                    || l.starts_with("TASK_TOML=")
+            })
+            .collect();
+        assert!(
+            lines.iter().any(|l| l.starts_with("DEV_INSTR=")),
+            "DEV_INSTR assignment"
+        );
         let out = Command::new("bash")
             .arg("-c")
-            .arg(format!("{line}\nprintf '%s' \"$DEV_INSTR\""))
-            .env("SLOT", "/slots/slot-7")
-            .env("SLOT_DIR", "/slots/slot-7")
-            .env("TASK", "feat-x")
+            .arg(format!("{}\nprintf '%s' \"$DEV_INSTR\"", lines.join("\n")))
+            .env("SLOT", slot)
+            .env("SLOT_DIR", slot)
+            .env("TASK", task)
             .output()
             .unwrap();
         assert!(
@@ -1756,6 +1774,35 @@ mod tests {
         // The skip conditions must survive.
         assert!(script.contains("VEPO_CODEX_NO_MCP_HINT"));
         assert!(script.contains("*developer_instructions*"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn shim_escapes_quotes_and_backslashes_in_slot_and_task() {
+        let slot = r#"/s/we"ird\dir"#;
+        let task = r#"t"1\x"#;
+        for script in [
+            codex_shim_script(),
+            include_str!("../../../scripts/vepo-codex").to_string(),
+        ] {
+            let got = eval_dev_instr_with(&script, slot, task);
+            let esc = |v: &str| v.replace('\\', "\\\\").replace('"', "\\\"");
+            assert_eq!(
+                got,
+                format!(
+                    "developer_instructions=\"{}\"",
+                    slot_guidance(&esc(slot), &esc(task))
+                )
+            );
+            // The value is a valid TOML basic string that round-trips to the raw text.
+            let value = got.strip_prefix("developer_instructions=").unwrap();
+            let doc: toml::Value = toml::from_str(&format!("v = {value}")).unwrap();
+            assert_eq!(
+                doc["v"].as_str().unwrap(),
+                slot_guidance(slot, task),
+                "TOML value must equal the guidance with the raw slot and task"
+            );
+        }
     }
 
     #[cfg(unix)]

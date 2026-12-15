@@ -1813,19 +1813,27 @@ fn handle_rpc_request<'a>(
         }
     }
     match method {
-        "initialize" => JsonRpcResp {
-            jsonrpc: "2.0",
-            id,
-            result: Some(json!({
+        "initialize" => {
+            let mut result = json!({
                 "protocolVersion": "2024-11-05",
                 "capabilities": { "tools": {} },
-                "serverInfo": { "name": "vepo", "version": env!("CARGO_PKG_VERSION") },
-                "instructions": vepo_project::slot_guidance::slot_guidance_from_env(
-                    &|k| std::env::var_os(k),
-                )
-            })),
-            error: None,
-        },
+                "serverInfo": { "name": "vepo", "version": env!("CARGO_PKG_VERSION") }
+            });
+            // Slot guidance only when this server really runs in a Slot; everywhere else the
+            // response is unchanged from before it existed.
+            let guidance = std::env::current_dir().ok().and_then(|cwd| {
+                vepo_project::slot_guidance::slot_guidance_for_cwd(&cwd, &|k| std::env::var_os(k))
+            });
+            if let Some(g) = guidance {
+                result["instructions"] = json!(g);
+            }
+            JsonRpcResp {
+                jsonrpc: "2.0",
+                id,
+                result: Some(result),
+                error: None,
+            }
+        }
         "ping" => JsonRpcResp {
             jsonrpc: "2.0",
             id,
