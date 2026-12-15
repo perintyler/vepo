@@ -1,0 +1,123 @@
+{
+  "machine": {
+    "platform": "Linux-7.2.12-orbstack-00394-gbecdd6130068-aarch64-with-glibc2.39",
+    "machine": "aarch64",
+    "cpus": 6,
+    "loadavg_start": [
+      8.59326171875,
+      8.24365234375,
+      7.87646484375
+    ]
+  },
+  "tools": {
+    "vepo": "vepo 0.1.0",
+    "git": "git version 2.43.0",
+    "jj": "jj 0.48.0",
+    "worktrunk": "wt 0.84.0",
+    "clove": null,
+    "ripgrep": "ripgrep 14.1.0",
+    "mergiraf": "mergiraf 0.20.0"
+  },
+  "upstream": "bf5628ff6d9e805453af9be230c43e590d7440dc",
+  "parent": "bf5628ff6d9e805453af9be230c43e590d7440dc",
+  "target": "247d69a9bf28cdcb2be82c0318388577e2d9cdc6",
+  "tracked": 97376,
+  "reused": true,
+  "expected": {
+    "files": 921,
+    "tree": "169316d61996944801cb09ff2a4f48337784c1ad533d0fa24116d59eaf42e891",
+    "matches": 138,
+    "search": "faee563b37f9d3ebf30e555d6592a59ac5d35c75b332303addf3ededae78d9ef",
+    "output": "1bc2f35471c1a3f37489ff02b6d15d66794c3c7a22c3a7f8bdd81da81a992bb2"
+  },
+  "iterations": 2,
+  "samples": [
+    {
+      "method": "graph",
+      "label": "life-c5487c4b4b-graph-0",
+      "open_ms": 560.627,
+      "open_mb": 0.0,
+      "lease_open_mb": 16.63,
+      "read_ms": 0.177,
+      "git_ms": 344.983,
+      "git_rss_mb": 50.668,
+      "search_ms": 211.356,
+      "search_rss_mb": 50.668,
+      "repeat_ms": 141.555,
+      "repeat_rss_mb": 50.668,
+      "compile_ms": 115.176,
+      "compile_rss_mb": 50.668,
+      "run_ms": 3.033,
+      "run_rss_mb": 50.668,
+      "scan_ms": 245.332,
+      "lease_end_mb": 24.359,
+      "prefetch_ms": 1.956,
+      "mount_ms": 26.05,
+      "projection_ms": 34.206,
+      "watcher_ms": 0.089,
+      "index_init_ms": 326.05,
+      "end_mb": 0.0,
+      "teardown_ms": 95.885,
+      "lifecycle_ms": 1753.084,
+      "released_mb": 0.0,
+      "reset_ms": 0.376
+    },
+    {
+      "method": "graph",
+      "label": "life-5f814cd069-graph-1",
+      "open_ms": 120.927,
+      "open_mb": 0.0,
+      "lease_open_mb": 16.642,
+      "read_ms": 0.42,
+      "git_ms": 213.1,
+      "git_rss_mb": 50.749,
+      "search_ms": 140.556,
+      "search_rss_mb": 50.749,
+      "repeat_ms": 126.53,
+      "repeat_rss_mb": 50.749,
+      "compile_ms": 78.692,
+      "compile_rss_mb": 50.749,
+      "run_ms": 1.119,
+      "run_rss_mb": 50.749,
+      "scan_ms": 291.492,
+      "lease_end_mb": 24.314,
+      "prefetch_ms": 0.971,
+      "mount_ms": 3.439,
+      "projection_ms": 6.303,
+      "watcher_ms": 0.052,
+      "index_init_ms": 203.38,
+      "end_mb": 0.0,
+      "teardown_ms": 124.959,
+      "lifecycle_ms": 1112.941,
+      "released_mb": 0.0,
+      "reset_ms": 0.518
+    }
+  ],
+  "builds": [],
+  "failures": [],
+  "signature": "96b6b4b67384cf2fa6fa64c553a96e87de0c6664ec61bba213a47cfc9004ff65",
+  "methods": [
+    "graph"
+  ],
+  "completed": 2,
+  "setup_ms": 646.548,
+  "history": [
+    {
+      "machine": {
+        "platform": "Linux-7.2.12-orbstack-00394-gbecdd6130068-aarch64-with-glibc2.39",
+        "machine": "aarch64",
+        "cpus": 6,
+        "loadavg_start": [
+          8.29638671875,
+          8.18017578125,
+          7.85400390625
+        ]
+      },
+      "completed": 1,
+      "partial": [],
+      "failures": [],
+      "builds": [],
+      "resident": null
+    }
+  ]
+}

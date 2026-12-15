@@ -2,6 +2,36 @@
 
 The best result for a sequence of changes is to keep an exclusive native execution directory and its lease alive. The first execution has a different cost structure. A worker must already exist to get the transition times below.
 
+## Whole lifecycle
+
+Three rotating rounds on each platform verified identical output for all 54 samples. The totals include opening or transitioning, a first read, Git index access, two recursive searches, compilation and execution, traversal, verification, memory probes and ordinary teardown. Each cell is a median in milliseconds. The [Mac breakdown](apfs/lifecycle.md) and [Linux breakdown](btrfs/lifecycle.md) include every phase, disk deltas and memory. Raw files are available for [APFS](apfs/life-full.json) and [btrfs](btrfs/life-full.json).
+
+| Starting state | Method | Mac open | Mac total | Linux open | Linux total |
+|---|---|---:|---:|---:|---:|
+| Already open | Plain checkout | 0 | 1,271 | 0 | 278 |
+| No new directory yet | Sparse Git worktree | 1,239 | **2,274** | 358 | **596** |
+| Empty pool | Native | 6,797 | 8,656 | 6,910 | 7,656 |
+| Empty pool | Lazy | 2,392 | 7,596 | 348 | 1,589 |
+| Empty pool | Lazy with graph hints | 3,453 | 7,804 | 258 | 1,939 |
+| Cached exact tree | Snapshot | 3,469 | 5,579 | 6,790 | 10,618 |
+| Cached parent | Snapshot + roll | 3,236 | 5,062 | 3,152 | 4,647 |
+| Released warm pool | Native | 2,061 | 3,183 | 889 | 1,914 |
+| Existing exclusive worker | Live native transition | 44 | **1,256** | 20 | **469** |
+
+**No cold lifecycle win.** The new sparse worktree completed faster than any cold Slot on both platforms. Even the faster of the two Linux virtual opens lost through teardown. Linux lazy first Git access took 253 ms against 11 ms sparse. Recursive search took 191 ms against 10 ms and still cost 118 ms on repeat. On macOS, first search and teardown alone took lazy 1,274 and 2,144 ms. Sparse needed 123 and 242 ms. Graph read-ahead added only 4.4 ms on Mac and 0.9 ms on Linux, but it did not improve median total time. The generator has only system includes. This probe covers the declared entry and build metadata. It does not establish performance for a large JS import graph.
+
+**The live result assumes the worker is available.** An existing private worker transitions from a modified generator to the requested revision, then restores the previous revision on release. Its initial allocation took 9.71 s on Mac and 6.08 s in the VM, with final shutdown of 46 and 18 ms. It is competitive with the plain checkout on the Mac. On Linux it still takes longer than running in place. The worker requires exclusive ownership throughout. The separate five-pair experiment below tests inheriting edits between Deltas.
+
+**Preparation matters.** Building an exact image and completing the first lifecycle cost 95.57 s on Mac and 31.52 s on Linux, including seed builds of 85.31 and 26.36 s (2,111 and 2,063 MB). The parent-only cache cost 100.67 and 15.41 s to build (1,330 and 1,608 MB). These are new measurements under different load from the earlier execution study. Normal removal retains native skeletons. Forcing a fresh pool by deleting the released cold skeleton took an additional median 20.64 s on Mac and 4.13 s on Linux. The cost of detaching and deleting snapshot forks is in the timed teardown.
+
+**Memory and disk.** Lease RSS at the end of the workload was 81 MB on Mac and 24 MB on Linux for lazy. For the resident worker it was 9.6 MB and 972 MB. These point samples can miss transient or nonresident memory. The VM reported identical child-command peaks across methods, so only the lease readings are useful there. The shared-volume disk deltas include activity outside each trial. Negative and zero readings are unresolved. The five-sample opening suite below is a separate run. Its times should not be combined with these phases.
+
+Each check used the same child commit and required the same 138 search hits, CRC output and 921-file digest. Search used sorted ripgrep output over `lib/`, including a repeat query. Every complete projection also served the unpredicted header outside the cone. The harness keeps the resident worker allocated while other methods run, which can cause background index and memory contention. With three samples on a busy host, small differences are inconclusive. [Reproduction instructions](../../LAZY_SLOTS.md#lifecycle-comparison) and single-run checks on [Mac](apfs/life-1000.json) and [Linux](btrfs/life-1000.json) are included.
+
+### Turnaround for research
+
+On the already prepared 97,376-file VM fixture a [single graph-hinted lifecycle](btrfs/speed-graph.json) took 4.41 s wall time including harness setup and verification. Extending that run to two samples with `--resume` took another 1.93 s. Both trials started with new empty pools. These are exploratory turnaround observations, separate from candidate timings. Use `--methods` to skip unrelated setup and `--slot-focus` in the workflow suite to omit full-worktree competitors.
+
 ## Related Deltas, five pairs per platform
 
 Both paths start with the same parent A materialized. B inherits two edits and changes one source file. We time changing a private worker ref from A to B, projecting B, recompiling the kernel CRC64 generator, running it and checking the generated table and all three changed files. After each sample the worker goes back to A and we verify its source. Order alternates within pairs. Values are medians in milliseconds. The reopen timer starts after releasing the old lease. The final column includes release.
