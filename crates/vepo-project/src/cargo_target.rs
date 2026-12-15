@@ -795,10 +795,17 @@ mod tests {
                         "{name} {lock_name} held {mode_name}"
                     );
                     drop(lock);
-                    assert_eq!(
-                        select_seed_source(std::slice::from_ref(&busy), &dst),
-                        Some(busy)
-                    );
+                    // Another test thread may have forked a child while `lock` was open; the
+                    // child keeps the flock until its exec closes the fd, so allow a moment.
+                    let mut got = None;
+                    for _ in 0..200 {
+                        got = select_seed_source(std::slice::from_ref(&busy), &dst);
+                        if got.is_some() {
+                            break;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                    }
+                    assert_eq!(got, Some(busy));
                 }
             }
         }
