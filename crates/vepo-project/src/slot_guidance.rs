@@ -56,19 +56,17 @@ pub fn slot_guidance_for_cwd(cwd: &Path, env: &dyn Fn(&str) -> Option<OsString>)
             .filter(|v| !v.is_empty())
             .map(|v| v.to_string_lossy().into_owned())
     };
-    let env_slot = get("VEPO_SLOT_DIR");
+    // Prefer `.vepo-slot-meta` at or above `cwd` over inherited env vars so a shell
+    // inside `slot-B` with a stale `VEPO_SLOT_DIR=slot-A` gets guidance for `slot-B`.
+    if let Some(meta) = discover_slot_meta(cwd) {
+        return Some(slot_guidance(&meta.slot_dir, &meta.delta));
+    }
+    let env_slot = get("VEPO_SLOT_DIR")?;
     let env_delta = get("VEPO_DELTA");
-    // Skip the filesystem when the env already names both the Slot and the Delta.
-    let meta = match (&env_slot, &env_delta) {
-        (Some(_), Some(_)) => None,
-        (Some(dir), None) => discover_slot_meta(Path::new(dir)).or_else(|| discover_slot_meta(cwd)),
-        (None, _) => discover_slot_meta(cwd),
-    };
-    let slot = env_slot.or_else(|| meta.as_ref().map(|m| m.slot_dir.clone()))?;
     let delta = env_delta
-        .or_else(|| meta.map(|m| m.delta))
+        .or_else(|| discover_slot_meta(Path::new(&env_slot)).map(|m| m.delta))
         .unwrap_or_else(|| "<delta>".to_string());
-    Some(slot_guidance(&slot, &delta))
+    Some(slot_guidance(&env_slot, &delta))
 }
 
 /// Commands that run on the host side of a Slot and so never count as a Slot bypass, even when a
@@ -117,6 +115,11 @@ pub fn outside_slot_event(
     let canon_slot = std::fs::canonicalize(&slot_dir).unwrap_or_else(|_| slot_dir.clone());
     let canon_cwd = std::fs::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
     if canon_cwd.starts_with(&canon_slot) {
+        return None;
+    }
+    // If `cwd` is inside another valid vepo Slot (`.vepo-slot-meta`), the inherited
+    // `VEPO_SLOT_DIR` is stale from an outer shell rather than a Slot bypass.
+    if discover_slot_meta(&canon_cwd).is_some() {
         return None;
     }
     Some(SlotBypass {
@@ -307,5 +310,39 @@ mod tests {
         ]);
         assert_eq!(outside_slot_event(&link.join("slot/src"), &env2), None);
         assert!(outside_slot_event(&link, &env2).is_some());
+    }
+
+    #[test]
+    fn another_valid_slot_wins_over_stale_env_slot() {
+        let tmp = tempfile::tempdir().unwrap();
+        let slot_a = tmp.path().join("slot-0");
+        let slot_b = tmp.path().join("slot-6");
+        let slot_b_sub = slot_b.join("crates/foo");
+        std::fs::create_dir_all(&slot_a).unwrap();
+        std::fs::create_dir_all(&slot_b_sub).unwrap();
+        crate::lease_client::write_slot_meta(
+            &slot_b,
+            &SlotMeta {
+                delta: "delta-b".into(),
+                sock_path: "/x/slot-6.sock".into(),
+                slot_dir: slot_b.display().to_string(),
+                repo_root: "/repo".into(),
+            },
+        )
+        .unwrap();
+
+        let stale_env = env_of(&[
+            ("VEPO_SLOT_DIR", slot_a.as_os_str()),
+            ("VEPO_LEASE_SOCK", OsStr::new("/x/slot-0.sock")),
+            ("VEPO_DELTA", OsStr::new("delta-a")),
+        ]);
+
+        // Inside slot-6 with stale VEPO_SLOT_DIR=slot-0 is NOT a Slot bypass.
+        assert_eq!(outside_slot_event(&slot_b_sub, &stale_env), None);
+
+        // Guidance reflects slot-6 / delta-b rather than stale slot-0 / delta-a.
+        let g = slot_guidance_for_cwd(&slot_b_sub, &stale_env).unwrap();
+        assert!(g.contains("delta-b"), "expected delta-b in guidance: {g}");
+        assert!(!g.contains("delta-a"), "unexpected stale delta-a: {g}");
     }
 }

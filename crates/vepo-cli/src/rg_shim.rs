@@ -40,51 +40,28 @@ pub fn exec_or_run() -> ! {
         exec_real_rg(&raw_args);
     };
 
-    let (sock_path, slot_dir) = match (
-        std::env::var_os("VEPO_LEASE_SOCK")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from),
-        std::env::var_os("VEPO_SLOT_DIR")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from),
-    ) {
-        (Some(sock), Some(slot)) => (sock, slot),
-        (sock_opt, slot_opt) => {
-            let Some(meta) = vepo_project::lease_client::discover_slot_meta(&cwd) else {
-                let reason = if sock_opt.is_none() {
-                    "no_sock_env"
-                } else {
-                    "no_slot_env"
-                };
+    let canon_cwd = std::fs::canonicalize(&cwd).unwrap_or(cwd);
+    let (sock_path, canon_slot, cwd_rel) =
+        match resolve_slot_for_cwd(&canon_cwd, &|k| std::env::var_os(k)) {
+            Ok(resolved) => resolved,
+            Err(SlotResolveFallback::Bypass { slot_dir }) => {
+                vepo_project::slot_guidance::record_slot_bypass(
+                    vepo_project::slot_guidance::BypassSurface::RgShim,
+                    &vepo_project::slot_guidance::SlotBypass {
+                        cwd: canon_cwd.clone(),
+                        slot_dir,
+                    },
+                    None,
+                    None,
+                );
+                log_rg_shim_event("fallback", "outside_slot", t0, &raw_args);
+                exec_real_rg(&raw_args);
+            }
+            Err(SlotResolveFallback::Reason(reason)) => {
                 log_rg_shim_event("fallback", reason, t0, &raw_args);
                 exec_real_rg(&raw_args);
-            };
-            (
-                sock_opt.unwrap_or_else(|| PathBuf::from(meta.sock_path)),
-                slot_opt.unwrap_or_else(|| PathBuf::from(meta.slot_dir)),
-            )
-        }
-    };
-    if !sock_path.exists() {
-        log_rg_shim_event("fallback", "missing_sock", t0, &raw_args);
-        exec_real_rg(&raw_args);
-    }
-    let canon_slot = std::fs::canonicalize(&slot_dir).unwrap_or(slot_dir);
-    let canon_cwd = std::fs::canonicalize(&cwd).unwrap_or(cwd);
-    let Ok(rel_cwd_path) = canon_cwd.strip_prefix(&canon_slot) else {
-        vepo_project::slot_guidance::record_slot_bypass(
-            vepo_project::slot_guidance::BypassSurface::RgShim,
-            &vepo_project::slot_guidance::SlotBypass {
-                cwd: canon_cwd.clone(),
-                slot_dir: canon_slot.clone(),
-            },
-            None,
-            None,
-        );
-        log_rg_shim_event("fallback", "outside_slot", t0, &raw_args);
-        exec_real_rg(&raw_args);
-    };
-    let cwd_rel = rel_cwd_path.to_string_lossy().replace('\\', "/");
+            }
+        };
 
     let Some(query) = parse_rg_args(&raw_args, &cwd_rel, &canon_slot, &canon_cwd) else {
         log_rg_shim_event("fallback", "unsupported_args", t0, &raw_args);
@@ -111,6 +88,74 @@ pub fn exec_or_run() -> ! {
 
     log_rg_shim_event("fallback", "lease_fallback", t0, &raw_args);
     exec_real_rg(&raw_args);
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum SlotResolveFallback {
+    Bypass { slot_dir: PathBuf },
+    Reason(&'static str),
+}
+
+/// Resolve `(sock_path, canon_slot, cwd_rel)` for the `rg` shim.
+///
+/// Fast path: when `VEPO_LEASE_SOCK` and `VEPO_SLOT_DIR` are both set, `canon_cwd` is
+/// inside `VEPO_SLOT_DIR`, and the socket exists, we skip `.vepo-slot-meta` discovery.
+/// Otherwise we check `discover_slot_meta(canon_cwd)` first so a process running inside
+/// `slot-B` with a stale inherited `VEPO_SLOT_DIR=slot-A` routes to `slot-B` instead of
+/// falling back as a false `outside_slot` bypass.
+fn resolve_slot_for_cwd(
+    canon_cwd: &Path,
+    env: &dyn Fn(&str) -> Option<std::ffi::OsString>,
+) -> Result<(PathBuf, PathBuf, String), SlotResolveFallback> {
+    let env_sock = env("VEPO_LEASE_SOCK")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
+    let env_slot = env("VEPO_SLOT_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
+
+    if let (Some(sock), Some(slot)) = (&env_sock, &env_slot) {
+        let canon_env_slot = std::fs::canonicalize(slot).unwrap_or_else(|_| slot.clone());
+        if let Ok(rel) = canon_cwd.strip_prefix(&canon_env_slot) {
+            if sock.exists() {
+                return Ok((
+                    sock.clone(),
+                    canon_env_slot,
+                    rel.to_string_lossy().replace('\\', "/"),
+                ));
+            }
+            return Err(SlotResolveFallback::Reason("missing_sock"));
+        }
+    }
+
+    if let Some(meta) = vepo_project::lease_client::discover_slot_meta(canon_cwd) {
+        let sock = PathBuf::from(&meta.sock_path);
+        if !sock.exists() {
+            return Err(SlotResolveFallback::Reason("missing_sock"));
+        }
+        let slot_path = PathBuf::from(&meta.slot_dir);
+        let canon_slot = std::fs::canonicalize(&slot_path).unwrap_or(slot_path);
+        if let Ok(rel) = canon_cwd.strip_prefix(&canon_slot) {
+            return Ok((sock, canon_slot, rel.to_string_lossy().replace('\\', "/")));
+        }
+        return Err(SlotResolveFallback::Bypass {
+            slot_dir: canon_slot,
+        });
+    }
+
+    match (env_sock, env_slot) {
+        (Some(sock), Some(slot)) => {
+            if !sock.exists() {
+                return Err(SlotResolveFallback::Reason("missing_sock"));
+            }
+            let canon_slot = std::fs::canonicalize(&slot).unwrap_or(slot);
+            Err(SlotResolveFallback::Bypass {
+                slot_dir: canon_slot,
+            })
+        }
+        (None, _) => Err(SlotResolveFallback::Reason("no_sock_env")),
+        (Some(_), None) => Err(SlotResolveFallback::Reason("no_slot_env")),
+    }
 }
 
 fn log_rg_shim_event(mode: &str, reason: &str, t0: std::time::Instant, args: &[String]) {
@@ -555,5 +600,76 @@ mod tests {
             parse_rg_args(&meta_args, "", &slot, &slot).expect("should escape regex metachars");
         assert!(!q_meta.fixed_strings);
         assert_eq!(q_meta.pattern, r"(?:a\.b)|(?:c\+d)");
+    }
+
+    #[test]
+    fn resolve_slot_prefers_cwd_slot_meta_over_stale_env_slot() {
+        use std::collections::HashMap;
+        use std::ffi::{OsStr, OsString};
+        use vepo_project::lease_client::{write_slot_meta, SlotMeta};
+
+        let tmp = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(tmp.path()).unwrap();
+        let slot_a = root.join("slot-0");
+        let slot_b = root.join("slot-6");
+        let slot_b_sub = slot_b.join("crates/foo");
+        let outside = root.join("primary");
+        std::fs::create_dir_all(&slot_a).unwrap();
+        std::fs::create_dir_all(&slot_b_sub).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+
+        let sock_a = root.join("slot-0.sock");
+        let sock_b = root.join("slot-6.sock");
+        std::fs::write(&sock_a, "").unwrap();
+        std::fs::write(&sock_b, "").unwrap();
+
+        write_slot_meta(
+            &slot_b,
+            &SlotMeta {
+                delta: "delta-b".into(),
+                sock_path: sock_b.display().to_string(),
+                slot_dir: slot_b.display().to_string(),
+                repo_root: outside.display().to_string(),
+            },
+        )
+        .unwrap();
+
+        let stale_env_map: HashMap<&str, OsString> = HashMap::from([
+            ("VEPO_SLOT_DIR", slot_a.as_os_str().to_os_string()),
+            ("VEPO_LEASE_SOCK", sock_a.as_os_str().to_os_string()),
+        ]);
+        let stale_env = |k: &str| stale_env_map.get(k).cloned();
+
+        // Inside slot-6 with stale VEPO_SLOT_DIR=slot-0 -> resolves to slot-6, no bypass.
+        let (sock, canon_slot, rel) =
+            resolve_slot_for_cwd(&slot_b_sub, &stale_env).expect("should resolve to slot-6");
+        assert_eq!(sock, sock_b);
+        assert_eq!(canon_slot, slot_b);
+        assert_eq!(rel, "crates/foo");
+
+        // Even if slot-0's socket is already gone, slot-6 still resolves via .vepo-slot-meta.
+        std::fs::remove_file(&sock_a).unwrap();
+        let (sock2, canon_slot2, rel2) =
+            resolve_slot_for_cwd(&slot_b_sub, &stale_env).expect("should still resolve to slot-6");
+        assert_eq!(sock2, sock_b);
+        assert_eq!(canon_slot2, slot_b);
+        assert_eq!(rel2, "crates/foo");
+
+        // Outside all slots with live slot-0 env -> genuine Bypass.
+        std::fs::write(&sock_a, "").unwrap();
+        assert_eq!(
+            resolve_slot_for_cwd(&outside, &stale_env),
+            Err(SlotResolveFallback::Bypass {
+                slot_dir: slot_a.clone()
+            })
+        );
+
+        // Outside all slots with no env -> no_sock_env.
+        let empty_env = |_: &str| -> Option<OsString> { None };
+        assert_eq!(
+            resolve_slot_for_cwd(&outside, &empty_env),
+            Err(SlotResolveFallback::Reason("no_sock_env"))
+        );
+        let _ = OsStr::new("");
     }
 }
