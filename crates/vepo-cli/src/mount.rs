@@ -152,6 +152,9 @@ pub fn cmd_mount(
     let poll_dur = Duration::from_millis(poll_ms);
 
     let loop_res: Result<()> = (|| {
+        // Saves held back while Git HEAD in the Slot is off the Delta's base.
+        let mut held_while_head_moved: BTreeSet<String> = BTreeSet::new();
+        let mut head_warned = false;
         loop {
             if stop_file.exists() {
                 break;
@@ -204,6 +207,23 @@ pub fn cmd_mount(
 
             if stop_file.exists() {
                 break;
+            }
+
+            match vepo_project::check_checkout_head(&checkout, &cur.base.git_oid) {
+                Ok(()) => {
+                    dirty_disk_paths.extend(std::mem::take(&mut held_while_head_moved));
+                    head_warned = false;
+                }
+                Err(moved) => {
+                    if !head_warned {
+                        eprintln!(
+                            "vepo: {} Edits are held until HEAD is back.",
+                            moved.message(&checkout.mount_path, target)
+                        );
+                        head_warned = true;
+                    }
+                    held_while_head_moved.extend(std::mem::take(&mut dirty_disk_paths));
+                }
             }
 
             // --- Phase A: Disk -> Delta (auto-lift human editor saves) ---

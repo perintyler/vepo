@@ -540,6 +540,14 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     let do_checkpoint = |cur: &mut Delta,
                          cur_ops_by_path: &mut BTreeMap<String, Vec<DeltaOp>>|
      -> Result<(usize, usize)> {
+        // Refuse to save if a tool in the Slot moved Git HEAD off the Delta's base (checkout,
+        // pull, reset): the Slot's files would then record another commit's content as edits.
+        if let Err(moved) = vepo_project::check_checkout_head(&checkout, &cur.base.git_oid) {
+            bail!(
+                "{} The files are still in the Slot.",
+                moved.message(&checkout.mount_path, target)
+            );
+        }
         // Watchman-style cookie-file barrier: guarantees all preceding FSEvents/inotify
         // events have been delivered in ~1-3ms on fast hosts, while safely falling back
         // to a full rescan if a busy VM delays FSEvents past 50ms.

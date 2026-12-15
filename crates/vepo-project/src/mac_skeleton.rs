@@ -1257,7 +1257,15 @@ impl MacWarmSkeletonProjector {
     ) -> Result<(bool, u128, Option<PendingIndexChild>), ProjectError> {
         let marker = slot_dir.join(".vepo-skeleton-ready");
         let dirty = slot_dir.join(".vepo-slot-dirty");
-        if !dirty.exists() {
+        // A tool in the previous session may have moved Git HEAD (checkout, pull, reset). The
+        // files and index then belong to another commit, so the Slot is not warm at this base:
+        // rebuild it rather than reuse it.
+        let head_moved = slot_dir.join(".git").is_dir()
+            && current_git_head_oid(slot_dir).is_some_and(|h| h != self.base_oid);
+        if head_moved {
+            let _ = fs::remove_file(&marker);
+        }
+        if !dirty.exists() && !head_moved {
             if let Ok(prev_raw) = fs::read_to_string(&marker) {
                 let prev = prev_raw.trim();
                 if prev == self.base_oid {
@@ -3452,7 +3460,7 @@ fn resolve_git_dirs(repo_root: &Path) -> Option<(PathBuf, PathBuf)> {
 }
 
 /// Resolve current `HEAD` commit OID in pure Rust (zero `git` subprocesses).
-fn current_git_head_oid(repo_root: &Path) -> Option<String> {
+pub(crate) fn current_git_head_oid(repo_root: &Path) -> Option<String> {
     let (git_dir, common_dir) = resolve_git_dirs(repo_root)?;
     let head = fs::read_to_string(git_dir.join("HEAD")).ok()?;
     let trimmed = head.trim();
@@ -3518,6 +3526,17 @@ fn freeze_slot_git_head(slot_git: &Path, common_git: &Path, head_content: &str, 
     }
 
     let _ = fs::write(slot_git.join("HEAD"), head_content);
+    // A reused Slot starts a new history: drop the previous session's HEAD reflog so
+    // `slot_head::check_slot_head` judges only moves made since this reset. Never follow a
+    // symlinked `logs` into the host repository.
+    let slot_logs = slot_git.join("logs");
+    if slot_logs
+        .symlink_metadata()
+        .map(|m| m.file_type().is_dir())
+        .unwrap_or(false)
+    {
+        let _ = fs::remove_file(slot_logs.join("HEAD"));
+    }
 
     // If HEAD is symbolic (`ref: refs/heads/...`), pin that branch ref in the slot to `base_oid`.
     if let Some(ref_rel) = head_content.trim().strip_prefix("ref: ") {

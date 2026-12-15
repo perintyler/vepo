@@ -4333,3 +4333,65 @@ fn lazy_slot_pins_untouched_trees_and_checkpoints_writes() {
     assert!(!reopened.join("outside/new").exists());
     v(&["slot", "remove", "lazy"]);
 }
+
+/// A tool that moves Git HEAD inside a Slot (checkout, pull, reset) must not have the other
+/// commit's content saved as edits to the Delta; commits made inside the Slot still count.
+#[test]
+fn slot_head_moved_off_base_is_not_saved_as_edits() {
+    let dir = setup_repo();
+    let p = dir.path();
+    // A second commit elsewhere that touches a different file.
+    run_cmd(p, "git", &["switch", "-qc", "other"], None);
+    fs::write(p.join("src/other.ts"), "export const other = 2;\n").unwrap();
+    run_cmd(p, "git", &["add", "."], None);
+    run_cmd(p, "git", &["commit", "-qm", "other"], None);
+    let other = run_cmd(p, "git", &["rev-parse", "HEAD"], None)
+        .1
+        .trim()
+        .to_string();
+    run_cmd(p, "git", &["switch", "-q", "main"], None);
+
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "line"], None).0, 0);
+
+    // 1. Checking out another commit inside `vepo run` is refused, and nothing is recorded.
+    let script = format!("git checkout -q --detach {other} && echo '// edited' >> src/lib.ts");
+    let (rc, _out, err) = run_cmd(
+        p,
+        vepo_bin(),
+        &["run", "line", "--", "sh", "-c", &script],
+        None,
+    );
+    assert_ne!(rc, 0, "run that moved HEAD should fail");
+    assert!(
+        err.contains("moved from the Delta's base"),
+        "unexpected error: {err}"
+    );
+    let (_, diff, _) = run_cmd(p, vepo_bin(), &["diff", "line"], None);
+    assert!(
+        !diff.contains("other.ts"),
+        "other commit leaked into the Delta: {diff}"
+    );
+    assert!(
+        !diff.contains("// edited"),
+        "edit after the checkout was saved: {diff}"
+    );
+
+    // 2. The next run reuses the Slot with HEAD back at the base: it succeeds, saves its edit,
+    //    and sees none of the other commit's files. (Commits inside `vepo run` are blocked by
+    //    its sandbox; the slot_head unit tests cover commits made in a lease Slot.)
+    let script = "test ! -e src/other.ts && printf 'export const added = 3;\\n' >> src/lib.ts";
+    let (rc, _out, err) = run_cmd(
+        p,
+        vepo_bin(),
+        &["run", "line", "--", "sh", "-c", script],
+        None,
+    );
+    assert_eq!(rc, 0, "run after a refused HEAD move failed: {err}");
+    let (_, diff, _) = run_cmd(p, vepo_bin(), &["diff", "line"], None);
+    assert!(diff.contains("added"), "edit missing: {diff}");
+    assert!(
+        !diff.contains("other.ts"),
+        "other commit leaked into the Delta: {diff}"
+    );
+}
