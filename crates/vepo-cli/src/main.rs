@@ -5299,16 +5299,8 @@ fn main() -> Result<()> {
 /// checkout's own files.
 fn deps_diverge_from_host(repo_root: &Path, d: &vepo_core::Delta, store: &VepoStore) -> bool {
     let view = VirtualView::for_delta(repo_root, d, store.cas());
-    match vepo_project::MacWarmSkeletonProjector::compute_dep_env_key_from_view(&view) {
-        Some(k) => {
-            vepo_project::MacWarmSkeletonProjector::compute_dep_inputs_key_from_host_files(
-                repo_root,
-            )
-            .as_deref()
-                != Some(k.as_str())
-        }
-        None => false,
-    }
+    MacWarmSkeletonProjector::compute_dep_env_key_from_view(&view)
+        != MacWarmSkeletonProjector::compute_dep_inputs_key_from_host_files(repo_root)
 }
 
 /// Marker present while a background index build for (`repo_root`, `base_oid`) is running.
