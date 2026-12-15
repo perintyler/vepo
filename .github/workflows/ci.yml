@@ -57,6 +57,9 @@ jobs:
       - name: Test the benchmark lock and load record
         run: python3 scripts/test_bench_guard.py
 
+      - name: Test the benchmark tiers
+        run: VEPO_BIN=target/debug/vepo python3 scripts/test_git_workflow_bench.py
+
   runtime-isolation-linux:
     name: Linux Runtime Isolation (Postgres + Compose + OverlayFS)
     runs-on: ubuntu-latest

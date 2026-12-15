@@ -139,20 +139,24 @@ def main() -> int:
     ap.add_argument("--exclude-vepo", action="append", default=[], help="vepo rows to leave out of the summary")
     ap.add_argument(
         "--draft", action="store_true",
-        help="render results that can't be published (a noisy run) anyway, under a banner",
+        help="render results that can't be published (a noisy run, or not proof tier) anyway, under a banner",
     )
     a = ap.parse_args()
     metas, rows = load(a.results)
     noisy = [why for repo, (meta, _) in metas.items() if (why := bench_guard.refuse_noisy(meta, repo))]
+    # Published tables come from proof-tier runs only. Results that predate tiers carry no
+    # tier and were all full runs.
+    noisy += [f"{repo}: {meta['tier']}-tier run, not proof" for repo, (meta, _) in metas.items()
+              if meta.get("tier", "proof") != "proof"]
     banner = ""
     if noisy:
         if not a.draft:
             for why in noisy:
                 print(f"render_bench: refusing {why}", file=sys.stderr)
-            print("render_bench: noisy runs can't feed docs/ or the README; rerun on a quiet machine "
-                  "(--draft renders them under a banner).", file=sys.stderr)
+            print("render_bench: only quiet proof-tier runs can feed docs/ or the README "
+                  "(--draft renders these under a banner).", file=sys.stderr)
             return 2
-        banner = "> **Noisy run: not for docs or the README.** " + " ".join(noisy) + "\n\n"
+        banner = "> **Draft: not for docs or the README.** " + " ".join(noisy) + "\n\n"
     s = banner + summary(rows, set(a.exclude_vepo))
     if a.summary:
         Path(a.summary).write_text(s)

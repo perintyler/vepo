@@ -212,7 +212,7 @@ class RenderTest(unittest.TestCase):
             self.assertFalse(full.exists())
             p = subprocess.run(cmd + ["--draft"], capture_output=True, text=True)
             self.assertEqual(p.returncode, 0, p.stderr)
-            self.assertIn("Noisy run: not for docs", full.read_text())
+            self.assertIn("Draft: not for docs", full.read_text())
             meta["load"]["noisy"] = False
             res.write_text(json.dumps({"meta": meta, "results": []}))
             self.assertEqual(subprocess.run(cmd, capture_output=True, text=True).returncode, 0)

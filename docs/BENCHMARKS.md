@@ -208,6 +208,18 @@ python3 scripts/render_bench.py bench-results/results.json --full bench-results/
 python3 scripts/merge_replay_bench.py --vepo target/release/vepo --controlled --multi-lang
 ```
 
+`git_workflow_bench.py` has three tiers. The tables in this file come from `--tier proof` only, and `render_bench.py` refuses the others.
+
+| Tier | Measures | Iterations | Use it for |
+|---|---|---|---|
+| `--tier explore` | vepo only | 1, no warm-up | checking whether a change moved a number |
+| `--tier compare` | vepo, against competitor results stored by an earlier run on this machine | 3 after 1 warm-up | a quick comparison |
+| `--tier proof` (default) | every tool | 7 after 1 warm-up | published numbers |
+
+`--tools` picks the tool families to measure in the explore and compare tiers: `git`, `worktree`, `sparse`, `worktrunk`, `clove`, `jj`, `ripgrep`, `git-grep`, `vepo`. `--iterations` and `--warmup` override a tier's defaults.
+
+Stored competitor results live in `~/.cache/vepo-bench/baselines`, written by proof runs and by compare runs that had to re-measure. An entry is used only if the tool versions, fixture commit, scenario, machine (CPU, core count, memory, filesystem) and the harness file's hash all match. Each compare run also times one anchor, a plain `git worktree add` of the fixture; if it is more than 10% off the value stored with the entry, the competitors are re-measured. Stored rows are marked as stored in `results.md` and `results.json`.
+
 Only one benchmark runs on a machine at a time. Every harness in `scripts/` takes a lock at `~/.cache/vepo-bench/lock` ([`scripts/bench_guard.py`](../scripts/bench_guard.py)) and waits if another holds it; set `VEPO_BENCH_LOCK=refuse` to exit with status 75 instead. `python3 scripts/bench_guard.py` shows who holds it. The lock is per machine, so it does not cover a VM and its host together.
 
 Each run records load average, swap in use and free disk at its start and end, in its results (`meta.load` in `results.json`) and in `~/.cache/vepo-bench/runs.jsonl`. A run is marked noisy if the 1-minute load average was above half the cores when it started, or above half the cores plus the harness's own parallelism when it ended. `render_bench.py` refuses noisy results, so they can't be published here or in the README.
