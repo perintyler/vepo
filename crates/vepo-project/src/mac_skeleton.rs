@@ -498,12 +498,8 @@ impl MacWarmSkeletonProjector {
                 let entry = match entry {
                     Ok(entry) => entry,
                     Err(e)
-                        if e.io_error().is_some_and(|e| {
-                            matches!(
-                                e.kind(),
-                                std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied
-                            )
-                        }) =>
+                        if e.io_error()
+                            .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound) =>
                     {
                         continue
                     }
@@ -4644,9 +4640,7 @@ pub struct HydrateReport {
 /// store, the host and every other Slot. These cover `setup_cmd` too, for
 /// package managers that read them; [`break_shared_module_links`] covers the rest.
 const PRIVATE_INSTALL_ENV: &[(&str, &str)] = &[
-    ("npm_config_package_import_method", "clone-or-copy"),
     ("pnpm_config_package_import_method", "clone-or-copy"),
-    ("npm_config_enable_global_virtual_store", "false"),
     ("pnpm_config_enable_global_virtual_store", "false"),
     // Yarn Berry's `hardlinks-global` links packages to its global cache.
     ("YARN_NM_MODE", "classic"),
@@ -4665,7 +4659,8 @@ fn auto_install_cmd(slot_dir: &Path) -> Option<String> {
         Some(
             "pnpm install --frozen-lockfile --prefer-offline \
              --config.package-import-method=clone-or-copy \
-             --config.enable-global-virtual-store=false"
+             --config.enable-global-virtual-store=false \
+             --config.confirm-modules-purge=false"
                 .to_owned(),
         )
     } else if slot_dir.join("bun.lock").is_file() || slot_dir.join("bun.lockb").is_file() {
@@ -4785,7 +4780,7 @@ fn check_module_parents(slot: &Path, rel: &str) -> Result<(), ProjectError> {
 const EPHEMERAL_MODULE_DIRS: &[&str] = &[".vite", ".vite-temp", ".cache"];
 /// Per-package fingerprint of a Slot's private copy, kept inside that copy.
 const WRITABLE_MANIFEST: &str = ".vepo-writable-manifest";
-const WRITABLE_MANIFEST_VERSION: &str = "vepo-writable-modules v1";
+const WRITABLE_MANIFEST_VERSION: &str = "vepo-writable-modules v2";
 
 /// Seed `dst` with a private copy of `src` (a host or cached `node_modules`),
 /// retaining pnpm's relative links inside that copy. Never populate an old
@@ -4794,9 +4789,11 @@ const WRITABLE_MANIFEST_VERSION: &str = "vepo-writable-modules v1";
 ///
 /// The copy is reused across assignments: `dst` keeps a per-package
 /// fingerprint (inode, size, mtime and ctime of every entry) taken when it was
-/// seeded. While the source installation is unchanged, only packages whose
-/// fingerprint differs (written, added or removed in the Slot) are seeded
-/// again. Anything that cannot be verified leads to a full seed.
+/// seeded, and the identity of each source package entry (one `lstat`, plus
+/// the target of a link). Only packages whose fingerprint or source identity
+/// changed, or that either side added or removed, are seeded again. A new
+/// installation on the host, or anything that cannot be verified, leads to a
+/// full seed.
 fn replace_writable_modules(
     host: &Path,
     slot: &Path,
@@ -4814,6 +4811,8 @@ fn replace_writable_modules(
             ),
         }
     }
+    #[cfg(unix)]
+    let (stamp, sources) = (seed.source_stamp(), seed.source_ids()?);
     remove_dir_all_par(dst)?;
     if let Some(parent) = dst.parent() {
         fs::create_dir_all(parent)?;
@@ -4843,7 +4842,16 @@ fn replace_writable_modules(
             .par_iter()
             .try_for_each(|unit| seed.relink(&dst.join(unit)))?;
         let (prints, fine) = seed.fingerprints(&units)?;
-        seed.write_manifest(prints, fine)?;
+        // The record must describe what was copied: a host install that ran
+        // during the copy leaves no record, so the next open copies again.
+        if seed.source_stamp() == stamp
+            && seed.source_ids().ok().as_ref() == Some(&sources)
+            && units.iter().eq(sources.keys())
+        {
+            seed.write_manifest(prints, &sources, fine, &stamp)?;
+        } else {
+            seed.forget_manifest()?;
+        }
     }
     Ok(())
 }
@@ -4909,6 +4917,45 @@ fn tree_fingerprint(path: &Path, meta: &fs::Metadata) -> std::io::Result<(blake3
         }
     }
     Ok((hash.finalize(), fine_ctime))
+}
+
+/// Packages are the unit of reuse: entries of `.pnpm` (read from `store` when
+/// given, which may be a linked virtual store), entries of scope directories,
+/// and every other top-level entry of `root`.
+#[cfg(unix)]
+fn list_module_units(root: &Path, store: Option<&Path>) -> std::io::Result<Vec<String>> {
+    let utf8 = |name: std::ffi::OsString| {
+        name.into_string()
+            .map_err(|_| std::io::Error::other("non-UTF-8 package name"))
+    };
+    let mut units = Vec::new();
+    for entry in fs::read_dir(root)? {
+        let entry = entry?;
+        let name = utf8(entry.file_name())?;
+        if name == WRITABLE_MANIFEST || EPHEMERAL_MODULE_DIRS.contains(&name.as_str()) {
+            continue;
+        }
+        let is_dir = entry.file_type()?.is_dir();
+        let container = match (name.as_str(), store) {
+            (".pnpm", Some(store)) => Some(store.to_owned()),
+            (".pnpm", None) if is_dir => Some(entry.path()),
+            (n, _) if n.starts_with('@') && is_dir => Some(entry.path()),
+            _ => None,
+        };
+        match container {
+            Some(dir) => {
+                for child in fs::read_dir(dir)? {
+                    units.push(format!("{name}/{}", utf8(child?.file_name())?));
+                }
+            }
+            None => units.push(name),
+        }
+    }
+    if units.iter().any(|u| u.contains(['\t', '\n'])) {
+        return Err(std::io::Error::other("unsupported package name"));
+    }
+    units.sort();
+    Ok(units)
 }
 
 struct WritableSeed<'a> {
@@ -5006,7 +5053,16 @@ impl<'a> WritableSeed<'a> {
             .clone()
             .unwrap_or_else(|| self.source_root.join(".pnpm"));
         let mut stamp = format!("{}|{}", self.source_root.display(), store.display());
+        // A nested installation (`packages/app/node_modules`) has no install
+        // metadata of its own; the root installation's covers it.
+        let root = self.host.join("node_modules");
         for path in [
+            root.join(".modules.yaml"),
+            root.join(".pnpm/lock.yaml"),
+            root.join(".package-lock.json"),
+            root.join(".yarn-integrity"),
+            root.join(".yarn-state.yml"),
+            root.join(".bun-tag"),
             self.source_root.clone(),
             store.clone(),
             self.source_root.join(".modules.yaml"),
@@ -5042,32 +5098,46 @@ impl<'a> WritableSeed<'a> {
     /// and every other top-level entry.
     #[cfg(unix)]
     fn units(&self) -> std::io::Result<Vec<String>> {
-        let mut units = Vec::new();
-        for entry in fs::read_dir(self.dst)? {
-            let entry = entry?;
-            let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
-                return Err(std::io::Error::other("non-UTF-8 package name"));
-            };
-            if name == WRITABLE_MANIFEST || EPHEMERAL_MODULE_DIRS.contains(&name.as_str()) {
-                continue;
-            }
-            if entry.file_type()?.is_dir() && (name == ".pnpm" || name.starts_with('@')) {
-                for child in fs::read_dir(entry.path())? {
-                    let child = child?.file_name();
-                    let Some(child) = child.to_str() else {
-                        return Err(std::io::Error::other("non-UTF-8 package name"));
-                    };
-                    units.push(format!("{name}/{child}"));
+        list_module_units(self.dst, None)
+    }
+
+    /// Identity of every source package entry: about one `lstat` per
+    /// package. Catches what the install metadata does not, such as a
+    /// re-pointed link inside a scope directory or a hoisted package
+    /// replaced in place.
+    #[cfg(unix)]
+    fn source_ids(&self) -> std::io::Result<BTreeMap<String, String>> {
+        use std::os::unix::fs::MetadataExt;
+        list_module_units(&self.source_root, self.canonical_store.as_deref())?
+            .into_par_iter()
+            .map(|unit| {
+                let path = self.unit_source(&unit);
+                let m = fs::symlink_metadata(&path)?;
+                let mut id = format!(
+                    "{}:{}:{}:{}:{}.{}:{}.{}",
+                    m.mode(),
+                    m.dev(),
+                    m.ino(),
+                    m.size(),
+                    m.mtime(),
+                    m.mtime_nsec(),
+                    m.ctime(),
+                    m.ctime_nsec()
+                );
+                if m.file_type().is_symlink() {
+                    id.push_str(&fs::read_link(&path)?.to_string_lossy());
                 }
-            } else {
-                units.push(name);
-            }
+                Ok((unit, blake3::hash(id.as_bytes()).to_hex()[..32].to_owned()))
+            })
+            .collect()
+    }
+
+    #[cfg(unix)]
+    fn forget_manifest(&self) -> std::io::Result<()> {
+        match fs::remove_file(self.dst.join(WRITABLE_MANIFEST)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
         }
-        if units.iter().any(|u| u.contains(['\t', '\n'])) {
-            return Err(std::io::Error::other("unsupported package name"));
-        }
-        units.sort();
-        Ok(units)
     }
 
     /// Hash the metadata of every entry of one unit. Any write to a file
@@ -5090,7 +5160,13 @@ impl<'a> WritableSeed<'a> {
     }
 
     #[cfg(unix)]
-    fn write_manifest(&self, prints: BTreeMap<String, String>, fine: bool) -> std::io::Result<()> {
+    fn write_manifest(
+        &self,
+        prints: BTreeMap<String, String>,
+        sources: &BTreeMap<String, String>,
+        fine: bool,
+        stamp: &str,
+    ) -> std::io::Result<()> {
         let path = self.dst.join(WRITABLE_MANIFEST);
         let Some(identity) = self.dst_identity() else {
             return Ok(());
@@ -5098,17 +5174,14 @@ impl<'a> WritableSeed<'a> {
         if !fine && !prints.is_empty() {
             // Whole-second timestamps cannot reveal a same-size write made
             // in the second the copy was taken. Seed again next time.
-            return match fs::remove_file(&path) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
-                _ => Ok(()),
-            };
+            return self.forget_manifest();
         }
-        let mut text = format!(
-            "{WRITABLE_MANIFEST_VERSION}\n{}\n{identity}\n",
-            self.source_stamp()
-        );
+        let mut text = format!("{WRITABLE_MANIFEST_VERSION}\n{stamp}\n{identity}\n");
         for (unit, hash) in prints {
-            text.push_str(&format!("{unit}\t{hash}\n"));
+            let Some(source) = sources.get(&unit) else {
+                return self.forget_manifest();
+            };
+            text.push_str(&format!("{unit}\t{hash}\t{source}\n"));
         }
         let tmp = self.dst.join(format!("{WRITABLE_MANIFEST}.tmp"));
         fs::write(&tmp, text)?;
@@ -5117,7 +5190,7 @@ impl<'a> WritableSeed<'a> {
 
     /// The recorded fingerprints, if they describe this copy of this source.
     #[cfg(unix)]
-    fn read_manifest(&self) -> Option<BTreeMap<String, String>> {
+    fn read_manifest(&self) -> Option<BTreeMap<String, (String, String)>> {
         let text = fs::read_to_string(self.dst.join(WRITABLE_MANIFEST)).ok()?;
         let mut lines = text.lines();
         if lines.next()? != WRITABLE_MANIFEST_VERSION
@@ -5128,35 +5201,44 @@ impl<'a> WritableSeed<'a> {
         }
         lines
             .map(|line| {
-                let (unit, hash) = line.split_once('\t')?;
-                Some((unit.to_owned(), hash.to_owned()))
+                let mut fields = line.split('\t');
+                let (unit, hash, source) = (fields.next()?, fields.next()?, fields.next()?);
+                Some((unit.to_owned(), (hash.to_owned(), source.to_owned())))
             })
             .collect()
     }
 
-    /// Seed again only the units whose fingerprint changed since the copy
-    /// was taken, and drop units the Slot added.
+    /// Seed again only the units whose fingerprint or source identity
+    /// changed since the copy was taken; drop units the source no longer has
+    /// and add the ones it gained.
     #[cfg(unix)]
-    fn refresh(&self, recorded: &BTreeMap<String, String>) -> std::io::Result<()> {
+    fn refresh(&self, recorded: &BTreeMap<String, (String, String)>) -> std::io::Result<()> {
+        let stamp = self.source_stamp();
+        let sources = self.source_ids()?;
         let current_units = self.units()?;
         let (mut current, fine) = self.fingerprints(&current_units)?;
-        let stale: Vec<&String> = current
-            .iter()
-            .filter(|(unit, hash)| recorded.get(*unit) != Some(*hash))
-            .map(|(unit, _)| unit)
-            .chain(recorded.keys().filter(|unit| !current.contains_key(*unit)))
+        let stale: BTreeSet<String> = current
+            .keys()
+            .chain(recorded.keys())
+            .chain(sources.keys())
+            .filter(|unit| {
+                let Some((hash, source)) = recorded.get(*unit) else {
+                    return true;
+                };
+                current.get(*unit) != Some(hash) || sources.get(*unit) != Some(source)
+            })
+            .cloned()
             .collect();
         if stale.is_empty() {
             return Ok(());
         }
-        let stale: Vec<String> = stale.into_iter().cloned().collect();
         for unit in &stale {
             remove_dir_all_par(&self.dst.join(unit))?;
             current.remove(unit);
         }
         let reseeded: Vec<_> = stale
             .par_iter()
-            .filter(|unit| recorded.contains_key(*unit))
+            .filter(|unit| sources.contains_key(*unit))
             .map(|unit| {
                 let target = self.dst.join(unit);
                 if let Some(parent) = target.parent() {
@@ -5168,10 +5250,13 @@ impl<'a> WritableSeed<'a> {
             })
             .collect::<std::io::Result<_>>()?;
         current.extend(reseeded);
-        if self.units()?.iter().ne(current.keys()) {
-            return Err(std::io::Error::other("package set differs from the record"));
+        if self.units()?.iter().ne(sources.keys()) || current.keys().ne(sources.keys()) {
+            return Err(std::io::Error::other("package set differs from the source"));
         }
-        self.write_manifest(current, fine)
+        if self.source_stamp() != stamp || self.source_ids()? != sources {
+            return self.forget_manifest();
+        }
+        self.write_manifest(current, &sources, fine, &stamp)
     }
 }
 
@@ -6945,6 +7030,54 @@ mod tests {
         fs::write(&b, "slot b").unwrap();
         proj.sync_slot_deps(&slot, &view, &opts).unwrap();
         assert_eq!(fs::read_to_string(&b).unwrap(), "reinstalled b");
+    }
+
+    /// A host install can re-point a scoped link in a nested installation
+    /// without touching that directory or any install metadata.
+    #[cfg(unix)]
+    #[test]
+    fn writable_reuse_follows_host_changes_in_nested_scoped_links() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        let slot = tmp.path().join("slot");
+        fs::create_dir_all(slot.join("packages/app")).unwrap();
+        for version in ["1.0.0", "2.0.0"] {
+            let dir = repo.join(format!("node_modules/.pnpm/y@{version}/node_modules/@x/y"));
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("index.js"), version).unwrap();
+        }
+        fs::create_dir_all(repo.join("packages/app/node_modules/@x")).unwrap();
+        fs::write(repo.join("packages/app/package.json"), "{}").unwrap();
+        let link = repo.join("packages/app/node_modules/@x/y");
+        let point = |version: &str| {
+            let _ = fs::remove_file(&link);
+            std::os::unix::fs::symlink(
+                format!("../../../../node_modules/.pnpm/y@{version}/node_modules/@x/y"),
+                &link,
+            )
+            .unwrap();
+        };
+        point("1.0.0");
+        let cas = vepo_core::CasStore::open(tmp.path().join("cas")).unwrap();
+        let view = VirtualView::new(&repo, &[], &cas);
+        let proj = MacWarmSkeletonProjector::new(&repo, "HEAD");
+        let opts = MountOpts {
+            writable_deps: true,
+            ..Default::default()
+        };
+        let installed = slot.join("packages/app/node_modules/@x/y/index.js");
+        proj.sync_slot_deps(&slot, &view, &opts).unwrap();
+        assert_eq!(fs::read_to_string(&installed).unwrap(), "1.0.0");
+        let nested = repo.join("packages/app/node_modules");
+        let before = fs::symlink_metadata(&nested).unwrap().modified().unwrap();
+        point("2.0.0");
+        assert_eq!(
+            fs::symlink_metadata(&nested).unwrap().modified().unwrap(),
+            before,
+            "the fixture must leave the nested directory itself unchanged"
+        );
+        proj.sync_slot_deps(&slot, &view, &opts).unwrap();
+        assert_eq!(fs::read_to_string(&installed).unwrap(), "2.0.0");
     }
 
     #[test]
