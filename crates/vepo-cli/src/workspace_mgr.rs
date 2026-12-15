@@ -1,20 +1,38 @@
 //! User Primary Workspace (`vepo switch`) and workspace lifecycle management (`vepo workspace`).
 //! Implements §3.3 & §9 #1 of `docs/INTERFACE_SPEC.md`.
+//!
+//! A switch is a reconciliation of one directory from "line P plus whatever the user changed on
+//! disk" to "line T". It runs in two phases so that a refusal never leaves anything half done:
+//!
+//! 1. **Plan** (no writes): read the outgoing line's unsaved work from disk (tracked edits,
+//!    deletions and every untracked, non-ignored file), build the Delta it will be saved as, and
+//!    compute, for every path either line or either base can affect, what the directory holds now
+//!    and what the target view needs. Anything vepo cannot attribute to the outgoing line (for
+//!    example a Git-ignored file where the target has a file) makes the switch refuse here.
+//! 2. **Commit**: save the outgoing work into the outgoing line only (compare-and-swap on its ref),
+//!    rewrite the planned paths, move the workspace's private HEAD and index to the target's base,
+//!    then check that the directory equals the target view. A mismatch fails loudly and
+//!    quarantines the workspace; it never returns success.
+//!
+//! The plan / apply / verify split is the piece that would move into the shared reconciliation
+//! planner: `plan_projection` is its "desired vs observed" diff, `apply_projection` its single
+//! write path, and `verify_projection` its equality check.
 
 use anyhow::{bail, Context, Result};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
 use vepo_core::{
-    compose_deltas_with_lca, Delta, DeltaOp, DiskAccounting, ExecutionMeta, ExecutionPhasesMs,
-    Provenance, SwitchResult, VepoConfig, VepoStore, WorkerTier, WorkspaceClass, WorkspaceInfo,
-    WorkspaceState, SCHEMA_VERSION,
+    compose_deltas_with_lca, Delta, DeltaId, DeltaOp, DiskAccounting, ExecutionMeta,
+    ExecutionPhasesMs, Provenance, SwitchResult, VepoConfig, VepoStore, WorkerTier, WorkspaceClass,
+    WorkspaceInfo, WorkspaceState, SCHEMA_VERSION,
 };
 use vepo_direct::VirtualView;
 
 pub const PRIMARY_WORKSPACE_ID: &str = "user-primary";
+const META_FILE: &str = ".vepo-slot-meta";
 
 /// Path to the managed User Primary Workspace (`<repo>/.vepo/workspaces/primary`).
 pub fn primary_workspace_path(repo_root: &Path) -> PathBuf {
@@ -26,6 +44,34 @@ fn primary_lock_path(repo_root: &Path) -> PathBuf {
         .join(".vepo")
         .join("workspaces")
         .join("primary.lock")
+}
+
+/// When `path` is inside a User Primary Workspace, the host repository that owns it.
+///
+/// The workspace is a linked Git worktree, so plain upward discovery stops at the workspace's own
+/// `.git` file and finds no vepo store there. The workspace's `.vepo-slot-meta` names its
+/// repository; it is trusted only when that repository's primary workspace path is this directory
+/// and the repository has a vepo store.
+pub fn host_repo_for_primary_workspace(path: &Path) -> Option<PathBuf> {
+    let start = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    for anc in start.ancestors() {
+        let meta = anc.join(META_FILE);
+        if !meta.is_file() {
+            continue;
+        }
+        let raw = fs::read_to_string(&meta).ok()?;
+        let v: serde_json::Value = serde_json::from_str(&raw).ok()?;
+        if v.get("class").and_then(|c| c.as_str()) != Some("user_primary") {
+            return None;
+        }
+        let root = PathBuf::from(v.get("repo_root")?.as_str()?);
+        let expected = fs::canonicalize(primary_workspace_path(&root)).ok()?;
+        if expected == anc && root.join(".vepo").join("vepo.db").is_file() {
+            return Some(root);
+        }
+        return None;
+    }
+    None
 }
 
 /// Check if a PID is still alive on Unix.
@@ -48,22 +94,63 @@ pub fn pid_is_alive(pid: u32) -> bool {
     }
 }
 
-/// Reclassify any `active` workspaces whose `owner_pid` is dead as `crashed_dirty` (§9 #1).
-pub fn refresh_workspace_states(store: &VepoStore) -> Result<Vec<WorkspaceInfo>> {
+/// Reclassify workspaces from what is true now (§9 #1):
+/// - an `active` workspace whose `owner_pid` is dead becomes `crashed_dirty`;
+/// - the User Primary Workspace has no owning process (the person is its owner). Between
+///   switches it is `idle_clean` when it holds no unsaved work and `active` with
+///   `pending_writes` when it does, so it is never reported clean while holding edits.
+pub fn refresh_workspace_states(repo_root: &Path, store: &VepoStore) -> Result<Vec<WorkspaceInfo>> {
     let mut list = store.list_workspaces()?;
     for ws in &mut list {
+        let before = (ws.state, ws.pending_writes);
         if ws.state == WorkspaceState::Active {
             if let Some(pid) = ws.owner_pid {
                 if !pid_is_alive(pid) {
                     ws.state = WorkspaceState::CrashedDirty;
                     ws.reuse_eligible = false;
                     ws.pending_writes = true;
-                    let _ = store.upsert_workspace(ws);
                 }
             }
         }
+        if ws.class == WorkspaceClass::UserPrimary
+            && ws.owner_pid.is_none()
+            && matches!(ws.state, WorkspaceState::Active | WorkspaceState::IdleClean)
+        {
+            let dirty = primary_has_unsaved_work(repo_root, store, ws).unwrap_or(true);
+            ws.state = if dirty {
+                WorkspaceState::Active
+            } else {
+                WorkspaceState::IdleClean
+            };
+            ws.pending_writes = dirty;
+        }
+        if before != (ws.state, ws.pending_writes) {
+            let _ = store.upsert_workspace(ws);
+        }
     }
     Ok(list)
+}
+
+fn primary_has_unsaved_work(
+    repo_root: &Path,
+    store: &VepoStore,
+    ws: &WorkspaceInfo,
+) -> Result<bool> {
+    let ws_dir = PathBuf::from(&ws.path);
+    if !ws_dir.join(".git").exists() {
+        return Ok(false);
+    }
+    let Some(did) = ws.bound_delta_id.as_ref() else {
+        return Ok(!git_dirty_paths(&ws_dir)?.is_empty());
+    };
+    let delta = store.get_delta(&vepo_core::HashId(did.clone()))?;
+    if check_workspace_staged_or_commits(&ws_dir, &delta.base.git_oid).is_some() {
+        return Ok(true);
+    }
+    let view = VirtualView::for_delta(repo_root, &delta, store.cas());
+    let head = git_head(&ws_dir)?;
+    let (ops, _) = collect_dirty_disk_ops(repo_root, &ws_dir, &delta, &view, &head, store, false)?;
+    Ok(!ops.is_empty())
 }
 
 /// Check for staged-only Git index diffs (`git diff --cached`) or uncaptured private commits
@@ -83,8 +170,9 @@ pub fn check_workspace_staged_or_commits(ws_dir: &Path, base_oid: &str) -> Optio
             let files: Vec<&str> = staged.lines().filter(|l| !l.trim().is_empty()).collect();
             if !files.is_empty() {
                 return Some(format!(
-                    "staged-only Git index changes present in: {}",
-                    files.into_iter().take(5).collect::<Vec<_>>().join(", ")
+                    "staged-only Git index changes present in: {} (unstage them with `git -C {} reset`, then retry)",
+                    files.into_iter().take(5).collect::<Vec<_>>().join(", "),
+                    ws_dir.display()
                 ));
             }
         }
@@ -103,7 +191,9 @@ pub fn check_workspace_staged_or_commits(ws_dir: &Path, base_oid: &str) -> Optio
                     .unwrap_or(0);
                 if count > 0 {
                     return Some(format!(
-                        "{count} uncaptured private commit(s) ahead of base {base_oid}"
+                        "{count} uncaptured private commit(s) ahead of base {base_oid} (fold them into the working tree with `git -C {} reset --soft {base_oid} && git -C {} reset`, then retry)",
+                        ws_dir.display(),
+                        ws_dir.display()
                     ));
                 }
             }
@@ -133,22 +223,579 @@ fn acquire_nonblocking_lock(lock_path: &Path) -> Result<fs::File> {
     Ok(file)
 }
 
+// ---------------------------------------------------------------------------------------------
+// Disk and view entries
+// ---------------------------------------------------------------------------------------------
+
+/// What one path holds on disk.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum DiskEntry {
+    Missing,
+    Dir,
+    File { bytes: Vec<u8>, exec: bool },
+    Symlink(Vec<u8>),
+}
+
+fn read_disk_entry(full: &Path) -> Result<DiskEntry> {
+    let meta = match fs::symlink_metadata(full) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(DiskEntry::Missing),
+        // A parent component is a file (ENOTDIR): the path itself does not exist.
+        Err(e) if e.raw_os_error() == Some(20) => return Ok(DiskEntry::Missing),
+        Err(e) => return Err(e).with_context(|| format!("reading {}", full.display())),
+    };
+    if meta.file_type().is_symlink() {
+        let target = fs::read_link(full)?;
+        return Ok(DiskEntry::Symlink(
+            target.to_string_lossy().into_owned().into_bytes(),
+        ));
+    }
+    if meta.is_dir() {
+        return Ok(DiskEntry::Dir);
+    }
+    #[cfg(unix)]
+    let exec = {
+        use std::os::unix::fs::PermissionsExt;
+        meta.permissions().mode() & 0o111 != 0
+    };
+    #[cfg(not(unix))]
+    let exec = false;
+    Ok(DiskEntry::File {
+        bytes: fs::read(full)?,
+        exec,
+    })
+}
+
+/// What one path should hold in a line's view.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Want {
+    content: Option<(Vec<u8>, bool)>,
+    symlink: bool,
+}
+
+impl Want {
+    fn matches(&self, disk: &DiskEntry) -> bool {
+        match (&self.content, disk) {
+            (None, DiskEntry::Missing | DiskEntry::Dir) => true,
+            (Some((b, e)), DiskEntry::File { bytes, exec }) => {
+                !self.symlink && b == bytes && e == exec
+            }
+            (Some((b, _)), DiskEntry::Symlink(t)) => b == t,
+            _ => false,
+        }
+    }
+}
+
+/// Paths a Delta's ops can change, including rename sources.
+fn delta_paths(delta: &Delta) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for op in &delta.ops {
+        out.insert(op.path.clone());
+        if let vepo_core::OpKind::RenameFile { from } = &op.op {
+            out.insert(from.clone());
+        }
+    }
+    out
+}
+
+/// Git tree modes for `paths` at `oid` (only paths that exist in that tree are returned).
+fn tree_modes(
+    repo_root: &Path,
+    oid: &str,
+    paths: &BTreeSet<String>,
+) -> Result<BTreeMap<String, String>> {
+    let mut out = BTreeMap::new();
+    let list: Vec<&String> = paths.iter().collect();
+    for chunk in list.chunks(500) {
+        let mut cmd = Command::new("git");
+        cmd.arg("-C")
+            .arg(repo_root)
+            .args(["ls-tree", "-z", "--full-tree", oid, "--"]);
+        for p in chunk {
+            cmd.arg(p.as_str());
+        }
+        let o = cmd.output().context("git ls-tree")?;
+        if !o.status.success() {
+            bail!(
+                "git ls-tree {oid} failed: {}",
+                String::from_utf8_lossy(&o.stderr)
+            );
+        }
+        for rec in o.stdout.split(|b| *b == 0).filter(|r| !r.is_empty()) {
+            let s = String::from_utf8_lossy(rec);
+            if let Some((meta, path)) = s.split_once('\t') {
+                if let Some(mode) = meta.split(' ').next() {
+                    out.insert(path.to_string(), mode.to_string());
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// What every path in `paths` should hold in `view` (whose base is `base_oid`).
+fn wants_for(
+    repo_root: &Path,
+    view: &VirtualView<'_>,
+    delta: &Delta,
+    base_oid: &str,
+    paths: &BTreeSet<String>,
+) -> Result<BTreeMap<String, Want>> {
+    let touched = delta_paths(delta);
+    let untouched: BTreeSet<String> = paths.difference(&touched).cloned().collect();
+    let modes = tree_modes(repo_root, base_oid, &untouched)?;
+    let mut out = BTreeMap::new();
+    for p in paths {
+        let mode = modes.get(p).map(String::as_str);
+        if mode == Some("160000") {
+            bail!("UNSUPPORTED: `{p}` is a Git submodule; `vepo switch` cannot project submodules (use a Slot: `vepo slot create <ref>`)");
+        }
+        let symlink = if touched.contains(p) {
+            view.symlink_target(p).is_some()
+        } else {
+            mode == Some("120000")
+        };
+        let content = view
+            .read_file(p)
+            .with_context(|| format!("reading `{p}` from the target view"))?;
+        out.insert(p.clone(), Want { content, symlink });
+    }
+    Ok(out)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Git helpers (workspace-local)
+// ---------------------------------------------------------------------------------------------
+
+fn git_out(dir: &Path, args: &[&str]) -> Result<Vec<u8>> {
+    let o = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .output()
+        .with_context(|| format!("running git {}", args.join(" ")))?;
+    if !o.status.success() {
+        bail!(
+            "git {} failed in {}: {}",
+            args.join(" "),
+            dir.display(),
+            String::from_utf8_lossy(&o.stderr).trim()
+        );
+    }
+    Ok(o.stdout)
+}
+
+fn git_head(ws_dir: &Path) -> Result<String> {
+    Ok(
+        String::from_utf8_lossy(&git_out(ws_dir, &["rev-parse", "HEAD"])?)
+            .trim()
+            .to_string(),
+    )
+}
+
+fn is_internal_path(p: &str) -> bool {
+    vepo_core::is_slot_marker_path(p) || p == ".vepo" || p.starts_with(".vepo/")
+}
+
+/// Every path Git reports as different from HEAD (index or working tree), including every
+/// untracked, non-ignored file individually (`-uall`, so new directories are listed file by file).
+fn git_dirty_paths(ws_dir: &Path) -> Result<BTreeSet<String>> {
+    let out = git_out(
+        ws_dir,
+        &[
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=all",
+            "--no-renames",
+        ],
+    )?;
+    let mut set = BTreeSet::new();
+    for entry in out.split(|b| *b == 0) {
+        if entry.len() > 3 {
+            let p = String::from_utf8_lossy(&entry[3..]).to_string();
+            if !is_internal_path(&p) {
+                set.insert(p);
+            }
+        }
+    }
+    Ok(set)
+}
+
+fn git_diff_names(repo_root: &Path, a: &str, b: &str) -> Result<BTreeSet<String>> {
+    if a == b {
+        return Ok(BTreeSet::new());
+    }
+    let out = git_out(
+        repo_root,
+        &[
+            "diff",
+            "--name-only",
+            "-z",
+            "--no-renames",
+            "--no-ext-diff",
+            a,
+            b,
+        ],
+    )?;
+    Ok(out
+        .split(|b| *b == 0)
+        .filter(|e| !e.is_empty())
+        .map(|e| String::from_utf8_lossy(e).to_string())
+        .collect())
+}
+
+/// Exclude the workspace marker from Git status (§1.1). Linked worktrees share `info/exclude`
+/// with the repository they belong to, so the pattern is written there, anchored at the root.
+fn ensure_marker_excluded(ws_dir: &Path) -> Result<()> {
+    let raw = git_out(ws_dir, &["rev-parse", "--git-path", "info/exclude"])?;
+    let rel = PathBuf::from(String::from_utf8_lossy(&raw).trim());
+    let path = if rel.is_absolute() {
+        rel
+    } else {
+        ws_dir.join(rel)
+    };
+    let pattern = format!("/{META_FILE}");
+    let existing = fs::read_to_string(&path).unwrap_or_default();
+    if existing.lines().any(|l| l.trim() == pattern) {
+        return Ok(());
+    }
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let mut body = existing;
+    if !body.is_empty() && !body.ends_with('\n') {
+        body.push('\n');
+    }
+    body.push_str(&pattern);
+    body.push('\n');
+    fs::write(&path, body).with_context(|| format!("writing {}", path.display()))?;
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------------------------
+// Capture (outgoing line)
+// ---------------------------------------------------------------------------------------------
+
+/// Unsaved work on disk relative to `prev_view`, as ops, plus the set of paths inspected.
+///
+/// The inspected set is the outgoing line's own paths, every path Git reports dirty (tracked
+/// edits, deletions, untracked non-ignored files) and, if HEAD is not the line's base (workspaces
+/// created by older versions never moved HEAD), every path that differs between the two.
+fn collect_dirty_disk_ops(
+    repo_root: &Path,
+    ws_dir: &Path,
+    prev_delta: &Delta,
+    prev_view: &VirtualView<'_>,
+    head: &str,
+    store: &VepoStore,
+    store_blobs: bool,
+) -> Result<(Vec<DeltaOp>, BTreeSet<String>)> {
+    let mut dirty_paths = delta_paths(prev_delta);
+    dirty_paths.extend(git_dirty_paths(ws_dir)?);
+    dirty_paths.extend(git_diff_names(repo_root, head, &prev_delta.base.git_oid)?);
+    dirty_paths.retain(|p| !is_internal_path(p));
+
+    let wants = wants_for(
+        repo_root,
+        prev_view,
+        prev_delta,
+        &prev_delta.base.git_oid,
+        &dirty_paths,
+    )?;
+    let mut ops = Vec::new();
+    for (rel, want) in &wants {
+        let disk = read_disk_entry(&ws_dir.join(rel))?;
+        if want.matches(&disk) {
+            continue;
+        }
+        let op = match disk {
+            DiskEntry::File { bytes, exec } => {
+                let blob = if store_blobs {
+                    store.put_blob(&bytes)?
+                } else {
+                    vepo_core::HashId::from_bytes(&bytes)
+                };
+                vepo_core::OpKind::PutBlob {
+                    blob,
+                    executable: exec,
+                    base_hash: None,
+                }
+            }
+            DiskEntry::Symlink(t) => vepo_core::OpKind::PutSymlink {
+                target: String::from_utf8_lossy(&t).into_owned(),
+            },
+            DiskEntry::Missing | DiskEntry::Dir => vepo_core::OpKind::DeleteFile,
+        };
+        ops.push(DeltaOp {
+            path: rel.clone(),
+            tier: vepo_core::OpTier::Blob,
+            key: "file:*".to_string(),
+            op,
+        });
+    }
+    Ok((ops, dirty_paths))
+}
+
+/// The outgoing line's Delta after capture: its earlier ops on paths that did not change on disk
+/// are kept; paths that changed on disk get the disk content.
+fn captured_delta(prev_delta: &Delta, disk_ops: &[DeltaOp], message: &str) -> Delta {
+    let captured: BTreeSet<&str> = disk_ops.iter().map(|o| o.path.as_str()).collect();
+    let mut ops: Vec<DeltaOp> = prev_delta
+        .ops
+        .iter()
+        .filter(|o| !captured.contains(o.path.as_str()))
+        .cloned()
+        .collect();
+    ops.extend(disk_ops.iter().cloned());
+    Delta::new(
+        vec![prev_delta.id.clone()],
+        prev_delta.base.clone(),
+        ops,
+        prev_delta.conflicts.clone(),
+        Provenance::new("human", message),
+    )
+}
+
+/// How the captured work is saved into its ref.
+enum SaveMode {
+    /// The ref still points at the Delta the workspace was projected from.
+    Cas(DeltaId),
+    /// The ref advanced concurrently; `delta` is a clean 3-way merge of both.
+    Merged(DeltaId),
+    /// The ref does not exist yet.
+    Create,
+}
+
+struct SavePlan {
+    ref_name: String,
+    delta: Delta,
+    mode: SaveMode,
+}
+
+/// Plan saving `disk_ops` (taken against `prev_delta`) into `save_target`.
+/// Returns `Err` with `CONFLICT` (after quarantining) when the concurrent advance conflicts.
+fn plan_save(
+    store: &VepoStore,
+    ws_dir: &Path,
+    prev_ws: &WorkspaceInfo,
+    prev_delta: &Delta,
+    disk_ops: &[DeltaOp],
+    save_target: &str,
+    message: &str,
+) -> Result<SavePlan> {
+    let disk_delta = captured_delta(prev_delta, disk_ops, message);
+    match store.get_ref_id(save_target)? {
+        Some(cur) if cur == prev_delta.id => Ok(SavePlan {
+            ref_name: save_target.to_string(),
+            delta: disk_delta,
+            mode: SaveMode::Cas(cur),
+        }),
+        Some(cur) => {
+            let cur_delta = store.get_delta(&cur)?;
+            let composed = compose_deltas_with_lca(&[&cur_delta, &disk_delta], Some(prev_delta));
+            if !composed.is_clean() {
+                let mut q = prev_ws.clone();
+                q.state = WorkspaceState::QuarantinedDirty;
+                q.pending_writes = true;
+                q.reuse_eligible = false;
+                q.owner_pid = None;
+                let _ = store.upsert_workspace(&q);
+                bail!("CONFLICT: 3-way capture conflict while saving the workspace into `{save_target}` (it changed since the workspace was projected); nothing was changed on disk and the workspace is quarantined at {}. Recover it with `vepo workspace recover {} --as <new-ref>`", ws_dir.display(), prev_ws.workspace_id);
+            }
+            let merged = Delta::new(
+                vec![cur_delta.id.clone(), disk_delta.id.clone()],
+                prev_delta.base.clone(),
+                composed.ops,
+                vec![],
+                Provenance::new("human", format!("3-way {message}")),
+            );
+            Ok(SavePlan {
+                ref_name: save_target.to_string(),
+                delta: merged,
+                mode: SaveMode::Merged(cur),
+            })
+        }
+        None => Ok(SavePlan {
+            ref_name: save_target.to_string(),
+            delta: disk_delta,
+            mode: SaveMode::Create,
+        }),
+    }
+}
+
+fn commit_save(store: &VepoStore, plan: &SavePlan) -> Result<()> {
+    match &plan.mode {
+        SaveMode::Cas(old) | SaveMode::Merged(old) => {
+            store
+                .put_delta_and_cas_ref(&plan.delta, &plan.ref_name, old)
+                .with_context(|| {
+                    format!(
+                        "saving the workspace into `{}` (it moved during the switch; nothing on disk was changed, retry)",
+                        plan.ref_name
+                    )
+                })?;
+        }
+        SaveMode::Create => {
+            if store.get_ref_id(&plan.ref_name)?.is_some() {
+                bail!(
+                    "REF_EXISTS: `{}` was created during the switch; nothing on disk was changed, retry",
+                    plan.ref_name
+                );
+            }
+            store.put_delta_and_set_ref(&plan.delta, &plan.ref_name)?;
+        }
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------------------------
+// Projection (incoming line): plan, apply, verify
+// ---------------------------------------------------------------------------------------------
+
+struct ProjectionPlan {
+    /// Every path the projection may change, with what it must hold afterwards.
+    wants: BTreeMap<String, Want>,
+}
+
+/// Compute what to write so the directory shows `dest` and refuse if that would touch anything
+/// vepo cannot attribute to the outgoing line.
+///
+/// `known` maps each path whose current disk content is accounted for (the outgoing line's paths
+/// and every path Git reports dirty, all of which are saved before anything is written). Every
+/// other path the projection touches must currently equal the outgoing view `prev_wants`;
+/// otherwise it is a Git-ignored or otherwise invisible file and the switch refuses.
+#[allow(clippy::too_many_arguments)]
+fn plan_projection(
+    repo_root: &Path,
+    ws_dir: &Path,
+    store: &VepoStore,
+    dest: &Delta,
+    head: &str,
+    known: &BTreeSet<String>,
+    prev: Option<(&Delta, &VirtualView<'_>)>,
+    dest_name: &str,
+) -> Result<ProjectionPlan> {
+    let dest_view = VirtualView::for_delta(repo_root, dest, store.cas());
+    let mut paths: BTreeSet<String> = known.clone();
+    paths.extend(delta_paths(dest));
+    paths.extend(git_diff_names(repo_root, head, &dest.base.git_oid)?);
+    paths.retain(|p| !is_internal_path(p));
+    let wants = wants_for(repo_root, &dest_view, dest, &dest.base.git_oid, &paths)?;
+
+    // Paths whose current content nobody accounts for must equal what the outgoing view says.
+    let unknown: BTreeSet<String> = paths.difference(known).cloned().collect();
+    let prev_wants = match prev {
+        Some((d, v)) => wants_for(repo_root, v, d, &d.base.git_oid, &unknown)?,
+        None => {
+            let empty = Delta::new(
+                vec![],
+                vepo_core::BaseRef {
+                    repo_root: repo_root.display().to_string(),
+                    git_oid: head.to_string(),
+                },
+                vec![],
+                vec![],
+                Provenance::new("vepo", "workspace head"),
+            );
+            let v = VirtualView::for_delta(repo_root, &empty, store.cas());
+            wants_for(repo_root, &v, &empty, head, &unknown)?
+        }
+    };
+    let mut unattributed = Vec::new();
+    for p in &unknown {
+        let disk = read_disk_entry(&ws_dir.join(p))?;
+        let current_ok = prev_wants.get(p).is_some_and(|w| w.matches(&disk));
+        let already_target = wants.get(p).is_some_and(|w| w.matches(&disk));
+        if !current_ok && !already_target {
+            unattributed.push(p.clone());
+        }
+    }
+
+    // A file the target needs where a directory, or a file under a path that must become a
+    // directory, can only be replaced if everything in the way is going to be removed.
+    let removals: BTreeSet<&String> = wants
+        .iter()
+        .filter(|(_, w)| w.content.is_none())
+        .map(|(p, _)| p)
+        .collect();
+    for (p, w) in &wants {
+        if w.content.is_none() {
+            continue;
+        }
+        let full = ws_dir.join(p);
+        if fs::symlink_metadata(&full).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink()) {
+            for f in walk_files(&full)? {
+                let rel = f
+                    .strip_prefix(ws_dir)
+                    .unwrap_or(&f)
+                    .to_string_lossy()
+                    .to_string();
+                if !removals.contains(&rel) {
+                    unattributed.push(rel);
+                }
+            }
+        }
+        let mut parent = Path::new(p).parent();
+        while let Some(par) = parent.filter(|x| !x.as_os_str().is_empty()) {
+            let rel = par.to_string_lossy().to_string();
+            let m = fs::symlink_metadata(ws_dir.join(par));
+            if m.as_ref()
+                .is_ok_and(|m| !m.is_dir() || m.file_type().is_symlink())
+                && !removals.contains(&rel)
+            {
+                unattributed.push(rel);
+            }
+            parent = par.parent();
+        }
+    }
+    if !unattributed.is_empty() {
+        unattributed.sort();
+        unattributed.dedup();
+        bail!(
+            "UNATTRIBUTED_FILES: switching to `{dest_name}` would overwrite or delete {} path(s) in {} that vepo cannot attribute to the current line (Git-ignored or otherwise not saved): {}. Nothing was saved or changed. Move or delete them, or add them to the line with `vepo edit`, then retry",
+            unattributed.len(),
+            ws_dir.display(),
+            unattributed.iter().take(10).cloned().collect::<Vec<_>>().join(", ")
+        );
+    }
+    Ok(ProjectionPlan { wants })
+}
+
+fn walk_files(dir: &Path) -> Result<Vec<PathBuf>> {
+    let mut out = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for e in fs::read_dir(&d)? {
+            let e = e?;
+            let ft = e.file_type()?;
+            if ft.is_dir() {
+                stack.push(e.path());
+            } else {
+                out.push(e.path());
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// Write a file while guaranteeing strictly monotonic `mtime` if bytes changed,
 /// and preserving `mtime` verbatim if bytes are identical (§3.3 & §9 #3).
 fn write_file_monotonic(dst: &Path, bytes: &[u8], executable: bool) -> Result<bool> {
-    let unchanged = dst.is_file()
+    let is_regular = fs::symlink_metadata(dst).is_ok_and(|m| m.file_type().is_file());
+    let unchanged = is_regular
         && fs::read(dst)
             .map(|existing| existing == bytes)
             .unwrap_or(false);
     if !unchanged {
         let prev_mtime = fs::metadata(dst).ok().and_then(|m| m.modified().ok());
-        if dst.exists() || dst.symlink_metadata().is_ok() {
-            let _ = fs::remove_file(dst);
+        if fs::symlink_metadata(dst).is_ok() {
+            fs::remove_file(dst).with_context(|| format!("replacing {}", dst.display()))?;
         }
         if let Some(parent) = dst.parent() {
             fs::create_dir_all(parent)?;
         }
-        fs::write(dst, bytes)?;
+        fs::write(dst, bytes).with_context(|| format!("writing {}", dst.display()))?;
         if let Some(prev) = prev_mtime {
             if let Ok(cur) = fs::metadata(dst).and_then(|m| m.modified()) {
                 if cur <= prev {
@@ -167,12 +814,502 @@ fn write_file_monotonic(dst: &Path, bytes: &[u8], executable: bool) -> Result<bo
             .unwrap_or(false);
         if cur_exec != executable {
             let mode = if executable { 0o755 } else { 0o644 };
-            let _ = fs::set_permissions(dst, fs::Permissions::from_mode(mode));
+            fs::set_permissions(dst, fs::Permissions::from_mode(mode))?;
+            return Ok(true);
         }
     }
     #[cfg(not(unix))]
     let _ = executable;
     Ok(!unchanged)
+}
+
+#[cfg(unix)]
+fn write_symlink(dst: &Path, target: &[u8]) -> Result<bool> {
+    if let Ok(cur) = fs::read_link(dst) {
+        if cur.to_string_lossy().as_bytes() == target {
+            return Ok(false);
+        }
+    }
+    if fs::symlink_metadata(dst).is_ok() {
+        fs::remove_file(dst)?;
+    }
+    if let Some(parent) = dst.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    std::os::unix::fs::symlink(String::from_utf8_lossy(target).as_ref(), dst)?;
+    Ok(true)
+}
+
+#[cfg(not(unix))]
+fn write_symlink(dst: &Path, target: &[u8]) -> Result<bool> {
+    write_file_monotonic(dst, target, false)
+}
+
+/// Remove now-empty directories from `start` upward, stopping at `root`.
+fn prune_empty_dirs(root: &Path, start: Option<&Path>) {
+    let mut cur = start.map(Path::to_path_buf);
+    while let Some(d) = cur {
+        if d == root || !d.starts_with(root) {
+            break;
+        }
+        if fs::remove_dir(&d).is_err() {
+            break;
+        }
+        cur = d.parent().map(Path::to_path_buf);
+    }
+}
+
+/// Remove a directory tree that holds only directories; fails (removing nothing more) on a file.
+fn remove_empty_dir_tree(dir: &Path) -> Result<()> {
+    for e in fs::read_dir(dir)? {
+        let e = e?;
+        if !e.file_type()?.is_dir() {
+            bail!("{} is not empty", dir.display());
+        }
+        remove_empty_dir_tree(&e.path())?;
+    }
+    fs::remove_dir(dir).with_context(|| format!("removing {}", dir.display()))
+}
+
+/// Apply a projection plan, then point the workspace's private HEAD and index at `base_oid`.
+fn apply_projection(ws_dir: &Path, plan: &ProjectionPlan, base_oid: &str) -> Result<usize> {
+    let mut changed = 0usize;
+    // Removals first, so a file can replace a directory and vice versa.
+    for (rel, want) in &plan.wants {
+        if want.content.is_some() {
+            continue;
+        }
+        let full = ws_dir.join(rel);
+        match read_disk_entry(&full)? {
+            DiskEntry::File { .. } | DiskEntry::Symlink(_) => {
+                fs::remove_file(&full).with_context(|| format!("removing {}", full.display()))?;
+                prune_empty_dirs(ws_dir, full.parent());
+                changed += 1;
+            }
+            DiskEntry::Missing | DiskEntry::Dir => {}
+        }
+    }
+    for (rel, want) in &plan.wants {
+        let Some((bytes, exec)) = &want.content else {
+            continue;
+        };
+        let full = ws_dir.join(rel);
+        if fs::symlink_metadata(&full).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink()) {
+            // Planning proved every file under it was removed above; only empty dirs can remain.
+            remove_empty_dir_tree(&full)?;
+        }
+        let wrote = if want.symlink {
+            write_symlink(&full, bytes)?
+        } else {
+            write_file_monotonic(&full, bytes, *exec)?
+        };
+        if wrote {
+            changed += 1;
+        }
+    }
+    // Private HEAD and index follow the target's base; the working tree keeps the Delta's view.
+    git_out(ws_dir, &["reset", "-q", "--mixed", base_oid])?;
+    Ok(changed)
+}
+
+/// Check that the workspace equals `dest`'s view: HEAD is its base, the index has no staged
+/// changes, every path Git reports dirty equals the view, and every path the plan touched does.
+fn verify_projection(
+    repo_root: &Path,
+    ws_dir: &Path,
+    store: &VepoStore,
+    dest: &Delta,
+    plan: &ProjectionPlan,
+) -> Result<()> {
+    let mut problems = Vec::new();
+    let head = git_head(ws_dir)?;
+    if head != dest.base.git_oid {
+        problems.push(format!("HEAD is {head}, expected {}", dest.base.git_oid));
+    }
+    let staged = git_out(ws_dir, &["diff", "--cached", "--name-only"])?;
+    if !staged.is_empty() {
+        problems.push(format!(
+            "index differs from HEAD: {}",
+            String::from_utf8_lossy(&staged).trim()
+        ));
+    }
+    let dest_view = VirtualView::for_delta(repo_root, dest, store.cas());
+    let mut check: BTreeSet<String> = git_dirty_paths(ws_dir)?;
+    check.extend(plan.wants.keys().cloned());
+    let missing: BTreeSet<String> = check
+        .iter()
+        .filter(|p| !plan.wants.contains_key(*p))
+        .cloned()
+        .collect();
+    let extra = wants_for(repo_root, &dest_view, dest, &dest.base.git_oid, &missing)?;
+    for p in &check {
+        let want = plan
+            .wants
+            .get(p)
+            .or_else(|| extra.get(p))
+            .expect("want computed");
+        let disk = read_disk_entry(&ws_dir.join(p))?;
+        if !want.matches(&disk) {
+            problems.push(format!("`{p}` does not match the target view"));
+        }
+    }
+    if !problems.is_empty() {
+        bail!(
+            "SWITCH_VERIFY_FAILED: workspace {} does not equal the target view after switching: {}",
+            ws_dir.display(),
+            problems.into_iter().take(10).collect::<Vec<_>>().join("; ")
+        );
+    }
+    Ok(())
+}
+
+fn write_meta(
+    repo_root: &Path,
+    ws_dir: &Path,
+    dest_name: &str,
+    dest: &Delta,
+    detached: bool,
+) -> Result<()> {
+    let meta = serde_json::json!({
+        "repo_root": repo_root.display().to_string(),
+        "workspace_id": PRIMARY_WORKSPACE_ID,
+        "class": "user_primary",
+        "delta": dest_name,
+        "delta_id": dest.id.as_str(),
+        "base_oid": dest.base.git_oid,
+        "detached": detached,
+    });
+    fs::write(ws_dir.join(META_FILE), serde_json::to_string_pretty(&meta)?)?;
+    ensure_marker_excluded(ws_dir)
+}
+
+fn workspace_record(
+    repo_root: &Path,
+    ws_dir: &Path,
+    bound_ref: Option<String>,
+    delta: &Delta,
+    state: WorkspaceState,
+    readiness: WorkerTier,
+) -> WorkspaceInfo {
+    let cfg = VepoConfig::load(repo_root);
+    let deps_fp = cfg.compute_deps_fingerprint(&std::collections::BTreeMap::new());
+    WorkspaceInfo {
+        workspace_id: PRIMARY_WORKSPACE_ID.to_string(),
+        class: WorkspaceClass::UserPrimary,
+        state,
+        path: ws_dir.display().to_string(),
+        bound_ref,
+        bound_delta_id: Some(delta.id.0.clone()),
+        // The person owns this workspace, not the short-lived `vepo switch` process; recording
+        // that process made every workspace look crashed as soon as `switch` exited.
+        owner_pid: None,
+        deps_fingerprint: Some(deps_fp),
+        readiness,
+        last_used_at: chrono::Utc::now().to_rfc3339(),
+        idle_sec: 0,
+        pending_writes: state != WorkspaceState::IdleClean,
+        reuse_eligible: false,
+        rss_mb: 0,
+        disk: DiskAccounting {
+            logical_mb: 0.0,
+            physical_mb: 0.0,
+            shared_mb: 0.0,
+            unknown: true,
+        },
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Transition core shared by `switch` and `workspace recover`
+// ---------------------------------------------------------------------------------------------
+
+enum DestSpec {
+    /// An existing (or, with `create`, new) ref.
+    Ref { name: String, create: bool },
+    /// A Delta id, projected without a ref (`--detached`).
+    Detached(String),
+}
+
+struct TransitionOutcome {
+    previous_ref: Option<String>,
+    previous_delta_id: Option<String>,
+    ref_name: Option<String>,
+    dest: Delta,
+    detached: bool,
+    captured_ops: usize,
+    changed_paths: usize,
+    existed: bool,
+    capture_ms: u64,
+    project_ms: u64,
+}
+
+/// Save the workspace's unsaved work into `save_target` (or the bound ref) and project `dest`.
+fn transition(
+    repo_root: &Path,
+    store: &VepoStore,
+    dest_spec: DestSpec,
+    save_target_override: Option<&str>,
+    save_as_fallback: Option<&str>,
+    recovering: bool,
+) -> Result<TransitionOutcome> {
+    let ws_dir = primary_workspace_path(repo_root);
+    let existed = ws_dir.join(".git").exists();
+    if !existed && ws_dir.is_dir() && fs::read_dir(&ws_dir)?.next().is_some() {
+        bail!(
+            "WORKSPACE_BROKEN: {} exists but is not a Git worktree; move it away and retry",
+            ws_dir.display()
+        );
+    }
+
+    // Plan: outgoing line.
+    let cap_t0 = Instant::now();
+    let prev_ws = store.get_workspace(PRIMARY_WORKSPACE_ID)?;
+    if let Some(w) = prev_ws
+        .as_ref()
+        .filter(|w| w.state == WorkspaceState::QuarantinedDirty)
+    {
+        if !recovering {
+            // Its directory may mix two views (a failed projection) or hold work that conflicts
+            // with its line; saving it into any existing line could mix work.
+            bail!(
+                "QUARANTINED: the User Primary Workspace at {} is quarantined; save its contents with `vepo workspace recover {} --as <new-ref>` (or discard them with `vepo workspace purge-quarantined {}`), then switch",
+                w.path,
+                w.workspace_id,
+                w.workspace_id
+            );
+        }
+    }
+    let previous_ref = prev_ws.as_ref().and_then(|w| w.bound_ref.clone());
+    let previous_delta_id = prev_ws.as_ref().and_then(|w| w.bound_delta_id.clone());
+    let head = if existed {
+        Some(git_head(&ws_dir)?)
+    } else {
+        None
+    };
+    let prev_delta = match (&prev_ws, &previous_delta_id, existed) {
+        (Some(_), Some(id), true) => Some(
+            store
+                .get_delta(&vepo_core::HashId(id.clone()))
+                .with_context(|| {
+                    format!("loading the Delta the workspace was projected from ({id})")
+                })?,
+        ),
+        _ => None,
+    };
+    let prev_view = prev_delta
+        .as_ref()
+        .map(|d| VirtualView::for_delta(repo_root, d, store.cas()));
+
+    let mut known: BTreeSet<String> = BTreeSet::new();
+    let mut save_plan: Option<SavePlan> = None;
+    let mut captured_ops = 0usize;
+    if let (true, Some(head)) = (existed, head.as_deref()) {
+        match (&prev_delta, &prev_view, &prev_ws) {
+            (Some(pd), Some(pv), Some(pw)) => {
+                if let Some(git_issue) =
+                    check_workspace_staged_or_commits(&ws_dir, &pd.base.git_oid)
+                {
+                    bail!(
+                        "DIRTY_WORKSPACE: cannot switch away from primary workspace: {git_issue}"
+                    );
+                }
+                let (disk_ops, inspected) =
+                    collect_dirty_disk_ops(repo_root, &ws_dir, pd, pv, head, store, true)?;
+                known = inspected;
+                captured_ops = disk_ops.len();
+                let save_target = save_target_override
+                    .map(str::to_string)
+                    .or_else(|| pw.bound_ref.clone())
+                    .or_else(|| save_as_fallback.map(str::to_string));
+                // `recover --as <new>` creates its ref even when nothing on disk changed.
+                let must_create = match (save_target_override, &save_target) {
+                    (Some(_), Some(t)) => store.get_ref_id(t)?.is_none(),
+                    _ => false,
+                };
+                match save_target {
+                    Some(t) if !disk_ops.is_empty() || must_create => {
+                        save_plan = Some(plan_save(
+                            store,
+                            &ws_dir,
+                            pw,
+                            pd,
+                            &disk_ops,
+                            &t,
+                            "capture before vepo switch",
+                        )?);
+                    }
+                    Some(_) => {}
+                    None if disk_ops.is_empty() => {}
+                    None => bail!(
+                        "DIRTY_WORKSPACE: detached primary workspace has {} uncaptured edit(s); pass --save-as <ref> to preserve them",
+                        disk_ops.len()
+                    ),
+                }
+            }
+            _ => {
+                // No record of what this directory was projected from: nothing on disk can be
+                // attributed to a line, so only a clean directory may be switched.
+                let dirty = git_dirty_paths(&ws_dir)?;
+                if !dirty.is_empty() {
+                    bail!(
+                        "UNATTRIBUTED_FILES: {} has {} changed or untracked path(s) but vepo has no record of which line they belong to: {}. Nothing was changed. Move them out of the workspace, or save them with `vepo workspace recover {PRIMARY_WORKSPACE_ID} --as <ref>`",
+                        ws_dir.display(),
+                        dirty.len(),
+                        dirty.iter().take(10).cloned().collect::<Vec<_>>().join(", ")
+                    );
+                }
+                if let Some(git_issue) = check_workspace_staged_or_commits(&ws_dir, head) {
+                    bail!("DIRTY_WORKSPACE: {git_issue}");
+                }
+            }
+        }
+    }
+    let capture_ms = cap_t0.elapsed().as_millis() as u64;
+
+    // Plan: incoming line (resolved after the save plan, so switching to the line being saved
+    // projects the saved content).
+    let proj_t0 = Instant::now();
+    let mut create_ref: Option<String> = None;
+    let (ref_name, dest, detached) = match dest_spec {
+        DestSpec::Detached(did) => {
+            let d = store
+                .resolve_ref_delta(&did)?
+                .ok_or_else(|| anyhow::anyhow!("UNKNOWN_REF: delta `{did}` not found"))?;
+            (None, d, true)
+        }
+        DestSpec::Ref { name, create } => {
+            let d = if let Some(sp) = save_plan.as_ref().filter(|sp| sp.ref_name == name) {
+                sp.delta.clone()
+            } else {
+                match store.get_ref_id(&name)? {
+                    Some(id) => store.get_delta(&id)?,
+                    None if create => {
+                        let head_oid = vepo_git::resolve_commit(repo_root, "HEAD")
+                            .context("resolving HEAD for --create")?;
+                        create_ref = Some(name.clone());
+                        Delta::new(
+                            vec![],
+                            vepo_core::BaseRef {
+                                repo_root: repo_root.display().to_string(),
+                                git_oid: head_oid,
+                            },
+                            vec![],
+                            vec![],
+                            Provenance::new("human", format!("vepo switch --create {name}")),
+                        )
+                    }
+                    None => {
+                        bail!("UNKNOWN_REF: ref `{name}` not found (pass --create to create it)")
+                    }
+                }
+            };
+            (Some(name), d, false)
+        }
+    };
+    let dest_name = ref_name.clone().unwrap_or_else(|| dest.id.0.clone());
+
+    let plan = if existed {
+        let head = head.as_deref().expect("head of existing workspace");
+        Some(plan_projection(
+            repo_root,
+            &ws_dir,
+            store,
+            &dest,
+            head,
+            &known,
+            prev_delta.as_ref().zip(prev_view.as_ref()),
+            &dest_name,
+        )?)
+    } else {
+        None
+    };
+
+    // Commit: save the outgoing work first; only then touch the directory.
+    if let Some(sp) = &save_plan {
+        commit_save(store, sp)?;
+    }
+    let mut dest = dest;
+    if let Some(name) = &create_ref {
+        dest = store.create_delta(
+            Some(name),
+            vec![],
+            dest.base.clone(),
+            vec![],
+            Provenance::new("human", format!("vepo switch --create {name}")),
+        )?;
+    }
+
+    let plan = match plan {
+        Some(p) => p,
+        None => {
+            fs::create_dir_all(&ws_dir)?;
+            seed_workspace_from_base(repo_root, &ws_dir, &dest.base.git_oid)?;
+            plan_projection(
+                repo_root,
+                &ws_dir,
+                store,
+                &dest,
+                &dest.base.git_oid,
+                &BTreeSet::new(),
+                None,
+                &dest_name,
+            )?
+        }
+    };
+
+    let readiness = if existed {
+        WorkerTier::Live
+    } else {
+        WorkerTier::Cold
+    };
+    let applied = apply_projection(&ws_dir, &plan, &dest.base.git_oid)
+        .and_then(|n| write_meta(repo_root, &ws_dir, &dest_name, &dest, detached).map(|_| n))
+        .and_then(|n| verify_projection(repo_root, &ws_dir, store, &dest, &plan).map(|_| n));
+    let changed_paths = match applied {
+        Ok(n) => n,
+        Err(e) => {
+            let rec = workspace_record(
+                repo_root,
+                &ws_dir,
+                ref_name.clone(),
+                &dest,
+                WorkspaceState::QuarantinedDirty,
+                readiness,
+            );
+            let _ = store.upsert_workspace(&rec);
+            return Err(e.context(format!(
+                "the outgoing work was saved{}; the workspace is quarantined. Save what it holds with `vepo workspace recover {PRIMARY_WORKSPACE_ID} --as <new-ref>` (target was `{dest_name}`), or inspect {}",
+                save_plan
+                    .as_ref()
+                    .map(|s| format!(" into `{}`", s.ref_name))
+                    .unwrap_or_default(),
+                ws_dir.display()
+            )));
+        }
+    };
+    let rec = workspace_record(
+        repo_root,
+        &ws_dir,
+        ref_name.clone(),
+        &dest,
+        WorkspaceState::IdleClean,
+        readiness,
+    );
+    store.upsert_workspace(&rec)?;
+    let project_ms = proj_t0.elapsed().as_millis() as u64;
+
+    Ok(TransitionOutcome {
+        previous_ref,
+        previous_delta_id,
+        ref_name,
+        dest,
+        detached,
+        captured_ops,
+        changed_paths,
+        existed,
+        capture_ms,
+        project_ms,
+    })
 }
 
 /// Perform `vepo switch (<write_target> | --detached <delta_id>) [--create] [--save-as <ref>]`.
@@ -189,215 +1326,37 @@ pub fn switch_primary_workspace(
     let _lock = acquire_nonblocking_lock(&primary_lock_path(repo_root))?;
     let acquire_ms = acq_t0.elapsed().as_millis() as u64;
 
-    let ws_dir = primary_workspace_path(repo_root);
-    let existed = ws_dir.is_dir();
-
-    // Resolve destination Delta
-    let (dest_ref_name, dest_delta, detached) = if let Some(did) = detached_id {
-        let d = store
-            .resolve_ref_delta(did)?
-            .ok_or_else(|| anyhow::anyhow!("UNKNOWN_REF: delta `{did}` not found"))?;
-        (None, d, true)
-    } else if let Some(rname) = target_ref {
-        let d = match store.get_ref_id(rname)? {
-            Some(id) => store.get_delta(&id)?,
-            None if create_if_missing => {
-                let head = vepo_git::resolve_commit(repo_root, "HEAD")
-                    .context("resolving HEAD for --create")?;
-                store.create_delta(
-                    Some(rname),
-                    vec![],
-                    vepo_core::BaseRef {
-                        repo_root: repo_root.display().to_string(),
-                        git_oid: head,
-                    },
-                    vec![],
-                    Provenance::new("human", format!("vepo switch --create {rname}")),
-                )?
-            }
-            None => bail!("UNKNOWN_REF: ref `{rname}` not found (pass --create to create it)"),
-        };
-        (Some(rname.to_string()), d, false)
+    let spec = if let Some(did) = detached_id {
+        DestSpec::Detached(did.to_string())
+    } else if let Some(r) = target_ref {
+        DestSpec::Ref {
+            name: r.to_string(),
+            create: create_if_missing,
+        }
     } else {
         bail!("TARGET_REQUIRED: specify `<ref>` or `--detached <delta_id>`");
     };
-
-    let prev_ws = store.get_workspace(PRIMARY_WORKSPACE_ID)?;
-    let previous_ref = prev_ws.as_ref().and_then(|w| w.bound_ref.clone());
-    let previous_delta_id = prev_ws.as_ref().and_then(|w| w.bound_delta_id.clone());
-
-    // Capture outgoing edits if workspace already existed
-    let cap_t0 = Instant::now();
-    let mut captured_ops = 0usize;
-    if existed {
-        if let Some(ref prev) = prev_ws {
-            if let Some(ref prev_did) = prev.bound_delta_id {
-                if let Ok(prev_delta) = store.get_delta(&vepo_core::HashId(prev_did.clone())) {
-                    if let Some(git_issue) =
-                        check_workspace_staged_or_commits(&ws_dir, &prev_delta.base.git_oid)
-                    {
-                        bail!("DIRTY_WORKSPACE: cannot switch away from primary workspace: {git_issue}");
-                    }
-                    let prev_view = VirtualView::for_delta(repo_root, &prev_delta, store.cas());
-                    let disk_ops =
-                        collect_dirty_disk_ops(repo_root, &ws_dir, &prev_delta, &prev_view, store)?;
-                    if !disk_ops.is_empty() {
-                        captured_ops = disk_ops.len();
-                        let save_target = prev
-                            .bound_ref
-                            .as_deref()
-                            .or(save_as_ref)
-                            .ok_or_else(|| {
-                                anyhow::anyhow!(
-                                    "DIRTY_WORKSPACE: detached primary workspace has {} uncaptured edit(s); pass --save-as <ref> to preserve them",
-                                    disk_ops.len()
-                                )
-                            })?;
-                        let disk_delta = Delta::new(
-                            vec![prev_delta.id.clone()],
-                            prev_delta.base.clone(),
-                            disk_ops,
-                            vec![],
-                            Provenance::new("human", "capture before vepo switch"),
-                        );
-                        // 3-way semantic reconciliation if save_target advanced concurrently
-                        if let Some(cur_ref_id) = store.get_ref_id(save_target)? {
-                            if cur_ref_id != prev_delta.id {
-                                let cur_ref_delta = store.get_delta(&cur_ref_id)?;
-                                let composed = compose_deltas_with_lca(
-                                    &[&cur_ref_delta, &disk_delta],
-                                    Some(&prev_delta),
-                                );
-                                if !composed.is_clean() {
-                                    let mut q = prev.clone();
-                                    q.state = WorkspaceState::QuarantinedDirty;
-                                    q.pending_writes = true;
-                                    q.reuse_eligible = false;
-                                    let _ = store.upsert_workspace(&q);
-                                    bail!("CONFLICT: 3-way capture conflict while switching away from `{save_target}`; workspace quarantined at {}", ws_dir.display());
-                                }
-                                let merged = Delta::new(
-                                    vec![cur_ref_delta.id.clone(), disk_delta.id.clone()],
-                                    prev_delta.base.clone(),
-                                    composed.ops,
-                                    vec![],
-                                    Provenance::new("human", "3-way capture before vepo switch"),
-                                );
-                                store.put_delta_and_cas_ref(&merged, save_target, &cur_ref_id)?;
-                            } else {
-                                store.put_delta_and_cas_ref(
-                                    &disk_delta,
-                                    save_target,
-                                    &prev_delta.id,
-                                )?;
-                            }
-                        } else {
-                            store.put_delta_and_set_ref(&disk_delta, save_target)?;
-                        }
-                    }
-                }
-            }
-        }
-    }
-    let capture_ms = cap_t0.elapsed().as_millis() as u64;
-
-    // Project destination Delta onto User Primary Workspace
-    let proj_t0 = Instant::now();
-    if !existed {
-        fs::create_dir_all(&ws_dir)?;
-        // Seed tracked files from destination base_oid via `git archive` (fast, clean, private)
-        seed_workspace_from_base(repo_root, &ws_dir, &dest_delta.base.git_oid)?;
-    }
-
-    let mut changed_paths_count = 0usize;
-    let dest_view = VirtualView::for_delta(repo_root, &dest_delta, store.cas());
-    let mut paths_to_sync: BTreeSet<String> = dest_view.touched_paths().into_iter().collect();
-    // Also restore any paths touched by the previous Delta that are not touched by dest_delta
-    if let Some(ref prev_did) = previous_delta_id {
-        if let Ok(prev_d) = store.get_delta(&vepo_core::HashId(prev_did.clone())) {
-            for op in &prev_d.ops {
-                paths_to_sync.insert(op.path.clone());
-            }
-        }
-    }
-
-    for rel in &paths_to_sync {
-        let dst = ws_dir.join(rel);
-        if let Some((bytes, executable)) = dest_view.read_file(rel)? {
-            if write_file_monotonic(&dst, &bytes, executable)? {
-                changed_paths_count += 1;
-            }
-        } else if dst.exists() || dst.symlink_metadata().is_ok() {
-            let _ = fs::remove_file(&dst);
-            changed_paths_count += 1;
-        }
-    }
-
-    // Write `.vepo-slot-meta` binding (excluded from Git status and capture)
-    let meta = serde_json::json!({
-        "repo_root": repo_root.display().to_string(),
-        "workspace_id": PRIMARY_WORKSPACE_ID,
-        "class": "user_primary",
-        "delta": dest_ref_name.as_deref().unwrap_or(dest_delta.id.as_str()),
-        "delta_id": dest_delta.id.as_str(),
-        "base_oid": dest_delta.base.git_oid,
-        "detached": detached,
-    });
-    fs::write(
-        ws_dir.join(".vepo-slot-meta"),
-        serde_json::to_string_pretty(&meta)?,
-    )?;
-    let project_ms = proj_t0.elapsed().as_millis() as u64;
-
-    // Record WorkspaceInfo in store
-    let cfg = VepoConfig::load(repo_root);
-    let deps_fp = cfg.compute_deps_fingerprint(&std::collections::BTreeMap::new());
-    let ws_info = WorkspaceInfo {
-        workspace_id: PRIMARY_WORKSPACE_ID.to_string(),
-        class: WorkspaceClass::UserPrimary,
-        state: WorkspaceState::Active,
-        path: ws_dir.display().to_string(),
-        bound_ref: dest_ref_name.clone(),
-        bound_delta_id: Some(dest_delta.id.0.clone()),
-        owner_pid: Some(std::process::id()),
-        deps_fingerprint: Some(deps_fp),
-        readiness: if existed {
-            WorkerTier::Live
-        } else {
-            WorkerTier::Cold
-        },
-        last_used_at: chrono::Utc::now().to_rfc3339(),
-        idle_sec: 0,
-        pending_writes: false,
-        reuse_eligible: false,
-        rss_mb: 0,
-        disk: DiskAccounting {
-            logical_mb: 0.0,
-            physical_mb: 0.0,
-            shared_mb: 0.0,
-            unknown: true,
-        },
-    };
-    store.upsert_workspace(&ws_info)?;
+    let out = transition(repo_root, store, spec, None, save_as_ref, false)?;
 
     let total_ms = total_t0.elapsed().as_millis() as u64;
+    let worker_tier = if out.existed {
+        WorkerTier::Live
+    } else {
+        WorkerTier::Cold
+    };
     Ok(SwitchResult {
         schema_version: SCHEMA_VERSION,
-        path: ws_dir.display().to_string(),
-        previous_ref,
-        ref_name: dest_ref_name,
-        delta_id: dest_delta.id.0,
-        detached,
-        captured_ops,
+        path: primary_workspace_path(repo_root).display().to_string(),
+        previous_ref: out.previous_ref,
+        ref_name: out.ref_name,
+        delta_id: out.dest.id.0,
+        detached: out.detached,
+        captured_ops: out.captured_ops,
         execution: ExecutionMeta {
-            worker_tier: if existed {
-                WorkerTier::Live
-            } else {
-                WorkerTier::Cold
-            },
-            previous_delta_id,
-            changed_paths_count,
-            reuse_reason: if existed {
+            worker_tier,
+            previous_delta_id: out.previous_delta_id,
+            changed_paths_count: out.changed_paths,
+            reuse_reason: if out.existed {
                 "user_primary_in_place".to_string()
             } else {
                 "user_primary_created".to_string()
@@ -406,20 +1365,89 @@ pub fn switch_primary_workspace(
             total_ms,
             phases_ms: ExecutionPhasesMs {
                 acquire: acquire_ms,
-                project: project_ms,
+                project: out.project_ms,
                 deps: 0,
                 exec: 0,
-                capture: capture_ms,
+                capture: out.capture_ms,
                 cleanup: 0,
             },
         },
     })
 }
 
+/// Result of `vepo workspace recover`.
+pub struct RecoverResult {
+    pub ref_name: String,
+    pub delta_id: String,
+    pub captured_ops: usize,
+}
+
+/// `vepo workspace recover <id> [--as <ref>]`: save the workspace's unsaved work into `<ref>`
+/// (default: its bound ref, or `recovered-<id>` when detached), bind the workspace to that ref and
+/// mark it `idle_clean` only after checking the directory equals the ref's view.
+///
+/// Recovering into a ref other than the bound one requires a new ref name, so work is never
+/// mixed into another existing line.
+pub fn recover_workspace(
+    repo_root: &Path,
+    store: &VepoStore,
+    workspace_id: &str,
+    as_ref: Option<&str>,
+) -> Result<RecoverResult> {
+    let Some(ws) = store.get_workspace(workspace_id)? else {
+        bail!("workspace `{workspace_id}` not found");
+    };
+    if ws.class != WorkspaceClass::UserPrimary || workspace_id != PRIMARY_WORKSPACE_ID {
+        bail!("UNSUPPORTED: only the User Primary Workspace (`{PRIMARY_WORKSPACE_ID}`) can be recovered");
+    }
+    let _lock = acquire_nonblocking_lock(&primary_lock_path(repo_root))?;
+    if !primary_workspace_path(repo_root).join(".git").exists() {
+        bail!(
+            "workspace `{workspace_id}` has no directory at {}; nothing to recover",
+            ws.path
+        );
+    }
+    let target = as_ref
+        .map(str::to_string)
+        .or_else(|| ws.bound_ref.clone())
+        .unwrap_or_else(|| format!("recovered-{workspace_id}"));
+    if ws.bound_ref.as_deref() != Some(target.as_str()) && store.get_ref_id(&target)?.is_some() {
+        bail!(
+            "REF_EXISTS: `{target}` already exists and is not the workspace's line (`{}`); recovering into it would mix lines of work. Pass a new name with --as",
+            ws.bound_ref.as_deref().unwrap_or("detached")
+        );
+    }
+    if ws.bound_delta_id.is_none() {
+        bail!("workspace `{workspace_id}` has no recorded Delta; move its files out by hand");
+    }
+    if ws.state == WorkspaceState::QuarantinedDirty
+        && ws.bound_ref.as_deref() == Some(target.as_str())
+    {
+        bail!(
+            "QUARANTINED: workspace `{workspace_id}` is quarantined; its contents may conflict with `{target}` or mix two views, so they can only be recovered into a new ref: pass --as <new-ref>"
+        );
+    }
+    let out = transition(
+        repo_root,
+        store,
+        DestSpec::Ref {
+            name: target.clone(),
+            create: false,
+        },
+        Some(&target),
+        None,
+        true,
+    )?;
+    Ok(RecoverResult {
+        ref_name: target,
+        delta_id: out.dest.id.0,
+        captured_ops: out.captured_ops,
+    })
+}
+
 fn seed_workspace_from_base(repo_root: &Path, ws_dir: &Path, base_oid: &str) -> Result<()> {
-    // Use `git worktree add --detach` or archive into ws_dir; here we initialize a private
-    // gitdir-backed checkout with `base_oid` checked out so `git status` and `git diff` work natively
-    // without touching host HEAD.
+    // A linked worktree on a detached HEAD at `base_oid`: `git status` and `git diff` work natively
+    // inside the workspace without touching the host HEAD.
     let status = Command::new("git")
         .arg("-C")
         .arg(repo_root)
@@ -435,76 +1463,4 @@ fn seed_workspace_from_base(repo_root: &Path, ws_dir: &Path, base_oid: &str) -> 
         );
     }
     Ok(())
-}
-
-fn collect_dirty_disk_ops(
-    repo_root: &Path,
-    ws_dir: &Path,
-    prev_delta: &Delta,
-    prev_view: &VirtualView<'_>,
-    store: &VepoStore,
-) -> Result<Vec<DeltaOp>> {
-    let mut dirty_paths: BTreeSet<String> = BTreeSet::new();
-    for op in &prev_delta.ops {
-        dirty_paths.insert(op.path.clone());
-    }
-    if let Ok(out) = Command::new("git")
-        .arg("-C")
-        .arg(ws_dir)
-        .args(["status", "--porcelain", "-z"])
-        .output()
-    {
-        if out.status.success() {
-            for entry in out.stdout.split(|b| *b == 0) {
-                if entry.len() > 3 {
-                    let p = String::from_utf8_lossy(&entry[3..]).to_string();
-                    if !vepo_core::is_slot_marker_path(&p) && !p.starts_with(".vepo/") {
-                        dirty_paths.insert(p);
-                    }
-                }
-            }
-        }
-    }
-
-    let mut ops = Vec::new();
-    for rel in dirty_paths {
-        let full = ws_dir.join(&rel);
-        let expected = prev_view.read_file(&rel)?;
-        if full.is_file() {
-            let disk_bytes = fs::read(&full)?;
-            #[cfg(unix)]
-            let exec = {
-                use std::os::unix::fs::PermissionsExt;
-                fs::metadata(&full)
-                    .map(|m| m.permissions().mode() & 0o111 != 0)
-                    .unwrap_or(false)
-            };
-            #[cfg(not(unix))]
-            let exec = false;
-            if expected.as_ref().map(|(b, e)| (b.as_slice(), *e))
-                != Some((disk_bytes.as_slice(), exec))
-            {
-                let blob = store.put_blob(&disk_bytes)?;
-                ops.push(DeltaOp {
-                    path: rel,
-                    tier: vepo_core::OpTier::Blob,
-                    key: "file:*".to_string(),
-                    op: vepo_core::OpKind::PutBlob {
-                        blob,
-                        executable: exec,
-                        base_hash: None,
-                    },
-                });
-            }
-        } else if expected.is_some() {
-            ops.push(DeltaOp {
-                path: rel,
-                tier: vepo_core::OpTier::Blob,
-                key: "file:*".to_string(),
-                op: vepo_core::OpKind::DeleteFile,
-            });
-        }
-    }
-    let _ = repo_root;
-    Ok(ops)
 }

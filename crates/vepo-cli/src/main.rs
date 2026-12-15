@@ -1586,6 +1586,7 @@ fn main() -> Result<()> {
         None => {
             let cwd = std::env::current_dir()?;
             find_repo_root_from_slot_path(&cwd)
+                .or_else(|| workspace_mgr::host_repo_for_primary_workspace(&cwd))
                 .or_else(|| discover_repo_root(&cwd))
                 .unwrap_or(cwd)
         }
@@ -6736,7 +6737,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     println!("{}", p.display());
                 }
                 WorkspaceCmd::List { json } => {
-                    let list = workspace_mgr::refresh_workspace_states(&store)?;
+                    let list = workspace_mgr::refresh_workspace_states(&repo_root, &store)?;
                     if json {
                         println!("{}", serde_json::to_string_pretty(&list)?);
                     } else if list.is_empty() {
@@ -6754,7 +6755,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     }
                 }
                 WorkspaceCmd::Stop { all } => {
-                    let mut list = workspace_mgr::refresh_workspace_states(&store)?;
+                    let mut list = workspace_mgr::refresh_workspace_states(&repo_root, &store)?;
                     let mut stopped = 0usize;
                     for ws in &mut list {
                         if ws.state == vepo_core::WorkspaceState::IdleClean
@@ -6772,17 +6773,18 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     workspace_id,
                     as_ref,
                 } => {
-                    let Some(mut ws) = store.get_workspace(&workspace_id)? else {
-                        bail!("workspace `{workspace_id}` not found");
-                    };
-                    let target_ref = as_ref
-                        .or_else(|| ws.bound_ref.clone())
-                        .unwrap_or_else(|| format!("recovered-{workspace_id}"));
-                    ws.state = vepo_core::WorkspaceState::IdleClean;
-                    ws.pending_writes = false;
-                    ws.bound_ref = Some(target_ref.clone());
-                    store.upsert_workspace(&ws)?;
-                    println!("Recovered workspace `{workspace_id}` -> ref `{target_ref}`.");
+                    let r = workspace_mgr::recover_workspace(
+                        &repo_root,
+                        &store,
+                        &workspace_id,
+                        as_ref.as_deref(),
+                    )?;
+                    println!(
+                        "Recovered workspace `{workspace_id}` -> ref `{}` ({} unsaved change(s) saved, delta {}).",
+                        r.ref_name,
+                        r.captured_ops,
+                        &r.delta_id[..r.delta_id.len().min(12)]
+                    );
                 }
                 WorkspaceCmd::PurgeQuarantined { workspace_id } => {
                     let Some(ws) = store.get_workspace(&workspace_id)? else {
