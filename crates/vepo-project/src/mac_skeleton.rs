@@ -1126,16 +1126,7 @@ impl MacWarmSkeletonProjector {
                         let _ = fs::remove_file(&dst);
                     }
                 }
-                let mut cur_parent = dst.parent();
-                while let Some(p) = cur_parent {
-                    if p == slot_dir || !p.starts_with(slot_dir) {
-                        break;
-                    }
-                    if fs::remove_dir(p).is_err() {
-                        break;
-                    }
-                    cur_parent = p.parent();
-                }
+                prune_empty_parents(slot_dir, &dst);
             }
         }
 
@@ -2314,6 +2305,7 @@ impl Projector for MacWarmSkeletonProjector {
                 }
             } else if dst.exists() || dst.symlink_metadata().is_ok() {
                 let _ = fs::remove_file(&dst);
+                prune_empty_parents(&slot_dir, &dst);
             }
             if exists_in_delta && use_git_base_for_new {
                 let in_base =
@@ -2438,6 +2430,11 @@ impl Projector for MacWarmSkeletonProjector {
                             let _ = apfs_clonefile(&src, &dst);
                         }
                     }
+                }
+                // A path the previous Delta added (absent from the base) is now gone: drop the
+                // directories it alone needed so the next line of work does not inherit them.
+                if fs::symlink_metadata(&dst).is_err() {
+                    prune_empty_parents(&slot_dir, &dst);
                 }
             }
         }
@@ -2989,6 +2986,9 @@ impl Projector for MacWarmSkeletonProjector {
                     }
                 }
             }
+            if fs::symlink_metadata(&dst).is_err() {
+                prune_empty_parents(slot_dir, &dst);
+            }
         }
 
         if !restore_errors.is_empty() {
@@ -3148,6 +3148,24 @@ impl Projector for MacWarmSkeletonProjector {
         {
             let _ = count;
         }
+    }
+}
+
+/// After `removed` was deleted from `slot_dir`, remove each parent directory that is now
+/// empty, stopping at the first non-empty one and never touching `slot_dir` itself.
+///
+/// Git does not track directories, so a fresh checkout of the base has no empty ones: an
+/// empty directory left behind after reverting a Delta's file is a leftover of that Delta.
+pub(crate) fn prune_empty_parents(slot_dir: &Path, removed: &Path) {
+    let mut cur = removed.parent();
+    while let Some(p) = cur {
+        if p == slot_dir || !p.starts_with(slot_dir) {
+            break;
+        }
+        if fs::remove_dir(p).is_err() {
+            break;
+        }
+        cur = p.parent();
     }
 }
 
@@ -4050,6 +4068,33 @@ fn warn_if_warm_deps_stale(_repo_root: &Path, slot_dir: &Path) -> Option<String>
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn prune_empty_parents_stops_at_non_empty_dir_and_slot_root() {
+        let td = tempfile::tempdir().unwrap();
+        let slot = td.path().join("slot-0");
+        std::fs::create_dir_all(slot.join("pfv/new")).unwrap();
+        std::fs::create_dir_all(slot.join("src/a/b")).unwrap();
+        std::fs::write(slot.join("src/keep.txt"), "x").unwrap();
+
+        // Only empty ancestors of the removed file go; the slot root always stays.
+        super::prune_empty_parents(&slot, &slot.join("pfv/new/added.txt"));
+        assert!(!slot.join("pfv").exists());
+        assert!(slot.is_dir());
+
+        // Stops at the first non-empty ancestor (`src` still holds `keep.txt`).
+        super::prune_empty_parents(&slot, &slot.join("src/a/b/gone.txt"));
+        assert!(!slot.join("src/a").exists());
+        assert!(slot.join("src/keep.txt").is_file());
+
+        // A file directly under the root, or a path outside the slot, prunes nothing.
+        super::prune_empty_parents(&slot, &slot.join("top.txt"));
+        let outside = td.path().join("elsewhere/empty");
+        std::fs::create_dir_all(&outside).unwrap();
+        super::prune_empty_parents(&slot, &outside.join("f.txt"));
+        assert!(slot.is_dir());
+        assert!(outside.is_dir());
+    }
+
     #[test]
     fn pnpm_main_lock_document_strips_pnpm10_env_document() {
         let main = b"lockfileVersion: '9.0'\n\nimporters:\n  .: {}\n";

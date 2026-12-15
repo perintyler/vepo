@@ -304,6 +304,164 @@ fn btrfs_snapshot_falls_through_without_seed() {
     assert!(rm.status.success());
 }
 
+/// Every entry of a Slot outside `.git` and vepo's `.vepo-*` markers: path, kind, exec bit,
+/// and file bytes or symlink target.
+#[cfg(target_os = "linux")]
+fn tree_listing(dir: &Path) -> Vec<(String, String)> {
+    use std::os::unix::fs::PermissionsExt;
+    let mut out = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(cur) = stack.pop() {
+        for e in fs::read_dir(&cur).unwrap().flatten() {
+            let name = e.file_name().to_string_lossy().to_string();
+            if cur == dir && (name == ".git" || name.starts_with(".vepo-")) {
+                continue;
+            }
+            let p = e.path();
+            let rel = p.strip_prefix(dir).unwrap().to_string_lossy().to_string();
+            let meta = fs::symlink_metadata(&p).unwrap();
+            let desc = if meta.file_type().is_symlink() {
+                format!("link {}", fs::read_link(&p).unwrap().display())
+            } else if meta.is_dir() {
+                stack.push(p.clone());
+                "dir".to_string()
+            } else {
+                let exec = meta.permissions().mode() & 0o111 != 0;
+                format!(
+                    "file exec={exec} {}",
+                    String::from_utf8_lossy(&fs::read(&p).unwrap())
+                )
+            };
+            out.push((rel, desc));
+        }
+    }
+    out.sort();
+    out
+}
+
+/// Runs `vepo` against `repo` with every cache under `state`, so tests never share a pool.
+fn vepo_in(repo: &Path, state: &Path, args: &[&str], btrfs: bool) -> std::process::Output {
+    let mut cmd = Command::new(vepo_bin());
+    cmd.arg("-C")
+        .arg(repo)
+        .args(args)
+        .env("VEPO_SKELETON_DIR", state.join("skeletons"))
+        .env("VEPO_BTRFS_SEED_DIR", state.join("seeds"))
+        .env("VEPO_INDEX_DIR", state.join("index"))
+        .env("VEPO_CACHE_DIR", state.join("cache"))
+        .env("VEPO_DEP_CACHE_DIR", state.join("deps"))
+        .env("VEPO_DATA_DIR", state.join("data"))
+        .env("VEPO_NO_SHIM", "1")
+        .env("VEPO_SLOT_PREWARM", "0")
+        .env("VEPO_LAZY_SLOT", "0")
+        .env_remove("VEPO_LEASE_SOCK")
+        .env("VEPO_BTRFS_SNAPSHOT", if btrfs { "1" } else { "0" });
+    cmd.output().expect("vepo command should run")
+}
+
+fn vepo_ok(repo: &Path, state: &Path, args: &[&str], btrfs: bool) -> String {
+    let out = vepo_in(repo, state, args, btrfs);
+    assert!(
+        out.status.success(),
+        "vepo {args:?} failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+/// Verifier item d: a released Slot reused by another Delta must not keep the directories
+/// that only the previous Delta's added files needed (`newdir/sub`). Git never tracks
+/// directories, so a fresh checkout of the base has none of them. Runs on the native path
+/// on every platform; the snapshot path shares this `mount()`/`unmount()` code, and the
+/// Linux btrfs suite below repeats the check on snapshot Slots.
+#[test]
+fn reused_slot_drops_empty_dirs_left_by_previous_delta() {
+    let td = TempDir::new().unwrap();
+    let root = fs::canonicalize(td.path()).unwrap();
+    let repo = root.join("repo");
+    let state = root.join("state");
+    fs::create_dir_all(&repo).unwrap();
+    fs::create_dir_all(&state).unwrap();
+    init_source_repo(&repo);
+    let added = root.join("added.txt");
+    fs::write(&added, "added by delta\n").unwrap();
+
+    vepo_ok(&repo, &state, &["init"], false);
+    vepo_ok(&repo, &state, &["new", "adds-dir"], false);
+    vepo_ok(
+        &repo,
+        &state,
+        &[
+            "edit",
+            "adds-dir",
+            "newdir/sub/added.txt",
+            "--file",
+            added.to_str().unwrap(),
+        ],
+        false,
+    );
+    let slot = PathBuf::from(vepo_ok(
+        &repo,
+        &state,
+        &["slot", "create", "adds-dir"],
+        false,
+    ));
+    assert_eq!(
+        fs::read_to_string(slot.join("newdir/sub/added.txt")).unwrap(),
+        "added by delta\n"
+    );
+    vepo_ok(&repo, &state, &["slot", "remove", "adds-dir"], false);
+    // Release may or may not revert the Delta's paths (that depends on the watcher); if it
+    // removed the file, it must not leave the directories behind.
+    if !slot.join("newdir/sub/added.txt").exists() {
+        assert!(
+            !slot.join("newdir").exists(),
+            "release removed newdir/sub/added.txt but left its empty directories"
+        );
+    }
+
+    vepo_ok(&repo, &state, &["new", "clean"], false);
+    let reused = PathBuf::from(vepo_ok(&repo, &state, &["slot", "create", "clean"], false));
+    assert_eq!(reused, slot, "the only released Slot should be reused");
+    assert!(
+        !reused.join("newdir").exists(),
+        "reused Slot keeps `newdir` from the previous Delta"
+    );
+    assert_eq!(git(&reused, &["status", "--porcelain", "-uall"]), "");
+    // Base directories are untouched.
+    assert!(reused.join("src/keep.txt").is_file());
+    vepo_ok(&repo, &state, &["slot", "remove", "clean", "--drop"], false);
+    vepo_ok(&repo, &state, &["drop", "adds-dir"], false);
+}
+
+/// Verifier item e: a Slot renamed aside to `.trash-*` whose background deleter died is
+/// reclaimed by `vepo gc`, which otherwise never sweeps an active pool's trash.
+#[test]
+fn gc_reclaims_leftover_trash_in_slot_pool() {
+    let td = TempDir::new().unwrap();
+    let root = fs::canonicalize(td.path()).unwrap();
+    let repo = root.join("repo");
+    let state = root.join("state");
+    fs::create_dir_all(&repo).unwrap();
+    fs::create_dir_all(&state).unwrap();
+    init_source_repo(&repo);
+
+    let slot = PathBuf::from(vepo_ok(&repo, &state, &["slot", "create", "pool"], false));
+    let pool = slot.parent().unwrap().to_path_buf();
+    let trash = pool.join(".trash-999999-1");
+    fs::create_dir_all(trash.join("src/deep")).unwrap();
+    fs::write(trash.join("src/deep/file.txt"), "half deleted\n").unwrap();
+    vepo_ok(&repo, &state, &["slot", "remove", "pool", "--drop"], false);
+
+    vepo_ok(&repo, &state, &["gc", "--dry-run"], false);
+    assert!(trash.exists(), "--dry-run must not delete");
+    vepo_ok(&repo, &state, &["gc"], false);
+    assert!(!trash.exists(), "gc left {} behind", trash.display());
+    // The warm Slot at HEAD's base is kept by design.
+    assert!(slot.is_dir(), "gc must keep the warm Slot at HEAD's base");
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn btrfs_snapshot_live_correctness_suite() {
@@ -628,6 +786,70 @@ fn btrfs_snapshot_live_correctness_suite() {
         "unchanged\n"
     );
 
+    // 5b. Verifier item c: the same Delta opened in a live native Slot and a live snapshot
+    // Slot gives the same index, the same `git status` and the same tree. (The verifier's
+    // comparison released the native Slot first, so it diffed a reverted tree against a
+    // live one.) Undo the step-5 scratch write first so both Slots hold only the Delta.
+    fs::write(slot_a.join("src/keep.txt"), "unchanged\n").unwrap();
+    assert!(run_vepo(&repo, &["slot", "sync", "delta-a"], true)
+        .status
+        .success());
+    let native_skel = state.join("skeletons-native");
+    fs::create_dir_all(&native_skel).unwrap();
+    let run_native = |args: &[&str]| {
+        Command::new(vepo_bin())
+            .arg("-C")
+            .arg(&repo)
+            .args(args)
+            .env("VEPO_SKELETON_DIR", &native_skel)
+            .env("VEPO_BTRFS_SEED_DIR", &seed_dir)
+            .env("VEPO_INDEX_DIR", state.join("index"))
+            .env("VEPO_CACHE_DIR", state.join("cache"))
+            .env("VEPO_DEP_CACHE_DIR", state.join("deps"))
+            .env("VEPO_NO_SHIM", "1")
+            .env("VEPO_SLOT_PREWARM", "0")
+            .env("VEPO_BTRFS_SNAPSHOT", "0")
+            .output()
+            .expect("vepo command should execute")
+    };
+    assert!(
+        run_vepo(&repo, &["fork", "delta-a", "delta-a-native"], true)
+            .status
+            .success()
+    );
+    let n_out = run_native(&["slot", "create", "delta-a-native"]);
+    assert!(
+        n_out.status.success(),
+        "native slot create failed: {}",
+        String::from_utf8_lossy(&n_out.stderr)
+    );
+    let slot_n = PathBuf::from(String::from_utf8_lossy(&n_out.stdout).trim());
+    assert!(!slot_n
+        .join(vepo_project::btrfs_snapshot::SLOT_BTRFS_MARKER)
+        .exists());
+    assert_eq!(
+        git(&slot_n, &["ls-files", "-s"]),
+        git(&slot_a, &["ls-files", "-s"]),
+        "`git ls-files -s` differs between native and snapshot Slot of one Delta"
+    );
+    let sorted_status = |dir: &Path| {
+        let mut v: Vec<String> = git(dir, &["status", "--porcelain", "-uall"])
+            .lines()
+            .map(str::to_string)
+            .collect();
+        v.sort();
+        v
+    };
+    assert_eq!(sorted_status(&slot_n), sorted_status(&slot_a));
+    assert_eq!(
+        tree_listing(&slot_n),
+        tree_listing(&slot_a),
+        "native and snapshot Slot trees differ for one Delta"
+    );
+    assert!(run_native(&["slot", "remove", "delta-a-native", "--drop"])
+        .status
+        .success());
+
     // 6. Release both slots cleanly.
     assert!(
         run_vepo(&repo, &["slot", "remove", "delta-a", "--drop"], true)
@@ -639,6 +861,55 @@ fn btrfs_snapshot_live_correctness_suite() {
             .status
             .success()
     );
+
+    // 6b. Verifier item d on a snapshot Slot: reusing it for another Delta drops the empty
+    // directories the previous Delta's added file needed. Both Deltas sit on HEAD (commit2),
+    // whose only warm Slot is Slot B's snapshot, so the second one reuses the first's Slot.
+    let added_src = td.path().join("dir-added.txt");
+    fs::write(&added_src, "added by delta\n").unwrap();
+    assert!(run_vepo(&repo, &["new", "dir-a"], true).status.success());
+    assert!(run_vepo(
+        &repo,
+        &[
+            "edit",
+            "dir-a",
+            "newdir/sub/added.txt",
+            "--file",
+            added_src.to_str().unwrap()
+        ],
+        true
+    )
+    .status
+    .success());
+    let da_out = run_vepo(&repo, &["slot", "create", "dir-a"], true);
+    assert!(da_out.status.success());
+    let slot_da = PathBuf::from(String::from_utf8_lossy(&da_out.stdout).trim());
+    assert!(slot_da
+        .join(vepo_project::btrfs_snapshot::SLOT_BTRFS_MARKER)
+        .is_file());
+    assert!(slot_da.join("newdir/sub/added.txt").is_file());
+    assert!(run_vepo(&repo, &["slot", "remove", "dir-a"], true)
+        .status
+        .success());
+    if !slot_da.join("newdir/sub/added.txt").exists() {
+        assert!(!slot_da.join("newdir").exists());
+    }
+    assert!(run_vepo(&repo, &["new", "dir-b"], true).status.success());
+    let db_out = run_vepo(&repo, &["slot", "create", "dir-b"], true);
+    assert!(db_out.status.success());
+    let slot_db = PathBuf::from(String::from_utf8_lossy(&db_out.stdout).trim());
+    assert_eq!(slot_db, slot_da, "dir-b should reuse dir-a's snapshot Slot");
+    assert!(
+        !slot_db.join("newdir").exists(),
+        "reused snapshot Slot keeps `newdir` from the previous Delta"
+    );
+    assert!(git(&slot_db, &["status", "--porcelain", "-uall"]).is_empty());
+    assert!(
+        run_vepo(&repo, &["slot", "remove", "dir-b", "--drop"], true)
+            .status
+            .success()
+    );
+    let _ = run_vepo(&repo, &["drop", "dir-a"], true);
 
     // 7. Dependency-bearing project must take the existing path even when seed exists & flag is on.
     let dep_repo = td.path().join("dep-repo");
