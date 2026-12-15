@@ -567,9 +567,17 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             });
     }
 
-    let classifier_start = Instant::now();
-    let classifier = SplitPlaneClassifier::for_repo(repo_root);
-    vepo_project::trace_slot_phase("classifier", classifier_start);
+    // Build the split-plane classifier lazily on first untracked checkpoint file or `rg`/`files`
+    // query so lease startup does not block on a depth-6 walk of the host repository.
+    let classifier_cell: std::cell::OnceCell<SplitPlaneClassifier> = std::cell::OnceCell::new();
+    let get_classifier = || -> &SplitPlaneClassifier {
+        classifier_cell.get_or_init(|| {
+            let classifier_start = Instant::now();
+            let c = SplitPlaneClassifier::for_repo(repo_root);
+            vepo_project::trace_slot_phase("classifier", classifier_start);
+            c
+        })
+    };
     let mut cur_ops_by_path = group_ops(&cur.ops);
 
     let refused = |moved: vepo_project::HeadMoved| -> anyhow::Error {
@@ -807,7 +815,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 let base_entry =
                     vepo_direct::read_base_file(repo_root, Some(&cur.base.git_oid), &clean)?;
                 let is_tracked = base_entry.is_some() || cur.ops.iter().any(|o| o.path == clean);
-                if !is_tracked && classifier.is_artifact(&clean, false) {
+                if !is_tracked && get_classifier().is_artifact(&clean, false) {
                     ignored_count += 1;
                     continue;
                 }
@@ -1530,7 +1538,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                         &checkout.mount_path,
                         &cur,
                         store.cas(),
-                        &classifier,
+                        get_classifier(),
                         &dirty_snapshot,
                         &q,
                     )
