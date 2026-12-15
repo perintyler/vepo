@@ -1260,8 +1260,11 @@ impl MacWarmSkeletonProjector {
         // A tool in the previous session may have moved Git HEAD (checkout, pull, reset). The
         // files and index then belong to another commit, so the Slot is not warm at this base:
         // rebuild it rather than reuse it.
-        let head_moved = slot_dir.join(".git").is_dir()
-            && current_git_head_oid(slot_dir).is_some_and(|h| h != self.base_oid);
+        // Compare with the previous marker so a legitimate base change can
+        // still use roll_forward_slot.
+        let previous = fs::read_to_string(&marker).unwrap_or_default();
+        let head_moved =
+            is_full_git_oid(previous.trim()) && !slot_at_base(slot_dir, previous.trim());
         if head_moved {
             let _ = fs::remove_file(&marker);
         }
@@ -1315,6 +1318,7 @@ impl MacWarmSkeletonProjector {
                     continue;
                 }
                 let sib_clean = !sibling.join(".vepo-slot-dirty").exists()
+                    && slot_at_base(&sibling, &self.base_oid)
                     && fs::read_to_string(sibling.join(".vepo-skeleton-ready"))
                         .map(|s| s.trim() == self.base_oid)
                         .unwrap_or(false);
@@ -2919,6 +2923,7 @@ impl Projector for MacWarmSkeletonProjector {
                     continue;
                 }
                 let is_clean = !candidate.join(".vepo-slot-dirty").exists()
+                    && slot_at_base(&candidate, &self.base_oid)
                     && fs::read_to_string(candidate.join(".vepo-skeleton-ready"))
                         .map(|s| s.trim() == self.base_oid)
                         .unwrap_or(false);
@@ -2976,6 +2981,10 @@ impl Projector for MacWarmSkeletonProjector {
             let _ = count;
         }
     }
+}
+
+fn slot_at_base(dir: &Path, base: &str) -> bool {
+    current_git_head_oid(dir).as_deref() == Some(base) && crate::check_slot_head(dir, base).is_ok()
 }
 
 fn is_full_git_oid(s: &str) -> bool {

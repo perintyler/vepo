@@ -22,7 +22,14 @@ pub struct HeadMoved {
 
 impl HeadMoved {
     pub fn message(&self, slot_dir: &Path, delta: &str) -> String {
-        let short = |s: &str| s[..s.len().min(12)].to_string();
+        let short = |s: &str| s.chars().take(12).collect::<String>();
+        if self.head_oid.is_empty() || self.head_oid == self.base_oid {
+            return format!(
+                "Cannot safely save Slot {} to `{delta}` ({}). Check Git status before retrying.",
+                slot_dir.display(),
+                self.reason.as_deref().unwrap_or("unknown HEAD")
+            );
+        }
         let how = self
             .reason
             .as_deref()
@@ -79,100 +86,73 @@ pub fn slot_head_oid(slot_dir: &Path) -> Option<String> {
         .or_else(|| git(slot_dir, &["rev-parse", "--verify", "-q", "HEAD"]))
 }
 
-/// Classify how `HEAD` got from `base_oid` to where it is now, using the reflog.
-///
-/// Returns `Some(None)` when every move since `HEAD` was last at the base is a commit
-/// (allowed), `Some(Some(reason))` for the first move that is not a commit, and `None` when
-/// the reflog does not record `HEAD` at the base.
-fn reflog_moves_since_base(git_dir: &Path, base_oid: &str) -> Option<Option<String>> {
-    let log = fs::read_to_string(git_dir.join("logs/HEAD")).ok()?;
-    let entries: Vec<(&str, &str)> = log
-        .lines()
-        .filter_map(|line| {
-            let (meta, msg) = line.split_once('\t').unwrap_or((line, ""));
-            let mut it = meta.split_whitespace();
-            let _old = it.next()?;
-            let new = it.next()?;
-            Some((new, msg))
-        })
-        .collect();
-    let start = entries.iter().rposition(|(new, _)| *new == base_oid);
-    let after = match start {
-        Some(i) => &entries[i + 1..],
-        None => {
-            // The reflog may begin after the base was written by vepo (no entry for it):
-            // then every entry is a move away from the base.
-            let first_old = log.lines().next()?.split_whitespace().next()?;
-            if first_old != base_oid {
-                return None;
-            }
-            &entries[..]
-        }
-    };
-    for (_, msg) in after {
-        let is_commit = msg.starts_with("commit:")
-            || msg.starts_with("commit (amend):")
-            || msg.starts_with("commit (initial):");
-        if !is_commit {
-            return Some(Some(msg.to_string()));
-        }
-    }
-    Some(None)
+fn is_commit(msg: &str) -> bool {
+    ["commit:", "commit (amend):", "commit (initial):"]
+        .iter()
+        .any(|prefix| msg.starts_with(prefix))
 }
 
-/// Check that saving `slot_dir` as edits against `base_oid` is safe.
-///
-/// Allowed: `HEAD` still at the base, or moved only by commits made in the Slot. Refused:
-/// any other move (checkout, pull, merge, reset, rebase), or, without a reflog, a `HEAD`
-/// that does not descend from the base or includes commits that exist on remote branches
-/// or tags. Slots without a Git directory, or whose `HEAD` cannot be read, are allowed.
+/// Walk backwards from the observed tip. Ancestry alone cannot distinguish a
+/// local checkout from new work. Require a continuous log of Slot commits.
 pub fn check_slot_head(slot_dir: &Path, base_oid: &str) -> Result<(), HeadMoved> {
-    let Some(head) = slot_head_oid(slot_dir) else {
-        return Ok(());
-    };
-    if head == base_oid {
+    if !slot_dir.join(".git").try_exists().unwrap_or(true) {
         return Ok(());
     }
-    let moved = |reason: Option<String>| HeadMoved {
-        base_oid: base_oid.to_string(),
+    let head = slot_head_oid(slot_dir).unwrap_or_default();
+    let refused = |reason: &str| HeadMoved {
+        base_oid: base_oid.to_owned(),
         head_oid: head.clone(),
-        reason,
+        reason: Some(reason.to_owned()),
     };
-    if let Some(git_dir) = slot_git_dir(slot_dir) {
-        match reflog_moves_since_base(&git_dir, base_oid) {
-            Some(None) => return Ok(()),
-            Some(Some(reason)) => return Err(moved(Some(reason))),
-            None => {}
+    let git_dir = slot_git_dir(slot_dir).ok_or_else(|| refused("invalid Git directory"))?;
+    if head.is_empty() {
+        return Err(refused("unborn or unreadable HEAD"));
+    }
+    // Checkout writes files before updating HEAD. Check the lock both before
+    // capture and after reading files, before publishing any captured bytes.
+    if ["index.lock", "HEAD.lock"]
+        .iter()
+        .any(|name| git_dir.join(name).try_exists().unwrap_or(true))
+    {
+        return Err(refused("Git update in progress"));
+    }
+    let log = match fs::read_to_string(git_dir.join("logs/HEAD")) {
+        Ok(log) => log,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && head == base_oid => return Ok(()),
+        Err(_) => return Err(refused("no readable HEAD reflog")),
+    };
+    let mut tip = head.as_str();
+    for line in log.lines().rev() {
+        let (meta, msg) = line.split_once('\t').unwrap_or((line, ""));
+        let mut fields = meta.split_whitespace();
+        let old = fields.next().unwrap_or_default();
+        let new = fields.next().unwrap_or_default();
+        if new != tip {
+            return Err(refused("incomplete HEAD reflog"));
         }
+        if tip == base_oid {
+            // A soft or mixed reset back to base leaves the other tree on disk.
+            if old != new
+                && msg.starts_with("reset:")
+                && git(
+                    slot_dir,
+                    &["status", "--porcelain", "--untracked-files=normal"],
+                )
+                .is_none_or(|status| !status.is_empty())
+            {
+                return Err(refused("reset left a different working tree"));
+            }
+            return Ok(());
+        }
+        if !is_commit(msg) {
+            return Err(refused(msg));
+        }
+        tip = old;
     }
-    // No usable reflog: allow only commits that descend from the base and exist nowhere else.
-    let is_ancestor = Command::new("git")
-        .arg("-C")
-        .arg(slot_dir)
-        .args(["merge-base", "--is-ancestor", base_oid, &head])
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false);
-    if !is_ancestor {
-        return Err(moved(None));
-    }
-    let range = format!("{base_oid}..{head}");
-    let total = git(slot_dir, &["rev-list", "--count", &range]);
-    let local = git(
-        slot_dir,
-        &[
-            "rev-list",
-            "--count",
-            &range,
-            "--not",
-            "--remotes",
-            "--tags",
-        ],
-    );
-    match (total, local) {
-        (Some(t), Some(l)) if t == l => Ok(()),
-        _ => Err(moved(None)),
+    if tip == base_oid {
+        Ok(())
+    } else {
+        Err(refused("no continuous record of Slot commits"))
     }
 }
 
@@ -201,10 +181,7 @@ fn check_overlay_head(upper: &Path, lower_git: &Path, base_oid: &str) -> Result<
                 .nth(1)
                 .unwrap_or_default()
                 .to_string();
-            let is_commit = msg.starts_with("commit:")
-                || msg.starts_with("commit (amend):")
-                || msg.starts_with("commit (initial):");
-            if !is_commit {
+            if !is_commit(msg) {
                 return Err(HeadMoved {
                     base_oid: base_oid.to_string(),
                     head_oid: new,
@@ -216,6 +193,19 @@ fn check_overlay_head(upper: &Path, lower_git: &Path, base_oid: &str) -> Result<
     }
     let up_head = fs::read_to_string(upper_git.join("HEAD")).ok();
     let low_head = fs::read_to_string(lower_git.join("HEAD")).ok();
+    // A reset on a symbolic branch can change only the branch ref.
+    if let Some(branch) = low_head
+        .as_deref()
+        .and_then(|s| s.trim().strip_prefix("ref: "))
+    {
+        if let Ok(oid) = fs::read_to_string(upper_git.join(branch)) {
+            return Err(HeadMoved {
+                base_oid: base_oid.to_owned(),
+                head_oid: oid.trim().to_owned(),
+                reason: Some("branch updated without a reflog".into()),
+            });
+        }
+    }
     match up_head {
         Some(h) if Some(&h) != low_head.as_ref() => Err(HeadMoved {
             base_oid: base_oid.to_string(),
@@ -234,8 +224,72 @@ pub fn check_checkout_head(
 ) -> Result<(), HeadMoved> {
     match &checkout.upper_dir {
         Some(upper) => check_overlay_head(upper, &checkout.mount_path.join(".git"), base_oid),
+        None if checkout.slot_lock.is_some() && !checkout.mount_path.join(".git").exists() => {
+            Err(HeadMoved {
+                base_oid: base_oid.to_owned(),
+                head_oid: String::new(),
+                reason: Some("Slot Git metadata is missing".into()),
+            })
+        }
         None => check_slot_head(&checkout.mount_path, base_oid),
     }
+}
+
+/// Detect even a checkout and return to base between the two HEAD checks.
+/// Git replaces the index on checkout, including when reflogs are disabled.
+#[derive(PartialEq, Eq)]
+pub struct CaptureStamp {
+    index: Option<std::time::SystemTime>,
+    log_len: Option<u64>,
+}
+
+impl CaptureStamp {
+    fn read(root: &Path) -> Self {
+        let dir = slot_git_dir(root).unwrap_or_else(|| root.join(".git"));
+        Self {
+            index: fs::metadata(dir.join("index"))
+                .and_then(|m| m.modified())
+                .ok(),
+            log_len: fs::metadata(dir.join("logs/HEAD")).ok().map(|m| m.len()),
+        }
+    }
+
+    pub fn begin(checkout: &crate::MountedCheckout, base: &str) -> Result<Self, HeadMoved> {
+        let stamp = Self::read(checkout.upper_dir.as_ref().unwrap_or(&checkout.mount_path));
+        check_checkout_head(checkout, base)?;
+        Ok(stamp)
+    }
+
+    pub fn verify(&self, checkout: &crate::MountedCheckout, base: &str) -> Result<(), HeadMoved> {
+        let after = Self::begin(checkout, base)?;
+        if *self != after {
+            return Err(HeadMoved {
+                base_oid: base.to_owned(),
+                head_oid: base.to_owned(),
+                reason: Some("Git index or HEAD changed during capture".into()),
+            });
+        }
+        Ok(())
+    }
+}
+
+/// Move a refused interactive checkout out of the numbered pool while
+/// holding its lock. Keep the whole tree, including untracked files.
+pub fn preserve_slot(checkout: &crate::MountedCheckout) -> std::io::Result<PathBuf> {
+    // The skeleton sweeper removes *all* non-slot directories within a
+    // repository pool. A sibling without a repo marker is outside its scope.
+    let cache_base = checkout
+        .mount_path
+        .parent()
+        .and_then(Path::parent)
+        .ok_or_else(|| std::io::Error::other("missing Slot pool"))?;
+    let dir = tempfile::Builder::new()
+        .prefix(".recovery-")
+        .tempdir_in(cache_base)?;
+    let dst = dir.path().join("worktree");
+    fs::rename(&checkout.mount_path, &dst)?;
+    let _ = dir.keep();
+    Ok(dst)
 }
 
 #[cfg(test)]
@@ -323,6 +377,49 @@ mod tests {
         run(d.path(), &["commit", "-qm", "lonely"]);
         let _ = fs::remove_file(d.path().join(".git/logs/HEAD"));
         assert!(check_slot_head(d.path(), &base).is_err());
+    }
+
+    #[test]
+    fn unborn_and_locked_head_are_unsafe() {
+        let (d, base, _) = repo();
+        let lock = d.path().join(".git/index.lock");
+        fs::write(&lock, "").unwrap();
+        assert!(check_slot_head(d.path(), &base).is_err());
+        fs::remove_file(lock).unwrap();
+        run(d.path(), &["switch", "--orphan", "empty"]);
+        assert!(check_slot_head(d.path(), &base).is_err());
+    }
+
+    #[test]
+    fn local_descendant_requires_continuous_reflog() {
+        let (d, base, other) = repo();
+        run(d.path(), &["checkout", "--detach", &other]);
+        let log = d.path().join(".git/logs/HEAD");
+        fs::remove_file(&log).unwrap();
+        assert!(check_slot_head(d.path(), &base).is_err());
+        fs::write(log, format!("{base} {base} t <t> 1 +0000\tcommit: stale\n")).unwrap();
+        assert!(check_slot_head(d.path(), &base).is_err());
+    }
+
+    #[test]
+    fn reset_back_to_base_must_not_leave_foreign_files() {
+        for mode in ["--soft", "--mixed"] {
+            let (d, base, other) = repo();
+            run(d.path(), &["checkout", "--detach", &other]);
+            run(d.path(), &["reset", mode, &base]);
+            assert!(check_slot_head(d.path(), &base).is_err());
+        }
+    }
+
+    #[test]
+    fn switching_back_to_base_resumes_capture() {
+        let (d, base, other) = repo();
+        let before = CaptureStamp::read(d.path());
+        run(d.path(), &["checkout", "--detach", &other]);
+        run(d.path(), &["switch", "--detach", &base]);
+        assert!(before != CaptureStamp::read(d.path()));
+        fs::write(d.path().join("a.txt"), "work").unwrap();
+        assert_eq!(check_slot_head(d.path(), &base), Ok(()));
     }
 
     #[test]

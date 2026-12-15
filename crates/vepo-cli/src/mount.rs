@@ -107,6 +107,7 @@ pub fn cmd_mount(
     let pid_file = mounts_dir.join(format!("{safe_name}.pid"));
     let stop_file = mounts_dir.join(format!("{safe_name}.stop"));
     let switch_file = mounts_dir.join(format!("{safe_name}.switch"));
+    let _ = fs::remove_file(mounts_dir.join(format!("{safe_name}.recovery")));
     let _ = fs::remove_file(&stop_file);
     let _ = fs::remove_file(&switch_file);
     let _ = fs::remove_file(&link_path);
@@ -159,23 +160,6 @@ pub fn cmd_mount(
             if stop_file.exists() {
                 break;
             }
-            if switch_file.exists() {
-                if let Ok(raw_next) = fs::read_to_string(&switch_file) {
-                    let next_name = raw_next.trim().to_string();
-                    let _ = fs::remove_file(&switch_file);
-                    if !next_name.is_empty()
-                        && store.get_ref_id(&next_name).ok().flatten().is_some()
-                    {
-                        eprintln!(
-                            "[vepo mount] switching `{active_target}` -> `{next_name}` in-place"
-                        );
-                        active_target = next_name;
-                    }
-                } else {
-                    let _ = fs::remove_file(&switch_file);
-                }
-            }
-
             // Wait for either an FSEvents/inotify write OR the Delta-poll timeout.
             let mut dirty_disk_paths: BTreeSet<String> = BTreeSet::new();
             let first = rx.recv_timeout(poll_dur);
@@ -209,10 +193,14 @@ pub fn cmd_mount(
                 break;
             }
 
-            match vepo_project::check_checkout_head(&checkout, &cur.base.git_oid) {
-                Ok(()) => {
-                    dirty_disk_paths.extend(std::mem::take(&mut held_while_head_moved));
+            let stamp = match vepo_project::CaptureStamp::begin(&checkout, &cur.base.git_oid) {
+                Ok(stamp) => {
+                    if head_warned && store.get_ref_id(&active_target)?.as_ref() != Some(&cur.id) {
+                        bail!("Delta changed while Slot edits were held");
+                    }
+                    dirty_disk_paths.append(&mut held_while_head_moved);
                     head_warned = false;
+                    stamp
                 }
                 Err(moved) => {
                     if !head_warned {
@@ -222,9 +210,11 @@ pub fn cmd_mount(
                         );
                         head_warned = true;
                     }
-                    held_while_head_moved.extend(std::mem::take(&mut dirty_disk_paths));
+                    held_while_head_moved.append(&mut dirty_disk_paths);
+                    // Never overwrite held edits with incoming Delta changes.
+                    continue;
                 }
-            }
+            };
 
             // --- Phase A: Disk -> Delta (auto-lift human editor saves) ---
             // Note: Do NOT silently advance `cur = latest` here without syncing Phase B first,
@@ -232,9 +222,10 @@ pub fn cmd_mount(
             if !dirty_disk_paths.is_empty() {
                 let mut next_ops = cur.ops.clone();
                 let mut lifted_paths = Vec::new();
+                let mut pending_hashes = HashMap::new();
 
-                for rel in dirty_disk_paths {
-                    let Ok(clean) = validate_rel_path(&rel) else {
+                for rel in &dirty_disk_paths {
+                    let Ok(clean) = validate_rel_path(rel) else {
                         continue;
                     };
                     if classifier.is_artifact(&clean, false) {
@@ -265,7 +256,7 @@ pub fn cmd_mount(
                     let cur_view = VirtualView::for_delta(repo_root, &cur, store.cas());
                     let existing_bytes = cur_view.read_file(&clean).ok().flatten().map(|(b, _)| b);
                     if existing_bytes == disk_bytes {
-                        last_written_hash.insert(clean, cur_hash);
+                        pending_hashes.insert(clean, cur_hash);
                         continue;
                     }
 
@@ -278,10 +269,16 @@ pub fn cmd_mount(
                     )?;
                     next_ops.retain(|op| op.path != clean);
                     next_ops.extend(lifted);
-                    last_written_hash.insert(clean.clone(), cur_hash);
+                    pending_hashes.insert(clean.clone(), cur_hash);
                     lifted_paths.push(clean);
                 }
 
+                if stamp.verify(&checkout, &cur.base.git_oid).is_err() {
+                    held_while_head_moved.append(&mut dirty_disk_paths);
+                    head_warned = true;
+                    continue;
+                }
+                last_written_hash.extend(pending_hashes);
                 if !lifted_paths.is_empty() {
                     let lifted_set: BTreeSet<String> = lifted_paths.iter().cloned().collect();
                     let lifted_only: Vec<DeltaOp> = next_ops
@@ -346,11 +343,31 @@ pub fn cmd_mount(
                         }
                     }
                     if !published {
-                        eprintln!(
-                            "[vepo mount] warning: skipped lifting {} due to concurrent conflicting edit on `{active_target}`",
+                        bail!(
+                            "Concurrent conflicting edit of {} on `{active_target}`",
                             lifted_paths.join(", ")
                         );
                     }
+                }
+            }
+
+            if vepo_project::check_checkout_head(&checkout, &cur.base.git_oid).is_err() {
+                continue;
+            }
+            if switch_file.exists() {
+                if let Ok(raw_next) = fs::read_to_string(&switch_file) {
+                    let next_name = raw_next.trim().to_string();
+                    let _ = fs::remove_file(&switch_file);
+                    if !next_name.is_empty()
+                        && store.get_ref_id(&next_name).ok().flatten().is_some()
+                    {
+                        eprintln!(
+                            "[vepo mount] switching `{active_target}` -> `{next_name}` in-place"
+                        );
+                        active_target = next_name;
+                    }
+                } else {
+                    let _ = fs::remove_file(&switch_file);
                 }
             }
 
@@ -370,6 +387,23 @@ pub fn cmd_mount(
                     let mut to_revert: BTreeSet<String> = BTreeSet::new();
 
                     if base_changed {
+                        // Move only the Slot-owned Git metadata. Phase B applies
+                        // the new base and Delta contents to the worktree below.
+                        if checkout.mount_path.join(".git").is_dir() {
+                            for args in [
+                                vec!["read-tree", "--reset", &latest.base.git_oid],
+                                vec!["update-ref", "--no-deref", "HEAD", &latest.base.git_oid],
+                            ] {
+                                let status = std::process::Command::new("git")
+                                    .arg("-C")
+                                    .arg(&checkout.mount_path)
+                                    .args(args)
+                                    .status()?;
+                                if !status.success() {
+                                    bail!("Could not update Slot Git base");
+                                }
+                            }
+                        }
                         if let Ok(out) = std::process::Command::new("git")
                             .arg("-C")
                             .arg(repo_root)
@@ -467,6 +501,11 @@ pub fn cmd_mount(
                 }
             }
         }
+        if !held_while_head_moved.is_empty()
+            || vepo_project::check_checkout_head(&checkout, &cur.base.git_oid).is_err()
+        {
+            bail!("Stopped with unsaved Slot changes");
+        }
         Ok(())
     })();
 
@@ -474,6 +513,15 @@ pub fn cmd_mount(
     let _ = fs::remove_file(&link_path);
     let _ = fs::remove_file(&stop_file);
     let _ = fs::remove_file(&switch_file);
+    if let Err(error) = &loop_res {
+        if checkout.slot_lock.is_some() {
+            let saved = vepo_project::slot_head::preserve_slot(&checkout)?;
+            let message = format!("{error}. Unsaved files preserved at {}", saved.display());
+            let _ = fs::write(mounts_dir.join(format!("{safe_name}.recovery")), &message);
+            let _ = fs::remove_file(&pid_file);
+            bail!("{message}");
+        }
+    }
     let _ = fs::remove_file(&pid_file);
     projector.unmount(checkout)?;
     loop_res
@@ -604,6 +652,9 @@ pub fn cmd_unmount(repo_root: &Path, target: &str) -> Result<()> {
         let _ = fs::remove_file(&link_path);
     }
 
+    if let Ok(message) = fs::read_to_string(mounts_dir.join(format!("{safe_name}.recovery"))) {
+        bail!("{message}");
+    }
     println!("Unmounted `{target}`.");
     Ok(())
 }

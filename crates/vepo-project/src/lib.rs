@@ -22,7 +22,7 @@ pub use mac_fskit::{
 pub use mac_skeleton::{hydrate_worktree, HydrateReport, MacWarmSkeletonProjector};
 pub use mac_vm::MacMicroVMProjector;
 pub use remote_overlay::RemoteOverlayProjector;
-pub use slot_head::{check_checkout_head, check_slot_head, HeadMoved};
+pub use slot_head::{check_checkout_head, check_slot_head, CaptureStamp, HeadMoved};
 pub use split_plane::{should_skip_watch_path, SplitPlaneClassifier};
 
 pub use plugin::PluginProjector;
@@ -494,17 +494,24 @@ pub fn run_in_virtual_checkout(
         // don't need to rebuild upstream workspace `dist/` on every invocation.
         let preserve_artifacts =
             opts.keep_artifacts || (!capture_to_delta && ref_to_update.is_some());
-        if capture_to_delta {
-            if let Err(moved) = check_checkout_head(&checkout, &delta.base.git_oid) {
-                let name = delta_label.clone().unwrap_or_else(|| delta.id.0.clone());
-                return Err(ProjectError::SlotHeadMoved(format!(
-                    "{} The command's file changes were discarded; run it again without moving HEAD.",
-                    moved.message(&checkout.mount_path, &name)
-                )));
-            }
-        }
         if capture_to_delta || preserve_artifacts {
+            let refused = |moved: HeadMoved| {
+                let name = delta_label.as_deref().unwrap_or(&delta.id.0);
+                ProjectError::SlotHeadMoved(format!(
+                    "{} The command's file changes were discarded. Run it again without moving HEAD.",
+                    moved.message(&checkout.mount_path, name)
+                ))
+            };
+            let stamp = capture_to_delta
+                .then(|| CaptureStamp::begin(&checkout, &delta.base.git_oid))
+                .transpose()
+                .map_err(&refused)?;
             let raw_writes = projector.capture_writes(&checkout)?;
+            if let Some(stamp) = stamp {
+                stamp
+                    .verify(&checkout, &delta.base.git_oid)
+                    .map_err(refused)?;
+            }
             artifact_files_ignored.extend(raw_writes.ignored_artifacts);
             let classifier = SplitPlaneClassifier::for_repo(repo_root);
             // Hold a shared GC publication lock across `lift_file` (`cas.put`) through
