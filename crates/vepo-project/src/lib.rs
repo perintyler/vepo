@@ -2,6 +2,7 @@ pub mod btrfs_snapshot;
 pub mod cache_prune;
 pub mod cargo_target;
 mod git_lower;
+mod index_stat_sync;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod lazy_slot;
 pub mod lease_client;

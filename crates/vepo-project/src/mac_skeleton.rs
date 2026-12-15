@@ -1088,6 +1088,7 @@ impl MacWarmSkeletonProjector {
         //   behind parallel working-tree writes.
         let slot_git = slot_dir.join(".git");
         let mut used_update_index = false;
+        let mut prev_index = None;
         let read_tree_child = if slot_git.is_dir() {
             let head_matches_host =
                 current_git_head_oid(&self.repo_root).as_deref() == Some(self.base_oid.as_str());
@@ -1161,10 +1162,11 @@ impl MacWarmSkeletonProjector {
                     }
                     child
                 } else {
+                    prev_index = link_prev_slot_index(&slot_git);
                     Command::new("git")
                         .arg("-C")
                         .arg(slot_dir)
-                        .args(["read-tree", &self.base_oid])
+                        .args(["read-tree", read_tree_target(&self.base_oid)])
                         .stdout(std::process::Stdio::null())
                         .stderr(std::process::Stdio::null())
                         .spawn()
@@ -1369,20 +1371,35 @@ impl MacWarmSkeletonProjector {
         if read_tree_child.is_none() {
             let _ = fs::remove_file(&dirty);
         }
-        Ok(Some(read_tree_child.map(|c| (c, used_update_index))))
+        Ok(Some(read_tree_child.map(|child| PendingIndexChild {
+            child,
+            used_update_index,
+            prev_index,
+        })))
     }
 
     /// Ensure `slot_dir` is a clean Warm Skeleton at `self.base_oid`.
-    /// Returns `(is_cold_rebuild, elapsed_ms, pending_index_child)`:
-    /// - Warm hit (exact base match): `(false, 0, None)`
-    /// - Incremental roll-forward: `(false, ~5-15ms, pending_index_child)`
-    /// - Full cold rebuild: `(true, cold_ms, None)`
+    /// Returns `(is_cold_rebuild, elapsed_ms, pending_index_child, index_stat_sync)`:
+    /// - Warm hit (exact base match): `(false, 0, None, None)`
+    /// - Incremental roll-forward: `(false, ~5-15ms, pending_index_child, None)`
+    /// - Full cold rebuild: `(true, cold_ms, None, Some(plan))`
+    ///
+    /// `index_stat_sync` (and, for a roll-forward, `pending_index_child`) says how `mount()` may
+    /// refresh the Slot index stat cache once all of its own writes are done.
     fn ensure_slot_warm(
         &self,
         slot_dir: &Path,
         progress: &crate::StartupProgress,
         allow_btrfs_snapshot: bool,
-    ) -> Result<(bool, u128, Option<PendingIndexChild>), ProjectError> {
+    ) -> Result<
+        (
+            bool,
+            u128,
+            Option<PendingIndexChild>,
+            Option<IndexStatSyncPlan>,
+        ),
+        ProjectError,
+    > {
         let marker = slot_dir.join(".vepo-skeleton-ready");
         let dirty = slot_dir.join(".vepo-slot-dirty");
         // A tool in the previous session may have moved Git HEAD (checkout, pull, reset). The
@@ -1410,12 +1427,21 @@ impl MacWarmSkeletonProjector {
                             ensure_slot_git_info_excludes(&slot_dir.join(".git"), &common_git);
                         }
                     }
-                    return Ok((false, 0, None));
+                    // An index written by an older vepo build may carry stat data that was
+                    // never verified: re-verify it once (unverifiable entries are re-hashed by
+                    // Git) before trusting it again.
+                    let slot_git = slot_dir.join(".git");
+                    let legacy_index = slot_git.join("index").is_file()
+                        && !slot_git
+                            .join(crate::index_stat_sync::STAT_TRUST_MARKER)
+                            .is_file();
+                    let plan = legacy_index.then(IndexStatSyncPlan::default);
+                    return Ok((false, 0, None, plan));
                 }
                 if is_full_git_oid(prev) && is_full_git_oid(&self.base_oid) {
                     let t_rf = Instant::now();
                     if let Some(pending) = self.roll_forward_slot(slot_dir, prev)? {
-                        return Ok((false, t_rf.elapsed().as_millis(), pending));
+                        return Ok((false, t_rf.elapsed().as_millis(), pending, None));
                     }
                 }
             }
@@ -1432,7 +1458,14 @@ impl MacWarmSkeletonProjector {
                 &self.base_oid,
             )?
         {
-            return Ok((true, t0.elapsed().as_millis(), None));
+            // The seed index was built and refreshed by Git itself: its stat data is trusted.
+            let _ = fs::write(
+                slot_dir
+                    .join(".git")
+                    .join(crate::index_stat_sync::STAT_TRUST_MARKER),
+                b"1\n",
+            );
+            return Ok((true, t0.elapsed().as_millis(), None, None));
         }
         // Fast sibling slot cloning on macOS: if another idle slot (e.g. `slot-0`) is already warm
         // at the exact same `base_oid`, APFS `clonefile(2)` it into `slot_dir` in <15ms instead of
@@ -1473,9 +1506,21 @@ impl MacWarmSkeletonProjector {
                         if let Some((_, common_git)) = resolve_git_dirs(&self.repo_root) {
                             ensure_slot_git_info_excludes(&slot_git, &common_git);
                         }
-                        sync_slot_index_stats(slot_dir, &slot_git.join("index"), None);
+                        // The sibling's index vouches only for sibling files whose stat data
+                        // is unchanged since Git (or a verified sync) recorded it; anything a
+                        // previous user left behind fails that check and is re-verified.
+                        let sibling_git = sibling.join(".git");
+                        let source = crate::index_stat_sync::StatSource::load_trusted_slot(
+                            &sibling_git,
+                            &sibling_git.join("index"),
+                            &sibling,
+                        );
                         drop(sib_lock);
-                        return Ok((false, t0.elapsed().as_millis(), None));
+                        let plan = IndexStatSyncPlan {
+                            source,
+                            exclude: Default::default(),
+                        };
+                        return Ok((false, t0.elapsed().as_millis(), None, Some(plan)));
                     }
                 }
                 drop(sib_lock);
@@ -1506,10 +1551,22 @@ impl MacWarmSkeletonProjector {
         }
         fs::create_dir_all(slot_dir)?;
 
-        std::thread::scope(|s| -> Result<(), ProjectError> {
+        let plan = std::thread::scope(|s| -> Result<Option<IndexStatSyncPlan>, ProjectError> {
             let _h_trash = sync_trash_dir
                 .as_ref()
                 .map(|td| s.spawn(move || remove_dir_all_par(td)));
+
+            // Load the host index BEFORE any file is cloned: its stat data was recorded before
+            // this build started, so a host file whose stat still matches it after the clone was
+            // not modified in between and the clone holds that entry's blob.
+            let h_stat_source = s.spawn(|| {
+                resolve_git_dirs(&self.repo_root).and_then(|(host_git_dir, _)| {
+                    crate::index_stat_sync::StatSource::load(
+                        &host_git_dir.join("index"),
+                        &self.repo_root,
+                    )
+                })
+            });
 
             let h_ls_tree = if self.base_oid.len() == 40 {
                 Some(s.spawn(|| {
@@ -1592,7 +1649,7 @@ impl MacWarmSkeletonProjector {
             } else {
                 None
             };
-            let h_diff = if self.base_oid.len() == 40 {
+            let mut h_diff = if self.base_oid.len() == 40 {
                 Some(s.spawn(|| {
                     Command::new("git")
                         .arg("-C")
@@ -1775,17 +1832,28 @@ impl MacWarmSkeletonProjector {
                 });
             }
 
+            // Test hook: a file holding how many files the copy may start so far, so tests
+            // drive copy progress explicitly instead of through wall-clock delays. While it is
+            // set, the host `git diff` is awaited before copying and `<gate>.copy-waiting` is
+            // written, so a test can change host files after the diff but before the copy.
+            let test_copy_gate = (std::env::var("VEPO_TEST_HOOKS").as_deref() == Ok("1"))
+                .then(|| std::env::var_os("VEPO_TEST_COPY_GATE"))
+                .flatten()
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+                .or_else(test_copy_gate_override);
+            let mut early_diff: Option<Option<Vec<u8>>> = None;
+            if let Some(gate) = &test_copy_gate {
+                early_diff = Some(h_diff.take().and_then(|h| h.join().ok().flatten()));
+                let mut waiting = gate.clone().into_os_string();
+                waiting.push(".copy-waiting");
+                let _ = fs::write(PathBuf::from(waiting), b"1");
+            }
+
             if !files_to_clone.is_empty() {
                 progress.phase("copy-files");
                 let total_files = files_to_clone.len() as u64;
                 let done_files = std::sync::atomic::AtomicU64::new(0);
-                // Test hook: a file holding how many files the copy may start so far, so tests
-                // drive copy progress explicitly instead of through wall-clock delays.
-                let test_copy_gate = (std::env::var("VEPO_TEST_HOOKS").as_deref() == Ok("1"))
-                    .then(|| std::env::var_os("VEPO_TEST_COPY_GATE"))
-                    .flatten()
-                    .filter(|v| !v.is_empty())
-                    .map(PathBuf::from);
                 let gate_claimed = std::sync::atomic::AtomicU64::new(0);
                 files_to_clone
                     .par_iter()
@@ -1878,38 +1946,57 @@ impl MacWarmSkeletonProjector {
             // reusing the `git diff` output that already ran concurrently above.
             let mut need_index_reset =
                 current_git_head_oid(&self.repo_root).as_deref() != Some(self.base_oid.as_str());
-            if let Some(diff_stdout) = h_diff.and_then(|h| h.join().ok().flatten()) {
+            let mut hydrated: std::collections::HashSet<String> = Default::default();
+            let diff_out = match early_diff {
+                Some(d) => d,
+                None => h_diff.and_then(|h| h.join().ok().flatten()),
+            };
+            if let Some(diff_stdout) = diff_out {
                 if !diff_stdout.is_empty() {
                     self.hydrate_non_head_base_from_diff(slot_dir, &diff_stdout, progress)?;
                     need_index_reset = true;
+                    hydrated.extend(
+                        diff_stdout
+                            .split(|&b| b == 0)
+                            .filter(|r| !r.is_empty())
+                            .map(|r| String::from_utf8_lossy(r).into_owned()),
+                    );
                 }
             }
             // Whenever the host had staged/unstaged changes or a different HEAD, reset the slot's
             // `.git/index` to `self.base_oid` so `git status --short --branch` inside the slot
             // starts 100% clean (never leaking thousands of ghost `A`/`M`/`D` entries into agents).
             let slot_git = slot_dir.join(".git");
+            let mut index_ok = true;
             if slot_git.is_dir() && (need_index_reset || !slot_git.join("index").is_file()) {
-                let _ = Command::new("git")
+                index_ok = Command::new("git")
                     .arg("--git-dir")
                     .arg(&slot_git)
                     .arg("--work-tree")
                     .arg(slot_dir)
-                    .args(["read-tree", &self.base_oid])
-                    .output();
+                    .args(["read-tree", read_tree_target(&self.base_oid)])
+                    .output()
+                    .is_ok_and(|o| o.status.success());
             }
-            // Rewrite `.git/index` stat cache entries to match the cloned/hydrated files on disk
-            // without re-hashing content. Cloned files have new inodes/ctimes (and `read-tree`
-            // writes zeroed stat data), so without this the first `git status` (or `vepo slot
-            // remove`'s fallback `git status`) re-reads and re-hashes every tracked file.
-            if slot_git.join("index").is_file() {
-                sync_slot_index_stats(slot_dir, &slot_git.join("index"), None);
-            }
-
-            Ok(())
+            // `mount()` refreshes the index stat cache after its own writes (cloned files have
+            // new inodes/ctimes and `read-tree` zeroes stat data, so otherwise the first `git
+            // status` re-hashes every tracked file). Hydrated paths were written from base blobs,
+            // not cloned from the host, so the host index may not vouch for them; the content
+            // check still can. If `read-tree` failed, the index is not at `self.base_oid`:
+            // leave it alone.
+            let source = h_stat_source
+                .join()
+                .ok()
+                .flatten()
+                .map(|src| src.without_paths(hydrated));
+            Ok(index_ok.then_some(IndexStatSyncPlan {
+                source,
+                exclude: Default::default(),
+            }))
         })?;
 
         fs::write(&marker, self.base_oid.as_bytes())?;
-        Ok((true, t0.elapsed().as_millis(), None))
+        Ok((true, t0.elapsed().as_millis(), None, plan))
     }
 
     fn hydrate_non_head_base_from_diff(
@@ -2177,7 +2264,7 @@ impl Projector for MacWarmSkeletonProjector {
         let seed_start = Instant::now();
         let allow_btrfs_snapshot = crate::btrfs_snapshot::is_enabled()
             && crate::btrfs_snapshot::is_source_only_eligible(&self.repo_root, view, opts);
-        let (is_cold_rebuild, cold_ms, mut pending_index_child) =
+        let (is_cold_rebuild, cold_ms, mut pending_index_child, mut index_stat_plan) =
             self.ensure_slot_warm(&slot_dir, &progress, allow_btrfs_snapshot)?;
         crate::trace_slot_phase("skeleton", seed_start);
         let t0 = Instant::now();
@@ -2549,31 +2636,61 @@ impl Projector for MacWarmSkeletonProjector {
         // Wait for any in-flight `git update-index` / `git read-tree` from `roll_forward_slot`
         // BEFORE returning the checkout to `exec()`, so `slot_dir/.git/index` is guaranteed
         // consistent while its latency stayed overlapped with `mount()` + `snapshot_source_tree`.
-        if let Some((ref mut child, used_update_index)) = pending_index_child {
+        if let Some(pending) = pending_index_child.as_mut() {
             let wait_start = Instant::now();
-            let ok = child.wait().map(|s| s.success()).unwrap_or(false);
+            let ok = pending.child.wait().map(|s| s.success()).unwrap_or(false);
             crate::trace_slot_phase("index_wait", wait_start);
-            let ran_read_tree = if !ok && used_update_index {
-                let _ = Command::new("git")
+            // Only a `read-tree` that succeeded leaves an index at `self.base_oid` whose stat
+            // data (all zero) is worth refreshing.
+            let read_tree_ok = if !ok && pending.used_update_index {
+                Command::new("git")
                     .arg("-C")
                     .arg(&slot_dir)
-                    .args(["read-tree", &self.base_oid])
+                    .args(["read-tree", read_tree_target(&self.base_oid)])
                     .stdout(std::process::Stdio::null())
                     .stderr(std::process::Stdio::null())
-                    .status();
-                true
+                    .status()
+                    .is_ok_and(|s| s.success())
             } else {
-                !used_update_index
+                ok && !pending.used_update_index
             };
-            // `git read-tree` resets stat data to zero across all entries; resync stat metadata
-            // for untouched base files (excluding Delta-touched paths so Git still reports them).
-            if ran_read_tree && slot_dir.join(".git/index").is_file() {
-                sync_slot_index_stats(
-                    &slot_dir,
-                    &slot_dir.join(".git/index"),
-                    Some(&delta_touched),
-                );
+            if read_tree_ok {
+                // The pre-`read-tree` index vouches for Slot files left untouched since Git (or
+                // a verified sync) recorded their stat data.
+                let source = pending
+                    .prev_index
+                    .as_ref()
+                    .and_then(|prev| crate::index_stat_sync::StatSource::load(prev, &slot_dir));
+                index_stat_plan = Some(IndexStatSyncPlan {
+                    source,
+                    exclude: Default::default(),
+                });
             }
+            if let Some(prev) = &pending.prev_index {
+                let _ = fs::remove_file(prev);
+            }
+        }
+        // Refresh the index stat cache only for entries whose Slot file provably holds the
+        // entry's blob. Every path this mount wrote from something other than the base blob
+        // (Delta files, artifact overlays, sync files, the rendered `.env`, restored paths) is
+        // excluded outright; everything else is verified per entry.
+        #[cfg(test)]
+        if TEST_PAUSE_BEFORE_INDEX_SYNC.with(|p| p.get()) {
+            // Let every file written so far become non-racy, so Git's own racy-timestamp check
+            // cannot hide a wrongly recorded entry from the test.
+            std::thread::sleep(std::time::Duration::from_millis(1100));
+        }
+        if let Some(mut plan) = index_stat_plan.take() {
+            plan.exclude.extend(delta_touched.iter().cloned());
+            plan.exclude.extend(applied_paths.iter().cloned());
+            plan.exclude.extend(sync_paths.iter().cloned());
+            plan.exclude.extend(stale_prev.iter().cloned());
+            plan.exclude.insert(".env".to_string());
+            crate::index_stat_sync::sync_slot_index_stats(
+                &slot_dir,
+                plan.source.as_ref(),
+                &plan.exclude,
+            );
         }
 
         // Register newly added Delta files as intent-to-add in `slot_dir/.git/index` so tools like
@@ -3736,9 +3853,73 @@ fn merge_env_content(existing: &str, overrides: &str) -> String {
     out
 }
 
-/// In-flight `(git child, used_update_index)` handle for overlapping `.git/index` refresh
+/// In-flight `git update-index` / `git read-tree` handle for overlapping `.git/index` refresh
 /// with `mount()` and `snapshot_source_tree()`.
-type PendingIndexChild = (std::process::Child, bool);
+struct PendingIndexChild {
+    child: std::process::Child,
+    used_update_index: bool,
+    /// Hard link to the Slot index as it was before `git read-tree` replaced it, kept as a stat
+    /// source for the post-mount stat sync (only when that index is trusted).
+    prev_index: Option<PathBuf>,
+}
+
+/// Name of the hard link holding a Slot's pre-`read-tree` index (inside the Slot's `.git`).
+const PREV_INDEX_LINK: &str = "vepo-index-before-read-tree";
+
+/// Keep the Slot's current index (if its stat data is trusted) under [`PREV_INDEX_LINK`] so it
+/// can vouch for unchanged files after `git read-tree` zeroes every entry's stat data.
+fn link_prev_slot_index(slot_git: &Path) -> Option<PathBuf> {
+    let link = slot_git.join(PREV_INDEX_LINK);
+    let _ = fs::remove_file(&link);
+    if !slot_git
+        .join(crate::index_stat_sync::STAT_TRUST_MARKER)
+        .is_file()
+    {
+        return None;
+    }
+    fs::hard_link(slot_git.join("index"), &link).ok()?;
+    Some(link)
+}
+
+/// Stat-cache work `mount()` must do once every projection write is finished.
+#[derive(Default)]
+struct IndexStatSyncPlan {
+    source: Option<crate::index_stat_sync::StatSource>,
+    /// Paths written from something other than the index blob (never stamped).
+    exclude: std::collections::HashSet<String>,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Unit-test hook: make this thread's Slot `git read-tree` calls fail.
+    static TEST_FAIL_READ_TREE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Unit-test hook: a copy gate for this thread's Slot builds (see `VEPO_TEST_COPY_GATE`).
+    static TEST_COPY_GATE: std::cell::RefCell<Option<PathBuf>> =
+        const { std::cell::RefCell::new(None) };
+    /// Unit-test hook: pause before this thread's post-mount index stat sync.
+    static TEST_PAUSE_BEFORE_INDEX_SYNC: std::cell::Cell<bool> =
+        const { std::cell::Cell::new(false) };
+}
+
+/// The tree a Slot `git read-tree` should load (unit tests can make it fail).
+fn read_tree_target(base_oid: &str) -> &str {
+    #[cfg(test)]
+    if TEST_FAIL_READ_TREE.with(|f| f.get()) {
+        return "vepo-test-invalid-tree";
+    }
+    base_oid
+}
+
+fn test_copy_gate_override() -> Option<PathBuf> {
+    #[cfg(test)]
+    {
+        TEST_COPY_GATE.with(|g| g.borrow().clone())
+    }
+    #[cfg(not(test))]
+    {
+        None
+    }
+}
 
 /// Spawn a detached `rm -rf` restricted to a single filesystem so it never crosses mount points.
 /// On macOS, invokes `/bin/rm -x` explicitly to avoid GNU coreutils `rm` in `PATH` rejecting `-x`.
@@ -4126,68 +4307,6 @@ pub(crate) fn ensure_slot_git_info_excludes(slot_git: &Path, common_git: &Path) 
         }
         let _ = fs::write(&exclude, updated);
     }
-}
-
-/// Update every unconflicted working-tree entry's cached `stat` fields in `index_path` to match
-/// the projected file currently on disk in `slot_dir`, without reading or re-hashing file bytes.
-///
-/// Safe whenever `slot_dir` has just been projected to match `index_path`'s tree (cold clone,
-/// sibling clone, or post-`git read-tree` roll-forward). Any path listed in `exclude_paths`
-/// (e.g. files already modified by a Delta overlay) is skipped so Git continues to detect it as
-/// modified. Best-effort: if `index_path` cannot be opened or written, Git falls back to its
-/// normal refresh on first `git status`.
-pub(crate) fn sync_slot_index_stats(
-    slot_dir: &Path,
-    index_path: &Path,
-    exclude_paths: Option<&std::collections::HashSet<String>>,
-) {
-    let t0 = Instant::now();
-    let Ok(mut index) =
-        gix::index::File::at(index_path, gix::hash::Kind::Sha1, true, Default::default())
-    else {
-        return;
-    };
-    let (entries, path_backing) = index.entries_mut_and_pathbacking();
-    entries.par_iter_mut().for_each(|entry| {
-        use gix::index::entry::{Flags, Mode, Stage, Stat};
-        if entry.stage() != Stage::Unconflicted
-            || entry.mode == Mode::COMMIT
-            || entry.mode == Mode::DIR
-            || entry
-                .flags
-                .intersects(Flags::SKIP_WORKTREE | Flags::INTENT_TO_ADD)
-        {
-            return;
-        }
-        let rel_bytes = entry.path_in(path_backing);
-        if let Some(excluded) = exclude_paths {
-            if let Ok(rel_str) = std::str::from_utf8(rel_bytes.as_ref()) {
-                if excluded.contains(rel_str) {
-                    return;
-                }
-            }
-        }
-        #[cfg(unix)]
-        let rel_path = {
-            use std::os::unix::ffi::OsStrExt;
-            Path::new(std::ffi::OsStr::from_bytes(rel_bytes.as_ref()))
-        };
-        #[cfg(not(unix))]
-        let rel_path = match std::str::from_utf8(rel_bytes.as_ref()) {
-            Ok(s) => Path::new(s),
-            Err(_) => return,
-        };
-        let full = slot_dir.join(rel_path);
-        if let Ok(meta) = gix::index::fs::Metadata::from_path_no_follow(&full) {
-            if !meta.is_dir() {
-                if let Ok(stat) = Stat::from_fs(&meta) {
-                    entry.stat = stat;
-                }
-            }
-        }
-    });
-    let _ = index.write(gix::index::write::Options::default());
-    crate::trace_slot_phase("index_stat_sync", t0);
 }
 
 #[derive(Debug, Clone, Default)]
@@ -5510,5 +5629,459 @@ mod tests {
             "large roll-forward rehashed {scanned}/500 files (expected <=45); trace:\n{trace}"
         );
         proj_v2.unmount(checkout_rf).unwrap();
+    }
+
+    // ---- Slot index stat sync must never report a differing file as clean ----
+
+    fn git_ok(dir: &Path, args: &[&str]) -> String {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "git {args:?} failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).to_string()
+    }
+
+    fn porcelain(dir: &Path) -> String {
+        git_ok(dir, &["status", "--porcelain"])
+    }
+
+    fn init_stat_repo(repo: &Path) {
+        fs::create_dir_all(repo).unwrap();
+        git_ok(repo, &["init", "-q"]);
+        git_ok(repo, &["config", "user.email", "test@example.com"]);
+        git_ok(repo, &["config", "user.name", "Test"]);
+    }
+
+    /// Commit everything, wait past the second so file mtimes are strictly older than the index
+    /// (non-racy, like a real repository), and refresh the host index.
+    fn commit_all(repo: &Path, msg: &str) -> String {
+        git_ok(repo, &["add", "-A"]);
+        git_ok(repo, &["commit", "-q", "-m", msg]);
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        git_ok(repo, &["status", "--porcelain"]);
+        git_ok(repo, &["rev-parse", "HEAD"]).trim().to_string()
+    }
+
+    fn stat_projector(repo: &Path, base: &str, pool: &Path) -> MacWarmSkeletonProjector {
+        MacWarmSkeletonProjector {
+            repo_root: fs::canonicalize(repo).unwrap(),
+            base_oid: base.to_string(),
+            repo_hash: "5a5a5a5a5a5a5a5a".into(),
+            pool_root: pool.join("repo"),
+        }
+    }
+
+    /// Rewrite `path` with same-size content and restore its mtime: only ctime/inode change.
+    fn same_size_same_mtime_edit(path: &Path, content: &str) {
+        let before = fs::metadata(path).unwrap();
+        assert_eq!(before.len(), content.len() as u64);
+        let mtime = before.modified().unwrap();
+        fs::write(path, content).unwrap();
+        OpenOptions::new()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(mtime)
+            .unwrap();
+        let after = fs::metadata(path).unwrap();
+        assert_eq!(after.len(), before.len());
+        assert_eq!(after.modified().unwrap(), mtime);
+    }
+
+    /// B1: a tracked host file edited after the build's `git diff` but before the copy is cloned
+    /// with the edit and never restored; the Slot index must not vouch for it.
+    #[test]
+    fn cold_slot_reports_host_file_edited_between_diff_and_copy() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        let pool = tmp.path().join("pool");
+        init_stat_repo(&repo);
+        for i in 0..20 {
+            fs::write(repo.join(format!("f{i:03}.txt")), format!("content-{i}\n")).unwrap();
+        }
+        let base = commit_all(&repo, "init");
+
+        let gate = tmp.path().join("gate");
+        fs::write(&gate, "0").unwrap();
+        let waiting = tmp.path().join("gate.copy-waiting");
+        let (checkout, proj) = std::thread::scope(|s| {
+            let h = s.spawn(|| {
+                TEST_COPY_GATE.with(|g| *g.borrow_mut() = Some(gate.clone()));
+                let store = vepo_core::VepoStore::init(&repo).unwrap();
+                let view = VirtualView::new(&repo, &[], store.cas());
+                let proj = stat_projector(&repo, &base, &pool);
+                let checkout = proj.mount(&view, &MountOpts::default());
+                TEST_COPY_GATE.with(|g| *g.borrow_mut() = None);
+                checkout.map(|c| (c, proj))
+            });
+            let deadline = Instant::now() + std::time::Duration::from_secs(120);
+            while !waiting.exists() {
+                assert!(Instant::now() < deadline, "copy never reached the gate");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            // The build's `git diff` is done and no file has been copied yet.
+            fs::write(repo.join("f005.txt"), "EDITED-DURING-BUILD\n").unwrap();
+            // Keep the edit older than the Slot index, so Git's racy-timestamp check cannot
+            // hide a wrongly recorded entry.
+            std::thread::sleep(std::time::Duration::from_millis(1100));
+            fs::write(&gate, u64::MAX.to_string()).unwrap();
+            h.join().unwrap().unwrap()
+        });
+        let slot = checkout.mount_path.clone();
+        assert_eq!(
+            fs::read_to_string(slot.join("f005.txt")).unwrap(),
+            "EDITED-DURING-BUILD\n",
+            "the edit must have reached the Slot through the copy"
+        );
+        assert_eq!(
+            porcelain(&slot).trim(),
+            "M f005.txt",
+            "Slot git status must report the edited file and nothing else"
+        );
+        proj.unmount(checkout).unwrap();
+    }
+
+    /// B3: host HEAD and working tree at the base but a different blob staged: `git diff <base>`
+    /// is empty, the host index is reused, and the staged entry must not be vouched clean.
+    #[test]
+    fn cold_slot_keeps_staged_host_blob_distinct_from_working_tree() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        let pool = tmp.path().join("pool");
+        init_stat_repo(&repo);
+        fs::write(repo.join("a.txt"), "base\n").unwrap();
+        fs::write(repo.join("b.txt"), "other\n").unwrap();
+        let base = commit_all(&repo, "init");
+        fs::write(repo.join("a.txt"), "staged\n").unwrap();
+        git_ok(&repo, &["add", "a.txt"]);
+        fs::write(repo.join("a.txt"), "base\n").unwrap();
+        // Not racy: the restored file is older than every index written from here on.
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        assert_eq!(porcelain(&repo).trim(), "MM a.txt");
+
+        let store = vepo_core::VepoStore::init(&repo).unwrap();
+        let view = VirtualView::new(&repo, &[], store.cas());
+        let proj = stat_projector(&repo, &base, &pool);
+        let checkout = proj.mount(&view, &MountOpts::default()).unwrap();
+        assert_eq!(
+            porcelain(&checkout.mount_path).trim(),
+            "MM a.txt",
+            "Slot must keep the staged blob and report the working tree differs from it"
+        );
+        proj.unmount(checkout).unwrap();
+    }
+
+    /// B2 (collision check, any OS): two index entries resolving to one file (here a hard link,
+    /// on macOS also case-folded names) can never both be vouched for by stat data, even when a
+    /// stat source records matching stat data for both.
+    #[test]
+    fn stat_sync_never_vouches_for_entries_sharing_one_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let slot = tmp.path().join("slot");
+        init_stat_repo(&slot);
+        fs::write(slot.join("a.txt"), "AAAA\n").unwrap();
+        fs::write(slot.join("b.txt"), "BBBB\n").unwrap();
+        fs::write(slot.join("c.txt"), "CCCC\n").unwrap();
+        git_ok(&slot, &["add", "-A"]);
+        git_ok(&slot, &["commit", "-q", "-m", "init"]);
+        fs::remove_file(slot.join("b.txt")).unwrap();
+        fs::hard_link(slot.join("a.txt"), slot.join("b.txt")).unwrap();
+        let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        for f in ["a.txt", "c.txt"] {
+            OpenOptions::new()
+                .write(true)
+                .open(slot.join(f))
+                .unwrap()
+                .set_modified(hour_ago)
+                .unwrap();
+        }
+        let stat_of = |f: &str| {
+            let meta = gix::index::fs::Metadata::from_path_no_follow(&slot.join(f)).unwrap();
+            gix::index::entry::Stat::from_fs(&meta).unwrap()
+        };
+
+        // A stat source claiming every file is clean against its current stat data.
+        let src_path = tmp.path().join("source-index");
+        fs::copy(slot.join(".git/index"), &src_path).unwrap();
+        let mut src =
+            gix::index::File::at(&src_path, gix::hash::Kind::Sha1, false, Default::default())
+                .unwrap();
+        for (entry, path) in src.entries_mut_with_paths() {
+            entry.stat = stat_of(&path.to_string());
+        }
+        src.write(gix::index::write::Options::default()).unwrap();
+        let source = crate::index_stat_sync::StatSource::load(&src_path, &slot).unwrap();
+
+        let report = crate::index_stat_sync::sync_slot_index_stats(
+            &slot,
+            Some(&source),
+            &Default::default(),
+        )
+        .expect("sync ran");
+        assert_eq!(
+            report.from_source, 1,
+            "only c.txt may be vouched for by the source: {report:?}"
+        );
+        assert_eq!(porcelain(&slot).trim(), "M b.txt");
+    }
+
+    /// B2 end to end (macOS / any case-insensitive file system): index entries differing only
+    /// by case share one file, which can match at most one of their blobs. The host index here
+    /// even records stat data matching that file for both entries (so the host `git diff` sees
+    /// nothing to hydrate and the host index vouches for both): only the collision check keeps
+    /// the Slot from reporting both clean.
+    #[test]
+    fn case_colliding_index_entries_are_not_both_reported_clean() {
+        let tmp = tempfile::tempdir().unwrap();
+        fs::write(tmp.path().join("CaseProbe"), "x").unwrap();
+        if !tmp.path().join("caseprobe").exists() {
+            eprintln!("skipping: temporary directory is on a case-sensitive file system");
+            return;
+        }
+        let repo = tmp.path().join("repo");
+        let pool = tmp.path().join("pool");
+        init_stat_repo(&repo);
+        fs::write(repo.join("Foo.txt"), "AAAA\n").unwrap();
+        git_ok(&repo, &["add", "Foo.txt"]);
+        let other = tmp.path().join("other-content");
+        fs::write(&other, "BBBB\n").unwrap();
+        let blob = git_ok(&repo, &["hash-object", "-w", other.to_str().unwrap()]);
+        let cacheinfo = format!("100644,{},foo.txt", blob.trim());
+        git_ok(&repo, &["update-index", "--add", "--cacheinfo", &cacheinfo]);
+        git_ok(&repo, &["commit", "-q", "-m", "case collision"]);
+        assert_eq!(
+            git_ok(&repo, &["ls-files"]).lines().count(),
+            2,
+            "fixture needs two entries differing only by case"
+        );
+        let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        OpenOptions::new()
+            .write(true)
+            .open(repo.join("Foo.txt"))
+            .unwrap()
+            .set_modified(hour_ago)
+            .unwrap();
+        let meta = gix::index::fs::Metadata::from_path_no_follow(&repo.join("Foo.txt")).unwrap();
+        let shared = gix::index::entry::Stat::from_fs(&meta).unwrap();
+        let mut host_index = gix::index::File::at(
+            repo.join(".git/index"),
+            gix::hash::Kind::Sha1,
+            false,
+            Default::default(),
+        )
+        .unwrap();
+        for entry in host_index.entries_mut() {
+            entry.stat = shared;
+        }
+        host_index
+            .write(gix::index::write::Options::default())
+            .unwrap();
+        let host_diff = git_ok(&repo, &["diff", "--name-only", "HEAD"]);
+        assert!(
+            host_diff.is_empty(),
+            "host must see nothing to hydrate: {host_diff}"
+        );
+        let base = git_ok(&repo, &["rev-parse", "HEAD"]).trim().to_string();
+
+        let store = vepo_core::VepoStore::init(&repo).unwrap();
+        let view = VirtualView::new(&repo, &[], store.cas());
+        let proj = stat_projector(&repo, &base, &pool);
+        let checkout = proj.mount(&view, &MountOpts::default()).unwrap();
+        let st = porcelain(&checkout.mount_path);
+        assert!(
+            st.to_lowercase().contains("foo.txt"),
+            "one of the colliding entries always differs from its blob, got status:\n{st}"
+        );
+        proj.unmount(checkout).unwrap();
+    }
+
+    /// B4: after a roll-forward through `git read-tree`, files mount wrote from something other
+    /// than the base blob (artifact overlay, sync file from a dirty host, rendered `.env`) and a
+    /// same-size same-mtime leftover from a previous session must all show as modified, while the
+    /// rolled-forward files stay clean.
+    #[test]
+    fn roll_forward_reports_overlays_sync_files_env_and_leftovers() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        let pool = tmp.path().join("pool");
+        init_stat_repo(&repo);
+        fs::create_dir_all(repo.join("d01")).unwrap();
+        for i in 0..40 {
+            fs::write(repo.join(format!("d01/f{i:03}.txt")), format!("v1-{i}\n")).unwrap();
+        }
+        for (p, c) in [
+            ("dist/app.js", "built-v1\n"),
+            ("config/settings.txt", "setting=1\n"),
+            (".env", "BASE=1\n"),
+            ("keep/left.txt", "left-original\n"),
+            ("keep/other.txt", "untouched\n"),
+        ] {
+            let f = repo.join(p);
+            fs::create_dir_all(f.parent().unwrap()).unwrap();
+            fs::write(f, c).unwrap();
+        }
+        let v1 = commit_all(&repo, "v1");
+        let store = vepo_core::VepoStore::init(&repo).unwrap();
+        let view = VirtualView::new(&repo, &[], store.cas());
+        let proj_v1 = stat_projector(&repo, &v1, &pool);
+        let first = proj_v1.mount(&view, &MountOpts::default()).unwrap();
+        let slot = first.mount_path.clone();
+        assert!(porcelain(&slot).is_empty());
+        proj_v1.unmount(first).unwrap();
+
+        // Something a previous session left behind that unmount did not restore.
+        same_size_same_mtime_edit(&slot.join("keep/left.txt"), "LEFT-ORIGINAL\n");
+
+        for i in 0..40 {
+            fs::write(repo.join(format!("d01/f{i:03}.txt")), format!("v2-{i}\n")).unwrap();
+        }
+        let v2 = commit_all(&repo, "v2");
+        fs::write(repo.join("config/settings.txt"), "setting=2\n").unwrap();
+        let art = tmp.path().join("artifacts");
+        fs::create_dir_all(art.join("dist")).unwrap();
+        fs::write(art.join("dist/app.js"), "built-overlay\n").unwrap();
+        let opts = MountOpts {
+            artifact_overlay_dir: Some(art),
+            sync_files: vec!["config/settings.txt".into()],
+            virtual_env_file: Some("VEPO_EXTRA=1\n".into()),
+            ..MountOpts::default()
+        };
+        let view_v2 = VirtualView::new(&repo, &[], store.cas());
+        let proj_v2 = stat_projector(&repo, &v2, &pool);
+        let checkout = proj_v2.mount(&view_v2, &opts).unwrap();
+        assert_eq!(
+            checkout.mount_path, slot,
+            "expected a roll-forward of the same Slot"
+        );
+        let s = &checkout.mount_path;
+        assert_eq!(
+            fs::read_to_string(s.join("dist/app.js")).unwrap(),
+            "built-overlay\n"
+        );
+        assert_eq!(
+            fs::read_to_string(s.join("config/settings.txt")).unwrap(),
+            "setting=2\n"
+        );
+        assert!(fs::read_to_string(s.join(".env"))
+            .unwrap()
+            .contains("VEPO_EXTRA=1"));
+        assert_eq!(
+            fs::read_to_string(s.join("d01/f007.txt")).unwrap(),
+            "v2-7\n"
+        );
+
+        let st = porcelain(s);
+        let mut lines: Vec<&str> = st.lines().collect();
+        lines.sort();
+        assert_eq!(
+            lines,
+            vec![
+                " M .env",
+                " M config/settings.txt",
+                " M dist/app.js",
+                " M keep/left.txt"
+            ],
+            "unexpected Slot status after roll-forward:\n{st}"
+        );
+        proj_v2.unmount(checkout).unwrap();
+    }
+
+    /// B6: when the roll-forward `git read-tree` fails, the index still holds the previous base;
+    /// nothing may stamp the new base's files as clean against those blobs.
+    #[test]
+    fn failed_roll_forward_read_tree_never_stamps_new_files_clean() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        let pool = tmp.path().join("pool");
+        init_stat_repo(&repo);
+        fs::create_dir_all(repo.join("d01")).unwrap();
+        for i in 0..40 {
+            fs::write(repo.join(format!("d01/f{i:03}.txt")), format!("v1-{i}\n")).unwrap();
+        }
+        let v1 = commit_all(&repo, "v1");
+        let store = vepo_core::VepoStore::init(&repo).unwrap();
+        let view = VirtualView::new(&repo, &[], store.cas());
+        let proj_v1 = stat_projector(&repo, &v1, &pool);
+        let first = proj_v1.mount(&view, &MountOpts::default()).unwrap();
+        let slot = first.mount_path.clone();
+        proj_v1.unmount(first).unwrap();
+
+        for i in 0..40 {
+            fs::write(repo.join(format!("d01/f{i:03}.txt")), format!("v2-{i}\n")).unwrap();
+        }
+        let v2 = commit_all(&repo, "v2");
+        let proj_v2 = stat_projector(&repo, &v2, &pool);
+        TEST_FAIL_READ_TREE.with(|f| f.set(true));
+        TEST_PAUSE_BEFORE_INDEX_SYNC.with(|p| p.set(true));
+        let checkout = proj_v2.mount(&view, &MountOpts::default());
+        TEST_PAUSE_BEFORE_INDEX_SYNC.with(|p| p.set(false));
+        TEST_FAIL_READ_TREE.with(|f| f.set(false));
+        let checkout = checkout.unwrap();
+        assert_eq!(
+            checkout.mount_path, slot,
+            "expected a roll-forward of the same Slot"
+        );
+        let st = porcelain(&checkout.mount_path);
+        let worktree_modified = st
+            .lines()
+            .filter(|l| l.as_bytes().get(1) == Some(&b'M') && l.contains("d01/"))
+            .count();
+        assert_eq!(
+            worktree_modified, 40,
+            "index kept the previous base, so every rolled-forward file differs from it:\n{st}"
+        );
+        proj_v2.unmount(checkout).unwrap();
+    }
+
+    /// B5 (macOS sibling clone): a leftover in an idle sibling Slot is cloned into the new Slot
+    /// and must be reported there.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn sibling_cloned_slot_reports_leftover_from_sibling() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        let pool = tmp.path().join("pool");
+        init_stat_repo(&repo);
+        for i in 0..20 {
+            fs::write(repo.join(format!("f{i:03}.txt")), format!("content-{i}\n")).unwrap();
+        }
+        fs::create_dir_all(repo.join("keep")).unwrap();
+        fs::write(repo.join("keep/left.txt"), "left-original\n").unwrap();
+        let base = commit_all(&repo, "init");
+        let store = vepo_core::VepoStore::init(&repo).unwrap();
+        let view = VirtualView::new(&repo, &[], store.cas());
+        let proj = stat_projector(&repo, &base, &pool);
+        let first = proj.mount(&view, &MountOpts::default()).unwrap();
+        let slot0 = first.mount_path.clone();
+        proj.unmount(first).unwrap();
+        same_size_same_mtime_edit(&slot0.join("keep/left.txt"), "LEFT-ORIGINAL\n");
+
+        // A shared lock on slot-0 (as another reader would hold) makes `acquire_slot` pass over
+        // it while the sibling loop may still clone it: the same state as a lease releasing
+        // slot-0 between slot selection and the build of a new Slot.
+        let sib_lock = File::open(proj.pool_root.join("slot-0.lock")).unwrap();
+        // Unmount may release the lease lock asynchronously.
+        let deadline = Instant::now() + std::time::Duration::from_secs(30);
+        while !try_flock_shared(&sib_lock) {
+            assert!(Instant::now() < deadline, "slot-0 lease was never released");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let sibling = proj.mount(&view, &MountOpts::default()).unwrap();
+        drop(sib_lock);
+        assert_ne!(sibling.mount_path, slot0);
+        assert_eq!(
+            fs::read_to_string(sibling.mount_path.join("keep/left.txt")).unwrap(),
+            "LEFT-ORIGINAL\n",
+            "the new Slot must be a clone of the sibling (leftover included)"
+        );
+        assert_eq!(porcelain(&sibling.mount_path).trim(), "M keep/left.txt");
+        proj.unmount(sibling).unwrap();
     }
 }
