@@ -35,10 +35,10 @@ struct LeaseReq {
     #[serde(default)]
     rg_req: Option<crate::rg_shim::RgQuery>,
     /// `export`: run `vepo export` (commit, push, PR) on the host on behalf of a sandboxed Slot.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     export: Option<crate::export::ExportReq>,
     /// `export`: the repository the client resolved; the daemon refuses to act on another one.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     repo_root: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     run_id: Option<String>,
@@ -1196,7 +1196,18 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     (Some(ereq), true) => {
                         let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
                         // Lift the Slot's pending edits first so the export sees the latest Delta.
-                        let pre = if ereq.target == target {
+                        // The request may name this lease's Delta by ref, alias or id: compare the
+                        // resolved Delta, and export through the lease's ref once it advanced.
+                        let mut ereq = ereq.clone();
+                        let is_lease_delta = store
+                            .resolve(&ereq.target)
+                            .map(|d| {
+                                d.id == cur.id
+                                    || store.resolve(target).map(|t| t.id == d.id).unwrap_or(false)
+                            })
+                            .unwrap_or(false);
+                        let pre = if is_lease_delta {
+                            ereq.target = target.to_string();
                             do_checkpoint(
                                 &mut cur,
                                 &mut cur_ops_by_path,
@@ -1208,7 +1219,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                         } else {
                             Ok(())
                         };
-                        match pre.and_then(|()| crate::export::run_export(repo_root, ereq)) {
+                        match pre.and_then(|()| crate::export::run_export(repo_root, &ereq, true)) {
                             Ok(out) => LeaseResp {
                                 ok: true,
                                 slot_index: checkout.slot_index,

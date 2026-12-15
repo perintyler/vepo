@@ -9,6 +9,7 @@ use crate::{export_to_branch_with_parents, read_export_marker, run_git, GitError
 use std::ffi::OsString;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 use vepo_core::{Delta, HashId, VepoStore};
 use vepo_direct::VirtualView;
 
@@ -33,6 +34,9 @@ pub struct PublishOpts<'a> {
     pub remote: &'a str,
     /// Open (or find) a pull request after pushing. Implies `push`.
     pub pr: Option<PrOpts>,
+    /// The request comes from a sandboxed Slot (through the lease daemon): never write the
+    /// checked-out branch or the remote's default branch, and only `force` vepo-owned branches.
+    pub untrusted: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -84,6 +88,18 @@ pub fn default_branch_name(target: &str) -> String {
     }
 }
 
+/// The Delta's ref name for deriving a default branch: the typed `target` when it is a ref name,
+/// else the first ref pointing at the same Delta. `None` when the Delta has no name.
+pub fn delta_ref_name(store: &VepoStore, target: &str, delta: &Delta) -> Option<String> {
+    let refs = store.list_refs().ok()?;
+    if refs.iter().any(|(n, _)| n == target) {
+        return Some(target.to_string());
+    }
+    refs.into_iter()
+        .find(|(_, id)| *id == delta.id)
+        .map(|(n, _)| n)
+}
+
 /// Split an export commit message into a PR title (first line) and body (the rest, without the
 /// trailing `Vepo-*` trailers).
 pub fn split_commit_message(message: &str) -> (String, String) {
@@ -112,12 +128,54 @@ pub fn export_and_publish(
     opts: &PublishOpts<'_>,
 ) -> Result<PublishOutcome, GitError> {
     let want_push = opts.push || opts.pr.is_some();
-    let append = opts.append || (want_push && !opts.force);
     let branch = opts.branch;
+    if branch.is_empty() || branch.starts_with('-') {
+        return Err(GitError::GitCmd(format!(
+            "invalid branch name `{branch}` (must not be empty or start with `-`)"
+        )));
+    }
     let ref_name = format!("refs/heads/{branch}");
+    if want_push {
+        validate_remote(repo_root, opts.remote)?;
+    }
 
     let marker = read_export_marker(repo_root, branch);
     let tip = run_git(repo_root, &["rev-parse", "--verify", &ref_name], &[]).ok();
+    let vepo_owned = matches!((&tip, &marker), (Some(t), Some((c, _, _))) if c == t);
+
+    if opts.untrusted {
+        if checked_out_branch(repo_root).as_deref() == Some(branch) {
+            return Err(GitError::GitCmd(format!(
+                "refusing to export onto `{branch}`: it is the branch checked out in the host repository. Run `vepo export` from the host shell (outside the Slot) if this is intentional"
+            )));
+        }
+        if want_push && remote_default_branch(repo_root, opts.remote).as_deref() == Some(branch) {
+            return Err(GitError::GitCmd(format!(
+                "refusing to export onto `{branch}`: it is the default branch of `{}`. Run `vepo export` from the host shell (outside the Slot) if this is intentional",
+                opts.remote
+            )));
+        }
+        if opts.force && !vepo_owned {
+            return Err(GitError::GitCmd(format!(
+                "refusing `--force` from a Slot on `{branch}`: the branch was not created by a previous `vepo export`. Run `vepo export --force` from the host shell (outside the Slot) if this is intentional"
+            )));
+        }
+    }
+
+    let lineage = |prev: &str| {
+        prev == delta.id.0
+            || store
+                .is_ancestor(&HashId(prev.to_string()), &delta.id)
+                .unwrap_or(false)
+    };
+    let prev_in_lineage = vepo_owned
+        && marker
+            .as_ref()
+            .and_then(|(_, _, prev)| prev.as_deref())
+            .is_some_and(lineage);
+    // Pushing extends a branch vepo itself created (fast-forward follow-up). An ordinary existing
+    // branch is never extended implicitly: that needs an explicit `--append` or `--force`.
+    let append = opts.append || (want_push && !opts.force && prev_in_lineage);
     let unchanged = append
         && opts.merge_parent.is_none()
         && match (&tip, &marker) {
@@ -134,12 +192,8 @@ pub fn export_and_publish(
         let is_descendant_of_prev = append
             && marker
                 .as_ref()
-                .and_then(|(_, _, prev)| prev.clone())
-                .map(|prev| {
-                    prev == delta.id.0
-                        || store.is_ancestor(&HashId(prev), &delta.id).unwrap_or(false)
-                })
-                .unwrap_or(false);
+                .and_then(|(_, _, prev)| prev.as_deref())
+                .is_some_and(lineage);
         let extra: Vec<String> = opts.merge_parent.iter().map(|s| s.to_string()).collect();
         export_to_branch_with_parents(
             repo_root,
@@ -198,14 +252,144 @@ pub fn export_and_publish(
     Ok(out)
 }
 
-fn host_git(repo_root: &Path) -> Command {
-    let mut cmd = Command::new("git");
-    cmd.current_dir(repo_root);
-    // A Slot shell may carry Git plumbing variables that point elsewhere; the push targets the repo.
+fn timeout_for(default_secs: u64) -> Duration {
+    let secs = std::env::var("VEPO_PUBLISH_TIMEOUT_SECS")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .filter(|s| *s > 0)
+        .unwrap_or(default_secs);
+    Duration::from_secs(secs)
+}
+
+struct Captured {
+    ok: bool,
+    stdout: String,
+    stderr: String,
+}
+
+/// Run `cmd` non-interactively (no stdin, no prompts) and kill its whole process group when it
+/// exceeds `timeout`. stdout/stderr are drained on threads so a full pipe cannot deadlock it.
+fn run_captured(
+    mut cmd: Command,
+    timeout: Duration,
+    what: &str,
+) -> Result<Captured, std::io::Error> {
+    use std::io::Read;
+    use std::os::unix::process::CommandExt;
     for k in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
         cmd.env_remove(k);
     }
+    cmd.env("GIT_TERMINAL_PROMPT", "0")
+        .env("GH_PROMPT_DISABLED", "1");
+    if std::env::var_os("GIT_SSH_COMMAND").is_none() {
+        cmd.env("GIT_SSH_COMMAND", "ssh -oBatchMode=yes");
+    }
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0);
+    let mut child = cmd.spawn()?;
+    let drain = |mut r: Box<dyn Read + Send>| {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = r.read_to_end(&mut buf);
+            buf
+        })
+    };
+    let out_t = drain(Box::new(child.stdout.take().unwrap()));
+    let err_t = drain(Box::new(child.stderr.take().unwrap()));
+    let start = Instant::now();
+    let mut timed_out = false;
+    let status = loop {
+        if let Some(st) = child.try_wait()? {
+            break st;
+        }
+        if start.elapsed() >= timeout {
+            timed_out = true;
+            // SAFETY: signalling the process group we created for this child.
+            unsafe {
+                libc::kill(-(child.id() as i32), libc::SIGKILL);
+            }
+            let _ = child.kill();
+            break child.wait()?;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    // Make sure stragglers in the group are gone so the pipes close.
+    unsafe {
+        libc::kill(-(child.id() as i32), libc::SIGKILL);
+    }
+    let stdout = String::from_utf8_lossy(&out_t.join().unwrap_or_default())
+        .trim()
+        .to_string();
+    let stderr = String::from_utf8_lossy(&err_t.join().unwrap_or_default())
+        .trim()
+        .to_string();
+    if timed_out {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            format!(
+                "{what} timed out after {}s and was killed (set VEPO_PUBLISH_TIMEOUT_SECS to change the limit)",
+                timeout.as_secs()
+            ),
+        ));
+    }
+    Ok(Captured {
+        ok: status.success(),
+        stdout,
+        stderr,
+    })
+}
+
+fn host_git(repo_root: &Path) -> Command {
+    let mut cmd = Command::new("git");
+    cmd.current_dir(repo_root);
     cmd
+}
+
+fn checked_out_branch(repo_root: &Path) -> Option<String> {
+    let head = run_git(repo_root, &["symbolic-ref", "-q", "HEAD"], &[]).ok()?;
+    head.strip_prefix("refs/heads/").map(str::to_string)
+}
+
+/// The remote's default branch: the cached `refs/remotes/<remote>/HEAD`, else `ls-remote --symref`.
+fn remote_default_branch(repo_root: &Path, remote: &str) -> Option<String> {
+    let cached = format!("refs/remotes/{remote}/HEAD");
+    if let Ok(r) = run_git(repo_root, &["symbolic-ref", "-q", &cached], &[]) {
+        if let Some(b) = r.strip_prefix(&format!("refs/remotes/{remote}/")) {
+            return Some(b.to_string());
+        }
+    }
+    let mut cmd = host_git(repo_root);
+    cmd.args(["ls-remote", "--symref", "--", remote, "HEAD"]);
+    let out = run_captured(cmd, timeout_for(120), "git ls-remote").ok()?;
+    out.stdout.lines().find_map(|l| {
+        l.strip_prefix("ref: refs/heads/")
+            .and_then(|r| r.split_whitespace().next())
+            .map(str::to_string)
+    })
+}
+
+/// Only a remote that `git remote` lists for the host repository may be pushed to: never a URL,
+/// a path (which could carry hooks) or something git would parse as an option.
+fn validate_remote(repo_root: &Path, remote: &str) -> Result<(), GitError> {
+    let listed = run_git(repo_root, &["remote"], &[])?;
+    let names: Vec<&str> = listed
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    if remote.is_empty() || remote.starts_with('-') || !names.contains(&remote) {
+        return Err(GitError::GitCmd(format!(
+            "unknown remote `{remote}`: only a configured remote name is accepted (configured remotes: {})",
+            if names.is_empty() {
+                "none".to_string()
+            } else {
+                names.join(", ")
+            }
+        )));
+    }
+    Ok(())
 }
 
 fn push_branch(repo_root: &Path, remote: &str, branch: &str, force: bool) -> Result<(), String> {
@@ -216,12 +400,13 @@ fn push_branch(repo_root: &Path, remote: &str, branch: &str, force: bool) -> Res
         cmd.arg("--force");
     }
     let refspec = format!("refs/heads/{branch}:refs/heads/{branch}");
-    cmd.arg(remote).arg(&refspec);
-    let out = cmd.output().map_err(|e| format!("cannot run git: {e}"))?;
-    if out.status.success() {
+    cmd.arg("--").arg(remote).arg(&refspec);
+    let out = run_captured(cmd, timeout_for(120), "git push")
+        .map_err(|e| format!("cannot run git push: {e}"))?;
+    if out.ok {
         return Ok(());
     }
-    let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+    let stderr = out.stderr;
     let lower = stderr.to_ascii_lowercase();
     if lower.contains("non-fast-forward")
         || lower.contains("fetch first")
@@ -241,33 +426,19 @@ fn gh_bin() -> OsString {
         .unwrap_or_else(|| OsString::from("gh"))
 }
 
-struct GhResult {
-    ok: bool,
-    stdout: String,
-    stderr: String,
-}
+type GhResult = Captured;
 
 fn run_gh(repo_root: &Path, args: &[&str]) -> Result<GhResult, String> {
     let bin = gh_bin();
     let mut cmd = Command::new(&bin);
-    cmd.current_dir(repo_root)
-        .args(args)
-        .stdin(Stdio::null())
-        .env("GH_PROMPT_DISABLED", "1");
-    for k in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
-        cmd.env_remove(k);
-    }
-    match cmd.output() {
-        Ok(o) => Ok(GhResult {
-            ok: o.status.success(),
-            stdout: String::from_utf8_lossy(&o.stdout).trim().to_string(),
-            stderr: String::from_utf8_lossy(&o.stderr).trim().to_string(),
-        }),
+    cmd.current_dir(repo_root).args(args);
+    match run_captured(cmd, timeout_for(60), "gh") {
+        Ok(o) => Ok(o),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(format!(
             "GitHub CLI `{}` not found; install it (https://cli.github.com) and run `gh auth login`, or set VEPO_GH_BIN",
             bin.to_string_lossy()
         )),
-        Err(e) => Err(format!("cannot run `{}`: {e}", bin.to_string_lossy())),
+        Err(e) => Err(format!("`{}`: {e}", bin.to_string_lossy())),
     }
 }
 
@@ -300,7 +471,10 @@ fn json_str_field(json: &str, key: &str) -> Option<String> {
 }
 
 fn find_open_pr(repo_root: &Path, branch: &str) -> Result<Option<String>, String> {
-    let r = run_gh(repo_root, &["pr", "view", branch, "--json", "url,state"])?;
+    let r = run_gh(
+        repo_root,
+        &["pr", "view", "--json", "url,state", "--", branch],
+    )?;
     if !r.ok {
         let lower = r.stderr.to_ascii_lowercase();
         if lower.contains("auth login") || lower.contains("not logged in") {

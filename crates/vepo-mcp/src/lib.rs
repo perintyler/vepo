@@ -1289,7 +1289,17 @@ fn dispatch_tool<'a>(
             let push = args["push"].as_bool().unwrap_or(false) || pr;
             let branch = match str_arg("branch") {
                 Some(b) => b,
-                None if push => vepo_git::publish::default_branch_name(&dref),
+                None if push => {
+                    let d0 = store.resolve(&dref).map_err(|e| e.to_string())?;
+                    match vepo_git::publish::delta_ref_name(store, &dref, &d0) {
+                        Some(n) => vepo_git::publish::default_branch_name(&n),
+                        None => {
+                            return Err(
+                                "delta has no name to derive a branch from; pass `branch`".into()
+                            )
+                        }
+                    }
+                }
                 None => return Err("missing `branch` (optional only with push or pr)".into()),
             };
             let title = str_arg("title");
@@ -1319,6 +1329,7 @@ fn dispatch_tool<'a>(
                     base: str_arg("base"),
                     draft: args["draft"].as_bool().unwrap_or(false),
                 }),
+                untrusted: false,
             };
             let o = vepo_git::publish::export_and_publish(repo_root, store, &d, &opts)
                 .map_err(|e| e.to_string())?;

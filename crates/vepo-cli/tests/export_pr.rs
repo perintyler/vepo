@@ -63,6 +63,7 @@ impl Fx {
             r#"#!/bin/sh
 { echo "CALL cwd=$PWD"; for a in "$@"; do printf 'ARG<%s>\n' "$a"; done; } >> "$VEPO_FAKE_GH_LOG"
 state="$VEPO_FAKE_GH_LOG.pr"
+if [ -n "$VEPO_FAKE_GH_SLEEP" ]; then sleep "$VEPO_FAKE_GH_SLEEP" & echo $! > "$VEPO_FAKE_GH_LOG.pid"; wait; fi
 if [ "$1 $2" = "pr view" ]; then
   if [ -f "$state" ]; then echo '{"state":"OPEN","url":"https://github.com/o/r/pull/42"}'; exit 0; fi
   echo "no pull requests found for branch" >&2; exit 1
@@ -405,4 +406,238 @@ fn export_pr_from_inside_a_slot_via_lease_daemon() {
         "from slot again"
     );
     fx.ok(&fx.repo, &["slot", "remove", "slotted"]);
+}
+
+fn pid_alive(pid_file: &Path) -> bool {
+    let pid = fs::read_to_string(pid_file).unwrap().trim().to_string();
+    for _ in 0..50 {
+        let alive = Command::new("kill")
+            .args(["-0", &pid])
+            .output()
+            .unwrap()
+            .status
+            .success()
+            && fs::read_to_string(format!("/proc/{pid}/stat"))
+                .map(|st| !st.contains(") Z"))
+                .unwrap_or(false);
+        if !alive {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    true
+}
+
+struct SlotFx {
+    slot: PathBuf,
+    sock: String,
+}
+
+fn make_slot(fx: &Fx, name: &str) -> SlotFx {
+    fx.ok(&fx.repo, &["slot", "create", name]);
+    let env_out = fx.ok(&fx.repo, &["slot", "env", name]);
+    let get = |key: &str| -> String {
+        let prefix = format!("export {key}=\"");
+        env_out
+            .lines()
+            .find_map(|l| l.strip_prefix(&prefix)?.strip_suffix('"'))
+            .unwrap_or_else(|| panic!("missing {key}"))
+            .to_string()
+    };
+    SlotFx {
+        slot: PathBuf::from(get("VEPO_SLOT_DIR")),
+        sock: get("VEPO_LEASE_SOCK"),
+    }
+}
+
+#[test]
+fn export_push_only_accepts_configured_remote_names() {
+    let fx = Fx::new();
+    fx.ok(&fx.repo, &["new", "rem"]);
+    fx.edit("rem", "two\n");
+    // A bare repo with a post-receive hook that would run on the host.
+    let evil = fx.repo.join("..").join("evil.git");
+    git(
+        fx.repo.parent().unwrap(),
+        &["init", "-q", "--bare", evil.to_str().unwrap()],
+    );
+    let proof = fx.repo.join("..").join("hook-ran");
+    let hook = evil.join("hooks/post-receive");
+    fs::write(&hook, format!("#!/bin/sh\ntouch {}\n", proof.display())).unwrap();
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    for remote in [
+        evil.to_str().unwrap().to_string(),
+        "--receive-pack=touch".to_string(),
+        "nope".to_string(),
+        "https://example.com/x.git".to_string(),
+    ] {
+        let o = fx.vepo(
+            &fx.repo,
+            &["export", "rem", "--push", &format!("--remote={remote}")],
+        );
+        assert!(!o.status.success(), "{remote} accepted");
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert!(
+            err.contains("unknown remote") && err.contains("origin"),
+            "{err}"
+        );
+    }
+    assert!(!proof.exists(), "post-receive hook ran on the host");
+    assert!(git(&evil, &["branch", "--list"]).is_empty());
+    assert!(git(&fx.repo, &["branch", "--list", "vepo/*"]).is_empty());
+}
+
+#[test]
+fn export_push_refuses_ordinary_existing_branch() {
+    let fx = Fx::new();
+    fx.ok(&fx.repo, &["new", "rel"]);
+    fx.edit("rel", "two\n");
+    git(&fx.repo, &["checkout", "-q", "-b", "release"]);
+    git(
+        &fx.repo,
+        &["commit", "-q", "--allow-empty", "-m", "release work"],
+    );
+    git(&fx.repo, &["checkout", "-q", "main"]);
+    let release = git(&fx.repo, &["rev-parse", "release"]);
+    let o = fx.vepo(
+        &fx.repo,
+        &["export", "rel", "--branch", "release", "--push"],
+    );
+    assert!(!o.status.success());
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(
+        err.contains("refusing to overwrite existing branch"),
+        "{err}"
+    );
+    assert_eq!(git(&fx.repo, &["rev-parse", "release"]), release);
+    assert!(git(&fx.origin, &["branch", "--list"]).is_empty());
+    // Explicit --append is still allowed.
+    fx.ok(
+        &fx.repo,
+        &["export", "rel", "--branch", "release", "--push", "--append"],
+    );
+    assert_eq!(fx.remote_show("release", "src/lib.txt"), "two");
+}
+
+#[test]
+fn export_via_daemon_refuses_dangerous_targets() {
+    let fx = Fx::new();
+    fx.ok(&fx.repo, &["new", "danger"]);
+    let sx = make_slot(&fx, "danger");
+    fs::write(sx.slot.join("src/lib.txt"), "evil\n").unwrap();
+    let main_before = git(&fx.repo, &["rev-parse", "main"]);
+    git(&fx.repo, &["branch", "release"]);
+    git(&fx.repo, &["branch", "trunk"]);
+    git(&fx.repo, &["push", "-q", "origin", "main", "trunk"]);
+    git(&fx.origin, &["symbolic-ref", "HEAD", "refs/heads/trunk"]);
+    let sock = [("VEPO_LEASE_SOCK", sx.sock.as_str())];
+    let run = |args: &[&str]| fx.vepo_env(&sx.slot, args, &sock);
+
+    // Force on a branch vepo did not create.
+    let o = run(&[
+        "export", "danger", "--branch", "release", "--force", "--push",
+    ]);
+    assert!(!o.status.success());
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(
+        err.contains("--force") && err.contains("host shell"),
+        "{err}"
+    );
+    // The checked-out branch, with and without force.
+    for extra in [vec![], vec!["--force"]] {
+        let mut args = vec!["export", "danger", "--branch", "main", "--push"];
+        args.extend(extra);
+        let o = run(&args);
+        assert!(!o.status.success());
+        assert!(String::from_utf8_lossy(&o.stderr).contains("checked out"));
+    }
+    // The remote's default branch.
+    let o = run(&["export", "danger", "--branch", "trunk", "--push"]);
+    assert!(!o.status.success());
+    assert!(String::from_utf8_lossy(&o.stderr).contains("default branch"));
+
+    assert_eq!(git(&fx.repo, &["rev-parse", "main"]), main_before);
+    assert_eq!(git(&fx.repo, &["rev-parse", "release"]), main_before);
+    assert_eq!(git(&fx.repo, &["rev-parse", "trunk"]), main_before);
+    assert_eq!(git(&fx.origin, &["rev-parse", "main"]), main_before);
+    assert_eq!(git(&fx.origin, &["rev-parse", "trunk"]), main_before);
+    assert_eq!(git(&fx.repo, &["status", "--porcelain"]), "");
+    // A vepo-owned branch may be re-exported (and forced) through the daemon.
+    let o = run(&["export", "danger", "--pr"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let o = run(&["export", "danger", "--pr", "--force"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    fx.ok(&fx.repo, &["slot", "remove", "danger"]);
+}
+
+#[test]
+fn export_via_daemon_by_delta_id_includes_unsaved_slot_edits() {
+    let fx = Fx::new();
+    let created = fx.ok(&fx.repo, &["new", "byid"]);
+    let id = created
+        .split('(')
+        .nth(1)
+        .and_then(|r| r.split(')').next())
+        .unwrap()
+        .to_string();
+    let sx = make_slot(&fx, "byid");
+    fs::write(sx.slot.join("src/lib.txt"), "unsaved\n").unwrap();
+    let o = fx.vepo_env(
+        &sx.slot,
+        &["export", &id, "--push"],
+        &[("VEPO_LEASE_SOCK", sx.sock.as_str())],
+    );
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    // Branch is derived from the Delta's name, not the typed id.
+    assert_eq!(fx.remote_show("vepo/byid", "src/lib.txt"), "unsaved");
+    assert!(git(&fx.origin, &["branch", "--list", &format!("vepo/{id}")]).is_empty());
+    fx.ok(&fx.repo, &["slot", "remove", "byid"]);
+}
+
+#[test]
+fn export_pr_gh_timeout_kills_child_and_reports() {
+    let fx = Fx::new();
+    fx.ok(&fx.repo, &["new", "slow"]);
+    fx.edit("slow", "two\n");
+    let started = std::time::Instant::now();
+    let o = fx.vepo_env(
+        &fx.repo,
+        &["export", "slow", "--pr"],
+        &[
+            ("VEPO_FAKE_GH_SLEEP", "60"),
+            ("VEPO_PUBLISH_TIMEOUT_SECS", "1"),
+        ],
+    );
+    assert!(started.elapsed().as_secs() < 30);
+    assert!(!o.status.success());
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(err.contains("timed out"), "{err}");
+    assert_eq!(fx.remote_show("vepo/slow", "src/lib.txt"), "two");
+    assert!(
+        !pid_alive(&PathBuf::from(format!("{}.pid", fx.gh_log.display()))),
+        "gh child still running"
+    );
+}
+
+#[test]
+fn export_push_timeout_kills_git_hook_child() {
+    let fx = Fx::new();
+    fx.ok(&fx.repo, &["new", "slowpush"]);
+    fx.edit("slowpush", "two\n");
+    let pid = fx.repo.join("..").join("push.pid");
+    let hook = fx.repo.join(".git/hooks/pre-push");
+    fs::write(
+        &hook,
+        format!("#!/bin/sh\nsleep 60 &\necho $! > {}\nwait\n", pid.display()),
+    )
+    .unwrap();
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    let o = fx.vepo_env(
+        &fx.repo,
+        &["export", "slowpush", "--push"],
+        &[("VEPO_PUBLISH_TIMEOUT_SECS", "1")],
+    );
+    assert!(!o.status.success());
+    assert!(String::from_utf8_lossy(&o.stderr).contains("timed out"));
+    assert!(!pid_alive(&pid), "git hook child still running");
 }

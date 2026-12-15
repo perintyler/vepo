@@ -58,15 +58,22 @@ pub struct ExportOut {
     pub pr_error: Option<String>,
 }
 
-pub fn run_export(repo_root: &Path, req: &ExportReq) -> Result<ExportOut> {
+/// `untrusted`: the request came from a Slot process through the lease daemon.
+pub fn run_export(repo_root: &Path, req: &ExportReq, untrusted: bool) -> Result<ExportOut> {
     let want_push = req.push || req.pr;
-    let branch = match req.branch.as_deref().filter(|b| !b.is_empty()) {
-        Some(b) => b.to_string(),
-        None if want_push => publish::default_branch_name(&req.target),
-        None => bail!("--branch is required unless --push or --pr is given"),
-    };
     let store = VepoStore::open(repo_root)?;
     let d = store.resolve(&req.target)?;
+    let branch = match req.branch.as_deref().filter(|b| !b.is_empty()) {
+        Some(b) => b.to_string(),
+        None if want_push => match publish::delta_ref_name(&store, &req.target, &d) {
+            Some(name) => publish::default_branch_name(&name),
+            None => bail!(
+                "delta `{}` has no name to derive a branch from; pass --branch",
+                req.target
+            ),
+        },
+        None => bail!("--branch is required unless --push or --pr is given"),
+    };
     if d.has_conflicts() {
         bail!(
             "cannot export delta `{}` with {} unresolved conflict(s)",
@@ -95,6 +102,7 @@ pub fn run_export(repo_root: &Path, req: &ExportReq) -> Result<ExportOut> {
             base: req.base.clone(),
             draft: req.draft,
         }),
+        untrusted,
     };
     let o = publish::export_and_publish(repo_root, &store, &d, &opts)?;
     Ok(ExportOut {

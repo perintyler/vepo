@@ -4788,7 +4788,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             // network: let the host-side lease daemon do the export/push/PR when one is reachable.
             let out = match lease::export_via_lease(&repo_root, &req, Some(op_id))? {
                 Some(out) => out,
-                None => export::run_export(&repo_root, &req)?,
+                None => export::run_export(&repo_root, &req, false)?,
             };
             let short = &out.commit[..out.commit.len().min(12)];
             if json {
