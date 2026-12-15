@@ -230,14 +230,24 @@ pub fn build_stats_report(events: &[Event], window: String) -> StatsReport {
     let mut large_changes = 0usize;
     let mut large_deletes = 0usize;
 
-    // Collect parent_op_ids of failed saves so we don't double-count both the save
-    // failure and its parent command/MCP error in `failures_by_category`.
+    // Walk up the `op_id -> parent_op_id` ancestor chain for every failed `Save`
+    // (covering both 1-hop `Save -> Command` and 2-hop `Save -> Run -> Command/McpTool`)
+    // so we don't double-count both the save failure and its parent command/MCP error.
+    let parent_by_op: std::collections::HashMap<&str, &str> = events
+        .iter()
+        .filter_map(|ev| Some((ev.op_id.as_str(), ev.parent_op_id.as_deref()?)))
+        .collect();
     let mut failed_save_parents: BTreeSet<String> = BTreeSet::new();
     for ev in events {
         if let EventKind::Save { outcome, .. } = &ev.kind {
             if !outcome.is_ok() {
-                if let Some(pid) = &ev.parent_op_id {
-                    failed_save_parents.insert(pid.clone());
+                let mut cur = ev.parent_op_id.as_deref();
+                for _ in 0..8 {
+                    let Some(pid) = cur else { break };
+                    if !failed_save_parents.insert(pid.to_string()) {
+                        break;
+                    }
+                    cur = parent_by_op.get(pid).copied();
                 }
             }
         }
@@ -655,5 +665,90 @@ mod tests {
         assert!(parse_since("7x").is_err());
         assert!(parse_since("7é").is_err());
         assert!(parse_since("99999999999999999d").is_err());
+    }
+
+    #[test]
+    fn failures_deduplicate_two_hop_save_run_command_and_exclude_child_exit() {
+        let now = Utc::now();
+        let build = vepo_core::events::EventBuild {
+            sha: "1234567".into(),
+            dirty: false,
+        };
+        let events = vec![
+            // 2-hop chain: Save (HeadMoved) -> Run -> Command (HeadMoved)
+            Event {
+                schema: 1,
+                time: now,
+                build: build.clone(),
+                repo_id: None,
+                op_id: "cmd11111".into(),
+                parent_op_id: None,
+                kind: EventKind::Command {
+                    command: vepo_core::events::CommandKind::Run,
+                    outcome: Outcome::HeadMoved,
+                    duration_us: 5000,
+                },
+            },
+            Event {
+                schema: 1,
+                time: now,
+                build: build.clone(),
+                repo_id: None,
+                op_id: "run11111".into(),
+                parent_op_id: Some("cmd11111".into()),
+                kind: EventKind::Run {
+                    total_us: 4000,
+                    exec_us: 1000,
+                    mount_us: 500,
+                    warmth: RunWarmth::Warm,
+                    leased: true,
+                    capture: true,
+                    exit_class: vepo_core::events::ExitClass::Zero,
+                },
+            },
+            Event {
+                schema: 1,
+                time: now,
+                build: build.clone(),
+                repo_id: None,
+                op_id: "sav11111".into(),
+                parent_op_id: Some("run11111".into()),
+                kind: EventKind::Save {
+                    origin: vepo_core::events::SaveOrigin::LeaseCheckpoint,
+                    outcome: Outcome::HeadMoved,
+                    duration_us: 1000,
+                    files_added: 0,
+                    files_modified: 0,
+                    files_deleted: 0,
+                    tiers_by_lang: BTreeMap::new(),
+                    large_change: false,
+                    large_delete: false,
+                },
+            },
+            // Child non-zero exit (`CommandFailed`) should not appear in vepo failures
+            Event {
+                schema: 1,
+                time: now,
+                build,
+                repo_id: None,
+                op_id: "cmd22222".into(),
+                parent_op_id: None,
+                kind: EventKind::Command {
+                    command: vepo_core::events::CommandKind::Run,
+                    outcome: Outcome::CommandFailed,
+                    duration_us: 2000,
+                },
+            },
+        ];
+        let report = build_stats_report(&events, "7d".into());
+        assert_eq!(
+            report.failures_by_category.get(&Outcome::HeadMoved),
+            Some(&1)
+        );
+        assert_eq!(
+            report.failures_by_category.get(&Outcome::CommandFailed),
+            None
+        );
+        assert_eq!(report.failures_by_category.len(), 1);
     }
 }

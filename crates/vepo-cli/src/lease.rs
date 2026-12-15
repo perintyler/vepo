@@ -1505,13 +1505,18 @@ fn run_lease_daemon(_repo_root: &Path, _target: &str) -> Result<()> {
     bail!("leased execution requires Unix")
 }
 
-pub fn cmd_lease_checkpoint(repo_root: &Path, target: &str) -> Result<()> {
+pub fn cmd_lease_checkpoint(
+    repo_root: &Path,
+    target: &str,
+    parent_op_id: Option<&str>,
+) -> Result<()> {
     let sock = lease_sock_path(repo_root, target);
     let resp = send_lease_req(
         &sock,
         &LeaseReq {
             op: "checkpoint".into(),
             capture: true,
+            run_id: parent_op_id.map(str::to_string),
             events_off: req_events_off(),
             ..Default::default()
         },
@@ -1529,13 +1534,18 @@ pub fn cmd_lease_checkpoint(repo_root: &Path, target: &str) -> Result<()> {
 }
 
 /// Lift dirty slot edits into the Delta and project any external Delta edits back into the slot.
-pub fn sync_lease_resp(repo_root: &Path, target: &str) -> Result<LeaseResp> {
+pub fn sync_lease_resp(
+    repo_root: &Path,
+    target: &str,
+    parent_op_id: Option<&str>,
+) -> Result<LeaseResp> {
     let sock = lease_sock_path(repo_root, target);
     if let Ok(resp) = send_lease_req(
         &sock,
         &LeaseReq {
             op: "sync_all".into(),
             capture: true,
+            run_id: parent_op_id.map(str::to_string),
             events_off: req_events_off(),
             ..Default::default()
         },
@@ -1547,6 +1557,7 @@ pub fn sync_lease_resp(repo_root: &Path, target: &str) -> Result<LeaseResp> {
         &LeaseReq {
             op: "checkpoint".into(),
             capture: true,
+            run_id: parent_op_id.map(str::to_string),
             events_off: req_events_off(),
             ..Default::default()
         },
@@ -1564,13 +1575,19 @@ pub fn sync_lease_resp(repo_root: &Path, target: &str) -> Result<LeaseResp> {
 }
 
 /// End an active lease and return its final response.
-pub fn end_lease_resp(repo_root: &Path, target: &str, capture: bool) -> Result<LeaseResp> {
+pub fn end_lease_resp(
+    repo_root: &Path,
+    target: &str,
+    capture: bool,
+    parent_op_id: Option<&str>,
+) -> Result<LeaseResp> {
     let sock = lease_sock_path(repo_root, target);
     send_lease_req(
         &sock,
         &LeaseReq {
             op: "end".into(),
             capture,
+            run_id: parent_op_id.map(str::to_string),
             events_off: req_events_off(),
             ..Default::default()
         },
@@ -1627,8 +1644,13 @@ pub fn resolve_slot_target(repo_root: &Path, target_or_path: &str) -> Result<Opt
     Ok(None)
 }
 
-pub fn cmd_lease_end(repo_root: &Path, target: &str, no_capture: bool) -> Result<()> {
-    let resp = end_lease_resp(repo_root, target, !no_capture)?;
+pub fn cmd_lease_end(
+    repo_root: &Path,
+    target: &str,
+    no_capture: bool,
+    parent_op_id: Option<&str>,
+) -> Result<()> {
+    let resp = end_lease_resp(repo_root, target, !no_capture, parent_op_id)?;
     if !resp.ok {
         bail!(
             "lease error: {}",

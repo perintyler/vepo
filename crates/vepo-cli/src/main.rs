@@ -3832,10 +3832,10 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 lease::cmd_lease_start(&repo_root, &target, foreground)?;
             }
             LeaseCmd::Checkpoint { target } => {
-                lease::cmd_lease_checkpoint(&repo_root, &target)?;
+                lease::cmd_lease_checkpoint(&repo_root, &target, Some(op_id))?;
             }
             LeaseCmd::End { target, no_capture } => {
-                lease::cmd_lease_end(&repo_root, &target, no_capture)?;
+                lease::cmd_lease_end(&repo_root, &target, no_capture, Some(op_id))?;
             }
             LeaseCmd::Ls => {
                 lease::cmd_lease_ls(&repo_root)?;
@@ -4035,7 +4035,9 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     .unwrap_or_else(|| repo_root.clone());
                 let (delta_name, slot_dir, resp) =
                     if !raw_target.contains('/') && !raw_target.starts_with('.') {
-                        if let Ok(r) = lease::sync_lease_resp(&effective_repo, &raw_target) {
+                        if let Ok(r) =
+                            lease::sync_lease_resp(&effective_repo, &raw_target, Some(op_id))
+                        {
                             let sdir = r.slot_dir.clone().unwrap_or_default();
                             (raw_target.clone(), sdir, r)
                         } else {
@@ -4045,7 +4047,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                                 }
                                 bail!("no active slot found for `{raw_target}`");
                             };
-                            let r = lease::sync_lease_resp(&effective_repo, &meta.delta)?;
+                            let r = lease::sync_lease_resp(&effective_repo, &meta.delta, Some(op_id))?;
                             (meta.delta, meta.slot_dir, r)
                         }
                     } else {
@@ -4055,7 +4057,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                             }
                             bail!("no active slot found for `{raw_target}`");
                         };
-                        let r = lease::sync_lease_resp(&effective_repo, &meta.delta)?;
+                        let r = lease::sync_lease_resp(&effective_repo, &meta.delta, Some(op_id))?;
                         (meta.delta, meta.slot_dir, r)
                     };
                 if json {
@@ -4098,7 +4100,12 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     }
                     bail!("no active slot found for `{raw_target}`");
                 };
-                let resp = lease::end_lease_resp(&effective_repo, &meta.delta, !no_capture)?;
+                let resp = lease::end_lease_resp(
+                    &effective_repo,
+                    &meta.delta,
+                    !no_capture,
+                    Some(op_id),
+                )?;
                 let mut dropped = false;
                 let mut drop_note: Option<&'static str> = None;
                 if drop_ref {
