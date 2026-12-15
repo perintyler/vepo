@@ -109,6 +109,7 @@ struct DirtyJournal {
     needs_rescan: bool,
     rescan_gen: u64,
     had_incomplete_scan: bool,
+    watcher_registering: bool,
 }
 
 fn now_unix_secs() -> u64 {
@@ -445,12 +446,14 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
 
     let canonical_mount =
         fs::canonicalize(&checkout.mount_path).unwrap_or_else(|_| checkout.mount_path.clone());
+    let defer_watcher = cfg!(target_os = "linux") && lazy.is_none();
     let journal = Arc::new(Mutex::new(DirtyJournal {
         dirty_paths: BTreeSet::new(),
         all_touched_paths: BTreeSet::new(),
-        needs_rescan: false,
-        rescan_gen: 0,
+        needs_rescan: defer_watcher,
+        rescan_gen: u64::from(defer_watcher),
         had_incomplete_scan: false,
+        watcher_registering: defer_watcher,
     }));
 
     let j_clone = Arc::clone(&journal);
@@ -509,8 +512,50 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     )?;
     // Recursive inotify registration would enumerate the entire virtual tree.
     // The virtual filesystem already records every write and whiteout.
-    if lazy.is_none() {
+    // On Linux native slots, register recursive inotify watches in a background thread so the
+    // lease answers its first request immediately; until registration completes, `needs_rescan`
+    // and `watcher_registering` keep checkpoints on the `git status` rescan path.
+    let watcher_holder: Arc<Mutex<Option<notify::RecommendedWatcher>>> = Arc::new(Mutex::new(None));
+    let watcher_stopped = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    if defer_watcher {
+        let bg_mount = canonical_mount.clone();
+        let bg_journal = Arc::clone(&journal);
+        let bg_holder = Arc::clone(&watcher_holder);
+        let bg_stopped = Arc::clone(&watcher_stopped);
+        if let Err(e) = std::thread::Builder::new()
+            .name("vepo-watcher-init".to_string())
+            .spawn(move || {
+                let bg_start = Instant::now();
+                let res = watcher.watch(&bg_mount, RecursiveMode::Recursive);
+                vepo_project::trace_slot_phase("watcher_bg", bg_start);
+                if let Ok(mut j) = bg_journal.lock() {
+                    j.watcher_registering = false;
+                    if res.is_err() {
+                        j.needs_rescan = true;
+                        j.rescan_gen = j.rescan_gen.wrapping_add(1);
+                        j.had_incomplete_scan = true;
+                    }
+                }
+                if res.is_ok() && !bg_stopped.load(std::sync::atomic::Ordering::Acquire) {
+                    if let Ok(mut h) = bg_holder.lock() {
+                        *h = Some(watcher);
+                    }
+                }
+            })
+        {
+            if let Ok(mut j) = journal.lock() {
+                j.watcher_registering = false;
+                j.needs_rescan = true;
+                j.rescan_gen = j.rescan_gen.wrapping_add(1);
+                j.had_incomplete_scan = true;
+            }
+            eprintln!("vepo-lease: failed to spawn watcher init thread: {e}");
+        }
+    } else if lazy.is_none() {
         watcher.watch(&canonical_mount, RecursiveMode::Recursive)?;
+        if let Ok(mut h) = watcher_holder.lock() {
+            *h = Some(watcher);
+        }
     }
     vepo_project::trace_slot_phase("watcher", watch_start);
 
@@ -725,14 +770,22 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 .collect();
             (paths, false, 0)
         } else {
-            while cookie_rx.try_recv().is_ok() {}
-            let seq = cookie_seq.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let cookie_path = checkout.mount_path.join(".vepo-slot-cookie");
-            let _ = fs::write(&cookie_path, seq.to_le_bytes());
-            let cookie_arrived = cookie_rx.recv_timeout(Duration::from_millis(50)).is_ok();
+            let already_needs_rescan = journal
+                .lock()
+                .map(|j| j.needs_rescan || j.watcher_registering)
+                .unwrap_or(true);
+            let cookie_arrived = if already_needs_rescan {
+                false
+            } else {
+                while cookie_rx.try_recv().is_ok() {}
+                let seq = cookie_seq.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let cookie_path = checkout.mount_path.join(".vepo-slot-cookie");
+                let _ = fs::write(&cookie_path, seq.to_le_bytes());
+                cookie_rx.recv_timeout(Duration::from_millis(50)).is_ok()
+            };
             let mut j = journal.lock().unwrap();
             let d = std::mem::take(&mut j.dirty_paths);
-            let r = j.needs_rescan || !cookie_arrived;
+            let r = j.needs_rescan || j.watcher_registering || !cookie_arrived;
             let gen = j.rescan_gen;
             (d, r, gen)
         };
@@ -787,7 +840,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     for p in &discovered {
                         j.all_touched_paths.insert(p.clone());
                     }
-                    if j.rescan_gen == seen_rescan_gen {
+                    if j.rescan_gen == seen_rescan_gen && !j.watcher_registering {
                         j.needs_rescan = false;
                     }
                 }
@@ -1059,6 +1112,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     let mut last_warmed_head = vepo_git::current_head(repo_root).ok();
     let listener_fd = listener.as_raw_fd();
     let mut final_end_reply: Option<(std::os::unix::net::UnixStream, String)> = None;
+    let mut end_captured = false;
     vepo_project::trace_slot_phase("daemon_ready", daemon_start);
 
     let maybe_autosave = |cur: &mut Delta,
@@ -1075,7 +1129,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         let is_dirty = lazy.is_some()
             || journal
                 .lock()
-                .map(|j| !j.dirty_paths.is_empty() || j.needs_rescan)
+                .map(|j| !j.dirty_paths.is_empty() || j.needs_rescan || j.watcher_registering)
                 .unwrap_or(false);
         if is_dirty {
             match do_checkpoint(
@@ -1102,7 +1156,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             let is_dirty = lazy.is_some()
                 || journal
                     .lock()
-                    .map(|j| !j.dirty_paths.is_empty() || j.needs_rescan)
+                    .map(|j| !j.dirty_paths.is_empty() || j.needs_rescan || j.watcher_registering)
                     .unwrap_or(false);
             let poll_timeout_ms = if is_dirty {
                 interval
@@ -1487,6 +1541,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 };
                 match cp_res {
                     Ok((lifted, ignored)) => {
+                        end_captured = req.capture;
                         should_exit = true;
                         LeaseResp {
                             ok: true,
@@ -1524,7 +1579,12 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             "rg" | "files" => {
                 let (needs_rescan, dirty_snapshot) = journal
                     .lock()
-                    .map(|j| (j.needs_rescan, j.dirty_paths.clone()))
+                    .map(|j| {
+                        (
+                            j.needs_rescan || j.watcher_registering,
+                            j.dirty_paths.clone(),
+                        )
+                    })
                     .unwrap_or((true, BTreeSet::new()));
                 if needs_rescan {
                     LeaseResp {
@@ -1578,18 +1638,28 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         );
     }
 
-    drop(watcher);
+    watcher_stopped.store(true, std::sync::atomic::Ordering::Release);
+    if let Ok(mut h) = watcher_holder.lock() {
+        h.take();
+    }
     let _ = fs::remove_file(checkout.mount_path.join(".vepo-slot-cookie"));
     vepo_project::lease_client::remove_slot_meta(&checkout.mount_path);
-    // Pass exact touched paths to unmount, or `None` (forcing a full unmount scan) if
-    // a rescan is still pending or any scan/watcher error occurred.
+    // Pass exact touched paths to unmount, or fall back to a `git status` dirty scan when
+    // `skip_pre_snapshot` left `checkout.pre_snapshot` empty so unmount never treats every
+    // file in the slot as changed.
     if let Ok(j) = journal.lock() {
+        let unmount_paths = if end_captured && !j.had_incomplete_scan {
+            Some(j.all_touched_paths.iter().cloned().collect())
+        } else {
+            resolve_unmount_changed_paths(
+                &j,
+                checkout.pre_snapshot.is_empty(),
+                &checkout.mount_path,
+                &cur_ops_by_path,
+            )
+        };
         if let Ok(mut guard) = checkout.captured_changed_paths.lock() {
-            if j.needs_rescan || j.had_incomplete_scan {
-                *guard = None;
-            } else {
-                *guard = Some(j.all_touched_paths.iter().cloned().collect());
-            }
+            *guard = unmount_paths;
         }
     }
     let _ = fs::remove_file(&sock_path);
@@ -1628,6 +1698,38 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         let _ = stream.flush();
     }
     Ok(())
+}
+
+/// Determine the exact path list to pass to `projector.unmount()`.
+///
+/// When a rescan is still pending (e.g., background Linux watcher registration has not
+/// finished yet, or a watcher overflow/error occurred) and `skip_pre_snapshot` left
+/// `checkout.pre_snapshot` empty, returning `None` would cause `unmount()` to treat every
+/// file in the slot as changed and rewrite the whole tree from Git. Fall back to a
+/// `git status` dirty scan instead so only genuinely modified/untracked paths are restored.
+#[cfg(unix)]
+fn resolve_unmount_changed_paths(
+    j: &DirtyJournal,
+    pre_snapshot_is_empty: bool,
+    mount_path: &Path,
+    cur_ops_by_path: &BTreeMap<String, Vec<DeltaOp>>,
+) -> Option<Vec<String>> {
+    if !j.needs_rescan && !j.watcher_registering && !j.had_incomplete_scan {
+        return Some(j.all_touched_paths.iter().cloned().collect());
+    }
+    if pre_snapshot_is_empty && mount_path.join(".git/index").is_file() {
+        if let Some(git_dirty) = scan_slot_dirty_paths_git(mount_path) {
+            let mut combined = j.all_touched_paths.clone();
+            for p in git_dirty {
+                combined.insert(p);
+            }
+            for p in cur_ops_by_path.keys() {
+                combined.insert(p.clone());
+            }
+            return Some(combined.into_iter().collect());
+        }
+    }
+    None
 }
 
 /// Fast fallback dirty-path discovery for leased slots when FSEvents overflows and

@@ -1190,3 +1190,101 @@ fn slot_sync_conflict_retry_then_remove_succeeds() {
     let final_other = run_ok(&repo, &vepo, &["read", "s", "src/other.ts"]);
     assert_eq!(final_other, slot_other);
 }
+
+#[test]
+fn unmount_while_rescan_pending_does_not_rewrite_untouched_files() {
+    use std::os::unix::fs::MetadataExt;
+
+    let tmp = TempDir::new().unwrap();
+    let repo = tmp.path().join("repo");
+    fs::create_dir_all(repo.join("src")).unwrap();
+    fs::write(
+        repo.join("src/keep.ts"),
+        "export const keepValue = 'original_keep';\n",
+    )
+    .unwrap();
+    fs::write(
+        repo.join("src/untouched.ts"),
+        "export const untouchedValue = 'never_modified';\n",
+    )
+    .unwrap();
+    init_git_repo(&repo);
+
+    let vepo = vepo_bin();
+    run_ok(&repo, &vepo, &["init"]);
+    // Start lease with VEPO_TEST_HOOKS=1 so we can force `needs_rescan = true`.
+    run_ok_env(
+        &repo,
+        &vepo,
+        &["slot", "create", "rescan-unmount"],
+        &[("VEPO_TEST_HOOKS", "1")],
+    );
+    let mut guard = SlotGuard::new(repo.clone(), "rescan-unmount");
+
+    let env_out = run_ok(&repo, &vepo, &["slot", "env", "rescan-unmount"]);
+    let slot_dir = PathBuf::from(parse_export(&env_out, "VEPO_SLOT_DIR"));
+    let lease_sock = PathBuf::from(parse_export(&env_out, "VEPO_LEASE_SOCK"));
+
+    let untouched_path = slot_dir.join("src/untouched.ts");
+    let modified_path = slot_dir.join("src/keep.ts");
+    let orig_keep = fs::read_to_string(&modified_path).unwrap();
+    let untouched_ino_before = fs::metadata(&untouched_path).unwrap().ino();
+
+    // Mutate one file, leave the other untouched, then force `needs_rescan = true`.
+    fs::write(
+        &modified_path,
+        "export const keepValue = 'dirty_before_end';\n",
+    )
+    .unwrap();
+    {
+        let mut stream = UnixStream::connect(&lease_sock).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        stream
+            .write_all(b"{\"op\":\"debug_force_rescan\"}\n")
+            .unwrap();
+        stream.flush().unwrap();
+        let mut resp_line = String::new();
+        BufReader::new(stream).read_line(&mut resp_line).unwrap();
+        let resp: serde_json::Value = serde_json::from_str(resp_line.trim()).unwrap();
+        assert_eq!(resp.get("ok").and_then(|v| v.as_bool()), Some(true));
+    }
+
+    // End the lease with `capture: false` so `do_checkpoint` does not clear `needs_rescan`.
+    // Without the unmount guard, `unmount()` receives `None` with an empty `pre_snapshot`,
+    // treats every file as changed, and deletes/rewrites `untouched_path` (changing its inode).
+    {
+        let mut stream = UnixStream::connect(&lease_sock).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        stream
+            .write_all(b"{\"op\":\"end\",\"capture\":false}\n")
+            .unwrap();
+        stream.flush().unwrap();
+        let mut resp_line = String::new();
+        BufReader::new(stream).read_line(&mut resp_line).unwrap();
+        let resp: serde_json::Value = serde_json::from_str(resp_line.trim()).unwrap();
+        assert_eq!(
+            resp.get("ok").and_then(|v| v.as_bool()),
+            Some(true),
+            "end with capture=false failed: {resp}"
+        );
+    }
+    guard.disarm();
+
+    // Untouched file must NOT have been deleted and rewritten.
+    let untouched_ino_after = fs::metadata(&untouched_path).unwrap().ino();
+    assert_eq!(
+        untouched_ino_before, untouched_ino_after,
+        "untouched file inode changed during unmount with pending rescan; unmount rewrote the tree"
+    );
+
+    // Genuinely modified file must still be restored to base content.
+    let keep_after = fs::read_to_string(&modified_path).unwrap();
+    assert_eq!(
+        keep_after, orig_keep,
+        "modified file should be restored to base content on unmount"
+    );
+}
