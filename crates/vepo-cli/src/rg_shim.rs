@@ -113,17 +113,6 @@ fn resolve_slot_for_cwd(
         .filter(|v| !v.is_empty())
         .map(PathBuf::from);
 
-    if env_sock.is_none() && env_slot.is_none() {
-        // Common non-vepo repo path: avoid `canonicalize(&cwd)` unless a `.vepo-slot-meta`
-        // exists at/above `cwd` (or `cwd` itself is a symlink).
-        let is_symlink_cwd = std::fs::symlink_metadata(cwd)
-            .map(|m| m.file_type().is_symlink())
-            .unwrap_or(false);
-        if !is_symlink_cwd && vepo_project::lease_client::discover_slot_meta(cwd).is_none() {
-            return Err(SlotResolveFallback::Reason("no_sock_env"));
-        }
-    }
-
     let canon_cwd = std::fs::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
     let canon_env_slot = env_slot
         .as_ref()
@@ -633,9 +622,19 @@ mod tests {
         let sock_a = root.join("slot-0.sock");
         let sock_a_restarted = root.join("slot-0-new.sock");
         let sock_b = root.join("slot-6.sock");
-        std::fs::write(&sock_a, "").unwrap();
-        std::fs::write(&sock_a_restarted, "").unwrap();
-        std::fs::write(&sock_b, "").unwrap();
+        #[cfg(unix)]
+        let mut listener_a = Some(std::os::unix::net::UnixListener::bind(&sock_a).unwrap());
+        #[cfg(unix)]
+        let _listener_a_restarted =
+            std::os::unix::net::UnixListener::bind(&sock_a_restarted).unwrap();
+        #[cfg(unix)]
+        let mut listener_b = Some(std::os::unix::net::UnixListener::bind(&sock_b).unwrap());
+        #[cfg(not(unix))]
+        {
+            std::fs::write(&sock_a, "").unwrap();
+            std::fs::write(&sock_a_restarted, "").unwrap();
+            std::fs::write(&sock_b, "").unwrap();
+        }
 
         write_slot_meta(
             &slot_b,
@@ -670,6 +669,8 @@ mod tests {
         assert_eq!(rel, "crates/foo");
 
         // 3. Even if slot-0's socket is gone, live slot-6 still resolves via .vepo-slot-meta.
+        #[cfg(unix)]
+        drop(listener_a.take());
         std::fs::remove_file(&sock_a).unwrap();
         let (sock2, canon_slot2, _, rel2) =
             resolve_slot_for_cwd(&slot_b_sub, &stale_env).expect("should still resolve to slot-6");
@@ -694,6 +695,12 @@ mod tests {
         assert_eq!(rel_rec, "src");
 
         // 5. Dead .vepo-slot-meta (missing sock_b) with LIVE slot-0 env -> genuine Bypass!
+        #[cfg(unix)]
+        {
+            listener_a = Some(std::os::unix::net::UnixListener::bind(&sock_a).unwrap());
+            drop(listener_b.take());
+        }
+        #[cfg(not(unix))]
         std::fs::write(&sock_a, "").unwrap();
         std::fs::remove_file(&sock_b).unwrap();
         assert_eq!(
@@ -744,17 +751,21 @@ mod tests {
             Err(SlotResolveFallback::Reason("no_slot_env"))
         );
 
-        // 9. Symlinked cwd into live slot-6 resolves via .vepo-slot-meta.
+        // 9. Symlinked ancestor into live slot-6 resolves via .vepo-slot-meta, while forged
+        //    regular-file sock_path is rejected.
         #[cfg(unix)]
         {
-            std::fs::write(&sock_b, "").unwrap();
-            let link = root.join("link-to-b");
-            std::os::unix::fs::symlink(&slot_b_sub, &link).unwrap();
+            listener_b = Some(std::os::unix::net::UnixListener::bind(&sock_b).unwrap());
+            let link_parent = root.join("link-to-crates");
+            std::os::unix::fs::symlink(slot_b.join("crates"), &link_parent).unwrap();
             let (sock_l, canon_l, _, rel_l) =
-                resolve_slot_for_cwd(&link, &empty_env).expect("symlink into live slot-6");
+                resolve_slot_for_cwd(&link_parent.join("foo"), &empty_env)
+                    .expect("symlinked ancestor into live slot-6");
             assert_eq!(sock_l, sock_b);
             assert_eq!(canon_l, slot_b);
             assert_eq!(rel_l, "crates/foo");
+
+            let _ = (&listener_a, &listener_b);
         }
     }
 }
