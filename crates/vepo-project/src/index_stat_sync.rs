@@ -229,7 +229,7 @@ fn raw_hash_is_gits_hash(slot_dir: &Path, index: &gix::index::File) -> bool {
     if tracked_attributes || slot_dir.join(".gitattributes").exists() {
         return false;
     }
-    if slot_dir.join(".git/info/attributes").exists() {
+    if crate::slot_git_dir(slot_dir).is_some_and(|g| g.join("info/attributes").exists()) {
         return false;
     }
     let xdg = std::env::var_os("XDG_CONFIG_HOME")
@@ -286,7 +286,7 @@ pub(crate) fn sync_slot_index_stats(
     exclude: &HashSet<String>,
 ) -> Option<SyncReport> {
     let t0 = Instant::now();
-    let slot_git = slot_dir.join(".git");
+    let slot_git = crate::slot_git_dir(slot_dir)?;
     let index_path = slot_git.join("index");
     if !index_path.is_file() {
         return None;

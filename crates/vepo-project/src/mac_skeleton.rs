@@ -1086,7 +1086,7 @@ impl MacWarmSkeletonProjector {
         //   `git update-index --index-info` (~5-14ms instead of ~23-30ms for full `git read-tree`).
         // - For larger diffs, spawn `git read-tree <base_oid>` concurrently so its latency hides
         //   behind parallel working-tree writes.
-        let slot_git = slot_dir.join(".git");
+        let slot_git = crate::slot_git_dir(slot_dir).unwrap_or_else(|| slot_dir.join(".git"));
         let mut used_update_index = false;
         let mut prev_index = None;
         let read_tree_child = if slot_git.is_dir() {
@@ -1417,20 +1417,21 @@ impl MacWarmSkeletonProjector {
             if let Ok(prev_raw) = fs::read_to_string(&marker) {
                 let prev = prev_raw.trim();
                 if prev == self.base_oid {
-                    if slot_dir
-                        .join(".git/info")
+                    let slot_git =
+                        crate::slot_git_dir(slot_dir).unwrap_or_else(|| slot_dir.join(".git"));
+                    if slot_git
+                        .join("info")
                         .symlink_metadata()
                         .map(|m| m.file_type().is_symlink())
                         .unwrap_or(false)
                     {
                         if let Some((_, common_git)) = resolve_git_dirs(&self.repo_root) {
-                            ensure_slot_git_info_excludes(&slot_dir.join(".git"), &common_git);
+                            ensure_slot_git_info_excludes(&slot_git, &common_git);
                         }
                     }
                     // An index written by an older vepo build may carry stat data that was
                     // never verified: re-verify it once (unverifiable entries are re-hashed by
                     // Git) before trusting it again.
-                    let slot_git = slot_dir.join(".git");
                     let legacy_index = slot_git.join("index").is_file()
                         && !slot_git
                             .join(crate::index_stat_sync::STAT_TRUST_MARKER)
@@ -1459,10 +1460,9 @@ impl MacWarmSkeletonProjector {
             )?
         {
             // The seed index was built and refreshed by Git itself: its stat data is trusted.
+            let btrfs_git = crate::slot_git_dir(slot_dir).unwrap_or_else(|| slot_dir.join(".git"));
             let _ = fs::write(
-                slot_dir
-                    .join(".git")
-                    .join(crate::index_stat_sync::STAT_TRUST_MARKER),
+                btrfs_git.join(crate::index_stat_sync::STAT_TRUST_MARKER),
                 b"1\n",
             );
             return Ok((true, t0.elapsed().as_millis(), None, None));
@@ -1502,14 +1502,40 @@ impl MacWarmSkeletonProjector {
                     if apfs_clonefile(&sibling, slot_dir).is_ok() {
                         let _ = fs::remove_file(slot_dir.join(".vepo-slot-cookie"));
                         let _ = fs::remove_file(slot_dir.join(".vepo-slot-meta"));
-                        let slot_git = slot_dir.join(".git");
+                        let sibling_git =
+                            crate::slot_git_dir(&sibling).unwrap_or_else(|| sibling.join(".git"));
+                        let slot_git = if sibling.join(".git").is_file() && sibling_git.is_dir() {
+                            // Clone the sibling's private gitdir into our own `.git-slots/<slot>`
+                            // and repoint `slot_dir/.git` so both Slots have independent gitdirs.
+                            let dst_git = private_slot_git_dir(slot_dir);
+                            if dst_git.exists() {
+                                let _ = remove_dir_all_one_fs(&dst_git);
+                            }
+                            if let Some(parent) = dst_git.parent() {
+                                let _ = fs::create_dir_all(parent);
+                            }
+                            if apfs_clonefile(&sibling_git, &dst_git).is_ok() {
+                                let _ = fs::write(
+                                    slot_dir.join(".git"),
+                                    format!("gitdir: {}\n", dst_git.display()),
+                                );
+                                dst_git
+                            } else if let Some((_, common_git)) = resolve_git_dirs(&self.repo_root)
+                            {
+                                init_isolated_slot_git(slot_dir, &common_git)
+                                    .unwrap_or_else(|_| slot_dir.join(".git"))
+                            } else {
+                                slot_dir.join(".git")
+                            }
+                        } else {
+                            crate::slot_git_dir(slot_dir).unwrap_or_else(|| slot_dir.join(".git"))
+                        };
                         if let Some((_, common_git)) = resolve_git_dirs(&self.repo_root) {
                             ensure_slot_git_info_excludes(&slot_git, &common_git);
                         }
                         // The sibling's index vouches only for sibling files whose stat data
                         // is unchanged since Git (or a verified sync) recorded it; anything a
                         // previous user left behind fails that check and is re-verified.
-                        let sibling_git = sibling.join(".git");
                         let source = crate::index_stat_sync::StatSource::load_trusted_slot(
                             &sibling_git,
                             &sibling_git.join("index"),
@@ -1908,36 +1934,29 @@ impl MacWarmSkeletonProjector {
                 }
             }
 
-            // Create a lightweight read-only-backed `.git/` inside the slot (~6 inodes, 0 bytes copied)
-            // in pure Rust (zero `git rev-parse` subprocesses) so BOTH ordinary clones AND linked
-            // Git worktrees get a real slot-owned `.git/` whose `HEAD` accurately reflects `self.base_oid`.
+            // Create an isolated worktree-style `.git` file (`gitdir: <pool>/.git-slots/<slot>`)
+            // backed by `objects/info/alternates` and a private `[include]` config (zero symlinks
+            // into the host repo's `.git/`) so Git, Claude Code, and editors treat the Slot as a
+            // real isolated worktree whose config/refs/objects never mutate the host repository.
             progress.phase("git-index");
             if let Some((host_git_dir, common_git)) = resolve_git_dirs(&self.repo_root) {
-                let slot_git = slot_dir.join(".git");
-                let _ = fs::create_dir_all(&slot_git);
-                for item in ["objects", "packed-refs", "config", "hooks"] {
-                    let src_i = common_git.join(item);
-                    if src_i.exists() {
-                        #[cfg(unix)]
-                        let _ = std::os::unix::fs::symlink(&src_i, slot_git.join(item));
+                if let Ok(slot_git) = init_isolated_slot_git(slot_dir, &common_git) {
+                    let host_head_matches = current_git_head_oid(&self.repo_root).as_deref()
+                        == Some(self.base_oid.as_str());
+                    let head_content = if host_head_matches {
+                        fs::read_to_string(host_git_dir.join("HEAD"))
+                            .unwrap_or_else(|_| format!("{}\n", self.base_oid))
+                    } else if self.base_oid.len() == 40 {
+                        format!("{}\n", self.base_oid)
+                    } else {
+                        fs::read_to_string(host_git_dir.join("HEAD"))
+                            .unwrap_or_else(|_| "ref: refs/heads/main\n".into())
+                    };
+                    freeze_slot_git_head(&slot_git, &common_git, &head_content, &self.base_oid);
+                    let host_idx = host_git_dir.join("index");
+                    if host_head_matches && host_idx.is_file() {
+                        let _ = apfs_clonefile(&host_idx, &slot_git.join("index"));
                     }
-                }
-                ensure_slot_git_info_excludes(&slot_git, &common_git);
-                let host_head_matches = current_git_head_oid(&self.repo_root).as_deref()
-                    == Some(self.base_oid.as_str());
-                let head_content = if host_head_matches {
-                    fs::read_to_string(host_git_dir.join("HEAD"))
-                        .unwrap_or_else(|_| format!("{}\n", self.base_oid))
-                } else if self.base_oid.len() == 40 {
-                    format!("{}\n", self.base_oid)
-                } else {
-                    fs::read_to_string(host_git_dir.join("HEAD"))
-                        .unwrap_or_else(|_| "ref: refs/heads/main\n".into())
-                };
-                freeze_slot_git_head(&slot_git, &common_git, &head_content, &self.base_oid);
-                let host_idx = host_git_dir.join("index");
-                if host_head_matches && host_idx.is_file() {
-                    let _ = apfs_clonefile(&host_idx, &slot_git.join("index"));
                 }
             }
 
@@ -1966,7 +1985,7 @@ impl MacWarmSkeletonProjector {
             // Whenever the host had staged/unstaged changes or a different HEAD, reset the slot's
             // `.git/index` to `self.base_oid` so `git status --short --branch` inside the slot
             // starts 100% clean (never leaking thousands of ghost `A`/`M`/`D` entries into agents).
-            let slot_git = slot_dir.join(".git");
+            let slot_git = crate::slot_git_dir(slot_dir).unwrap_or_else(|| slot_dir.join(".git"));
             let mut index_ok = true;
             if slot_git.is_dir() && (need_index_reset || !slot_git.join("index").is_file()) {
                 index_ok = Command::new("git")
@@ -2716,12 +2735,15 @@ impl Projector for MacWarmSkeletonProjector {
             .collect();
         let added_intent: Vec<String> = new_intent_set.difference(&prev_intent).cloned().collect();
         if (!stale_intent.is_empty() || !added_intent.is_empty())
-            && slot_dir.join(".git/index").is_file()
+            && crate::slot_git_dir(&slot_dir).is_some_and(|g| g.join("index").is_file())
         {
             let failed_removals = force_remove_index_entries(&slot_dir, &stale_intent);
             if !added_intent.is_empty() {
-                if let Some((_, common_git)) = resolve_git_dirs(&self.repo_root) {
-                    ensure_slot_git_info_excludes(&slot_dir.join(".git"), &common_git);
+                if let (Some(slot_git), Some((_, common_git))) = (
+                    crate::slot_git_dir(&slot_dir),
+                    resolve_git_dirs(&self.repo_root),
+                ) {
+                    ensure_slot_git_info_excludes(&slot_git, &common_git);
                 }
                 for chunk in added_intent.chunks(256) {
                     let _ = Command::new("git")
@@ -3276,7 +3298,9 @@ impl Projector for MacWarmSkeletonProjector {
                         retained_intent.push(path);
                     }
                 }
-                if !to_remove_intent.is_empty() && slot_dir.join(".git/index").is_file() {
+                if !to_remove_intent.is_empty()
+                    && crate::slot_git_dir(slot_dir).is_some_and(|g| g.join("index").is_file())
+                {
                     // An entry Git failed to remove stays in the marker for the next mount.
                     retained_intent.extend(force_remove_index_entries(slot_dir, &to_remove_intent));
                 }
@@ -4235,6 +4259,76 @@ pub(crate) fn freeze_slot_git_head(
 /// seeding `info/exclude` from `common_git/info/exclude` if present, symlinking any sibling `info/*`
 /// entries (such as `info/attributes`), and excluding vepo slot markers & `.worktrees/` so `git status`
 /// inside a slot stays spotless.
+fn format_git_config_path(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for ch in s.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            _ => out.push(ch),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// Private per-Slot Git directory stored alongside the Slot in `<pool_root>/.git-slots/<slot_name>`,
+/// referenced by a standard `.git` gitfile (`gitdir: ...`) inside `slot_dir`.
+fn private_slot_git_dir(slot_dir: &Path) -> PathBuf {
+    match (slot_dir.parent(), slot_dir.file_name()) {
+        (Some(pool_root), Some(slot_name)) => pool_root.join(".git-slots").join(slot_name),
+        _ => slot_dir.join(".git"),
+    }
+}
+
+/// Initialize an isolated worktree-style `.git` file + private gitdir for `slot_dir`,
+/// with zero symlinks into `common_git`.
+fn init_isolated_slot_git(slot_dir: &Path, common_git: &Path) -> std::io::Result<PathBuf> {
+    let slot_git = private_slot_git_dir(slot_dir);
+    if slot_git.exists() {
+        let _ = remove_dir_all_one_fs(&slot_git);
+    }
+    fs::create_dir_all(slot_git.join("objects/info"))?;
+    fs::create_dir_all(slot_git.join("refs"))?;
+
+    let host_objects = common_git.join("objects");
+    if host_objects.is_dir() {
+        let canon_objects = fs::canonicalize(&host_objects).unwrap_or(host_objects);
+        fs::write(
+            slot_git.join("objects/info/alternates"),
+            format!("{}\n", canon_objects.display()),
+        )?;
+    }
+
+    let common_config = common_git.join("config");
+    let mut slot_config = String::new();
+    if common_config.is_file() {
+        let canon_cfg = fs::canonicalize(&common_config).unwrap_or(common_config);
+        slot_config.push_str("[include]\n\tpath = ");
+        slot_config.push_str(&format_git_config_path(&canon_cfg.to_string_lossy()));
+        slot_config.push('\n');
+    }
+    fs::write(slot_git.join("config"), slot_config)?;
+
+    let packed_refs = common_git.join("packed-refs");
+    if packed_refs.is_file() {
+        let _ = fs::copy(&packed_refs, slot_git.join("packed-refs"));
+    }
+
+    ensure_slot_git_info_excludes(&slot_git, common_git);
+
+    let dot_git = slot_dir.join(".git");
+    if dot_git.is_dir() {
+        let _ = remove_dir_all_one_fs(&dot_git);
+    } else if dot_git.symlink_metadata().is_ok() {
+        let _ = fs::remove_file(&dot_git);
+    }
+    let canon_slot_git = fs::canonicalize(&slot_git).unwrap_or_else(|_| slot_git.clone());
+    fs::write(&dot_git, format!("gitdir: {}\n", canon_slot_git.display()))?;
+    Ok(canon_slot_git)
+}
+
 pub(crate) fn ensure_slot_git_info_excludes(slot_git: &Path, common_git: &Path) {
     if !slot_git.is_dir() {
         return;
@@ -4259,9 +4353,8 @@ pub(crate) fn ensure_slot_git_info_excludes(slot_git: &Path, common_git: &Path) 
                     continue;
                 }
                 let dst = slot_info.join(&name);
-                if !dst.exists() && dst.symlink_metadata().is_err() {
-                    #[cfg(unix)]
-                    let _ = std::os::unix::fs::symlink(entry.path(), &dst);
+                if !dst.exists() && dst.symlink_metadata().is_err() && entry.path().is_file() {
+                    let _ = fs::copy(entry.path(), &dst);
                 }
             }
         }
@@ -4919,14 +5012,59 @@ mod tests {
         fs::write(checkout.mount_path.join(".vepo-slot-dirty"), "y\n").unwrap();
         fs::write(checkout.mount_path.join(".vepo-repo-root"), "z\n").unwrap();
 
-        // Verify slot `.git/info` is a real directory (not a symlink) and host exclude is untouched
-        let slot_info = checkout.mount_path.join(".git/info");
+        // Verify slot uses a real `.git` file pointing to an isolated private gitdir (no symlinks
+        // into host `.git/`), `info` is a real directory, and host exclude/config are untouched.
+        assert!(
+            checkout
+                .mount_path
+                .join(".git")
+                .symlink_metadata()
+                .map(|m| m.file_type().is_file())
+                .unwrap_or(false),
+            "slot .git must be a regular gitfile, not a symlinked directory"
+        );
+        let slot_git = crate::slot_git_dir(&checkout.mount_path)
+            .expect("slot_git_dir must resolve slot .git file");
+        assert!(
+            slot_git
+                .join("config")
+                .symlink_metadata()
+                .map(|m| m.file_type().is_file())
+                .unwrap_or(false),
+            "slot git config must be a private file (not a symlink to host config)"
+        );
+        assert!(
+            slot_git.join("objects/info/alternates").is_file(),
+            "slot git objects must use alternates instead of symlinking host objects"
+        );
+        let slot_info = slot_git.join("info");
         assert!(
             slot_info
                 .symlink_metadata()
                 .map(|m| m.file_type().is_dir())
                 .unwrap_or(false),
             "slot .git/info must be a real directory, not a symlink"
+        );
+        // Verify zero symlinks exist inside the Slot's private gitdir and `git config` in the
+        // Slot never mutates the host repository's `.git/config`.
+        for entry in walkdir::WalkDir::new(&slot_git).into_iter().flatten() {
+            assert!(
+                !entry.file_type().is_symlink(),
+                "slot gitdir must not contain symlinks into host repo: {}",
+                entry.path().display()
+            );
+        }
+        let host_cfg_before = fs::read_to_string(repo.join(".git/config")).unwrap();
+        let cfg_st = Command::new("git")
+            .args(["config", "user.name", "Slot Isolated User"])
+            .current_dir(&checkout.mount_path)
+            .status()
+            .unwrap();
+        assert!(cfg_st.success());
+        assert_eq!(
+            fs::read_to_string(repo.join(".git/config")).unwrap(),
+            host_cfg_before,
+            "git config inside a Slot must not modify host .git/config"
         );
         let slot_exclude = fs::read_to_string(slot_info.join("exclude")).unwrap();
         assert!(slot_exclude.contains(".worktrees/"));

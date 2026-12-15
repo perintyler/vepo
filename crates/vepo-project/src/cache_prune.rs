@@ -444,7 +444,11 @@ pub fn is_legacy_base_dir_name(name: &str) -> bool {
 
 /// Names inside a repo Slot pool that vepo itself creates and may therefore delete.
 pub fn is_vepo_owned_pool_child(name: &str) -> bool {
-    if name == ".vepo-repo-root" || name.starts_with(".trash-") || is_legacy_base_dir_name(name) {
+    if name == ".vepo-repo-root"
+        || name == ".git-slots"
+        || name.starts_with(".trash-")
+        || is_legacy_base_dir_name(name)
+    {
         return true;
     }
     let base = name.strip_suffix(".lock").unwrap_or(name);

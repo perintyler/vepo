@@ -64,7 +64,7 @@ fn git(slot_dir: &Path, args: &[&str]) -> Option<String> {
     Some(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
-fn slot_git_dir(slot_dir: &Path) -> Option<PathBuf> {
+pub fn slot_git_dir(slot_dir: &Path) -> Option<PathBuf> {
     let dot_git = slot_dir.join(".git");
     if dot_git.is_dir() {
         return Some(dot_git);

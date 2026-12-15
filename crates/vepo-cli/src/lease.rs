@@ -1125,7 +1125,8 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             if rescan {
                 let mut discovered: Vec<String> = Vec::new();
                 if checkout.pre_snapshot.is_empty()
-                    && checkout.mount_path.join(".git/index").is_file()
+                    && vepo_project::slot_git_dir(&checkout.mount_path)
+                        .is_some_and(|g| g.join("index").is_file())
                 {
                     if let Some(git_dirty) = scan_slot_dirty_paths_git(&checkout.mount_path) {
                         for p in git_dirty {
@@ -2295,7 +2296,9 @@ fn reconcile_pending_rescan(
         }
         _ => return,
     };
-    if !pre_snapshot_is_empty || !mount_path.join(".git/index").is_file() {
+    if !pre_snapshot_is_empty
+        || !vepo_project::slot_git_dir(mount_path).is_some_and(|g| g.join("index").is_file())
+    {
         return;
     }
     let Some(git_dirty) = scan_slot_dirty_paths_git(mount_path) else {
@@ -2332,7 +2335,9 @@ fn resolve_unmount_changed_paths(
     if !j.needs_rescan && !j.watcher_registering && !j.watcher_dead && !j.had_incomplete_scan {
         return Some(j.all_touched_paths.iter().cloned().collect());
     }
-    if pre_snapshot_is_empty && mount_path.join(".git/index").is_file() {
+    if pre_snapshot_is_empty
+        && vepo_project::slot_git_dir(mount_path).is_some_and(|g| g.join("index").is_file())
+    {
         if let Some(git_dirty) = scan_slot_dirty_paths_git(mount_path) {
             let mut combined = j.all_touched_paths.clone();
             for p in git_dirty {
