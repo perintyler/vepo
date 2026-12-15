@@ -10,7 +10,7 @@ Every timing harness in `scripts/` runs through this module:
 
 1. **Lock.** Takes an exclusive `flock` on `~/.cache/vepo-bench/lock`. If another harness
    holds it, this one waits (default) or exits with status 75 (`VEPO_BENCH_LOCK=refuse`).
-   It then also waits for harness processes that predate the lock (found with `pgrep -f`).
+   It then also waits for harness processes that predate the lock (found in `ps`).
    A harness started by another harness (`dogfood_suite.py` runs `compare.py`) shares its
    parent's lock.
 2. **Load record.** Samples load average, swap in use and free disk at the start and end
@@ -45,8 +45,8 @@ import time
 from pathlib import Path
 from typing import Callable
 
-# Scripts that take the lock. `pgrep -f` looks for these names to find runs started from a
-# checkout that predates the lock.
+# Scripts that take the lock. Running processes are searched for these names to find runs
+# started from a checkout that predates the lock.
 HARNESSES = (
     "agent_e2e_bench",
     "agent_workload_bench",
@@ -151,24 +151,30 @@ def _ancestors(pid: int) -> set[int]:
     return seen
 
 
+def _processes() -> list[tuple[int, str]]:
+    """(pid, command line) of every process. Two `-o` options, because BSD `ps` reads
+    `pid=,args=` as one column with a header."""
+    out = subprocess.run(["ps", "-ax", "-o", "pid=", "-o", "args="], capture_output=True, text=True).stdout
+    procs = []
+    for line in out.splitlines():
+        pid, _, args = line.strip().partition(" ")
+        if pid.isdigit():
+            procs.append((int(pid), args.strip()))
+    return procs
+
+
 def other_harnesses() -> list[str]:
-    """`pid command` of harness processes that are not this process or its ancestors."""
-    try:
-        pattern = os.environ.get("VEPO_BENCH_PGREP", _PGREP)  # overridden by the tests
-        out = subprocess.run(["pgrep", "-f", pattern], capture_output=True, text=True).stdout
-    except FileNotFoundError:
-        return []
+    """`pid command` of running harnesses that are not this process or its ancestors: what
+    `pgrep -f git_workflow_bench` finds, minus shells and editors that only mention one."""
+    pattern = re.compile(os.environ.get("VEPO_BENCH_PGREP", _PGREP))  # overridden by the tests
     mine = _ancestors(os.getpid())
     found = []
-    for pid in out.split():
-        if not pid.isdigit() or int(pid) in mine:
+    for pid, args in _processes():
+        if pid in mine or not pattern.search(args):
             continue
-        # `pgrep -f` also matches a shell whose command line merely mentions a harness
-        # (`bash -c "python3 scripts/perf_gate.py; ..."`). Count only Python processes.
-        ps = subprocess.run(["ps", "-o", "comm=,args=", "-p", pid], capture_output=True, text=True).stdout.strip()
-        comm, _, args = ps.partition(" ")
-        if "python" in os.path.basename(comm).lower():
-            found.append(f"{pid} {args.strip()}"[:200])
+        # Count only Python processes, not `bash -c "python3 scripts/perf_gate.py; ..."`.
+        if "python" in os.path.basename(args.split(" ", 1)[0]).lower():
+            found.append(f"{pid} {args}"[:200])
     return found
 
 

@@ -136,7 +136,9 @@ class GuardTest(unittest.TestCase):
         old.write_text("import time\nprint('started', flush=True)\ntime.sleep(1.5)\n")
         a = subprocess.Popen([sys.executable, str(old)], stdout=subprocess.PIPE, text=True)
         self.assertEqual(a.stdout.readline().strip(), "started")
-        self.assertTrue(any(str(a.pid) == line.split()[0] for line in bench_guard.other_harnesses()))
+        seen = [args for _, args in bench_guard._processes() if "git_workflow_bench" in args]
+        self.assertTrue(any(str(a.pid) == line.split()[0] for line in bench_guard.other_harnesses()),
+                        f"pattern {self.pgrep!r} found nothing among {seen!r}")
         refused = self.spawn(0, VEPO_BENCH_LOCK="refuse")
         _, err = refused.communicate(timeout=30)
         self.assertEqual(refused.returncode, bench_guard.EXIT_LOCKED)
