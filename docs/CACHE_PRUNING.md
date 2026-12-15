@@ -1,0 +1,45 @@
+# Cache pruning
+
+vepo keeps machine-wide build caches under `~/.cache/vepo/`:
+
+- `cargo-target/<repo_hash8>/<child>`: per-Slot `CARGO_TARGET_DIR` (`slot-N`, plus any other child of the repo directory).
+- `dep-envs/<repo_hash>/<dep_key>`: cached dependency installs.
+
+Each distinct repo path gets its own hash directory, so throwaway repos and temporary clones leave entries behind. vepo prunes these entries by policy.
+
+## Policy
+
+1. Remove every entry unused for more than `max_age_days` (default 7).
+2. If the total is still above `max_size_gb` (default 10), remove least-recently-used entries until it is under the cap. Entries used within the last hour are not removed by the size cap.
+
+Configure in `vepo.toml` (read from the repository vepo runs in) or by environment, which wins:
+
+```toml
+[cache]
+max_size_gb = 10
+max_age_days = 7
+```
+
+`VEPO_CACHE_MAX_GB`, `VEPO_CACHE_MAX_AGE_DAYS`. `VEPO_CACHE_AUTO_PRUNE=0` disables the automatic run.
+
+"Used" is the mtime of a sibling stamp file `<repo dir>/.<entry>.last-used`, which vepo touches whenever it hands the directory to a command. Without a stamp it is the newest mtime of the entry and its immediate children. The stamp is a sibling so an empty target dir stays empty.
+
+Sizes are allocated disk blocks (hard links counted once, symlinks not followed). APFS `clonefile`d data shares blocks on disk but is counted at its apparent size, so the measured total can exceed real disk use.
+
+## What is never removed
+
+- Entries of a Slot whose `slot-N.lock` is held by a live lease. The cache is machine-wide, so the owning repo is found by scanning the Slot pools (`~/.vepo/*`, `~/.cache/vepo/skeletons/*`) for `.vepo-repo-root` markers and hashing the recorded root.
+- Entries with a held cargo build lock (`.cargo-lock`, directly or in a profile directory), and the current `CARGO_TARGET_DIR`.
+- Entries of a repo that cannot be resolved from any pool marker (usually a deleted throwaway repo) are only removed by the age rule, never by the size cap, because their Slot cannot be proven idle.
+- Anything that is not a child of a hex-named repo directory inside `cargo-target/` or `dep-envs/`.
+
+## When it runs
+
+- `vepo gc --all` applies the policy (`--dry-run` lists what would go, `--json` has a `cache` object). `vepo gc --all --all-caches` (or `--all-caches` alone) removes every idle entry.
+- After a lease is granted, at most once per 24 hours (stamp `~/.cache/vepo/.last-auto-prune`), `vepo cache-prune --auto` runs as a detached process. It takes `~/.cache/vepo/.prune.lock`, so concurrent starts do not both prune, and a failure there cannot affect the lease.
+
+## Slot pool safety and recovery data
+
+vepo deletes inside a Slot pool (`~/.vepo/<repo>/`) only names it creates: `slot-N`, `slot-N.lock`, legacy `<base12>` directories, `.trash-*` and `.vepo-repo-root`. Orphaned pools (source repo gone) are emptied of those names and removed only if nothing else is left. Unknown directories, for example an agent's `agent-recovery/`, are never deleted.
+
+vepo's own recovery data (a Slot checkout refused at unmount, kept with all untracked files) is written to `~/.vepo/.recovery-<random>/worktree`, next to the repo pools and not inside any of them. No gc path touches it.

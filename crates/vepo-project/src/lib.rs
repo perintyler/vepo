@@ -1,3 +1,4 @@
+pub mod cache_prune;
 mod git_lower;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod lazy_slot;
@@ -388,6 +389,7 @@ pub fn run_in_virtual_checkout(
             .join(repo_hash8)
             .join(format!("slot-{}", checkout.slot_index));
         let _ = std::fs::create_dir_all(&cargo_dir);
+        cache_prune::touch_last_used(&cargo_dir);
         eff_env.insert(
             "CARGO_TARGET_DIR".to_string(),
             cargo_dir.display().to_string(),

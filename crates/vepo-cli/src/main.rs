@@ -239,15 +239,26 @@ enum Cmd {
         /// Preview what would be removed without deleting anything
         #[arg(long)]
         dry_run: bool,
-        /// Also sweep orphaned skeleton caches, empty dirs, and stale cargo-target/dep-envs under `~/.cache/vepo/`
+        /// Also sweep orphaned skeleton caches, empty dirs, and prune cargo-target/dep-envs under `~/.cache/vepo/` by age (7d) and size (10 GB), skipping live leases
         #[arg(long)]
         all: bool,
+        /// With `--all`: remove every idle `cargo-target`/`dep-envs` entry instead of applying the
+        /// age/size policy (live leases are still skipped). Implies `--all`.
+        #[arg(long)]
+        all_caches: bool,
         /// Drop Delta refs whose changes are already landed in HEAD before sweeping caches
         #[arg(long)]
         prune_landed: bool,
         /// Emit structured JSON summary
         #[arg(long)]
         json: bool,
+    },
+    /// Prune `~/.cache/vepo/{cargo-target,dep-envs}` by age/size (spawned automatically at lease start)
+    #[command(name = "cache-prune", hide = true)]
+    CachePrune {
+        /// Only run if the last automatic prune is more than 24h old
+        #[arg(long)]
+        auto: bool,
     },
     /// Show Delta DAG history
     Log {
@@ -1850,9 +1861,11 @@ fn main() -> Result<()> {
         Cmd::Gc {
             dry_run,
             all,
+            all_caches,
             prune_landed,
             json,
         } => {
+            let all = all || all_caches;
             let store = VepoStore::open(&repo_root)?;
             if !dry_run {
                 // Extracted-declaration cache used by the lifter; always safe to rebuild.
@@ -2006,7 +2019,7 @@ fn main() -> Result<()> {
                             continue;
                         }
                         let name = entry.file_name().to_string_lossy().to_string();
-                        if name.starts_with("slot-") {
+                        if vepo_project::cache_prune::is_slot_dir_name(&name) {
                             if vepo_project::is_skeleton_pool_busy(&entry_path) {
                                 skipped_busy_skeletons += 1;
                                 continue;
@@ -2068,7 +2081,11 @@ fn main() -> Result<()> {
                             }
                             continue;
                         }
-                        if !live_bases.contains(&name) {
+                        // Allow-list: only legacy `<base12>` pool dirs are vepo's; anything else
+                        // in the pool (e.g. an agent's recovery folder) is never deleted.
+                        if vepo_project::cache_prune::is_legacy_base_dir_name(&name)
+                            && !live_bases.contains(&name)
+                        {
                             if vepo_project::is_skeleton_pool_busy(&entry_path) {
                                 skipped_busy_skeletons += 1;
                                 continue;
@@ -2133,7 +2150,12 @@ fn main() -> Result<()> {
                                         );
                                     }
                                     removed_skeletons += 1;
-                                } else if fs::remove_dir_all(&p).is_ok() {
+                                } else if vepo_project::cache_prune::remove_owned_pool_contents(
+                                    &p,
+                                    &|d| fs::remove_dir_all(d),
+                                )
+                                .unwrap_or(false)
+                                {
                                     removed_skeletons += 1;
                                 }
                             }
@@ -2173,14 +2195,6 @@ fn main() -> Result<()> {
             };
             let mut removed_extra = 0usize;
             if all {
-                let cache_root = if let Some(dir) = std::env::var_os("VEPO_SKELETON_DIR") {
-                    let p = PathBuf::from(dir);
-                    p.parent().map(Path::to_path_buf).unwrap_or(p)
-                } else if let Some(home) = std::env::var_os("HOME") {
-                    PathBuf::from(home).join(".cache").join("vepo")
-                } else {
-                    std::env::temp_dir().join("vepo-cache")
-                };
                 for skels_root in &skeleton_bases {
                     if let Ok(entries) = fs::read_dir(skels_root) {
                         for entry in entries.flatten() {
@@ -2206,19 +2220,45 @@ fn main() -> Result<()> {
                         }
                     }
                 }
-                for sub in ["cargo-target", "dep-envs"] {
-                    let dir = cache_root.join(sub);
-                    if dir.is_dir() {
-                        if dry_run {
-                            if !json {
-                                println!("  [dry-run] would clear cache dir {}", dir.display());
-                            }
-                            removed_extra += 1;
-                        } else if fs::remove_dir_all(&dir).is_ok() {
-                            removed_extra += 1;
-                        }
+            }
+
+            // `~/.cache/vepo/{cargo-target,dep-envs}`: age + size LRU policy (`[cache]` in
+            // vepo.toml, `VEPO_CACHE_*` env), never touching live leases. `--all-caches` removes
+            // every non-live entry instead.
+            let mut cache_report = vepo_project::cache_prune::PruneReport::default();
+            if all {
+                let cfg = VepoConfig::load(&repo_root);
+                let policy = if all_caches {
+                    vepo_project::cache_prune::CachePolicy::wipe_all()
+                } else {
+                    vepo_project::cache_prune::CachePolicy::resolve(
+                        cfg.cache.max_size_gb,
+                        cfg.cache.max_age_days,
+                        &|k| std::env::var(k).ok(),
+                    )
+                };
+                cache_report =
+                    vepo_project::cache_prune::prune(&vepo_project::cache_prune::PruneOptions {
+                        cache_root: vepo_project::cache_prune::default_cache_root(),
+                        pool_bases: skeleton_bases.clone(),
+                        policy,
+                        now: std::time::SystemTime::now(),
+                        dry_run,
+                        protected: std::env::var_os("CARGO_TARGET_DIR")
+                            .map(|d| vec![PathBuf::from(d)])
+                            .unwrap_or_default(),
+                    });
+                if dry_run && !json {
+                    for e in &cache_report.removed {
+                        println!(
+                            "  [dry-run] would remove cache entry {} ({} bytes)",
+                            e.path.display(),
+                            e.bytes
+                        );
                     }
                 }
+                removed_extra += cache_report.removed.len();
+                skipped_busy_skeletons += cache_report.skipped_live.len();
             }
 
             // 4. Prune stale `.tri` trigram indexes for this repo (keep only current HEAD's `.tri`).
@@ -2274,7 +2314,9 @@ fn main() -> Result<()> {
                 } else {
                     (0usize, 0usize, 0u64)
                 };
-            let freed_bytes = store_bytes_freed.saturating_add(index_bytes_freed);
+            let freed_bytes = store_bytes_freed
+                .saturating_add(index_bytes_freed)
+                .saturating_add(cache_report.bytes_freed);
 
             if json {
                 println!(
@@ -2290,6 +2332,17 @@ fn main() -> Result<()> {
                         "pruned_blobs": pruned_blobs,
                         "removed_indexes": removed_indexes,
                         "freed_bytes": freed_bytes,
+                        "cache": {
+                            "removed_entries": cache_report.removed.iter().map(|e| serde_json::json!({
+                                "path": e.path.display().to_string(),
+                                "bytes": e.bytes,
+                            })).collect::<Vec<_>>(),
+                            "freed_bytes": cache_report.bytes_freed,
+                            "skipped_live": cache_report.skipped_live.len(),
+                            "total_bytes_before": cache_report.total_bytes_before,
+                            "total_bytes_after": cache_report.total_bytes_after,
+                            "locked": cache_report.locked,
+                        },
                     }))?
                 );
             } else {
@@ -2297,6 +2350,9 @@ fn main() -> Result<()> {
                     "{prefix} {removed_skeletons} stale skeleton dir(s), {removed_artifacts} orphaned artifact dir(s), {removed_extra} extra cache dir(s), {pruned_landed} landed delta(s), {pruned_deltas} unreachable delta(s), {pruned_blobs} unreferenced blob(s), {removed_indexes} stale index(es) (freed {freed_bytes} bytes, skipped {skipped_busy_skeletons} busy)."
                 );
             }
+        }
+        Cmd::CachePrune { auto } => {
+            lease::run_cache_prune(&repo_root, auto);
         }
         Cmd::List => {
             let store = VepoStore::open_readonly(&repo_root)?;
@@ -5718,6 +5774,7 @@ fn build_slot_env(effective_repo: &Path, meta: &lease::LeaseMeta) -> BTreeMap<St
         .join(format!("slot-{}", meta.slot_index));
     let gocache_dir = vepo_cache_home.join("go-build").join(repo_hash8);
     let _ = fs::create_dir_all(&cargo_target_dir);
+    vepo_project::cache_prune::touch_last_used(&cargo_target_dir);
     let _ = fs::create_dir_all(&gocache_dir);
 
     let port_offset = meta.slot_index * 100;

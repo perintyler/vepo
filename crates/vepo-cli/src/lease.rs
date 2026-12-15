@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use vepo_core::{validate_rel_path, Delta, DeltaOp, Provenance, StoreError, VepoConfig, VepoStore};
 use vepo_direct::VirtualView;
+use vepo_project::cache_prune::PruneOptions;
 use vepo_project::{
     MacWarmSkeletonProjector, MountOpts, Projector, ServiceLease, SplitPlaneClassifier,
 };
@@ -173,8 +174,77 @@ fn send_lease_req(_sock_path: &Path, _req: &LeaseReq) -> Result<LeaseResp> {
     bail!("leased execution requires Unix domain sockets")
 }
 
+fn cache_prune_options(repo_root: &Path, dry_run: bool) -> vepo_project::cache_prune::PruneOptions {
+    use vepo_project::cache_prune as cp;
+    let cfg = VepoConfig::load(repo_root);
+    PruneOptions {
+        cache_root: cp::default_cache_root(),
+        pool_bases: cp::default_pool_bases(),
+        policy: cp::CachePolicy::resolve(cfg.cache.max_size_gb, cfg.cache.max_age_days, &|k| {
+            std::env::var(k).ok()
+        }),
+        now: std::time::SystemTime::now(),
+        dry_run,
+        protected: std::env::var_os("CARGO_TARGET_DIR")
+            .map(|d| vec![PathBuf::from(d)])
+            .unwrap_or_default(),
+    }
+}
+
+/// Body of the hidden `vepo cache-prune [--auto]` command (best effort, never errors).
+pub fn run_cache_prune(repo_root: &Path, auto: bool) {
+    let opts = cache_prune_options(repo_root, false);
+    if auto {
+        if vepo_project::cache_prune::auto_prune_enabled(&|k| std::env::var(k).ok()) {
+            let _ = vepo_project::cache_prune::prune_if_due(&opts);
+        }
+    } else {
+        let _ = vepo_project::cache_prune::prune(&opts);
+    }
+}
+
+/// After a lease is granted: if the daily cache prune is due, run it in a detached child
+/// process so it can neither delay nor break the lease (a crash there only loses the prune).
+fn spawn_cache_prune_if_due(repo_root: &Path) {
+    use vepo_project::cache_prune as cp;
+    if !cp::auto_prune_enabled(&|k| std::env::var(k).ok())
+        || !cp::auto_due(&cp::default_cache_root(), std::time::SystemTime::now())
+    {
+        return;
+    }
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let mut cmd = Command::new(exe);
+    cmd.arg("-C")
+        .arg(repo_root)
+        .args(["cache-prune", "--auto"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    if let Ok(mut child) = cmd.spawn() {
+        // Reap in the background so a long-lived caller doesn't accumulate zombies.
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+    }
+}
+
 /// Ensure a background lease daemon is running for `target` and return `(meta, already_active)`.
 pub fn start_lease_meta(repo_root: &Path, target: &str) -> Result<(LeaseMeta, bool)> {
+    let res = start_lease_meta_inner(repo_root, target);
+    if res.is_ok() {
+        spawn_cache_prune_if_due(repo_root);
+    }
+    res
+}
+
+fn start_lease_meta_inner(repo_root: &Path, target: &str) -> Result<(LeaseMeta, bool)> {
     let sock = lease_sock_path(repo_root, target);
     if sock.exists()
         && send_lease_req(

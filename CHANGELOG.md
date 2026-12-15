@@ -13,6 +13,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- `~/.cache/vepo/cargo-target` and `dep-envs` are pruned by policy instead of growing without bound: entries unused for 7 days are removed, then least-recently-used entries until the total is under 10 GB (`[cache] max_size_gb` / `max_age_days` in `vepo.toml`, `VEPO_CACHE_MAX_GB` / `VEPO_CACHE_MAX_AGE_DAYS`). It runs at most once a day in a detached process after a lease starts (`VEPO_CACHE_AUTO_PRUNE=0` disables it) and from `vepo gc --all`, which no longer wipes both directories; `vepo gc --all-caches` removes every idle entry. Entries of leased Slots or with a held `.cargo-lock` are never removed. Details in `docs/CACHE_PRUNING.md`.
+- `vepo gc` and the skeleton sweeper only delete names vepo creates inside a Slot pool (`slot-N`, `slot-N.lock`, legacy `<base12>` dirs, `.trash-*`, `.vepo-repo-root`). Any other directory there, such as an agent's recovery folder, is left alone, and the sweeper no longer deletes `cargo-target` entries of other repos' leased Slots.
 - `vepo land` writes the commit in-process (gitoxide) and runs a single `git merge --ff-only`, which also guards local changes; it no longer runs `git status` or `git fast-import` (2.0× faster than `git switch` + `git merge --ff-only` on the Linux kernel).
 - The first `vepo grep` on a commit scans directly and builds the trigram index in a background process, instead of building it before answering.
 - `vepo compose` resolves two-sided text merges with `git merge-file` before its own diff3, so a file Git merges cleanly composes to exactly Git's result.
