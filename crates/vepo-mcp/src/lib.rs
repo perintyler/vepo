@@ -41,6 +41,7 @@ pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
     let mut store = VepoStore::open(repo_root).ok();
     let cas = CasStore::open_readonly(repo_root.join(".vepo").join("objects"));
     let mut cached_view: Option<CachedView<'_>> = None;
+    let mut in_flight: Vec<std::thread::JoinHandle<()>> = Vec::new();
 
     for line in stdin.lock().lines() {
         let line = line?;
@@ -77,11 +78,12 @@ pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
                 Some("vepo_run" | "vepo_verify" | "vepo_check")
             );
         if is_long_running {
+            in_flight.retain(|h| !h.is_finished());
             let repo_bg = repo_root.to_path_buf();
             let out_bg = std::sync::Arc::clone(&stdout);
             let method = req.method;
             let params = req.params;
-            std::thread::spawn(move || {
+            let handle = std::thread::spawn(move || {
                 let mut bg_store = VepoStore::open(&repo_bg).ok();
                 let bg_cas = CasStore::open_readonly(repo_bg.join(".vepo").join("objects"));
                 let mut bg_view: Option<CachedView<'_>> = None;
@@ -99,6 +101,7 @@ pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
                     let _ = out.flush();
                 }
             });
+            in_flight.push(handle);
             continue;
         }
 
@@ -116,6 +119,11 @@ pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
             writeln!(out, "{}", serde_json::to_string(&resp).unwrap())?;
             out.flush()?;
         }
+    }
+
+    // Drain all in-flight background MCP tool calls before exiting on stdin EOF.
+    for handle in in_flight {
+        let _ = handle.join();
     }
 
     Ok(())
