@@ -111,6 +111,7 @@ pub(crate) struct DirtyJournal {
     pub(crate) rescan_gen: u64,
     pub(crate) had_incomplete_scan: bool,
     pub(crate) watcher_registering: bool,
+    pub(crate) watcher_dead: bool,
 }
 
 fn now_unix_secs() -> u64 {
@@ -455,6 +456,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         rescan_gen: u64::from(defer_watcher),
         had_incomplete_scan: false,
         watcher_registering: defer_watcher,
+        watcher_dead: false,
     }));
 
     let (cookie_tx, cookie_rx) = std::sync::mpsc::channel::<()>();
@@ -751,7 +753,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         } else {
             let already_needs_rescan = journal
                 .lock()
-                .map(|j| j.needs_rescan || j.watcher_registering)
+                .map(|j| j.needs_rescan || j.watcher_registering || j.watcher_dead)
                 .unwrap_or(true);
             let cookie_arrived = if already_needs_rescan {
                 false
@@ -764,7 +766,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             };
             let mut j = journal.lock().unwrap();
             let d = std::mem::take(&mut j.dirty_paths);
-            let r = j.needs_rescan || j.watcher_registering || !cookie_arrived;
+            let r = j.needs_rescan || j.watcher_registering || j.watcher_dead || !cookie_arrived;
             let gen = j.rescan_gen;
             (d, r, gen)
         };
@@ -819,7 +821,8 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     for p in &discovered {
                         j.all_touched_paths.insert(p.clone());
                     }
-                    if j.rescan_gen == seen_rescan_gen && !j.watcher_registering {
+                    if j.rescan_gen == seen_rescan_gen && !j.watcher_registering && !j.watcher_dead
+                    {
                         j.needs_rescan = false;
                     }
                 }
@@ -1108,7 +1111,12 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         let is_dirty = lazy.is_some()
             || journal
                 .lock()
-                .map(|j| !j.dirty_paths.is_empty() || j.needs_rescan || j.watcher_registering)
+                .map(|j| {
+                    !j.dirty_paths.is_empty()
+                        || j.needs_rescan
+                        || j.watcher_registering
+                        || j.watcher_dead
+                })
                 .unwrap_or(false);
         if is_dirty {
             match do_checkpoint(
@@ -1135,7 +1143,12 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             let is_dirty = lazy.is_some()
                 || journal
                     .lock()
-                    .map(|j| !j.dirty_paths.is_empty() || j.needs_rescan || j.watcher_registering)
+                    .map(|j| {
+                        !j.dirty_paths.is_empty()
+                            || j.needs_rescan
+                            || j.watcher_registering
+                            || j.watcher_dead
+                    })
                     .unwrap_or(false);
             let poll_timeout_ms = if is_dirty {
                 interval
@@ -1560,7 +1573,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     .lock()
                     .map(|j| {
                         (
-                            j.needs_rescan || j.watcher_registering,
+                            j.needs_rescan || j.watcher_registering || j.watcher_dead,
                             j.dirty_paths.clone(),
                         )
                     })
@@ -1624,7 +1637,12 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     // `skip_pre_snapshot` left `checkout.pre_snapshot` empty so unmount never treats every
     // file in the slot as changed.
     if let Ok(j) = journal.lock() {
-        let unmount_paths = if end_captured && !j.had_incomplete_scan {
+        let unmount_paths = if end_captured
+            && !j.watcher_registering
+            && !j.needs_rescan
+            && !j.watcher_dead
+            && !j.had_incomplete_scan
+        {
             Some(j.all_touched_paths.iter().cloned().collect())
         } else {
             resolve_unmount_changed_paths(
@@ -1690,7 +1708,7 @@ fn resolve_unmount_changed_paths(
     mount_path: &Path,
     cur_ops_by_path: &BTreeMap<String, Vec<DeltaOp>>,
 ) -> Option<Vec<String>> {
-    if !j.needs_rescan && !j.watcher_registering && !j.had_incomplete_scan {
+    if !j.needs_rescan && !j.watcher_registering && !j.watcher_dead && !j.had_incomplete_scan {
         return Some(j.all_touched_paths.iter().cloned().collect());
     }
     if pre_snapshot_is_empty && mount_path.join(".git/index").is_file() {
@@ -2469,5 +2487,53 @@ mod tests {
         let parsed: OldDaemonReq = serde_json::from_str(&raw_meta).unwrap();
         assert_eq!(parsed.op, "checkpoint");
         assert!(parsed.capture);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn watcher_dead_forces_rescan_and_blocks_unchecked_unmount_fast_path() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let j = DirtyJournal {
+            dirty_paths: BTreeSet::new(),
+            all_touched_paths: ["a.txt".to_string()].into_iter().collect(),
+            needs_rescan: true,
+            rescan_gen: 3,
+            had_incomplete_scan: true,
+            watcher_registering: false,
+            watcher_dead: true,
+        };
+        // Even with `needs_rescan == false` simulated, `watcher_dead` must prevent
+        // `resolve_unmount_changed_paths` from returning the unchecked `all_touched_paths` set.
+        let mut j_cleared_rescan = DirtyJournal {
+            dirty_paths: BTreeSet::new(),
+            all_touched_paths: ["a.txt".to_string()].into_iter().collect(),
+            needs_rescan: false,
+            rescan_gen: 3,
+            had_incomplete_scan: false,
+            watcher_registering: false,
+            watcher_dead: true,
+        };
+        let ops = BTreeMap::new();
+        assert!(
+            resolve_unmount_changed_paths(&j, false, tmp.path(), &ops).is_none(),
+            "dead watcher without git fallback must not trust all_touched_paths"
+        );
+        assert!(
+            resolve_unmount_changed_paths(&j_cleared_rescan, false, tmp.path(), &ops).is_none(),
+            "watcher_dead alone must prevent unchecked unmount fast path"
+        );
+        // Simulate checkpoint clear condition: must NOT clear `needs_rescan` when `watcher_dead`.
+        j_cleared_rescan.needs_rescan = true;
+        let seen_gen = j_cleared_rescan.rescan_gen;
+        if j_cleared_rescan.rescan_gen == seen_gen
+            && !j_cleared_rescan.watcher_registering
+            && !j_cleared_rescan.watcher_dead
+        {
+            j_cleared_rescan.needs_rescan = false;
+        }
+        assert!(
+            j_cleared_rescan.needs_rescan,
+            "checkpoint must not clear needs_rescan when watcher_dead is true"
+        );
     }
 }

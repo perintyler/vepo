@@ -1288,3 +1288,48 @@ fn unmount_while_rescan_pending_does_not_rewrite_untouched_files() {
         "modified file should be restored to base content on unmount"
     );
 }
+
+#[test]
+fn touch_tracked_dir_in_slot_and_unmount_preserves_dir() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let tmp = TempDir::new().unwrap();
+    let repo = tmp.path().join("repo");
+    fs::create_dir_all(repo.join("src/sub")).unwrap();
+    fs::write(repo.join("src/lib.rs"), "pub fn alpha() -> u32 { 1 }\n").unwrap();
+    fs::write(repo.join("src/sub/mod.rs"), "pub fn beta() -> u32 { 2 }\n").unwrap();
+    init_git_repo(&repo);
+
+    let vepo = vepo_bin();
+    run_ok(&repo, &vepo, &["init"]);
+    run_ok(&repo, &vepo, &["slot", "create", "dir-touch"]);
+    let mut guard = SlotGuard::new(repo.clone(), "dir-touch");
+
+    let env_out = run_ok(&repo, &vepo, &["slot", "env", "dir-touch"]);
+    let slot_dir = PathBuf::from(parse_export(&env_out, "VEPO_SLOT_DIR"));
+
+    // Give background Linux watcher registration a moment, then trigger directory
+    // metadata events (`IN_ATTRIB | IN_ISDIR`) on tracked directories `src` and `src/sub`.
+    std::thread::sleep(Duration::from_millis(100));
+    let status = Command::new("touch")
+        .arg(slot_dir.join("src"))
+        .arg(slot_dir.join("src/sub"))
+        .status()
+        .unwrap();
+    assert!(status.success());
+    fs::set_permissions(slot_dir.join("src"), fs::Permissions::from_mode(0o755)).unwrap();
+
+    // Unmount via `vepo slot remove`.
+    run_ok(&repo, &vepo, &["slot", "remove", "dir-touch"]);
+    guard.disarm();
+
+    // Tracked directories and their files must NOT have been deleted by `unmount()`.
+    assert_eq!(
+        fs::read_to_string(slot_dir.join("src/lib.rs")).unwrap(),
+        "pub fn alpha() -> u32 { 1 }\n"
+    );
+    assert_eq!(
+        fs::read_to_string(slot_dir.join("src/sub/mod.rs")).unwrap(),
+        "pub fn beta() -> u32 { 2 }\n"
+    );
+}

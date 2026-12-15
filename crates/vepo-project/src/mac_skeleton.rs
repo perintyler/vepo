@@ -2673,6 +2673,17 @@ impl Projector for MacWarmSkeletonProjector {
             if let Err(e) = fs::remove_file(&dst) {
                 if e.kind() != std::io::ErrorKind::NotFound {
                     if fs::symlink_metadata(&dst).is_ok_and(|m| m.is_dir()) {
+                        // Defense-in-depth: never recursively delete a tracked Git tree
+                        // even if a directory path somehow entered `to_restore`.
+                        if use_git_base
+                            && vepo_direct::is_tracked_tree_in_git_oid(
+                                &self.repo_root,
+                                &self.base_oid,
+                                clean_rel,
+                            )
+                        {
+                            continue;
+                        }
                         if let Err(de) = fs::remove_dir_all(&dst) {
                             restore_errors.push(format!("{clean_rel}: remove dir failed: {de}"));
                             continue;
