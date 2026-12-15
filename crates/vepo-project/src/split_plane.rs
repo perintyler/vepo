@@ -44,14 +44,7 @@ const ARTIFACT_PATTERNS: &[&str] = &[
 /// Returns `true` if a repo-relative path should be skipped by slot/mount filesystem watchers
 /// (internal vepo markers, VCS metadata, dependencies, and heavy ecosystem build/cache dirs).
 pub fn should_skip_watch_path(rel: &str) -> bool {
-    if rel.is_empty()
-        || rel == ".vepo-skeleton-ready"
-        || rel == ".vepo-slot-dirty"
-        || rel == ".vepo-slot-applied"
-        || rel == ".vepo-slot-dep-key"
-        || rel == ".vepo-slot-cookie"
-        || rel == ".vepo-slot-btrfs"
-    {
+    if rel.is_empty() || vepo_core::is_slot_marker_path(rel) {
         return true;
     }
     const TOP_OR_NESTED_DIRS: &[&str] = &[
@@ -268,5 +261,19 @@ mod tests {
                 "source `{src}` must not be skipped by watch"
             );
         }
+    }
+
+    #[test]
+    fn watch_skip_uses_exact_slot_marker_list() {
+        for marker in vepo_core::SLOT_MARKER_FILES {
+            assert!(
+                should_skip_watch_path(marker),
+                "slot marker `{marker}` must be skipped"
+            );
+        }
+        assert!(should_skip_watch_path(".vepo-slot-meta"));
+        assert!(should_skip_watch_path(".vepo-slot-intent-added"));
+        assert!(!should_skip_watch_path(".vepo-slot-notes"));
+        assert!(!should_skip_watch_path("sub/.vepo-slot-meta"));
     }
 }

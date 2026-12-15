@@ -277,16 +277,7 @@ fn now_unix_secs() -> u64 {
 
 pub(crate) fn should_skip_watch_path(rel: &str) -> bool {
     rel.is_empty()
-        || rel == ".vepo-skeleton-ready"
-        || rel == ".vepo-slot-dirty"
-        || rel == ".vepo-slot-applied"
-        || rel == ".vepo-slot-dep-key"
-        || rel == ".vepo-slot-cookie"
-        || rel == ".vepo-slot-meta"
-        || rel == ".vepo-slot-btrfs"
-        // Written by `mount()` to track intent-to-add index entries. If the watcher captured
-        // it, it was lifted into the Delta and deleted on release, orphaning those entries.
-        || rel == ".vepo-slot-intent-added"
+        || vepo_core::is_slot_marker_path(rel)
         || rel.starts_with(".git/")
         || rel == ".git"
         || rel.starts_with(".vepo/")
@@ -2971,18 +2962,13 @@ mod tests {
     fn watcher_ignores_every_slot_marker_vepo_writes() {
         // Every marker `mac_skeleton` writes into a Slot root (and excludes from its own
         // source snapshot). A captured marker is lifted into the Delta and deleted on release.
-        for marker in [
-            ".vepo-skeleton-ready",
-            ".vepo-slot-dirty",
-            ".vepo-slot-applied",
-            ".vepo-slot-dep-key",
-            ".vepo-slot-cookie",
-            ".vepo-slot-intent-added",
-            ".vepo-slot-meta",
-            ".vepo-slot-btrfs",
-        ] {
+        for marker in vepo_core::SLOT_MARKER_FILES {
             assert!(should_skip_watch_path(marker), "{marker} is not ignored");
         }
+        assert!(
+            !should_skip_watch_path(".vepo-slot-notes"),
+            "user file .vepo-slot-notes must not be ignored by watcher"
+        );
     }
 
     #[cfg(unix)]
