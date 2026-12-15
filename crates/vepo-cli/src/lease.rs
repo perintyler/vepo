@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use vepo_core::{validate_rel_path, Delta, DeltaOp, Provenance, StoreError, VepoConfig, VepoStore};
+use vepo_core::{
+    validate_rel_path, Delta, DeltaId, DeltaOp, Provenance, StoreError, VepoConfig, VepoStore,
+};
 use vepo_direct::VirtualView;
 use vepo_project::cache_prune::PruneOptions;
 use vepo_project::{
@@ -566,6 +568,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
 
     let classifier = SplitPlaneClassifier::for_repo(repo_root);
     let mut cur_ops_by_path = group_ops(&cur.ops);
+    let mut last_committed_id = cur.id.clone();
 
     let refused = |moved: vepo_project::HeadMoved| -> anyhow::Error {
         vepo_project::ProjectError::SlotHeadMoved(format!(
@@ -582,7 +585,8 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     // comparison only for that ID, including after a local checkpoint.
     let mut validated_id = cur.id.clone();
     let mut do_sync = |cur: &mut Delta,
-                       cur_ops_by_path: &mut BTreeMap<String, Vec<DeltaOp>>|
+                       cur_ops_by_path: &mut BTreeMap<String, Vec<DeltaOp>>,
+                       last_committed_id: &mut DeltaId|
      -> Result<()> {
         vepo_project::check_checkout_head(&checkout, &cur.base.git_oid).map_err(refused)?;
         if let Ok(Some(latest_id)) = store.get_ref_id(target) {
@@ -665,8 +669,11 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                         j.all_touched_paths.insert(p);
                     }
                 }
+                *last_committed_id = latest.id.clone();
                 *cur = latest;
                 *cur_ops_by_path = new_ops_by_path;
+            } else {
+                *last_committed_id = cur.id.clone();
             }
         }
         Ok(())
@@ -675,10 +682,11 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     let cookie_seq = std::sync::atomic::AtomicU64::new(0);
     let do_checkpoint = |cur: &mut Delta,
                          cur_ops_by_path: &mut BTreeMap<String, Vec<DeltaOp>>,
+                         last_committed_id: &mut DeltaId,
                          origin: vepo_core::events::SaveOrigin,
                          parent_op_id: Option<&str>,
                          suppress_events: bool|
-     -> Result<(usize, usize)> {
+     -> Result<(usize, usize, String)> {
         let t_save = Instant::now();
         let stamp = match vepo_project::CaptureStamp::begin(&checkout, &cur.base.git_oid)
             .map_err(refused)
@@ -730,7 +738,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         let mut save_deleted: u32 = 0;
         let mut save_tiers: BTreeMap<vepo_core::events::Language, vepo_core::events::TierCounts> =
             BTreeMap::new();
-        let run_result: Result<(usize, usize)> = (|| {
+        let run_result: Result<(usize, usize, String)> = (|| {
             if rescan {
                 let mut discovered: Vec<String> = Vec::new();
                 if checkout.pre_snapshot.is_empty()
@@ -781,7 +789,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             }
 
             if candidate_paths.is_empty() {
-                return Ok((0, 0));
+                return Ok((0, 0, last_committed_id.0.clone()));
             }
 
             // Hold a shared GC publication lock across `lift_file` (`cas.put`) through
@@ -907,6 +915,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 .verify(&checkout, &cur.base.git_oid)
                 .map_err(refused)?;
             let lifted_count = lifted_ops_by_path.len();
+            let mut committed_id = last_committed_id.0.clone();
             if lifted_count > 0 {
                 let apply_lifted = |base_ops: &[DeltaOp]| -> Vec<DeltaOp> {
                     let mut out: Vec<DeltaOp> = base_ops
@@ -929,6 +938,8 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 );
                 match store.put_delta_and_cas_ref(&next, target, &cur.id) {
                     Ok(_) => {
+                        *last_committed_id = next.id.clone();
+                        committed_id = next.id.0.clone();
                         *cur_ops_by_path = group_ops(&next.ops);
                         *cur = next;
                     }
@@ -975,8 +986,24 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                             );
                             match store.put_delta_and_cas_ref(&rebased, target, &latest.id) {
                                 Ok(_) => {
-                                    *cur_ops_by_path = group_ops(&rebased.ops);
-                                    *cur = rebased;
+                                    *last_committed_id = rebased.id.clone();
+                                    committed_id = rebased.id.0.clone();
+                                    if latest.id == cur.id {
+                                        *cur_ops_by_path = group_ops(&rebased.ops);
+                                        *cur = rebased;
+                                    } else {
+                                        // Ref `target` now points to `rebased` (lifted writes
+                                        // merged onto `latest`), while the Slot directory on disk
+                                        // still holds `cur` + lifted writes (`next.ops`), not
+                                        // `latest`'s other changes. Keep `cur.id` at the last
+                                        // persisted Delta ID (never assign unpersisted `next.id`),
+                                        // while updating `cur.ops` and `*cur_ops_by_path` to
+                                        // reflect disk so `do_sync` still triggers and applies
+                                        // `latest`'s diff, and any intervening checkpoint still
+                                        // detects overlaps and records valid persisted parents.
+                                        *cur_ops_by_path = group_ops(&next.ops);
+                                        cur.ops = next.ops;
+                                    }
                                     rebased_ok = true;
                                     break;
                                 }
@@ -994,13 +1021,13 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     Err(e) => return Err(e.into()),
                 }
             }
-            Ok((lifted_count, ignored_count))
+            Ok((lifted_count, ignored_count, committed_id))
         })();
 
         if !suppress_events {
             let save_dur_us = t_save.elapsed().as_micros() as u64;
             match &run_result {
-                Ok((lifted_count, _)) if *lifted_count > 0 => {
+                Ok((lifted_count, _, _)) if *lifted_count > 0 => {
                     vepo_core::events::record_save(
                         Some(repo_root),
                         parent_op_id,
@@ -1063,6 +1090,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
 
     let maybe_autosave = |cur: &mut Delta,
                           cur_ops_by_path: &mut BTreeMap<String, Vec<DeltaOp>>,
+                          last_committed_id: &mut DeltaId,
                           last_checkpoint: &mut Instant,
                           last_autosave_unix: &mut Option<u64>,
                           last_autosave_error: &mut Option<String>| {
@@ -1081,6 +1109,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             match do_checkpoint(
                 cur,
                 cur_ops_by_path,
+                last_committed_id,
                 vepo_core::events::SaveOrigin::LeaseAutosave,
                 None,
                 false,
@@ -1126,6 +1155,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 maybe_autosave(
                     &mut cur,
                     &mut cur_ops_by_path,
+                    &mut last_committed_id,
                     &mut last_checkpoint,
                     &mut last_autosave_unix,
                     &mut last_autosave_error,
@@ -1185,6 +1215,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 maybe_autosave(
                     &mut cur,
                     &mut cur_ops_by_path,
+                    &mut last_committed_id,
                     &mut last_checkpoint,
                     &mut last_autosave_unix,
                     &mut last_autosave_error,
@@ -1217,6 +1248,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 maybe_autosave(
                     &mut cur,
                     &mut cur_ops_by_path,
+                    &mut last_committed_id,
                     &mut last_checkpoint,
                     &mut last_autosave_unix,
                     &mut last_autosave_error,
@@ -1230,7 +1262,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             "ping" => LeaseResp {
                 ok: true,
                 error: None,
-                delta_id: Some(cur.id.0.clone()),
+                delta_id: Some(last_committed_id.0.clone()),
                 base_oid: Some(cur.base.git_oid.clone()),
                 slot_index: checkout.slot_index,
                 slot_dir: Some(checkout.mount_path.display().to_string()),
@@ -1244,11 +1276,11 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 last_autosave_error: last_autosave_error.clone(),
                 ..Default::default()
             },
-            "sync" => match do_sync(&mut cur, &mut cur_ops_by_path) {
+            "sync" => match do_sync(&mut cur, &mut cur_ops_by_path, &mut last_committed_id) {
                 Ok(()) => LeaseResp {
                     ok: true,
                     error: None,
-                    delta_id: Some(cur.id.0.clone()),
+                    delta_id: Some(last_committed_id.0.clone()),
                     base_oid: Some(cur.base.git_oid.clone()),
                     slot_index: checkout.slot_index,
                     slot_dir: Some(checkout.mount_path.display().to_string()),
@@ -1295,6 +1327,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                             .resolve(&ereq.target)
                             .map(|d| {
                                 d.id == cur.id
+                                    || d.id == last_committed_id
                                     || store.resolve(target).map(|t| t.id == d.id).unwrap_or(false)
                             })
                             .unwrap_or(false);
@@ -1303,6 +1336,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                             do_checkpoint(
                                 &mut cur,
                                 &mut cur_ops_by_path,
+                                &mut last_committed_id,
                                 vepo_core::events::SaveOrigin::LeaseCheckpoint,
                                 req.run_id.as_deref(),
                                 req.events_off.unwrap_or(false),
@@ -1357,7 +1391,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             // Unsaved Slot work stays pending for the next real checkpoint.
             "checkpoint" if !req.capture => LeaseResp {
                 ok: true,
-                delta_id: Some(cur.id.0.clone()),
+                delta_id: Some(last_committed_id.0.clone()),
                 base_oid: Some(cur.base.git_oid.clone()),
                 slot_index: checkout.slot_index,
                 slot_dir: Some(checkout.mount_path.display().to_string()),
@@ -1371,17 +1405,18 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             "checkpoint" => match do_checkpoint(
                 &mut cur,
                 &mut cur_ops_by_path,
+                &mut last_committed_id,
                 vepo_core::events::SaveOrigin::LeaseCheckpoint,
                 req.run_id.as_deref(),
                 req.events_off.unwrap_or(false),
             ) {
-                Ok((lifted, ignored)) => {
+                Ok((lifted, ignored, delta_id)) => {
                     last_checkpoint = Instant::now();
                     last_autosave_error = None;
                     LeaseResp {
                         ok: true,
                         error: None,
-                        delta_id: Some(cur.id.0.clone()),
+                        delta_id: Some(delta_id),
                         base_oid: Some(cur.base.git_oid.clone()),
                         slot_index: checkout.slot_index,
                         slot_dir: Some(checkout.mount_path.display().to_string()),
@@ -1415,18 +1450,19 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             "sync_all" => match do_checkpoint(
                 &mut cur,
                 &mut cur_ops_by_path,
+                &mut last_committed_id,
                 vepo_core::events::SaveOrigin::LeaseCheckpoint,
                 req.run_id.as_deref(),
                 req.events_off.unwrap_or(false),
             ) {
-                Ok((lifted, ignored)) => {
+                Ok((lifted, ignored, _)) => {
                     last_checkpoint = Instant::now();
                     last_autosave_error = None;
-                    match do_sync(&mut cur, &mut cur_ops_by_path) {
+                    match do_sync(&mut cur, &mut cur_ops_by_path, &mut last_committed_id) {
                         Ok(()) => LeaseResp {
                             ok: true,
                             error: None,
-                            delta_id: Some(cur.id.0.clone()),
+                            delta_id: Some(last_committed_id.0.clone()),
                             base_oid: Some(cur.base.git_oid.clone()),
                             slot_index: checkout.slot_index,
                             slot_dir: Some(checkout.mount_path.display().to_string()),
@@ -1478,20 +1514,21 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     do_checkpoint(
                         &mut cur,
                         &mut cur_ops_by_path,
+                        &mut last_committed_id,
                         vepo_core::events::SaveOrigin::LeaseEnd,
                         req.run_id.as_deref(),
                         req.events_off.unwrap_or(false),
                     )
                 } else {
-                    Ok((0, 0))
+                    Ok((0, 0, last_committed_id.0.clone()))
                 };
                 match cp_res {
-                    Ok((lifted, ignored)) => {
+                    Ok((lifted, ignored, delta_id)) => {
                         should_exit = true;
                         LeaseResp {
                             ok: true,
                             error: None,
-                            delta_id: Some(cur.id.0.clone()),
+                            delta_id: Some(delta_id),
                             base_oid: Some(cur.base.git_oid.clone()),
                             slot_index: checkout.slot_index,
                             slot_dir: Some(checkout.mount_path.display().to_string()),
@@ -1507,7 +1544,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     Err(e) => LeaseResp {
                         ok: false,
                         error: Some(e.to_string()),
-                        delta_id: Some(cur.id.0.clone()),
+                        delta_id: Some(last_committed_id.0.clone()),
                         base_oid: Some(cur.base.git_oid.clone()),
                         slot_index: checkout.slot_index,
                         slot_dir: Some(checkout.mount_path.display().to_string()),
@@ -1572,6 +1609,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         maybe_autosave(
             &mut cur,
             &mut cur_ops_by_path,
+            &mut last_committed_id,
             &mut last_checkpoint,
             &mut last_autosave_unix,
             &mut last_autosave_error,

@@ -1190,3 +1190,291 @@ fn slot_sync_conflict_retry_then_remove_succeeds() {
     let final_other = run_ok(&repo, &vepo, &["read", "s", "src/other.ts"]);
     assert_eq!(final_other, slot_other);
 }
+
+#[test]
+fn slot_retarget_with_pending_writes_applies_new_target_to_disk() {
+    let tmp = TempDir::new().unwrap();
+    let repo = tmp.path().join("repo");
+    fs::create_dir_all(&repo).unwrap();
+
+    fs::write(repo.join("a.txt"), "alpha base\n").unwrap();
+    fs::write(repo.join("b.txt"), "beta base\n").unwrap();
+    fs::write(repo.join("c.txt"), "gamma base\n").unwrap();
+    init_git_repo(&repo);
+
+    let vepo = vepo_bin();
+    run_ok(&repo, &vepo, &["init"]);
+    run_ok(&repo, &vepo, &["new", "a"]);
+    run_ok(
+        &repo,
+        &vepo,
+        &[
+            "edit",
+            "a",
+            "a.txt",
+            "--replace",
+            "alpha base",
+            "--with",
+            "alpha-A",
+        ],
+    );
+    run_ok(&repo, &vepo, &["fork", "a", "b"]);
+    run_ok(
+        &repo,
+        &vepo,
+        &[
+            "edit",
+            "b",
+            "b.txt",
+            "--replace",
+            "beta base",
+            "--with",
+            "beta-B",
+        ],
+    );
+    run_ok(&repo, &vepo, &["new", "c"]);
+    run_ok(
+        &repo,
+        &vepo,
+        &[
+            "edit",
+            "c",
+            "c.txt",
+            "--replace",
+            "gamma base",
+            "--with",
+            "gamma-C",
+        ],
+    );
+    run_ok(&repo, &vepo, &["fork", "a", "w"]);
+
+    let slot_dir = PathBuf::from(run_ok(&repo, &vepo, &["slot", "create", "w"]).trim());
+    let mut guard = SlotGuard::new(repo.clone(), "w");
+
+    // Write an untracked file in the live Slot, then retarget `w` to `b` via `fork --force`.
+    fs::write(slot_dir.join("untracked-probe.txt"), "left behind\n").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    run_ok(&repo, &vepo, &["fork", "b", "w", "--force"]);
+    run_ok(&repo, &vepo, &["slot", "sync", "w"]);
+
+    // Both the ref AND the Slot directory on disk must reflect `b`'s edit plus the lifted write.
+    assert_eq!(run_ok(&repo, &vepo, &["read", "w", "b.txt"]), "beta-B\n");
+    assert_eq!(
+        run_ok(&repo, &vepo, &["read", "w", "untracked-probe.txt"]),
+        "left behind\n"
+    );
+    assert_eq!(
+        fs::read_to_string(slot_dir.join("b.txt")).unwrap(),
+        "beta-B\n",
+        "Slot directory on disk still has old Delta content after retarget + sync"
+    );
+    assert_eq!(
+        fs::read_to_string(slot_dir.join("a.txt")).unwrap(),
+        "alpha-A\n"
+    );
+    assert_eq!(
+        fs::read_to_string(slot_dir.join("untracked-probe.txt")).unwrap(),
+        "left behind\n"
+    );
+
+    // Also verify retargeting to a sibling Delta (`c`, which does not have `a`'s or `b`'s edits)
+    // while another pending write exists restores `a.txt`/`b.txt` to base and applies `c.txt`.
+    fs::write(slot_dir.join("probe2.txt"), "second write\n").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    run_ok(&repo, &vepo, &["fork", "c", "w", "--force"]);
+    run_ok(&repo, &vepo, &["slot", "sync", "w"]);
+
+    assert_eq!(
+        fs::read_to_string(slot_dir.join("c.txt")).unwrap(),
+        "gamma-C\n"
+    );
+    assert_eq!(
+        fs::read_to_string(slot_dir.join("a.txt")).unwrap(),
+        "alpha base\n"
+    );
+    assert_eq!(
+        fs::read_to_string(slot_dir.join("b.txt")).unwrap(),
+        "beta base\n"
+    );
+    assert_eq!(
+        fs::read_to_string(slot_dir.join("probe2.txt")).unwrap(),
+        "second write\n"
+    );
+    assert!(
+        !slot_dir.join("untracked-probe.txt").exists(),
+        "untracked-probe.txt (absent from sibling c) must be deleted from disk after retarget + sync"
+    );
+    assert_eq!(
+        run_ok(&repo, &vepo, &["read", "w", "probe2.txt"]),
+        "second write\n"
+    );
+
+    run_ok(&repo, &vepo, &["slot", "remove", "w"]);
+    guard.disarm();
+}
+
+#[test]
+fn slot_retarget_multiple_checkpoints_before_sync_preserves_valid_dag() {
+    let tmp = TempDir::new().unwrap();
+    let repo = tmp.path().join("repo");
+    fs::create_dir_all(&repo).unwrap();
+
+    fs::write(repo.join("a.txt"), "alpha base\n").unwrap();
+    fs::write(repo.join("b.txt"), "beta base\n").unwrap();
+    init_git_repo(&repo);
+
+    let vepo = vepo_bin();
+    run_ok(&repo, &vepo, &["init"]);
+    run_ok(&repo, &vepo, &["new", "a"]);
+    run_ok(
+        &repo,
+        &vepo,
+        &[
+            "edit",
+            "a",
+            "a.txt",
+            "--replace",
+            "alpha base",
+            "--with",
+            "alpha-A",
+        ],
+    );
+    run_ok(&repo, &vepo, &["fork", "a", "b"]);
+    run_ok(
+        &repo,
+        &vepo,
+        &[
+            "edit",
+            "b",
+            "b.txt",
+            "--replace",
+            "beta base",
+            "--with",
+            "beta-B",
+        ],
+    );
+    run_ok(&repo, &vepo, &["fork", "a", "w"]);
+
+    let slot_dir = PathBuf::from(
+        run_ok_env(
+            &repo,
+            &vepo,
+            &["slot", "create", "w"],
+            &[("VEPO_LEASE_AUTOSAVE_SECS", "0")],
+        )
+        .trim(),
+    );
+    let mut guard = SlotGuard::new(repo.clone(), "w");
+
+    let env_out = run_ok(&repo, &vepo, &["slot", "env", "w"]);
+    let lease_sock = PathBuf::from(parse_export(&env_out, "VEPO_LEASE_SOCK"));
+
+    let send_lease_req = |payload: &str| -> serde_json::Value {
+        let mut stream = UnixStream::connect(&lease_sock).expect("connect lease sock");
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        stream.write_all(payload.as_bytes()).unwrap();
+        stream.write_all(b"\n").unwrap();
+        stream.flush().unwrap();
+        let mut resp_line = String::new();
+        BufReader::new(stream).read_line(&mut resp_line).unwrap();
+        serde_json::from_str(resp_line.trim()).expect("valid json lease resp")
+    };
+
+    // Pending write in Slot, then retarget `w` -> `b` via `fork --force`.
+    fs::write(slot_dir.join("first.txt"), "first write\n").unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    run_ok(&repo, &vepo, &["fork", "b", "w", "--force"]);
+
+    // First checkpoint (without sync): hits ConcurrentUpdate and rebases onto `b`.
+    let cp1 = send_lease_req(r#"{"op":"checkpoint","capture":true}"#);
+    assert_eq!(cp1.get("ok").and_then(|v| v.as_bool()), Some(true), "{cp1}");
+    let id1 = cp1
+        .get("delta_id")
+        .and_then(|v| v.as_str())
+        .expect("cp1 delta_id")
+        .to_string();
+
+    // `ping` and 0-lifted `checkpoint` before sync must return the persisted `id1` (never a phantom ID).
+    let ping_resp = send_lease_req(r#"{"op":"ping"}"#);
+    assert_eq!(
+        ping_resp.get("delta_id").and_then(|v| v.as_str()),
+        Some(id1.as_str()),
+        "ping must return persisted delta_id, got: {ping_resp}"
+    );
+    let cp_noop = send_lease_req(r#"{"op":"checkpoint","capture":false}"#);
+    assert_eq!(
+        cp_noop.get("delta_id").and_then(|v| v.as_str()),
+        Some(id1.as_str()),
+        "capture:false checkpoint must return persisted delta_id, got: {cp_noop}"
+    );
+    let cp_zero = send_lease_req(r#"{"op":"checkpoint","capture":true}"#);
+    assert_eq!(
+        cp_zero.get("delta_id").and_then(|v| v.as_str()),
+        Some(id1.as_str()),
+        "0-lifted checkpoint must return persisted delta_id, got: {cp_zero}"
+    );
+
+    // Second write and second checkpoint BEFORE `slot sync`.
+    fs::write(slot_dir.join("second.txt"), "second write\n").unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    let cp2 = send_lease_req(r#"{"op":"checkpoint","capture":true}"#);
+    assert_eq!(cp2.get("ok").and_then(|v| v.as_bool()), Some(true), "{cp2}");
+    let id2 = cp2
+        .get("delta_id")
+        .and_then(|v| v.as_str())
+        .expect("cp2 delta_id")
+        .to_string();
+    assert_ne!(id1, id2, "second checkpoint must advance delta_id");
+
+    // Verify both Delta IDs AND all of their DAG parents exist in the SQLite store.
+    let store = vepo_core::VepoStore::open(&repo).expect("open store");
+    for id in [&id1, &id2] {
+        let delta = store
+            .get_delta(&vepo_core::HashId(id.clone()))
+            .unwrap_or_else(|e| panic!("delta {id} missing from store: {e}"));
+        assert!(
+            !delta.parents.is_empty(),
+            "rebased delta {id} should have parents"
+        );
+        for parent in &delta.parents {
+            store.get_delta(parent).unwrap_or_else(|e| {
+                panic!(
+                    "delta {id} has dangling parent {} not in store: {e}",
+                    parent.0
+                )
+            });
+        }
+    }
+
+    // Now run `slot sync` and verify disk matches `b` + both lifted writes.
+    run_ok(&repo, &vepo, &["slot", "sync", "w"]);
+    assert_eq!(
+        fs::read_to_string(slot_dir.join("b.txt")).unwrap(),
+        "beta-B\n"
+    );
+    assert_eq!(
+        fs::read_to_string(slot_dir.join("a.txt")).unwrap(),
+        "alpha-A\n"
+    );
+    assert_eq!(
+        fs::read_to_string(slot_dir.join("first.txt")).unwrap(),
+        "first write\n"
+    );
+    assert_eq!(
+        fs::read_to_string(slot_dir.join("second.txt")).unwrap(),
+        "second write\n"
+    );
+    assert_eq!(
+        run_ok(&repo, &vepo, &["read", "w", "first.txt"]),
+        "first write\n"
+    );
+    assert_eq!(
+        run_ok(&repo, &vepo, &["read", "w", "second.txt"]),
+        "second write\n"
+    );
+
+    run_ok(&repo, &vepo, &["slot", "remove", "w"]);
+    guard.disarm();
+}
