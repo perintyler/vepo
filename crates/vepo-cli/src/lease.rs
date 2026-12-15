@@ -2863,18 +2863,13 @@ mod tests {
     fn watcher_ignores_every_slot_marker_vepo_writes() {
         // Every marker `mac_skeleton` writes into a Slot root (and excludes from its own
         // source snapshot). A captured marker is lifted into the Delta and deleted on release.
-        for marker in [
-            ".vepo-skeleton-ready",
-            ".vepo-slot-dirty",
-            ".vepo-slot-applied",
-            ".vepo-slot-dep-key",
-            ".vepo-slot-cookie",
-            ".vepo-slot-intent-added",
-            ".vepo-slot-meta",
-            ".vepo-slot-btrfs",
-        ] {
+        for marker in vepo_core::SLOT_MARKER_FILES {
             assert!(should_skip_watch_path(marker), "{marker} is not ignored");
         }
+        assert!(
+            !should_skip_watch_path(".vepo-slot-notes"),
+            "user file .vepo-slot-notes must not be ignored by watcher"
+        );
     }
 
     #[cfg(unix)]

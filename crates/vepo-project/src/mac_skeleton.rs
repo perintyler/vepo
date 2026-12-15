@@ -3822,23 +3822,36 @@ pub(crate) fn ensure_slot_git_info_excludes(slot_git: &Path, common_git: &Path) 
         }
     }
     let exclude = slot_info.join("exclude");
-    let existing = if exclude.is_file() {
+    let raw_existing = if exclude.is_file() {
         fs::read_to_string(&exclude).unwrap_or_default()
     } else {
         fs::read_to_string(host_info.join("exclude")).unwrap_or_default()
     };
-    let markers = [
-        ".vepo-skeleton-ready",
-        ".vepo-slot-*",
-        ".vepo-repo-root",
-        ".worktrees/",
-    ];
+    // Strip legacy wildcard lines (`.vepo-slot-*` / `/.vepo-slot-*`) from reused slots so
+    // user-tracked files like `.vepo-slot-notes` are never hidden from `git status`.
+    let mut had_legacy_wildcard = false;
+    let mut existing = String::with_capacity(raw_existing.len());
+    for line in raw_existing.lines() {
+        let trimmed = line.trim();
+        if trimmed == ".vepo-slot-*" || trimmed == "/.vepo-slot-*" {
+            had_legacy_wildcard = true;
+            continue;
+        }
+        existing.push_str(line);
+        existing.push('\n');
+    }
+    let mut markers: Vec<String> = vepo_core::SLOT_MARKER_FILES
+        .iter()
+        .map(|m| format!("/{m}"))
+        .collect();
+    markers.push("/.vepo-repo-root".to_string());
+    markers.push(".worktrees/".to_string());
     let missing: Vec<&str> = markers
         .iter()
-        .copied()
+        .map(String::as_str)
         .filter(|m| !existing.lines().any(|l| l.trim() == *m))
         .collect();
-    if !missing.is_empty() || !exclude.is_file() {
+    if had_legacy_wildcard || !missing.is_empty() || !exclude.is_file() {
         let mut updated = existing;
         if !updated.is_empty() && !updated.ends_with('\n') {
             updated.push('\n');
@@ -4455,10 +4468,10 @@ mod tests {
 
         let checkout = proj.mount(&view, &MountOpts::default()).unwrap();
 
-        // Simulate untracked `.worktrees/` and `.vepo-slot-*` markers inside the slot
+        // Simulate untracked `.worktrees/` and exact vepo slot markers inside the slot
         fs::create_dir_all(checkout.mount_path.join(".worktrees/wt-1")).unwrap();
         fs::write(checkout.mount_path.join(".worktrees/wt-1/file.txt"), "x\n").unwrap();
-        fs::write(checkout.mount_path.join(".vepo-slot-custom"), "y\n").unwrap();
+        fs::write(checkout.mount_path.join(".vepo-slot-dirty"), "y\n").unwrap();
         fs::write(checkout.mount_path.join(".vepo-repo-root"), "z\n").unwrap();
 
         // Verify slot `.git/info` is a real directory (not a symlink) and host exclude is untouched
@@ -4472,8 +4485,12 @@ mod tests {
         );
         let slot_exclude = fs::read_to_string(slot_info.join("exclude")).unwrap();
         assert!(slot_exclude.contains(".worktrees/"));
-        assert!(slot_exclude.contains(".vepo-slot-*"));
-        assert!(slot_exclude.contains(".vepo-repo-root"));
+        assert!(slot_exclude.contains("/.vepo-slot-dirty"));
+        assert!(
+            !slot_exclude.contains(".vepo-slot-*"),
+            "slot exclude must use exact marker names, not wildcard"
+        );
+        assert!(slot_exclude.contains("/.vepo-repo-root"));
 
         // 2. `git status --short --branch` shows real symbolic branch and ZERO ghost entries!
         let st = Command::new("git")
@@ -4554,14 +4571,30 @@ mod tests {
         fs::write(host_git.join("info/exclude"), "*.host-custom\n").unwrap();
         fs::write(host_git.join("info/attributes"), "*.rs merge=vepo\n").unwrap();
 
+        // Pre-populate a legacy wildcard exclude to verify migration strips `.vepo-slot-*`.
+        fs::create_dir_all(slot_git.join("info")).unwrap();
+        fs::write(
+            slot_git.join("info/exclude"),
+            "*.host-custom\n.vepo-slot-*\n",
+        )
+        .unwrap();
+
         ensure_slot_git_info_excludes(&slot_git, &host_git);
 
         let slot_exclude = fs::read_to_string(slot_git.join("info/exclude")).unwrap();
         assert!(slot_exclude.contains("*.host-custom"));
         assert!(slot_exclude.contains(".worktrees/"));
-        assert!(slot_exclude.contains(".vepo-slot-*"));
-        assert!(slot_exclude.contains(".vepo-repo-root"));
-        assert!(slot_exclude.contains(".vepo-skeleton-ready"));
+        assert!(
+            !slot_exclude.contains(".vepo-slot-*"),
+            "legacy wildcard must be stripped from slot exclude"
+        );
+        for m in vepo_core::SLOT_MARKER_FILES {
+            assert!(
+                slot_exclude.lines().any(|l| l.trim() == format!("/{m}")),
+                "slot exclude missing /{m}"
+            );
+        }
+        assert!(slot_exclude.contains("/.vepo-repo-root"));
         assert!(slot_git.join("info/attributes").exists());
 
         // Host exclude must NOT be modified

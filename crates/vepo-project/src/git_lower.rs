@@ -47,10 +47,14 @@ impl GitLower {
         fs::create_dir_all(dir.join("objects/info"))?;
         fs::create_dir(dir.join("refs"))?;
         fs::create_dir(dir.join("info"))?;
-        fs::write(
-            dir.join("info/exclude"),
-            b"/.vepo-slot-*\n/.fseventsd/\n/.Spotlight-V100/\n/.Trashes/\n",
-        )?;
+        let mut exclude = String::new();
+        for m in vepo_core::SLOT_MARKER_FILES {
+            exclude.push('/');
+            exclude.push_str(m);
+            exclude.push('\n');
+        }
+        exclude.push_str("/.fseventsd/\n/.Spotlight-V100/\n/.Trashes/\n");
+        fs::write(dir.join("info/exclude"), exclude)?;
         fs::write(dir.join("HEAD"), format!("{base}\n"))?;
         fs::write(
             dir.join("objects/info/alternates"),

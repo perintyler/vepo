@@ -458,7 +458,7 @@ fn collect_dirty_disk_ops(
             for entry in out.stdout.split(|b| *b == 0) {
                 if entry.len() > 3 {
                     let p = String::from_utf8_lossy(&entry[3..]).to_string();
-                    if p != ".vepo-slot-meta" && !p.starts_with(".vepo/") {
+                    if !vepo_core::is_slot_marker_path(&p) && !p.starts_with(".vepo/") {
                         dirty_paths.insert(p);
                     }
                 }
