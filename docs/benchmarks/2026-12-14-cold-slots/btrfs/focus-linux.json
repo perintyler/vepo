@@ -1,0 +1,114 @@
+{
+  "meta": {
+    "machine": {
+      "platform": "Linux-7.2.12-orbstack-00394-gbecdd6130068-aarch64-with-glibc2.39",
+      "machine": "aarch64",
+      "cpus": 6,
+      "loadavg_start": [
+        5.21630859375,
+        6.3623046875,
+        7.109375
+      ]
+    },
+    "tools": {
+      "vepo": "vepo 0.1.0",
+      "git": "git version 2.43.0",
+      "jj": "jj 0.48.0",
+      "worktrunk": "wt 0.84.0",
+      "clove": "clove 0.1.50",
+      "ripgrep": "ripgrep 14.1.0",
+      "mergiraf": "mergiraf 0.20.0"
+    },
+    "started": "2026-12-14T23:05:54-0500",
+    "iterations": 5,
+    "warmup": 1,
+    "slot_focus": true,
+    "fixtures": {
+      "linux": {
+        "url": "https://github.com/torvalds/linux",
+        "head": "bf5628ff6d9e805453af9be230c43e590d7440dc",
+        "tracked_files": 97376
+      }
+    },
+    "loadavg_end": [
+      7.82958984375,
+      6.86767578125,
+      7.18115234375
+    ]
+  },
+  "results": [
+    {
+      "scenario": "start+edit",
+      "tool": "git (single checkout)",
+      "note": "",
+      "n": 5,
+      "failures": [],
+      "median_ms": 109.47,
+      "p25_ms": 66.69,
+      "p75_ms": 122.13,
+      "min_ms": 65.92,
+      "breakdown_median_ms": {
+        "switch -c": 1.18,
+        "edit": 1.0,
+        "commit": 106.28
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "start+edit",
+      "tool": "git worktree (sparse: lib/)",
+      "note": "cone-mode sparse checkout of lib/ only",
+      "n": 5,
+      "failures": [],
+      "median_ms": 271.51,
+      "p25_ms": 217.76,
+      "p75_ms": 307.61,
+      "min_ms": 217.48,
+      "breakdown_median_ms": {
+        "worktree add --no-checkout": 4.72,
+        "sparse-checkout set": 1.1,
+        "checkout": 192.69,
+        "edit": 0.5,
+        "commit": 63.63
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "start+edit",
+      "tool": "clove",
+      "note": "golden image built before timing (clove init)",
+      "n": 5,
+      "failures": [],
+      "median_ms": 777.21,
+      "p25_ms": 512.44,
+      "p75_ms": 1002.67,
+      "min_ms": 506.0,
+      "breakdown_median_ms": {
+        "clove new": 431.9,
+        "edit": 0.93,
+        "commit": 323.88
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "start+edit",
+      "tool": "vepo",
+      "note": "",
+      "n": 5,
+      "failures": [],
+      "median_ms": 5.03,
+      "p25_ms": 3.18,
+      "p75_ms": 8.14,
+      "min_ms": 2.87,
+      "breakdown_median_ms": {
+        "new": 2.52,
+        "edit": 2.51
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    }
+  ]
+}

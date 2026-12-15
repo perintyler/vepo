@@ -1,0 +1,115 @@
+{
+  "meta": {
+    "machine": {
+      "platform": "macOS-15.8.3-arm64-arm-64bit-Mach-O",
+      "machine": "arm64",
+      "cpus": 10,
+      "cpu": "Apple M4",
+      "loadavg_start": [
+        21.4794921875,
+        31.54443359375,
+        42.1455078125
+      ]
+    },
+    "tools": {
+      "vepo": "vepo 0.1.0",
+      "git": "git version 2.53.0",
+      "jj": "jj 0.48.0",
+      "worktrunk": "wt v0.84.0",
+      "clove": "clove 0.1.50",
+      "ripgrep": "ripgrep 15.2.0",
+      "mergiraf": "mergiraf 0.20.0"
+    },
+    "started": "2026-12-14T23:09:08-0500",
+    "iterations": 5,
+    "warmup": 1,
+    "slot_focus": true,
+    "fixtures": {
+      "linux": {
+        "url": "https://github.com/torvalds/linux",
+        "head": "bf5628ff6d9e805453af9be230c43e590d7440dc",
+        "tracked_files": 97376
+      }
+    },
+    "loadavg_end": [
+      13.50048828125,
+      23.544921875,
+      34.19482421875
+    ]
+  },
+  "results": [
+    {
+      "scenario": "start+edit",
+      "tool": "git (single checkout)",
+      "note": "",
+      "n": 5,
+      "failures": [],
+      "median_ms": 622.22,
+      "p25_ms": 591.23,
+      "p75_ms": 631.67,
+      "min_ms": 562.2,
+      "breakdown_median_ms": {
+        "switch -c": 29.98,
+        "edit": 0.86,
+        "commit": 589.11
+      },
+      "disk_growth_mb_median": -0.6,
+      "repo": "linux"
+    },
+    {
+      "scenario": "start+edit",
+      "tool": "git worktree (sparse: lib/)",
+      "note": "cone-mode sparse checkout of lib/ only",
+      "n": 5,
+      "failures": [],
+      "median_ms": 1108.46,
+      "p25_ms": 776.7,
+      "p75_ms": 1250.35,
+      "min_ms": 750.5,
+      "breakdown_median_ms": {
+        "worktree add --no-checkout": 35.09,
+        "sparse-checkout set": 15.5,
+        "checkout": 854.56,
+        "edit": 0.51,
+        "commit": 186.54
+      },
+      "disk_growth_mb_median": 25.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "start+edit",
+      "tool": "clove",
+      "note": "golden image built before timing (clove init)",
+      "n": 5,
+      "failures": [],
+      "median_ms": 2825.15,
+      "p25_ms": 2712.71,
+      "p75_ms": 3758.33,
+      "min_ms": 2633.46,
+      "breakdown_median_ms": {
+        "clove new": 1305.25,
+        "edit": 2.4,
+        "commit": 1518.25
+      },
+      "disk_growth_mb_median": 6.3,
+      "repo": "linux"
+    },
+    {
+      "scenario": "start+edit",
+      "tool": "vepo",
+      "note": "",
+      "n": 5,
+      "failures": [],
+      "median_ms": 83.92,
+      "p25_ms": 76.06,
+      "p75_ms": 93.84,
+      "min_ms": 73.58,
+      "breakdown_median_ms": {
+        "new": 47.69,
+        "edit": 32.65
+      },
+      "disk_growth_mb_median": -0.1,
+      "repo": "linux"
+    }
+  ]
+}

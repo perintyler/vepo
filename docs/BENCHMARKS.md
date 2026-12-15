@@ -76,7 +76,7 @@ Re-run on 2026-12-14 on macOS with 7 iterations for vue and 5 for the Linux kern
 
 ### Cold Slot research
 
-[Workflow results, execution study and raw samples](benchmarks/2026-12-14-cold-slots/results.md) cover the same kernel commit on both hosts. In five verified interleaved samples, the experimental Git-backed Slot on Linux opened one directory in **80 ms** and four in **613 ms**, against 2.79 and 5.13 s for sparse and 1.67 and 7.74 s for clove with a prepared image. The native Linux rows had warmup timeouts. Linux disk counters were inconclusive.
+[Workflow results, execution study and raw samples](benchmarks/2026-12-14-cold-slots/results.md) cover the same kernel commit on both hosts. [Vue and start-and-edit tables](benchmarks/2026-12-14-cold-slots/focused.md) cover the focused runs. In five verified interleaved samples, the experimental Git-backed Slot on Linux opened one directory in **80 ms** and four in **613 ms**, against 2.79 and 5.13 s for sparse and 1.67 and 7.74 s for clove with a prepared image. The native Linux rows had warmup timeouts. Linux disk counters were inconclusive.
 
 **macOS still loses on cold opening.** In the new run sparse took 0.72 and 2.31 s, lazy took 1.24 and 5.74 s, and clove took 3.23 and 16.74 s. Lazy grew disk use by 0.7 and 3.3 MB at open, rising to 10.9 and 77.8 MB after verification including Git index creation. Sparse grew by 24.4 and 102 MB at open.
 

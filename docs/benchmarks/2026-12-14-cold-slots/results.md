@@ -60,7 +60,11 @@ The live worker finished first in every pair. It retained the directory, lease p
 
 The initial native opens took 9.35 s on the Mac and 11.39 s in the VM. The test program wrote its binary outside the checkout. No build outputs were reused. The common Git base and dependency state stayed fixed and no user was editing the worker. This tests a known transition, leaving donor selection, dirty workers, rebases and lockfile changes for separate experiments. See the [worker design and reproduction steps](../../LAZY_SLOTS.md#keeping-a-native-worker-alive).
 
-## Opening a kernel directory
+## Workflow proof
+
+The [focused workflow tables](focused.md) cover Vue openings, both repositories’ start-and-edit cases, disk deltas, setup failures and reproduction. Each reported row has five verified samples. Only the kernel opening runs include the full worktree and Worktrunk competitors.
+
+### Opening a kernel directory
 
 [Five-iteration Mac workflow measurements](apfs/kernel-open.md) include clove, sparse, full worktrees, Worktrunk and native and lazy vepo Slots for one and four directories. Both cold vepo strategies lost to sparse on time. The lazy path reduced disk growth, with part of the saving disappearing at first Git use.
 
