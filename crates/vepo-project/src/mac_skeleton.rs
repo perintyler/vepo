@@ -494,7 +494,21 @@ impl MacWarmSkeletonProjector {
             }
             .into_iter();
             while let Some(entry) = it.next() {
-                let entry = entry.map_err(std::io::Error::from)?;
+                // A build on the host may delete files while we walk.
+                let entry = match entry {
+                    Ok(entry) => entry,
+                    Err(e)
+                        if e.io_error().is_some_and(|e| {
+                            matches!(
+                                e.kind(),
+                                std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied
+                            )
+                        }) =>
+                    {
+                        continue
+                    }
+                    Err(e) => return Err(std::io::Error::from(e).into()),
+                };
                 let name = entry.file_name();
                 let rel = entry.path().strip_prefix(root).expect("walked below root");
                 if name == "node_modules" {
@@ -709,31 +723,10 @@ impl MacWarmSkeletonProjector {
         }
 
         // Determine install command: explicit `setup_cmd` from vepo.toml, or auto-detect from lockfile.
-        let install_cmd: Option<String> = opts.setup_cmd.clone().or_else(|| {
-            if !slot_dir.join("package.json").is_file() {
-                return None;
-            }
-            if slot_dir.join("pnpm-lock.yaml").is_file() {
-                Some("pnpm install --frozen-lockfile --prefer-offline".to_string())
-            } else if slot_dir.join("bun.lock").is_file() || slot_dir.join("bun.lockb").is_file() {
-                Some("bun install --frozen-lockfile".to_owned())
-            } else if slot_dir.join("package-lock.json").is_file()
-                || slot_dir.join("npm-shrinkwrap.json").is_file()
-            {
-                Some("npm ci".to_string())
-            } else if slot_dir.join("yarn.lock").is_file() {
-                Some(
-                    if slot_dir.join(".yarnrc.yml").exists() {
-                        "yarn install --immutable"
-                    } else {
-                        "yarn install --frozen-lockfile"
-                    }
-                    .to_owned(),
-                )
-            } else {
-                None
-            }
-        });
+        let install_cmd: Option<String> = opts
+            .setup_cmd
+            .clone()
+            .or_else(|| auto_install_cmd(slot_dir));
         let Some(cmd_str) = install_cmd else {
             if delta_changed_dep_inputs && (slot_nm.is_dir() || need_workspace_install) {
                 return Err(ProjectError::Backend("Dependency inputs changed without a supported lockfile. Configure setup_cmd or use --writable-deps for a manual installation.".into()));
@@ -753,11 +746,15 @@ impl MacWarmSkeletonProjector {
         eprintln!(
             "[vepo deps] dependencies differ from host — running private setup (`{cmd_str}`)..."
         );
-        let out = Command::new("sh")
+        let mut install = Command::new("sh");
+        install
             .args(["-c", &cmd_str])
             .current_dir(slot_dir)
-            .env("pnpm_config_verify_deps_before_run", "false")
-            .output()?;
+            .env("pnpm_config_verify_deps_before_run", "false");
+        for (key, value) in PRIVATE_INSTALL_ENV {
+            install.env(key, value);
+        }
+        let out = install.output()?;
         if !out.status.success() {
             let _ = fs::remove_file(&dep_marker);
             let stderr = String::from_utf8_lossy(&out.stderr);
@@ -772,6 +769,16 @@ impl MacWarmSkeletonProjector {
                     ""
                 }
             )));
+        }
+
+        // Whatever the package manager or its configuration, a file shared
+        // with a store, the host or another Slot must not stay linked here.
+        #[cfg(unix)]
+        {
+            let copied = break_shared_module_links(slot_dir)?;
+            if copied > 0 {
+                eprintln!("[vepo deps] copied {copied} hard-linked package files so edits stay in this Slot");
+            }
         }
 
         if need_workspace_install {
@@ -4632,6 +4639,109 @@ pub struct HydrateReport {
     pub elapsed_ms: u128,
 }
 
+/// Environment for a Slot's own dependency install. A package manager that
+/// links files from a shared store would let an edit in this Slot change the
+/// store, the host and every other Slot. These cover `setup_cmd` too, for
+/// package managers that read them; [`break_shared_module_links`] covers the rest.
+const PRIVATE_INSTALL_ENV: &[(&str, &str)] = &[
+    ("npm_config_package_import_method", "clone-or-copy"),
+    ("pnpm_config_package_import_method", "clone-or-copy"),
+    ("npm_config_enable_global_virtual_store", "false"),
+    ("pnpm_config_enable_global_virtual_store", "false"),
+    // Yarn Berry's `hardlinks-global` links packages to its global cache.
+    ("YARN_NM_MODE", "classic"),
+];
+
+/// The install command for a Slot whose dependency inputs differ from the
+/// host's. pnpm hard-links from its store where it cannot clone (ext4), and
+/// `pnpm-workspace.yaml` settings outrank environment variables in pnpm 10+,
+/// so pass the import method on the command line. Bun hard-links from its
+/// cache by default on Linux.
+fn auto_install_cmd(slot_dir: &Path) -> Option<String> {
+    if !slot_dir.join("package.json").is_file() {
+        return None;
+    }
+    if slot_dir.join("pnpm-lock.yaml").is_file() {
+        Some(
+            "pnpm install --frozen-lockfile --prefer-offline \
+             --config.package-import-method=clone-or-copy \
+             --config.enable-global-virtual-store=false"
+                .to_owned(),
+        )
+    } else if slot_dir.join("bun.lock").is_file() || slot_dir.join("bun.lockb").is_file() {
+        Some(if cfg!(target_os = "macos") {
+            "bun install --frozen-lockfile".to_owned()
+        } else {
+            "bun install --frozen-lockfile --backend=copyfile".to_owned()
+        })
+    } else if slot_dir.join("package-lock.json").is_file()
+        || slot_dir.join("npm-shrinkwrap.json").is_file()
+    {
+        Some("npm ci".to_string())
+    } else if slot_dir.join("yarn.lock").is_file() {
+        Some(
+            if slot_dir.join(".yarnrc.yml").exists() {
+                "yarn install --immutable"
+            } else {
+                "yarn install --frozen-lockfile"
+            }
+            .to_owned(),
+        )
+    } else {
+        None
+    }
+}
+
+/// Replace every hard-linked file under a `node_modules` directory of the
+/// Slot with its own copy. Returns how many files were copied.
+#[cfg(unix)]
+fn break_shared_module_links(slot_dir: &Path) -> std::io::Result<usize> {
+    use std::os::unix::fs::MetadataExt;
+    let mut linked = Vec::new();
+    let mut it = WalkDir::new(slot_dir).min_depth(1).into_iter();
+    while let Some(entry) = it.next() {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(e)
+                if e.io_error()
+                    .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound) =>
+            {
+                continue
+            }
+            Err(e) => return Err(e.into()),
+        };
+        let rel = entry
+            .path()
+            .strip_prefix(slot_dir)
+            .expect("walked below slot");
+        if entry.file_type().is_dir()
+            && entry.depth() == 1
+            && matches!(
+                entry.file_name().to_str(),
+                Some(".git" | ".vepo" | ".worktrees" | ".pnpm-store" | "target")
+            )
+        {
+            it.skip_current_dir();
+        } else if entry.file_type().is_file()
+            && entry.metadata()?.nlink() > 1
+            && rel.components().any(|c| c.as_os_str() == "node_modules")
+        {
+            linked.push(entry.into_path());
+        }
+    }
+    linked.par_iter().try_for_each(|path| {
+        let tmp = path.with_file_name(format!(
+            ".vepo-unlink-{}",
+            path.file_name().unwrap_or_default().to_string_lossy()
+        ));
+        let _ = fs::remove_file(&tmp);
+        // A clone shares no inode with the original: writes stay private.
+        clone_file_preserving_mtime(path, &tmp).or_else(|_| fs::copy(path, &tmp).map(drop))?;
+        fs::rename(&tmp, path)
+    })?;
+    Ok(linked.len())
+}
+
 fn with_dep_progress<T>(path: Option<&Path>, work: impl FnOnce() -> T) -> T {
     let Some(path) = path else {
         return work();
@@ -4670,31 +4780,180 @@ fn check_module_parents(slot: &Path, rel: &str) -> Result<(), ProjectError> {
     Ok(())
 }
 
-/// Refresh from a private copy, retaining pnpm's relative links inside that
-/// copy. Never populate an old projection in place: it may contain host links.
-/// A symlinked virtual store needs its own copy as well.
+/// Package caches recreated empty in a Slot instead of copied (as the
+/// read-only projection does). Their contents never decide test results.
+const EPHEMERAL_MODULE_DIRS: &[&str] = &[".vite", ".vite-temp", ".cache"];
+/// Per-package fingerprint of a Slot's private copy, kept inside that copy.
+const WRITABLE_MANIFEST: &str = ".vepo-writable-manifest";
+const WRITABLE_MANIFEST_VERSION: &str = "vepo-writable-modules v1";
+
+/// Seed `dst` with a private copy of `src` (a host or cached `node_modules`),
+/// retaining pnpm's relative links inside that copy. Never populate an old
+/// projection in place: it may contain host links. A symlinked virtual store
+/// gets its own copy as well.
+///
+/// The copy is reused across assignments: `dst` keeps a per-package
+/// fingerprint (inode, size, mtime and ctime of every entry) taken when it was
+/// seeded. While the source installation is unchanged, only packages whose
+/// fingerprint differs (written, added or removed in the Slot) are seeded
+/// again. Anything that cannot be verified leads to a full seed.
 fn replace_writable_modules(
     host: &Path,
     slot: &Path,
     src: &Path,
     dst: &Path,
 ) -> std::io::Result<()> {
-    remove_dir_all_par(dst)?;
-    let source_root = fs::canonicalize(src)?;
-    clone_or_copy_dir(&source_root, dst)?;
-    let store = dst.join(".pnpm");
-    if store.is_symlink() {
-        let source = fs::canonicalize(src.join(".pnpm"))?;
-        fs::remove_file(&store)?;
-        clone_or_copy_dir(&source, &store)?;
+    let seed = WritableSeed::new(host, slot, src, dst)?;
+    #[cfg(unix)]
+    if let Some(recorded) = seed.read_manifest() {
+        match seed.refresh(&recorded) {
+            Ok(()) => return Ok(()),
+            Err(e) => eprintln!(
+                "[vepo deps] could not refresh {} in place ({e}); copying it again",
+                dst.display()
+            ),
+        }
     }
-    // An absolute link into the host (or a linked virtual store) still
-    // points outside a clone. Use relative paths so sibling clones work too.
+    remove_dir_all_par(dst)?;
+    if let Some(parent) = dst.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::create_dir(dst)?;
+    let entries: Vec<_> = fs::read_dir(&seed.source_root)?.collect::<Result<_, _>>()?;
+    entries.par_iter().try_for_each(|entry| {
+        let name = entry.file_name();
+        let target = dst.join(&name);
+        if name == WRITABLE_MANIFEST {
+            Ok(())
+        } else if EPHEMERAL_MODULE_DIRS.iter().any(|e| name == *e) {
+            fs::create_dir(&target)
+        } else if name == ".pnpm" {
+            match &seed.store_source {
+                Some(store) => clone_tree_par(store, &target, 1),
+                None => clone_tree_par(&entry.path(), &target, 0),
+            }
+        } else {
+            clone_tree_par(&entry.path(), &target, 1)
+        }
+    })?;
     #[cfg(unix)]
     {
-        let canonical_host = fs::canonicalize(host)?;
+        let units = seed.units()?;
+        units
+            .par_iter()
+            .try_for_each(|unit| seed.relink(&dst.join(unit)))?;
+        let (prints, fine) = seed.fingerprints(&units)?;
+        seed.write_manifest(prints, fine)?;
+    }
+    Ok(())
+}
+
+/// Clone `src` to `dst` (which must not exist). Directories up to `split`
+/// levels down are cloned entry by entry in parallel; deeper ones whole.
+fn clone_tree_par(src: &Path, dst: &Path, split: usize) -> std::io::Result<()> {
+    let ft = fs::symlink_metadata(src)?.file_type();
+    if ft.is_symlink() {
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(fs::read_link(src)?, dst)?;
+        Ok(())
+    } else if !ft.is_dir() {
+        apfs_clonefile(src, dst)
+    } else if split == 0 {
+        clone_or_copy_dir(src, dst)
+    } else {
+        fs::create_dir(dst)?;
+        let entries: Vec<_> = fs::read_dir(src)?.collect::<Result<_, _>>()?;
+        entries
+            .par_iter()
+            .try_for_each(|e| clone_tree_par(&e.path(), &dst.join(e.file_name()), split - 1))
+    }
+}
+
+/// Merkle hash of the metadata of `path` and everything below it, walking
+/// directories in parallel (one package can hold most of the files). Also
+/// reports whether any ctime had a sub-second part.
+#[cfg(unix)]
+fn tree_fingerprint(path: &Path, meta: &fs::Metadata) -> std::io::Result<(blake3::Hash, bool)> {
+    use std::os::unix::fs::MetadataExt;
+    let mut hash = blake3::Hasher::new();
+    let mut fine_ctime = meta.ctime_nsec() != 0;
+    for v in [
+        meta.mode() as i64,
+        meta.ino() as i64,
+        meta.size() as i64,
+        meta.mtime(),
+        meta.mtime_nsec(),
+        meta.ctime(),
+        meta.ctime_nsec(),
+        meta.nlink() as i64,
+    ] {
+        hash.update(&v.to_le_bytes());
+    }
+    if meta.is_dir() {
+        let mut children: Vec<_> = fs::read_dir(path)?
+            .map(|e| e.map(|e| e.file_name()))
+            .collect::<Result<_, _>>()?;
+        children.sort();
+        let prints = children
+            .par_iter()
+            .map(|name| {
+                let child = path.join(name);
+                tree_fingerprint(&child, &fs::symlink_metadata(&child)?)
+            })
+            .collect::<std::io::Result<Vec<_>>>()?;
+        for (name, (print, fine)) in children.iter().zip(prints) {
+            hash.update(name.as_encoded_bytes());
+            hash.update(b"\0");
+            hash.update(print.as_bytes());
+            fine_ctime |= fine;
+        }
+    }
+    Ok((hash.finalize(), fine_ctime))
+}
+
+struct WritableSeed<'a> {
+    host: &'a Path,
+    canonical_host: PathBuf,
+    slot: &'a Path,
+    dst: &'a Path,
+    source_root: PathBuf,
+    /// The source's virtual store when it is a separate (symlinked) directory.
+    store_source: Option<PathBuf>,
+    canonical_store: Option<PathBuf>,
+}
+
+impl<'a> WritableSeed<'a> {
+    fn new(host: &'a Path, slot: &'a Path, src: &Path, dst: &'a Path) -> std::io::Result<Self> {
+        let source_root = fs::canonicalize(src)?;
         let canonical_store = fs::canonicalize(src.join(".pnpm")).ok();
-        for entry in WalkDir::new(dst) {
+        let store_source = canonical_store
+            .clone()
+            .filter(|_| src.join(".pnpm").is_symlink());
+        Ok(Self {
+            host,
+            canonical_host: fs::canonicalize(host)?,
+            slot,
+            dst,
+            source_root,
+            store_source,
+            canonical_store,
+        })
+    }
+
+    /// The source path a unit of `dst` was copied from.
+    fn unit_source(&self, unit: &str) -> PathBuf {
+        match (unit.strip_prefix(".pnpm/"), &self.canonical_store) {
+            (Some(rest), Some(store)) => store.join(rest),
+            _ => self.source_root.join(unit),
+        }
+    }
+
+    /// An absolute link into the host (or a linked virtual store) still
+    /// points outside a clone. Use relative paths so sibling clones work too.
+    #[cfg(unix)]
+    fn relink(&self, root: &Path) -> std::io::Result<()> {
+        let store = self.dst.join(".pnpm");
+        for entry in WalkDir::new(root).follow_root_links(false) {
             let entry = entry?;
             if !entry.file_type().is_symlink() {
                 continue;
@@ -4703,34 +4962,217 @@ fn replace_writable_modules(
             if !link.is_absolute() {
                 continue;
             }
-            let mapped = canonical_store
+            let mapped = self
+                .canonical_store
                 .as_ref()
                 .and_then(|base| link.strip_prefix(base).ok())
                 .map(|rel| store.join(rel))
                 .or_else(|| {
-                    link.strip_prefix(&source_root)
+                    link.strip_prefix(&self.source_root)
                         .ok()
-                        .map(|rel| dst.join(rel))
+                        .map(|rel| self.dst.join(rel))
                 })
                 .or_else(|| {
-                    link.strip_prefix(host)
-                        .or_else(|_| link.strip_prefix(&canonical_host))
+                    link.strip_prefix(self.host)
+                        .or_else(|_| link.strip_prefix(&self.canonical_host))
                         .ok()
-                        .map(|rel| slot.join(rel))
+                        .map(|rel| self.slot.join(rel))
                 });
             if let Some(target) = mapped {
                 let parent = entry.path().parent().expect("nested symlink");
                 let mut relative = PathBuf::new();
-                for _ in parent.strip_prefix(slot).expect("under slot").components() {
+                for _ in parent
+                    .strip_prefix(self.slot)
+                    .expect("under slot")
+                    .components()
+                {
                     relative.push("..");
                 }
-                relative.push(target.strip_prefix(slot).expect("mapped to slot"));
+                relative.push(target.strip_prefix(self.slot).expect("mapped to slot"));
                 fs::remove_file(entry.path())?;
                 std::os::unix::fs::symlink(relative, entry.path())?;
             }
         }
+        Ok(())
     }
-    Ok(())
+
+    /// Identity of the source installation. Package managers rewrite these
+    /// files and directories on every install; a change means a full seed.
+    #[cfg(unix)]
+    fn source_stamp(&self) -> String {
+        use std::os::unix::fs::MetadataExt;
+        let store = self
+            .canonical_store
+            .clone()
+            .unwrap_or_else(|| self.source_root.join(".pnpm"));
+        let mut stamp = format!("{}|{}", self.source_root.display(), store.display());
+        for path in [
+            self.source_root.clone(),
+            store.clone(),
+            self.source_root.join(".modules.yaml"),
+            store.join("lock.yaml"),
+            self.source_root.join(".package-lock.json"),
+            self.source_root.join(".yarn-integrity"),
+            self.source_root.join(".yarn-state.yml"),
+        ] {
+            match fs::symlink_metadata(&path) {
+                Ok(m) => stamp.push_str(&format!(
+                    "|{}:{}:{}:{}.{}",
+                    m.dev(),
+                    m.ino(),
+                    m.size(),
+                    m.mtime(),
+                    m.mtime_nsec()
+                )),
+                Err(_) => stamp.push_str("|-"),
+            }
+        }
+        stamp
+    }
+
+    #[cfg(unix)]
+    fn dst_identity(&self) -> Option<String> {
+        use std::os::unix::fs::MetadataExt;
+        let m = fs::symlink_metadata(self.dst).ok()?;
+        m.is_dir()
+            .then(|| format!("{}|{}:{}", self.dst.display(), m.dev(), m.ino()))
+    }
+
+    /// Packages are the unit of reuse: entries of `.pnpm`, scoped packages,
+    /// and every other top-level entry.
+    #[cfg(unix)]
+    fn units(&self) -> std::io::Result<Vec<String>> {
+        let mut units = Vec::new();
+        for entry in fs::read_dir(self.dst)? {
+            let entry = entry?;
+            let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+                return Err(std::io::Error::other("non-UTF-8 package name"));
+            };
+            if name == WRITABLE_MANIFEST || EPHEMERAL_MODULE_DIRS.contains(&name.as_str()) {
+                continue;
+            }
+            if entry.file_type()?.is_dir() && (name == ".pnpm" || name.starts_with('@')) {
+                for child in fs::read_dir(entry.path())? {
+                    let child = child?.file_name();
+                    let Some(child) = child.to_str() else {
+                        return Err(std::io::Error::other("non-UTF-8 package name"));
+                    };
+                    units.push(format!("{name}/{child}"));
+                }
+            } else {
+                units.push(name);
+            }
+        }
+        if units.iter().any(|u| u.contains(['\t', '\n'])) {
+            return Err(std::io::Error::other("unsupported package name"));
+        }
+        units.sort();
+        Ok(units)
+    }
+
+    /// Hash the metadata of every entry of one unit. Any write to a file
+    /// changes its ctime; replacing it changes its inode.
+    #[cfg(unix)]
+    fn fingerprint(&self, unit: &str) -> std::io::Result<(String, bool)> {
+        let path = self.dst.join(unit);
+        let (hash, fine_ctime) = tree_fingerprint(&path, &fs::symlink_metadata(&path)?)?;
+        Ok((hash.to_hex()[..32].to_owned(), fine_ctime))
+    }
+
+    #[cfg(unix)]
+    fn fingerprints(&self, units: &[String]) -> std::io::Result<(BTreeMap<String, String>, bool)> {
+        let all: Vec<_> = units
+            .par_iter()
+            .map(|u| self.fingerprint(u).map(|(h, fine)| (u.clone(), h, fine)))
+            .collect::<Result<_, _>>()?;
+        let fine = all.iter().any(|(_, _, fine)| *fine);
+        Ok((all.into_iter().map(|(u, h, _)| (u, h)).collect(), fine))
+    }
+
+    #[cfg(unix)]
+    fn write_manifest(&self, prints: BTreeMap<String, String>, fine: bool) -> std::io::Result<()> {
+        let path = self.dst.join(WRITABLE_MANIFEST);
+        let Some(identity) = self.dst_identity() else {
+            return Ok(());
+        };
+        if !fine && !prints.is_empty() {
+            // Whole-second timestamps cannot reveal a same-size write made
+            // in the second the copy was taken. Seed again next time.
+            return match fs::remove_file(&path) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+                _ => Ok(()),
+            };
+        }
+        let mut text = format!(
+            "{WRITABLE_MANIFEST_VERSION}\n{}\n{identity}\n",
+            self.source_stamp()
+        );
+        for (unit, hash) in prints {
+            text.push_str(&format!("{unit}\t{hash}\n"));
+        }
+        let tmp = self.dst.join(format!("{WRITABLE_MANIFEST}.tmp"));
+        fs::write(&tmp, text)?;
+        fs::rename(tmp, path)
+    }
+
+    /// The recorded fingerprints, if they describe this copy of this source.
+    #[cfg(unix)]
+    fn read_manifest(&self) -> Option<BTreeMap<String, String>> {
+        let text = fs::read_to_string(self.dst.join(WRITABLE_MANIFEST)).ok()?;
+        let mut lines = text.lines();
+        if lines.next()? != WRITABLE_MANIFEST_VERSION
+            || lines.next()? != self.source_stamp()
+            || lines.next()? != self.dst_identity()?
+        {
+            return None;
+        }
+        lines
+            .map(|line| {
+                let (unit, hash) = line.split_once('\t')?;
+                Some((unit.to_owned(), hash.to_owned()))
+            })
+            .collect()
+    }
+
+    /// Seed again only the units whose fingerprint changed since the copy
+    /// was taken, and drop units the Slot added.
+    #[cfg(unix)]
+    fn refresh(&self, recorded: &BTreeMap<String, String>) -> std::io::Result<()> {
+        let current_units = self.units()?;
+        let (mut current, fine) = self.fingerprints(&current_units)?;
+        let stale: Vec<&String> = current
+            .iter()
+            .filter(|(unit, hash)| recorded.get(*unit) != Some(*hash))
+            .map(|(unit, _)| unit)
+            .chain(recorded.keys().filter(|unit| !current.contains_key(*unit)))
+            .collect();
+        if stale.is_empty() {
+            return Ok(());
+        }
+        let stale: Vec<String> = stale.into_iter().cloned().collect();
+        for unit in &stale {
+            remove_dir_all_par(&self.dst.join(unit))?;
+            current.remove(unit);
+        }
+        let reseeded: Vec<_> = stale
+            .par_iter()
+            .filter(|unit| recorded.contains_key(*unit))
+            .map(|unit| {
+                let target = self.dst.join(unit);
+                if let Some(parent) = target.parent() {
+                    fs::create_dir_all(parent)?;
+                }
+                clone_tree_par(&self.unit_source(unit), &target, 0)?;
+                self.relink(&target)?;
+                Ok((unit.clone(), self.fingerprint(unit)?.0))
+            })
+            .collect::<std::io::Result<_>>()?;
+        current.extend(reseeded);
+        if self.units()?.iter().ne(current.keys()) {
+            return Err(std::io::Error::other("package set differs from the record"));
+        }
+        self.write_manifest(current, fine)
+    }
 }
 
 fn clone_or_copy_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
@@ -6385,6 +6827,309 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
+    fn ino(path: &Path) -> u64 {
+        use std::os::unix::fs::MetadataExt;
+        fs::symlink_metadata(path).unwrap().ino()
+    }
+
+    /// Host `node_modules` laid out by pnpm: a virtual store, top-level links
+    /// into it, a plain package directory and a scoped package.
+    #[cfg(unix)]
+    fn pnpm_like_host(repo: &Path) {
+        let modules = repo.join("node_modules");
+        for pkg in ["a", "b"] {
+            let dir = modules.join(format!(".pnpm/{pkg}@1/node_modules/{pkg}"));
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("index.js"), format!("host {pkg}")).unwrap();
+            std::os::unix::fs::symlink(
+                format!(".pnpm/{pkg}@1/node_modules/{pkg}"),
+                modules.join(pkg),
+            )
+            .unwrap();
+        }
+        fs::create_dir_all(modules.join("plain")).unwrap();
+        fs::write(modules.join("plain/index.js"), "host plain").unwrap();
+        fs::create_dir_all(modules.join("@scope/pkg")).unwrap();
+        fs::write(modules.join("@scope/pkg/index.js"), "host scoped").unwrap();
+        fs::write(modules.join(".modules.yaml"), "layout").unwrap();
+        fs::create_dir_all(modules.join(".cache/tool")).unwrap();
+        fs::write(modules.join(".cache/tool/big"), "host cache").unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn writable_reuse_keeps_unmodified_packages_and_reseeds_changed_ones() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        let slot = tmp.path().join("slot");
+        fs::create_dir_all(&slot).unwrap();
+        pnpm_like_host(&repo);
+        let cas = vepo_core::CasStore::open(tmp.path().join("cas")).unwrap();
+        let view = VirtualView::new(&repo, &[], &cas);
+        let proj = MacWarmSkeletonProjector::new(&repo, "HEAD");
+        let opts = MountOpts {
+            writable_deps: true,
+            install_diverged_deps: true,
+            ..Default::default()
+        };
+        let nm = slot.join("node_modules");
+        let a = nm.join(".pnpm/a@1/node_modules/a/index.js");
+        let b = nm.join(".pnpm/b@1/node_modules/b/index.js");
+        proj.sync_slot_deps(&slot, &view, &opts).unwrap();
+        assert!(nm.join(".pnpm").symlink_metadata().unwrap().is_dir());
+        assert!(
+            fs::read_dir(nm.join(".cache")).unwrap().next().is_none(),
+            "package caches start empty, as in the read-only projection"
+        );
+        let first = [ino(&a), ino(&b), ino(&nm.join("plain/index.js"))];
+
+        // Unmodified: nothing is copied again.
+        proj.sync_slot_deps(&slot, &view, &opts).unwrap();
+        assert_eq!([ino(&a), ino(&b), ino(&nm.join("plain/index.js"))], first);
+
+        // Edits, additions and removals are reset; untouched packages stay.
+        same_size_same_mtime_edit(&a, "slot a");
+        fs::write(nm.join("@scope/pkg/index.js"), "slot scoped").unwrap();
+        fs::remove_dir_all(nm.join("plain")).unwrap();
+        fs::create_dir_all(nm.join(".pnpm/c@1/node_modules/c")).unwrap();
+        std::os::unix::fs::symlink(".pnpm/c@1/node_modules/c", nm.join("c")).unwrap();
+        fs::write(nm.join(".cache/big"), "slot cache").unwrap();
+        proj.sync_slot_deps(&slot, &view, &opts).unwrap();
+        assert_eq!(fs::read_to_string(&a).unwrap(), "host a");
+        assert_eq!(fs::read_to_string(nm.join("a/index.js")).unwrap(), "host a");
+        assert_eq!(
+            fs::read_to_string(nm.join("@scope/pkg/index.js")).unwrap(),
+            "host scoped"
+        );
+        assert_eq!(
+            fs::read_to_string(nm.join("plain/index.js")).unwrap(),
+            "host plain"
+        );
+        assert!(!nm.join("c").exists() && !nm.join(".pnpm/c@1").exists());
+        assert_eq!(
+            ino(&b),
+            first[1],
+            "an untouched package is not copied again"
+        );
+        assert_eq!(
+            fs::read_to_string(repo.join("node_modules/.pnpm/a@1/node_modules/a/index.js"))
+                .unwrap(),
+            "host a"
+        );
+
+        // The refreshed record is trusted again.
+        let refreshed = ino(&a);
+        proj.sync_slot_deps(&slot, &view, &opts).unwrap();
+        assert_eq!(ino(&a), refreshed);
+
+        // A new host installation means a full copy.
+        fs::write(
+            repo.join("node_modules/.pnpm/b@1/node_modules/b/index.js"),
+            "reinstalled b",
+        )
+        .unwrap();
+        fs::write(repo.join("node_modules/.modules.yaml"), "layout v2").unwrap();
+        proj.sync_slot_deps(&slot, &view, &opts).unwrap();
+        assert_eq!(fs::read_to_string(&b).unwrap(), "reinstalled b");
+
+        // A record that does not describe this copy is never trusted.
+        fs::write(nm.join(WRITABLE_MANIFEST), "garbage").unwrap();
+        fs::write(&b, "slot b").unwrap();
+        proj.sync_slot_deps(&slot, &view, &opts).unwrap();
+        assert_eq!(fs::read_to_string(&b).unwrap(), "reinstalled b");
+        let moved = tmp.path().join("moved");
+        fs::rename(&slot, &moved).unwrap();
+        fs::create_dir_all(&slot).unwrap();
+        fs::rename(moved.join("node_modules"), &nm).unwrap();
+        fs::write(&b, "slot b").unwrap();
+        proj.sync_slot_deps(&slot, &view, &opts).unwrap();
+        assert_eq!(fs::read_to_string(&b).unwrap(), "reinstalled b");
+    }
+
+    #[test]
+    fn slot_install_command_never_links_from_a_shared_store() {
+        let tmp = tempfile::tempdir().unwrap();
+        fs::write(tmp.path().join("package.json"), "{}").unwrap();
+        fs::write(tmp.path().join("pnpm-lock.yaml"), "").unwrap();
+        let cmd = auto_install_cmd(tmp.path()).unwrap();
+        assert!(cmd.starts_with("pnpm install --frozen-lockfile"), "{cmd}");
+        assert!(
+            cmd.contains(" --config.package-import-method=clone-or-copy "),
+            "{cmd}"
+        );
+        assert!(
+            cmd.contains(" --config.enable-global-virtual-store=false"),
+            "{cmd}"
+        );
+        fs::remove_file(tmp.path().join("pnpm-lock.yaml")).unwrap();
+        fs::write(tmp.path().join("bun.lock"), "").unwrap();
+        let bun = auto_install_cmd(tmp.path()).unwrap();
+        #[cfg(not(target_os = "macos"))]
+        assert!(bun.contains("--backend=copyfile"), "{bun}");
+        #[cfg(target_os = "macos")]
+        assert!(bun.starts_with("bun install"), "{bun}");
+    }
+
+    /// Fixture for a Slot whose lockfile differs from the host, so the Slot
+    /// runs its own install.
+    fn diverged_lockfile(
+        tmp: &Path,
+        lock_name: &str,
+        host: &[u8],
+        delta: &[u8],
+    ) -> Vec<vepo_core::DeltaOp> {
+        let repo = tmp.join("repo");
+        let slot = tmp.join("slot");
+        fs::create_dir_all(&repo).unwrap();
+        fs::create_dir_all(&slot).unwrap();
+        fs::write(repo.join(lock_name), host).unwrap();
+        fs::write(slot.join(lock_name), delta).unwrap();
+        let cas = vepo_core::CasStore::open(tmp.join("cas")).unwrap();
+        vec![vepo_core::DeltaOp {
+            path: lock_name.into(),
+            tier: vepo_core::OpTier::Blob,
+            key: "file:*".into(),
+            op: vepo_core::OpKind::PutBlob {
+                blob: cas.put(delta).unwrap(),
+                executable: false,
+                base_hash: None,
+            },
+        }]
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn slot_install_leaves_no_file_shared_with_a_store() {
+        use std::os::unix::fs::MetadataExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let ops = diverged_lockfile(tmp.path(), "package-lock.json", b"v1", b"v2");
+        let (repo, slot) = (tmp.path().join("repo"), tmp.path().join("slot"));
+        for root in [&repo, &slot] {
+            fs::write(root.join("package.json"), "{}").unwrap();
+        }
+        // A package manager store outside the Slot that hard-links files.
+        let store = tmp.path().join("store");
+        fs::create_dir_all(&store).unwrap();
+        fs::write(store.join("index.js"), "store").unwrap();
+        let cas = vepo_core::CasStore::open(tmp.path().join("cas")).unwrap();
+        let view = VirtualView::new(&repo, &ops, &cas);
+        let proj = MacWarmSkeletonProjector::new(&repo, "HEAD");
+        let opts = MountOpts {
+            writable_deps: true,
+            install_diverged_deps: true,
+            setup_cmd: Some(format!(
+                "mkdir -p node_modules/x && ln '{}' node_modules/x/index.js && printf %s \"$pnpm_config_package_import_method\" > node_modules/x/method",
+                store.join("index.js").display()
+            )),
+            ..Default::default()
+        };
+        proj.sync_slot_deps(&slot, &view, &opts).unwrap();
+        let installed = slot.join("node_modules/x/index.js");
+        let meta = fs::metadata(&installed).unwrap();
+        assert_eq!(meta.nlink(), 1);
+        assert_ne!(meta.ino(), ino(&store.join("index.js")));
+        assert_eq!(fs::read_to_string(&installed).unwrap(), "store");
+        fs::write(&installed, "slot").unwrap();
+        assert_eq!(fs::read_to_string(store.join("index.js")).unwrap(), "store");
+        assert_eq!(
+            fs::read_to_string(slot.join("node_modules/x/method")).unwrap(),
+            "clone-or-copy"
+        );
+        let _ = fs::remove_dir_all(crate::cache_prune::dep_envs_base().join(&proj.repo_hash));
+    }
+
+    /// The same check with a real pnpm configured to hard-link from its
+    /// store. Skipped where pnpm is not installed.
+    #[cfg(unix)]
+    #[test]
+    fn real_pnpm_slot_install_does_not_share_files_with_its_store() {
+        use std::os::unix::fs::MetadataExt;
+        if Command::new("pnpm").arg("--version").output().is_err() {
+            eprintln!("skipping: pnpm is not installed");
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(tmp.path()).unwrap();
+        let pkg = root.join("pkg/package");
+        fs::create_dir_all(&pkg).unwrap();
+        fs::write(
+            pkg.join("package.json"),
+            r#"{"name":"xpkg","version":"1.0.0"}"#,
+        )
+        .unwrap();
+        fs::write(pkg.join("index.js"), "module.exports = 1;\n").unwrap();
+        assert!(Command::new("tar")
+            .args(["-czf", "xpkg-1.0.0.tgz", "package"])
+            .env("COPYFILE_DISABLE", "1")
+            .current_dir(root.join("pkg"))
+            .status()
+            .unwrap()
+            .success());
+        let workspace = format!(
+            "packageImportMethod: hardlink\nstoreDir: {}\n",
+            root.join("store").display()
+        );
+        let manifest = r#"{"name":"p","version":"1.0.0","dependencies":{"xpkg":"file:../pkg/xpkg-1.0.0.tgz"}}"#;
+        let gen = root.join("gen");
+        fs::create_dir_all(&gen).unwrap();
+        fs::write(gen.join("package.json"), manifest).unwrap();
+        fs::write(gen.join("pnpm-workspace.yaml"), &workspace).unwrap();
+        // Populate the store and the lockfile the Slot installs from.
+        let out = Command::new("pnpm")
+            .args(["install", "--silent"])
+            .current_dir(&gen)
+            .output()
+            .unwrap();
+        if !out.status.success() {
+            eprintln!(
+                "skipping: pnpm cannot install here: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            return;
+        }
+        let lock = fs::read(gen.join("pnpm-lock.yaml")).unwrap();
+        let ops = diverged_lockfile(&root, "pnpm-lock.yaml", b"lockfileVersion: '9.0'\n", &lock);
+        let (repo, slot) = (root.join("repo"), root.join("slot"));
+        for dir in [&repo, &slot] {
+            fs::write(dir.join("package.json"), manifest).unwrap();
+            fs::write(dir.join("pnpm-workspace.yaml"), &workspace).unwrap();
+        }
+        let cas = vepo_core::CasStore::open(root.join("cas")).unwrap();
+        let view = VirtualView::new(&repo, &ops, &cas);
+        let proj = MacWarmSkeletonProjector::new(&repo, "HEAD");
+        let opts = MountOpts {
+            writable_deps: true,
+            install_diverged_deps: true,
+            ..Default::default()
+        };
+        proj.sync_slot_deps(&slot, &view, &opts).unwrap();
+        let mut files = 0;
+        for entry in WalkDir::new(slot.join("node_modules")) {
+            let entry = entry.unwrap();
+            if entry.file_type().is_file() {
+                files += 1;
+                assert_eq!(
+                    entry.metadata().unwrap().nlink(),
+                    1,
+                    "{} shares an inode with a file outside the Slot",
+                    entry.path().display()
+                );
+            }
+        }
+        assert!(files > 0);
+        let gen_file = WalkDir::new(gen.join("node_modules/.pnpm"))
+            .into_iter()
+            .flatten()
+            .find(|e| e.file_name() == "index.js")
+            .unwrap();
+        assert!(
+            gen_file.metadata().unwrap().nlink() > 1,
+            "the fixture must hard-link from the store, or this test proves nothing"
+        );
+        let _ = fs::remove_dir_all(crate::cache_prune::dep_envs_base().join(&proj.repo_hash));
+    }
+
     #[test]
     fn dependency_progress_updates_during_a_long_refresh() {
         let tmp = tempfile::tempdir().unwrap();
@@ -6824,5 +7569,58 @@ mod tests {
         );
         assert_eq!(porcelain(&sibling.mount_path).trim(), "M keep/left.txt");
         proj.unmount(sibling).unwrap();
+    }
+
+    /// Manual benchmark: `VEPO_BENCH_REPO=<committed repo with installed node_modules>
+    /// cargo test -p vepo-project --release writable_reuse_bench -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn writable_reuse_bench() {
+        let Some(repo) = std::env::var_os("VEPO_BENCH_REPO").map(PathBuf::from) else {
+            return;
+        };
+        let tmp = tempfile::tempdir().unwrap();
+        let base = git_ok(&repo, &["rev-parse", "HEAD"]).trim().to_string();
+        let store = vepo_core::VepoStore::init(&repo).unwrap();
+        let view = VirtualView::new(&repo, &[], store.cas());
+        let proj = stat_projector(&repo, &base, &tmp.path().join("pool"));
+        let opts = MountOpts {
+            writable_deps: true,
+            install_diverged_deps: true,
+            skip_pre_snapshot: true,
+            ..Default::default()
+        };
+        let edit = fs::read_dir(repo.join("node_modules/.pnpm"))
+            .unwrap()
+            .flatten()
+            .map(|e| e.path())
+            .find(|p| p.join("node_modules").is_dir())
+            .and_then(|pkg| {
+                WalkDir::new(pkg)
+                    .into_iter()
+                    .flatten()
+                    .find(|e| e.file_type().is_file())
+                    .map(|e| e.path().strip_prefix(&repo).unwrap().to_owned())
+            })
+            .unwrap();
+        for round in 0..5 {
+            let start = Instant::now();
+            let checkout = proj.mount(&view, &opts).unwrap();
+            let mount = start.elapsed();
+            let start = Instant::now();
+            proj.sync_slot_deps(&checkout.mount_path, &view, &opts)
+                .unwrap();
+            let sync = start.elapsed();
+            eprintln!(
+                "bench round={round} mount_ms={} resync_ms={}",
+                mount.as_millis(),
+                sync.as_millis()
+            );
+            if round == 3 {
+                fs::write(checkout.mount_path.join(&edit), "edited").unwrap();
+            }
+            proj.unmount(checkout).unwrap();
+        }
+        let _ = fs::remove_dir_all(repo.join(".vepo"));
     }
 }
