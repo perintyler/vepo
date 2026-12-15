@@ -1021,7 +1021,9 @@ fn tracked_in_git(slot_dir: &Path, path: &str) -> bool {
 }
 
 fn exclude_target_in_slot_git(slot_dir: &Path) {
-    let git = slot_dir.join(".git");
+    let Some(git) = crate::slot_git_dir(slot_dir) else {
+        return;
+    };
     if !git.is_dir() {
         return;
     }

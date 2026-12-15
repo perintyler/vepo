@@ -30,7 +30,7 @@ pub use mac_skeleton::{
 };
 pub use mac_vm::MacMicroVMProjector;
 pub use remote_overlay::RemoteOverlayProjector;
-pub use slot_head::{check_checkout_head, check_slot_head, CaptureStamp, HeadMoved};
+pub use slot_head::{check_checkout_head, check_slot_head, slot_git_dir, CaptureStamp, HeadMoved};
 pub use split_plane::{should_skip_watch_path, SplitPlaneClassifier};
 
 pub use plugin::PluginProjector;

@@ -395,7 +395,7 @@ pub fn cmd_mount(
                     if base_changed {
                         // Move only the Slot-owned Git metadata. Phase B applies
                         // the new base and Delta contents to the worktree below.
-                        if checkout.mount_path.join(".git").is_dir() {
+                        if vepo_project::slot_git_dir(&checkout.mount_path).is_some() {
                             for args in [
                                 vec!["read-tree", "--reset", &latest.base.git_oid],
                                 vec!["update-ref", "--no-deref", "HEAD", &latest.base.git_oid],
