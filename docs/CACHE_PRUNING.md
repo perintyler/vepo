@@ -30,7 +30,7 @@ Sizes are allocated disk blocks (hard links counted once, symlinks not followed)
 
 - Entries of a Slot whose `slot-N.lock` is held by a live lease. The cache is machine-wide, so the owning repo is found by scanning the Slot pools (`~/.vepo/*`, `~/.cache/vepo/skeletons/*`) for `.vepo-repo-root` markers and hashing the recorded root.
 - Entries with a held cargo build lock (`.cargo-lock`, directly or in a profile directory), and the current `CARGO_TARGET_DIR`.
-- Entries of a repo that cannot be resolved from any pool marker (usually a deleted throwaway repo) are only removed by the age rule, never by the size cap, because their Slot cannot be proven idle.
+- Entries of a repo that cannot be resolved from any pool marker (usually a deleted throwaway repo) cannot be proven idle per Slot, so the size cap removes them only after they have been unused for a day. The age rule applies to them as usual.
 - Anything that is not a child of a hex-named repo directory inside `cargo-target/` or `dep-envs/`.
 
 ## When it runs

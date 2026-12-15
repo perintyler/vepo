@@ -9,8 +9,8 @@
 //!   owning pool), when a `.cargo-lock` inside it is flock-held, or when it is listed in
 //!   `PruneOptions::protected`.
 //! - Entries whose repository cannot be resolved from a `.vepo-repo-root` marker in a pool
-//!   (throwaway repos, deleted pools) cannot be proven idle per Slot, so they are only removed
-//!   by the age rule, never by the size cap.
+//!   (throwaway repos, deleted pools) cannot be proven idle per Slot, so the size cap only
+//!   removes them once they have been unused for a day ([`UNKNOWN_REPO_MIN_IDLE`]).
 //!
 //! Sizes are disk blocks (`st_blocks * 512`, hard links counted once), so sparse files are not
 //! overcounted. APFS `clonefile`'d data shares blocks but is still counted at its apparent size.
@@ -27,6 +27,8 @@ pub const DEFAULT_MAX_AGE_DAYS: f64 = 7.0;
 pub const MIN_IDLE_FOR_SIZE_CAP: Duration = Duration::from_secs(3600);
 /// Minimum time between automatic runs.
 pub const AUTO_INTERVAL: Duration = Duration::from_secs(24 * 3600);
+/// How long an entry of an unresolvable repo must be unused before the size cap may remove it.
+pub const UNKNOWN_REPO_MIN_IDLE: Duration = Duration::from_secs(24 * 60 * 60);
 const CACHE_SUBDIRS: [&str; 2] = ["cargo-target", "dep-envs"];
 const LOCK_FILE: &str = ".prune.lock";
 const AUTO_STAMP_FILE: &str = ".last-auto-prune";
@@ -624,7 +626,13 @@ fn prune_inner(opts: &PruneOptions, stamp: Option<&str>) -> PruneReport {
         let mut cands: Vec<usize> = (0..remaining.len())
             .filter(|&i| {
                 let e = &remaining[i];
-                !e.live && e.known && age_of(opts.now, e.last_used) >= policy.min_idle
+                let idle = age_of(opts.now, e.last_used);
+                let min_idle = if e.known {
+                    policy.min_idle
+                } else {
+                    policy.min_idle.max(UNKNOWN_REPO_MIN_IDLE)
+                };
+                !e.live && idle >= min_idle
             })
             .collect();
         cands.sort_by_key(|&i| remaining[i].last_used);
@@ -857,17 +865,19 @@ mod tests {
     }
 
     #[test]
-    fn size_cap_never_touches_entries_of_unresolvable_repos() {
+    fn size_cap_removes_unresolvable_repo_entries_only_after_a_day_unused() {
         let f = fixture();
-        let e = make_entry(&f, "cargo-target", "bbbbbbbb", "slot-0", 64, 3.0);
+        let e = make_entry(&f, "cargo-target", "bbbbbbbb", "slot-0", 64, 0.5);
+        let old = make_entry(&f, "cargo-target", "dddddddd", "slot-0", 64, 3.0);
         let policy = CachePolicy {
             max_bytes: 0,
             max_age: Duration::from_secs(7 * DAY),
             min_idle: MIN_IDLE_FOR_SIZE_CAP,
         };
         let r = prune(&opts(&f, policy));
-        assert!(e.exists());
-        assert!(r.removed.is_empty());
+        assert!(e.exists(), "used 12h ago: kept");
+        assert!(!old.exists(), "unused for 3 days: removed by the size cap");
+        assert_eq!(r.removed.len(), 1);
     }
 
     #[cfg(unix)]
