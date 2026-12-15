@@ -224,6 +224,258 @@ pub fn plan_capture_off_run(repo_root: &Path, target: &str) -> Result<CaptureOff
     }
 }
 
+/// Send one JSON request to the lease daemon for `(repo_root, target)` and return its reply.
+/// `Ok(None)` means no daemon is listening.
+#[cfg(unix)]
+fn lease_request(
+    repo_root: &Path,
+    target: &str,
+    req: &serde_json::Value,
+    read_timeout: Duration,
+) -> Result<Option<serde_json::Value>, String> {
+    use std::io::{self, BufRead, BufReader, Write};
+    use std::os::unix::net::UnixStream;
+
+    let sock = lease_sock_path(repo_root, target);
+    if !sock.exists() {
+        return Ok(None);
+    }
+    let mut stream = match UnixStream::connect(&sock) {
+        Ok(s) => s,
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::ConnectionRefused | io::ErrorKind::NotFound
+            ) =>
+        {
+            return Ok(None);
+        }
+        Err(e) => return Err(format!("failed to connect to the Slot's lease: {e}")),
+    };
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+    let _ = stream.set_read_timeout(Some(read_timeout));
+    let mut line = serde_json::to_string(req).map_err(|e| e.to_string())?;
+    line.push('\n');
+    stream
+        .write_all(line.as_bytes())
+        .and_then(|()| stream.flush())
+        .map_err(|e| format!("failed to send to the Slot's lease: {e}"))?;
+    let mut resp = String::new();
+    match BufReader::new(stream).read_line(&mut resp) {
+        Ok(0) => Err("the Slot's lease closed the connection".into()),
+        Ok(_) => serde_json::from_str(resp.trim())
+            .map(Some)
+            .map_err(|_| "malformed reply from the Slot's lease".into()),
+        Err(e) => Err(format!("no reply from the Slot's lease: {e}")),
+    }
+}
+
+#[cfg(not(unix))]
+fn lease_request(
+    _repo_root: &Path,
+    _target: &str,
+    _req: &serde_json::Value,
+    _read_timeout: Duration,
+) -> Result<Option<serde_json::Value>, String> {
+    Ok(None)
+}
+
+fn reply_ok(v: &serde_json::Value) -> Result<(), String> {
+    if v.get("ok").and_then(|b| b.as_bool()) == Some(true) {
+        Ok(())
+    } else {
+        Err(v
+            .get("error")
+            .and_then(|e| e.as_str())
+            .unwrap_or("the Slot's lease refused the request")
+            .to_string())
+    }
+}
+
+/// What a live Slot of a Delta holds that the Delta's ref does not.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SlotWork {
+    /// No Slot is open for the Delta.
+    NoSlot,
+    /// A Slot is open and everything in it that a save would keep is saved.
+    Saved { slot_dir: String },
+    /// A Slot is open with writes no save has recorded yet.
+    Unsaved {
+        slot_dir: String,
+        paths: Vec<String>,
+    },
+    /// A Slot is open but could not answer (an older lease daemon, or an error).
+    Unknown { slot_dir: String, detail: String },
+}
+
+/// Ask the live Slot of `target` (if any) whether it holds unsaved writes. The lease compares
+/// what is on disk with the Delta; it saves nothing.
+pub fn slot_work(repo_root: &Path, target: &str) -> SlotWork {
+    let req = serde_json::json!({ "op": "unsaved" });
+    let slot_dir_of = |v: &serde_json::Value| {
+        v.get("slot_dir")
+            .and_then(|s| s.as_str())
+            .unwrap_or_default()
+            .to_string()
+    };
+    match lease_request(repo_root, target, &req, Duration::from_secs(60)) {
+        Ok(None) => SlotWork::NoSlot,
+        Ok(Some(v)) => match reply_ok(&v) {
+            Ok(()) => {
+                let paths: Vec<String> = v
+                    .get("unsaved_paths")
+                    .and_then(|p| p.as_array())
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|s| s.as_str().map(str::to_string))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if paths.is_empty() {
+                    SlotWork::Saved {
+                        slot_dir: slot_dir_of(&v),
+                    }
+                } else {
+                    SlotWork::Unsaved {
+                        slot_dir: slot_dir_of(&v),
+                        paths,
+                    }
+                }
+            }
+            Err(detail) => SlotWork::Unknown {
+                slot_dir: slot_dir_of(&v),
+                detail,
+            },
+        },
+        Err(detail) => SlotWork::Unknown {
+            slot_dir: String::new(),
+            detail,
+        },
+    }
+}
+
+/// What `prepare_drop` did to the Delta's Slot before the ref is deleted.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DropPrep {
+    /// The Slot that was closed, if one was open.
+    pub closed_slot: Option<String>,
+    /// `--force` only: the ref that keeps the Slot's saved work.
+    pub recovered_ref: Option<String>,
+    /// Local files the Slot held outside the Delta, moved to this recovery folder.
+    pub preserved_dir: Option<String>,
+    pub preserved_paths: Vec<String>,
+}
+
+fn end_slot(repo_root: &Path, target: &str, prep: &mut DropPrep) -> Result<(), String> {
+    let req = serde_json::json!({ "op": "end", "capture": true });
+    match lease_request(repo_root, target, &req, Duration::from_secs(300))? {
+        None => Ok(()),
+        Some(v) => {
+            reply_ok(&v)?;
+            prep.closed_slot = v
+                .get("slot_dir")
+                .and_then(|s| s.as_str())
+                .map(str::to_string);
+            prep.preserved_dir = v
+                .get("preserved_dir")
+                .and_then(|s| s.as_str())
+                .map(str::to_string);
+            prep.preserved_paths = v
+                .get("preserved_paths")
+                .and_then(|p| p.as_array())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|s| s.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            Ok(())
+        }
+    }
+}
+
+/// Make `vepo drop <target>` safe for a Delta with an open Slot (spec §3.3 `drop`).
+///
+/// - No Slot: nothing to do.
+/// - A Slot with everything saved: close it (a final save, then reset), so no Slot is left bound
+///   to a ref that no longer exists.
+/// - A Slot with unsaved writes: refuse with `DIRTY_WORKSPACE`, naming the Slot and how to save or
+///   discard the writes; with `force`, save them, keep the result as a new ref
+///   `recovered/<target>-<unix time>`, and close the Slot.
+///
+/// The caller deletes the ref afterwards. Errors are messages for the user.
+pub fn prepare_drop(
+    repo_root: &Path,
+    store: &vepo_core::VepoStore,
+    target: &str,
+    force: bool,
+) -> Result<DropPrep, String> {
+    let mut prep = DropPrep::default();
+    let (slot_dir, why) = match slot_work(repo_root, target) {
+        SlotWork::NoSlot => return Ok(prep),
+        SlotWork::Saved { .. } => {
+            end_slot(repo_root, target, &mut prep).map_err(|e| {
+                format!(
+                    "cannot drop `{target}`: closing its Slot failed ({e}); nothing was dropped"
+                )
+            })?;
+            return Ok(prep);
+        }
+        SlotWork::Unsaved { slot_dir, paths } => {
+            let shown: Vec<&str> = paths.iter().take(10).map(String::as_str).collect();
+            let more = paths.len().saturating_sub(shown.len());
+            let list = if more > 0 {
+                format!("{} (and {more} more)", shown.join(", "))
+            } else {
+                shown.join(", ")
+            };
+            (
+                slot_dir,
+                format!("has {} unsaved change(s): {list}", paths.len()),
+            )
+        }
+        SlotWork::Unknown { slot_dir, detail } => (
+            slot_dir,
+            format!("may hold unsaved changes (its lease could not tell: {detail})"),
+        ),
+    };
+    let slot_label = if slot_dir.is_empty() {
+        "an open Slot".to_string()
+    } else {
+        format!("the Slot at {slot_dir}")
+    };
+    if !force {
+        return Err(format!(
+            "DIRTY_WORKSPACE: cannot drop `{target}`: {slot_label} {why}. \
+             Save or discard them first: `vepo slot remove {target}` saves them into `{target}` and closes the Slot, \
+             `vepo slot remove {target} --no-capture` discards them. \
+             Or run `vepo drop {target} --force` to save them as a new ref `recovered/{target}-<time>`, close the Slot, and drop `{target}`."
+        ));
+    }
+    // Closing the Slot saves its writes into `target` first and fails (keeping the Slot) when
+    // they cannot be saved, so nothing is dropped unless the work is in the ref.
+    end_slot(repo_root, target, &mut prep).map_err(|e| {
+        format!("cannot drop `{target}`: saving {slot_label} failed ({e}); nothing was dropped")
+    })?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let mut name = format!("recovered/{target}-{stamp}");
+    let mut n = 1;
+    while store.get_ref_id(&name).ok().flatten().is_some() {
+        n += 1;
+        name = format!("recovered/{target}-{stamp}-{n}");
+    }
+    store.fork(target, &name).map_err(|e| {
+        format!(
+            "closed the Slot and saved its work into `{target}`, but could not keep it as `{name}` ({e}); `{target}` was not dropped"
+        )
+    })?;
+    prep.recovered_ref = Some(name);
+    Ok(prep)
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
