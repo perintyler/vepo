@@ -149,10 +149,21 @@ fn try_mcp_run_in_lease(
     let t_total = std::time::Instant::now();
     let run_op_id = vepo_core::events::new_op_id();
     let events_off = !vepo_core::events::events_enabled();
-    // Ok(None): no daemon answers on the socket. Err: the daemon answered and refused.
+    // Ok(None): stale socket (NotFound / ConnectionRefused). Err: connect/IPC error or daemon refusal.
     let request = |op: &str, cap: bool, run_id: Option<&str>| -> Result<Option<Value>, String> {
-        let Ok(mut s) = UnixStream::connect(&sock) else {
-            return Ok(None);
+        let mut s = match UnixStream::connect(&sock) {
+            Ok(s) => s,
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+                ) =>
+            {
+                return Ok(None);
+            }
+            Err(e) => {
+                return Err(format!("lease socket connect failed for `{target}`: {e}"));
+            }
         };
         let mut payload = json!({ "op": op, "capture": cap });
         if let Some(rid) = run_id {
@@ -3374,5 +3385,63 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
         assert!(git(&dir, &["status", "--porcelain", "--untracked-files=no"]).is_empty());
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn try_run_in_lease_reports_non_stale_connect_errors() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::os::unix::net::UnixListener;
+
+        // Serialize with tests that spawn `git` subprocesses so a concurrent `fork()` cannot
+        // momentarily inherit `listener`'s fd after `drop(listener)` before `exec()`.
+        let _guard = ENV_LOCK.lock().unwrap();
+
+        let dir = std::env::temp_dir().join(format!(
+            "vepo-mcp-lease-err-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Root bypasses chmod 000 on Unix sockets, which would cause connect() to succeed
+        // and block waiting for a daemon response that never arrives.
+        if std::os::unix::fs::MetadataExt::uid(&std::fs::metadata(&dir).unwrap()) == 0 {
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+        let target = "perm-err-delta";
+        let sock = vepo_project::lease_client::lease_sock_path(&dir, target);
+        let _ = std::fs::remove_file(&sock);
+
+        // Bind a real socket, then chmod 000 so connect() fails with PermissionDenied
+        // (not NotFound or ConnectionRefused).
+        let listener = UnixListener::bind(&sock).unwrap();
+        std::fs::set_permissions(&sock, std::fs::Permissions::from_mode(0o000)).unwrap();
+
+        let cmd = vec!["true".to_string()];
+        let res = try_mcp_run_in_lease(&dir, target, &cmd, &[], None);
+
+        // Restore permissions, drop listener (leaving stale socket -> ConnectionRefused),
+        // and confirm stale sockets still fall back cleanly with Ok(None).
+        let _ = std::fs::set_permissions(&sock, std::fs::Permissions::from_mode(0o600));
+        drop(listener);
+        let stale_res = try_mcp_run_in_lease(&dir, target, &cmd, &[], None);
+        let _ = std::fs::remove_file(&sock);
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let err_msg = res.expect_err(
+            "non-stale connect error (PermissionDenied) must be reported, not silently bypassed",
+        );
+        assert!(
+            err_msg.contains("lease socket connect failed"),
+            "expected lease socket connect error, got: {err_msg}"
+        );
+        assert_eq!(
+            stale_res,
+            Ok(None),
+            "stale socket (ConnectionRefused) must still fall back to fresh mount"
+        );
     }
 }
