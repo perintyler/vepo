@@ -2490,18 +2490,7 @@ impl Projector for MacWarmSkeletonProjector {
         if (!stale_intent.is_empty() || !added_intent.is_empty())
             && slot_dir.join(".git/index").is_file()
         {
-            if !stale_intent.is_empty() {
-                for chunk in stale_intent.chunks(256) {
-                    let _ = Command::new("git")
-                        .arg("-C")
-                        .arg(&slot_dir)
-                        .args(["update-index", "--force-remove", "--"])
-                        .args(chunk)
-                        .stdout(std::process::Stdio::null())
-                        .stderr(std::process::Stdio::null())
-                        .status();
-                }
-            }
+            let failed_removals = force_remove_index_entries(&slot_dir, &stale_intent);
             if !added_intent.is_empty() {
                 if let Some((_, common_git)) = resolve_git_dirs(&self.repo_root) {
                     ensure_slot_git_info_excludes(&slot_dir.join(".git"), &common_git);
@@ -2517,8 +2506,12 @@ impl Projector for MacWarmSkeletonProjector {
                         .status();
                 }
             }
-            if !newly_added_paths.is_empty() {
-                let _ = fs::write(&intent_marker, newly_added_paths.join("\n"));
+            // Keep any stale entry Git failed to remove in the marker, so the next mount
+            // retries it instead of leaving it in the index for good (a stray ` D`).
+            let mut keep: Vec<String> = newly_added_paths.clone();
+            keep.extend(failed_removals);
+            if !keep.is_empty() {
+                let _ = fs::write(&intent_marker, keep.join("\n"));
             } else {
                 let _ = fs::remove_file(&intent_marker);
             }
@@ -3028,26 +3021,18 @@ impl Projector for MacWarmSkeletonProjector {
         let intent_marker = slot_dir.join(".vepo-slot-intent-added");
         if intent_marker.is_file() {
             if let Ok(raw) = fs::read_to_string(&intent_marker) {
-                let mut to_remove_intent: Vec<&str> = Vec::new();
-                let mut retained_intent: Vec<&str> = Vec::new();
+                let mut to_remove_intent: Vec<String> = Vec::new();
+                let mut retained_intent: Vec<String> = Vec::new();
                 for line in raw.lines().map(str::trim).filter(|l| !l.is_empty()) {
                     if to_restore.contains(line) {
-                        to_remove_intent.push(line);
+                        to_remove_intent.push(line.to_string());
                     } else {
-                        retained_intent.push(line);
+                        retained_intent.push(line.to_string());
                     }
                 }
                 if !to_remove_intent.is_empty() && slot_dir.join(".git/index").is_file() {
-                    for chunk in to_remove_intent.chunks(256) {
-                        let _ = Command::new("git")
-                            .arg("-C")
-                            .arg(slot_dir)
-                            .args(["update-index", "--force-remove", "--"])
-                            .args(chunk)
-                            .stdout(std::process::Stdio::null())
-                            .stderr(std::process::Stdio::null())
-                            .status();
-                    }
+                    // An entry Git failed to remove stays in the marker for the next mount.
+                    retained_intent.extend(force_remove_index_entries(slot_dir, &to_remove_intent));
                 }
                 if retained_intent.is_empty() {
                     let _ = fs::remove_file(&intent_marker);
@@ -3151,12 +3136,61 @@ impl Projector for MacWarmSkeletonProjector {
     }
 }
 
+/// Remove `paths` from `slot_dir/.git/index` (`git update-index --force-remove`) and return
+/// the ones Git did not remove. A busy `index.lock` makes the call fail, so each failed chunk
+/// is retried once; callers keep what still failed so a later mount retries it.
+pub(crate) fn force_remove_index_entries(slot_dir: &Path, paths: &[String]) -> Vec<String> {
+    let run = |chunk: &[String]| {
+        Command::new("git")
+            .arg("-C")
+            .arg(slot_dir)
+            .args(["update-index", "--force-remove", "--"])
+            .args(chunk)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    };
+    let mut failed = Vec::new();
+    for chunk in paths.chunks(256) {
+        if run(chunk) {
+            continue;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        if !run(chunk) {
+            failed.extend(chunk.iter().cloned());
+        }
+    }
+    failed
+}
+
 /// After `removed` was deleted from `slot_dir`, remove each parent directory that is now
 /// empty, stopping at the first non-empty one and never touching `slot_dir` itself.
 ///
 /// Git does not track directories, so a fresh checkout of the base has no empty ones: an
 /// empty directory left behind after reverting a Delta's file is a leftover of that Delta.
+///
+/// `rmdir` resolves symlinks in intermediate components, so if any directory between
+/// `slot_dir` and `removed` is a symlink (for example `target/` linked into a shared cache),
+/// prune nothing: the directories it would reach live outside the Slot.
 pub(crate) fn prune_empty_parents(slot_dir: &Path, removed: &Path) {
+    let Some(parent) = removed.parent() else {
+        return;
+    };
+    let Ok(rel) = parent.strip_prefix(slot_dir) else {
+        return;
+    };
+    let mut walk = slot_dir.to_path_buf();
+    for comp in rel.components() {
+        if !matches!(comp, std::path::Component::Normal(_)) {
+            return;
+        }
+        walk.push(comp);
+        match fs::symlink_metadata(&walk) {
+            Ok(m) if m.file_type().is_dir() => {}
+            _ => return,
+        }
+    }
     let mut cur = removed.parent();
     while let Some(p) = cur {
         if p == slot_dir || !p.starts_with(slot_dir) {
@@ -3609,8 +3643,11 @@ pub(crate) fn remove_dir_all_par(dir: &Path) -> std::io::Result<()> {
         }
         fs::remove_dir_all(path)
     }
-    if !dir.exists() {
-        return Ok(());
+    // A symlink is removed as a link: `read_dir` would follow it and delete the target's files.
+    match fs::symlink_metadata(dir) {
+        Err(_) => return Ok(()),
+        Ok(m) if m.file_type().is_symlink() => return fs::remove_file(dir),
+        Ok(_) => {}
     }
     rm_par(dir, 0)
 }
@@ -4093,6 +4130,20 @@ mod tests {
         super::prune_empty_parents(&slot, &outside.join("f.txt"));
         assert!(slot.is_dir());
         assert!(outside.is_dir());
+
+        // A symlinked component (`target` -> shared cache): never rmdir through it.
+        #[cfg(unix)]
+        {
+            let cache = td.path().join("shared-cache");
+            std::fs::create_dir_all(cache.join("debug/deps")).unwrap();
+            std::os::unix::fs::symlink(&cache, slot.join("target")).unwrap();
+            super::prune_empty_parents(&slot, &slot.join("target/debug/deps/x.o"));
+            assert!(
+                cache.join("debug/deps").is_dir(),
+                "pruned through a symlink"
+            );
+            assert!(slot.join("target").symlink_metadata().is_ok());
+        }
     }
 
     #[test]

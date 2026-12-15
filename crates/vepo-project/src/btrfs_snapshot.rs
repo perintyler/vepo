@@ -247,6 +247,10 @@ pub struct SeedBuildReport {
 
 #[cfg(target_os = "linux")]
 fn try_btrfs_subvolume_delete(path: &Path) -> bool {
+    // `btrfs` resolves symlinks: never clear `ro` on, or delete, whatever a link points at.
+    if !fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_dir()) {
+        return false;
+    }
     let _ = Command::new("btrfs")
         .args(["property", "set", "-ts"])
         .arg(path)
@@ -271,8 +275,11 @@ fn try_btrfs_subvolume_delete(path: &Path) -> bool {
 /// back to parallel unlinking (`remove_dir_all_par`), which works unprivileged on
 /// Linux kernels >= 4.18 when `user_subvol_rm_allowed` is not mounted.
 pub fn remove_subvolume(path: &Path) -> std::io::Result<()> {
-    if !path.exists() && path.symlink_metadata().is_err() {
-        return Ok(());
+    match path.symlink_metadata() {
+        Err(_) => return Ok(()),
+        // Remove a link as a link; never delete through it.
+        Ok(m) if m.file_type().is_symlink() => return fs::remove_file(path),
+        Ok(_) => {}
     }
     #[cfg(target_os = "linux")]
     if try_btrfs_subvolume_delete(path) {
@@ -746,6 +753,26 @@ mod tests {
         fs::write(td.path().join(SEED_INDEX_FILE), b"DIRC").unwrap();
         assert!(is_valid_seed(td.path(), &tree_oid));
         assert!(!is_valid_seed(td.path(), &"b".repeat(40)));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn remove_subvolume_removes_a_symlink_as_a_link() {
+        let td = tempfile::tempdir().unwrap();
+        let target = td.path().join("target");
+        fs::create_dir_all(target.join("sub")).unwrap();
+        fs::write(target.join("sub/keep.txt"), "keep").unwrap();
+        let link = td.path().join(".trash-1-1");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        remove_subvolume(&link).unwrap();
+        assert!(link.symlink_metadata().is_err());
+        assert!(target.join("sub/keep.txt").is_file());
+
+        let link2 = td.path().join("link2");
+        std::os::unix::fs::symlink(&target, &link2).unwrap();
+        crate::mac_skeleton::remove_dir_all_par(&link2).unwrap();
+        assert!(link2.symlink_metadata().is_err());
+        assert!(target.join("sub/keep.txt").is_file());
     }
 
     #[test]

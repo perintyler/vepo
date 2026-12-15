@@ -370,6 +370,38 @@ fn vepo_ok(repo: &Path, state: &Path, args: &[&str], btrfs: bool) -> String {
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 
+/// Slot bookkeeping and index state, printed when a Slot-reuse assertion fails.
+fn slot_diag(repo: &Path, slot: &Path) -> String {
+    let read = |p: PathBuf| fs::read_to_string(p).unwrap_or_else(|e| format!("<{e}>"));
+    let git_raw = |args: &[&str]| {
+        Command::new("git")
+            .arg("-C")
+            .arg(slot)
+            .env("GIT_OPTIONAL_LOCKS", "0")
+            .args(args)
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
+            .unwrap_or_default()
+    };
+    let mut logs = String::new();
+    if let Ok(rd) = fs::read_dir(repo.join(".vepo/leases")) {
+        for e in rd.flatten() {
+            if e.file_name().to_string_lossy().ends_with(".log") {
+                logs.push_str(&format!("{}:\n{}\n", e.path().display(), read(e.path())));
+            }
+        }
+    }
+    format!(
+        "file exists={} newdir exists={}\nintent-added=[{}]\napplied=[{}]\nls-files -s newdir=[{}]\nstatus=[{}]\nleases:\n{logs}",
+        slot.join("newdir/sub/added.txt").exists(),
+        slot.join("newdir").exists(),
+        read(slot.join(".vepo-slot-intent-added")),
+        read(slot.join(".vepo-slot-applied")),
+        git_raw(&["ls-files", "-s", "--", "newdir"]),
+        git_raw(&["status", "--porcelain", "-uall"]),
+    )
+}
+
 /// Verifier item d: a released Slot reused by another Delta must not keep the directories
 /// that only the previous Delta's added files needed (`newdir/sub`). Git never tracks
 /// directories, so a fresh checkout of the base has none of them. Runs on the native path
@@ -412,12 +444,13 @@ fn reused_slot_drops_empty_dirs_left_by_previous_delta() {
         "added by delta\n"
     );
     vepo_ok(&repo, &state, &["slot", "remove", "adds-dir"], false);
+    let after_release = slot_diag(&repo, &slot);
     // Release may or may not revert the Delta's paths (that depends on the watcher); if it
     // removed the file, it must not leave the directories behind.
     if !slot.join("newdir/sub/added.txt").exists() {
         assert!(
             !slot.join("newdir").exists(),
-            "release removed newdir/sub/added.txt but left its empty directories"
+            "release removed newdir/sub/added.txt but left its empty directories\n{after_release}"
         );
     }
 
@@ -428,11 +461,72 @@ fn reused_slot_drops_empty_dirs_left_by_previous_delta() {
         !reused.join("newdir").exists(),
         "reused Slot keeps `newdir` from the previous Delta"
     );
-    assert_eq!(git(&reused, &["status", "--porcelain", "-uall"]), "");
+    assert_eq!(
+        git(&reused, &["status", "--porcelain", "-uall"]),
+        "",
+        "reused Slot is not clean\n--- after release:\n{after_release}\n--- after reuse:\n{}",
+        slot_diag(&repo, &reused)
+    );
     // Base directories are untouched.
     assert!(reused.join("src/keep.txt").is_file());
     vepo_ok(&repo, &state, &["slot", "remove", "clean", "--drop"], false);
     vepo_ok(&repo, &state, &["drop", "adds-dir"], false);
+}
+
+/// Root cause of the macOS CI failure of the test above: the lease watcher did not ignore
+/// `.vepo-slot-intent-added`. When it caught `mount()` writing that marker (timing-dependent),
+/// the marker was lifted into the user's Delta as a file, and release "reverted" it by deleting
+/// it, so the intent-to-add index entry it tracked was never removed (a stray ` D` on reuse).
+/// Rewriting the marker during the session makes the watcher see it deterministically.
+#[test]
+fn slot_intent_marker_is_never_captured_or_reverted() {
+    let td = TempDir::new().unwrap();
+    let root = fs::canonicalize(td.path()).unwrap();
+    let repo = root.join("repo");
+    let state = root.join("state");
+    fs::create_dir_all(&repo).unwrap();
+    fs::create_dir_all(&state).unwrap();
+    init_source_repo(&repo);
+    let added = root.join("added.txt");
+    fs::write(&added, "added by delta\n").unwrap();
+
+    vepo_ok(&repo, &state, &["init"], false);
+    vepo_ok(&repo, &state, &["new", "adds"], false);
+    vepo_ok(
+        &repo,
+        &state,
+        &[
+            "edit",
+            "adds",
+            "newdir/added.txt",
+            "--file",
+            added.to_str().unwrap(),
+        ],
+        false,
+    );
+    let slot = PathBuf::from(vepo_ok(&repo, &state, &["slot", "create", "adds"], false));
+    let marker = slot.join(".vepo-slot-intent-added");
+    let content = fs::read_to_string(&marker).expect("mount writes the intent marker");
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    fs::write(&marker, &content).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    vepo_ok(&repo, &state, &["slot", "remove", "adds"], false);
+
+    let ops = vepo_ok(&repo, &state, &["diff", "adds", "--ops-only"], false);
+    assert!(
+        !ops.contains(".vepo-slot-intent-added"),
+        "vepo's own marker was captured into the Delta:\n{ops}"
+    );
+    vepo_ok(&repo, &state, &["new", "clean"], false);
+    let reused = PathBuf::from(vepo_ok(&repo, &state, &["slot", "create", "clean"], false));
+    assert_eq!(reused, slot);
+    assert_eq!(
+        git(&reused, &["status", "--porcelain", "-uall"]),
+        "",
+        "reused Slot is not clean\n{}",
+        slot_diag(&repo, &reused)
+    );
+    vepo_ok(&repo, &state, &["slot", "remove", "clean", "--drop"], false);
 }
 
 /// Verifier item e: a Slot renamed aside to `.trash-*` whose background deleter died is
@@ -452,12 +546,29 @@ fn gc_reclaims_leftover_trash_in_slot_pool() {
     let trash = pool.join(".trash-999999-1");
     fs::create_dir_all(trash.join("src/deep")).unwrap();
     fs::write(trash.join("src/deep/file.txt"), "half deleted\n").unwrap();
+    // A `.trash-*` symlink to a directory outside the pool: gc removes the link only.
+    let outside = root.join("outside");
+    fs::create_dir_all(outside.join("keep")).unwrap();
+    fs::write(outside.join("keep/file.txt"), "must survive\n").unwrap();
+    let trash_link = pool.join(".trash-999999-2");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&outside, &trash_link).unwrap();
     vepo_ok(&repo, &state, &["slot", "remove", "pool", "--drop"], false);
 
     vepo_ok(&repo, &state, &["gc", "--dry-run"], false);
     assert!(trash.exists(), "--dry-run must not delete");
     vepo_ok(&repo, &state, &["gc"], false);
     assert!(!trash.exists(), "gc left {} behind", trash.display());
+    assert_eq!(
+        fs::read_to_string(outside.join("keep/file.txt")).unwrap(),
+        "must survive\n",
+        "gc deleted through a `.trash-*` symlink"
+    );
+    #[cfg(unix)]
+    assert!(
+        trash_link.symlink_metadata().is_err(),
+        "gc should remove the `.trash-*` link itself"
+    );
     // The warm Slot at HEAD's base is kept by design.
     assert!(slot.is_dir(), "gc must keep the warm Slot at HEAD's base");
 }

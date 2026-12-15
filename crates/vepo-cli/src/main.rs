@@ -2461,14 +2461,19 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 if let Ok(entries) = fs::read_dir(repo_skel_dir) {
                     for entry in entries.flatten() {
                         let entry_path = entry.path();
-                        if !entry_path.is_dir() {
-                            continue;
-                        }
                         let name = entry.file_name().to_string_lossy().to_string();
                         // A Slot renamed aside for background deletion whose deleter died
                         // (crash, killed process). Nothing else sweeps an active pool's
-                        // `.trash-*`, so without this the copy is never reclaimed.
+                        // `.trash-*`, so without this the copy is never reclaimed. Judge the
+                        // entry itself, not what a symlink points at: a link is removed as a
+                        // link and its target is never touched.
                         if name.starts_with(".trash-") {
+                            let Ok(ft) = entry.file_type() else {
+                                continue;
+                            };
+                            if !ft.is_dir() && !ft.is_symlink() {
+                                continue;
+                            }
                             if dry_run {
                                 if !json {
                                     println!(
@@ -2477,7 +2482,9 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                                     );
                                 }
                                 removed_skeletons += 1;
-                            } else if if entry_path
+                            } else if if ft.is_symlink() {
+                                fs::remove_file(&entry_path)
+                            } else if entry_path
                                 .join(vepo_project::btrfs_snapshot::SLOT_BTRFS_MARKER)
                                 .is_file()
                             {
@@ -2489,6 +2496,9 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                             {
                                 removed_skeletons += 1;
                             }
+                            continue;
+                        }
+                        if !entry_path.is_dir() {
                             continue;
                         }
                         if vepo_project::cache_prune::is_slot_dir_name(&name) {
