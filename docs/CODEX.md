@@ -14,6 +14,14 @@ vepo doctor
 
 When launching `codex` in an opted-in repository, look for the `[vepo] workspace ready` banner. Inside any leased slot, `rg` and `vepo mcp` auto-discover the active slot via `.vepo-slot-meta` without extra environment setup. Pass `-C <dir>` or set `VEPO_NO_SHIM=1` to bypass the shim for a single invocation.
 
+## Staying in the Slot
+
+The shim, `scripts/vepo-codex` and the `vepo mcp` server when it runs in a Slot (`initialize` `instructions`, which Claude Code and other MCP clients show to the model) all give the agent the same guidance, defined once in `crates/vepo-project/src/slot_guidance.rs`:
+
+> You are working in a vepo Slot (<slot dir>, Delta <delta>), an isolated checkout with warm builds. Build, test and check here; if vepo.toml sets check_cmd, run `vepo check` (Delta defaults to the current Slot). Do not cd to the primary checkout and do not create git worktrees. Do not run git commit or git push in the Slot: open the PR with `vepo export <delta> --push --pr --title <t> --body <b>` (or the MCP vepo_export tool with push and pr). Keep recovery and scratch data outside the Slot pool (~/.vepo/...): use $TMPDIR or ~/.cache/<name>. Prefer vepo MCP tools (vepo_grep, vepo_find_files, vepo_context, vepo_find_symbol, vepo_read) for fast indexed repo search and symbol/outline reads; fall back to rg for untracked/node_modules files.
+
+The shim and script skip the injection when you already pass `developer_instructions` or set `VEPO_CODEX_NO_MCP_HINT=1`. The shim is generated: after upgrading vepo, re-run `vepo setup codex --global` to regenerate `~/.local/bin/codex` with the current text.
+
 ## 2. Manual `vepo slot` Primitive
 
 ```bash

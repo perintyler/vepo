@@ -213,11 +213,71 @@ fn cli_mcp_stdio_roundtrip() {
         .map(|l| serde_json::from_str(l).unwrap())
         .collect();
     assert_eq!(lines.len(), 3);
+    // Not in a Slot: `initialize` carries no Slot guidance (unchanged from before it existed).
+    assert!(
+        lines[0]["result"].get("instructions").is_none(),
+        "{}",
+        lines[0]
+    );
     assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 22);
     assert!(lines[2]["result"]["content"][0]["text"]
         .as_str()
         .unwrap()
         .contains("mcp-d"));
+}
+
+#[test]
+fn cli_mcp_initialize_carries_slot_guidance_only_in_a_slot() {
+    let dir = setup_repo();
+    let init = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}\n";
+    let instructions = |cwd: &Path, env: &[(&str, &str)]| -> Option<String> {
+        let mut cmd = Command::new(vepo_bin());
+        cmd.current_dir(cwd)
+            .arg("mcp")
+            .env_remove("VEPO_SLOT_DIR")
+            .env_remove("VEPO_DELTA")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        for (k, v) in env {
+            cmd.env(k, v);
+        }
+        let mut child = cmd.spawn().unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(init.as_bytes())
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        let v: serde_json::Value =
+            serde_json::from_str(String::from_utf8_lossy(&out.stdout).lines().next().unwrap())
+                .unwrap();
+        v["result"]["instructions"].as_str().map(str::to_string)
+    };
+    // Via env.
+    let g = instructions(
+        dir.path(),
+        &[("VEPO_SLOT_DIR", "/slots/slot-3"), ("VEPO_DELTA", "feat-y")],
+    )
+    .expect("guidance in a Slot");
+    assert!(g.contains("vepo Slot (/slots/slot-3, Delta feat-y)"), "{g}");
+    assert!(g.contains("vepo export feat-y --push --pr"));
+    // Via `.vepo-slot-meta` discovery from a subdirectory (zero-env flow).
+    let slot = TempDir::new().unwrap();
+    let sub = slot.path().join("src");
+    fs::create_dir_all(&sub).unwrap();
+    fs::write(
+        slot.path().join(".vepo-slot-meta"),
+        serde_json::json!({
+            "delta": "meta-d", "sock_path": "/x/sock",
+            "slot_dir": slot.path(), "repo_root": dir.path(),
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let g = instructions(&sub, &[]).expect("guidance via meta");
+    assert!(g.contains("Delta meta-d)") && !g.contains("<delta>"), "{g}");
 }
 
 #[test]

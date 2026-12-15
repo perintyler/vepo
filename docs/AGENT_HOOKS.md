@@ -45,6 +45,8 @@ command = "/path/to/vepo"
 args = ["mcp"]
 ```
 
+When it runs in a Slot (`VEPO_SLOT_DIR` or a discovered `.vepo-slot-meta`), `vepo mcp` also returns the Slot guidance (stay in the Slot, no `git commit`/`git push` there, open the PR with `vepo export <delta> --push --pr` or `vepo_export`) in its `initialize` `instructions`; see [CODEX.md](CODEX.md#staying-in-the-slot). A `vepo` or `vepo mcp` process (or the `rg` shim) that holds a lease but runs with its cwd outside `VEPO_SLOT_DIR` records a `slot_bypass` metrics event (once per process, no paths; disabled by `VEPO_EVENTS=off`) and, with `VEPO_DEBUG` set, prints a debug line. Only env-based leases (`VEPO_LEASE_SOCK` set, as in the Codex shim) are detected by `vepo` and `vepo mcp`; zero-env `.vepo-slot-meta` flows (Claude Code, Cursor) are only seen by the `rg` shim. Host-side commands (`slot`, `lease`, `stats`, `setup`, `gc`, `cache-prune`, `help-all`, `merge-driver`) and `vepo mcp` started in the Slot's host repo never count.
+
 ## 2. Recommended Read–Edit–Verify Agent Loop
 1. Create an isolated Delta anchored at `origin/main` (without switching host `HEAD`):
    `vepo_delta_create({ "name": "feat-auth", "base": "origin/main" })`

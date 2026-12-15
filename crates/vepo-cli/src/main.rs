@@ -1360,6 +1360,7 @@ fn main() -> Result<()> {
     let t0 = std::time::Instant::now();
     let cli = Cli::parse();
     let cmd_kind = command_kind_for(&cli.cmd);
+    let is_mcp = matches!(cli.cmd, Cmd::Mcp);
     let op_id = vepo_core::events::new_op_id();
     let repo_root = match cli.repo.clone() {
         Some(p) => fs::canonicalize(&p).unwrap_or(p),
@@ -1371,6 +1372,17 @@ fn main() -> Result<()> {
         }
     };
 
+    // Cheap: reads one env var and returns unless this process holds a live lease.
+    // `vepo mcp` reports itself as the `mcp` surface from `serve_stdio`.
+    // Host-side commands (`slot`, `stats`, `setup`, `gc`, ...) legitimately run from the primary
+    // checkout and never count; see `slot_guidance::HOST_SIDE_COMMANDS`.
+    if !is_mcp && !is_host_side_cmd(&cli.cmd) {
+        vepo_project::slot_guidance::observe_process(
+            vepo_project::slot_guidance::BypassSurface::Cli,
+            Some(&repo_root),
+            Some(&op_id),
+        );
+    }
     let res = run_cli(cli, repo_root.clone(), &op_id);
     let duration_us = t0.elapsed().as_micros() as u64;
     match res {
@@ -5711,6 +5723,22 @@ fn resolve_effective_base(
             .with_context(|| format!("failed to resolve vepo.toml default_base `{rev}`"));
     }
     Ok(current_head(repo_root)?)
+}
+
+/// True for commands listed in `slot_guidance::HOST_SIDE_COMMANDS`.
+fn is_host_side_cmd(cmd: &Cmd) -> bool {
+    matches!(
+        cmd,
+        Cmd::Slot { .. }
+            | Cmd::Lease { .. }
+            | Cmd::Stats { .. }
+            | Cmd::Setup { .. }
+            | Cmd::Gc { .. }
+            | Cmd::CachePrune { .. }
+            | Cmd::HelpAll
+            | Cmd::MergeDriver { .. }
+            | Cmd::BuildIndex { .. }
+    )
 }
 
 /// Walk ancestors of `path` looking for a `.vepo-repo-root` marker written inside
