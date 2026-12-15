@@ -48,6 +48,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import git_workflow_bench as gwb  # noqa: E402
 import bench_guard  # noqa: E402
+from proc_sampler import PeakRss  # noqa: E402
 
 SOURCE_TASKS = [
     # (file, anchor line that opens a function body, search symbol, spec)
@@ -93,58 +94,6 @@ def edited(anchor: str, i: int) -> str:
 
 def spec_cmd(spec: str) -> list[str]:
     return [VITEST, "run", f"packages/shared/__tests__/{spec}", "--reporter=dot", TIMEOUT]
-
-
-class PeakRss:
-    """Sample the summed RSS of this process's descendants plus detached vepo lease daemons
-    working under `work`."""
-
-    def __init__(self, work: Path):
-        self.work = str(work)
-        self.peak_kb = 0
-        self._stop = threading.Event()
-        self._t = threading.Thread(target=self._run, daemon=True)
-
-    def _sample(self) -> int:
-        out = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,rss=,command="], capture_output=True, text=True).stdout
-        procs = {}
-        for line in out.splitlines():
-            parts = line.split(None, 3)
-            if len(parts) < 3:
-                continue
-            pid, ppid, rss = int(parts[0]), int(parts[1]), int(parts[2])
-            procs[pid] = (ppid, rss, parts[3] if len(parts) > 3 else "")
-        me = os.getpid()
-        total = 0
-        for pid, (ppid, rss, cmd) in procs.items():
-            if pid == me:
-                continue
-            p, seen = pid, 0
-            desc = False
-            while p in procs and seen < 64:
-                if procs[p][0] == me:
-                    desc = True
-                    break
-                p, seen = procs[p][0], seen + 1
-            if desc or ("lease start" in cmd and self.work in cmd):
-                total += rss
-        return total
-
-    def _run(self):
-        while not self._stop.is_set():
-            try:
-                self.peak_kb = max(self.peak_kb, self._sample())
-            except Exception:  # noqa: BLE001
-                pass
-            time.sleep(0.1)
-
-    def __enter__(self):
-        self._t.start()
-        return self
-
-    def __exit__(self, *a):
-        self._stop.set()
-        self._t.join()
 
 
 def run(argv, cwd, env, check=True):

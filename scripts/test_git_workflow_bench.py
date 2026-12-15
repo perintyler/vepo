@@ -86,7 +86,8 @@ class WorkflowTest(unittest.TestCase):
         args = ["bench", "--vepo", "vepo", "--repos", "linux", "--scenarios", "open1,open4",
                 "--slot-focus", "--warmup", "0", "--iterations", "2", "--out", str(out)]
         case = bench.Case("test", "dummy", dict, lambda _: [], lambda _: None, lambda _: None)
-        interrupted = bench.Case("test", "second", Mock(side_effect=[{}, KeyboardInterrupt]),
+        # Each round runs the case and its noise-control twin: interrupt the second round.
+        interrupted = bench.Case("test", "second", Mock(side_effect=[{}, {}, KeyboardInterrupt]),
                                  lambda _: [], lambda _: None, lambda _: None)
         scenarios = {"open1": lambda _: [case], "open4": lambda _: [interrupted]}
         with (
@@ -107,7 +108,8 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual((progress["scenario"], progress["completed"]), ("open4", 1))
         self.assertEqual(progress["rows"][0]["n"], 1)
         results = json.loads((out / "results.json").read_text())
-        self.assertEqual([(r["tool"], r["n"]) for r in results["results"]], [("dummy", 2)])
+        self.assertEqual([(r["tool"], r["n"]) for r in results["results"]],
+                         [("dummy", 2), ("dummy [noise control]", 2)])
 
 
 class FakeRun(unittest.TestCase):
@@ -225,6 +227,455 @@ class TierOutputTest(FakeRun):
             data, _, _ = self.run_main(f"verify-{tier}", "--tier", tier, "--baselines", str(self.root / f"b-{tier}"))
             measured = [r for r in data["results"] if r.get("source") != "stored"]
             self.assertEqual(self.verify.call_count, rounds * len(measured), tier)
+
+
+def fake_case(tool: str, scenario: str = "test", **kw) -> "bench.Case":
+    return bench.Case(scenario, tool, dict, lambda _: [], lambda _: None, lambda _: None, **kw)
+
+
+class OrderTest(unittest.TestCase):
+    def test_first_round_is_the_declared_order_and_every_round_is_a_permutation(self):
+        for n in range(1, 12):
+            self.assertEqual(bench.round_order(n, 0), list(range(n)))
+            for r in range(3 * n):
+                self.assertEqual(sorted(bench.round_order(n, r)), list(range(n)), (n, r))
+
+    def test_rotation_moves_every_tool_through_every_position(self):
+        for n in (2, 3, 4, 7, 10):
+            rounds = [bench.round_order(n, r) for r in range(n, 2 * n)]  # any n consecutive rounds
+            for position in range(n):
+                self.assertEqual(sorted(order[position] for order in rounds), list(range(n)), (n, position))
+
+    def test_rotation_changes_which_tool_ran_just_before(self):
+        n = 6
+        before: dict[int, set] = {k: set() for k in range(n)}
+        for r in range(1, n):
+            order = bench.round_order(n, r)
+            for prev, cur in zip(order, order[1:]):
+                before[cur].add(prev)
+        # Fixed order gives every tool one predecessor for the whole run. Here each tool
+        # follows at least four different ones in five rounds.
+        self.assertTrue(all(len(v) >= 4 for v in before.values()), before)
+
+    def test_run_cases_runs_in_the_rotated_order_and_records_it(self):
+        ran = []
+        cases = [bench.Case("test", name, lambda name=name: ran.append(name) or {}, lambda _: [],
+                            lambda _: None, lambda _: None) for name in "abcd"]
+        orders = bench.run_cases(cases, iterations=3, warmup=1)
+        self.assertEqual([o["warmup"] for o in orders], [True, False, False, False])
+        self.assertEqual(orders[0]["order"], list("abcd"))
+        self.assertEqual([name for o in orders for name in o["order"]], ran)  # what was recorded is what ran
+        self.assertEqual(len({tuple(o["order"]) for o in orders}), 4)  # no two rounds alike
+        self.assertEqual({o["order"][0] for o in orders}, set("abcd"))  # each tool went first once
+
+    def test_a_dropped_case_is_not_in_the_recorded_order(self):
+        bad = bench.Case("test", "bad", dict, lambda _: [], lambda _: "wrong", lambda _: None)
+        orders = bench.run_cases([fake_case("good"), bad], iterations=4, warmup=0)
+        self.assertEqual([("bad" in o["order"]) for o in orders], [True, True, False, False])
+
+
+class WorstCaseTest(unittest.TestCase):
+    def summarized(self, samples):
+        case = fake_case("t")
+        case.samples = list(samples)
+        return bench.summarize(case)
+
+    def test_under_twenty_samples_p95_is_the_maximum_and_says_so(self):
+        row = self.summarized([4, 4, 4, 4, 4, 4, 38])
+        self.assertEqual((row["median_ms"], row["max_ms"], row["p95_ms"], row["p95_is_max"]), (4, 38, 38, True))
+        self.assertTrue(self.summarized([1] * 18 + [50])["p95_is_max"])
+
+    def test_from_twenty_samples_p95_is_a_sample_not_an_interpolation(self):
+        row = self.summarized(range(1, 41))  # 1..40: nearest rank 95% is the 38th
+        self.assertEqual((row["p95_ms"], row["max_ms"], row["p95_is_max"]), (38, 40, False))
+        row = self.summarized([1.0] * 19 + [100.0])  # 20 samples: the 19th
+        self.assertEqual((row["p95_ms"], row["max_ms"]), (1.0, 100.0))
+
+    def test_results_md_prints_it(self):
+        row = dict(self.summarized([4, 4, 38]), repo="r")
+        text = bench.render_markdown([row])
+        self.assertIn("| 38.0 (= max) | 38.0 ms |", text)
+        self.assertIn("p95 is the maximum where n < 20", text)
+
+
+class NoiseFloorTest(unittest.TestCase):
+    def test_the_plain_git_baseline_is_the_one_that_runs_twice(self):
+        cases = [fake_case("jj"), fake_case("git worktree"), fake_case("git (single checkout)"), fake_case("vepo")]
+        out = bench.add_noise_controls(cases)
+        self.assertEqual([c.tool for c in out][:4], [c.tool for c in cases])
+        twin = out[4]
+        self.assertEqual((twin.tool, twin.control_of), ("git (single checkout) [noise control]", "git (single checkout)"))
+        self.assertEqual(bench.family(twin.tool), "git")
+        # Same callbacks, separate samples.
+        self.assertIs(twin.steps, cases[2].steps)
+        twin.samples.append(1.0)
+        twin.metrics.setdefault("cpu_ms", []).append(1.0)
+        self.assertEqual((cases[2].samples, cases[2].metrics), ([], {}))
+
+    def test_fallbacks_and_one_control_per_scenario_label(self):
+        pick = lambda *tools: bench.pick_control([fake_case(t) for t in tools]).tool  # noqa: E731
+        self.assertEqual(pick("vepo", "Worktrunk", "git worktree"), "git worktree")
+        self.assertEqual(pick("vepo grep (cold index)", "ripgrep", "git grep"), "git grep")
+        self.assertEqual(pick("vepo", "jj"), "jj")
+        self.assertEqual(pick("vepo slot (cold pool)", "vepo slot (warm pool)"), "vepo slot (cold pool)")  # explore tier
+        out = bench.add_noise_controls([fake_case("ripgrep", "search literal"), fake_case("ripgrep", "search regex")])
+        self.assertEqual([(c.scenario, c.control_of) for c in out[2:]], [("search literal", "ripgrep"), ("search regex", "ripgrep")])
+        self.assertEqual(bench.family("ripgrep [noise control]"), "ripgrep")
+
+    def rows(self, a, b):
+        return [
+            {"scenario": "s", "tool": "git (single checkout)", "median_ms": a, "n": 7},
+            {"scenario": "s", "tool": "vepo", "median_ms": 50.0, "n": 7},
+            {"scenario": "s", "tool": "git (single checkout) [noise control]", "median_ms": b, "n": 7,
+             "noise_control_of": "git (single checkout)"},
+            {"scenario": "other", "tool": "vepo", "median_ms": 1.0, "n": 7},
+        ]
+
+    def test_floor_is_the_spread_between_the_twins(self):
+        rows = self.rows(100.0, 104.0)
+        floors = bench.apply_noise_floor(rows)
+        self.assertEqual(floors["s"], {"control": "git (single checkout)", "median_ms": [100.0, 104.0], "n": [7, 7], "spread_pct": 4.0})
+        self.assertEqual([r.get("noise_floor_pct") for r in rows], [4.0, 4.0, 4.0, None])
+        self.assertEqual(bench.apply_noise_floor(self.rows(104.0, 100.0))["s"]["spread_pct"], 4.0)
+
+    def test_an_unmeasured_floor_is_absent_not_zero(self):
+        rows = self.rows(100.0, None)
+        floors = bench.apply_noise_floor(rows)
+        self.assertIsNone(floors["s"]["spread_pct"])
+        self.assertIn("no samples", floors["s"]["why"])
+        self.assertTrue(all("noise_floor_pct" not in r for r in rows))
+        self.assertIn("Noise floor: not measured", bench.render_markdown([dict(r, repo="r", failures=[], p25_ms=1, p75_ms=1) for r in rows]))
+
+    def test_results_md_prints_the_floor_beside_each_comparison(self):
+        rows = self.rows(100.0, 104.0)
+        rows[1]["median_ms"] = 97.0  # 3% faster than git: inside the 4% floor
+        rows.insert(2, {"scenario": "s", "tool": "jj", "median_ms": 150.0, "n": 7})
+        bench.apply_noise_floor(rows)
+        text = bench.render_markdown([dict(r, repo="r", failures=[], p25_ms=1, p75_ms=1) for r in rows])
+        self.assertIn("Noise floor: 4.0% (`git (single checkout)` run twice in the same loop)", text)
+        self.assertIn("| git (single checkout) | 100.0 ms (tie with best: within the 4.0% noise floor) |", text)
+        self.assertIn("| jj | 150.0 ms (1.5× best; noise floor 4.0%) |", text)
+        self.assertIn("| git (single checkout) [noise control] | 104.0 ms |", text)  # no verdict on the control itself
+
+    def test_render_bench_uses_the_floor_in_place_of_five_percent(self):
+        import render_bench
+
+        def table(vepo_ms, floor):
+            rows = self.rows(100.0, 100.0 + floor)
+            rows[1]["median_ms"] = vepo_ms
+            bench.apply_noise_floor(rows)
+            return render_bench.summary([dict(r, repo="requests") for r in rows if r["scenario"] == "s"], set())
+
+        # 6% apart: a win under the old fixed band, a tie when the same tool differs from itself by 8%.
+        self.assertIn("1.06× (tie: within the 8.0% noise floor)", table(94.3, 8.0))
+        self.assertIn("| 8.0% |", table(94.3, 8.0))
+        # 3% apart: a tie under the old band, a result when the floor is 1%.
+        self.assertIn("**1.03× faster** | 1.0% |", table(97.0, 1.0))
+        self.assertIn("1.03× slower | 1.0% |", table(103.0, 1.0))
+        self.assertIn("**2.0× faster** | 1.0% |", table(50.0, 1.0))
+        # The control is never the "fastest alternative", even when it is the faster twin.
+        self.assertNotIn("noise control", table(50.0, -5.0))
+        self.assertIn("Noise floor (same tool twice)", table(50.0, 1.0))
+
+    def test_render_bench_keeps_five_percent_for_results_without_a_floor(self):
+        import render_bench
+
+        def table(vepo_ms):
+            return render_bench.summary([dict(scenario="s", repo="r", tool="git (single checkout)", median_ms=100.0),
+                                         dict(scenario="s", repo="r", tool="vepo", median_ms=vepo_ms)], set())
+
+        self.assertIn("1.03× (tie) |", table(97.0))
+        self.assertIn("**1.1× faster** |", table(94.0))
+        self.assertNotIn("Noise floor", table(94.0))
+
+    def test_a_noise_control_without_a_floor_establishes_nothing(self):
+        import render_bench
+        rows = [dict(r, repo="r") for r in self.rows(100.0, None) if r["scenario"] == "s"]
+        text = render_bench.summary(rows, set())
+        self.assertIn("noise floor not measured: no difference established", text)
+        self.assertIn("| not measured |", text)
+
+    def test_stored_rows_do_not_bring_another_runs_floor(self):
+        entry = {"measured": "2026-12-01T00:00:00", "tier": "proof", "anchor_ms": 1.0,
+                 "rows": [{"tool": "git worktree", "median_ms": 5.0, "noise_floor_pct": 2.0}]}
+        row = bench.stored_rows(entry, {"vepo"})[0]
+        self.assertNotIn("noise_floor_pct", row)
+        self.assertEqual(row["stored"]["noise_floor_pct"], 2.0)
+        with tempfile.TemporaryDirectory() as tmp:
+            store = bench.BaselineStore(Path(tmp), {"system": "test"})
+            key = store.key("r", "abc", "s", {})
+            store.save(key, 1.0, [dict(r, repo="r") for r in self.rows(100.0, 104.0)], "proof")
+            self.assertEqual([r["tool"] for r in store.lookup(key, 1.0)[0]["rows"]], ["git (single checkout)"])
+
+
+class Tree(dict):
+    """What proc_sampler.Sampler.finish() returns."""
+
+    def __init__(self, **kw):
+        super().__init__({"peak_rss_kb": 2048, "detached_cpu_s": 0.5, "quiet_s": 0.2, "idle_rss_kb": 1024, "samples": 3, **kw})
+
+
+class FakeSampler:
+    def __init__(self, tree):
+        self.tree = tree
+        self.stopped = False
+
+    def finish(self, timeout):
+        return self.tree
+
+    def stop(self):
+        self.stopped = True
+
+
+class MetricsTest(unittest.TestCase):
+    def run_one(self, tree, steps=None, iterations=3):
+        child = [sys.executable, "-c", "sum(range(200000))"]
+        case = bench.Case("test", "tool", dict, steps or (lambda _: [bench.Step("work", child)]),
+                          lambda _: None, lambda _: None)
+        sampler = None if tree is None else FakeSampler(tree)
+        with patch.object(bench, "start_sampler", return_value=sampler):
+            bench.run_cases([case], iterations, 1)
+        return bench.summarize(case), case
+
+    def test_a_row_has_cpu_quiet_and_memory(self):
+        row, case = self.run_one(Tree())
+        self.assertGreater(row["cpu_waited_ms"], 1.0)  # the real child, from wait4
+        self.assertEqual(row["cpu_detached_ms"], 500.0)
+        self.assertAlmostEqual(row["cpu_ms"], row["cpu_waited_ms"] + 500.0, places=1)
+        self.assertEqual((row["quiet_ms"], row["idle_rss_mb"]), (200.0, 1.0))
+        self.assertGreater(row["peak_rss_mb"], 2.0)  # the child was bigger than the 2 MB the samples saw
+        self.assertEqual({len(v) for v in case.metrics.values()}, {3})  # warm-up round not kept
+        self.assertNotIn("quiet_timeouts", row)
+
+    def test_nothing_left_running_is_a_measured_zero(self):
+        row, _ = self.run_one(Tree(detached_cpu_s=0.0, quiet_s=0.0, idle_rss_kb=0))
+        self.assertEqual((row["quiet_ms"], row["idle_rss_mb"], row["cpu_detached_ms"]), (0.0, 0.0, 0.0))
+
+    def test_without_a_sampler_the_sampled_fields_are_absent(self):
+        row, _ = self.run_one(None)
+        self.assertIn("cpu_waited_ms", row)
+        for name in ("cpu_ms", "cpu_detached_ms", "quiet_ms", "peak_rss_mb", "idle_rss_mb"):
+            self.assertNotIn(name, row)
+        text = bench.render_markdown([dict(row, repo="r")])
+        self.assertIn("| 3 | — | — | — | — | ok |", text)
+
+    def test_a_tree_that_never_went_quiet_has_no_quiet_time(self):
+        row, _ = self.run_one(Tree(quiet_s=None, idle_rss_kb=None))
+        self.assertNotIn("quiet_ms", row)
+        self.assertNotIn("idle_rss_mb", row)
+        self.assertEqual(row["quiet_timeouts"], 3)
+        self.assertIn("cpu_ms", row)
+        self.assertIn("still busy after", bench.render_markdown([dict(row, repo="r")]))
+
+    def test_usage_the_interpreter_did_not_report_leaves_cpu_absent(self):
+        with patch.object(bench.proc_sampler, "run", return_value=(Mock(returncode=0), None)):
+            row, _ = self.run_one(Tree())
+        for name in ("cpu_waited_ms", "cpu_ms", "peak_rss_mb"):
+            self.assertNotIn(name, row)
+        self.assertEqual(row["cpu_detached_ms"], 500.0)
+
+    def test_children_of_function_steps_are_counted_and_untimed_ones_are_not(self):
+        child = [sys.executable, "-c", "sum(range(200000))"]
+        verify = Mock(side_effect=lambda _: bench.sh(child, Path.cwd()) and None)
+        case = bench.Case("test", "tool", dict, lambda _: [bench.Step("fn", fn=lambda: bench.sh(child, Path.cwd()))],
+                          verify, lambda _: None)
+        idle = bench.Case("test", "idle", dict, lambda _: [bench.Step("fn", fn=lambda: None)], verify, lambda _: None)
+        with patch.object(bench, "start_sampler", return_value=None):
+            bench.run_cases([case, idle], 2, 0)
+        self.assertGreater(bench.summarize(case)["cpu_waited_ms"], 1.0)
+        self.assertEqual(bench.summarize(idle)["cpu_waited_ms"], 0.0)  # verification's children are not the tool's
+        self.assertIsNone(bench._USAGE)
+
+    def test_a_failing_step_stops_the_sampler(self):
+        sampler = FakeSampler(Tree())
+        case = bench.Case("test", "tool", dict, lambda _: [bench.Step("boom", ["false"])], lambda _: None, lambda _: None)
+        with patch.object(bench, "start_sampler", return_value=sampler):
+            bench.run_cases([case], 1, 0)
+        self.assertTrue(sampler.stopped)
+        self.assertEqual(len(case.failures), 1)
+        self.assertEqual(case.metrics, {})
+
+    def test_which_processes_count_as_left_running(self):
+        scope = bench.ProcScope("/w/requests", "/bin/target/vepo", frozenset({10}))
+        proc = lambda cmd: bench.proc_sampler.Proc(1, 1, 0.0, cmd)  # noqa: E731
+        vepo = bench.daemon_match("vepo slot (already open)", scope)
+        self.assertTrue(vepo(11, proc("/bin/target/vepo -C /w/requests/vepo/requests lease start s1 --foreground")))
+        self.assertTrue(vepo(11, proc("/bin/target/vepo -C /w/requests/search/requests __build-index abc")))
+        self.assertFalse(vepo(11, proc("/bin/target/vepo -C /home/someone/project lease start s1 --foreground")),
+                         "the same binary at work in another repository")
+        self.assertFalse(vepo(10, proc("/bin/target/vepo -C /w/requests/vepo/requests lease start old --foreground")),
+                         "running before the scenario")
+        self.assertFalse(vepo(11, proc("/elsewhere/vepo -C /w/requests/vepo/requests lease start s1")), "another build")
+        self.assertFalse(vepo(11, proc("git fsmonitor--daemon run")))
+        git = bench.daemon_match("git (single checkout)", scope)
+        self.assertTrue(git(11, proc("git fsmonitor--daemon run --detach")))
+        self.assertTrue(git(11, proc("watchman --foreground")))
+        self.assertTrue(git(11, proc("some-helper --root /w/requests/git")))
+        self.assertFalse(git(11, proc("/bin/target/vepo -C /w/requests/vepo/requests lease start s1 --foreground")),
+                         "a vepo daemon is not Git's")
+        self.assertFalse(git(11, proc("unrelated")))
+        self.assertFalse(git(10, proc("watchman --foreground")), "running before the scenario")
+
+    def test_a_symlink_to_the_binary_under_test_is_the_binary_under_test(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            real = Path(tmp).resolve() / "target" / "vepo"
+            real.parent.mkdir()
+            real.write_text("")
+            link = Path(tmp).resolve() / "bin" / "vepo"
+            link.parent.mkdir()
+            link.symlink_to(real)
+            match = bench.daemon_match("vepo", bench.ProcScope("/w", str(real), frozenset()))
+            self.assertTrue(match(11, bench.proc_sampler.Proc(1, 1, 0.0, f"{link} -C /w/requests lease start s --foreground")))
+
+    def test_cold_cases_say_so(self):
+        self.assertEqual(bench.summarize(fake_case("t", cache="cold tool cache")).get("cache_state"), None)  # no samples
+        case = fake_case("t", cache="cold tool cache")
+        case.samples = [1.0]
+        self.assertEqual(bench.summarize(case)["cache_state"], "cold tool cache")
+        case = fake_case("t")
+        case.samples = [1.0]
+        self.assertEqual(bench.summarize(case)["cache_state"], "warm")
+
+
+class RunConditionsTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+    def binary(self, version_line: str) -> Path:
+        path = self.root / "vepo"
+        path.write_text(f"#!/bin/sh\necho '{version_line}'\n")
+        path.chmod(0o755)
+        return path
+
+    def test_binary_hash_and_the_revision_it_reports(self):
+        import hashlib
+        path = self.binary("vepo 0.1.0 (9d5071b, dirty)")
+        info = bench.binary_identity(path)
+        self.assertEqual(info["sha256"], hashlib.sha256(path.read_bytes()).hexdigest())
+        self.assertEqual((info["version"], info["revision"], info["dirty"]), ("vepo 0.1.0 (9d5071b, dirty)", "9d5071b", True))
+        self.assertEqual(info["size_bytes"], path.stat().st_size)
+        self.assertEqual(bench.binary_identity(self.binary("vepo 0.1.0 (abc1234, clean)"))["dirty"], False)
+
+    def test_a_symlinked_binary_is_hashed_through_the_link(self):
+        import hashlib
+        path = self.binary("vepo 0.1.0 (9d5071b, clean)")
+        link = self.root / "link"
+        link.symlink_to(path)
+        self.assertEqual(bench.binary_identity(link)["sha256"], hashlib.sha256(path.read_bytes()).hexdigest())
+
+    def test_an_unknown_revision_is_null_and_never_the_harness_checkout(self):
+        info = bench.binary_identity(self.binary("vepo 0.1.0 (unknown)"))
+        self.assertIsNotNone(info["sha256"])
+        self.assertEqual((info["revision"], info["dirty"]), (None, None))
+        missing = bench.binary_identity(self.root / "nope")
+        self.assertEqual({missing[k] for k in ("sha256", "size_bytes", "version", "revision", "dirty")}, {None})
+
+    def test_filesystem_types(self):
+        kind = bench.fs_type(self.root)
+        self.assertTrue(kind and kind.strip(), "this platform's stat should name the filesystem")
+        self.assertEqual(bench.fs_type(self.root / "not" / "there" / "yet"), kind)
+        fs = bench.filesystems(self.root / "work", self.root / "fixtures")
+        self.assertEqual((fs["work"]["type"], fs["fixtures"]["type"]), (kind, kind))
+        self.assertEqual(set(fs), {"work", "fixtures", "tmp", "vepo_home_cache", "mixed"})
+        self.assertIn(fs["mixed"], (True, False))
+        with patch.object(bench, "fs_type", side_effect=lambda p: "ext4" if "work" in str(p) else "btrfs"):
+            self.assertTrue(bench.filesystems(self.root / "work", self.root / "fixtures")["mixed"])
+        with patch.object(bench, "fs_type", return_value=None):
+            fs = bench.filesystems(self.root / "work", self.root / "fixtures")
+            self.assertEqual((fs["work"]["type"], fs["mixed"]), (None, None))
+
+    def test_filesystem_type_from_bsd_mount_output(self):
+        out = ("/dev/disk3s1s1 on / (apfs, sealed, local, read-only, journaled)\n"
+               "devfs on /dev (devfs, local, nobrowse)\n"
+               "/dev/disk3s5 on /System/Volumes/Data (apfs, local, journaled, nobrowse, protect)\n"
+               "/dev/disk9s1 on /Volumes/Scratch Disk (hfs, local, nodev, nosuid, journaled)\n"
+               "map auto_home on /System/Volumes/Data/home (autofs, automounted, nobrowse)\n")
+        self.assertEqual(bench.mount_fs_type(out, Path("/System/Volumes/Data/work/x")), "apfs")
+        self.assertEqual(bench.mount_fs_type(out, Path("/Volumes/Scratch Disk/work")), "hfs")
+        self.assertEqual(bench.mount_fs_type(out, Path("/System/Volumes/Data/home/u")), "autofs")
+        self.assertEqual(bench.mount_fs_type(out, Path("/usr/local")), "apfs")
+        self.assertIsNone(bench.mount_fs_type("", Path("/usr/local")))
+        self.assertNotEqual(bench.fs_type(self.root), "/")  # what `stat -f %T` says on macOS
+
+    def test_paths_do_not_carry_the_home_directory(self):
+        self.assertEqual(bench._tilde(Path.home() / ".cache" / "vepo"), "~/.cache/vepo")
+        self.assertEqual(bench._tilde(Path("/srv/bench")), "/srv/bench")
+
+
+class ResultFileTest(FakeRun):
+    """The result file of a whole (fake) run, in each tier."""
+
+    def scenario(self, E):
+        child = [sys.executable, "-c", "sum(range(100000))"]
+        cases = []
+        for fam, tool in (("git", "git (single checkout)"), ("worktree", "git worktree"), ("vepo", "vepo")):
+            if E.wants(fam):
+                cases.append(bench.Case("start+edit", tool, dict, lambda _: [bench.Step("work", child)],
+                                        self.verify, lambda _: None))
+        return cases
+
+    def check(self, data: dict, tier: str, rounds: int, measured: list[str]):
+        meta = data["meta"]
+        self.assertNotIn("sampler_error", meta)
+        # Run conditions.
+        orders = meta["tool_order"]["requests/start-edit"]
+        self.assertEqual(len(orders), rounds)
+        self.assertEqual([o["warmup"] for o in orders], [tier != "explore"] + [False] * (rounds - 1))
+        self.assertEqual(orders[0]["order"], measured)
+        self.assertTrue(all(sorted(o["order"]) == sorted(measured) for o in orders))
+        self.assertEqual(set(meta["binary"]), {"path", "sha256", "size_bytes", "version", "revision", "dirty"})
+        self.assertIsNotNone(meta["filesystems"]["work"]["type"])
+        self.assertIn("page_cache", meta["run_conditions"])
+        self.assertIn("cpu_ms", meta["metrics"])
+        floor = meta["noise_floor"]["requests/start+edit"]
+        self.assertEqual(floor["control"], measured[0])
+        self.assertIsNotNone(floor["spread_pct"])
+        # Every measured row.
+        rows = [r for r in data["results"] if r.get("source") != "stored"]
+        self.assertEqual([r["tool"] for r in rows], measured)
+        for r in rows:
+            for name in ("max_ms", "p95_ms", "cpu_ms", "cpu_waited_ms", "cpu_detached_ms", "quiet_ms",
+                         "peak_rss_mb", "idle_rss_mb", "noise_floor_pct", "cache_state"):
+                self.assertIn(name, r, f"{tier}: {r['tool']}")
+            self.assertTrue(r["p95_is_max"])
+            self.assertGreater(r["cpu_ms"], 0)
+            self.assertGreater(r["peak_rss_mb"], 1)
+            self.assertEqual((r["quiet_ms"], r["idle_rss_mb"]), (0.0, 0.0))  # these fakes leave nothing running
+            self.assertEqual(r["cache_state"], "no warm-up" if tier == "explore" else "warm")
+            self.assertEqual(r["noise_floor_pct"], floor["spread_pct"])
+        self.assertEqual(rows[-1]["noise_control_of"], measured[0])
+
+    def test_metrics_and_run_conditions_in_every_tier(self):
+        everything = ["git (single checkout)", "git worktree", "vepo", "git (single checkout) [noise control]"]
+        data, markdown, terminal = self.run_main("proof", "--tier", "proof", "--iterations", "2")
+        self.check(data, "proof", 3, everything)
+        self.assertIn("Noise floor: ", markdown)
+        self.assertIn("noise floor, start+edit (git (single checkout) twice)", terminal)
+        self.assertEqual(self.render("proof").returncode, 0)
+        rendered = self.render("proof", "--full", str(self.root / "full.md"))
+        self.assertIn("Noise floor (same tool twice)", rendered.stdout)
+        full = (self.root / "full.md").read_text()
+        self.assertIn("| Tool | Median | p25–p75 | p95 | Max | n | CPU | Quiet after | Peak RSS | Idle RSS |", full)
+        self.assertIn("Noise floor: ", full)
+        self.assertIn("is in `meta.tool_order` of the results file", full)
+
+        data, _, _ = self.run_main("explore", "--tier", "explore")
+        self.check(data, "explore", 1, ["vepo", "vepo [noise control]"])
+
+        # Compare: first run measures everything, the second only vepo, twice.
+        own_store = ("--baselines", str(self.root / "compare-baselines"))  # the proof run above filled the other
+        data, _, _ = self.run_main("compare1", "--tier", "compare", "--iterations", "2", *own_store)
+        self.check(data, "compare", 3, everything)
+        data, markdown, _ = self.run_main("compare2", "--tier", "compare", "--iterations", "2", *own_store)
+        self.check(data, "compare", 3, ["vepo", "vepo [noise control]"])
+        stored = [r for r in data["results"] if r.get("source") == "stored"]
+        self.assertEqual([r["tool"] for r in stored], ["git (single checkout)", "git worktree"])
+        for r in stored:
+            self.assertNotIn("noise_floor_pct", r)
+            self.assertIsNotNone(r["stored"]["noise_floor_pct"])
+        self.assertIn("Differences under about 15% are not meaningful", markdown)
 
 
 class ArchivedResultsTest(unittest.TestCase):

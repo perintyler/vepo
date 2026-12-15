@@ -156,6 +156,29 @@ class TierTest(unittest.TestCase):
         self.assertFalse((self.dir / "bench" / "baselines").exists())
         self.assertIn("Explore-tier run: not for docs", (self.dir / "explore" / "results.md").read_text())
 
+    def test_1b_a_real_run_records_the_metrics_and_run_conditions(self):
+        data = self.run_bench("metrics", "--tier", "explore", "--tools", "vepo,git")
+        meta = data["meta"]
+        self.assertNotIn("sampler_error", meta)
+        self.assertRegex(meta["binary"]["sha256"], r"^[0-9a-f]{64}$")
+        self.assertEqual(meta["binary"]["version"], meta["tools"]["vepo"])
+        if meta["binary"]["revision"] is not None:  # None for a build made outside a Git checkout
+            self.assertIn(meta["binary"]["revision"], meta["binary"]["version"])
+        self.assertTrue(meta["filesystems"]["work"]["type"])
+        for scen in ("tiny/start-edit", "tiny/land"):
+            (only_round,) = meta["tool_order"][scen]
+            self.assertEqual(sorted(only_round["order"]), sorted(r["tool"] for r in data["results"]
+                                                                 if r["scenario"] == {"tiny/start-edit": "start+edit", "tiny/land": "land"}[scen]))
+        self.assertEqual({d["control"] for d in meta["noise_floor"].values()}, {"git (single checkout)", "git switch + merge --ff-only"})
+        for r in data["results"]:
+            for name in ("max_ms", "p95_ms", "cpu_ms", "cpu_waited_ms", "cpu_detached_ms", "peak_rss_mb", "noise_floor_pct"):
+                self.assertIn(name, r, r["tool"])
+            self.assertGreater(r["cpu_ms"], 0, r["tool"])
+            self.assertGreater(r["peak_rss_mb"], 0, r["tool"])
+            # Either the tree went quiet and both are known, or it never did and neither is claimed.
+            self.assertEqual("quiet_ms" in r, "idle_rss_mb" in r, r["tool"])
+            self.assertTrue("quiet_ms" in r or r.get("quiet_timeouts"), r["tool"])
+
     def test_2_tools_picks_families(self):
         data = self.run_bench("tools", "--tier", "explore", "--tools", "vepo,worktree")
         self.assertEqual(self.tools(data), {"vepo", "worktree"})
@@ -172,7 +195,10 @@ class TierTest(unittest.TestCase):
         self.assertLessEqual({"git", "worktree"}, self.tools(second, "stored"))
         self.assertEqual(second["meta"]["baselines"]["stored"], ["tiny/start-edit", "tiny/land"])
         stored = {(r["scenario"], r["tool"]): r["median_ms"] for r in second["results"] if r.get("source") == "stored"}
-        measured = {(r["scenario"], r["tool"]): r["median_ms"] for r in first["results"] if gwb.family(r["tool"]) != "vepo"}
+        # The noise control is a second copy of one tool; it is measured in every run, never stored.
+        measured = {(r["scenario"], r["tool"]): r["median_ms"] for r in first["results"]
+                    if gwb.family(r["tool"]) != "vepo" and not r.get("noise_control_of")}
+        self.assertEqual({r["noise_control_of"] for r in second["results"] if r.get("noise_control_of")}, {"vepo", "vepo land"})
         self.assertEqual(stored, measured)
         self.assertIn("stored 20", (self.dir / "compare2" / "results.md").read_text())
 

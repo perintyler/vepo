@@ -7,6 +7,10 @@
 The summary has one row per (scenario, repo): the plain single-checkout Git baseline, the
 fastest non-vepo alternative, the fastest vepo variant, and vepo's speedup against the fastest
 alternative (values < 1.0× are losses and are kept).
+
+Results that carry a measured noise floor (`noise_floor_pct`: one tool run twice in the same
+loop) are judged against it: a difference smaller than the floor is a tie, and the floor is
+printed beside every comparison. Older results have no floor and keep the fixed 5% band.
 """
 
 from __future__ import annotations
@@ -58,6 +62,10 @@ def fmt(ms: float | None) -> str:
     return f"{ms / 1000:.2f} s" if ms >= 1000 else f"{ms:.1f} ms"
 
 
+def mb(value: float | None) -> str:
+    return "—" if value is None else f"{value:.1f} MB"
+
+
 def load(paths: list[str]):
     metas, rows = {}, []
     for p in paths:
@@ -69,16 +77,47 @@ def load(paths: list[str]):
     return metas, rows
 
 
+def noise_floors(rows: list[dict]) -> dict[tuple[str, str], float | None]:
+    """(scenario, repo) -> measured noise floor in percent, or None where the run had a
+    noise control that produced no floor. Scenarios of older results are not in the map."""
+    floors: dict[tuple[str, str], float | None] = {}
+    for r in rows:
+        key = (r["scenario"], r["repo"])
+        if r.get("source") == "stored":  # another run's floor says nothing about this one
+            continue
+        if r.get("noise_floor_pct") is not None:
+            floors[key] = r["noise_floor_pct"]
+        elif r.get("noise_control_of"):
+            floors.setdefault(key, None)
+    return floors
+
+
+def verdict_with_floor(ratio: float, floor: float | None) -> str:
+    """vepo against the fastest alternative, judged by the run's own noise floor."""
+    diff = (max(ratio, 1 / ratio) - 1) * 100
+    if floor is None:
+        return f"{ratio:.2f}× (noise floor not measured: no difference established)"
+    if diff < floor:
+        return f"{ratio:.2f}× (tie: within the {floor:.1f}% noise floor)"
+    times = max(ratio, 1 / ratio)
+    shown = f"{times:.2f}×" if times < 1.095 else f"{times:.1f}×"
+    return f"**{shown} faster**" if ratio > 1 else f"{shown} slower"
+
+
 def summary(rows: list[dict], exclude_vepo: set[str]) -> str:
     groups: dict[tuple[str, str], list[dict]] = {}
+    floors = noise_floors(rows)
     for r in rows:
-        if r.get("median_ms") is None:
+        # The noise control is a second copy of one tool, not another alternative.
+        if r.get("median_ms") is None or r.get("noise_control_of"):
             continue
         groups.setdefault((r["scenario"], r["repo"]), []).append(r)
     out = [
         "| Operation | Repo | Git, one checkout | Fastest alternative | vepo | vepo vs fastest alternative |",
         "|---|---|---:|---:|---:|---:|",
     ]
+    if floors:
+        out = [out[0] + " Noise floor (same tool twice) |", out[1] + "---:|"]
     keys = sorted(groups, key=lambda k: (ORDER.index(k[0]) if k[0] in ORDER else 99, k[1]))
     expanded = []
     for scen, repo in keys:
@@ -102,12 +141,17 @@ def summary(rows: list[dict], exclude_vepo: set[str]) -> str:
         cross_run = best_alt.get("source") == "stored" or best_v.get("source") == "stored"
         if cross_run and 1 - CROSS_RUN_BAND < ratio < 1 + CROSS_RUN_BAND:
             verdict = f"{ratio:.2f}× (not meaningful: under {CROSS_RUN_BAND:.0%} across runs)"
+        elif (scen, repo) in floors:
+            verdict = verdict_with_floor(ratio, floors[(scen, repo)])
         else:
             verdict = f"**{ratio:.1f}× faster**" if ratio >= 1.05 else (f"{ratio:.2f}× (tie)" if ratio >= 0.95 else f"{1 / ratio:.1f}× slower")
         out.append(
             f"| {SCENARIO_LABEL.get(label_key, label_key)} | {repo} | {fmt(single['median_ms']) if single else '—'} "
             f"| {fmt(best_alt['median_ms'])} ({label(best_alt)}) | {fmt(best_v['median_ms'])} ({label(best_v)}) | {verdict} |"
         )
+        if floors:
+            floor = floors.get((scen, repo))
+            out[-1] += f" {floor:.1f}% |" if floor is not None else " not measured |"
     return "\n".join(out) + "\n"
 
 
@@ -123,22 +167,44 @@ def full(metas: dict, rows: list[dict]) -> str:
             f"{', '.join(f'{x:.1f}' for x in m.get('loadavg_start', []))}.\n"
         )
         out.append("Tools: " + ", ".join(f"{k} `{v}`" for k, v in meta["tools"].items() if v) + "\n")
+        binary = meta.get("binary") or {}
+        if binary.get("sha256"):
+            out.append(f"vepo binary: revision `{binary.get('revision') or 'unknown'}`"
+                       f"{' (dirty)' if binary.get('dirty') else ''}, sha256 `{binary['sha256']}`.\n")
+        fs = meta.get("filesystems") or {}
+        if fs:
+            kinds = ", ".join(f"{name} `{v['type'] or 'unknown'}`" for name, v in fs.items() if isinstance(v, dict))
+            out.append(f"Filesystems: {kinds}." + (" **More than one filesystem is involved.**" if fs.get("mixed") else "") + "\n")
+        if meta.get("tool_order"):
+            out.append("The order the tools ran in, which changes from round to round, is in `meta.tool_order` of the results file.\n")
+        floors = noise_floors(rows)
         by: dict[str, list[dict]] = {}
         for r in rows:
             if r["repo"] == repo:
                 by.setdefault(r["scenario"], []).append(r)
         for scen in sorted(by, key=lambda s: ORDER.index(s) if s in ORDER else 99):
             out.append(f"\n### {SCENARIO_LABEL.get(scen, scen)}\n")
-            out.append("| Tool | Median | p25–p75 | n | Disk growth | Notes |")
-            out.append("|---|---:|---:|---:|---:|---|")
-            ok = [r for r in by[scen] if r.get("median_ms") is not None]
+            # Results from before the worst-case, CPU and memory metrics keep the old table.
+            extended = any("max_ms" in r for r in by[scen])
+            if (scen, repo) in floors:
+                floor = floors[(scen, repo)]
+                control = next((r["noise_control_of"] for r in by[scen] if r.get("noise_control_of")), "one tool")
+                out.append((f"Noise floor: {floor:.1f}% (`{control}` run twice in the same loop). A difference smaller than that is a tie.\n")
+                           if floor is not None else "Noise floor: not measured, so no difference here is established.\n")
+            if extended:
+                out.append("| Tool | Median | p25–p75 | p95 | Max | n | CPU | Quiet after | Peak RSS | Idle RSS | Disk growth | Notes |")
+                out.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|")
+            else:
+                out.append("| Tool | Median | p25–p75 | n | Disk growth | Notes |")
+                out.append("|---|---:|---:|---:|---:|---|")
+            ok = [r for r in by[scen] if r.get("median_ms") is not None and not r.get("noise_control_of")]
             best = min((r["median_ms"] for r in ok), default=None)
             for r in by[scen]:
                 if r.get("median_ms") is None:
                     why = (r.get("failures") or ["no samples"])[0].splitlines()[0][:140]
-                    out.append(f"| {r['tool']} | failed | | 0 | | {why} |")
+                    out.append(f"| {r['tool']} | failed | | {'| | | | | | ' if extended else ''}0 | | {why} |")
                     continue
-                name = f"**{r['tool']}**" if r["median_ms"] == best else r["tool"]
+                name = f"**{r['tool']}**" if r["median_ms"] == best and not r.get("noise_control_of") else r["tool"]
                 note = r.get("note", "")
                 if r.get("source") == "stored":
                     name += " *(stored)*"
@@ -147,8 +213,18 @@ def full(metas: dict, rows: list[dict]) -> str:
                     note += f" ({len(r['failures'])} failed iterations)"
                 disk = r.get("disk_growth_mb_median")
                 disk_s = "" if disk is None else f"{disk:.1f} MB"
+                if not extended:
+                    out.append(
+                        f"| {name} | {fmt(r['median_ms'])} | {fmt(r['p25_ms'])}–{fmt(r['p75_ms'])} | {r['n']} | {disk_s} | {note} |"
+                    )
+                    continue
+                if r.get("quiet_timeouts"):
+                    note += f" (still busy at the quiet timeout in {r['quiet_timeouts']} iterations)"
+                p95 = fmt(r.get("p95_ms")) + (" (= max)" if r.get("p95_is_max") else "")
                 out.append(
-                    f"| {name} | {fmt(r['median_ms'])} | {fmt(r['p25_ms'])}–{fmt(r['p75_ms'])} | {r['n']} | {disk_s} | {note} |"
+                    f"| {name} | {fmt(r['median_ms'])} | {fmt(r['p25_ms'])}–{fmt(r['p75_ms'])} | {p95} | {fmt(r.get('max_ms'))} "
+                    f"| {r['n']} | {fmt(r.get('cpu_ms'))} | {fmt(r.get('quiet_ms'))} | {mb(r.get('peak_rss_mb'))} "
+                    f"| {mb(r.get('idle_rss_mb'))} | {disk_s} | {note} |"
                 )
     return "\n".join(out) + "\n"
 

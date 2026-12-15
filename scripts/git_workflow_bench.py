@@ -32,6 +32,14 @@ compare-tier results never feed a published table.
 
 Verification runs after every iteration in every tier.
 
+Besides wall time (median, quartiles, minimum, maximum, p95) every row records, where the
+platform allows it: CPU time of the tool's whole process tree including what it leaves
+running, how long that took to go quiet after the command returned, and peak and idle
+resident memory. Every scenario runs one tool twice as a noise control; the spread between
+the twins is the smallest difference that scenario can show. The order of the tools changes
+from round to round and is recorded, with the vepo binary's hash and revision and the
+filesystems involved. `docs/BENCHMARKS.md` describes each field.
+
 `--tools` picks which tools are measured (explore and compare only), by family:
 git, worktree, sparse, worktrunk, clove, jj, ripgrep, git-grep, vepo.
 
@@ -55,8 +63,10 @@ if not _vepo_os.environ.get("VEPO_DATA_DIR"):
 
 
 import argparse
+import dataclasses
 import hashlib
 import json
+import math
 import os
 import platform
 import re
@@ -64,12 +74,14 @@ import shutil
 import statistics
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
 import bench_guard  # noqa: E402  (scripts/ is on sys.path when run as a script)
+import proc_sampler  # noqa: E402
 
 # --------------------------------------------------------------------------- fixtures
 
@@ -168,8 +180,37 @@ FIXTURES: dict[str, Fixture] = {
 GIT_ID = ["-c", "user.name=bench", "-c", "user.email=bench@example.invalid"]
 
 
+class Usage:
+    """What the child processes the harness waited for cost, over one timed window."""
+
+    def __init__(self):
+        self.cpu_s = 0.0
+        self.max_rss_kb = 0.0  # largest single child (with its own waited-for descendants)
+        self.unmeasured = 0  # children whose usage the interpreter did not hand over
+
+    def add(self, ru) -> None:
+        if ru is None:
+            self.unmeasured += 1
+            return
+        self.cpu_s += ru.ru_utime + ru.ru_stime
+        self.max_rss_kb = max(self.max_rss_kb, proc_sampler.maxrss_kb(ru))
+
+
+# Set by run_cases around the timed steps of one case; every child started through
+# `child()` (so through `sh()` and `Step.argv`) is added to it.
+_USAGE: Usage | None = None
+
+
+def child(argv: list[str], cwd: Path | None, env: dict | None, capture: bool = True):
+    """subprocess.run(text=True), reaped with wait4 so its CPU time and peak RSS are known."""
+    p, ru = proc_sampler.run(argv, cwd, env, capture)
+    if _USAGE is not None:
+        _USAGE.add(ru)
+    return p
+
+
 def sh(argv: list[str], cwd: Path, env: dict | None = None, check: bool = True, capture: bool = True):
-    p = subprocess.run(argv, cwd=cwd, env=env, text=True, capture_output=capture)
+    p = child(argv, cwd, env, capture)
     if check and p.returncode != 0:
         raise RuntimeError(f"{' '.join(argv)} (cwd={cwd}) rc={p.returncode}\n{p.stdout}\n{p.stderr}")
     return p
@@ -261,7 +302,16 @@ class Case:
     verify: Callable[[dict], str | None]  # None = ok, else failure reason
     teardown: Callable[[dict], None]
     note: str = ""
+    # "" = nothing is dropped between iterations. Otherwise what the case's setup deletes
+    # before every iteration ("cold tool cache").
+    cache: str = ""
+    # Set on the second copy of a case that runs as the scenario's noise control.
+    control_of: str = ""
     samples: list[float] = field(default_factory=list)
+    # Per timed iteration, by metric name; a metric that could not be measured in an
+    # iteration has no entry for it.
+    metrics: dict[str, list[float]] = field(default_factory=dict)
+    quiet_timeouts: int = 0
     disk_mb: list[float] = field(default_factory=list)
     first_use: list[dict] = field(default_factory=list)
     breakdown: dict[str, list[float]] = field(default_factory=dict)
@@ -275,7 +325,7 @@ def run_steps(steps: list[Step], case: Case) -> float:
         if st.fn is not None:
             st.fn()
         else:
-            p = subprocess.run(st.argv, cwd=st.cwd, env=st.env, capture_output=True, text=True)
+            p = child(st.argv, st.cwd, st.env)
             if p.returncode != 0:
                 raise RuntimeError(f"step {st.label!r} failed rc={p.returncode}: {(p.stderr or p.stdout)[-600:]}")
         dt = (time.perf_counter() - t0) * 1000
@@ -289,18 +339,136 @@ def run_steps(steps: list[Step], case: Case) -> float:
 DISK_ROOT: Path | None = None
 
 
+@dataclass
+class ProcScope:
+    """Which processes belong to the tools of the scenario being measured."""
+    work: str  # the scenario's work directory
+    vepo: str  # the vepo binary under test
+    preexisting: frozenset  # pids that were running before the scenario was set up
+
+
+# None: no process sampling (unit tests, and harnesses that only borrow Env and sh).
+PROC_SCOPE: ProcScope | None = None
+# The last reason a case could not be sampled, if any did. Ends up in the metadata.
+SAMPLER_ERROR: str | None = None
+QUIET_TIMEOUT_S = float(os.environ.get("VEPO_BENCH_QUIET_TIMEOUT", "30"))
+_DAEMONS = re.compile(r"fsmonitor--daemon|watchman")
+
+NOISE_SUFFIX = " [noise control]"
+
+
+def daemon_match(tool: str, scope: ProcScope) -> Callable[[int, proc_sampler.Proc], bool]:
+    """Which processes outside the harness's own tree count as left running by `tool`.
+    They must have started after the scenario's setup began. For a vepo case: processes
+    of the vepo binary under test whose command line names the work directory. vepo starts
+    its lease daemons, detached index builds, mounts and cache pruning as
+    `vepo -C <repository> ...`, and every repository of a run is under its work directory.
+    For any other case: other processes that name the work directory, or are a Git file
+    monitor (fsmonitor daemon, Watchman). The sampler also follows their child processes.
+
+    Two limits. Slots are shared between the vepo cases of a scenario, so a lease daemon
+    is counted for each of them. And a Git file monitor does not name its repository, so
+    one started by anything else on the machine during the scenario is counted too."""
+    vepo_case = family(tool) == "vepo"
+    vepo_real = os.path.realpath(scope.vepo)
+
+    def match(pid: int, p: proc_sampler.Proc) -> bool:
+        if pid in scope.preexisting:
+            return False
+        argv0 = p.cmd.split(" ", 1)[0]
+        is_vepo = argv0 == scope.vepo or (os.path.basename(argv0) == "vepo" and os.path.realpath(argv0) == vepo_real)
+        if vepo_case:
+            return is_vepo and scope.work in p.cmd
+        return not is_vepo and (scope.work in p.cmd or bool(_DAEMONS.search(p.cmd)))
+
+    return match
+
+
+def start_sampler(case: Case) -> proc_sampler.Sampler | None:
+    global SAMPLER_ERROR
+    if PROC_SCOPE is None:
+        return None
+    try:
+        return proc_sampler.Sampler(daemon_match(case.tool, PROC_SCOPE)).start()
+    except Exception as exc:  # noqa: BLE001
+        SAMPLER_ERROR = str(exc)[:300]
+        return None
+
+
+def iteration_metrics(usage: Usage, tree: dict | None) -> dict[str, float]:
+    """Metrics of one iteration. Only what was measured: a missing key means unknown
+    (no `quiet_ms` when the tree was sampled means it was still busy at the timeout)."""
+    m: dict[str, float] = {}
+    waited = usage.unmeasured == 0
+    if waited:
+        m["cpu_waited_ms"] = usage.cpu_s * 1000
+    if tree is None:
+        return m
+    m["cpu_detached_ms"] = tree["detached_cpu_s"] * 1000
+    if waited:
+        m["cpu_ms"] = m["cpu_waited_ms"] + m["cpu_detached_ms"]
+        # A child that came and went between two samples is still in the peak.
+        m["peak_rss_mb"] = max(tree["peak_rss_kb"], usage.max_rss_kb) / 1024
+    if tree["quiet_s"] is not None:
+        m["quiet_ms"] = tree["quiet_s"] * 1000
+        m["idle_rss_mb"] = tree["idle_rss_kb"] / 1024
+    return m
+
+
+def round_order(n: int, r: int) -> list[int]:
+    """Order of the `n` cases in round `r` (0-based, warm-up rounds included).
+
+    Round 0 is the order the scenario declares, because some cases lean on it (a warm pool
+    is warm because the cold-pool case ran first). Later rounds are rows of a Williams
+    design: over n rounds every case runs in every position, and which case ran just
+    before it keeps changing, so no tool always inherits the same predecessor's page cache
+    and background work."""
+    if n <= 1 or r == 0:
+        return list(range(n))
+    base, lo, hi = [0], 1, n - 1
+    while lo <= hi:
+        base.append(lo)
+        lo += 1
+        if lo <= hi:
+            base.append(hi)
+            hi -= 1
+    row = [(b + r) % n for b in base]
+    return row[::-1] if (r // n) % 2 else row
+
+
 def run_cases(cases: list[Case], iterations: int, warmup: int,
-              on_round: Callable[[int], None] | None = None) -> None:
+              on_round: Callable[[int], None] | None = None) -> list[dict]:
+    """Runs every case `warmup + iterations` times, tools interleaved within each round.
+    Returns the order the tools ran in, per round."""
+    global _USAGE, SAMPLER_ERROR
+    orders = []
     for i in range(warmup + iterations):
-        for case in cases:  # interleave tools within each iteration
+        ran = []
+        for case in (cases[k] for k in round_order(len(cases), i)):
             if len(case.failures) >= 2:
                 continue
+            ran.append(case.tool)
             state = None
             try:
                 state = case.setup()
+                usage, sampler = Usage(), start_sampler(case)
                 used0 = shutil.disk_usage(DISK_ROOT).used if DISK_ROOT else None
-                ms = run_steps(case.steps(state), case)
+                _USAGE = usage
+                try:
+                    ms = run_steps(case.steps(state), case)
+                except BaseException:
+                    if sampler:
+                        sampler.stop()
+                    raise
+                finally:
+                    _USAGE = None
                 used1 = shutil.disk_usage(DISK_ROOT).used if DISK_ROOT else None
+                # Untimed: wait until what the tool left running has gone quiet, so its
+                # late work is charged to it and does not overlap the next case.
+                tree = sampler.finish(QUIET_TIMEOUT_S) if sampler else None
+                if sampler and tree is None:
+                    SAMPLER_ERROR = sampler.error
+                measured = iteration_metrics(usage, tree)
                 # Keep first use separate. A lazy checkout can defer both blob
                 # loads and Git's index until the corresponding first read.
                 why = case.verify(state)
@@ -313,6 +481,10 @@ def run_cases(cases: list[Case], iterations: int, warmup: int,
                         first_use["open_ms"] = round(ms, 3)
                         case.first_use.append(first_use)
                     case.samples.append(ms)
+                    for name, value in measured.items():
+                        case.metrics.setdefault(name, []).append(value)
+                    if tree is not None and "quiet_ms" not in measured:
+                        case.quiet_timeouts += 1
                     if used0 is not None:
                         case.disk_mb.append((used1 - used0) / 1e6)
                 else:  # discard warmup breakdowns too
@@ -330,8 +502,19 @@ def run_cases(cases: list[Case], iterations: int, warmup: int,
                     except Exception as exc:  # noqa: BLE001
                         case.failures.append(f"teardown: {exc}"[:400])
 
+        orders.append({"warmup": i < warmup, "order": ran})
         if i >= warmup and on_round is not None:
             on_round(i - warmup + 1)
+    return orders
+
+
+def p95(sorted_samples: list[float]) -> tuple[float, bool]:
+    """(95th percentile, whether it is simply the maximum). Nearest rank, no interpolation:
+    with fewer than 20 samples the 95th percentile is the largest one."""
+    n = len(sorted_samples)
+    if n < 20:
+        return sorted_samples[-1], True
+    return sorted_samples[math.ceil(0.95 * n) - 1], False
 
 
 def summarize(case: Case) -> dict:
@@ -350,8 +533,20 @@ def summarize(case: Case) -> dict:
             p25_ms=round(q[0], 2),
             p75_ms=round(q[2], 2),
             min_ms=round(s[0], 2),
+            max_ms=round(s[-1], 2),
+            p95_ms=round(p95(s)[0], 2),
+            p95_is_max=p95(s)[1],
             breakdown_median_ms={k: round(statistics.median(v), 2) for k, v in case.breakdown.items() if v},
         )
+        out["cache_state"] = case.cache or "warm"
+        # Medians over the iterations in which each was measured. Absent = not measured.
+        for name, values in case.metrics.items():
+            if values:
+                out[name] = round(statistics.median(values), 2)
+        if case.quiet_timeouts:
+            out["quiet_timeouts"] = case.quiet_timeouts
+    if case.control_of:
+        out["noise_control_of"] = case.control_of
     if case.first_use:
         out["first_use"] = case.first_use
     if case.disk_mb:
@@ -838,6 +1033,7 @@ def scenario_open_n(E: Env, n: int) -> list[Case]:
             setup=lambda: (shutil.rmtree(E.work / "vepo-cache" / "skeletons", ignore_errors=True), {})[1],
             steps=lambda s: [Step("slot create", [E.vepo, "slot", "create", f"s{i}"], v, E.env) for i in range(n)],
             verify=v_verify, teardown=v_teardown, note="sequential; pool deleted before each iteration",
+            cache="cold tool cache",
         ))
         cases.append(Case(
             f"open {n}", "vepo slot (warm pool)",
@@ -867,6 +1063,7 @@ def scenario_open_n(E: Env, n: int) -> list[Case]:
                 steps=lambda s: [Step("slot create", [E.vepo, "slot", "create", f"s{i}"], v, env) for i in range(n)],
                 verify=v_verify, teardown=v_teardown,
                 note="VEPO_LAZY_SLOT=1, empty caches, native fallback for dependency projects",
+                cache="cold tool cache",
             ))
         cases.append(Case(
             f"open {n}", "vepo new (no directory)",
@@ -992,6 +1189,7 @@ def scenario_search(E: Env) -> list[Case]:
                     verify=lambda s, vb=vb, check=check: check(_grep_files_vepo(vb["o"])),
                     teardown=(lambda s: None) if warm else wait_for_background_build,
                     note="index directory deleted before each iteration" if not warm else "index built before timing",
+                    cache="" if warm else "cold tool cache",
                 ))
     return cases
 
@@ -1262,6 +1460,7 @@ HARNESS_VERSION = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:12]
 
 def family(tool: str) -> str:
     """Tool family of a result row's `tool` label."""
+    tool = tool.removesuffix(NOISE_SUFFIX)
     if tool.startswith("vepo"):
         return "vepo"
     if tool.startswith("git worktree (sparse"):
@@ -1271,6 +1470,59 @@ def family(tool: str) -> str:
     if tool.startswith("jj"):
         return "jj"
     return {"Worktrunk": "worktrunk", "clove": "clove", "ripgrep": "ripgrep", "git grep": "git-grep"}.get(tool, "git")
+
+
+def pick_control(group: list[Case]) -> Case:
+    """The case of one scenario that runs twice: the plain Git baseline where the run
+    measures one, else the nearest thing to it."""
+    for want in (
+        lambda c: c.tool.startswith("git (single checkout)"),
+        lambda c: family(c.tool) == "git",
+        lambda c: family(c.tool) == "worktree",
+        lambda c: family(c.tool) == "git-grep",
+        lambda c: family(c.tool) != "vepo",
+    ):
+        for c in group:
+            if want(c):
+                return c
+    return group[0]  # a vepo-only run: vepo against itself
+
+
+def add_noise_controls(cases: list[Case]) -> list[Case]:
+    """Appends, for every scenario label among `cases`, a second copy of one case. The two
+    copies run in the same interleaved loop on the same directory; how far apart their
+    medians land is what this run cannot tell apart from noise."""
+    out = list(cases)
+    for scenario in dict.fromkeys(c.scenario for c in cases):
+        control = pick_control([c for c in cases if c.scenario == scenario])
+        out.append(dataclasses.replace(
+            control, tool=control.tool + NOISE_SUFFIX, control_of=control.tool,
+            note=f"same case as `{control.tool}`, run a second time to measure noise",
+            samples=[], disk_mb=[], first_use=[], breakdown={}, failures=[], metrics={}, quiet_timeouts=0,
+        ))
+    return out
+
+
+def apply_noise_floor(rows: list[dict]) -> dict:
+    """Sets `noise_floor_pct` on every row of each scenario whose twins both produced a
+    median: |a - b| / min(a, b), in percent. Returns {scenario: detail} for the metadata;
+    where the floor could not be measured the detail says why and the rows get no field."""
+    floors = {}
+    for twin in [r for r in rows if r.get("noise_control_of")]:
+        first = next((r for r in rows if r["scenario"] == twin["scenario"] and r["tool"] == twin["noise_control_of"]), None)
+        a, b = (first or {}).get("median_ms"), twin.get("median_ms")
+        detail = {"control": twin["noise_control_of"], "median_ms": [a, b], "n": [(first or {}).get("n", 0), twin.get("n", 0)]}
+        if a is None or b is None:
+            detail.update(spread_pct=None, why="a twin has no samples")
+        elif min(a, b) <= 0:
+            detail.update(spread_pct=None, why="too fast to time")
+        else:
+            detail["spread_pct"] = round(abs(a - b) / min(a, b) * 100, 2)
+            for r in rows:
+                if r["scenario"] == twin["scenario"]:
+                    r["noise_floor_pct"] = detail["spread_pct"]
+        floors[twin["scenario"]] = detail
+    return floors
 
 
 def _first_line(argv: list[str]) -> str | None:
@@ -1299,7 +1551,6 @@ def machine_key(work: Path) -> dict:
         key["cpu"] = _first_line(["sysctl", "-n", "machdep.cpu.brand_string"])
         mem = _first_line(["sysctl", "-n", "hw.memsize"])
         key["memory_gb"] = round(int(mem) / 2**30) if mem and mem.isdigit() else None
-        key["filesystem"] = _first_line(["stat", "-f", "%T", str(work)])
     else:
         try:
             info = Path("/proc/cpuinfo").read_text()
@@ -1307,8 +1558,104 @@ def machine_key(work: Path) -> dict:
             key["memory_gb"] = round(int(Path("/proc/meminfo").read_text().split()[1]) / 2**20)
         except (OSError, ValueError, IndexError):
             key["cpu"] = key["memory_gb"] = None
-        key["filesystem"] = _first_line(["stat", "-f", "-c", "%T", str(work)])
+    key["filesystem"] = fs_type(work)
     return key
+
+
+def fs_type(path: Path) -> str | None:
+    """Filesystem type of the volume `path` is (or will be) on; None if it can't be told."""
+    path = Path(path)
+    while not path.exists() and path != path.parent:
+        path = path.parent
+    if sys.platform.startswith("linux"):
+        return _first_line(["stat", "-f", "-c", "%T", str(path)]) or None
+    # BSD stat has no format for the filesystem type (`stat -f %T` is the file-type
+    # character, "/" for a directory). `mount` lists it.
+    try:
+        return mount_fs_type(subprocess.run(["mount"], capture_output=True, text=True).stdout, path.resolve())
+    except OSError:
+        return None
+
+
+def mount_fs_type(mount_output: str, path: Path) -> str | None:
+    """Filesystem type of the mount point holding `path`, from BSD `mount` output:
+    `/dev/disk3s5 on /System/Volumes/Data (apfs, local, journaled)`."""
+    best: tuple[int, str] | None = None
+    for line in mount_output.splitlines():
+        m = re.match(r".+? on (/.*) \(([^,)]+)", line)
+        if not m:
+            continue
+        point = Path(m.group(1))
+        if (path == point or point in path.parents) and (best is None or len(point.parts) > best[0]):
+            best = (len(point.parts), m.group(2))
+    return best[1] if best else None
+
+
+def _tilde(path: Path) -> str:
+    """`path` with the home directory written as `~`, so results don't carry a user name."""
+    home = str(Path.home())
+    text = str(path)
+    return "~" + text[len(home):] if text == home or text.startswith(home + os.sep) else text
+
+
+def filesystems(work: Path, fixtures: Path) -> dict:
+    """Filesystem type of every directory a tool's data, caches or build output can land in.
+    A comparison across two filesystems is not like for like; `mixed` says so."""
+    places = {
+        # Each tool's copy of the fixture, the worktrees and Slots made from it, and vepo's
+        # skeleton, index, dependency and VEPO_CACHE_DIR caches all live under the work directory.
+        "work": work,
+        "fixtures": fixtures,
+        "tmp": Path(tempfile.gettempdir()),
+        # A Slot's Cargo build output and dependency environments go here whatever
+        # VEPO_CACHE_DIR says.
+        "vepo_home_cache": Path.home() / ".cache" / "vepo",
+    }
+    out = {name: {"path": _tilde(path), "type": fs_type(path)} for name, path in places.items()}
+    types = {v["type"] for v in out.values()}
+    out["mixed"] = None if None in types else len(types) > 1
+    return out
+
+
+def binary_identity(vepo: Path) -> dict:
+    """Which build is being measured: the hash of the file, and the revision the binary
+    itself reports (never the revision of the repository this script sits in)."""
+    info = {"path": _tilde(vepo), "sha256": None, "size_bytes": None,
+            "version": None, "revision": None, "dirty": None}
+    try:
+        digest = hashlib.sha256()
+        with open(vepo.resolve(), "rb") as fh:
+            for block in iter(lambda: fh.read(1 << 20), b""):
+                digest.update(block)
+        info["sha256"] = digest.hexdigest()
+        info["size_bytes"] = vepo.resolve().stat().st_size
+    except OSError:
+        pass
+    info["version"] = _first_line([str(vepo), "--version"])
+    # `vepo 0.1.0 (9d5071b, dirty)`; a build made outside a Git checkout prints `(unknown)`.
+    m = re.search(r"\(([0-9a-f]{7,40}), (dirty|clean)\)", info["version"] or "")
+    if m:
+        info["revision"], info["dirty"] = m.group(1), m.group(2) == "dirty"
+    return info
+
+
+METRIC_NOTES = {
+    "max_ms / p95_ms": "worst and 95th-percentile wall time; nearest rank, so p95 is the maximum when n < 20 (p95_is_max)",
+    "cpu_ms": "cpu_waited_ms + cpu_detached_ms: user + system CPU of the tool's whole process tree, median per iteration",
+    "cpu_waited_ms": "CPU of every child the harness waited for during the timed steps, from wait4",
+    "cpu_detached_ms": "CPU used, until quiet, by processes the tool left running (sampled)",
+    "quiet_ms": "from the last timed command returning until those processes used under 5% of a core "
+                "over 0.5 s, or were gone; 0 when nothing was left running",
+    "peak_rss_mb": "peak of the summed resident memory of the tool's process tree, sampled; never below the largest single child",
+    "idle_rss_mb": "summed resident memory of what the tool left running, once quiet; 0 when nothing was",
+    "quiet_timeouts": "iterations in which the tree was still busy at the timeout; they have no quiet_ms or idle_rss_mb",
+    "noise_floor_pct": "difference between the medians of one tool run twice in the same loop; smaller differences are ties",
+    "cache_state": "warm = at least one untimed round ran first and nothing is dropped; no warm-up; "
+                   "cold tool cache = the case deletes the tool's cache before every iteration",
+    "absent": "a metric this run could not measure is absent, never zero",
+}
+
+
 
 
 class BaselineStore:
@@ -1344,7 +1691,8 @@ class BaselineStore:
     def save(self, key: dict, anchor_ms: float, rows: list[dict], tier: str) -> None:
         # A scenario with no competitor rows (it does not apply to this fixture) is stored too,
         # so a compare run does not look for competitors every time.
-        rows = [r for r in rows if family(r["tool"]) != "vepo" and r.get("median_ms") is not None]
+        rows = [r for r in rows if family(r["tool"]) != "vepo" and r.get("median_ms") is not None
+                and not r.get("noise_control_of")]
         self.dir.mkdir(parents=True, exist_ok=True)
         entry = {"key": key, "anchor_ms": anchor_ms, "measured": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
                  "tier": tier, "load": bench_guard.record(), "rows": rows}
@@ -1382,7 +1730,11 @@ def stored_rows(entry: dict, measured: set[str] | None) -> list[dict]:
     for r in entry["rows"]:
         if measured is not None and family(r["tool"]) in measured:
             continue
-        out.append(dict(r, source="stored", stored={"measured": entry["measured"], "tier": entry["tier"], "anchor_ms": entry["anchor_ms"]}))
+        r = dict(r)
+        # The noise floor of the run that stored the row says nothing about this run.
+        floor = r.pop("noise_floor_pct", None)
+        out.append(dict(r, source="stored", stored={"measured": entry["measured"], "tier": entry["tier"],
+                                                    "anchor_ms": entry["anchor_ms"], "noise_floor_pct": floor}))
     return out
 
 
@@ -1432,7 +1784,19 @@ def header(meta: dict) -> str:
             reasons.setdefault(why, []).append(scen)
         for why, scens in reasons.items():
             out.append(f"Competitors re-measured for {', '.join(scens)}: {why}.")
+    fs = meta.get("filesystems") or {}
+    if fs.get("mixed"):
+        kinds = ", ".join(f"{name} {v['type']}" for name, v in fs.items() if isinstance(v, dict))
+        out.append(f"\n> **More than one filesystem is involved** ({kinds}). Check that every tool's data and build output sit on the same one.")
+    binary = meta.get("binary") or {}
+    if binary.get("sha256"):
+        rev = binary["revision"] or "unknown revision"
+        out.append(f"\nvepo binary: `{rev}`{' (dirty)' if binary.get('dirty') else ''}, sha256 `{binary['sha256'][:16]}`.")
     return "\n".join(out) + "\n" if out else ""
+
+
+def _cell(value: float | None, unit: str) -> str:
+    return "—" if value is None else f"{value:.1f} {unit}"
 
 
 def render_markdown(results: list[dict]) -> str:
@@ -1442,21 +1806,47 @@ def render_markdown(results: list[dict]) -> str:
         by.setdefault((r["repo"], r["scenario"]), []).append(r)
     for (repo, scen), rows in by.items():
         lines.append(f"\n### {repo}: {scen}\n")
-        lines.append("| Tool | Median | p25–p75 | n | Result |")
-        lines.append("|---|---:|---:|---:|---|")
-        ok = [r for r in rows if r.get("median_ms") is not None]
+        floor = next((r["noise_floor_pct"] for r in rows if r.get("noise_floor_pct") is not None and r.get("source") != "stored"), None)
+        twin = next((r for r in rows if r.get("noise_control_of")), None)
+        if floor is not None:
+            lines.append(f"Noise floor: {floor:.1f}% (`{twin['noise_control_of']}` run twice in the same loop). "
+                         "A difference smaller than that is a tie.\n")
+        elif twin is not None:
+            lines.append("Noise floor: not measured (a noise-control row has no samples), so no difference here is established.\n")
+        lines.append("| Tool | Median | p25–p75 | p95 | Max | n | CPU | Quiet after | Peak RSS | Idle RSS | Result |")
+        lines.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|")
+        ok = [r for r in rows if r.get("median_ms") is not None and not r.get("noise_control_of")]
         best = min((r["median_ms"] for r in ok), default=None)
         for r in rows:
             if r.get("median_ms") is None:
-                lines.append(f"| {r['tool']} | — | — | 0 | FAILED: {r['failures'][0][:120] if r['failures'] else 'no samples'} |")
+                lines.append(f"| {r['tool']} | — | — | — | — | 0 | — | — | — | — | FAILED: {r['failures'][0][:120] if r['failures'] else 'no samples'} |")
                 continue
-            ratio = "" if best is None or r["median_ms"] == best else f" ({r['median_ms'] / best:.1f}× best)"
+            ratio = ""
+            if best and r["median_ms"] != best and not r.get("noise_control_of"):
+                times = r["median_ms"] / best
+                if floor is None:
+                    ratio = f" ({times:.1f}× best)"
+                elif (times - 1) * 100 < floor:
+                    ratio = f" (tie with best: within the {floor:.1f}% noise floor)"
+                else:
+                    ratio = f" ({times:.1f}× best; noise floor {floor:.1f}%)"
             status = "ok" if not r["failures"] else f"{len(r['failures'])} failed"
             tool = r["tool"]
             if r.get("source") == "stored":
                 status += f", stored {r['stored']['measured'][:10]}"
                 tool += " *(stored)*"
-            lines.append(f"| {tool} | {r['median_ms']:.1f} ms{ratio} | {r['p25_ms']:.1f}–{r['p75_ms']:.1f} | {r['n']} | {status} |")
+            if r.get("quiet_timeouts"):
+                status += f", still busy after {QUIET_TIMEOUT_S:g} s in {r['quiet_timeouts']} iteration(s)"
+            p95_cell = "—" if r.get("p95_ms") is None else f"{r['p95_ms']:.1f}" + (" (= max)" if r.get("p95_is_max") else "")
+            lines.append(
+                f"| {tool} | {r['median_ms']:.1f} ms{ratio} | {r['p25_ms']:.1f}–{r['p75_ms']:.1f} | {p95_cell} "
+                f"| {_cell(r.get('max_ms'), 'ms')} | {r['n']} | {_cell(r.get('cpu_ms'), 'ms')} | {_cell(r.get('quiet_ms'), 'ms')} "
+                f"| {_cell(r.get('peak_rss_mb'), 'MB')} | {_cell(r.get('idle_rss_mb'), 'MB')} | {status} |"
+            )
+    if lines:
+        lines.append("\n— = not measured. p95 is the maximum where n < 20 (nearest rank, no interpolation). "
+                     "CPU is user + system over the tool's process tree, including what it leaves running. "
+                     "Quiet after is how long that took to go idle once the command returned.")
     return "\n".join(lines) + "\n"
 
 
@@ -1489,6 +1879,8 @@ def main() -> int:
                     help="Only openN and start-edit. Skip full worktrees, Worktrunk and jj including fixture setup.")
     args = ap.parse_args()
 
+    global SAMPLER_ERROR
+    SAMPLER_ERROR = None
     tier = TIERS[args.tier]
     tools = tier["tools"]
     if args.tools:
@@ -1512,6 +1904,21 @@ def main() -> int:
     meta = {"machine": machine(), "tools": tool_versions(str(vepo)), "started": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
             "iterations": args.iterations, "warmup": args.warmup, "slot_focus": args.slot_focus,
             "tier": args.tier, "measured_tools": sorted(tools) if tools else "all", "harness_version": HARNESS_VERSION}
+    meta["binary"] = binary_identity(vepo)
+    meta["filesystems"] = filesystems(work, Path(args.cache))
+    meta["run_conditions"] = {
+        "order": "round 1 runs the tools in the scenario's order; later rounds follow a Williams design "
+                 "(every tool in every position, a different tool before it each round); see tool_order",
+        "page_cache": "not dropped between iterations or tools",
+        "sampling": f"process table every {proc_sampler.INTERVAL_S:g} s while a case runs and until it is quiet",
+        "quiet_before_next_tool": f"the harness waits (untimed, at most {QUIET_TIMEOUT_S:g} s) for what a tool left running to go quiet",
+    }
+    meta["tool_order"] = {}
+    meta["noise_floor"] = {}
+    meta["metrics"] = dict(METRIC_NOTES)
+    if meta["filesystems"]["mixed"]:
+        print("warning: more than one filesystem is involved: "
+              + ", ".join(f"{k} {v['type']}" for k, v in meta["filesystems"].items() if isinstance(v, dict)), flush=True)
     # Explore never touches the store. Compare reads it and refills it when it has to
     # re-measure. Proof re-measures everything and refills it as a by-product. A
     # `--slot-focus` run leaves tools out, so it neither reads nor writes the store.
@@ -1555,11 +1962,17 @@ def main() -> int:
                         meta["baselines"]["stored"].append(f"{repo_name}/{scen}")
             E = Env(fx, pristine, work, vepo, measure)
             E.slot_focus = args.slot_focus
-            global DISK_ROOT
+            global DISK_ROOT, PROC_SCOPE
             DISK_ROOT = E.work
             print(f"[{repo_name}] {scen} ...", flush=True)
+            # Processes running before the scenario's setup are not the tools' doing.
             try:
-                cases = SCENARIOS[scen](E)
+                PROC_SCOPE = ProcScope(str(E.work), str(vepo), frozenset(proc_sampler.snapshot()))
+            except proc_sampler.SamplerUnavailable as exc:
+                PROC_SCOPE = None
+                meta["sampler_error"] = str(exc)[:300]
+            try:
+                cases = add_noise_controls(SCENARIOS[scen](E))
             except Exception as exc:  # noqa: BLE001
                 results.append({"repo": repo_name, "scenario": scen, "tool": "(setup)", "n": 0, "failures": [str(exc)[:800]]})
                 print(f"  setup failed: {exc}", flush=True)
@@ -1575,15 +1988,31 @@ def main() -> int:
                 })
                 print(f"  [{repo_name}] {scen} round {completed}/{args.iterations}", flush=True)
 
-            run_cases(cases, args.iterations, args.warmup, save_round)
-            for c in cases:
-                r = summarize(c)
-                r["repo"] = repo_name
+            try:
+                meta["tool_order"][f"{repo_name}/{scen}"] = run_cases(cases, args.iterations, args.warmup, save_round)
+            finally:
+                PROC_SCOPE = None
+            if SAMPLER_ERROR:
+                meta["sampler_error"] = SAMPLER_ERROR
+            rows = [dict(summarize(c), repo=repo_name) for c in cases]
+            for r in rows:
+                if r.get("cache_state") == "warm" and not args.warmup:
+                    r["cache_state"] = "no warm-up"
+            floors = apply_noise_floor(rows)
+            for label, detail in floors.items():
+                meta["noise_floor"][f"{repo_name}/{label}"] = detail
+            for r in rows:
                 results.append(r)
                 med = f"{r['median_ms']:.1f} ms" if r.get("median_ms") is not None else "FAILED"
-                print(f"  {c.tool:34s} {med:>12s}  {('; '.join(c.failures))[:160]}", flush=True)
+                extra = "" if r.get("cpu_ms") is None else f"  cpu {r['cpu_ms']:.0f} ms"
+                extra += "" if r.get("peak_rss_mb") is None else f"  peak {r['peak_rss_mb']:.0f} MB"
+                extra += "" if not r.get("quiet_ms") else f"  quiet after {r['quiet_ms']:.0f} ms"
+                print(f"  {r['tool']:50s} {med:>12s}{extra}  {('; '.join(r['failures']))[:160]}", flush=True)
+            for label, detail in floors.items():
+                spread = "not measured" if detail["spread_pct"] is None else f"{detail['spread_pct']:.1f}%"
+                print(f"  noise floor, {label} ({detail['control']} twice): {spread}; smaller differences are ties", flush=True)
             if store and measure is None:
-                store.save(key, anchor_ms, [dict(summarize(c), repo=repo_name) for c in cases], args.tier)
+                store.save(key, anchor_ms, rows, args.tier)
             if entry:
                 for r in stored_rows(entry, measure):
                     results.append(r)

@@ -222,6 +222,24 @@ Stored competitor results live in `~/.cache/vepo-bench/baselines`, written by pr
 
 The compare tier is a comparison between two runs, and one machine can run several percent slower from one run to the next without the anchor moving 10%. So its terminal output, `results.md` and `results.json` (`meta.comparison`) all state that differences under about 15% are not meaningful, `render_bench.py --draft` does not call such a difference a win or a loss, and its results never feed a table in this file. Every tier checks each tool's result after every iteration.
 
+Each row of `results.json` records, besides the median and quartiles:
+
+| Field | Meaning |
+|---|---|
+| `max_ms`, `p95_ms`, `p95_is_max` | Worst and 95th-percentile wall time. Nearest rank, no interpolation: with fewer than 20 samples the 95th percentile is the maximum, and `p95_is_max` says so. |
+| `cpu_ms` | User plus system CPU time of the tool's whole process tree per iteration: `cpu_waited_ms` (every process the harness waited for, from `wait4`) plus `cpu_detached_ms` (what the tool left running, sampled until it went quiet). |
+| `quiet_ms` | Time from the last timed command returning until the processes the tool left running used under 5% of one core over 0.5 s, or were gone. 0 when nothing was left running. |
+| `peak_rss_mb`, `idle_rss_mb` | Peak of the summed resident memory of that process tree during the case, and the resident memory of what was still running once quiet. |
+| `quiet_timeouts` | Iterations in which the tree was still busy after 30 s (`VEPO_BENCH_QUIET_TIMEOUT`). Those iterations have no `quiet_ms` or `idle_rss_mb`. |
+| `noise_floor_pct` | The scenario's noise floor, below. |
+| `cache_state` | `warm` (an untimed round ran first and nothing is dropped), `no warm-up` (explore tier), or `cold tool cache` (the case deletes the tool's cache before every iteration). The operating system's page cache is never dropped. |
+
+A field the run could not measure is absent, never zero. Processes left running are found by sampling the process table every 0.1 s ([`scripts/proc_sampler.py`](../scripts/proc_sampler.py)), so CPU time they use is known to about 10 ms and a process that starts and exits between two samples is missed. A left-running process must have started after the scenario's setup began. It counts for a vepo row if it runs the vepo binary under test and its command line names the work directory (vepo starts its daemons as `vepo -C <repository> ...`), and for any other row if it names the work directory or is a Git file monitor; child processes of either are followed. Slots are shared by the vepo rows of a scenario, so a lease daemon counts for each of them. The harness waits, untimed, for a tool's processes to go quiet before the next tool runs.
+
+**Noise floor.** Every scenario runs one tool twice, as two rows in the same interleaved loop: the plain Git baseline where the run measures one, vepo itself in a vepo-only run. The second row is labelled `[noise control]`. The difference between the two medians, as a percentage of the smaller, is the scenario's noise floor (`noise_floor_pct` on every row, detail in `meta.noise_floor`). `results.md` and `render_bench.py` print it beside every comparison and call a smaller difference a tie. Result files from before the noise control keep the fixed 5% band.
+
+**Run conditions**, in `meta`: `tool_order` is the order the tools ran in for every round (the first round in the scenario's order, later rounds following a Williams design, so each tool runs in every position and after a different tool each time); `binary` is the SHA-256 of the vepo binary and the revision it reports in `vepo --version`; `filesystems` is the filesystem type of the work directory (which holds every tool's checkout and vepo's redirected caches), the fixture cache, the temporary directory and `~/.cache/vepo`, with `mixed` set when they differ.
+
 Only one benchmark runs on a machine at a time. Every harness in `scripts/` takes a lock at `~/.cache/vepo-bench/lock` ([`scripts/bench_guard.py`](../scripts/bench_guard.py)) and waits if another holds it; set `VEPO_BENCH_LOCK=refuse` to exit with status 75 instead. `python3 scripts/bench_guard.py` shows who holds it. The lock is per machine, so it does not cover a VM and its host together.
 
 Each run records load average, swap in use and free disk at its start and end, in its results (`meta.load` in `results.json`) and in `~/.cache/vepo-bench/runs.jsonl`. A run is marked noisy if the 1-minute load average was above half the cores when it started, or above half the cores plus the harness's own parallelism when it ended. `render_bench.py` refuses noisy results, so they can't be published here or in the README.
