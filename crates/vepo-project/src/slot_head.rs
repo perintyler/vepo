@@ -224,7 +224,12 @@ pub fn check_checkout_head(
 ) -> Result<(), HeadMoved> {
     match &checkout.upper_dir {
         Some(upper) => check_overlay_head(upper, &checkout.mount_path.join(".git"), base_oid),
-        None if checkout.slot_lock.is_some() && !checkout.mount_path.join(".git").exists() => {
+        // The skeleton projector also supports source-only trees with a
+        // synthetic base. Only Git-backed Slots require Git metadata.
+        None if checkout.slot_lock.is_some()
+            && crate::mac_skeleton::is_full_git_oid(base_oid)
+            && !checkout.mount_path.join(".git").exists() =>
+        {
             Err(HeadMoved {
                 base_oid: base_oid.to_owned(),
                 head_oid: String::new(),

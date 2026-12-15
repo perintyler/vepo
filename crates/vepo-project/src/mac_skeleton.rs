@@ -2987,7 +2987,7 @@ fn slot_at_base(dir: &Path, base: &str) -> bool {
     current_git_head_oid(dir).as_deref() == Some(base) && crate::check_slot_head(dir, base).is_ok()
 }
 
-fn is_full_git_oid(s: &str) -> bool {
+pub(crate) fn is_full_git_oid(s: &str) -> bool {
     s.len() == 40 && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
