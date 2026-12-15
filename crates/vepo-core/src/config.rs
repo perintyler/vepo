@@ -328,7 +328,7 @@ pub fn detect_default_config(repo_root: &Path) -> String {
         out.push_str("\n# SwiftPM dependency resolution when Package.resolved changes\n");
         out.push_str("setup_cmd = \"swift package resolve\"\n");
     } else if has_cargo {
-        out.push_str("\n# Rust builds automatically share a per-slot CARGO_TARGET_DIR outside the skeleton.\n");
+        out.push_str("\n# Rust builds automatically use a warm, per-slot CARGO_TARGET_DIR outside the skeleton.\n");
     }
 
     if has_wrangler {

@@ -5698,26 +5698,12 @@ fn build_commit_message(
 
 /// Build the full slot environment variable map shared by `vepo slot create --json` and `vepo slot env`.
 fn build_slot_env(effective_repo: &Path, meta: &lease::LeaseMeta) -> BTreeMap<String, String> {
-    let canon_repo =
-        fs::canonicalize(effective_repo).unwrap_or_else(|_| effective_repo.to_path_buf());
-    let repo_hash8 = &blake3::hash(canon_repo.to_string_lossy().as_bytes())
-        .to_hex()
-        .to_string()[..8];
-    let vepo_cache_home = std::env::var_os("HOME")
-        .map(|h| PathBuf::from(h).join(".cache").join("vepo"))
-        .unwrap_or_else(|| std::env::temp_dir().join("vepo-cache"));
-    let cargo_target_dir = std::env::var_os("HOME")
-        .map(|h| {
-            PathBuf::from(h)
-                .join(".cache")
-                .join("vepo")
-                .join("cargo-target")
-        })
-        .unwrap_or_else(|| std::env::temp_dir().join("vepo-cargo-target"))
-        .join(repo_hash8)
-        .join(format!("slot-{}", meta.slot_index));
-    let gocache_dir = vepo_cache_home.join("go-build").join(repo_hash8);
-    let _ = fs::create_dir_all(&cargo_target_dir);
+    let repo_hash8 = vepo_project::cargo_target::repo_hash8(effective_repo);
+    let vepo_cache_home = vepo_project::cargo_target::vepo_cache_home();
+    // Creates and (for Rust repos) CoW-seeds the Slot's own target dir, same as `vepo run`.
+    let cargo_target_dir =
+        vepo_project::cargo_target::prepare_slot_cargo_target_dir(effective_repo, meta.slot_index);
+    let gocache_dir = vepo_cache_home.join("go-build").join(&repo_hash8);
     let _ = fs::create_dir_all(&gocache_dir);
 
     let port_offset = meta.slot_index * 100;

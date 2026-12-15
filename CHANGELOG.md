@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- A new Slot's first Rust build is incremental: its per-Slot `CARGO_TARGET_DIR` (`~/.cache/vepo/cargo-target/<repo_hash8>/slot-N`) is seeded copy-on-write (or by a size-capped copy) from the freshest existing target directory on every platform, not only macOS. The repository hash is computed in one place (`vepo_project::cargo_target`) from the canonicalized path, so `vepo run`, `vepo slot env`, `vepo slot create --json` and Slot materialization can no longer disagree. MCP `vepo_run` in a leased Slot now sets `CARGO_TARGET_DIR` too, and a leased Slot's `target/` links to its cache directory, so an agent shell started in the Slot builds warm.
 - `vepo land` writes the commit in-process (gitoxide) and runs a single `git merge --ff-only`, which also guards local changes; it no longer runs `git status` or `git fast-import` (2.0× faster than `git switch` + `git merge --ff-only` on the Linux kernel).
 - The first `vepo grep` on a commit scans directly and builds the trigram index in a background process, instead of building it before answering.
 - `vepo compose` resolves two-sided text merges with `git merge-file` before its own diff3, so a file Git merges cleanly composes to exactly Git's result.

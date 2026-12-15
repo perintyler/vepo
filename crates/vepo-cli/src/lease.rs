@@ -339,10 +339,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     #[cfg(not(target_os = "macos"))]
     let cached_seatbelt_profile: Option<String> = None;
 
-    let canon_repo = fs::canonicalize(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
-    let repo_hash8 = &blake3::hash(canon_repo.to_string_lossy().as_bytes())
-        .to_hex()
-        .to_string()[..8];
+    let repo_hash8 = vepo_project::cargo_target::repo_hash8(repo_root);
     let compose_project = format!("vepo-{repo_hash8}-slot-{}", checkout.slot_index);
 
     let canonical_mount =
@@ -442,6 +439,15 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             repo_root: repo_root.display().to_string(),
         },
     )?;
+    // An agent shell started directly in the Slot has no `CARGO_TARGET_DIR`: make the Slot's own
+    // `target/` resolve to its warm, seeded cache dir (ignored by capture and `git status`).
+    if repo_root.join("Cargo.toml").is_file() {
+        let cargo_dir = vepo_project::cargo_target::prepare_slot_cargo_target_dir(
+            repo_root,
+            checkout.slot_index,
+        );
+        vepo_project::cargo_target::link_slot_target_dir(&checkout.mount_path, &cargo_dir);
+    }
 
     // Non-blocking background pre-warm: build/mmap VTR7 trigram + VSYM2 symbol indices right after
     // socket bind so both indices are hot in RAM before the agent finishes Turn 1.

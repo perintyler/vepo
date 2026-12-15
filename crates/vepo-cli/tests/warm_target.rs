@@ -1,0 +1,210 @@
+//! A new Slot's Rust build directory is the per-Slot cache dir, keyed by one repo hash, and is seeded
+//! from the primary checkout's warm `target/`.
+#![cfg(unix)]
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+use tempfile::TempDir;
+
+fn vepo_bin() -> PathBuf {
+    PathBuf::from(env!("CARGO_BIN_EXE_vepo"))
+}
+
+fn run(cwd: &Path, bin: impl AsRef<Path>, args: &[&str], home: &Path) -> Output {
+    Command::new(bin.as_ref())
+        .args(args)
+        .current_dir(cwd)
+        .env("HOME", home)
+        .env_remove("CARGO_TARGET_DIR")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap_or_else(|e| panic!("failed to run {:?}: {e}", args))
+}
+
+fn run_ok(cwd: &Path, bin: impl AsRef<Path>, args: &[&str], home: &Path) -> String {
+    let out = run(cwd, bin, args, home);
+    assert!(
+        out.status.success(),
+        "{args:?} failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).to_string()
+}
+
+fn export_value(env_out: &str, key: &str) -> String {
+    let prefix = format!("export {key}=\"");
+    env_out
+        .lines()
+        .find_map(|l| l.strip_prefix(&prefix)?.strip_suffix('"'))
+        .unwrap_or_else(|| panic!("missing {key} in:\n{env_out}"))
+        .to_string()
+}
+
+/// A one-crate Rust repo whose `target/` is already built (the "warm primary checkout").
+struct Fixture {
+    _tmp: TempDir,
+    repo: PathBuf,
+    home: PathBuf,
+}
+
+fn fixture() -> Fixture {
+    let tmp = TempDir::new().unwrap();
+    // Deliberately not canonicalized: on macOS `/var/...` is a symlink to `/private/var/...`.
+    let repo = tmp.path().join("repo");
+    let home = tmp.path().join("home");
+    fs::create_dir_all(repo.join("src")).unwrap();
+    fs::create_dir_all(&home).unwrap();
+    fs::write(
+        repo.join("Cargo.toml"),
+        "[package]\nname = \"warmdemo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    )
+    .unwrap();
+    fs::write(repo.join("src/lib.rs"), "pub fn f() -> u32 { 1 }\n").unwrap();
+    fs::write(repo.join(".gitignore"), "/target\n").unwrap();
+    let git = |args: &[&str]| {
+        let out = Command::new("git")
+            .args(args)
+            .current_dir(&repo)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}");
+    };
+    git(&["init", "-q", "-b", "main"]);
+    git(&["config", "user.email", "t@vepo.dev"]);
+    git(&["config", "user.name", "t"]);
+    git(&["add", "."]);
+    git(&["commit", "-q", "-m", "init"]);
+    let b = Command::new("cargo")
+        .args(["build", "--offline", "-q"])
+        .current_dir(&repo)
+        .env_remove("CARGO_TARGET_DIR")
+        .output()
+        .unwrap();
+    assert!(b.status.success(), "{}", String::from_utf8_lossy(&b.stderr));
+    assert!(repo.join("target/debug/.fingerprint").is_dir());
+    run_ok(&repo, vepo_bin(), &["init"], &home);
+    Fixture {
+        _tmp: tmp,
+        repo,
+        home,
+    }
+}
+
+fn expected_repo_cache(f: &Fixture) -> PathBuf {
+    f.home
+        .join(".cache/vepo/cargo-target")
+        .join(vepo_project::cargo_target::repo_hash8(&f.repo))
+}
+
+#[test]
+fn vepo_run_exports_seeded_per_slot_cargo_target_dir() {
+    let f = fixture();
+    let print = [
+        "run",
+        "--no-capture",
+        "HEAD",
+        "--",
+        "sh",
+        "-c",
+        "printf %s \"$CARGO_TARGET_DIR\"",
+    ];
+    let ctd = PathBuf::from(run_ok(&f.repo, vepo_bin(), &print, &f.home));
+    assert_eq!(ctd.parent().unwrap(), expected_repo_cache(&f));
+    assert!(ctd
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .starts_with("slot-"));
+    assert!(
+        ctd.join("debug/.fingerprint").is_dir(),
+        "new Slot target dir was not seeded from the warm primary target/: {}",
+        ctd.display()
+    );
+    // A second run reuses the directory and never re-seeds over existing content.
+    fs::write(ctd.join("keep"), "x").unwrap();
+    let again = PathBuf::from(run_ok(&f.repo, vepo_bin(), &print, &f.home));
+    assert_eq!(again, ctd);
+    assert!(ctd.join("keep").is_file());
+}
+
+#[test]
+fn slot_env_json_and_target_symlink_agree() {
+    let f = fixture();
+    let v = vepo_bin();
+    let json = run_ok(&f.repo, &v, &["slot", "create", "w1", "--json"], &f.home);
+    let create: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let ctd = PathBuf::from(create["env"]["CARGO_TARGET_DIR"].as_str().unwrap());
+    let slot_dir = PathBuf::from(create["path"].as_str().unwrap());
+    let env_out = run_ok(&f.repo, &v, &["slot", "env", "w1"], &f.home);
+    assert_eq!(
+        PathBuf::from(export_value(&env_out, "CARGO_TARGET_DIR")),
+        ctd
+    );
+    assert_eq!(ctd.parent().unwrap(), expected_repo_cache(&f));
+    assert!(ctd.join("debug/.fingerprint").is_dir(), "not seeded");
+
+    // An agent shell started in the Slot with no env at all resolves `target/` to the same dir.
+    assert_eq!(fs::read_link(slot_dir.join("target")).unwrap(), ctd);
+    // ... and it neither shows up in `git status` nor is captured into the Delta.
+    let status = Command::new("git")
+        .args(["status", "--porcelain"])
+        .current_dir(&slot_dir)
+        .output()
+        .unwrap();
+    let status = String::from_utf8_lossy(&status.stdout);
+    assert!(
+        !status.contains("target"),
+        "git status shows target: {status}"
+    );
+
+    let b = run(&slot_dir, "cargo", &["build", "--offline", "-q"], &f.home);
+    assert!(b.status.success(), "{}", String::from_utf8_lossy(&b.stderr));
+    run_ok(&f.repo, &v, &["slot", "remove", "w1"], &f.home);
+    let diff = run_ok(&f.repo, &v, &["diff", "w1", "--ops-only"], &f.home);
+    assert!(
+        !diff.contains("target"),
+        "target captured into delta: {diff}"
+    );
+}
+
+#[test]
+fn two_slots_build_concurrently_in_separate_dirs() {
+    let f = fixture();
+    let v = vepo_bin();
+    let mut dirs = Vec::new();
+    for name in ["c1", "c2"] {
+        let p = PathBuf::from(run_ok(&f.repo, &v, &["slot", "create", name], &f.home).trim());
+        dirs.push(p);
+    }
+    let kids: Vec<_> = dirs
+        .iter()
+        .map(|d| {
+            Command::new("cargo")
+                .args(["build", "--offline", "-q"])
+                .current_dir(d)
+                .env("HOME", &f.home)
+                .env_remove("CARGO_TARGET_DIR")
+                .spawn()
+                .unwrap()
+        })
+        .collect();
+    for mut k in kids {
+        assert!(k.wait().unwrap().success());
+    }
+    let t0 = fs::read_link(dirs[0].join("target")).unwrap();
+    let t1 = fs::read_link(dirs[1].join("target")).unwrap();
+    assert_ne!(t0, t1, "Slots must not share one target dir");
+    for t in [&t0, &t1] {
+        assert!(t.join("debug/libwarmdemo.rlib").is_file());
+    }
+    for name in ["c1", "c2"] {
+        run_ok(
+            &f.repo,
+            &v,
+            &["slot", "remove", name, "--no-capture"],
+            &f.home,
+        );
+    }
+}
