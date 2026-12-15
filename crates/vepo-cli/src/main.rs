@@ -2417,11 +2417,17 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 } else if let Some(home) = std::env::var_os("HOME") {
                     let home = PathBuf::from(home);
                     vec![
+                        #[cfg(target_os = "macos")]
+                        home.join(".vepo").join("slots.noindex"),
                         home.join(".vepo"),
                         home.join(".cache").join("vepo").join("skeletons"),
                     ]
                 } else {
-                    vec![std::env::temp_dir().join("vepo-skeletons")]
+                    vec![
+                        #[cfg(target_os = "macos")]
+                        std::env::temp_dir().join("vepo-skeletons.noindex"),
+                        std::env::temp_dir().join("vepo-skeletons"),
+                    ]
                 };
             let active_pool = vepo_project::MacWarmSkeletonProjector::new(&canon, "")
                 .pool_path()
