@@ -267,10 +267,15 @@ fn cli_mcp_initialize_carries_slot_guidance_only_in_a_slot() {
     let slot = TempDir::new().unwrap();
     let sub = slot.path().join("src");
     fs::create_dir_all(&sub).unwrap();
+    let sock = slot.path().join("vepo-l-e2e-guidance.sock");
+    #[cfg(unix)]
+    let _sock_listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
+    #[cfg(not(unix))]
+    fs::write(&sock, "").unwrap();
     fs::write(
         slot.path().join(".vepo-slot-meta"),
         serde_json::json!({
-            "delta": "meta-d", "sock_path": "/x/sock",
+            "delta": "meta-d", "sock_path": sock,
             "slot_dir": slot.path(), "repo_root": dir.path(),
         })
         .to_string(),
