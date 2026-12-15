@@ -188,6 +188,40 @@ pub fn checkpoint_active_lease_at_sock(
     LeaseCheckpointOutcome::NoActiveLease
 }
 
+/// Where a run with capture off (`vepo run --no-capture`, MCP `vepo_run` with
+/// `capture: false`) executes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CaptureOffExecution {
+    /// In a Slot of its own, mounted from the Delta and never saved.
+    OwnSlot,
+}
+
+/// The one place that decides where a capture-off run of `target` executes. The CLI and the
+/// MCP server both call it before resolving the Delta.
+///
+/// Contract: nothing a capture-off command writes may ever become visible to a save. A lease
+/// saves whatever is in its Slot (autosave, checkpoint, sync, end) and cannot tell a command's
+/// writes from the user's edits, so such a command never executes in a leased Slot. The
+/// mechanism behind the contract is replaceable: add a variant here when a cheaper way to
+/// discard one command's writes exists.
+///
+/// Today the run gets its own Slot built from the Delta. For it to see the unsaved work in an
+/// active lease's Slot, that lease first saves its own pending work, which is the user's and
+/// would be saved anyway. If that save fails the run does not start, and the error is returned.
+pub fn plan_capture_off_run(repo_root: &Path, target: &str) -> Result<CaptureOffExecution, String> {
+    match checkpoint_active_lease(repo_root, target, Duration::from_secs(30)) {
+        LeaseCheckpointOutcome::NoActiveLease | LeaseCheckpointOutcome::Ok { .. } => {
+            Ok(CaptureOffExecution::OwnSlot)
+        }
+        LeaseCheckpointOutcome::Failed(detail) => Err(format!(
+            "cannot run `{target}` with capture off: the active lease could not save its pending work ({detail})"
+        )),
+        LeaseCheckpointOutcome::TimedOut => Err(format!(
+            "cannot run `{target}` with capture off: the active lease timed out saving its pending work"
+        )),
+    }
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
