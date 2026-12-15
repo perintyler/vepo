@@ -1707,28 +1707,64 @@ fn slot_create_waits_while_copy_makes_progress_and_times_out_on_stall() {
         }
     };
 
-    // 1. Slow copy (~1.4s with 2 rayon threads * 35ms/file across 80 files) exceeds the 700ms
-    // stall timeout, but succeeds because StartupProgress reports file copy progress every 200ms.
-    let t_slow = std::time::Instant::now();
+    // 1. The test drives the copy through `VEPO_TEST_COPY_GATE`: the daemon may only finish as
+    // many files as the gate allows, and the test releases 2 files every 100ms. The copy cannot
+    // finish before the last release (~4s), so it outlives the 3s stall timeout no matter how
+    // fast the host is, yet each gap between progress markers stays far below the timeout no
+    // matter how loaded the host is (a ~200ms marker cadence against a 3s budget).
+    const STALL_TIMEOUT: Duration = Duration::from_millis(3000);
+    const FILES: u64 = 80;
+    let gate = tmp.path().join("copy-gate");
+    let write_gate = {
+        let gate = gate.clone();
+        move |allowed: u64| {
+            let staged = gate.with_extension("tmp");
+            fs::write(&staged, allowed.to_string()).unwrap();
+            fs::rename(&staged, &gate).unwrap();
+        }
+    };
+    write_gate(0);
+    let t_slow = Instant::now();
+    let releaser = std::thread::spawn(move || {
+        let mut allowed = 0;
+        while allowed < FILES {
+            std::thread::sleep(Duration::from_millis(100));
+            allowed += 2;
+            write_gate(allowed);
+        }
+        // Open the gate fully in case the copy includes files beyond the 80 fixtures.
+        write_gate(u64::MAX);
+        Instant::now()
+    });
     let out = Command::new(&vepo)
         .args(["slot", "create", "slow-copy"])
         .current_dir(&repo)
         .env("VEPO_LAZY_SLOT", "0")
         .env("VEPO_TEST_HOOKS", "1")
-        .env("VEPO_LEASE_START_STALL_TIMEOUT_MS", "700")
-        .env("VEPO_TEST_COPY_DELAY_MS", "35")
+        .env(
+            "VEPO_LEASE_START_STALL_TIMEOUT_MS",
+            STALL_TIMEOUT.as_millis().to_string(),
+        )
+        .env("VEPO_TEST_COPY_GATE", &gate)
         .env("RAYON_NUM_THREADS", "2")
         .output()
         .expect("spawn vepo slot create slow-copy");
-    let slow_elapsed = t_slow.elapsed();
+    let t_done = Instant::now();
+    let slow_elapsed = t_done - t_slow;
+    let last_release = releaser.join().unwrap();
     assert!(
         out.status.success(),
         "expected slow-but-progressing slot create to succeed, stderr: {}",
         String::from_utf8_lossy(&out.stderr)
     );
+    // Finishing before the last release means the copy never waited on the gate.
     assert!(
-        slow_elapsed >= std::time::Duration::from_millis(700),
-        "expected slow copy to genuinely outlive the 700ms stall timeout, took {slow_elapsed:?}"
+        t_done >= last_release,
+        "slot create finished before the copy gate opened fully; did it skip the copy-files phase?"
+    );
+    assert!(
+        slow_elapsed > STALL_TIMEOUT,
+        "expected the gated copy to outlive the {STALL_TIMEOUT:?} stall timeout, took {slow_elapsed:?}"
     );
     assert_no_stale_progress_files("slow-copy success");
     let slot_dir = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim());
@@ -1740,16 +1776,17 @@ fn slot_create_waits_while_copy_makes_progress_and_times_out_on_stall() {
     run_ok(&repo, &vepo, &["slot", "remove", "slow-copy"]);
     guard.disarm();
 
-    // 2. A genuinely stalled daemon (no progress for > 500ms) still times out cleanly and
-    // reports the last observed startup phase.
-    let t0 = std::time::Instant::now();
+    // 2. A genuinely stalled daemon still times out cleanly and reports the last observed startup
+    // phase. The stall (60s) is far longer than the bound below, so the create can only fail
+    // through the 500ms stall timeout, and only succeeds if the timeout is broken.
+    let t0 = Instant::now();
     let stalled_out = Command::new(&vepo)
         .args(["slot", "create", "stalled"])
         .current_dir(&repo)
         .env("VEPO_LAZY_SLOT", "0")
         .env("VEPO_TEST_HOOKS", "1")
         .env("VEPO_LEASE_START_STALL_TIMEOUT_MS", "500")
-        .env("VEPO_TEST_STALL_STARTUP_MS", "5000")
+        .env("VEPO_TEST_STALL_STARTUP_MS", "60000")
         .output()
         .expect("spawn vepo slot create stalled");
     assert!(
@@ -1761,8 +1798,10 @@ fn slot_create_waits_while_copy_makes_progress_and_times_out_on_stall() {
         stderr.contains("timed out waiting for lease daemon") && stderr.contains("last phase:"),
         "expected timeout message with last phase, got: {stderr}"
     );
+    // Well under both the 60s stall and the 30s default timeout, so this only passes when the
+    // 500ms stall timeout fired, with ample slack for a loaded CI runner.
     assert!(
-        t0.elapsed() < std::time::Duration::from_secs(4),
+        t0.elapsed() < Duration::from_secs(15),
         "stalled daemon should have timed out near 500ms, took {:?}",
         t0.elapsed()
     );
