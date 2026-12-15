@@ -67,3 +67,24 @@ python3 scripts/slot_transition_bench.py --vepo target/release/vepo \
 This worker has no editor, uncheckpointed writes, running services or dependency changes. Its ref is private to the harness. Never force-update a worker someone else is using. The trial measures applying a known edge. It does not time the selection of a worker, reuse compiler outputs, or handle a change of Git base.
 
 For a scheduler, first exclude occupied workers. Drain processes and checkpoint any local changes under exclusive ownership. Reject incompatible dependency, toolchain, service and configuration keys. For the rest, use the Git tree diff and union of Delta paths to find possible changes, then compare final content, executable bits and link targets. Score the actual writes, deletions, index refresh, invalidated build outputs and lease costs. An ancestor is only one candidate. A fork can already contain more of the requested tree. Reuse build artifacts only when their input keys still match. On failed validation discard the worker and use ordinary projection. Never retarget an active user's lease.
+
+## Sparse read-ahead with a complete fallback
+
+With both `VEPO_LAZY_SLOT=1` and `VEPO_SLOT_PREFETCH=1`, the lease follows the current Delta files and an optional repository-relative `VEPO_SLOT_ENTRY` (the build entry point). It consults the existing TypeScript/JavaScript import extractor, quoted C includes and ancestor Makefiles and Kconfig files. The lease eagerly stores selected pinned Git bytes in memory with an 8 MiB budget and at most 256 path probes. The Delta's own projected files remain authoritative. This is a hint for the initial projection. It does not claim to resolve arbitrary module aliases, compiler include paths or generated inputs.
+
+The directory is complete even when the graph is wrong. Paths outside the prediction use normal on-demand resolution from the pinned tree. An edit or whiteout in the upper layer still wins over a cached blob. This approach tests whether anticipating the read set helps enough to justify additional memory. It still pays the per-operation cost of a virtual filesystem. A sparse native directory with no such fallback would expose false missing-file results to arbitrary tools.
+
+## Lifecycle comparison
+
+Run the study after other benchmarks finish. Start with a fresh output directory and the same prerequisites as the snapshot harness. Use `--sudo-delete` only in the btrfs VM if subvolume deletion needs it.
+
+```sh
+python3 scripts/slot_lifecycle_bench.py --vepo target/release/vepo \
+  --reuse /tmp/slot-inputs --out /tmp/lifecycle --size full --iterations 3
+```
+
+The fixture fixes the kernel tree and changes the CRC64 generator banner. Both lazy methods see the same tree. The read-ahead variant gets the generator as its entry point. The sparse worktree contains `lib/` and cone-mode root files. Each complete method also has to serve a header outside that cone. The ancestor trial searches a bounded 128-commit window breadth-first over all parents by tree OID. The exact image is withheld from its donor set.
+
+The lifecycle clock runs from acquiring the directory until normal release. It includes a first read, `git show :path`, two recursive ripgrep searches in `lib/`, compilation, running the generator, a content digest, verification and memory probes. Outputs must agree with the single-checkout reference. The live native worker transitions from a different generator to the requested source and back. Its original allocation and final shutdown are recorded separately. The warm pool uses a released native Slot. The cold native row releases normally and records forced pool deletion separately. Snapshot teardown includes detaching and deleting the fork. The raw file also records the first-ever image lifecycle and the separate costs of retaining both seeds.
+
+Lease memory is sampled RSS at open and before release. Command memory is per-command peak RSS from `wait4`. These measurements are separate and cannot be added to obtain simultaneous peak usage. They exclude filesystem caches, shared system services such as the FSKit extension, and any unobserved daemon peaks. Disk readings are changes in volume usage. See the [results and limitations](benchmarks/2026-12-14-cold-slots/results.md).

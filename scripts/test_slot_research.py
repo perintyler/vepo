@@ -1,8 +1,10 @@
+import os
 import tempfile
 import unittest
 from pathlib import Path
 
 from git_workflow_bench import Env, FIXTURES
+from slot_lifecycle_bench import measured, nearest
 from slot_research import SOURCE, fixture, leaderboard, subset
 
 
@@ -43,6 +45,35 @@ class ResearchTest(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     fixture(e, root / "inputs", size)
             self.assertEqual((pristine / SOURCE).read_text(), "this file is generated\n")
+
+    def test_nearest_snapshot_searches_both_parents(self):
+        with tempfile.TemporaryDirectory() as folder:
+            repo = Path(folder).resolve()
+            e = Env(FIXTURES["linux"], repo, repo / "env", Path("/usr/bin/true"))
+
+            def git(*cmd):
+                return e.git(repo, *cmd).stdout.strip()
+
+            git("init", "-q", "-b", "main")
+            def commit(name, *parents):
+                (repo / "tracked").write_text(name)
+                git("add", "tracked")
+                tree = git("write-tree")
+                args = [arg for parent in parents for arg in ("-p", parent)]
+                return git("commit-tree", tree, *args, "-m", name), tree
+
+            base, old = commit("base")
+            first, _ = commit("first", base)
+            second, near = commit("second", base)
+            merge, head = commit("merged", first, second)
+            self.assertEqual(nearest(repo, merge, {old, near}, e.env), (near, 1))
+            self.assertEqual(nearest(repo, merge, {head, near}, e.env), (head, 0))
+            self.assertIsNone(nearest(repo, merge, set(), e.env))
+
+    def test_per_command_rss_and_output(self):
+        row = {}
+        self.assertEqual(measured(Path.cwd(), os.environ, row, "probe", "git", "--version").split()[0], b"git")
+        self.assertGreater(row["probe_rss_mb"], 0)
 
     def test_primitive_over_budget_blocks_promotion(self):
         data = dict(stage="explore", tracked=1000, machine=dict(platform="test"), setup_ms=5,
