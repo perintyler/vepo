@@ -247,3 +247,82 @@ fn dep_envs_are_pruned_under_vepo_dep_cache_dir() {
     assert!(out.status.success());
     assert!(!dir.exists(), "dep-env under VEPO_DEP_CACHE_DIR is pruned");
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_slot_pool_lives_under_noindex_and_preserves_busy_legacy_pool() {
+    use std::os::unix::io::AsRawFd;
+
+    let e = env();
+    let (ok, out) = vepo(&e.home, &e.repo, &["new", "d1"]);
+    assert!(ok, "vepo new failed: {out}");
+
+    // 1. Fresh Slot on macOS must live under a `.noindex` directory (`~/.vepo/slots.noindex`)
+    // so Spotlight skips it without sudo.
+    let (ok, out) = vepo(&e.home, &e.repo, &["slot", "create", "d1"]);
+    assert!(ok, "vepo slot create failed: {out}");
+    let slot_path = PathBuf::from(out.lines().last().unwrap().trim());
+    assert!(
+        slot_path.is_dir(),
+        "reported slot path does not exist: {}",
+        slot_path.display()
+    );
+    assert!(
+        slot_path
+            .ancestors()
+            .any(|a| a.file_name().and_then(|n| n.to_str()) == Some("slots.noindex")),
+        "macOS slot path must live under slots.noindex to prevent Spotlight indexing, got: {}",
+        slot_path.display()
+    );
+    // Tools running inside the Slot (e.g. `git status`, `vepo status`) must work normally.
+    let st = Command::new("git")
+        .args(["status", "--porcelain"])
+        .current_dir(&slot_path)
+        .output()
+        .unwrap();
+    assert!(st.status.success());
+    let (ok, st_out) = vepo(&e.home, &slot_path, &["status"]);
+    assert!(ok, "vepo status inside .noindex slot failed: {st_out}");
+
+    let (ok, rm_out) = vepo(&e.home, &e.repo, &["slot", "remove", "d1"]);
+    assert!(ok, "vepo slot remove failed: {rm_out}");
+
+    // 2. If a legacy `~/.vepo/<repo>` pool has an active lease lock, vepo must fall back to it
+    // rather than moving a running pool out from under an active lease.
+    let legacy_pool = e.home.join(".vepo").join("repo");
+    fs::create_dir_all(legacy_pool.join("slot-0")).unwrap();
+    let canon_repo = fs::canonicalize(&e.repo).unwrap();
+    fs::write(
+        legacy_pool.join(".vepo-repo-root"),
+        canon_repo.to_string_lossy().as_bytes(),
+    )
+    .unwrap();
+    let lock_file = fs::OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .truncate(false)
+        .open(legacy_pool.join("slot-0.lock"))
+        .unwrap();
+    let rc = unsafe { libc::flock(lock_file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+    assert_eq!(rc, 0, "failed to acquire test flock on legacy slot-0.lock");
+
+    let (ok, out2) = vepo(&e.home, &e.repo, &["new", "d2"]);
+    assert!(ok, "vepo new d2 failed: {out2}");
+    let (ok, out2) = vepo(&e.home, &e.repo, &["slot", "create", "d2"]);
+    assert!(ok, "vepo slot create d2 failed: {out2}");
+    let slot2_path = PathBuf::from(out2.lines().last().unwrap().trim());
+    assert!(
+        slot2_path.starts_with(&legacy_pool)
+            || fs::canonicalize(&slot2_path)
+                .unwrap_or_else(|_| slot2_path.clone())
+                .starts_with(fs::canonicalize(&legacy_pool).unwrap_or(legacy_pool.clone())),
+        "expected fallback to busy legacy pool {}, got: {}",
+        legacy_pool.display(),
+        slot2_path.display()
+    );
+
+    let (ok, rm2_out) = vepo(&e.home, &e.repo, &["slot", "remove", "d2"]);
+    assert!(ok, "vepo slot remove d2 failed: {rm2_out}");
+    drop(lock_file);
+}

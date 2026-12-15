@@ -110,16 +110,63 @@ impl MacWarmSkeletonProjector {
             h = h.wrapping_mul(0x100000001b3);
         }
         let repo_hash = format!("{h:016x}");
-        let cache_base = std::env::var_os("VEPO_SKELETON_DIR")
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".vepo")))
-            .unwrap_or_else(|| std::env::temp_dir().join("vepo-skeletons"));
-        let pool_root = Self::resolve_pool_root_in(&cache_base, &repo_root, &repo_hash);
+        let pool_root = if let Some(dir) = std::env::var_os("VEPO_SKELETON_DIR") {
+            Self::resolve_pool_root_in(&PathBuf::from(dir), &repo_root, &repo_hash)
+        } else if let Some(home) = std::env::var_os("HOME") {
+            let home = PathBuf::from(home);
+            Self::resolve_pool_root_for_home(&home, &repo_root, &repo_hash)
+        } else {
+            let fallback = std::env::temp_dir().join(Self::default_temp_skeleton_dir_name());
+            Self::resolve_pool_root_in(&fallback, &repo_root, &repo_hash)
+        };
         Self {
             repo_root,
             base_oid: base_oid.to_string(),
             repo_hash,
             pool_root,
+        }
+    }
+
+    fn default_temp_skeleton_dir_name() -> &'static str {
+        #[cfg(target_os = "macos")]
+        {
+            "vepo-skeletons.noindex"
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            "vepo-skeletons"
+        }
+    }
+
+    fn resolve_pool_root_for_home(home: &Path, repo_root: &Path, repo_hash: &str) -> PathBuf {
+        #[cfg(target_os = "macos")]
+        {
+            // On macOS, place Slot pools under `~/.vepo/slots.noindex` so Spotlight skips
+            // indexing newly projected worktrees without requiring sudo. If a legacy
+            // `~/.vepo/<repo>` pool already has an active lease (flock held), keep using
+            // that legacy pool so nothing in use moves under a running lease.
+            let legacy_base = home.join(".vepo");
+            let legacy_pool = Self::resolve_pool_root_in(&legacy_base, repo_root, repo_hash);
+            if legacy_pool.is_dir() && crate::is_skeleton_pool_busy(&legacy_pool) {
+                let marker_matches = fs::read_to_string(legacy_pool.join(".vepo-repo-root"))
+                    .ok()
+                    .map(|raw| {
+                        let t = raw.trim();
+                        !t.is_empty()
+                            && fs::canonicalize(t).unwrap_or_else(|_| PathBuf::from(t)) == repo_root
+                    })
+                    .unwrap_or(false);
+                if marker_matches {
+                    return legacy_pool;
+                }
+            }
+            let noindex_base = legacy_base.join("slots.noindex");
+            Self::resolve_pool_root_in(&noindex_base, repo_root, repo_hash)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let base = home.join(".vepo");
+            Self::resolve_pool_root_in(&base, repo_root, repo_hash)
         }
     }
 
