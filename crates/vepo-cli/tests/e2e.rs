@@ -4,7 +4,10 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use tempfile::TempDir;
 
+mod common;
+
 fn vepo_bin() -> &'static str {
+    let _ = common::ensure_isolated_data_dir();
     env!("CARGO_BIN_EXE_vepo")
 }
 

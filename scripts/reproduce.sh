@@ -12,6 +12,7 @@ fi
 
 TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/vepo-reproduce.XXXXXX")"
 trap 'rm -rf "${TMP_DIR}"' EXIT
+export VEPO_DATA_DIR="${VEPO_DATA_DIR:-${TMP_DIR}/vepo-data}"
 
 MERGE_OUT="${TMP_DIR}/merge_replay.json"
 WORKLOAD_OUT="${TMP_DIR}/agent_workload.json"
