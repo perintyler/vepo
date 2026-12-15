@@ -260,6 +260,17 @@ enum Cmd {
         #[arg(long)]
         auto: bool,
     },
+    /// Detached full-copy seed of a Slot's cargo target dir (spawned by `vepo run` / `vepo slot create`
+    /// where the filesystem cannot reflink)
+    #[command(name = "seed-target", hide = true)]
+    SeedTarget {
+        /// Repository root the Slot belongs to
+        #[arg(long)]
+        repo: PathBuf,
+        /// Slot index
+        #[arg(long)]
+        slot: usize,
+    },
     /// Show Delta DAG history
     Log {
         target: String,
@@ -1277,7 +1288,7 @@ fn command_kind_for(cmd: &Cmd) -> Option<vepo_core::events::CommandKind> {
         Cmd::Drop { .. } => C::Drop,
         Cmd::Gc { .. } => C::Gc,
         // Hidden daily housekeeping child: not a user command, so no event per spawn.
-        Cmd::CachePrune { .. } => return None,
+        Cmd::CachePrune { .. } | Cmd::SeedTarget { .. } => return None,
         Cmd::Log { .. } => C::Log,
         Cmd::Op { .. } => C::Op,
         Cmd::Undo { .. } => C::Undo,
@@ -2561,6 +2572,9 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
         }
         Cmd::CachePrune { auto } => {
             lease::run_cache_prune(&repo_root, auto);
+        }
+        Cmd::SeedTarget { repo, slot } => {
+            let _ = vepo_project::cargo_target::seed_in_background(&repo, slot);
         }
         Cmd::List => {
             let store = VepoStore::open_readonly(&repo_root)?;
@@ -5721,6 +5735,7 @@ fn is_host_side_cmd(cmd: &Cmd) -> bool {
             | Cmd::Setup { .. }
             | Cmd::Gc { .. }
             | Cmd::CachePrune { .. }
+            | Cmd::SeedTarget { .. }
             | Cmd::HelpAll
             | Cmd::MergeDriver { .. }
             | Cmd::BuildIndex { .. }
@@ -6185,18 +6200,12 @@ fn check_summary_line(code: i32, wall: std::time::Duration) -> String {
 
 /// Build the full slot environment variable map shared by `vepo slot create --json` and `vepo slot env`.
 fn build_slot_env(effective_repo: &Path, meta: &lease::LeaseMeta) -> BTreeMap<String, String> {
-    let canon_repo =
-        fs::canonicalize(effective_repo).unwrap_or_else(|_| effective_repo.to_path_buf());
-    let repo_hash8 = &blake3::hash(canon_repo.to_string_lossy().as_bytes())
-        .to_hex()
-        .to_string()[..8];
-    let vepo_cache_home = vepo_project::cache_prune::vepo_cache_home();
-    let cargo_target_dir = vepo_project::cache_prune::cargo_target_base()
-        .join(repo_hash8)
-        .join(format!("slot-{}", meta.slot_index));
-    let gocache_dir = vepo_cache_home.join("go-build").join(repo_hash8);
-    let _ = fs::create_dir_all(&cargo_target_dir);
-    vepo_project::cache_prune::touch_last_used(&cargo_target_dir);
+    let repo_hash8 = vepo_project::cargo_target::repo_hash8(effective_repo);
+    let vepo_cache_home = vepo_project::cargo_target::vepo_cache_home();
+    // Creates and (for Rust repos) CoW-seeds the Slot's own target dir, same as `vepo run`.
+    let cargo_target_dir =
+        vepo_project::cargo_target::prepare_slot_cargo_target_dir(effective_repo, meta.slot_index);
+    let gocache_dir = vepo_cache_home.join("go-build").join(&repo_hash8);
     let _ = fs::create_dir_all(&gocache_dir);
 
     let port_offset = meta.slot_index * 100;

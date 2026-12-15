@@ -182,6 +182,16 @@ fn try_mcp_run_in_lease(
             }
         }
     }
+    // Same per-Slot warm `CARGO_TARGET_DIR` as `vepo run` (an explicit one in our env wins).
+    if repo_root.join("Cargo.toml").is_file() && std::env::var_os("CARGO_TARGET_DIR").is_none() {
+        c.env(
+            "CARGO_TARGET_DIR",
+            vepo_project::cargo_target::prepare_slot_cargo_target_dir(
+                repo_root,
+                slot_index as usize,
+            ),
+        );
+    }
     let t_exec = std::time::Instant::now();
     let out = c.output().map_err(|e| e.to_string())?;
     let exec_us = t_exec.elapsed().as_micros() as u64;

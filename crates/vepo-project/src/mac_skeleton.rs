@@ -1770,62 +1770,11 @@ impl MacWarmSkeletonProjector {
         Ok(())
     }
 
-    /// APFS CoW-seed `cargo-target/slot-N` from `cargo-target/slot-0` or host `repo_root/target`
-    /// when initializing an empty/missing per-slot Rust target dir (~0 extra disk cost).
+    /// Seed `cargo-target/<repo_hash8>/slot-N` from the warmest existing Cargo target dir (primary
+    /// `repo_root/target` or a sibling slot) when it is empty/missing. See `crate::cargo_target`.
     fn seed_cargo_target_dir(&self, slot_index: usize) {
-        #[cfg(target_os = "macos")]
-        {
-            if !self.repo_root.join("Cargo.toml").is_file() {
-                return;
-            }
-            let repo_hash8 = &blake3::hash(self.repo_root.to_string_lossy().as_bytes())
-                .to_hex()
-                .to_string()[..8];
-            let cargo_base = std::env::var_os("HOME")
-                .map(|h| {
-                    PathBuf::from(h)
-                        .join(".cache")
-                        .join("vepo")
-                        .join("cargo-target")
-                })
-                .unwrap_or_else(|| std::env::temp_dir().join("vepo-cargo-target"));
-            let repo_cargo = cargo_base.join(repo_hash8);
-            let slot_cargo = repo_cargo.join(format!("slot-{slot_index}"));
-            let is_empty_or_missing = !slot_cargo.is_dir()
-                || fs::read_dir(&slot_cargo)
-                    .map(|mut rd| rd.next().is_none())
-                    .unwrap_or(true);
-            if !is_empty_or_missing {
-                return;
-            }
-            let slot0_cargo = repo_cargo.join("slot-0");
-            let host_target = self.repo_root.join("target");
-            let is_nonempty_dir = |p: &Path| {
-                p.is_dir()
-                    && fs::read_dir(p)
-                        .map(|mut rd| rd.next().is_some())
-                        .unwrap_or(false)
-            };
-            let seed_src = if slot_index != 0 && is_nonempty_dir(&slot0_cargo) {
-                Some(slot0_cargo)
-            } else if is_nonempty_dir(&host_target) {
-                Some(host_target)
-            } else {
-                None
-            };
-            if let Some(src) = seed_src {
-                let _ = fs::create_dir_all(&repo_cargo);
-                if slot_cargo.exists() {
-                    let _ = fs::remove_dir(&slot_cargo);
-                }
-                if apfs_clonefile(&src, &slot_cargo).is_ok() {
-                    let _ = fs::remove_file(slot_cargo.join(".cargo-lock"));
-                }
-            }
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            let _ = slot_index;
+        if self.repo_root.join("Cargo.toml").is_file() {
+            let _ = crate::cargo_target::prepare_slot_cargo_target_dir(&self.repo_root, slot_index);
         }
     }
 
@@ -2014,7 +1963,7 @@ impl Projector for MacWarmSkeletonProjector {
             }
         }
 
-        // APFS CoW-seed `CARGO_TARGET_DIR` for Rust repos if `cargo-target/slot-N` is empty/missing.
+        // CoW-seed `CARGO_TARGET_DIR` for Rust repos if `cargo-target/<repo_hash8>/slot-N` is empty/missing.
         self.seed_cargo_target_dir(slot_index);
 
         // Refresh declared `sync_files` (supporting globs like `**/.env`, `config/credentials/*.key`),

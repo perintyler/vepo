@@ -1,4 +1,5 @@
 pub mod cache_prune;
+pub mod cargo_target;
 mod git_lower;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod lazy_slot;
@@ -352,9 +353,8 @@ pub fn run_in_virtual_checkout(
     // Auto-inject deterministic per-slot isolation env vars (`VEPO_DELTA`, `VEPO_DELTA_ID`,
     // `VEPO_BASE_OID`, `VEPO_SLOT`, `VEPO_PORT_OFFSET`, `COMPOSE_PROJECT_NAME`).
     let canon_repo = std::fs::canonicalize(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
-    let repo_hash8 = &blake3::hash(canon_repo.to_string_lossy().as_bytes())
-        .to_hex()
-        .to_string()[..8];
+    let repo_hash8 = cargo_target::repo_hash8(&canon_repo);
+    let repo_hash8 = repo_hash8.as_str();
     let compose_project = format!("vepo-{repo_hash8}-slot-{}", checkout.slot_index);
     let port_offset = checkout.slot_index * 100;
     let delta_label = ref_to_update
@@ -405,18 +405,14 @@ pub fn run_in_virtual_checkout(
         }
         eff_env.insert("PYTHONPATH".to_string(), py_roots.join(":"));
     }
-    // For Rust repos, share a persistent per-(repo, slot) `CARGO_TARGET_DIR` outside the skeleton
-    // so incremental Cargo builds survive across new base commits with zero APFS target/ cloning.
+    // For Rust repos, give every Slot its own persistent `CARGO_TARGET_DIR` outside the skeleton
+    // (`~/.cache/vepo/cargo-target/<repo_hash8>/slot-N`), seeded copy-on-write from the warmest
+    // existing target dir the first time, so a new Slot's first build is incremental.
     if repo_root.join("Cargo.toml").is_file()
         && !eff_env.contains_key("CARGO_TARGET_DIR")
         && std::env::var_os("CARGO_TARGET_DIR").is_none()
     {
-        let cargo_base = cache_prune::cargo_target_base();
-        let cargo_dir = cargo_base
-            .join(repo_hash8)
-            .join(format!("slot-{}", checkout.slot_index));
-        let _ = std::fs::create_dir_all(&cargo_dir);
-        cache_prune::touch_last_used(&cargo_dir);
+        let cargo_dir = cargo_target::prepare_slot_cargo_target_dir(repo_root, checkout.slot_index);
         eff_env.insert(
             "CARGO_TARGET_DIR".to_string(),
             cargo_dir.display().to_string(),
