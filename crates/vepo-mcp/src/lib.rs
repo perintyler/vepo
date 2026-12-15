@@ -79,12 +79,14 @@ pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Run `cmd` inside the active leased Slot for `target` and checkpoint its writes into the Delta.
+/// Only for runs with capture on: whatever a command writes in the leased Slot gets saved.
+/// `vepo_project::lease_client::plan_capture_off_run` places the others.
 #[cfg(unix)]
 fn try_mcp_run_in_lease(
     repo_root: &Path,
     target: &str,
     cmd: &[String],
-    capture: bool,
     readonly_paths: &[String],
     parent_op_id: Option<&str>,
 ) -> Result<Option<Value>, String> {
@@ -186,7 +188,7 @@ fn try_mcp_run_in_lease(
             .or_else(|| out.status.signal().map(|s| 128 + s))
             .unwrap_or(-1)
     };
-    let chk_res = send("checkpoint", capture, Some(&run_op_id))
+    let chk_res = send("checkpoint", true, Some(&run_op_id))
         .ok_or_else(|| format!("lease checkpoint failed for `{target}`"));
     let total_us = t_total.elapsed().as_micros() as u64;
     vepo_core::events::record_run(
@@ -198,7 +200,7 @@ fn try_mcp_run_in_lease(
         mount_us,
         vepo_core::events::RunWarmth::Warm,
         true,
-        capture,
+        true,
         vepo_core::events::ExitClass::from_exit_code(exit_code),
     );
     let chk = chk_res?;
@@ -225,7 +227,6 @@ fn try_mcp_run_in_lease(
     _repo_root: &Path,
     _target: &str,
     _cmd: &[String],
-    _capture: bool,
     _readonly_paths: &[String],
     _parent_op_id: Option<&str>,
 ) -> Result<Option<Value>, String> {
@@ -1111,6 +1112,9 @@ fn dispatch_tool<'a>(
                 file_cache.insert(clean_p, Some(new_bytes));
             }
             let mut digests: BTreeMap<String, String> = BTreeMap::new();
+            // Hold the shared publication lock from the first lifted blob until the ref moves,
+            // so a concurrent `vepo gc` cannot sweep the blobs in between.
+            let _pub_guard = store.acquire_pub_lock().map_err(|e| e.to_string())?;
             for (clean_p, new_opt) in file_cache {
                 if let Some(ref b) = new_opt {
                     digests.insert(clean_p.clone(), blake3::hash(b).to_hex().to_string());
@@ -1195,6 +1199,14 @@ fn dispatch_tool<'a>(
                 })
                 .unwrap_or_default();
 
+            // A run with capture off never executes in an active leased Slot: its writes would
+            // stay there and be saved later. `plan_capture_off_run` decides where it executes.
+            if !capture {
+                match vepo_project::lease_client::plan_capture_off_run(repo_root, &dref)? {
+                    // Falls through to `run_in_virtual_checkout` below with capture disabled.
+                    vepo_project::lease_client::CaptureOffExecution::OwnSlot => {}
+                }
+            }
             let d = store.resolve(&dref).map_err(|e| e.to_string())?;
             if d.has_conflicts() {
                 return Err(format!(
@@ -1210,15 +1222,16 @@ fn dispatch_tool<'a>(
                 }
             }
             // Fast-path: execute inside active lease with merged vepo.toml + request readonly_paths [RB-6]
-            if let Some(leased_val) = try_mcp_run_in_lease(
-                repo_root,
-                &dref,
-                &cmd,
-                capture,
-                &merged_readonly,
-                Some(op_id),
-            )? {
-                return Ok(leased_val);
+            if capture {
+                if let Some(leased_val) = try_mcp_run_in_lease(
+                    repo_root,
+                    &dref,
+                    &cmd,
+                    &merged_readonly,
+                    Some(op_id),
+                )? {
+                    return Ok(leased_val);
+                }
             }
             let opts = MountOpts {
                 readonly_paths: merged_readonly,

@@ -2794,6 +2794,9 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     };
                     file_cache.insert(clean_p, Some(new_bytes));
                 }
+                // Hold the shared publication lock from the first lifted blob until the ref
+                // moves, so a concurrent `vepo gc` cannot sweep the blobs in between.
+                let _pub_guard = store.acquire_pub_lock()?;
                 for (clean_p, new_opt) in file_cache {
                     let base_entry =
                         vepo_direct::read_base_file(&repo_root, Some(&d.base.git_oid), &clean_p)?;
@@ -2998,6 +3001,12 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             let classifier = vepo_project::SplitPlaneClassifier::for_repo(&repo_root);
             let poll_dur = std::time::Duration::from_millis(poll_ms);
             let mut last_hashes: BTreeMap<String, String> = BTreeMap::new();
+            // Each path's ops as the Slot's files reflect them: the Delta this session
+            // mounted, then every save it recorded. A path whose ops in `target` differ was
+            // changed by another writer, and this session's files do not contain that change.
+            let mut seen_ops = mount::group_ops(&cur.ops);
+            // Paths whose latest save is not in `target`.
+            let mut unrecorded = std::collections::BTreeSet::<String>::new();
 
             let mut head_warned = false;
             loop {
@@ -3025,8 +3034,12 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     }
                 };
                 {
-                    let mut changed_any = false;
-                    let mut next_ops = cur.ops.clone();
+                    // This round's saves: path -> lifted ops (none when it is back at the base).
+                    let mut saved: BTreeMap<String, Vec<vepo_core::DeltaOp>> = BTreeMap::new();
+                    // Shared publication lock, held from the first blob `lift_file` writes
+                    // until the ref points at the new Delta, so a concurrent `vepo gc` cannot
+                    // sweep the blobs in between. Released before the poll sleep below.
+                    let mut pub_guard = None;
                     for w in raw.writes {
                         if classifier.is_artifact(&w.path, false) {
                             continue;
@@ -3045,6 +3058,9 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                             &w.path,
                         )?
                         .map(|(b, _)| b);
+                        if pub_guard.is_none() {
+                            pub_guard = Some(store.acquire_pub_lock()?);
+                        }
                         let lifted = vepo_lift::lift_file(
                             &w.path,
                             base_b.as_deref(),
@@ -3052,31 +3068,119 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                             w.executable,
                             store.cas(),
                         )?;
-                        next_ops.retain(|op| op.path != w.path);
-                        next_ops.extend(lifted);
-                        changed_any = true;
+                        saved.insert(w.path, lifted);
                     }
-                    if changed_any {
-                        let next = vepo_core::Delta::new(
-                            vec![cur.id.clone()],
-                            cur.base.clone(),
-                            next_ops,
-                            cur.conflicts.clone(),
-                            Provenance::new("vepo-open", format!("IDE save in {editor}")),
-                        );
-                        store.put_delta(&next)?;
-                        let _ = store.cas_ref(&target, &cur.id, &next.id);
-                        eprintln!(
-                            "[vepo open] auto-lifted save -> `{target}` ({})",
-                            next.id.short()
-                        );
-                        cur = next;
+                    if !saved.is_empty() {
+                        test_publish_barrier("open");
+                        // Publish on the current tip of `target`. If another writer moved the
+                        // ref, rebuild the save on the new tip and try again.
+                        let mut tip = cur.clone();
+                        for _ in 0..4 {
+                            let theirs = mount::group_ops(&tip.ops);
+                            saved.retain(|p, _| {
+                                if theirs.get(p) == seen_ops.get(p) {
+                                    return true;
+                                }
+                                eprintln!(
+                                    "[vepo open] save of `{p}` was not recorded in `{target}`: another writer changed it in `{target}` during this session. Your file is left as is in {}.",
+                                    checkout.mount_path.display()
+                                );
+                                unrecorded.insert(p.clone());
+                                false
+                            });
+                            if saved.is_empty() {
+                                cur = tip;
+                                break;
+                            }
+                            let mut ops = tip.ops.clone();
+                            ops.retain(|op| !saved.contains_key(&op.path));
+                            ops.extend(saved.values().flatten().cloned());
+                            let next = vepo_core::Delta::new(
+                                vec![tip.id.clone()],
+                                tip.base.clone(),
+                                ops,
+                                tip.conflicts.clone(),
+                                Provenance::new("vepo-open", format!("IDE save in {editor}")),
+                            );
+                            match store.put_delta_and_cas_ref(&next, &target, &tip.id) {
+                                Ok(_) => {
+                                    eprintln!(
+                                        "[vepo open] auto-lifted save -> `{target}` ({})",
+                                        next.id.short()
+                                    );
+                                    for (p, ops) in std::mem::take(&mut saved) {
+                                        unrecorded.remove(&p);
+                                        if ops.is_empty() {
+                                            seen_ops.remove(&p);
+                                        } else {
+                                            seen_ops.insert(p, ops);
+                                        }
+                                    }
+                                    cur = next;
+                                    break;
+                                }
+                                Err(vepo_core::StoreError::ConcurrentUpdate { .. }) => {
+                                    match store.resolve_ref_delta(&target)? {
+                                        Some(latest)
+                                            if latest.base.git_oid == tip.base.git_oid =>
+                                        {
+                                            tip = latest;
+                                        }
+                                        other => {
+                                            let why = if other.is_some() {
+                                                "was moved to another base commit"
+                                            } else {
+                                                "no longer names a Delta"
+                                            };
+                                            for p in std::mem::take(&mut saved).into_keys() {
+                                                eprintln!(
+                                                    "[vepo open] save of `{p}` was not recorded: `{target}` {why}. Your file is left as is in {}.",
+                                                    checkout.mount_path.display()
+                                                );
+                                                unrecorded.insert(p);
+                                            }
+                                            break;
+                                        }
+                                    }
+                                }
+                                Err(e) => return Err(e.into()),
+                            }
+                        }
+                        if !saved.is_empty() {
+                            // Out of retries: forget the hashes so the next poll tries again.
+                            eprintln!(
+                                "[vepo open] save of {} is not recorded yet: `{target}` kept changing; trying again.",
+                                saved
+                                    .keys()
+                                    .map(|p| format!("`{p}`"))
+                                    .collect::<Vec<_>>()
+                                    .join(", ")
+                            );
+                            for p in saved.into_keys() {
+                                last_hashes.remove(&p);
+                                unrecorded.insert(p);
+                            }
+                        }
                     }
+                    drop(pub_guard);
                 }
                 if done {
                     break;
                 }
                 std::thread::sleep(poll_dur);
+            }
+            if !unrecorded.is_empty() {
+                // Hand the files back instead of deleting them with the Slot.
+                let kept = vepo_project::slot_head::preserve_slot(&checkout)?;
+                bail!(
+                    "saves of {} were not recorded in `{target}`. Unsaved files preserved at {}",
+                    unrecorded
+                        .iter()
+                        .map(|p| format!("`{p}`"))
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                    kept.display()
+                );
             }
             projector.unmount(checkout)?;
         }
@@ -3408,7 +3512,16 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
         } => {
             // Fast-path: if an active lease exists for `target` (and no custom backend/readonly/env overrides),
             // execute directly inside the leased slot with 0 full-tree snapshots and 0 redundant DB opens!
-            if (backend == "auto" || backend == "mac-skeleton")
+            // A `--no-capture` run never does: its writes would stay in the leased Slot and be saved
+            // later. `plan_capture_off_run` decides where it executes instead.
+            if no_capture {
+                match vepo_project::lease_client::plan_capture_off_run(&repo_root, &target)
+                    .map_err(anyhow::Error::msg)?
+                {
+                    // Falls through to the ordinary path below with capture disabled.
+                    vepo_project::lease_client::CaptureOffExecution::OwnSlot => {}
+                }
+            } else if (backend == "auto" || backend == "mac-skeleton")
                 && (readonly.is_empty() || cfg!(target_os = "linux"))
                 && env_file.is_none()
                 && on_mount.is_none()
@@ -3423,7 +3536,6 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     &target,
                     &command,
                     &readonly,
-                    no_capture,
                     no_sandbox,
                     manifest.as_deref(),
                     Some(op_id),
@@ -4480,9 +4592,15 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 return Ok(());
             }
 
-            let new_delta =
-                rebase_delta_onto(&repo_root, &store, &target, &d, &new_oid, &onto)?;
-            store.cas_ref(&target, &d.id, &new_delta.id)?;
+            let new_delta = {
+                // Hold the shared publication lock from the first re-lifted blob until the
+                // ref moves, so a concurrent `vepo gc` cannot sweep the blobs in between.
+                let _pub_guard = store.acquire_pub_lock()?;
+                let new_delta =
+                    rebase_delta_onto(&repo_root, &store, &target, &d, &new_oid, &onto)?;
+                store.cas_ref(&target, &d.id, &new_delta.id)?;
+                new_delta
+            };
             println!(
                 "Rebased `{target}` onto {} -> {} ({} ops, {} conflicts)",
                 &new_oid[..new_oid.len().min(12)],
@@ -4786,6 +4904,8 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 let d = store.resolve(name)?;
                 if d.base.git_oid != pinned_head {
                     if auto_rebase {
+                        // Shared publication lock across re-lift and ref move (see `rebase`).
+                        let _pub_guard = store.acquire_pub_lock()?;
                         let rebased = rebase_delta_onto(
                             &repo_root,
                             &store,
@@ -6074,6 +6194,24 @@ fn rebase_delta_onto(
     );
     store.put_delta(&new_delta)?;
     Ok(new_delta)
+}
+
+/// Test-only barrier between lifting a save and publishing its Delta. Debug builds only: when
+/// `VEPO_TEST_PUBLISH_BARRIER` names a directory, write `<site>.reached` there and wait (at most
+/// 60 s) for `<site>.release`. Release builds compile this to nothing.
+pub(crate) fn test_publish_barrier(site: &str) {
+    #[cfg(debug_assertions)]
+    if let Some(dir) = std::env::var_os("VEPO_TEST_PUBLISH_BARRIER") {
+        let dir = PathBuf::from(dir);
+        let _ = fs::write(dir.join(format!("{site}.reached")), b"");
+        let release = dir.join(format!("{site}.release"));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while !release.exists() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+    #[cfg(not(debug_assertions))]
+    let _ = site;
 }
 
 /// Return the last `max_chars` characters of `s` (UTF-8 safe, trimmed).

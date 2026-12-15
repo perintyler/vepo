@@ -1170,6 +1170,21 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     ..Default::default()
                 }
             }
+            // A checkpoint request that says `capture: false` saves nothing, whoever sends it.
+            // Unsaved Slot work stays pending for the next real checkpoint.
+            "checkpoint" if !req.capture => LeaseResp {
+                ok: true,
+                delta_id: Some(cur.id.0.clone()),
+                base_oid: Some(cur.base.git_oid.clone()),
+                slot_index: checkout.slot_index,
+                slot_dir: Some(checkout.mount_path.display().to_string()),
+                compose_project: Some(compose_project.clone()),
+                services: service_lease.env().clone(),
+                sandbox_off,
+                last_autosave_unix,
+                last_autosave_error: last_autosave_error.clone(),
+                ..Default::default()
+            },
             "checkpoint" => match do_checkpoint(
                 &mut cur,
                 &mut cur_ops_by_path,
@@ -1625,13 +1640,14 @@ pub fn cmd_lease_ls(repo_root: &Path) -> Result<()> {
 
 /// Fast-path execution inside an active leased slot (`vepo run` auto-reuses an active lease).
 /// Returns `Ok(Some(exit_code))` if an active lease handled the command, or `Ok(None)` if no lease is active.
+/// The command's writes are checkpointed into the Delta, so this is only for runs with capture on;
+/// `vepo_project::lease_client::plan_capture_off_run` places the others.
 #[allow(clippy::too_many_arguments)]
 pub fn try_run_in_lease(
     repo_root: &Path,
     target: &str,
     command: &[String],
     _readonly: &[String],
-    no_capture: bool,
     no_sandbox: bool,
     manifest_path: Option<&Path>,
     parent_op_id: Option<&str>,
@@ -1769,21 +1785,17 @@ pub fn try_run_in_lease(
     #[cfg(not(unix))]
     let exit_code = status.code().unwrap_or(-1);
 
-    let cp_res = if !no_capture {
-        send_lease_req(
-            &sock,
-            &LeaseReq {
-                op: "checkpoint".into(),
-                capture: true,
-                run_id: Some(run_op_id.clone()),
-                events_off: req_events_off(),
-                ..Default::default()
-            },
-        )
-        .map(|cp| (cp.lifted, cp.artifacts_ignored))
-    } else {
-        Ok((0, 0))
-    };
+    let cp_res = send_lease_req(
+        &sock,
+        &LeaseReq {
+            op: "checkpoint".into(),
+            capture: true,
+            run_id: Some(run_op_id.clone()),
+            events_off: req_events_off(),
+            ..Default::default()
+        },
+    )
+    .map(|cp| (cp.lifted, cp.artifacts_ignored));
     let total_us = t_total.elapsed().as_micros() as u64;
     vepo_core::events::record_run(
         Some(repo_root),
@@ -1794,7 +1806,7 @@ pub fn try_run_in_lease(
         mount_us,
         vepo_core::events::RunWarmth::Warm,
         true,
-        !no_capture,
+        true,
         vepo_core::events::ExitClass::from_exit_code(exit_code),
     );
     let (lifted, ignored) = cp_res?;
