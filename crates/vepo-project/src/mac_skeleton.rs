@@ -1402,7 +1402,7 @@ impl MacWarmSkeletonProjector {
                         .unwrap_or(false);
                 if sib_clean {
                     if slot_dir.exists() {
-                        let _ = fs::remove_dir_all(slot_dir);
+                        let _ = remove_dir_all_one_fs(slot_dir);
                     }
                     if apfs_clonefile(&sibling, slot_dir).is_ok() {
                         let _ = fs::remove_file(slot_dir.join(".vepo-slot-cookie"));
@@ -1433,8 +1433,13 @@ impl MacWarmSkeletonProjector {
                 .pool_root
                 .join(format!(".trash-{}-{}", std::process::id(), nanos));
             if fs::rename(slot_dir, &candidate).is_ok() {
-                let spawned = Command::new("rm")
-                    .arg("-rf")
+                let mut rm_cmd = Command::new("rm");
+                rm_cmd.arg("-rf");
+                #[cfg(target_os = "linux")]
+                rm_cmd.arg("--one-file-system");
+                #[cfg(target_os = "macos")]
+                rm_cmd.arg("-x");
+                let spawned = rm_cmd
                     .arg(&candidate)
                     .stdin(std::process::Stdio::null())
                     .stdout(std::process::Stdio::null())
@@ -3618,45 +3623,160 @@ fn merge_env_content(existing: &str, overrides: &str) -> String {
 /// with `mount()` and `snapshot_source_tree()`.
 type PendingIndexChild = (std::process::Child, bool);
 
-/// Remove a directory tree in parallel across top-level and second-level subdirectories.
-pub(crate) fn remove_dir_all_par(dir: &Path) -> std::io::Result<()> {
-    fn rm_par(path: &Path, depth: usize) -> std::io::Result<()> {
-        let Ok(rd) = fs::read_dir(path) else {
-            return fs::remove_dir_all(path);
+/// Remove a directory tree without crossing mount-point device boundaries.
+///
+/// On Unix, captures `st_dev` of `dir` via `symlink_metadata`, walks without following
+/// symlinks, refuses to descend into or delete any child whose `st_dev != root_dev`
+/// (preserving mounted filesystems), and removes only entries on `root_dev`.
+pub(crate) fn remove_dir_all_one_fs(dir: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        remove_dir_all_with_dev_check(dir, &|p| fs::symlink_metadata(p).ok().map(|m| m.dev()))
+    }
+    #[cfg(not(unix))]
+    {
+        match fs::symlink_metadata(dir) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e),
+            Ok(m) if m.file_type().is_symlink() || !m.file_type().is_dir() => fs::remove_file(dir),
+            Ok(_) => fs::remove_dir_all(dir),
+        }
+    }
+}
+
+/// Remove a directory tree using `dev_of` to enforce a single-filesystem device boundary.
+///
+/// Any child whose `dev_of(child)` differs from `dev_of(dir)` (or returns `None`) is left
+/// untouched and never descended into. Symlinks are unlinked as links and never followed.
+pub(crate) fn remove_dir_all_with_dev_check<F>(dir: &Path, dev_of: &F) -> std::io::Result<()>
+where
+    F: Fn(&Path) -> Option<u64> + Sync,
+{
+    remove_dir_all_with_dev_check_impl(dir, dev_of, false)
+}
+
+fn remove_dir_all_with_dev_check_impl<F>(
+    dir: &Path,
+    dev_of: &F,
+    parallel: bool,
+) -> std::io::Result<()>
+where
+    F: Fn(&Path) -> Option<u64> + Sync,
+{
+    fn rm_rec<F>(
+        path: &Path,
+        root_dev: u64,
+        dev_of: &F,
+        depth: usize,
+        parallel: bool,
+    ) -> std::io::Result<()>
+    where
+        F: Fn(&Path) -> Option<u64> + Sync,
+    {
+        let rd = match fs::read_dir(path) {
+            Ok(rd) => rd,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e),
         };
         let mut subdirs = Vec::new();
         let mut files = Vec::new();
-        for entry in rd.flatten() {
+        let mut first_err: Option<std::io::Error> = None;
+        for entry in rd {
+            let entry = match entry {
+                Ok(e) => e,
+                Err(e) => {
+                    first_err.get_or_insert(e);
+                    continue;
+                }
+            };
             let p = entry.path();
-            if entry.file_type().map(|ft| ft.is_dir()).unwrap_or(false) {
-                subdirs.push(p);
-            } else {
+            let meta = match fs::symlink_metadata(&p) {
+                Ok(m) => m,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => {
+                    first_err.get_or_insert(e);
+                    continue;
+                }
+            };
+            if dev_of(&p) != Some(root_dev) {
+                // Never descend into or delete entries on a different device (mount point).
+                continue;
+            }
+            if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
                 files.push(p);
+            } else {
+                subdirs.push(p);
             }
         }
         for f in files {
-            let _ = fs::remove_file(f);
-        }
-        if depth < 2 && subdirs.len() > 1 {
-            subdirs.par_iter().for_each(|sub| {
-                let _ = fs::remove_dir_all(sub);
-            });
-        } else if depth < 2 && subdirs.len() == 1 {
-            let _ = rm_par(&subdirs[0], depth + 1);
-        } else {
-            for sub in subdirs {
-                let _ = fs::remove_dir_all(sub);
+            if let Err(e) = fs::remove_file(&f) {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    first_err.get_or_insert(e);
+                }
             }
         }
-        fs::remove_dir_all(path)
+        if parallel && depth < 2 && subdirs.len() > 1 {
+            subdirs.par_iter().for_each(|sub| {
+                let _ = rm_rec(sub, root_dev, dev_of, depth + 1, false);
+            });
+        } else if parallel && depth < 2 && subdirs.len() == 1 {
+            if let Err(e) = rm_rec(&subdirs[0], root_dev, dev_of, depth + 1, true) {
+                first_err.get_or_insert(e);
+            }
+        } else {
+            for sub in subdirs {
+                if let Err(e) = rm_rec(&sub, root_dev, dev_of, depth + 1, false) {
+                    first_err.get_or_insert(e);
+                }
+            }
+        }
+        match fs::remove_dir(path) {
+            Ok(()) => match first_err {
+                Some(e) => Err(e),
+                None => Ok(()),
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => match first_err {
+                Some(fe) => Err(fe),
+                None => Ok(()),
+            },
+            Err(e) => Err(e),
+        }
     }
+
     // A symlink is removed as a link: `read_dir` would follow it and delete the target's files.
     match fs::symlink_metadata(dir) {
-        Err(_) => return Ok(()),
-        Ok(m) if m.file_type().is_symlink() => return fs::remove_file(dir),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+        Ok(m) if m.file_type().is_symlink() || !m.file_type().is_dir() => {
+            return fs::remove_file(dir);
+        }
         Ok(_) => {}
     }
-    rm_par(dir, 0)
+    let Some(root_dev) = dev_of(dir) else {
+        return Err(std::io::Error::other(
+            "unable to determine device id for root directory",
+        ));
+    };
+    rm_rec(dir, root_dev, dev_of, 0, parallel)
+}
+
+/// Remove a directory tree in parallel across top-level and second-level subdirectories,
+/// without crossing mount-point device boundaries.
+pub(crate) fn remove_dir_all_par(dir: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        remove_dir_all_with_dev_check_impl(
+            dir,
+            &|p| fs::symlink_metadata(p).ok().map(|m| m.dev()),
+            true,
+        )
+    }
+    #[cfg(not(unix))]
+    {
+        remove_dir_all_one_fs(dir)
+    }
 }
 
 /// Resolve `(git_dir, common_git_dir)` in pure Rust (zero `git rev-parse` subprocesses),
@@ -4617,5 +4737,143 @@ mod tests {
         )
         .unwrap();
         assert_eq!(warn_if_warm_deps_stale(&repo, &slot), None);
+    }
+
+    #[test]
+    fn remove_dir_all_one_fs_and_par_delete_nested_trees() {
+        let tmp = tempfile::tempdir().unwrap();
+
+        let tree1 = tmp.path().join("tree1");
+        fs::create_dir_all(tree1.join("a/b/c")).unwrap();
+        fs::create_dir_all(tree1.join("d/e")).unwrap();
+        fs::write(tree1.join("root.txt"), "root").unwrap();
+        fs::write(tree1.join("a/b/c/deep.txt"), "deep").unwrap();
+        fs::write(tree1.join("d/e/other.txt"), "other").unwrap();
+
+        remove_dir_all_one_fs(&tree1).unwrap();
+        assert!(!tree1.exists());
+        // Removing a non-existent path is a no-op.
+        remove_dir_all_one_fs(&tree1).unwrap();
+
+        let tree2 = tmp.path().join("tree2");
+        fs::create_dir_all(tree2.join("s1/x")).unwrap();
+        fs::create_dir_all(tree2.join("s2/y")).unwrap();
+        fs::create_dir_all(tree2.join("s3/z")).unwrap();
+        fs::write(tree2.join("s1/x/1.txt"), "1").unwrap();
+        fs::write(tree2.join("s2/y/2.txt"), "2").unwrap();
+        fs::write(tree2.join("s3/z/3.txt"), "3").unwrap();
+
+        remove_dir_all_par(&tree2).unwrap();
+        assert!(!tree2.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn remove_dir_all_one_fs_does_not_follow_symlinks_to_external_dirs() {
+        let tmp = tempfile::tempdir().unwrap();
+        let external = tmp.path().join("external");
+        fs::create_dir_all(external.join("nested")).unwrap();
+        fs::write(external.join("nested/keep.txt"), "keep").unwrap();
+
+        // 1. Nested symlink inside tree pointing to external directory.
+        let tree = tmp.path().join("tree");
+        fs::create_dir_all(tree.join("sub")).unwrap();
+        fs::write(tree.join("sub/delete_me.txt"), "bye").unwrap();
+        let nested_link = tree.join("sub/ext_link");
+        std::os::unix::fs::symlink(&external, &nested_link).unwrap();
+
+        remove_dir_all_one_fs(&tree).unwrap();
+        assert!(!tree.exists());
+        assert!(external.join("nested/keep.txt").is_file());
+        assert_eq!(
+            fs::read_to_string(external.join("nested/keep.txt")).unwrap(),
+            "keep"
+        );
+
+        // 2. Top-level symlink passed directly.
+        let top_link = tmp.path().join("top_link");
+        std::os::unix::fs::symlink(&external, &top_link).unwrap();
+        remove_dir_all_one_fs(&top_link).unwrap();
+        assert!(top_link.symlink_metadata().is_err());
+        assert!(external.join("nested/keep.txt").is_file());
+    }
+
+    #[test]
+    fn remove_dir_all_with_dev_check_refuses_to_cross_mount_boundary() {
+        for parallel in [false, true] {
+            let tmp = tempfile::tempdir().unwrap();
+            let root = tmp.path().join("trash");
+            let mnt = root.join("sub/mnt");
+            fs::create_dir_all(mnt.join("nested")).unwrap();
+            fs::write(mnt.join("inside.txt"), "mounted-data").unwrap();
+            fs::write(mnt.join("nested/deep.txt"), "deep-mounted-data").unwrap();
+
+            // Sibling files and directories on the same device as `root`.
+            fs::create_dir_all(root.join("same_dev_dir/a")).unwrap();
+            fs::write(root.join("same_dev_dir/a/file.txt"), "gone").unwrap();
+            fs::write(root.join("sub/sibling.txt"), "gone").unwrap();
+            fs::write(root.join("top.txt"), "gone").unwrap();
+
+            let mnt_for_check = mnt.clone();
+            let dev_of = |p: &Path| -> Option<u64> {
+                if p.starts_with(&mnt_for_check) {
+                    Some(2)
+                } else {
+                    Some(1)
+                }
+            };
+
+            let res = if parallel {
+                remove_dir_all_with_dev_check_impl(&root, &dev_of, true)
+            } else {
+                remove_dir_all_with_dev_check(&root, &dev_of)
+            };
+
+            // Root cannot be rmdir'd because the mount point was preserved inside it.
+            assert!(
+                res.is_err(),
+                "expected Err when mount point remains (parallel={parallel})"
+            );
+            // Everything on `root_dev` (1) was deleted.
+            assert!(!root.join("top.txt").exists());
+            assert!(!root.join("same_dev_dir").exists());
+            assert!(!root.join("sub/sibling.txt").exists());
+            // Everything on the mounted device (2) was preserved untouched.
+            assert!(mnt.is_dir());
+            assert_eq!(
+                fs::read_to_string(mnt.join("inside.txt")).unwrap(),
+                "mounted-data"
+            );
+            assert_eq!(
+                fs::read_to_string(mnt.join("nested/deep.txt")).unwrap(),
+                "deep-mounted-data"
+            );
+        }
+    }
+
+    #[test]
+    fn remove_dir_all_with_dev_check_preserves_entry_when_dev_unknown() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("trash");
+        let unknown = root.join("unknown_dev");
+        fs::create_dir_all(&unknown).unwrap();
+        fs::write(unknown.join("keep.txt"), "safe").unwrap();
+        fs::write(root.join("delete.txt"), "gone").unwrap();
+
+        let unknown_for_check = unknown.clone();
+        let res = remove_dir_all_with_dev_check(&root, &|p: &Path| {
+            if p.starts_with(&unknown_for_check) {
+                None
+            } else {
+                Some(1)
+            }
+        });
+
+        assert!(res.is_err());
+        assert!(!root.join("delete.txt").exists());
+        assert_eq!(
+            fs::read_to_string(unknown.join("keep.txt")).unwrap(),
+            "safe"
+        );
     }
 }

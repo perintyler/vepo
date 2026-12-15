@@ -293,14 +293,16 @@ pub fn remove_subvolume(path: &Path) -> std::io::Result<()> {
 ///
 /// An in-process thread dies with the process (a one-shot `vepo run`, or a lease daemon that
 /// exits right after `vepo slot remove`), leaving a half-deleted `.trash-*` copy of a whole
-/// Slot in the pool. A detached `rm -rf` outlives the process; the thread only reaps it so a
-/// long-lived daemon collects no zombies. Unprivileged `rm -rf` also removes the emptied
-/// subvolume root (`rmdir` of an empty subvolume, Linux >= 4.18). If `rm` cannot be spawned,
-/// delete synchronously rather than risk the leak.
+/// Slot in the pool. A detached `rm -rf --one-file-system` outlives the process while refusing
+/// to cross mount points inside the old Slot; the thread only reaps it so a long-lived daemon
+/// collects no zombies. Unprivileged `rm -rf` also removes the emptied subvolume root (`rmdir`
+/// of an empty subvolume, Linux >= 4.18). If `rm` cannot be spawned, delete synchronously rather
+/// than risk the leak.
 #[cfg(target_os = "linux")]
 fn reclaim_detached(trash: PathBuf) {
     let spawned = Command::new("rm")
         .arg("-rf")
+        .arg("--one-file-system")
         .arg(&trash)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
