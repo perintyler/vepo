@@ -5656,12 +5656,25 @@ mod tests {
         assert_eq!(fs::read_to_string(dir.join(link)).unwrap(), "private");
         assert_eq!(fs::read_to_string(repo.join(plain)).unwrap(), "plain");
         assert_eq!(fs::read_to_string(repo.join(link)).unwrap(), "original");
+
+        // Exercise refresh in this exact directory while we still own it.
+        // The allocator is free to pick a different directory for the next lease.
+        proj.sync_slot_deps(&dir, &view, &opts).unwrap();
+        assert_eq!(fs::read_to_string(dir.join(plain)).unwrap(), "plain");
+        assert_eq!(fs::read_to_string(dir.join(nested)).unwrap(), "original");
+        fs::write(dir.join(plain), "private again").unwrap();
+        fs::write(dir.join(nested), "private again").unwrap();
         proj.unmount(a).unwrap();
 
         let b = proj.mount(&view, &opts).unwrap();
-        assert_eq!(b.mount_path, dir);
-        assert_eq!(fs::read_to_string(dir.join(plain)).unwrap(), "plain");
-        assert_eq!(fs::read_to_string(dir.join(nested)).unwrap(), "original");
+        assert_eq!(
+            fs::read_to_string(b.mount_path.join(plain)).unwrap(),
+            "plain"
+        );
+        assert_eq!(
+            fs::read_to_string(b.mount_path.join(nested)).unwrap(),
+            "original"
+        );
         proj.unmount(b).unwrap();
     }
 
