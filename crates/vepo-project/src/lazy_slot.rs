@@ -78,6 +78,7 @@ impl LazySlot {
                 .pool_path()
                 .join(format!("lazy-{index}-{}", std::process::id()));
             std::fs::create_dir(&mount_path)?;
+            let mount_start = std::time::Instant::now();
             let session = fuser::spawn_mount2(
                 crate::linux_fuse::Fuse(engine.clone()),
                 &mount_path,
@@ -92,6 +93,7 @@ impl LazySlot {
                 let _ = std::fs::remove_dir(&mount_path);
                 ProjectError::Backend(format!("mounting lazy Slot with FUSE: {err}"))
             })?;
+            crate::trace_slot_phase("mount", mount_start);
             let checkout = MountedCheckout {
                 mount_path,
                 canonical_path: root.to_owned(),

@@ -403,6 +403,7 @@ impl Projector for MacFSKitProjector {
             let img_bytes = encode_superblock_image(&sb)?;
             fs::write(&image_path, &img_bytes)?;
 
+            let attach_start = Instant::now();
             let dev_node = match Self::attach_raw_image(&image_path) {
                 Ok(d) => d,
                 Err(e) => {
@@ -413,10 +414,13 @@ impl Projector for MacFSKitProjector {
                 }
             };
 
+            crate::trace_slot_phase("attach", attach_start);
+            let mount_start = Instant::now();
             let mount_out = Command::new("mount")
                 .args(["-F", "-t", FSKIT_FS_TYPE, &dev_node])
                 .arg(&mount_point)
                 .output()?;
+            crate::trace_slot_phase("mount", mount_start);
             if !mount_out.status.success() {
                 Self::detach_raw_image(&dev_node);
                 server.stop();

@@ -317,11 +317,13 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         ..Default::default()
     };
     opts.artifact_overlay_dir = vepo_project::find_artifact_cache_dir(&store, &cur);
+    let project_start = Instant::now();
     let lazy = vepo_project::lazy_slot::LazySlot::try_mount(&projector, &view, &opts)?;
     let checkout = match &lazy {
         Some(slot) => slot.checkout.clone(),
         None => projector.mount(&view, &opts)?,
     };
+    vepo_project::trace_slot_phase("projection", project_start);
     let service_lease = ServiceLease::start(repo_root, checkout.slot_index, &cfg.services)?;
     let sandbox_off = cfg.sandbox.as_deref() == Some("off");
     #[cfg(target_os = "macos")]
@@ -362,6 +364,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     // Do not follow symlinks into dependency trees (`.venv`, `node_modules/.pnpm`, ...): they are
     // not source, and following them makes Linux inotify registration walk every installed
     // package (macOS FSEvents never follows them).
+    let watch_start = Instant::now();
     let mut watcher = notify::RecommendedWatcher::new(
         move |res: notify::Result<Event>| {
             let Ok(mut j) = j_clone.lock() else {
@@ -414,6 +417,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         watcher.watch(&canonical_mount, RecursiveMode::Recursive)?;
     }
 
+    vepo_project::trace_slot_phase("watcher", watch_start);
     let leases_dir = store.vepo_dir().join("leases");
     fs::create_dir_all(&leases_dir)?;
     let sock_path = lease_sock_path(repo_root, target);

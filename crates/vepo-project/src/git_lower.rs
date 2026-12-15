@@ -76,6 +76,7 @@ impl GitLower {
         if self.index_ready {
             return Ok(());
         }
+        let start = std::time::Instant::now();
         let out = Command::new("git")
             .current_dir(self.git_dir.path())
             .arg("--git-dir")
@@ -86,6 +87,7 @@ impl GitLower {
         if !out.status.success() {
             return Err(io(String::from_utf8_lossy(&out.stderr)));
         }
+        crate::trace_slot_phase("index_init", start);
         self.index_ready = true;
         Ok(())
     }
