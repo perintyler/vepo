@@ -2307,12 +2307,13 @@ fn slot_create_waits_while_copy_makes_progress_and_times_out_on_stall() {
         stderr.contains("timed out waiting for lease daemon") && stderr.contains("last phase:"),
         "expected timeout message with last phase, got: {stderr}"
     );
-    // Well under both the 60s stall and the 30s default timeout, so this only passes when the
-    // 500ms stall timeout fired, with ample slack for a loaded CI runner.
+    // Tight enough to catch a regression where the 500ms stall check fires late, while still
+    // leaving ample slack for process startup jitter on loaded CI runners (and far below the
+    // 30s default timeout and 60s stall).
+    let stalled_elapsed = t0.elapsed();
     assert!(
-        t0.elapsed() < Duration::from_secs(15),
-        "stalled daemon should have timed out near 500ms, took {:?}",
-        t0.elapsed()
+        stalled_elapsed < Duration::from_secs(5),
+        "stalled daemon should have timed out near 500ms, took {stalled_elapsed:?}"
     );
     assert_no_stale_progress_files("stalled timeout");
 }
