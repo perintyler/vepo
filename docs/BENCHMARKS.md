@@ -208,6 +208,10 @@ python3 scripts/render_bench.py bench-results/results.json --full bench-results/
 python3 scripts/merge_replay_bench.py --vepo target/release/vepo --controlled --multi-lang
 ```
 
+Only one benchmark runs on a machine at a time. Every harness in `scripts/` takes a lock at `~/.cache/vepo-bench/lock` ([`scripts/bench_guard.py`](../scripts/bench_guard.py)) and waits if another holds it; set `VEPO_BENCH_LOCK=refuse` to exit with status 75 instead. `python3 scripts/bench_guard.py` shows who holds it. The lock is per machine, so it does not cover a VM and its host together.
+
+Each run records load average, swap in use and free disk at its start and end, in its results (`meta.load` in `results.json`) and in `~/.cache/vepo-bench/runs.jsonl`. A run is marked noisy if the 1-minute load average was above half the cores when it started, or above half the cores plus the harness's own parallelism when it ended. `render_bench.py` refuses noisy results, so they can't be published here or in the README.
+
 This needs `git`, `jj`, `wt` (Worktrunk), `rg`, `pnpm` and Python 3. Fixtures are cloned into `~/.cache/vepo-bench`. The Linux kernel fixture needs about 2 GB per open directory for the `git worktree` baselines, and the kernel-sized cases need about 3 GB of free memory for vepo's search index build.
 
 ### Focused Slot experiments

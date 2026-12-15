@@ -47,6 +47,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import git_workflow_bench as gwb  # noqa: E402
+import bench_guard  # noqa: E402
 
 SOURCE_TASKS = [
     # (file, anchor line that opens a function body, search symbol, spec)
@@ -311,9 +312,12 @@ def main() -> int:
     ap.add_argument("--flows", default="git worktree,Worktrunk,vepo")
     args = ap.parse_args()
     TASKS = (SOURCE_TASKS + TEST_TASKS)[:args.agents]
+    if bench_guard.current():
+        bench_guard.current().own_load = args.agents
     machine = gwb.machine()
     out = Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
+    bench_guard.watch_disk(out)
     vepo = Path(args.vepo).resolve()
     fx = gwb.FIXTURES["vue"]
     pristine = gwb.ensure_fixture(fx, Path(args.cache))
@@ -340,10 +344,11 @@ def main() -> int:
         }
     meta = {"machine": machine, "tools": gwb.tool_versions(str(vepo)), "tasks": len(TASKS),
             "fixture": {"url": fx.url, "head": subprocess.run(["git", "rev-parse", "HEAD"], cwd=pristine, capture_output=True, text=True).stdout.strip()}}
+    meta["load"] = bench_guard.record()
     (out / "e2e.json").write_text(json.dumps({"meta": meta, "summary": summary, "runs": results}, indent=2))
     print(json.dumps(summary, indent=2))
     return 0 if all(r.get("correct") for r in results) else 1
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(bench_guard.main("agent_e2e_bench", main, own_load=8))

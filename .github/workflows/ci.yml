@@ -54,6 +54,9 @@ jobs:
       - name: Test workspace
         run: cargo test --workspace
 
+      - name: Test the benchmark lock and load record
+        run: python3 scripts/test_bench_guard.py
+
   runtime-isolation-linux:
     name: Linux Runtime Isolation (Postgres + Compose + OverlayFS)
     runs-on: ubuntu-latest

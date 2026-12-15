@@ -13,7 +13,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
+
+import bench_guard
 
 SCENARIO_LABEL = {
     "start+edit": "Start a line of work and record one edit",
@@ -134,15 +137,29 @@ def main() -> int:
     ap.add_argument("--summary")
     ap.add_argument("--full")
     ap.add_argument("--exclude-vepo", action="append", default=[], help="vepo rows to leave out of the summary")
+    ap.add_argument(
+        "--draft", action="store_true",
+        help="render results that can't be published (a noisy run) anyway, under a banner",
+    )
     a = ap.parse_args()
     metas, rows = load(a.results)
-    s = summary(rows, set(a.exclude_vepo))
+    noisy = [why for repo, (meta, _) in metas.items() if (why := bench_guard.refuse_noisy(meta, repo))]
+    banner = ""
+    if noisy:
+        if not a.draft:
+            for why in noisy:
+                print(f"render_bench: refusing {why}", file=sys.stderr)
+            print("render_bench: noisy runs can't feed docs/ or the README; rerun on a quiet machine "
+                  "(--draft renders them under a banner).", file=sys.stderr)
+            return 2
+        banner = "> **Noisy run: not for docs or the README.** " + " ".join(noisy) + "\n\n"
+    s = banner + summary(rows, set(a.exclude_vepo))
     if a.summary:
         Path(a.summary).write_text(s)
     else:
         print(s)
     if a.full:
-        Path(a.full).write_text(full(metas, rows))
+        Path(a.full).write_text(banner + full(metas, rows))
     return 0
 
 
