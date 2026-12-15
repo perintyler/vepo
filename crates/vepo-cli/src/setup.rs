@@ -340,7 +340,7 @@ cleanup() {
       *"dropped=true"*) ;;
       *)
         printf '%s\n' "$TASK" > "$REPO_ROOT/.vepo/codex-last-task" 2>/dev/null || true
-        echo "[vepo] saved Codex session to delta '$TASK' (inspect: vepo diff $TASK · land: vepo land $TASK)" >&2
+        echo "[vepo] saved Codex session to delta '$TASK' (inspect: vepo diff $TASK · preview with another Delta: vepo compose $TASK OTHER --fail-on-conflict · land: vepo land $TASK)" >&2
         ;;
     esac
   else

@@ -215,7 +215,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "vepo_delta_list",
-            "description": "List all named Deltas in this repository.",
+            "description": "List named Deltas, base commits, edit counts and conflicts. When integrating parallel work, preview the intended same-base Deltas together with vepo_compose.",
             "inputSchema": { "type": "object", "properties": {} }
         },
         {
@@ -360,7 +360,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "vepo_compose",
-            "description": "Algebraically compose multiple Deltas, returning merged ops and first-class Conflicts.",
+            "description": "Combine parallel Deltas before export or landing. Pass two or more names or IDs from vepo_delta_list with the same base_oid. Omit as_ref to preview without updating named Deltas. Inspect conflicts and test the clean result with vepo_verify before publishing.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -386,7 +386,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "vepo_export",
-            "description": "Export a Delta to a real Git branch without touching the working tree.",
+            "description": "Export a Delta to a Git branch without touching the working tree. For multiple lines of work, preview the intended inputs with vepo_compose first.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -566,21 +566,22 @@ fn dispatch_tool<'a>(
                 return Ok(json!({ "deltas": [] }));
             };
             let refs = store.list_refs().map_err(|e| e.to_string())?;
-            let mut summary_cache: std::collections::HashMap<String, (usize, usize)> =
+            let mut summary_cache: std::collections::HashMap<String, (usize, usize, String)> =
                 std::collections::HashMap::new();
             let items: Vec<Value> = refs
                 .into_iter()
                 .filter_map(|(n, id)| {
-                    let (ops, conf) = if let Some(&cached) = summary_cache.get(&id.0) {
-                        cached
+                    let (ops, conf, base) = if let Some(cached) = summary_cache.get(&id.0) {
+                        cached.clone()
                     } else {
                         let d = store.get_delta(&id).ok()?;
-                        let entry = (d.ops.len(), d.conflicts.len());
-                        summary_cache.insert(id.0.clone(), entry);
+                        let entry = (d.ops.len(), d.conflicts.len(), d.base.git_oid);
+                        summary_cache.insert(id.0.clone(), entry.clone());
                         entry
                     };
                     Some(json!({
                         "name": n,
+                        "base_oid": base,
                         "delta_id": id.0,
                         "ops": ops,
                         "conflicts": conf
@@ -1117,12 +1118,21 @@ fn dispatch_tool<'a>(
         "vepo_compose" => {
             let store = ensure_writable_store(repo_root, store)?;
             let arr = args["deltas"].as_array().ok_or("missing `deltas`")?;
-            let refs: Vec<&str> = arr.iter().filter_map(|v| v.as_str()).collect();
+            let refs = arr
+                .iter()
+                .map(|v| {
+                    v.as_str()
+                        .filter(|r| !r.is_empty())
+                        .ok_or("each Delta must be a nonempty name or ID")
+                })
+                .collect::<Result<Vec<_>, _>>()?;
             let as_ref = args["as_ref"].as_str();
             let composed = vepo_direct::compose_resolved(repo_root, store, &refs, as_ref, "mcp")
                 .map_err(|e| e.to_string())?;
             Ok(json!({
                 "delta_id": composed.id.0,
+                "base_oid": composed.base.git_oid,
+                "as_ref": as_ref,
                 "clean": !composed.has_conflicts(),
                 "ops_count": composed.ops.len(),
                 "conflicts": composed.conflicts
@@ -1867,6 +1877,62 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
         let mut store = Some(VepoStore::init(&dir).unwrap());
         let cas = CasStore::open_readonly(dir.join(".vepo").join("objects"));
         let mut cache = None;
+
+        // Agents can identify same-base siblings and preview a combination
+        // without advancing either input or publishing a new named Delta.
+        for name in ["left", "right"] {
+            dispatch_tool(
+                &dir,
+                &mut store,
+                &cas,
+                &mut cache,
+                "vepo_delta_create",
+                &json!({"name": name}),
+            )
+            .unwrap();
+        }
+        let before = dispatch_tool(
+            &dir,
+            &mut store,
+            &cas,
+            &mut cache,
+            "vepo_delta_list",
+            &json!({}),
+        )
+        .unwrap();
+        assert_eq!(before["deltas"][0]["base_oid"].as_str().unwrap().len(), 40);
+        let result = dispatch_tool(
+            &dir,
+            &mut store,
+            &cas,
+            &mut cache,
+            "vepo_compose",
+            &json!({"deltas": ["left","right"]}),
+        )
+        .unwrap();
+        assert_eq!(result["base_oid"], before["deltas"][0]["base_oid"]);
+        assert_eq!(result["clean"], true);
+        assert_eq!(
+            before,
+            dispatch_tool(
+                &dir,
+                &mut store,
+                &cas,
+                &mut cache,
+                "vepo_delta_list",
+                &json!({})
+            )
+            .unwrap()
+        );
+        assert!(dispatch_tool(
+            &dir,
+            &mut store,
+            &cas,
+            &mut cache,
+            "vepo_compose",
+            &json!({"deltas": ["left",null]})
+        )
+        .is_err());
 
         // 1. `ping` returns empty object result
         let r_ping = handle_rpc_request(
