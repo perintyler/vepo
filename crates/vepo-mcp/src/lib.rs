@@ -2204,6 +2204,15 @@ fn handle_rpc_request<'a>(
                         Value::String(s) => s,
                         other => serde_json::to_string(&other).unwrap_or_default(),
                     };
+                    vepo_core::trace::record_mcp(
+                        Some(repo_root),
+                        name,
+                        args,
+                        true,
+                        Some(&text),
+                        None,
+                        duration_us,
+                    );
                     JsonRpcResp {
                         jsonrpc: "2.0",
                         id,
@@ -2219,6 +2228,15 @@ fn handle_rpc_request<'a>(
                         &op_id,
                         tool_kind,
                         vepo_core::events::Outcome::from_error_message(&msg),
+                        duration_us,
+                    );
+                    vepo_core::trace::record_mcp(
+                        Some(repo_root),
+                        name,
+                        args,
+                        false,
+                        None,
+                        Some(&msg),
                         duration_us,
                     );
                     JsonRpcResp {
