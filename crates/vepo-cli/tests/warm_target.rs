@@ -83,7 +83,8 @@ fn fixture() -> Fixture {
         .output()
         .unwrap();
     assert!(b.status.success(), "{}", String::from_utf8_lossy(&b.stderr));
-    assert!(repo.join("target/debug/.fingerprint").is_dir());
+    // `build/` exists in both Cargo target layouts (`.fingerprint/` and `deps/` only in the old one).
+    assert!(repo.join("target/debug/build").is_dir());
     run_ok(&repo, vepo_bin(), &["init"], &home);
     Fixture {
         _tmp: tmp,
@@ -118,7 +119,7 @@ fn vepo_run_exports_seeded_per_slot_cargo_target_dir() {
         .to_string_lossy()
         .starts_with("slot-"));
     assert!(
-        ctd.join("debug/.fingerprint").is_dir(),
+        ctd.join("debug/build").is_dir(),
         "new Slot target dir was not seeded from the warm primary target/: {}",
         ctd.display()
     );
@@ -143,7 +144,7 @@ fn slot_env_json_and_target_symlink_agree() {
         ctd
     );
     assert_eq!(ctd.parent().unwrap(), expected_repo_cache(&f));
-    assert!(ctd.join("debug/.fingerprint").is_dir(), "not seeded");
+    assert!(ctd.join("debug/build").is_dir(), "not seeded");
 
     // An agent shell started in the Slot with no env at all resolves `target/` to the same dir.
     assert_eq!(fs::read_link(slot_dir.join("target")).unwrap(), ctd);

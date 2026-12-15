@@ -235,21 +235,51 @@ fn remove_stale_staging(parent: &Path, name: &str) {
     }
 }
 
+/// Lock files Cargo keeps in a profile directory (`.cargo-lock`; `.cargo-build-lock` and
+/// `.cargo-artifact-lock` since the split build-directory locks). All three are dropped from a seed.
+const CARGO_LOCK_FILES: [&str; 3] = [".cargo-lock", ".cargo-build-lock", ".cargo-artifact-lock"];
+
+fn is_cargo_lock_file(name: &std::ffi::OsStr) -> bool {
+    CARGO_LOCK_FILES.iter().any(|l| name == *l)
+}
+
 /// Newest mtime among the build-profile directories (`debug/`, `release/`, `<triple>/debug/`, ...) of a
 /// Cargo target directory, or `None` when it holds no Cargo build output.
+///
+/// Works for both on-disk layouts: the classic one (`.fingerprint/`, `deps/`, `build/<pkg>-<hash>/`)
+/// and the newer one that keeps fingerprints and intermediates under `build/<pkg>/<hash>/` and has no
+/// `.fingerprint/` or `deps/`. The profile directory itself is included (final artifacts are replaced
+/// there) and so are the per-crate `incremental/*` directories (a new session dir appears per rebuild).
 pub fn warm_stamp(dir: &Path) -> Option<SystemTime> {
     let mut best: Option<SystemTime> = None;
+    let mut note = |p: &Path| {
+        if let Ok(m) = fs::metadata(p).and_then(|m| m.modified()) {
+            best = Some(best.map_or(m, |b| b.max(m)));
+        }
+    };
     for profile in profile_dirs(dir) {
+        note(&profile);
         for sub in [".fingerprint", "deps", "build", "incremental"] {
-            if let Ok(m) = fs::metadata(profile.join(sub)).and_then(|m| m.modified()) {
-                best = Some(best.map_or(m, |b| b.max(m)));
+            note(&profile.join(sub));
+        }
+        if let Ok(rd) = fs::read_dir(profile.join("incremental")) {
+            for e in rd.flatten() {
+                note(&e.path());
             }
         }
     }
     best
 }
 
-/// Profile directories (those containing `.fingerprint`), one or two levels below `dir`.
+/// A build-profile directory has `.fingerprint/` (classic layout), `build/` (both layouts), or one of
+/// Cargo's lock files.
+fn is_profile_dir(p: &Path) -> bool {
+    p.join(".fingerprint").is_dir()
+        || p.join("build").is_dir()
+        || CARGO_LOCK_FILES.iter().any(|l| p.join(l).is_file())
+}
+
+/// Profile directories, one or two levels below `dir`.
 fn profile_dirs(dir: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let Ok(rd) = fs::read_dir(dir) else {
@@ -260,12 +290,12 @@ fn profile_dirs(dir: &Path) -> Vec<PathBuf> {
         if !p.is_dir() {
             continue;
         }
-        if p.join(".fingerprint").is_dir() {
+        if is_profile_dir(&p) {
             out.push(p);
         } else if let Ok(rd2) = fs::read_dir(&p) {
             for e2 in rd2.flatten() {
                 let p2 = e2.path();
-                if p2.join(".fingerprint").is_dir() {
+                if p2.is_dir() && is_profile_dir(&p2) {
                     out.push(p2);
                 }
             }
@@ -274,18 +304,24 @@ fn profile_dirs(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
-/// True when a Cargo process currently holds the build-directory lock of any profile in `dir`.
+/// True when a Cargo process currently holds any build lock of any profile in `dir`.
+///
+/// Measured with Cargo 1.97 and 1.100.1 alike: while building, `.cargo-build-lock` and
+/// `.cargo-artifact-lock` are held exclusively and `.cargo-lock` is held shared. Probing each with an
+/// exclusive non-blocking lock therefore detects a running build whichever file/mode applies.
 fn build_in_progress(dir: &Path) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::io::AsRawFd;
         for profile in profile_dirs(dir) {
-            let Ok(f) = File::open(profile.join(".cargo-lock")) else {
-                continue;
-            };
-            let got = unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) } == 0;
-            if !got {
-                return true;
+            for name in CARGO_LOCK_FILES {
+                let Ok(f) = File::open(profile.join(name)) else {
+                    continue;
+                };
+                let got = unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0;
+                if !got {
+                    return true;
+                }
             }
         }
     }
@@ -367,7 +403,7 @@ fn macos_clonefile(src: &Path, dst: &Path) -> io::Result<()> {
     }
 }
 
-/// Delete every `.cargo-lock` below `root` (lock files are meaningless in a copy).
+/// Delete every Cargo lock file below `root` (lock files are meaningless in a copy).
 #[cfg(target_os = "macos")]
 fn remove_cargo_locks(root: &Path) {
     for e in walkdir::WalkDir::new(root)
@@ -375,7 +411,7 @@ fn remove_cargo_locks(root: &Path) {
         .into_iter()
         .flatten()
     {
-        if e.file_name() == ".cargo-lock" {
+        if is_cargo_lock_file(e.file_name()) {
             let _ = fs::remove_file(e.path());
         }
     }
@@ -408,7 +444,7 @@ fn walk_clone(src: &Path, dst: &Path, policy: SeedPolicy) -> Result<bool, CloneE
         } else if ft.is_symlink() {
             items.push(Item::Link(rel.clone(), fs::read_link(entry.path())?));
         } else if ft.is_file() {
-            if entry.file_name() == ".cargo-lock" {
+            if is_cargo_lock_file(entry.file_name()) {
                 continue;
             }
             let md = entry.metadata().map_err(io::Error::from)?;
@@ -612,20 +648,52 @@ mod tests {
     use super::*;
     use std::time::Duration;
 
+    const LOCKS: [&str; 3] = [".cargo-lock", ".cargo-build-lock", ".cargo-artifact-lock"];
+
+    /// Classic layout: `.fingerprint/`, `deps/`, one `.cargo-lock`.
     fn fake_target(root: &Path, age_secs: u64, marker: &str) {
-        let deps = root.join("debug").join("deps");
+        let p = root.join("debug");
+        let deps = p.join("deps");
         fs::create_dir_all(&deps).unwrap();
-        fs::create_dir_all(root.join("debug").join(".fingerprint")).unwrap();
+        fs::create_dir_all(p.join(".fingerprint")).unwrap();
         fs::write(deps.join("libx.rlib"), marker).unwrap();
-        fs::write(root.join("debug").join(".cargo-lock"), "").unwrap();
+        fs::write(p.join(".cargo-lock"), "").unwrap();
+        age(&[p.clone(), deps, p.join(".fingerprint")], age_secs);
+    }
+
+    /// Cargo >= 1.100 layout: no `.fingerprint/` or `deps/`; everything under `build/<pkg>/<hash>/`;
+    /// three lock files.
+    fn fake_target_new(root: &Path, age_secs: u64, marker: &str) {
+        let p = root.join("debug");
+        let unit = p.join("build").join("pkg").join("0123abcd");
+        fs::create_dir_all(unit.join("fingerprint")).unwrap();
+        fs::create_dir_all(unit.join("out")).unwrap();
+        fs::create_dir_all(p.join("incremental").join("pkg-xyz")).unwrap();
+        fs::write(unit.join("out").join("libpkg.rlib"), marker).unwrap();
+        fs::write(p.join("libpkg.rlib"), marker).unwrap();
+        for l in LOCKS {
+            fs::write(p.join(l), "").unwrap();
+        }
+        age(
+            &[
+                p.clone(),
+                p.join("build"),
+                p.join("incremental").join("pkg-xyz"),
+                p.join("incremental"),
+            ],
+            age_secs,
+        );
+    }
+
+    fn age(dirs: &[PathBuf], age_secs: u64) {
         let t = SystemTime::now() - Duration::from_secs(age_secs);
-        for d in [
-            root.join("debug").join("deps"),
-            root.join("debug").join(".fingerprint"),
-        ] {
-            File::open(&d).unwrap().set_modified(t).unwrap();
+        for d in dirs {
+            File::open(d).unwrap().set_modified(t).unwrap();
         }
     }
+
+    type Fake = fn(&Path, u64, &str);
+    const LAYOUTS: [(&str, Fake); 2] = [("classic", fake_target), ("new", fake_target_new)];
 
     #[test]
     fn repo_hash_is_canonical() {
@@ -665,47 +733,73 @@ mod tests {
     }
 
     #[test]
-    fn selects_freshest_idle_source() {
+    fn selects_freshest_idle_source_in_both_layouts() {
+        for (name, fake) in LAYOUTS {
+            let tmp = tempfile::tempdir().unwrap();
+            let old = tmp.path().join("old");
+            let new = tmp.path().join("new");
+            let empty = tmp.path().join("empty");
+            let dst = tmp.path().join("dst");
+            fake(&old, 1000, "old");
+            fake(&new, 10, "new");
+            fs::create_dir_all(&empty).unwrap();
+            let missing = tmp.path().join("missing");
+            let c = vec![missing, empty, old.clone(), new.clone(), dst.clone()];
+            fs::create_dir_all(&dst).unwrap();
+            assert_eq!(select_seed_source(&c, &dst), Some(new.clone()), "{name}");
+            // `dst` itself is never a source, and no candidates means no source.
+            assert_eq!(select_seed_source(std::slice::from_ref(&dst), &dst), None);
+            assert_eq!(select_seed_source(&[], &dst), None);
+        }
+        // Layouts can be mixed (a Slot built by an older Cargo next to a primary built by a newer one).
         let tmp = tempfile::tempdir().unwrap();
-        let old = tmp.path().join("old");
-        let new = tmp.path().join("new");
-        let empty = tmp.path().join("empty");
+        let (a, b) = (tmp.path().join("a"), tmp.path().join("b"));
+        fake_target(&a, 500, "a");
+        fake_target_new(&b, 5, "b");
         let dst = tmp.path().join("dst");
-        fake_target(&old, 1000, "old");
-        fake_target(&new, 10, "new");
-        fs::create_dir_all(&empty).unwrap();
-        let missing = tmp.path().join("missing");
-        let c = vec![missing, empty, old.clone(), new.clone(), dst.clone()];
-        fs::create_dir_all(&dst).unwrap();
-        assert_eq!(select_seed_source(&c, &dst), Some(new.clone()));
-        // `dst` itself is never a source, and no candidates means no source.
-        assert_eq!(select_seed_source(std::slice::from_ref(&dst), &dst), None);
-        assert_eq!(select_seed_source(&[], &dst), None);
+        assert_eq!(select_seed_source(&[a, b.clone()], &dst), Some(b));
     }
 
     #[test]
-    fn skips_source_with_build_in_progress() {
-        let tmp = tempfile::tempdir().unwrap();
-        let busy = tmp.path().join("busy");
-        let idle = tmp.path().join("idle");
-        fake_target(&busy, 1, "busy");
-        fake_target(&idle, 500, "idle");
-        let dst = tmp.path().join("dst");
+    fn skips_source_with_build_in_progress_for_every_lock_file_and_mode() {
         use std::os::unix::io::AsRawFd;
-        let lock = File::open(busy.join("debug").join(".cargo-lock")).unwrap();
-        assert_eq!(
-            unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
-            0
-        );
-        assert_eq!(
-            select_seed_source(&[busy.clone(), idle.clone()], &dst),
-            Some(idle)
-        );
-        drop(lock);
-        assert_eq!(
-            select_seed_source(std::slice::from_ref(&busy), &dst),
-            Some(busy)
-        );
+        for (name, fake) in LAYOUTS {
+            let present: Vec<&str> = LOCKS
+                .iter()
+                .copied()
+                .filter(|l| {
+                    let tmp = tempfile::tempdir().unwrap();
+                    fake(tmp.path(), 1, "x");
+                    tmp.path().join("debug").join(l).is_file()
+                })
+                .collect();
+            assert!(!present.is_empty(), "{name}");
+            for lock_name in present {
+                for (mode, mode_name) in [(libc::LOCK_EX, "exclusive"), (libc::LOCK_SH, "shared")] {
+                    let tmp = tempfile::tempdir().unwrap();
+                    let busy = tmp.path().join("busy");
+                    let idle = tmp.path().join("idle");
+                    fake(&busy, 1, "busy");
+                    fake(&idle, 500, "idle");
+                    let dst = tmp.path().join("dst");
+                    let lock = File::open(busy.join("debug").join(lock_name)).unwrap();
+                    assert_eq!(
+                        unsafe { libc::flock(lock.as_raw_fd(), mode | libc::LOCK_NB) },
+                        0
+                    );
+                    assert_eq!(
+                        select_seed_source(&[busy.clone(), idle.clone()], &dst),
+                        Some(idle),
+                        "{name} {lock_name} held {mode_name}"
+                    );
+                    drop(lock);
+                    assert_eq!(
+                        select_seed_source(std::slice::from_ref(&busy), &dst),
+                        Some(busy)
+                    );
+                }
+            }
+        }
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -781,6 +875,32 @@ mod tests {
             .map(|e| e.file_name().to_string_lossy().into_owned())
             .collect();
         assert_eq!(names, vec!["slot-1".to_string()]);
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn seed_of_new_layout_drops_all_lock_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("src");
+        fake_target_new(&src, 100, "payload");
+        let dst = tmp.path().join("slot-1");
+        let out = seed_target_dir(
+            &dst,
+            std::slice::from_ref(&src),
+            SeedPolicy::Auto {
+                copy_cap_bytes: 1 << 30,
+            },
+        );
+        assert!(matches!(out, SeedOutcome::Seeded { .. }), "{out:?}");
+        for l in LOCKS {
+            assert!(!dst.join("debug").join(l).exists(), "{l} copied");
+            assert!(src.join("debug").join(l).exists());
+        }
+        assert_eq!(
+            fs::read_to_string(dst.join("debug/build/pkg/0123abcd/out/libpkg.rlib")).unwrap(),
+            "payload"
+        );
+        assert!(warm_stamp(&dst).is_some());
     }
 
     #[test]
