@@ -209,3 +209,17 @@ python3 scripts/merge_replay_bench.py --vepo target/release/vepo --controlled --
 ```
 
 This needs `git`, `jj`, `wt` (Worktrunk), `rg`, `pnpm` and Python 3. Fixtures are cloned into `~/.cache/vepo-bench`. The Linux kernel fixture needs about 2 GB per open directory for the `git worktree` baselines, and the kernel-sized cases need about 3 GB of free memory for vepo's search index build.
+
+### Focused Slot experiments
+
+For quick comparisons, use a fresh output directory and select just the workflows under investigation.
+
+```sh
+python3 scripts/git_workflow_bench.py --vepo target/release/vepo \
+    --repos linux --scenarios open1,start-edit --iterations 1 \
+    --slot-focus --out bench-slot-trial
+```
+
+`--slot-focus` skips full Git worktree, Worktrunk and jj setup and trials. It retains vepo, clove when installed, sparse worktrees where the fixture has a cone, and the single-checkout control for start-edit. Select from `open1`, `open4`, `open16` and `start-edit` explicitly. The kernel fixture still skips `open16`. Omit the flag for the full comparison. Keep published comparisons within the same interleaved run.
+
+Both modes write `progress.json` atomically after each measured round, including failures and verified sample counts. Warmups do not count. On interruption the last complete round is available for diagnosis. When a scenario finishes, the runner publishes `results.json` and removes the checkpoint. Start a fresh run for final results. With `VEPO_BENCH_LAZY_SLOT=1`, clove now records the same first-read and first-Git measurements as the other directory workflows.

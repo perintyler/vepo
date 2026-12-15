@@ -1,3 +1,4 @@
+pub mod publish;
 pub mod read_target;
 
 use std::io::Write;
