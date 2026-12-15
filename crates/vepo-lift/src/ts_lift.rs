@@ -397,6 +397,11 @@ fn extract_decl_name(lang: LangKind, node: Node<'_>, src: &[u8]) -> Option<Strin
             _ => None,
         },
         LangKind::Ruby => match node.kind() {
+            "assignment" => node
+                .child_by_field_name("left")
+                .filter(|n| n.kind() == "constant")
+                .and_then(slice)
+                .map(|n| format!("const:{n}")),
             "method" | "class" | "module" => node.child_by_field_name("name").and_then(slice),
             "singleton_method" => {
                 let obj = node
@@ -555,6 +560,11 @@ fn extract_ruby_body_recursive(
         }
 
         let local_name = match kind {
+            "assignment" => child
+                .child_by_field_name("left")
+                .filter(|n| n.kind() == "constant")
+                .and_then(|n| n.utf8_text(src).ok())
+                .map(|n| format!("const:{n}")),
             "method" => child
                 .child_by_field_name("name")
                 .and_then(|n| std::str::from_utf8(&src[n.start_byte()..n.end_byte()]).ok())
@@ -1335,7 +1345,7 @@ fn lang_tag(lang: LangKind) -> &'static str {
         LangKind::Rust => "rs",
         LangKind::Python => "py",
         LangKind::Go => "go",
-        LangKind::Ruby => "rb",
+        LangKind::Ruby => "rb-constants-v2",
         LangKind::Swift => "swift",
     }
 }
