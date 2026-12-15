@@ -104,6 +104,10 @@ pub struct LeaseResp {
     pub last_autosave_unix: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_autosave_error: Option<String>,
+    /// `unsaved`: Slot paths whose content differs from the Slot's current Delta, i.e. what
+    /// the next checkpoint would save. Read-only: answering does not checkpoint.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unsaved_paths: Option<Vec<String>>,
 }
 
 pub(crate) struct DirtyJournal {
@@ -350,8 +354,16 @@ fn lease_read_timeout(op: &str) -> Duration {
 #[cfg(unix)]
 fn send_lease_req(sock_path: &Path, req: &LeaseReq) -> Result<LeaseResp> {
     use std::os::unix::net::UnixStream;
-    let mut stream = UnixStream::connect(sock_path)
+    let stream = UnixStream::connect(sock_path)
         .with_context(|| format!("failed to connect to lease socket {}", sock_path.display()))?;
+    send_lease_req_on(stream, req)
+}
+
+#[cfg(unix)]
+fn send_lease_req_on(
+    mut stream: std::os::unix::net::UnixStream,
+    req: &LeaseReq,
+) -> Result<LeaseResp> {
     let timeout = lease_read_timeout(&req.op);
     stream.set_read_timeout(Some(timeout))?;
     let line = serde_json::to_string(req)?;
@@ -2052,6 +2064,111 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     }
                 }
             }
+            // Read-only: which Slot paths hold writes no checkpoint has saved yet (`vepo status`).
+            // Uses the same candidate discovery as `do_checkpoint` but never takes the journal's
+            // dirty set, so the next checkpoint still sees every path.
+            "unsaved" => {
+                let candidates: Option<BTreeSet<String>> = if let Some(slot) = &lazy {
+                    Some(
+                        slot.changed_paths()
+                            .into_iter()
+                            .filter(|p| !should_skip_watch_path(p))
+                            .collect(),
+                    )
+                } else {
+                    let already_needs_rescan = journal
+                        .lock()
+                        .map(|j| j.needs_rescan || j.watcher_registering || j.watcher_dead)
+                        .unwrap_or(true);
+                    let cookie_arrived = if already_needs_rescan {
+                        false
+                    } else {
+                        while cookie_rx.try_recv().is_ok() {}
+                        let seq = cookie_seq.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let _ = fs::write(
+                            checkout.mount_path.join(".vepo-slot-cookie"),
+                            seq.to_le_bytes(),
+                        );
+                        cookie_rx.recv_timeout(Duration::from_millis(50)).is_ok()
+                    };
+                    let (snapshot, rescan) = journal
+                        .lock()
+                        .map(|j| {
+                            (
+                                j.dirty_paths.clone(),
+                                j.needs_rescan
+                                    || j.watcher_registering
+                                    || j.watcher_dead
+                                    || !cookie_arrived,
+                            )
+                        })
+                        .unwrap_or((BTreeSet::new(), true));
+                    if !rescan {
+                        Some(snapshot)
+                    } else if checkout.mount_path.join(".git/index").is_file() {
+                        scan_slot_dirty_paths_git(&checkout.mount_path).map(|git_dirty| {
+                            let mut all = snapshot;
+                            all.extend(git_dirty);
+                            all.extend(cur_ops_by_path.keys().cloned());
+                            all
+                        })
+                    } else {
+                        None
+                    }
+                };
+                match candidates {
+                    None => LeaseResp {
+                        ok: false,
+                        error: Some(
+                            "unsaved Slot changes unknown: the file watcher needs a rescan and `git status` is unavailable in the Slot"
+                                .to_string(),
+                        ),
+                        slot_index: checkout.slot_index,
+                        ..Default::default()
+                    },
+                    Some(candidates) => {
+                        let view = VirtualView::for_delta(repo_root, &cur, store.cas());
+                        let check_exec_bit = git_respects_file_mode(&checkout.mount_path);
+                        let mut unsaved = Vec::new();
+                        for rel in candidates {
+                            let Ok(clean) = validate_rel_path(&rel) else {
+                                continue;
+                            };
+                            if opts.sync_files.iter().any(|s| s == &clean) {
+                                continue;
+                            }
+                            let full = checkout.mount_path.join(&clean);
+                            if fs::symlink_metadata(&full).is_ok_and(|m| m.file_type().is_dir()) {
+                                continue;
+                            }
+                            let is_tracked = cur_ops_by_path.contains_key(&clean)
+                                || vepo_direct::read_base_file(
+                                    repo_root,
+                                    Some(&cur.base.git_oid),
+                                    &clean,
+                                )
+                                .ok()
+                                .flatten()
+                                .is_some();
+                            if !is_tracked && get_classifier().is_artifact(&clean, false) {
+                                continue;
+                            }
+                            if !slot_path_matches_view(&full, &view, &clean, check_exec_bit) {
+                                unsaved.push(clean);
+                            }
+                        }
+                        LeaseResp {
+                            ok: true,
+                            delta_id: Some(last_committed_id.0.clone()),
+                            base_oid: Some(cur.base.git_oid.clone()),
+                            slot_index: checkout.slot_index,
+                            slot_dir: Some(checkout.mount_path.display().to_string()),
+                            unsaved_paths: Some(unsaved),
+                            ..Default::default()
+                        }
+                    }
+                }
+            }
             other => LeaseResp {
                 ok: false,
                 error: Some(format!("unknown lease op `{other}`")),
@@ -2440,6 +2557,94 @@ pub fn list_active_leases(repo_root: &Path) -> Result<Vec<LeaseMeta>> {
     }
     out.sort_by(|a, b| a.delta.cmp(&b.delta));
     Ok(out)
+}
+
+/// What `vepo status` knows about a Slot's writes that no checkpoint has saved yet.
+#[derive(Debug, Clone)]
+pub enum SlotUnsaved {
+    /// The lease answered: these paths differ from the Slot's Delta (empty = nothing pending).
+    Known(Vec<String>),
+    /// The lease could not say (unreachable, older daemon, watcher needs a rescan, ...).
+    Unknown(String),
+}
+
+impl SlotUnsaved {
+    pub fn count(&self) -> Option<usize> {
+        match self {
+            SlotUnsaved::Known(p) => Some(p.len()),
+            SlotUnsaved::Unknown(_) => None,
+        }
+    }
+}
+
+/// One recorded lease and what it says about unsaved Slot writes.
+#[derive(Debug, Clone)]
+pub struct SlotReport {
+    pub meta: LeaseMeta,
+    /// False when the lease is recorded but its daemon does not answer (it crashed or was
+    /// killed); the Slot directory may still hold edits no checkpoint saved.
+    pub reachable: bool,
+    pub unsaved: SlotUnsaved,
+}
+
+/// Every lease recorded for `repo_root` with its unsaved Slot writes, asked of the lease
+/// itself (read-only). A recorded lease whose daemon does not answer is reported as
+/// unreachable with unknown unsaved state, never as "nothing unsaved".
+#[cfg(unix)]
+pub fn slot_reports(repo_root: &Path) -> Vec<SlotReport> {
+    use std::os::unix::net::UnixStream;
+    let dir = repo_root.join(".vepo").join("leases");
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p.extension().and_then(|s| s.to_str()) != Some("json") {
+            continue;
+        }
+        let Some(meta) = fs::read_to_string(&p)
+            .ok()
+            .and_then(|raw| serde_json::from_str::<LeaseMeta>(&raw).ok())
+        else {
+            continue;
+        };
+        let Ok(stream) = UnixStream::connect(&meta.sock_path) else {
+            // A leftover record whose Slot directory is gone holds nothing to report.
+            if Path::new(&meta.slot_dir).is_dir() {
+                out.push(SlotReport {
+                    meta,
+                    reachable: false,
+                    unsaved: SlotUnsaved::Unknown("lease not running".to_string()),
+                });
+            }
+            continue;
+        };
+        let req = LeaseReq {
+            op: "unsaved".into(),
+            ..Default::default()
+        };
+        let unsaved = match send_lease_req_on(stream, &req) {
+            Ok(LeaseResp {
+                unsaved_paths: Some(paths),
+                ..
+            }) => SlotUnsaved::Known(paths),
+            Ok(_) => SlotUnsaved::Unknown("lease did not report unsaved paths".to_string()),
+            Err(e) => SlotUnsaved::Unknown(e.to_string()),
+        };
+        out.push(SlotReport {
+            meta,
+            reachable: true,
+            unsaved,
+        });
+    }
+    out.sort_by(|a, b| a.meta.delta.cmp(&b.meta.delta));
+    out
+}
+
+#[cfg(not(unix))]
+pub fn slot_reports(_repo_root: &Path) -> Vec<SlotReport> {
+    Vec::new()
 }
 
 /// Resolve an active slot by Delta name OR by a path equal to / inside its `slot_dir`.

@@ -1,0 +1,462 @@
+//! `vepo status` must describe each Delta's base by Git ancestry, never advise an action that
+//! would replace valid edits, and must not report `0 ops` as if nothing were pending while a
+//! Slot holds unsaved edits. `vepo rebase` must refuse to re-anchor a Delta whose base is not
+//! behind the target instead of turning valid edits into false conflicts.
+#![cfg(unix)]
+
+use serde_json::Value;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use tempfile::TempDir;
+
+struct Fixture {
+    _tmp: TempDir,
+    repo: PathBuf,
+    home: PathBuf,
+    skeleton_dir: PathBuf,
+    index_dir: PathBuf,
+    leased: Vec<String>,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let fx = Self {
+            repo: root.join("repo"),
+            home: root.join("home"),
+            skeleton_dir: root.join("skeletons"),
+            index_dir: root.join("index"),
+            leased: Vec::new(),
+            _tmp: tmp,
+        };
+        for dir in [&fx.repo, &fx.home, &fx.skeleton_dir, &fx.index_dir] {
+            fs::create_dir_all(dir).unwrap();
+        }
+        fx.git(&["init", "-q", "-b", "main"]);
+        fx.git(&["config", "user.email", "status@vepo.test"]);
+        fx.git(&["config", "user.name", "vepo"]);
+        fx
+    }
+
+    fn git(&self, args: &[&str]) -> String {
+        let out = Command::new("git")
+            .args(args)
+            .current_dir(&self.repo)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "git {args:?} failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    }
+
+    fn commit(&self, file: &str, body: &str) -> String {
+        let p = self.repo.join(file);
+        if let Some(parent) = p.parent() {
+            fs::create_dir_all(parent).unwrap();
+        }
+        fs::write(&p, body).unwrap();
+        self.git(&["add", file]);
+        self.git(&["commit", "-q", "-m", file]);
+        self.git(&["rev-parse", "HEAD"])
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_vepo"));
+        cmd.args(args)
+            .current_dir(&self.repo)
+            .env("HOME", &self.home)
+            .env("VEPO_DATA_DIR", self.home.join("vepo-data"))
+            .env("VEPO_CACHE_DIR", self.home.join("vepo-cache"))
+            .env("VEPO_SKELETON_DIR", &self.skeleton_dir)
+            .env("VEPO_INDEX_DIR", &self.index_dir)
+            .env("VEPO_LEASE_AUTOSAVE_SECS", "0");
+        for name in [
+            "VEPO_BASE",
+            "VEPO_TASK",
+            "VEPO_DELTA",
+            "VEPO_SLOT",
+            "VEPO_SLOT_DIR",
+            "VEPO_LEASE_SOCK",
+        ] {
+            cmd.env_remove(name);
+        }
+        cmd
+    }
+
+    fn vepo(&self, args: &[&str]) -> (i32, String, String) {
+        let out = self
+            .command(args)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap_or_else(|e| panic!("vepo {args:?} failed to spawn: {e}"));
+        (
+            out.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&out.stdout).to_string(),
+            String::from_utf8_lossy(&out.stderr).to_string(),
+        )
+    }
+
+    fn vepo_ok(&self, args: &[&str]) -> String {
+        let (rc, out, err) = self.vepo(args);
+        assert_eq!(
+            rc, 0,
+            "vepo {args:?} failed\nstdout:\n{out}\nstderr:\n{err}"
+        );
+        out
+    }
+
+    fn status_json(&self) -> Value {
+        serde_json::from_str(&self.vepo_ok(&["status", "--json"])).unwrap()
+    }
+
+    fn delta_json(status: &Value, name: &str) -> Value {
+        status["deltas"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["name"] == name)
+            .unwrap_or_else(|| panic!("no delta `{name}`: {status}"))
+            .clone()
+    }
+
+    /// The `vepo status` text line for Delta `name`.
+    fn status_line(text: &str, name: &str) -> String {
+        text.lines()
+            .find(|l| l.split_whitespace().next() == Some(name))
+            .unwrap_or_else(|| panic!("no status line for `{name}`:\n{text}"))
+            .to_string()
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        for delta in self.leased.clone() {
+            let _ = self.vepo(&["lease", "end", &delta, "--no-capture"]);
+        }
+    }
+}
+
+/// History used by the ancestry tests (HEAD = `main` at c1):
+///
+/// ```text
+/// c0 -- c1 (main, HEAD) -- u1 (upstream: adds c.txt)
+///   \-- s1 (side: adds s.txt)
+/// o1 (orphan, unrelated history)
+/// ```
+///
+/// One Delta per relation, each with one valid edit.
+fn ancestry_fixture() -> Fixture {
+    let fx = Fixture::new();
+    let c0 = fx.commit("a.txt", "a0\n");
+    fx.commit("b.txt", "b1\n");
+    fx.git(&["checkout", "-q", "-b", "upstream"]);
+    fx.commit("c.txt", "c\n");
+    fx.git(&["checkout", "-q", "-b", "side", &c0]);
+    fx.commit("s.txt", "s\n");
+    fx.git(&["checkout", "-q", "--orphan", "orphan"]);
+    fx.git(&["rm", "-rf", "-q", "."]);
+    fx.commit("o.txt", "o\n");
+    fx.git(&["checkout", "-q", "-f", "main"]);
+    fx.vepo_ok(&["init"]);
+
+    fx.vepo_ok(&["new", "same"]);
+    fx.vepo_ok(&["edit", "same", "a.txt", "--replace", "a0", "--with", "same"]);
+    fx.vepo_ok(&["new", "behind", "--base", &c0]);
+    fx.vepo_ok(&[
+        "edit",
+        "behind",
+        "a.txt",
+        "--replace",
+        "a0",
+        "--with",
+        "behind",
+    ]);
+    fx.vepo_ok(&["new", "ahead", "--base", "upstream"]);
+    fx.vepo_ok(&["edit", "ahead", "c.txt", "--replace", "c", "--with", "C2"]);
+    fx.vepo_ok(&["new", "diverged", "--base", "side"]);
+    fx.vepo_ok(&[
+        "edit",
+        "diverged",
+        "s.txt",
+        "--replace",
+        "s",
+        "--with",
+        "S2",
+    ]);
+    fx.vepo_ok(&["new", "unrelated", "--base", "orphan"]);
+    fx.vepo_ok(&[
+        "edit",
+        "unrelated",
+        "o.txt",
+        "--replace",
+        "o",
+        "--with",
+        "O2",
+    ]);
+    fx
+}
+
+#[test]
+fn status_text_classifies_base_by_ancestry_and_only_advises_rebase_when_behind() {
+    let fx = ancestry_fixture();
+    let text = fx.vepo_ok(&["status"]);
+
+    let same = Fixture::status_line(&text, "same");
+    assert!(
+        !same.contains("rebase") && !same.contains("behind"),
+        "{same}"
+    );
+
+    let behind = Fixture::status_line(&text, "behind");
+    assert!(behind.contains("1 commit behind HEAD"), "{behind}");
+    assert!(behind.contains("vepo rebase behind"), "{behind}");
+
+    let ahead = Fixture::status_line(&text, "ahead");
+    assert!(ahead.contains("1 commit ahead of HEAD"), "{ahead}");
+    assert!(
+        !ahead.contains("vepo rebase"),
+        "must not advise rebase: {ahead}"
+    );
+    assert!(!ahead.contains("behind HEAD"), "{ahead}");
+
+    let diverged = Fixture::status_line(&text, "diverged");
+    assert!(diverged.contains("diverged from HEAD"), "{diverged}");
+    assert!(
+        !diverged.contains("vepo rebase"),
+        "must not advise rebase: {diverged}"
+    );
+
+    let unrelated = Fixture::status_line(&text, "unrelated");
+    assert!(unrelated.contains("no history with HEAD"), "{unrelated}");
+    assert!(
+        !unrelated.contains("vepo rebase"),
+        "must not advise rebase: {unrelated}"
+    );
+}
+
+#[test]
+fn status_json_reports_base_relation_and_behind_head_only_when_behind() {
+    let fx = ancestry_fixture();
+    let status = fx.status_json();
+    let cases = [
+        ("same", "same", false, Some(0), Some(0)),
+        ("behind", "behind", true, Some(0), Some(1)),
+        ("ahead", "ahead", false, Some(1), Some(0)),
+        ("diverged", "diverged", false, Some(1), Some(1)),
+        ("unrelated", "unrelated", false, None, None),
+    ];
+    for (name, relation, behind, ahead_n, behind_n) in cases {
+        let d = Fixture::delta_json(&status, name);
+        assert_eq!(d["base_relation"], relation, "{name}: {d}");
+        assert_eq!(d["behind_head"], behind, "{name}: {d}");
+        assert_eq!(d["rebase_recommended"], behind, "{name}: {d}");
+        assert_eq!(
+            d["base_commits_ahead"].as_u64(),
+            ahead_n.map(|n| n as u64),
+            "{name}: {d}"
+        );
+        assert_eq!(
+            d["base_commits_behind"].as_u64(),
+            behind_n.map(|n| n as u64),
+            "{name}: {d}"
+        );
+        // Existing fields keep their meaning.
+        assert_eq!(d["ops"], 1, "{name}: {d}");
+        assert_eq!(d["landed"], false, "{name}: {d}");
+        // No Slot open: nothing to ask, so unsaved is not claimed to be 0.
+        assert_eq!(d["unsaved_state"], "no_slot", "{name}: {d}");
+        assert!(d["unsaved_changes"].is_null(), "{name}: {d}");
+    }
+    assert_eq!(status["unreachable_slots"], serde_json::json!([]));
+}
+
+#[test]
+fn rebase_refuses_when_base_is_ahead_diverged_or_unrelated_and_keeps_the_edit() {
+    let fx = ancestry_fixture();
+    for (name, path, want, needle) in [
+        ("ahead", "c.txt", "C2\n", "ahead of"),
+        ("diverged", "s.txt", "S2\n", "diverged"),
+        ("unrelated", "o.txt", "O2\n", "no history"),
+    ] {
+        let before = Fixture::delta_json(&fx.status_json(), name)["id"].clone();
+        let (rc, out, err) = fx.vepo(&["rebase", name]);
+        assert_ne!(
+            rc, 0,
+            "rebase {name} must refuse\nstdout:\n{out}\nstderr:\n{err}"
+        );
+        assert!(err.contains(needle), "rebase {name}: {err}");
+        assert!(!out.contains("CONFLICT"), "rebase {name}: {out}");
+        let after = Fixture::delta_json(&fx.status_json(), name);
+        assert_eq!(after["id"], before, "rebase {name} must not move the ref");
+        assert_eq!(after["conflicts"], 0, "{after}");
+        assert_eq!(fx.vepo_ok(&["read", name, path]), want);
+    }
+
+    // Equal: a no-op with an explanation, exit 0.
+    let out = fx.vepo_ok(&["rebase", "same"]);
+    assert!(out.contains("already anchored"), "{out}");
+
+    // Behind: the meaningful case still works.
+    let out = fx.vepo_ok(&["rebase", "behind"]);
+    assert!(out.contains("0 conflicts"), "{out}");
+    let d = Fixture::delta_json(&fx.status_json(), "behind");
+    assert_eq!(d["base_relation"], "same", "{d}");
+    assert_eq!(fx.vepo_ok(&["read", "behind", "b.txt"]), "b1\n");
+
+    // `--force` still re-anchors when the user asks for it explicitly.
+    let (rc, _, err) = fx.vepo(&["rebase", "diverged", "--force"]);
+    assert_eq!(rc, 0, "{err}");
+}
+
+#[test]
+fn land_explains_a_base_ahead_of_head_instead_of_advising_rebase() {
+    let fx = ancestry_fixture();
+    let (rc, _, err) = fx.vepo(&["land", "ahead", "-m", "x"]);
+    assert_ne!(rc, 0);
+    assert!(err.contains("ahead of HEAD"), "{err}");
+    assert!(!err.contains("vepo rebase"), "{err}");
+
+    let (rc, _, err) = fx.vepo(&["land", "behind", "-m", "x"]);
+    assert_ne!(rc, 0);
+    assert!(err.contains("vepo rebase behind --onto HEAD"), "{err}");
+}
+
+#[test]
+fn mcp_status_reports_base_relation_and_behind_head_only_when_behind() {
+    use std::io::Write;
+    let fx = ancestry_fixture();
+    let request = serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": { "name": "vepo_status", "arguments": {} },
+    });
+    let mut child = fx
+        .command(&["mcp"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    writeln!(child.stdin.take().unwrap(), "{request}").unwrap();
+    let out = child.wait_with_output().unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let resp: Value = serde_json::from_str(stdout.lines().next().unwrap()).unwrap();
+    let text = resp["result"]["content"][0]["text"].as_str().unwrap();
+    let status: Value = serde_json::from_str(text).unwrap();
+    for (name, relation, behind) in [
+        ("same", "same", false),
+        ("behind", "behind", true),
+        ("ahead", "ahead", false),
+        ("diverged", "diverged", false),
+        ("unrelated", "unrelated", false),
+    ] {
+        let d = Fixture::delta_json(&status, name);
+        assert_eq!(d["base_relation"], relation, "{name}: {d}");
+        assert_eq!(d["behind_head"], behind, "{name}: {d}");
+    }
+}
+
+fn slot_fixture() -> (Fixture, PathBuf) {
+    let mut fx = Fixture::new();
+    fx.commit("src/lib.ts", "export const value = 1;\n");
+    fx.vepo_ok(&["init"]);
+    fx.vepo_ok(&["new", "feat"]);
+    fx.vepo_ok(&["slot", "create", "feat"]);
+    fx.leased.push("feat".to_string());
+    let status = fx.status_json();
+    let slot = status["active_slots"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["delta"] == "feat")
+        .unwrap_or_else(|| panic!("no active slot: {status}"))
+        .clone();
+    let dir = PathBuf::from(slot["path"].as_str().unwrap());
+    (fx, dir)
+}
+
+fn write(dir: &Path, rel: &str, body: &str) {
+    fs::write(dir.join(rel), body).unwrap();
+}
+
+#[test]
+fn status_reports_unsaved_slot_edits_instead_of_zero_ops() {
+    let (fx, slot) = slot_fixture();
+    write(&slot, "src/lib.ts", "export const value = 2;\n");
+    write(&slot, "NOTES.txt", "scratch\n");
+
+    let text = fx.vepo_ok(&["status"]);
+    let line = Fixture::status_line(&text, "feat");
+    assert!(line.contains("0 ops"), "{line}");
+    assert!(
+        line.contains("2 unsaved"),
+        "status must show unsaved Slot edits: {line}"
+    );
+
+    let status = fx.status_json();
+    let d = Fixture::delta_json(&status, "feat");
+    assert_eq!(d["ops"], 0, "ops keeps meaning saved ops: {d}");
+    assert_eq!(d["unsaved_changes"], 2, "{d}");
+    assert_eq!(d["unsaved_state"], "known", "{d}");
+    assert_eq!(d["open_slots"], 1, "{d}");
+    let s = &status["active_slots"][0];
+    assert_eq!(s["unsaved_changes"], 2, "{s}");
+    let mut paths: Vec<&str> = s["unsaved_paths"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    paths.sort();
+    assert_eq!(paths, ["NOTES.txt", "src/lib.ts"], "{s}");
+
+    // After a checkpoint the edits are saved, and status says nothing is pending.
+    fx.vepo_ok(&["slot", "sync", "feat"]);
+    let status = fx.status_json();
+    let d = Fixture::delta_json(&status, "feat");
+    assert_eq!(d["ops"].as_u64().map(|n| n > 0), Some(true), "{d}");
+    assert_eq!(d["unsaved_changes"], 0, "{d}");
+    let line = Fixture::status_line(&fx.vepo_ok(&["status"]), "feat");
+    assert!(!line.contains("unsaved"), "{line}");
+}
+
+#[test]
+fn status_says_unknown_not_zero_when_the_slot_lease_cannot_be_reached() {
+    let (mut fx, slot) = slot_fixture();
+    write(&slot, "src/lib.ts", "export const value = 3;\n");
+    let status = fx.status_json();
+    let pid = status["active_slots"][0]["pid"].as_u64().unwrap();
+    let _ = Command::new("kill").args(["-9", &pid.to_string()]).status();
+    for _ in 0..100 {
+        let alive = Command::new("kill")
+            .args(["-0", &pid.to_string()])
+            .stderr(Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if !alive {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    fx.leased.clear();
+
+    let text = fx.vepo_ok(&["status"]);
+    let line = Fixture::status_line(&text, "feat");
+    assert!(line.contains("unsaved unknown"), "{line}\n{text}");
+
+    let status = fx.status_json();
+    let d = Fixture::delta_json(&status, "feat");
+    assert!(d["unsaved_changes"].is_null(), "{d}");
+    assert_eq!(d["unsaved_state"], "unknown", "{d}");
+    let unreachable = status["unreachable_slots"].as_array().unwrap();
+    assert_eq!(unreachable.len(), 1, "{status}");
+    assert_eq!(unreachable[0]["delta"], "feat");
+    assert!(unreachable[0]["unsaved_changes"].is_null());
+}

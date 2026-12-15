@@ -671,10 +671,17 @@ enum Cmd {
         force: bool,
     },
     /// Re-anchor a Delta onto a newer Git commit (e.g. HEAD after `main` advances)
+    ///
+    /// Refuses when the Delta's base is ahead of, diverged from or unrelated to `--onto`:
+    /// re-anchoring would drop commits the Delta is built on and turn its edits into conflicts.
     Rebase {
         target: String,
         #[arg(long, default_value = "HEAD")]
         onto: String,
+        /// Re-anchor even when the base is not behind `--onto` (commits only in the base are
+        /// dropped; edits that depend on them become conflicts, recoverable with `vepo undo`)
+        #[arg(long)]
+        force: bool,
     },
     /// Speculative Multi-Agent Verifier: compose Δ1 ⊕ Δ2 ... and run a test command in a Virtual Checkout
     Verify {
@@ -1767,13 +1774,54 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 .map(|(entry, _)| entry.clone())
                 .collect();
             let radar = compute_conflict_radar(&store, &active_for_radar);
-            let active_slots = lease::list_active_leases(&repo_root).unwrap_or_default();
+            // Base relation by Git ancestry, not oid equality: a base that differs from HEAD
+            // may be ahead of it, diverged or unrelated, and rebasing those replaces valid
+            // edits with false conflicts.
+            let mut relation_cache: BTreeMap<String, vepo_git::ancestry::BaseRelation> =
+                BTreeMap::new();
+            let relations: Vec<vepo_git::ancestry::BaseRelation> = loaded
+                .iter()
+                .map(|(_, d)| {
+                    relation_cache
+                        .entry(d.base.git_oid.clone())
+                        .or_insert_with(|| {
+                            vepo_git::ancestry::base_relation(&repo_root, &d.base.git_oid, &head)
+                        })
+                        .clone()
+                })
+                .collect();
+            let slot_reports = lease::slot_reports(&repo_root);
+            let (active_slots, unreachable_slots): (Vec<_>, Vec<_>) =
+                slot_reports.iter().partition(|r| r.reachable);
+            // Unsaved Slot writes per Delta name: `Some(n)` when every Slot for it answered,
+            // `None` when any could not (never reported as 0).
+            let unsaved_for = |name: &str| -> (usize, Option<usize>) {
+                let mut slots = 0usize;
+                let mut total = Some(0usize);
+                for r in slot_reports.iter().filter(|r| r.meta.delta == name) {
+                    slots += 1;
+                    total = match (total, r.unsaved.count()) {
+                        (Some(t), Some(n)) => Some(t + n),
+                        _ => None,
+                    };
+                }
+                (slots, total)
+            };
             let mounts = list_pinned_mounts(&repo_root);
             if json {
                 let deltas_json: Vec<serde_json::Value> = loaded
                     .iter()
                     .zip(landed_flags.iter())
-                    .map(|((name, d), &landed)| {
+                    .zip(relations.iter())
+                    .map(|(((name, d), &landed), rel)| {
+                        let (slots, unsaved) = unsaved_for(name);
+                        // With no Slot open, status has no directory to ask, so it reports
+                        // `null` rather than claiming 0.
+                        let (unsaved_state, unsaved) = match (slots, unsaved) {
+                            (0, _) => ("no_slot", None),
+                            (_, Some(n)) => ("known", Some(n)),
+                            (_, None) => ("unknown", None),
+                        };
                         serde_json::json!({
                             "name": name,
                             "id": d.id.0,
@@ -1781,24 +1829,40 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                             "base_oid": d.base.git_oid,
                             "ops": d.ops.len(),
                             "conflicts": d.conflicts.len(),
-                            "behind_head": d.base.git_oid != head && !landed,
+                            "behind_head": rel.is_behind() && !landed,
                             "landed": landed,
+                            "base_relation": rel.label(),
+                            "base_commits_ahead": rel.ahead_count(),
+                            "base_commits_behind": rel.behind_count(),
+                            "rebase_recommended": rel.is_behind() && !landed && !d.ops.is_empty(),
+                            "open_slots": slots,
+                            "unsaved_changes": unsaved,
+                            "unsaved_state": unsaved_state,
                         })
                     })
                     .collect();
-                let active_slots_json: Vec<serde_json::Value> = active_slots
-                    .iter()
-                    .map(|m| {
-                        serde_json::json!({
-                            "delta": m.delta,
-                            "delta_id": m.delta_id,
-                            "base_oid": m.base_oid,
-                            "slot_index": m.slot_index,
-                            "path": m.slot_dir,
-                            "pid": m.pid,
-                        })
+                let slot_json = |r: &lease::SlotReport| {
+                    let m = &r.meta;
+                    let (paths, err) = match &r.unsaved {
+                        lease::SlotUnsaved::Known(p) => (Some(p.clone()), None),
+                        lease::SlotUnsaved::Unknown(e) => (None, Some(e.clone())),
+                    };
+                    serde_json::json!({
+                        "delta": m.delta,
+                        "delta_id": m.delta_id,
+                        "base_oid": m.base_oid,
+                        "slot_index": m.slot_index,
+                        "path": m.slot_dir,
+                        "pid": m.pid,
+                        "unsaved_changes": r.unsaved.count(),
+                        "unsaved_paths": paths,
+                        "unsaved_error": err,
                     })
-                    .collect();
+                };
+                let active_slots_json: Vec<serde_json::Value> =
+                    active_slots.iter().map(|r| slot_json(r)).collect();
+                let unreachable_slots_json: Vec<serde_json::Value> =
+                    unreachable_slots.iter().map(|r| slot_json(r)).collect();
                 let payload = serde_json::json!({
                     "repo": repo_root.display().to_string(),
                     "branch": branch,
@@ -1806,6 +1870,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     "deltas": deltas_json,
                     "radar": radar,
                     "active_slots": active_slots_json,
+                    "unreachable_slots": unreachable_slots_json,
                     "mounts": mounts,
                 });
                 println!("{}", serde_json::to_string_pretty(&payload)?);
@@ -1820,24 +1885,32 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     println!("Deltas: (none)");
                 } else {
                     println!("Deltas ({}):", loaded.len());
-                    for ((name, d), &landed) in loaded.iter().zip(landed_flags.iter()) {
+                    for (((name, d), &landed), rel) in loaded
+                        .iter()
+                        .zip(landed_flags.iter())
+                        .zip(relations.iter())
+                    {
                         let behind = if landed {
                             " [landed — safe to `vepo drop`]".to_string()
-                        } else if d.base.git_oid != head && !d.ops.is_empty() {
-                            format!(" [behind HEAD — run `vepo rebase {name}`]")
                         } else {
-                            String::new()
+                            status_base_note(name, rel, !d.ops.is_empty())
                         };
                         let conf = if d.has_conflicts() {
                             format!(" [{} CONFLICTS]", d.conflicts.len())
                         } else {
                             String::new()
                         };
+                        let unsaved = match unsaved_for(name) {
+                            (0, _) | (_, Some(0)) => String::new(),
+                            (_, Some(n)) => format!(", {n} unsaved in Slot"),
+                            (_, None) => ", Slot changes: unsaved unknown".to_string(),
+                        };
                         println!(
-                            "  {:<20} {}  ({} ops){}{}",
+                            "  {:<20} {}  ({} ops{}){}{}",
                             name,
                             d.id.short(),
                             d.ops.len(),
+                            unsaved,
                             conf,
                             behind
                         );
@@ -1861,12 +1934,40 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                         }
                     }
                 }
+                let unsaved_label = |u: &lease::SlotUnsaved| match u {
+                    lease::SlotUnsaved::Known(p) if p.is_empty() => "unsaved=0".to_string(),
+                    lease::SlotUnsaved::Known(p) => {
+                        format!("unsaved={} (not checkpointed)", p.len())
+                    }
+                    lease::SlotUnsaved::Unknown(_) => "unsaved=unknown".to_string(),
+                };
                 if !active_slots.is_empty() {
                     println!("Active Slots ({}):", active_slots.len());
-                    for m in &active_slots {
+                    for r in &active_slots {
+                        let m = &r.meta;
                         println!(
-                            "  {:<20} slot={}  pid={}  {}",
-                            m.delta, m.slot_index, m.pid, m.slot_dir
+                            "  {:<20} slot={}  pid={}  {}  {}",
+                            m.delta,
+                            m.slot_index,
+                            m.pid,
+                            unsaved_label(&r.unsaved),
+                            m.slot_dir
+                        );
+                    }
+                }
+                if !unreachable_slots.is_empty() {
+                    println!(
+                        "Unreachable Slots ({}) — lease not running; edits there may be unsaved:",
+                        unreachable_slots.len()
+                    );
+                    for r in &unreachable_slots {
+                        let m = &r.meta;
+                        println!(
+                            "  {:<20} slot={}  {}  {}",
+                            m.delta,
+                            m.slot_index,
+                            unsaved_label(&r.unsaved),
+                            m.slot_dir
                         );
                     }
                 }
@@ -2138,12 +2239,14 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     entry
                 };
                 prev_refs.insert(name.clone(), (id.0.clone(), ops, conf));
+                let rel = vepo_git::ancestry::base_relation(&repo_root, &base_oid, &prev_head);
                 init_list.push(serde_json::json!({
                     "name": name,
                     "id": id.0,
                     "ops": ops,
                     "conflicts": conf,
-                    "behind_head": base_oid != prev_head,
+                    "behind_head": rel.is_behind(),
+                    "base_relation": rel.label(),
                 }));
             }
             let stop = emit(
@@ -2259,11 +2362,12 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     for (name, id) in refs {
                         let d = store.get_delta(&id)?;
                         let status = if d.has_conflicts() {
-                            "CONFLICTS"
+                            "CONFLICTS".to_string()
                         } else if d.base.git_oid != head {
-                            "behind HEAD"
+                            vepo_git::ancestry::base_relation(&repo_root, &d.base.git_oid, &head)
+                                .describe("HEAD")
                         } else {
-                            "clean"
+                            "clean".to_string()
                         };
                         println!(
                             "{:<22} {:<14} {:>6} {:>10}  {}",
@@ -4683,9 +4787,13 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             if is_try {
                 let head = current_head(&repo_root).unwrap_or_default();
                 let behind = if cur.base.git_oid != head {
-                    " [behind HEAD]"
+                    format!(
+                        " [{}]",
+                        vepo_git::ancestry::base_relation(&repo_root, &cur.base.git_oid, &head)
+                            .describe("HEAD")
+                    )
                 } else {
-                    ""
+                    String::new()
                 };
                 let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
                 for op in &cur.ops {
@@ -4977,7 +5085,11 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 );
             }
         }
-        Cmd::Rebase { target, onto } => {
+        Cmd::Rebase {
+            target,
+            onto,
+            force,
+        } => {
             let store = VepoStore::open(&repo_root)?;
             let d = store.resolve(&target)?;
             let out = std::process::Command::new("git")
@@ -4999,6 +5111,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 );
                 return Ok(());
             }
+            check_rebase_relation(&repo_root, &target, &d.base.git_oid, &new_oid, &onto, force)?;
 
             let new_delta = {
                 // Hold the shared publication lock from the first re-lifted blob until the
@@ -5544,9 +5657,8 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             let head = pin.head_oid.clone();
             if d.base.git_oid != head {
                 bail!(
-                    "delta `{target}` is anchored at {}, but HEAD is {}; run `vepo rebase {target} --onto HEAD` first",
-                    &d.base.git_oid[..d.base.git_oid.len().min(12)],
-                    &head[..head.len().min(12)]
+                    "{}",
+                    land_base_mismatch_message(&repo_root, &target, &d.base.git_oid, &head)
                 );
             }
 
@@ -7294,6 +7406,97 @@ fn detect_backend_readiness(repo_root: &Path) -> serde_json::Value {
             "kind": "unsupported",
             "ready": false,
         })
+    }
+}
+
+/// The bracketed base note `vepo status` prints after a Delta (empty when the base is HEAD).
+/// Only a base strictly behind HEAD gets `vepo rebase` advice: for any other relation a
+/// rebase onto HEAD would drop commits the Delta is built on and turn its edits into
+/// conflicts.
+fn status_base_note(name: &str, rel: &vepo_git::ancestry::BaseRelation, has_ops: bool) -> String {
+    use vepo_git::ancestry::BaseRelation as R;
+    match rel {
+        R::Same => String::new(),
+        R::Behind { .. } if has_ops => {
+            format!(" [{} — run `vepo rebase {name}`]", rel.describe("HEAD"))
+        }
+        R::Behind { .. } => format!(" [{}]", rel.describe("HEAD")),
+        R::Ahead { .. } => format!(
+            " [{} — no rebase needed; fast-forward the branch to the base before `vepo land`]",
+            rel.describe("HEAD")
+        ),
+        R::Diverged { .. } => format!(
+            " [{}; rebasing onto HEAD would drop the base's own commits]",
+            rel.describe("HEAD")
+        ),
+        R::Unrelated | R::Unknown { .. } => format!(" [{}]", rel.describe("HEAD")),
+    }
+}
+
+/// Why `vepo land` refuses a Delta whose base is not HEAD, with advice that fits the relation.
+fn land_base_mismatch_message(repo_root: &Path, target: &str, base: &str, head: &str) -> String {
+    use vepo_git::ancestry::BaseRelation as R;
+    let rel = vepo_git::ancestry::base_relation(repo_root, base, head);
+    let short = |s: &str| s[..s.len().min(12)].to_string();
+    let prefix = format!(
+        "delta `{target}` is anchored at {}, but HEAD is {} ({})",
+        short(base),
+        short(head),
+        rel.describe("HEAD")
+    );
+    match rel {
+        R::Behind { .. } | R::Same => {
+            format!("{prefix}; run `vepo rebase {target} --onto HEAD` first")
+        }
+        R::Ahead { .. } => format!(
+            "{prefix}; HEAD lacks commits the Delta is built on. Bring the branch up to the base first (e.g. `git merge --ff-only {}`), then land",
+            short(base)
+        ),
+        R::Diverged { .. } => format!(
+            "{prefix}; landing needs the base's own commits on this branch first (merge or rebase them in with Git), then `vepo rebase {target} --onto HEAD`"
+        ),
+        R::Unrelated | R::Unknown { .. } => format!(
+            "{prefix}; check out a branch that contains the base, or re-anchor explicitly with `vepo rebase {target} --onto HEAD --force`"
+        ),
+    }
+}
+
+/// Refuse `vepo rebase` when moving the base to `onto` would drop commits the Delta is built
+/// on (base ahead of, diverged from, or unrelated to `onto`), unless `force` is set.
+fn check_rebase_relation(
+    repo_root: &Path,
+    target: &str,
+    base: &str,
+    new_oid: &str,
+    onto: &str,
+    force: bool,
+) -> Result<()> {
+    use vepo_git::ancestry::BaseRelation as R;
+    let rel = vepo_git::ancestry::base_relation(repo_root, base, new_oid);
+    if force {
+        if !rel.is_behind() {
+            eprintln!(
+                "warning: --force: {}; edits that depend on commits only in the base will become conflicts (`vepo undo --ref {target}` restores the Delta)",
+                rel.describe(&format!("`{onto}`"))
+            );
+        }
+        return Ok(());
+    }
+    let what = rel.describe(&format!("`{onto}`"));
+    match rel {
+        R::Same | R::Behind { .. } => Ok(()),
+        R::Ahead { .. } => bail!(
+            "refusing to rebase `{target}`: {what}, so the Delta already contains `{onto}` and there is nothing to rebase. Re-anchoring onto the older commit would drop the base's own commits and turn edits that depend on them into conflicts. Pass --force to do it anyway"
+        ),
+        R::Diverged { .. } => bail!(
+            "refusing to rebase `{target}`: {what}. `vepo rebase` carries only the Delta's own edits, so the base's own commits would be dropped and edits that depend on them would become conflicts. Bring those commits onto `{onto}` with Git first, or pass --force"
+        ),
+        R::Unrelated => bail!(
+            "refusing to rebase `{target}`: {what}. Pass --force to re-anchor anyway"
+        ),
+        R::Unknown { .. } => bail!(
+            "refusing to rebase `{target}`: {what}. Pass --force to try anyway"
+        ),
     }
 }
 
