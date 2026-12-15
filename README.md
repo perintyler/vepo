@@ -70,7 +70,8 @@ Most tools tie every change to its own working directory. `vepo` separates **cha
           Capture or land
 ```
 
-- **Deltas:** Content-addressed DAG of semantic operations (Tree-sitter CST across TS/JS, Vue SFC, Rust, Python, Go, Ruby, Swift; JSON, TOML, `.ipynb`, and 2-level YAML / `pnpm-lock.yaml` up to 32 MiB; anchored line hunks and content-addressed blobs).
+- **Deltas:** Content-addressed DAG of semantic operations (Tree-sitter CST across TS/JS, Vue SFC, Rust, Python, Go, Ruby, ERB locals, Swift; JSON, TOML, `.ipynb`, and 2-level YAML / `pnpm-lock.yaml` up to 32 MiB; anchored line hunks and content-addressed blobs).
+- **Ruby and ERB** support independent edits to simple Ruby constants and to unique local assignments in standalone ERB tags such as `<% total = items.sum %>`. Templates with control blocks, repeated names, trim markers or simultaneous markup edits fall back to line or file storage.
 - **Byte-exact round-trip safety guarantee:** Before accepting any structured lift (AST, JSON, YAML, or TOML), [`crates/vepo-lift/src/lib.rs`](crates/vepo-lift/src/lib.rs) projects the lifted ops back onto the base file and verifies that the output matches the edited file byte-for-byte. If a structured lift cannot reproduce the edit verbatim (or hits unsupported syntax), `vepo` automatically falls back to anchored line hunks and then to a whole-file content-addressed blob. Lifting can never silently corrupt a file.
 - **Slots:** On-demand execution environments (`project(base, Delta...)`) that keep dependencies warm, capture source writes back into the Delta, and cache build artifacts per Delta.
 

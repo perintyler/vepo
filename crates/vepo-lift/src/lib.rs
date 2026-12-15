@@ -1,4 +1,5 @@
 pub mod cst_merge;
+mod erb_lift;
 pub mod hunk_lift;
 pub mod ipynb_lift;
 pub mod json_lift;
@@ -105,6 +106,14 @@ pub fn lift_file_with_mode(
                             if projected == edit_bytes && proj_exec == executable
                     )
             };
+
+            if path.ends_with(".erb") {
+                if let Some(ops) = erb_lift::lift(path, base_bytes, edit_bytes) {
+                    if round_trips_exact(&ops) {
+                        return Ok(ops);
+                    }
+                }
+            }
 
             // Try Tier 1: Vue SFC (.vue) <script> / <script setup> lifter
             if path.ends_with(".vue") {
@@ -326,7 +335,10 @@ pub fn project_file(
     if !tier1_ops.is_empty() || !tier2_ops.is_empty() {
         let mut cur = base_bytes.to_vec();
         if !tier1_ops.is_empty() {
-            if path.ends_with(".vue") {
+            if path.ends_with(".erb") {
+                cur = erb_lift::project(&cur, &tier1_ops)
+                    .ok_or_else(|| LiftError::ProjectionFailed(path.to_string()))?;
+            } else if path.ends_with(".vue") {
                 cur = vue_lift::project_vue(&cur, &tier1_ops)
                     .ok_or_else(|| LiftError::ProjectionFailed(path.to_string()))?;
             } else if let Some(lang) = LangKind::from_path(path) {
@@ -968,6 +980,73 @@ export function helperB(): number {
             .unwrap()
             .unwrap();
         assert_eq!(bin_proj, edit_bin);
+    }
+
+    #[test]
+    fn ruby_constants_and_erb_locals_compose_and_reject_drift() {
+        let dir = TempDir::new().unwrap();
+        let cas = CasStore::open(dir.path()).unwrap();
+        for (path, src) in [
+            ("x.rb", "class C\n  A = 1\n  B = 2\nend\n"),
+            ("x.rb", "A = 1\nB = 2\n"),
+            ("x.html.erb", "π<% a = 1 %><% b = 2 %><%= a + b %>"),
+        ] {
+            let lift = |text: &str| {
+                lift_file(
+                    path,
+                    Some(src.as_bytes()),
+                    Some(text.as_bytes()),
+                    false,
+                    &cas,
+                )
+                .unwrap()
+            };
+            let a = src.replace('1', "100");
+            let b = src.replace('2', "20");
+            let da = make_delta(lift(&a), "a");
+            let db = make_delta(lift(&b), "b");
+            let both = compose_deltas(&[&da, &db]);
+            assert_eq!(both.ops.len(), 2, "{both:?}");
+            assert!(both.ops.iter().all(|o| o.tier == OpTier::Structural));
+            let project =
+                |base: &str| project_file(path, Some(base.as_bytes()), false, &both.ops, &cas);
+            assert_eq!(
+                project(src).unwrap().unwrap().0,
+                a.replace('2', "20").as_bytes()
+            );
+            assert!(project(&a).is_err());
+        }
+    }
+
+    #[test]
+    fn ambiguous_or_mixed_erb_edits_fall_back_exactly() {
+        let dir = TempDir::new().unwrap();
+        let cas = CasStore::open(dir.path()).unwrap();
+        for src in [
+            "<% a = 1 %><% a = 2 %>",
+            "<% a = 1 %><% unclosed",
+            "<% a = 1 %>1",
+            "<%% a = 1 %>",
+            "<% if ok %><% a = 1 %><% end %>",
+        ] {
+            let edited = src.replace('1', "10");
+            let ops = lift_file(
+                "x.erb",
+                Some(src.as_bytes()),
+                Some(edited.as_bytes()),
+                false,
+                &cas,
+            )
+            .unwrap();
+            assert!(ops.iter().all(|op| op.tier != OpTier::Structural));
+            assert_eq!(
+                project_file("x.erb", Some(src.as_bytes()), false, &ops, &cas)
+                    .unwrap()
+                    .unwrap()
+                    .0,
+                edited.as_bytes()
+            );
+        }
     }
 
     #[test]
