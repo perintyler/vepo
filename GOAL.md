@@ -43,7 +43,7 @@ The table is the part measured so far. The goal covers everyday Git development 
 
 ## Coverage
 
-Researched on 2026-12-14. Each row names the best-in-class baseline to beat, the strongest published number found, and the scenario to add. Numbers are the publishers' own, on their hardware; they set the bar to measure against on our fixtures, not results to compare directly.
+Researched on 2026-12-14 ([full report with sources](research/08-best-in-class-targets.md)). Each row names the best-in-class baseline to beat, the strongest published number found, and the scenario to add. Numbers are the publishers' own, on their hardware; they set the bar to measure against on our fixtures, not results to compare directly.
 
 | Area | Best-in-class baseline | Published reference | Scenario to add | Status |
 |---|---|---|---|---|
