@@ -1479,6 +1479,150 @@ fn slot_retarget_multiple_checkpoints_before_sync_preserves_valid_dag() {
     guard.disarm();
 }
 
+fn lease_debug_op(sock: &Path, op: &str) {
+    let mut stream = UnixStream::connect(sock)
+        .unwrap_or_else(|e| panic!("connect lease socket {}: {e}", sock.display()));
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    stream
+        .write_all(format!("{{\"op\":\"{op}\"}}\n").as_bytes())
+        .unwrap();
+    stream.flush().unwrap();
+    let mut resp_line = String::new();
+    BufReader::new(stream).read_line(&mut resp_line).unwrap();
+    let resp: serde_json::Value = serde_json::from_str(resp_line.trim()).unwrap();
+    assert_eq!(
+        resp.get("ok").and_then(|v| v.as_bool()),
+        Some(true),
+        "{op} should succeed, got: {resp}"
+    );
+}
+
+/// Sets up base files a/b/c, Delta `a` (edits a.txt), `b` forked from `a` (edits b.txt), and a
+/// live Slot for `w` (forked from `a`) whose lease exposes test hooks and never autosaves.
+fn retarget_fixture(tmp: &TempDir) -> (PathBuf, PathBuf, PathBuf, PathBuf) {
+    let repo = tmp.path().join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    fs::write(repo.join("a.txt"), "alpha base\n").unwrap();
+    fs::write(repo.join("b.txt"), "beta base\n").unwrap();
+    fs::write(repo.join("c.txt"), "gamma base\n").unwrap();
+    init_git_repo(&repo);
+    let vepo = vepo_bin();
+    run_ok(&repo, &vepo, &["init"]);
+    run_ok(&repo, &vepo, &["new", "a"]);
+    run_ok(
+        &repo,
+        &vepo,
+        &[
+            "edit",
+            "a",
+            "a.txt",
+            "--replace",
+            "alpha base",
+            "--with",
+            "alpha-A",
+        ],
+    );
+    run_ok(&repo, &vepo, &["fork", "a", "b"]);
+    run_ok(
+        &repo,
+        &vepo,
+        &[
+            "edit",
+            "b",
+            "b.txt",
+            "--replace",
+            "beta base",
+            "--with",
+            "beta-B",
+        ],
+    );
+    run_ok(&repo, &vepo, &["fork", "a", "w"]);
+    run_ok_env(
+        &repo,
+        &vepo,
+        &["slot", "create", "w"],
+        &[("VEPO_TEST_HOOKS", "1"), ("VEPO_LEASE_AUTOSAVE_SECS", "0")],
+    );
+    let env_out = run_ok(&repo, &vepo, &["slot", "env", "w"]);
+    let slot_dir = PathBuf::from(parse_export(&env_out, "VEPO_SLOT_DIR"));
+    let lease_sock = PathBuf::from(parse_export(&env_out, "VEPO_LEASE_SOCK"));
+    // Settle the lease (initial rescan, watcher registration) before the pending writes.
+    run_ok(&repo, &vepo, &["slot", "sync", "w"]);
+    (repo, vepo, slot_dir, lease_sock)
+}
+
+/// Retargeting a live Slot whose pending writes the watcher has not reported (a late event, or
+/// a cookie barrier satisfied by a stale cookie) used to apply the new target and report
+/// success while the ref silently lacked those writes. `slot sync` must lift them.
+#[test]
+fn slot_retarget_lifts_pending_writes_the_watcher_missed() {
+    let tmp = TempDir::new().unwrap();
+    let (repo, vepo, slot_dir, lease_sock) = retarget_fixture(&tmp);
+    let mut guard = SlotGuard::new(repo.clone(), "w");
+
+    fs::write(slot_dir.join("c.txt"), "gamma slot-local\n").unwrap();
+    fs::write(slot_dir.join("probe.txt"), "untracked probe\n").unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    lease_debug_op(&lease_sock, "debug_forget_dirty");
+
+    run_ok(&repo, &vepo, &["fork", "b", "w", "--force"]);
+    run_ok(&repo, &vepo, &["slot", "sync", "w"]);
+
+    for (path, want) in [
+        ("a.txt", "alpha-A\n"),
+        ("b.txt", "beta-B\n"),
+        ("c.txt", "gamma slot-local\n"),
+        ("probe.txt", "untracked probe\n"),
+    ] {
+        assert_eq!(
+            fs::read_to_string(slot_dir.join(path)).unwrap(),
+            want,
+            "Slot directory {path}"
+        );
+        assert_eq!(
+            run_ok(&repo, &vepo, &["read", "w", path]),
+            want,
+            "ref `w` {path} must agree with the Slot directory"
+        );
+    }
+
+    run_ok(&repo, &vepo, &["slot", "remove", "w"]);
+    guard.disarm();
+}
+
+/// A pending write the watcher missed, on a path the new target also changes, must be refused
+/// explicitly and kept on disk, never overwritten by the target's content.
+#[test]
+fn slot_retarget_refuses_to_overwrite_unsaved_write_the_watcher_missed() {
+    let tmp = TempDir::new().unwrap();
+    let (repo, vepo, slot_dir, lease_sock) = retarget_fixture(&tmp);
+    let _guard = SlotGuard::new(repo.clone(), "w");
+
+    fs::write(slot_dir.join("b.txt"), "beta slot-local\n").unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    lease_debug_op(&lease_sock, "debug_forget_dirty");
+
+    run_ok(&repo, &vepo, &["fork", "b", "w", "--force"]);
+    let out = run_cmd(&repo, &vepo, &["slot", "sync", "w"], &[]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success(),
+        "sync must refuse instead of overwriting the unsaved b.txt write; stderr:\n{stderr}"
+    );
+    assert!(
+        stderr.contains("b.txt") && stderr.contains("preserved"),
+        "refusal must name b.txt and say the Slot edits are preserved, got:\n{stderr}"
+    );
+    assert_eq!(
+        fs::read_to_string(slot_dir.join("b.txt")).unwrap(),
+        "beta slot-local\n",
+        "the unsaved Slot write must survive the refused sync"
+    );
+    assert_eq!(run_ok(&repo, &vepo, &["read", "w", "b.txt"]), "beta-B\n");
+}
+
 #[test]
 fn slot_preserves_tracked_files_under_node_modules() {
     let tmp = TempDir::new().unwrap();

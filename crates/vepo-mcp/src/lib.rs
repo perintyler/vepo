@@ -172,7 +172,9 @@ fn try_mcp_run_in_lease(
         }
     };
     let t_sync = std::time::Instant::now();
-    let Some(sync_v) = send("sync", false, None) else {
+    // `sync_all` checkpoints pending Slot writes before applying a moved ref, so a retarget can
+    // never overwrite unsaved work (the bare `sync` op adopts the ref's content as is).
+    let Some(sync_v) = send("sync_all", true, Some(&run_op_id)) else {
         return Ok(None);
     };
     let mount_us = t_sync.elapsed().as_micros() as u64;

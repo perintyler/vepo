@@ -120,6 +120,50 @@ pub(crate) struct DirtyJournal {
     pub(crate) registration_rescan_gen: Option<u64>,
 }
 
+/// `do_sync` refused to rewrite Slot paths whose on-disk content is not what the Slot's
+/// current Delta says, i.e. writes no checkpoint has saved yet. Overwriting them would lose
+/// the writes and leave the directory and the ref silently disagreeing about what happened.
+#[derive(Debug)]
+struct UnsavedSlotWrites {
+    target: String,
+    paths: Vec<String>,
+    slot_dir: PathBuf,
+}
+
+impl std::fmt::Display for UnsavedSlotWrites {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "ref `{}` changed while the Slot has unsaved writes on path(s) the new revision also changes: {} (slot edits preserved at {}; checkpoint or resolve them before syncing)",
+            self.target,
+            self.paths.join(", "),
+            self.slot_dir.display()
+        )
+    }
+}
+
+impl std::error::Error for UnsavedSlotWrites {}
+
+/// True when the Slot file at `dst` still holds what `view` (the Slot's current Delta) says
+/// `rel` contains, so replacing it loses nothing. Unknowable cases (read errors, symlinks,
+/// which `do_sync` does not model) count as matching so they never block a sync.
+fn slot_path_matches_view(dst: &Path, view: &VirtualView<'_>, rel: &str) -> bool {
+    let Ok(expected) = view.read_file(rel) else {
+        return true;
+    };
+    match fs::symlink_metadata(dst) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => expected.is_none(),
+        Err(_) => true,
+        Ok(m) if m.file_type().is_symlink() => true,
+        Ok(m) if m.is_file() => match (fs::read(dst), expected) {
+            (Ok(bytes), Some((want, _))) => bytes == want,
+            (Ok(_), None) => false,
+            (Err(_), _) => true,
+        },
+        Ok(_) => expected.is_none(),
+    }
+}
+
 fn now_unix_secs() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -711,9 +755,13 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     // Delta IDs identify immutable inputs. Reuse the last successful
     // comparison only for that ID, including after a local checkpoint.
     let mut validated_id = cur.id.clone();
+    // `guard_unsaved`: refuse (UnsavedSlotWrites) instead of overwriting a path whose disk content
+    // no checkpoint has saved. `sync_all` sets it; the bare `sync` op stays the explicit
+    // "adopt the ref's content" primitive used to resolve a refused overlap.
     let mut do_sync = |cur: &mut Delta,
                        cur_ops_by_path: &mut BTreeMap<String, Vec<DeltaOp>>,
-                       last_committed_id: &mut DeltaId|
+                       last_committed_id: &mut DeltaId,
+                       guard_unsaved: bool|
      -> Result<()> {
         vepo_project::check_checkout_head(&checkout, &cur.base.git_oid).map_err(refused)?;
         if let Ok(Some(latest_id)) = store.get_ref_id(target) {
@@ -739,6 +787,40 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 }
                 let new_ops_by_path = group_ops(&latest.ops);
                 let new_view = VirtualView::for_delta(repo_root, &latest, store.cas());
+                if guard_unsaved {
+                    // `cur` models what is on disk (after a rebased checkpoint its ops are the
+                    // lifted state). Any path about to be rewritten whose disk bytes differ from
+                    // `cur` holds a write that raced in after the checkpoint or that the
+                    // checkpoint's watcher barrier missed.
+                    let cur_view = VirtualView::for_delta(repo_root, cur, store.cas());
+                    let rewritten = new_ops_by_path
+                        .iter()
+                        .filter(|(p, ops)| cur_ops_by_path.get(*p) != Some(*ops))
+                        .map(|(p, _)| p)
+                        .chain(
+                            cur_ops_by_path
+                                .keys()
+                                .filter(|p| !new_ops_by_path.contains_key(*p)),
+                        );
+                    let mut unsaved = Vec::new();
+                    for path in rewritten {
+                        let Ok(clean) = validate_rel_path(path) else {
+                            continue;
+                        };
+                        let dst = checkout.mount_path.join(&clean);
+                        if !slot_path_matches_view(&dst, &cur_view, &clean) {
+                            unsaved.push(clean.to_string());
+                        }
+                    }
+                    if !unsaved.is_empty() {
+                        return Err(UnsavedSlotWrites {
+                            target: target.to_string(),
+                            paths: unsaved,
+                            slot_dir: checkout.mount_path.clone(),
+                        }
+                        .into());
+                    }
+                }
                 let mut synced = Vec::new();
                 for (path, new_ops) in &new_ops_by_path {
                     if cur_ops_by_path.get(path) != Some(new_ops) {
@@ -1424,7 +1506,12 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 last_autosave_error: last_autosave_error.clone(),
                 ..Default::default()
             },
-            "sync" => match do_sync(&mut cur, &mut cur_ops_by_path, &mut last_committed_id) {
+            "sync" => match do_sync(
+                &mut cur,
+                &mut cur_ops_by_path,
+                &mut last_committed_id,
+                false,
+            ) {
                 Ok(()) => LeaseResp {
                     ok: true,
                     error: None,
@@ -1524,6 +1611,18 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     },
                 }
             }
+            // Simulates the watcher missing pending writes (a late event or a barrier satisfied
+            // too early): the next checkpoint will not see them unless something rescans.
+            "debug_forget_dirty" if std::env::var("VEPO_TEST_HOOKS").as_deref() == Ok("1") => {
+                if let Ok(mut j) = journal.lock() {
+                    j.dirty_paths.clear();
+                }
+                LeaseResp {
+                    ok: true,
+                    slot_index: checkout.slot_index,
+                    ..Default::default()
+                }
+            }
             "debug_force_rescan" if std::env::var("VEPO_TEST_HOOKS").as_deref() == Ok("1") => {
                 if let Ok(mut j) = journal.lock() {
                     j.needs_rescan = true;
@@ -1595,68 +1694,98 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     ..Default::default()
                 },
             },
-            "sync_all" => match do_checkpoint(
-                &mut cur,
-                &mut cur_ops_by_path,
-                &mut last_committed_id,
-                vepo_core::events::SaveOrigin::LeaseCheckpoint,
-                req.run_id.as_deref(),
-                req.events_off.unwrap_or(false),
-            ) {
-                Ok((lifted, ignored, _)) => {
-                    last_checkpoint = Instant::now();
-                    last_autosave_error = None;
-                    match do_sync(&mut cur, &mut cur_ops_by_path, &mut last_committed_id) {
-                        Ok(()) => LeaseResp {
-                            ok: true,
-                            error: None,
-                            delta_id: Some(last_committed_id.0.clone()),
-                            base_oid: Some(cur.base.git_oid.clone()),
-                            slot_index: checkout.slot_index,
-                            slot_dir: Some(checkout.mount_path.display().to_string()),
-                            compose_project: Some(compose_project.clone()),
-                            services: service_lease.env().clone(),
-                            lifted,
-                            artifacts_ignored: ignored,
-                            seatbelt_profile: None,
-                            sandbox_off,
-                            last_autosave_unix,
-                            last_autosave_error: last_autosave_error.clone(),
-                            ..Default::default()
-                        },
-                        Err(e) => LeaseResp {
-                            ok: false,
-                            error: Some(e.to_string()),
-                            delta_id: None,
-                            base_oid: None,
-                            slot_index: checkout.slot_index,
-                            slot_dir: None,
-                            compose_project: None,
-                            services: BTreeMap::new(),
-                            lifted: 0,
-                            artifacts_ignored: 0,
-                            seatbelt_profile: None,
-                            sandbox_off: false,
-                            ..Default::default()
-                        },
+            "sync_all" => {
+                // Checkpoint, then apply the ref. If the apply finds a path it would overwrite
+                // holding writes the checkpoint did not save (a write that landed after the
+                // checkpoint's watcher barrier, or an event the barrier missed), checkpoint once
+                // more with a full rescan so those writes are lifted (or refused as an overlap)
+                // before anything is overwritten. A second miss is returned as a refusal.
+                // The ref moving under the Slot (`vepo fork --force`, `vepo edit`) is rare and is
+                // exactly when a write the watcher has not delivered yet would be lost or left
+                // out of the ref: pay for a full rescan instead of trusting the event barrier.
+                let ref_moved = store
+                    .get_ref_id(target)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|id| id != last_committed_id);
+                if ref_moved {
+                    if let Ok(mut j) = journal.lock() {
+                        j.needs_rescan = true;
+                        j.rescan_gen = j.rescan_gen.wrapping_add(1);
                     }
                 }
-                Err(e) => LeaseResp {
-                    ok: false,
-                    error: Some(e.to_string()),
-                    delta_id: None,
-                    base_oid: None,
-                    slot_index: checkout.slot_index,
-                    slot_dir: None,
-                    compose_project: None,
-                    services: BTreeMap::new(),
-                    lifted: 0,
-                    artifacts_ignored: 0,
-                    seatbelt_profile: None,
-                    sandbox_off: false,
-                    ..Default::default()
-                },
-            },
+                let mut lifted_total = 0usize;
+                let mut ignored_total = 0usize;
+                let mut outcome: Result<()> = Ok(());
+                for attempt in 0..2 {
+                    let cp = do_checkpoint(
+                        &mut cur,
+                        &mut cur_ops_by_path,
+                        &mut last_committed_id,
+                        vepo_core::events::SaveOrigin::LeaseCheckpoint,
+                        req.run_id.as_deref(),
+                        req.events_off.unwrap_or(false),
+                    );
+                    let (lifted, ignored, _) = match cp {
+                        Ok(v) => v,
+                        Err(e) => {
+                            outcome = Err(e);
+                            break;
+                        }
+                    };
+                    lifted_total += lifted;
+                    ignored_total += ignored;
+                    last_checkpoint = Instant::now();
+                    last_autosave_error = None;
+                    outcome = do_sync(&mut cur, &mut cur_ops_by_path, &mut last_committed_id, true);
+                    let retry = attempt == 0
+                        && outcome
+                            .as_ref()
+                            .err()
+                            .is_some_and(|e| e.downcast_ref::<UnsavedSlotWrites>().is_some());
+                    if !retry {
+                        break;
+                    }
+                    if let Ok(mut j) = journal.lock() {
+                        j.needs_rescan = true;
+                        j.rescan_gen = j.rescan_gen.wrapping_add(1);
+                    }
+                }
+                match outcome {
+                    Ok(()) => LeaseResp {
+                        ok: true,
+                        error: None,
+                        delta_id: Some(last_committed_id.0.clone()),
+                        base_oid: Some(cur.base.git_oid.clone()),
+                        slot_index: checkout.slot_index,
+                        slot_dir: Some(checkout.mount_path.display().to_string()),
+                        compose_project: Some(compose_project.clone()),
+                        services: service_lease.env().clone(),
+                        lifted: lifted_total,
+                        artifacts_ignored: ignored_total,
+                        seatbelt_profile: None,
+                        sandbox_off,
+                        last_autosave_unix,
+                        last_autosave_error: last_autosave_error.clone(),
+                        ..Default::default()
+                    },
+                    Err(e) => LeaseResp {
+                        ok: false,
+                        error: Some(e.to_string()),
+                        delta_id: None,
+                        base_oid: None,
+                        slot_index: checkout.slot_index,
+                        slot_dir: None,
+                        compose_project: None,
+                        services: BTreeMap::new(),
+                        lifted: 0,
+                        artifacts_ignored: 0,
+                        seatbelt_profile: None,
+                        sandbox_off: false,
+                        ..Default::default()
+                    },
+                }
+            }
             "end" => {
                 let cp_res = if req.capture {
                     do_checkpoint(
