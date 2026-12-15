@@ -10,7 +10,11 @@ Every timing harness in `scripts/` runs through this module:
 
 1. **Lock.** Takes an exclusive `flock` on `~/.cache/vepo-bench/lock`. If another harness
    holds it, this one waits (default) or exits with status 75 (`VEPO_BENCH_LOCK=refuse`).
-   It then also waits for harness processes that predate the lock (found in `ps`).
+   It then also waits for harness processes that predate the lock: Python processes
+   running one of this repository's harness scripts (from any checkout of it, told by
+   the script's path) that have not registered with the lock. A harness registers in
+   `~/.cache/vepo-bench/participants/` before it first asks for the lock, so one that
+   is only waiting is never mistaken for a running benchmark.
    A harness started by another harness (`dogfood_suite.py` runs `compare.py`) shares its
    parent's lock.
 2. **Load record.** Samples load average, swap in use and free disk at the start and end
@@ -26,6 +30,7 @@ Environment:
   VEPO_BENCH_LOCK_TIMEOUT=SECS  give up waiting after this long (default: no limit)
   VEPO_BENCH_DIR=PATH           directory of the lock and run log (default: ~/.cache/vepo-bench)
   VEPO_BENCH_NOISY_LOAD=FRAC    noisy threshold as a fraction of the cores (default: 0.5)
+  VEPO_BENCH_LEGACY_ROOT=PATH   only look for pre-lock runs of scripts under PATH (the tests)
 
 The lock is per machine: a VM has its own home directory, so it does not exclude runs on
 its host. Stop the VM, or don't benchmark on both at once.
@@ -61,7 +66,6 @@ HARNESSES = (
     "qa_pipeline",
     "run_overhead",
 )
-_PGREP = r"[Pp]ython[^ ]* .*[/ ](" + "|".join(HARNESSES) + r")\.py"
 
 EXIT_LOCKED = 75  # EX_TEMPFAIL: try again later
 _POLL_S = 2.0
@@ -76,6 +80,12 @@ class LockHeld(RuntimeError):
 
 def bench_dir() -> Path:
     return Path(os.environ.get("VEPO_BENCH_DIR") or Path.home() / ".cache" / "vepo-bench")
+
+
+def tilde(path: object) -> str:
+    """`path` with the home directory written as `~`, so records don't carry a user name."""
+    home, text = str(Path.home()), str(path)
+    return "~" + text[len(home):] if text == home or text.startswith(home + os.sep) else text
 
 
 def noisy_fraction() -> float:
@@ -119,7 +129,7 @@ def snapshot(disk_paths: list[Path]) -> dict:
     except OSError:
         snap["loadavg"] = None
     snap["swap_used_mb"] = swap_used_mb()
-    snap["disk_free_gb"] = {str(p): disk_free_gb(p) for p in disk_paths}
+    snap["disk_free_gb"] = {tilde(p): disk_free_gb(p) for p in disk_paths}
     return snap
 
 
@@ -163,17 +173,107 @@ def _processes() -> list[tuple[int, str]]:
     return procs
 
 
+def _cwd(pid: int) -> str | None:
+    """Working directory of another process of this user, or None."""
+    try:
+        if sys.platform.startswith("linux"):
+            return os.readlink(f"/proc/{pid}/cwd")
+        out = subprocess.run(["lsof", "-a", "-d", "cwd", "-p", str(pid), "-Fn"], capture_output=True, text=True).stdout
+    except OSError:
+        return None
+    return next((line[1:] for line in out.splitlines() if line.startswith("n/")), None)
+
+
+def harness_script(pid: int, args: str) -> Path | None:
+    """The harness script of this repository that the command line `args` is running, or
+    None. "This repository" is any checkout of it: the script is `scripts/<harness>.py`
+    beside a `crates/vepo-cli` directory. A `bench.py` or `compare.py` anywhere else on
+    the machine is somebody else's."""
+    tokens = args.split(" ")
+    if "python" not in os.path.basename(tokens[0]).lower():
+        return None  # not `bash -c "python3 scripts/perf_gate.py; ..."`, not an editor
+    script = None
+    for tok in tokens[1:]:
+        if tok in ("-c", "-m"):
+            return None
+        if tok and not tok.startswith("-"):
+            script = tok
+            break
+    if script is None or not script.endswith(".py") or os.path.basename(script)[:-3] not in HARNESSES:
+        return None
+    path = Path(script)
+    if not path.is_absolute():
+        cwd = _cwd(pid)
+        if cwd is None:
+            return None
+        path = Path(cwd) / path
+    try:
+        path = path.resolve()
+    except OSError:
+        return None
+    if path.parent.name != "scripts" or not (path.parent.parent / "crates" / "vepo-cli").is_dir():
+        return None
+    root = os.environ.get("VEPO_BENCH_LEGACY_ROOT")
+    if root and Path(root).resolve() not in path.parents:
+        return None
+    return path
+
+
+# Harnesses register here before they first ask for the lock and until they release it.
+def _participants_dir() -> Path:
+    return bench_dir() / "participants"
+
+
+def _register() -> None:
+    try:
+        _participants_dir().mkdir(parents=True, exist_ok=True)
+        (_participants_dir() / str(os.getpid())).write_text(time.strftime("%Y-%m-%dT%H:%M:%S%z") + "\n")
+    except OSError:
+        pass
+
+
+def _unregister() -> None:
+    try:
+        (_participants_dir() / str(os.getpid())).unlink()
+    except OSError:
+        pass
+
+
+def participants() -> set[int]:
+    """Pids of the harnesses holding or waiting for the lock. Entries of dead processes
+    are removed."""
+    alive = set()
+    try:
+        entries = list(_participants_dir().iterdir())
+    except OSError:
+        return alive
+    for entry in entries:
+        if not entry.name.isdigit():
+            continue
+        try:
+            os.kill(int(entry.name), 0)
+            alive.add(int(entry.name))
+        except ProcessLookupError:
+            try:
+                entry.unlink()
+            except OSError:
+                pass
+        except PermissionError:  # alive, another user's
+            alive.add(int(entry.name))
+    return alive
+
+
 def other_harnesses() -> list[str]:
-    """`pid command` of running harnesses that are not this process or its ancestors: what
-    `pgrep -f git_workflow_bench` finds, minus shells and editors that only mention one."""
-    pattern = re.compile(os.environ.get("VEPO_BENCH_PGREP", _PGREP))  # overridden by the tests
+    """`pid command` of benchmarks running outside the lock: Python processes running one
+    of this repository's harness scripts that are not this process, its ancestors, or a
+    harness that holds or is waiting for the lock."""
     mine = _ancestors(os.getpid())
+    known = participants()
     found = []
     for pid, args in _processes():
-        if pid in mine or not pattern.search(args):
+        if pid in mine or pid in known:
             continue
-        # Count only Python processes, not `bash -c "python3 scripts/perf_gate.py; ..."`.
-        if "python" in os.path.basename(args.split(" ", 1)[0]).lower():
+        if harness_script(pid, args) is not None:
             found.append(f"{pid} {args}"[:200])
     return found
 
@@ -216,8 +316,11 @@ class Lock:
             self.inherited = True
             return self
         t0 = time.monotonic()
+        # Before the first attempt, so no other harness ever sees this one as a
+        # benchmark running outside the lock while it is only waiting.
+        _register()
         fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o644)
-        told = False
+        told = None
         try:
             while True:
                 try:
@@ -236,12 +339,13 @@ class Lock:
                 waited = time.monotonic() - t0
                 if mode == "refuse" or (timeout is not None and waited >= timeout):
                     raise LockHeld(blocker)
-                if not told:
+                if blocker != told:  # say so again when what it waits for changes
                     print(f"[bench_guard] waiting: {blocker}", file=log, flush=True)
-                    told = True
+                    told = blocker
                 time.sleep(_POLL_S)
         except BaseException:
             os.close(fd)
+            _unregister()
             raise
         self.fd = fd
         self.waited_s = round(time.monotonic() - t0, 1)
@@ -259,6 +363,7 @@ class Lock:
         fcntl.flock(self.fd, fcntl.LOCK_UN)
         os.close(self.fd)
         self.fd = None
+        _unregister()
         os.environ.pop(_OWNER_ENV, None)
 
 
@@ -286,7 +391,7 @@ class Session:
         path = Path(path)
         if path not in self.disk_paths:
             self.disk_paths.append(path)
-            self.start["disk_free_gb"][str(path)] = disk_free_gb(path)
+            self.start["disk_free_gb"][tilde(path)] = disk_free_gb(path)
 
     def record(self) -> dict:
         """The load record so far, with `end` sampled now. Embed it in the results file."""
@@ -298,7 +403,7 @@ class Session:
             "cpus": self.cpus,
             "start": self.start,
             "end": end,
-            "lock": {"path": str(self.lock.path), "waited_s": self.lock.waited_s, "inherited": self.lock.inherited},
+            "lock": {"path": tilde(self.lock.path), "waited_s": self.lock.waited_s, "inherited": self.lock.inherited},
             "noisy_threshold": {"load_per_cpu": fraction, "own_load": self.own_load},
             "noisy": bool(reasons),
             "noisy_reasons": reasons,
@@ -346,11 +451,17 @@ def refuse_noisy(meta: dict, source: str, allow: bool = False) -> str | None:
     return f"{source}: noisy run ({'; '.join(load.get('noisy_reasons', []))})"
 
 
-def main(harness: str, fn: Callable[[], object], own_load: float = 1.0) -> object:
-    """Run `fn` (a harness's main) under the lock with a load record. Returns its result."""
+def main(harness: str, fn: Callable[[], object], own_load: float = 1.0, usage: str | None = None) -> object:
+    """Run `fn` (a harness's main) under the lock with a load record. Returns its result.
+
+    `--help` should not wait for a lock: a harness with an argument parser prints its help
+    from `fn` and exits. A harness without one passes `usage`, which is printed instead,
+    because calling its `fn` would run the whole benchmark outside the lock."""
     global _session
-    # `--help` and usage errors should not wait for a lock.
     if any(a in ("-h", "--help") for a in sys.argv[1:]):
+        if usage is not None:
+            print(usage.strip())
+            return 0
         return fn()
     session = Session(harness, own_load)
     try:

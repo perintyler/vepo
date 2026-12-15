@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Repeatable performance benchmark suite for vepo (core + Gaps 1-7 targets)."""
+"""Repeatable performance benchmark suite for vepo (core + Gaps 1-7 targets).
+
+usage: python3 scripts/bench.py        (takes no arguments; binary from $VEPO_BIN)
+"""
 
 # Keep benchmark/QA runs out of the user's real ~/.local/share/vepo/events
 import atexit as _vepo_atexit, os as _vepo_os, shutil as _vepo_shutil, tempfile as _vepo_tempfile
@@ -126,4 +129,4 @@ def main():
         shutil.rmtree(td, ignore_errors=True)
 
 if __name__ == "__main__":
-    raise SystemExit(bench_guard.main("bench", main))
+    raise SystemExit(bench_guard.main("bench", main, usage=__doc__))

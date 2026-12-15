@@ -17,8 +17,9 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import bench_guard  # noqa: E402
 
-# A stand-in harness. Its file name is not one of bench_guard.HARNESSES, so the pgrep check
-# for pre-lock runs ignores it.
+# A stand-in harness. Most tests save it under a name that is not one of
+# bench_guard.HARNESSES; `RealNameTest` saves it as real harness names inside a stand-in
+# checkout, which is what two real benchmarks waiting for each other look like.
 HARNESS = textwrap.dedent(
     """
     import json, sys, time
@@ -26,9 +27,11 @@ HARNESS = textwrap.dedent(
     import bench_guard
 
     def main():
+        t0 = time.time()
         print("started", flush=True)
         time.sleep(float(sys.argv[1]))
         print(json.dumps(bench_guard.record()), flush=True)
+        print(json.dumps([t0, time.time()]), flush=True)
         return 0
 
     raise SystemExit(bench_guard.main("fake", main))
@@ -36,22 +39,28 @@ HARNESS = textwrap.dedent(
 )
 
 
-class GuardTest(unittest.TestCase):
+class GuardCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="bench-guard-test-")
         self.dir = Path(self.tmp.name)
         self.script = self.dir / "fake_harness.py"
         self.script.write_text(HARNESS.format(here=str(HERE)))
+        # A stand-in checkout: harness scripts are recognised by `scripts/<name>.py` beside
+        # `crates/vepo-cli`.
+        self.checkout = self.dir / "checkout"
+        (self.checkout / "crates" / "vepo-cli").mkdir(parents=True)
+        (self.checkout / "scripts").mkdir()
         # Look for pre-lock runs only inside this test's directory, so a real benchmark running
         # on the machine doesn't stall the tests.
-        self.pgrep = f"[Pp]ython[^ ]* .*{self.dir}/git_workflow_bench\\.py"
-        os.environ["VEPO_BENCH_PGREP"] = self.pgrep
-        self.env = dict(os.environ, VEPO_BENCH_DIR=str(self.dir / "bench"), VEPO_BENCH_NOISY_LOAD="1000")
+        os.environ["VEPO_BENCH_LEGACY_ROOT"] = str(self.dir)
+        os.environ["VEPO_BENCH_DIR"] = str(self.dir / "bench")
+        self.env = dict(os.environ, VEPO_BENCH_NOISY_LOAD="1000")
         self.env.pop("VEPO_BENCH_LOCK", None)
         self.env.pop("VEPO_BENCH_LOCK_OWNER", None)
 
     def tearDown(self):
-        os.environ.pop("VEPO_BENCH_PGREP", None)
+        os.environ.pop("VEPO_BENCH_LEGACY_ROOT", None)
+        os.environ.pop("VEPO_BENCH_DIR", None)
         self.tmp.cleanup()
 
     def spawn(self, seconds: float, **env) -> subprocess.Popen:
@@ -60,6 +69,8 @@ class GuardTest(unittest.TestCase):
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         )
 
+
+class GuardTest(GuardCase):
     def test_second_run_waits_for_the_first(self):
         a = self.spawn(1.5)
         self.assertEqual(a.stdout.readline().strip(), "started")
@@ -132,13 +143,13 @@ class GuardTest(unittest.TestCase):
 
     def test_waits_for_a_run_that_predates_the_lock(self):
         # A process named like a real harness that never takes the lock.
-        old = self.dir / "git_workflow_bench.py"
+        old = self.checkout / "scripts" / "git_workflow_bench.py"
         old.write_text("import time\nprint('started', flush=True)\ntime.sleep(1.5)\n")
         a = subprocess.Popen([sys.executable, str(old)], stdout=subprocess.PIPE, text=True)
         self.assertEqual(a.stdout.readline().strip(), "started")
         seen = [args for _, args in bench_guard._processes() if "git_workflow_bench" in args]
         self.assertTrue(any(str(a.pid) == line.split()[0] for line in bench_guard.other_harnesses()),
-                        f"pattern {self.pgrep!r} found nothing among {seen!r}")
+                        f"nothing found among {seen!r}")
         refused = self.spawn(0, VEPO_BENCH_LOCK="refuse")
         _, err = refused.communicate(timeout=30)
         self.assertEqual(refused.returncode, bench_guard.EXIT_LOCKED)
@@ -150,7 +161,7 @@ class GuardTest(unittest.TestCase):
         a.communicate()
 
     def test_a_shell_that_mentions_a_harness_is_not_a_run(self):
-        a = subprocess.Popen(["sh", "-c", f"sleep 3; : python3 {self.dir}/git_workflow_bench.py"])
+        a = subprocess.Popen(["sh", "-c", f"sleep 3; : python3 {self.checkout}/scripts/git_workflow_bench.py"])
         try:
             self.assertFalse(any(str(a.pid) == line.split()[0] for line in bench_guard.other_harnesses()))
         finally:
@@ -161,6 +172,7 @@ class GuardTest(unittest.TestCase):
         a = self.spawn(0)
         out, _ = a.communicate(timeout=30)
         rec = json.loads(out.splitlines()[1])
+        self.assertNotIn(str(Path.home()), json.dumps(rec))  # paths are written with ~
         for side in ("start", "end"):
             self.assertEqual(len(rec[side]["loadavg"]), 3)
             self.assertIn("swap_used_mb", rec[side])
@@ -175,6 +187,97 @@ class GuardTest(unittest.TestCase):
         rec = json.loads(out.splitlines()[1])
         self.assertTrue(rec["noisy"])
         self.assertIn("NOISY", err)
+
+
+class RealNameTest(GuardCase):
+    """Harnesses under their real file names, in a stand-in checkout."""
+
+    def real(self, name: str, seconds: float, **kw) -> subprocess.Popen:
+        script = self.checkout / "scripts" / f"{name}.py"
+        script.write_text(HARNESS.format(here=str(HERE)))
+        proc = subprocess.Popen([sys.executable, kw.pop("argv0", str(script)), str(seconds)], env=self.env,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, **kw)
+        self.addCleanup(lambda: proc.poll() is None and (proc.kill(), proc.communicate()))
+        return proc
+
+    def test_two_waiting_harnesses_both_run_once_the_holder_is_done(self):
+        # Each waiter used to take the other for a benchmark that predates the lock, give
+        # the lock back and sleep, for ever.
+        a = self.real("perf_gate", 2)
+        self.assertEqual(a.stdout.readline().strip(), "started")
+        b = self.real("compare", 0.3)
+        c = self.real("git_workflow_bench", 0.3, cwd=self.checkout, argv0="scripts/git_workflow_bench.py")
+        time.sleep(1.0)  # both are waiting now
+        self.assertLessEqual({b.pid, c.pid}, bench_guard.participants())
+        self.assertEqual(bench_guard.other_harnesses(), [], "a harness waiting for the lock is not a running benchmark")
+        t0 = time.monotonic()
+        spans = []
+        for proc in (a, b, c):
+            out, err = proc.communicate(timeout=25)  # a livelock ends here
+            self.assertEqual(proc.returncode, 0, err)
+            self.assertNotIn("predates the lock", err)
+            spans.append(json.loads(out.splitlines()[-1]))
+        self.assertLess(time.monotonic() - t0, 15)
+        spans.sort()
+        for (_, end), (start, _) in zip(spans, spans[1:]):
+            self.assertLessEqual(end, start, f"two harnesses ran at once: {spans}")
+        self.assertEqual(bench_guard.participants(), set())  # everyone signed off
+
+    def test_only_this_repositorys_scripts_count_as_benchmarks(self):
+        sleeper = "import time\nprint('started', flush=True)\ntime.sleep(20)\n"
+        elsewhere = self.dir / "elsewhere" / "scripts"  # no crates/vepo-cli beside it
+        elsewhere.mkdir(parents=True)
+        procs = {}
+        for label, path in (("unrelated", elsewhere / "bench.py"), ("loose", self.dir / "compare.py"),
+                            ("ours", self.checkout / "scripts" / "bench.py")):
+            path.write_text(sleeper)
+            procs[label] = subprocess.Popen([sys.executable, str(path)], stdout=subprocess.PIPE, text=True)
+        # Started by a relative path from inside the checkout, as people do.
+        (self.checkout / "scripts" / "perf_gate.py").write_text(sleeper)
+        procs["relative"] = subprocess.Popen([sys.executable, "scripts/perf_gate.py"], cwd=self.checkout,
+                                             stdout=subprocess.PIPE, text=True)
+        try:
+            for proc in procs.values():
+                self.assertEqual(proc.stdout.readline().strip(), "started")
+            found = {int(line.split()[0]) for line in bench_guard.other_harnesses()}
+            self.assertEqual(found, {procs["ours"].pid, procs["relative"].pid})
+        finally:
+            for proc in procs.values():
+                proc.kill()
+                proc.communicate()
+
+    def test_command_lines_that_are_not_a_harness_run(self):
+        script = self.checkout / "scripts" / "bench.py"
+        script.write_text("")
+        me = os.getpid()
+        self.assertEqual(bench_guard.harness_script(me, f"/usr/bin/python3 {script}"), script.resolve())
+        self.assertEqual(bench_guard.harness_script(me, f"/usr/bin/python3 -u {script} --flag"), script.resolve())
+        for args in (f"vim {script}", f"/usr/bin/python3 -c pass {script}", f"/usr/bin/python3 -m pytest {script}",
+                     f"/usr/bin/python3 {self.checkout}/scripts/test_bench_guard.py",
+                     f"/usr/bin/python3 other.py {script}", "/usr/bin/python3"):
+            self.assertIsNone(bench_guard.harness_script(me, args), args)
+
+    def test_a_dead_participant_is_forgotten(self):
+        done = subprocess.Popen([sys.executable, "-c", "pass"])
+        done.wait()
+        entry = self.dir / "bench" / "participants" / str(done.pid)
+        entry.parent.mkdir(parents=True, exist_ok=True)
+        entry.write_text("stale\n")
+        self.assertEqual(bench_guard.participants(), set())
+        self.assertFalse(entry.exists())
+
+    def test_help_of_a_harness_without_arguments_does_not_run_it(self):
+        # bench.py has no argument parser: `-h` used to run the whole suite, outside the lock.
+        p = subprocess.run([sys.executable, str(HERE / "bench.py"), "-h"], capture_output=True, text=True, timeout=30,
+                           env={**self.env, "VEPO_BIN": str(self.dir / "no-such-binary")})
+        self.assertEqual(p.returncode, 0, p.stderr)  # running it would exit 1: the binary does not exist
+        self.assertIn("usage: python3 scripts/bench.py", p.stdout)
+        self.assertFalse((self.dir / "bench" / "runs.jsonl").exists())
+
+    def test_home_directory_is_written_as_tilde(self):
+        self.assertEqual(bench_guard.tilde(Path.home() / ".cache" / "vepo-bench" / "lock"), "~/.cache/vepo-bench/lock")
+        self.assertEqual(bench_guard.tilde("/srv/bench"), "/srv/bench")
+        self.assertEqual(bench_guard.tilde(str(Path.home()) + "-other/x"), str(Path.home()) + "-other/x")
 
 
 class JudgeTest(unittest.TestCase):
