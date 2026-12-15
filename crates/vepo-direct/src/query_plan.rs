@@ -98,6 +98,41 @@ impl FastByteMatcher {
             Self::Regex(re) => re.find_at(haystack, from).map(|m| (m.start(), m.end())),
         }
     }
+
+    /// Find the next match at or after `from` with grep's line-oriented semantics (as ripgrep
+    /// without `--multiline`): a match never spans a `\n`, and the empty position after a
+    /// file's final `\n` is not a line (so `^$` does not report a phantom last line).
+    ///
+    /// `find_at` searches the whole file buffer, so a class that admits `\n` (`[^x]`, `\s`,
+    /// `\W`, ...) can match across a line break. When the leftmost match crosses a newline,
+    /// the line it starts on is searched again with the haystack truncated at that line's
+    /// `\n`: any match confined to the line is also a match in the full buffer (with
+    /// `(?m)` anchors, `$` and `\b` behave the same before `\n` as at end of input), so no
+    /// in-line match can start before the rejected one and nothing is skipped. If the line
+    /// has no match, the search resumes on the next line.
+    pub fn find_line_match(&self, haystack: &[u8], from: usize) -> Option<(usize, usize)> {
+        let mut from = from;
+        loop {
+            let (m_start, m_end) = self.find_at(haystack, from)?;
+            if m_start == haystack.len() && haystack.last() == Some(&b'\n') {
+                // Empty position after the final line terminator: not a line.
+                return None;
+            }
+            let line_end = memchr::memchr(b'\n', &haystack[m_start..])
+                .map(|p| m_start + p)
+                .unwrap_or(haystack.len());
+            if m_end <= line_end {
+                return Some((m_start, m_end));
+            }
+            if let Some(m) = self.find_at(&haystack[..line_end], m_start) {
+                return Some(m);
+            }
+            from = line_end + 1;
+            if from > haystack.len() {
+                return None;
+            }
+        }
+    }
 }
 
 fn extract_exact_literals(hir: &Hir) -> Option<Vec<Vec<u8>>> {
@@ -357,6 +392,46 @@ fn single_folded_ascii_byte(hir: &Hir) -> Option<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn all_line_matches(pattern: &str, hay: &[u8]) -> Vec<(usize, usize)> {
+        let m = FastByteMatcher::build(pattern, false, false).unwrap();
+        let mut out = Vec::new();
+        let mut from = 0;
+        while let Some((s, e)) = m.find_line_match(hay, from) {
+            out.push((s, e));
+            from = if e > s { e } else { s + 1 };
+            if from > hay.len() {
+                break;
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn line_match_has_no_phantom_line_after_final_newline() {
+        // Regression: `^$` matched the empty position after the last `\n` (line 4 of a 3-line file).
+        assert!(all_line_matches("^$", b"one\ntwo\nthree\n").is_empty());
+        assert_eq!(all_line_matches("^$", b"a\n\nb\n"), vec![(2, 2)]);
+        assert_eq!(all_line_matches("^$", b"\n"), vec![(0, 0)]);
+        // Without a trailing newline the last line is real; `$` matches at its end.
+        assert_eq!(all_line_matches("$", b"a\nb"), vec![(1, 1), (3, 3)]);
+        assert_eq!(all_line_matches("$", b"a\nb\n"), vec![(1, 1), (3, 3)]);
+    }
+
+    #[test]
+    fn line_match_never_spans_a_newline() {
+        // Regression: `[^a-z ]at` matched `\nat` across a line break.
+        assert!(all_line_matches("[^a-z ]at", b"Sample:\nat least\n").is_empty());
+        // The rejected cross-line candidate must not hide a real match later on the same line.
+        assert_eq!(all_line_matches("[^a-z ]at", b"x\nat Zat\n"), vec![(5, 8)]);
+        assert_eq!(all_line_matches(r"d\sn", b"word\nnext\n"), vec![]);
+        assert_eq!(all_line_matches(r"d\sn", b"word\nd n\n"), vec![(5, 8)]);
+        assert_eq!(all_line_matches(r"\W[a-z]", b"a\nb\n"), vec![]);
+        // `\r` is ordinary text (no CRLF mode), as in ripgrep without `--crlf`.
+        assert_eq!(all_line_matches(r"\s$", b"a\r\n"), vec![(1, 2)]);
+        // A literal containing `\n` can never match a single line.
+        assert!(all_line_matches("a\nb", b"a\nb\n").is_empty());
+    }
 
     #[test]
     fn case_insensitive_and_alternation_build_indexed_plans() {

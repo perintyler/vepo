@@ -3978,7 +3978,7 @@ fn scan_bytes_with_matcher(
     let mut prev_pos = 0usize;
     let mut cur_line = 1usize;
 
-    while let Some((m_start, m_end)) = matcher.find_at(bytes, search_from) {
+    while let Some((m_start, m_end)) = matcher.find_line_match(bytes, search_from) {
         let line_start = memchr::memrchr(b'\n', &bytes[..m_start])
             .map(|p| p + 1)
             .unwrap_or(0);
@@ -4025,7 +4025,7 @@ fn scan_bytes_with_context(
         usize::MAX
     };
 
-    while let Some((m_start, m_end)) = matcher.find_at(bytes, search_from) {
+    while let Some((m_start, m_end)) = matcher.find_line_match(bytes, search_from) {
         let line_start = memchr::memrchr(b'\n', &bytes[..m_start])
             .map(|p| p + 1)
             .unwrap_or(0);
@@ -6563,5 +6563,257 @@ export function handleSubmit(payload: SubmitPayload): string {
             capped_paths,
             vec!["src/mod_00.ts", "src/mod_03.ts", "src/mod_08.ts"]
         );
+    }
+
+    /// Small differential test against ripgrep's line-oriented semantics (no `--multiline`,
+    /// no `--crlf`). The expected `path:line` sets were produced by running ripgrep
+    /// (`rg --no-config -n --no-heading -H -e <pattern> -- <files>`) over exactly this corpus.
+    const LINE_SEMANTICS_CORPUS: &[(&str, &[u8])] = &[
+        ("blank.txt", b"alpha\n\nbeta\n"),
+        ("crlf.txt", b"foo\r\n\r\nbar\r\nZat\r\n"),
+        ("dense.txt", b"one\ntwo\nthree\n"),
+        ("nonl.txt", b"first\nX\nat end"),
+        ("readme.md", b"Sample:\nat least one line\n(that) is fine\n"),
+        ("ws.txt", b"trailing  \n  leading\nword\nnext\nend.\nx\n"),
+    ];
+
+    const ALL_LINES: &[&str] = &[
+        "blank.txt:1",
+        "blank.txt:2",
+        "blank.txt:3",
+        "crlf.txt:1",
+        "crlf.txt:2",
+        "crlf.txt:3",
+        "crlf.txt:4",
+        "dense.txt:1",
+        "dense.txt:2",
+        "dense.txt:3",
+        "nonl.txt:1",
+        "nonl.txt:2",
+        "nonl.txt:3",
+        "readme.md:1",
+        "readme.md:2",
+        "readme.md:3",
+        "ws.txt:1",
+        "ws.txt:2",
+        "ws.txt:3",
+        "ws.txt:4",
+        "ws.txt:5",
+        "ws.txt:6",
+    ];
+
+    const LINE_SEMANTICS_CASES: &[(&str, &[&str])] = &[
+        // Regression: no phantom empty line after the final newline.
+        (r"^$", &["blank.txt:2"]),
+        (r"^", ALL_LINES),
+        (r"$", ALL_LINES),
+        (
+            r"[^x]",
+            &[
+                "blank.txt:1",
+                "blank.txt:3",
+                "crlf.txt:1",
+                "crlf.txt:2",
+                "crlf.txt:3",
+                "crlf.txt:4",
+                "dense.txt:1",
+                "dense.txt:2",
+                "dense.txt:3",
+                "nonl.txt:1",
+                "nonl.txt:2",
+                "nonl.txt:3",
+                "readme.md:1",
+                "readme.md:2",
+                "readme.md:3",
+                "ws.txt:1",
+                "ws.txt:2",
+                "ws.txt:3",
+                "ws.txt:4",
+                "ws.txt:5",
+            ],
+        ),
+        (
+            r"\s",
+            &[
+                "crlf.txt:1",
+                "crlf.txt:2",
+                "crlf.txt:3",
+                "crlf.txt:4",
+                "nonl.txt:3",
+                "readme.md:2",
+                "readme.md:3",
+                "ws.txt:1",
+                "ws.txt:2",
+            ],
+        ),
+        (
+            r"\s$",
+            &[
+                "crlf.txt:1",
+                "crlf.txt:2",
+                "crlf.txt:3",
+                "crlf.txt:4",
+                "ws.txt:1",
+            ],
+        ),
+        (r"^\s", &["crlf.txt:2", "ws.txt:2"]),
+        (
+            r"\W$",
+            &[
+                "crlf.txt:1",
+                "crlf.txt:2",
+                "crlf.txt:3",
+                "crlf.txt:4",
+                "readme.md:1",
+                "ws.txt:1",
+                "ws.txt:5",
+            ],
+        ),
+        (
+            r"[a-z]\W",
+            &[
+                "crlf.txt:1",
+                "crlf.txt:3",
+                "crlf.txt:4",
+                "nonl.txt:3",
+                "readme.md:1",
+                "readme.md:2",
+                "readme.md:3",
+                "ws.txt:1",
+                "ws.txt:5",
+            ],
+        ),
+        (
+            r"\W[a-z]",
+            &["nonl.txt:3", "readme.md:2", "readme.md:3", "ws.txt:2"],
+        ),
+        (r"d\sn", &[]),
+        // Regression: a negated class must not match the `\n` before a line starting with `at`.
+        (r"[^a-z ]at", &["crlf.txt:4"]),
+        (r"[^\w]at", &[]),
+        (r"x$", &["ws.txt:6"]),
+        (r"^x", &["ws.txt:6"]),
+    ];
+
+    fn sorted_hits(mut v: Vec<String>) -> Vec<String> {
+        v.sort_by(|a, b| {
+            let (pa, la) = a.rsplit_once(':').unwrap();
+            let (pb, lb) = b.rsplit_once(':').unwrap();
+            (pa, la.parse::<usize>().unwrap()).cmp(&(pb, lb.parse::<usize>().unwrap()))
+        });
+        v
+    }
+
+    fn assert_line_semantics(view: &VirtualView<'_>, label: &str) {
+        for &(pattern, expected) in LINE_SEMANTICS_CASES {
+            let expected: Vec<String> = expected.iter().map(|s| s.to_string()).collect();
+
+            let plain = view.grep(pattern, 100_000).unwrap();
+            let got = sorted_hits(
+                plain
+                    .iter()
+                    .map(|m| format!("{}:{}", m.path, m.line_number))
+                    .collect(),
+            );
+            assert_eq!(got, expected, "{label} grep {pattern:?}");
+
+            let rich = view
+                .grep_with_options(pattern, &GrepOptions::default())
+                .unwrap();
+            let got = sorted_hits(
+                rich.iter()
+                    .flat_map(|h| {
+                        h.lines
+                            .iter()
+                            .filter(|l| l.is_match)
+                            .map(move |l| format!("{}:{}", h.path, l.line_number))
+                    })
+                    .collect(),
+            );
+            assert_eq!(got, expected, "{label} grep_with_options {pattern:?}");
+            for h in &rich {
+                assert_eq!(
+                    h.match_count,
+                    h.lines.len(),
+                    "{label} {pattern:?} {}",
+                    h.path
+                );
+            }
+
+            // Live-file scanner used for dirty worktree files.
+            let compiled = CompiledGrep::new(pattern, &GrepOptions::default()).unwrap();
+            let got = sorted_hits(
+                LINE_SEMANTICS_CORPUS
+                    .iter()
+                    .filter_map(|(p, b)| compiled.scan_bytes(p, b, &GrepOptions::default()))
+                    .flat_map(|h| {
+                        h.lines
+                            .into_iter()
+                            .map(move |l| format!("{}:{}", h.path, l.line_number))
+                    })
+                    .collect(),
+            );
+            assert_eq!(got, expected, "{label} CompiledGrep {pattern:?}");
+        }
+    }
+
+    #[test]
+    fn grep_line_semantics_match_ripgrep_cold_and_indexed() {
+        let dir = TempDir::new().unwrap();
+        init_git_repo(dir.path());
+        git_cmd(dir.path(), &["config", "core.autocrlf", "false"]);
+        for (path, bytes) in LINE_SEMANTICS_CORPUS {
+            fs::write(dir.path().join(path), bytes).unwrap();
+        }
+        git_cmd(dir.path(), &["add", "."]);
+        git_cmd(dir.path(), &["commit", "-m", "line semantics corpus"]);
+        let head = git_cmd(dir.path(), &["rev-parse", "HEAD"]);
+
+        let store = VepoStore::init(dir.path()).unwrap();
+        let d0 = store
+            .create_delta(
+                Some("agent"),
+                vec![],
+                BaseRef {
+                    repo_root: dir.path().display().to_string(),
+                    git_oid: head.clone(),
+                },
+                vec![],
+                Provenance::new("agent", "init"),
+            )
+            .unwrap();
+        let view = VirtualView::for_delta(dir.path(), &d0, store.cas());
+
+        let idx_path = trigram_index_path(dir.path(), &head);
+        assert!(!idx_path.exists(), "cold pass must run without an index");
+        assert_line_semantics(&view, "cold");
+
+        let built = view.ensure_trigram_index().expect("trigram index built");
+        assert!(built.exists());
+        let view = VirtualView::for_delta(dir.path(), &d0, store.cas());
+        assert_line_semantics(&view, "indexed");
+    }
+
+    #[test]
+    fn grep_context_lines_unaffected_by_line_semantics() {
+        // `-C` output still uses the corrected match lines (no phantom trailing line).
+        let compiled = CompiledGrep::new("^$", &GrepOptions::default()).unwrap();
+        let opts = GrepOptions {
+            context_after: 5,
+            ..GrepOptions::default()
+        };
+        assert!(compiled
+            .scan_bytes("dense.txt", b"one\ntwo\nthree\n", &opts)
+            .is_none());
+        let hit = compiled
+            .scan_bytes("blank.txt", b"alpha\n\nbeta\n", &opts)
+            .unwrap();
+        assert_eq!(hit.match_count, 1);
+        let lines: Vec<(usize, bool)> = hit
+            .lines
+            .iter()
+            .map(|l| (l.line_number, l.is_match))
+            .collect();
+        assert_eq!(lines, vec![(2, true), (3, false)]);
     }
 }
