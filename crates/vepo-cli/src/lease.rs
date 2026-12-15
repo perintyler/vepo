@@ -575,7 +575,10 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
 
     // Non-blocking background pre-warm: build/mmap VTR7 trigram + VSYM2 symbol indices right after
     // socket bind so both indices are hot in RAM before the agent finishes Turn 1.
-    if lazy.is_none() {
+    // A long-lived execution-only worker can opt out with `VEPO_SLOT_PREWARM=0`.
+    // Explicit search requests still use the normal path.
+    let prewarm = lazy.is_none() && std::env::var("VEPO_SLOT_PREWARM").as_deref() != Ok("0");
+    if prewarm {
         let bg_repo = repo_root.to_path_buf();
         let bg_delta = cur.clone();
         let _ = std::thread::Builder::new()
@@ -1160,7 +1163,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     &mut last_autosave_unix,
                     &mut last_autosave_error,
                 );
-                if lazy.is_none() && last_head_check.elapsed() >= Duration::from_secs(5) {
+                if prewarm && last_head_check.elapsed() >= Duration::from_secs(5) {
                     last_head_check = Instant::now();
                     if let Ok(head_oid) = vepo_git::current_head(repo_root) {
                         if last_warmed_head.as_deref() != Some(head_oid.as_str()) {
