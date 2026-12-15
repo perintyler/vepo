@@ -1,0 +1,746 @@
+{
+  "meta": {
+    "machine": {
+      "platform": "macOS-15.8.3-arm64-arm-64bit-Mach-O",
+      "machine": "arm64",
+      "cpus": 10,
+      "cpu": "Apple M4",
+      "loadavg_start": [
+        40.43603515625,
+        53.3701171875,
+        47.52685546875
+      ]
+    },
+    "tools": {
+      "vepo": "vepo 0.1.0",
+      "git": "git version 2.53.0",
+      "jj": "jj 0.48.0",
+      "worktrunk": "wt v0.84.0",
+      "clove": "clove 0.1.50",
+      "ripgrep": "ripgrep 15.2.0",
+      "mergiraf": "mergiraf 0.20.0"
+    },
+    "started": "2026-12-14T19:13:51-0500",
+    "iterations": 5,
+    "warmup": 1,
+    "fixtures": {
+      "linux": {
+        "url": "https://github.com/torvalds/linux",
+        "head": "bf5628ff6d9e805453af9be230c43e590d7440dc",
+        "tracked_files": 97376
+      }
+    }
+  },
+  "results": [
+    {
+      "scenario": "open 1",
+      "tool": "git worktree",
+      "note": "sequential; deps: none",
+      "n": 5,
+      "failures": [],
+      "median_ms": 29804.49,
+      "p25_ms": 22966.16,
+      "p75_ms": 46548.97,
+      "min_ms": 19279.33,
+      "breakdown_median_ms": {
+        "worktree add": 29804.49
+      },
+      "first_use": [
+        {
+          "probe_ms": 0.3479999995761318,
+          "git_ms": 21.14412500122853,
+          "total_disk_mb": 2001.986,
+          "open_ms": 26652.989
+        },
+        {
+          "probe_ms": 0.675375000355416,
+          "git_ms": 16.594333001194173,
+          "total_disk_mb": 2043.171,
+          "open_ms": 46363.927
+        },
+        {
+          "probe_ms": 0.7105000004230533,
+          "git_ms": 30.44170899920573,
+          "total_disk_mb": 1997.152,
+          "open_ms": 46734.013
+        },
+        {
+          "probe_ms": 0.21079199905216228,
+          "git_ms": 15.124583000215353,
+          "total_disk_mb": 2011.058,
+          "open_ms": 19279.327
+        },
+        {
+          "probe_ms": 1.3368339987209765,
+          "git_ms": 28.09329099909519,
+          "total_disk_mb": 2054.443,
+          "open_ms": 29804.487
+        }
+      ],
+      "disk_growth_mb_median": 2011.1,
+      "repo": "linux"
+    },
+    {
+      "scenario": "open 1",
+      "tool": "git worktree (sparse: lib/)",
+      "note": "cone-mode sparse checkout of lib/ only (not the whole tree)",
+      "n": 5,
+      "failures": [],
+      "median_ms": 722.01,
+      "p25_ms": 642.02,
+      "p75_ms": 1072.69,
+      "min_ms": 588.89,
+      "breakdown_median_ms": {
+        "worktree add --no-checkout": 14.01,
+        "sparse-checkout set": 9.45,
+        "checkout": 698.98
+      },
+      "first_use": [
+        {
+          "probe_ms": 0.36174999877403025,
+          "git_ms": 25.446667001233436,
+          "total_disk_mb": 7.864,
+          "open_ms": 1389.893
+        },
+        {
+          "probe_ms": 0.12333300037425943,
+          "git_ms": 14.27216599950043,
+          "total_disk_mb": 24.973,
+          "open_ms": 755.49
+        },
+        {
+          "probe_ms": 0.2341660001548007,
+          "git_ms": 19.53841700014891,
+          "total_disk_mb": 28.369,
+          "open_ms": 695.147
+        },
+        {
+          "probe_ms": 0.10233300054096617,
+          "git_ms": 12.908750000860891,
+          "total_disk_mb": 24.265,
+          "open_ms": 588.892
+        },
+        {
+          "probe_ms": 0.1582079985382734,
+          "git_ms": 26.063250001243432,
+          "total_disk_mb": 24.412,
+          "open_ms": 722.015
+        }
+      ],
+      "disk_growth_mb_median": 24.4,
+      "repo": "linux"
+    },
+    {
+      "scenario": "open 1",
+      "tool": "clove",
+      "note": "clove new from a golden image built before timing (clove init)",
+      "n": 5,
+      "failures": [],
+      "median_ms": 3226.62,
+      "p25_ms": 3049.22,
+      "p75_ms": 4502.29,
+      "min_ms": 3006.98,
+      "breakdown_median_ms": {
+        "clove new": 3226.62
+      },
+      "first_use": [
+        {
+          "probe_ms": 1.8784170006256318,
+          "git_ms": 146.29295799932152,
+          "total_disk_mb": -16.216,
+          "open_ms": 5313.37
+        },
+        {
+          "probe_ms": 0.6446250008593779,
+          "git_ms": 31.30520899867406,
+          "total_disk_mb": 1.896,
+          "open_ms": 3691.209
+        },
+        {
+          "probe_ms": 0.6611660010094056,
+          "git_ms": 50.24191699885705,
+          "total_disk_mb": 2.421,
+          "open_ms": 3226.617
+        },
+        {
+          "probe_ms": 0.5327499984559836,
+          "git_ms": 29.19662500062259,
+          "total_disk_mb": 13.541,
+          "open_ms": 3006.98
+        },
+        {
+          "probe_ms": 0.6264590010687243,
+          "git_ms": 54.47325000022829,
+          "total_disk_mb": 17.49,
+          "open_ms": 3091.452
+        }
+      ],
+      "disk_growth_mb_median": 2.4,
+      "repo": "linux"
+    },
+    {
+      "scenario": "open 1",
+      "tool": "Worktrunk",
+      "note": "wt switch --create + wt step copy-ignored (reflink copies of node_modules/.venv)",
+      "n": 5,
+      "failures": [],
+      "median_ms": 33248.41,
+      "p25_ms": 25512.21,
+      "p75_ms": 37865.97,
+      "min_ms": 22081.85,
+      "breakdown_median_ms": {
+        "wt switch --create": 30460.73,
+        "copy-ignored": 1928.5
+      },
+      "first_use": [
+        {
+          "probe_ms": 0.17462499999965075,
+          "git_ms": 14.0227079991746,
+          "total_disk_mb": 3047.678,
+          "open_ms": 28942.575
+        },
+        {
+          "probe_ms": 0.1720000000204891,
+          "git_ms": 14.50124999973923,
+          "total_disk_mb": 2024.219,
+          "open_ms": 33248.413
+        },
+        {
+          "probe_ms": 4.156541999691399,
+          "git_ms": 11.028500000975328,
+          "total_disk_mb": 1973.473,
+          "open_ms": 22081.848
+        },
+        {
+          "probe_ms": 0.35479199868859723,
+          "git_ms": 18.61424999879091,
+          "total_disk_mb": 2060.517,
+          "open_ms": 33769.98
+        },
+        {
+          "probe_ms": 1.2165830012236256,
+          "git_ms": 25.168000000121538,
+          "total_disk_mb": 3076.17,
+          "open_ms": 41961.957
+        }
+      ],
+      "disk_growth_mb_median": 2057.9,
+      "repo": "linux"
+    },
+    {
+      "scenario": "open 1",
+      "tool": "vepo slot (cold pool)",
+      "note": "sequential; pool deleted before each iteration",
+      "n": 5,
+      "failures": [],
+      "median_ms": 6056.92,
+      "p25_ms": 4696.68,
+      "p75_ms": 7307.25,
+      "min_ms": 4420.63,
+      "breakdown_median_ms": {
+        "slot create": 6056.92
+      },
+      "first_use": [
+        {
+          "probe_ms": 1.4254170000640443,
+          "git_ms": 64.40158400073415,
+          "total_disk_mb": 43.897,
+          "open_ms": 6554.931
+        },
+        {
+          "probe_ms": 0.9910829994623782,
+          "git_ms": 53.68020800051454,
+          "total_disk_mb": -37.937,
+          "open_ms": 8059.567
+        },
+        {
+          "probe_ms": 1.9956670003011823,
+          "git_ms": 50.765582998792524,
+          "total_disk_mb": 48.038,
+          "open_ms": 4420.634
+        },
+        {
+          "probe_ms": 0.5370830003812443,
+          "git_ms": 50.96383300042362,
+          "total_disk_mb": 39.285,
+          "open_ms": 4972.729
+        },
+        {
+          "probe_ms": 0.37391699879663065,
+          "git_ms": 54.83783299860079,
+          "total_disk_mb": 37.331,
+          "open_ms": 6056.92
+        }
+      ],
+      "disk_growth_mb_median": 39.3,
+      "repo": "linux"
+    },
+    {
+      "scenario": "open 1",
+      "tool": "vepo slot (warm pool)",
+      "note": "sequential; slots released by the previous iteration are reused",
+      "n": 5,
+      "failures": [],
+      "median_ms": 649.18,
+      "p25_ms": 430.28,
+      "p75_ms": 1003.22,
+      "min_ms": 385.28,
+      "breakdown_median_ms": {
+        "slot create": 649.18
+      },
+      "first_use": [
+        {
+          "probe_ms": 0.31391700031235814,
+          "git_ms": 29.53079199869535,
+          "total_disk_mb": 2.765,
+          "open_ms": 1196.58
+        },
+        {
+          "probe_ms": 0.3648330002761213,
+          "git_ms": 19.07316699907824,
+          "total_disk_mb": 2.63,
+          "open_ms": 809.86
+        },
+        {
+          "probe_ms": 0.13454199870466255,
+          "git_ms": 11.725375001333305,
+          "total_disk_mb": 0.135,
+          "open_ms": 385.278
+        },
+        {
+          "probe_ms": 0.12258300012035761,
+          "git_ms": 18.89429100083362,
+          "total_disk_mb": 0.979,
+          "open_ms": 475.288
+        },
+        {
+          "probe_ms": 0.13470799967763014,
+          "git_ms": 15.573625001707114,
+          "total_disk_mb": -0.238,
+          "open_ms": 649.181
+        }
+      ],
+      "disk_growth_mb_median": 1.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "open 1",
+      "tool": "vepo slot (lazy trial, cold)",
+      "note": "VEPO_LAZY_SLOT=1, empty caches, native fallback for dependency projects",
+      "n": 5,
+      "failures": [],
+      "median_ms": 1237.55,
+      "p25_ms": 1171.1,
+      "p75_ms": 1951.19,
+      "min_ms": 1110.6,
+      "breakdown_median_ms": {
+        "slot create": 1237.55
+      },
+      "first_use": [
+        {
+          "probe_ms": 12.54341599997133,
+          "git_ms": 626.3234170000942,
+          "total_disk_mb": 11.428,
+          "open_ms": 2093.363
+        },
+        {
+          "probe_ms": 12.42524999906891,
+          "git_ms": 693.541833999916,
+          "total_disk_mb": -74.445,
+          "open_ms": 1809.022
+        },
+        {
+          "probe_ms": 4.501499999605585,
+          "git_ms": 126.19908400120039,
+          "total_disk_mb": 17.592,
+          "open_ms": 1237.55
+        },
+        {
+          "probe_ms": 7.602540999869234,
+          "git_ms": 127.40079200011678,
+          "total_disk_mb": 10.682,
+          "open_ms": 1110.599
+        },
+        {
+          "probe_ms": 3.9959169989742804,
+          "git_ms": 173.70204200051376,
+          "total_disk_mb": 10.936,
+          "open_ms": 1231.601
+        }
+      ],
+      "disk_growth_mb_median": 0.7,
+      "repo": "linux"
+    },
+    {
+      "scenario": "open 1",
+      "tool": "vepo new (no directory)",
+      "note": "lines of work that are edited without a checkout",
+      "n": 5,
+      "failures": [],
+      "median_ms": 11.93,
+      "p25_ms": 7.93,
+      "p75_ms": 14.66,
+      "min_ms": 7.5,
+      "breakdown_median_ms": {
+        "new": 11.93
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "open 4",
+      "tool": "git worktree",
+      "note": "sequential; deps: none",
+      "n": 5,
+      "failures": [],
+      "median_ms": 171018.39,
+      "p25_ms": 121740.34,
+      "p75_ms": 198780.53,
+      "min_ms": 105693.13,
+      "breakdown_median_ms": {
+        "worktree add": 36325.45
+      },
+      "first_use": [
+        {
+          "probe_ms": 2.441499000269687,
+          "git_ms": 107.25183300019125,
+          "total_disk_mb": 7404.954,
+          "open_ms": 105693.133
+        },
+        {
+          "probe_ms": 4.126166000787634,
+          "git_ms": 294.9910829993314,
+          "total_disk_mb": 6911.181,
+          "open_ms": 137787.544
+        },
+        {
+          "probe_ms": 4.123084001548705,
+          "git_ms": 201.5833749974263,
+          "total_disk_mb": 9020.42,
+          "open_ms": 171980.974
+        },
+        {
+          "probe_ms": 4.911540998364217,
+          "git_ms": 172.09225000078732,
+          "total_disk_mb": 5676.282,
+          "open_ms": 225580.085
+        },
+        {
+          "probe_ms": 4.036500999063719,
+          "git_ms": 266.05483200546587,
+          "total_disk_mb": 9787.757,
+          "open_ms": 171018.393
+        }
+      ],
+      "disk_growth_mb_median": 7405.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "open 4",
+      "tool": "git worktree (sparse: lib/)",
+      "note": "cone-mode sparse checkout of lib/ only (not the whole tree)",
+      "n": 5,
+      "failures": [],
+      "median_ms": 2307.54,
+      "p25_ms": 1646.49,
+      "p75_ms": 8428.52,
+      "min_ms": 1616.63,
+      "breakdown_median_ms": {
+        "worktree add --no-checkout": 16.54,
+        "sparse-checkout set": 12.53,
+        "checkout": 620.79
+      },
+      "first_use": [
+        {
+          "probe_ms": 1.7222909973497735,
+          "git_ms": 55.34645699844987,
+          "total_disk_mb": 102.023,
+          "open_ms": 1616.629
+        },
+        {
+          "probe_ms": 4.382416998851113,
+          "git_ms": 107.05824999968172,
+          "total_disk_mb": 104.346,
+          "open_ms": 3701.986
+        },
+        {
+          "probe_ms": 1.3514179991034325,
+          "git_ms": 146.00566700210038,
+          "total_disk_mb": 124.469,
+          "open_ms": 13155.046
+        },
+        {
+          "probe_ms": 1.2944160043844022,
+          "git_ms": 55.65649900017888,
+          "total_disk_mb": 98.755,
+          "open_ms": 1676.347
+        },
+        {
+          "probe_ms": 0.9508339971944224,
+          "git_ms": 71.57645900224452,
+          "total_disk_mb": 133.19,
+          "open_ms": 2307.543
+        }
+      ],
+      "disk_growth_mb_median": 102.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "open 4",
+      "tool": "clove",
+      "note": "clove new from a golden image built before timing (clove init)",
+      "n": 5,
+      "failures": [],
+      "median_ms": 16738.83,
+      "p25_ms": 10776.9,
+      "p75_ms": 30594.73,
+      "min_ms": 8608.17,
+      "breakdown_median_ms": {
+        "clove new": 3693.64
+      },
+      "first_use": [
+        {
+          "probe_ms": 4.754416997457156,
+          "git_ms": 183.04049900143582,
+          "total_disk_mb": 25.485,
+          "open_ms": 8608.173
+        },
+        {
+          "probe_ms": 6.099958001868799,
+          "git_ms": 258.96512500003155,
+          "total_disk_mb": 35.467,
+          "open_ms": 20657.348
+        },
+        {
+          "probe_ms": 9.929290999934892,
+          "git_ms": 374.0956260025996,
+          "total_disk_mb": -22.286,
+          "open_ms": 40532.116
+        },
+        {
+          "probe_ms": 3.4497090018703602,
+          "git_ms": 207.775833998312,
+          "total_disk_mb": 12.636,
+          "open_ms": 12945.622
+        },
+        {
+          "probe_ms": 8.97075099783251,
+          "git_ms": 137.08266600224306,
+          "total_disk_mb": -303.26,
+          "open_ms": 16738.835
+        }
+      ],
+      "disk_growth_mb_median": 12.6,
+      "repo": "linux"
+    },
+    {
+      "scenario": "open 4",
+      "tool": "Worktrunk",
+      "note": "wt switch --create + wt step copy-ignored (reflink copies of node_modules/.venv)",
+      "n": 5,
+      "failures": [],
+      "median_ms": 222628.27,
+      "p25_ms": 148695.4,
+      "p75_ms": 323844.39,
+      "min_ms": 140753.23,
+      "breakdown_median_ms": {
+        "wt switch --create": 40333.22,
+        "copy-ignored": 14512.86
+      },
+      "first_use": [
+        {
+          "probe_ms": 8.138166997014196,
+          "git_ms": 246.6899179999018,
+          "total_disk_mb": 9077.907,
+          "open_ms": 222628.269
+        },
+        {
+          "probe_ms": 6.750458000169601,
+          "git_ms": 167.6300409999385,
+          "total_disk_mb": 6087.873,
+          "open_ms": 156637.577
+        },
+        {
+          "probe_ms": 5.803165999168414,
+          "git_ms": 284.1892909982562,
+          "total_disk_mb": 5913.272,
+          "open_ms": 393624.504
+        },
+        {
+          "probe_ms": 11.403832995711127,
+          "git_ms": 143.02649999808636,
+          "total_disk_mb": 7869.17,
+          "open_ms": 140753.227
+        },
+        {
+          "probe_ms": 5.036998994910391,
+          "git_ms": 575.3102509988821,
+          "total_disk_mb": -4317.753,
+          "open_ms": 254064.267
+        }
+      ],
+      "disk_growth_mb_median": 6263.4,
+      "repo": "linux"
+    },
+    {
+      "scenario": "open 4",
+      "tool": "vepo slot (cold pool)",
+      "note": "sequential; pool deleted before each iteration",
+      "n": 5,
+      "failures": [],
+      "median_ms": 30791.25,
+      "p25_ms": 26213.09,
+      "p75_ms": 47128.08,
+      "min_ms": 22512.72,
+      "breakdown_median_ms": {
+        "slot create": 7015.37
+      },
+      "first_use": [
+        {
+          "probe_ms": 5.151416000444442,
+          "git_ms": 322.67899999897054,
+          "total_disk_mb": 483.377,
+          "open_ms": 30791.247
+        },
+        {
+          "probe_ms": 6.763584002328571,
+          "git_ms": 211.71416800098086,
+          "total_disk_mb": -3438.162,
+          "open_ms": 22512.718
+        },
+        {
+          "probe_ms": 7.08700100221904,
+          "git_ms": 418.52270800154656,
+          "total_disk_mb": 75.174,
+          "open_ms": 59343.517
+        },
+        {
+          "probe_ms": 4.495290995691903,
+          "git_ms": 186.31999900389928,
+          "total_disk_mb": 254.382,
+          "open_ms": 29913.464
+        },
+        {
+          "probe_ms": 16.156957997736754,
+          "git_ms": 353.6603339962312,
+          "total_disk_mb": 1440.121,
+          "open_ms": 34912.641
+        }
+      ],
+      "disk_growth_mb_median": 253.6,
+      "repo": "linux"
+    },
+    {
+      "scenario": "open 4",
+      "tool": "vepo slot (warm pool)",
+      "note": "sequential; slots released by the previous iteration are reused",
+      "n": 5,
+      "failures": [],
+      "median_ms": 4193.22,
+      "p25_ms": 3816.44,
+      "p75_ms": 10807.46,
+      "min_ms": 3791.73,
+      "breakdown_median_ms": {
+        "slot create": 1034.58
+      },
+      "first_use": [
+        {
+          "probe_ms": 6.501125000795582,
+          "git_ms": 222.70166700036498,
+          "total_disk_mb": -29.659,
+          "open_ms": 8636.358
+        },
+        {
+          "probe_ms": 2.094751000186079,
+          "git_ms": 89.90299999823037,
+          "total_disk_mb": -0.193,
+          "open_ms": 3791.726
+        },
+        {
+          "probe_ms": 2.8395420013112016,
+          "git_ms": 165.5149589969369,
+          "total_disk_mb": 1168.916,
+          "open_ms": 12978.553
+        },
+        {
+          "probe_ms": 2.4247499968623742,
+          "git_ms": 121.29979099699995,
+          "total_disk_mb": 5.501,
+          "open_ms": 4193.221
+        },
+        {
+          "probe_ms": 1.000667005428113,
+          "git_ms": 81.67545800097287,
+          "total_disk_mb": 26.259,
+          "open_ms": 3841.162
+        }
+      ],
+      "disk_growth_mb_median": 5.4,
+      "repo": "linux"
+    },
+    {
+      "scenario": "open 4",
+      "tool": "vepo slot (lazy trial, cold)",
+      "note": "VEPO_LAZY_SLOT=1, empty caches, native fallback for dependency projects",
+      "n": 5,
+      "failures": [],
+      "median_ms": 5736.14,
+      "p25_ms": 5036.87,
+      "p75_ms": 10898.33,
+      "min_ms": 4433.05,
+      "breakdown_median_ms": {
+        "slot create": 1546.85
+      },
+      "first_use": [
+        {
+          "probe_ms": 28.017125998303527,
+          "git_ms": 3100.8744160008064,
+          "total_disk_mb": 274.768,
+          "open_ms": 13822.749
+        },
+        {
+          "probe_ms": 13.532582999687293,
+          "git_ms": 1128.5163329994248,
+          "total_disk_mb": 141.218,
+          "open_ms": 5640.702
+        },
+        {
+          "probe_ms": 22.28895800180908,
+          "git_ms": 1863.295333003407,
+          "total_disk_mb": -1099.948,
+          "open_ms": 7973.907
+        },
+        {
+          "probe_ms": 13.469375000568107,
+          "git_ms": 1055.6940830028907,
+          "total_disk_mb": 77.758,
+          "open_ms": 4433.048
+        },
+        {
+          "probe_ms": 13.689957002497977,
+          "git_ms": 1072.6288749938249,
+          "total_disk_mb": -850.825,
+          "open_ms": 5736.141
+        }
+      ],
+      "disk_growth_mb_median": 3.3,
+      "repo": "linux"
+    },
+    {
+      "scenario": "open 4",
+      "tool": "vepo new (no directory)",
+      "note": "lines of work that are edited without a checkout",
+      "n": 5,
+      "failures": [],
+      "median_ms": 67.24,
+      "p25_ms": 44.45,
+      "p75_ms": 80.07,
+      "min_ms": 40.82,
+      "breakdown_median_ms": {
+        "new": 12.75
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    }
+  ]
+}
