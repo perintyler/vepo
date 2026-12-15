@@ -233,6 +233,7 @@ fn two_slots_build_concurrently_in_separate_dirs() {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn run_env(cwd: &Path, args: &[&str], home: &Path, envs: &[(&str, &str)]) -> String {
     let out = Command::new(vepo_bin())
         .args(args)
