@@ -80,6 +80,15 @@ fn wait_for_http(port: u16, expected_substr: &str, timeout: Duration) -> String 
 struct ChildGuard(Child);
 impl Drop for ChildGuard {
     fn drop(&mut self) {
+        // SIGTERM lets `vepo serve` kill its server's process group; SIGKILL only as a fallback.
+        unsafe { libc::kill(self.0.id() as i32, libc::SIGTERM) };
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < deadline {
+            if matches!(self.0.try_wait(), Ok(Some(_))) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
         let _ = self.0.kill();
         let _ = self.0.wait();
     }

@@ -433,7 +433,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "vepo_export",
-            "description": "Export a Delta to a Git branch without touching the working tree. For multiple lines of work, preview the intended inputs with vepo_compose first.",
+            "description": "Export a Delta to a Git branch without touching the working tree or committing in the Slot. For multiple lines of work, preview the intended inputs with vepo_compose first. To open a pull request without any Git write in the Slot, pass pr=true (implies push=true): the host writes the branch (default `vepo/<delta name>` when branch is omitted), pushes it to `remote`, and runs `gh pr create` (title/body default to the commit message; optional base, draft). Re-calling after more edits fast-forwards the branch and returns the existing PR URL. Returns {branch, commit_oid, pushed, remote, pr_url}; if the PR cannot be opened (gh missing, unauthenticated, non-GitHub remote) the branch is still pushed and the call returns an error saying so.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -444,9 +444,14 @@ fn tool_definitions() -> Value {
                     "force": { "type": "boolean" },
                     "merge_parent": { "type": "string", "description": "Optional additional Git parent ref/SHA to record a merge commit" },
                     "push": { "type": "boolean", "description": "Push the exported branch to the remote after exporting" },
-                    "remote": { "type": "string", "description": "Git remote to push to when push is true (default: origin)" }
+                    "remote": { "type": "string", "description": "Git remote to push to when push is true (default: origin)" },
+                    "pr": { "type": "boolean", "description": "Open a GitHub pull request for the pushed branch with `gh` (implies push)" },
+                    "title": { "type": "string", "description": "Pull request title (default: first line of the commit message)" },
+                    "body": { "type": "string", "description": "Pull request body (default: rest of the commit message, without Vepo trailers)" },
+                    "base": { "type": "string", "description": "Pull request base branch (default: the repository default branch)" },
+                    "draft": { "type": "boolean", "description": "Open the pull request as a draft" }
                 },
-                "required": ["branch"]
+                "required": []
             }
         },
         {
@@ -1332,16 +1337,35 @@ fn dispatch_tool<'a>(
         "vepo_export" => {
             let dref = resolve_writable_delta(repo_root, args)?;
             let store = ensure_writable_store(repo_root, store)?;
-            let branch = args["branch"].as_str().ok_or("missing `branch`")?;
-            let msg = args["message"].as_str().unwrap_or("Export from vepo");
-            let force = args["force"].as_bool().unwrap_or(false);
-            let append = args["append"].as_bool().unwrap_or(false);
-            let push = args["push"].as_bool().unwrap_or(false);
-            let extra_parents: Vec<String> = args["merge_parent"]
-                .as_str()
-                .filter(|s| !s.is_empty())
-                .map(|s| vec![s.to_string()])
-                .unwrap_or_default();
+            let str_arg = |k: &str| {
+                args[k]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+            };
+            let pr = args["pr"].as_bool().unwrap_or(false);
+            let push = args["push"].as_bool().unwrap_or(false) || pr;
+            let branch = match str_arg("branch") {
+                Some(b) => b,
+                None if push => {
+                    let d0 = store.resolve(&dref).map_err(|e| e.to_string())?;
+                    match vepo_git::publish::delta_ref_name(store, &dref, &d0) {
+                        Some(n) => vepo_git::publish::default_branch_name(&n),
+                        None => {
+                            return Err(
+                                "delta has no name to derive a branch from; pass `branch`".into()
+                            )
+                        }
+                    }
+                }
+                None => return Err("missing `branch` (optional only with push or pr)".into()),
+            };
+            let title = str_arg("title");
+            let msg = str_arg("message")
+                .or_else(|| title.clone())
+                .unwrap_or_else(|| "Export from vepo".to_string());
+            let remote = str_arg("remote").unwrap_or_else(|| "origin".to_string());
+            let merge_parent = str_arg("merge_parent");
             let d = store.resolve(&dref).map_err(|e| e.to_string())?;
             if d.has_conflicts() {
                 return Err(format!(
@@ -1349,54 +1373,39 @@ fn dispatch_tool<'a>(
                     d.conflicts.len()
                 ));
             }
-            let view = VirtualView::for_delta(repo_root, &d, store.cas());
-            let is_descendant_of_prev = if append {
-                vepo_git::read_export_marker(repo_root, branch)
-                    .and_then(|(_, _, prev_did)| prev_did)
-                    .map(|prev_did| {
-                        prev_did == d.id.0
-                            || store
-                                .is_ancestor(&vepo_core::HashId(prev_did), &d.id)
-                                .unwrap_or(false)
-                    })
-                    .unwrap_or(false)
-            } else {
-                false
+            let opts = vepo_git::publish::PublishOpts {
+                branch: &branch,
+                message: &msg,
+                force: args["force"].as_bool().unwrap_or(false),
+                append: args["append"].as_bool().unwrap_or(false),
+                merge_parent: merge_parent.as_deref(),
+                push,
+                remote: &remote,
+                pr: pr.then(|| vepo_git::publish::PrOpts {
+                    title,
+                    body: args["body"].as_str().map(str::to_string),
+                    base: str_arg("base"),
+                    draft: args["draft"].as_bool().unwrap_or(false),
+                }),
+                untrusted: false,
             };
-            let oid = vepo_git::export_to_branch_with_parents(
-                repo_root,
-                &view,
-                &d.base.git_oid,
-                branch,
-                msg,
-                force,
-                append,
-                Some(&d.id.0),
-                is_descendant_of_prev,
-                &extra_parents,
-            )
-            .map_err(|e| e.to_string())?;
-            if push {
-                let remote = args["remote"]
-                    .as_str()
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or("origin");
-                let mut pcmd = std::process::Command::new("git");
-                pcmd.arg("-C").arg(repo_root).arg("push");
-                if force && !append {
-                    pcmd.arg("--force-with-lease");
-                }
-                pcmd.arg(remote).arg(branch);
-                let out = pcmd.output().map_err(|e| e.to_string())?;
-                if !out.status.success() {
-                    return Err(format!(
-                        "exported `{branch}` ({}) but `git push {remote} {branch}` failed: {}",
-                        &oid[..oid.len().min(12)],
-                        String::from_utf8_lossy(&out.stderr).trim()
-                    ));
-                }
+            let o = vepo_git::publish::export_and_publish(repo_root, store, &d, &opts)
+                .map_err(|e| e.to_string())?;
+            if let Some(err) = &o.pr_error {
+                return Err(format!(
+                    "exported and pushed `{}` ({}) but no pull request was opened: {err}",
+                    o.branch,
+                    &o.commit[..o.commit.len().min(12)]
+                ));
             }
-            Ok(json!({ "branch": branch, "commit_oid": oid, "pushed": push }))
+            Ok(json!({
+                "branch": o.branch,
+                "commit_oid": o.commit,
+                "pushed": o.pushed,
+                "remote": o.remote,
+                "pr_url": o.pr_url,
+                "pr_existed": o.pr_existed,
+            }))
         }
         "vepo_status" => {
             let head = current_head(repo_root).unwrap_or_default();
@@ -2925,5 +2934,104 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
             None => std::env::remove_var("VEPO_DELTA"),
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn mcp_export_pushes_and_opens_pr_with_fake_gh() {
+        use std::os::unix::fs::PermissionsExt;
+        let _guard = ENV_LOCK.lock().unwrap();
+        let root = std::env::temp_dir().join(format!(
+            "vepo-mcp-pr-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let dir = root.join("repo");
+        let origin = root.join("origin.git");
+        std::fs::create_dir_all(&dir).unwrap();
+        let git = |cwd: &Path, args: &[&str]| {
+            let o = Command::new("git")
+                .arg("-C")
+                .arg(cwd)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                o.status.success(),
+                "git {args:?}: {}",
+                String::from_utf8_lossy(&o.stderr)
+            );
+            String::from_utf8_lossy(&o.stdout).trim().to_string()
+        };
+        git(&dir, &["init", "-q"]);
+        git(&dir, &["config", "user.email", "t@t.dev"]);
+        git(&dir, &["config", "user.name", "Test"]);
+        std::fs::write(dir.join("note.txt"), "before\n").unwrap();
+        git(&dir, &["add", "."]);
+        git(&dir, &["commit", "-q", "-m", "init"]);
+        git(&root, &["init", "-q", "--bare", origin.to_str().unwrap()]);
+        git(&dir, &["remote", "add", "origin", origin.to_str().unwrap()]);
+
+        let gh = root.join("fake-gh.sh");
+        let log = root.join("gh.log");
+        std::fs::write(
+            &gh,
+            format!(
+                "#!/bin/sh\necho \"$PWD|$*\" >> {}\nif [ \"$2\" = view ]; then exit 1; fi\necho https://github.com/o/r/pull/7\n",
+                log.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let prev_gh = std::env::var_os("VEPO_GH_BIN");
+        std::env::set_var("VEPO_GH_BIN", &gh);
+
+        let mut store = VepoStore::open(&dir).ok();
+        let cas = CasStore::open_readonly(dir.join(".vepo").join("objects"));
+        let mut cache = None;
+        for (name, args) in [
+            ("vepo_delta_create", json!({"name": "pr-feat"})),
+            (
+                "vepo_edit",
+                json!({"delta": "pr-feat", "path": "note.txt", "replace": "before", "with": "after"}),
+            ),
+        ] {
+            dispatch_tool(&dir, &mut store, &cas, &mut cache, name, &args, "test-op").unwrap();
+        }
+        let res = dispatch_tool(
+            &dir,
+            &mut store,
+            &cas,
+            &mut cache,
+            "vepo_export",
+            &json!({"delta": "pr-feat", "push": true, "pr": true, "title": "My PR", "body": "Body text", "base": "main", "draft": true}),
+            "test-op",
+        );
+        std::env::remove_var("VEPO_GH_BIN");
+        if let Some(v) = prev_gh {
+            std::env::set_var("VEPO_GH_BIN", v);
+        }
+        let res = res.unwrap();
+        assert_eq!(res["branch"], "vepo/pr-feat");
+        assert_eq!(res["pushed"], true);
+        assert_eq!(res["pr_url"], "https://github.com/o/r/pull/7");
+        assert_eq!(git(&origin, &["show", "vepo/pr-feat:note.txt"]), "after");
+        let logged = std::fs::read_to_string(&log).unwrap();
+        let create = logged.lines().find(|l| l.contains("pr create")).unwrap();
+        assert!(create.contains("--head vepo/pr-feat"), "{create}");
+        assert!(create.contains("--title My PR"), "{create}");
+        assert!(create.contains("--body Body text"), "{create}");
+        assert!(create.contains("--base main"), "{create}");
+        assert!(create.contains("--draft"), "{create}");
+        let cwd = create.split('|').next().unwrap();
+        assert_eq!(
+            std::fs::canonicalize(cwd).unwrap(),
+            std::fs::canonicalize(&dir).unwrap()
+        );
+        assert!(git(&dir, &["status", "--porcelain", "--untracked-files=no"]).is_empty());
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

@@ -239,15 +239,26 @@ enum Cmd {
         /// Preview what would be removed without deleting anything
         #[arg(long)]
         dry_run: bool,
-        /// Also sweep orphaned skeleton caches, empty dirs, and stale cargo-target/dep-envs under `~/.cache/vepo/`
+        /// Also sweep orphaned skeleton caches, empty dirs, and prune cargo-target/dep-envs under `~/.cache/vepo/` by age (7d) and size (10 GB), skipping live leases
         #[arg(long)]
         all: bool,
+        /// With `--all`: remove every idle `cargo-target`/`dep-envs` entry instead of applying the
+        /// age/size policy (live leases are still skipped). Implies `--all`.
+        #[arg(long)]
+        all_caches: bool,
         /// Drop Delta refs whose changes are already landed in HEAD before sweeping caches
         #[arg(long)]
         prune_landed: bool,
         /// Emit structured JSON summary
         #[arg(long)]
         json: bool,
+    },
+    /// Prune `~/.cache/vepo/{cargo-target,dep-envs}` by age/size (spawned automatically at lease start)
+    #[command(name = "cache-prune", hide = true)]
+    CachePrune {
+        /// Only run if the last automatic prune is more than 24h old
+        #[arg(long)]
+        auto: bool,
     },
     /// Show Delta DAG history
     Log {
@@ -613,15 +624,19 @@ enum Cmd {
         #[arg(last = true, required = true)]
         command: Vec<String>,
     },
-    /// Export a Delta to a real Git branch without touching the working tree
+    /// Export a Delta to a real Git branch without touching the working tree; optionally push it and open a pull request
+    #[command(
+        after_help = "Opening a pull request from a Slot (no Git writes in the Slot):\n  vepo export <delta> --pr --title \"Fix X\" --body-file body.md\nThe branch (default `vepo/<delta>`) is written, pushed and a PR opened on the host. Re-running after more edits fast-forwards the branch and reports the existing PR."
+    )]
     Export {
         target: String,
+        /// Branch to write (defaults to `vepo/<delta name>` when `--push` or `--pr` is given)
         #[arg(short, long)]
-        branch: String,
+        branch: Option<String>,
         /// Commit message (defaults to Delta provenance message + Vepo trailers)
         #[arg(short, long)]
         message: Option<String>,
-        /// Append a fast-forward follow-up commit on top of an existing branch tip (no force-push)
+        /// Append a fast-forward follow-up commit on top of an existing branch tip (no force-push). Implied by `--push`/`--pr` unless `--force`.
         #[arg(long)]
         append: bool,
         /// Additional Git parent commit/ref to include, creating a 2-parent merge commit (e.g. `--merge-parent origin/master`). Adds ancestry only. Integrate the other parent's changes before exporting.
@@ -635,6 +650,27 @@ enum Cmd {
         /// Git remote name used with `--push` (defaults to `origin`)
         #[arg(long, default_value = "origin")]
         remote: String,
+        /// Open a GitHub pull request for the pushed branch with `gh` (implies `--push`)
+        #[arg(long)]
+        pr: bool,
+        /// Pull request title (defaults to the first line of the commit message)
+        #[arg(long)]
+        title: Option<String>,
+        /// Pull request body (defaults to the rest of the commit message without Vepo trailers)
+        #[arg(long, conflicts_with = "body_file")]
+        body: Option<String>,
+        /// Read the pull request body from a file (`-` for stdin)
+        #[arg(long)]
+        body_file: Option<String>,
+        /// Pull request base branch (defaults to the repository's default branch)
+        #[arg(long)]
+        base: Option<String>,
+        /// Open the pull request as a draft
+        #[arg(long)]
+        draft: bool,
+        /// Print the result as JSON: {branch, commit, pushed, remote, pr_url}
+        #[arg(long)]
+        json: bool,
     },
     /// One-shot land: export a clean Delta and fast-forward the current Git branch
     Land {
@@ -1240,6 +1276,8 @@ fn command_kind_for(cmd: &Cmd) -> Option<vepo_core::events::CommandKind> {
         Cmd::List => C::List,
         Cmd::Drop { .. } => C::Drop,
         Cmd::Gc { .. } => C::Gc,
+        // Hidden daily housekeeping child: not a user command, so no event per spawn.
+        Cmd::CachePrune { .. } => return None,
         Cmd::Log { .. } => C::Log,
         Cmd::Op { .. } => C::Op,
         Cmd::Undo { .. } => C::Undo,
@@ -1299,6 +1337,13 @@ fn main() -> Result<()> {
     if let Some(arg0) = std::env::args_os().next() {
         if Path::new(&arg0).file_name().and_then(|s| s.to_str()) == Some("rg") {
             rg_shim::exec_or_run();
+        }
+    }
+    {
+        if std::env::args_os().nth(1).as_deref()
+            == Some(std::ffi::OsStr::new(serve_proc::WATCHDOG_ARG))
+        {
+            serve_proc::run_watchdog();
         }
     }
     let t0 = std::time::Instant::now();
@@ -2009,9 +2054,11 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
         Cmd::Gc {
             dry_run,
             all,
+            all_caches,
             prune_landed,
             json,
         } => {
+            let all = all || all_caches;
             let store = VepoStore::open(&repo_root)?;
             if !dry_run {
                 // Extracted-declaration cache used by the lifter; always safe to rebuild.
@@ -2165,7 +2212,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                             continue;
                         }
                         let name = entry.file_name().to_string_lossy().to_string();
-                        if name.starts_with("slot-") {
+                        if vepo_project::cache_prune::is_slot_dir_name(&name) {
                             if vepo_project::is_skeleton_pool_busy(&entry_path) {
                                 skipped_busy_skeletons += 1;
                                 continue;
@@ -2227,7 +2274,11 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                             }
                             continue;
                         }
-                        if !live_bases.contains(&name) {
+                        // Allow-list: only legacy `<base12>` pool dirs are vepo's; anything else
+                        // in the pool (e.g. an agent's recovery folder) is never deleted.
+                        if vepo_project::cache_prune::is_legacy_base_dir_name(&name)
+                            && !live_bases.contains(&name)
+                        {
                             if vepo_project::is_skeleton_pool_busy(&entry_path) {
                                 skipped_busy_skeletons += 1;
                                 continue;
@@ -2292,7 +2343,12 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                                         );
                                     }
                                     removed_skeletons += 1;
-                                } else if fs::remove_dir_all(&p).is_ok() {
+                                } else if vepo_project::cache_prune::remove_owned_pool_contents(
+                                    &p,
+                                    &|d| fs::remove_dir_all(d),
+                                )
+                                .unwrap_or(false)
+                                {
                                     removed_skeletons += 1;
                                 }
                             }
@@ -2332,14 +2388,6 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             };
             let mut removed_extra = 0usize;
             if all {
-                let cache_root = if let Some(dir) = std::env::var_os("VEPO_SKELETON_DIR") {
-                    let p = PathBuf::from(dir);
-                    p.parent().map(Path::to_path_buf).unwrap_or(p)
-                } else if let Some(home) = std::env::var_os("HOME") {
-                    PathBuf::from(home).join(".cache").join("vepo")
-                } else {
-                    std::env::temp_dir().join("vepo-cache")
-                };
                 for skels_root in &skeleton_bases {
                     if let Ok(entries) = fs::read_dir(skels_root) {
                         for entry in entries.flatten() {
@@ -2365,19 +2413,48 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                         }
                     }
                 }
-                for sub in ["cargo-target", "dep-envs"] {
-                    let dir = cache_root.join(sub);
-                    if dir.is_dir() {
-                        if dry_run {
-                            if !json {
-                                println!("  [dry-run] would clear cache dir {}", dir.display());
-                            }
-                            removed_extra += 1;
-                        } else if fs::remove_dir_all(&dir).is_ok() {
-                            removed_extra += 1;
-                        }
+            }
+
+            // `~/.cache/vepo/{cargo-target,dep-envs}`: age + size LRU policy (`[cache]` in
+            // vepo.toml, `VEPO_CACHE_*` env), never touching live leases. `--all-caches` removes
+            // every non-live entry instead.
+            let mut cache_report = vepo_project::cache_prune::PruneReport::default();
+            if all {
+                let cfg = VepoConfig::load(&repo_root);
+                let policy = if all_caches {
+                    vepo_project::cache_prune::CachePolicy::wipe_all()
+                } else {
+                    vepo_project::cache_prune::CachePolicy::resolve(
+                        cfg.cache.max_size_gb,
+                        cfg.cache.max_age_days,
+                        &|k| std::env::var(k).ok(),
+                    )
+                };
+                cache_report =
+                    vepo_project::cache_prune::prune(&vepo_project::cache_prune::PruneOptions {
+                        cache_root: vepo_project::cache_prune::default_cache_root(),
+                        cargo_target_root: vepo_project::cache_prune::cargo_target_base(),
+                        dep_envs_root: vepo_project::cache_prune::dep_envs_base(),
+                        pool_bases: vepo_project::cache_prune::default_pool_bases(),
+                        policy,
+                        now: std::time::SystemTime::now(),
+                        dry_run,
+                        protected: vepo_project::cache_prune::protected_from_env(),
+                    });
+                if cache_report.locked && !json {
+                    println!("  cache prune skipped: another prune holds ~/.cache/vepo/.prune.lock");
+                }
+                if dry_run && !json {
+                    for e in &cache_report.removed {
+                        println!(
+                            "  [dry-run] would remove cache entry {} ({} bytes)",
+                            e.path.display(),
+                            e.bytes
+                        );
                     }
                 }
+                removed_extra += cache_report.removed.len();
+                skipped_busy_skeletons += cache_report.skipped_live.len();
             }
 
             // 4. Prune stale `.tri` trigram indexes for this repo (keep only current HEAD's `.tri`).
@@ -2433,7 +2510,9 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 } else {
                     (0usize, 0usize, 0u64)
                 };
-            let freed_bytes = store_bytes_freed.saturating_add(index_bytes_freed);
+            let freed_bytes = store_bytes_freed
+                .saturating_add(index_bytes_freed)
+                .saturating_add(cache_report.bytes_freed);
 
             if json {
                 println!(
@@ -2449,6 +2528,17 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                         "pruned_blobs": pruned_blobs,
                         "removed_indexes": removed_indexes,
                         "freed_bytes": freed_bytes,
+                        "cache": {
+                            "removed_entries": cache_report.removed.iter().map(|e| serde_json::json!({
+                                "path": e.path.display().to_string(),
+                                "bytes": e.bytes,
+                            })).collect::<Vec<_>>(),
+                            "freed_bytes": cache_report.bytes_freed,
+                            "skipped_live": cache_report.skipped_live.len(),
+                            "total_bytes_before": cache_report.total_bytes_before,
+                            "total_bytes_after": cache_report.total_bytes_after,
+                            "locked": cache_report.locked,
+                        },
                     }))?
                 );
             } else {
@@ -2456,6 +2546,9 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     "{prefix} {removed_skeletons} stale skeleton dir(s), {removed_artifacts} orphaned artifact dir(s), {removed_extra} extra cache dir(s), {pruned_landed} landed delta(s), {pruned_deltas} unreachable delta(s), {pruned_blobs} unreferenced blob(s), {removed_indexes} stale index(es) (freed {freed_bytes} bytes, skipped {skipped_busy_skeletons} busy)."
                 );
             }
+        }
+        Cmd::CachePrune { auto } => {
+            lease::run_cache_prune(&repo_root, auto);
         }
         Cmd::List => {
             let store = VepoStore::open_readonly(&repo_root)?;
@@ -4179,6 +4272,10 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             } else {
                 bail!("pass `-- <command>` or configure `preview_cmd = \"...\"` in vepo.toml");
             };
+            let serve_pidfile = serve_proc::pid_dir(store.vepo_dir(), &target);
+            for pgid in serve_proc::reap_stale(&serve_pidfile) {
+                eprintln!("[vepo serve] killed stale server process group {pgid} from a previous run of `{target}`");
+            }
             let mut cur = store.resolve(&target)?;
             if is_try {
                 let head = current_head(&repo_root).unwrap_or_default();
@@ -4245,7 +4342,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                             .contains("sandbox_apply: Operation not permitted")
                 })
                 .unwrap_or(false);
-            let spawn_server = || -> Result<std::process::Child> {
+            let spawn_server = || -> Result<serve_proc::ServeChild> {
                 let mut child_cmd = {
                     #[cfg(target_os = "macos")]
                     {
@@ -4287,45 +4384,35 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 for (k, v) in _serve_services.env() {
                     child_cmd.env(k, v);
                 }
-                #[cfg(unix)]
-                {
-                    use std::os::unix::process::CommandExt;
-                    unsafe {
-                        child_cmd.pre_exec(|| {
-                            libc::setpgid(0, 0);
-                            Ok(())
-                        });
-                    }
-                }
-                Ok(child_cmd.spawn()?)
+                Ok(serve_proc::ServeChild::spawn(
+                    &mut child_cmd,
+                    &serve_pidfile,
+                )?)
             };
 
-            let kill_pg = |c: &mut std::process::Child| {
-                #[cfg(unix)]
-                {
-                    let pid = c.id() as libc::pid_t;
-                    if pid > 0 {
-                        unsafe {
-                            libc::kill(-pid, libc::SIGTERM);
-                        }
-                        std::thread::sleep(std::time::Duration::from_millis(30));
-                        unsafe {
-                            libc::kill(-pid, libc::SIGKILL);
-                        }
-                    }
-                }
-                let _ = c.kill();
-                let _ = c.wait();
-            };
-
+            serve_proc::install_signal_handlers();
             let mut child = spawn_server()?;
             let poll_dur = std::time::Duration::from_millis(poll_ms);
 
+            let mut caught_signal: Option<i32> = None;
             let exit_code = loop {
+                if let Some(sig) = serve_proc::pending_signal() {
+                    caught_signal = Some(sig);
+                    break 128 + sig;
+                }
                 if let Some(status) = child.try_wait()? {
                     break status.code().unwrap_or(0);
                 }
-                std::thread::sleep(poll_dur);
+                let wake = std::time::Instant::now() + poll_dur;
+                while std::time::Instant::now() < wake && serve_proc::pending_signal().is_none() {
+                    std::thread::sleep(
+                        wake.saturating_duration_since(std::time::Instant::now())
+                            .min(std::time::Duration::from_millis(20)),
+                    );
+                }
+                if serve_proc::pending_signal().is_some() {
+                    continue;
+                }
 
                 // Poll only the ref ID while idle (1-row SQLite PK lookup, zero JSON deserialization).
                 let latest_id = match store.get_ref_id(&target) {
@@ -4436,7 +4523,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                             eprintln!(
                                 "[vepo serve] dependencies changed on `{target}` — syncing install and restarting server..."
                             );
-                            kill_pg(&mut child);
+                            child.stop();
                             match projector.sync_slot_deps(
                                 &checkout.mount_path,
                                 &latest_view,
@@ -4444,13 +4531,19 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                             ) {
                                 Ok(()) => {
                                     cur_dep_key = new_dep_key;
-                                    child = spawn_server()?;
+                                    // A signal that arrived during the sync means: clean up, do not respawn.
+                                    if serve_proc::pending_signal().is_none() {
+                                        child = spawn_server()?;
+                                    }
                                 }
                                 Err(e) => {
                                     eprintln!(
                                         "[vepo serve] WARNING: dependency sync failed — preview is STALE: {e}"
                                     );
-                                    child = spawn_server()?;
+                                    // A signal that arrived during the sync means: clean up, do not respawn.
+                                    if serve_proc::pending_signal().is_none() {
+                                        child = spawn_server()?;
+                                    }
                                 }
                             }
                         }
@@ -4468,14 +4561,14 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 }
             };
 
-            kill_pg(&mut child);
+            child.stop();
             projector.unmount(checkout)?;
             if is_try {
                 eprintln!("[vepo try] Next steps:");
                 eprintln!("  Accept:  vepo land {target} --delete -m \"land {target}\"");
                 eprintln!("  Discard: vepo drop {target}");
             }
-            if exit_code != 0 {
+            if caught_signal.is_some() || exit_code != 0 {
                 return Err(
                     CliExit::new(exit_code, vepo_core::events::Outcome::CommandFailed).into(),
                 );
@@ -4624,67 +4717,95 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             force,
             push,
             remote,
+            pr,
+            title,
+            body,
+            body_file,
+            base,
+            draft,
+            json,
         } => {
-            let store = VepoStore::open(&repo_root)?;
-            let d = store.resolve(&target)?;
-            if d.has_conflicts() {
-                bail!(
-                    "cannot export delta `{target}` with {} unresolved conflict(s)",
-                    d.conflicts.len()
-                );
-            }
-            let view = VirtualView::for_delta(&repo_root, &d, store.cas());
-            let is_descendant_of_prev = if append {
-                vepo_git::read_export_marker(&repo_root, &branch)
-                    .and_then(|(_, _, prev_did)| prev_did)
-                    .map(|prev_did| {
-                        prev_did == d.id.0
-                            || store
-                                .is_ancestor(&vepo_core::HashId(prev_did), &d.id)
-                                .unwrap_or(false)
-                    })
-                    .unwrap_or(false)
-            } else {
-                false
+            let body = match body_file.as_deref() {
+                Some("-") => {
+                    let mut buf = String::new();
+                    std::io::stdin().read_to_string(&mut buf)?;
+                    Some(buf)
+                }
+                Some(path) => Some(
+                    fs::read_to_string(path)
+                        .with_context(|| format!("failed to read --body-file `{path}`"))?,
+                ),
+                None => body,
             };
-            let commit_msg =
-                build_commit_message(&store, message.as_deref(), &target, &d, "Export");
-            let extra_parents: Vec<String> = merge_parent.into_iter().collect();
-            let oid = vepo_git::export_to_branch_with_parents(
-                &repo_root,
-                &view,
-                &d.base.git_oid,
-                &branch,
-                &commit_msg,
-                force,
+            let req = export::ExportReq {
+                target,
+                branch,
+                message,
                 append,
-                Some(&d.id.0),
-                is_descendant_of_prev,
-                &extra_parents,
-            )?;
-            if push {
-                let mut pcmd = std::process::Command::new("git");
-                pcmd.arg("-C").arg(&repo_root).arg("push");
-                if force && !append {
-                    pcmd.arg("--force-with-lease");
-                }
-                pcmd.arg(&remote).arg(&branch);
-                let out = pcmd.output()?;
-                if !out.status.success() {
-                    bail!(
-                        "exported `{branch}` ({}) but `git push {remote} {branch}` failed: {}",
-                        &oid[..oid.len().min(12)],
-                        String::from_utf8_lossy(&out.stderr).trim()
-                    );
-                }
+                merge_parent,
+                force,
+                push: push || pr,
+                remote,
+                pr,
+                title,
+                body,
+                base,
+                draft,
+            };
+            // From a Slot the sandboxed process cannot write the repository's `.git` or reach the
+            // network: let the host-side lease daemon do the export/push/PR when one is reachable.
+            let out = match lease::export_via_lease(&repo_root, &req, Some(op_id))? {
+                Some(out) => out,
+                None => export::run_export(&repo_root, &req, false)?,
+            };
+            let short = &out.commit[..out.commit.len().min(12)];
+            if json {
                 println!(
-                    "Exported `{target}` -> branch `{branch}` ({}) and pushed to `{remote}` without touching working tree",
-                    &oid[..oid.len().min(12)]
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "branch": out.branch,
+                        "commit": out.commit,
+                        "pushed": out.pushed,
+                        "remote": out.remote,
+                        "pr_url": out.pr_url,
+                        "pr_existed": out.pr_existed,
+                        "unchanged": out.unchanged,
+                        "pr_error": out.pr_error,
+                    }))?
                 );
             } else {
-                println!(
-                    "Exported `{target}` -> branch `{branch}` ({}) without touching working tree",
-                    &oid[..oid.len().min(12)]
+                let tail = if out.unchanged {
+                    " (unchanged since the last export)"
+                } else {
+                    ""
+                };
+                match &out.remote {
+                    Some(r) if out.pushed => println!(
+                        "Exported `{}` -> branch `{}` ({short}) and pushed to `{r}` without touching working tree{tail}",
+                        out.target, out.branch
+                    ),
+                    _ => println!(
+                        "Exported `{}` -> branch `{}` ({short}) without touching working tree{tail}",
+                        out.target, out.branch
+                    ),
+                }
+                if let Some(err) = &out.pr_error {
+                    eprintln!("Pull request not opened: {err}");
+                }
+                if let Some(url) = &out.pr_url {
+                    if out.pr_existed {
+                        println!(
+                            "Pull request already exists for `{}`; it was updated by the push.",
+                            out.branch
+                        );
+                    }
+                    println!("{url}");
+                }
+            }
+            if pr && out.pr_url.is_none() {
+                bail!(
+                    "could not open or find a pull request for `{}` (the branch itself was pushed)",
+                    out.branch
                 );
             }
         }
@@ -6041,21 +6162,13 @@ fn build_slot_env(effective_repo: &Path, meta: &lease::LeaseMeta) -> BTreeMap<St
     let repo_hash8 = &blake3::hash(canon_repo.to_string_lossy().as_bytes())
         .to_hex()
         .to_string()[..8];
-    let vepo_cache_home = std::env::var_os("HOME")
-        .map(|h| PathBuf::from(h).join(".cache").join("vepo"))
-        .unwrap_or_else(|| std::env::temp_dir().join("vepo-cache"));
-    let cargo_target_dir = std::env::var_os("HOME")
-        .map(|h| {
-            PathBuf::from(h)
-                .join(".cache")
-                .join("vepo")
-                .join("cargo-target")
-        })
-        .unwrap_or_else(|| std::env::temp_dir().join("vepo-cargo-target"))
+    let vepo_cache_home = vepo_project::cache_prune::vepo_cache_home();
+    let cargo_target_dir = vepo_project::cache_prune::cargo_target_base()
         .join(repo_hash8)
         .join(format!("slot-{}", meta.slot_index));
     let gocache_dir = vepo_cache_home.join("go-build").join(repo_hash8);
     let _ = fs::create_dir_all(&cargo_target_dir);
+    vepo_project::cache_prune::touch_last_used(&cargo_target_dir);
     let _ = fs::create_dir_all(&gocache_dir);
 
     let port_offset = meta.slot_index * 100;
@@ -6382,11 +6495,14 @@ fn truncate_tail(s: &str, max_chars: usize) -> String {
     }
 }
 
+mod export;
 mod lease;
 
 mod mount;
 
 mod rg_shim;
+
+mod serve_proc;
 
 mod setup;
 

@@ -15,6 +15,15 @@ pub struct RemoteConfig {
     pub repo: Option<String>,
 }
 
+/// `[cache]` in `vepo.toml`: limits for the machine-wide `~/.cache/vepo/{cargo-target,dep-envs}`
+/// caches (defaults: 10 GB, 7 days). `VEPO_CACHE_MAX_GB` / `VEPO_CACHE_MAX_AGE_DAYS` override;
+/// `VEPO_CACHE_AUTO_PRUNE=0` disables the automatic daily prune at lease start.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct CacheConfig {
+    pub max_size_gb: Option<f64>,
+    pub max_age_days: Option<f64>,
+}
+
 fn default_ready_timeout_ms() -> u64 {
     2000
 }
@@ -100,6 +109,9 @@ pub struct VepoConfig {
     /// Optional external merge fallback when algebraic + diff3 + CST merge still conflicts: `"auto"` (default: use `mergiraf` if on PATH) or `"off"`.
     #[serde(default)]
     pub merge_fallback: Option<String>,
+    /// Cache pruning limits (`[cache]`).
+    #[serde(default)]
+    pub cache: CacheConfig,
 }
 
 fn default_backend() -> String {
@@ -125,6 +137,7 @@ impl Default for VepoConfig {
             default_base: None,
             writable_deps: false,
             merge_fallback: None,
+            cache: CacheConfig::default(),
         }
     }
 }
@@ -392,6 +405,14 @@ pub fn detect_default_config(repo_root: &Path) -> String {
         out.push_str("# url = \"http://127.0.0.1:8123\"\n");
     }
 
+    out.push_str(
+        "\n# Machine-wide build caches under ~/.cache/vepo (cargo-target, dep-envs) are pruned\n",
+    );
+    out.push_str(
+        "# automatically (at most daily) by age, then least-recently-used until under the cap.\n",
+    );
+    out.push_str("# [cache]\n# max_size_gb = 10\n# max_age_days = 7\n");
+
     out
 }
 
@@ -399,6 +420,15 @@ pub fn detect_default_config(repo_root: &Path) -> String {
 mod tests {
     use super::*;
     use tempfile::TempDir;
+
+    #[test]
+    fn parses_cache_section() {
+        let cfg: VepoConfig =
+            toml::from_str("[cache]\nmax_size_gb = 2.5\nmax_age_days = 3\n").unwrap();
+        assert_eq!(cfg.cache.max_size_gb, Some(2.5));
+        assert_eq!(cfg.cache.max_age_days, Some(3.0));
+        assert!(VepoConfig::default().cache.max_size_gb.is_none());
+    }
 
     #[test]
     fn parses_default_base() {
