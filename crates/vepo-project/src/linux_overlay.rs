@@ -269,6 +269,23 @@ impl LinuxOverlayProjector {
         upper: &Path,
         intent_added_paths: &[String],
     ) -> bool {
+        #[cfg(unix)]
+        let euid = unsafe { libc::geteuid() };
+        #[cfg(not(unix))]
+        let euid = 0u32;
+        let cache_dir = std::env::temp_dir()
+            .join("vepo-overlays")
+            .join(format!(".index-cache-{euid}"));
+        self.prepare_cached_intent_index_in(base_lower, upper, intent_added_paths, &cache_dir)
+    }
+
+    fn prepare_cached_intent_index_in(
+        &self,
+        base_lower: &Path,
+        upper: &Path,
+        intent_added_paths: &[String],
+        cache_dir: &Path,
+    ) -> bool {
         if intent_added_paths.is_empty() {
             return false;
         }
@@ -277,7 +294,11 @@ impl LinuxOverlayProjector {
             return false;
         }
         let host_index = host_git.join("index");
-        let Ok(meta) = fs::metadata(&host_index) else {
+        // Open once and stat the open fd to avoid TOCTOU between metadata and copy.
+        let Ok(mut host_index_file) = fs::File::open(&host_index) else {
+            return false;
+        };
+        let Ok(meta) = host_index_file.metadata() else {
             return false;
         };
         if !meta.is_file() {
@@ -303,31 +324,84 @@ impl LinuxOverlayProjector {
             hasher.update(&meta.ctime().to_le_bytes());
             hasher.update(&meta.ctime_nsec().to_le_bytes());
         }
+        // Include root `.gitignore` stat so ignore-rule edits invalidate cached entries.
+        if let Ok(gi_meta) = fs::metadata(self.repo_root.join(".gitignore")) {
+            hasher.update(b"\0gi:");
+            hasher.update(&gi_meta.len().to_le_bytes());
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                hasher.update(&gi_meta.mtime().to_le_bytes());
+                hasher.update(&gi_meta.mtime_nsec().to_le_bytes());
+            }
+        }
+        // Include each path's mode/symlink kind from `upper` so mode-only changes never collide.
         for p in &sorted_paths {
             hasher.update(b"\0");
             hasher.update(p.as_bytes());
+            let mode_tag: u8 = match fs::symlink_metadata(upper.join(p)) {
+                Ok(m) if m.file_type().is_symlink() => 2,
+                Ok(m) => {
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::PermissionsExt;
+                        if m.permissions().mode() & 0o111 != 0 {
+                            1
+                        } else {
+                            0
+                        }
+                    }
+                    #[cfg(not(unix))]
+                    {
+                        let _ = m;
+                        0
+                    }
+                }
+                Err(_) => return false,
+            };
+            hasher.update(&[mode_tag]);
         }
         let key = hasher.finalize().to_hex()[..32].to_string();
 
-        let cache_dir = std::env::temp_dir()
-            .join("vepo-overlays")
-            .join(".index-cache");
-        if fs::create_dir_all(&cache_dir).is_err() {
+        if !ensure_private_cache_dir(cache_dir) {
             return false;
         }
         let cache_path = cache_dir.join(format!("{key}.index"));
         let dst_git = base_lower.join(".git");
         let dst_index = dst_git.join("index");
 
-        if !cache_path.is_file() {
+        let cache_hit = fs::symlink_metadata(&cache_path)
+            .map(|m| m.file_type().is_file())
+            .unwrap_or(false);
+        if !cache_hit {
+            // Verify none of the intent-added paths are ignored by the host repo's `.gitignore`
+            // rules, since `--work-tree upper` does not contain unmodified `.gitignore` files.
+            // If any path is ignored, fall back to in-overlay `git add --intent-to-add`.
+            if any_path_git_ignored(&self.repo_root, &sorted_paths) {
+                return false;
+            }
             let seq = OVERLAY_COUNTER.fetch_add(1, Ordering::Relaxed);
             let tmp_path = cache_dir.join(format!("{key}.{}.{seq}.tmp", std::process::id()));
-            if fs::copy(&host_index, &tmp_path).is_err() {
+            let mut open_opts = fs::OpenOptions::new();
+            open_opts.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                open_opts.mode(0o600);
+            }
+            let Ok(mut tmp_file) = open_opts.open(&tmp_path) else {
+                return false;
+            };
+            if std::io::copy(&mut host_index_file, &mut tmp_file).is_err() {
+                drop(tmp_file);
                 let _ = fs::remove_file(&tmp_path);
                 return false;
             }
+            drop(tmp_file);
+
             for chunk in sorted_paths.chunks(256) {
-                let status = Command::new("git")
+                let status = crate::slot_head::git_command()
+                    .args(["-c", "core.splitIndex=false", "-c", "core.fsmonitor=false"])
                     .arg("--git-dir")
                     .arg(&host_git)
                     .arg("--work-tree")
@@ -346,22 +420,28 @@ impl LinuxOverlayProjector {
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
-                let _ = fs::set_permissions(&tmp_path, fs::Permissions::from_mode(0o444));
+                let _ = fs::set_permissions(&tmp_path, fs::Permissions::from_mode(0o400));
             }
             if fs::rename(&tmp_path, &cache_path).is_err() {
                 let _ = fs::remove_file(&tmp_path);
-                if !cache_path.is_file() {
+                if !fs::symlink_metadata(&cache_path)
+                    .map(|m| m.file_type().is_file())
+                    .unwrap_or(false)
+                {
                     return false;
                 }
             }
-            prune_overlay_index_cache(&cache_dir, 16);
         }
 
         if fs::create_dir_all(&dst_git).is_err() {
             return false;
         }
         let _ = fs::remove_file(&dst_index);
-        fs::hard_link(&cache_path, &dst_index).is_ok()
+        let linked = fs::hard_link(&cache_path, &dst_index).is_ok();
+        if linked && !cache_hit {
+            prune_overlay_index_cache(cache_dir, 16, &cache_path);
+        }
+        linked
     }
 
     fn has_missing_workspace_node_modules(&self, base_lower: &Path, upper: &Path) -> bool {
@@ -857,7 +937,77 @@ fn acquire_linux_slot(repo_root: &Path) -> Result<(usize, std::sync::Arc<fs::Fil
     ))
 }
 
-fn prune_overlay_index_cache(cache_dir: &Path, max_entries: usize) {
+fn ensure_private_cache_dir(cache_dir: &Path) -> bool {
+    if let Some(parent) = cache_dir.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+        let _ = fs::DirBuilder::new()
+            .mode(0o700)
+            .recursive(false)
+            .create(cache_dir);
+        let Ok(meta) = fs::symlink_metadata(cache_dir) else {
+            return false;
+        };
+        if !meta.file_type().is_dir() {
+            return false;
+        }
+        let euid = unsafe { libc::geteuid() };
+        if meta.uid() != euid {
+            return false;
+        }
+        if meta.permissions().mode() & 0o077 != 0 {
+            if fs::set_permissions(cache_dir, fs::Permissions::from_mode(0o700)).is_err() {
+                return false;
+            }
+            let Ok(rechecked) = fs::symlink_metadata(cache_dir) else {
+                return false;
+            };
+            if !rechecked.file_type().is_dir()
+                || rechecked.uid() != euid
+                || rechecked.permissions().mode() & 0o077 != 0
+            {
+                return false;
+            }
+        }
+        true
+    }
+    #[cfg(not(unix))]
+    {
+        fs::create_dir_all(cache_dir).is_ok()
+    }
+}
+
+fn any_path_git_ignored(repo_root: &Path, paths: &[&str]) -> bool {
+    use std::io::Write;
+    let Ok(mut child) = crate::slot_head::git_command()
+        .arg("-C")
+        .arg(repo_root)
+        .args(["check-ignore", "-z", "--stdin"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+    else {
+        return true;
+    };
+    if let Some(mut stdin) = child.stdin.take() {
+        for p in paths {
+            let _ = stdin.write_all(p.as_bytes());
+            let _ = stdin.write_all(&[0]);
+        }
+    }
+    let Ok(out) = child.wait_with_output() else {
+        return true;
+    };
+    // `git check-ignore` exits 0 if at least one path is ignored, 1 if none are ignored,
+    // and 128 on fatal error (fail closed -> fall back to in-overlay git add).
+    out.status.code() != Some(1)
+}
+
+fn prune_overlay_index_cache(cache_dir: &Path, max_entries: usize, keep_path: &Path) {
     let Ok(rd) = fs::read_dir(cache_dir) else {
         return;
     };
@@ -865,7 +1015,7 @@ fn prune_overlay_index_cache(cache_dir: &Path, max_entries: usize) {
         .flatten()
         .filter_map(|e| {
             let p = e.path();
-            if p.extension().and_then(|s| s.to_str()) != Some("index") {
+            if p == keep_path || p.extension().and_then(|s| s.to_str()) != Some("index") {
                 return None;
             }
             let mtime = e
@@ -876,11 +1026,11 @@ fn prune_overlay_index_cache(cache_dir: &Path, max_entries: usize) {
             Some((mtime, p))
         })
         .collect();
-    if entries.len() <= max_entries {
+    if entries.len() < max_entries {
         return;
     }
     entries.sort_by_key(|(mtime, _)| *mtime);
-    let to_remove = entries.len() - max_entries;
+    let to_remove = entries.len() + 1 - max_entries;
     for (_, path) in entries.into_iter().take(to_remove) {
         let _ = fs::remove_file(path);
     }
@@ -910,6 +1060,8 @@ mod tests {
     #[test]
     fn cached_intent_index_reuses_inode_and_invalidates_on_host_index_change() {
         let repo = TempDir::new().unwrap();
+        let cache = TempDir::new().unwrap();
+        let cache_dir = cache.path().join("index-cache");
         git(repo.path(), &["init"]);
         git(repo.path(), &["config", "user.email", "t@e.com"]);
         git(repo.path(), &["config", "user.name", "t"]);
@@ -925,7 +1077,7 @@ mod tests {
         let paths = vec!["new-delta.txt".to_string()];
 
         let lower1 = TempDir::new().unwrap();
-        assert!(proj.prepare_cached_intent_index(lower1.path(), upper.path(), &paths));
+        assert!(proj.prepare_cached_intent_index_in(lower1.path(), upper.path(), &paths, &cache_dir));
         let idx1 = lower1.path().join(".git/index");
         assert!(idx1.is_file());
 
@@ -946,21 +1098,24 @@ mod tests {
 
         // Second call with unchanged host index must hard-link the exact same cached inode.
         let lower2 = TempDir::new().unwrap();
-        assert!(proj.prepare_cached_intent_index(lower2.path(), upper.path(), &paths));
+        assert!(proj.prepare_cached_intent_index_in(lower2.path(), upper.path(), &paths, &cache_dir));
         let idx2 = lower2.path().join(".git/index");
         #[cfg(unix)]
         {
-            use std::os::unix::fs::MetadataExt;
-            let ino1 = fs::metadata(&idx1).unwrap().ino();
-            let ino2 = fs::metadata(&idx2).unwrap().ino();
-            assert_eq!(ino1, ino2, "expected warm cache hit to hard-link same inode");
+            use std::os::unix::fs::{MetadataExt, PermissionsExt};
+            let m1 = fs::metadata(&idx1).unwrap();
+            let m2 = fs::metadata(&idx2).unwrap();
+            assert_eq!(m1.ino(), m2.ino(), "expected warm cache hit to hard-link same inode");
+            assert_eq!(m1.permissions().mode() & 0o777, 0o400, "cached index must be 0400");
+            let cm = fs::symlink_metadata(&cache_dir).unwrap();
+            assert_eq!(cm.permissions().mode() & 0o777, 0o700, "cache dir must be 0700");
         }
 
         // Mutating host `.git/index` must invalidate the cache key and produce a fresh inode.
         fs::write(repo.path().join("second.txt"), "v2\n").unwrap();
         git(repo.path(), &["add", "second.txt"]);
         let lower3 = TempDir::new().unwrap();
-        assert!(proj.prepare_cached_intent_index(lower3.path(), upper.path(), &paths));
+        assert!(proj.prepare_cached_intent_index_in(lower3.path(), upper.path(), &paths, &cache_dir));
         let idx3 = lower3.path().join(".git/index");
         #[cfg(unix)]
         {
@@ -972,5 +1127,34 @@ mod tests {
                 "host index change must invalidate cached overlay index"
             );
         }
+    }
+
+    #[test]
+    fn cached_intent_index_falls_back_for_gitignored_paths() {
+        let repo = TempDir::new().unwrap();
+        let cache = TempDir::new().unwrap();
+        let cache_dir = cache.path().join("index-cache");
+        git(repo.path(), &["init"]);
+        git(repo.path(), &["config", "user.email", "t@e.com"]);
+        git(repo.path(), &["config", "user.name", "t"]);
+        fs::write(repo.path().join(".gitignore"), "*.generated.ts\n").unwrap();
+        git(repo.path(), &["add", ".gitignore"]);
+        git(repo.path(), &["commit", "-m", "init"]);
+        let head = git(repo.path(), &["rev-parse", "HEAD"]);
+
+        let proj = LinuxOverlayProjector::new(repo.path().to_path_buf(), head, false, false);
+        let upper = TempDir::new().unwrap();
+        fs::write(upper.path().join("schema.generated.ts"), "export {};\n").unwrap();
+        let lower = TempDir::new().unwrap();
+
+        assert!(
+            !proj.prepare_cached_intent_index_in(
+                lower.path(),
+                upper.path(),
+                &["schema.generated.ts".to_string()],
+                &cache_dir
+            ),
+            "ignored path must fall back instead of populating cached index"
+        );
     }
 }
