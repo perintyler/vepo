@@ -1,10 +1,13 @@
 //! `vepo check`: runs `check_cmd` from vepo.toml in a Slot of a Delta without capturing writes.
+mod common;
+
 use std::fs;
 use std::path::Path;
 use std::process::Command;
 use tempfile::TempDir;
 
 fn vepo(cwd: &Path, args: &[&str], envs: &[(&str, &str)]) -> (i32, String, String) {
+    let _ = common::ensure_isolated_data_dir();
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_vepo"));
     cmd.current_dir(cwd)
         .args(args)

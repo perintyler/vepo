@@ -1,6 +1,8 @@
 //! `vepo export --push/--pr`: write the branch, push it and open a PR on the host, without a
 //! working tree or Git writes in the caller (including from inside a Slot).
 
+mod common;
+
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -8,6 +10,7 @@ use std::process::{Command, Output};
 use tempfile::TempDir;
 
 fn vepo_bin() -> &'static str {
+    let _ = common::ensure_isolated_data_dir();
     env!("CARGO_BIN_EXE_vepo")
 }
 

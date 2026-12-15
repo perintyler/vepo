@@ -624,6 +624,7 @@ pub fn run_in_virtual_checkout(
                             &mut save_tiers,
                             &w.path,
                             &lifted,
+                            &delta.ops,
                         );
                     }
                     next_ops.retain(|op| op.path != w.path);

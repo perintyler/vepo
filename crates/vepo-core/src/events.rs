@@ -872,14 +872,20 @@ pub fn record_mcp_tool(
     record(&ev);
 }
 
-/// Add lifted ops for a single modified file into `tiers_by_lang`.
+/// Add newly-created or modified lifted ops for a single modified file into `tiers_by_lang`.
+/// Ops already present identically in `prev_ops` are skipped so repeated saves of an
+/// already-modified file (e.g. `lease_autosave` ticks) do not re-count untouched ops.
 pub fn accumulate_lifted_tiers(
     tiers_by_lang: &mut BTreeMap<Language, TierCounts>,
     path: &str,
     lifted: &[DeltaOp],
+    prev_ops: &[DeltaOp],
 ) {
     let mut counts = TierCounts::default();
     for op in lifted {
+        if prev_ops.contains(op) {
+            continue;
+        }
         counts.add_op(op);
     }
     if counts.total() == 0 {

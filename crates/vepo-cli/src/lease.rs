@@ -839,10 +839,15 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                         op: vepo_core::OpKind::PutSymlink { target: target_str },
                     }];
                     if base_entry.is_some() {
+                        let prev_ops = cur_ops_by_path
+                            .get(&clean)
+                            .map(Vec::as_slice)
+                            .unwrap_or(&[]);
                         vepo_core::events::accumulate_lifted_tiers(
                             &mut save_tiers,
                             &clean,
                             &sym_ops,
+                            prev_ops,
                         );
                     }
                     lifted_ops_by_path.insert(clean.clone(), sym_ops);
@@ -884,7 +889,16 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     (false, false) => {}
                 }
                 if had_base && exists_after {
-                    vepo_core::events::accumulate_lifted_tiers(&mut save_tiers, &clean, &lifted);
+                    let prev_ops = cur_ops_by_path
+                        .get(&clean)
+                        .map(Vec::as_slice)
+                        .unwrap_or(&[]);
+                    vepo_core::events::accumulate_lifted_tiers(
+                        &mut save_tiers,
+                        &clean,
+                        &lifted,
+                        prev_ops,
+                    );
                 }
                 lifted_ops_by_path.insert(clean.clone(), lifted);
             }

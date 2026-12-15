@@ -666,6 +666,54 @@ fn leased_run_produces_exactly_one_run_and_one_save_and_counts_only_delta_diff()
         _ => unreachable!(),
     }
 
+    // 3b. Edit beta() while leaving alpha() modified — must not re-count alpha()
+    let _ = fs::remove_dir_all(data_dir.path().join("events"));
+    assert_eq!(
+        run_vepo(
+            repo.path(),
+            data_dir.path(),
+            &[
+                "run",
+                "work",
+                "--",
+                "sh",
+                "-c",
+                "printf 'export function alpha() {\\n  return 200;\\n}\\n\\nexport function beta() {\\n  return 200;\\n}\\n' > src/lib.ts",
+            ],
+            &[],
+            None,
+        )
+        .0,
+        0
+    );
+    let saves3b: Vec<Event> = read_all_events(data_dir.path())
+        .into_iter()
+        .filter(|e| matches!(e.kind, EventKind::Save { .. }))
+        .collect();
+    assert_eq!(saves3b.len(), 1);
+    match &saves3b[0].kind {
+        EventKind::Save {
+            files_added,
+            files_modified,
+            files_deleted,
+            tiers_by_lang,
+            ..
+        } => {
+            assert_eq!((*files_added, *files_modified, *files_deleted), (0, 1, 0));
+            let ts = tiers_by_lang
+                .get(&Language::TypeScript)
+                .copied()
+                .unwrap_or_default();
+            assert_eq!(
+                ts.declaration, 1,
+                "must count only newly modified beta(), not untouched alpha()"
+            );
+            assert_eq!(ts.line, 0);
+            assert_eq!(ts.blob, 0);
+        }
+        _ => unreachable!(),
+    }
+
     // 4. Revert src/lib.ts back to base content
     let _ = fs::remove_dir_all(data_dir.path().join("events"));
     assert_eq!(
