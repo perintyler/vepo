@@ -200,15 +200,15 @@ fn cache_prune_options(repo_root: &Path, dry_run: bool) -> vepo_project::cache_p
     let cfg = VepoConfig::load(repo_root);
     PruneOptions {
         cache_root: cp::default_cache_root(),
+        cargo_target_root: cp::cargo_target_base(),
+        dep_envs_root: cp::dep_envs_base(),
         pool_bases: cp::default_pool_bases(),
         policy: cp::CachePolicy::resolve(cfg.cache.max_size_gb, cfg.cache.max_age_days, &|k| {
             std::env::var(k).ok()
         }),
         now: std::time::SystemTime::now(),
         dry_run,
-        protected: std::env::var_os("CARGO_TARGET_DIR")
-            .map(|d| vec![PathBuf::from(d)])
-            .unwrap_or_default(),
+        protected: cp::protected_from_env(),
     }
 }
 
@@ -1502,6 +1502,11 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     let _ = fs::remove_file(&meta_path);
     drop(service_lease);
     let slot_index = checkout.slot_index;
+    // The slot's cargo target was in use until now: record that for the cache pruner.
+    let slot_target = vepo_project::cache_prune::cargo_target_slot_dir(repo_root, slot_index);
+    if slot_target.is_dir() {
+        vepo_project::cache_prune::touch_last_used(&slot_target);
+    }
     let unmount = if let Some(slot) = lazy {
         drop(checkout);
         drop(slot);

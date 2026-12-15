@@ -410,14 +410,7 @@ pub fn run_in_virtual_checkout(
         && !eff_env.contains_key("CARGO_TARGET_DIR")
         && std::env::var_os("CARGO_TARGET_DIR").is_none()
     {
-        let cargo_base = std::env::var_os("HOME")
-            .map(|h| {
-                PathBuf::from(h)
-                    .join(".cache")
-                    .join("vepo")
-                    .join("cargo-target")
-            })
-            .unwrap_or_else(|| std::env::temp_dir().join("vepo-cargo-target"));
+        let cargo_base = cache_prune::cargo_target_base();
         let cargo_dir = cargo_base
             .join(repo_hash8)
             .join(format!("slot-{}", checkout.slot_index));
@@ -430,9 +423,7 @@ pub fn run_in_virtual_checkout(
     }
     // Ecosystem build-cache parity: persist Go, C/C++ (ccache), and Gradle caches outside skeletons
     // so incremental builds survive across new base commits and parallel slots.
-    let vepo_cache_home = std::env::var_os("HOME")
-        .map(|h| PathBuf::from(h).join(".cache").join("vepo"))
-        .unwrap_or_else(|| std::env::temp_dir().join("vepo-cache"));
+    let vepo_cache_home = cache_prune::vepo_cache_home();
     if repo_root.join("go.mod").is_file()
         && !eff_env.contains_key("GOCACHE")
         && std::env::var_os("GOCACHE").is_none()

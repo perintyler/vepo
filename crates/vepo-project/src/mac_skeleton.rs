@@ -292,17 +292,7 @@ impl MacWarmSkeletonProjector {
 
     fn dep_cache_dir(&self, dep_key: &str) -> PathBuf {
         let repo_hash = &self.repo_hash;
-        let base = std::env::var_os("VEPO_DEP_CACHE_DIR")
-            .map(PathBuf::from)
-            .or_else(|| {
-                std::env::var_os("HOME").map(|home| {
-                    PathBuf::from(home)
-                        .join(".cache")
-                        .join("vepo")
-                        .join("dep-envs")
-                })
-            })
-            .unwrap_or_else(|| std::env::temp_dir().join("vepo-dep-envs"));
+        let base = crate::cache_prune::dep_envs_base();
         base.join(repo_hash).join(dep_key)
     }
 
@@ -515,6 +505,7 @@ impl MacWarmSkeletonProjector {
                 let _ = fs::remove_file(&slot_nm);
             }
             clone_or_copy_dir(&cache_nm, &slot_nm)?;
+            crate::cache_prune::touch_last_used(&cache_dir);
             let _ = fs::write(&dep_marker, &delta_key);
             warn_if_warm_deps_stale(&self.repo_root, slot_dir);
             return Ok(());
@@ -598,6 +589,7 @@ impl MacWarmSkeletonProjector {
                     let _ = fs::rename(&staged, &cache_nm);
                 }
             }
+            crate::cache_prune::touch_last_used(&cache_dir);
             let _ = fs::write(&dep_marker, &delta_key);
         }
         Ok(())

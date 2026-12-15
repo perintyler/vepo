@@ -75,9 +75,12 @@ fn old_cache_entry(home: &Path, sub: &str, repo_hash: &str, name: &str, days: u6
     fs::create_dir_all(dir.join("debug")).unwrap();
     fs::write(dir.join("debug/blob"), vec![1u8; 8192]).unwrap();
     let stamp = dir.parent().unwrap().join(format!(".{name}.last-used"));
-    let f = fs::File::create(stamp).unwrap();
-    f.set_modified(SystemTime::now() - Duration::from_secs(days * 86400))
-        .unwrap();
+    let t = SystemTime::now() - Duration::from_secs(days * 86400);
+    fs::File::create(stamp).unwrap().set_modified(t).unwrap();
+    // `last used` is the newer of the stamp and the entry's own mtimes.
+    for p in [dir.join("debug/blob"), dir.join("debug"), dir.clone()] {
+        fs::File::open(p).unwrap().set_modified(t).unwrap();
+    }
     dir
 }
 
@@ -86,6 +89,7 @@ fn gc_prunes_old_cache_entries_by_policy_and_respects_dry_run() {
     let e = env();
     let old = old_cache_entry(&e.home, "cargo-target", "deadbeef", "slot-0", 30);
     let fresh = old_cache_entry(&e.home, "cargo-target", "deadbeef", "slot-1", 0);
+    let two_days = old_cache_entry(&e.home, "cargo-target", "deadbeef", "slot-2", 2);
     let old_dep = old_cache_entry(&e.home, "dep-envs", "0123456789abcdef", "key", 30);
 
     let (ok, out) = vepo(&e.home, &e.repo, &["gc", "--all", "--dry-run"]);
@@ -99,10 +103,15 @@ fn gc_prunes_old_cache_entries_by_policy_and_respects_dry_run() {
     assert_eq!(v["cache"]["removed_entries"].as_array().unwrap().len(), 2);
     assert!(!old.exists() && !old_dep.exists());
     assert!(fresh.exists(), "recently used entry stays under the policy");
+    assert!(two_days.exists());
 
     let (ok, out) = vepo(&e.home, &e.repo, &["gc", "--all-caches"]);
     assert!(ok, "{out}");
-    assert!(!fresh.exists(), "--all-caches wipes idle entries");
+    assert!(!two_days.exists(), "--all-caches wipes idle entries");
+    assert!(
+        fresh.exists(),
+        "a fresh entry of an unresolvable repo may belong to an unseen lease"
+    );
 }
 
 #[test]
@@ -188,4 +197,53 @@ fn auto_prune_runs_once_per_day_and_can_be_disabled() {
     let second = old_cache_entry(&e.home, "cargo-target", "deadbeef", "slot-1", 30);
     run(&[]);
     assert!(second.exists(), "second run within 24h is a no-op");
+}
+
+#[test]
+fn gc_all_reports_when_another_prune_holds_the_lock() {
+    use std::os::unix::io::AsRawFd;
+    let e = env();
+    let root = e.home.join(".cache/vepo");
+    fs::create_dir_all(&root).unwrap();
+    let lock = fs::File::create(root.join(".prune.lock")).unwrap();
+    assert_eq!(unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) }, 0);
+    let old = old_cache_entry(&e.home, "cargo-target", "deadbeef", "slot-0", 30);
+    let (ok, out) = vepo(&e.home, &e.repo, &["gc", "--all"]);
+    assert!(ok, "{out}");
+    assert!(out.contains("cache prune skipped"), "{out}");
+    assert!(old.exists());
+}
+
+#[test]
+fn dep_envs_are_pruned_under_vepo_dep_cache_dir() {
+    let e = env();
+    let custom = e.home.join("custom-deps");
+    let dir = custom.join("0123456789abcdef/key");
+    fs::create_dir_all(dir.join("node_modules")).unwrap();
+    fs::write(dir.join("node_modules/x"), vec![1u8; 4096]).unwrap();
+    let t = SystemTime::now() - Duration::from_secs(30 * 86400);
+    for p in [
+        dir.join("node_modules/x"),
+        dir.join("node_modules"),
+        dir.clone(),
+    ] {
+        fs::File::open(p).unwrap().set_modified(t).unwrap();
+    }
+    fs::File::create(custom.join("0123456789abcdef/.key.last-used"))
+        .unwrap()
+        .set_modified(t)
+        .unwrap();
+    let skel = e.home.join("elsewhere/skeletons");
+    fs::create_dir_all(&skel).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_vepo"))
+        .current_dir(&e.repo)
+        .args(["gc", "--all"])
+        .env("HOME", &e.home)
+        .env("VEPO_DEP_CACHE_DIR", &custom)
+        .env("VEPO_SKELETON_DIR", &skel)
+        .env_remove("CARGO_TARGET_DIR")
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert!(!dir.exists(), "dep-env under VEPO_DEP_CACHE_DIR is pruned");
 }

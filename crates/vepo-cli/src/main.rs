@@ -1242,7 +1242,9 @@ fn command_kind_for(cmd: &Cmd) -> Option<vepo_core::events::CommandKind> {
         Cmd::Top { .. } => C::Top,
         Cmd::List => C::List,
         Cmd::Drop { .. } => C::Drop,
-        Cmd::Gc { .. } | Cmd::CachePrune { .. } => C::Gc,
+        Cmd::Gc { .. } => C::Gc,
+        // Hidden daily housekeeping child: not a user command, so no event per spawn.
+        Cmd::CachePrune { .. } => return None,
         Cmd::Log { .. } => C::Log,
         Cmd::Op { .. } => C::Op,
         Cmd::Undo { .. } => C::Undo,
@@ -2391,14 +2393,17 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 cache_report =
                     vepo_project::cache_prune::prune(&vepo_project::cache_prune::PruneOptions {
                         cache_root: vepo_project::cache_prune::default_cache_root(),
-                        pool_bases: skeleton_bases.clone(),
+                        cargo_target_root: vepo_project::cache_prune::cargo_target_base(),
+                        dep_envs_root: vepo_project::cache_prune::dep_envs_base(),
+                        pool_bases: vepo_project::cache_prune::default_pool_bases(),
                         policy,
                         now: std::time::SystemTime::now(),
                         dry_run,
-                        protected: std::env::var_os("CARGO_TARGET_DIR")
-                            .map(|d| vec![PathBuf::from(d)])
-                            .unwrap_or_default(),
+                        protected: vepo_project::cache_prune::protected_from_env(),
                     });
+                if cache_report.locked && !json {
+                    println!("  cache prune skipped: another prune holds ~/.cache/vepo/.prune.lock");
+                }
                 if dry_run && !json {
                     for e in &cache_report.removed {
                         println!(
@@ -5953,17 +5958,8 @@ fn build_slot_env(effective_repo: &Path, meta: &lease::LeaseMeta) -> BTreeMap<St
     let repo_hash8 = &blake3::hash(canon_repo.to_string_lossy().as_bytes())
         .to_hex()
         .to_string()[..8];
-    let vepo_cache_home = std::env::var_os("HOME")
-        .map(|h| PathBuf::from(h).join(".cache").join("vepo"))
-        .unwrap_or_else(|| std::env::temp_dir().join("vepo-cache"));
-    let cargo_target_dir = std::env::var_os("HOME")
-        .map(|h| {
-            PathBuf::from(h)
-                .join(".cache")
-                .join("vepo")
-                .join("cargo-target")
-        })
-        .unwrap_or_else(|| std::env::temp_dir().join("vepo-cargo-target"))
+    let vepo_cache_home = vepo_project::cache_prune::vepo_cache_home();
+    let cargo_target_dir = vepo_project::cache_prune::cargo_target_base()
         .join(repo_hash8)
         .join(format!("slot-{}", meta.slot_index));
     let gocache_dir = vepo_cache_home.join("go-build").join(repo_hash8);

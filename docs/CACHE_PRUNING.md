@@ -1,9 +1,11 @@
 # Cache pruning
 
-vepo keeps machine-wide build caches under `~/.cache/vepo/`:
+vepo keeps machine-wide build caches:
 
-- `cargo-target/<repo_hash8>/<child>`: per-Slot `CARGO_TARGET_DIR` (`slot-N`, plus any other child of the repo directory).
-- `dep-envs/<repo_hash>/<dep_key>`: cached dependency installs.
+- `~/.cache/vepo/cargo-target/<repo_hash8>/<child>`: per-Slot `CARGO_TARGET_DIR` (`slot-N`, plus any other child of the repo directory).
+- `dep-envs/<repo_hash>/<dep_key>`: cached dependency installs, under `~/.cache/vepo/dep-envs` or `$VEPO_DEP_CACHE_DIR` when set.
+
+The pruner derives these locations the same way the code that writes them does. `VEPO_SKELETON_DIR` moves only the Slot pools, not these caches.
 
 Each distinct repo path gets its own hash directory, so throwaway repos and temporary clones leave entries behind. vepo prunes these entries by policy.
 
@@ -22,16 +24,21 @@ max_age_days = 7
 
 `VEPO_CACHE_MAX_GB`, `VEPO_CACHE_MAX_AGE_DAYS`. `VEPO_CACHE_AUTO_PRUNE=0` disables the automatic run.
 
-"Used" is the mtime of a sibling stamp file `<repo dir>/.<entry>.last-used`, which vepo touches whenever it hands the directory to a command. Without a stamp it is the newest mtime of the entry and its immediate children. The stamp is a sibling so an empty target dir stays empty.
+"Used" is the newer of two times: the mtime of a sibling stamp file `<repo dir>/.<entry>.last-used`, and the newest mtime of the entry and its immediate children. vepo touches the stamp whenever it hands the directory to a command, when a dependency cache is read or published, and when a lease releases its Slot. The stamp is a sibling so an empty target dir stays empty.
 
 Sizes are allocated disk blocks (hard links counted once, symlinks not followed). APFS `clonefile`d data shares blocks on disk but is counted at its apparent size, so the measured total can exceed real disk use.
 
 ## What is never removed
 
 - Entries of a Slot whose `slot-N.lock` is held by a live lease. The cache is machine-wide, so the owning repo is found by scanning the Slot pools (`~/.vepo/*`, `~/.cache/vepo/skeletons/*`) for `.vepo-repo-root` markers and hashing the recorded root.
-- Entries with a held cargo build lock (`.cargo-lock`, directly or in a profile directory), and the current `CARGO_TARGET_DIR`.
-- Entries of a repo that cannot be resolved from any pool marker (usually a deleted throwaway repo) cannot be proven idle per Slot, so the size cap removes them only after they have been unused for a day. The age rule applies to them as usual.
+- Entries with a held cargo build lock (`.cargo-lock`, directly or in a profile directory), and the current `CARGO_TARGET_DIR` (an empty value counts as unset).
+- Entries of a repo that cannot be resolved from any pool marker (usually a deleted throwaway repo) cannot be proven idle per Slot, so the size cap and `--all-caches` remove them only after they have been unused for a day. The age rule applies to them as usual.
+- Linux `vepo run` overlay slots are not covered by lease detection. Their locks live in `/tmp/vepo-linux-slots/<hash>/slot-N.lock` and carry no `.vepo-repo-root` marker, so the pruner cannot map them to a cache entry. A cache entry used by such a run is protected only by the cargo-lock check and by the age and idle rules above.
 - Anything that is not a child of a hex-named repo directory inside `cargo-target/` or `dep-envs/`.
+
+## Races with a starting lease
+
+Liveness and last-used time are read during a scan, and sizing every entry takes a while afterwards. So immediately before removing an entry the pruner takes the Slot's `slot-N.lock` exclusively (without waiting) and holds it across the rename, then re-checks the cargo lock and the last-used time. If the lock is taken, a build has started, or the entry was used since the scan, the entry is skipped.
 
 ## When it runs
 

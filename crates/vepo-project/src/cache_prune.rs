@@ -29,7 +29,6 @@ pub const MIN_IDLE_FOR_SIZE_CAP: Duration = Duration::from_secs(3600);
 pub const AUTO_INTERVAL: Duration = Duration::from_secs(24 * 3600);
 /// How long an entry of an unresolvable repo must be unused before the size cap may remove it.
 pub const UNKNOWN_REPO_MIN_IDLE: Duration = Duration::from_secs(24 * 60 * 60);
-const CACHE_SUBDIRS: [&str; 2] = ["cargo-target", "dep-envs"];
 const LOCK_FILE: &str = ".prune.lock";
 const AUTO_STAMP_FILE: &str = ".last-auto-prune";
 const TRASH_PREFIX: &str = ".vepo-prune-";
@@ -107,8 +106,12 @@ pub fn auto_prune_enabled(env: &dyn Fn(&str) -> Option<String>) -> bool {
 }
 
 pub struct PruneOptions {
-    /// `~/.cache/vepo` (contains `cargo-target/` and `dep-envs/`).
+    /// `~/.cache/vepo`: holds the prune lock and the auto-run stamp.
     pub cache_root: PathBuf,
+    /// Parent of the `<repo_hash8>/slot-N` dirs (`~/.cache/vepo/cargo-target`).
+    pub cargo_target_root: PathBuf,
+    /// Parent of the `<repo_hash>/<dep_key>` dirs (`$VEPO_DEP_CACHE_DIR` or `~/.cache/vepo/dep-envs`).
+    pub dep_envs_root: PathBuf,
     /// Directories whose children are per-repo Slot pools (`~/.vepo`, `~/.cache/vepo/skeletons`).
     pub pool_bases: Vec<PathBuf>,
     pub policy: CachePolicy,
@@ -149,31 +152,88 @@ pub struct PruneReport {
 // default locations
 // ---------------------------------------------------------------------------------------------
 
-/// `~/.cache/vepo` (or the parent of `VEPO_SKELETON_DIR`, matching `vepo gc`).
-pub fn default_cache_root() -> PathBuf {
-    if let Some(dir) = std::env::var_os("VEPO_SKELETON_DIR") {
-        let p = PathBuf::from(dir);
-        p.parent().map(Path::to_path_buf).unwrap_or(p)
-    } else if let Some(home) = std::env::var_os("HOME") {
-        PathBuf::from(home).join(".cache").join("vepo")
-    } else {
-        std::env::temp_dir().join("vepo-cache")
-    }
+/// `~/.cache/vepo`: where vepo's machine-wide caches live. The writers (`vepo run` env setup,
+/// `vepo slot create`) all derive their paths from this, so the pruner must too.
+pub fn vepo_cache_home() -> PathBuf {
+    std::env::var_os("HOME")
+        .map(|h| PathBuf::from(h).join(".cache").join("vepo"))
+        .unwrap_or_else(|| std::env::temp_dir().join("vepo-cache"))
 }
 
-/// Directories that hold per-repo Slot pools.
+/// Parent of the per-repo `CARGO_TARGET_DIR`s (`<this>/<repo_hash8>/slot-N`).
+pub fn cargo_target_base() -> PathBuf {
+    std::env::var_os("HOME")
+        .map(|h| {
+            PathBuf::from(h)
+                .join(".cache")
+                .join("vepo")
+                .join("cargo-target")
+        })
+        .unwrap_or_else(|| std::env::temp_dir().join("vepo-cargo-target"))
+}
+
+/// Parent of the per-repo dependency caches (`<this>/<repo_hash>/<dep_key>`).
+pub fn dep_envs_base() -> PathBuf {
+    std::env::var_os("VEPO_DEP_CACHE_DIR")
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME").map(|home| {
+                PathBuf::from(home)
+                    .join(".cache")
+                    .join("vepo")
+                    .join("dep-envs")
+            })
+        })
+        .unwrap_or_else(|| std::env::temp_dir().join("vepo-dep-envs"))
+}
+
+/// `~/.cache/vepo` (same as [`vepo_cache_home`]); `VEPO_SKELETON_DIR` only moves the Slot pools.
+pub fn default_cache_root() -> PathBuf {
+    vepo_cache_home()
+}
+
+/// Directories that hold per-repo Slot pools: `$VEPO_SKELETON_DIR` when set, plus the default
+/// `~/.vepo` and legacy `~/.cache/vepo/skeletons`. Pools are only read to detect live leases, so
+/// looking at more of them is always the safe direction.
 pub fn default_pool_bases() -> Vec<PathBuf> {
+    let mut bases: Vec<PathBuf> = Vec::new();
     if let Some(dir) = std::env::var_os("VEPO_SKELETON_DIR") {
-        vec![PathBuf::from(dir)]
-    } else if let Some(home) = std::env::var_os("HOME") {
-        let home = PathBuf::from(home);
-        vec![
-            home.join(".vepo"),
-            home.join(".cache").join("vepo").join("skeletons"),
-        ]
-    } else {
-        vec![std::env::temp_dir().join("vepo-skeletons")]
+        bases.push(PathBuf::from(dir));
     }
+    if let Some(home) = std::env::var_os("HOME") {
+        let home = PathBuf::from(home);
+        bases.push(home.join(".vepo"));
+        bases.push(home.join(".cache").join("vepo").join("skeletons"));
+    } else {
+        bases.push(std::env::temp_dir().join("vepo-skeletons"));
+    }
+    let mut seen = HashSet::new();
+    bases.retain(|b| seen.insert(b.clone()));
+    bases
+}
+
+/// Paths the prune must never remove: the current `CARGO_TARGET_DIR` (an empty value counts as
+/// unset, like Cargo does).
+pub fn protected_from_env() -> Vec<PathBuf> {
+    protected_paths(std::env::var_os("CARGO_TARGET_DIR"))
+}
+
+fn protected_paths(cargo_target_dir: Option<std::ffi::OsString>) -> Vec<PathBuf> {
+    cargo_target_dir
+        .filter(|d| !d.is_empty())
+        .map(|d| vec![PathBuf::from(d)])
+        .unwrap_or_default()
+}
+
+/// `CARGO_TARGET_DIR` vepo hands to slot `slot_index` of `repo_root`.
+pub fn cargo_target_slot_dir(repo_root: &Path, slot_index: usize) -> PathBuf {
+    let canon = fs::canonicalize(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
+    let h8 = blake3::hash(canon.to_string_lossy().as_bytes())
+        .to_hex()
+        .to_string();
+    cargo_target_base()
+        .join(&h8[..8])
+        .join(format!("slot-{slot_index}"))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -223,13 +283,14 @@ fn newest_mtime_shallow(dir: &Path) -> Option<SystemTime> {
     newest
 }
 
-/// Last-used time: the stamp when present, else the newest mtime of the dir and its children.
+/// Last-used time: the newer of the stamp and the newest mtime of the entry dir and its
+/// immediate children (activity that never went through a stamp-touching path still counts).
 pub fn last_used(entry: &Path) -> Option<SystemTime> {
-    if let Some(m) = stamp_path(entry).and_then(|s| fs::metadata(s).and_then(|m| m.modified()).ok())
-    {
-        return Some(m);
+    let stamp = stamp_path(entry).and_then(|s| fs::metadata(s).and_then(|m| m.modified()).ok());
+    match (stamp, newest_mtime_shallow(entry)) {
+        (Some(a), Some(b)) => Some(a.max(b)),
+        (a, b) => a.or(b),
     }
-    newest_mtime_shallow(entry)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -418,19 +479,48 @@ pub fn remove_owned_pool_contents(
 
 struct Entry {
     path: PathBuf,
+    /// `cargo-target/<h8>/<name>` (else `dep-envs/<h>/<name>`).
+    cargo: bool,
+    name: String,
+    /// Slot pools of the owning repo (empty when the repo cannot be resolved).
+    pools: Vec<PathBuf>,
     live: bool,
     known: bool,
     last_used: SystemTime,
     bytes: u64,
 }
 
+/// Is a lease running against this entry's Slot (flock held on the owning pool's lock files)?
+fn lease_busy(e: &Entry) -> bool {
+    e.pools.iter().any(|pool| {
+        if e.cargo && is_slot_dir_name(&e.name) {
+            crate::is_skeleton_pool_busy(&pool.join(&e.name))
+        } else {
+            crate::is_skeleton_pool_busy(pool)
+                || fs::read_dir(pool)
+                    .map(|rd| {
+                        rd.flatten().any(|s| {
+                            is_slot_dir_name(&s.file_name().to_string_lossy())
+                                && crate::is_skeleton_pool_busy(&s.path())
+                        })
+                    })
+                    .unwrap_or(false)
+        }
+    })
+}
+
+fn is_protected(opts: &PruneOptions, path: &Path) -> bool {
+    opts.protected
+        .iter()
+        .any(|p| !p.as_os_str().is_empty() && (p.starts_with(path) || path.starts_with(p)))
+}
+
 fn collect_entries(opts: &PruneOptions) -> Vec<Entry> {
     let index = PoolIndex::build(&opts.pool_bases);
     let mut out = Vec::new();
-    for sub in CACHE_SUBDIRS {
-        let sub_root = opts.cache_root.join(sub);
-        let hash_len = if sub == "cargo-target" { 8 } else { 16 };
-        let Ok(repos) = fs::read_dir(&sub_root) else {
+    for (cargo, sub_root) in cache_roots(opts) {
+        let hash_len = if cargo { 8 } else { 16 };
+        let Ok(repos) = fs::read_dir(sub_root) else {
             continue;
         };
         for repo in repos.flatten() {
@@ -438,11 +528,13 @@ fn collect_entries(opts: &PruneOptions) -> Vec<Entry> {
             if !is_hex(&rname, hash_len) || !repo.path().is_dir() {
                 continue;
             }
-            let pools = if sub == "cargo-target" {
+            let pools: Vec<PathBuf> = if cargo {
                 index.by_hash8.get(&rname)
             } else {
                 index.by_hash16.get(&rname)
-            };
+            }
+            .cloned()
+            .unwrap_or_default();
             let Ok(children) = fs::read_dir(repo.path()) else {
                 continue;
             };
@@ -452,45 +544,94 @@ fn collect_entries(opts: &PruneOptions) -> Vec<Entry> {
                     continue;
                 }
                 let path = child.path();
-                let mut live = opts
-                    .protected
-                    .iter()
-                    .any(|p| p.starts_with(&path) || path.starts_with(p));
-                if !live {
-                    if let Some(pools) = pools {
-                        live = pools.iter().any(|pool| {
-                            if sub == "cargo-target" && is_slot_dir_name(&name) {
-                                crate::is_skeleton_pool_busy(&pool.join(&name))
-                            } else {
-                                crate::is_skeleton_pool_busy(pool)
-                                    || fs::read_dir(pool)
-                                        .map(|rd| {
-                                            rd.flatten().any(|s| {
-                                                is_slot_dir_name(&s.file_name().to_string_lossy())
-                                                    && crate::is_skeleton_pool_busy(&s.path())
-                                            })
-                                        })
-                                        .unwrap_or(false)
-                            }
-                        });
-                    }
-                }
-                if !live {
-                    live = cargo_lock_held(&path);
-                }
-                // Unknown timestamps count as "just used" so they are never pruned.
-                let last_used = last_used(&path).unwrap_or(opts.now);
-                out.push(Entry {
+                let mut e = Entry {
                     path,
-                    live,
-                    known: pools.is_some(),
-                    last_used,
+                    cargo,
+                    name,
+                    known: !pools.is_empty(),
+                    pools: pools.clone(),
+                    live: false,
+                    last_used: opts.now,
                     bytes: 0,
-                });
+                };
+                e.live = is_protected(opts, &e.path) || lease_busy(&e) || cargo_lock_held(&e.path);
+                // Unknown timestamps count as "just used" so they are never pruned.
+                e.last_used = last_used(&e.path).unwrap_or(opts.now);
+                out.push(e);
             }
         }
     }
     out
+}
+
+fn cache_roots(opts: &PruneOptions) -> [(bool, &Path); 2] {
+    [
+        (true, opts.cargo_target_root.as_path()),
+        (false, opts.dep_envs_root.as_path()),
+    ]
+}
+
+/// Would the policy remove `e` (not live) for `reason`, given its last-used time `last`?
+/// Used at scan time and again right before removal with a fresh `last`.
+fn eligible(opts: &PruneOptions, e: &Entry, reason: &PruneReason, last: SystemTime) -> bool {
+    let idle = age_of(opts.now, last);
+    let policy = &opts.policy;
+    match reason {
+        PruneReason::Age => idle > policy.max_age,
+        PruneReason::SizeCap => {
+            let min_idle = if e.known {
+                policy.min_idle
+            } else {
+                policy.min_idle.max(UNKNOWN_REPO_MIN_IDLE)
+            };
+            idle >= min_idle
+        }
+        // An unresolvable repo may belong to a lease in a pool this process cannot see, so a
+        // recently used entry survives even `--all-caches`.
+        PruneReason::Wipe => e.known || idle >= UNKNOWN_REPO_MIN_IDLE,
+        PruneReason::Leftover => true,
+    }
+}
+
+/// Non-blocking exclusive hold on a Slot lock file; released on drop.
+struct SlotGuard(#[allow(dead_code)] Option<fs::File>);
+
+#[cfg(unix)]
+fn try_hold(path: &Path) -> Option<SlotGuard> {
+    use std::os::unix::io::AsRawFd;
+    let f = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(path)
+        .ok()?;
+    (unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0)
+        .then_some(SlotGuard(Some(f)))
+}
+
+#[cfg(not(unix))]
+fn try_hold(_path: &Path) -> Option<SlotGuard> {
+    Some(SlotGuard(None))
+}
+
+/// Hold every Slot lock a lease on `e` would take: `<pool>/slot-N.lock` for a slot target dir,
+/// all `<pool>/slot-*.lock` for anything else of that repo. `None` when one is held elsewhere.
+fn hold_slot_locks(e: &Entry) -> Option<Vec<SlotGuard>> {
+    let mut guards = Vec::new();
+    for pool in &e.pools {
+        if e.cargo && is_slot_dir_name(&e.name) {
+            guards.push(try_hold(&pool.join(format!("{}.lock", e.name)))?);
+        } else if let Ok(rd) = fs::read_dir(pool) {
+            for s in rd.flatten() {
+                let n = s.file_name().to_string_lossy().to_string();
+                if n.starts_with("slot-") && n.ends_with(".lock") {
+                    guards.push(try_hold(&s.path())?);
+                }
+            }
+        }
+    }
+    Some(guards)
 }
 
 /// Move the entry aside (so a concurrent starter never sees a half-deleted dir) and delete it.
@@ -578,9 +719,11 @@ fn prune_inner(opts: &PruneOptions, stamp: Option<&str>) -> PruneReport {
         dry_run: opts.dry_run,
         ..Default::default()
     };
-    if !opts.cache_root.is_dir() {
+    if !cache_roots(opts).iter().any(|(_, r)| r.is_dir()) {
         return report;
     }
+    // The dep-env root can live elsewhere (`VEPO_DEP_CACHE_DIR`); the lock still needs a home.
+    let _ = fs::create_dir_all(&opts.cache_root);
     let Some(_guard) = try_lock(&opts.cache_root) else {
         report.locked = true;
         return report;
@@ -614,12 +757,12 @@ fn prune_inner(opts: &PruneOptions, stamp: Option<&str>) -> PruneReport {
             remaining.push(e);
             continue;
         }
-        if wipe || age_of(opts.now, e.last_used) > policy.max_age {
-            let reason = if wipe {
-                PruneReason::Wipe
-            } else {
-                PruneReason::Age
-            };
+        let reason = if wipe {
+            PruneReason::Wipe
+        } else {
+            PruneReason::Age
+        };
+        if eligible(opts, &e, &reason, e.last_used) {
             if !try_remove(opts, &e, reason, &mut report) {
                 remaining.push(e);
             }
@@ -633,13 +776,7 @@ fn prune_inner(opts: &PruneOptions, stamp: Option<&str>) -> PruneReport {
         let mut cands: Vec<usize> = (0..remaining.len())
             .filter(|&i| {
                 let e = &remaining[i];
-                let idle = age_of(opts.now, e.last_used);
-                let min_idle = if e.known {
-                    policy.min_idle
-                } else {
-                    policy.min_idle.max(UNKNOWN_REPO_MIN_IDLE)
-                };
-                !e.live && idle >= min_idle
+                !e.live && eligible(opts, e, &PruneReason::SizeCap, e.last_used)
             })
             .collect();
         cands.sort_by_key(|&i| remaining[i].last_used);
@@ -667,8 +804,18 @@ fn try_remove(
     report: &mut PruneReport,
 ) -> bool {
     if !opts.dry_run {
-        // Re-check liveness right before deleting: a lease may have started since the scan.
-        if cargo_lock_held(&e.path) || !remove_entry(&e.path) {
+        // The scan (liveness, last-used) is old by now: sizing every entry is slow, and a lease
+        // may have started or the entry may have been used since. Take the Slot's lock
+        // ourselves and keep it across the rename so no lease can start in between, then
+        // re-evaluate everything against the current state.
+        let Some(_slot_guards) = hold_slot_locks(e) else {
+            return false;
+        };
+        if is_protected(opts, &e.path) || cargo_lock_held(&e.path) {
+            return false;
+        }
+        let fresh = last_used(&e.path).unwrap_or(opts.now);
+        if !eligible(opts, e, &reason, fresh) || !remove_entry(&e.path) {
             return false;
         }
     }
@@ -682,8 +829,8 @@ fn try_remove(
 }
 
 fn sweep_leftovers(opts: &PruneOptions, report: &mut PruneReport) {
-    for sub in CACHE_SUBDIRS {
-        let Ok(repos) = fs::read_dir(opts.cache_root.join(sub)) else {
+    for (_, sub_root) in cache_roots(opts) {
+        let Ok(repos) = fs::read_dir(sub_root) else {
             continue;
         };
         for repo in repos.flatten() {
@@ -711,9 +858,9 @@ fn sweep_leftovers(opts: &PruneOptions, report: &mut PruneReport) {
 /// Drop orphaned stamp files and now-empty hex repo dirs (non-recursive `rmdir`, so anything
 /// unexpected inside keeps the dir alive).
 fn cleanup_parents(opts: &PruneOptions) {
-    for sub in CACHE_SUBDIRS {
-        let hash_len = if sub == "cargo-target" { 8 } else { 16 };
-        let Ok(repos) = fs::read_dir(opts.cache_root.join(sub)) else {
+    for (cargo, sub_root) in cache_roots(opts) {
+        let hash_len = if cargo { 8 } else { 16 };
+        let Ok(repos) = fs::read_dir(sub_root) else {
             continue;
         };
         for repo in repos.flatten() {
@@ -774,16 +921,18 @@ mod tests {
         }
     }
 
+    /// Make the entry look last used `days` ago: stamp and the mtimes `last_used` also reads.
     fn set_age(f: &Fixture, entry: &Path, days: f64) {
         touch_last_used(entry);
-        let stamp = stamp_path(entry).unwrap();
         let t = f.now - Duration::from_secs_f64(days * DAY as f64);
-        fs::OpenOptions::new()
-            .write(true)
-            .open(stamp)
-            .unwrap()
-            .set_modified(t)
-            .unwrap();
+        let set = |p: &Path| {
+            fs::File::open(p).unwrap().set_modified(t).unwrap();
+        };
+        set(&stamp_path(entry).unwrap());
+        for c in fs::read_dir(entry).unwrap().flatten() {
+            set(&c.path());
+        }
+        set(entry);
     }
 
     fn make_entry(
@@ -821,6 +970,8 @@ mod tests {
     fn opts(f: &Fixture, policy: CachePolicy) -> PruneOptions {
         PruneOptions {
             cache_root: f.root.clone(),
+            cargo_target_root: f.root.join("cargo-target"),
+            dep_envs_root: f.root.join("dep-envs"),
             pool_bases: vec![f.pools.clone()],
             policy,
             now: f.now,
@@ -966,7 +1117,9 @@ mod tests {
     #[test]
     fn wipe_all_removes_idle_but_not_live() {
         let f = fixture();
-        let e = make_entry(&f, "cargo-target", "11111111", "slot-0", 4, 0.0);
+        let repo = TempDir::new().unwrap();
+        let (h8, _pool) = register_repo(&f, "r", repo.path());
+        let e = make_entry(&f, "cargo-target", &h8, "slot-0", 4, 0.0);
         let r = prune(&opts(&f, CachePolicy::wipe_all()));
         assert!(!e.exists());
         assert_eq!(r.removed[0].reason, PruneReason::Wipe);
@@ -1014,6 +1167,106 @@ mod tests {
         set_age(&f, &e, 9.0);
         let t = last_used(&e).unwrap();
         assert!(age_of(f.now, t) > Duration::from_secs(8 * DAY));
+        // Fresh activity inside the entry beats an old stamp.
+        fs::write(e.join("y"), "y").unwrap();
+        let t = last_used(&e).unwrap();
+        assert!(age_of(SystemTime::now(), t) < Duration::from_secs(60));
+    }
+
+    #[test]
+    fn dep_env_root_is_separate_from_cache_root() {
+        let f = fixture();
+        let dep_root = f.root.parent().unwrap().join("custom-dep-envs");
+        let e = dep_root.join("0123456789abcdef/k1");
+        fs::create_dir_all(e.join("node_modules")).unwrap();
+        fs::write(e.join("node_modules/x"), vec![1u8; 4096]).unwrap();
+        set_age(&f, &e, 30.0);
+        let mut o = opts(&f, CachePolicy::default());
+        o.dep_envs_root = dep_root.clone();
+        let r = prune(&o);
+        assert!(!e.exists(), "entry under VEPO_DEP_CACHE_DIR is pruned");
+        assert_eq!(r.removed.len(), 1);
+    }
+
+    #[test]
+    fn empty_cargo_target_dir_is_not_protected() {
+        assert!(protected_paths(Some("".into())).is_empty());
+        assert!(protected_paths(None).is_empty());
+        assert_eq!(
+            protected_paths(Some("/x/t".into())),
+            vec![PathBuf::from("/x/t")]
+        );
+        // An empty protected path must not match every entry either.
+        let f = fixture();
+        let e = make_entry(&f, "cargo-target", "aaaaaaaa", "slot-0", 4, 30.0);
+        let mut o = opts(&f, CachePolicy::default());
+        o.protected = vec![PathBuf::new()];
+        prune(&o);
+        assert!(!e.exists());
+    }
+
+    #[test]
+    fn wipe_keeps_recently_used_unresolvable_entries() {
+        let f = fixture();
+        let fresh = make_entry(&f, "cargo-target", "aaaaaaaa", "slot-0", 4, 0.1);
+        let stale = make_entry(&f, "cargo-target", "bbbbbbbb", "slot-0", 4, 2.0);
+        let r = prune(&opts(&f, CachePolicy::wipe_all()));
+        assert!(fresh.exists(), "may belong to a lease in an unseen pool");
+        assert!(!stale.exists());
+        assert_eq!(r.removed.len(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn lease_started_after_scan_blocks_removal() {
+        use std::os::unix::io::AsRawFd;
+        let f = fixture();
+        let repo = TempDir::new().unwrap();
+        let (h8, pool) = register_repo(&f, "r", repo.path());
+        let e = make_entry(&f, "cargo-target", &h8, "slot-0", 4, 30.0);
+        fs::create_dir_all(pool.join("slot-0")).unwrap();
+        let o = opts(&f, CachePolicy::default());
+        let scanned = collect_entries(&o);
+        assert_eq!(scanned.len(), 1);
+        assert!(!scanned[0].live, "idle at scan time");
+        // A lease takes the Slot lock after the scan.
+        let lock = fs::File::create(pool.join("slot-0.lock")).unwrap();
+        assert_eq!(unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) }, 0);
+        let mut report = PruneReport::default();
+        assert!(!try_remove(&o, &scanned[0], PruneReason::Age, &mut report));
+        assert!(e.exists() && report.removed.is_empty());
+        // Once the lease is gone the same scan result is removable again.
+        drop(lock);
+        assert!(try_remove(&o, &scanned[0], PruneReason::Age, &mut report));
+        assert!(!e.exists());
+    }
+
+    #[test]
+    fn entry_used_after_scan_is_not_removed() {
+        let f = fixture();
+        let e = make_entry(&f, "cargo-target", "aaaaaaaa", "slot-0", 4, 30.0);
+        let o = opts(&f, CachePolicy::default());
+        let scanned = collect_entries(&o);
+        assert!(age_of(f.now, scanned[0].last_used) > Duration::from_secs(29 * DAY));
+        // vepo hands the dir to a command after the scan: stamp refreshed.
+        let stamp = stamp_path(&e).unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&stamp)
+            .unwrap()
+            .set_modified(f.now)
+            .unwrap();
+        let mut report = PruneReport::default();
+        assert!(!try_remove(&o, &scanned[0], PruneReason::Age, &mut report));
+        assert!(e.exists());
+        // Same for the size cap's idle floor.
+        assert!(!try_remove(
+            &o,
+            &scanned[0],
+            PruneReason::SizeCap,
+            &mut report
+        ));
+        assert!(e.exists());
     }
 
     #[test]
