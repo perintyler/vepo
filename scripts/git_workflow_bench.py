@@ -20,9 +20,14 @@ Tiers (`--tier`), from cheapest to most expensive:
   compare  vepo measured (3 iterations) against competitor results stored by an earlier
            run on this machine. One anchor, plain `git worktree add`, is re-measured each
            run; if it has drifted more than 10% from its stored value, or nothing matching
-           is stored, the competitors are re-measured and stored again.
+           is stored, the competitors are re-measured for this run.
   proof    every tool re-measured, 7 iterations (the default, and the only tier whose
            results may be published; `render_bench.py` refuses the others).
+
+`--save-baselines` stores the competitor results of this run for later compare runs. It is
+off by default: it adds the anchor measurement (a full copy of the fixture and several
+`git worktree add` runs per repository) and writes under ~/.cache/vepo-bench. Nothing is
+stored from a noisy run or from fewer iterations than the proof tier's.
 
 The compare tier is for orientation only. It sets fresh vepo timings against competitor
 timings from an earlier run, and the same machine can run several percent slower from
@@ -44,7 +49,7 @@ filesystems involved. `docs/BENCHMARKS.md` describes each field.
 git, worktree, sparse, worktrunk, clove, jj, ripgrep, git-grep, vepo.
 
 Stored results live in ~/.cache/vepo-bench/baselines and are keyed by tool versions,
-fixture commit, scenario, machine and the hash of this file.
+fixture commit, scenario, machine and the hash of this file and of proc_sampler.py.
 
 Fixtures are cloned into --cache (default ~/.cache/vepo-bench/fixtures) at pinned
 commits. Each tool gets its own APFS/reflink copy of the fixture, and vepo's
@@ -1455,7 +1460,11 @@ COMPARE_NOTICE = (
 )
 ANCHOR_ITERATIONS = (3, 25)  # at least 3; up to 25 while the samples add up to under 2 s
 # Stored competitor results are only reused by the harness that produced them.
-HARNESS_VERSION = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:12]
+HARNESS_FILES = (Path(__file__), Path(proc_sampler.__file__))
+HARNESS_VERSION = hashlib.sha256(b"".join(f.read_bytes() for f in HARNESS_FILES)).hexdigest()[:12]
+# The noise floor is one measurement and can come out small by chance. A difference is a
+# tie when it is under the floor or under this, whichever is larger.
+MIN_TIE_PCT = 5.0
 
 
 def family(tool: str) -> str:
@@ -1591,11 +1600,7 @@ def mount_fs_type(mount_output: str, path: Path) -> str | None:
     return best[1] if best else None
 
 
-def _tilde(path: Path) -> str:
-    """`path` with the home directory written as `~`, so results don't carry a user name."""
-    home = str(Path.home())
-    text = str(path)
-    return "~" + text[len(home):] if text == home or text.startswith(home + os.sep) else text
+_tilde = bench_guard.tilde  # the home directory written as `~`
 
 
 def filesystems(work: Path, fixtures: Path) -> dict:
@@ -1649,7 +1654,8 @@ METRIC_NOTES = {
     "peak_rss_mb": "peak of the summed resident memory of the tool's process tree, sampled; never below the largest single child",
     "idle_rss_mb": "summed resident memory of what the tool left running, once quiet; 0 when nothing was",
     "quiet_timeouts": "iterations in which the tree was still busy at the timeout; they have no quiet_ms or idle_rss_mb",
-    "noise_floor_pct": "difference between the medians of one tool run twice in the same loop; smaller differences are ties",
+    "noise_floor_pct": "difference between the medians of one tool run twice in the same loop; "
+                       "differences under it, or under 5%, are ties",
     "cache_state": "warm = at least one untimed round ran first and nothing is dropped; no warm-up; "
                    "cold tool cache = the case deletes the tool's cache before every iteration",
     "absent": "a metric this run could not measure is absent, never zero",
@@ -1691,14 +1697,29 @@ class BaselineStore:
     def save(self, key: dict, anchor_ms: float, rows: list[dict], tier: str) -> None:
         # A scenario with no competitor rows (it does not apply to this fixture) is stored too,
         # so a compare run does not look for competitors every time.
-        rows = [r for r in rows if family(r["tool"]) != "vepo" and r.get("median_ms") is not None
-                and not r.get("noise_control_of")]
+        competitors = [r for r in rows if family(r["tool"]) != "vepo" and not r.get("noise_control_of")]
+        rows = [r for r in competitors if r.get("median_ms") is not None]
+        # Competitors that produced no result here. A compare run that uses this entry has
+        # no row for them, and says so.
+        failed = [r["tool"] for r in competitors if r.get("median_ms") is None and r["tool"] != "(setup)"]
         self.dir.mkdir(parents=True, exist_ok=True)
         entry = {"key": key, "anchor_ms": anchor_ms, "measured": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-                 "tier": tier, "load": bench_guard.record(), "rows": rows}
+                 "tier": tier, "load": bench_guard.record(), "rows": rows, "failed": failed}
         tmp = self.path(key).with_suffix(".tmp")
         tmp.write_text(json.dumps(entry, indent=2))
         tmp.replace(self.path(key))
+
+
+def baseline_refusal(asked: bool, iterations: int, load: dict | None) -> str | None:
+    """Why this run's competitor results must not be stored for later compare runs, or None.
+    A stored entry stands in for a measurement, so it has to be as good as a proof run's."""
+    if not asked:
+        return "not asked to (--save-baselines)"
+    if iterations < TIERS["proof"]["iterations"]:
+        return f"{iterations} iterations, fewer than the {TIERS['proof']['iterations']} of a proof run"
+    if (load or {}).get("noisy"):
+        return "noisy run (" + "; ".join(load.get("noisy_reasons", [])) + ")"
+    return None
 
 
 def measure_anchor(E: Env) -> float:
@@ -1784,6 +1805,11 @@ def header(meta: dict) -> str:
             reasons.setdefault(why, []).append(scen)
         for why, scens in reasons.items():
             out.append(f"Competitors re-measured for {', '.join(scens)}: {why}.")
+        for scen, tools in (base.get("omitted") or {}).items():
+            out.append(f"No stored result for {', '.join(f'`{t}`' for t in tools)} in {scen} "
+                       "(it had none when the entry was stored), so it is missing from that comparison.")
+        if base.get("saved"):
+            out.append(f"Competitor results stored for later compare runs: {', '.join(base['saved'])}.")
     fs = meta.get("filesystems") or {}
     if fs.get("mixed"):
         kinds = ", ".join(f"{name} {v['type']}" for name, v in fs.items() if isinstance(v, dict))
@@ -1810,7 +1836,7 @@ def render_markdown(results: list[dict]) -> str:
         twin = next((r for r in rows if r.get("noise_control_of")), None)
         if floor is not None:
             lines.append(f"Noise floor: {floor:.1f}% (`{twin['noise_control_of']}` run twice in the same loop). "
-                         "A difference smaller than that is a tie.\n")
+                         f"A difference smaller than that, or than {MIN_TIE_PCT:g}%, is a tie.\n")
         elif twin is not None:
             lines.append("Noise floor: not measured (a noise-control row has no samples), so no difference here is established.\n")
         lines.append("| Tool | Median | p25–p75 | p95 | Max | n | CPU | Quiet after | Peak RSS | Idle RSS | Result |")
@@ -1828,6 +1854,8 @@ def render_markdown(results: list[dict]) -> str:
                     ratio = f" ({times:.1f}× best)"
                 elif (times - 1) * 100 < floor:
                     ratio = f" (tie with best: within the {floor:.1f}% noise floor)"
+                elif (times - 1) * 100 < MIN_TIE_PCT:
+                    ratio = f" (tie with best: under the {MIN_TIE_PCT:g}% minimum band; noise floor {floor:.1f}%)"
                 else:
                     ratio = f" ({times:.1f}× best; noise floor {floor:.1f}%)"
             status = "ok" if not r["failures"] else f"{len(r['failures'])} failed"
@@ -1869,6 +1897,10 @@ def main() -> int:
                     help=f"comma-separated tool families to measure, explore and compare tiers only: {', '.join(FAMILIES)}")
     ap.add_argument("--iterations", type=int, default=None, help="timed iterations (default: the tier's, 1/3/7)")
     ap.add_argument("--warmup", type=int, default=None, help="untimed iterations first (default: the tier's, 0/1/1)")
+    ap.add_argument("--save-baselines", action="store_true",
+                    help="store this run's competitor results for later compare runs (off by default: it adds an "
+                         "anchor measurement per repository and writes to the baselines directory; needs a quiet "
+                         "run of at least the proof tier's iterations)")
     ap.add_argument("--baselines", default=None,
                     help="directory of stored competitor results (default: ~/.cache/vepo-bench/baselines)")
     ap.add_argument("--cache", default=str(Path.home() / ".cache" / "vepo-bench" / "fixtures"))
@@ -1893,6 +1925,8 @@ def main() -> int:
         args.iterations = tier["iterations"]
     if args.warmup is None:
         args.warmup = tier["warmup"]
+    if args.save_baselines and (args.tier == "explore" or args.slot_focus):
+        ap.error("--save-baselines needs a run that measures every tool: --tier proof or compare, without --slot-focus")
     if args.slot_focus and set(args.scenarios.split(",")) - {"open1", "open4", "open16", "start-edit"}:
         ap.error("--slot-focus requires explicit open1, open4, open16 or start-edit scenarios")
     vepo = Path(args.vepo).resolve()
@@ -1919,14 +1953,16 @@ def main() -> int:
     if meta["filesystems"]["mixed"]:
         print("warning: more than one filesystem is involved: "
               + ", ".join(f"{k} {v['type']}" for k, v in meta["filesystems"].items() if isinstance(v, dict)), flush=True)
-    # Explore never touches the store. Compare reads it and refills it when it has to
-    # re-measure. Proof re-measures everything and refills it as a by-product. A
-    # `--slot-focus` run leaves tools out, so it neither reads nor writes the store.
+    # Explore never touches the store. Compare reads it. Any run that measured every tool
+    # writes it, but only when asked to with --save-baselines: a plain proof run measures
+    # no anchor and writes nothing outside its output directory. A `--slot-focus` run
+    # leaves tools out, so it neither reads nor writes the store.
     store = None
-    if args.tier != "explore" and not args.slot_focus:
+    if (args.tier == "compare" or args.save_baselines) and not args.slot_focus:
         store = BaselineStore(Path(args.baselines) if args.baselines else bench_guard.bench_dir() / "baselines", machine_key(work))
         versions = competitor_versions()
-        meta["baselines"] = {"dir": str(store.dir), "anchor_ms": {}, "stored": [], "remeasured": {}}
+        meta["baselines"] = {"dir": _tilde(store.dir), "anchor_ms": {}, "stored": [], "remeasured": {},
+                             "saved": [], "not_saved": {}, "omitted": {}}
     if args.tier == "compare":
         meta["comparison"] = {"kind": "cross-run", "publishable": False,
                               "min_meaningful_difference": COMPARE_MIN_DIFFERENCE, "note": COMPARE_NOTICE}
@@ -1960,6 +1996,11 @@ def main() -> int:
                         print(f"[{repo_name}] {scen}: re-measuring competitors ({why})", flush=True)
                     else:
                         meta["baselines"]["stored"].append(f"{repo_name}/{scen}")
+                        if entry.get("failed"):
+                            # The stored run has no result for these, so this comparison lacks them.
+                            meta["baselines"]["omitted"][f"{repo_name}/{scen}"] = entry["failed"]
+                            print(f"[{repo_name}] {scen}: no stored result for {', '.join(entry['failed'])}; "
+                                  "missing from this comparison", flush=True)
             E = Env(fx, pristine, work, vepo, measure)
             E.slot_focus = args.slot_focus
             global DISK_ROOT, PROC_SCOPE
@@ -2010,9 +2051,16 @@ def main() -> int:
                 print(f"  {r['tool']:50s} {med:>12s}{extra}  {('; '.join(r['failures']))[:160]}", flush=True)
             for label, detail in floors.items():
                 spread = "not measured" if detail["spread_pct"] is None else f"{detail['spread_pct']:.1f}%"
-                print(f"  noise floor, {label} ({detail['control']} twice): {spread}; smaller differences are ties", flush=True)
+                print(f"  noise floor, {label} ({detail['control']} twice): {spread}; "
+                      f"differences under it, or under {MIN_TIE_PCT:g}%, are ties", flush=True)
             if store and measure is None:
-                store.save(key, anchor_ms, rows, args.tier)
+                refused = baseline_refusal(args.save_baselines, args.iterations, bench_guard.record())
+                if refused:
+                    meta["baselines"]["not_saved"][f"{repo_name}/{scen}"] = refused
+                    print(f"  competitor results not stored for later compare runs: {refused}", flush=True)
+                else:
+                    store.save(key, anchor_ms, rows, args.tier)
+                    meta["baselines"]["saved"].append(f"{repo_name}/{scen}")
             if entry:
                 for r in stored_rows(entry, measure):
                     results.append(r)

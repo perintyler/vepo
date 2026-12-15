@@ -121,13 +121,18 @@ class FakeRun(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.verify = Mock(return_value=None)
+        self.fail_tool = None  # a tool whose result is always wrong
+        self.anchor_calls = 0
+
+    def verifier(self, tool: str):
+        return (lambda _: "wrong") if tool == self.fail_tool else self.verify
 
     def scenario(self, E):
         cases = []
         for fam, tool in (("git", "git (single checkout)"), ("worktree", "git worktree"), ("vepo", "vepo")):
             if E.wants(fam):
                 cases.append(bench.Case("test", tool, dict, lambda _: [bench.Step("work", fn=lambda: time.sleep(0.002))],
-                                        self.verify, lambda _: None))
+                                        self.verifier(tool), lambda _: None))
         return cases
 
     def run_main(self, name: str, *args: str) -> tuple[dict, str, str]:
@@ -143,12 +148,13 @@ class FakeRun(unittest.TestCase):
             patch.object(bench, "machine_key", return_value={"system": "test"}),
             patch.object(bench, "tool_versions", return_value={}),
             patch.object(bench, "competitor_versions", return_value={"git": "git version 0"}),
-            patch.object(bench, "measure_anchor", return_value=50.0),
+            patch.object(bench, "measure_anchor", return_value=50.0) as anchor,
             patch.object(bench, "sh", return_value=Mock(stdout="a")),
             patch.object(bench, "ensure_fixture", return_value=self.root),
             contextlib.redirect_stdout(log),
         ):
             self.assertEqual(bench.main(), 0, log.getvalue())
+        self.anchor_calls = anchor.call_count
         return json.loads((out / "results.json").read_text()), (out / "results.md").read_text(), log.getvalue()
 
     def render(self, name: str, *args: str) -> subprocess.CompletedProcess:
@@ -159,8 +165,8 @@ class FakeRun(unittest.TestCase):
 
 class TierOutputTest(FakeRun):
     def test_compare_outputs_say_small_differences_mean_nothing_and_mark_stored_rows(self):
-        first, _, _ = self.run_main("first", "--tier", "compare")
-        self.assertEqual({r.get("source") for r in first["results"]}, {None})  # nothing stored yet: all measured
+        first, _, _ = self.run_main("first", "--tier", "proof", "--save-baselines")
+        self.assertEqual({r.get("source") for r in first["results"]}, {None})
         data, markdown, terminal = self.run_main("second", "--tier", "compare")
 
         # The 15% statement is in all three outputs.
@@ -174,7 +180,7 @@ class TierOutputTest(FakeRun):
         self.assertIsNone(by_tool["vepo"].get("source"))
         for tool in ("git (single checkout)", "git worktree"):
             self.assertEqual(by_tool[tool]["source"], "stored")
-            self.assertEqual(by_tool[tool]["stored"]["tier"], "compare")
+            self.assertEqual(by_tool[tool]["stored"]["tier"], "proof")
             self.assertIn(f"| {tool} *(stored)* |", markdown)
         self.assertNotIn("| vepo *(stored)*", markdown)
 
@@ -369,9 +375,13 @@ class NoiseFloorTest(unittest.TestCase):
         # 6% apart: a win under the old fixed band, a tie when the same tool differs from itself by 8%.
         self.assertIn("1.06× (tie: within the 8.0% noise floor)", table(94.3, 8.0))
         self.assertIn("| 8.0% |", table(94.3, 8.0))
-        # 3% apart: a tie under the old band, a result when the floor is 1%.
-        self.assertIn("**1.03× faster** | 1.0% |", table(97.0, 1.0))
-        self.assertIn("1.03× slower | 1.0% |", table(103.0, 1.0))
+        # Twins can agree to 1% by chance: 3% apart stays a tie, under the 5% minimum band.
+        self.assertIn("1.03× (tie: under the 5% minimum band) | 1.0% |", table(97.0, 1.0))
+        self.assertIn("0.97× (tie: under the 5% minimum band) | 1.0% |", table(103.0, 1.0))
+        self.assertIn("1.02× (tie: under the 5% minimum band) | 0.3% |", table(98.0, 0.3))
+        # Above both the floor and the minimum band it is a result, either way.
+        self.assertIn("**1.09× faster** | 1.0% |", table(92.0, 1.0))
+        self.assertIn("1.08× slower | 1.0% |", table(108.0, 1.0))
         self.assertIn("**2.0× faster** | 1.0% |", table(50.0, 1.0))
         # The control is never the "fastest alternative", even when it is the faster twin.
         self.assertNotIn("noise control", table(50.0, -5.0))
@@ -665,9 +675,11 @@ class ResultFileTest(FakeRun):
         self.check(data, "explore", 1, ["vepo", "vepo [noise control]"])
 
         # Compare: first run measures everything, the second only vepo, twice.
-        own_store = ("--baselines", str(self.root / "compare-baselines"))  # the proof run above filled the other
+        # Nothing stored: compare measures everything itself. Then a proof run is asked to store.
+        own_store = ("--baselines", str(self.root / "compare-baselines"))
         data, _, _ = self.run_main("compare1", "--tier", "compare", "--iterations", "2", *own_store)
         self.check(data, "compare", 3, everything)
+        self.run_main("seed", "--tier", "proof", "--save-baselines", *own_store)
         data, markdown, _ = self.run_main("compare2", "--tier", "compare", "--iterations", "2", *own_store)
         self.check(data, "compare", 3, ["vepo", "vepo [noise control]"])
         stored = [r for r in data["results"] if r.get("source") == "stored"]
@@ -676,6 +688,188 @@ class ResultFileTest(FakeRun):
             self.assertNotIn("noise_floor_pct", r)
             self.assertIsNotNone(r["stored"]["noise_floor_pct"])
         self.assertIn("Differences under about 15% are not meaningful", markdown)
+
+
+class MinimumBandTest(unittest.TestCase):
+    def test_results_md_does_not_call_two_percent_a_difference_when_the_floor_is_tiny(self):
+        rows = [
+            {"scenario": "s", "tool": "git (single checkout)", "median_ms": 100.0, "n": 7},
+            {"scenario": "s", "tool": "vepo", "median_ms": 98.0, "n": 7},
+            {"scenario": "s", "tool": "jj", "median_ms": 120.0, "n": 7},
+            {"scenario": "s", "tool": "git (single checkout) [noise control]", "median_ms": 100.3, "n": 7,
+             "noise_control_of": "git (single checkout)"},
+        ]
+        self.assertEqual(bench.apply_noise_floor(rows)["s"]["spread_pct"], 0.3)
+        text = bench.render_markdown([dict(r, repo="r", failures=[], p25_ms=1, p75_ms=1) for r in rows])
+        self.assertIn("A difference smaller than that, or than 5%, is a tie.", text)
+        self.assertIn("| git (single checkout) | 100.0 ms (tie with best: under the 5% minimum band; noise floor 0.3%) |", text)
+        self.assertIn("| jj | 120.0 ms (1.2× best; noise floor 0.3%) |", text)
+
+
+class RendererInputsTest(unittest.TestCase):
+    """Every input file is checked, not one file per repository."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+    def write(self, name: str, tool: str, **meta) -> str:
+        row = {"repo": "vue", "scenario": "land", "n": 7, "failures": [], "median_ms": 10.0, "p25_ms": 9.0, "p75_ms": 11.0}
+        if meta.get("tier") == "compare":
+            row.update(source="stored", stored={"measured": "2026-12-01T00:00:00", "tier": "proof", "anchor_ms": 1.0})
+        base = {"fixtures": {"vue": {"url": "u", "head": "0" * 40, "tracked_files": 1}},
+                "machine": {"platform": "p", "machine": "m"}, "iterations": 7, "warmup": 1, "tools": {}}
+        path = self.root / name
+        path.write_text(json.dumps({"meta": {**base, **meta}, "results": [dict(row, tool=tool)]}))
+        return str(path)
+
+    def render(self, *args: str) -> subprocess.CompletedProcess:
+        script = Path(__file__).resolve().parent / "render_bench.py"
+        return subprocess.run([sys.executable, str(script), *args], capture_output=True, text=True)
+
+    def test_one_bad_file_refuses_the_lot_in_either_order(self):
+        noisy = {"noisy": True, "noisy_reasons": ["load 9.00 at start is above 4.0"]}
+        bad = self.write("bad.json", "git (single checkout)", tier="compare", load=noisy)
+        good = self.write("good.json", "vepo land", tier="proof", load={"noisy": False})
+        full = self.root / "full.md"
+        for order in ((bad, good), (good, bad)):
+            p = self.render(*order, "--full", str(full))
+            self.assertEqual(p.returncode, 2, order)
+            self.assertIn("compare-tier run, not proof", p.stderr)
+            self.assertIn("noisy run", p.stderr)
+            self.assertIn("bad.json", p.stderr)
+            self.assertNotIn("good.json", p.stderr)
+            self.assertEqual(p.stdout, "")
+            self.assertFalse(full.exists(), order)
+
+            p = self.render(*order, "--draft", "--full", str(full))
+            self.assertEqual(p.returncode, 0, p.stderr)
+            for text in (p.stdout, full.read_text()):
+                self.assertTrue(text.startswith("> **Draft: not for docs or the README.**"), order)
+                self.assertIn("Differences under about 15% are not meaningful", text)
+            self.assertIn("git (single checkout), stored", p.stdout)
+            full.unlink()
+
+    def test_each_kind_of_bad_file_is_enough(self):
+        good = self.write("good.json", "vepo land", tier="proof")
+        for name, meta, why in (
+            ("explore.json", {"tier": "explore"}, "explore-tier run, not proof"),
+            ("compare.json", {"tier": "compare"}, "compare-tier run, not proof"),
+            ("noisy.json", {"tier": "proof", "load": {"noisy": True, "noisy_reasons": ["busy"]}}, "noisy run (busy)"),
+        ):
+            bad = self.write(name, "git (single checkout)", **meta)
+            for order in ((bad, good), (good, bad)):
+                p = self.render(*order)
+                self.assertEqual(p.returncode, 2, (name, order))
+                self.assertIn(why, p.stderr)
+
+    def test_quiet_proof_files_render_together(self):
+        a = self.write("a.json", "git (single checkout)", tier="proof", load={"noisy": False})
+        b = self.write("b.json", "vepo land")  # from before tiers and the load record
+        for order in ((a, b), (b, a)):
+            p = self.render(*order)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertNotIn("Draft", p.stdout)
+            self.assertIn("| Land one line of work on main | vue |", p.stdout)
+
+
+class BaselineStoreRulesTest(FakeRun):
+    def entries(self) -> list[Path]:
+        return sorted((self.root / "baselines").rglob("*.json"))
+
+    def test_a_plain_proof_run_measures_no_anchor_and_stores_nothing(self):
+        data, markdown, terminal = self.run_main("proof", "--tier", "proof")
+        self.assertEqual(self.anchor_calls, 0)
+        self.assertNotIn("baselines", data["meta"])
+        self.assertFalse((self.root / "baselines").exists())
+        self.assertNotIn("Anchor", markdown + terminal)
+
+    def test_saving_is_opt_in_and_then_measures_the_anchor(self):
+        data, markdown, _ = self.run_main("proof", "--tier", "proof", "--save-baselines")
+        self.assertEqual(self.anchor_calls, 1)
+        self.assertEqual(data["meta"]["baselines"]["saved"], ["requests/start-edit"])
+        self.assertEqual(data["meta"]["baselines"]["not_saved"], {})
+        self.assertEqual(len(self.entries()), 1)
+        self.assertIn("Competitor results stored for later compare runs: requests/start-edit", markdown)
+
+    def test_too_few_iterations_are_not_stored(self):
+        data, _, terminal = self.run_main("short", "--tier", "proof", "--save-baselines", "--iterations", "2")
+        self.assertIn("2 iterations, fewer than the 7 of a proof run", data["meta"]["baselines"]["not_saved"]["requests/start-edit"])
+        self.assertIn("competitor results not stored for later compare runs: 2 iterations", terminal)
+        self.assertEqual(self.entries(), [])
+        # A compare run re-measures at its own 3 iterations: that is not stored either, flag or not.
+        data, _, _ = self.run_main("compare", "--tier", "compare", "--save-baselines")
+        self.assertIn("3 iterations", data["meta"]["baselines"]["not_saved"]["requests/start-edit"])
+        data, _, _ = self.run_main("compare-plain", "--tier", "compare")
+        self.assertIn("--save-baselines", data["meta"]["baselines"]["not_saved"]["requests/start-edit"])
+        self.assertEqual(self.entries(), [])
+
+    def test_a_noisy_run_is_not_stored(self):
+        noisy = {"noisy": True, "noisy_reasons": ["load 9.00 at start is above 4.0"]}
+        with patch.object(bench.bench_guard, "record", return_value=noisy):
+            data, _, _ = self.run_main("noisy", "--tier", "proof", "--save-baselines")
+        self.assertIn("noisy run (load 9.00", data["meta"]["baselines"]["not_saved"]["requests/start-edit"])
+        self.assertEqual(data["meta"]["baselines"]["saved"], [])
+        self.assertEqual(self.entries(), [])
+
+    def test_refusal_rules(self):
+        quiet = {"noisy": False}
+        self.assertIsNone(bench.baseline_refusal(True, 7, quiet))
+        self.assertIsNone(bench.baseline_refusal(True, 9, None))  # imported, no load record
+        self.assertIn("--save-baselines", bench.baseline_refusal(False, 7, quiet))
+        self.assertIn("fewer than the 7", bench.baseline_refusal(True, 6, quiet))
+        self.assertIn("noisy", bench.baseline_refusal(True, 7, {"noisy": True, "noisy_reasons": ["x"]}))
+
+    def test_a_competitor_missing_from_the_stored_entry_is_reported(self):
+        self.fail_tool = "git worktree"
+        seed, _, _ = self.run_main("seed", "--tier", "proof", "--save-baselines")
+        self.assertEqual(json.loads(self.entries()[0].read_text())["failed"], ["git worktree"])
+        data, markdown, terminal = self.run_main("compare", "--tier", "compare")
+        self.assertEqual([r["tool"] for r in data["results"] if r.get("source") == "stored"], ["git (single checkout)"])
+        self.assertEqual(data["meta"]["baselines"]["omitted"], {"requests/start-edit": ["git worktree"]})
+        self.assertIn("no stored result for git worktree; missing from this comparison", terminal)
+        self.assertIn("No stored result for `git worktree` in requests/start-edit", markdown)
+
+    def test_saving_needs_a_run_that_measures_every_tool(self):
+        for args in (["--tier", "explore", "--save-baselines"],
+                     ["--tier", "proof", "--save-baselines", "--slot-focus", "--scenarios", "open1"]):
+            with patch.object(sys, "argv", ["bench", "--vepo", "vepo", *args]), \
+                    contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as caught:
+                bench.main()
+            self.assertEqual(caught.exception.code, 2)
+            self.assertIn("--save-baselines needs", err.getvalue())
+
+    def test_store_key_covers_the_sampler_and_paths_are_written_with_tilde(self):
+        import hashlib
+        here = Path(__file__).resolve().parent
+        both = (here / "git_workflow_bench.py").read_bytes() + (here / "proc_sampler.py").read_bytes()
+        self.assertEqual(bench.HARNESS_VERSION, hashlib.sha256(both).hexdigest()[:12])
+        home_store = Path.home() / ".cache" / "vepo-bench" / "baselines"
+        with patch.object(bench, "BaselineStore") as store:
+            store.return_value.dir = home_store / "abc"
+            store.return_value.lookup.return_value = (None, "nothing stored for this machine")
+            data, _, _ = self.run_main("tilde", "--tier", "compare")
+        self.assertEqual(data["meta"]["baselines"]["dir"], "~/.cache/vepo-bench/baselines/abc")
+        self.assertNotIn(str(Path.home()), json.dumps(data["meta"]["baselines"]))
+
+
+class RequiredBinaryTest(unittest.TestCase):
+    """CI sets VEPO_BENCH_REQUIRE_BINARY=1 so the end-to-end tier tests can't be skipped."""
+
+    def run_tiers(self, **env) -> subprocess.CompletedProcess:
+        script = Path(__file__).resolve().parent / "test_bench_tiers.py"
+        clean = {k: v for k, v in os.environ.items() if k != "VEPO_BENCH_REQUIRE_BINARY"}
+        return subprocess.run([sys.executable, str(script), "TierTest"], capture_output=True, text=True,
+                              env={**clean, "VEPO_BIN": "/nonexistent/vepo", **env})
+
+    def test_a_missing_binary_skips_by_default_and_fails_when_required(self):
+        p = self.run_tiers()
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("skipped", p.stderr)
+        p = self.run_tiers(VEPO_BENCH_REQUIRE_BINARY="1")
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("there is no vepo binary at /nonexistent/vepo", p.stderr)
 
 
 class ArchivedResultsTest(unittest.TestCase):

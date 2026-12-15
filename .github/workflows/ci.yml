@@ -57,7 +57,10 @@ jobs:
       - name: Test the benchmark lock and load record
         run: python3 scripts/test_bench_guard.py
 
+      # VEPO_BENCH_REQUIRE_BINARY makes the end-to-end tier tests fail, not skip, if the binary is missing.
       - name: Test the benchmark tiers
+        env:
+          VEPO_BENCH_REQUIRE_BINARY: "1"
         run: |
           VEPO_BIN=target/debug/vepo python3 scripts/test_bench_tiers.py
           python3 -m unittest discover -s scripts -p 'test_git_workflow_bench.py'

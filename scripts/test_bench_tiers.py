@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Tests for the tiers of git_workflow_bench.py. Run: python3 scripts/test_bench_tiers.py
 
-The end-to-end tests need a vepo binary: $VEPO_BIN, target/release/vepo or target/debug/vepo.
-Without one they are skipped.
+The end-to-end tests need a vepo binary: $VEPO_BIN if it is set, else target/release/vepo
+or target/debug/vepo. Without one they are skipped, unless VEPO_BENCH_REQUIRE_BINARY=1 (set
+in CI), which makes a missing binary an error, so the step can't pass without running them.
 """
 
 from __future__ import annotations
@@ -23,9 +24,13 @@ sys.path.insert(0, str(HERE))
 import git_workflow_bench as gwb  # noqa: E402
 
 
+REQUIRE_BINARY = os.environ.get("VEPO_BENCH_REQUIRE_BINARY") == "1"
+
+
 def find_vepo() -> Path | None:
-    for cand in (os.environ.get("VEPO_BIN"), HERE.parent / "target/release/vepo", HERE.parent / "target/debug/vepo"):
-        if cand and Path(cand).is_file():
+    named = os.environ.get("VEPO_BIN")
+    for cand in ([named] if named else [HERE.parent / "target/release/vepo", HERE.parent / "target/debug/vepo"]):
+        if Path(cand).is_file():
             return Path(cand)
     return None
 
@@ -66,6 +71,7 @@ class StoreTest(unittest.TestCase):
         entry, why = self.store.lookup(self.key, 52.0)
         self.assertEqual(why, "")
         self.assertEqual([r["tool"] for r in entry["rows"]], ["git worktree"])
+        self.assertEqual(entry["failed"], ["Worktrunk"])  # a compare run reports it as missing
         row = gwb.stored_rows(entry, {"vepo"})[0]
         self.assertEqual((row["source"], row["stored"]["tier"], row["stored"]["anchor_ms"]), ("stored", "proof", 50.0))
         # A family measured in this run is not also taken from the store.
@@ -99,12 +105,15 @@ class StoreTest(unittest.TestCase):
         self.assertIsNone(self.store.lookup(other, 50.0)[0])
 
 
-@unittest.skipUnless(find_vepo(), "no vepo binary (set VEPO_BIN or build one)")
+@unittest.skipUnless(find_vepo() or REQUIRE_BINARY, "no vepo binary (set VEPO_BIN or build one)")
 class TierTest(unittest.TestCase):
     """Runs the real harness on a tiny local repository."""
 
     @classmethod
     def setUpClass(cls):
+        if not find_vepo():
+            raise RuntimeError("VEPO_BENCH_REQUIRE_BINARY=1 but there is no vepo binary at "
+                               f"{os.environ.get('VEPO_BIN') or 'target/release/vepo or target/debug/vepo'}")
         cls.tmp = tempfile.TemporaryDirectory(prefix="gwb-test-")
         cls.dir = Path(cls.tmp.name)
         src = cls.dir / "src"
@@ -183,12 +192,19 @@ class TierTest(unittest.TestCase):
         data = self.run_bench("tools", "--tier", "explore", "--tools", "vepo,worktree")
         self.assertEqual(self.tools(data), {"vepo", "worktree"})
 
-    def test_3_compare_stores_then_reuses_competitors(self):
+    def test_3_compare_reuses_what_a_proof_run_was_asked_to_store(self):
+        # Nothing stored yet: compare measures the competitors itself and stores nothing.
         first = self.run_bench("compare1", "--tier", "compare")
         self.assertLessEqual({"vepo", "git", "worktree"}, self.tools(first))
         self.assertEqual(self.tools(first, "stored"), set())
         self.assertEqual(set(first["meta"]["baselines"]["remeasured"]), {"tiny/start-edit", "tiny/land"})
+        self.assertEqual(set(first["meta"]["baselines"]["not_saved"]), {"tiny/start-edit", "tiny/land"})
         self.assertEqual({r["n"] for r in first["results"]}, {3})
+        self.assertFalse((self.dir / "bench" / "baselines").exists())
+
+        seed = self.run_bench("seed", "--tier", "proof", "--save-baselines")
+        self.assertEqual(seed["meta"]["baselines"]["saved"], ["tiny/start-edit", "tiny/land"])
+        self.assertEqual({r["n"] for r in seed["results"]}, {7})
 
         second = self.run_bench("compare2", "--tier", "compare")
         self.assertEqual(self.tools(second), {"vepo"})
@@ -196,7 +212,7 @@ class TierTest(unittest.TestCase):
         self.assertEqual(second["meta"]["baselines"]["stored"], ["tiny/start-edit", "tiny/land"])
         stored = {(r["scenario"], r["tool"]): r["median_ms"] for r in second["results"] if r.get("source") == "stored"}
         # The noise control is a second copy of one tool; it is measured in every run, never stored.
-        measured = {(r["scenario"], r["tool"]): r["median_ms"] for r in first["results"]
+        measured = {(r["scenario"], r["tool"]): r["median_ms"] for r in seed["results"]
                     if gwb.family(r["tool"]) != "vepo" and not r.get("noise_control_of")}
         self.assertEqual({r["noise_control_of"] for r in second["results"] if r.get("noise_control_of")}, {"vepo", "vepo land"})
         self.assertEqual(stored, measured)
@@ -209,6 +225,7 @@ class TierTest(unittest.TestCase):
 
     def test_4_proof_measures_everything_and_refuses_tools(self):
         data = self.run_bench("proof", "--tier", "proof", "--iterations", "2")
+        self.assertNotIn("baselines", data["meta"])  # a plain proof run measures no anchor and stores nothing
         self.assertLessEqual({"vepo", "git", "worktree"}, self.tools(data))
         self.assertEqual(self.tools(data, "stored"), set())
         with mock.patch.object(sys, "argv", ["x", "--vepo", "v", "--tier", "proof", "--tools", "vepo"]), \

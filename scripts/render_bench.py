@@ -10,7 +10,11 @@ alternative (values < 1.0× are losses and are kept).
 
 Results that carry a measured noise floor (`noise_floor_pct`: one tool run twice in the same
 loop) are judged against it: a difference smaller than the floor is a tie, and the floor is
-printed beside every comparison. Older results have no floor and keep the fixed 5% band.
+printed beside every comparison. Two twins can land close together by chance, so the tie
+band is never narrower than 5%. Older results have no floor and keep the fixed 5% band.
+
+Every input file is checked: if any one of them is a noisy run or not proof tier, nothing is
+rendered without `--draft`, whatever the other files are.
 """
 
 from __future__ import annotations
@@ -66,6 +70,24 @@ def mb(value: float | None) -> str:
     return "—" if value is None else f"{value:.1f} MB"
 
 
+def refusals(paths: list[str]) -> tuple[list[str], bool]:
+    """(why these files can't be published, whether any is a compare-tier run). Looks at
+    the metadata of every file: rows from all of them end up in the same tables, so one
+    quiet proof run must not vouch for another file about the same repository."""
+    reasons, compare = [], False
+    for p in paths:
+        meta = json.loads(Path(p).read_text())["meta"]
+        repos = ", ".join(meta.get("fixtures", {})) or "no fixture"
+        if why := bench_guard.refuse_noisy(meta, repos):
+            reasons.append(f"{why} [{p}]")
+        # Results that predate tiers carry no tier and were all full runs.
+        tier = meta.get("tier", "proof")
+        if tier != "proof":
+            reasons.append(f"{repos}: {tier}-tier run, not proof [{p}]")
+        compare = compare or tier == "compare"
+    return reasons, compare
+
+
 def load(paths: list[str]):
     metas, rows = {}, []
     for p in paths:
@@ -92,6 +114,11 @@ def noise_floors(rows: list[dict]) -> dict[tuple[str, str], float | None]:
     return floors
 
 
+# The tie band is the measured noise floor, but never narrower than this: two twins can
+# land within 0.3% of each other by chance, and that must not turn a 2% difference into a win.
+MIN_TIE_PCT = 5.0
+
+
 def verdict_with_floor(ratio: float, floor: float | None) -> str:
     """vepo against the fastest alternative, judged by the run's own noise floor."""
     diff = (max(ratio, 1 / ratio) - 1) * 100
@@ -99,6 +126,8 @@ def verdict_with_floor(ratio: float, floor: float | None) -> str:
         return f"{ratio:.2f}× (noise floor not measured: no difference established)"
     if diff < floor:
         return f"{ratio:.2f}× (tie: within the {floor:.1f}% noise floor)"
+    if diff < MIN_TIE_PCT:
+        return f"{ratio:.2f}× (tie: under the {MIN_TIE_PCT:g}% minimum band)"
     times = max(ratio, 1 / ratio)
     shown = f"{times:.2f}×" if times < 1.095 else f"{times:.1f}×"
     return f"**{shown} faster**" if ratio > 1 else f"{shown} slower"
@@ -241,11 +270,8 @@ def main() -> int:
     )
     a = ap.parse_args()
     metas, rows = load(a.results)
-    noisy = [why for repo, (meta, _) in metas.items() if (why := bench_guard.refuse_noisy(meta, repo))]
-    # Published tables come from proof-tier runs only. Results that predate tiers carry no
-    # tier and were all full runs.
-    noisy += [f"{repo}: {meta['tier']}-tier run, not proof" for repo, (meta, _) in metas.items()
-              if meta.get("tier", "proof") != "proof"]
+    # Published tables come from quiet proof-tier runs only, and that holds for every file.
+    noisy, any_compare = refusals(a.results)
     banner = ""
     if noisy:
         if not a.draft:
@@ -255,7 +281,7 @@ def main() -> int:
                   "(--draft renders these under a banner).", file=sys.stderr)
             return 2
         banner = "> **Draft: not for docs or the README.** " + " ".join(noisy) + "\n"
-        if any(meta.get("tier") == "compare" for meta, _ in metas.values()):
+        if any_compare:
             banner += ">\n> " + CROSS_RUN_NOTE + "\n"
         banner += "\n"
     s = banner + summary(rows, set(a.exclude_vepo))
