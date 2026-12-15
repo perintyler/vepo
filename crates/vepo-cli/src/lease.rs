@@ -471,8 +471,11 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     // installed for. Checkpointing edits also advances cur, so compare with
     // the original installation, even when the store ref hasn't moved.
     let installed_inputs = MacWarmSkeletonProjector::compute_dep_env_key_from_view(&view);
-    let do_sync = |cur: &mut Delta,
-                   cur_ops_by_path: &mut BTreeMap<String, Vec<DeltaOp>>|
+    // Delta IDs identify immutable inputs. Reuse the last successful
+    // comparison only for that ID, including after a local checkpoint.
+    let mut validated_id = cur.id.clone();
+    let mut do_sync = |cur: &mut Delta,
+                       cur_ops_by_path: &mut BTreeMap<String, Vec<DeltaOp>>|
      -> Result<()> {
         vepo_project::check_checkout_head(&checkout, &cur.base.git_oid).map_err(refused)?;
         if let Ok(Some(latest_id)) = store.get_ref_id(target) {
@@ -484,10 +487,13 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             let effective = latest.as_ref().unwrap_or(cur);
             let next_view = VirtualView::for_delta(repo_root, effective, store.cas());
             MacWarmSkeletonProjector::check_external_deps(&next_view)?;
-            if MacWarmSkeletonProjector::compute_dep_env_key_from_view(&next_view)
-                != installed_inputs
-            {
-                bail!("Dependency inputs changed. Checkpoint and reopen the Slot before running commands.");
+            if validated_id != effective.id {
+                if MacWarmSkeletonProjector::compute_dep_env_key_from_view(&next_view)
+                    != installed_inputs
+                {
+                    bail!("Dependency inputs changed. Checkpoint and reopen the Slot before running commands.");
+                }
+                validated_id = effective.id.clone();
             }
             if let Some(latest) = latest {
                 if latest.base.git_oid != cur.base.git_oid {

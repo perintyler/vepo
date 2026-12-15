@@ -4633,6 +4633,8 @@ fn lease_refuses_to_run_after_dependency_change() {
     for args in [&["init"][..], &["new", "a"], &["lease", "start", "a"]] {
         assert_eq!(run_cmd(p, vepo_bin(), args, None).0, 0);
     }
+    let dispatch = || run_cmd(p, vepo_bin(), &["run", "a", "--", "true"], None);
+    assert_eq!(dispatch().0, 0);
     assert_eq!(
         run_cmd(
             p,
@@ -4643,10 +4645,12 @@ fn lease_refuses_to_run_after_dependency_change() {
         .0,
         0
     );
-    let (rc, _, err) = run_cmd(p, vepo_bin(), &["run", "a", "--", "true"], None);
+    let attempts = [dispatch(), dispatch()];
     let _ = run_cmd(p, vepo_bin(), &["lease", "end", "a", "--no-capture"], None);
-    assert_ne!(rc, 0);
-    assert!(err.contains("Dependency inputs changed"), "{err}");
+    for (rc, _, err) in attempts {
+        assert_ne!(rc, 0);
+        assert!(err.contains("Dependency inputs changed"), "{err}");
+    }
 }
 
 #[cfg(target_os = "linux")]
