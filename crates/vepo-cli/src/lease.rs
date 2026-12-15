@@ -144,9 +144,9 @@ impl std::fmt::Display for UnsavedSlotWrites {
 
 impl std::error::Error for UnsavedSlotWrites {}
 
-/// True when the Slot file at `dst` still holds what `view` (the Slot's current Delta) says
-/// `rel` contains, so replacing it loses nothing. Unknowable cases (read errors, symlinks,
-/// which `do_sync` does not model) count as matching so they never block a sync.
+/// True when the Slot entry at `dst` still holds what `view` (the Slot's current Delta) says
+/// `rel` contains (bytes and exec bit for a file, target for a symlink), so replacing it loses
+/// nothing. Read errors count as matching so they never block a sync.
 fn slot_path_matches_view(dst: &Path, view: &VirtualView<'_>, rel: &str) -> bool {
     let Ok(expected) = view.read_file(rel) else {
         return true;
@@ -154,9 +154,30 @@ fn slot_path_matches_view(dst: &Path, view: &VirtualView<'_>, rel: &str) -> bool
     match fs::symlink_metadata(dst) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => expected.is_none(),
         Err(_) => true,
-        Ok(m) if m.file_type().is_symlink() => true,
+        Ok(m) if m.file_type().is_symlink() => {
+            let Ok(on_disk) = fs::read_link(dst) else {
+                return true;
+            };
+            let on_disk = on_disk.to_string_lossy().into_owned();
+            // A Delta symlink op, else a base symlink (its Git blob is the target path).
+            match view.symlink_target(rel) {
+                Some(t) => t == on_disk,
+                None => expected.is_some_and(|(want, _)| want == on_disk.as_bytes()),
+            }
+        }
         Ok(m) if m.is_file() => match (fs::read(dst), expected) {
-            (Ok(bytes), Some((want, _))) => bytes == want,
+            (Ok(bytes), Some((want, exec))) => {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    if (m.permissions().mode() & 0o111 != 0) != exec {
+                        return false;
+                    }
+                }
+                #[cfg(not(unix))]
+                let _ = exec;
+                bytes == want
+            }
             (Ok(_), None) => false,
             (Err(_), _) => true,
         },
@@ -2184,8 +2205,10 @@ pub fn sync_lease_resp(
     target: &str,
     parent_op_id: Option<&str>,
 ) -> Result<LeaseResp> {
+    // No fallback to `checkpoint` + bare `sync`: a refusal from `sync_all` (unsaved Slot writes,
+    // overlapping edits) protects the user's files, and bare `sync` would overwrite them anyway.
     let sock = lease_sock_path(repo_root, target);
-    if let Ok(resp) = send_lease_req(
+    send_lease_req(
         &sock,
         &LeaseReq {
             op: "sync_all".into(),
@@ -2194,29 +2217,20 @@ pub fn sync_lease_resp(
             events_off: req_events_off(),
             ..Default::default()
         },
-    ) {
-        return Ok(resp);
-    }
-    let cp = send_lease_req(
-        &sock,
-        &LeaseReq {
-            op: "checkpoint".into(),
-            capture: true,
-            run_id: parent_op_id.map(str::to_string),
-            events_off: req_events_off(),
-            ..Default::default()
-        },
-    )?;
-    let mut synced = send_lease_req(
-        &sock,
-        &LeaseReq {
-            op: "sync".into(),
-            ..Default::default()
-        },
-    )?;
-    synced.lifted = cp.lifted;
-    synced.artifacts_ignored = cp.artifacts_ignored;
-    Ok(synced)
+    )
+}
+
+/// True when `e` means no lease daemon answers on the socket (missing or stale), as opposed to a
+/// live daemon that refused the request. Only the former may fall back to another path.
+pub fn is_lease_socket_unusable(e: &anyhow::Error) -> bool {
+    e.chain().any(|c| {
+        c.downcast_ref::<std::io::Error>().is_some_and(|io| {
+            matches!(
+                io.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+            )
+        })
+    })
 }
 
 /// End an active lease and return its final response.
@@ -2345,26 +2359,22 @@ pub fn try_run_in_lease(
     let t_total = Instant::now();
     let run_op_id = vepo_core::events::new_op_id();
     let t_sync = Instant::now();
+    // `sync_all` saves pending Slot writes before applying a moved ref (bare `sync` would
+    // overwrite them), and refuses rather than lose them.
     let sync_resp = match send_lease_req(
         &sock,
         &LeaseReq {
-            op: "sync".into(),
+            op: "sync_all".into(),
+            capture: true,
+            run_id: parent_op_id.map(str::to_string),
+            events_off: req_events_off(),
             ..Default::default()
         },
     ) {
         Ok(r) => r,
         // Only a stale socket should fall back to a fresh projection.
         // A live daemon can refuse sync to protect unsaved work.
-        Err(e)
-            if e.downcast_ref::<std::io::Error>().is_some_and(|io| {
-                matches!(
-                    io.kind(),
-                    std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
-                )
-            }) =>
-        {
-            return Ok(None)
-        }
+        Err(e) if is_lease_socket_unusable(&e) => return Ok(None),
         Err(e) => return Err(e),
     };
     let mount_us = t_sync.elapsed().as_micros() as u64;

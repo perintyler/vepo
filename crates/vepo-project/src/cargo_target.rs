@@ -1436,11 +1436,15 @@ mod tests {
         let policy = SeedPolicy::Auto {
             copy_cap_bytes: 1 << 30,
         };
-        let out = seed_target_dir(&dst, &[primary.clone(), sibling.clone()], policy);
+        // Background mode: it copies on any filesystem (the foreground path only reflinks and
+        // would defer on ext4), so the fallback is exercised everywhere; both modes share it.
+        let out = seed_target_dir_mode(
+            &dst,
+            &[primary.clone(), sibling.clone()],
+            policy,
+            SeedMode::Background,
+        );
         hooks::AFTER_CLONE.with(|h| *h.borrow_mut() = None);
-        if matches!(out, SeedOutcome::CopyDeferred { .. }) {
-            return; // filesystem cannot reflink; the foreground path defers to a background copy
-        }
         assert!(
             matches!(&out, SeedOutcome::Seeded { source, .. } if *source == primary),
             "{out:?}"

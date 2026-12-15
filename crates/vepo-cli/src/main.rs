@@ -4307,12 +4307,15 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     .unwrap_or_else(|| repo_root.clone());
                 let (delta_name, slot_dir, resp) =
                     if !raw_target.contains('/') && !raw_target.starts_with('.') {
-                        if let Ok(r) =
-                            lease::sync_lease_resp(&effective_repo, &raw_target, Some(op_id))
-                        {
-                            let sdir = r.slot_dir.clone().unwrap_or_default();
-                            (raw_target.clone(), sdir, r)
-                        } else {
+                        match lease::sync_lease_resp(&effective_repo, &raw_target, Some(op_id)) {
+                            Ok(r) => {
+                                let sdir = r.slot_dir.clone().unwrap_or_default();
+                                (raw_target.clone(), sdir, r)
+                            }
+                            // A live daemon refused (unsaved Slot writes, overlap): report it,
+                            // never retry by another route.
+                            Err(e) if !lease::is_lease_socket_unusable(&e) => return Err(e),
+                            Err(_) => {
                             let Some(meta) = lease::resolve_slot_target(&effective_repo, &raw_target)? else {
                                 if from_hook {
                                     return Ok(());
@@ -4321,6 +4324,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                             };
                             let r = lease::sync_lease_resp(&effective_repo, &meta.delta, Some(op_id))?;
                             (meta.delta, meta.slot_dir, r)
+                            }
                         }
                     } else {
                         let Some(meta) = lease::resolve_slot_target(&effective_repo, &raw_target)? else {

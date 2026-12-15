@@ -1507,6 +1507,7 @@ fn retarget_fixture(tmp: &TempDir) -> (PathBuf, PathBuf, PathBuf, PathBuf) {
     fs::write(repo.join("a.txt"), "alpha base\n").unwrap();
     fs::write(repo.join("b.txt"), "beta base\n").unwrap();
     fs::write(repo.join("c.txt"), "gamma base\n").unwrap();
+    fs::write(repo.join(".gitignore"), "config/local.env\n").unwrap();
     init_git_repo(&repo);
     let vepo = vepo_bin();
     run_ok(&repo, &vepo, &["init"]);
@@ -1621,6 +1622,119 @@ fn slot_retarget_refuses_to_overwrite_unsaved_write_the_watcher_missed() {
         "the unsaved Slot write must survive the refused sync"
     );
     assert_eq!(run_ok(&repo, &vepo, &["read", "w", "b.txt"]), "beta-B\n");
+}
+
+/// The refusal `do_sync` raises for a path it would overwrite while the Slot holds unsaved
+/// content there (the overlap error of a checkpoint says "changed concurrently" instead).
+const UNSAVED_REFUSAL: &str = "unsaved writes on path(s) the new revision also changes";
+
+/// `b` gains a gitignored file; the Slot holds the user's own copy of that file. No checkpoint can
+/// save an ignored file, so only the overwrite guard stands between it and `b`'s content.
+fn retarget_onto_gitignored_path(tmp: &TempDir) -> (PathBuf, PathBuf, PathBuf) {
+    let (repo, vepo, slot_dir, _sock) = retarget_fixture(tmp);
+    let from_b = tmp.path().join("from-b.env");
+    fs::write(&from_b, "FROM_B=1\n").unwrap();
+    run_ok(
+        &repo,
+        &vepo,
+        &[
+            "edit",
+            "b",
+            "config/local.env",
+            "--file",
+            from_b.to_str().unwrap(),
+        ],
+    );
+    fs::create_dir_all(slot_dir.join("config")).unwrap();
+    fs::write(slot_dir.join("config/local.env"), "USER_SECRET=1\n").unwrap();
+    run_ok(&repo, &vepo, &["fork", "b", "w", "--force"]);
+    (repo, vepo, slot_dir)
+}
+
+#[test]
+fn slot_sync_refuses_to_overwrite_user_copy_of_gitignored_path() {
+    let tmp = TempDir::new().unwrap();
+    let (repo, vepo, slot_dir) = retarget_onto_gitignored_path(&tmp);
+    let _guard = SlotGuard::new(repo.clone(), "w");
+
+    let out = run_cmd(&repo, &vepo, &["slot", "sync", "w"], &[]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success(),
+        "sync must exit non-zero instead of overwriting the ignored file; stderr:\n{stderr}"
+    );
+    assert!(
+        stderr.contains(UNSAVED_REFUSAL) && stderr.contains("config/local.env"),
+        "expected the unsaved-writes refusal naming config/local.env, got:\n{stderr}"
+    );
+    assert_eq!(
+        fs::read(slot_dir.join("config/local.env")).unwrap(),
+        b"USER_SECRET=1\n",
+        "the user's file must be byte-identical after the refused sync"
+    );
+}
+
+#[test]
+fn vepo_run_refuses_to_overwrite_user_copy_of_gitignored_path() {
+    let tmp = TempDir::new().unwrap();
+    let (repo, vepo, slot_dir) = retarget_onto_gitignored_path(&tmp);
+    let _guard = SlotGuard::new(repo.clone(), "w");
+
+    let out = run_cmd(
+        &repo,
+        &vepo,
+        &["run", "w", "--", "sh", "-c", "echo ran > ran.txt"],
+        &[],
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success(),
+        "run must exit non-zero instead of overwriting the ignored file; stderr:\n{stderr}"
+    );
+    assert!(
+        stderr.contains(UNSAVED_REFUSAL) && stderr.contains("config/local.env"),
+        "expected the unsaved-writes refusal naming config/local.env, got:\n{stderr}"
+    );
+    assert_eq!(
+        fs::read(slot_dir.join("config/local.env")).unwrap(),
+        b"USER_SECRET=1\n"
+    );
+    assert!(
+        !slot_dir.join("ran.txt").exists(),
+        "the command must not run after the refusal"
+    );
+}
+
+/// `vepo run` in a live Slot used the bare `sync` op, which applied a retargeted ref without a
+/// checkpoint and overwrote an unsaved edit to a path the new target changes.
+#[test]
+fn vepo_run_does_not_overwrite_unsaved_edit_after_retarget() {
+    let tmp = TempDir::new().unwrap();
+    let (repo, vepo, slot_dir, _sock) = retarget_fixture(&tmp);
+    let _guard = SlotGuard::new(repo.clone(), "w");
+
+    fs::write(slot_dir.join("b.txt"), "beta slot-local\n").unwrap();
+    run_ok(&repo, &vepo, &["fork", "b", "w", "--force"]);
+    let out = run_cmd(
+        &repo,
+        &vepo,
+        &["run", "w", "--", "sh", "-c", "echo ran > ran.txt"],
+        &[],
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success(),
+        "run must refuse while b.txt holds an unsaved edit the new target also changes; stderr:\n{stderr}"
+    );
+    assert!(
+        stderr.contains("b.txt") && stderr.contains("preserved"),
+        "refusal must name b.txt and say the Slot edits are preserved, got:\n{stderr}"
+    );
+    assert_eq!(
+        fs::read_to_string(slot_dir.join("b.txt")).unwrap(),
+        "beta slot-local\n"
+    );
+    assert!(!slot_dir.join("ran.txt").exists());
 }
 
 #[test]
