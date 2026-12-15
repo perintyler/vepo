@@ -1743,7 +1743,7 @@ fn slot_marker_op_in_stored_delta_is_never_user_content() {
 const UNSAVED_REFUSAL: &str = "unsaved writes on path(s) the new revision also changes";
 /// Advice for paths a checkpoint never saves (here: gitignored), where checkpointing is no fix.
 const IGNORED_ADVICE: &str =
-    "they are ignored, so a checkpoint cannot save them; move, delete or un-ignore them before syncing";
+    "they are ignored, so a checkpoint cannot save them; move or delete them, or un-ignore them and reopen the Slot before syncing";
 
 /// `b` gains a gitignored file; the Slot holds the user's own copy of that file. No checkpoint can
 /// save an ignored file, so only the overwrite guard stands between it and `b`'s content.
