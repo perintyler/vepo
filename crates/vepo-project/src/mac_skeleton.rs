@@ -40,6 +40,7 @@ fn apfs_clonefile(src: &Path, dst: &Path) -> std::io::Result<()> {
     use std::os::unix::io::AsRawFd;
     const FICLONE: libc::c_ulong = 0x4004_9409;
     let meta = fs::symlink_metadata(src)?;
+    let src_mtime = meta.modified().ok();
     if meta.file_type().is_file() {
         let src_f = File::open(src)?;
         let dst_f = fs::OpenOptions::new()
@@ -50,12 +51,21 @@ fn apfs_clonefile(src: &Path, dst: &Path) -> std::io::Result<()> {
         let rc = unsafe { libc::ioctl(dst_f.as_raw_fd(), FICLONE as _, src_f.as_raw_fd()) };
         if rc == 0 {
             fs::set_permissions(dst, meta.permissions())?;
+            if let Some(mtime) = src_mtime {
+                let _ = dst_f.set_modified(mtime);
+            }
             return Ok(());
         }
         drop(dst_f);
         let _ = fs::remove_file(dst);
     }
     fs::copy(src, dst)?;
+    if let Some(mtime) = src_mtime {
+        let _ = fs::OpenOptions::new()
+            .write(true)
+            .open(dst)
+            .and_then(|f| f.set_modified(mtime));
+    }
     Ok(())
 }
 
