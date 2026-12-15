@@ -1190,3 +1190,100 @@ fn slot_sync_conflict_retry_then_remove_succeeds() {
     let final_other = run_ok(&repo, &vepo, &["read", "s", "src/other.ts"]);
     assert_eq!(final_other, slot_other);
 }
+
+#[test]
+fn slot_preserves_tracked_files_under_node_modules() {
+    let tmp = TempDir::new().unwrap();
+    let repo = tmp.path().join("repo");
+    fs::create_dir_all(repo.join("node_modules/root_vendored")).unwrap();
+    fs::create_dir_all(repo.join("third_party/node_modules/vendored")).unwrap();
+    fs::create_dir_all(repo.join("packages/app")).unwrap();
+
+    fs::write(
+        repo.join("package.json"),
+        "{\"name\":\"tracked-nm\",\"version\":\"1.0.0\"}\n",
+    )
+    .unwrap();
+    fs::write(
+        repo.join("packages/app/package.json"),
+        "{\"name\":\"@tracked-nm/app\",\"version\":\"1.0.0\"}\n",
+    )
+    .unwrap();
+    fs::write(
+        repo.join("node_modules/root_vendored/index.js"),
+        "module.exports = 'root-tracked';\n",
+    )
+    .unwrap();
+    fs::write(
+        repo.join("third_party/node_modules/vendored/index.js"),
+        "module.exports = 'nested-tracked';\n",
+    )
+    .unwrap();
+    fs::write(repo.join(".gitignore"), "packages/app/node_modules/\n").unwrap();
+    init_git_repo(&repo);
+
+    // Add an untracked file under `third_party/` so WalkDir descends into `third_party/`
+    // even on macOS APFS (matching Linux where whole-subtree cloning is not used),
+    // and add a gitignored dependency directory under `packages/app/node_modules/`.
+    fs::write(repo.join("third_party/untracked.tmp"), "scratch\n").unwrap();
+    fs::create_dir_all(repo.join("packages/app/node_modules/installed_dep")).unwrap();
+    fs::write(
+        repo.join("packages/app/node_modules/installed_dep/index.js"),
+        "module.exports = 'installed';\n",
+    )
+    .unwrap();
+
+    let vepo = vepo_bin();
+    run_ok(&repo, &vepo, &["init"]);
+    run_ok(&repo, &vepo, &["new", "d-nm"]);
+
+    let slot_dir = PathBuf::from(run_ok(&repo, &vepo, &["slot", "create", "d-nm"]).trim());
+    let mut guard = SlotGuard::new(repo.clone(), "d-nm");
+
+    let git_status = Command::new("git")
+        .arg("-C")
+        .arg(&slot_dir)
+        .args(["status", "--short"])
+        .output()
+        .expect("git status in slot");
+    assert!(git_status.status.success());
+    let status_out = String::from_utf8_lossy(&git_status.stdout);
+    assert!(
+        status_out.trim().is_empty(),
+        "expected clean `git status` in untouched Slot with tracked node_modules, got:\n{status_out}"
+    );
+
+    // Tracked directories under node_modules must be real directories, not symlinks to host.
+    assert!(
+        fs::symlink_metadata(slot_dir.join("node_modules/root_vendored"))
+            .unwrap()
+            .file_type()
+            .is_dir(),
+        "tracked node_modules/root_vendored must be a real directory, not a symlink"
+    );
+    assert!(
+        fs::symlink_metadata(slot_dir.join("third_party/node_modules/vendored"))
+            .unwrap()
+            .file_type()
+            .is_dir(),
+        "tracked third_party/node_modules/vendored must be a real directory, not a symlink"
+    );
+    assert_eq!(
+        fs::read_to_string(slot_dir.join("node_modules/root_vendored/index.js")).unwrap(),
+        "module.exports = 'root-tracked';\n"
+    );
+    assert_eq!(
+        fs::read_to_string(slot_dir.join("third_party/node_modules/vendored/index.js")).unwrap(),
+        "module.exports = 'nested-tracked';\n"
+    );
+
+    // Untracked dependency node_modules must still be projected into the Slot.
+    assert_eq!(
+        fs::read_to_string(slot_dir.join("packages/app/node_modules/installed_dep/index.js"))
+            .unwrap(),
+        "module.exports = 'installed';\n"
+    );
+
+    run_ok(&repo, &vepo, &["slot", "remove", "d-nm"]);
+    guard.disarm();
+}
