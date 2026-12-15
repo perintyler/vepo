@@ -319,10 +319,7 @@ enum Cmd {
         _line_number: bool,
     },
     /// Zero-checkout Tree-sitter symbol outline of a file in Base ⊕ Delta
-    Symbols {
-        target: String,
-        path: String,
-    },
+    Symbols { target: String, path: String },
     /// Zero-checkout file listing of Base ⊕ Delta (or any Git rev like HEAD), optionally under a directory
     Ls {
         target: String,
@@ -508,9 +505,7 @@ enum Cmd {
         switch: Option<String>,
     },
     /// Cleanly unmount a pinned `vepo mount <target>` session and release its slot
-    Unmount {
-        target: String,
-    },
+    Unmount { target: String },
     /// Inspect and control macOS 15.4+ FSKit zero-copy VFS mounts (`vepo fskit status|ls|switch`)
     #[command(hide = true)]
     Fskit {
@@ -674,7 +669,6 @@ enum Cmd {
         #[arg(last = true)]
         command: Vec<String>,
     },
-    /// Start the `vepo` MCP server over stdio
     /// Summarize local usage, run overhead, lifting coverage, and failures
     Stats {
         /// Time window (e.g. `24h`, `7d`, `30d`); default `7d`
@@ -690,6 +684,7 @@ enum Cmd {
         #[arg(long, num_args = 2, value_names = ["SHA_A", "SHA_B"])]
         compare: Option<Vec<String>>,
     },
+    /// Start the `vepo` MCP server over stdio
     Mcp,
     /// Git / jj / Worktrunk semantic 3-way merge driver (`vepo merge-driver %O %A %B %P`)
     MergeDriver {
@@ -709,9 +704,7 @@ enum Cmd {
     HelpAll,
     /// Build the grep trigram index for a base commit (spawned in the background by `vepo grep`)
     #[command(name = "__build-index", hide = true)]
-    BuildIndex {
-        base: String,
-    },
+    BuildIndex { base: String },
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1261,6 +1254,11 @@ fn command_kind_for(cmd: &Cmd) -> Option<vepo_core::events::CommandKind> {
         Cmd::Mount { .. } => C::Mount,
         Cmd::Unmount { .. } => C::Unmount,
         Cmd::Fskit { .. } => C::Fskit,
+        Cmd::Lease {
+            sub: LeaseCmd::Start {
+                foreground: true, ..
+            },
+        } => return None,
         Cmd::Lease { .. } => C::Lease,
         Cmd::Slot { .. } => C::Slot,
         Cmd::Setup { .. } => C::Setup,
@@ -1274,8 +1272,7 @@ fn command_kind_for(cmd: &Cmd) -> Option<vepo_core::events::CommandKind> {
         Cmd::Land { .. } => C::Land,
         Cmd::Queue { .. } => C::Queue,
         Cmd::MergeDriver { .. } => C::MergeDriver,
-        Cmd::BuildIndex { .. } => C::BuildIndex,
-        Cmd::Mcp | Cmd::HelpAll | Cmd::Stats { .. } => return None,
+        Cmd::BuildIndex { .. } | Cmd::Mcp | Cmd::HelpAll | Cmd::Stats { .. } => return None,
     })
 }
 
@@ -4966,6 +4963,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     services: cfg.services.clone(),
                     sync_files: cfg.sync_files.clone(),
                     setup_cmd: cfg.setup_cmd.clone(),
+                    parent_op_id: Some(op_id.to_string()),
                     ..Default::default()
                 };
                 let verify_opts_parallel = MountOpts {

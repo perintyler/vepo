@@ -72,7 +72,7 @@ fn format_us(us: u64) -> String {
 
 pub fn parse_since(spec: &str) -> Result<Duration> {
     let s = spec.trim();
-    if s.len() < 2 {
+    if s.len() < 2 || !s.is_ascii() {
         bail!("invalid --since duration `{spec}` (expected e.g. 24h, 7d, 30d)");
     }
     let (num_str, unit) = s.split_at(s.len() - 1);
@@ -82,13 +82,14 @@ pub fn parse_since(spec: &str) -> Result<Duration> {
     if n <= 0 {
         bail!("--since duration must be positive: `{spec}`");
     }
-    match unit {
-        "m" => Ok(Duration::minutes(n)),
-        "h" => Ok(Duration::hours(n)),
-        "d" => Ok(Duration::days(n)),
-        "w" => Ok(Duration::weeks(n)),
+    let dur = match unit {
+        "m" => Duration::try_minutes(n),
+        "h" => Duration::try_hours(n),
+        "d" => Duration::try_days(n),
+        "w" => Duration::try_weeks(n),
         _ => bail!("invalid --since unit `{unit}` in `{spec}` (use m, h, d, or w)"),
-    }
+    };
+    dur.ok_or_else(|| anyhow::anyhow!("--since duration out of range: `{spec}`"))
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -525,10 +526,10 @@ pub fn cmd_stats(
     }
 
     if let Some(shas) = compare {
-        if shas.len() != 2 {
-            bail!("--compare requires two build SHAs");
+        if shas.len() != 2 || shas[0].trim().is_empty() || shas[1].trim().is_empty() {
+            bail!("--compare requires two non-empty build SHAs");
         }
-        let report = build_compare_report(&events, window, &shas[0], &shas[1]);
+        let report = build_compare_report(&events, window, shas[0].trim(), shas[1].trim());
         if json {
             println!("{}", serde_json::to_string(&report)?);
         } else {
@@ -590,5 +591,7 @@ mod tests {
         assert!(parse_since("0d").is_err());
         assert!(parse_since("abc").is_err());
         assert!(parse_since("7x").is_err());
+        assert!(parse_since("7é").is_err());
+        assert!(parse_since("99999999999999999d").is_err());
     }
 }

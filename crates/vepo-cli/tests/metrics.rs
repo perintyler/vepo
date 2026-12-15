@@ -427,6 +427,14 @@ fn vepo_events_off_creates_no_files_and_suppresses_lease_request() {
         .0,
         0
     );
+    // Give the lease daemon a brief moment to finish exiting and verify it did NOT emit
+    // a bogus `cmd:lease` event on exit.
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    assert_eq!(
+        read_all_events(data_dir.path()).len(),
+        after_count,
+        "lease daemon exit must not record a bogus cmd:lease event"
+    );
 }
 
 #[test]

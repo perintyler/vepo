@@ -808,14 +808,17 @@ pub fn accumulate_lifted_tiers(
     path: &str,
     lifted: &[DeltaOp],
 ) {
-    if lifted.is_empty() {
+    let mut counts = TierCounts::default();
+    for op in lifted {
+        counts.add_op(op);
+    }
+    if counts.total() == 0 {
         return;
     }
-    let lang = Language::from_path(path);
-    let entry = tiers_by_lang.entry(lang).or_default();
-    for op in lifted {
-        entry.add_op(op);
-    }
+    let entry = tiers_by_lang.entry(Language::from_path(path)).or_default();
+    entry.declaration = entry.declaration.saturating_add(counts.declaration);
+    entry.line = entry.line.saturating_add(counts.line);
+    entry.blob = entry.blob.saturating_add(counts.blob);
 }
 
 #[cfg(test)]
