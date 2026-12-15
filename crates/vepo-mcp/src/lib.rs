@@ -149,8 +149,11 @@ fn try_mcp_run_in_lease(
     let t_total = std::time::Instant::now();
     let run_op_id = vepo_core::events::new_op_id();
     let events_off = !vepo_core::events::events_enabled();
-    let send = |op: &str, cap: bool, run_id: Option<&str>| -> Option<Value> {
-        let mut s = UnixStream::connect(&sock).ok()?;
+    // Ok(None): no daemon answers on the socket. Err: the daemon answered and refused.
+    let request = |op: &str, cap: bool, run_id: Option<&str>| -> Result<Option<Value>, String> {
+        let Ok(mut s) = UnixStream::connect(&sock) else {
+            return Ok(None);
+        };
         let mut payload = json!({ "op": op, "capture": cap });
         if let Some(rid) = run_id {
             payload["run_id"] = json!(rid);
@@ -158,21 +161,32 @@ fn try_mcp_run_in_lease(
         if events_off {
             payload["events_off"] = json!(true);
         }
-        let line = serde_json::to_string(&payload).ok()?;
-        s.write_all(line.as_bytes()).ok()?;
-        s.write_all(b"\n").ok()?;
-        s.flush().ok()?;
+        let line = serde_json::to_string(&payload).map_err(|e| e.to_string())?;
+        s.write_all(line.as_bytes()).map_err(|e| e.to_string())?;
+        s.write_all(b"\n").map_err(|e| e.to_string())?;
+        s.flush().map_err(|e| e.to_string())?;
         let mut resp_line = String::new();
-        BufReader::new(s).read_line(&mut resp_line).ok()?;
-        let v: Value = serde_json::from_str(resp_line.trim()).ok()?;
+        BufReader::new(s)
+            .read_line(&mut resp_line)
+            .map_err(|e| e.to_string())?;
+        let v: Value = serde_json::from_str(resp_line.trim()).map_err(|e| e.to_string())?;
         if v["ok"].as_bool() == Some(true) {
-            Some(v)
+            Ok(Some(v))
         } else {
-            None
+            Err(format!(
+                "lease error: {}",
+                v["error"].as_str().unwrap_or("unknown error")
+            ))
         }
     };
+    let send = |op: &str, cap: bool, run_id: Option<&str>| -> Option<Value> {
+        request(op, cap, run_id).ok().flatten()
+    };
     let t_sync = std::time::Instant::now();
-    let Some(sync_v) = send("sync", false, None) else {
+    // `sync_all` checkpoints pending Slot writes before applying a moved ref, so a retarget can
+    // never overwrite unsaved work (the bare `sync` op adopts the ref's content as is). A refusal
+    // goes back to the agent: running in a fresh mount instead would hide the Slot's state.
+    let Some(sync_v) = request("sync_all", true, Some(&run_op_id))? else {
         return Ok(None);
     };
     let mount_us = t_sync.elapsed().as_micros() as u64;

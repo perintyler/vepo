@@ -1479,6 +1479,264 @@ fn slot_retarget_multiple_checkpoints_before_sync_preserves_valid_dag() {
     guard.disarm();
 }
 
+fn lease_debug_op(sock: &Path, op: &str) {
+    let mut stream = UnixStream::connect(sock)
+        .unwrap_or_else(|e| panic!("connect lease socket {}: {e}", sock.display()));
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    stream
+        .write_all(format!("{{\"op\":\"{op}\"}}\n").as_bytes())
+        .unwrap();
+    stream.flush().unwrap();
+    let mut resp_line = String::new();
+    BufReader::new(stream).read_line(&mut resp_line).unwrap();
+    let resp: serde_json::Value = serde_json::from_str(resp_line.trim()).unwrap();
+    assert_eq!(
+        resp.get("ok").and_then(|v| v.as_bool()),
+        Some(true),
+        "{op} should succeed, got: {resp}"
+    );
+}
+
+/// Sets up base files a/b/c, Delta `a` (edits a.txt), `b` forked from `a` (edits b.txt), and a
+/// live Slot for `w` (forked from `a`) whose lease exposes test hooks and never autosaves.
+fn retarget_fixture(tmp: &TempDir) -> (PathBuf, PathBuf, PathBuf, PathBuf) {
+    let repo = tmp.path().join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    fs::write(repo.join("a.txt"), "alpha base\n").unwrap();
+    fs::write(repo.join("b.txt"), "beta base\n").unwrap();
+    fs::write(repo.join("c.txt"), "gamma base\n").unwrap();
+    fs::write(repo.join(".gitignore"), "config/local.env\n").unwrap();
+    init_git_repo(&repo);
+    let vepo = vepo_bin();
+    run_ok(&repo, &vepo, &["init"]);
+    run_ok(&repo, &vepo, &["new", "a"]);
+    run_ok(
+        &repo,
+        &vepo,
+        &[
+            "edit",
+            "a",
+            "a.txt",
+            "--replace",
+            "alpha base",
+            "--with",
+            "alpha-A",
+        ],
+    );
+    run_ok(&repo, &vepo, &["fork", "a", "b"]);
+    run_ok(
+        &repo,
+        &vepo,
+        &[
+            "edit",
+            "b",
+            "b.txt",
+            "--replace",
+            "beta base",
+            "--with",
+            "beta-B",
+        ],
+    );
+    run_ok(&repo, &vepo, &["fork", "a", "w"]);
+    run_ok_env(
+        &repo,
+        &vepo,
+        &["slot", "create", "w"],
+        &[("VEPO_TEST_HOOKS", "1"), ("VEPO_LEASE_AUTOSAVE_SECS", "0")],
+    );
+    let env_out = run_ok(&repo, &vepo, &["slot", "env", "w"]);
+    let slot_dir = PathBuf::from(parse_export(&env_out, "VEPO_SLOT_DIR"));
+    let lease_sock = PathBuf::from(parse_export(&env_out, "VEPO_LEASE_SOCK"));
+    // Settle the lease (initial rescan, watcher registration) before the pending writes.
+    run_ok(&repo, &vepo, &["slot", "sync", "w"]);
+    (repo, vepo, slot_dir, lease_sock)
+}
+
+/// Retargeting a live Slot whose pending writes the watcher has not reported (a late event, or
+/// a cookie barrier satisfied by a stale cookie) used to apply the new target and report
+/// success while the ref silently lacked those writes. `slot sync` must lift them.
+#[test]
+fn slot_retarget_lifts_pending_writes_the_watcher_missed() {
+    let tmp = TempDir::new().unwrap();
+    let (repo, vepo, slot_dir, lease_sock) = retarget_fixture(&tmp);
+    let mut guard = SlotGuard::new(repo.clone(), "w");
+
+    fs::write(slot_dir.join("c.txt"), "gamma slot-local\n").unwrap();
+    fs::write(slot_dir.join("probe.txt"), "untracked probe\n").unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    lease_debug_op(&lease_sock, "debug_forget_dirty");
+
+    run_ok(&repo, &vepo, &["fork", "b", "w", "--force"]);
+    run_ok(&repo, &vepo, &["slot", "sync", "w"]);
+
+    for (path, want) in [
+        ("a.txt", "alpha-A\n"),
+        ("b.txt", "beta-B\n"),
+        ("c.txt", "gamma slot-local\n"),
+        ("probe.txt", "untracked probe\n"),
+    ] {
+        assert_eq!(
+            fs::read_to_string(slot_dir.join(path)).unwrap(),
+            want,
+            "Slot directory {path}"
+        );
+        assert_eq!(
+            run_ok(&repo, &vepo, &["read", "w", path]),
+            want,
+            "ref `w` {path} must agree with the Slot directory"
+        );
+    }
+
+    run_ok(&repo, &vepo, &["slot", "remove", "w"]);
+    guard.disarm();
+}
+
+/// A pending write the watcher missed, on a path the new target also changes, must be refused
+/// explicitly and kept on disk, never overwritten by the target's content.
+#[test]
+fn slot_retarget_refuses_to_overwrite_unsaved_write_the_watcher_missed() {
+    let tmp = TempDir::new().unwrap();
+    let (repo, vepo, slot_dir, lease_sock) = retarget_fixture(&tmp);
+    let _guard = SlotGuard::new(repo.clone(), "w");
+
+    fs::write(slot_dir.join("b.txt"), "beta slot-local\n").unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    lease_debug_op(&lease_sock, "debug_forget_dirty");
+
+    run_ok(&repo, &vepo, &["fork", "b", "w", "--force"]);
+    let out = run_cmd(&repo, &vepo, &["slot", "sync", "w"], &[]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success(),
+        "sync must refuse instead of overwriting the unsaved b.txt write; stderr:\n{stderr}"
+    );
+    assert!(
+        stderr.contains("b.txt") && stderr.contains("preserved"),
+        "refusal must name b.txt and say the Slot edits are preserved, got:\n{stderr}"
+    );
+    assert_eq!(
+        fs::read_to_string(slot_dir.join("b.txt")).unwrap(),
+        "beta slot-local\n",
+        "the unsaved Slot write must survive the refused sync"
+    );
+    assert_eq!(run_ok(&repo, &vepo, &["read", "w", "b.txt"]), "beta-B\n");
+}
+
+/// The refusal `do_sync` raises for a path it would overwrite while the Slot holds unsaved
+/// content there (the overlap error of a checkpoint says "changed concurrently" instead).
+const UNSAVED_REFUSAL: &str = "unsaved writes on path(s) the new revision also changes";
+
+/// `b` gains a gitignored file; the Slot holds the user's own copy of that file. No checkpoint can
+/// save an ignored file, so only the overwrite guard stands between it and `b`'s content.
+fn retarget_onto_gitignored_path(tmp: &TempDir) -> (PathBuf, PathBuf, PathBuf) {
+    let (repo, vepo, slot_dir, _sock) = retarget_fixture(tmp);
+    let from_b = tmp.path().join("from-b.env");
+    fs::write(&from_b, "FROM_B=1\n").unwrap();
+    run_ok(
+        &repo,
+        &vepo,
+        &[
+            "edit",
+            "b",
+            "config/local.env",
+            "--file",
+            from_b.to_str().unwrap(),
+        ],
+    );
+    fs::create_dir_all(slot_dir.join("config")).unwrap();
+    fs::write(slot_dir.join("config/local.env"), "USER_SECRET=1\n").unwrap();
+    run_ok(&repo, &vepo, &["fork", "b", "w", "--force"]);
+    (repo, vepo, slot_dir)
+}
+
+#[test]
+fn slot_sync_refuses_to_overwrite_user_copy_of_gitignored_path() {
+    let tmp = TempDir::new().unwrap();
+    let (repo, vepo, slot_dir) = retarget_onto_gitignored_path(&tmp);
+    let _guard = SlotGuard::new(repo.clone(), "w");
+
+    let out = run_cmd(&repo, &vepo, &["slot", "sync", "w"], &[]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success(),
+        "sync must exit non-zero instead of overwriting the ignored file; stderr:\n{stderr}"
+    );
+    assert!(
+        stderr.contains(UNSAVED_REFUSAL) && stderr.contains("config/local.env"),
+        "expected the unsaved-writes refusal naming config/local.env, got:\n{stderr}"
+    );
+    assert_eq!(
+        fs::read(slot_dir.join("config/local.env")).unwrap(),
+        b"USER_SECRET=1\n",
+        "the user's file must be byte-identical after the refused sync"
+    );
+}
+
+#[test]
+fn vepo_run_refuses_to_overwrite_user_copy_of_gitignored_path() {
+    let tmp = TempDir::new().unwrap();
+    let (repo, vepo, slot_dir) = retarget_onto_gitignored_path(&tmp);
+    let _guard = SlotGuard::new(repo.clone(), "w");
+
+    let out = run_cmd(
+        &repo,
+        &vepo,
+        &["run", "w", "--", "sh", "-c", "echo ran > ran.txt"],
+        &[],
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success(),
+        "run must exit non-zero instead of overwriting the ignored file; stderr:\n{stderr}"
+    );
+    assert!(
+        stderr.contains(UNSAVED_REFUSAL) && stderr.contains("config/local.env"),
+        "expected the unsaved-writes refusal naming config/local.env, got:\n{stderr}"
+    );
+    assert_eq!(
+        fs::read(slot_dir.join("config/local.env")).unwrap(),
+        b"USER_SECRET=1\n"
+    );
+    assert!(
+        !slot_dir.join("ran.txt").exists(),
+        "the command must not run after the refusal"
+    );
+}
+
+/// `vepo run` in a live Slot used the bare `sync` op, which applied a retargeted ref without a
+/// checkpoint and overwrote an unsaved edit to a path the new target changes.
+#[test]
+fn vepo_run_does_not_overwrite_unsaved_edit_after_retarget() {
+    let tmp = TempDir::new().unwrap();
+    let (repo, vepo, slot_dir, _sock) = retarget_fixture(&tmp);
+    let _guard = SlotGuard::new(repo.clone(), "w");
+
+    fs::write(slot_dir.join("b.txt"), "beta slot-local\n").unwrap();
+    run_ok(&repo, &vepo, &["fork", "b", "w", "--force"]);
+    let out = run_cmd(
+        &repo,
+        &vepo,
+        &["run", "w", "--", "sh", "-c", "echo ran > ran.txt"],
+        &[],
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success(),
+        "run must refuse while b.txt holds an unsaved edit the new target also changes; stderr:\n{stderr}"
+    );
+    assert!(
+        stderr.contains("b.txt") && stderr.contains("preserved"),
+        "refusal must name b.txt and say the Slot edits are preserved, got:\n{stderr}"
+    );
+    assert_eq!(
+        fs::read_to_string(slot_dir.join("b.txt")).unwrap(),
+        "beta slot-local\n"
+    );
+    assert!(!slot_dir.join("ran.txt").exists());
+}
+
 #[test]
 fn slot_preserves_tracked_files_under_node_modules() {
     let tmp = TempDir::new().unwrap();
@@ -1674,6 +1932,132 @@ fn slot_roll_forward_preserves_tracked_node_modules_when_package_json_changes() 
 
     run_ok(&repo, &vepo, &["slot", "remove", "d2"]);
     guard2.disarm();
+}
+
+/// A Delta that changes the root package manifest (the dependency-install path) must either be
+/// refused explicitly or produce a Slot whose tracked files under nested `node_modules`
+/// directories are byte-identical to Git: tracked content wins over dependency sharing.
+#[test]
+fn slot_with_changed_package_json_keeps_tracked_node_modules_or_refuses() {
+    let tmp = TempDir::new().unwrap();
+    let repo = tmp.path().join("pkg-changed-repo");
+    let tracked: &[(&str, &str)] = &[
+        ("src/main.js", "console.log('src');\n"),
+        (
+            "package.json",
+            "{\"name\":\"root\",\"version\":\"1.0.0\",\"dependencies\":{\"leftpad\":\"1.0.0\"}}\n",
+        ),
+        (".gitignore", "/node_modules/\n"),
+        (
+            "third_party/node/node_modules/foo/index.js",
+            "module.exports = 'foo-tracked';\n",
+        ),
+        (
+            "third_party/node/node_modules/foo/package.json",
+            "{\"name\":\"foo\",\"version\":\"1.0.0\"}\n",
+        ),
+        (
+            "tools/node_modules/bar/index.js",
+            "module.exports = 'bar-tracked';\n",
+        ),
+        (
+            "deep/a/b/node_modules/z/z.js",
+            "module.exports = 'deep-tracked';\n",
+        ),
+    ];
+    for (path, body) in tracked {
+        let p = repo.join(path);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, body).unwrap();
+    }
+    init_git_repo(&repo);
+    // Installed (untracked) dependencies on the host.
+    fs::create_dir_all(repo.join("node_modules/leftpad")).unwrap();
+    fs::write(
+        repo.join("node_modules/leftpad/index.js"),
+        "module.exports = 'leftpad-installed';\n",
+    )
+    .unwrap();
+
+    let vepo = vepo_bin();
+    run_ok(&repo, &vepo, &["init"]);
+    run_ok(&repo, &vepo, &["new", "d3"]);
+    run_ok(
+        &repo,
+        &vepo,
+        &[
+            "edit",
+            "d3",
+            "package.json",
+            "--replace",
+            "\"1.0.0\",\"dependencies\"",
+            "--with",
+            "\"1.0.1\",\"dependencies\"",
+        ],
+    );
+
+    // No lockfile and no setup_cmd: vepo cannot install the changed dependencies, and must say so
+    // rather than hand back a Slot.
+    let refused = run_cmd(&repo, &vepo, &["slot", "create", "d3"], &[]);
+    let _refused_guard = SlotGuard::new(repo.clone(), "d3");
+    assert!(
+        !refused.status.success(),
+        "slot create must refuse when dependency inputs change with no way to install them"
+    );
+    assert!(
+        String::from_utf8_lossy(&refused.stderr).contains("Dependency inputs changed"),
+        "refusal must explain why, got:\n{}",
+        String::from_utf8_lossy(&refused.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&refused.stdout).trim().is_empty(),
+        "a refused slot create must not print a Slot path"
+    );
+
+    // With an install command the Slot is created; every tracked file must match Git exactly.
+    fs::write(
+        repo.join("vepo.toml"),
+        "setup_cmd = \"mkdir -p node_modules/leftpad && echo installed > node_modules/leftpad/index.js\"\n",
+    )
+    .unwrap();
+    let slot_dir = PathBuf::from(run_ok(&repo, &vepo, &["slot", "create", "d3"]).trim());
+    let mut guard = SlotGuard::new(repo.clone(), "d3");
+    for (path, body) in tracked {
+        let p = slot_dir.join(path);
+        let mut dir = p.parent();
+        while let Some(d) = dir {
+            if d == slot_dir {
+                break;
+            }
+            assert!(
+                !fs::symlink_metadata(d).unwrap().file_type().is_symlink(),
+                "{} must be a real directory, not a symlink into shared dependencies",
+                d.display()
+            );
+            dir = d.parent();
+        }
+        let want = if *path == "package.json" {
+            body.replace("\"1.0.0\",\"dependencies\"", "\"1.0.1\",\"dependencies\"")
+        } else {
+            body.to_string()
+        };
+        assert_eq!(fs::read_to_string(&p).unwrap(), want, "tracked {path}");
+    }
+    assert!(slot_dir.join("node_modules/leftpad/index.js").is_file());
+    let status = Command::new("git")
+        .arg("-C")
+        .arg(&slot_dir)
+        .args(["status", "--porcelain"])
+        .output()
+        .expect("git status in slot");
+    assert_eq!(
+        String::from_utf8_lossy(&status.stdout).trim(),
+        "M package.json",
+        "only the Delta's manifest edit may show in the Slot's git status"
+    );
+
+    run_ok(&repo, &vepo, &["slot", "remove", "d3"]);
+    guard.disarm();
 }
 
 #[test]
