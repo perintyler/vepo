@@ -1237,6 +1237,7 @@ impl MacWarmSkeletonProjector {
     fn ensure_slot_warm(
         &self,
         slot_dir: &Path,
+        progress: &crate::StartupProgress,
     ) -> Result<(bool, u128, Option<PendingIndexChild>), ProjectError> {
         let marker = slot_dir.join(".vepo-skeleton-ready");
         let dirty = slot_dir.join(".vepo-slot-dirty");
@@ -1519,12 +1520,18 @@ impl MacWarmSkeletonProjector {
 
             let classifier = SplitPlaneClassifier::for_repo(&self.repo_root);
 
+            progress.phase("scan");
+            let mut scanned: u64 = 0;
             let mut it = WalkDir::new(&self.repo_root).into_iter();
             while let Some(entry_res) = it.next() {
                 let entry = match entry_res {
                     Ok(e) => e,
                     Err(_) => continue,
                 };
+                scanned += 1;
+                if scanned & 255 == 0 {
+                    progress.tick("scan", scanned, 0);
+                }
                 let path = entry.path();
                 if path == self.repo_root {
                     continue;
@@ -1591,31 +1598,73 @@ impl MacWarmSkeletonProjector {
                 }
             }
 
-            for d in &dirs_to_create {
+            progress.phase("mkdir");
+            let total_dirs = dirs_to_create.len() as u64;
+            for (idx, d) in dirs_to_create.iter().enumerate() {
                 fs::create_dir_all(slot_dir.join(d))?;
+                if (idx + 1) & 255 == 0 {
+                    progress.tick("mkdir", (idx + 1) as u64, total_dirs);
+                }
             }
-            subtrees_to_clone.par_iter().for_each(|rel| {
-                let _ = apfs_clonefile(&self.repo_root.join(rel), &slot_dir.join(rel));
-            });
+            if !subtrees_to_clone.is_empty() {
+                progress.phase("clone-subtrees");
+                let total_subtrees = subtrees_to_clone.len() as u64;
+                let done_subtrees = std::sync::atomic::AtomicU64::new(0);
+                subtrees_to_clone.par_iter().for_each(|rel| {
+                    let _ = apfs_clonefile(&self.repo_root.join(rel), &slot_dir.join(rel));
+                    let done = done_subtrees.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                    progress.tick("clone-subtrees", done, total_subtrees);
+                });
+            }
 
-            files_to_clone
-                .par_iter()
-                .try_for_each(|rel| -> std::io::Result<()> {
-                    let src = self.repo_root.join(rel);
-                    let dst = slot_dir.join(rel);
-                    let meta = fs::symlink_metadata(&src)?;
-                    if meta.file_type().is_symlink() {
-                        let target = fs::read_link(&src)?;
-                        #[cfg(unix)]
-                        std::os::unix::fs::symlink(target, &dst)?;
-                        Ok(())
-                    } else {
-                        apfs_clonefile(&src, &dst)
-                    }
-                })?;
+            if !files_to_clone.is_empty() {
+                progress.phase("copy-files");
+                let total_files = files_to_clone.len() as u64;
+                let done_files = std::sync::atomic::AtomicU64::new(0);
+                let test_copy_delay_ms = (std::env::var("VEPO_TEST_HOOKS").as_deref() == Ok("1"))
+                    .then(|| {
+                        std::env::var("VEPO_TEST_COPY_DELAY_MS")
+                            .ok()
+                            .and_then(|v| v.parse::<u64>().ok())
+                    })
+                    .flatten()
+                    .unwrap_or(0);
+                files_to_clone
+                    .par_iter()
+                    .try_for_each(|rel| -> std::io::Result<()> {
+                        if test_copy_delay_ms > 0 {
+                            std::thread::sleep(std::time::Duration::from_millis(
+                                test_copy_delay_ms,
+                            ));
+                        }
+                        let src = self.repo_root.join(rel);
+                        let dst = slot_dir.join(rel);
+                        let meta = fs::symlink_metadata(&src)?;
+                        let res = if meta.file_type().is_symlink() {
+                            let target = fs::read_link(&src)?;
+                            #[cfg(unix)]
+                            std::os::unix::fs::symlink(target, &dst)?;
+                            Ok(())
+                        } else {
+                            apfs_clonefile(&src, &dst)
+                        };
+                        let done =
+                            done_files.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                        progress.tick("copy-files", done, total_files);
+                        res
+                    })?;
+            }
 
-            for nm_rel in &nm_dirs {
-                self.project_node_modules(&self.repo_root.join(nm_rel), &slot_dir.join(nm_rel))?;
+            if !nm_dirs.is_empty() {
+                progress.phase("node-modules");
+                let total_nm = nm_dirs.len() as u64;
+                for (idx, nm_rel) in nm_dirs.iter().enumerate() {
+                    self.project_node_modules(
+                        &self.repo_root.join(nm_rel),
+                        &slot_dir.join(nm_rel),
+                    )?;
+                    progress.tick("node-modules", (idx + 1) as u64, total_nm);
+                }
             }
 
             for venv_name in [".venv", "venv"] {
@@ -1629,6 +1678,7 @@ impl MacWarmSkeletonProjector {
             // Create a lightweight read-only-backed `.git/` inside the slot (~6 inodes, 0 bytes copied)
             // in pure Rust (zero `git rev-parse` subprocesses) so BOTH ordinary clones AND linked
             // Git worktrees get a real slot-owned `.git/` whose `HEAD` accurately reflects `self.base_oid`.
+            progress.phase("git-index");
             if let Some((host_git_dir, common_git)) = resolve_git_dirs(&self.repo_root) {
                 let slot_git = slot_dir.join(".git");
                 let _ = fs::create_dir_all(&slot_git);
@@ -1919,9 +1969,10 @@ impl Projector for MacWarmSkeletonProjector {
         Self::check_external_deps(view)?;
         let delta_touched: std::collections::HashSet<String> =
             view.touched_paths().into_iter().collect();
+        let progress = crate::StartupProgress::new(opts.startup_progress_path.clone());
         let (slot_index, slot_dir, slot_lock) = self.acquire_slot(&delta_touched)?;
         let (is_cold_rebuild, cold_ms, mut pending_index_child) =
-            self.ensure_slot_warm(&slot_dir)?;
+            self.ensure_slot_warm(&slot_dir, &progress)?;
         let t0 = Instant::now();
 
         // If the host built workspace `dist/` directories (e.g. `sdk/dist`, `engine/*/dist`)
