@@ -4,15 +4,18 @@
 //! `implemented`, `partial` or `planned`. This test reads that table and runs
 //! `vepo <command> --help` for every row:
 //!
-//! - `implemented` / `partial`: the command's `--help` must succeed and must list
-//!   every flag in the row. A flag the spec says exists but the binary lacks fails.
-//! - `planned`: if the row lists flags, the command's `--help` must NOT list them;
+//! - `implemented` / `partial`: the command's `--help` must succeed and its
+//!   `Options:` section must declare every flag in the row (see `option_flags`;
+//!   prose mentions do not count). A flag the spec says exists but the binary
+//!   lacks fails.
+//! - `planned`: if the row lists flags, the command's `--help` must NOT declare them;
 //!   if the row lists no flags, the command itself must not exist. Shipping a
 //!   planned item without updating its status in the spec fails too.
 //!
 //! `--help` is handled by clap before any repository or store access, so the test
 //! never touches a Git repository.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -111,26 +114,54 @@ fn parse_rows(spec: &str) -> Vec<Row> {
     rows
 }
 
-/// Whether `help` mentions `flag` as a whole token (so `--as` does not match `--assume`).
-fn help_lists_flag(help: &str, flag: &str) -> bool {
-    let is_word = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
-    let mut from = 0;
-    while let Some(pos) = help[from..].find(flag) {
-        let at = from + pos;
-        let before_ok = help[..at].chars().next_back().is_none_or(|c| !is_word(c));
-        let after_ok = help[at + flag.len()..]
-            .chars()
-            .next()
-            .is_none_or(|c| !is_word(c));
-        if before_ok && after_ok {
-            return true;
+/// The flags clap declares in the `Options:` section of `help`.
+///
+/// Only option lines count: lines in that section whose first non-space character is `-` and
+/// that are indented by at most six spaces (clap indents descriptions in the long layout by ten).
+/// The flag part of such a line ends at the first run of two spaces or at the end of the line,
+/// so a flag mentioned in a description or in the command's about text never counts. Visible
+/// aliases (`[alias: --yes]`, `[aliases: --a, --b]`) that clap appends to a description in the
+/// section are declared flags too.
+fn option_flags(help: &str) -> BTreeSet<String> {
+    let mut flags = BTreeSet::new();
+    let mut in_options = false;
+    for line in help.lines() {
+        if !line.starts_with(' ') && !line.is_empty() {
+            // Section headers (`Options:`, `Arguments:`, `Usage: ...`) start at column 0.
+            in_options = line.trim_end() == "Options:";
+            continue;
         }
-        from = at + flag.len();
+        if !in_options {
+            continue;
+        }
+        let indent = line.len() - line.trim_start().len();
+        let body = line.trim_start();
+        if body.starts_with('-') && indent <= 6 {
+            let spec = body.split("  ").next().unwrap_or("");
+            for tok in spec.split_whitespace() {
+                let tok = tok.trim_end_matches(',');
+                if tok.starts_with('-') {
+                    flags.insert(tok.split('=').next().unwrap_or(tok).to_string());
+                }
+            }
+        }
+        for marker in ["[alias: ", "[aliases: "] {
+            if let Some(pos) = line.find(marker) {
+                let list = line[pos + marker.len()..].split(']').next().unwrap_or("");
+                for a in list.split(',') {
+                    let a = a.trim();
+                    if a.starts_with('-') {
+                        flags.insert(a.to_string());
+                    }
+                }
+            }
+        }
     }
-    false
+    flags
 }
 
-/// `(succeeded, combined output)` of `vepo <command...> --help`.
+/// `(succeeded, stdout)` of `vepo <command...> --help`. Help is printed on stdout; stderr is
+/// ignored so an error message that happens to mention a flag cannot satisfy the check.
 fn help_for(command: &[String], cwd: &Path) -> (bool, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_vepo"))
         .args(command)
@@ -139,9 +170,10 @@ fn help_for(command: &[String], cwd: &Path) -> (bool, String) {
         .env("VEPO_EVENTS", "off")
         .output()
         .expect("failed to spawn vepo");
-    let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
-    text.push_str(&String::from_utf8_lossy(&out.stderr));
-    (out.status.success(), text)
+    (
+        out.status.success(),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+    )
 }
 
 #[test]
@@ -163,6 +195,7 @@ fn spec_surface_table_matches_binary_help() {
             format!("vepo {}", row.command.join(" "))
         };
         let (ok, help) = help_for(&row.command, cwd.path());
+        let declared = option_flags(&help);
         match row.status {
             Status::Implemented | Status::Partial => {
                 if !ok {
@@ -173,7 +206,7 @@ fn spec_surface_table_matches_binary_help() {
                     continue;
                 }
                 for flag in &row.flags {
-                    if !help_lists_flag(&help, flag) {
+                    if !declared.contains(flag) {
                         failures.push(format!(
                             "line {}: spec marks `{name} {flag}` {:?} but `{name} --help` does not list `{flag}`",
                             row.line, row.status
@@ -191,7 +224,7 @@ fn spec_surface_table_matches_binary_help() {
                     }
                 } else if ok {
                     for flag in &row.flags {
-                        if help_lists_flag(&help, flag) {
+                        if declared.contains(flag) {
                             failures.push(format!(
                                 "line {}: spec marks `{name} {flag}` planned but `{name} --help` lists it; update its status",
                                 row.line
@@ -209,13 +242,73 @@ fn spec_surface_table_matches_binary_help() {
     );
 }
 
+/// Short layout: description on the option line.
+const SHORT_HELP: &str =
+    "Create a new named Delta anchored at current Git HEAD (or --base <ref|sha>)
+
+Usage: vepo new [OPTIONS] <NAME>
+
+Arguments:
+  <NAME>  Name; see also --from
+
+Options:
+  -a, --author <AUTHOR>  [default: user]
+  -C, --repo <REPO>      Repository root (like -q in other tools)
+      --force            Replace an existing ref (unlike --reuse)
+      --as <AS_REF>      Store under this ref
+      --all-caches       Remove every cache
+  -h, --help             Print help
+";
+
+/// Long layout: description on the following, deeper-indented lines.
+const LONG_HELP: &str = "Land a Delta
+
+Usage: vepo land [OPTIONS] <TARGET>
+
+Options:
+  -m, --message <MESSAGE>
+          Commit message; a mention of --no-verify here is prose
+      --include-new
+          Also commit new files [alias: --yes]
+      --json
+          Emit JSON
+  -h, --help
+          Print help
+";
+
 #[test]
-fn help_lists_flag_matches_whole_tokens_only() {
-    let help = "  --as <AS_REF>  Store\n  -t, --target <T>\n  --all-caches";
-    assert!(help_lists_flag(help, "--as"));
-    assert!(help_lists_flag(help, "-t"));
-    assert!(help_lists_flag(help, "--target"));
-    assert!(!help_lists_flag(help, "--all"));
-    assert!(!help_lists_flag(help, "--assume"));
-    assert!(!help_lists_flag(help, "-a"));
+fn option_flags_counts_option_lines_only() {
+    let f = option_flags(SHORT_HELP);
+    for flag in [
+        "-a",
+        "--author",
+        "-C",
+        "--repo",
+        "--force",
+        "--as",
+        "--all-caches",
+        "-h",
+        "--help",
+    ] {
+        assert!(f.contains(flag), "{flag} should be declared: {f:?}");
+    }
+    // Mentioned only in the about text, the Arguments section or a description.
+    for prose in ["--base", "--from", "-q", "--reuse"] {
+        assert!(
+            !f.contains(prose),
+            "{prose} is prose, not a declared flag: {f:?}"
+        );
+    }
+    // Whole tokens only.
+    assert!(!f.contains("--all"));
+    assert!(!f.contains("--assume"));
+
+    let g = option_flags(LONG_HELP);
+    for flag in ["-m", "--message", "--include-new", "--yes", "--json"] {
+        assert!(g.contains(flag), "{flag} should be declared: {g:?}");
+    }
+    assert!(
+        !g.contains("--no-verify"),
+        "prose in a long description: {g:?}"
+    );
 }

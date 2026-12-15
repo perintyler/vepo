@@ -1,6 +1,6 @@
 # Vepo Interface Specification (v1.0-rc2 design, with implementation status)
 
-> **What this document is.** The design target for the `vepo` CLI, the transparent workspace/hook layer and the MCP server (`vepo mcp`), at `schema_version: 1`: external contracts, schemas, exit codes and invariants. It is **not** a description of what the binary does today. Every item below carries an implementation status, checked against the binary built from `main` at `15ebb92` (`vepo 0.1.0`, 15 December 2026) by reading the clap and MCP definitions, running `--help`, and probing in throwaway repositories.
+> **What this document is.** The design target for the `vepo` CLI, the transparent workspace/hook layer and the MCP server (`vepo mcp`), at `schema_version: 1`: external contracts, schemas, exit codes and invariants. It is **not** a description of what the binary does today. Every item below carries an implementation status, checked against the binary built from `main` at `068ed0b` (`vepo 0.1.0`, 15 December 2026; first written against `15ebb92`, re-checked after #28, #30, #31, #32 and #33 merged) by reading the clap and MCP definitions, running `--help`, and probing in throwaway repositories.
 >
 > **When this document and the binary disagree, the binary's `--help` describes current behaviour.** Items marked `planned` are design intent only.
 
@@ -18,14 +18,14 @@ Appendix A lists every CLI command and flag named in this spec with its status, 
 
 ## 0. Release guarantees: do they hold today?
 
-The design rests on five guarantees. **As of `15ebb92`, none of them is established for the binary as a whole.** The table says how far each one holds, which tests back it, and which known defects violate it. "No test" means no automated test exercises the guarantee.
+The design rests on five guarantees. **As of `068ed0b`, none of them is established for the binary as a whole.** The table says how far each one holds, which tests back it, and which known defects violate it. "No test" means no automated test exercises the guarantee.
 
 | # | Guarantee | Holds today? | Tests that back part of it | Known violations |
 |---|---|---|---|---|
-| 1 | **No acknowledged user work can disappear.** | **No.** Holds for edits made through `vepo edit`/`mv`/`rm` (recorded immediately; `vepo undo` and `vepo op log` recover ref moves) and for source edits captured from Slots. Does not hold for the User Primary Workspace (`vepo switch`), for gitignored files in Slots, or for `drop` with an open Slot. | `e2e.rs`: `phase1_lca_sibling_revert_symmetry_and_selective_op_log_undo`, `lazy_slot_pins_untouched_trees_and_checkpoints_writes`, `slot_head_editor_exit_preserves_rejected_work`, `store_wal_survives_process_kill_and_gc_checkpoints_it`, `land_in_process_commit_guards_local_changes_and_preserves_disjoint_ones`; `lifecycle_chaos.rs`; `chaos_simulator.rs`; `publication_race.rs` (editor saves racing `gc` and other writers). No test covers `switch` capture correctness, ignored files across `slot remove`, or `drop` with an open Slot. | [D1](#d1), [D2](#d2), [D4](#d4), [D7](#d7), [D9](#d9) |
+| 1 | **No acknowledged user work can disappear.** | **No.** Holds for edits made through `vepo edit`/`mv`/`rm` (recorded immediately; `vepo undo` and `vepo op log` recover ref moves), for source edits captured from Slots, and (since #31) for gitignored local files on `slot remove` (moved to a reported recovery folder) and for `drop` with an open Slot (refused, or saved to `recovered/<delta>-<time>` with `--force`). Does not hold for the User Primary Workspace (`vepo switch`), and a reported open defect lets a released Slot's staged Git entries reach the next task. | `e2e.rs`: `phase1_lca_sibling_revert_symmetry_and_selective_op_log_undo`, `lazy_slot_pins_untouched_trees_and_checkpoints_writes`, `slot_head_editor_exit_preserves_rejected_work`, `store_wal_survives_process_kill_and_gc_checkpoints_it`, `land_in_process_commit_guards_local_changes_and_preserves_disjoint_ones`; `local_file_safety.rs`: `slot_remove_keeps_ignored_local_files_in_a_reported_recovery_folder`, `drop_refuses_with_unsaved_slot_work_and_force_saves_it`, `rebase_refusal_explains_reopen_and_reopen_keeps_local_files`, `recovery_move_failure_keeps_the_slot_open_and_findable`, `gc_keeps_a_slot_marked_dirty`; `lifecycle_chaos.rs`; `chaos_simulator.rs`; `publication_race.rs` (editor saves racing `gc` and other writers). No test covers `switch` capture correctness. | [D1](#d1), [D2](#d2), [D4](#d4), [D13](#d13) |
 | 2 | **No incomplete search can establish absence.** | **Not established.** The mechanism this guarantee depends on is not built: neither CLI `grep` nor MCP `vepo_grep` reports `complete`, and nothing records assumptions (`record_zero_match_grep_assumption` in `crates/vepo-cli/src/assumptions.rs` is never called). What does hold: `vepo grep` exits `2`, not `1`, for patterns it cannot evaluate (invalid regex, newline patterns), and its results match `rg`/`git grep` in the parity tests. Default truncation (`--max 100`) prints a warning only for `--def`. | `e2e.rs`: `grep_rejects_newline_patterns_instead_of_reporting_no_matches`, `grep_reads_clean_worktree_files_but_never_dirty_ones`; `rg_shim_parity.rs`: `rg_shim_byte_for_byte_parity_including_live_dirty_overlay_and_fallbacks`; `vepo-direct` unit tests `grep_with_options_parallel_fallback_parity_and_sorted_output`, `vtr5_bigram_bloom_prefilter_parity_and_fast_prune`. No test for completeness reporting (not implemented). | none known; the guarantee is unimplemented rather than violated |
 | 3 | **No unverified tree can be published as verified.** | **Partly.** `vepo land --require-verified` refuses unless a recorded Verdict matches the policy digest, the deps and env fingerprints and the candidate; `vepo queue --land` verifies the exact composed candidate before landing. Gaps: the Verdict's `pinned_tree_oid` is a synthetic `tree_<delta-id-prefix>` string, not a Git tree OID, so "same tree" means "same Delta"; `queue` has no `--policy`; standard `verify` records exit-code-only evidence. | `e2e.rs`: `v1_interface_switch_verify_logs_and_land_require_verified`, `phase4_per_specifier_imports_conflict_radar_and_flagship_land_queue`; `verify_engine.rs` unit tests. | none known |
-| 4 | **No ordinary agent workflow requires awareness of `vepo` to remain correct.** | **Partly.** Holds for the tested Claude Code and Codex hook/shim paths (an agent edits in a Slot with ordinary tools, and edits are captured). Does not hold where Git inside a Slot disagrees with vepo, or where ordinary Git/filesystem habits lose work. | `agent_contract.rs`: `claude_hooks_and_non_head_base_contract`, `codex_shim_zero_knowledge_agent_contract`; `rg_shim_parity.rs`; `capture_off_isolation.rs`. | [D7](#d7), [D8](#d8), [D10](#d10), [D11](#d11) |
+| 4 | **No ordinary agent workflow requires awareness of `vepo` to remain correct.** | **Partly.** Holds for the tested Claude Code and Codex hook/shim paths (an agent edits in a Slot with ordinary tools, and edits are captured). Since #31, `land` previews new files and asks before committing ones only captured from disk, and Git commit messages made in a Slot reach the landed commit. Does not hold where Git inside a Slot disagrees with vepo or reaches the host repository: on macOS a Slot's `.git/config`, hooks and objects are symlinks into the host `.git`, so `git config` in a Slot changes the host's config, and Claude Code's `WorktreeCreate` hook rejects the Slot (reported, open). | `agent_contract.rs`: `claude_hooks_and_non_head_base_contract`, `codex_shim_zero_knowledge_agent_contract`; `rg_shim_parity.rs`; `capture_off_isolation.rs`; `local_file_safety.rs`: `land_previews_and_requires_consent_for_captured_new_files`, `git_commit_messages_made_in_a_slot_reach_the_landed_commit`. | [D10](#d10), [D11](#d11), [D13](#d13), [D14](#d14) |
 | 5 | **Every claimed performance advantage is measurable through observable, equivalent outcomes.** | **No.** Benchmark harnesses exist (`scripts/`, `docs/BENCHMARKS.md`), but no proof-grade run of the published comparison exists for the current binary, and some published numbers are known to be wrong or stale (see `docs/RELEASE_EVIDENCE.md` and the project's evidence review). | No test. `scripts/test_bench_tiers.py` and `scripts/test_bench_guard.py` test the harness, not the claims. | evidence corrections pending (not a code defect) |
 
 ---
@@ -34,7 +34,7 @@ The design rests on five guarantees. **As of `15ebb92`, none of them is establis
 
 `vepo` separates **lines of work** (`Ref` → immutable `Delta`) from **execution directories** (`Workspace`). Users and agents work with refs and ordinary tools (`git`, `rg`, editors, test runners); workspaces are managed automatically.
 
-> **Status today:** the binary calls a line of work a *Delta* (a named ref in the store) and an execution directory a *Slot* (`vepo slot create`, `vepo run`, `vepo mount`, `vepo try`, `vepo serve`). The User Primary Workspace exists (`vepo switch`) but has known defects ([D1](#d1)–[D4](#d4), [D11](#d11), [D12](#d12)).
+> **Status today:** the binary calls a line of work a *Delta* (a named ref in the store) and an execution directory a *Slot* (`vepo slot create`, `vepo run`, `vepo mount`, `vepo try`, `vepo serve`). The User Primary Workspace exists (`vepo switch`) but has known defects ([D1](#d1)–[D4](#d4), [D11](#d11), [D12](#d12)). Slots have two reported open defects ([D13](#d13), [D14](#d14)).
 
 ### 1.1 Core Entities
 
@@ -170,7 +170,7 @@ A `Verdict` may be reused for `--require-verified` ONLY when **all** of the foll
 
 ### 3.2 Exit Codes
 
-> **Status today:** any error without a dedicated exit path exits `1`, including errors whose message starts with a code this table assigns to `2` or `7` (`POLICY_REQUIRED`, `UNRESOLVED_CONFLICTS`, `UNKNOWN_REF`, `DIRTY_WORKSPACE`, `LOCK_BUSY`). Clap usage errors exit `2`.
+> **Status today:** any error without a dedicated exit path exits `1`, including errors whose message starts with a code this table assigns to `2` or `7` (`POLICY_REQUIRED`, `UNRESOLVED_CONFLICTS`, `UNKNOWN_REF`, `LOCK_BUSY`, and `DIRTY_WORKSPACE` from `switch`). Exceptions are listed per row. `NEW_FILES_UNCONFIRMED` (from `land`, not in this table's design) exits `1`. Clap usage errors exit `2`.
 
 | Code | Name | Meaning | Status |
 |---:|---|---|---|
@@ -181,7 +181,7 @@ A `Verdict` may be reused for `--require-verified` ONLY when **all** of the foll
 | `4` | `STALE` | Optimistic CAS mismatch (`STALE_READ`, `STALE_DELTA`, `HEAD_MOVED`, `BRANCH_MOVED`). | `partial`: `land --expected-head`/`--expected-branch` mismatch and a lost publication race exit `4` (with no message). MCP `vepo_edit` returns `STALE_READ` as an error message. |
 | `5` | `INCONCLUSIVE` | Verification could not determine pass/fail (0 tests / skipped / setup or compile error / opaque runner / flaky). | `partial`: `verify --mode counterfactual` only. |
 | `6` | `VERIFY_FAILED` | Verification ran cleanly and failed (`not_reproduced`, `still_failing`, `ablation_passed`, failed `standard`/`compare`/`queue` check). | `partial`: `verify --mode counterfactual` and a `land --require-verified` refusal. Standard `verify` passes the command's exit code through; `compare` always exits `0`; `queue` with nothing accepted exits `1`. |
-| `7` | `RETRYABLE` | Transient/contention condition (`LOCK_BUSY`, `DIRTY_WORKSPACE`, `TIMEOUT`, `CANCELLED`). | `partial`: only `land` on the CAS path (`--expected-*` or `--require-verified`) with a dirty host exits `7`. |
+| `7` | `RETRYABLE` | Transient/contention condition (`LOCK_BUSY`, `DIRTY_WORKSPACE`, `TIMEOUT`, `CANCELLED`). | `partial`: `drop` refusing a Delta whose open Slot holds unsaved (or unverifiable) work exits `7` (`DIRTY_WORKSPACE`, since #31); `land` on the CAS path (`--expected-*` or `--require-verified`) with a dirty host exits `7`. Other `DIRTY_WORKSPACE`/`LOCK_BUSY` errors exit `1`. |
 | `8` | `PARTIAL` | Partial subset accepted (`vepo queue` best-effort or `--strict` partial refusal; see §3.6 outcome table). | `planned` |
 | `125` | `RUN_INFRA_ERROR` | `vepo run` failed in `vepo` itself before/after child execution (mirrors `docker run` / `timeout`). | `planned`: `vepo run` infrastructure errors exit `1`. |
 
@@ -217,12 +217,12 @@ Manages and repoints the **User Primary Workspace**—a dedicated managed direct
 #### `vepo status [--all]`  (`partial`)
 Checkout-free cockpit returning `StatusResult`: active refs, `delta_id`s, `base_oid` drift, `workspaces[]`, `advisories`, and per-ref `verification_status`.
 
-> **Status:** `vepo status [--json]` lists the host branch and HEAD, every Delta (ops, conflicts, `behind_head`, `landed`), a conflict radar, active Slots and mounts. Missing: `--all`, `workspaces[]`, `advisories`, `verification_status`, `schema_version`. The base relation is wrong when a Delta's base is ahead of HEAD ([D5](#d5)), and unsaved Slot edits are not shown ([D6](#d6)). A fix for status advice is in progress on a separate branch.
+> **Status:** `vepo status [--json]` lists the host branch and HEAD, every Delta (ops, conflicts, `landed`), a conflict radar, active Slots and mounts. Since #30/#32 the base relation comes from Git ancestry (`base_relation`: same, behind, ahead, diverged, unrelated, unknown; shallow clones report unknown), `behind_head` is true only for a base strictly behind HEAD, `rebase` is advised only then ([D5](#d5) fixed), and unsaved Slot edits are reported (`unsaved_changes`, `unsaved_state`, `unreachable_slots`; [D6](#d6) partly fixed). Missing: `--all`, `workspaces[]` (the User Primary Workspace is still not listed), `advisories`, `verification_status`, `schema_version`. Tested in `status_base_relation.rs`.
 
 #### `vepo drop <ref> [--force]`  (`partial`)
 Deletes `<ref>` and its `refs/vepo/<ref>` mirror. `<ref>` is always required (never inherited). Immutable Deltas remain inspectable via `vepo log --all-dangling` until `vepo gc`. Refuses with exit `7` (`DIRTY_WORKSPACE`) if bound to a workspace with uncaptured edits, staged-only index changes, or uncaptured private commits unless `--force` is passed.
 
-> **Status:** `vepo drop <ref>...` deletes one or more refs; the target is always required, and `vepo undo` restores a dropped ref. Not implemented: `--force`, the `DIRTY_WORKSPACE` refusal ([D9](#d9)), `vepo log --all-dangling` (MCP `vepo_log` accepts `all_dangling`). There is no Git mirror to delete.
+> **Status:** `vepo drop <ref>... [--force]` deletes one or more refs; the target is always required, and `vepo undo` restores a dropped ref. Since #31 an open Slot for the Delta is closed first; if it holds unsaved changes (or vepo cannot tell), `drop` refuses with exit `7` (`DIRTY_WORKSPACE`) naming the Slot and paths, and `--force` saves the work as `recovered/<delta>-<unix time>` before dropping ([D9](#d9) fixed; tested in `drop_refuses_with_unsaved_slot_work_and_force_saves_it`). MCP `vepo_drop` takes `force`. The refusal covers Slots, not the User Primary Workspace. Not implemented: `vepo log --all-dangling` (MCP `vepo_log` accepts `all_dangling`). There is no Git mirror to delete.
 
 #### `vepo workspace <path | list | stop [--all] | recover <id> [--as <ref>] | purge-quarantined <id>>`  (`partial`)
 - `path`: Prints the User Primary Workspace path (exit `2` if not created yet). *(`implemented`; the exit code when absent was not checked.)*
@@ -312,12 +312,12 @@ Semantically composes 2+ Deltas into an immutable candidate `delta_id` (even whe
 #### `vepo restack [write_target | --all] [--onto <git-rev>]`  (`planned`)
 Re-anchors open refs onto `<git-rev>` (default: host `HEAD`) without touching disk. Returns `{ schema_version, onto_oid, results[] }` with per-ref `status`, `conflicts[]`, and `advisories`.
 
-> **Status:** no `restack` command. `vepo rebase <target> [--onto <rev>]` (default `HEAD`) re-anchors one Delta. Following `status`'s "behind HEAD" advice can produce a false conflict when the base is ahead of HEAD ([D5](#d5)). After a rebase, an open Slot must be removed and re-created ([D7](#d7)).
+> **Status:** no `restack` command. `vepo rebase <target> [--onto <rev>] [--force]` (default `HEAD`) re-anchors one Delta. Since #30/#32 it refuses (exit `1`, ref untouched) when the base is ahead of, diverged from, unrelated to, or of unknown relation to `--onto` (including shallow-history gaps), unless `--force`. After a rebase, an open Slot still cannot sync and must be removed and re-created; since #31 the refusal says how, and the reopen keeps local files in a recovery folder (in-place roll forward is `planned`).
 
 #### `vepo queue [--land] [--strict] [--policy <name>] [--message <msg>] [--expected-head <git-oid>] [--expected-branch <branch>] <read_target1> <read_target2> ... -- [cmd...]`  (`partial`)
 Verifies a batch of Deltas using pinned IDs. Requires `--policy <name>` or `-- <cmd...>` (exit `2` `POLICY_REQUIRED` otherwise).
 
-> **Status:** `vepo queue <deltas...> [--verify <cmd> | -- <cmd>] [--land] [--strict] [--delete] [--auto-rebase] [--regen-lockfiles] [-m] [--json]`. `--policy`, `--expected-head`, `--expected-branch` and `--allow-dependent` are `planned`. Exit codes differ from the outcome table: nothing accepted exits `1`; `--strict` partial refusal exits `3`; exit `8` is not used.
+> **Status:** `vepo queue <deltas...> [--verify <cmd> | -- <cmd>] [--land] [--strict] [--delete] [--auto-rebase] [--regen-lockfiles] [-m] [--json]`. `--auto-rebase` rebases only bases strictly behind HEAD (#32); other relations are reported as solo failures. `--policy`, `--expected-head`, `--expected-branch` and `--allow-dependent` are `planned`. Exit codes differ from the outcome table: nothing accepted exits `1`; `--strict` partial refusal exits `3`; exit `8` is not used.
 
 - **Acceptance algorithm:**
   1. Test the full composed batch first. If it passes, accept all (exit `0`).
@@ -339,12 +339,12 @@ Verifies a batch of Deltas using pinned IDs. Requires `--policy <name>` or `-- <
 #### `vepo land [write_target] [--message <msg>] [--require-verified] [--policy <name> | --verify-cmd <cmd> | --verdict <verdict_id>] [--expected-head <git-oid>] [--expected-branch <branch>] [--no-verify]`  (`partial`)
 Publishes `[write_target]` as a commit on the **host repository's current branch (`HEAD`)**. Identical publication guarantees apply to `vepo queue --land`.
 
-> **Status:** target required; all flags except `--no-verify` exist (plus `--delete`, `--json`). `land` commits every file the Delta adds, including untracked scratch files captured from a Slot, without a preview ([D8](#d8)), and drops commit messages made inside a Slot ([D10](#d10)). A fix for local-file safety (including `land`'s preview) is in progress on a separate branch.
+> **Status:** target required; all flags except `--no-verify` exist (plus `--delete`, `--include-new`/`--yes`, `--json`). Since #31 `land` prints an `A`/`M`/`D` preview before writing; new files that were only captured from a Slot's disk need consent (a y/N prompt on a terminal, otherwise `NEW_FILES_UNCONFIRMED`, exit `1`, unless `--include-new`) ([D8](#d8) fixed); and commit messages made with Git in a Slot become the landed message ([D10](#d10) message part fixed). Tested in `local_file_safety.rs`. The base-mismatch message now advises by Git ancestry (#30).
 
 - **Triple-pinned CAS:** Pins `(repo_identity, symbolic_branch_ref, head_oid)` before committing. If **either** the symbolic branch (e.g., another terminal switched `main` → `other` at the same OID) **or** `head_oid` changed, MUST abort with exit `4` (`BRANCH_MOVED` / `HEAD_MOVED`). *(`implemented` on the CAS path (`--expected-head`, `--expected-branch` or `--require-verified`): exits `4`, but prints no message. Tested by the `vepo-git` unit test `publish_cas_rejects_branch_switch_at_same_oid_and_dirty_host`; `v1_interface_switch_verify_logs_and_land_require_verified` covers the success path.)*
 - **Host checkout safety:** Refuses with exit `7` (`DIRTY_WORKSPACE`) if host checkout has dirty tracked files OR untracked/ignored files that collide with paths added/modified by the commit. *(`partial`: the CAS path exits `7`; the default path relies on `git merge --ff-only`, which refuses to overwrite local changes and exits `1`. Tested in `land_in_process_commit_guards_local_changes_and_preserves_disjoint_ones`.)*
 - **Two-phase commit & recovery:** Updates the Git branch ref via CAS first, then synchronizes the clean host index and working tree. If ref update succeeds but checkout synchronization fails (e.g., I/O error/crash), returns exit `1` (`SYNC_INCOMPLETE`) reporting the exact committed OID and recovery command (`git reset --hard HEAD` or `vepo doctor`). *(`planned`: no `SYNC_INCOMPLETE` reporting.)*
-- **Moved `HEAD` (`ref.base_oid != HEAD`):** Auto-composes `[write_target]` onto current `HEAD` (exit `3` on conflict). Under `--require-verified`, if auto-composition yields a different `commit_tree_oid`, landing is rejected (`VERIFY_FAILED`) until re-verified. *(`planned`: `land` refuses and tells the user to run `vepo rebase <target> --onto HEAD`, exit `1`.)*
+- **Moved `HEAD` (`ref.base_oid != HEAD`):** Auto-composes `[write_target]` onto current `HEAD` (exit `3` on conflict). Under `--require-verified`, if auto-composition yields a different `commit_tree_oid`, landing is rejected (`VERIFY_FAILED`) until re-verified. *(`planned`: `land` refuses with exit `1` and advice that fits the base relation: rebase only when the base is behind HEAD.)*
 - **`--require-verified`:** Enforces all reuse rules in §2.2. A counterfactual verdict satisfies `--require-verified` ONLY when the selected policy explicitly sets `mode = "counterfactual"` and all counterfactual + `min_evidence` requirements were met. *(`partial`: see §2.2 gaps.)*
 
 #### `vepo export [read_target] --branch <git-branch> [--force]`  (`partial`)
@@ -361,7 +361,7 @@ Exports `[read_target]` to a standard Git branch without touching host `HEAD`. `
 | `vepo setup <claude\|codex\|cursor\|windsurf\|zed\|vscode\|opencode\|rg\|merge-driver> [--global]` | Installs hooks, shims, and/or MCP config. | `implemented` (also `codex-app`, `t3code`, `gemini`, `all`, `--shim-dir`, `--no-shim`, `--uninstall`) |
 | `vepo doctor` | Checks repo opt-in, hooks, shims, workspace states (`crashed_dirty`, `quarantined_dirty`), incomplete `land` syncs, lock health, and Git limits. | `partial`: checks binary, PATH shims, opt-in, Slots, HEAD indexes and backends (`--json`). Does not report the User Primary Workspace or incomplete `land` syncs. |
 | `vepo stats [--repo <path>] [--since <dur>]` | Reports cold/warm/live distributions, mount/phase breakdowns, end-to-end overhead, short-command overhead, worker reuse rejection reasons, and lifting coverage. | `implemented` (`--repo` is the global `-C, --repo`; also `--all`, `--json`, `--compare`) |
-| `vepo gc [--dry-run]` | Reclaims unreferenced Deltas and `idle_clean` workspaces only. `--dry-run` reports reclaimable bytes, retained bytes, and retention reason per resource class with explicit logical/physical/shared/unknown disk accounting. See §9 #6 for mandatory GC roots. | `partial`: `vepo gc` sweeps stale skeleton caches and orphaned per-Delta artifact directories; `--all` also sweeps machine-wide caches and pools for **every** repository; `--prune-landed` drops landed refs. Per-class logical/physical/shared accounting is `planned`. |
+| `vepo gc [--dry-run]` | Reclaims unreferenced Deltas and `idle_clean` workspaces only. `--dry-run` reports reclaimable bytes, retained bytes, and retention reason per resource class with explicit logical/physical/shared/unknown disk accounting. See §9 #6 for mandatory GC roots. | `partial`: `vepo gc` sweeps stale skeleton caches and orphaned per-Delta artifact directories; `--all` also sweeps machine-wide caches and pools for **every** repository; `--prune-landed` drops landed refs. Since #31 it never deletes a pooled Slot marked dirty or quarantined (and `--all` skips pools containing one), and it removes this repository's recovery folders only when older than 30 days, or older than 7 days beyond the newest 20 (`gc_keeps_a_slot_marked_dirty`). Per-class logical/physical/shared accounting is `planned`. |
 
 ---
 
@@ -377,8 +377,8 @@ An off-the-shelf coding agent using only ordinary filesystem operations, `rg`, `
 |---|---|---|
 | Starts from a nested directory | Walks ancestors to discover `.vepo-slot-meta` and owning repo root. | `partial`: works in Slots; fails in the User Primary Workspace ([D12](#d12)). |
 | Writes files, then searches | Read-after-write consistency: native disk, `rg` shim, and workspace-bound CLI/MCP queries reflect the written content (`observed_view: "workspace_disk"` or explicit dirty overlay). | `partial`: `rg` shim overlays dirty files (`rg_shim_parity.rs`); `vepo grep` reads clean files only and not dirty ones (`grep_reads_clean_worktree_files_but_never_dirty_ones`); no `observed_view`. |
-| Runs `git add` and `git commit` | Staged-only content and private commits on detached `HEAD` are preserved across capture/recovery and NEVER silently dropped by a disk-only checkpoint; never mutates host `HEAD`. | `partial`: private commits in a Slot are captured (`slot_head_lease_retries_after_checkout_and_accepts_local_commit`) but their messages are dropped at `land` ([D10](#d10)). |
-| Creates/switches Git branches inside workspace | Isolated to the workspace's private ref namespace; never mutates shared host branches. | `partial`: a Slot has its own `.git`, so host branches are untouched; Git inside the Slot reports `On branch main` regardless of the Delta ([D10](#d10)). |
+| Runs `git add` and `git commit` | Staged-only content and private commits on detached `HEAD` are preserved across capture/recovery and NEVER silently dropped by a disk-only checkpoint; never mutates host `HEAD`. | `partial`: private commits in a Slot are captured (`slot_head_lease_retries_after_checkout_and_accepts_local_commit`) and their messages reach the landed commit since #31 (`git_commit_messages_made_in_a_slot_reach_the_landed_commit`). Staged-only entries are not handled safely: a released Slot's staged blob is reported to be inherited by the next task ([D13](#d13), open). |
+| Creates/switches Git branches inside workspace | Isolated to the workspace's private ref namespace; never mutates shared host branches. | `partial`: a Slot has its own `HEAD`, index and refs, so host branches are untouched by branch commands. But on macOS a Slot's `.git/config`, hooks and objects are symlinks into the host `.git`, so `git config` inside a Slot changes the host repository ([D14](#d14), reported, open). Git inside the Slot reports `On branch main` regardless of the Delta ([D10](#d10)). |
 | Starts a background server/watcher | Workspace remains `active` while any child process in its process group is alive; NEVER returned to `idle_clean` or reused. | not verified |
 | Crashes or exits mid-capture | Lock PID death transitions workspace to `crashed_dirty`; next access or `vepo doctor` reconciles or quarantines without data loss. | `partial`: lease and store recovery are tested (`lifecycle_chaos.rs`, `store_wal_survives_process_kill_and_gc_checkpoints_it`); `quarantined_dirty` is not used by Slots. |
 | Searches with `rg` or native search tool | `rg` shim overlays dirty files and falls back transparently to native `rg` for unsupported flags or out-of-workspace paths; plain POSIX tools remain natively consistent on disk. | `implemented` (`rg_shim_parity.rs`) |
@@ -388,11 +388,11 @@ An off-the-shelf coding agent using only ordinary filesystem operations, `rg`, `
 
 | Harness Event | Supported Harnesses | Mode | Latency Budget | Output Channel | Status |
 |---|---|---|---|---|---|
-| **Session / Worktree Create** | Claude Code (`WorktreeCreate`), Codex (CLI shim) | Fail-open to native worktree if `vepo` unavailable | Reported in `vepo stats` | Directory path | `implemented` (`vepo slot create --from-hook`) |
+| **Session / Worktree Create** | Claude Code (`WorktreeCreate`), Codex (CLI shim) | Fail-open to native worktree if `vepo` unavailable | Reported in `vepo stats` | Directory path | `partial`: `vepo slot create --from-hook` returns a Slot, but Claude Code's `WorktreeCreate` validation is reported to reject macOS Slots because their `.git` shares the host's config and history ([D14](#d14), open). |
 | **Transparent `rg` Shim** | All (`vepo setup rg`) | Fail-open to native `rg` on unsupported flags, `RIPGREP_CONFIG_PATH`, out-of-workspace paths (`../`, `/abs`), or non-atomic dirty overlay | <5 ms overlay check | Native `rg` stdout/stderr | `implemented` (latency budget not tested) |
 | **Tool Hook (`PostToolUse` Grep)** | Claude Code, Cursor | Fail-open; async recording | <20 ms | Silent | `planned` (no assumption recording) |
 | **Checkpoint / Pre-Commit / Stop** | Claude Code (`Stop` / `PreToolUse` on `git commit`), Codex (shim exit), Git `pre-commit` | Fail-open on advisories; **fail-closed** on capture failure (`quarantined_dirty`) | `hook_timeout_ms` (default 5 s) | Bounded (`max_advisory_bytes`, default 2 KiB), deduplicated per `(advisory_id, delta_id)` | `partial`: hooks call `vepo slot sync --from-hook`; no advisories; `hook_timeout_ms`/`max_advisory_bytes` unused. |
-| **Session / Worktree Remove** | Claude Code (`WorktreeRemove`), Codex (shim exit) | **Fail-closed** on capture failure (`quarantined_dirty`) | Bounded capture | Silent on success; recovery path on error | `partial`: `vepo slot remove --from-hook` captures source edits; ignored files are deleted without a copy ([D7](#d7)). |
+| **Session / Worktree Remove** | Claude Code (`WorktreeRemove`), Codex (shim exit) | **Fail-closed** on capture failure (`quarantined_dirty`) | Bounded capture | Silent on success; recovery path on error | `partial`: `vepo slot remove --from-hook` captures source edits and, since #31, moves ignored local files that are not disposable build output into a reported recovery folder ([D7](#d7) fixed). Staged Git entries are not checked before release ([D13](#d13), open). |
 
 ### 4.3 Unified Assumption Recording & Replay Contract  (`planned`)
 
@@ -423,13 +423,13 @@ One eligibility rule applies identically across CLI, `rg` shim, harness hooks, a
 
 ### 5.2 MCP Tool Catalog
 
-> **Status at `15ebb92`:** `tools/list` returns 27 tools: `vepo_assumptions`, `vepo_batch_edit`, `vepo_check`, `vepo_compose`, `vepo_conflicts`, `vepo_context`, `vepo_delta_create`, `vepo_delta_list`, `vepo_diff`, `vepo_drop`, `vepo_edit`, `vepo_export`, `vepo_find_files`, `vepo_find_symbol`, `vepo_grep`, `vepo_log`, `vepo_logs`, `vepo_mv`, `vepo_read`, `vepo_redo`, `vepo_resolve`, `vepo_rewind`, `vepo_rm`, `vepo_run`, `vepo_status`, `vepo_symbols`, `vepo_verify`. Parameter names often differ from the catalog below (for example `vepo_grep` takes `max_matches`, `fixed_strings`, `path_prefix`, `glob`; `vepo_resolve` takes `conflict_id`, `side`, `drop`). The Status column summarizes; the server's `tools/list` is authoritative.
+> **Status at `068ed0b`:** `tools/list` returns 27 tools: `vepo_assumptions`, `vepo_batch_edit`, `vepo_check`, `vepo_compose`, `vepo_conflicts`, `vepo_context`, `vepo_delta_create`, `vepo_delta_list`, `vepo_diff`, `vepo_drop`, `vepo_edit`, `vepo_export`, `vepo_find_files`, `vepo_find_symbol`, `vepo_grep`, `vepo_log`, `vepo_logs`, `vepo_mv`, `vepo_read`, `vepo_redo`, `vepo_resolve`, `vepo_rewind`, `vepo_rm`, `vepo_run`, `vepo_status`, `vepo_symbols`, `vepo_verify`. Parameter names often differ from the catalog below (for example `vepo_grep` takes `max_matches`, `fixed_strings`, `path_prefix`, `glob`; `vepo_resolve` takes `conflict_id`, `side`, `drop`). The Status column summarizes; the server's `tools/list` is authoritative.
 
 | Category | Tool | Key Params | Target Kind | Returns | Status |
 |---|---|---|---|---|---|
 | **Discovery** | `vepo_delta_create` | `name`, `base?`, `from?`, `reuse?` | — | `{ schema_version, ref, delta_id, base_oid }` | `partial`: `force` instead of `reuse` |
 | | `vepo_delta_list` | `base_oid?` | — | `{ schema_version, deltas: DeltaListItem[] }` | `partial`: no `base_oid` filter |
-| | `vepo_status` | `delta?` | `ReadTarget` | `StatusResult` | `partial`: no parameters; not `StatusResult` |
+| | `vepo_status` | `delta?` | `ReadTarget` | `StatusResult` | `partial`: no parameters; not `StatusResult`; reports `base_relation` (#30) |
 | | `vepo_diff` | `delta?`, `against?`, `ops_only?`, `integration?` | `ReadTarget` | `{ schema_version, delta_id, base_oid, observed_view, ops, patch, integration_review?, advisories }` | `partial`: `delta`, `paths` only |
 | | `vepo_log` | `delta?`, `limit?`, `all_dangling?` | `ReadTarget` | `{ schema_version, entries[] }` | `implemented` |
 | | `vepo_history_query` | `delta?`, `grep?`, `symbol?`, `fixed?` | `ReadTarget` | `{ schema_version, timeline[] }` | `planned` (CLI only) |
@@ -444,7 +444,7 @@ One eligibility rule applies identically across CLI, `rg` shim, harness hooks, a
 | | `vepo_rm` / `vepo_mv` | `delta?`, `path` / (`src`, `dst`), `expected_delta_id?` | `WriteTarget` | `{ schema_version, ref, delta_id }` | `partial`: `from`/`to`; no `expected_delta_id` |
 | | `vepo_undo` / `vepo_redo` | `delta?` | `WriteTarget` | `{ schema_version, ref, previous_delta_id, delta_id }` | `partial`: `vepo_redo` only |
 | | `vepo_rewind` | `delta?`, `to_delta_id` | `WriteTarget` | `{ schema_version, ref, previous_delta_id, delta_id }` | `partial`: `steps` instead of `to_delta_id` |
-| | `vepo_drop` | `delta` *(required)*, `force?` | `WriteTarget` | `{ schema_version, dropped_ref, last_delta_id }` | `partial`: no `force` |
+| | `vepo_drop` | `delta` *(required)*, `force?` | `WriteTarget` | `{ schema_version, dropped_ref, last_delta_id }` | `implemented` (params; `force` since #31) |
 | **Combine** | `vepo_compose` | `deltas[]`, `as_ref?`, `preview?` | `ReadTarget[]` | `{ schema_version, candidate_delta_id, clean, conflicts[], advisories }` | `partial`: no `preview` |
 | | `vepo_conflicts` | `delta?` | `ReadTarget` | `{ schema_version, delta_id, conflicts[] }` | `implemented` (params) |
 | | `vepo_resolve` | `delta?`, `path`, `strategy` (`ConflictStrategy`), `symbol?`, `content?` | `WriteTarget` | `{ schema_version, ref, delta_id, remaining_conflicts }` | `partial`: `conflict_id`, `side`, `drop` |
@@ -678,7 +678,7 @@ Error code → exit code mapping:
 
 > **Status:** these are design invariants. Each sub-item says whether the binary upholds it today.
 
-1. **Durability, 3-way reconciliation & complete workspace state:**  (`partial`; violated by [D1](#d1), [D3](#d3), [D4](#d4), [D9](#d9))
+1. **Durability, 3-way reconciliation & complete workspace state:**  (`partial`; violated by [D1](#d1), [D3](#d3), [D4](#d4), [D13](#d13))
    - At most **one** active workspace may bind a given `ref` at a time (`LOCK_BUSY` on second bind). *(`partial`: one lease per Delta for Slots; contention exits `1`.)*
    - `idle_clean` requires zero uncaptured working-tree edits, zero staged-only Git index differences, zero uncaptured private commits ahead of `base_oid`, and zero live background child processes. *(violated: `workspace recover --as` marks a dirty workspace `idle_clean` ([D4](#d4)).)*
    - Capturing a workspace whose bound `ref` advanced concurrently MUST perform a **3-way semantic compose** `(bound_delta_id, current_ref_delta_id, disk_delta)` so disjoint edits both survive. *(`partial`: Slot and mount sync carry edits in both directions (tested in `slot_head_mount_holds_both_sync_directions`); `switch` captures into the wrong ref ([D1](#d1)).)*
@@ -689,7 +689,7 @@ Error code → exit code mapping:
    - An incomplete search MUST NEVER produce authoritative absence evidence (`Assumption` recording prohibited; plain CLI warns on `stderr` when 0 matches). *(holds vacuously: nothing records assumptions; the warning is `planned`.)*
    - Transparent `rg` inside a workspace MUST reflect uncheckpointed dirty edits on disk and match native `rg` semantics, falling back to native `rg` whenever exact equivalence is not guaranteed or target paths lie outside the workspace. *(`implemented`: `rg_shim_parity.rs`.)*
 3. **Execution isolation:**  (`partial`)
-   - Pooled Private Session Workspaces MUST NOT leak untracked source files, staged index entries, private commits, or mutated dependency state across Deltas. *(`partial`: tested for Slots (`capture_off_isolation.rs`, `lease_refuses_to_run_after_dependency_change`, `diverged_lockfile_gets_its_own_dependencies_in_slots_and_runs`); the User Primary Workspace leaks across refs ([D1](#d1)).)*
+   - Pooled Private Session Workspaces MUST NOT leak untracked source files, staged index entries, private commits, or mutated dependency state across Deltas. *(`partial`: tested for Slots (`capture_off_isolation.rs`, `lease_refuses_to_run_after_dependency_change`, `diverged_lockfile_gets_its_own_dependencies_in_slots_and_runs`); the User Primary Workspace leaks across refs ([D1](#d1)), and a released Slot's staged index entries are reported to reach the next task ([D13](#d13), open). Untracked files and private commits are covered; staged entries are not.)*
    - Transitioning files MUST give changed files a monotonically newer `mtime` and preserve `mtime` on unchanged files. *(`implemented` for Slots: `phase2_warm_mtime_preservation_and_vepo_gc`.)*
    - Incompatible `deps_fingerprint` / `env_fingerprint` MUST synchronize or route to a compatible worker—never silently run against mismatched packages. *(`partial`: leases refuse after a dependency change (`lease_refuses_to_run_after_dependency_change`, `python_lock_changes_refuse_host_virtualenv`).)*
 4. **Publication & verdict integrity:**  (`partial`)
@@ -704,7 +704,7 @@ Error code → exit code mapping:
 
 ## 10. Known defects referenced by this document
 
-These were reproduced on `15ebb92` in throwaway repositories during the 15 December 2026 product review. **None is fixed at `15ebb92`.** Where a fix is in progress on another branch, that is stated; this document will be updated when the fix merges, not before.
+D1–D12 were reproduced on `15ebb92` in throwaway repositories during the 15 December 2026 product review. D13 and D14 were reported later in open pull requests and are not verified here. The Fix status column is as of `068ed0b`: a fix counts only once it is merged to `main`; work on other branches is described as in progress.
 
 | Id | Defect | Where | Violates | Fix status |
 |---|---|---|---|---|
@@ -712,23 +712,25 @@ These were reproduced on `15ebb92` in throwaway repositories during the 15 Decem
 | <a id="d2"></a>D2 | `vepo switch` between Deltas with different bases leaves the workspace's Git `HEAD` at the old base; base-only files may be missing. | `workspace_mgr.rs` (seeding only on first creation, around lines 306–310) | Guarantee 1; §3.3 | Part of the `vepo switch` work in progress |
 | <a id="d3"></a>D3 | The User Primary Workspace is recorded `active` with the `switch` process as owner, so it is `crashed_dirty` immediately after every switch; `workspace stop --all` reports success without changing it. | `workspace_mgr.rs` (around lines 358–362) | §9 #1 | Part of the `vepo switch` work in progress |
 | <a id="d4"></a>D4 | `vepo workspace recover <id> --as <ref>` prints `Recovered workspace ... -> ref <ref>` but creates no ref and logs no op, and marks a workspace that still holds uncaptured files `idle_clean`. | `workspace_mgr.rs` | Guarantee 1; §9 #1, #6 | Part of the `vepo switch` work in progress |
-| <a id="d5"></a>D5 | `vepo status` (and `land`'s message) call a Delta "behind HEAD" whenever its base differs from HEAD, including when the base is **ahead**; following the advice (`vepo rebase`) turns a valid edit into a false conflict with exit `0` (recoverable with `vepo undo`). | `crates/vepo-cli/src/main.rs`, `Cmd::Status` (`behind_head: d.base.git_oid != head && !landed`) | §3.3 status; trust | Fix for status advice in progress on a separate branch |
-| <a id="d6"></a>D6 | `vepo status` shows `0 ops` for a Delta whose open Slot holds unsaved edits, and does not list the User Primary Workspace. | `main.rs`, `Cmd::Status` | §3.3 status | Status work in progress on a separate branch |
-| <a id="d7"></a>D7 | Gitignored files in a Slot (for example `.env` or local config) are deleted on `vepo slot remove`, and on the remove/re-create a `vepo rebase` forces (`slot sync` refuses with "base changed, reopen the Slot"). No warning and no recovery copy. | Slot release path (`crates/vepo-cli/src/lease.rs`) | Guarantees 1 and 4 | Local-file safety fix in progress on a separate branch |
-| <a id="d8"></a>D8 | `vepo land` commits every untracked, non-ignored file captured from a Slot, with no preview or confirmation. | `main.rs`, `Cmd::Land` | Guarantee 4 (consent, not loss) | Local-file safety fix in progress on a separate branch |
-| <a id="d9"></a>D9 | `vepo drop <ref>` succeeds while a Slot with unsaved writes is open on that ref; `vepo slot remove` then fails with `delta or ref not found`, leaving the Slot stuck until `vepo undo --ref <ref>`. | `main.rs`, `Cmd::Drop` | Guarantee 1; §3.3 drop | Local-file safety fix in progress on a separate branch |
-| <a id="d10"></a>D10 | Git inside a Slot reports `On branch main` whatever the Delta; private commits are captured but their messages are replaced at `land` by a `checkpoint` message. | Slot creation and `land` message | Guarantee 4; §4.1 | Not yet assigned |
+| <a id="d5"></a>D5 | `vepo status` (and `land`'s message) call a Delta "behind HEAD" whenever its base differs from HEAD, including when the base is **ahead**; following the advice (`vepo rebase`) turns a valid edit into a false conflict with exit `0` (recoverable with `vepo undo`). | `crates/vepo-cli/src/main.rs`, `Cmd::Status` (`behind_head: d.base.git_oid != head && !landed`) | §3.3 status; trust | **Fixed** by #30 (ancestry) and #32 (shallow clones report unknown; `queue --auto-rebase` only for strictly behind bases) |
+| <a id="d6"></a>D6 | `vepo status` shows `0 ops` for a Delta whose open Slot holds unsaved edits, and does not list the User Primary Workspace. | `main.rs`, `Cmd::Status` | §3.3 status | **Partly fixed** by #30: unsaved Slot edits are reported (or `unknown`). Still open: the User Primary Workspace is not listed |
+| <a id="d7"></a>D7 | Gitignored files in a Slot (for example `.env` or local config) are deleted on `vepo slot remove`, and on the remove/re-create a `vepo rebase` forces (`slot sync` refuses with "base changed, reopen the Slot"). No warning and no recovery copy. | Slot release path (`crates/vepo-cli/src/lease.rs`) | Guarantees 1 and 4 | **Fixed** by #31 for `slot remove` and the reopen: non-disposable local files move to a reported `.recovery-<delta>-*` folder. In-place roll forward after a rebase is still `planned` |
+| <a id="d8"></a>D8 | `vepo land` commits every untracked, non-ignored file captured from a Slot, with no preview or confirmation. | `main.rs`, `Cmd::Land` | Guarantee 4 (consent, not loss) | **Fixed** by #31: preview, and consent (`--include-new`/`--yes`, or a prompt) for new files only captured from disk |
+| <a id="d9"></a>D9 | `vepo drop <ref>` succeeds while a Slot with unsaved writes is open on that ref; `vepo slot remove` then fails with `delta or ref not found`, leaving the Slot stuck until `vepo undo --ref <ref>`. | `main.rs`, `Cmd::Drop` | Guarantee 1; §3.3 drop | **Fixed** by #31: refuses with exit `7`; `--force` saves to `recovered/<delta>-<time>` |
+| <a id="d10"></a>D10 | Git inside a Slot reports `On branch main` whatever the Delta; private commits are captured but their messages are replaced at `land` by a `checkpoint` message. | Slot creation and `land` message | Guarantee 4; §4.1 | **Partly fixed** by #31: commit messages are kept. Still open: Git in a Slot reports `On branch main` |
 | <a id="d11"></a>D11 | `.vepo-slot-meta` appears as untracked in `git status` inside the User Primary Workspace (a linked worktree whose exclude file is not written). | `workspace_mgr.rs` | §1.1; guarantee 4 | Part of the `vepo switch` work in progress |
 | <a id="d12"></a>D12 | Any `vepo` command run inside the User Primary Workspace fails with `vepo not initialized ... (run vepo init)`, advice that would create a nested store. | Repository discovery | §4.1 | Part of the `vepo switch` work in progress |
+| <a id="d13"></a>D13 | A Slot can be released while its Git index holds a staged blob that differs from the working file; the next task gets clean files on disk but inherits the old index, so an unrelated commit can include both tasks' changes. | Native lease release (`crates/vepo-cli/src/lease.rs`) | Guarantees 1 and 4; §4.1; §9 #3 | Reported and open: PR #34 (not merged) |
+| <a id="d14"></a>D14 | On macOS, a Slot's `.git/` is a directory whose `config`, `hooks`, `objects` and `packed-refs` are symlinks into the host `.git/`. `git config` inside a Slot changes the host repository's config, and Claude Code's `WorktreeCreate` hook rejects the Slot as not isolated. | `crates/vepo-project/src/mac_skeleton.rs` (Slot Git setup) | Guarantee 4; §4.1; §4.2 | Reported and open: PR #35 (not merged) |
 
 ---
 
 ## Appendix A. CLI surface status (machine-checked)
 
-This table is the contract the drift check enforces. `crates/vepo-cli/tests/spec_surface.rs` runs `vepo <command> --help` for every row (it runs in CI as part of `cargo test --workspace`):
+This table is the contract the drift check enforces. `crates/vepo-cli/tests/spec_surface.rs` runs `vepo <command> --help` for every row (it runs in CI under `cargo nextest run --workspace`; the docs-only skip in `.github/workflows/ci.yml` does not apply to changes to this file):
 
-- `implemented` / `partial`: the command must exist and its `--help` must list every flag in the Flags column. Removing a flag or command the spec says exists fails the test.
-- `planned` with flags: the command's `--help` must **not** list those flags. Shipping one without updating this table fails the test.
+- `implemented` / `partial`: the command must exist and the `Options:` section of its `--help` (stdout only) must declare every flag in the Flags column, on an option line or as a visible alias. A flag mentioned only in descriptions or the about text does not count. Removing a flag or command the spec says exists fails the test.
+- `planned` with flags: the command's `--help` must **not** declare those flags. Shipping one without updating this table fails the test.
 - `planned` without flags: the command must not exist.
 
 Only flags this spec names are listed; the binary has more (see each command's `--help`). Positional arguments are not checked.
@@ -743,10 +745,9 @@ Only flags this spec names are listed; the binary has more (see each command's `
 | `vepo new` | `--from`, `--reuse`, `--switch` | planned | `vepo fork <from> <to>` covers `--from`. |
 | `vepo fork` | `--force` | implemented | Not in the design; §8 lists it as an alias. |
 | `vepo switch` | `--detached`, `--create`, `--save-as`, `--json` | partial | Defective: D1–D4, D11, D12. |
-| `vepo status` | `--json` | partial | Missing workspaces, advisories, verification status; D5, D6. |
+| `vepo status` | `--json` | partial | Base relation by ancestry and unsaved Slot edits since #30; missing workspaces, advisories, verification status. |
 | `vepo status` | `--all` | planned | |
-| `vepo drop` | | partial | Requires targets; no refusal for open Slots (D9). |
-| `vepo drop` | `--force` | planned | |
+| `vepo drop` | `--force` | implemented | Refuses (exit 7) with unsaved Slot work; `--force` saves it to `recovered/<delta>-<time>` (#31). |
 | `vepo workspace path` | | implemented | |
 | `vepo workspace list` | `--json` | partial | User Primary Workspace only; state always `crashed_dirty` (D3). |
 | `vepo workspace stop` | `--all` | partial | Reports success without changing state (D3). |
@@ -791,12 +792,13 @@ Only flags this spec names are listed; the binary has more (see each command's `
 | `vepo compose` | `--preview` | planned | Omitting `--as` previews. |
 | `vepo conflicts` | | implemented | Target required. |
 | `vepo resolve` | | partial | Grammar is `<target> <conflict_id> --side N \| --drop`. |
-| `vepo resolve` | `--ours`, `--theirs`, `--stdin`, `--symbol` | planned | |
+| `vepo resolve` | `--ours`, `--theirs`, `--file`, `--stdin`, `--symbol` | planned | |
 | `vepo restack` | | planned | `vepo rebase <target> --onto <rev>` re-anchors one Delta. |
-| `vepo rebase` | `--onto` | implemented | Not in the design; §8 lists it as an alias for `restack`. |
-| `vepo queue` | `--land`, `--strict` | partial | Exit codes 1/3, not 6/8. |
+| `vepo rebase` | `--onto`, `--force` | implemented | Not in the design; §8 lists it as an alias for `restack`. Refuses non-behind bases unless `--force` (#30). |
+| `vepo queue` | `--land`, `--strict`, `--message` | partial | Exit codes 1/3, not 6/8. |
 | `vepo queue` | `--policy`, `--expected-head`, `--expected-branch`, `--allow-dependent` | planned | |
-| `vepo land` | `--message`, `--require-verified`, `--policy`, `--verify-cmd`, `--verdict`, `--expected-head`, `--expected-branch` | partial | No auto-compose on moved HEAD; no hooks; D8, D10. |
+| `vepo land` | `--message`, `--require-verified`, `--policy`, `--verify-cmd`, `--verdict`, `--expected-head`, `--expected-branch` | partial | No auto-compose on moved HEAD; no hooks. Preview and new-file consent since #31. |
+| `vepo land` | `--include-new`, `--yes` | implemented | Not in the design; consent for new files captured from disk (#31). |
 | `vepo land` | `--no-verify` | planned | |
 | `vepo export` | `--branch`, `--force` | partial | Checked-out branch refusal exits 1, not 7. |
 | `vepo setup` | `--global` | implemented | |

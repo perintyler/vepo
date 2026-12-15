@@ -60,12 +60,15 @@ jobs:
           printf 'Changed files:\n%s\n' "$files"
           # Documentation only: Markdown anywhere, the license, and images under docs/.
           # Everything else (code, scripts, docs/benchmarks/*.json that the harness tests
-          # render, CI config) runs the full workflow.
-          docs_only() { [ -n "$1" ] && [ -z "$(grep -vE '(\.md$|^LICENSE$|^docs/.*\.(png|gif|jpe?g|svg|webp|tape)$)' <<<"$1" || true)" ]; }
+          # render, CI config) runs the full workflow. docs/INTERFACE_SPEC.md is not docs only:
+          # crates/vepo-cli/tests/spec_surface.rs checks its Appendix A against the binary.
+          docs_only() { [ -n "$1" ] && [ -z "$(grep -vE '(\.md$|^LICENSE$|^docs/.*\.(png|gif|jpe?g|svg|webp|tape)$)' <<<"$1" || true)" ] && ! grep -qxF 'docs/INTERFACE_SPEC.md' <<<"$1"; }
           # Self-check: a rename of code into docs must not classify as docs only.
           docs_only $'README.md\ndocs/a.png' || { echo "::error::docs-only filter self-check failed"; exit 1; }
           ! docs_only $'scripts/foo.py\ndocs/foo.md' || { echo "::error::docs-only filter self-check failed"; exit 1; }
           ! docs_only "" || { echo "::error::docs-only filter self-check failed"; exit 1; }
+          ! docs_only $'README.md\ndocs/INTERFACE_SPEC.md' || { echo "::error::docs-only filter self-check failed"; exit 1; }
+          docs_only $'docs/INTERFACE_SPEC.md.orig.md' || { echo "::error::docs-only filter self-check failed"; exit 1; }
           if docs_only "$files"; then rust=false; else rust=true; fi
           # The benchmark-tier tests exercise the Python harness in scripts/; on pull requests
           # macOS runs them only when it (or CI config) changes. Linux runs them every time, and
