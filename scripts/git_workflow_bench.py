@@ -1560,8 +1560,19 @@ def git_lane(tool: str, root: Path, env: dict, edits, notes: dict[str, str], tun
     )
 
 
+def jj_phantom_paths(root: Path, env: dict) -> set[str]:
+    """Paths jj reports as modified in a checkout Git considers clean. jj does not apply Git's
+    end-of-line attributes, so a file Git checked out with converted line endings looks edited
+    to it. They are left out of the path comparison and named in the row's note."""
+    return _jj_status_paths(sh(["jj", "status"], root, env).stdout)
+
+
 def jj_lane(tool: str, root: Path, env: dict, edits, notes: dict[str, str], wm: Watchman | None = None) -> Lane:
     run = lambda *args: sh(["jj", *args], root, env).stdout  # noqa: E731
+    phantom = jj_phantom_paths(root, env)
+    if phantom:
+        extra = f"; ignores {len(phantom)} path(s) jj shows as modified in a clean checkout (Git end-of-line attributes)"
+        notes = {state: text + extra for state, text in notes.items()}
 
     def settle():
         if wm:
@@ -1573,8 +1584,8 @@ def jj_lane(tool: str, root: Path, env: dict, edits, notes: dict[str, str], wm: 
         tool,
         status=lambda: run("status"),
         diff=lambda: run("diff"),
-        check_status=lambda out, want: _same_paths(_jj_status_paths(out), want),
-        check_diff=lambda out, want: _same_paths(_jj_diff_paths(out), want),
+        check_status=lambda out, want: _same_paths(_jj_status_paths(out) - phantom, want),
+        check_diff=lambda out, want: _same_paths(_jj_diff_paths(out) - phantom, want),
         set_dirty=lambda dirty: write_edits(root, edits, dirty),
         settle=settle,
         chill=wm.restart if wm else (lambda: None),
@@ -1883,7 +1894,9 @@ def scenario_everyday_record(E: Env) -> list[Case]:
     if shutil.which("jj"):
         j = E.copy("record-jj")
         sh(["jj", "git", "init", "--colocate"], j, E.env)
-        sh(["jj", "status"], j, E.env)
+        # Where jj sees phantom changes in a clean checkout, commit only the edited paths.
+        phantom = jj_phantom_paths(j, E.env)
+        only = paths if phantom else []
 
         def jj_verify(s):
             got = sh(["jj", "log", "--no-graph", "-r", "@-", "-T", 'commit_id ++ " " ++ parents.map(|c| c.commit_id()).join(",")'], j, E.env).stdout.split()
@@ -1894,11 +1907,12 @@ def scenario_everyday_record(E: Env) -> list[Case]:
             name, "jj", setup=lambda: {},
             steps=lambda s: [
                 Step("edit", fn=lambda: write_edits(j, edits, True)),
-                Step("commit", ["jj", "commit", "-m", "record"], j, E.env),
+                Step("commit", ["jj", "commit", "-m", "record", *only], j, E.env),
             ],
             verify=jj_verify,
             teardown=lambda s: sh(["jj", "abandon", "@-"], j, E.env),
-            note="write the files, `jj commit` (snapshot and commit; no staging step)",
+            note="write the files, `jj commit` (snapshot and commit; no staging step)"
+            + (f"; commits only the edited paths, because jj shows {len(phantom)} other path(s) as modified in a clean checkout" if phantom else ""),
         ))
 
     v = E.copy("record-vepo")
