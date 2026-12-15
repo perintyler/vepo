@@ -4674,7 +4674,8 @@ fn slot_head_mount_holds_both_sync_directions() {
         0
     );
     let slot = p.join(".vepo/mounts/work");
-    fs::write(slot.join(".git/index.lock"), "").unwrap();
+    let slot_git = vepo_project::slot_git_dir(&slot).expect("slot gitdir");
+    fs::write(slot_git.join("index.lock"), "").unwrap();
     fs::write(slot.join("src/lib.ts"), "precious\n").unwrap();
     assert_eq!(
         run_cmd(
