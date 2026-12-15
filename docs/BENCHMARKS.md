@@ -16,6 +16,25 @@ The Mac was shared with other work during the runs (load averages 4–13), so di
 - The Linux-kernel cases have only 3 timed iterations, and the first regex search there varies by several times with page cache.
 - The kernel fixture was a depth-1 clone of the default branch, which happened to be `c7e6e95`. The suite now fetches that commit explicitly.
 
+## What these benchmarks cover
+
+They measure one part of development: the local loop of starting, opening, switching, editing, testing, searching, combining and landing parallel lines of work, plus how often merges come out right. They do not yet support a claim about all Git-based development. Not measured yet:
+
+| Area | Examples | Status |
+|---|---|---|
+| Everyday inspection and commit commands | `status`, `diff`, `log`, `blame`, `add -p`, `stash`, `commit --amend` | Not measured |
+| History work | rebasing onto a moving `main`, interactive rebase, cherry-pick, bisect, long-lived branches | Not measured |
+| Resolving conflicts as a workflow | time from a conflict to a resolved, tested result | Only merge accuracy is measured |
+| Network and collaboration | clone, fetch, push, pull requests, review, CI, stacked branches | Not measured; vepo leaves these to Git |
+| Compiled languages and build caches | Rust or Go builds, incremental compiles in a Slot, path-dependent caches | Not measured; test fixtures are Python and TypeScript |
+| Realistic edits | multi-file refactors, renames, codemods, generated files, recorded agent sessions | Edits are single small insertions |
+| Repository types and scale | monorepos larger than the kernel, LFS, submodules | One large repository |
+| Editors and tools | IDE indexing, language servers, file watchers, containers on a Slot | Not measured |
+| Long-term use | store growth, `gc`, daemons running for days, crash and reboot recovery | Every run starts fresh |
+| Platforms | bare-metal Linux, Windows, other hardware | One Apple M4; Linux in a VM |
+
+Planned next scenarios and their best-in-class baselines are tracked in [GOAL.md](../GOAL.md#coverage).
+
 ## Fixtures
 
 | Repo | Tracked files | Dependencies | Test command |
