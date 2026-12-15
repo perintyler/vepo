@@ -305,7 +305,9 @@ pub struct RunOutcome {
 /// Lease daemons redirect stderr to `.vepo/leases/<hash>.stderr.log`, so
 /// callers can read phase timings without altering stdout or IPC schemas.
 pub fn trace_slot_phase(name: &str, start: std::time::Instant) {
-    if std::env::var("VEPO_SLOT_TRACE").as_deref() == Ok("1") {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let on = *ENABLED.get_or_init(|| std::env::var("VEPO_SLOT_TRACE").as_deref() == Ok("1"));
+    if on {
         eprintln!("vepo-slot-phase {name} {}", start.elapsed().as_micros());
     }
 }
@@ -432,6 +434,8 @@ pub fn run_in_virtual_checkout(
     let t_mount = std::time::Instant::now();
     let checkout = projector.mount(&view, &mount_opts)?;
     let mount_us = t_mount.elapsed().as_micros() as u64;
+    trace_slot_phase("run_mount_total", t_mount);
+    let t_env_setup = std::time::Instant::now();
     let cold_ms = checkout.cold_ms;
     let mount_ms = checkout.mount_ms;
     let warmth = checkout.warmth;
@@ -592,7 +596,10 @@ pub fn run_in_virtual_checkout(
                 .status();
         }
 
+        trace_slot_phase("run_env_setup", t_env_setup);
+        let t_exec = std::time::Instant::now();
         let exec = projector.exec(&checkout, program, args, &eff_env, &opts.readonly_paths)?;
+        trace_slot_phase("run_exec_total", t_exec);
         recorded_exec_us = exec.duration_us;
         recorded_exit_class = vepo_core::events::ExitClass::from_exit_code(exec.exit_code);
 
@@ -628,7 +635,10 @@ pub fn run_in_virtual_checkout(
                     .then(|| CaptureStamp::begin(&checkout, &delta.base.git_oid))
                     .transpose()
                     .map_err(&refused)?;
+                let t_cap = std::time::Instant::now();
                 let raw_writes = projector.capture_writes(&checkout)?;
+                trace_slot_phase("run_capture_writes", t_cap);
+                let t_lift = std::time::Instant::now();
                 if let Some(stamp) = stamp {
                     stamp
                         .verify(&checkout, &delta.base.git_oid)
@@ -778,6 +788,7 @@ pub fn run_in_virtual_checkout(
                         }
                     }
                 }
+                trace_slot_phase("run_lift_commit", t_lift);
                 Ok(())
             })();
             if capture_to_delta {
@@ -838,7 +849,9 @@ pub fn run_in_virtual_checkout(
         })
     })();
 
+    let t_unmount = std::time::Instant::now();
     let unmount_res = projector.unmount(checkout);
+    trace_slot_phase("run_unmount_total", t_unmount);
     if let Some(p) = auto_manifest_to_clean {
         let _ = std::fs::remove_file(p);
     }

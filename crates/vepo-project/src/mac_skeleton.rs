@@ -2380,7 +2380,9 @@ impl Projector for MacWarmSkeletonProjector {
         let delta_touched: std::collections::HashSet<String> =
             view.touched_paths().into_iter().collect();
         let progress = crate::StartupProgress::new(opts.startup_progress_path.clone());
+        let t_acq = Instant::now();
         let (slot_index, slot_dir, slot_lock) = self.acquire_slot(&delta_touched)?;
+        crate::trace_slot_phase("mount_acquire_slot", t_acq);
         let seed_start = Instant::now();
         let allow_btrfs_snapshot = crate::btrfs_snapshot::is_enabled()
             && crate::btrfs_snapshot::is_source_only_eligible(&self.repo_root, view, opts);
@@ -2391,6 +2393,7 @@ impl Projector for MacWarmSkeletonProjector {
 
         // If the host built workspace `dist/` directories (e.g. `sdk/dist`, `engine/*/dist`)
         // AFTER this skeleton was warmed (or rolled forward), APFS-clone any missing `dist/` dir into the slot.
+        let t_dist = Instant::now();
         if !is_cold_rebuild {
             let mut it = WalkDir::new(&self.repo_root).max_depth(3).into_iter();
             while let Some(Ok(entry)) = it.next() {
@@ -2422,11 +2425,16 @@ impl Projector for MacWarmSkeletonProjector {
             }
         }
 
+        crate::trace_slot_phase("mount_host_dist_walk", t_dist);
+
         // CoW-seed `CARGO_TARGET_DIR` for Rust repos if `cargo-target/<repo_hash8>/slot-N` is empty/missing.
+        let t_cargo = Instant::now();
         self.seed_cargo_target_dir(slot_index);
+        crate::trace_slot_phase("mount_cargo_target_seed", t_cargo);
 
         // Refresh declared `sync_files` (supporting globs like `**/.env`, `config/credentials/*.key`),
         // or run an O(1) fast check for untracked local secret/config files when `sync_files` is empty.
+        let t_sync_files = Instant::now();
         let sync_paths: Vec<String> = if !opts.sync_files.is_empty() {
             resolve_sync_file_paths(&self.repo_root, &opts.sync_files)
         } else {
@@ -2464,7 +2472,10 @@ impl Projector for MacWarmSkeletonProjector {
             }
         }
 
+        crate::trace_slot_phase("mount_sync_files", t_sync_files);
+
         // Mark slot dirty BEFORE mutating so a crash mid-run triggers a clean rebuild next time.
+        let t_overlay = Instant::now();
         fs::write(slot_dir.join(".vepo-slot-dirty"), b"dirty")?;
 
         // Load any previously projected paths left in this slot for incremental swap.
@@ -2752,19 +2763,25 @@ impl Projector for MacWarmSkeletonProjector {
             }
         }
 
+        crate::trace_slot_phase("mount_delta_overlay", t_overlay);
+
         // Ensure `slot_dir/node_modules` matches the Delta's declared dependency identity (`dep_env_key`).
         progress.phase("deps");
+        let t_deps = Instant::now();
         self.sync_slot_deps(&slot_dir, view, opts)?;
+        crate::trace_slot_phase("mount_sync_deps", t_deps);
 
         // Allow ephemeral writes inside the slot even under `--no-capture` / `vepo verify`
         // (needed by `pnpm` `_tmp_*`, `tsc` `.tsbuildinfo`, `cargo` `.cargo-lock`), while still
         // skipping lifting and reverting all slot writes cleanly on unmount.
         let readonly_slot = opts.readonly_slot;
+        let t_pre_snap = Instant::now();
         let pre_snapshot = if readonly_slot || opts.skip_pre_snapshot {
             BTreeMap::new()
         } else {
             Self::snapshot_source_tree(&slot_dir)
         };
+        crate::trace_slot_phase("mount_pre_snapshot", t_pre_snap);
 
         // Wait for any in-flight `git update-index` / `git read-tree` from `roll_forward_slot`
         // BEFORE returning the checkout to `exec()`, so `slot_dir/.git/index` is guaranteed
@@ -2822,6 +2839,7 @@ impl Projector for MacWarmSkeletonProjector {
             std::thread::sleep(std::time::Duration::from_millis(1100));
         }
         if let Some(mut plan) = index_stat_plan.take() {
+            let t_stat = Instant::now();
             plan.exclude.extend(delta_touched.iter().cloned());
             plan.exclude.extend(applied_paths.iter().cloned());
             plan.exclude.extend(sync_paths.iter().cloned());
@@ -2832,10 +2850,12 @@ impl Projector for MacWarmSkeletonProjector {
                 plan.source.as_ref(),
                 &plan.exclude,
             );
+            crate::trace_slot_phase("mount_index_stat_sync", t_stat);
         }
 
         // Register newly added Delta files as intent-to-add in `slot_dir/.git/index` so tools like
         // `git ls-files` see them (zero `git` spawns when no new files were added or left behind).
+        let t_intent = Instant::now();
         let intent_marker = slot_dir.join(".vepo-slot-intent-added");
         let prev_intent: BTreeSet<String> = fs::read_to_string(&intent_marker)
             .ok()
@@ -2898,6 +2918,7 @@ impl Projector for MacWarmSkeletonProjector {
         } else if intent_marker.exists() && newly_added_paths.is_empty() {
             let _ = fs::remove_file(&intent_marker);
         }
+        crate::trace_slot_phase("mount_intent_to_add", t_intent);
 
         Ok(MountedCheckout {
             mount_path: slot_dir,
@@ -3185,12 +3206,15 @@ impl Projector for MacWarmSkeletonProjector {
         let slot_dir = &checkout.mount_path;
         // Short-lived commands can replace intent-to-add placeholders with
         // staged blobs. Refuse before restoring files or removing any entries.
+        let t_idx_chk = Instant::now();
         if is_full_git_oid(&self.base_oid) && slot_dir.join(".git").exists() {
             crate::slot_head::check_slot_index(slot_dir)?;
         }
+        crate::trace_slot_phase("unmount_index_check", t_idx_chk);
         let applied_set: BTreeSet<String> = checkout.applied_paths.into_iter().collect();
         let mut to_restore: BTreeSet<String> = BTreeSet::new();
 
+        let t_post_snap = Instant::now();
         if !checkout.readonly_slot {
             let cached = checkout
                 .captured_changed_paths
@@ -3217,6 +3241,8 @@ impl Projector for MacWarmSkeletonProjector {
                 }
             }
         }
+        crate::trace_slot_phase("unmount_post_snapshot", t_post_snap);
+        let t_restore = Instant::now();
 
         let use_git_base = !to_restore.is_empty() && self.base_oid.len() == 40;
         let clean_restore: Vec<String> = to_restore
@@ -3446,6 +3472,7 @@ impl Projector for MacWarmSkeletonProjector {
 
         // Slot is now provably clean -> clear dirty marker before releasing flock!
         let _ = fs::remove_file(slot_dir.join(".vepo-slot-dirty"));
+        crate::trace_slot_phase("unmount_restore", t_restore);
         drop(checkout.slot_lock);
         Ok(())
     }
