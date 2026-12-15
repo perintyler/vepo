@@ -2075,6 +2075,38 @@ impl MacWarmSkeletonProjector {
         }
         snap
     }
+
+    /// Return the subset of `paths` that are tracked in the current base (`self.base_oid`).
+    /// Used to guard `force_remove_index_entries` and `.vepo-slot-intent-added` so a stale
+    /// intent-to-add entry that outlived a base change never removes a real tracked index entry.
+    fn base_tracked_paths(&self, paths: &[String]) -> BTreeSet<String> {
+        let mut tracked = BTreeSet::new();
+        if paths.is_empty() {
+            return tracked;
+        }
+        if self.base_oid.len() == 40 {
+            if let Some(entries) =
+                vepo_direct::read_entries_from_git_oid(&self.repo_root, &self.base_oid, paths)
+            {
+                for (path, entry) in paths.iter().zip(entries) {
+                    if entry.is_some() {
+                        tracked.insert(path.clone());
+                    }
+                }
+                return tracked;
+            }
+        }
+        for path in paths {
+            if vepo_direct::read_base_file(&self.repo_root, Some(&self.base_oid), path)
+                .ok()
+                .flatten()
+                .is_some()
+            {
+                tracked.insert(path.clone());
+            }
+        }
+        tracked
+    }
 }
 
 impl Projector for MacWarmSkeletonProjector {
@@ -2492,7 +2524,13 @@ impl Projector for MacWarmSkeletonProjector {
             })
             .unwrap_or_default();
         let new_intent_set: BTreeSet<String> = newly_added_paths.iter().cloned().collect();
-        let stale_intent: Vec<String> = prev_intent.difference(&new_intent_set).cloned().collect();
+        let raw_stale_intent: Vec<String> =
+            prev_intent.difference(&new_intent_set).cloned().collect();
+        let base_tracked_stale = self.base_tracked_paths(&raw_stale_intent);
+        let stale_intent: Vec<String> = raw_stale_intent
+            .into_iter()
+            .filter(|p| !base_tracked_stale.contains(p))
+            .collect();
         let added_intent: Vec<String> = new_intent_set.difference(&prev_intent).cloned().collect();
         if (!stale_intent.is_empty() || !added_intent.is_empty())
             && slot_dir.join(".git/index").is_file()
@@ -2519,6 +2557,14 @@ impl Projector for MacWarmSkeletonProjector {
             keep.extend(failed_removals);
             if !keep.is_empty() {
                 let _ = fs::write(&intent_marker, keep.join("\n"));
+            } else {
+                let _ = fs::remove_file(&intent_marker);
+            }
+        } else if !base_tracked_stale.is_empty() {
+            // Base-tracked entries were dropped from the stale set without touching the index;
+            // rewrite or remove the marker so they never persist.
+            if !newly_added_paths.is_empty() {
+                let _ = fs::write(&intent_marker, newly_added_paths.join("\n"));
             } else {
                 let _ = fs::remove_file(&intent_marker);
             }
@@ -3028,13 +3074,23 @@ impl Projector for MacWarmSkeletonProjector {
         let intent_marker = slot_dir.join(".vepo-slot-intent-added");
         if intent_marker.is_file() {
             if let Ok(raw) = fs::read_to_string(&intent_marker) {
+                let all_intent: Vec<String> = raw
+                    .lines()
+                    .map(str::trim)
+                    .filter(|l| !l.is_empty())
+                    .map(str::to_string)
+                    .collect();
+                let base_tracked = self.base_tracked_paths(&all_intent);
                 let mut to_remove_intent: Vec<String> = Vec::new();
                 let mut retained_intent: Vec<String> = Vec::new();
-                for line in raw.lines().map(str::trim).filter(|l| !l.is_empty()) {
-                    if to_restore.contains(line) {
-                        to_remove_intent.push(line.to_string());
+                for path in all_intent {
+                    if base_tracked.contains(&path) {
+                        continue;
+                    }
+                    if to_restore.contains(&path) {
+                        to_remove_intent.push(path);
                     } else {
-                        retained_intent.push(line.to_string());
+                        retained_intent.push(path);
                     }
                 }
                 if !to_remove_intent.is_empty() && slot_dir.join(".git/index").is_file() {
@@ -3043,7 +3099,7 @@ impl Projector for MacWarmSkeletonProjector {
                 }
                 if retained_intent.is_empty() {
                     let _ = fs::remove_file(&intent_marker);
-                } else if !to_remove_intent.is_empty() {
+                } else if !to_remove_intent.is_empty() || !base_tracked.is_empty() {
                     let _ = fs::write(&intent_marker, retained_intent.join("\n"));
                 }
             }
@@ -4617,5 +4673,173 @@ mod tests {
         )
         .unwrap();
         assert_eq!(warn_if_warm_deps_stale(&repo, &slot), None);
+    }
+
+    #[test]
+    fn mount_does_not_force_remove_base_tracked_intent_entry() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        let pool = tmp.path().join("pool");
+        fs::create_dir_all(&repo).unwrap();
+        fs::write(repo.join("README.md"), "base\n").unwrap();
+
+        let run_git = |dir: &Path, args: &[&str]| {
+            let out = Command::new("git")
+                .args(args)
+                .current_dir(dir)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "git {:?} failed in {}: {}",
+                args,
+                dir.display(),
+                String::from_utf8_lossy(&out.stderr)
+            );
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        };
+
+        run_git(&repo, &["init", "-q", "-b", "main"]);
+        run_git(&repo, &["config", "user.email", "test@vepo.dev"]);
+        run_git(&repo, &["config", "user.name", "Test"]);
+        run_git(&repo, &["add", "."]);
+        run_git(&repo, &["commit", "-q", "-m", "base A"]);
+        let base_a = run_git(&repo, &["rev-parse", "HEAD"]);
+
+        let cas = vepo_core::CasStore::open(tmp.path().join("cas")).unwrap();
+        let make_proj = |base_oid: &str| MacWarmSkeletonProjector {
+            repo_root: fs::canonicalize(&repo).unwrap(),
+            base_oid: base_oid.to_string(),
+            repo_hash: "0000000000000001".to_string(),
+            pool_root: pool.clone(),
+        };
+
+        // 1. Mount & unmount on base A so slot-0 is warm at base A.
+        let proj_a = make_proj(&base_a);
+        let view_a = VirtualView::new(&repo, &[], &cas);
+        let checkout_a = proj_a.mount(&view_a, &MountOpts::default()).unwrap();
+        let slot_dir = checkout_a.mount_path.clone();
+        proj_a.unmount(checkout_a).unwrap();
+
+        // 2. Advance base to commit B which now tracks `src/promoted.txt`.
+        fs::create_dir_all(repo.join("src")).unwrap();
+        fs::write(repo.join("src/promoted.txt"), "now tracked in base\n").unwrap();
+        run_git(&repo, &["add", "src/promoted.txt"]);
+        run_git(&repo, &["commit", "-q", "-m", "base B tracks promoted.txt"]);
+        let base_b = run_git(&repo, &["rev-parse", "HEAD"]);
+
+        // Simulate a leftover `.vepo-slot-intent-added` entry from before the base change
+        // (e.g. a failed index removal that outlived commit A -> commit B).
+        let intent_marker = slot_dir.join(".vepo-slot-intent-added");
+        fs::write(&intent_marker, "src/promoted.txt\n").unwrap();
+
+        // 3. Mount on base B: slot rolls forward to base B and must NOT force-remove
+        // `src/promoted.txt` from `.git/index`.
+        let proj_b = make_proj(&base_b);
+        let view_b = VirtualView::new(&repo, &[], &cas);
+        let checkout_b = proj_b.mount(&view_b, &MountOpts::default()).unwrap();
+        assert_eq!(checkout_b.mount_path, slot_dir);
+
+        let ls = Command::new("git")
+            .args(["ls-files", "--error-unmatch", "src/promoted.txt"])
+            .current_dir(&checkout_b.mount_path)
+            .output()
+            .unwrap();
+        assert!(
+            ls.status.success(),
+            "src/promoted.txt must remain tracked in slot .git/index; stderr: {}",
+            String::from_utf8_lossy(&ls.stderr)
+        );
+
+        let st = run_git(&checkout_b.mount_path, &["status", "--porcelain"]);
+        assert!(
+            st.is_empty(),
+            "slot git status must be clean after mount, got:\n{st}"
+        );
+
+        let remaining_intent = fs::read_to_string(&intent_marker).unwrap_or_default();
+        assert!(
+            !remaining_intent
+                .lines()
+                .any(|l| l.trim() == "src/promoted.txt"),
+            "base-tracked path must be dropped from .vepo-slot-intent-added, got:\n{remaining_intent}"
+        );
+
+        proj_b.unmount(checkout_b).unwrap();
+    }
+
+    #[test]
+    fn unmount_does_not_force_remove_base_tracked_intent_entry() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        let pool = tmp.path().join("pool");
+        fs::create_dir_all(repo.join("src")).unwrap();
+        fs::write(repo.join("src/promoted.txt"), "tracked in base\n").unwrap();
+
+        let run_git = |dir: &Path, args: &[&str]| {
+            let out = Command::new("git")
+                .args(args)
+                .current_dir(dir)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "git {:?} failed in {}: {}",
+                args,
+                dir.display(),
+                String::from_utf8_lossy(&out.stderr)
+            );
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        };
+
+        run_git(&repo, &["init", "-q", "-b", "main"]);
+        run_git(&repo, &["config", "user.email", "test@vepo.dev"]);
+        run_git(&repo, &["config", "user.name", "Test"]);
+        run_git(&repo, &["add", "."]);
+        run_git(&repo, &["commit", "-q", "-m", "base"]);
+        let base_oid = run_git(&repo, &["rev-parse", "HEAD"]);
+
+        let cas = vepo_core::CasStore::open(tmp.path().join("cas")).unwrap();
+        let proj = MacWarmSkeletonProjector {
+            repo_root: fs::canonicalize(&repo).unwrap(),
+            base_oid: base_oid.clone(),
+            repo_hash: "0000000000000002".to_string(),
+            pool_root: pool,
+        };
+        let view = VirtualView::new(&repo, &[], &cas);
+        let checkout = proj.mount(&view, &MountOpts::default()).unwrap();
+        let slot_dir = checkout.mount_path.clone();
+
+        // Simulate a base-tracked path present in `.vepo-slot-intent-added` AND modified
+        // in the slot so `unmount()` puts it in `to_restore`.
+        fs::write(slot_dir.join("src/promoted.txt"), "ephemeral edit\n").unwrap();
+        let intent_marker = slot_dir.join(".vepo-slot-intent-added");
+        fs::write(&intent_marker, "src/promoted.txt\nkeep_untracked.txt\n").unwrap();
+
+        proj.unmount(checkout).unwrap();
+
+        let ls = Command::new("git")
+            .args(["ls-files", "--error-unmatch", "src/promoted.txt"])
+            .current_dir(&slot_dir)
+            .output()
+            .unwrap();
+        assert!(
+            ls.status.success(),
+            "src/promoted.txt must remain tracked in slot .git/index after unmount; stderr: {}",
+            String::from_utf8_lossy(&ls.stderr)
+        );
+
+        let st = run_git(&slot_dir, &["status", "--porcelain"]);
+        assert!(
+            st.is_empty(),
+            "slot git status must be clean after unmount, got:\n{st}"
+        );
+
+        let remaining_intent = fs::read_to_string(&intent_marker).unwrap_or_default();
+        assert_eq!(
+            remaining_intent.trim(),
+            "keep_untracked.txt",
+            "base-tracked path must be dropped from .vepo-slot-intent-added while non-base entries remain"
+        );
     }
 }
