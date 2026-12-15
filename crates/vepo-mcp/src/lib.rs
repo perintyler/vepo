@@ -3405,6 +3405,12 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
                 .as_nanos()
         ));
         std::fs::create_dir_all(&dir).unwrap();
+        // Root bypasses chmod 000 on Unix sockets, which would cause connect() to succeed
+        // and block waiting for a daemon response that never arrives.
+        if std::os::unix::fs::MetadataExt::uid(&std::fs::metadata(&dir).unwrap()) == 0 {
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
         let target = "perm-err-delta";
         let sock = vepo_project::lease_client::lease_sock_path(&dir, target);
         let _ = std::fs::remove_file(&sock);
@@ -3425,9 +3431,12 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
         let _ = std::fs::remove_file(&sock);
         let _ = std::fs::remove_dir_all(&dir);
 
+        let err_msg = res.expect_err(
+            "non-stale connect error (PermissionDenied) must be reported, not silently bypassed",
+        );
         assert!(
-            res.is_err(),
-            "non-stale connect error (PermissionDenied) must be reported, not silently bypassed: {res:?}"
+            err_msg.contains("lease socket connect failed"),
+            "expected lease socket connect error, got: {err_msg}"
         );
         assert_eq!(
             stale_res,
