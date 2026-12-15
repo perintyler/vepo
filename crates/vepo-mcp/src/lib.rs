@@ -1566,13 +1566,19 @@ fn dispatch_tool<'a>(
             let mut deltas = Vec::with_capacity(refs.len());
             for (n, id) in refs {
                 let d = store.get_delta(&id).map_err(|e| e.to_string())?;
+                // Ancestry, not oid inequality: a base ahead of or diverged from HEAD is not
+                // "behind", and rebasing it would turn valid edits into conflicts.
+                let rel = vepo_git::ancestry::base_relation(repo_root, &d.base.git_oid, &head);
                 deltas.push(json!({
                     "name": n,
                     "delta_id": id.0,
                     "base_oid": d.base.git_oid,
                     "ops": d.ops.len(),
                     "conflicts": d.conflicts.len(),
-                    "behind_head": d.base.git_oid != head,
+                    "behind_head": rel.is_behind(),
+                    "base_relation": rel.label(),
+                    "base_commits_ahead": rel.ahead_count(),
+                    "base_commits_behind": rel.behind_count(),
                 }));
             }
             Ok(json!({ "repo": repo_root.display().to_string(), "head": head, "deltas": deltas }))
