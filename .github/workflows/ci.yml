@@ -224,7 +224,6 @@ jobs:
         run: .github/scripts/install-packages.sh psql:postgresql-client
       - name: Verify COMPOSE_PROJECT_NAME & Postgres template-db parallel isolation
         run: |
-          # shellcheck disable=SC2016 # $DATABASE_URL and friends expand inside the vepo slot, not here
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           PGPASSWORD=vepo psql -h 127.0.0.1 -U postgres -d template_seed -c "CREATE TABLE items (id serial primary key, v text);"
           TMP=$(mktemp -d)
@@ -241,7 +240,9 @@ jobs:
           "$GITHUB_WORKSPACE/target/debug/vepo" init
           "$GITHUB_WORKSPACE/target/debug/vepo" new a
           "$GITHUB_WORKSPACE/target/debug/vepo" new b
+          # shellcheck disable=SC2016 # expands inside the vepo slot, not here
           "$GITHUB_WORKSPACE/target/debug/vepo" run --no-capture a -- sh -c 'printf "INSERT INTO items(v) VALUES (\047from_a\047);\n" | psql -v ON_ERROR_STOP=1 "$DATABASE_URL" && echo "$COMPOSE_PROJECT_NAME"'
+          # shellcheck disable=SC2016 # expands inside the vepo slot, not here
           "$GITHUB_WORKSPACE/target/debug/vepo" run --no-capture b -- sh -c 'test "$(psql "$DATABASE_URL" -tAc "SELECT count(*) FROM items;")" = "0"'
       # The release build this job used to make also proved that release-only code
       # (cfg(not(debug_assertions))) compiles. A release check keeps that without codegen.

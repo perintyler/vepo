@@ -73,7 +73,9 @@ fi
 for i in $(seq 1 "$attempts"); do
   sleep "${delays[$((i - 1))]}"
   if [ "$i" -ge 3 ] && [ -n "$src" ]; then
-    sed -i -E 's#https?://[a-z0-9.-]+\.archive\.ubuntu\.com/ubuntu#http://archive.ubuntu.com/ubuntu#g' "$src"
+    # Runner images point at a regional mirror directly or through a mirror list file.
+    sed -i -E -e 's#https?://[a-z0-9.-]+\.archive\.ubuntu\.com/ubuntu/?#http://archive.ubuntu.com/ubuntu/#g' \
+      -e 's#mirror\+file:[^ ]+#http://archive.ubuntu.com/ubuntu/#g' "$src"
     echo "Switched to archive.ubuntu.com for attempt $i"
   fi
   echo "::group::apt-get update + install (attempt $i/$attempts)"
