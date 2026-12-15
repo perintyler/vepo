@@ -227,6 +227,38 @@ class TierOutputTest(FakeRun):
         self.assertIn("noisy run", refused.stderr)
         self.assertEqual(self.render("proof", "--draft").returncode, 0)
 
+    def test_without_tier_the_run_is_explore_says_so_and_cannot_be_published(self):
+        data, markdown, terminal = self.run_main("default")
+        self.assertEqual(bench.DEFAULT_TIER, "explore")
+        self.assertEqual(data["meta"]["tier"], "explore")
+        self.assertEqual((data["meta"]["iterations"], data["meta"]["warmup"]), (1, 0))
+        self.assertEqual({bench.family(r["tool"]) for r in data["results"]}, {"vepo"})
+        self.assertIn("tier explore (the default; pass --tier proof", terminal)
+        self.assertIn("(explore tier, not for publication)", terminal)
+        self.assertIn("Explore-tier run: not for docs", markdown)
+        # Publication rests on the renderer, not on the default.
+        refused = self.render("default")
+        self.assertEqual(refused.returncode, 2)
+        self.assertIn("explore-tier run, not proof", refused.stderr)
+
+        # Asking for a tier, even the default one, drops the "(the default" note.
+        _, _, terminal = self.run_main("explicit", "--tier", "explore")
+        self.assertIn("tier explore: 1 iterations", terminal)
+        _, _, terminal = self.run_main("explicit-proof", "--tier", "proof")
+        self.assertIn("tier proof: 7 iterations", terminal)
+        self.assertIn("(proof tier)", terminal)
+
+    def test_default_tier_accepts_tools_and_refuses_save_baselines(self):
+        data, _, _ = self.run_main("default-tools", "--tools", "vepo,git")
+        self.assertEqual(data["meta"]["tier"], "explore")
+        self.assertEqual({bench.family(r["tool"]) for r in data["results"]}, {"vepo", "git"})
+        argv = ["bench", "--vepo", "vepo", "--save-baselines"]
+        with patch.object(sys, "argv", argv), contextlib.redirect_stderr(io.StringIO()) as err, \
+                self.assertRaises(SystemExit) as exit_:
+            bench.main()
+        self.assertEqual(exit_.exception.code, 2)
+        self.assertIn("--tier proof or compare", err.getvalue())
+
     def test_every_tier_verifies_every_iteration(self):
         for tier, rounds in (("explore", 1), ("compare", 4), ("proof", 8)):  # warm-up + timed
             self.verify.reset_mock()

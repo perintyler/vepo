@@ -17,12 +17,13 @@ Usage:
 Tiers (`--tier`), from cheapest to most expensive:
 
   explore  vepo only, 1 iteration, no warm-up. For "did my change move this number?".
+           The default: a run without --tier is cheap and can never be published.
   compare  vepo measured (3 iterations) against competitor results stored by an earlier
            run on this machine. One anchor, plain `git worktree add`, is re-measured each
            run; if it has drifted more than 10% from its stored value, or nothing matching
            is stored, the competitors are re-measured for this run.
-  proof    every tool re-measured, 7 iterations (the default, and the only tier whose
-           results may be published; `render_bench.py` refuses the others).
+  proof    every tool re-measured, 7 iterations. The only tier whose results may be
+           published (`render_bench.py` refuses the others); ask for it with --tier proof.
 
 `--save-baselines` stores the competitor results of this run for later compare runs. It is
 off by default: it adds the anchor measurement (a full copy of the fixture and several
@@ -1447,6 +1448,9 @@ TIERS = {
     "compare": {"iterations": 3, "warmup": 1, "tools": {"vepo"}},
     "proof": {"iterations": 7, "warmup": 1, "tools": None},
 }
+# A run without --tier is the cheapest kind. Publication never depends on this default:
+# results.json records the tier, and render_bench.py refuses anything but a quiet proof run.
+DEFAULT_TIER = "explore"
 ANCHOR_DRIFT = float(os.environ.get("VEPO_BENCH_ANCHOR_DRIFT", "0.10"))  # overridden by the tests
 # Compare-tier results set this run's vepo timings against another run's competitor
 # timings. Differences below this fraction are within what one machine varies by between
@@ -1465,6 +1469,12 @@ HARNESS_VERSION = hashlib.sha256(b"".join(f.read_bytes() for f in HARNESS_FILES)
 # The noise floor is one measurement and can come out small by chance. A difference is a
 # tie when it is under the floor or under this, whichever is larger.
 MIN_TIE_PCT = 5.0
+
+
+def tier_line(tier: str, chosen: bool, iterations: int, warmup: int, tools: object) -> str:
+    """The first line a run prints: the tier it runs, and whether that was the default."""
+    how = "" if chosen else " (the default; pass --tier proof for numbers that can be published)"
+    return f"tier {tier}{how}: {iterations} iterations, {warmup} warm-up, tools: {tools}"
 
 
 def family(tool: str) -> str:
@@ -1890,9 +1900,9 @@ def main() -> int:
     ap.add_argument("--vepo", required=True)
     ap.add_argument("--repos", default="requests,vue")
     ap.add_argument("--scenarios", default=",".join(SCENARIOS))
-    ap.add_argument("--tier", choices=tuple(TIERS), default="proof",
-                    help="explore: vepo only, 1 iteration; compare: vepo against stored competitor results; "
-                         "proof: every tool re-measured (default)")
+    ap.add_argument("--tier", choices=tuple(TIERS), default=None,
+                    help=f"explore: vepo only, 1 iteration; compare: vepo against stored competitor results; "
+                         f"proof: every tool re-measured, the only tier that can be published (default: {DEFAULT_TIER})")
     ap.add_argument("--tools", default=None,
                     help=f"comma-separated tool families to measure, explore and compare tiers only: {', '.join(FAMILIES)}")
     ap.add_argument("--iterations", type=int, default=None, help="timed iterations (default: the tier's, 1/3/7)")
@@ -1910,6 +1920,10 @@ def main() -> int:
     ap.add_argument("--slot-focus", action="store_true",
                     help="Only openN and start-edit. Skip full worktrees, Worktrunk and jj including fixture setup.")
     args = ap.parse_args()
+    # Remember whether the tier was asked for, so the run can say when it used the default.
+    tier_chosen = args.tier is not None
+    if not tier_chosen:
+        args.tier = DEFAULT_TIER
 
     global SAMPLER_ERROR
     SAMPLER_ERROR = None
@@ -1966,7 +1980,7 @@ def main() -> int:
     if args.tier == "compare":
         meta["comparison"] = {"kind": "cross-run", "publishable": False,
                               "min_meaningful_difference": COMPARE_MIN_DIFFERENCE, "note": COMPARE_NOTICE}
-    print(f"tier {args.tier}: {args.iterations} iterations, {args.warmup} warm-up, tools: {meta['measured_tools']}", flush=True)
+    print(tier_line(args.tier, tier_chosen, args.iterations, args.warmup, meta["measured_tools"]), flush=True)
     if args.tier == "compare":
         print(COMPARE_NOTICE, flush=True)
     for repo_name in args.repos.split(","):
@@ -2079,7 +2093,8 @@ def main() -> int:
     write_json(out / "results.json", {"meta": meta, "results": results})
     heading = "Focused Slot comparison (excludes full worktrees, Worktrunk and jj).\n" if args.slot_focus else ""
     (out / "results.md").write_text(header(meta) + heading + render_markdown(results))
-    print(f"\nwrote {out / 'results.json'} and {out / 'results.md'}")
+    print(f"\nwrote {out / 'results.json'} and {out / 'results.md'} ({args.tier} tier"
+          + ("" if args.tier == "proof" else ", not for publication") + ")")
     if args.tier == "compare":
         print(COMPARE_NOTICE, flush=True)
     return 0
