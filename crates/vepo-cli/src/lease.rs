@@ -264,8 +264,15 @@ fn spawn_cache_prune_if_due(repo_root: &Path) {
     }
 }
 
-fn lease_progress_path(repo_root: &Path, target: &str) -> PathBuf {
-    lease_meta_path(repo_root, target).with_extension("progress")
+const LEASE_PROGRESS_PATH_ENV: &str = "VEPO_LEASE_PROGRESS_PATH";
+
+fn lease_progress_path_for_attempt(repo_root: &Path, target: &str) -> PathBuf {
+    static ATTEMPT_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = ATTEMPT_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let pid = std::process::id();
+    let meta = lease_meta_path(repo_root, target);
+    let stem = meta.file_stem().and_then(|s| s.to_str()).unwrap_or("lease");
+    meta.with_file_name(format!("{stem}.{pid}.{seq}.progress"))
 }
 
 fn lease_start_stall_timeout() -> Duration {
@@ -282,8 +289,10 @@ fn lease_start_stall_timeout() -> Duration {
     Duration::from_secs(DEFAULT_SECS)
 }
 
+#[cfg(unix)]
 struct ProgressFileGuard(PathBuf);
 
+#[cfg(unix)]
 impl Drop for ProgressFileGuard {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.0);
@@ -336,7 +345,7 @@ fn start_lease_meta_inner(repo_root: &Path, target: &str) -> Result<(LeaseMeta, 
     }
     let exe = std::env::current_exe().context("cannot resolve current vepo binary")?;
     let err_log_path = lease_meta_path(repo_root, target).with_extension("stderr.log");
-    let progress_path = lease_progress_path(repo_root, target);
+    let progress_path = lease_progress_path_for_attempt(repo_root, target);
     if let Some(parent) = err_log_path.parent() {
         let _ = fs::create_dir_all(parent);
     }
@@ -348,6 +357,7 @@ fn start_lease_meta_inner(repo_root: &Path, target: &str) -> Result<(LeaseMeta, 
         .arg("-C")
         .arg(repo_root)
         .args(["lease", "start", target, "--foreground"])
+        .env(LEASE_PROGRESS_PATH_ENV, &progress_path)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(stderr_stdio)
@@ -446,7 +456,10 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     let store = VepoStore::open(repo_root)?;
     let leases_dir = store.vepo_dir().join("leases");
     let _ = fs::create_dir_all(&leases_dir);
-    let progress_path = lease_progress_path(repo_root, target);
+    let progress_path = std::env::var_os(LEASE_PROGRESS_PATH_ENV)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| lease_progress_path_for_attempt(repo_root, target));
     let progress_guard = ProgressFileGuard(progress_path.clone());
     let progress = vepo_project::StartupProgress::new(Some(progress_path.clone()));
     progress.phase("init");

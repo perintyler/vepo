@@ -556,11 +556,46 @@ impl MacWarmSkeletonProjector {
         eprintln!(
             "[vepo deps] dependencies differ from host — running private setup (`{cmd_str}`)..."
         );
-        let out = Command::new("sh")
-            .args(["-c", &cmd_str])
-            .current_dir(slot_dir)
-            .env("pnpm_config_verify_deps_before_run", "false")
-            .output()?;
+        let progress_path = opts.startup_progress_path.clone();
+        let out = std::thread::scope(|s| {
+            let stop =
+                std::sync::Arc::new((std::sync::Mutex::new(false), std::sync::Condvar::new()));
+            let keepalive = progress_path.map(|path| {
+                let stop_bg = std::sync::Arc::clone(&stop);
+                s.spawn(move || {
+                    let progress = crate::StartupProgress::new(Some(path));
+                    let mut ticks = 0u64;
+                    let (lock, cvar) = &*stop_bg;
+                    let mut done = lock.lock().unwrap();
+                    while !*done {
+                        let (guard, timeout) = cvar
+                            .wait_timeout(done, std::time::Duration::from_secs(1))
+                            .unwrap();
+                        done = guard;
+                        if !*done && timeout.timed_out() {
+                            ticks += 1;
+                            progress.tick("deps-install", ticks, 0);
+                        }
+                    }
+                })
+            });
+            let res = Command::new("sh")
+                .args(["-c", &cmd_str])
+                .current_dir(slot_dir)
+                .env("pnpm_config_verify_deps_before_run", "false")
+                .output();
+            {
+                let (lock, cvar) = &*stop;
+                if let Ok(mut done) = lock.lock() {
+                    *done = true;
+                    cvar.notify_all();
+                }
+            }
+            if let Some(h) = keepalive {
+                let _ = h.join();
+            }
+            res
+        })?;
         if !out.status.success() {
             let _ = fs::remove_file(&dep_marker);
             let stderr = String::from_utf8_lossy(&out.stderr);
@@ -1715,7 +1750,7 @@ impl MacWarmSkeletonProjector {
                 current_git_head_oid(&self.repo_root).as_deref() != Some(self.base_oid.as_str());
             if let Some(diff_stdout) = h_diff.and_then(|h| h.join().ok().flatten()) {
                 if !diff_stdout.is_empty() {
-                    self.hydrate_non_head_base_from_diff(slot_dir, &diff_stdout)?;
+                    self.hydrate_non_head_base_from_diff(slot_dir, &diff_stdout, progress)?;
                     need_index_reset = true;
                 }
             }
@@ -1744,11 +1779,17 @@ impl MacWarmSkeletonProjector {
         &self,
         slot_dir: &Path,
         diff_stdout: &[u8],
+        progress: &crate::StartupProgress,
     ) -> Result<(), ProjectError> {
-        for raw in diff_stdout.split(|&b| b == 0) {
-            if raw.is_empty() {
-                continue;
-            }
+        let entries: Vec<&[u8]> = diff_stdout
+            .split(|&b| b == 0)
+            .filter(|r| !r.is_empty())
+            .collect();
+        let total = entries.len() as u64;
+        if total > 0 {
+            progress.phase("hydrate-base");
+        }
+        for (idx, raw) in entries.into_iter().enumerate() {
             let rel = String::from_utf8_lossy(raw);
             let rel = rel.as_ref();
             let Ok(clean_rel) = validate_rel_path(rel) else {
@@ -1769,6 +1810,7 @@ impl MacWarmSkeletonProjector {
                     let _ = fs::set_permissions(&dst, fs::Permissions::from_mode(0o755));
                 }
             }
+            progress.tick("hydrate-base", (idx + 1) as u64, total);
         }
         Ok(())
     }
@@ -2303,6 +2345,7 @@ impl Projector for MacWarmSkeletonProjector {
         }
 
         // Ensure `slot_dir/node_modules` matches the Delta's declared dependency identity (`dep_env_key`).
+        progress.phase("deps");
         self.sync_slot_deps(&slot_dir, view, opts)?;
 
         // Allow ephemeral writes inside the slot even under `--no-capture` / `vepo verify`

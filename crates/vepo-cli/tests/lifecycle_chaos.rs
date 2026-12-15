@@ -1207,8 +1207,24 @@ fn slot_create_waits_while_copy_makes_progress_and_times_out_on_stall() {
     run_ok(&repo, &vepo, &["new", "slow-copy"]);
     run_ok(&repo, &vepo, &["new", "stalled"]);
 
+    let assert_no_stale_progress_files = |context: &str| {
+        let leases_dir = repo.join(".vepo/leases");
+        if let Ok(rd) = fs::read_dir(&leases_dir) {
+            let stale: Vec<PathBuf> = rd
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("progress"))
+                .collect();
+            assert!(
+                stale.is_empty(),
+                "expected no stale .progress files after {context}, found: {stale:?}"
+            );
+        }
+    };
+
     // 1. Slow copy (~1.4s with 2 rayon threads * 35ms/file across 80 files) exceeds the 700ms
     // stall timeout, but succeeds because StartupProgress reports file copy progress every 200ms.
+    let t_slow = std::time::Instant::now();
     let out = Command::new(&vepo)
         .args(["slot", "create", "slow-copy"])
         .current_dir(&repo)
@@ -1219,11 +1235,17 @@ fn slot_create_waits_while_copy_makes_progress_and_times_out_on_stall() {
         .env("RAYON_NUM_THREADS", "2")
         .output()
         .expect("spawn vepo slot create slow-copy");
+    let slow_elapsed = t_slow.elapsed();
     assert!(
         out.status.success(),
         "expected slow-but-progressing slot create to succeed, stderr: {}",
         String::from_utf8_lossy(&out.stderr)
     );
+    assert!(
+        slow_elapsed >= std::time::Duration::from_millis(700),
+        "expected slow copy to genuinely outlive the 700ms stall timeout, took {slow_elapsed:?}"
+    );
+    assert_no_stale_progress_files("slow-copy success");
     let slot_dir = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim());
     let mut guard = SlotGuard::new(repo.clone(), "slow-copy");
     assert_eq!(
@@ -1259,4 +1281,5 @@ fn slot_create_waits_while_copy_makes_progress_and_times_out_on_stall() {
         "stalled daemon should have timed out near 500ms, took {:?}",
         t0.elapsed()
     );
+    assert_no_stale_progress_files("stalled timeout");
 }
