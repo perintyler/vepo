@@ -1741,6 +1741,9 @@ fn slot_marker_op_in_stored_delta_is_never_user_content() {
 /// The refusal `do_sync` raises for a path it would overwrite while the Slot holds unsaved
 /// content there (the overlap error of a checkpoint says "changed concurrently" instead).
 const UNSAVED_REFUSAL: &str = "unsaved writes on path(s) the new revision also changes";
+/// Advice for paths a checkpoint never saves (here: gitignored), where checkpointing is no fix.
+const IGNORED_ADVICE: &str =
+    "they are ignored, so a checkpoint cannot save them; move, delete or un-ignore them before syncing";
 
 /// `b` gains a gitignored file; the Slot holds the user's own copy of that file. No checkpoint can
 /// save an ignored file, so only the overwrite guard stands between it and `b`'s content.
@@ -1781,6 +1784,10 @@ fn slot_sync_refuses_to_overwrite_user_copy_of_gitignored_path() {
         stderr.contains(UNSAVED_REFUSAL) && stderr.contains("config/local.env"),
         "expected the unsaved-writes refusal naming config/local.env, got:\n{stderr}"
     );
+    assert!(
+        stderr.contains(IGNORED_ADVICE) && !stderr.contains("checkpoint or resolve"),
+        "an ignored path needs the ignored-path advice, not checkpointing; got:\n{stderr}"
+    );
     assert_eq!(
         fs::read(slot_dir.join("config/local.env")).unwrap(),
         b"USER_SECRET=1\n",
@@ -1808,6 +1815,10 @@ fn vepo_run_refuses_to_overwrite_user_copy_of_gitignored_path() {
     assert!(
         stderr.contains(UNSAVED_REFUSAL) && stderr.contains("config/local.env"),
         "expected the unsaved-writes refusal naming config/local.env, got:\n{stderr}"
+    );
+    assert!(
+        stderr.contains(IGNORED_ADVICE) && !stderr.contains("checkpoint or resolve"),
+        "an ignored path needs the ignored-path advice, not checkpointing; got:\n{stderr}"
     );
     assert_eq!(
         fs::read(slot_dir.join("config/local.env")).unwrap(),
