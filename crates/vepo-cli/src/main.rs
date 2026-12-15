@@ -4867,11 +4867,12 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 };
                 (cmd, m, pol.policy_digest())
             } else if !command.is_empty() {
-                let pd = verify_engine::compute_ad_hoc_policy_digest(
-                    &mode,
-                    &command,
-                    vepo_core::EvidenceLevel::StructuredTestIds,
-                );
+                let default_ev = if mode == "counterfactual" {
+                    vepo_core::EvidenceLevel::StructuredTestIds
+                } else {
+                    vepo_core::EvidenceLevel::ExitCodeOnly
+                };
+                let pd = verify_engine::compute_ad_hoc_policy_digest(&mode, &command, default_ev);
                 (command.clone(), mode.clone(), pd)
             } else if let Some(pol) = cfg.verify.get("default") {
                 (pol.command.clone(), pol.mode.clone(), pol.policy_digest())
@@ -5446,10 +5447,10 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     &repo_root,
                     &view,
                     &d.base.git_oid,
-                    &commit_msg,
                     &author_name,
-                    ts,
                     &author_email,
+                    ts,
+                    &commit_msg,
                 )?;
                 let touched: Vec<String> = view.touched_paths().into_iter().collect();
                 match vepo_git::publish_commit_onto_head_cas(&repo_root, &pin, &c_oid, &touched) {
