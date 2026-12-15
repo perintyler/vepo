@@ -1,0 +1,20 @@
+# cargo-nextest settings for CI. The workflow runs:
+#   cargo nextest run --workspace --config-file .github/nextest.toml --profile ci
+# (doc tests run separately with `cargo test --doc`; nextest does not run them).
+
+[profile.ci]
+# One automatic retry. A test that fails and then passes is FLAKY: it does not fail the job,
+# but it is printed as "TRY 2 PASS" and in the final summary, and the workflow's
+# "Report retried tests" step turns it into a warning annotation and a job-summary row.
+retries = 1
+flaky-result = "pass"
+# Run every test even after a failure, so one run shows every failing test.
+fail-fast = false
+# Print a failing test's output when it fails and again at the end of the run.
+failure-output = "immediate-final"
+# Final summary lists failed, flaky and slow (> 60 s) tests.
+final-status-level = "slow"
+
+[profile.ci.junit]
+# Written to target/nextest/ci/junit.xml; read by .github/scripts/report-flaky.py.
+path = "junit.xml"

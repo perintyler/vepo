@@ -283,10 +283,15 @@ enum Cmd {
     },
     /// List all named Deltas
     List,
-    /// Delete one or more named Delta refs
+    /// Delete one or more named Delta refs (an open Slot for the Delta is closed first; refused
+    /// while it holds unsaved changes unless `--force`)
     Drop {
         #[arg(required = true)]
         targets: Vec<String>,
+        /// Drop even when the Delta's open Slot holds unsaved changes: save them first as a new
+        /// ref `recovered/<name>-<unix time>`, then close the Slot and drop the Delta
+        #[arg(long)]
+        force: bool,
     },
     /// Garbage-collect stale skeleton caches and orphaned per-Delta artifact directories
     Gc {
@@ -848,6 +853,11 @@ enum Cmd {
         /// Expected host symbolic branch name (e.g. `main` or `refs/heads/main`)
         #[arg(long)]
         expected_branch: Option<String>,
+        /// Also commit new files that were only captured from a Slot's disk (never written with
+        /// a vepo command, nor staged or committed with Git in the Slot). Without it, `land`
+        /// asks on a terminal and refuses otherwise.
+        #[arg(long, visible_alias = "yes")]
+        include_new: bool,
         /// Emit structured JSON output
         #[arg(long)]
         json: bool,
@@ -865,7 +875,8 @@ enum Cmd {
         /// Delete landed Delta refs after landing
         #[arg(long)]
         delete: bool,
-        /// Automatically rebase any queued Delta whose base differs from pinned HEAD before composing
+        /// Automatically rebase any queued Delta whose base is strictly behind pinned HEAD before
+        /// composing (a base ahead of, diverged from or unrelated to HEAD is reported as failed, not rebased)
         #[arg(long)]
         auto_rebase: bool,
         /// Automatically drop conflicts when all composed conflicts are on regenerable lockfiles
@@ -2388,10 +2399,43 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 std::thread::sleep(poll);
             }
         }
-        Cmd::Drop { targets } => {
+        Cmd::Drop { targets, force } => {
             let store = VepoStore::open(&repo_root)?;
             let mut missing = Vec::new();
             for target in targets {
+                if store.get_ref_id(&target)?.is_none() {
+                    missing.push(target);
+                    continue;
+                }
+                // Spec §3.3: never strand an open Slot or its unsaved work.
+                let prep = match vepo_project::lease_client::prepare_drop(
+                    &repo_root, &store, &target, force,
+                ) {
+                    Ok(p) => p,
+                    Err(msg) => {
+                        eprintln!("Error: {msg}");
+                        return Err(
+                            CliExit::new(7, vepo_core::events::Outcome::CommandFailed).into()
+                        );
+                    }
+                };
+                if let Some(dir) = &prep.closed_slot {
+                    eprintln!("Closed the Slot for `{target}` at {dir}.");
+                }
+                if let Some(dir) = &prep.preserved_dir {
+                    eprintln!(
+                        "Kept {} local file(s) from that Slot that are not part of the Delta in {dir}:",
+                        prep.preserved_paths.len()
+                    );
+                    for p in &prep.preserved_paths {
+                        eprintln!("  {p}");
+                    }
+                }
+                if let Some(name) = &prep.recovered_ref {
+                    println!(
+                        "Saved the Slot's work for `{target}` as `{name}` (inspect with `vepo diff {name}`)."
+                    );
+                }
                 if store.delete_ref(&target)? {
                     println!("Dropped delta ref `{target}`.");
                 } else {
@@ -2619,6 +2663,21 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                                 skipped_busy_skeletons += 1;
                                 continue;
                             }
+                            // A Slot left dirty or quarantined (a crash, a failed save, or a reset
+                            // refused because local files could not be moved) may hold the only
+                            // copy of user work: never delete it.
+                            if entry_path.join(".vepo-slot-dirty").exists()
+                                || entry_path.join(".vepo-slot-quarantined").exists()
+                            {
+                                if !json {
+                                    println!(
+                                        "  kept Slot {} (marked dirty: it may hold unsaved work)",
+                                        entry_path.display()
+                                    );
+                                }
+                                skipped_busy_skeletons += 1;
+                                continue;
+                            }
                             let ready_base =
                                 fs::read_to_string(entry_path.join(".vepo-skeleton-ready"))
                                     .ok()
@@ -2735,10 +2794,13 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                                         .ok()
                                         .map(|rd| {
                                             rd.flatten().any(|sub| {
-                                                sub.path().is_dir()
-                                                    && vepo_project::is_skeleton_pool_busy(
-                                                        &sub.path(),
-                                                    )
+                                                let sp = sub.path();
+                                                sp.is_dir()
+                                                    && (vepo_project::is_skeleton_pool_busy(&sp)
+                                                        || sp.join(".vepo-slot-dirty").exists()
+                                                        || sp
+                                                            .join(".vepo-slot-quarantined")
+                                                            .exists())
                                             })
                                         })
                                         .unwrap_or(false);
@@ -2771,6 +2833,32 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                                     removed_skeletons += 1;
                                 }
                             }
+                        }
+                    }
+                }
+            }
+
+            // 2c. Retention for this repository's Slot recovery folders (`.recovery-<delta>-*`,
+            //     made when a Slot reset moved local files out): remove those older than
+            //     `RECOVERY_MAX_AGE_DAYS` and all but the newest `RECOVERY_KEEP_NEWEST`, naming each.
+            {
+                let mut recovery_bases: Vec<PathBuf> = skeleton_bases.clone();
+                if let Some(parent) = active_pool.parent() {
+                    if !recovery_bases.iter().any(|b| b == parent) {
+                        recovery_bases.push(parent.to_path_buf());
+                    }
+                }
+                for base in &recovery_bases {
+                    for dir in vepo_project::local_files::expired_recovery_folders(base, &canon) {
+                        if dry_run {
+                            if !json {
+                                println!(
+                                    "  [dry-run] would remove old recovery folder {}",
+                                    dir.display()
+                                );
+                            }
+                        } else if fs::remove_dir_all(&dir).is_ok() && !json {
+                            println!("  removed old recovery folder {}", dir.display());
                         }
                     }
                 }
@@ -4588,11 +4676,14 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                         "lifted": resp.lifted,
                         "artifacts_ignored": resp.artifacts_ignored,
                         "dropped": dropped,
+                        "preserved_dir": resp.preserved_dir,
+                        "preserved_paths": resp.preserved_paths,
                     });
                     if let Some(note) = drop_note {
                         payload["note"] = serde_json::json!(note);
                     }
                     println!("{}", serde_json::to_string_pretty(&payload)?);
+                    lease::report_preserved(&meta.delta, &resp);
                 } else {
                     if let Some(note) = drop_note {
                         eprintln!("[vepo] {note}");
@@ -4601,6 +4692,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                         "Removed slot `{}` (slot={}, lifted={}, artifacts_ignored={}, dropped={})",
                         meta.delta, resp.slot_index, resp.lifted, resp.artifacts_ignored, dropped
                     );
+                    lease::report_preserved(&meta.delta, &resp);
                 }
             }
             SlotCmd::Path { target } => {
@@ -5626,6 +5718,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             verdict,
             expected_head,
             expected_branch,
+            include_new,
             json,
         } => {
             let store = VepoStore::open(&repo_root)?;
@@ -5661,6 +5754,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     land_base_mismatch_message(&repo_root, &target, &d.base.git_oid, &head)
                 );
             }
+            land_consent(&repo_root, &store, &target, &d, include_new, json)?;
 
             let view = VirtualView::for_delta(&repo_root, &d, store.cas());
             if require_verified {
@@ -5893,6 +5987,32 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             for name in &deltas {
                 let d = store.resolve(name)?;
                 if d.base.git_oid != pinned_head {
+                    // Same rule as `vepo rebase`: only a base strictly behind HEAD is
+                    // re-anchored; any other relation would drop commits the Delta is built on.
+                    let rel =
+                        vepo_git::ancestry::base_relation(&repo_root, &d.base.git_oid, &pinned_head);
+                    if auto_rebase && !rel.is_behind() {
+                        solo_failed.push(name.clone());
+                        solo_failures.insert(
+                            name.clone(),
+                            serde_json::json!({
+                                "exit_code": serde_json::Value::Null,
+                                "error_tail": format!(
+                                    "refusing to auto-rebase: {}",
+                                    base_mismatch_message(
+                                        &rel,
+                                        name,
+                                        &d.base.git_oid,
+                                        &pinned_head,
+                                        "queue it",
+                                        "",
+                                    )
+                                ),
+                                "base_relation": rel.label(),
+                            }),
+                        );
+                        continue;
+                    }
                     if auto_rebase {
                         // Shared publication lock across re-lift and ref move (see `rebase`).
                         let _pub_guard = store.acquire_pub_lock()?;
@@ -5924,9 +6044,15 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                         eligible_deltas.push(name.clone());
                     } else {
                         bail!(
-                            "delta `{name}` is anchored at {}, but HEAD is {}; rebase onto HEAD first (or pass `--auto-rebase`)",
-                            &d.base.git_oid[..d.base.git_oid.len().min(12)],
-                            &pinned_head[..pinned_head.len().min(12)]
+                            "{}",
+                            base_mismatch_message(
+                                &rel,
+                                name,
+                                &d.base.git_oid,
+                                &pinned_head,
+                                "queue it",
+                                " (or pass `--auto-rebase`)",
+                            )
                         );
                     }
                 } else {
@@ -6942,7 +7068,186 @@ fn format_conflict_op_preview(op: &vepo_core::OpKind) -> Vec<String> {
     }
 }
 
+/// Deltas that record what vepo found on disk (Slot saves, `vepo run` capture, live mounts,
+/// `vepo open` editor saves, `vepo switch` capture) rather than an explicit vepo write.
+const DISK_CAPTURE_AUTHORS: &[&str] =
+    &["vepo-lease", "vepo-run", "vepo-mount", "vepo-open", "human"];
+const CHAIN_LIMIT: usize = 4096;
+
+/// Walk `d`'s first-parent ancestry, newest first, calling `visit` until it returns false.
+/// Returns false when the walk stopped at the limit or at an unreadable parent.
+fn walk_first_parents(
+    store: &VepoStore,
+    d: &vepo_core::Delta,
+    mut visit: impl FnMut(&vepo_core::Delta) -> bool,
+) -> bool {
+    let mut cur = d.clone();
+    for _ in 0..CHAIN_LIMIT {
+        if !visit(&cur) {
+            return true;
+        }
+        let Some(pid) = cur.parents.first() else {
+            return true;
+        };
+        let Ok(parent) = store.get_delta(pid) else {
+            return false;
+        };
+        cur = parent;
+    }
+    false
+}
+
+/// The messages of commits made with Git inside Slots for this Delta, combined (see
+/// [`lease::combine_commit_messages`]). Each Slot session records its full list of commits on
+/// every save, so the newest record per session is used, sessions in the order they happened,
+/// each commit once.
+fn slot_commit_message(store: &VepoStore, d: &vepo_core::Delta) -> Option<String> {
+    let mut sessions: Vec<lease::SlotCommitRecord> = Vec::new();
+    walk_first_parents(store, d, |c| {
+        if let Some(rec) = c
+            .provenance
+            .extra
+            .get(lease::SLOT_COMMITS_KEY)
+            .and_then(|raw| serde_json::from_str::<lease::SlotCommitRecord>(raw).ok())
+        {
+            if !sessions.iter().any(|s| s.session == rec.session) {
+                sessions.push(rec);
+            }
+        }
+        true
+    });
+    let mut seen = std::collections::HashSet::new();
+    let commits: Vec<lease::SlotCommit> = sessions
+        .into_iter()
+        .rev()
+        .flat_map(|s| s.commits)
+        .filter(|c| seen.insert(c.oid.clone()))
+        .collect();
+    lease::combine_commit_messages(&commits)
+}
+
+/// `vepo land` consent: show the files it will add, modify and delete, and require confirmation
+/// for new files that were only captured from a Slot's disk.
+///
+/// A new file (absent at the base) counts as added on purpose when the Delta revision that
+/// introduced it was an explicit vepo write (`vepo edit`, MCP edits, `mv`, compose, ...), or when
+/// the user staged or committed it with Git inside the Slot. Files introduced by a disk capture
+/// (Slot saves, `vepo run`, `vepo open`, live mounts) need `--include-new`, or a "y" on a
+/// terminal. The introducing revision is the oldest one in the unbroken first-parent run of
+/// revisions that contain the path.
+fn land_consent(
+    repo_root: &Path,
+    store: &VepoStore,
+    target: &str,
+    d: &vepo_core::Delta,
+    include_new: bool,
+    json: bool,
+) -> Result<()> {
+    let view = VirtualView::for_delta(repo_root, d, store.cas());
+    let (mut added, mut modified, mut deleted) = (Vec::new(), Vec::new(), Vec::new());
+    for rel in view.touched_paths() {
+        let at_base =
+            vepo_direct::read_base_file(repo_root, Some(&d.base.git_oid), &rel)?.is_some();
+        let after = view.read_file(&rel)?.is_some() || view.symlink_target(&rel).is_some();
+        match (at_base, after) {
+            (false, true) => added.push(rel),
+            (true, true) => modified.push(rel),
+            (true, false) => deleted.push(rel),
+            (false, false) => {}
+        }
+    }
+    if !json {
+        eprintln!(
+            "`vepo land {target}` will commit {} added, {} modified, {} deleted file(s):",
+            added.len(),
+            modified.len(),
+            deleted.len()
+        );
+        for (tag, list) in [("A", &added), ("M", &modified), ("D", &deleted)] {
+            for p in list.iter() {
+                eprintln!("  {tag} {p}");
+            }
+        }
+    }
+    if added.is_empty() || include_new {
+        return Ok(());
+    }
+
+    // Find each new file's introducing revision and any Git add of it in the Slot.
+    let mut open: std::collections::BTreeSet<&str> = added.iter().map(String::as_str).collect();
+    let mut introduced_by: BTreeMap<String, String> = BTreeMap::new();
+    let mut git_added: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut prev_author: Option<String> = None;
+    let complete = walk_first_parents(store, d, |c| {
+        if let Some(list) = c.provenance.extra.get(lease::GIT_ADDED_KEY) {
+            git_added.extend(list.lines().map(str::to_string));
+        }
+        let here: std::collections::HashSet<&str> = c.ops.iter().map(|o| o.path.as_str()).collect();
+        open.retain(|p| {
+            if here.contains(p) {
+                true
+            } else {
+                if let Some(a) = &prev_author {
+                    introduced_by.insert((*p).to_string(), a.clone());
+                }
+                false
+            }
+        });
+        prev_author = Some(c.provenance.author.clone());
+        !open.is_empty()
+    });
+    if complete {
+        // Paths still open reached the root revision, which introduced them.
+        if let Some(a) = &prev_author {
+            for p in &open {
+                introduced_by.insert((*p).to_string(), a.clone());
+            }
+        }
+    }
+    let unconfirmed: Vec<&String> = added
+        .iter()
+        .filter(|p| !git_added.contains(*p))
+        .filter(|p| {
+            introduced_by
+                .get(*p)
+                .is_none_or(|a| DISK_CAPTURE_AUTHORS.contains(&a.as_str()))
+        })
+        .collect();
+    if unconfirmed.is_empty() {
+        return Ok(());
+    }
+    let list = unconfirmed
+        .iter()
+        .map(|s| s.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    use std::io::IsTerminal;
+    if !json && std::io::stdin().is_terminal() && std::io::stderr().is_terminal() {
+        eprint!(
+            "{} new file(s) were only captured from the Slot, never added explicitly: {list}\nCommit them too? [y/N] ",
+            unconfirmed.len()
+        );
+        let _ = std::io::Write::flush(&mut std::io::stderr());
+        let mut answer = String::new();
+        std::io::stdin().read_line(&mut answer)?;
+        if matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
+            return Ok(());
+        }
+        bail!("land cancelled; nothing was committed. Remove files you do not want with `vepo rm {target} <path>`.");
+    }
+    bail!(
+        "NEW_FILES_UNCONFIRMED: `vepo land {target}` would add {} new file(s) that were only captured from a Slot's disk, never written with a vepo command or added with Git: {list}. Nothing was committed. Check them with `vepo diff {target}`, then re-run with `--include-new` (or `--yes`) to commit them, or remove the ones you do not want with `vepo rm {target} <path>`.",
+        unconfirmed.len()
+    );
+}
+
 /// Build a commit message with Vepo-Delta / Vepo-Agent provenance trailers [#10].
+///
+/// The subject and body are, in order of preference: the explicit `-m` message; the messages of
+/// commits made with Git inside the Delta's Slots (one commit: its message; several: the first
+/// commit's subject, then each commit's message as a `* ` list item); the Delta's own provenance
+/// message unless it is a generated one (`new delta`, `slot`, `checkpoint`); otherwise
+/// "<prefix> `<target>` from vepo".
 fn build_commit_message(
     store: &VepoStore,
     explicit: Option<&str>,
@@ -6954,7 +7259,13 @@ fn build_commit_message(
         Some(m) if !m.trim().is_empty() => m.trim().to_string(),
         _ => {
             let pmsg = delta.provenance.message.trim();
-            if !pmsg.is_empty() && !pmsg.starts_with("new delta ") && !pmsg.starts_with("slot ") {
+            if let Some(m) = slot_commit_message(store, delta) {
+                m
+            } else if !pmsg.is_empty()
+                && !pmsg.starts_with("new delta ")
+                && !pmsg.starts_with("slot ")
+                && !pmsg.starts_with("checkpoint `")
+            {
                 pmsg.to_string()
             } else {
                 format!("{default_prefix} `{target}` from vepo")
@@ -7435,8 +7746,22 @@ fn status_base_note(name: &str, rel: &vepo_git::ancestry::BaseRelation, has_ops:
 
 /// Why `vepo land` refuses a Delta whose base is not HEAD, with advice that fits the relation.
 fn land_base_mismatch_message(repo_root: &Path, target: &str, base: &str, head: &str) -> String {
-    use vepo_git::ancestry::BaseRelation as R;
     let rel = vepo_git::ancestry::base_relation(repo_root, base, head);
+    base_mismatch_message(&rel, target, base, head, "land", "")
+}
+
+/// Advice for a command (`land`, `queue`) that needs a Delta anchored at HEAD, consistent with
+/// what `vepo rebase` accepts: rebase is advised only for a base strictly behind HEAD.
+/// `behind_alt` is appended to that advice (e.g. " (or pass `--auto-rebase`)").
+fn base_mismatch_message(
+    rel: &vepo_git::ancestry::BaseRelation,
+    target: &str,
+    base: &str,
+    head: &str,
+    verb: &str,
+    behind_alt: &str,
+) -> String {
+    use vepo_git::ancestry::BaseRelation as R;
     let short = |s: &str| s[..s.len().min(12)].to_string();
     let prefix = format!(
         "delta `{target}` is anchored at {}, but HEAD is {} ({})",
@@ -7446,17 +7771,20 @@ fn land_base_mismatch_message(repo_root: &Path, target: &str, base: &str, head: 
     );
     match rel {
         R::Behind { .. } | R::Same => {
-            format!("{prefix}; run `vepo rebase {target} --onto HEAD` first")
+            format!("{prefix}; run `vepo rebase {target} --onto HEAD` first{behind_alt}")
         }
         R::Ahead { .. } => format!(
-            "{prefix}; HEAD lacks commits the Delta is built on. Bring the branch up to the base first (e.g. `git merge --ff-only {}`), then land",
+            "{prefix}; HEAD lacks commits the Delta is built on. Bring the branch up to the base first (e.g. `git merge --ff-only {}`), then {verb}",
             short(base)
         ),
         R::Diverged { .. } => format!(
-            "{prefix}; landing needs the base's own commits on this branch first (merge or rebase them in with Git), then `vepo rebase {target} --onto HEAD`"
+            "{prefix}; the base's own commits must be on this branch first (merge or rebase them in with Git), then `vepo rebase {target} --onto HEAD` and {verb}"
         ),
-        R::Unrelated | R::Unknown { .. } => format!(
+        R::Unrelated => format!(
             "{prefix}; check out a branch that contains the base, or re-anchor explicitly with `vepo rebase {target} --onto HEAD --force`"
+        ),
+        R::Unknown { .. } => format!(
+            "{prefix}; resolve that first, or re-anchor explicitly with `vepo rebase {target} --onto HEAD --force`"
         ),
     }
 }

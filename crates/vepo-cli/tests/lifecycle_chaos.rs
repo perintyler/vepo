@@ -116,11 +116,25 @@ impl SlotGuard {
 impl Drop for SlotGuard {
     fn drop(&mut self) {
         if self.active {
-            let _ = Command::new(vepo_bin())
-                .args(["slot", "remove", &self.slot_name, "--no-capture"])
+            let out = Command::new(vepo_bin())
+                .args(["slot", "remove", &self.slot_name, "--no-capture", "--json"])
                 .current_dir(&self.repo_root)
                 .stdin(Stdio::null())
                 .output();
+            // `slot remove` moves the test's gitignored files to a recovery folder beside the
+            // Slot pool (in `$HOME` for these tests); delete it so runs leave nothing behind.
+            if let Some(dir) = out
+                .ok()
+                .and_then(|o| serde_json::from_slice::<serde_json::Value>(&o.stdout).ok())
+                .and_then(|v| v["preserved_dir"].as_str().map(PathBuf::from))
+            {
+                if dir
+                    .file_name()
+                    .is_some_and(|n| n.to_string_lossy().starts_with(".recovery-"))
+                {
+                    let _ = fs::remove_dir_all(dir);
+                }
+            }
         }
     }
 }
@@ -2526,8 +2540,12 @@ fn lease_pauses_autosave_on_dropped_ref_and_exits_when_socket_removed() {
     let pid = lease_meta["pid"].as_u64().unwrap() as libc::pid_t;
     let sock_path = PathBuf::from(lease_meta["sock_path"].as_str().unwrap());
 
-    // Drop the Delta ref out from under the running lease, then dirty a file in the Slot.
-    run_env(&["drop", "orphan-delta"]);
+    // Delete the Delta ref out from under the running lease, then dirty a file in the Slot.
+    // `vepo drop` closes an open Slot before deleting its ref, so use the other way a ref can
+    // vanish under a live Slot: `vepo land --delete`.
+    fs::write(slot_dir.join("a.txt"), "landed\n").unwrap();
+    run_env(&["slot", "sync", "orphan-delta"]);
+    run_env(&["land", "orphan-delta", "--delete"]);
     fs::write(slot_dir.join("a.txt"), "edited-after-drop\n").unwrap();
 
     // Wait across ~3.5 autosave intervals (1s each); autosave should record the missing-ref
