@@ -15,7 +15,10 @@
 //! This plan grants no permission to reset the index or prune directories.
 
 #[cfg(unix)]
+pub mod candidate;
+#[cfg(unix)]
 pub mod native;
+pub mod source;
 
 use std::collections::{BTreeMap, BTreeSet};
 use vepo_core::{is_slot_marker_path, validate_rel_path};

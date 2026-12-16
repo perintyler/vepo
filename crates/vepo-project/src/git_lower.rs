@@ -43,26 +43,7 @@ impl GitLower {
         let git_dir = tempfile::Builder::new()
             .prefix("vepo-git-")
             .tempdir_in(path.join(".vepo"))?;
-        let dir = git_dir.path();
-        fs::create_dir_all(dir.join("objects/info"))?;
-        fs::create_dir(dir.join("refs"))?;
-        fs::create_dir(dir.join("info"))?;
-        let mut exclude = String::new();
-        for m in vepo_core::SLOT_MARKER_FILES {
-            exclude.push('/');
-            exclude.push_str(m);
-            exclude.push('\n');
-        }
-        exclude.push_str("/.fseventsd/\n/.Spotlight-V100/\n/.Trashes/\n");
-        fs::write(dir.join("info/exclude"), exclude)?;
-        fs::write(dir.join("HEAD"), format!("{base}\n"))?;
-        fs::write(
-            dir.join("objects/info/alternates"),
-            format!(
-                "{}\n",
-                repo.common_dir().join("objects").canonicalize()?.display()
-            ),
-        )?;
+        init_detached_git(git_dir.path(), &repo.common_dir().join("objects"), base)?;
         Ok(Self {
             repo,
             root,
@@ -175,4 +156,25 @@ impl GitLower {
         let id = self.entry(rel)?.id;
         Ok(self.repo.find_blob(id).map_err(io)?.take_data())
     }
+}
+
+/// Stock Git sees a private detached HEAD. Only Git objects come from the host.
+pub(crate) fn init_detached_git(dir: &Path, objects: &Path, base: &str) -> std::io::Result<()> {
+    fs::create_dir_all(dir.join("objects/info"))?;
+    fs::create_dir(dir.join("refs"))?;
+    fs::create_dir(dir.join("info"))?;
+    let mut exclude = String::new();
+    for m in vepo_core::SLOT_MARKER_FILES {
+        exclude.push('/');
+        exclude.push_str(m);
+        exclude.push('\n');
+    }
+    exclude.push_str("/.fseventsd/\n/.Spotlight-V100/\n/.Trashes/\n");
+    fs::write(dir.join("info/exclude"), exclude)?;
+    fs::write(dir.join("HEAD"), format!("{base}\n"))?;
+    fs::write(
+        dir.join("objects/info/alternates"),
+        format!("{}\n", objects.canonicalize()?.display()),
+    )?;
+    Ok(())
 }

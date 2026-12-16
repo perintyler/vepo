@@ -1,5 +1,4 @@
-//! A new Slot's Rust build directory is the per-Slot cache dir, keyed by one repo hash, and is seeded
-//! from the primary checkout's warm `target/`.
+//! Cargo builds stay warm within an owner. One-shot jobs have separate cache policy.
 #![cfg(unix)]
 
 use std::fs;
@@ -165,8 +164,8 @@ fn slot_env_json_and_target_symlink_agree() {
         PathBuf::from(export_value(&env_out, "CARGO_TARGET_DIR")),
         ctd
     );
-    assert_eq!(ctd.parent().unwrap(), expected_repo_cache(&f));
-    wait_for("seed", || ctd.join("debug/build").is_dir());
+    assert_eq!(ctd, slot_dir.join(".git/vepo-cache/cargo"));
+    assert!(!ctd.join("debug/build").exists());
 
     // An agent shell started in the Slot with no env at all resolves `target/` to the same dir.
     assert_eq!(fs::read_link(slot_dir.join("target")).unwrap(), ctd);
@@ -185,6 +184,7 @@ fn slot_env_json_and_target_symlink_agree() {
     let b = run(&slot_dir, "cargo", &["build", "--offline", "-q"], &f.home);
     assert!(b.status.success(), "{}", String::from_utf8_lossy(&b.stderr));
     run_ok(&f.repo, &v, &["slot", "remove", "w1"], &f.home);
+    assert!(!ctd.exists());
     drop(_guard);
     let diff = run_ok(&f.repo, &v, &["diff", "w1", "--ops-only"], &f.home);
     assert!(
@@ -260,25 +260,28 @@ fn wait_for(what: &str, mut cond: impl FnMut() -> bool) {
     }
 }
 
-/// Without reflink the full copy must not run inside `slot create` (30 s lease-start deadline): the
-/// command returns with a cold directory and a detached `vepo seed-target` lands the copy later.
+/// The one-shot cache still supports background seeding without reflink.
 #[cfg(target_os = "linux")]
 #[test]
 fn without_reflink_the_copy_happens_in_the_background() {
     let f = fixture();
-    let _guard = SlotGuard {
-        repo: f.repo.clone(),
-        home: f.home.clone(),
-        name: "bg1",
-    };
-    let json = run_env(
-        &f.repo,
-        &["slot", "create", "bg1", "--json"],
-        &f.home,
-        &[("VEPO_CARGO_TARGET_SEED_NO_REFLINK", "1")],
+    let ctd = PathBuf::from(
+        run_env(
+            &f.repo,
+            &[
+                "run",
+                "--no-capture",
+                "HEAD",
+                "--",
+                "sh",
+                "-c",
+                "printf %s \"$CARGO_TARGET_DIR\"",
+            ],
+            &f.home,
+            &[("VEPO_CARGO_TARGET_SEED_NO_REFLINK", "1")],
+        )
+        .trim(),
     );
-    let create: serde_json::Value = serde_json::from_str(&json).unwrap();
-    let ctd = PathBuf::from(create["env"]["CARGO_TARGET_DIR"].as_str().unwrap());
     wait_for("background copy to land", || {
         ctd.join("debug/build").is_dir()
     });

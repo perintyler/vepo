@@ -26,25 +26,22 @@ Tools that need a directory, such as an editor or a coding agent, get a persiste
 
 **Recovering an interrupted sync.** If a native Slot stops partway through applying changes from the same Git base, stop writers and run `vepo slot create fix-auth` again. Vepo reopens the original directory and resumes when the destination, local files and Git staging area still agree with the saved transition. If recovery stops, keep the Slot and its recovery files intact. Inspect `git diff` and `git diff --cached` in the Slot and compare the named Delta with the destination in the error before retrying.
 
-**Releasing a directory.** Stop writers first. `vepo slot remove fix-auth` saves working files to the Delta and frees the directory for another task. The Delta does not store a separate staged version. If a native Slot has staged changes, release stops even with `--no-capture` or `--drop`. Inspect `git diff --cached` and `git diff` in that Slot. Preserve any version that exists only in the index before unstaging and retrying. Vepo also skips older pooled directories with staged or unreadable indexes so you can recover them in place.
+**Releasing a directory.** Stop commands, editors and services that might write through the old path. `vepo slot remove fix-auth` saves working files and retires the directory. The same slot number and path can later belong to someone else. Reopen through `vepo slot create`. A refused save can leave a live Slot, a dirty directory or a recovery folder. Follow the reported paths before retrying.
 
-Rust repositories get a warm build in every Slot. Each Slot builds into its own `~/.cache/vepo/cargo-target/<repo_hash8>/slot-N`, and a new one is seeded from the freshest existing build of that repository (the primary checkout's `target/` or another Slot's directory). `vepo run`, `vepo slot env`, `vepo slot create --json` and MCP `vepo_run` set `CARGO_TARGET_DIR` to it, and a Slot's `target/` is a symlink to it (a `target` symlink tracked in the Slot's own git index is left alone), so a shell started directly in the Slot builds incrementally too. A `CARGO_TARGET_DIR` already set in the calling environment of `vepo run` is respected. Source files in a new Slot are newer than the seeded build's dep-info, so the first build recompiles the workspace's own crates but not its dependencies.
+A Delta stores the working version of a file. Matching staged changes can be saved on normal release. If the staged version differs, inspect `git diff --cached` and `git diff` before unstaging. `--discard-staged` explicitly discards private staging. Move private branches, tags and stashes elsewhere and remove them before closing. Local detached commits contribute working changes and commit messages. Export separately to keep Git history.
 
-Seeding is bounded. Where the filesystem has copy-on-write clones (APFS `clonefile`, Linux `FICLONE`), the clone happens inline within a 3 s budget; on Linux it added 30–310 ms to a lease. Where it does not (for example ext4), a detached, hidden `vepo seed-target` process copies the source into a staging directory and renames it into place only if the Slot's directory is still empty; a Slot whose first build starts earlier simply stays cold. The copy is skipped when the source is larger than `VEPO_CARGO_TARGET_SEED_MAX_GB` (default 8) or the destination lacks free space for it, and the skip is remembered per source (a dot-file next to the Slot directory) so an unchanged source is not re-examined on every `vepo run`. The source is also re-checked just before the rename; if a build started or finished in it meanwhile, the copy is dropped. `VEPO_CARGO_TARGET_SEED=off` disables seeding and `VEPO_CARGO_TARGET_SEED=reflink` allows clones only. The background copy is only started by the `vepo` binary itself; other embedders of `vepo-project` leave the Slot cold on filesystems without clones.
+**Warm builds.** A native lease keeps source, dependencies and mutable Cargo and Go caches for its lifetime. `vepo slot env`, `vepo slot create --json` and leased CLI and MCP commands use those directories. A Rust Slot also links an available `target` path to its private cache. Use the Slot environment for external tools. Releasing it drops those caches. Expect a cold build on return. Keep frequently used tasks open.
 
-Things to know:
+One-shot builds outside a lease retain their own cache and artifact policy, including Cargo seeding when enabled. Do not use those outputs as verification evidence. The primary workspace, explicit alternative backends and older live sessions have separate lifetimes.
 
-- Every Slot holds its own copy or clone of the target directory. The cache pruner (10 GB / 7 days by default) counts clones at their apparent size, so idle Slot directories without a lease are evicted and seeded again on their next use (cheap on APFS, a background copy elsewhere).
-- After a prune, a shell still sitting in a Slot whose lease has ended has a dangling `target` link until the next `vepo run` or `vepo slot create` recreates the directory.
-- On Linux, the overlay Slot index used by `vepo run` and a lease on pool Slot 0 can map to the same `CARGO_TARGET_DIR` (both derive the path from the Slot index); do not rely on per-Slot isolation between those two.
-
-When two lines of work edit the same file (`math.py`), plain `git merge` conflicts. `vepo` composes per declaration, tests the combined tree in a warm slot, filters out failing candidates, and lands only what passes:
+When two lines of work edit the same file, `vepo queue` composes changes per declaration and tests each combination in a fresh directory. It reports which candidates passed.
 
 ```console
-$ vepo queue --land agent-a agent-b -- pytest
+$ vepo queue agent-a agent-b -- pytest
 Queue summary (pinned 9e0fdefbb615): accepted=[agent-a, agent-b] solo_failed=[] incompatible=0
-Landed verified tree -> HEAD (c5cc3f7ac631)
 ```
+
+**Verified landing for read-only checks.** Use `vepo land task --require-verified --verify-cmd 'test -f src/lib.rs'` to run a fresh shell check against the proposed commit. This path needs Seatbelt on macOS or Bubblewrap with user namespaces on Linux. Only Git source and system tools are available. Setup hooks, mutable dependencies and build outputs are unsupported. A refused check never falls back to unchecked landing. Earlier verdicts, policy lookup and queue results remain diagnostic. Ordinary `vepo land` makes no verification guarantee.
 
 `vepo --help` lists the editing (`read`, `grep`, `symbols`, `edit`, `mv`, `rm`), history (`log`, `rewind`, `undo`, `op`) and Slot commands; `vepo help-all` lists everything, including live IDE mounts (`vepo mount`).
 
@@ -100,7 +97,7 @@ Different tools solve different problems. Pick the one that matches your workflo
 | Solo work or 1-3 long-lived feature branches | `git worktree` or [Worktrunk](docs/WORKTRUNK.md) | Zero new concepts, full native Git compatibility, and Worktrunk handles worktree lifecycle cleanly. |
 | Interactive history rewriting, stacked commits, and rebase ergonomics | `jj` (Jujutsu) | First-class conflict-as-data history model and effortless commit splitting/squashing. |
 | Drop-in syntax-aware Git merge driver only | `Mergiraf` | Standalone, mature AST merge driver without changing how you manage checkouts or test runs. |
-| Several lines of work at once (people, scripts or agents), heavy dependencies | **vepo** | Lines of work cost kilobytes instead of checkouts, Slots share warm dependencies, and `compose` / `queue --land` combine and verify them before touching `HEAD`. On a large repository, edit without a directory where you can: a cold Slot of the whole tree opens slower than a sparse worktree or clove. |
+| Several lines of work at once (people, scripts or agents), heavy dependencies | **vepo** | Lines of work cost kilobytes instead of checkouts, Slots share warm dependencies, and `compose` and `queue` let you try combinations without moving `HEAD`. On a large repository, edit without a directory where you can: a cold Slot of the whole tree opens slower than a sparse worktree or clove. |
 
 ## Benchmarks
 
@@ -175,19 +172,23 @@ check_cmd = "scripts/check.sh"
 ```
 
 ```console
-$ vepo check fix-auth                   # runs check_cmd in a Slot of the Delta (Delta defaults to $VEPO_DELTA or the current leased Slot's)
+$ vepo check fix-auth                   # checks the current saved version in a fresh directory
 [vepo check] passed in 12.3s
 $ vepo check fix-auth -- my_test        # extra args are appended to check_cmd
 ```
 
-`vepo check` goes through the same path as `vepo run` (same Slot, environment and `CARGO_TARGET_DIR`) but always with `--no-capture`: a check verifies, so source writes it makes are discarded instead of lifted into the Delta. A formatter that rewrites files should therefore run as `fmt --check`, not `fmt`. The exit code is the command's, the last line is the wall time, and the MCP tool `vepo_check` (`delta`, `args`) returns `exit_code`, `passed`, `wall_ms` and the output. Without `check_cmd`, it fails and says what to add.
+`vepo check` first saves pending edits from an active lease. It runs the check in a new directory and discards command writes. Use a check such as `fmt --check` if a rewrite should fail the check. The CLI returns the command's exit code and reports elapsed time. The MCP tool `vepo_check` returns `exit_code`, `passed`, `wall_ms` and output.
+
+**What stays warm?** Live Slots and ordinary capture-enabled runs retain their existing behavior. With the native backend, `run --no-capture` gets fresh source but named builds can still hand generated output to later builds. Tracked paths win over cached artifacts. Use `run --no-capture` for a build that intentionally consumes prior output.
+
+**What runs privately?** `check`, `verify`, `compare` and queue checks use pinned Git and Delta contents, a private Git index and separate build directories. They do not import prior Delta artifacts. Vepo compares projected files, link targets and executable bits to the directory after setup. This costs a full materialization and can cause cold builds. Configure `sync_files` for local inputs a check needs. Private checks require `auto` or `mac-skeleton` and refuse unresolved submodules. A passing command is still diagnostic. Private source directories do not isolate external services, every environment variable or mutations that are undone during the check.
 
 `check_cmd` is read from the host checkout's `vepo.toml`, not the Delta's, so a Delta cannot change what the check runs; a Delta that adds or edits `check_cmd` takes effect once it lands.
 
 ## FAQ
 
 **Does `vepo` replace `git` or `jj`?**
-No. `vepo` layers on top of any existing Git repository without altering Git history until you run `vepo land` or `vepo queue --land`, which write ordinary Git commits and branches.
+No. `vepo` layers on top of any existing Git repository without altering Git history until you publish. Ordinary `vepo land` writes a Git commit on the current branch.
 
 **Is `vepo` a security sandbox?**
 No. It isolates working directories so parallel agents do not clobber each other or your host checkout, with best-effort OS `--readonly` protection during `vepo run`. Do not treat it as a VM boundary for untrusted code.

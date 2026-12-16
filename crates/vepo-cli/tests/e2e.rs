@@ -3299,6 +3299,7 @@ fn phase3b_mcp_read_digest_cas_verify_resolve_and_posix_grep_exit() {
     );
     assert!(!err10);
     assert_eq!(r10["verified"], true);
+    assert_eq!(r10["publication_eligible"], false);
 
     let (err11, r11) = call(11, "vepo_diff", serde_json::json!({ "delta": "merged" }));
     assert!(!err11);
@@ -3466,8 +3467,8 @@ fn phase4_per_specifier_imports_conflict_radar_and_flagship_land_queue() {
     );
 
     // 3. Flagship Milestone: two agents fork shared work, Alice reverts flag, Bob adds file,
-    //    third agent `incompat` passes solo but fails when combined with Alice; `vepo queue --land`
-    //    bisects out `incompat` and lands the exact verified Alice+Bob tree!
+    //    the third agent passes solo but fails when combined with Alice. The diagnostic
+    //    queue should identify Alice and Bob as compatible without publishing.
     assert_eq!(run_cmd(p, vepo_bin(), &["new", "shared-parent"], None).0, 0);
     assert_eq!(
         run_cmd(
@@ -3541,8 +3542,6 @@ fn phase4_per_specifier_imports_conflict_radar_and_flagship_land_queue() {
             "q-incompat",
             "--verify",
             verify_cmd,
-            "--land",
-            "--delete",
             "--json",
         ],
         None,
@@ -3553,9 +3552,22 @@ fn phase4_per_specifier_imports_conflict_radar_and_flagship_land_queue() {
     assert_eq!(q_json["solo_failed"], serde_json::json!([]));
     assert_eq!(q_json["incompatible"].as_array().unwrap().len(), 1);
     assert_eq!(q_json["incompatible"][0]["delta"], "q-incompat");
-    assert!(q_json["landed_oid"].is_string());
+    assert!(q_json["landed_oid"].is_null());
+    assert!(!p.join("alice.txt").exists());
+    assert!(!p.join("bob.txt").exists());
 
-    // Exact verified tree landed on main: flag=off (Alice's revert preserved!), alice.txt + bob.txt present, incompat.txt absent!
+    // Independently exercise composition and ordinary land on the selected pair.
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["compose", "q-alice", "q-bob", "--as", "selected"],
+            None
+        )
+        .0,
+        0
+    );
+    assert_eq!(run_cmd(p, vepo_bin(), &["land", "selected"], None).0, 0);
     assert_eq!(fs::read_to_string(p.join("flag.txt")).unwrap(), "off\n");
     assert!(p.join("alice.txt").is_file());
     assert!(p.join("bob.txt").is_file());
@@ -4895,15 +4907,10 @@ fn v1_interface_switch_verify_logs_and_land_require_verified() {
     ]);
     assert_eq!(rc, 0, "edit failed: {err}");
 
-    // `vepo land --require-verified` MUST fail before verification (POLICY_REQUIRED or VERIFY_FAILED)
-    let (rc, _, _) = v(&[
-        "land",
-        "fix-v1",
-        "--require-verified",
-        "--verify-cmd",
-        "true",
-    ]);
-    assert_eq!(rc, 6, "unverified land must exit 6 (VERIFY_FAILED)");
+    // Without a fresh command a diagnostic cannot authorize publication.
+    let (rc, _, err) = v(&["land", "fix-v1", "--require-verified"]);
+    assert_eq!(rc, 6);
+    assert!(err.contains("VERIFIED_LAND_UNAVAILABLE"));
 
     // Run `vepo verify fix-v1 --json -- true` and retrieve persisted log via `vepo logs`
     let (rc, vout, verr) = v(&["verify", "fix-v1", "--json", "--", "true"]);
@@ -4914,16 +4921,14 @@ fn v1_interface_switch_verify_logs_and_land_require_verified() {
     assert_eq!(rc, 0);
     assert!(lout.contains(log_id));
 
-    // Now `vepo land fix-v1 --require-verified --verify-cmd true` succeeds via triple-pinned CAS
-    let (rc, lout, lerr) = v(&[
-        "land",
-        "fix-v1",
-        "--require-verified",
-        "--verify-cmd",
-        "true",
-        "--json",
-    ]);
-    assert_eq!(rc, 0, "verified land failed: {lout} {lerr}");
+    // A passing diagnostic cannot establish what actually ran.
+    let (rc, lout, lerr) = v(&["land", "fix-v1", "--require-verified", "--json"]);
+    assert_eq!(rc, 6, "unexpected verified publication: {lout} {lerr}");
+    assert!(lerr.contains("VERIFIED_LAND_UNAVAILABLE"));
+    // Exercise the explicit HEAD guard separately from diagnostic verification.
+    let (_, head, _) = run_cmd(p, "git", &["rev-parse", "HEAD"], None);
+    let (rc, lout, lerr) = v(&["land", "fix-v1", "--expected-head", head.trim(), "--json"]);
+    assert_eq!(rc, 0, "pinned land failed: {lout} {lerr}");
     let landed: serde_json::Value = serde_json::from_str(&lout).unwrap();
     assert!(landed["commit_oid"].as_str().is_some());
 }

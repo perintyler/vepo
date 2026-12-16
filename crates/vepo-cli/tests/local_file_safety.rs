@@ -448,6 +448,13 @@ fn gc_keeps_a_slot_marked_dirty() {
     fs::write(f.path().join("next.txt"), "next\n").unwrap();
     git(f.path(), &["add", "next.txt"]);
     git(f.path(), &["commit", "-qm", "next"]);
+    // A successfully closed owner leaves no idle checkout. Simulate an interrupted one.
+    fs::create_dir_all(&slot).unwrap();
+    fs::write(
+        slot.join(".vepo-skeleton-ready"),
+        git(f.path(), &["rev-parse", "HEAD^"]),
+    )
+    .unwrap();
     fs::write(slot.join(".vepo-slot-dirty"), "crashed").unwrap();
     fs::write(slot.join("only-copy.txt"), "work\n").unwrap();
     let out = f.ok(&["gc"]);

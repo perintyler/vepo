@@ -6,6 +6,7 @@ use std::path::Path;
 use vepo_core::{BaseRef, CasStore, Provenance, VepoStore};
 use vepo_direct::VirtualView;
 use vepo_git::{current_head, resolve_commit};
+use vepo_project::{require_private_backend, run_private_checkout, PrivateUse, RunIntent};
 use vepo_project::{
     run_in_virtual_checkout, LinuxOverlayProjector, MacWarmSkeletonProjector, MountOpts, Projector,
 };
@@ -252,8 +253,12 @@ fn try_mcp_run_in_lease(
             }
         }
     }
-    // Same per-Slot warm `CARGO_TARGET_DIR` as `vepo run` (an explicit one in our env wins).
-    if repo_root.join("Cargo.toml").is_file() && std::env::var_os("CARGO_TARGET_DIR").is_none() {
+    // Only legacy daemons need a cache fallback. Keep the live owner's
+    // explicit directory even if the MCP server inherited a different one.
+    if sync_v["services"]["CARGO_TARGET_DIR"].is_null()
+        && repo_root.join("Cargo.toml").is_file()
+        && std::env::var_os("CARGO_TARGET_DIR").is_none()
+    {
         c.env(
             "CARGO_TARGET_DIR",
             vepo_project::cargo_target::prepare_slot_cargo_target_dir(
@@ -579,7 +584,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "vepo_verify",
-            "description": "Compose one or more Deltas, fail fast if conflicts exist, and run a verification command in an isolated Virtual Checkout.",
+            "description": "Compose Deltas and run a diagnostic check. The verified field describes command success only. Verified landing is unavailable.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -722,11 +727,12 @@ fn run_in_delta_slot(
     store: &VepoStore,
     dref: &str,
     cmd: &[String],
-    capture: bool,
+    intent: RunIntent,
     readonly_paths: Vec<String>,
 ) -> Result<Value, String> {
     // A run with capture off never executes in an active leased Slot: its writes would
     // stay there and be saved later. `plan_capture_off_run` decides where it executes.
+    let capture = intent == RunIntent::Capture;
     if !capture {
         match vepo_project::lease_client::plan_capture_off_run(repo_root, dref)? {
             // Falls through to `run_in_virtual_checkout` below with capture disabled.
@@ -767,10 +773,21 @@ fn run_in_delta_slot(
         ..Default::default()
     };
 
+    if !capture {
+        require_private_backend(&cfg.backend).map_err(|e| e.to_string())?;
+        let purpose = if intent == RunIntent::Diagnostic {
+            PrivateUse::Diagnostic
+        } else {
+            PrivateUse::Build(Some(dref))
+        };
+        let outcome =
+            run_private_checkout(store, repo_root, &d, purpose, &cmd[0], &cmd[1..], &opts)
+                .map_err(|e| e.to_string())?;
+        return serde_json::to_value(outcome).map_err(|e| e.to_string());
+    }
     let dep_view = VirtualView::for_delta(repo_root, &d, store.cas());
     let projector: Box<dyn Projector> = if cfg!(target_os = "linux")
-        && MacWarmSkeletonProjector::compute_dep_env_key_from_view(&dep_view)
-            == MacWarmSkeletonProjector::compute_dep_inputs_key_from_host_files(repo_root)
+        && !MacWarmSkeletonProjector::needs_private_install(repo_root, &dep_view)
     {
         Box::new(LinuxOverlayProjector::new(
             repo_root,
@@ -824,7 +841,9 @@ fn dispatch_tool<'a>(
                 ));
             }
             if let Some(from) = args["from"].as_str() {
-                let d = store.fork(from, dname).map_err(|e| e.to_string())?;
+                let d = store
+                    .fork_with_force(from, dname, force)
+                    .map_err(|e| e.to_string())?;
                 return Ok(json!({ "name": dname, "delta_id": d.id.0 }));
             }
             let base_oid = match args["base"].as_str() {
@@ -832,15 +851,15 @@ fn dispatch_tool<'a>(
                 None => current_head(repo_root).map_err(|e| e.to_string())?,
             };
             let d = store
-                .create_delta(
-                    Some(dname),
-                    vec![],
+                .create_root_delta(
+                    dname,
                     BaseRef {
                         repo_root: repo_root.display().to_string(),
                         git_oid: base_oid,
                     },
                     vec![],
                     Provenance::new("mcp", format!("create {dname}")),
+                    force,
                 )
                 .map_err(|e| e.to_string())?;
             Ok(json!({ "name": dname, "delta_id": d.id.0 }))
@@ -1431,8 +1450,12 @@ fn dispatch_tool<'a>(
             let cmd_arr = args["command"].as_array().ok_or("missing `command`")?;
             let cmd: Vec<String> = cmd_arr
                 .iter()
-                .filter_map(|v| v.as_str().map(str::to_string))
-                .collect();
+                .map(|v| {
+                    v.as_str()
+                        .map(str::to_string)
+                        .ok_or("invalid command argument")
+                })
+                .collect::<Result<_, _>>()?;
             if cmd.is_empty() {
                 return Err("`command` cannot be empty".into());
             }
@@ -1451,7 +1474,11 @@ fn dispatch_tool<'a>(
                 store,
                 &dref,
                 &cmd,
-                capture,
+                if capture {
+                    RunIntent::Capture
+                } else {
+                    RunIntent::Build
+                },
                 readonly_paths,
             )
         }
@@ -1473,8 +1500,15 @@ fn dispatch_tool<'a>(
             let store = ensure_writable_store(repo_root, store)?;
             let started = std::time::Instant::now();
             // Verification only: never lift the check command's source writes into the Delta.
-            let mut out =
-                run_in_delta_slot(repo_root, op_id, store, &dref, &cmd, false, Vec::new())?;
+            let mut out = run_in_delta_slot(
+                repo_root,
+                op_id,
+                store,
+                &dref,
+                &cmd,
+                RunIntent::Diagnostic,
+                Vec::new(),
+            )?;
             let wall_ms = started.elapsed().as_millis() as u64;
             let exit_code = out["exec"]["exit_code"].as_i64().unwrap_or(-1);
             out["exit_code"] = json!(exit_code);
@@ -1684,21 +1718,32 @@ fn dispatch_tool<'a>(
         "vepo_verify" => {
             let store = ensure_writable_store(repo_root, store)?;
             let arr = args["deltas"].as_array().ok_or("missing `deltas`")?;
-            let refs: Vec<&str> = arr.iter().filter_map(|v| v.as_str()).collect();
+            let refs = arr
+                .iter()
+                .map(|v| v.as_str().ok_or("invalid Delta input"))
+                .collect::<Result<Vec<_>, _>>()?;
             let cmd_arr = args["command"].as_array().ok_or("missing `command`")?;
             let cmd: Vec<String> = cmd_arr
                 .iter()
-                .filter_map(|v| v.as_str().map(str::to_string))
-                .collect();
+                .map(|v| {
+                    v.as_str()
+                        .map(str::to_string)
+                        .ok_or("invalid command argument")
+                })
+                .collect::<Result<_, _>>()?;
             if cmd.is_empty() {
                 return Err("`command` cannot be empty".into());
             }
+            let inputs = store.pin_inputs(&refs).map_err(|e| e.to_string())?;
+            let pinned: Vec<_> = inputs.iter().map(|d| d.id.as_str()).collect();
             let composed =
-                vepo_direct::compose_resolved(repo_root, store, &refs, None, "mcp-verify")
+                vepo_direct::compose_pinned(repo_root, store, &inputs, &refs, None, "mcp-verify")
                     .map_err(|e| e.to_string())?;
             if composed.has_conflicts() {
                 return Ok(json!({
                     "verified": false,
+                    "pinned_delta_ids": pinned,
+                    "publication_eligible": false,
                     "reason": "conflicts",
                     "delta_id": composed.id.0,
                     "conflicts": composed.conflicts
@@ -1714,38 +1759,22 @@ fn dispatch_tool<'a>(
                 parent_op_id: Some(op_id.to_string()),
                 ..Default::default()
             };
-            let dep_view = VirtualView::for_delta(repo_root, &composed, store.cas());
-            let projector: Box<dyn Projector> = if cfg!(target_os = "linux")
-                && MacWarmSkeletonProjector::compute_dep_env_key_from_view(&dep_view)
-                    == MacWarmSkeletonProjector::compute_dep_inputs_key_from_host_files(repo_root)
-            {
-                Box::new(LinuxOverlayProjector::new(
-                    repo_root,
-                    &composed.base.git_oid,
-                    false,
-                    false,
-                ))
-            } else {
-                Box::new(MacWarmSkeletonProjector::new(
-                    repo_root,
-                    &composed.base.git_oid,
-                ))
-            };
-            let outcome = run_in_virtual_checkout(
-                projector.as_ref(),
+            require_private_backend(&cfg.backend).map_err(|e| e.to_string())?;
+            let outcome = run_private_checkout(
                 store,
                 repo_root,
                 &composed,
-                None,
+                PrivateUse::Diagnostic,
                 &cmd[0],
                 &cmd[1..],
-                &BTreeMap::new(),
                 &opts,
-                false,
             )
             .map_err(|e| e.to_string())?;
             Ok(json!({
                 "verified": outcome.exec.exit_code == 0,
+                "pinned_delta_ids": pinned,
+                "runner_mutated_inputs": outcome.inputs_changed,
+                "publication_eligible": false,
                 "delta_id": composed.id.0,
                 "exit_code": outcome.exec.exit_code,
                 "stdout": outcome.exec.stdout,

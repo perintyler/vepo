@@ -1,0 +1,228 @@
+//! Two publishers both observe a free destination. Only one may create it.
+use super::{Fixture, FRESH};
+use std::{fs, path::PathBuf};
+
+const SITE: &str = "ref-create";
+const FILE: &str = "src/lib.ts";
+
+fn lose_race(f: &Fixture, cmd: &[&str]) {
+    let child = f.pause_writer(cmd, SITE);
+    assert_eq!(f.store().get_ref_id("kept").unwrap(), None);
+    f.ok(&["new", "kept"]);
+    f.ok(&["edit", "kept", FILE, "--replace", "a + b", "--with", "42"]);
+    let winner = f.store().resolve("kept").unwrap().id;
+    let history = f.history_ids("kept");
+    let out = f.resume_writer(child, SITE);
+    if cmd[0] == "slot" && out.status.success() {
+        f.ok(&["slot", "remove", "kept"]);
+    }
+    let after = f.store().get_ref_id("kept").unwrap();
+    eprintln!(
+        "{cmd:?}: winner={winner}, current={after:?}, before={history:?}, after={:?}",
+        f.history_ids("kept")
+    );
+    assert_eq!(after.as_ref(), Some(&winner));
+    let by_id = f.ok(&["read", winner.as_str(), FILE]);
+    assert!(by_id.contains("return 42;"));
+    assert_eq!(f.ok(&["read", "kept", FILE]), by_id);
+    assert_eq!(history, f.history_ids("kept"));
+    assert!(!out.status.success());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("already exists"),
+        "{out:?}"
+    );
+}
+
+#[test]
+fn new_refuses_a_concurrent_creator() {
+    lose_race(&Fixture::new(), &["new", "kept"]);
+}
+
+#[test]
+fn fork_refuses_a_concurrent_creator() {
+    lose_race(&Fixture::new(), &["fork", "work", "kept"]);
+}
+
+#[test]
+fn slot_creation_refuses_a_concurrent_creator() {
+    lose_race(&Fixture::new(), &["slot", "create", "kept"]);
+}
+
+#[test]
+fn slot_from_refuses_a_concurrent_creator() {
+    lose_race(
+        &Fixture::new(),
+        &["slot", "create", "kept", "--from", "work"],
+    );
+}
+
+#[test]
+fn split_does_not_remove_ops_when_its_new_name_is_taken() {
+    let f = Fixture::new();
+    f.edit("fresh", FRESH);
+    let input = f.store().resolve("work").unwrap();
+    lose_race(
+        &f,
+        &["split", "work", "--into", "kept", "--op", &input.ops[0].key],
+    );
+    assert_eq!(f.store().resolve("work").unwrap().id, input.id);
+    assert_eq!(f.read("fresh").unwrap(), FRESH);
+}
+
+#[test]
+fn recover_does_not_replace_another_writers_rescue() {
+    let f = Fixture::new();
+    let ws = PathBuf::from(f.ok(&["switch", "work"]).trim());
+    fs::write(ws.join("fresh"), FRESH).unwrap();
+    lose_race(
+        &f,
+        &["workspace", "recover", "user-primary", "--as", "kept"],
+    );
+    assert_eq!(fs::read_to_string(ws.join("fresh")).unwrap(), FRESH);
+    f.ok(&["workspace", "recover", "user-primary", "--as", "retry"]);
+    assert_eq!(f.ok(&["read", "retry", "fresh"]), FRESH);
+}
+
+#[test]
+fn refused_rescue_keeps_the_interrupted_switch_journal() {
+    let f = Fixture::new();
+    let ws = PathBuf::from(f.ok(&["switch", "work"]).trim());
+    fs::write(ws.join("fresh"), FRESH).unwrap();
+    f.ok(&["new", "other"]);
+    let mut writer = f.pause_writer(&["switch", "other"], "workspace-commit");
+    writer.kill().unwrap();
+    assert!(!writer.wait().unwrap().success());
+    let journal = f.repo.join(".vepo/workspaces/primary.transition.json");
+    let before = fs::read(&journal).unwrap();
+    lose_race(
+        &f,
+        &["workspace", "recover", "user-primary", "--as", "kept"],
+    );
+    assert_eq!(fs::read(journal).unwrap(), before);
+    assert!(!f.run(&["switch", "other"]).status.success());
+    assert_eq!(fs::read_to_string(ws.join("fresh")).unwrap(), FRESH);
+    f.ok(&["workspace", "recover", "user-primary", "--as", "retry"]);
+    assert_eq!(f.ok(&["read", "retry", "fresh"]), FRESH);
+}
+
+#[test]
+fn switch_keeps_the_saved_source_and_journal_when_creation_loses() {
+    let f = Fixture::new();
+    let ws = PathBuf::from(f.ok(&["switch", "work"]).trim());
+    fs::write(ws.join("fresh"), FRESH).unwrap();
+    lose_race(&f, &["switch", "--create", "kept"]);
+    let journal = f.repo.join(".vepo/workspaces/primary.transition.json");
+    assert!(journal.is_file());
+    assert_eq!(f.read("fresh").unwrap(), FRESH);
+    assert_eq!(fs::read_to_string(ws.join("fresh")).unwrap(), FRESH);
+    assert!(!f.run(&["switch", "kept"]).status.success());
+    f.ok(&["workspace", "recover", "user-primary", "--as", "retry"]);
+    assert_eq!(f.ok(&["read", "retry", "fresh"]), FRESH);
+    assert!(!journal.exists());
+}
+
+#[test]
+fn existing_switch_and_explicit_force_still_work() {
+    let f = Fixture::new();
+    f.edit("fresh", FRESH);
+    let id = f.store().resolve("work").unwrap().id;
+    let ws = PathBuf::from(f.ok(&["switch", "--create", "work"]).trim());
+    assert_eq!(fs::read_to_string(ws.join("fresh")).unwrap(), FRESH);
+    assert_eq!(f.store().get_ref_id("work").unwrap().as_ref(), Some(&id));
+    f.ok(&["new", "kept"]);
+    f.ok(&["fork", "work", "kept", "--force"]);
+    assert_eq!(f.store().resolve("kept").unwrap().id, id);
+    f.ok(&["new", "kept", "--force"]);
+    assert!(f.store().resolve("kept").unwrap().ops.is_empty());
+    assert_eq!(f.history_ids("kept").len(), 3);
+}
+
+#[test]
+fn rescue_requires_absence_even_when_a_racing_fork_has_the_same_id() {
+    let f = Fixture::new();
+    let ws = PathBuf::from(f.ok(&["switch", "work"]).trim());
+    fs::write(ws.join("fresh"), FRESH).unwrap();
+    let child = f.pause_writer(
+        &["workspace", "recover", "user-primary", "--as", "kept"],
+        "workspace-blob",
+    );
+    f.ok(&["fork", "work", "kept"]);
+    let history = f.history_ids("kept");
+    let out = f.resume_writer(child, "workspace-blob");
+    assert!(!out.status.success());
+    assert_eq!(history, f.history_ids("kept"));
+    assert_eq!(
+        f.store().resolve("kept").unwrap().id,
+        f.store().resolve("work").unwrap().id
+    );
+    assert_eq!(fs::read_to_string(ws.join("fresh")).unwrap(), FRESH);
+}
+
+#[test]
+fn losing_a_first_switch_leaves_no_phantom_binding() {
+    let f = Fixture::new();
+    lose_race(&f, &["switch", "--create", "kept"]);
+    assert!(f.store().get_workspace("user-primary").unwrap().is_none());
+    assert!(!f
+        .repo
+        .join(".vepo/workspaces/primary.transition.json")
+        .exists());
+    let ws = PathBuf::from(f.ok(&["switch", "kept"]).trim());
+    assert!(fs::read_to_string(ws.join(FILE))
+        .unwrap()
+        .contains("return 42;"));
+}
+
+#[test]
+fn mcp_new_and_fork_require_explicit_force() {
+    use serde_json::{json, Value};
+    use std::{io::Write, process::Stdio};
+    let f = Fixture::new();
+    f.edit("fresh", FRESH);
+    let mut mcp = f
+        .vepo()
+        .arg("mcp")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = mcp.stdin.take().unwrap();
+    for (i, args) in [
+        json!({"name":"kept"}),
+        json!({"name":"kept","from":"work"}),
+        json!({"name":"kept","from":"work","force":true}),
+        json!({"name":"kept"}),
+        json!({"name":"kept","force":true}),
+    ]
+    .iter()
+    .enumerate()
+    {
+        writeln!(
+            stdin,
+            "{}",
+            json!({"jsonrpc":"2.0","method":"tools/call","id":i,
+            "params":{"name":"vepo_delta_create","arguments":args}})
+        )
+        .unwrap();
+    }
+    drop(stdin);
+    let out = mcp.wait_with_output().unwrap();
+    assert!(out.status.success());
+    let replies = String::from_utf8(out.stdout).unwrap();
+    let errors: Vec<_> = replies
+        .lines()
+        .map(|line| {
+            let v: Value = serde_json::from_str(line).unwrap();
+            assert!(v["result"].is_object(), "{v}");
+            v["result"]["isError"] == true
+        })
+        .collect();
+    assert_eq!(errors, [false, true, false, true, false], "{replies}");
+    let history = f.store().list_op_log(10, Some("kept")).unwrap();
+    assert_eq!(history.len(), 3);
+    assert_eq!(
+        history[1].new_delta_id.as_deref(),
+        Some(f.store().resolve("work").unwrap().id.as_str())
+    );
+    assert!(f.store().resolve("kept").unwrap().ops.is_empty());
+}

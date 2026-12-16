@@ -497,7 +497,7 @@ pub fn prepare_drop(
         n += 1;
         name = format!("recovered/{target}-{stamp}-{n}");
     }
-    store.fork(target, &name).map_err(|e| {
+    store.fork_with_force(target, &name, false).map_err(|e| {
         format!(
             "closed the Slot and saved its work into `{target}`, but could not keep it as `{name}` ({e}); `{target}` was not dropped"
         )

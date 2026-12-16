@@ -108,6 +108,37 @@ impl SlotGuard {
         }
     }
 
+    /// Only after asserting the exact private bytes in disposable fixtures.
+    fn finish_fixture(mut self, staged: bool) {
+        let name = &self.slot_name;
+        let record = vepo_project::lease_client::transition_path(&self.repo_root, name)
+            .with_extension("json");
+        let meta: serde_json::Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
+        let sock = vepo_project::lease_client::lease_sock_path(&self.repo_root, name);
+        assert_eq!(meta["sock_path"], sock.to_str().unwrap());
+        let pid = libc::pid_t::try_from(meta["pid"].as_u64().unwrap()).unwrap();
+        assert!(pid > 0);
+        let mut args = vec!["slot", "remove", name, "--no-capture"];
+        if staged {
+            let refusal = run_cmd(&self.repo_root, &vepo_bin(), &args, &[]);
+            assert!(!refusal.status.success(), "{refusal:?}");
+            assert!(sock.exists());
+            args.push("--discard-staged");
+        }
+        run_ok(&self.repo_root, &vepo_bin(), &args);
+        self.disarm();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        // SAFETY: signal zero checks only this fixture's positive PID.
+        while unsafe { libc::kill(pid, 0) } == 0 {
+            assert!(
+                Instant::now() < deadline,
+                "fixture daemon {pid} survived release"
+            );
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        assert!(!sock.exists() && !record.exists());
+    }
+
     fn disarm(&mut self) {
         self.active = false;
     }
@@ -2380,7 +2411,8 @@ fn unmount_while_rescan_pending_does_not_rewrite_untouched_files() {
     let untouched_path = slot_dir.join("src/untouched.ts");
     let modified_path = slot_dir.join("src/keep.ts");
     let orig_keep = fs::read_to_string(&modified_path).unwrap();
-    let untouched_ino_before = fs::metadata(&untouched_path).unwrap().ino();
+    let held = fs::File::open(&untouched_path).unwrap();
+    let untouched_ino_before = held.metadata().unwrap().ino();
 
     // Mutate one file, leave the other untouched, then force `needs_rescan = true`.
     fs::write(
@@ -2426,13 +2458,17 @@ fn unmount_while_rescan_pending_does_not_rewrite_untouched_files() {
     }
     guard.disarm();
 
-    // Untouched file must NOT have been deleted and rewritten.
-    let untouched_ino_after = fs::metadata(&untouched_path).unwrap().ino();
-    assert_eq!(
-        untouched_ino_before, untouched_ino_after,
-        "untouched file inode changed during unmount with pending rescan; unmount rewrote the tree"
+    // Retirement detaches the entire directory. The old open inode
+    // remains untouched, and the next owner has a new identity.
+    assert!(!slot_dir.exists());
+    assert_eq!(held.metadata().unwrap().nlink(), 0);
+    let next = PathBuf::from(run_ok(&repo, &vepo, &["slot", "create", "rescan-unmount"]).trim());
+    let _again = SlotGuard::new(repo.clone(), "rescan-unmount");
+    assert_ne!(
+        untouched_ino_before,
+        fs::metadata(next.join("src/untouched.ts")).unwrap().ino()
     );
-
+    let modified_path = next.join("src/keep.ts");
     // Genuinely modified file must still be restored to base content.
     let keep_after = fs::read_to_string(&modified_path).unwrap();
     assert_eq!(
@@ -2475,7 +2511,10 @@ fn touch_tracked_dir_in_slot_and_unmount_preserves_dir() {
     run_ok(&repo, &vepo, &["slot", "remove", "dir-touch"]);
     guard.disarm();
 
-    // Tracked directories and their files must NOT have been deleted by `unmount()`.
+    assert!(!slot_dir.exists());
+    let slot_dir = PathBuf::from(run_ok(&repo, &vepo, &["slot", "create", "dir-touch"]).trim());
+    let _again = SlotGuard::new(repo.clone(), "dir-touch");
+    // A metadata-only notification must not delete source on reopen.
     assert_eq!(
         fs::read_to_string(slot_dir.join("src/lib.rs")).unwrap(),
         "pub fn alpha() -> u32 { 1 }\n"
@@ -2676,7 +2715,7 @@ fn slot_transition_refuses_post_crash_edit() {
 fn slot_transition_refuses_index_only_edit() {
     let tmp = TempDir::new().unwrap();
     let (repo, vepo, slot, _) = retarget_fixture(&tmp);
-    let _guard = SlotGuard::new(repo.clone(), "w");
+    let guard = SlotGuard::new(repo.clone(), "w");
     let git = Path::new("git");
     let staged = tmp.path().join("index-only");
     fs::write(&staged, "staged work\n").unwrap();
@@ -2699,6 +2738,7 @@ fn slot_transition_refuses_index_only_edit() {
         "beta base\n"
     );
     assert_eq!(run_ok(&slot, git, &["show", ":b.txt"]), "staged work\n");
+    guard.finish_fixture(true);
 }
 
 fn assert_staged_overlap_refused(staged: &str, incoming: &str) {
@@ -2706,7 +2746,7 @@ fn assert_staged_overlap_refused(staged: &str, incoming: &str) {
     let pool = tmp.path().join("pool");
     let (repo, vepo, slot, _) =
         retarget_with_env(&tmp, &[("VEPO_SKELETON_DIR", pool.to_str().unwrap())]);
-    let _guard = SlotGuard::new(repo.clone(), "w");
+    let guard = SlotGuard::new(repo.clone(), "w");
     let git = Path::new("git");
 
     // Only the index knows about the staged path. A working tree scan alone
@@ -2736,6 +2776,7 @@ fn assert_staged_overlap_refused(staged: &str, incoming: &str) {
         fs::read_to_string(slot.join("b.txt")).unwrap(),
         "beta base\n"
     );
+    guard.finish_fixture(true);
 }
 
 #[test]
@@ -2886,7 +2927,7 @@ fn slot_transition_recovery_requires_pinned_ref_and_idle_git() {
 fn slot_transition_refuses_local_parent_before_publishing_checkpoint() {
     let tmp = TempDir::new().unwrap();
     let (repo, vepo, slot, _) = retarget_fixture(&tmp);
-    let _guard = SlotGuard::new(repo.clone(), "w");
+    let guard = SlotGuard::new(repo.clone(), "w");
     run_ok(&repo, &vepo, &["edit", "b", "tree/leaf", "--file", "a.txt"]);
     fs::write(slot.join("tree"), b"mine").unwrap();
     run_ok(&repo, &vepo, &["fork", "b", "w", "--force"]);
@@ -2897,6 +2938,7 @@ fn slot_transition_refuses_local_parent_before_publishing_checkpoint() {
         .success());
     assert_eq!(store.resolve("w").unwrap().id, before);
     assert_eq!(fs::read(slot.join("tree")).unwrap(), b"mine");
+    guard.finish_fixture(false);
 }
 
 #[cfg(all(debug_assertions, any(target_os = "macos", target_os = "linux")))]

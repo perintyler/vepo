@@ -324,15 +324,25 @@ pub fn diff_git_trees(
 
 type DiffEntryWithOid = (String, Option<(gix::ObjectId, GitTreeEntry)>);
 
-fn diff_git_trees_with_oids(
-    repo_root: &Path,
+/// Paths only. Callers needing exact link targets can read typed leaves
+/// without decoding the targets as strings or fetching blobs twice.
+pub fn diff_git_paths(repo_root: &Path, previous: &str, next: &str) -> Option<Vec<String>> {
+    let repo = open_cached_gix_repo(repo_root)?;
+    Some(
+        raw_tree_diff(&repo, previous, next)?
+            .into_iter()
+            .map(|(path, _)| path)
+            .collect(),
+    )
+}
+
+type RawTreeChange = (String, Option<(gix::ObjectId, gix::objs::tree::EntryMode)>);
+
+fn raw_tree_diff(
+    repo: &gix::Repository,
     prev_oid: &str,
     next_oid: &str,
-) -> Option<Vec<DiffEntryWithOid>> {
-    if prev_oid == next_oid {
-        return Some(Vec::new());
-    }
-    let repo = open_cached_gix_repo(repo_root)?;
+) -> Option<Vec<RawTreeChange>> {
     let prev_id = gix::ObjectId::from_hex(prev_oid.as_bytes()).ok()?;
     let next_id = gix::ObjectId::from_hex(next_oid.as_bytes()).ok()?;
     let prev_tree = repo
@@ -353,7 +363,21 @@ fn diff_git_trees_with_oids(
         .detach();
 
     let mut raw_diffs = Vec::new();
-    walk_diff_trees(&repo, Some(prev_tree), Some(next_tree), "", &mut raw_diffs)?;
+    walk_diff_trees(repo, Some(prev_tree), Some(next_tree), "", &mut raw_diffs)?;
+
+    Some(raw_diffs)
+}
+
+fn diff_git_trees_with_oids(
+    repo_root: &Path,
+    prev_oid: &str,
+    next_oid: &str,
+) -> Option<Vec<DiffEntryWithOid>> {
+    if prev_oid == next_oid {
+        return Some(Vec::new());
+    }
+    let repo = open_cached_gix_repo(repo_root)?;
+    let raw_diffs = raw_tree_diff(&repo, prev_oid, next_oid)?;
 
     let decode_entry = |local_repo: &gix::Repository,
                         item: &(String, Option<(gix::ObjectId, gix::objs::tree::EntryMode)>)|
@@ -3448,14 +3472,23 @@ pub fn compose_resolved(
     as_ref: Option<&str>,
     actor: &str,
 ) -> Result<Delta, DirectError> {
-    let input_deltas: Vec<Delta> = refs
-        .iter()
-        .map(|r| store.resolve(r))
-        .collect::<Result<Vec<_>, _>>()?;
-    let composed = store.compose(refs, as_ref, actor)?;
+    let inputs = store.pin_inputs(refs)?;
+    compose_pinned(repo_root, store, &inputs, refs, as_ref, actor)
+}
+
+/// Use the same immutable inputs for algebra, projection checks and merge repair.
+pub fn compose_pinned(
+    repo_root: &Path,
+    store: &VepoStore,
+    input_deltas: &[Delta],
+    labels: &[&str],
+    as_ref: Option<&str>,
+    actor: &str,
+) -> Result<Delta, DirectError> {
+    let composed = store.compose_pinned(input_deltas, as_ref, actor, labels)?;
 
     let mut touch_count: BTreeMap<String, usize> = BTreeMap::new();
-    for d in &input_deltas {
+    for d in input_deltas {
         let unique: std::collections::BTreeSet<&str> =
             d.ops.iter().map(|o| o.path.as_str()).collect();
         for p in unique {
@@ -3473,7 +3506,7 @@ pub fn compose_resolved(
         // against that base and cannot overlap, so re-projecting them proves nothing new.
         if *count >= 2
             && !conflicted_paths.contains(path)
-            && !only_disjoint_decl_bodies(&input_deltas, &composed.base.git_oid, path)
+            && !only_disjoint_decl_bodies(input_deltas, &composed.base.git_oid, path)
         {
             if let Err(e) = view.read_file(path) {
                 projection_failures.insert(path.clone(), e.to_string());
@@ -3508,7 +3541,7 @@ pub fn compose_resolved(
             }
             // Both sides only replace bodies of different, non-nested declarations: the merge is
             // base with two disjoint replacements, which any clean 3-way merge reproduces exactly.
-            if only_disjoint_decl_bodies(&input_deltas, &composed.base.git_oid, path) {
+            if only_disjoint_decl_bodies(input_deltas, &composed.base.git_oid, path) {
                 continue;
             }
             let Ok(Some((projected, _))) = view.read_file(path) else {
@@ -3533,7 +3566,7 @@ pub fn compose_resolved(
             };
             let Some((base, _)) = base else { continue };
             let mut sides = Vec::with_capacity(2);
-            for d in &input_deltas {
+            for d in input_deltas {
                 match VirtualView::for_delta(repo_root, d, store.cas()).read_file(path) {
                     Ok(Some((b, _))) => sides.push(b),
                     _ => break,
@@ -3630,7 +3663,7 @@ pub fn compose_resolved(
                 if let Ok(merge_base_str) = std::str::from_utf8(&merge_base_bytes) {
                     let mut side_strings: Vec<String> = Vec::new();
                     let mut eligible = true;
-                    for d in &input_deltas {
+                    for d in input_deltas {
                         if !d.ops.iter().any(|o| o.path == path) {
                             continue;
                         }
@@ -3722,7 +3755,7 @@ pub fn compose_resolved(
         } else if let Some(err_msg) = projection_failures.get(&path) {
             next_ops.retain(|o| o.path != path);
             let mut sides = Vec::new();
-            for d in &input_deltas {
+            for d in input_deltas {
                 for op in d.ops.iter().filter(|o| o.path == path) {
                     sides.push(vepo_core::ConflictSide {
                         delta_id: d.id.clone(),
@@ -5599,6 +5632,43 @@ mod tests {
     use super::*;
     use tempfile::TempDir;
     use vepo_core::BaseRef;
+
+    #[test]
+    fn pinned_composition_keeps_order_and_ignores_later_ref_moves() {
+        let dir = TempDir::new().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+        let base = BaseRef {
+            repo_root: dir.path().display().to_string(),
+            git_oid: "0000".into(),
+        };
+        let first = store
+            .create_delta(
+                Some("first"),
+                vec![],
+                base.clone(),
+                vec![],
+                Provenance::new("test", "first"),
+            )
+            .unwrap();
+        let other = store
+            .create_delta(
+                Some("other"),
+                vec![first.id.clone()],
+                base,
+                vec![],
+                Provenance::new("test", "other"),
+            )
+            .unwrap();
+        let names = ["first", "first"];
+        let inputs = store.pin_inputs(&names).unwrap();
+        store.set_ref("first", &other.id).unwrap();
+        store.set_ref(first.id.as_str(), &other.id).unwrap();
+        assert_ne!(first.id, other.id);
+        assert_eq!(inputs.len(), 2);
+        let result = compose_pinned(dir.path(), &store, &inputs, &names, None, "test").unwrap();
+        assert_eq!(result.id, first.id);
+        assert_eq!(store.resolve("first").unwrap().id, other.id);
+    }
 
     #[test]
     fn zero_checkout_read_grep_symbols_and_edit() {

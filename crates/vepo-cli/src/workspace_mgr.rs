@@ -4,7 +4,7 @@
 //! A switch is a reconciliation of one directory from "line P plus whatever the user changed on
 //! disk" to "line T". It runs in two phases so that a refusal never leaves anything half done:
 //!
-//! 1. **Plan** (no writes): read the outgoing line's unsaved work from disk (tracked edits,
+//! 1. **Plan** (no working tree writes): read the outgoing line's unsaved work from disk (tracked edits,
 //!    deletions and every untracked, non-ignored file), build the Delta it will be saved as, and
 //!    compute, for every path either line or either base can affect, what the directory holds now
 //!    and what the target view needs. Anything vepo cannot attribute to the outgoing line (for
@@ -251,7 +251,9 @@ fn primary_has_unsaved_work(
     }
     let view = VirtualView::for_delta(repo_root, &delta, store.cas());
     let head = git_head(&ws_dir)?;
-    let (ops, _) = collect_dirty_disk_ops(repo_root, &ws_dir, &delta, &view, &head, store, false)?;
+    let (ops, _) = collect_dirty_disk_ops(repo_root, &ws_dir, &delta, &view, &head, |bytes| {
+        Ok(vepo_core::HashId::from_bytes(bytes))
+    })?;
     Ok(!ops.is_empty())
 }
 
@@ -612,8 +614,7 @@ fn collect_dirty_disk_ops(
     prev_delta: &Delta,
     prev_view: &VirtualView<'_>,
     head: &str,
-    store: &VepoStore,
-    store_blobs: bool,
+    mut blob_for: impl FnMut(&[u8]) -> Result<vepo_core::HashId>,
 ) -> Result<(Vec<DeltaOp>, Observed)> {
     let mut dirty_paths = delta_paths(prev_delta);
     dirty_paths.extend(git_dirty_paths(ws_dir)?);
@@ -636,18 +637,11 @@ fn collect_dirty_disk_ops(
             continue;
         }
         let op = match disk {
-            DiskEntry::File { bytes, exec } => {
-                let blob = if store_blobs {
-                    store.put_blob(&bytes)?
-                } else {
-                    vepo_core::HashId::from_bytes(&bytes)
-                };
-                vepo_core::OpKind::PutBlob {
-                    blob,
-                    executable: exec,
-                    base_hash: None,
-                }
-            }
+            DiskEntry::File { bytes, exec } => vepo_core::OpKind::PutBlob {
+                blob: blob_for(&bytes)?,
+                executable: exec,
+                base_hash: None,
+            },
             DiskEntry::Symlink(t) => vepo_core::OpKind::PutSymlink {
                 target: String::from_utf8_lossy(&t).into_owned(),
             },
@@ -714,14 +708,14 @@ fn plan_save(
 ) -> Result<SavePlan> {
     let disk_delta = captured_delta(prev_delta, disk_ops, message);
     match store.get_ref_id(save_target)? {
+        Some(_) if allow_create => bail!(
+            "REF_EXISTS: `{save_target}` already exists; saving the workspace into it would mix lines of work. Choose a new ref name"
+        ),
         Some(cur) if cur == prev_delta.id => Ok(SavePlan {
             ref_name: save_target.to_string(),
             delta: disk_delta,
             mode: SaveMode::Cas(cur),
         }),
-        Some(_) if allow_create => bail!(
-            "REF_EXISTS: `{save_target}` already exists; saving the workspace into it would mix lines of work. Choose a new ref name"
-        ),
         Some(cur) => {
             if !descends_from(store, &cur, &prev_delta.id)? {
                 bail!(
@@ -818,13 +812,8 @@ fn commit_save(store: &VepoStore, plan: &SavePlan) -> Result<()> {
                 })?;
         }
         SaveMode::Create => {
-            if store.get_ref_id(&plan.ref_name)?.is_some() {
-                bail!(
-                    "REF_EXISTS: `{}` was created during the switch; nothing on disk was changed, retry",
-                    plan.ref_name
-                );
-            }
-            store.put_delta_and_set_ref(&plan.delta, &plan.ref_name)?;
+            crate::test_publish_barrier("ref-create");
+            store.put_delta_and_create_ref(&plan.delta, &plan.ref_name)?;
         }
     }
     Ok(())
@@ -1341,6 +1330,9 @@ fn transition(
 
     let mut known: Observed = Observed::new();
     let mut save_plan: Option<SavePlan> = None;
+    // The primary lock serializes workspace transitions, not GC. A newly
+    // staged blob has no durable root until commit_save publishes the ref.
+    let mut publication = None;
     let mut captured_ops = 0usize;
     if let (true, Some(head)) = (existed, head.as_deref()) {
         match (&prev_delta, &prev_view, &prev_ws) {
@@ -1353,7 +1345,14 @@ fn transition(
                     );
                 }
                 let (disk_ops, inspected) =
-                    collect_dirty_disk_ops(repo_root, &ws_dir, pd, pv, head, store, true)?;
+                    collect_dirty_disk_ops(repo_root, &ws_dir, pd, pv, head, |bytes| {
+                        if publication.is_none() {
+                            publication = Some(store.acquire_pub_lock()?);
+                        }
+                        let id = store.put_blob(bytes)?;
+                        crate::test_publish_barrier("workspace-blob");
+                        Ok(id)
+                    })?;
                 known = inspected;
                 captured_ops = disk_ops.len();
                 let save_target = save_target_override
@@ -1366,10 +1365,7 @@ fn transition(
                     .as_deref()
                     .is_some_and(|t| pw.bound_ref.as_deref() != Some(t));
                 // `recover --as <new>` creates its ref even when nothing on disk changed.
-                let must_create = match (save_target_override, &save_target) {
-                    (Some(_), Some(t)) => allow_create && store.get_ref_id(t)?.is_none(),
-                    _ => false,
-                };
+                let must_create = save_target_override.is_some() && allow_create;
                 match save_target {
                     Some(t) if !disk_ops.is_empty() || must_create => {
                         save_plan = Some(plan_save(
@@ -1483,6 +1479,17 @@ fn transition(
     } else {
         WorkerTier::Cold
     };
+    // A refused rescue must leave the original diagnostic available for the next attempt.
+    let journal_path = transition_journal_path(repo_root);
+    let previous_journal = if prev_ws.as_ref().is_some_and(needs_recovery) {
+        match fs::read(&journal_path) {
+            Ok(raw) => Some(raw),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e).context("reading the interrupted workspace transition"),
+        }
+    } else {
+        None
+    };
     let journal = serde_json::json!({
         "source": previous_ref.clone().or_else(|| previous_delta_id.clone()).unwrap_or_else(|| "(new workspace)".into()),
         "source_delta_id": previous_delta_id,
@@ -1493,7 +1500,7 @@ fn transition(
         "started_at": chrono::Utc::now().to_rfc3339(),
     });
     write_durably(
-        &transition_journal_path(repo_root),
+        &journal_path,
         serde_json::to_string_pretty(&journal)?.as_bytes(),
     )?;
     let mut transitional = match &prev_ws {
@@ -1513,31 +1520,46 @@ fn transition(
     transitional.owner_pid = None;
     store.upsert_workspace(&transitional)?;
 
-    // Save the outgoing work first; only then touch the directory.
-    if let Some(sp) = &save_plan {
-        if let Err(e) = commit_save(store, sp) {
-            // Nothing was saved or written: put the record back as it was.
-            match &prev_ws {
-                Some(w) => {
-                    let _ = store.upsert_workspace(w);
-                }
-                None => {
-                    let _ = store.remove_workspace(PRIMARY_WORKSPACE_ID);
-                }
+    // A refusal before either publication leaves the directory unchanged.
+    let restore_binding = || -> Result<()> {
+        match &prev_ws {
+            Some(w) => store.upsert_workspace(w)?,
+            None => {
+                store.remove_workspace(PRIMARY_WORKSPACE_ID)?;
             }
+        }
+        if let Some(raw) = &previous_journal {
+            write_durably(&journal_path, raw)?;
+        } else {
             clear_transition_journal(repo_root);
+        }
+        Ok(())
+    };
+
+    if let Some(sp) = &save_plan {
+        crate::test_publish_barrier("workspace-commit");
+        if let Err(e) = commit_save(store, sp) {
+            restore_binding()?;
             return Err(e);
         }
     }
-    let mut dest = dest;
+    // The outgoing ref now roots its blobs. Incoming projection and
+    // verification need not delay collection. Early returns drop it too.
+    drop(publication);
     if let Some(name) = &create_ref {
-        dest = store.create_delta(
-            Some(name),
-            vec![],
-            dest.base.clone(),
-            vec![],
-            Provenance::new("human", format!("vepo switch --create {name}")),
-        )?;
+        crate::test_publish_barrier("ref-create");
+        // Publish the exact destination recorded in the journal. Another
+        // creator can win after planning, even while we hold primary.lock.
+        if let Err(e) = store.put_delta_and_create_ref(&dest, name) {
+            if let Some(saved) = &save_plan {
+                return Err(e).context(format!(
+                    "outgoing work saved into `{}`, but could not create `{name}`. The workspace remains at {}. Run `vepo workspace recover {PRIMARY_WORKSPACE_ID} --as <new-ref>`",
+                    saved.ref_name, ws_dir.display()
+                ));
+            }
+            restore_binding()?;
+            return Err(e.into());
+        }
     }
 
     let plan = match plan {
