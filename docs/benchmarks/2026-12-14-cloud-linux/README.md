@@ -14,7 +14,7 @@ vepo `d911353` (`main`), built with `cargo build --release`. Runs started 2026-1
 | Reflinks | **No** (`cp --reflink=always` fails on ext4) |
 | overlayfs | Works, as root and in a user namespace. `vepo doctor` reports `Backend: linux-overlay (ready=true)` |
 | Loop devices, btrfs | Work (`btrfs-progs` 6.6.3). clove's golden images are btrfs on a loop device |
-| Background load | Idle apart from the session's own agent processes (under 1% CPU) |
+| Background load | Idle for the kernel and end-to-end runs (start load 0.05–0.06); the requests/vue run started at load 1.5 on 2 cores and the btrfs supplement at 2–3 (see caveats) |
 
 Tools: git 2.43.0, jj 0.48.0 and Worktrunk 0.85.1 (both official static musl release binaries), clove 0.1.50 (npm), ripgrep 14.1.0, hyperfine 1.18.0, Node 22.23.5, Python 3.13.18. Mergiraf was not installed.
 

@@ -102,7 +102,7 @@ Different tools solve different problems. Pick the one that matches your workflo
 
 ## Benchmarks
 
-No published number meets [GOAL.md](GOAL.md)'s proof rules yet. Every Git baseline so far is untuned (no fsmonitor, untracked cache, commit-graph or sparse index), the macOS runs were made on a busy laptop (Apple M4, 1-minute load average 4–42 at the start of each run), and no result file records the vepo revision it measured. macOS rows will be re-measured on an otherwise idle machine. The verdicts below come mostly from an idle 2-vCPU Linux VM (ext4, with a btrfs repeat) running vepo `d911353`. All of them predate the 15 December changes on `main`. Sources, conditions and the full list of losses: [docs/BENCHMARKS.md](docs/BENCHMARKS.md#current-verdicts).
+No published number meets [GOAL.md](GOAL.md)'s proof rules yet. Every Git baseline so far is untuned (no fsmonitor, untracked cache, commit-graph or sparse index), the macOS runs were made on a busy laptop (Apple M4, 1-minute load average 4–42 at the start of each run), and no result file records the vepo revision it measured. macOS rows will be re-measured on an otherwise idle machine. The verdicts below come mostly from a 2-vCPU Linux VM (ext4, with a btrfs repeat; idle for the kernel and end-to-end runs at start load 0.05–0.06, but the requests/vue run started at load 1.5 on 2 cores and the btrfs repeat at 2–3) running vepo `d911353`. All of them predate the 15 December changes on `main`. Sources, conditions and the full list of losses: [docs/BENCHMARKS.md](docs/BENCHMARKS.md#current-verdicts).
 
 | Operation | Verdict | vepo vs best alternative |
 |---|---|---|
