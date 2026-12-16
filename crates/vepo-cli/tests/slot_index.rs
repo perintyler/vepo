@@ -158,7 +158,7 @@ fn commit_inside_slot_is_still_capturable() {
     let repo = Repo::new();
     let a = PathBuf::from(repo.slot(&["create", "alpha"]));
     repo.git(&a, &["mv", "tracked", "renamed"]);
-    repo.refused(&a, &[]);
+    repo.refused(&a, &["--no-capture"]);
     repo.git(&a, &["commit", "-qm", "rename"]);
     repo.slot(&["remove", "alpha"]);
     let reopened = PathBuf::from(repo.slot(&["create", "alpha"]));
@@ -251,4 +251,100 @@ fn index_private_directory_without_checkout_stays_recoverable() {
     assert_eq!(repo.git(&moved, &["show", ":tracked"]), "private");
     repo.git(&moved, &["restore", "--staged", "tracked"]);
     assert!(vepo_project::mac_skeleton::slot_available(&slot));
+}
+
+#[test]
+fn git_add_matching_worktree_releases_captures_and_stays_isolated() {
+    let repo = Repo::new();
+    let a = PathBuf::from(repo.slot(&["create", "alpha"]));
+    fs::write(a.join("tracked"), "staged-tracked\n").unwrap();
+    fs::write(a.join("added.txt"), "staged-new\n").unwrap();
+    fs::write(a.join("unstaged.txt"), "disk-only\n").unwrap();
+    repo.git(&a, &["add", "tracked", "added.txt"]);
+
+    // Without capture, staged changes are still protected unless --discard-staged is passed.
+    let err = repo.refused(&a, &["--no-capture"]);
+    assert!(err.contains("git diff --cached"), "stderr: {err}");
+    assert!(err.contains("--discard-staged"), "stderr: {err}");
+
+    // With capture ON, staged entries matching the working tree are captured and unstaged cleanly.
+    repo.slot(&["remove", "alpha"]);
+
+    // The next Slot reuses the warm slot cleanly with zero leaked staged entries.
+    let beta = PathBuf::from(repo.slot(&["create", "beta"]));
+    assert_eq!(beta, a);
+    assert_eq!(
+        repo.git(&beta, &["write-tree"]),
+        repo.git(&repo.root, &["rev-parse", "HEAD^{tree}"])
+    );
+    assert_eq!(repo.git(&beta, &["diff", "--cached", "--name-only"]), "");
+    assert_eq!(repo.git(&beta, &["status", "--porcelain"]), "");
+    repo.slot(&["remove", "beta"]);
+
+    // Reopening `alpha` restores all captured files (both staged and unstaged).
+    let reopened = PathBuf::from(repo.slot(&["create", "alpha"]));
+    assert_eq!(
+        fs::read_to_string(reopened.join("tracked")).unwrap(),
+        "staged-tracked\n"
+    );
+    assert_eq!(
+        fs::read_to_string(reopened.join("added.txt")).unwrap(),
+        "staged-new\n"
+    );
+    assert_eq!(
+        fs::read_to_string(reopened.join("unstaged.txt")).unwrap(),
+        "disk-only\n"
+    );
+    repo.slot(&["remove", "alpha"]);
+}
+
+#[test]
+fn staged_diverging_from_worktree_refuses_until_discard_staged() {
+    let repo = Repo::new();
+    let a = PathBuf::from(repo.slot(&["create", "alpha"]));
+
+    // 1. Staged content differs from working tree (e.g. edited after `git add` / `git add -p`).
+    fs::write(a.join("tracked"), "staged-only\n").unwrap();
+    repo.git(&a, &["add", "tracked"]);
+    fs::write(a.join("tracked"), "working-copy\n").unwrap();
+    let err = repo.refused(&a, &[]);
+    assert!(err.contains("git diff --cached"), "stderr: {err}");
+    assert!(err.contains("--discard-staged"), "stderr: {err}");
+    assert_eq!(repo.git(&a, &["show", ":tracked"]), "staged-only");
+    assert_eq!(
+        fs::read_to_string(a.join("tracked")).unwrap(),
+        "working-copy\n"
+    );
+
+    // 2. `git rm --cached` leaves the file on disk while deleting it in the index: also diverges.
+    repo.git(&a, &["restore", "--staged", "tracked"]);
+    repo.git(&a, &["rm", "--cached", "tracked"]);
+    let err = repo.refused(&a, &[]);
+    assert!(err.contains("git diff --cached"), "stderr: {err}");
+    assert!(err.contains("--discard-staged"), "stderr: {err}");
+
+    // 3. Index lock still blocks even when `--discard-staged` is passed.
+    let git_dir = PathBuf::from(repo.git(&a, &["rev-parse", "--absolute-git-dir"]));
+    let lock = git_dir.join("index.lock");
+    fs::write(&lock, "").unwrap();
+    repo.refused(&a, &["--discard-staged"]);
+    fs::remove_file(&lock).unwrap();
+
+    // 4. Explicit `--discard-staged` releases the Slot, captures working tree, and leaves a clean index.
+    repo.slot(&["remove", "alpha", "--discard-staged"]);
+    let beta = PathBuf::from(repo.slot(&["create", "beta"]));
+    assert_eq!(beta, a);
+    assert_eq!(
+        repo.git(&beta, &["write-tree"]),
+        repo.git(&repo.root, &["rev-parse", "HEAD^{tree}"])
+    );
+    assert_eq!(repo.git(&beta, &["status", "--porcelain"]), "");
+    repo.slot(&["remove", "beta"]);
+
+    let reopened = PathBuf::from(repo.slot(&["create", "alpha"]));
+    assert_eq!(
+        fs::read_to_string(reopened.join("tracked")).unwrap(),
+        "working-copy\n"
+    );
+    repo.slot(&["remove", "alpha"]);
 }

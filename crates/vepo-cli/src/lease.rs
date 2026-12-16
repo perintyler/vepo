@@ -37,6 +37,8 @@ struct LeaseReq {
     #[serde(default)]
     capture: bool,
     #[serde(default)]
+    discard_staged: bool,
+    #[serde(default)]
     rg_req: Option<crate::rg_shim::RgQuery>,
     /// `export`: run `vepo export` (commit, push, PR) on the host on behalf of a sandboxed Slot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2270,11 +2272,16 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             "end" => {
                 // Check before checkpointing, including --no-capture and --drop.
                 // A refusal follows the ordinary error path and keeps the lease live.
-                let check_index = || -> Result<()> {
+                let check_index = || -> Result<Option<vepo_project::slot_head::SlotIndexState>> {
                     if lazy.is_none() {
-                        vepo_project::slot_head::check_slot_index(&checkout.mount_path)?;
+                        let state = vepo_project::slot_head::check_slot_index_for_release(
+                            &checkout.mount_path,
+                            req.capture,
+                            req.discard_staged,
+                        )?;
+                        return Ok(Some(state));
                     }
-                    Ok(())
+                    Ok(None)
                 };
                 let cp_res = (|| -> Result<_> {
                     check_index()?;
@@ -2324,9 +2331,27 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 };
                 let cp_res = match (cp_res, preserve) {
                     (Ok(v), Ok((p, paths))) => {
-                        end_preserved = p;
-                        end_reset_paths = paths;
-                        Ok(v)
+                        // Unstage the Slot's private index only once capture and local-file
+                        // preservation have both succeeded, so staged entries never leak into
+                        // the next Slot while a failed release leaves the index untouched.
+                        let unstage_res = match check_index() {
+                            Ok(Some(vepo_project::slot_head::SlotIndexState::Clean)) | Ok(None) => {
+                                Ok(())
+                            }
+                            Ok(Some(_)) => {
+                                vepo_project::slot_head::unstage_slot_index(&checkout.mount_path)
+                                    .map_err(anyhow::Error::from)
+                            }
+                            Err(e) => Err(e),
+                        };
+                        match unstage_res {
+                            Ok(()) => {
+                                end_preserved = p;
+                                end_reset_paths = paths;
+                                Ok(v)
+                            }
+                            Err(e) => Err(e),
+                        }
                     }
                     (Ok(_), Err(msg)) => Err(anyhow::anyhow!(msg)),
                     (Err(e), _) => Err(e),
@@ -2995,6 +3020,7 @@ pub fn end_lease_resp(
     repo_root: &Path,
     target: &str,
     capture: bool,
+    discard_staged: bool,
     parent_op_id: Option<&str>,
 ) -> Result<LeaseResp> {
     let sock = lease_sock_path(repo_root, target);
@@ -3008,7 +3034,7 @@ pub fn end_lease_resp(
             .file_name()
             .is_some_and(|n| vepo_project::cache_prune::is_slot_dir_name(&n.to_string_lossy()))
         {
-            vepo_project::slot_head::check_slot_index(dir)?;
+            vepo_project::slot_head::check_slot_index_for_release(dir, capture, discard_staged)?;
         }
     }
     send_lease_req(
@@ -3016,6 +3042,7 @@ pub fn end_lease_resp(
         &LeaseReq {
             op: "end".into(),
             capture,
+            discard_staged,
             run_id: parent_op_id.map(str::to_string),
             events_off: req_events_off(),
             ..Default::default()
@@ -3165,9 +3192,10 @@ pub fn cmd_lease_end(
     repo_root: &Path,
     target: &str,
     no_capture: bool,
+    discard_staged: bool,
     parent_op_id: Option<&str>,
 ) -> Result<()> {
-    let resp = end_lease_resp(repo_root, target, !no_capture, parent_op_id)?;
+    let resp = end_lease_resp(repo_root, target, !no_capture, discard_staged, parent_op_id)?;
     if !resp.ok {
         bail!(
             "lease error: {}",

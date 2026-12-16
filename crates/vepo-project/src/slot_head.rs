@@ -6,9 +6,11 @@
 //! record the whole difference between the two commits as edits. Commits made inside the
 //! Slot are fine: the files are still the Delta's own work on top of its base.
 
+use std::collections::BTreeSet;
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 /// Why a Slot's `HEAD` no longer matches the Delta's base.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -97,6 +99,54 @@ pub fn slot_git_dir(slot_dir: &Path) -> Option<PathBuf> {
     })
 }
 
+/// Classification of a native Slot's private Git index relative to `HEAD` and the working tree.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SlotIndexState {
+    /// Index matches `HEAD` (excluding intent-to-add placeholders). Nothing to unstage.
+    Clean,
+    /// Staged entries differ from `HEAD`, and every staged path matches the working tree on disk
+    /// (so capturing the working tree into the Delta preserves the staged content).
+    StagedMatchesWorktree(Vec<String>),
+    /// At least one staged entry differs from the working tree (e.g. partial `git add -p`,
+    /// edited after `git add`, `git rm --cached`, or unmerged conflict stages).
+    StagedDiffersFromWorktree(Vec<String>),
+}
+
+fn index_refuse(slot: &Path, reason: &str) -> crate::ProjectError {
+    crate::ProjectError::Backend(format!(
+        "Cannot release or reuse Slot {}: {reason}. Inspect `git status` and `git diff --cached` in the Slot. Preserve staged changes before unstaging them, then retry.",
+        slot.display()
+    ))
+}
+
+fn index_busy(git_dir: &Path) -> bool {
+    ["index.lock", "HEAD.lock"]
+        .iter()
+        .any(|name| git_dir.join(name).try_exists().unwrap_or(true))
+}
+
+fn verify_index_ready(
+    slot: &Path,
+    detached: Option<&Path>,
+) -> Result<PathBuf, crate::ProjectError> {
+    let git_dir = detached
+        .map(Path::to_path_buf)
+        .or_else(|| slot_git_dir(slot))
+        .ok_or_else(|| index_refuse(slot, "missing Git directory"))?;
+    if index_busy(&git_dir) {
+        return Err(index_refuse(slot, "Git update in progress"));
+    }
+    if !git_dir.symlink_metadata().is_ok_and(|m| m.is_dir())
+        || !git_dir
+            .join("index")
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_file())
+    {
+        return Err(index_refuse(slot, "missing or invalid Git index"));
+    }
+    Ok(git_dir)
+}
+
 /// Check the native Slot's private index. A Delta can represent the working
 /// files, but cannot also preserve an independently staged version of them.
 /// Compare to the Slot's HEAD so a completed local commit is still capturable.
@@ -112,32 +162,7 @@ pub(crate) fn check_detached_index(git_dir: &Path) -> Result<(), crate::ProjectE
 }
 
 fn check_index_at(slot: &Path, detached: Option<&Path>) -> Result<(), crate::ProjectError> {
-    let refuse = |reason: &str| {
-        crate::ProjectError::Backend(format!(
-            "Cannot release or reuse Slot {}: {reason}. Inspect `git status` and `git diff --cached` in the Slot. Preserve staged changes before unstaging them, then retry.",
-            slot.display()
-        ))
-    };
-    let git_dir = detached
-        .map(Path::to_path_buf)
-        .or_else(|| slot_git_dir(slot))
-        .ok_or_else(|| refuse("missing Git directory"))?;
-    let busy = || {
-        ["index.lock", "HEAD.lock"]
-            .iter()
-            .any(|name| git_dir.join(name).try_exists().unwrap_or(true))
-    };
-    if busy() {
-        return Err(refuse("Git update in progress"));
-    }
-    if !git_dir.symlink_metadata().is_ok_and(|m| m.is_dir())
-        || !git_dir
-            .join("index")
-            .symlink_metadata()
-            .is_ok_and(|m| m.is_file())
-    {
-        return Err(refuse("missing or invalid Git index"));
-    }
+    let git_dir = verify_index_ready(slot, detached)?;
     let result = git_command()
         .current_dir(slot)
         .env("GIT_OPTIONAL_LOCKS", "0")
@@ -160,12 +185,221 @@ fn check_index_at(slot: &Path, detached: Option<&Path>) -> Result<(), crate::Pro
             "--",
         ])
         .output()
-        .map_err(|_| refuse("could not run Git"))?;
+        .map_err(|_| index_refuse(slot, "could not run Git"))?;
     match result.status.code() {
-        Some(0) if !busy() => Ok(()),
-        Some(1) => Err(refuse("staged changes are private to this Slot")),
-        _ => Err(refuse("could not verify the Git index")),
+        Some(0) if !index_busy(&git_dir) => Ok(()),
+        Some(1) => Err(index_refuse(
+            slot,
+            "staged changes are private to this Slot",
+        )),
+        _ => Err(index_refuse(slot, "could not verify the Git index")),
     }
+}
+
+/// Classify a native Slot's private Git index against `HEAD` and the working tree.
+pub fn inspect_slot_index(slot: &Path) -> Result<SlotIndexState, crate::ProjectError> {
+    let git_dir = verify_index_ready(slot, None)?;
+    let staged_out = git_command()
+        .current_dir(slot)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .args([
+            "--git-dir=.git",
+            "--work-tree=.",
+            "diff",
+            "--cached",
+            "--name-status",
+            "-z",
+            "--no-renames",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--ignore-submodules=none",
+            "--ita-invisible-in-index",
+            "HEAD",
+            "--",
+        ])
+        .output()
+        .map_err(|_| index_refuse(slot, "could not run Git"))?;
+    if !staged_out.status.success() {
+        return Err(index_refuse(slot, "could not verify the Git index"));
+    }
+    if index_busy(&git_dir) {
+        return Err(index_refuse(slot, "Git update in progress"));
+    }
+    if staged_out.stdout.is_empty() {
+        return Ok(SlotIndexState::Clean);
+    }
+
+    let trimmed = staged_out
+        .stdout
+        .strip_suffix(&[0])
+        .unwrap_or(&staged_out.stdout);
+    let fields: Vec<&[u8]> = trimmed.split(|b| *b == 0).collect();
+    let (pairs, rem) = fields.as_chunks::<2>();
+    if !rem.is_empty() {
+        return Err(index_refuse(slot, "could not verify the Git index"));
+    }
+    let mut staged: Vec<(String, String)> = Vec::with_capacity(pairs.len());
+    for [raw_status, raw_path] in pairs {
+        let status = std::str::from_utf8(raw_status)
+            .map_err(|_| index_refuse(slot, "could not verify the Git index"))?;
+        let path = std::str::from_utf8(raw_path)
+            .map_err(|_| index_refuse(slot, "could not verify the Git index"))?;
+        staged.push((status.to_owned(), path.to_owned()));
+    }
+
+    let wt_out = git_command()
+        .current_dir(slot)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .args([
+            "--git-dir=.git",
+            "--work-tree=.",
+            "diff",
+            "--name-only",
+            "-z",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--ignore-submodules=none",
+            "--",
+        ])
+        .output()
+        .map_err(|_| index_refuse(slot, "could not run Git"))?;
+    if !wt_out.status.success() {
+        return Err(index_refuse(slot, "could not verify the Git index"));
+    }
+    if index_busy(&git_dir) {
+        return Err(index_refuse(slot, "Git update in progress"));
+    }
+    let mut wt_dirty: BTreeSet<String> = BTreeSet::new();
+    for raw in wt_out.stdout.split(|b| *b == 0).filter(|s| !s.is_empty()) {
+        let path = std::str::from_utf8(raw)
+            .map_err(|_| index_refuse(slot, "could not verify the Git index"))?;
+        wt_dirty.insert(path.to_owned());
+    }
+
+    let mut all_staged: Vec<String> = Vec::with_capacity(staged.len());
+    let mut differing: Vec<String> = Vec::new();
+    for (status, path) in staged {
+        all_staged.push(path.clone());
+        if status.starts_with('U') {
+            differing.push(path);
+        } else if status == "D" {
+            // `git diff` only compares tracked index entries against disk, so a staged
+            // deletion (`git rm --cached`) whose file still exists on disk would not
+            // appear in `wt_dirty`.
+            let gone = matches!(
+                fs::symlink_metadata(slot.join(&path)),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound
+            );
+            if !gone {
+                differing.push(path);
+            }
+        } else if wt_dirty.contains(&path) {
+            differing.push(path);
+        }
+    }
+
+    if differing.is_empty() {
+        Ok(SlotIndexState::StagedMatchesWorktree(all_staged))
+    } else {
+        Ok(SlotIndexState::StagedDiffersFromWorktree(differing))
+    }
+}
+
+/// Check whether a native Slot's private Git index allows releasing the Slot.
+///
+/// - `allow_matching_worktree`: true when the release will capture working-tree files into the
+///   Delta, so staged entries that already match the working tree can be safely unstaged during
+///   teardown without losing content.
+/// - `discard_staged`: true when the caller explicitly requested discarding staged index state
+///   (`--discard-staged`). Index locks and missing/corrupt indexes are still refused.
+pub fn check_slot_index_for_release(
+    slot: &Path,
+    allow_matching_worktree: bool,
+    discard_staged: bool,
+) -> Result<SlotIndexState, crate::ProjectError> {
+    let state = inspect_slot_index(slot)?;
+    match (&state, allow_matching_worktree, discard_staged) {
+        (SlotIndexState::Clean, _, _) | (_, _, true) => Ok(state),
+        (SlotIndexState::StagedMatchesWorktree(_), true, false) => Ok(state),
+        (SlotIndexState::StagedMatchesWorktree(_), false, false) => {
+            Err(crate::ProjectError::Backend(format!(
+                "Cannot release or reuse Slot {}: staged changes are private to this Slot and `--no-capture` skips saving working files. Inspect `git status` and `git diff --cached` in the Slot. Remove `--no-capture` to save them into the Delta, unstage them, or pass `--discard-staged` to discard staged index state, then retry.",
+                slot.display()
+            )))
+        }
+        (SlotIndexState::StagedDiffersFromWorktree(paths), _, false) => {
+            let mut preview: Vec<&str> = paths.iter().take(5).map(String::as_str).collect();
+            if paths.len() > 5 {
+                preview.push("...");
+            }
+            Err(crate::ProjectError::Backend(format!(
+                "Cannot release or reuse Slot {}: staged changes differ from the working tree ({}). Inspect `git status` and `git diff --cached` in the Slot. Preserve staged-only changes before unstaging them, or pass `--discard-staged` to discard staged index state, then retry.",
+                slot.display(),
+                preview.join(", ")
+            )))
+        }
+    }
+}
+
+/// Reset any staged entries in a native Slot's private Git index back to `HEAD` without
+/// modifying the working tree or `HEAD` reflog, then verify the index is clean.
+pub fn unstage_slot_index(slot: &Path) -> Result<(), crate::ProjectError> {
+    let git_dir = verify_index_ready(slot, None)?;
+    let staged_out = git_command()
+        .current_dir(slot)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .args([
+            "--git-dir=.git",
+            "--work-tree=.",
+            "diff",
+            "--cached",
+            "--name-only",
+            "-z",
+            "--no-renames",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--ignore-submodules=none",
+            "--ita-invisible-in-index",
+            "HEAD",
+            "--",
+        ])
+        .output()
+        .map_err(|_| index_refuse(slot, "could not run Git"))?;
+    if !staged_out.status.success() {
+        return Err(index_refuse(slot, "could not verify the Git index"));
+    }
+    if staged_out.stdout.is_empty() {
+        return check_slot_index(slot);
+    }
+
+    let mut child = git_command()
+        .current_dir(slot)
+        .args([
+            "--git-dir=.git",
+            "--work-tree=.",
+            "reset",
+            "-q",
+            "HEAD",
+            "--pathspec-from-file=-",
+            "--pathspec-file-nul",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|_| index_refuse(slot, "could not run Git"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin
+            .write_all(&staged_out.stdout)
+            .map_err(|_| index_refuse(slot, "could not reset the Slot Git index"))?;
+    }
+    let reset_out = child
+        .wait_with_output()
+        .map_err(|_| index_refuse(slot, "could not reset the Slot Git index"))?;
+    if !reset_out.status.success() || index_busy(&git_dir) {
+        return Err(index_refuse(slot, "could not reset the Slot Git index"));
+    }
+    check_slot_index(slot)
 }
 
 /// The Slot's current `HEAD` commit, or `None` when the Slot has no Git directory.
@@ -440,6 +674,64 @@ mod tests {
         fs::write(d.path().join("a.txt"), "private").unwrap();
         run(d.path(), &["add", "a.txt"]);
         assert!(check_slot_index(&rel).is_err());
+    }
+
+    #[test]
+    fn inspect_and_unstage_distinguishes_matching_vs_differing_staged_entries() {
+        let (d, _, _) = repo();
+        let p = d.path();
+        assert_eq!(inspect_slot_index(p).unwrap(), SlotIndexState::Clean);
+
+        // Staged edit matching working tree + unrelated unstaged file.
+        fs::write(p.join("a.txt"), "staged-and-disk\n").unwrap();
+        run(p, &["add", "a.txt"]);
+        fs::write(p.join("untracked.txt"), "u\n").unwrap();
+        assert_eq!(
+            inspect_slot_index(p).unwrap(),
+            SlotIndexState::StagedMatchesWorktree(vec!["a.txt".into()])
+        );
+        check_slot_index_for_release(p, true, false).unwrap();
+        assert!(check_slot_index_for_release(p, false, false).is_err());
+        check_slot_index_for_release(p, false, true).unwrap();
+
+        // Editing after `git add` makes staged content differ from working tree.
+        fs::write(p.join("a.txt"), "only-on-disk\n").unwrap();
+        assert_eq!(
+            inspect_slot_index(p).unwrap(),
+            SlotIndexState::StagedDiffersFromWorktree(vec!["a.txt".into()])
+        );
+        assert!(check_slot_index_for_release(p, true, false).is_err());
+        check_slot_index_for_release(p, true, true).unwrap();
+
+        // Unstaging clears the index without modifying working tree or HEAD reflog.
+        let log_before = fs::read_to_string(p.join(".git/logs/HEAD")).unwrap();
+        unstage_slot_index(p).unwrap();
+        assert_eq!(inspect_slot_index(p).unwrap(), SlotIndexState::Clean);
+        assert_eq!(
+            fs::read_to_string(p.join("a.txt")).unwrap(),
+            "only-on-disk\n"
+        );
+        assert_eq!(
+            fs::read_to_string(p.join(".git/logs/HEAD")).unwrap(),
+            log_before
+        );
+
+        // `git rm --cached` leaves the file on disk and counts as differing.
+        fs::write(p.join("a.txt"), "1\n").unwrap();
+        run(p, &["rm", "--cached", "a.txt"]);
+        assert_eq!(
+            inspect_slot_index(p).unwrap(),
+            SlotIndexState::StagedDiffersFromWorktree(vec!["a.txt".into()])
+        );
+        // Removing from disk aligns deletion with working tree.
+        fs::remove_file(p.join("a.txt")).unwrap();
+        assert_eq!(
+            inspect_slot_index(p).unwrap(),
+            SlotIndexState::StagedMatchesWorktree(vec!["a.txt".into()])
+        );
+        unstage_slot_index(p).unwrap();
+        assert_eq!(inspect_slot_index(p).unwrap(), SlotIndexState::Clean);
+        assert!(!p.join("a.txt").exists());
     }
 
     #[test]
