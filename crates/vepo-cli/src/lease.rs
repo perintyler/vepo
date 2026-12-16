@@ -63,6 +63,12 @@ struct LeaseReq {
     run_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     events_off: Option<bool>,
+    /// Leased commands echo the owner and base observed at sync_all. Older
+    /// clients and standalone checkpoints have no preceding execution.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    slot_session: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    expected_base_oid: Option<String>,
 }
 
 fn classify_lease_error(err: &anyhow::Error) -> vepo_core::events::Outcome {
@@ -97,6 +103,8 @@ pub struct LeaseResp {
     pub slot_index: usize,
     #[serde(default)]
     pub slot_dir: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    slot_session: Option<String>,
     #[serde(default)]
     pub compose_project: Option<String>,
     #[serde(default)]
@@ -542,21 +550,12 @@ pub fn lease_meta_path(repo_root: &Path, target: &str) -> PathBuf {
 }
 
 const LEASE_FAST_READ_TIMEOUT_SECS: u64 = 30;
-const LEASE_SYNC_READ_TIMEOUT_SECS: u64 = 120;
-const LEASE_SYNC_TIMEOUT_ENV: &str = "VEPO_LEASE_SYNC_TIMEOUT_SECS";
+#[cfg(test)]
+use vepo_project::lease_client::LEASE_SYNC_TIMEOUT_ENV;
 
 fn lease_read_timeout(op: &str) -> Duration {
     match op {
-        "sync_all" | "checkpoint" | "end" => {
-            if let Ok(raw) = std::env::var(LEASE_SYNC_TIMEOUT_ENV) {
-                if let Ok(secs) = raw.trim().parse::<u64>() {
-                    if secs > 0 {
-                        return Duration::from_secs(secs);
-                    }
-                }
-            }
-            Duration::from_secs(LEASE_SYNC_READ_TIMEOUT_SECS)
-        }
+        "sync_all" | "checkpoint" | "end" => vepo_project::lease_client::sync_timeout(),
         _ => Duration::from_secs(LEASE_FAST_READ_TIMEOUT_SECS),
     }
 }
@@ -2213,6 +2212,25 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 checkout.mount_path.display()
             );
         }
+        // A new daemon can reuse both the socket and numbered directory.
+        // Refuse before inspecting or publishing the new owner's pending work.
+        if req.op == "checkpoint"
+            && (req
+                .slot_session
+                .as_ref()
+                .is_some_and(|s| s != &slot_session)
+                || req
+                    .expected_base_oid
+                    .as_ref()
+                    .is_some_and(|b| b != &cur.base.git_oid))
+        {
+            let reply = LeaseResp {
+                error: Some("lease owner or base changed since sync_all".into()),
+                ..Default::default()
+            };
+            let _ = writeln!(stream, "{}", serde_json::to_string(&reply)?);
+            continue;
+        }
         let mut should_exit = false;
         let resp = match req.op.as_str() {
             "resume" => match resume(&mut cur, &mut cur_ops_by_path, &mut last_committed_id) {
@@ -2402,6 +2420,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                         error: None,
                         delta_id: Some(delta_id),
                         base_oid: Some(cur.base.git_oid.clone()),
+                        slot_session: Some(slot_session.clone()),
                         slot_index: checkout.slot_index,
                         slot_dir: Some(checkout.mount_path.display().to_string()),
                         compose_project: Some(compose_project.clone()),
@@ -2494,6 +2513,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                         error: None,
                         delta_id: Some(last_committed_id.0.clone()),
                         base_oid: Some(cur.base.git_oid.clone()),
+                        slot_session: Some(slot_session.clone()),
                         slot_index: checkout.slot_index,
                         slot_dir: Some(checkout.mount_path.display().to_string()),
                         compose_project: Some(compose_project.clone()),
@@ -3575,38 +3595,19 @@ pub fn try_run_in_lease(
     manifest_path: Option<&Path>,
     parent_op_id: Option<&str>,
 ) -> Result<Option<i32>> {
-    let sock = lease_sock_path(repo_root, target);
-    if !sock.exists() {
-        return Ok(None);
-    }
     let t_total = Instant::now();
     let run_op_id = vepo_core::events::new_op_id();
     let t_sync = Instant::now();
-    // `sync_all` saves pending Slot writes before applying a moved ref (bare `sync` would
-    // overwrite them), and refuses rather than lose them.
-    let sync_resp = match send_lease_req(
-        &sock,
-        &LeaseReq {
-            op: "sync_all".into(),
-            capture: true,
-            run_id: parent_op_id.map(str::to_string),
-            events_off: req_events_off(),
-            ..Default::default()
-        },
-    ) {
-        Ok(r) => r,
-        // Only a stale socket should fall back to a fresh projection.
-        // A live daemon can refuse sync to protect unsaved work.
-        Err(e) if is_lease_socket_unusable(&e) => return Ok(None),
-        Err(e) => return Err(e),
+    let Some(capture) = vepo_project::lease_client::begin_capture(repo_root, target, &run_op_id)?
+    else {
+        return Ok(None);
     };
+    let sync_resp = capture.slot();
     let mount_us = t_sync.elapsed().as_micros() as u64;
     let mount_ms = (mount_us / 1000) as u128;
-    let slot_dir = PathBuf::from(sync_resp.slot_dir.context("lease missing slot_dir")?);
-    let delta_id = sync_resp.delta_id.unwrap_or_default();
-    let base_oid = sync_resp.base_oid.unwrap_or_default();
-    let compose_project = sync_resp.compose_project.unwrap_or_default();
-    let port_offset = sync_resp.slot_index * 100;
+    let slot_dir = &sync_resp.slot_dir;
+    let slot_index = sync_resp.slot_index;
+    let port_offset = slot_index * 100;
     let disable_sandbox = no_sandbox;
 
     let mut cmd = {
@@ -3619,10 +3620,10 @@ pub fn try_run_in_lease(
             } else {
                 // An older lease may have mounted before the current policy
                 // was loaded. Always enforce paths in this command's snapshot.
-                let profile = match sync_resp.seatbelt_profile {
-                    Some(p) if _readonly.is_empty() => p,
+                let profile = match sync_resp.seatbelt_profile.as_ref() {
+                    Some(p) if _readonly.is_empty() => p.clone(),
                     _ => vepo_project::build_macos_seatbelt_profile(
-                        repo_root, &slot_dir, _readonly, false,
+                        repo_root, slot_dir, _readonly, false,
                     )?,
                 };
                 let mut c = Command::new(&command[0]);
@@ -3644,14 +3645,14 @@ pub fn try_run_in_lease(
         }
     };
 
-    cmd.current_dir(&slot_dir)
+    cmd.current_dir(slot_dir)
         .env("VEPO_LEASE", "1")
         .env("VEPO_DELTA", target)
-        .env("VEPO_DELTA_ID", &delta_id)
-        .env("VEPO_BASE_OID", &base_oid)
-        .env("VEPO_SLOT", sync_resp.slot_index.to_string())
+        .env("VEPO_DELTA_ID", &sync_resp.delta_id)
+        .env("VEPO_BASE_OID", &sync_resp.base_oid)
+        .env("VEPO_SLOT", slot_index.to_string())
         .env("VEPO_PORT_OFFSET", port_offset.to_string())
-        .env("COMPOSE_PROJECT_NAME", &compose_project)
+        .env("COMPOSE_PROJECT_NAME", &sync_resp.compose_project)
         .env("pnpm_config_verify_deps_before_run", "false");
     if !disable_sandbox {
         cmd.env("VEPO_IN_SANDBOX", "1");
@@ -3663,12 +3664,12 @@ pub fn try_run_in_lease(
         let mf = serde_json::json!({
             "repo_root": repo_root.display().to_string(),
             "delta_name": target,
-            "delta_id": delta_id,
-            "base_oid": base_oid,
+            "delta_id": sync_resp.delta_id,
+            "base_oid": sync_resp.base_oid,
             "slot_index": sync_resp.slot_index,
             "mount_path": slot_dir.display().to_string(),
             "port_offset": port_offset,
-            "compose_project": compose_project,
+            "compose_project": sync_resp.compose_project,
             "services": sync_resp.services,
             "leased": true,
         });
@@ -3698,17 +3699,7 @@ pub fn try_run_in_lease(
     #[cfg(not(unix))]
     let exit_code = status.code().unwrap_or(-1);
 
-    let cp_res = send_lease_req(
-        &sock,
-        &LeaseReq {
-            op: "checkpoint".into(),
-            capture: true,
-            run_id: Some(run_op_id.clone()),
-            events_off: req_events_off(),
-            ..Default::default()
-        },
-    )
-    .map(|cp| (cp.lifted, cp.artifacts_ignored));
+    let cp_res = capture.finish(exit_code);
     let total_us = t_total.elapsed().as_micros() as u64;
     vepo_core::events::record_run(
         Some(repo_root),
@@ -3722,11 +3713,11 @@ pub fn try_run_in_lease(
         true,
         vepo_core::events::ExitClass::from_exit_code(exit_code),
     );
-    let (lifted, ignored) = cp_res?;
+    let cp = cp_res?;
 
     eprintln!(
         "[vepo] lease=slot-{} mount={}ms exec={}ms exit={} lifted={} artifacts_ignored={}",
-        sync_resp.slot_index, mount_ms, exec_ms, exit_code, lifted, ignored
+        slot_index, mount_ms, exec_ms, exit_code, cp.lifted, cp.artifacts_ignored
     );
     Ok(Some(exit_code))
 }

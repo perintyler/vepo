@@ -46,7 +46,7 @@ use std::path::{Path, PathBuf};
 use thiserror::Error;
 use vepo_core::{Delta, DeltaOp, PathError, Provenance, ServiceConfig, StoreError, VepoStore};
 use vepo_direct::{read_base_file, DirectError, VirtualView};
-use vepo_lift::{lift_file_with_mode, LiftError};
+use vepo_lift::LiftError;
 
 #[derive(Debug, Error)]
 pub enum ProjectError {
@@ -317,24 +317,6 @@ pub struct RawWrite {
     pub content: Option<Vec<u8>>,
     pub executable: bool,
     pub symlink_target: Option<String>,
-}
-
-impl RawWrite {
-    fn entry(&self) -> reconcile::Entry {
-        use reconcile::Entry;
-        if let Some(target) = &self.symlink_target {
-            Entry::Symlink {
-                target: blake3::hash(target.as_bytes()),
-            }
-        } else if let Some(bytes) = &self.content {
-            Entry::File {
-                content: blake3::hash(bytes),
-                executable: self.executable,
-            }
-        } else {
-            Entry::Absent
-        }
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -794,20 +776,16 @@ pub fn run_in_virtual_checkout(
                         artifact_files_ignored.push(w.path);
                         continue;
                     }
-                    let (base_entry, base_link) = if let Some(tree) = &tree {
-                        match source::read_leaf(tree, &w.path)? {
-                            Leaf::Absent => (None, false),
-                            Leaf::File(bytes, exec) => (Some((bytes, exec)), false),
-                            Leaf::Link(bytes) => (Some((bytes, false)), true),
-                        }
+                    let original = if let Some(tree) = &tree {
+                        source::read_leaf(tree, &w.path)?
                     } else {
-                        (
-                            read_base_file(repo_root, Some(&delta.base.git_oid), &w.path)?,
-                            false,
-                        )
+                        match read_base_file(repo_root, Some(&delta.base.git_oid), &w.path)? {
+                            Some((bytes, exec)) => Leaf::File(bytes, exec),
+                            None => Leaf::Absent,
+                        }
                     };
-                    let is_tracked =
-                        base_entry.is_some() || delta_path_exists.contains_key(w.path.as_str());
+                    let had_base = original != Leaf::Absent;
+                    let is_tracked = had_base || delta_path_exists.contains_key(w.path.as_str());
                     if !is_tracked && classifier.is_artifact(&w.path, false) {
                         if classifier.is_cacheable_build_artifact(&w.path) {
                             if let Some(bytes) = w.content {
@@ -825,47 +803,17 @@ pub fn run_in_virtual_checkout(
                     let existed_before = delta_path_exists
                         .get(w.path.as_str())
                         .copied()
-                        .unwrap_or_else(|| base_entry.is_some());
-                    let exists_after = w.content.is_some() || w.symlink_target.is_some();
-                    let had_base = base_entry.is_some();
-                    if native_git {
-                        expected.insert(w.path.clone(), w.entry());
-                    }
-                    let lifted = if let Some(sym_target) = w.symlink_target {
-                        vec![DeltaOp {
-                            path: w.path.clone(),
-                            tier: vepo_core::OpTier::Blob,
-                            key: "file:*".to_string(),
-                            op: vepo_core::OpKind::PutSymlink { target: sym_target },
-                        }]
-                    } else if let Some(bytes) = w.content.as_ref().filter(|_| base_link) {
-                        // A link and a regular file can have identical blob bytes.
-                        vec![DeltaOp {
-                            path: w.path.clone(),
-                            tier: vepo_core::OpTier::Blob,
-                            key: "file:*".into(),
-                            op: vepo_core::OpKind::PutBlob {
-                                blob: store.put_blob(bytes)?,
-                                executable: w.executable,
-                                base_hash: base_entry
-                                    .as_ref()
-                                    .map(|(b, _)| vepo_core::HashId::from_bytes(b).0),
-                            },
-                        }]
-                    } else {
-                        let (base_bytes, base_exec) = match base_entry {
-                            Some((b, e)) => (Some(b), e),
-                            None => (None, false),
-                        };
-                        lift_file_with_mode(
-                            &w.path,
-                            base_bytes.as_deref(),
-                            w.content.as_deref(),
-                            base_exec,
-                            w.executable,
-                            store.cas(),
-                        )?
+                        .unwrap_or(had_base);
+                    let disk = match (w.symlink_target, w.content) {
+                        (Some(target), _) => Leaf::Link(target.into_bytes()),
+                        (None, Some(bytes)) => Leaf::File(bytes, w.executable),
+                        (None, None) => Leaf::Absent,
                     };
+                    let exists_after = disk != Leaf::Absent;
+                    if native_git {
+                        expected.insert(w.path.clone(), disk.entry());
+                    }
+                    let lifted = disk.lift_from(&w.path, &original, store)?;
                     match (existed_before, exists_after) {
                         (false, true) => save_added = save_added.saturating_add(1),
                         (true, true) => save_modified = save_modified.saturating_add(1),

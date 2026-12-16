@@ -124,6 +124,17 @@ impl Fixture {
         self.leased.retain(|d| d != delta);
     }
 
+    fn lease_request(&self, delta: &str, request: Value) -> Value {
+        use std::io::{BufRead, BufReader};
+        use std::os::unix::net::UnixStream;
+        let sock = vepo_project::lease_client::lease_sock_path(&self.repo, delta);
+        let mut stream = UnixStream::connect(sock).unwrap();
+        writeln!(stream, "{request}").unwrap();
+        let mut line = String::new();
+        BufReader::new(stream).read_line(&mut line).unwrap();
+        serde_json::from_str(&line).unwrap()
+    }
+
     /// The Delta ID `name` currently points at. `vepo status` only reads the store.
     fn delta_id(&self, name: &str) -> String {
         let status: Value = serde_json::from_str(&self.vepo_ok(&["status", "--json"])).unwrap();
@@ -415,33 +426,12 @@ fn cli_no_capture_run_leaves_pending_lease_work_unaffected() {
 /// whichever client sends it.
 #[test]
 fn lease_daemon_checkpoint_request_with_capture_off_saves_nothing() {
-    use std::io::{BufRead, BufReader};
-    use std::os::unix::net::UnixStream;
-
     let mut f = Fixture::new(0);
     f.vepo_ok(&["new", "work"]);
     let slot = f.lease_start("work");
     let before = f.delta_id("work");
-    let sock = fs::read_dir(f.repo.join(".vepo/leases"))
-        .unwrap()
-        .flatten()
-        .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
-        .filter_map(|e| serde_json::from_str::<Value>(&fs::read_to_string(e.path()).ok()?).ok())
-        .find(|meta| meta["delta"] == "work")
-        .and_then(|meta| meta["sock_path"].as_str().map(PathBuf::from))
-        .expect("lease metadata with sock_path");
-    let request = |capture: bool| -> Value {
-        let mut stream = UnixStream::connect(&sock).unwrap();
-        writeln!(
-            stream,
-            "{}",
-            json!({ "op": "checkpoint", "capture": capture })
-        )
-        .unwrap();
-        let mut line = String::new();
-        BufReader::new(stream).read_line(&mut line).unwrap();
-        serde_json::from_str(line.trim()).unwrap()
-    };
+    let request =
+        |capture: bool| f.lease_request("work", json!({ "op": "checkpoint", "capture": capture }));
 
     fs::write(slot.join("src/unsaved.ts"), "export const unsaved = 1;\n").unwrap();
     let off = request(false);
@@ -459,6 +449,38 @@ fn lease_daemon_checkpoint_request_with_capture_off_saves_nothing() {
         Some("export const unsaved = 1;\n")
     );
     f.lease_end("work");
+}
+
+#[test]
+fn lease_capture_rejects_stale_owner_or_base_before_saving_new_pending_work() {
+    let mut f = Fixture::new(0);
+    f.vepo_ok(&["new", "work"]);
+    f.lease_start("work");
+    let sync = json!({"op":"sync_all","capture":true});
+    let old = f.lease_request("work", sync.clone());
+    f.lease_end("work");
+    let slot = f.lease_start("work");
+    let new = f.lease_request("work", sync);
+    assert_ne!(old["slot_session"], new["slot_session"]);
+    assert!(old["slot_session"].is_string() && new["slot_session"].is_string());
+    let before = f.delta_id("work");
+    fs::write(slot.join("pending"), "keep").unwrap();
+    for (session, base) in [
+        (&old["slot_session"], &new["base_oid"]),
+        (&new["slot_session"], &json!("stale")),
+    ] {
+        let response = f.lease_request(
+            "work",
+            json!({
+                "op":"checkpoint", "capture":true, "slot_session":session, "expected_base_oid":base,
+            }),
+        );
+        assert_eq!(response["ok"], false, "{response}");
+        assert_eq!(f.delta_id("work"), before);
+        assert_eq!(fs::read_to_string(slot.join("pending")).unwrap(), "keep");
+    }
+    f.lease_end("work");
+    assert_eq!(f.delta_file("work", "pending").as_deref(), Some("keep"));
 }
 
 /// Control: a leased run with capture on still runs in the leased Slot and saves its writes.
@@ -504,6 +526,97 @@ fn capture_on_leased_runs_still_save() {
 
     f.lease_end("work");
     assert_eq!(f.delta_id("work"), after_mcp);
+}
+
+#[test]
+fn lease_capture_preserves_nonzero_exit_and_saves_writes() {
+    let mut f = Fixture::new(0);
+    f.vepo_ok(&["new", "work"]);
+    f.lease_start("work");
+    let (rc, _, err) = f.vepo(&[
+        "run",
+        "work",
+        "--",
+        "sh",
+        "-c",
+        "echo cli >> edits; exit 17",
+    ]);
+    assert_eq!(rc, 17, "{err}");
+    assert_eq!(f.delta_file("work", "edits").as_deref(), Some("cli\n"));
+    let (failed, message) = f.mcp_tool(
+        "vepo_run",
+        json!({"delta":"work", "command":["sh","-c","echo mcp >> edits; exit 19"], "capture":true}),
+    );
+    assert!(!failed, "{message}");
+    let report: Value = serde_json::from_str(&message).unwrap();
+    assert_eq!(report["exec"]["exit_code"], 19, "{report}");
+    assert_eq!(report["new_delta_id"], f.delta_id("work"));
+    assert_eq!(f.delta_file("work", "edits").as_deref(), Some("cli\nmcp\n"));
+    f.lease_end("work");
+}
+
+/// No child before a complete sync. After the child even a nominally
+/// successful checkpoint from a different Slot cannot confirm the save.
+#[test]
+fn lease_capture_requires_the_same_slot_at_both_boundaries() {
+    use std::io::{BufRead, BufReader};
+    use std::os::unix::net::{UnixListener, UnixStream};
+    for client in [Client::Cli, Client::Mcp] {
+        for bad_sync in [true, false] {
+            let f = Fixture::new(0);
+            f.vepo_ok(&["new", "work"]);
+            let marker = f.skeleton_dir.join("ran");
+            let before = f.delta_id("work");
+            let mut reply = json!({
+                "ok":true, "slot_dir":f.skeleton_dir, "slot_index":0,
+                "delta_id":before, "base_oid":"a".repeat(40)
+            });
+            if bad_sync {
+                reply.as_object_mut().unwrap().remove("slot_index");
+            }
+            let sock = vepo_project::lease_client::lease_sock_path(&f.repo, "work");
+            let listener = UnixListener::bind(&sock).unwrap();
+            let owner = std::thread::spawn(move || {
+                for op in ["sync_all", "checkpoint"] {
+                    let (mut stream, _) = listener.accept().unwrap();
+                    let mut line = String::new();
+                    BufReader::new(&stream).read_line(&mut line).unwrap();
+                    let request: Value = serde_json::from_str(&line).unwrap();
+                    assert_eq!(request["op"], op);
+                    assert_eq!(request["capture"], true);
+                    writeln!(stream, "{reply}").unwrap();
+                    if bad_sync {
+                        break;
+                    }
+                    reply["slot_index"] = json!(1);
+                }
+            });
+            let script = "echo once >> ran";
+            let (failed, message) = match client {
+                Client::Cli => {
+                    let (rc, _, err) = f.vepo(&["run", "work", "--", "sh", "-c", script]);
+                    (rc != 0, err)
+                }
+                Client::Mcp => f.mcp_tool(
+                    "vepo_run",
+                    json!({"delta":"work","command":["sh","-c",script],"capture":true}),
+                ),
+            };
+            // Wake accept even if a regression skipped the request.
+            drop(UnixStream::connect(&sock));
+            fs::remove_file(sock).unwrap();
+            owner.join().unwrap();
+            let phase = if bad_sync { "sync_all" } else { "checkpoint" };
+            assert!(failed && message.contains(phase), "{message}");
+            if bad_sync {
+                assert!(!marker.exists());
+            } else {
+                assert_eq!(fs::read_to_string(marker).unwrap(), "once\n");
+                assert!(message.contains("exited 0"), "{message}");
+            }
+            assert_eq!(f.delta_id("work"), before, "unexpected fallback run");
+        }
+    }
 }
 
 /// Epoch seconds printed by a test script as `<key>=<secs>`.

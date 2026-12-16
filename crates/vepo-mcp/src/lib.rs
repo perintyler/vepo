@@ -142,79 +142,26 @@ fn try_mcp_run_in_lease(
     readonly_paths: &[String],
     parent_op_id: Option<&str>,
 ) -> Result<Option<Value>, String> {
-    use std::io::BufReader;
-    use std::os::unix::net::UnixStream;
-    let sock = vepo_project::lease_client::lease_sock_path(repo_root, target);
-    if !sock.exists() {
-        return Ok(None);
-    }
     let t_total = std::time::Instant::now();
     let run_op_id = vepo_core::events::new_op_id();
-    let events_off = !vepo_core::events::events_enabled();
-    // Ok(None): stale socket (NotFound / ConnectionRefused). Err: connect/IPC error or daemon refusal.
-    let request = |op: &str, cap: bool, run_id: Option<&str>| -> Result<Option<Value>, String> {
-        let mut s = match UnixStream::connect(&sock) {
-            Ok(s) => s,
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
-                ) =>
-            {
-                return Ok(None);
-            }
-            Err(e) => {
-                return Err(format!("lease socket connect failed for `{target}`: {e}"));
-            }
-        };
-        let mut payload = json!({ "op": op, "capture": cap });
-        if let Some(rid) = run_id {
-            payload["run_id"] = json!(rid);
-        }
-        if events_off {
-            payload["events_off"] = json!(true);
-        }
-        let line = serde_json::to_string(&payload).map_err(|e| e.to_string())?;
-        s.write_all(line.as_bytes()).map_err(|e| e.to_string())?;
-        s.write_all(b"\n").map_err(|e| e.to_string())?;
-        s.flush().map_err(|e| e.to_string())?;
-        let mut resp_line = String::new();
-        BufReader::new(s)
-            .read_line(&mut resp_line)
-            .map_err(|e| e.to_string())?;
-        let v: Value = serde_json::from_str(resp_line.trim()).map_err(|e| e.to_string())?;
-        if v["ok"].as_bool() == Some(true) {
-            Ok(Some(v))
-        } else {
-            Err(format!(
-                "lease error: {}",
-                v["error"].as_str().unwrap_or("unknown error")
-            ))
-        }
-    };
     let t_sync = std::time::Instant::now();
-    // `sync_all` checkpoints pending Slot writes before applying a moved ref, so a retarget can
-    // never overwrite unsaved work (the bare `sync` op adopts the ref's content as is). A refusal
-    // goes back to the agent: running in a fresh mount instead would hide the Slot's state.
-    let Some(sync_v) = request("sync_all", true, Some(&run_op_id))? else {
+    let Some(capture) = vepo_project::lease_client::begin_capture(repo_root, target, &run_op_id)
+        .map_err(|e| e.to_string())?
+    else {
         return Ok(None);
     };
     let mount_us = t_sync.elapsed().as_micros() as u64;
     let mount_ms = (mount_us / 1000) as u128;
-    let slot_dir = sync_v["slot_dir"]
-        .as_str()
-        .ok_or("lease missing slot_dir")?;
-    let slot_index = sync_v["slot_index"].as_u64().unwrap_or(0);
-    let delta_id = sync_v["delta_id"].as_str().unwrap_or("");
-    let base_oid = sync_v["base_oid"].as_str().unwrap_or("");
-    let compose_project = sync_v["compose_project"].as_str().unwrap_or("");
+    let sync = capture.slot();
+    let slot_dir = &sync.slot_dir;
+    let slot_index = sync.slot_index;
 
     let mut c = {
         #[cfg(target_os = "macos")]
         {
             let profile = vepo_project::build_macos_seatbelt_profile(
                 repo_root,
-                Path::new(slot_dir),
+                slot_dir,
                 readonly_paths,
                 false,
             )
@@ -238,31 +185,22 @@ fn try_mcp_run_in_lease(
     };
     c.current_dir(slot_dir)
         .env("VEPO_DELTA", target)
-        .env("VEPO_DELTA_ID", delta_id)
-        .env("VEPO_BASE_OID", base_oid)
+        .env("VEPO_DELTA_ID", &sync.delta_id)
+        .env("VEPO_BASE_OID", &sync.base_oid)
         .env("VEPO_SLOT", slot_index.to_string())
         .env("VEPO_PORT_OFFSET", (slot_index * 100).to_string())
-        .env("COMPOSE_PROJECT_NAME", compose_project)
+        .env("COMPOSE_PROJECT_NAME", &sync.compose_project)
         .env("pnpm_config_verify_deps_before_run", "false");
-    if let Some(svcs) = sync_v["services"].as_object() {
-        for (k, v) in svcs {
-            if let Some(vs) = v.as_str() {
-                c.env(k, vs);
-            }
-        }
-    }
+    c.envs(&sync.services);
     // Only legacy daemons need a cache fallback. Keep the live owner's
     // explicit directory even if the MCP server inherited a different one.
-    if sync_v["services"]["CARGO_TARGET_DIR"].is_null()
+    if !sync.services.contains_key("CARGO_TARGET_DIR")
         && repo_root.join("Cargo.toml").is_file()
         && std::env::var_os("CARGO_TARGET_DIR").is_none()
     {
         c.env(
             "CARGO_TARGET_DIR",
-            vepo_project::cargo_target::prepare_slot_cargo_target_dir(
-                repo_root,
-                slot_index as usize,
-            ),
+            vepo_project::cargo_target::prepare_slot_cargo_target_dir(repo_root, slot_index),
         );
     }
     let t_exec = std::time::Instant::now();
@@ -276,9 +214,7 @@ fn try_mcp_run_in_lease(
             .or_else(|| out.status.signal().map(|s| 128 + s))
             .unwrap_or(-1)
     };
-    let chk_res = request("checkpoint", true, Some(&run_op_id))
-        .map_err(|e| format!("lease checkpoint failed for `{target}`: {e}"))
-        .and_then(|reply| reply.ok_or_else(|| format!("lease checkpoint failed for `{target}`")));
+    let chk_res = capture.finish(exit_code);
     let total_us = t_total.elapsed().as_micros() as u64;
     vepo_core::events::record_run(
         Some(repo_root),
@@ -292,8 +228,7 @@ fn try_mcp_run_in_lease(
         true,
         vepo_core::events::ExitClass::from_exit_code(exit_code),
     );
-    let chk = chk_res?;
-    let new_did = chk["delta_id"].as_str().map(str::to_string);
+    let chk = chk_res.map_err(|e| e.to_string())?;
     Ok(Some(json!({
         "exec": {
             "exit_code": exit_code,
@@ -307,7 +242,9 @@ fn try_mcp_run_in_lease(
         "slot_index": slot_index,
         "source_files_lifted": [],
         "artifact_files_ignored": [],
-        "new_delta_id": new_did,
+        "new_delta_id": chk.delta_id,
+        "lifted": chk.lifted,
+        "artifacts_ignored": chk.artifacts_ignored,
     })))
 }
 

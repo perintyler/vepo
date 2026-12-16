@@ -4,11 +4,24 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use tempfile::TempDir;
 
-/// A `vepo serve` child that is stopped with SIGTERM (so it cleans up its server process group)
-/// and reaped, also when a test assertion fails.
-struct ServeGuard(std::process::Child, bool);
+/// Reap a fixture child even on panic. Give servers SIGTERM first so they can
+/// clean up their own process groups.
+struct ChildGuard(std::process::Child, bool);
 
-impl ServeGuard {
+impl ChildGuard {
+    fn expect_success(&mut self) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+        loop {
+            if let Some(status) = self.0.try_wait().unwrap() {
+                self.1 = true;
+                assert!(status.success(), "child failed with {status}");
+                return;
+            }
+            assert!(std::time::Instant::now() < deadline, "child did not exit");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+
     fn stop(&mut self) {
         if self.1 {
             return;
@@ -27,7 +40,7 @@ impl ServeGuard {
     }
 }
 
-impl Drop for ServeGuard {
+impl Drop for ChildGuard {
     fn drop(&mut self) {
         self.stop();
     }
@@ -908,6 +921,60 @@ fn new_with_explicit_base_ref_and_multi_base_isolation() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn live_mount_stop_with_pending_events_saves_the_last_edit() {
+    use std::time::{Duration, Instant};
+    let tmp = setup_repo();
+    let repo = tmp.path();
+    let mounts = repo.join(".vepo/mounts");
+    let wait_for = |path: &Path| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !path.exists() {
+            assert!(Instant::now() < deadline, "waiting for {}", path.display());
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    assert_eq!(run_cmd(repo, vepo_bin(), &["init"], None).0, 0);
+    assert_eq!(run_cmd(repo, vepo_bin(), &["new", "work"], None).0, 0);
+    let child = Command::new(vepo_bin())
+        .current_dir(repo)
+        .args(["mount", "work", "--poll-ms", "40"])
+        .spawn()
+        .unwrap();
+    let mut mount = ChildGuard(child, false);
+    wait_for(&mounts.join("work.pid"));
+    // Hold only this fixture's child until both the write and stop request
+    // are visible. No watcher callback can publish the edit in between.
+    let pid = mount.0.id() as libc::pid_t;
+    let mut status = 0;
+    unsafe {
+        assert_eq!(libc::kill(pid, libc::SIGSTOP), 0);
+        assert_eq!(libc::waitpid(pid, &mut status, libc::WUNTRACED), pid);
+        assert!(libc::WIFSTOPPED(status));
+    }
+    let path = mounts.join("work/src/lib.ts");
+    let mtime = path.metadata().unwrap().modified().unwrap();
+    let original = fs::read_to_string(&path).unwrap();
+    let text = original.replace("a + b", "a - b");
+    assert_ne!(text, original);
+    fs::write(&path, &text).unwrap();
+    fs::File::open(&path).unwrap().set_modified(mtime).unwrap();
+    let stop = Command::new(vepo_bin())
+        .current_dir(repo)
+        .args(["unmount", "work"])
+        .spawn()
+        .unwrap();
+    let mut unmount = ChildGuard(stop, false);
+    wait_for(&mounts.join("work.stop"));
+    assert_eq!(unsafe { libc::kill(pid, libc::SIGCONT) }, 0);
+    unmount.expect_success();
+    mount.expect_success();
+    let (rc, saved, err) = run_cmd(repo, vepo_bin(), &["read", "work", "src/lib.ts"], None);
+    assert_eq!(rc, 0, "{err}");
+    assert_eq!(saved, text);
+}
+
 #[test]
 fn bidirectional_live_mount_and_unmount() {
     let tmp = setup_repo();
@@ -935,6 +1002,16 @@ fn bidirectional_live_mount_and_unmount() {
     );
 
     // 1. Disk -> Delta (simulate human Cmd+S in VS Code)
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        fs::set_permissions(
+            mount_link.join("src/obsolete.ts"),
+            fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
+        symlink("obsolete.ts", mount_link.join("src/alias")).unwrap();
+    }
     fs::write(
         mount_link.join("src/lib.ts"),
         "export function calc(a: number, b: number): number {\n  return a + b + 99;\n}\n",
@@ -1000,6 +1077,18 @@ fn bidirectional_live_mount_and_unmount() {
         !mount_link.exists(),
         "mount symlink should be removed after unmount"
     );
+    #[cfg(unix)]
+    {
+        let (rc, _, err) = run_cmd(p, vepo_bin(), &["export", "feat", "-b", "saved"], None);
+        assert_eq!(rc, 0, "{err}");
+        let mode = |path| run_cmd(p, "git", &["ls-tree", "saved", path], None).1;
+        assert!(mode("src/obsolete.ts").starts_with("100755 "));
+        assert!(mode("src/alias").starts_with("120000 "));
+        assert_eq!(
+            run_cmd(p, "git", &["show", "saved:src/alias"], None).1,
+            "obsolete.ts"
+        );
+    }
 }
 
 #[test]
@@ -1048,6 +1137,17 @@ fn check_mount_switch(change_base: bool) {
         0
     );
 
+    #[cfg(unix)]
+    {
+        let script = "chmod +x src/obsolete.ts && ln -s obsolete.ts src/alias";
+        let (rc, _, err) = run_cmd(
+            p,
+            vepo_bin(),
+            &["run", "beta", "--", "sh", "-c", script],
+            None,
+        );
+        assert_eq!(rc, 0, "{err}");
+    }
     // Launch mount in background (`--daemon`) and confirm it returns once ready.
     let (rc, out, err) = run_cmd(
         p,
@@ -1115,8 +1215,19 @@ fn check_mount_switch(change_base: bool) {
         "alpha should remain untouched after switching mount to beta"
     );
 
+    #[cfg(unix)]
+    let typed = (
+        fs::metadata(mount_link.join("src/obsolete.ts")),
+        fs::read_link(mount_link.join("src/alias")),
+    );
     let (rc_unm, out_unm, err_unm) = run_cmd(p, vepo_bin(), &["unmount", "alpha"], None);
     assert_eq!(rc_unm, 0, "unmount failed: {out_unm} {err_unm}");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_ne!(typed.0.unwrap().permissions().mode() & 0o111, 0);
+        assert_eq!(typed.1.unwrap(), Path::new("obsolete.ts"));
+    }
 }
 
 #[test]
@@ -3000,7 +3111,7 @@ fn phase3a_streaming_apply_try_and_cross_slot_dep_identity_acceptance() {
         let port_b = free_port();
 
         // Round 1: `feat` gets slot-0 (v2), `sibling` gets slot-1 (v1)
-        let mut srv_feat = ServeGuard(
+        let mut srv_feat = ChildGuard(
             Command::new(vepo_bin())
                 .current_dir(p)
                 .args([
@@ -3022,7 +3133,7 @@ fn phase3a_streaming_apply_try_and_cross_slot_dep_identity_acceptance() {
         );
         assert_eq!(wait_http(port_a, "2.0.0"), "2.0.0", "feat should load v2");
 
-        let mut srv_sib = ServeGuard(
+        let mut srv_sib = ChildGuard(
             Command::new(vepo_bin())
                 .current_dir(p)
                 .args([
@@ -3055,7 +3166,7 @@ fn phase3a_streaming_apply_try_and_cross_slot_dep_identity_acceptance() {
         // Round 2: Start `sibling` FIRST (lands in slot-0 where feat ran v2!) and `feat` SECOND (slot-1)!
         let port_a2 = free_port();
         let port_b2 = free_port();
-        let mut srv_sib2 = ServeGuard(
+        let mut srv_sib2 = ChildGuard(
             Command::new(vepo_bin())
                 .current_dir(p)
                 .args([
@@ -3081,7 +3192,7 @@ fn phase3a_streaming_apply_try_and_cross_slot_dep_identity_acceptance() {
             "sibling in slot-0 was contaminated by feat's v2!"
         );
 
-        let mut srv_feat2 = ServeGuard(
+        let mut srv_feat2 = ChildGuard(
             Command::new(vepo_bin())
                 .current_dir(p)
                 .args([

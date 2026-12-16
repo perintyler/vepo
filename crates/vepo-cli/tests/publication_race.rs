@@ -29,6 +29,10 @@ mod land_cleanup;
 #[path = "publication_race/owner.rs"]
 mod lease_owner;
 
+#[cfg(debug_assertions)]
+#[path = "publication_race/mount.rs"]
+mod mount;
+
 struct Fixture {
     _tmp: TempDir,
     repo: PathBuf,

@@ -628,7 +628,7 @@ enum Cmd {
         /// Delta poll interval in milliseconds
         #[arg(long, default_value_t = 150)]
         poll_ms: u64,
-        /// Mount backend: `auto`, `mac-skeleton`, or `mac-fskit` (macOS 15.4+ zero-copy VFS)
+        /// Live editor mounts use native directories (`auto` or `mac-skeleton`)
         #[arg(long, default_value = "auto")]
         backend: String,
         /// Run the live mount daemon in the background and return immediately once ready

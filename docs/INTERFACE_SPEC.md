@@ -213,6 +213,14 @@ Successful explicit release requires quiescence. The daemon inventories source i
 
 Old journals reopen the recorded root. Lazy Slots, one-shot capture jobs and the primary workspace have separate cleanup paths. Cross-owner inode, build artifact and mtime retention are outside the native lease contract.
 
+For a captured leased run, CLI and MCP require a complete `sync_all` reply before starting the child and a matching checkpoint reply after any exit code. Current daemons reject a checkpoint for a different session or base before saving. Older daemons omit the session, so only visible directory, index and base changes can be detected. This check does not hold ownership throughout execution. Keep the lease open until the command returns. A failed checkpoint reports an error even if the command succeeded. Vepo does not rerun the command.
+
+#### `vepo mount <ref>`, `vepo mount <ref> --switch <new-ref>` and `vepo unmount <ref>`
+
+Use `--backend auto` or `--backend mac-skeleton` for a bidirectional editor mount. These mounts require native conditional file replacement and a recoverable directory. The live mount rejects `--backend mac-fskit` because the extension lacks these guarantees. This restriction applies only to bidirectional editor mounts.
+
+Stop writers before switching or unmounting. Vepo checks file kind, executable mode, file bytes and link targets. Switching requires confirmation that the requested revision was applied. A timeout can leave the request pending. Inspect the mount before resuming edits. A failed save or teardown can leave a recovery directory or a dirty Slot. Preserve the reported location, including the mount markers, until unsaved work is accounted for.
+
 #### `vepo switch (<write_target> | --detached <delta_id>) [--create] [--save-as <ref>]`  (`partial`)
 Manages and repoints the **User Primary Workspace**—a dedicated managed directory (e.g., `.vepo/workspaces/primary`), **never the host checkout**.
 

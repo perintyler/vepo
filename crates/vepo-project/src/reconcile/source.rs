@@ -29,6 +29,59 @@ impl Leaf {
         }
     }
 
+    /// Lift the actual file type and mode relative to the pinned Git leaf.
+    /// Link -> regular file needs a whole blob even for identical bytes.
+    pub fn lift_from(
+        self,
+        path: &str,
+        original: &Self,
+        store: &vepo_core::VepoStore,
+    ) -> Result<Vec<vepo_core::DeltaOp>> {
+        use vepo_core::{DeltaOp, HashId, OpKind, OpTier};
+        if &self == original {
+            return Ok(Vec::new());
+        }
+        let whole = |op| {
+            vec![DeltaOp {
+                path: path.to_owned(),
+                tier: OpTier::Blob,
+                key: "file:*".into(),
+                op,
+            }]
+        };
+        let (edited, executable) = match self {
+            Leaf::Link(raw) => {
+                let target = String::from_utf8(raw)
+                    .map_err(|_| refuse(format!("non-UTF-8 link at {path}")))?;
+                return Ok(whole(OpKind::PutSymlink { target }));
+            }
+            Leaf::File(bytes, exec) => (Some(bytes), exec),
+            Leaf::Absent => (None, false),
+        };
+        let (base, mode) = match original {
+            Leaf::Absent => (None, false),
+            Leaf::File(bytes, exec) => (Some(bytes.as_slice()), *exec),
+            Leaf::Link(raw) => {
+                if let Some(bytes) = &edited {
+                    return Ok(whole(OpKind::PutBlob {
+                        blob: store.put_blob(bytes)?,
+                        executable,
+                        base_hash: Some(HashId::from_bytes(raw).0),
+                    }));
+                }
+                (Some(raw.as_slice()), false)
+            }
+        };
+        Ok(vepo_lift::lift_file_with_mode(
+            path,
+            base,
+            edited.as_deref(),
+            mode,
+            executable,
+            store.cas(),
+        )?)
+    }
+
     fn link(target: Vec<u8>, path: &str) -> Result<Self> {
         if target.is_empty() || target.contains(&0) {
             return Err(refuse(format!("invalid symlink target at {path}")));

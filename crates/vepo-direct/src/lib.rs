@@ -3,6 +3,7 @@ mod edit;
 pub use edit::FileEdit;
 pub mod literal;
 mod namespace;
+pub use namespace::validate as validate_namespace;
 pub mod query_plan;
 mod vsym2;
 

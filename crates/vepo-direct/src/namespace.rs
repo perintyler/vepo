@@ -9,7 +9,8 @@ fn collision(parent: &str, child: &str) -> DirectError {
     ))
 }
 
-pub(super) fn validate(root: &Path, delta: &Delta) -> Result<(), DirectError> {
+/// Reject an effective Git + Delta tree containing overlapping leaves.
+pub fn validate(root: &Path, delta: &Delta) -> Result<(), DirectError> {
     // Semantic edits, blobs, links and rename destinations all require a
     // leaf. A rename source is removed by its explicit DeleteFile operation.
     let mut leaves = BTreeSet::new();

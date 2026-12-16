@@ -111,6 +111,10 @@ fn parent(slot: &Path, path: &str, create: bool) -> Result<Option<(File, CString
 }
 
 fn observe(dir: &File, leaf: &CStr) -> Result<Entry> {
+    observe_hint(dir, leaf)?.ok_or_else(|| refuse("refusing Slot directory replacement"))
+}
+
+fn observe_hint(dir: &File, leaf: &CStr) -> Result<Option<Entry>> {
     let mut stat = std::mem::MaybeUninit::<libc::stat>::uninit();
     // SAFETY: the stat buffer is initialized by fstatat on success.
     if unsafe {
@@ -124,7 +128,7 @@ fn observe(dir: &File, leaf: &CStr) -> Result<Entry> {
     {
         let err = io::Error::last_os_error();
         return if err.kind() == io::ErrorKind::NotFound {
-            Ok(Entry::Absent)
+            Ok(Some(Entry::Absent))
         } else {
             Err(err.into())
         };
@@ -140,14 +144,15 @@ fn observe(dir: &File, leaf: &CStr) -> Result<Entry> {
             }
             let mut hash = blake3::Hasher::new();
             io::copy(&mut f, &mut hash)?;
-            Ok(Entry::File {
+            Ok(Some(Entry::File {
                 content: hash.finalize(),
                 executable: meta.mode() & 0o111 != 0,
-            })
+            }))
         }
-        libc::S_IFLNK => Ok(Entry::Symlink {
+        libc::S_IFLNK => Ok(Some(Entry::Symlink {
             target: blake3::hash(&link_bytes(dir, leaf)?),
-        }),
+        })),
+        libc::S_IFDIR => Ok(None),
         _ => Err(refuse(
             "unsupported Slot leaf type, refusing directory or special file replacement",
         )),
@@ -176,7 +181,7 @@ fn link_bytes(dir: &File, leaf: &CStr) -> Result<Vec<u8>> {
 
 /// Reopen without following replaced parents or blocking on a substituted
 /// FIFO. Only lift bytes and executable mode that match the observation.
-pub(crate) fn read_captured(slot: &Path, path: &str, expected: Entry) -> Result<Leaf> {
+pub fn read_captured(slot: &Path, path: &str, expected: Entry) -> Result<Leaf> {
     let changed = || ProjectError::ObservationChanged(path.to_owned());
     if expected == Entry::Absent {
         return if working(slot, path)? == Entry::Absent {
@@ -208,6 +213,15 @@ pub fn working(slot: &Path, path: &str) -> Result<Entry> {
     match parent(slot, path, false)? {
         Some((dir, leaf)) => observe(&dir, &leaf),
         None => Ok(Entry::Absent),
+    }
+}
+
+/// A recursive watcher also reports existing directories. Only those hints
+/// return None. Never treat an unreadable file or a symlink as a directory.
+pub fn watch_entry(slot: &Path, path: &str) -> Result<Option<Entry>> {
+    match parent(slot, path, false)? {
+        Some((dir, leaf)) => observe_hint(&dir, &leaf),
+        None => Ok(Some(Entry::Absent)),
     }
 }
 
@@ -801,10 +815,26 @@ impl Intent {
     }
 }
 
+/// A live mount stores the transition beside the checkout it identifies.
+/// Even an unreadable or invalid journal blocks relocation and cleanup.
+pub fn mount_transition_pending(slot: &Path) -> bool {
+    let scratch = slot.join(".vepo-slot-exchange");
+    match scratch.symlink_metadata() {
+        Ok(meta) if meta.is_dir() => scratch
+            .join("mount.transition")
+            .symlink_metadata()
+            .map_or_else(|e| e.kind() != io::ErrorKind::NotFound, |_| true),
+        Ok(_) => true,
+        Err(e) => e.kind() != io::ErrorKind::NotFound,
+    }
+}
+
 /// A daemon can die after journaling and release flock. Until recovery,
-/// protect dirty Slots in that repository from cache reclamation. Missing
-/// source repositories have no replayable journal and remain collectible.
+/// protect dirty Slots in that repository from cache reclamation.
 pub(crate) fn recovery_pending(slot: &Path) -> bool {
+    if mount_transition_pending(slot) {
+        return true;
+    }
     if !slot.join(".vepo-slot-dirty").try_exists().unwrap_or(true) {
         return false;
     }
@@ -845,6 +875,13 @@ mod tests {
         assert!(crate::is_skeleton_pool_busy(&slot));
         fs::remove_file(leases.join("x.transition")).unwrap();
         assert!(!crate::is_skeleton_pool_busy(&slot));
+        let mount = slot_scratch(&slot).unwrap().join("mount.transition");
+        fs::write(&mount, b"interrupted").unwrap();
+        assert!(crate::is_skeleton_pool_busy(&slot));
+        fs::remove_file(&mount).unwrap();
+        assert!(!crate::is_skeleton_pool_busy(&slot));
+        symlink("missing", &mount).unwrap();
+        assert!(crate::is_skeleton_pool_busy(&slot));
     }
 
     #[test]
@@ -885,6 +922,22 @@ mod tests {
                 aliased
             );
         }
+    }
+
+    #[test]
+    fn directory_hints_never_hide_links_or_errors() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        fs::create_dir(root.join("dir")).unwrap();
+        symlink("dir", root.join("alias")).unwrap();
+        assert_eq!(watch_entry(root, "dir").unwrap(), None);
+        assert!(working(root, "dir").is_err());
+        assert_eq!(watch_entry(root, "missing").unwrap(), Some(Entry::Absent));
+        assert_eq!(
+            watch_entry(root, "alias").unwrap(),
+            Some(Leaf::Link(b"dir".to_vec()).entry())
+        );
+        assert!(watch_entry(root, "alias/child").is_err());
     }
 
     #[test]
