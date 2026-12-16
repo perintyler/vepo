@@ -26,11 +26,11 @@ No result below meets the proof rules in [GOAL.md](../GOAL.md): every Git baseli
 | Record and land against tuned Git (fsmonitor, untracked cache) | Tie on the kernel, loss on Chromium | Record 10 edited files: 152.9 vs 142.6 ms; Chromium 1.14 vs 0.62 s in the harness (in one ad-hoc run on an equally tuned repository vepo took 410 against 623 ms) | [EV] |
 | Millisecond operations on small repositories | Loss or tie | requests: land 8.9 vs 8.2 ms; start and edit 8.7 vs 8.1 ms | [CL] |
 
-[CL]: https://github.com/perintyler/vepo/tree/bench/cloud-linux-2026-12-14/docs/benchmarks/2026-12-14-cloud-linux
+[CL]: benchmarks/2026-12-14-cloud-linux
 [SEQ]: https://github.com/perintyler/vepo/tree/bench/retained-worktree-sequence/docs/benchmarks/2026-12-15-sequence
 [EV]: https://github.com/perintyler/vepo/tree/bench/everyday-commands/docs/benchmarks/2026-12-14-everyday-linux
 
-Sources: **CL** is a 2-vCPU Firecracker VM, ext4 with a loop-mounted btrfs repeat, idle, vepo `d911353`, Git 2.43.0 untuned, on the unmerged branch `bench/cloud-linux-2026-12-14`. **SEQ** is the sequence benchmark at vepo `7a63a7d` on the unmerged branch `bench/retained-worktree-sequence`. **EV** is the everyday-commands run against Git with Watchman fsmonitor, vepo `60c6bad`/`202aef3`, on the unmerged branch `bench/everyday-commands`. "Research note" means a measurement in the project's research notes that is not in this repository.
+Sources: **CL** is a 2-vCPU Firecracker VM, ext4 with a loop-mounted btrfs repeat, idle, vepo `d911353`, Git 2.43.0 untuned, in [`docs/benchmarks/2026-12-14-cloud-linux`](benchmarks/2026-12-14-cloud-linux) (exploratory: it predates tiers and records no vepo binary). **SEQ** is the sequence benchmark at vepo `7a63a7d` on the unmerged branch `bench/retained-worktree-sequence`. **EV** is the everyday-commands run against Git with Watchman fsmonitor, vepo `60c6bad`/`202aef3`, on the unmerged branch `bench/everyday-commands`. "Research note" means a measurement in the project's research notes that is not in this repository.
 
 The kernel comparison is not exactly like for like: a cold Slot holds the whole tree and the sparse worktree only `lib/`. clove holds the whole tree as well and also wins.
 

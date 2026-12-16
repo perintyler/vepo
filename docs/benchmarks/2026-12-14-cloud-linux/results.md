@@ -1,9 +1,98 @@
+> **Exploratory, not proof: not for the README or GOAL.md.**
+>
+> - linux: no tier recorded (predates tiers), not proof [linux/results.json]
+> - linux: no vepo revision recorded (meta.binary from `vepo --version`) [linux/results.json]
+> - requests, vue: load average 1.5 at start on 2 cores (above half the cores) [small/results.json]
+> - requests, vue: no tier recorded (predates tiers), not proof [small/results.json]
+> - requests, vue: no vepo revision recorded (meta.binary from `vepo --version`) [small/results.json]
+
+
+## linux
+
+`https://github.com/torvalds/linux` at fixture HEAD `c7e6e95444f8` (pinned upstream commit not recorded) (97,402 tracked files). x86_64, Linux-6.18.44-fc-v1782-x86_64-with-glibc2.39. 5 timed iterations after 1 warmup, tools interleaved per iteration. Load average at start 0.1, 0.7, 1.0.
+
+Tools: vepo `vepo 0.1.0`, git `git version 2.43.0`, jj `jj 0.48.0-7c41378fabc3603d72c4b77fc3ab77cc0aab1412`, worktrunk `wt v0.85.1`, clove `clove 0.1.50`, ripgrep `ripgrep 14.1.0`
+
+vepo revision: not recorded. Tier: not recorded. Exploratory, not proof.
+
+
+### Start a line of work and record one edit
+
+| Tool | Median | p25–p75 | n | Disk growth | Notes |
+|---|---:|---:|---:|---:|---|
+| git (single checkout) | 127.5 ms | 124.5 ms–134.6 ms | 5 | 0.0 MB |  |
+| git worktree | 5.26 s | 5.10 s–5.86 s | 5 | 1948.0 MB | tracked files only; no dependencies in the new worktree |
+| git worktree (sparse: lib/) | 296.3 ms | 270.0 ms–395.6 ms | 5 | 24.6 MB | cone-mode sparse checkout of lib/ only |
+| clove | 806.8 ms | 785.3 ms–918.8 ms | 5 | 22.0 MB | golden image built before timing (clove init) |
+| jj | 867.2 ms | 855.8 ms–901.6 ms | 5 | 0.1 MB |  |
+| **vepo** | 8.1 ms | 7.8 ms–8.4 ms | 5 | 0.1 MB |  |
+
+### Open 1 runnable directory
+
+| Tool | Median | p25–p75 | n | Disk growth | Notes |
+|---|---:|---:|---:|---:|---|
+| git worktree | 5.87 s | 5.35 s–6.36 s | 5 | 1948.0 MB | sequential; deps: none |
+| git worktree (sparse: lib/) | 378.4 ms | 340.0 ms–425.6 ms | 5 | 24.6 MB | cone-mode sparse checkout of lib/ only (not the whole tree) |
+| clove | 519.6 ms | 502.7 ms–704.0 ms | 5 | 22.0 MB | clove new from a golden image built before timing (clove init) |
+| Worktrunk | 5.91 s | 5.50 s–6.43 s | 5 | 1948.0 MB | wt switch --create + wt step copy-ignored (reflink copies of node_modules/.venv) |
+| vepo slot (cold pool) | 3.95 s | 3.48 s–4.51 s | 5 | 1948.3 MB | sequential; pool deleted before each iteration |
+| vepo slot (warm pool) | 312.2 ms | 300.8 ms–328.1 ms | 5 | 0.0 MB | sequential; slots released by the previous iteration are reused |
+| **vepo new (no directory)** | 3.4 ms | 3.2 ms–3.5 ms | 5 | 0.0 MB | lines of work that are edited without a checkout |
+
+### Open 4 runnable directories
+
+| Tool | Median | p25–p75 | n | Disk growth | Notes |
+|---|---:|---:|---:|---:|---|
+| git worktree | 23.44 s | 22.97 s–24.99 s | 5 | 7791.9 MB | sequential; deps: none |
+| git worktree (sparse: lib/) | 801.2 ms | 761.7 ms–1.00 s | 5 | 98.3 MB | cone-mode sparse checkout of lib/ only (not the whole tree) |
+| clove | 2.27 s | 2.14 s–2.41 s | 5 | 89.4 MB | clove new from a golden image built before timing (clove init) |
+| Worktrunk | 22.68 s | 21.49 s–23.67 s | 5 | 7796.4 MB | wt switch --create + wt step copy-ignored (reflink copies of node_modules/.venv) |
+| vepo slot (cold pool) | 15.75 s | 15.46 s–18.51 s | 5 | 7793.0 MB | sequential; pool deleted before each iteration |
+| vepo slot (warm pool) | 1.42 s | 1.38 s–1.48 s | 5 | 0.2 MB | sequential; slots released by the previous iteration are reused |
+| **vepo new (no directory)** | 14.5 ms | 13.1 ms–16.5 ms | 5 | 0.1 MB | lines of work that are edited without a checkout |
+
+### Search (literal)
+
+| Tool | Median | p25–p75 | n | Disk growth | Notes |
+|---|---:|---:|---:|---:|---|
+| ripgrep | 449.3 ms | 435.7 ms–472.7 ms | 5 | 0.0 MB |  |
+| git grep | 598.4 ms | 565.1 ms–630.5 ms | 5 | 0.0 MB |  |
+| vepo grep (cold index) | 632.5 ms | 606.9 ms–690.1 ms | 5 | 0.0 MB | index directory deleted before each iteration |
+| **vepo grep (warm index)** | 83.6 ms | 82.9 ms–87.0 ms | 5 | 0.0 MB | index built before timing |
+
+### Search (regex)
+
+| Tool | Median | p25–p75 | n | Disk growth | Notes |
+|---|---:|---:|---:|---:|---|
+| ripgrep | 440.1 ms | 436.6 ms–458.1 ms | 5 | 0.0 MB |  |
+| git grep | 3.68 s | 3.64 s–3.70 s | 5 | 0.0 MB |  |
+| vepo grep (cold index) | 623.0 ms | 586.2 ms–699.2 ms | 5 | 0.0 MB | index directory deleted before each iteration |
+| **vepo grep (warm index)** | 181.3 ms | 175.8 ms–191.7 ms | 5 | 0.0 MB | index built before timing |
+
+### Combine two lines of work
+
+| Tool | Median | p25–p75 | n | Disk growth | Notes |
+|---|---:|---:|---:|---:|---|
+| **git merge-tree (no checkout)** | 3.2 ms | 3.1 ms–3.8 ms | 5 | 0.0 MB |  |
+| git merge-tree + commit-tree + branch | 6.9 ms | 6.7 ms–8.2 ms | 5 | 0.0 MB | same output as `vepo compose --as`: a named, reusable result |
+| git merge (single checkout) | 380.6 ms | 353.7 ms–403.0 ms | 5 | 0.0 MB |  |
+| jj new A B | 495.7 ms | 483.1 ms–529.5 ms | 5 | 0.0 MB |  |
+| vepo compose | 5.9 ms | 5.7 ms–6.4 ms | 5 | 0.0 MB |  |
+
+### Land one line of work on main
+
+| Tool | Median | p25–p75 | n | Disk growth | Notes |
+|---|---:|---:|---:|---:|---|
+| git switch + merge --ff-only | 273.1 ms | 268.7 ms–278.7 ms | 5 | 0.0 MB |  |
+| **vepo land** | 133.8 ms | 128.2 ms–137.2 ms | 5 | 0.0 MB |  |
 
 ## requests
 
-`https://github.com/psf/requests` at `76dfda3dbbe3` (130 tracked files). x86_64, Linux-6.18.44-fc-v1782-x86_64-with-glibc2.39. 7 timed iterations after 1 warmup, tools interleaved per iteration. Load average at start 1.5, 1.0, 0.4.
+`https://github.com/psf/requests` at fixture HEAD `76dfda3dbbe3` (pinned upstream commit not recorded) (130 tracked files). x86_64, Linux-6.18.44-fc-v1782-x86_64-with-glibc2.39. 7 timed iterations after 1 warmup, tools interleaved per iteration. Load average at start 1.5, 1.0, 0.4.
 
 Tools: vepo `vepo 0.1.0`, git `git version 2.43.0`, jj `jj 0.48.0-7c41378fabc3603d72c4b77fc3ab77cc0aab1412`, worktrunk `wt v0.85.1`, clove `clove 0.1.50`, ripgrep `ripgrep 14.1.0`
+
+vepo revision: not recorded. Tier: not recorded. Exploratory, not proof.
 
 
 ### Start a line of work and record one edit
@@ -104,9 +193,11 @@ Tools: vepo `vepo 0.1.0`, git `git version 2.43.0`, jj `jj 0.48.0-7c41378fabc360
 
 ## vue
 
-`https://github.com/vuejs/core` at `c38f697f1784` (705 tracked files). x86_64, Linux-6.18.44-fc-v1782-x86_64-with-glibc2.39. 7 timed iterations after 1 warmup, tools interleaved per iteration. Load average at start 1.5, 1.0, 0.4.
+`https://github.com/vuejs/core` at fixture HEAD `c38f697f1784` (pinned upstream commit not recorded) (705 tracked files). x86_64, Linux-6.18.44-fc-v1782-x86_64-with-glibc2.39. 7 timed iterations after 1 warmup, tools interleaved per iteration. Load average at start 1.5, 1.0, 0.4.
 
 Tools: vepo `vepo 0.1.0`, git `git version 2.43.0`, jj `jj 0.48.0-7c41378fabc3603d72c4b77fc3ab77cc0aab1412`, worktrunk `wt v0.85.1`, clove `clove 0.1.50`, ripgrep `ripgrep 14.1.0`
+
+vepo revision: not recorded. Tier: not recorded. Exploratory, not proof.
 
 
 ### Start a line of work and record one edit
@@ -213,80 +304,3 @@ Tools: vepo `vepo 0.1.0`, git `git version 2.43.0`, jj `jj 0.48.0-7c41378fabc360
 | git worktree (already open) | 4.08 s | 3.91 s–4.27 s | 7 | 0.0 MB | line B's worktree and its install created before timing |
 | vepo run | 4.03 s | 3.83 s–4.28 s | 7 | 0.0 MB |  |
 | **vepo slot (already open)** | 3.98 s | 3.84 s–4.21 s | 7 | 0.0 MB | slots (with each line's dependencies) created before timing |
-
-## linux
-
-`https://github.com/torvalds/linux` at `c7e6e95444f8` (97,402 tracked files). x86_64, Linux-6.18.44-fc-v1782-x86_64-with-glibc2.39. 5 timed iterations after 1 warmup, tools interleaved per iteration. Load average at start 0.1, 0.7, 1.0.
-
-Tools: vepo `vepo 0.1.0`, git `git version 2.43.0`, jj `jj 0.48.0-7c41378fabc3603d72c4b77fc3ab77cc0aab1412`, worktrunk `wt v0.85.1`, clove `clove 0.1.50`, ripgrep `ripgrep 14.1.0`
-
-
-### Start a line of work and record one edit
-
-| Tool | Median | p25–p75 | n | Disk growth | Notes |
-|---|---:|---:|---:|---:|---|
-| git (single checkout) | 127.5 ms | 124.5 ms–134.6 ms | 5 | 0.0 MB |  |
-| git worktree | 5.26 s | 5.10 s–5.86 s | 5 | 1948.0 MB | tracked files only; no dependencies in the new worktree |
-| git worktree (sparse: lib/) | 296.3 ms | 270.0 ms–395.6 ms | 5 | 24.6 MB | cone-mode sparse checkout of lib/ only |
-| clove | 806.8 ms | 785.3 ms–918.8 ms | 5 | 22.0 MB | golden image built before timing (clove init) |
-| jj | 867.2 ms | 855.8 ms–901.6 ms | 5 | 0.1 MB |  |
-| **vepo** | 8.1 ms | 7.8 ms–8.4 ms | 5 | 0.1 MB |  |
-
-### Open 1 runnable directory
-
-| Tool | Median | p25–p75 | n | Disk growth | Notes |
-|---|---:|---:|---:|---:|---|
-| git worktree | 5.87 s | 5.35 s–6.36 s | 5 | 1948.0 MB | sequential; deps: none |
-| git worktree (sparse: lib/) | 378.4 ms | 340.0 ms–425.6 ms | 5 | 24.6 MB | cone-mode sparse checkout of lib/ only (not the whole tree) |
-| clove | 519.6 ms | 502.7 ms–704.0 ms | 5 | 22.0 MB | clove new from a golden image built before timing (clove init) |
-| Worktrunk | 5.91 s | 5.50 s–6.43 s | 5 | 1948.0 MB | wt switch --create + wt step copy-ignored (reflink copies of node_modules/.venv) |
-| vepo slot (cold pool) | 3.95 s | 3.48 s–4.51 s | 5 | 1948.3 MB | sequential; pool deleted before each iteration |
-| vepo slot (warm pool) | 312.2 ms | 300.8 ms–328.1 ms | 5 | 0.0 MB | sequential; slots released by the previous iteration are reused |
-| **vepo new (no directory)** | 3.4 ms | 3.2 ms–3.5 ms | 5 | 0.0 MB | lines of work that are edited without a checkout |
-
-### Open 4 runnable directories
-
-| Tool | Median | p25–p75 | n | Disk growth | Notes |
-|---|---:|---:|---:|---:|---|
-| git worktree | 23.44 s | 22.97 s–24.99 s | 5 | 7791.9 MB | sequential; deps: none |
-| git worktree (sparse: lib/) | 801.2 ms | 761.7 ms–1.00 s | 5 | 98.3 MB | cone-mode sparse checkout of lib/ only (not the whole tree) |
-| clove | 2.27 s | 2.14 s–2.41 s | 5 | 89.4 MB | clove new from a golden image built before timing (clove init) |
-| Worktrunk | 22.68 s | 21.49 s–23.67 s | 5 | 7796.4 MB | wt switch --create + wt step copy-ignored (reflink copies of node_modules/.venv) |
-| vepo slot (cold pool) | 15.75 s | 15.46 s–18.51 s | 5 | 7793.0 MB | sequential; pool deleted before each iteration |
-| vepo slot (warm pool) | 1.42 s | 1.38 s–1.48 s | 5 | 0.2 MB | sequential; slots released by the previous iteration are reused |
-| **vepo new (no directory)** | 14.5 ms | 13.1 ms–16.5 ms | 5 | 0.1 MB | lines of work that are edited without a checkout |
-
-### Search (literal)
-
-| Tool | Median | p25–p75 | n | Disk growth | Notes |
-|---|---:|---:|---:|---:|---|
-| ripgrep | 449.3 ms | 435.7 ms–472.7 ms | 5 | 0.0 MB |  |
-| git grep | 598.4 ms | 565.1 ms–630.5 ms | 5 | 0.0 MB |  |
-| vepo grep (cold index) | 632.5 ms | 606.9 ms–690.1 ms | 5 | 0.0 MB | index directory deleted before each iteration |
-| **vepo grep (warm index)** | 83.6 ms | 82.9 ms–87.0 ms | 5 | 0.0 MB | index built before timing |
-
-### Search (regex)
-
-| Tool | Median | p25–p75 | n | Disk growth | Notes |
-|---|---:|---:|---:|---:|---|
-| ripgrep | 440.1 ms | 436.6 ms–458.1 ms | 5 | 0.0 MB |  |
-| git grep | 3.68 s | 3.64 s–3.70 s | 5 | 0.0 MB |  |
-| vepo grep (cold index) | 623.0 ms | 586.2 ms–699.2 ms | 5 | 0.0 MB | index directory deleted before each iteration |
-| **vepo grep (warm index)** | 181.3 ms | 175.8 ms–191.7 ms | 5 | 0.0 MB | index built before timing |
-
-### Combine two lines of work
-
-| Tool | Median | p25–p75 | n | Disk growth | Notes |
-|---|---:|---:|---:|---:|---|
-| **git merge-tree (no checkout)** | 3.2 ms | 3.1 ms–3.8 ms | 5 | 0.0 MB |  |
-| git merge-tree + commit-tree + branch | 6.9 ms | 6.7 ms–8.2 ms | 5 | 0.0 MB | same output as `vepo compose --as`: a named, reusable result |
-| git merge (single checkout) | 380.6 ms | 353.7 ms–403.0 ms | 5 | 0.0 MB |  |
-| jj new A B | 495.7 ms | 483.1 ms–529.5 ms | 5 | 0.0 MB |  |
-| vepo compose | 5.9 ms | 5.7 ms–6.4 ms | 5 | 0.0 MB |  |
-
-### Land one line of work on main
-
-| Tool | Median | p25–p75 | n | Disk growth | Notes |
-|---|---:|---:|---:|---:|---|
-| git switch + merge --ff-only | 273.1 ms | 268.7 ms–278.7 ms | 5 | 0.0 MB |  |
-| **vepo land** | 133.8 ms | 128.2 ms–137.2 ms | 5 | 0.0 MB |  |

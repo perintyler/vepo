@@ -28,7 +28,12 @@ Tools: git 2.43.0, jj 0.48.0 and Worktrunk 0.85.1 (both official static musl rel
 
 ## Read `summary.md` with care
 
-`render_bench.py` puts the fastest vepo variant in each row. For the "Open N runnable directories" rows that is `vepo new (no directory)`, which opens no directory, and for search it is the warm index. Like for like (a cold Slot against a directory, a cold index against a first query), vepo loses several of those rows. `results.md` has every variant.
+These runs predate benchmark tiers and record no vepo binary, so they are exploratory, not proof, and `render_bench.py` renders them only with `--draft`; it also flags the requests/vue run's start load (1.5 on 2 cores). `summary.md` and `results.md` are rendered from the raw files with the current renderer, which picks only vepo variants that perform each operation (a cold Slot for "open", a cold index for the first query, a warm one for the repeat):
+
+```bash
+cd docs/benchmarks/2026-12-14-cloud-linux
+python3 ../../../scripts/render_bench.py linux/results.json small/results.json --draft --summary summary.md --full results.md
+```
 
 ## Where vepo loses (medians, ext4)
 
