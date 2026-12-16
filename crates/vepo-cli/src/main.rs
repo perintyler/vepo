@@ -6,7 +6,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use vepo_core::{BaseRef, Provenance, VepoConfig, VepoStore};
 use vepo_direct::VirtualView;
-use vepo_git::{current_head, export_to_branch, resolve_commit};
+use vepo_git::{current_head, resolve_commit};
 use vepo_project::{
     detect_fskit_status, require_private_backend, run_in_virtual_checkout, run_private_checkout,
     FskitMountRecord, LinuxOverlayProjector, MacFSKitProjector, MacMicroVMProjector,
@@ -1228,180 +1228,39 @@ fn resolve_git_identity(repo_root: &Path) -> (String, String) {
     )
 }
 
-fn fast_import_quote_path(path: &str) -> String {
-    if !path.starts_with('"')
-        && !path
-            .bytes()
-            .any(|b| matches!(b, b'"' | b'\\' | b'\n' | b'\r' | b'\t'))
-    {
-        return path.to_string();
-    }
-    let mut out = String::with_capacity(path.len() + 2);
-    out.push('"');
-    for ch in path.chars() {
-        match ch {
-            '\\' => out.push_str("\\\\"),
-            '"' => out.push_str("\\\""),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
-}
-
-/// Fast 2-subprocess landing onto HEAD: creates the exact commit via a single `git fast-import`
-/// stream and fast-forwards HEAD + working tree via `git merge --ff-only <oid>`, cleaning up the
-/// temporary ref directly in pure Rust. Falls back to `export_to_branch` if `fast-import` fails.
+/// Publish only the checked tree. A failed candidate must never be reinterpreted
+/// by another writer or leave a temporary branch behind.
 fn fast_land_onto_head(
     repo_root: &Path,
     view: &VirtualView<'_>,
     base_oid: &str,
     commit_msg: &str,
 ) -> Result<String> {
-    use std::io::Write;
-    use std::process::{Command, Stdio};
-
-    let tmp_ref_suffix = format!("land-tmp-{}", std::process::id());
-    let tmp_ref = format!("refs/vepo/{tmp_ref_suffix}");
     let (name, email) = resolve_git_identity(repo_root);
     let ts = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs();
 
-    // Fast path: build the commit in-process, then a single `git merge --ff-only` updates
-    // HEAD, the index and the working tree (and refuses to overwrite local changes).
-    if let Ok(oid) = vepo_git::write_commit_in_process(
+    let oid = vepo_git::write_commit_in_process(
         repo_root, view, base_oid, &name, &email, ts as i64, commit_msg,
-    ) {
-        let merge_out = Command::new("git")
-            .arg("-C")
-            .arg(repo_root)
-            .args(["merge", "--ff-only", "--quiet", &oid])
-            .output()?;
-        if !merge_out.status.success() {
-            let stderr = String::from_utf8_lossy(&merge_out.stderr);
-            if stderr.contains("would be overwritten") {
-                bail!(
-                    "working tree has local changes or untracked files on paths this delta touches; commit, stash or move them before `vepo land`:\n{}",
-                    stderr.trim()
-                );
-            }
-            bail!("failed to fast-forward HEAD: {}", stderr.trim());
-        }
-        return Ok(oid);
-    }
-
-    let mut stream: Vec<u8> = Vec::with_capacity(4096);
-    writeln!(stream, "commit {tmp_ref}")?;
-    writeln!(stream, "mark :1")?;
-    writeln!(stream, "author {name} <{email}> {ts} +0000")?;
-    writeln!(stream, "committer {name} <{email}> {ts} +0000")?;
-    writeln!(stream, "data {}", commit_msg.len())?;
-    stream.extend_from_slice(commit_msg.as_bytes());
-    stream.push(b'\n');
-    writeln!(stream, "from {base_oid}")?;
-
-    for rel_path in view.touched_paths() {
-        let qpath = fast_import_quote_path(&rel_path);
-        if let Some(sym_target) = view.projected_link(&rel_path)? {
-            let b = sym_target.as_os_str().as_encoded_bytes();
-            writeln!(stream, "M 120000 inline {qpath}")?;
-            writeln!(stream, "data {}", b.len())?;
-            stream.extend_from_slice(b);
-            stream.push(b'\n');
-            continue;
-        }
-        match view.read_file(&rel_path)? {
-            None => {
-                writeln!(stream, "D {qpath}")?;
-            }
-            Some((bytes, executable)) => {
-                let mode = if executable { "100755" } else { "100644" };
-                writeln!(stream, "M {mode} inline {qpath}")?;
-                writeln!(stream, "data {}", bytes.len())?;
-                stream.extend_from_slice(&bytes);
-                stream.push(b'\n');
-            }
-        }
-    }
-    writeln!(stream, "get-mark :1")?;
-    writeln!(stream, "done")?;
-
-    let fi_res = (|| -> Result<String> {
-        let mut child = Command::new("git")
-            .arg("-C")
-            .arg(repo_root)
-            .args(["fast-import", "--quiet", "--force", "--done"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()?;
-        if let Some(mut stdin) = child.stdin.take() {
-            stdin.write_all(&stream)?;
-        }
-        let out = child.wait_with_output()?;
-        if !out.status.success() {
+    )?;
+    let merge_out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(repo_root)
+        .args(["merge", "--ff-only", "--quiet", &oid])
+        .output()?;
+    if !merge_out.status.success() {
+        let stderr = String::from_utf8_lossy(&merge_out.stderr);
+        if stderr.contains("would be overwritten") {
             bail!(
-                "git fast-import failed: {}",
-                String::from_utf8_lossy(&out.stderr).trim()
+                "working tree has local changes or untracked files on paths this delta touches; commit, stash or move them before `vepo land`:\n{}",
+                stderr.trim()
             );
         }
-        let oid = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        if oid.len() != 40 || !oid.bytes().all(|b| b.is_ascii_hexdigit()) {
-            bail!("unexpected fast-import commit oid: `{oid}`");
-        }
-        Ok(oid)
-    })();
-
-    let remove_tmp_ref = || {
-        if let Some(common_dir) = resolve_git_common_dir(repo_root) {
-            let _ = fs::remove_file(common_dir.join("refs").join("vepo").join(&tmp_ref_suffix));
-        }
-    };
-
-    match fi_res {
-        Ok(oid) => {
-            let merge_out = Command::new("git")
-                .arg("-C")
-                .arg(repo_root)
-                .args(["merge", "--ff-only", &oid])
-                .output()?;
-            remove_tmp_ref();
-            if !merge_out.status.success() {
-                bail!(
-                    "failed to fast-forward HEAD: {}",
-                    String::from_utf8_lossy(&merge_out.stderr).trim()
-                );
-            }
-            Ok(oid)
-        }
-        Err(_) => {
-            remove_tmp_ref();
-            let tmp_branch = format!("vepo/land-tmp-{}", std::process::id());
-            let oid = export_to_branch(repo_root, view, base_oid, &tmp_branch, commit_msg, true)?;
-            let merge_out = Command::new("git")
-                .arg("-C")
-                .arg(repo_root)
-                .args(["merge", "--ff-only", &tmp_branch])
-                .output()?;
-            let _ = Command::new("git")
-                .arg("-C")
-                .arg(repo_root)
-                .args(["branch", "-D", &tmp_branch])
-                .output();
-            if !merge_out.status.success() {
-                bail!(
-                    "failed to fast-forward HEAD: {}",
-                    String::from_utf8_lossy(&merge_out.stderr).trim()
-                );
-            }
-            Ok(oid)
-        }
+        bail!("failed to fast-forward HEAD: {}", stderr.trim());
     }
+    Ok(oid)
 }
 
 // Pairwise conflict radar across active Deltas sharing a base commit.

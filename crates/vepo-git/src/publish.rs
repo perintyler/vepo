@@ -1,11 +1,11 @@
 //! Export a Delta to a Git branch, push it, and open a pull request.
 //!
 //! Everything here runs on the host with plain `git`/`gh` subprocesses whose working directory is
-//! the real repository root. Commits are built by [`crate::export_to_branch_with_parents`]; this
+//! the real repository root. Commits are built by the shared Git tree builder; this
 //! module only decides how to call it (fast-forward follow-ups instead of refusals when the branch
 //! already holds an earlier export), pushes, and opens or finds the pull request.
 
-use crate::{export_to_branch_with_parents, read_export_marker, run_git, GitError};
+use crate::{export_marker, export_with_prior, run_git, GitError, Source};
 use std::ffi::OsString;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -139,9 +139,9 @@ pub fn export_and_publish(
         validate_remote(repo_root, opts.remote)?;
     }
 
-    let marker = read_export_marker(repo_root, branch);
+    let marker = export_marker(repo_root, branch);
     let tip = run_git(repo_root, &["rev-parse", "--verify", &ref_name], &[]).ok();
-    let vepo_owned = matches!((&tip, &marker), (Some(t), Some((c, _, _))) if c == t);
+    let vepo_owned = matches!((&tip, &marker), (Some(t), Some(m)) if &m.commit == t);
 
     if opts.untrusted {
         if checked_out_branch(repo_root).as_deref() == Some(branch) {
@@ -168,34 +168,27 @@ pub fn export_and_publish(
                 .is_ancestor(&HashId(prev.to_string()), &delta.id)
                 .unwrap_or(false)
     };
-    let prev_in_lineage = vepo_owned
-        && marker
-            .as_ref()
-            .and_then(|(_, _, prev)| prev.as_deref())
-            .is_some_and(lineage);
+    // Bind the ancestry check to this exact marker, even if another export
+    // updates the branch and replaces its marker during publication.
+    let prior = marker.filter(|m| m.delta.as_deref().is_some_and(lineage));
     // Pushing extends a branch vepo itself created (fast-forward follow-up). An ordinary existing
     // branch is never extended implicitly: that needs an explicit `--append` or `--force`.
-    let append = opts.append || (want_push && !opts.force && prev_in_lineage);
+    let append = opts.append || (want_push && !opts.force && vepo_owned && prior.is_some());
     let unchanged = append
         && opts.merge_parent.is_none()
-        && match (&tip, &marker) {
-            (Some(tip), Some((commit, base, Some(did)))) => {
-                commit == tip && *base == delta.base.git_oid && *did == delta.id.0
-            }
-            _ => false,
-        };
+        && vepo_owned
+        && prior.as_ref().is_some_and(|m| {
+            m.source != Source::Legacy
+                && m.base == delta.base.git_oid
+                && m.delta.as_deref() == Some(&delta.id.0)
+        });
 
     let commit = if unchanged {
         tip.clone().unwrap_or_default()
     } else {
         let view = VirtualView::for_delta(repo_root, delta, store.cas());
-        let is_descendant_of_prev = append
-            && marker
-                .as_ref()
-                .and_then(|(_, _, prev)| prev.as_deref())
-                .is_some_and(lineage);
         let extra: Vec<String> = opts.merge_parent.iter().map(|s| s.to_string()).collect();
-        export_to_branch_with_parents(
+        export_with_prior(
             repo_root,
             &view,
             &delta.base.git_oid,
@@ -204,7 +197,7 @@ pub fn export_and_publish(
             opts.force,
             append,
             Some(&delta.id.0),
-            is_descendant_of_prev,
+            prior,
             &extra,
         )?
     };

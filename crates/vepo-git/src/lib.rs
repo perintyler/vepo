@@ -1,11 +1,10 @@
 pub mod ancestry;
 pub mod publish;
 pub mod read_target;
+mod tree;
 
-use std::io::Write;
 use std::path::Path;
-use std::process::{Command, Stdio};
-use tempfile::NamedTempFile;
+use std::process::Command;
 use thiserror::Error;
 use vepo_direct::{DirectError, VirtualView};
 
@@ -147,8 +146,7 @@ pub fn current_head(repo_root: &Path) -> Result<String, GitError> {
     Err(GitError::GitCmd(stderr.trim().to_string()))
 }
 
-/// Export a `VirtualView` (`Base(git_oid) ⊕ Δ`) to a real Git branch using a temporary `GIT_INDEX_FILE`
-/// and Git plumbing (`hash-object`, `update-index`, `write-tree`, `commit-tree`, `update-ref`).
+/// Export a checked Git tree for this view to a real Git branch.
 ///
 /// Refuses to overwrite an existing branch whose tip is not `base_oid` unless `force` is true.
 /// **Never touches the user's working tree or `.git/index`!**
@@ -233,6 +231,38 @@ pub fn export_to_branch_with_parents(
     is_descendant_of_prev: bool,
     extra_parents: &[String],
 ) -> Result<String, GitError> {
+    let prior = if is_descendant_of_prev {
+        export_marker(repo_root, branch_name)
+    } else {
+        None
+    };
+    export_with_prior(
+        repo_root,
+        view,
+        base_oid,
+        branch_name,
+        commit_message,
+        force,
+        append,
+        delta_id,
+        prior,
+        extra_parents,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn export_with_prior(
+    repo_root: &Path,
+    view: &VirtualView<'_>,
+    base_oid: &str,
+    branch_name: &str,
+    commit_message: &str,
+    force: bool,
+    append: bool,
+    delta_id: Option<&str>,
+    prior: Option<ExportMarker>,
+    extra_parents: &[String],
+) -> Result<String, GitError> {
     let mut resolved_extra_parents: Vec<String> = Vec::with_capacity(extra_parents.len());
     for rev in extra_parents {
         let oid = resolve_commit(repo_root, rev)?;
@@ -262,223 +292,40 @@ pub fn export_to_branch_with_parents(
         }
     }
 
-    let prev_export = read_export_marker(repo_root, branch_name);
-    let self_supersede = append
-        && is_descendant_of_prev
-        && existing_ref.as_deref().is_some_and(|tip| {
-            prev_export
-                .as_ref()
-                .is_some_and(|(prev_c, prev_b, _)| prev_c == tip && prev_b == base_oid)
-        });
+    // Only a previous tree built entirely from this Delta lineage can
+    // supersede the branch. A merged export may contain independent work.
+    let prior = prior.filter(|m| append && m.base == base_oid && m.source == Source::Delta);
+    let self_supersede = prior
+        .as_ref()
+        .is_some_and(|m| Some(&m.commit) == existing_ref.as_ref());
 
-    let base_is_merge_parent = resolved_extra_parents.iter().any(|p| p == base_oid);
-    let touched_paths: Vec<String> = view.touched_paths().into_iter().collect();
-    if append && base_is_merge_parent && !self_supersede {
-        if let Some(tip) = existing_ref.as_deref().filter(|tip| *tip != base_oid) {
-            let diff_out = Command::new("git")
-                .arg("-C")
-                .arg(repo_root)
-                .args(["diff", "--name-only", "-z", base_oid, tip])
-                .output()?;
-            if !diff_out.status.success() {
-                return Err(GitError::GitCmd(
-                    String::from_utf8_lossy(&diff_out.stderr).trim().to_string(),
-                ));
-            }
-            let touched_set: std::collections::HashSet<&str> =
-                touched_paths.iter().map(|s| s.as_str()).collect();
-            let omitted: Vec<String> = diff_out
-                .stdout
-                .split(|&b| b == 0)
-                .filter(|s| !s.is_empty())
-                .map(|s| String::from_utf8_lossy(s).into_owned())
-                .filter(|p| !touched_set.contains(p.as_str()))
-                .collect();
-            if !omitted.is_empty() {
-                let sample: Vec<&str> = omitted.iter().take(5).map(|s| s.as_str()).collect();
-                let suffix = if omitted.len() > 5 {
-                    format!(" (and {} more)", omitted.len() - 5)
-                } else {
-                    String::new()
-                };
-                return Err(GitError::GitCmd(format!(
-                    "refusing `--append --merge-parent {}` on branch `{branch_name}`: seeding from base would omit {} first-parent file(s) from tip {} not present in this delta ({}{}); rebase or integrate the branch tip onto the base first",
-                    &base_oid[..base_oid.len().min(12)],
-                    omitted.len(),
-                    &tip[..tip.len().min(12)],
-                    sample.join(", "),
-                    suffix,
-                )));
-            }
-        }
-    }
-
-    let tmp_index = NamedTempFile::new()?;
-    let idx_path = tmp_index.path().to_string_lossy().to_string();
-    std::fs::remove_file(tmp_index.path())?;
-    let env = [("GIT_INDEX_FILE", idx_path.as_str())];
-
-    let seed_tree = if append && !self_supersede && !base_is_merge_parent {
-        existing_ref.as_deref().unwrap_or(base_oid)
-    } else {
-        base_oid
-    };
-    run_git(repo_root, &["read-tree", seed_tree], &env)?;
-
-    let gix_repo = gix::open(repo_root).ok();
-    let mut index_info_payload: Vec<u8> = Vec::new();
-    let mut has_updates = false;
-
-    let diverged_tip = if append && !self_supersede && !base_is_merge_parent {
-        existing_ref.as_deref().filter(|tip| *tip != base_oid)
-    } else {
-        None
-    };
-    // If external commits were pushed AFTER our own previous export on this branch,
-    // use that previous export commit as the 3-way merge base instead of the older `base_oid`.
-    let merge_base_oid: &str =
-        if let (Some(tip), Some((prev_c, prev_b, _))) = (diverged_tip, prev_export.as_ref()) {
-            if is_descendant_of_prev
-                && prev_b == base_oid
-                && Command::new("git")
-                    .arg("-C")
-                    .arg(repo_root)
-                    .args(["merge-base", "--is-ancestor", prev_c, tip])
-                    .status()
-                    .map(|s| s.success())
-                    .unwrap_or(false)
-            {
-                prev_c.as_str()
-            } else {
-                base_oid
-            }
-        } else {
-            base_oid
-        };
-
-    for rel_path in touched_paths {
-        has_updates = true;
-        if let Some(sym_target) = view.projected_link(&rel_path)? {
-            let bytes = sym_target.as_os_str().as_encoded_bytes();
-            let blob_oid = if let Some(ref repo) = gix_repo {
-                match repo.write_blob(bytes) {
-                    Ok(id) => id.to_string(),
-                    Err(_) => hash_object_subprocess(repo_root, bytes)?,
+    let basis = match existing_ref.as_deref() {
+        Some(tip) if append && !self_supersede && tip != base_oid => {
+            if resolved_extra_parents.iter().any(|p| p == base_oid) {
+                tree::Basis::Integrated {
+                    base: base_oid,
+                    tip,
                 }
             } else {
-                hash_object_subprocess(repo_root, bytes)?
-            };
-            index_info_payload.extend_from_slice(b"120000 ");
-            index_info_payload.extend_from_slice(blob_oid.as_bytes());
-            index_info_payload.push(b'\t');
-            index_info_payload.extend_from_slice(rel_path.as_bytes());
-            index_info_payload.push(0);
-            continue;
-        }
-        match view.read_file(&rel_path)? {
-            None => {
-                if let Some(tip_oid) = diverged_tip {
-                    let base_entry =
-                        vepo_direct::read_file_from_git_oid(repo_root, merge_base_oid, &rel_path)?;
-                    let tip_entry =
-                        vepo_direct::read_file_from_git_oid(repo_root, tip_oid, &rel_path)?;
-                    if tip_entry.is_some() && tip_entry != base_entry {
-                        return Err(GitError::GitCmd(format!(
-                            "append conflict on `{rel_path}`: deleted by Delta but modified on target branch tip"
-                        )));
-                    }
-                }
-                index_info_payload
-                    .extend_from_slice(b"0 0000000000000000000000000000000000000000\t");
-                index_info_payload.extend_from_slice(rel_path.as_bytes());
-                index_info_payload.push(0);
-            }
-            Some((mut bytes, mut executable)) => {
-                if let Some(tip_oid) = diverged_tip {
-                    let base_entry =
-                        vepo_direct::read_file_from_git_oid(repo_root, merge_base_oid, &rel_path)?;
-                    let tip_entry =
-                        vepo_direct::read_file_from_git_oid(repo_root, tip_oid, &rel_path)?;
-                    if tip_entry != base_entry {
-                        match (&base_entry, &tip_entry) {
-                            (Some((b_bytes, _)), Some((t_bytes, t_exec))) => {
-                                if t_bytes != &bytes {
-                                    let f_base = NamedTempFile::new()?;
-                                    let f_tip = NamedTempFile::new()?;
-                                    let f_delta = NamedTempFile::new()?;
-                                    std::fs::write(f_base.path(), b_bytes)?;
-                                    std::fs::write(f_tip.path(), t_bytes)?;
-                                    std::fs::write(f_delta.path(), &bytes)?;
-                                    let gm = Command::new("git")
-                                        .args(["merge-file", "-p"])
-                                        .arg(f_tip.path())
-                                        .arg(f_base.path())
-                                        .arg(f_delta.path())
-                                        .output()?;
-                                    if !gm.status.success() {
-                                        return Err(GitError::GitCmd(format!(
-                                            "append conflict on `{rel_path}`: diverged branch tip and Delta both modified overlapping lines"
-                                        )));
-                                    }
-                                    bytes = gm.stdout;
-                                    executable = executable || *t_exec;
-                                }
-                            }
-                            (None, Some((t_bytes, _))) if t_bytes != &bytes => {
-                                return Err(GitError::GitCmd(format!(
-                                    "append conflict on `{rel_path}`: added differently on both branch tip and Delta"
-                                )));
-                            }
-                            (Some(_), None) => {
-                                return Err(GitError::GitCmd(format!(
-                                    "append conflict on `{rel_path}`: deleted on branch tip but modified by Delta"
-                                )));
-                            }
-                            _ => {}
-                        }
-                    }
-                }
-                let blob_oid = if let Some(ref repo) = gix_repo {
-                    match repo.write_blob(&bytes) {
-                        Ok(id) => id.to_string(),
-                        Err(_) => hash_object_subprocess(repo_root, &bytes)?,
-                    }
-                } else {
-                    hash_object_subprocess(repo_root, &bytes)?
-                };
-                let mode = if executable { "100755" } else { "100644" };
-                index_info_payload.extend_from_slice(mode.as_bytes());
-                index_info_payload.push(b' ');
-                index_info_payload.extend_from_slice(blob_oid.as_bytes());
-                index_info_payload.push(b'\t');
-                index_info_payload.extend_from_slice(rel_path.as_bytes());
-                index_info_payload.push(0);
+                // Outside commits after a previous pure export are relative to it.
+                let base = prior
+                    .as_ref()
+                    .filter(|m| {
+                        Command::new("git")
+                            .arg("-C")
+                            .arg(repo_root)
+                            .args(["merge-base", "--is-ancestor", &m.commit, tip])
+                            .status()
+                            .is_ok_and(|s| s.success())
+                    })
+                    .map_or(base_oid, |m| m.commit.as_str());
+                tree::Basis::Append { base, tip }
             }
         }
-    }
-
-    if has_updates {
-        let mut child = Command::new("git")
-            .arg("-C")
-            .arg(repo_root)
-            .args(["update-index", "-z", "--index-info"])
-            .env("GIT_INDEX_FILE", idx_path.as_str())
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()?;
-        if let Some(mut stdin) = child.stdin.take() {
-            stdin.write_all(&index_info_payload)?;
-        }
-        let out = child.wait_with_output()?;
-        if !out.status.success() {
-            return Err(GitError::GitCmd(
-                String::from_utf8_lossy(&out.stderr).trim().to_string(),
-            ));
-        }
-    }
-
-    let tree_oid = run_git(repo_root, &["write-tree"], &env)?;
+        _ => tree::Basis::Delta(base_oid),
+    };
+    let repo = gix::open(repo_root).map_err(tree::error)?;
+    let tree_oid = tree::build(&repo, view, basis)?.to_string();
     let parent_oid = if append {
         existing_ref.as_deref().unwrap_or(base_oid)
     } else {
@@ -493,7 +340,7 @@ pub fn export_to_branch_with_parents(
     }
     commit_args.push("-m");
     commit_args.push(commit_message);
-    let commit_oid = run_git(repo_root, &commit_args, &env)?;
+    let commit_oid = run_git(repo_root, &commit_args, &[])?;
 
     // Atomic compare-and-swap update-ref when not forcing
     if !force {
@@ -509,8 +356,19 @@ pub fn export_to_branch_with_parents(
         run_git(repo_root, &["update-ref", &ref_name, &commit_oid], &[])?;
     }
 
-    write_export_marker(repo_root, branch_name, &commit_oid, base_oid, delta_id);
-    let _ = std::fs::remove_file(&idx_path);
+    let source = if matches!(basis, tree::Basis::Append { .. }) {
+        Source::Merged
+    } else {
+        Source::Delta
+    };
+    write_export_marker(
+        repo_root,
+        branch_name,
+        &commit_oid,
+        base_oid,
+        delta_id,
+        source,
+    );
     Ok(commit_oid)
 }
 
@@ -678,10 +536,28 @@ pub fn delete_vepo_ref_mirror(repo_root: &Path, ref_name: &str) {
     let _ = run_git(repo_root, &["update-ref", "-d", &full_ref], &[]);
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Source {
+    Delta,
+    Merged,
+    Legacy,
+}
+
+struct ExportMarker {
+    commit: String,
+    base: String,
+    delta: Option<String>,
+    source: Source,
+}
+
 pub fn read_export_marker(
     repo_root: &Path,
     branch_name: &str,
 ) -> Option<(String, String, Option<String>)> {
+    export_marker(repo_root, branch_name).map(|m| (m.commit, m.base, m.delta))
+}
+
+fn export_marker(repo_root: &Path, branch_name: &str) -> Option<ExportMarker> {
     let raw = std::fs::read_to_string(export_marker_path(repo_root, branch_name)).ok()?;
     let mut lines = raw.lines();
     let commit = lines.next()?.trim().to_string();
@@ -693,7 +569,19 @@ pub fn read_export_marker(
     if commit.is_empty() || base.is_empty() {
         return None;
     }
-    Some((commit, base, delta_id))
+    // Keep the first three lines readable by older clients. An earlier
+    // writer's marker can establish lineage, never candidate validation.
+    let source = match lines.next() {
+        Some("checked-delta-v1") => Source::Delta,
+        Some("checked-merge-v1") => Source::Merged,
+        _ => Source::Legacy,
+    };
+    Some(ExportMarker {
+        commit,
+        base,
+        delta: delta_id,
+        source,
+    })
 }
 
 fn write_export_marker(
@@ -702,6 +590,7 @@ fn write_export_marker(
     commit_oid: &str,
     base_oid: &str,
     delta_id: Option<&str>,
+    source: Source,
 ) {
     let vepo_dir = repo_root.join(".vepo");
     if !vepo_dir.is_dir() {
@@ -712,15 +601,12 @@ fn write_export_marker(
         let _ = std::fs::create_dir_all(parent);
     }
     let did = delta_id.unwrap_or("");
-    let _ = std::fs::write(
-        &p,
-        format!(
-            "{commit_oid}
-{base_oid}
-{did}
-"
-        ),
-    );
+    let tag = match source {
+        Source::Delta => "checked-delta-v1",
+        Source::Merged => "checked-merge-v1",
+        Source::Legacy => return,
+    };
+    let _ = std::fs::write(&p, format!("{commit_oid}\n{base_oid}\n{did}\n{tag}\n"));
 }
 
 // Resolve any Git revision (branch, remote ref like `origin/master`, tag, or SHA) to its 40-char commit OID.
@@ -729,32 +615,8 @@ pub fn resolve_commit(repo_root: &Path, rev: &str) -> Result<String, GitError> {
     run_git(repo_root, &["rev-parse", "--verify", &spec], &[])
 }
 
-fn hash_object_subprocess(repo_root: &Path, bytes: &[u8]) -> Result<String, GitError> {
-    let mut child = Command::new("git")
-        .arg("-C")
-        .arg(repo_root)
-        .args(["hash-object", "-w", "--stdin"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()?;
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin.write_all(bytes)?;
-    }
-    let out = child.wait_with_output()?;
-    if !out.status.success() {
-        return Err(GitError::GitCmd(
-            String::from_utf8_lossy(&out.stderr).trim().to_string(),
-        ));
-    }
-    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
-}
-
 /// Write a single-parent commit for `view` on top of `base_oid` entirely in-process (gitoxide),
 /// without touching any ref, index or working tree. Returns the new commit's hex OID.
-///
-/// This is the fast path for `vepo land`: it replaces a `git fast-import` subprocess, so landing
-/// costs one `git merge --ff-only` spawn, the same as landing a branch with plain Git.
 pub fn write_commit_in_process(
     repo_root: &Path,
     view: &VirtualView<'_>,
@@ -764,41 +626,9 @@ pub fn write_commit_in_process(
     unix_seconds: i64,
     message: &str,
 ) -> Result<String, GitError> {
-    use gix::object::tree::EntryKind;
-    let err = |e: &dyn std::fmt::Display| GitError::GitCmd(format!("in-process commit: {e}"));
-    let repo = gix::open(repo_root).map_err(|e| err(&e))?;
-    let base = gix::ObjectId::from_hex(base_oid.as_bytes()).map_err(|e| err(&e))?;
-    let base_commit = repo.find_commit(base).map_err(|e| err(&e))?;
-    let base_tree = base_commit.tree_id().map_err(|e| err(&e))?;
-    let mut editor = repo.edit_tree(base_tree).map_err(|e| err(&e))?;
-    for rel_path in view.touched_paths() {
-        if let Some(target) = view.projected_link(&rel_path)? {
-            let id = repo
-                .write_blob(target.as_os_str().as_encoded_bytes())
-                .map_err(|e| err(&e))?;
-            editor
-                .upsert(rel_path.as_str(), EntryKind::Link, id)
-                .map_err(|e| err(&e))?;
-            continue;
-        }
-        match view.read_file(&rel_path)? {
-            None => {
-                editor.remove(rel_path.as_str()).map_err(|e| err(&e))?;
-            }
-            Some((bytes, executable)) => {
-                let id = repo.write_blob(&bytes).map_err(|e| err(&e))?;
-                let kind = if executable {
-                    EntryKind::BlobExecutable
-                } else {
-                    EntryKind::Blob
-                };
-                editor
-                    .upsert(rel_path.as_str(), kind, id)
-                    .map_err(|e| err(&e))?;
-            }
-        }
-    }
-    let tree = editor.write().map_err(|e| err(&e))?.detach();
+    let repo = gix::open(repo_root).map_err(tree::error)?;
+    let base = gix::ObjectId::from_hex(base_oid.as_bytes()).map_err(tree::error)?;
+    let tree = tree::build(&repo, view, tree::Basis::Delta(base_oid))?;
     let sig = gix::actor::Signature {
         name: author_name.into(),
         email: author_email.into(),
@@ -808,7 +638,6 @@ pub fn write_commit_in_process(
             sign: gix::date::time::Sign::Plus,
         },
     };
-    // Byte-identical to the `git fast-import` path: the message is stored exactly as given.
     let msg = message.to_string();
     let commit = gix::objs::Commit {
         tree,
@@ -819,7 +648,7 @@ pub fn write_commit_in_process(
         message: msg.into(),
         extra_headers: Vec::new(),
     };
-    let id = repo.write_object(&commit).map_err(|e| err(&e))?;
+    let id = repo.write_object(&commit).map_err(tree::error)?;
     Ok(id.to_string())
 }
 
