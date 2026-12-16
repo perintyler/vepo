@@ -1772,6 +1772,8 @@ impl MacWarmSkeletonProjector {
                             ensure_slot_git_info_excludes(&slot_git, &common_git);
                         }
                     }
+                    let _ =
+                        crate::python_venv::ensure_slot_venvs_isolated(&self.repo_root, slot_dir);
                     // An index written by an older vepo build may carry stat data that was
                     // never verified: re-verify it once (unverifiable entries are re-hashed by
                     // Git) before trusting it again.
@@ -1876,6 +1878,11 @@ impl MacWarmSkeletonProjector {
                         if let Some((_, common_git)) = resolve_git_dirs(&self.repo_root) {
                             ensure_slot_git_info_excludes(&slot_git, &common_git);
                         }
+                        let _ = crate::python_venv::retarget_or_isolate_slot_venvs(
+                            &self.repo_root,
+                            &sibling,
+                            slot_dir,
+                        );
                         // The sibling's index vouches only for sibling files whose stat data
                         // is unchanged since Git (or a verified sync) recorded it; anything a
                         // previous user left behind fails that check and is re-verified.
@@ -2269,13 +2276,7 @@ impl MacWarmSkeletonProjector {
                 }
             }
 
-            for venv_name in [".venv", "venv"] {
-                let src_v = self.repo_root.join(venv_name);
-                if src_v.is_dir() {
-                    #[cfg(unix)]
-                    let _ = std::os::unix::fs::symlink(&src_v, slot_dir.join(venv_name));
-                }
-            }
+            let _ = crate::python_venv::isolate_slot_venvs(&self.repo_root, slot_dir);
 
             // Create an isolated worktree-style `.git` file (`gitdir: <pool>/.git-slots/<slot>`)
             // backed by `objects/info/alternates` and a private `[include]` config (zero symlinks
@@ -3775,6 +3776,11 @@ impl Projector for MacWarmSkeletonProjector {
                 if apfs_clonefile(&src_dir, &dst_dir).is_ok() {
                     let _ = fs::remove_file(dst_dir.join(".vepo-slot-cookie"));
                     let _ = fs::remove_file(dst_dir.join(".vepo-slot-meta"));
+                    let _ = crate::python_venv::retarget_or_isolate_slot_venvs(
+                        &self.repo_root,
+                        &src_dir,
+                        &dst_dir,
+                    );
                     warm_count += 1;
                 }
             }
