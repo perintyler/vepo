@@ -175,7 +175,7 @@ The 12 December matrix, vepo against the fastest non-vepo tool that run measured
 | | linux | **8.8× faster** (61 vs 531 ms) | **2.3× faster** (37 vs 84 ms) |
 | Open 4 runnable directories | requests | **1.2× faster** (179 vs 213 ms) | **1.5× faster** (30 vs 47 ms) |
 | | vue | **7.5× faster** (0.94 vs 7.04 s) | **11.3× faster** (0.17 vs 1.90 s) |
-| | linux | Full worktree only: 16.7 vs 79.8 s. Sparse worktree: **9.0× slower** (14.2 vs 1.57 s) | Full worktree only: 11.8 vs 58.1 s. Sparse worktree, idle VM: **19.7× slower** (15.7 vs 0.80 s) |
+| | linux | Full worktree only: 16.7 vs 79.8 s. Sparse worktree: **9.0× slower** (14.2 vs 1.57 s; 14 December run, start load 32) | Full worktree only: 11.8 vs 58.1 s. Sparse worktree, idle VM: **19.7× slower** (15.7 vs 0.80 s) |
 | Open 16 runnable directories | requests | **1.1× faster** (0.78 vs 0.87 s) | **1.2× faster** (163 vs 197 ms) |
 | | vue | **7.1× faster** (3.78 vs 27.0 s) | **13.4× faster** (0.62 vs 8.36 s) |
 | Search, first query (literal) | requests | tie (13.9 vs 14.0 ms) | 1.7× slower (2.2 vs 1.3 ms) |
