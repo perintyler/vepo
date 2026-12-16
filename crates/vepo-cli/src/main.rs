@@ -227,8 +227,23 @@ enum OpCmd {
     },
 }
 
+mod drafts;
+
 #[derive(Subcommand)]
 enum Cmd {
+    /// Edit private drafts without a checkout or a Delta per keystroke.
+    Draft {
+        #[command(subcommand)]
+        sub: drafts::Command,
+    },
+    /// Atomically splice text in a Delta using ranges from one read. Reads JSON from stdin by default.
+    Splice {
+        target: String,
+        #[arg(long)]
+        expected_delta_id: String,
+        #[arg(long, default_value = "-")]
+        edits: String,
+    },
     /// Initialize `.vepo/` store in the repository
     Init {
         /// Auto-detect repo ecosystems and local secret/config files and write `vepo.toml` (skips if `vepo.toml` already exists)
@@ -395,6 +410,9 @@ enum Cmd {
         /// Prefix each output line with its 1-indexed line number (`<line>: <content>`)
         #[arg(short = 'N', long, alias = "number")]
         line_numbers: bool,
+        /// Return the complete UTF-8 file with its exact Delta ID for checked splices.
+        #[arg(long, conflicts_with_all=["lines","symbol","outline","line_numbers"])]
+        json: bool,
     },
     /// Zero-checkout parallel regex grep across Base ⊕ Delta (optionally scoped to paths or --def for symbol definitions)
     Grep {
@@ -1525,7 +1543,8 @@ fn command_kind_for(cmd: &Cmd) -> Option<vepo_core::events::CommandKind> {
         Cmd::Grep { .. } => C::Grep,
         Cmd::Symbols { .. } => C::Symbols,
         Cmd::Ls { .. } => C::Ls,
-        Cmd::Edit { .. } => C::Edit,
+        Cmd::Edit { .. } | Cmd::Splice { .. } => C::Edit,
+        Cmd::Draft { .. } => C::Other,
         Cmd::Rm { .. } => C::Rm,
         Cmd::Mv { .. } => C::Mv,
         Cmd::Split { .. } => C::Split,
@@ -3230,10 +3249,17 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             symbol,
             outline,
             line_numbers,
+            json,
         } => {
             let (read_cas, d) = resolve_read_target(&repo_root, &target)?;
             let view = VirtualView::for_delta(&repo_root, &d, read_cas.cas());
-            if outline {
+            if json {
+                let store=VepoStore::open(&repo_root)?;
+                let saved=store.resolve(&target)?;
+                if saved.id!=d.id {bail!("expected a saved Delta");}
+                let (bytes, executable)=view.read_file(&path)?.context("file not found")?;
+                println!("{}",serde_json::json!({"delta_id":d.id,"path":path,"content":std::str::from_utf8(&bytes)?,"executable":executable}));
+            } else if outline {
                 let syms = view.read_outline(&path)?;
                 for s in syms {
                     println!(
@@ -3400,6 +3426,12 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 println!("{f}");
             }
         }
+        Cmd::Draft { sub } => drafts::run(&repo_root,sub)?,
+        Cmd::Splice {target,expected_delta_id,edits}=>{
+            let store=VepoStore::open(&repo_root)?;
+            let next=vepo_direct::drafts::splice(&store,&repo_root,&target,&expected_delta_id,drafts::splices(edits)?)?;
+            println!("{}",serde_json::json!({"delta_id":next.id}));
+        }
         Cmd::Edit {
             target,
             path,
@@ -3426,7 +3458,6 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 if items.is_empty() {
                     bail!("`--batch` array is empty");
                 }
-                let mut cur_ops = d.ops.clone();
                 let mut file_cache: BTreeMap<String, Option<Vec<u8>>> = BTreeMap::new();
                 for (idx, item) in items.iter().enumerate() {
                     let p = item["path"]
@@ -3479,35 +3510,10 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     };
                     file_cache.insert(clean_p, Some(new_bytes));
                 }
-                // Hold the shared publication lock from the first lifted blob until the ref
-                // moves, so a concurrent `vepo gc` cannot sweep the blobs in between.
-                let _pub_guard = store.acquire_pub_lock()?;
-                for (clean_p, new_opt) in file_cache {
-                    let base_entry =
-                        vepo_direct::read_base_file(&repo_root, Some(&d.base.git_oid), &clean_p)?;
-                    let (base_bytes, base_exec) = match base_entry {
-                        Some((b, e)) => (Some(b), e),
-                        None => (None, false),
-                    };
-                    let lifted = vepo_lift::lift_file(
-                        &clean_p,
-                        base_bytes.as_deref(),
-                        new_opt.as_deref(),
-                        base_exec,
-                        store.cas(),
-                    )?;
-                    cur_ops.retain(|op| op.path != clean_p);
-                    cur_ops.extend(lifted);
-                }
-                let next = vepo_core::Delta::new(
-                    vec![d.id.clone()],
-                    d.base.clone(),
-                    cur_ops,
-                    d.conflicts.clone(),
-                    Provenance::new("cli", message),
-                );
-                store.put_delta(&next)?;
-                store.cas_ref(&target, &d.id, &next.id)?;
+let next = VirtualView::edit_files(&store, &repo_root, &d, Some(&target),
+            file_cache.iter().map(|(path, bytes)| vepo_direct::FileEdit {
+                path, bytes: bytes.as_deref(), executable: None,
+            }), Provenance::new("cli", message))?;
                 println!(
                     "Updated `{target}` -> {} ({} batch edit(s), {} total ops)",
                     next.id.short(),

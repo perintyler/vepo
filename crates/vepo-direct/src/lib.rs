@@ -1,3 +1,6 @@
+pub mod drafts;
+mod edit;
+pub use edit::FileEdit;
 pub mod query_plan;
 mod vsym2;
 
@@ -5352,63 +5355,18 @@ impl<'a> VirtualView<'a> {
         author: &str,
         message: &str,
     ) -> Result<Delta, DirectError> {
-        let rel_path = validate_rel_path(rel_path)?;
-        // Preserve any existing `RenameFile { from }` op on `rel_path` (editing after `vepo mv`).
-        let existing_rename: Option<DeltaOp> = parent
-            .ops
-            .iter()
-            .find(|op| op.path == rel_path && matches!(op.op, OpKind::RenameFile { .. }))
-            .cloned();
-        let base_lookup_path = match existing_rename.as_ref().map(|o| &o.op) {
-            Some(OpKind::RenameFile { from }) => from.as_str(),
-            _ => rel_path.as_str(),
-        };
-        let base_entry = read_base_file(repo_root, Some(&parent.base.git_oid), base_lookup_path)?;
-        let (base_bytes, base_exec) = match base_entry {
-            Some((b, e)) => (Some(b), e),
-            None => (None, false),
-        };
-        let eff_exec = executable.unwrap_or(base_exec);
-        // Hold a shared GC publication lock across `lift_file_with_mode` (`cas.put`) through
-        // `store.put_delta_and_set_ref` so a concurrent `vepo gc` cannot sweep newly written blobs.
-        let _pub_guard = store.acquire_pub_lock()?;
-
-        let lifted = vepo_lift::lift_file_with_mode(
-            &rel_path,
-            base_bytes.as_deref(),
-            new_content,
-            base_exec,
-            eff_exec,
-            store.cas(),
-        )?;
-
-        let mut next_ops: Vec<DeltaOp> = parent
-            .ops
-            .iter()
-            .filter(|op| op.path != rel_path)
-            .cloned()
-            .collect();
-        if let Some(ren) = existing_rename {
-            if new_content.is_some() {
-                next_ops.push(ren);
-            }
-        }
-        next_ops.extend(lifted);
-
-        let delta = Delta::new(
-            vec![parent.id.clone()],
-            parent.base.clone(),
-            next_ops,
-            parent.conflicts.clone(),
+        Self::edit_files(
+            store,
+            repo_root,
+            parent,
+            ref_to_update,
+            [FileEdit {
+                path: rel_path,
+                bytes: new_content,
+                executable,
+            }],
             Provenance::new(author, message),
-        );
-        if let Some(r) = ref_to_update {
-            // Single-transaction atomic persist + compare-and-swap!
-            store.put_delta_and_cas_ref(&delta, r, &parent.id)?;
-        } else {
-            store.put_delta(&delta)?;
-        }
-        Ok(delta)
+        )
     }
 
     /// Zero-copy large-file edit path: for source files `> 1 MiB`, ingests directly via
@@ -5456,12 +5414,12 @@ impl<'a> VirtualView<'a> {
         }
 
         let rel_path = validate_rel_path(rel_path)?;
-        let existing_rename: Option<DeltaOp> = parent
-            .ops
-            .iter()
-            .find(|op| op.path == rel_path && matches!(op.op, OpKind::RenameFile { .. }))
-            .cloned();
-        let eff_exec = executable.unwrap_or_else(|| is_executable(src_path));
+        let view = VirtualView::for_delta(repo_root, parent, store.cas());
+        let (existing_rename, current_mode) = view.import_target(&rel_path)?;
+        let eff_exec = executable
+            .or(current_mode)
+            .unwrap_or_else(|| is_executable(src_path));
+        let _guard = store.acquire_pub_lock()?;
         let blob = store.cas().put_file(src_path).map_err(StoreError::from)?;
 
         let mut next_ops: Vec<DeltaOp> = parent

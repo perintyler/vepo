@@ -323,8 +323,34 @@ fn try_mcp_run_in_lease(
     Ok(None)
 }
 
+fn splice_schema() -> Value {
+    json!({"type":"array","minItems":1,"items":{
+        "type":"object","additionalProperties":false,
+        "required":["path","content"],
+        "description":"One original range. Byte offsets are zero-based and half-open. Lines are one-based and inclusive, including their line endings.",
+        "properties":{"path":{"type":"string"},"content":{"type":"string"},
+            "start_byte":{"type":"integer","minimum":0},"end_byte":{"type":"integer","minimum":0},
+            "start_line":{"type":"integer","minimum":1},"end_line":{"type":"integer","minimum":1}},
+        "oneOf":[{"required":["start_byte","end_byte"]},{"required":["start_line","end_line"]}]}})
+}
+
 fn tool_definitions() -> Value {
     json!([
+        {
+            "name":"vepo_splice",
+            "description":"Apply non-overlapping edits to existing text files and commit one Delta. Use the exact delta_id from vepo_read. Every range addresses that same revision.",
+            "inputSchema":{"type":"object","required":["delta","expected_delta_id","edits"],
+                "properties":{"delta":{"type":"string"},"expected_delta_id":{"type":"string"},"edits":splice_schema()}}
+        },
+        {
+            "name":"vepo_draft",
+            "description":"Private agent edits. start(name,from saved Delta), list(), read(name,path[,start_line,end_line]), edit(name,token,edits), undo(name,token), fork(name,token,child), publish(name,token,target new Delta ref), drop(name,token). Use heads[0].token from the latest response. Fork and publish checkpoint the draft and reset undo. Only published Deltas are visible to ordinary tools.",
+            "inputSchema":{"type":"object","required":["action"],"additionalProperties":false,
+                "properties":{"action":{"type":"string","enum":["list","start","read","edit","fork","publish","undo","drop"]},
+                    "name":{"type":"string"},"from":{"type":"string"},"path":{"type":"string"},"child":{"type":"string"},
+                    "target":{"type":"string"},"token":{"type":"string"},"edits":splice_schema(),
+                    "start_line":{"type":"integer","minimum":1},"end_line":{"type":"integer","minimum":1}}}
+        },
         {
             "name": "vepo_delta_create",
             "description": "Create a new named Delta anchored at HEAD or an explicit Git ref/SHA (or fork an existing Delta).",
@@ -826,6 +852,28 @@ fn dispatch_tool<'a>(
     op_id: &str,
 ) -> Result<Value, String> {
     match name {
+        "vepo_draft" => {
+            let request = serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
+            let response =
+                vepo_direct::drafts::run(repo_root, request).map_err(|e| e.to_string())?;
+            serde_json::to_value(response).map_err(|e| e.to_string())
+        }
+        "vepo_splice" => {
+            let target = args["delta"].as_str().ok_or("missing delta")?;
+            let expected = args["expected_delta_id"]
+                .as_str()
+                .ok_or("missing expected_delta_id")?;
+            let edits = serde_json::from_value(args["edits"].clone()).map_err(|e| e.to_string())?;
+            let next = vepo_direct::drafts::splice(
+                ensure_writable_store(repo_root, store)?,
+                repo_root,
+                target,
+                expected,
+                edits,
+            )
+            .map_err(|e| e.to_string())?;
+            Ok(json!({"delta_id":next.id}))
+        }
         "vepo_delta_create" => {
             let store = ensure_writable_store(repo_root, store)?;
             let dname = args["name"].as_str().ok_or("missing `name`")?;
@@ -1321,7 +1369,6 @@ fn dispatch_tool<'a>(
                 }
             }
             let view = VirtualView::for_delta(repo_root, &d, store.cas());
-            let mut cur_ops = d.ops.clone();
             let mut file_cache: BTreeMap<String, Option<Vec<u8>>> = BTreeMap::new();
             for item in edits {
                 let raw_p = item["path"]
@@ -1378,42 +1425,26 @@ fn dispatch_tool<'a>(
                 file_cache.insert(clean_p, Some(new_bytes));
             }
             let mut digests: BTreeMap<String, String> = BTreeMap::new();
-            // Hold the shared publication lock from the first lifted blob until the ref moves,
-            // so a concurrent `vepo gc` cannot sweep the blobs in between.
-            let _pub_guard = store.acquire_pub_lock().map_err(|e| e.to_string())?;
-            for (clean_p, new_opt) in file_cache {
-                if let Some(ref b) = new_opt {
-                    digests.insert(clean_p.clone(), blake3::hash(b).to_hex().to_string());
+            for (path, bytes) in &file_cache {
+                if let Some(b) = bytes {
+                    digests.insert(path.clone(), blake3::hash(b).to_hex().to_string());
                 }
-                let base_entry =
-                    vepo_direct::read_base_file(repo_root, Some(&d.base.git_oid), &clean_p)
-                        .map_err(|e| e.to_string())?;
-                let (base_bytes, base_exec) = match base_entry {
-                    Some((b, e)) => (Some(b), e),
-                    None => (None, false),
-                };
-                let lifted = vepo_lift::lift_file(
-                    &clean_p,
-                    base_bytes.as_deref(),
-                    new_opt.as_deref(),
-                    base_exec,
-                    store.cas(),
-                )
-                .map_err(|e| e.to_string())?;
-                cur_ops.retain(|op| op.path != clean_p);
-                cur_ops.extend(lifted);
             }
-            let next = vepo_core::Delta::new(
-                vec![d.id.clone()],
-                d.base.clone(),
-                cur_ops,
-                d.conflicts.clone(),
+            let next = VirtualView::edit_files(
+                store,
+                repo_root,
+                &d,
+                Some(&dref),
+                file_cache
+                    .iter()
+                    .map(|(path, bytes)| vepo_direct::FileEdit {
+                        path,
+                        bytes: bytes.as_deref(),
+                        executable: None,
+                    }),
                 Provenance::new("mcp", msg),
-            );
-            store.put_delta(&next).map_err(|e| e.to_string())?;
-            store
-                .cas_ref(&dref, &d.id, &next.id)
-                .map_err(|e| e.to_string())?;
+            )
+            .map_err(|e| e.to_string())?;
             Ok(json!({
                 "delta_id": next.id.0,
                 "edits_applied": edits.len(),

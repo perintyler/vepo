@@ -1,3 +1,4 @@
+pub mod drafts;
 use crate::algebra::compose_deltas_with_lca;
 use crate::cas::{CasError, CasStore};
 use crate::types::{
@@ -1501,6 +1502,13 @@ impl VepoStore {
                 let mut stmt = self.conn.prepare("SELECT delta_id FROM refs")?;
                 for row in stmt.query_map([], |r| r.get::<_, String>(0))? {
                     push_root(row?);
+                }
+                // Draft bases and their ancestors survive ref deletion and process exit.
+                if self.conn.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='draft_heads')", [], |row| row.get::<_,bool>(0))? {
+                    let mut stmt = self.conn.prepare("SELECT base FROM draft_heads")?;
+                    for row in stmt.query_map([], |row| row.get::<_, String>(0))? {
+                        push_root(row?);
+                    }
                 }
                 // 2. Every workspace binding (§9 #6). An `idle_clean` workspace still shows its
                 //    Delta (a detached User Primary Workspace may have no ref), and its unsaved

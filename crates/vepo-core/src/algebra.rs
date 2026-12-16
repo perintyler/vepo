@@ -488,7 +488,17 @@ pub fn compose_deltas_with_lca(deltas: &[&Delta], lca: Option<&Delta>) -> Compos
                     }
                 }
             } else {
-                // Tier-2 / Tier-3 / mixed path inherited from LCA: compare per-sibling whole-path op sets.
+                // Renames are merged separately below. Compare the same content operations
+                // at the same destination on both sides, including a moved ancestor edit.
+                // Otherwise an unchanged sibling appears to modify a reverted file.
+                let lca_ops: Vec<_> = lca_ops
+                    .into_iter()
+                    .filter(|op| !matches!(op.op, OpKind::RenameFile { .. }))
+                    .map(|mut op| {
+                        op.path.clone_from(&path);
+                        op
+                    })
+                    .collect();
                 let mut changed: Vec<(DeltaId, Vec<DeltaOp>)> = Vec::new();
                 let mut unchanged_ids: BTreeSet<DeltaId> = BTreeSet::new();
                 for d in deltas {
