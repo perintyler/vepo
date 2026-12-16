@@ -188,8 +188,22 @@ fn source_vouches(
     src_now.size == slot_stat.size && src_now.mtime == slot_stat.mtime
 }
 
-/// Git blob id of the file (or symlink) at `path`, or `None` if it cannot be read in full.
-fn worktree_blob_id(path: &Path, symlink: bool, size: u64) -> Option<gix::hash::ObjectId> {
+/// Format `"blob {size}\0"` into a stack buffer without heap allocation.
+fn write_blob_header(out: &mut [u8; 32], size: u64) -> Option<usize> {
+    use std::io::Write;
+    let mut cursor = std::io::Cursor::new(&mut out[..]);
+    write!(cursor, "blob {size}\0").ok()?;
+    Some(cursor.position() as usize)
+}
+
+/// Git blob id of the file (or symlink) at `path`, or `None` if it cannot be read in full or its
+/// byte length does not equal `size`.
+fn worktree_blob_id(
+    path: &Path,
+    symlink: bool,
+    size: u64,
+    buf: &mut [u8],
+) -> Option<gix::hash::ObjectId> {
     let mut hasher = gix::features::hash::hasher(gix::hash::Kind::Sha1);
     if symlink {
         let target = std::fs::read_link(path).ok()?;
@@ -200,47 +214,172 @@ fn worktree_blob_id(path: &Path, symlink: bool, size: u64) -> Option<gix::hash::
         };
         #[cfg(not(unix))]
         let bytes = target.to_string_lossy().as_bytes().to_vec();
-        hasher.update(format!("blob {}\0", bytes.len()).as_bytes());
+        let mut hdr = [0u8; 32];
+        let hdr_len = write_blob_header(&mut hdr, bytes.len() as u64)?;
+        hasher.update(&hdr[..hdr_len]);
         hasher.update(&bytes);
         return Some(gix::hash::ObjectId::from_bytes_or_panic(&hasher.digest()));
     }
     let mut file = std::fs::File::open(path).ok()?;
-    if file.metadata().ok()?.len() != size {
+    let mut hdr = [0u8; 32];
+    let hdr_len = write_blob_header(&mut hdr, size)?;
+    hasher.update(&hdr[..hdr_len]);
+    let mut total: u64 = 0;
+    loop {
+        match std::io::Read::read(&mut file, buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                total = total.checked_add(n as u64)?;
+                if total > size {
+                    return None;
+                }
+                hasher.update(&buf[..n]);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return None,
+        }
+    }
+    if total != size {
         return None;
     }
-    hasher.update(format!("blob {size}\0").as_bytes());
-    gix::features::hash::bytes_with_hasher(
-        &mut file,
-        size,
-        hasher,
-        &mut gix::progress::Discard,
-        &std::sync::atomic::AtomicBool::new(false),
-    )
-    .ok()
+    Some(gix::hash::ObjectId::from_bytes_or_panic(&hasher.digest()))
+}
+
+/// True when a single `.gitattributes` attribute token can never cause Git's `convert_to_git()`
+/// to transform working-tree bytes before hashing (e.g. `diff=cpp`, `binary`, `linguist-*`, or
+/// explicitly unsetting `-text`/`-filter`). Any unknown attribute or content-transforming
+/// attribute returns `false`.
+fn attr_token_is_raw_safe(token: &str) -> bool {
+    let (unset_or_unspec, rest) = if let Some(r) = token.strip_prefix('-') {
+        (true, r)
+    } else if let Some(r) = token.strip_prefix('!') {
+        (true, r)
+    } else {
+        (false, token)
+    };
+    let (name, has_value) = match rest.split_once('=') {
+        Some((n, _)) => (n, true),
+        None => (rest, false),
+    };
+    if name.is_empty() {
+        return false;
+    }
+    // Always harmless metadata / diff / merge attributes (never affect `convert_to_git()`).
+    if matches!(
+        name,
+        "diff"
+            | "merge"
+            | "whitespace"
+            | "export-ignore"
+            | "export-subst"
+            | "delta"
+            | "encoding"
+            | "conflict-marker-size"
+    ) || name.starts_with("linguist-")
+        || name.starts_with("gitlab-")
+    {
+        return true;
+    }
+    // Built-in Git macro `binary` expands to `-diff -merge -text`, which never transforms bytes.
+    if name == "binary" && !has_value {
+        return true;
+    }
+    // Explicitly unsetting or unspecifying a content-transforming attribute is safe when
+    // `core.autocrlf` is off (checked separately).
+    if unset_or_unspec
+        && !has_value
+        && matches!(
+            name,
+            "text" | "crlf" | "eol" | "ident" | "filter" | "working-tree-encoding"
+        )
+    {
+        return true;
+    }
+    false
+}
+
+/// True when every non-comment line in a `.gitattributes` file contains only attributes that
+/// cannot make Git's blob hash differ from the raw file bytes. Macro definitions (`[attr]...`),
+/// quoted/escaped patterns, or any unknown attribute conservatively return `false`.
+fn attributes_content_is_raw_safe(content: &str) -> bool {
+    for raw_line in content.lines() {
+        let line = raw_line
+            .strip_suffix('\r')
+            .unwrap_or(raw_line)
+            .trim_start_matches([' ', '\t']);
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if line.starts_with("[attr]") || line.starts_with('"') {
+            return false;
+        }
+        let mut parts = line.split([' ', '\t']).filter(|s| !s.is_empty());
+        let Some(pattern) = parts.next() else {
+            continue;
+        };
+        if pattern.contains('\\') {
+            return false;
+        }
+        for token in parts {
+            if !attr_token_is_raw_safe(token) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// Inspect an attributes file at `path`. If `must_exist` is `false`, a missing file is safe;
+/// otherwise a missing file returns `false` (e.g. a tracked `.gitattributes` deleted on disk
+/// causes Git to fall back to the index blob). Symlinks, non-regular files, files over 1 MiB, or
+/// non-UTF-8 files conservatively return `false`.
+fn attributes_file_is_raw_safe(path: &Path, must_exist: bool) -> bool {
+    const MAX_ATTR_FILE_BYTES: u64 = 1024 * 1024;
+    let meta = match std::fs::symlink_metadata(path) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return !must_exist,
+        Err(_) => return false,
+    };
+    if !meta.file_type().is_file() || meta.len() > MAX_ATTR_FILE_BYTES {
+        return false;
+    }
+    let Ok(content) = std::fs::read_to_string(path) else {
+        return false;
+    };
+    attributes_content_is_raw_safe(&content)
 }
 
 /// True when hashing the raw bytes of a working-tree file gives the same id Git computes for it,
 /// i.e. no attribute file, end-of-line conversion or filter driver can apply in this Slot.
 fn raw_hash_is_gits_hash(slot_dir: &Path, index: &gix::index::File) -> bool {
-    let tracked_attributes = index.entries().iter().any(|e| {
+    for e in index.entries() {
         let p = e.path(index);
-        p == ".gitattributes" || p.ends_with(b"/.gitattributes")
-    });
-    if tracked_attributes || slot_dir.join(".gitattributes").exists() {
+        if p == ".gitattributes" || p.ends_with(b"/.gitattributes") {
+            let Some(rel) = rel_path(p) else {
+                return false;
+            };
+            if !attributes_file_is_raw_safe(&slot_dir.join(rel), true) {
+                return false;
+            }
+        }
+    }
+    if !attributes_file_is_raw_safe(&slot_dir.join(".gitattributes"), false) {
         return false;
     }
-    if crate::slot_git_dir(slot_dir).is_some_and(|g| g.join("info/attributes").exists()) {
+    if crate::slot_git_dir(slot_dir)
+        .is_some_and(|g| !attributes_file_is_raw_safe(&g.join("info/attributes"), false))
+    {
         return false;
     }
     let xdg = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")));
-    if xdg.is_some_and(|d| d.join("git/attributes").exists()) {
+    if xdg.is_some_and(|d| !attributes_file_is_raw_safe(&d.join("git/attributes"), false)) {
         return false;
     }
-    // Without attributes, filter drivers and `core.eol` never apply; only `core.autocrlf` (or an
-    // attributes file named in config) can make Git's view of a file differ from its raw bytes.
-    // Exit status 1 means neither is set; errors are treated as "maybe".
+    // Without content-transforming attributes, filter drivers and `core.eol` never apply; only
+    // `core.autocrlf` (or an attributes file named in config) can make Git's view of a file differ
+    // from its raw bytes. Exit status 1 means neither is set; errors are treated as "maybe".
     match std::process::Command::new("git")
         .arg("-C")
         .arg(slot_dir)
@@ -372,27 +511,30 @@ pub(crate) fn sync_slot_index_stats(
             .entries()
             .par_iter()
             .zip(decisions.par_iter())
-            .map(|(entry, (decision, id))| match *decision {
-                Decision::Keep => Decision::Keep,
-                _ if collides(id) => Decision::Invalidate,
-                Decision::NeedHash(before) if hash_ok => {
-                    let Some(full) = rel_path(entry.path_in(backing)).map(|r| slot_dir.join(r))
-                    else {
-                        return Decision::Invalidate;
-                    };
-                    let symlink = entry.mode == Mode::SYMLINK;
-                    let matches = worktree_blob_id(&full, symlink, u64::from(before.size))
-                        .is_some_and(|oid| oid == entry.id);
-                    let unchanged = lstat(&full).is_some_and(|(after, _)| after == before);
-                    if matches && unchanged {
-                        Decision::Stamp(before)
-                    } else {
-                        Decision::Invalidate
+            .map_init(
+                || vec![0u8; 64 * 1024],
+                |buf, (entry, (decision, id))| match *decision {
+                    Decision::Keep => Decision::Keep,
+                    _ if collides(id) => Decision::Invalidate,
+                    Decision::NeedHash(before) if hash_ok => {
+                        let Some(full) = rel_path(entry.path_in(backing)).map(|r| slot_dir.join(r))
+                        else {
+                            return Decision::Invalidate;
+                        };
+                        let symlink = entry.mode == Mode::SYMLINK;
+                        let matches = worktree_blob_id(&full, symlink, u64::from(before.size), buf)
+                            .is_some_and(|oid| oid == entry.id);
+                        let unchanged = lstat(&full).is_some_and(|(after, _)| after == before);
+                        if matches && unchanged {
+                            Decision::Stamp(before)
+                        } else {
+                            Decision::Invalidate
+                        }
                     }
-                }
-                Decision::NeedHash(_) => Decision::Invalidate,
-                d => d,
-            })
+                    Decision::NeedHash(_) => Decision::Invalidate,
+                    d => d,
+                },
+            )
             .collect()
     };
 
@@ -435,4 +577,265 @@ pub(crate) fn sync_slot_index_stats(
         );
     }
     Some(report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::process::Command;
+
+    fn git_ok(dir: &Path, args: &[&str]) -> String {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .output()
+            .expect("git failed to spawn");
+        assert!(
+            out.status.success(),
+            "git {:?} failed: {}",
+            args,
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    }
+
+    fn init_repo(dir: &Path) {
+        fs::create_dir_all(dir).unwrap();
+        git_ok(dir, &["init", "-q", "-b", "main"]);
+        git_ok(dir, &["config", "user.name", "Test"]);
+        git_ok(dir, &["config", "user.email", "test@example.com"]);
+        git_ok(dir, &["config", "core.autocrlf", "false"]);
+    }
+
+    /// Reproduces the fresh-clone / invalid-host-index cliff on repos like the Linux kernel:
+    /// when host `.git/index` has racy timestamps (mtime == index mtime) and the repo has a
+    /// benign `.gitattributes` (e.g. `*.[ch] diff=cpp`, `*.rs diff=rust`), `sync_slot_index_stats`
+    /// must verify and stamp the entries via parallel content hashing instead of invalidating all
+    /// of them.
+    #[test]
+    fn fresh_clone_racy_host_index_with_benign_gitattributes_is_not_invalidated() {
+        let tmp = tempfile::tempdir().unwrap();
+        let host = tmp.path().join("host");
+        let slot = tmp.path().join("slot");
+        init_repo(&host);
+
+        fs::write(
+            host.join(".gitattributes"),
+            "# SPDX-License-Identifier: GPL-2.0-only\n*.[ch] diff=cpp\n*.rs diff=rust\n*.png binary\n",
+        )
+        .unwrap();
+        fs::write(host.join("main.c"), "int main(void) { return 0; }\n").unwrap();
+        fs::write(host.join("lib.rs"), "pub fn f() -> i32 { 42 }\n").unwrap();
+        git_ok(&host, &["add", "-A"]);
+        git_ok(&host, &["commit", "-q", "-m", "init"]);
+
+        // Simulate a fresh clone where host `.git/index` entries have racy timestamps equal to
+        // the index mtime.
+        let host_index_path = host.join(".git/index");
+        let mut host_idx = gix::index::File::at(
+            &host_index_path,
+            gix::hash::Kind::Sha1,
+            false,
+            Default::default(),
+        )
+        .unwrap();
+        let idx_ts = host_idx.timestamp();
+        for entry in host_idx.entries_mut() {
+            entry.stat.mtime = idx_ts.into();
+            entry.stat.ctime = idx_ts.into();
+        }
+        host_idx
+            .write(gix::index::write::Options::default())
+            .unwrap();
+
+        // Clone host into slot and initialize slot index via `git read-tree HEAD` (zeroed stats).
+        init_repo(&slot);
+        fs::copy(host.join(".gitattributes"), slot.join(".gitattributes")).unwrap();
+        fs::copy(host.join("main.c"), slot.join("main.c")).unwrap();
+        fs::copy(host.join("lib.rs"), slot.join("lib.rs")).unwrap();
+        git_ok(&slot, &["add", "-A"]);
+        git_ok(&slot, &["commit", "-q", "-m", "init"]);
+        let head = git_ok(&slot, &["rev-parse", "HEAD"]);
+        git_ok(&slot, &["read-tree", head.trim()]);
+
+        let source = StatSource::load(&host_index_path, &host).unwrap();
+        let report = sync_slot_index_stats(&slot, Some(&source), &HashSet::new()).unwrap();
+
+        assert_eq!(
+            report.invalidated, 0,
+            "fresh clone with benign .gitattributes must not invalidate all entries: {report:?}"
+        );
+        assert_eq!(
+            report.from_hash, 3,
+            "racy host entries should be verified via content hash: {report:?}"
+        );
+        assert_eq!(git_ok(&slot, &["status", "--porcelain"]).trim(), "");
+    }
+
+    #[test]
+    fn zeroed_host_index_with_benign_gitattributes_stamps_all_clean_entries() {
+        let tmp = tempfile::tempdir().unwrap();
+        let host = tmp.path().join("host");
+        let slot = tmp.path().join("slot");
+        init_repo(&host);
+
+        fs::write(
+            host.join(".gitattributes"),
+            "*.c diff=cpp\n*.lock linguist-generated=true\n*.dat -text -filter\n",
+        )
+        .unwrap();
+        fs::write(host.join("a.c"), "int a = 1;\n").unwrap();
+        fs::write(host.join("b.dat"), "raw\r\nbytes\n").unwrap();
+        git_ok(&host, &["add", "-A"]);
+        git_ok(&host, &["commit", "-q", "-m", "init"]);
+
+        // Zero all stat entries in host `.git/index` (invalid timestamps).
+        let host_index_path = host.join(".git/index");
+        let mut host_idx = gix::index::File::at(
+            &host_index_path,
+            gix::hash::Kind::Sha1,
+            false,
+            Default::default(),
+        )
+        .unwrap();
+        for entry in host_idx.entries_mut() {
+            entry.stat = Stat::default();
+        }
+        host_idx
+            .write(gix::index::write::Options::default())
+            .unwrap();
+
+        init_repo(&slot);
+        fs::copy(host.join(".gitattributes"), slot.join(".gitattributes")).unwrap();
+        fs::copy(host.join("a.c"), slot.join("a.c")).unwrap();
+        fs::copy(host.join("b.dat"), slot.join("b.dat")).unwrap();
+        git_ok(&slot, &["add", "-A"]);
+        git_ok(&slot, &["commit", "-q", "-m", "init"]);
+        let head = git_ok(&slot, &["rev-parse", "HEAD"]);
+        git_ok(&slot, &["read-tree", head.trim()]);
+
+        let source = StatSource::load(&host_index_path, &host).unwrap();
+        let report = sync_slot_index_stats(&slot, Some(&source), &HashSet::new()).unwrap();
+
+        assert_eq!(report.from_source, 0);
+        assert_eq!(report.from_hash, 3);
+        assert_eq!(report.invalidated, 0);
+        assert_eq!(git_ok(&slot, &["status", "--porcelain"]).trim(), "");
+    }
+
+    #[test]
+    fn modified_slot_file_with_racy_host_index_and_benign_gitattributes_is_invalidated() {
+        let tmp = tempfile::tempdir().unwrap();
+        let slot = tmp.path().join("slot");
+        init_repo(&slot);
+
+        fs::write(slot.join(".gitattributes"), "*.c diff=cpp\n").unwrap();
+        fs::write(slot.join("clean.c"), "int clean = 1;\n").unwrap();
+        fs::write(slot.join("dirty.c"), "int dirty = 1;\n").unwrap();
+        git_ok(&slot, &["add", "-A"]);
+        git_ok(&slot, &["commit", "-q", "-m", "init"]);
+        let head = git_ok(&slot, &["rev-parse", "HEAD"]);
+        git_ok(&slot, &["read-tree", head.trim()]);
+
+        // Overwrite `dirty.c` with same-length modified bytes.
+        fs::write(slot.join("dirty.c"), "int dirty = 9;\n").unwrap();
+
+        let report = sync_slot_index_stats(&slot, None, &HashSet::new()).unwrap();
+        assert_eq!(report.from_hash, 2, "only clean files may be stamped");
+        assert_eq!(report.invalidated, 1, "modified file must be invalidated");
+        assert_eq!(
+            git_ok(&slot, &["status", "--porcelain"]).trim(),
+            "M dirty.c"
+        );
+    }
+
+    #[test]
+    fn content_transforming_gitattributes_disables_raw_hashing() {
+        let unsafe_cases = [
+            "*.txt text\n",
+            "*.txt text=auto\n",
+            "*.sh eol=lf\n",
+            "*.bat eol=crlf\n",
+            "*.txt crlf\n",
+            "*.c ident\n",
+            "*.bin filter=lfs\n",
+            "*.txt working-tree-encoding=UTF-16\n",
+            "[attr]mytext text\n*.txt mytext\n",
+            "*.txt unknown-custom-attr\n",
+            "\"a b.txt\" diff=cpp\n",
+            "a\\ b.txt diff=cpp\n",
+        ];
+
+        for content in unsafe_cases {
+            assert!(
+                !attributes_content_is_raw_safe(content),
+                "must reject unsafe .gitattributes content: {content:?}"
+            );
+        }
+
+        // End-to-end check: a repo with `*.txt text` must invalidate instead of raw-hashing.
+        let tmp = tempfile::tempdir().unwrap();
+        let slot = tmp.path().join("slot");
+        init_repo(&slot);
+        fs::write(slot.join(".gitattributes"), "*.txt text\n").unwrap();
+        fs::write(slot.join("a.txt"), "hello\n").unwrap();
+        git_ok(&slot, &["add", "-A"]);
+        git_ok(&slot, &["commit", "-q", "-m", "init"]);
+        let head = git_ok(&slot, &["rev-parse", "HEAD"]);
+        git_ok(&slot, &["read-tree", head.trim()]);
+
+        let report = sync_slot_index_stats(&slot, None, &HashSet::new()).unwrap();
+        assert_eq!(
+            report.from_hash, 0,
+            "content-transforming .gitattributes must disable raw hashing: {report:?}"
+        );
+        assert_eq!(report.invalidated, 2);
+    }
+
+    #[test]
+    fn nested_gitattributes_info_attributes_and_missing_tracked_are_checked() {
+        let tmp = tempfile::tempdir().unwrap();
+        let slot = tmp.path().join("slot");
+        init_repo(&slot);
+        fs::create_dir_all(slot.join("sub")).unwrap();
+        fs::write(slot.join("sub/.gitattributes"), "*.c diff=cpp\n").unwrap();
+        fs::write(slot.join("sub/a.c"), "int x;\n").unwrap();
+        git_ok(&slot, &["add", "-A"]);
+        git_ok(&slot, &["commit", "-q", "-m", "init"]);
+        let head = git_ok(&slot, &["rev-parse", "HEAD"]);
+
+        // 1. Benign nested `.gitattributes` allows raw hashing.
+        git_ok(&slot, &["read-tree", head.trim()]);
+        let report = sync_slot_index_stats(&slot, None, &HashSet::new()).unwrap();
+        assert_eq!(report.from_hash, 2);
+        assert_eq!(report.invalidated, 0);
+
+        // 2. Content-transforming `.git/info/attributes` disables raw hashing.
+        fs::create_dir_all(slot.join(".git/info")).unwrap();
+        fs::write(slot.join(".git/info/attributes"), "*.c filter=custom\n").unwrap();
+        git_ok(&slot, &["read-tree", head.trim()]);
+        let report = sync_slot_index_stats(&slot, None, &HashSet::new()).unwrap();
+        assert_eq!(report.from_hash, 0);
+        assert_eq!(report.invalidated, 2);
+
+        // 3. Benign `.git/info/attributes` allows raw hashing again.
+        fs::write(
+            slot.join(".git/info/attributes"),
+            "# comment\n*.c diff=cpp\n",
+        )
+        .unwrap();
+        git_ok(&slot, &["read-tree", head.trim()]);
+        let report = sync_slot_index_stats(&slot, None, &HashSet::new()).unwrap();
+        assert_eq!(report.from_hash, 2);
+        assert_eq!(report.invalidated, 0);
+
+        // 4. Missing tracked `sub/.gitattributes` on disk conservatively disables raw hashing.
+        fs::remove_file(slot.join("sub/.gitattributes")).unwrap();
+        git_ok(&slot, &["read-tree", head.trim()]);
+        let report = sync_slot_index_stats(&slot, None, &HashSet::new()).unwrap();
+        assert_eq!(report.from_hash, 0);
+        assert_eq!(report.invalidated, 2);
+    }
 }
