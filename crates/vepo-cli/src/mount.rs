@@ -40,10 +40,6 @@ fn should_skip_watch_path(rel: &str) -> bool {
         || rel == ".git"
         || rel.starts_with(".vepo/")
         || rel == ".vepo"
-        || rel.starts_with("node_modules/")
-        || rel == "node_modules"
-        || rel.starts_with("target/")
-        || rel == "target"
 }
 
 #[cfg(unix)]
@@ -327,6 +323,16 @@ pub fn cmd_mount(
         loop {
             let mut dirty_disk_paths = BTreeSet::new();
             let mut rescan = false;
+            // Tracked leaves remain source even inside a build directory.
+            // Skip unrelated events there before opening dependency links.
+            let skip = |rel: &str| {
+                should_skip_watch_path(rel)
+                    || sync.overlays.matches(rel)
+                    || matches!(rel.split('/').next(), Some("node_modules" | "target"))
+                        && !checkout.pre_snapshot.contains_key(rel)
+                        && !cur_ops_by_path.contains_key(rel)
+                        && !touched.contains(rel)
+            };
             let mut collect_event = |ev: notify::Result<Event>| -> Result<()> {
                 let ev = ev?;
                 rescan |= ev.need_rescan();
@@ -339,7 +345,7 @@ pub fn cmd_mount(
                         .or_else(|_| p.strip_prefix(&checkout.mount_path))
                     {
                         let rel = rel.to_str().context("non-UTF-8 live mount path")?;
-                        if !should_skip_watch_path(rel) {
+                        if !skip(rel) {
                             dirty_disk_paths.insert(rel.to_owned());
                         }
                     }
@@ -414,7 +420,7 @@ pub fn cmd_mount(
                 let repo = native::open_repo(repo_root)?;
                 let base = Base::open(&repo, &cur.base.git_oid, store.cas())?;
                 for rel in &dirty_disk_paths {
-                    if should_skip_watch_path(rel) || sync.overlays.matches(rel) {
+                    if skip(rel) {
                         continue;
                     }
                     let clean = validate_rel_path(rel)?;

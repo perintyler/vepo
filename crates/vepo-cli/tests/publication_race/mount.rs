@@ -41,6 +41,19 @@ fn race(fx: &Fixture, winner: &str) -> (Mount, PathBuf) {
 }
 
 #[test]
+fn tracked_cache_paths_are_source_but_untracked_outputs_are_disposable() {
+    let fx = Fixture::new();
+    fx.edit("target/fixture", "original");
+    let (mut mount, link) = start(&fx, false);
+    fs::write(link.join("target/fixture"), "keep").unwrap();
+    fs::write(link.join("target/build-output"), "skip").unwrap();
+    fx.ok(&["unmount", "work"]);
+    assert!(mount.0.wait().unwrap().success());
+    assert_eq!(fx.read("target/fixture").unwrap(), "keep");
+    assert!(fx.read("target/build-output").is_err());
+}
+
+#[test]
 fn retry_installs_the_other_writers_disjoint_change() {
     let fx = Fixture::new();
     let (mut mount, link) = race(&fx, "remote");
