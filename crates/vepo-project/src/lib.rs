@@ -13,6 +13,7 @@ pub mod local_files;
 pub mod mac_fskit;
 pub mod mac_skeleton;
 pub mod mac_vm;
+pub mod python_venv;
 pub mod reconcile;
 pub mod remote_overlay;
 pub mod slot_guidance;
@@ -496,6 +497,7 @@ pub fn run_in_virtual_checkout(
         }
         eff_env.insert("PYTHONPATH".to_string(), py_roots.join(":"));
     }
+    python_venv::isolate_venv_env(repo_root, &checkout.mount_path, &mut eff_env);
     // Isolate Python bytecode caches per run so external caches (notably macOS Apple Python's
     // `~/Library/Caches/com.apple.python/<abs-slot-path>/`) cannot serve stale `.pyc` files when
     // two Deltas reuse the same Slot path within the same wall-clock second with equal file size.
