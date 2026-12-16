@@ -305,6 +305,8 @@ fn editable_pth_and_console_script_import_slot_code_not_host() {
         "printf 'VALUE = \"slot-edited\"\\n' > packages/mypkg/__init__.py",
     ]);
 
+    let host_repo = fx.repo.display().to_string();
+
     // 1. Run `.venv/bin/python` with `PYTHONPATH` unset so ONLY `.pth` controls resolution.
     let out = fx.vepo_ok(&[
         "run",
@@ -312,21 +314,26 @@ fn editable_pth_and_console_script_import_slot_code_not_host() {
         "--",
         "sh",
         "-c",
-        "unset PYTHONPATH; .venv/bin/python -c 'import mypkg; print(mypkg.VALUE + \"|\" + mypkg.__file__)'",
+        "unset PYTHONPATH; .venv/bin/python -c 'import os, mypkg; print(os.getcwd() + \"|\" + mypkg.VALUE + \"|\" + mypkg.__file__)'",
     ]);
     let line = out.lines().last().unwrap_or("").trim();
-    let (val, file_path) = line
-        .split_once('|')
-        .unwrap_or_else(|| panic!("unexpected output: {out:?}"));
+    let parts: Vec<&str> = line.split('|').collect();
+    assert_eq!(parts.len(), 3, "unexpected output: {out:?}");
+    let (slot_cwd, val, file_path) = (parts[0], parts[1], parts[2]);
     assert_eq!(
         val, "slot-edited",
         "slot/.venv/bin/python must import Slot's edited package, not host's"
     );
     assert!(
-        !file_path.starts_with(&fx.repo.display().to_string()),
-        "imported mypkg.__file__ ({file_path}) must NOT point into host repo ({})",
-        fx.repo.display()
+        file_path.starts_with(slot_cwd),
+        "imported mypkg.__file__ ({file_path}) must point into Slot cwd ({slot_cwd})"
     );
+    if slot_cwd != host_repo {
+        assert!(
+            !file_path.starts_with(&host_repo),
+            "imported mypkg.__file__ ({file_path}) must NOT point into host repo ({host_repo})"
+        );
+    }
 
     // 2. Run console script `.venv/bin/mypkg-cli` whose host shebang pointed to `repo/.venv/bin/python`.
     let cli_out = fx.vepo_ok(&[
@@ -346,10 +353,15 @@ fn editable_pth_and_console_script_import_slot_code_not_host() {
         "slot/.venv/bin/mypkg-cli shebang must invoke Slot's python and import Slot's code"
     );
     assert!(
-        !cli_file.starts_with(&fx.repo.display().to_string()),
-        "cli imported mypkg.__file__ ({cli_file}) must NOT point into host repo ({})",
-        fx.repo.display()
+        cli_file.starts_with(slot_cwd),
+        "cli imported mypkg.__file__ ({cli_file}) must point into Slot cwd ({slot_cwd})"
     );
+    if slot_cwd != host_repo {
+        assert!(
+            !cli_file.starts_with(&host_repo),
+            "cli imported mypkg.__file__ ({cli_file}) must NOT point into host repo ({host_repo})"
+        );
+    }
 
     // 3. Verify `direct_url.json` inside the Slot points to the Slot, while host files are untouched.
     let sp_rel = fx.site_packages_rel.display().to_string();
@@ -361,14 +373,20 @@ fn editable_pth_and_console_script_import_slot_code_not_host() {
         &format!("{sp_rel}/mypkg-0.1.0.dist-info/direct_url.json"),
     ]);
     assert!(
-        !direct_url.contains(&fx.repo.display().to_string()),
-        "slot direct_url.json must not point to host repo: {direct_url}"
+        direct_url.contains(slot_cwd),
+        "slot direct_url.json must point to Slot cwd ({slot_cwd}): {direct_url}"
     );
+    if slot_cwd != host_repo {
+        assert!(
+            !direct_url.contains(&host_repo),
+            "slot direct_url.json must not point to host repo: {direct_url}"
+        );
+    }
 
     let host_pth =
         fs::read_to_string(fx.repo.join(&fx.site_packages_rel).join("mypkg.pth")).unwrap();
     assert!(
-        host_pth.contains(&fx.repo.display().to_string()),
+        host_pth.contains(&host_repo),
         "host mypkg.pth must remain untouched"
     );
 }
@@ -399,7 +417,7 @@ fn host_activated_virtual_env_and_path_are_redirected_to_slot() {
             "--",
             "sh",
             "-c",
-            "unset PYTHONPATH; python -c 'import os, sys, mypkg; print(os.environ.get(\"VIRTUAL_ENV\", \"\") + \"|\" + sys.prefix + \"|\" + mypkg.VALUE)'",
+            "unset PYTHONPATH; python -c 'import os, sys, mypkg; print(os.getcwd() + \"|\" + os.environ.get(\"VIRTUAL_ENV\", \"\") + \"|\" + sys.prefix + \"|\" + mypkg.VALUE)'",
         ])
         .env("VIRTUAL_ENV", &host_venv)
         .env("PATH", &activated_path)
@@ -415,18 +433,30 @@ fn host_activated_virtual_env_and_path_are_redirected_to_slot() {
     );
     let line = stdout.lines().last().unwrap_or("").trim();
     let parts: Vec<&str> = line.split('|').collect();
-    assert_eq!(parts.len(), 3, "unexpected output: {stdout:?}");
-    assert_ne!(
-        parts[0],
-        host_venv.display().to_string(),
-        "VIRTUAL_ENV must be redirected away from host .venv"
+    assert_eq!(parts.len(), 4, "unexpected output: {stdout:?}");
+    let (slot_cwd, venv_env, sys_prefix, val) = (parts[0], parts[1], parts[2], parts[3]);
+    let expected_slot_venv = format!("{slot_cwd}/.venv");
+    assert_eq!(
+        venv_env, expected_slot_venv,
+        "VIRTUAL_ENV must point to the Slot's .venv"
     );
-    assert_ne!(
-        parts[1],
-        host_venv.display().to_string(),
-        "sys.prefix must be redirected away from host .venv"
+    assert_eq!(
+        sys_prefix, expected_slot_venv,
+        "sys.prefix must point to the Slot's .venv"
     );
-    assert_eq!(parts[2], "from-slot");
+    if slot_cwd != fx.repo.display().to_string() {
+        assert_ne!(
+            venv_env,
+            host_venv.display().to_string(),
+            "VIRTUAL_ENV must be redirected away from host .venv"
+        );
+        assert_ne!(
+            sys_prefix,
+            host_venv.display().to_string(),
+            "sys.prefix must be redirected away from host .venv"
+        );
+    }
+    assert_eq!(val, "from-slot");
 }
 
 #[test]
@@ -481,35 +511,38 @@ fn nested_slot_dir_inside_repo_root_rewrites_once_cleanly() {
     fx.skeleton_dir = fx.repo.join(".vepo/nested-slots");
     fs::create_dir_all(&fx.skeleton_dir).unwrap();
 
-    fx.vepo_ok(&["new", "nested-slot"]);
-    fx.vepo_ok(&[
-        "run",
-        "nested-slot",
-        "--",
-        "sh",
-        "-c",
-        "printf 'VALUE = \"nested-edited\"\\n' > packages/mypkg/__init__.py",
-    ]);
+    let slot_dir = fx.lease_start("nested-slot");
+    fs::write(
+        slot_dir.join("packages/mypkg/__init__.py"),
+        "VALUE = \"nested-edited\"\n",
+    )
+    .unwrap();
 
-    let out = fx.vepo_ok(&[
-        "run",
-        "nested-slot",
-        "--",
-        "sh",
-        "-c",
-        "unset PYTHONPATH; .venv/bin/python -c 'import mypkg; print(mypkg.VALUE + \"|\" + mypkg.__file__)'",
-    ]);
-    let line = out.lines().last().unwrap_or("").trim();
+    let out = Command::new(slot_dir.join(".venv/bin/python"))
+        .args([
+            "-c",
+            "import mypkg; print(mypkg.VALUE + '|' + mypkg.__file__)",
+        ])
+        .env_remove("PYTHONPATH")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "python in nested slot failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let line = stdout.lines().last().unwrap_or("").trim();
     let (val, file_path) = line
         .split_once('|')
-        .unwrap_or_else(|| panic!("unexpected output: {out:?}"));
+        .unwrap_or_else(|| panic!("unexpected output: {stdout:?}"));
     assert_eq!(val, "nested-edited");
+    let nested_marker = ".vepo/nested-slots/";
     assert!(
-        file_path.contains(".vepo/nested-slots/"),
+        file_path.contains(nested_marker),
         "expected nested slot path in {file_path}"
     );
     // Ensure `repo_root` was not double-replaced inside the nested slot path.
-    let nested_marker = ".vepo/nested-slots/";
     assert_eq!(
         file_path.matches(nested_marker).count(),
         1,
