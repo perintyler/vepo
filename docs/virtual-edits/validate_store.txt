@@ -1,0 +1,20 @@
+Python 3.14.7 SQLite 3.54.1
+PASS 120 serialized orders of two agents, ref writer, promotion and GC
+PASS stale token refused despite identical current value ref undo
+PASS stale token refused despite identical current value ref recreate
+PASS stale token refused despite identical current value draft undo
+PASS stale token refused despite identical current value draft recreate
+PASS frozen source survives head movement and GC until final pin release
+PASS corrupt reachable buffer blocks promotion and sweep
+PASS second connection writer and GC excluded inside writer transaction
+PASS worker exit edit validated => old then retry and delayed retry
+PASS worker exit edit objects => old then retry and delayed retry
+PASS worker exit edit head => old then retry and delayed retry
+PASS worker exit edit receipt => old then retry and delayed retry
+PASS worker exit edit committed => new then retry and delayed retry
+PASS worker exit promote validated => old then retry and delayed retry
+PASS worker exit promote objects => old then retry and delayed retry
+PASS worker exit promote head => old then retry and delayed retry
+PASS worker exit promote receipt => old then retry and delayed retry
+PASS worker exit promote committed => new then retry and delayed retry
+PASS isolated transaction model only

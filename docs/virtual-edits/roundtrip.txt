@@ -1,0 +1,11 @@
+binary 9cebaa4209f75a3956796ad130b457a7a36ee0da3ed772b8aa600818ceb26b3f
+base c6bc7b21e2491e96a53d4d40ba14b01fce922117
+one MCP contents, ranges, stale refusals OK. Exported modes [('cli.sh', '100755'), ('f.ts', '100644'), ('settings.json', '100644'), ('text.txt', '100644')]
+batch MCP contents, ranges, stale refusals OK. Exported modes [('cli.sh', '100755'), ('f.ts', '100644'), ('settings.json', '100644'), ('text.txt', '100644')]
+move-one MCP contents, ranges, stale refusals OK. Exported modes [('f.ts', '100644'), ('renamed.sh', '100755'), ('settings.json', '100644'), ('text.txt', '100644')]
+move-batch MCP contents, ranges, stale refusals OK. Exported modes [('f.ts', '100644'), ('renamed.sh', '100644'), ('settings.json', '100644'), ('text.txt', '100644')]
+draft-one MCP contents, ranges, stale refusals OK. Exported modes [('f.ts', '100644'), ('renamed.sh', '100755'), ('settings.json', '100644'), ('text.txt', '100644')]
+draft-batch MCP contents, ranges, stale refusals OK. Exported modes [('f.ts', '100644'), ('renamed.sh', '100644'), ('settings.json', '100644'), ('text.txt', '100644')]
+PASS symbol read and positive/negative grep after each edit sequence
+Checked shared parent, reverted child, independent child and merged bytes
+Typed export discrepancies [('move-batch', 'renamed.sh', '100755', '100644'), ('draft-batch', 'renamed.sh', '100755', '100644')]

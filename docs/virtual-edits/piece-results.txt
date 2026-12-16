@@ -1,0 +1,8 @@
+PASS __main__.Tests.test_against_flat_bytes
+PASS __main__.Tests.test_byte_and_line_boundaries
+PASS __main__.Tests.test_concurrent_proposals
+PASS __main__.Tests.test_direct_checkout_ranges_verified_against_pinned_base
+PASS __main__.Tests.test_preserved_fork_and_rename
+PASS __main__.Tests.test_read_only_requested_buffers
+PASS __main__.Tests.test_reject_bad_offsets
+All 7 checks passed

@@ -1,0 +1,11 @@
+pieces.py SHA256 d639746143f1b3ed5dd6d6a285e83635c464b4fe2ea5caff6748555be6e617f6
+validate_slices.py SHA256 ff2623e414002fe721112d4962a83837142d631247938df80453ef354b8c5d1c
+PASS exhaustive 683 segmentations 13047 ranges 52188 splices 20490 searches 9975 line selections
+PASS end, front, middle and alternating insertion/deletion with 512 retained roots
+PASS 24 tasks 201 historical revisions, stale and invalid writes
+PASS 1950 indexed ranges, five provider faults, late streaming error
+COUNTEREXAMPLE fractional offset published unreadable revision (TypeError)
+COUNTEREXAMPLE boolean offset published b'aYc'
+COUNTEREXAMPLE integer payload published b'a\x00\x00\x00bc'
+LIMIT same-root sibling accepted parent token b'Zbc'
+LIMIT explicit publish can replace unrelated newer changes b'Abc'

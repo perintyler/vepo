@@ -1,0 +1,12 @@
+pieces.py SHA256 239da4779639da180ea497de2e54ed50f3641e9c05b4a0ba083811391d5044a6
+validate_slices.py SHA256 fa3c8850c473fe66c7b2872c9f2ad272a5bdb7eb1c4ffad33dd811e61122729f
+PASS exhaustive 683 segmentations 13047 ranges 52188 splices 20490 searches 9975 line selections
+PASS end, front, middle and alternating insertion/deletion with 512 retained roots
+PASS 24 tasks 201 historical revisions, stale and invalid writes
+PASS 1950 indexed ranges, five provider faults, late streaming error
+REJECT fractional offset
+REJECT boolean offset
+REJECT integer payload
+REJECT sibling token
+REJECT stale proposal and token substitution
+REJECT nonbytes search
