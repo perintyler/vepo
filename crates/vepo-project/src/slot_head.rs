@@ -207,7 +207,7 @@ pub fn inspect_slot_index(slot: &Path) -> Result<SlotIndexState, crate::ProjectE
             "--work-tree=.",
             "diff",
             "--cached",
-            "--name-status",
+            "--raw",
             "-z",
             "--no-renames",
             "--no-ext-diff",
@@ -238,13 +238,32 @@ pub fn inspect_slot_index(slot: &Path) -> Result<SlotIndexState, crate::ProjectE
     if !rem.is_empty() {
         return Err(index_refuse(slot, "could not verify the Git index"));
     }
-    let mut staged: Vec<(String, String)> = Vec::with_capacity(pairs.len());
-    for [raw_status, raw_path] in pairs {
-        let status = std::str::from_utf8(raw_status)
+    // Each `--raw -z --no-renames` record is `:<old_mode> <new_mode> <old_oid> <new_oid> <status>\0<path>\0`.
+    let mut staged: Vec<(String, String, String, String)> = Vec::with_capacity(pairs.len());
+    for [raw_meta, raw_path] in pairs {
+        let meta = std::str::from_utf8(raw_meta)
             .map_err(|_| index_refuse(slot, "could not verify the Git index"))?;
         let path = std::str::from_utf8(raw_path)
             .map_err(|_| index_refuse(slot, "could not verify the Git index"))?;
-        staged.push((status.to_owned(), path.to_owned()));
+        let mut parts = meta
+            .strip_prefix(':')
+            .ok_or_else(|| index_refuse(slot, "could not verify the Git index"))?
+            .split_whitespace();
+        let (Some(old_mode), Some(new_mode), Some(_old_oid), Some(_new_oid), Some(status)) = (
+            parts.next(),
+            parts.next(),
+            parts.next(),
+            parts.next(),
+            parts.next(),
+        ) else {
+            return Err(index_refuse(slot, "could not verify the Git index"));
+        };
+        staged.push((
+            old_mode.to_owned(),
+            new_mode.to_owned(),
+            status.to_owned(),
+            path.to_owned(),
+        ));
     }
 
     let wt_out = git_command()
@@ -278,9 +297,11 @@ pub fn inspect_slot_index(slot: &Path) -> Result<SlotIndexState, crate::ProjectE
 
     let mut all_staged: Vec<String> = Vec::with_capacity(staged.len());
     let mut differing: Vec<String> = Vec::new();
-    for (status, path) in staged {
+    for (old_mode, new_mode, status, path) in staged {
         all_staged.push(path.clone());
-        if status.starts_with('U') {
+        // Submodule / gitlink entries (`160000`) and unmerged conflict stages (`U*`) cannot be
+        // represented as ordinary working-tree files in a Delta.
+        if old_mode == "160000" || new_mode == "160000" || status.starts_with('U') {
             differing.push(path);
         } else if status == "D" {
             // `git diff` only compares tracked index entries against disk, so a staged
@@ -293,7 +314,9 @@ pub fn inspect_slot_index(slot: &Path) -> Result<SlotIndexState, crate::ProjectE
             if !gone {
                 differing.push(path);
             }
-        } else if wt_dirty.contains(&path) {
+        } else if wt_dirty.contains(&path)
+            || fs::symlink_metadata(slot.join(&path)).is_ok_and(|m| m.file_type().is_dir())
+        {
             differing.push(path);
         }
     }
@@ -375,6 +398,7 @@ pub fn unstage_slot_index(slot: &Path) -> Result<(), crate::ProjectError> {
     let mut child = git_command()
         .current_dir(slot)
         .args([
+            "--literal-pathspecs",
             "--git-dir=.git",
             "--work-tree=.",
             "reset",
@@ -732,6 +756,37 @@ mod tests {
         unstage_slot_index(p).unwrap();
         assert_eq!(inspect_slot_index(p).unwrap(), SlotIndexState::Clean);
         assert!(!p.join("a.txt").exists());
+
+        // Filenames with glob metacharacters and leading `:` are unstaged literally.
+        let literal_name = ":[a]*.txt";
+        fs::write(p.join(literal_name), "literal\n").unwrap();
+        run(p, &["--literal-pathspecs", "add", literal_name]);
+        assert_eq!(
+            inspect_slot_index(p).unwrap(),
+            SlotIndexState::StagedMatchesWorktree(vec![literal_name.into()])
+        );
+        unstage_slot_index(p).unwrap();
+        assert_eq!(inspect_slot_index(p).unwrap(), SlotIndexState::Clean);
+        fs::remove_file(p.join(literal_name)).unwrap();
+
+        // Staged 160000 gitlink is classified as non-capturable (StagedDiffersFromWorktree).
+        let head_oid = run(p, &["rev-parse", "HEAD"]);
+        run(
+            p,
+            &[
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                &format!("160000,{head_oid},submod"),
+            ],
+        );
+        assert_eq!(
+            inspect_slot_index(p).unwrap(),
+            SlotIndexState::StagedDiffersFromWorktree(vec!["submod".into()])
+        );
+        assert!(check_slot_index_for_release(p, true, false).is_err());
+        unstage_slot_index(p).unwrap();
+        assert_eq!(inspect_slot_index(p).unwrap(), SlotIndexState::Clean);
     }
 
     #[test]

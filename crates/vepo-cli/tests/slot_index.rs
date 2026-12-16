@@ -348,3 +348,40 @@ fn staged_diverging_from_worktree_refuses_until_discard_staged() {
     );
     repo.slot(&["remove", "alpha"]);
 }
+
+#[test]
+fn force_staged_ignored_file_refuses_before_moving_or_unstaging() {
+    let repo = Repo::new();
+    // Add `build/` to `.gitignore` on base so `build/out.txt` is ignored by checkpoints.
+    fs::write(repo.root.join(".gitignore"), ".vepo/\nbuild/\n").unwrap();
+    repo.git(&repo.root, &["add", ".gitignore"]);
+    repo.git(&repo.root, &["commit", "-qm", "ignore build"]);
+
+    let a = PathBuf::from(repo.slot(&["create", "alpha"]));
+    fs::create_dir_all(a.join("build")).unwrap();
+    fs::write(a.join("build/out.txt"), "artifact\n").unwrap();
+    repo.git(&a, &["add", "-f", "build/out.txt"]);
+
+    // Even though the staged blob matches disk, `build/out.txt` is ignored and not captured
+    // into the Delta, so release must refuse before moving files or unstaging.
+    let err = repo.refused(&a, &[]);
+    assert!(err.contains("build/out.txt"), "stderr: {err}");
+    assert!(err.contains("git diff --cached"), "stderr: {err}");
+    assert!(err.contains("--discard-staged"), "stderr: {err}");
+    assert_eq!(repo.git(&a, &["show", ":build/out.txt"]), "artifact");
+    assert_eq!(
+        fs::read_to_string(a.join("build/out.txt")).unwrap(),
+        "artifact\n"
+    );
+
+    // Explicit `--discard-staged` releases the Slot and leaves the warm slot index clean.
+    repo.slot(&["remove", "alpha", "--discard-staged"]);
+    let beta = PathBuf::from(repo.slot(&["create", "beta"]));
+    assert_eq!(beta, a);
+    assert_eq!(
+        repo.git(&beta, &["write-tree"]),
+        repo.git(&repo.root, &["rev-parse", "HEAD^{tree}"])
+    );
+    assert_eq!(repo.git(&beta, &["status", "--porcelain"]), "");
+    repo.slot(&["remove", "beta"]);
+}

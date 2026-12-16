@@ -437,6 +437,64 @@ fn slot_path_matches_view(
     }
 }
 
+/// Fail-closed check that a staged Slot path is actually represented in `view` (the captured
+/// Delta) with the exact same bytes/mode/symlink target or deletion as on disk. Returns `false`
+/// for skipped/ignored files absent from the Delta, directories/gitlinks, and read errors.
+fn staged_path_captured_in_view(
+    slot_dir: &Path,
+    view: &VirtualView<'_>,
+    rel: &str,
+    sync_files: &[String],
+    check_exec_bit: bool,
+) -> bool {
+    let Ok(clean) = validate_rel_path(rel) else {
+        return false;
+    };
+    if should_skip_watch_path(&clean) || sync_files.iter().any(|s| s == &clean) {
+        return false;
+    }
+    let Ok(expected) = view.read_file(&clean) else {
+        return false;
+    };
+    let full = slot_dir.join(&clean);
+    match fs::symlink_metadata(&full) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            expected.is_none() && view.symlink_target(&clean).is_none()
+        }
+        Err(_) => false,
+        Ok(m) if m.file_type().is_symlink() => {
+            let Ok(on_disk) = fs::read_link(&full) else {
+                return false;
+            };
+            let on_disk = on_disk.to_string_lossy();
+            match view.symlink_target(&clean) {
+                Some(t) => t == on_disk,
+                None => expected.is_some_and(|(want, _)| want == on_disk.as_bytes()),
+            }
+        }
+        Ok(m) if m.is_file() => {
+            if view.symlink_target(&clean).is_some() {
+                return false;
+            }
+            let (Ok(bytes), Some((want, exec))) = (fs::read(&full), expected) else {
+                return false;
+            };
+            #[cfg(unix)]
+            if check_exec_bit {
+                use std::os::unix::fs::PermissionsExt;
+                if (m.permissions().mode() & 0o111 != 0) != exec {
+                    return false;
+                }
+            }
+            #[cfg(not(unix))]
+            let _ = (exec, check_exec_bit);
+            bytes == want
+        }
+        // Directories, gitlinks, or special files are never captured into a Delta.
+        Ok(_) => false,
+    }
+}
+
 fn now_unix_secs() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -2296,7 +2354,39 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                         req.run_id.as_deref(),
                         req.events_off.unwrap_or(false),
                     )?;
-                    check_index()?;
+                    if let Some(vepo_project::slot_head::SlotIndexState::StagedMatchesWorktree(
+                        staged_paths,
+                    )) = check_index()?
+                    {
+                        if !req.discard_staged {
+                            let view = VirtualView::for_delta(repo_root, &cur, store.cas());
+                            let check_exec_bit = git_respects_file_mode(&checkout.mount_path);
+                            let uncaptured: Vec<String> = staged_paths
+                                .into_iter()
+                                .filter(|p| {
+                                    !staged_path_captured_in_view(
+                                        &checkout.mount_path,
+                                        &view,
+                                        p,
+                                        &opts.sync_files,
+                                        check_exec_bit,
+                                    )
+                                })
+                                .collect();
+                            if !uncaptured.is_empty() {
+                                let mut preview: Vec<&str> =
+                                    uncaptured.iter().take(5).map(String::as_str).collect();
+                                if uncaptured.len() > 5 {
+                                    preview.push("...");
+                                }
+                                bail!(
+                                    "Cannot release or reuse Slot {}: staged path(s) were not captured into the Delta ({}). Inspect `git status` and `git diff --cached` in the Slot. Unstage them or pass `--discard-staged` to discard staged index state, then retry.",
+                                    checkout.mount_path.display(),
+                                    preview.join(", ")
+                                );
+                            }
+                        }
+                    }
                     Ok(captured)
                 })();
                 // Before closing, move the Slot's local files the Delta does not hold to a
@@ -2350,7 +2440,16 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                                 end_reset_paths = paths;
                                 Ok(v)
                             }
-                            Err(e) => Err(e),
+                            Err(e) => {
+                                if let Some(preserved) = p {
+                                    Err(anyhow::anyhow!(
+                                        "{e} (local files already moved out of the Slot are in {})",
+                                        preserved.dir.display()
+                                    ))
+                                } else {
+                                    Err(e)
+                                }
+                            }
                         }
                     }
                     (Ok(_), Err(msg)) => Err(anyhow::anyhow!(msg)),
