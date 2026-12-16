@@ -495,6 +495,25 @@ pub fn run_in_virtual_checkout(
         }
         eff_env.insert("PYTHONPATH".to_string(), py_roots.join(":"));
     }
+    // Isolate Python bytecode caches per run so external caches (notably macOS Apple Python's
+    // `~/Library/Caches/com.apple.python/<abs-slot-path>/`) cannot serve stale `.pyc` files when
+    // two Deltas reuse the same Slot path within the same wall-clock second with equal file size.
+    let _pycache_guard = if !eff_env.contains_key("PYTHONPYCACHEPREFIX")
+        && std::env::var_os("PYTHONPYCACHEPREFIX").is_none()
+    {
+        match tempfile::Builder::new().prefix("vepo-pycache-").tempdir() {
+            Ok(dir) => {
+                eff_env.insert(
+                    "PYTHONPYCACHEPREFIX".to_string(),
+                    dir.path().display().to_string(),
+                );
+                Some(dir)
+            }
+            Err(_) => None,
+        }
+    } else {
+        None
+    };
     // For Rust repos, give every Slot its own persistent `CARGO_TARGET_DIR` outside the skeleton
     // (`~/.cache/vepo/cargo-target/<repo_hash8>/slot-N`), seeded copy-on-write from the warmest
     // existing target dir the first time, so a new Slot's first build is incremental.

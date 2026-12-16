@@ -4927,3 +4927,95 @@ fn v1_interface_switch_verify_logs_and_land_require_verified() {
     let landed: serde_json::Value = serde_json::from_str(&lout).unwrap();
     assert!(landed["commit_oid"].as_str().is_some());
 }
+
+#[test]
+fn python_same_second_slot_reuse_never_loads_stale_bytecode() {
+    if !Command::new("python3")
+        .arg("--version")
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+    {
+        return;
+    }
+
+    let tmp = setup_repo();
+    let p = tmp.path();
+    fs::write(p.join("pyproject.toml"), "[project]\nname = \"mypkg\"\n").unwrap();
+    fs::create_dir_all(p.join("mypkg")).unwrap();
+    fs::write(p.join("mypkg/__init__.py"), "WHO = 'host'\n").unwrap();
+    run_cmd(p, "git", &["add", "pyproject.toml", "mypkg"], None);
+    run_cmd(p, "git", &["commit", "-m", "add python pkg"], None);
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "py-a"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "py-b"], None).0, 0);
+    // Equal-length replacements so Python's 1-second timestamp+size `.pyc` header
+    // collides whenever a shared bytecode cache (e.g. macOS ~/Library/Caches/com.apple.python)
+    // is reused across `py-a` and `py-b` within the same wall-clock second.
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "py-a", "mypkg/__init__.py", "--stdin"],
+            Some("WHO = 'from-a'\n")
+        )
+        .0,
+        0
+    );
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["edit", "py-b", "mypkg/__init__.py", "--stdin"],
+            Some("WHO = 'from-b'\n")
+        )
+        .0,
+        0
+    );
+
+    let run_py = |delta: &str| -> (i32, String, String) {
+        let out = Command::new(vepo_bin())
+            .current_dir(p)
+            .env_remove("PYTHONDONTWRITEBYTECODE")
+            .env_remove("PYTHONPYCACHEPREFIX")
+            .args([
+                "run",
+                "--no-capture",
+                delta,
+                "--",
+                "python3",
+                "-c",
+                "import mypkg; print(mypkg.WHO)",
+            ])
+            .output()
+            .unwrap();
+        (
+            out.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&out.stdout).to_string(),
+            String::from_utf8_lossy(&out.stderr).to_string(),
+        )
+    };
+
+    // Warm slot-0 first so subsequent back-to-back runs execute in <50ms (same integer second).
+    let (rc_warm, out_warm, err_warm) = run_py("py-a");
+    assert_eq!(rc_warm, 0, "warmup failed: {err_warm}");
+    assert_eq!(out_warm.trim(), "from-a");
+
+    for round in 0..3 {
+        // Align near the start of a wall-clock second so A and B share `int(mtime)`.
+        let subsec_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .subsec_millis();
+        if subsec_ms > 350 {
+            std::thread::sleep(std::time::Duration::from_millis((1020 - subsec_ms) as u64));
+        }
+
+        let (rc_a, out_a, err_a) = run_py("py-a");
+        let (rc_b, out_b, err_b) = run_py("py-b");
+        assert_eq!(rc_a, 0, "round {round} py-a failed: {err_a}");
+        assert_eq!(rc_b, 0, "round {round} py-b failed: {err_b}");
+        assert_eq!(out_a.trim(), "from-a", "round {round} py-a stale import");
+        assert_eq!(out_b.trim(), "from-b", "round {round} py-b stale import");
+    }
+}
