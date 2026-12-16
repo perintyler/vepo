@@ -281,7 +281,7 @@ fn attr_token_is_raw_safe(token: &str) -> bool {
         return true;
     }
     // Built-in Git macro `binary` expands to `-diff -merge -text`, which never transforms bytes.
-    if name == "binary" && !has_value {
+    if name == "binary" && !unset_or_unspec && !has_value {
         return true;
     }
     // Explicitly unsetting or unspecifying a content-transforming attribute is safe when
@@ -303,10 +303,13 @@ fn attr_token_is_raw_safe(token: &str) -> bool {
 /// quoted/escaped patterns, or any unknown attribute conservatively return `false`.
 fn attributes_content_is_raw_safe(content: &str) -> bool {
     for raw_line in content.lines() {
-        let line = raw_line
-            .strip_suffix('\r')
-            .unwrap_or(raw_line)
-            .trim_start_matches([' ', '\t']);
+        let stripped = raw_line.strip_suffix('\r').unwrap_or(raw_line);
+        // Bare CR inside a line is treated as whitespace by Git's attribute parser; reject
+        // conservatively rather than risking token-splitting divergence.
+        if stripped.contains('\r') {
+            return false;
+        }
+        let line = stripped.trim_start_matches([' ', '\t']);
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
@@ -351,10 +354,18 @@ fn attributes_file_is_raw_safe(path: &Path, must_exist: bool) -> bool {
 
 /// True when hashing the raw bytes of a working-tree file gives the same id Git computes for it,
 /// i.e. no attribute file, end-of-line conversion or filter driver can apply in this Slot.
-fn raw_hash_is_gits_hash(slot_dir: &Path, index: &gix::index::File) -> bool {
+fn raw_hash_is_gits_hash(slot_dir: &Path, slot_git: &Path, index: &gix::index::File) -> bool {
+    // Collect every unique parent directory of tracked entries (including root "") so untracked
+    // nested `.gitattributes` files (and case-folded variants on APFS) are also inspected, while
+    // tracked `.gitattributes` entries must exist on disk (missing tracked files fall back to the
+    // index blob in Git).
+    let mut attr_dirs: HashSet<&[u8]> = HashSet::new();
+    attr_dirs.insert(b"");
     for e in index.entries() {
         let p = e.path(index);
-        if p == ".gitattributes" || p.ends_with(b"/.gitattributes") {
+        let is_tracked_attr = p.eq_ignore_ascii_case(b".gitattributes")
+            || (p.len() > 15 && p[p.len() - 15..].eq_ignore_ascii_case(b"/.gitattributes"));
+        if is_tracked_attr {
             let Some(rel) = rel_path(p) else {
                 return false;
             };
@@ -362,25 +373,65 @@ fn raw_hash_is_gits_hash(slot_dir: &Path, index: &gix::index::File) -> bool {
                 return false;
             }
         }
+        let mut slice: &[u8] = p;
+        while let Some(pos) = slice.iter().rposition(|&b| b == b'/') {
+            let parent = &slice[..pos];
+            if !attr_dirs.insert(parent) {
+                break;
+            }
+            slice = parent;
+        }
     }
-    if !attributes_file_is_raw_safe(&slot_dir.join(".gitattributes"), false) {
+    for dir in attr_dirs {
+        let attr_path = if dir.is_empty() {
+            slot_dir.join(".gitattributes")
+        } else {
+            let Some(rel) = rel_path(dir) else {
+                return false;
+            };
+            slot_dir.join(rel).join(".gitattributes")
+        };
+        if !attributes_file_is_raw_safe(&attr_path, false) {
+            return false;
+        }
+    }
+    if !attributes_file_is_raw_safe(&slot_git.join("info/attributes"), false) {
         return false;
     }
-    if crate::slot_git_dir(slot_dir)
-        .is_some_and(|g| !attributes_file_is_raw_safe(&g.join("info/attributes"), false))
-    {
-        return false;
+    let commondir_file = slot_git.join("commondir");
+    if commondir_file.exists() {
+        let Ok(raw) = std::fs::read_to_string(&commondir_file) else {
+            return false;
+        };
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return false;
+        }
+        let common_path = Path::new(trimmed);
+        let common_git = if common_path.is_absolute() {
+            common_path.to_path_buf()
+        } else {
+            slot_git.join(common_path)
+        };
+        if !attributes_file_is_raw_safe(&common_git.join("info/attributes"), false) {
+            return false;
+        }
     }
     let xdg = std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|v| !v.is_empty())
         .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")));
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .filter(|v| !v.is_empty())
+                .map(|h| PathBuf::from(h).join(".config"))
+        });
     if xdg.is_some_and(|d| !attributes_file_is_raw_safe(&d.join("git/attributes"), false)) {
         return false;
     }
     // Without content-transforming attributes, filter drivers and `core.eol` never apply; only
     // `core.autocrlf` (or an attributes file named in config) can make Git's view of a file differ
     // from its raw bytes. Exit status 1 means neither is set; errors are treated as "maybe".
-    match std::process::Command::new("git")
+    match crate::slot_head::git_command()
         .arg("-C")
         .arg(slot_dir)
         .args([
@@ -502,7 +553,7 @@ pub(crate) fn sync_slot_index_stats(
     let needs_hash = decisions
         .iter()
         .any(|(d, id)| matches!(d, Decision::NeedHash(_)) && !collides(id));
-    let hash_ok = needs_hash && raw_hash_is_gits_hash(slot_dir, &index);
+    let hash_ok = needs_hash && raw_hash_is_gits_hash(slot_dir, &slot_git, &index);
 
     // Pass 2: content-check what the source could not vouch for.
     let finals: Vec<Decision> = {
@@ -766,6 +817,10 @@ mod tests {
             "*.txt unknown-custom-attr\n",
             "\"a b.txt\" diff=cpp\n",
             "a\\ b.txt diff=cpp\n",
+            "*.txt\rtext\n",
+            "*.c diff=cpp\rtext\n",
+            "*.png -binary\n",
+            "*.png !binary\n",
         ];
 
         for content in unsafe_cases {
@@ -837,5 +892,35 @@ mod tests {
         let report = sync_slot_index_stats(&slot, None, &HashSet::new()).unwrap();
         assert_eq!(report.from_hash, 0);
         assert_eq!(report.invalidated, 2);
+    }
+
+    #[test]
+    fn untracked_nested_gitattributes_is_checked() {
+        let tmp = tempfile::tempdir().unwrap();
+        let slot = tmp.path().join("slot");
+        init_repo(&slot);
+        fs::create_dir_all(slot.join("a/b")).unwrap();
+        fs::write(slot.join("a/b/file.txt"), "hello\n").unwrap();
+        git_ok(&slot, &["add", "-A"]);
+        git_ok(&slot, &["commit", "-q", "-m", "init"]);
+        let head = git_ok(&slot, &["rev-parse", "HEAD"]);
+
+        // Untracked nested `a/.gitattributes` with content-transforming attribute must disable
+        // raw hashing even though it is not in the index.
+        fs::write(slot.join("a/.gitattributes"), "*.txt text\n").unwrap();
+        git_ok(&slot, &["read-tree", head.trim()]);
+        let report = sync_slot_index_stats(&slot, None, &HashSet::new()).unwrap();
+        assert_eq!(
+            report.from_hash, 0,
+            "untracked nested transforming .gitattributes must disable raw hashing: {report:?}"
+        );
+        assert_eq!(report.invalidated, 1);
+
+        // Replacing it with benign attributes allows raw hashing.
+        fs::write(slot.join("a/.gitattributes"), "*.txt diff=cpp\n").unwrap();
+        git_ok(&slot, &["read-tree", head.trim()]);
+        let report = sync_slot_index_stats(&slot, None, &HashSet::new()).unwrap();
+        assert_eq!(report.from_hash, 1);
+        assert_eq!(report.invalidated, 0);
     }
 }
