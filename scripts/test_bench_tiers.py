@@ -240,8 +240,16 @@ class TierTest(unittest.TestCase):
         self.assertEqual(p.returncode, 2)
         self.assertIn("compare-tier run, not proof", p.stderr)
         self.assertFalse(full.exists())
+        proof = json.loads((self.dir / "proof" / "results.json").read_text())
         p = subprocess.run([*render, str(self.dir / "proof" / "results.json"), "--full", str(full)], capture_output=True, text=True)
-        self.assertEqual(p.returncode, 0, p.stderr)
+        # A proof row names a clean vepo revision. A binary built from a dirty or unknown tree
+        # (a local build) is refused; CI builds from a clean checkout and renders.
+        if gwb.unpublishable_binary(proof["meta"]["binary"]):
+            self.assertEqual(p.returncode, 2)
+            self.assertRegex(p.stderr, "no vepo revision recorded|dirty tree")
+        else:
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertIn(f"`{proof['meta']['binary']['revision']}` | proof |", p.stdout)
 
 
 if __name__ == "__main__":

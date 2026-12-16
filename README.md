@@ -28,7 +28,7 @@ Tools that need a directory, such as an editor or a coding agent, get a persiste
 
 Rust repositories get a warm build in every Slot. Each Slot builds into its own `~/.cache/vepo/cargo-target/<repo_hash8>/slot-N`, and a new one is seeded from the freshest existing build of that repository (the primary checkout's `target/` or another Slot's directory). `vepo run`, `vepo slot env`, `vepo slot create --json` and MCP `vepo_run` set `CARGO_TARGET_DIR` to it, and a Slot's `target/` is a symlink to it (a `target` symlink tracked in the Slot's own git index is left alone), so a shell started directly in the Slot builds incrementally too. A `CARGO_TARGET_DIR` already set in the calling environment of `vepo run` is respected. Source files in a new Slot are newer than the seeded build's dep-info, so the first build recompiles the workspace's own crates but not its dependencies.
 
-Seeding never delays a lease or a `vepo run`. Where the filesystem has copy-on-write clones (APFS `clonefile`, Linux `FICLONE`), the clone happens inline within a 3 s budget. Where it does not (for example ext4), a detached, hidden `vepo seed-target` process copies the source into a staging directory and renames it into place only if the Slot's directory is still empty; a Slot whose first build starts earlier simply stays cold. The copy is skipped when the source is larger than `VEPO_CARGO_TARGET_SEED_MAX_GB` (default 8) or the destination lacks free space for it, and the skip is remembered per source (a dot-file next to the Slot directory) so an unchanged source is not re-examined on every `vepo run`. The source is also re-checked just before the rename; if a build started or finished in it meanwhile, the copy is dropped. `VEPO_CARGO_TARGET_SEED=off` disables seeding and `VEPO_CARGO_TARGET_SEED=reflink` allows clones only. The background copy is only started by the `vepo` binary itself; other embedders of `vepo-project` leave the Slot cold on filesystems without clones.
+Seeding is bounded. Where the filesystem has copy-on-write clones (APFS `clonefile`, Linux `FICLONE`), the clone happens inline within a 3 s budget; on Linux it added 30–310 ms to a lease. Where it does not (for example ext4), a detached, hidden `vepo seed-target` process copies the source into a staging directory and renames it into place only if the Slot's directory is still empty; a Slot whose first build starts earlier simply stays cold. The copy is skipped when the source is larger than `VEPO_CARGO_TARGET_SEED_MAX_GB` (default 8) or the destination lacks free space for it, and the skip is remembered per source (a dot-file next to the Slot directory) so an unchanged source is not re-examined on every `vepo run`. The source is also re-checked just before the rename; if a build started or finished in it meanwhile, the copy is dropped. `VEPO_CARGO_TARGET_SEED=off` disables seeding and `VEPO_CARGO_TARGET_SEED=reflink` allows clones only. The background copy is only started by the `vepo` binary itself; other embedders of `vepo-project` leave the Slot cold on filesystems without clones.
 
 Things to know:
 
@@ -98,28 +98,29 @@ Different tools solve different problems. Pick the one that matches your workflo
 | Solo work or 1-3 long-lived feature branches | `git worktree` or [Worktrunk](docs/WORKTRUNK.md) | Zero new concepts, full native Git compatibility, and Worktrunk handles worktree lifecycle cleanly. |
 | Interactive history rewriting, stacked commits, and rebase ergonomics | `jj` (Jujutsu) | First-class conflict-as-data history model and effortless commit splitting/squashing. |
 | Drop-in syntax-aware Git merge driver only | `Mergiraf` | Standalone, mature AST merge driver without changing how you manage checkouts or test runs. |
-| Several lines of work at once (people, scripts or agents), large repos, heavy dependencies | **vepo** | Lines of work cost kilobytes instead of checkouts, Slots share warm dependencies, and `compose` / `queue --land` combine and verify them before touching `HEAD`. |
+| Several lines of work at once (people, scripts or agents), heavy dependencies | **vepo** | Lines of work cost kilobytes instead of checkouts, Slots share warm dependencies, and `compose` / `queue --land` combine and verify them before touching `HEAD`. On a large repository, edit without a directory where you can: a cold Slot of the whole tree opens slower than a sparse worktree or clove. |
 
 ## Benchmarks
 
-vepo against the fastest alternative for each operation: a single Git checkout, `git worktree`, jj, Worktrunk, ripgrep or `git grep`. Every tool runs on the same fixture and machine, and outputs are checked before timings count ([`scripts/git_workflow_bench.py`](scripts/git_workflow_bench.py)). Each cell shows macOS / Linux.
+No published number meets [GOAL.md](GOAL.md)'s proof rules yet. Every Git baseline so far is untuned (no fsmonitor, untracked cache, commit-graph or sparse index), the macOS runs were made on a loaded laptop, and no result file records the vepo revision it measured. The verdicts below come from the quietest measurement available for each operation, mostly a 2-vCPU Linux VM (ext4, with a btrfs repeat) running vepo `d911353`. All of them predate the 15 December changes on `main`. Sources, conditions and the full list of losses: [docs/BENCHMARKS.md](docs/BENCHMARKS.md#current-verdicts).
 
-| Operation | requests (130 files) | vuejs/core (705 files, pnpm deps) | Linux kernel (97k files) |
-|---|---|---|---|
-| Start a line of work and record one edit | **1.5× / 1.3× faster** | **1.7× / 1.3× faster** | **8.8× / 2.3× faster** |
-| Open 4 runnable directories | **1.2× / 1.5× faster** | **7.5× / 11.3× faster** | **4.8× / 4.9× faster** |
-| Search, first query (literal) | tie / 1.7× slower | **1.1× faster** / 1.9× slower | **1.7× / 1.8× faster** |
-| Search, first query (regex) | **1.3× / 2.4× faster** | **1.7× / 2.0× faster** | **1.8× faster** / 1.4× slower |
-| Search, repeat query (literal) | 1.2× / 1.6× slower | **1.6× / 1.1× faster** | **47× / 12.6× faster** |
-| Combine two lines of work into a named result | **2.5× / 1.4× faster** | **3.1× / 1.3× faster** | **2.9× faster** / 1.1× slower |
-| Land on the current branch | **1.2× faster** / 1.2× slower | **1.1× / 1.4× faster** | **1.7× / 1.9× faster** |
-| Switch between lines of work and test; edit-and-test loop | tie | tie | — |
+| Operation | Verdict | vepo vs best alternative |
+|---|---|---|
+| Start a line of work and record one edit, Linux kernel | **Win** | 8.1 vs 127.5 ms (`git switch -c` + commit, untuned Git) |
+| Repeat search (warm index), Linux kernel | **Win** | 84 vs 449 ms (ripgrep). Building the index costs about 50 s of CPU and 2.6 GB once |
+| Combine two lines of work into a named result | **Win** | 1.2–1.8× (`git merge-tree` + `commit-tree` + `branch`) |
+| Eight agents in parallel, vuejs/core, search to land | **Win, 1.35×** | 10.5 vs 14.2 s (ext4), 10.4 vs 14.4 s (btrfs) |
+| Untracked files carried into the next line of work | **Win** | 0 of 5 (Slot) vs 5 of 5 (reused Git directory, until `git clean`) |
+| Open runnable directories, vuejs/core (pnpm) | Win, narrow against clove | 4 directories: 222 vs 296 ms (clove, btrfs). 16 on ext4: 1.45 vs 1.17 s, a loss |
+| Switch and test, edit and test, lockfile switch, Rust builds | Tie | Test and build time dominate: 3.84 vs 3.86 s; 3.98 vs 4.08 s |
+| `git status` inside a Slot | Tie | 120 vs 119 ms (kernel) |
+| Open a directory on the Linux kernel, cold Slot | **Loss, 8–20×** | 1: 3.95 vs 0.38 s; 4: 15.7 vs 0.80 s (sparse worktree). clove (whole tree): 0.72 s for 1 on btrfs. macOS, 4: 14.2 vs 1.57 s |
+| First search query (cold index) | **Loss** | Kernel 632 vs 449 ms (ripgrep); vuejs/core regex 12.5 vs 8.8 ms |
+| Millisecond operations on small repositories | Loss or tie | requests: start and edit 8.7 vs 8.1 ms, land 8.9 vs 8.2 ms. Bare `git merge-tree` is 1.2–1.8× faster than `vepo compose` |
 
-<sub>Apple M4; Linux is an Ubuntu VM on the same machine (btrfs). The Linux losses are 0.3–2 ms, where a Git command takes 1–3 ms in total. Bare `git merge-tree`, which leaves an unreferenced tree, is 1.1–1.6× faster than `vepo compose`. Method, absolute numbers, per-tool tables and every loss: [docs/BENCHMARKS.md](docs/BENCHMARKS.md).</sub>
+A cold kernel Slot holds the whole tree and the sparse worktree only `lib/`, but clove is a whole tree too and still wins. A warm Slot pool closes most of the gap (4 directories: 1.42 vs 0.80 s on ext4, 1.48 vs 1.57 s on macOS).
 
-**End to end.** Eight concurrent agents each search, edit and test one task in vuejs/core, then all changes are combined, tested and landed. vepo: 10.4 s. `git worktree`: 26.4 s. Worktrunk: 75.4 s. vepo also grew disk use the least (28 MB against 243 MB and 1.2 GB) but had the highest peak memory (1.2 GB against 0.97 GB and 0.52 GB). On Linux: vepo 32.2 s, Worktrunk 37.2 s, `git worktree` 55.8 s. Details in [docs/BENCHMARKS.md](docs/BENCHMARKS.md#end-to-end-eight-agents-in-one-repository).
-
-**Merge quality.** Replaying 186 real two-parent merges from requests, mermaid, serde, cobra and express ([`scripts/merge_replay_bench.py`](scripts/merge_replay_bench.py)), vepo reproduces 158 exactly (Git 154, Mergiraf 159) with zero regressions against Git: wherever `git merge-file` merges a file cleanly, vepo's result is identical. In 4 files Git leaves conflicted, vepo's clean result differs from the human merge (details in [docs/BENCHMARKS.md](docs/BENCHMARKS.md#merge-quality)).
+**Merge quality.** Replaying 186 real two-parent merges from requests, mermaid, serde, cobra and express ([`scripts/merge_replay_bench.py`](scripts/merge_replay_bench.py)), vepo reproduces 158 exactly (Git 154, Mergiraf 159) with zero regressions against Git: wherever `git merge-file` merges a file cleanly, vepo's result is identical. In 4 files Git leaves conflicted, vepo's clean result differs from the human merge. Measured after `1251492`; the lifter has changed since (details in [docs/BENCHMARKS.md](docs/BENCHMARKS.md#merge-quality)).
 
 ## Agent and IDE setup
 

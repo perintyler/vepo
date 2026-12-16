@@ -14,6 +14,9 @@ from unittest.mock import Mock, patch
 
 import git_workflow_bench as bench
 
+CLEAN_BINARY = {"path": "vepo", "sha256": "0" * 64, "size_bytes": 1, "version": "vepo 0.1.0 (abc1234, clean)",
+                "revision": "abc1234", "dirty": False}
+
 
 class WorkflowTest(unittest.TestCase):
     def setUp(self):
@@ -149,6 +152,7 @@ class FakeRun(unittest.TestCase):
             patch.object(bench, "tool_versions", return_value={}),
             patch.object(bench, "competitor_versions", return_value={"git": "git version 0"}),
             patch.object(bench, "measure_anchor", return_value=50.0) as anchor,
+            patch.object(bench, "binary_identity", return_value=dict(CLEAN_BINARY)),
             patch.object(bench, "sh", return_value=Mock(stdout="a")),
             patch.object(bench, "ensure_fixture", return_value=self.root),
             contextlib.redirect_stdout(log),
@@ -408,13 +412,13 @@ class NoiseFloorTest(unittest.TestCase):
         self.assertIn("1.06× (tie: within the 8.0% noise floor)", table(94.3, 8.0))
         self.assertIn("| 8.0% |", table(94.3, 8.0))
         # Twins can agree to 1% by chance: 3% apart stays a tie, under the 5% minimum band.
-        self.assertIn("1.03× (tie: under the 5% minimum band) | 1.0% |", table(97.0, 1.0))
-        self.assertIn("0.97× (tie: under the 5% minimum band) | 1.0% |", table(103.0, 1.0))
-        self.assertIn("1.02× (tie: under the 5% minimum band) | 0.3% |", table(98.0, 0.3))
+        self.assertIn("1.03× (tie: under the 5% minimum band) | not recorded | exploratory | 1.0% |", table(97.0, 1.0))
+        self.assertIn("0.97× (tie: under the 5% minimum band) | not recorded | exploratory | 1.0% |", table(103.0, 1.0))
+        self.assertIn("1.02× (tie: under the 5% minimum band) | not recorded | exploratory | 0.3% |", table(98.0, 0.3))
         # Above both the floor and the minimum band it is a result, either way.
-        self.assertIn("**1.09× faster** | 1.0% |", table(92.0, 1.0))
-        self.assertIn("1.08× slower | 1.0% |", table(108.0, 1.0))
-        self.assertIn("**2.0× faster** | 1.0% |", table(50.0, 1.0))
+        self.assertIn("**1.09× faster** | not recorded | exploratory | 1.0% |", table(92.0, 1.0))
+        self.assertIn("1.08× slower | not recorded | exploratory | 1.0% |", table(108.0, 1.0))
+        self.assertIn("**2.0× faster** | not recorded | exploratory | 1.0% |", table(50.0, 1.0))
         # The control is never the "fastest alternative", even when it is the faster twin.
         self.assertNotIn("noise control", table(50.0, -5.0))
         self.assertIn("Noise floor (same tool twice)", table(50.0, 1.0))
@@ -750,8 +754,9 @@ class RendererInputsTest(unittest.TestCase):
         row = {"repo": "vue", "scenario": "land", "n": 7, "failures": [], "median_ms": 10.0, "p25_ms": 9.0, "p75_ms": 11.0}
         if meta.get("tier") == "compare":
             row.update(source="stored", stored={"measured": "2026-12-01T00:00:00", "tier": "proof", "anchor_ms": 1.0})
-        base = {"fixtures": {"vue": {"url": "u", "head": "0" * 40, "tracked_files": 1}},
-                "machine": {"platform": "p", "machine": "m"}, "iterations": 7, "warmup": 1, "tools": {}}
+        base = {"fixtures": {"vue": {"url": "u", "commit": "0" * 40, "head": "0" * 40, "tracked_files": 1}},
+                "machine": {"platform": "p", "machine": "m"}, "iterations": 7, "warmup": 1, "tools": {},
+                "binary": dict(CLEAN_BINARY)}
         path = self.root / name
         path.write_text(json.dumps({"meta": {**base, **meta}, "results": [dict(row, tool=tool)]}))
         return str(path)
@@ -778,7 +783,7 @@ class RendererInputsTest(unittest.TestCase):
             p = self.render(*order, "--draft", "--full", str(full))
             self.assertEqual(p.returncode, 0, p.stderr)
             for text in (p.stdout, full.read_text()):
-                self.assertTrue(text.startswith("> **Draft: not for docs or the README.**"), order)
+                self.assertTrue(text.startswith("> **Exploratory, not proof: not for the README or GOAL.md.**"), order)
                 self.assertIn("Differences under about 15% are not meaningful", text)
             self.assertIn("git (single checkout), stored", p.stdout)
             full.unlink()
@@ -798,12 +803,67 @@ class RendererInputsTest(unittest.TestCase):
 
     def test_quiet_proof_files_render_together(self):
         a = self.write("a.json", "git (single checkout)", tier="proof", load={"noisy": False})
-        b = self.write("b.json", "vepo land")  # from before tiers and the load record
+        b = self.write("b.json", "vepo land", tier="proof")
         for order in ((a, b), (b, a)):
             p = self.render(*order)
             self.assertEqual(p.returncode, 0, p.stderr)
-            self.assertNotIn("Draft", p.stdout)
+            self.assertNotIn("Exploratory", p.stdout)
             self.assertIn("| Land one line of work on main | vue |", p.stdout)
+            self.assertIn("| `abc1234` | proof |", p.stdout)
+            self.assertIn("- `b.json`: vepo revision `abc1234`, tier proof", p.stdout)
+
+    def test_a_file_without_a_tier_is_not_proof(self):
+        """Files from before tiers used to render as proof. They are exploratory now."""
+        a = self.write("a.json", "git (single checkout)", tier="proof", load={"noisy": False})
+        b = self.write("b.json", "vepo land")
+        p = self.render(a, b)
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("no tier recorded (predates tiers), not proof [", p.stderr)
+        p = self.render(a, b, "--draft")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("| `abc1234` | exploratory |", p.stdout)
+        self.assertIn("tier not recorded", p.stdout)
+
+    def test_a_proof_row_needs_a_clean_vepo_revision(self):
+        git = self.write("git.json", "git (single checkout)", tier="proof")
+        for name, binary, why in (
+            ("none.json", None, "no vepo revision recorded"),
+            ("unknown.json", dict(CLEAN_BINARY, version="vepo 0.1.0 (unknown)", revision=None, dirty=None), "no vepo revision recorded"),
+            ("dirty.json", dict(CLEAN_BINARY, dirty=True), "dirty tree (abc1234)"),
+        ):
+            bad = self.write(name, "vepo land", tier="proof", binary=binary)
+            p = self.render(git, bad)
+            self.assertEqual(p.returncode, 2, name)
+            self.assertIn(why, p.stderr)
+            p = self.render(git, bad, "--draft")
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertIn("| exploratory |", p.stdout)
+            self.assertNotIn("| proof |", p.stdout)
+        self.assertIn("| not recorded | exploratory |", self.render(git, self.write("n.json", "vepo land", tier="proof", binary=None), "--draft").stdout)
+        self.assertIn("| `abc1234` (dirty) | exploratory |", p.stdout)
+
+    def test_a_file_from_before_the_load_record_is_judged_by_its_start_load(self):
+        git = self.write("git.json", "git (single checkout)", tier="proof")
+        busy = self.write("busy.json", "vepo land", tier="proof", machine={"platform": "p", "machine": "m", "cpus": 10, "loadavg_start": [32.2, 40.9, 29.9]})
+        p = self.render(git, busy)
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("load average 32.2 at start on 10 cores (above half the cores)", p.stderr)
+        calm = self.write("calm.json", "vepo land", tier="proof", machine={"platform": "p", "machine": "m", "cpus": 10, "loadavg_start": [4.3, 5.0, 6.0]})
+        self.assertEqual(self.render(git, calm).returncode, 0)
+        # A current run writes `load` (null without a guard session): its start load is not re-judged.
+        unguarded = self.write("unguarded.json", "vepo land", tier="proof", load=None,
+                               machine={"platform": "p", "machine": "m", "cpus": 4, "loadavg_start": [2.2, 1.0, 1.0]})
+        p = self.render(git, unguarded)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("| `abc1234` | proof |", p.stdout)
+
+    def test_full_tables_name_the_revision_tier_and_pinned_commit(self):
+        a = self.write("a.json", "vepo land", tier="proof", fixtures={"vue": {"url": "u", "commit": "1" * 40, "head": "2" * 40, "tracked_files": 1}})
+        full = self.root / "full.md"
+        self.assertEqual(self.render(a, "--full", str(full)).returncode, 0)
+        text = full.read_text()
+        self.assertIn("`u` at `111111111111` (fixture HEAD `222222222222`)", text)
+        self.assertIn("vepo revision: `abc1234`, sha256 `" + "0" * 64 + "`. Tier: proof. Proof-tier evidence.", text)
 
 
 class BaselineStoreRulesTest(FakeRun):
@@ -905,9 +965,10 @@ class RequiredBinaryTest(unittest.TestCase):
 
 
 class ArchivedResultsTest(unittest.TestCase):
-    """Result files already published under docs/benchmarks must keep rendering."""
+    """Result files already published under docs/benchmarks keep rendering, as exploratory:
+    none records a tier or the vepo revision."""
 
-    def test_archived_results_render(self):
+    def test_archived_results_render_only_as_exploratory(self):
         root = Path(__file__).resolve().parent.parent / "docs" / "benchmarks"
         files = sorted((root / "2026-12-12").glob("*/*.json")) + [root / "2026-12-14-quiet" / "linux.json"]
         self.assertGreaterEqual(len(files), 7)
@@ -916,9 +977,143 @@ class ArchivedResultsTest(unittest.TestCase):
             for f in files:
                 full = Path(tmp) / "full.md"
                 p = subprocess.run([sys.executable, str(script), str(f), "--full", str(full)], capture_output=True, text=True)
+                self.assertEqual(p.returncode, 2, f"{f}: legacy results must not render as proof")
+                self.assertIn("no tier recorded", p.stderr)
+                p = subprocess.run([sys.executable, str(script), str(f), "--draft", "--full", str(full)], capture_output=True, text=True)
                 self.assertEqual(p.returncode, 0, f"{f}: {p.stderr}")
                 self.assertIn("| Operation | Repo |", p.stdout)
                 self.assertIn("| Tool | Median |", full.read_text())
+                self.assertNotIn("| proof |", p.stdout)
+                self.assertNotIn("vepo new (no directory)", p.stdout)
+
+    def test_committed_summaries_match_the_renderer(self):
+        """The summaries under docs/benchmarks are regenerated from their raw files, not edited by hand."""
+        script = Path(__file__).resolve().parent / "render_bench.py"
+        for folder, inputs in (("2026-12-12/macos", ["linux.json", "requests.json", "vue.json"]),
+                               ("2026-12-12/linux", ["linux.json", "requests.json", "vue.json"]),
+                               ("2026-12-14-quiet", ["linux.json", "vue-open.json"])):
+            root = Path(__file__).resolve().parent.parent / "docs" / "benchmarks" / folder
+            p = subprocess.run([sys.executable, str(script), *inputs, "--draft"], cwd=root, capture_output=True, text=True)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertEqual(p.stdout, (root / "summary.md").read_text() + "\n", folder)
+
+
+class SummaryRowsTest(unittest.TestCase):
+    """The summary compares like with like."""
+
+    def table(self, scenario: str, tools: dict[str, float]) -> str:
+        import render_bench
+        return render_bench.summary([dict(scenario=scenario, repo="r", tool=t, median_ms=ms) for t, ms in tools.items()], set())
+
+    def row(self, text: str, label: str) -> str:
+        return next(line for line in text.splitlines() if line.startswith(f"| {label} | r |"))
+
+    def test_open_uses_a_cold_slot_never_a_delta_without_a_directory(self):
+        text = self.table("open 4", {"git worktree (sparse: lib/)": 1570.0, "vepo new (no directory)": 38.0,
+                                     "vepo slot (cold pool)": 14240.0, "vepo slot (warm pool)": 1480.0,
+                                     "vepo slot (lazy trial, cold)": 900.0})
+        self.assertNotIn("vepo new", text)
+        self.assertNotIn("lazy trial", text)
+        cold = self.row(text, "Open 4 runnable directories")
+        self.assertIn("14.24 s (vepo slot (cold pool))", cold)
+        self.assertIn("9.1× slower", cold)
+        warm = self.row(text, "Reopen 4 directories from a warm Slot pool")
+        self.assertIn("1.48 s (vepo slot (warm pool))", warm)
+
+    def test_a_warm_index_is_a_repeat_query_not_a_first_query(self):
+        text = self.table("search literal", {"ripgrep": 449.0, "vepo grep (cold index)": 632.0, "vepo grep (warm index)": 84.0})
+        first = self.row(text, "Search, first query (literal; cold index)")
+        self.assertIn("632.0 ms (vepo grep (cold index))", first)
+        self.assertIn("1.4× slower", first)
+        repeat = self.row(text, "Search, repeat query (literal; warm index)")
+        self.assertIn("84.0 ms (vepo grep (warm index))", repeat)
+        self.assertIn("**5.3× faster**", repeat)
+
+    def test_a_scenario_without_the_variant_has_no_row_for_it(self):
+        text = self.table("open 1", {"git worktree": 50.0, "vepo new (no directory)": 3.0})
+        self.assertNotIn("| Open 1 runnable directory |", text)
+        self.assertNotIn("| Reopen", text)
+
+
+class FixturePinTest(unittest.TestCase):
+    """Fixtures are checked out at the configured commit, and results say which one."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.src = self.root / "src"
+        self.src.mkdir()
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+        subprocess.run([*git, "init", "-q", "-b", "main"], cwd=self.src, check=True)
+        subprocess.run(["git", "config", "uploadpack.allowAnySHA1InWant", "true"], cwd=self.src, check=True)
+        self.commits = []
+        for n in (1, 2):
+            (self.src / "a.py").write_text(f"def alpha():\n    return 1\n\n\ndef beta():\n    return 2\n# {n}\n")
+            subprocess.run(["git", "add", "."], cwd=self.src, check=True)
+            subprocess.run([*git, "commit", "-qm", f"c{n}"], cwd=self.src, check=True)
+            self.commits.append(self.head(self.src))
+        self.fx = bench.Fixture(name="tiny", url=self.src.as_uri(), commit=self.commits[0],
+                                edit_a=bench.Edit("a.py", "    return 1\n", "    return 10\n"),
+                                edit_b=bench.Edit("a.py", "    return 2\n", "    return 20\n"), literal="alpha", regex="def")
+        self.cache = self.root / "fixtures"
+
+    def head(self, repo: Path) -> str:
+        return subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True).stdout.strip()
+
+    def test_the_pinned_commit_is_checked_out_and_recorded(self):
+        self.assertNotEqual(*self.commits)
+        repo = bench.ensure_fixture(self.fx, self.cache)
+        self.assertEqual(self.head(repo), self.commits[0])
+        rec = bench.fixture_record(self.fx, repo)
+        self.assertEqual((rec["url"], rec["commit"], rec["pinned"], rec["head"]), (self.fx.url, self.commits[0], True, self.commits[0]))
+        self.assertEqual(rec["tracked_files"], 1)
+
+    def test_a_cached_fixture_at_another_commit_is_prepared_again(self):
+        bench.ensure_fixture(self.fx, self.cache)
+        moved = bench.dataclasses.replace(self.fx, commit=self.commits[1])
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            repo = bench.ensure_fixture(moved, self.cache)
+        self.assertIn("not at the pinned commit", out.getvalue())
+        self.assertEqual(self.head(repo), self.commits[1])
+        self.assertEqual(bench.fixture_record(moved, repo)["commit"], self.commits[1])
+        # The same commit again reuses the prepared fixture.
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            bench.ensure_fixture(moved, self.cache)
+        self.assertEqual(out.getvalue(), "")
+
+    def test_an_old_ok_marker_is_accepted_only_at_the_pinned_commit(self):
+        repo = bench.ensure_fixture(self.fx, self.cache)
+        (repo / bench.FIXTURE_MARKER).write_text("ok\n")
+        self.assertTrue(bench.cached_fixture_matches(self.fx, repo))
+        self.assertFalse(bench.cached_fixture_matches(bench.dataclasses.replace(self.fx, commit=self.commits[1]), repo))
+        bench.ensure_fixture(self.fx, self.cache)
+        self.assertEqual(bench.fixture_base(repo), {"url": self.fx.url, "commit": self.commits[0]})
+
+    def test_an_unpinned_fixture_records_the_tip_it_took(self):
+        loose = bench.dataclasses.replace(self.fx, commit=None)
+        repo = bench.ensure_fixture(loose, self.cache)
+        rec = bench.fixture_record(loose, repo)
+        self.assertEqual((rec["commit"], rec["pinned"]), (self.commits[1], False))
+
+    def test_pin_overrides_the_configured_commit(self):
+        with patch.dict(bench.FIXTURES, {"tiny": self.fx}):
+            bench.apply_pins([f"tiny={self.commits[1]}"])
+            self.assertEqual(bench.FIXTURES["tiny"].commit, self.commits[1])
+            for bad in ("tiny=abc", "nope=" + "0" * 40):
+                with self.assertRaises(SystemExit):
+                    bench.apply_pins([bad])
+
+    def test_every_configured_fixture_is_pinned(self):
+        for fx in bench.FIXTURES.values():
+            self.assertRegex(fx.commit or "", r"^[0-9a-f]{40}$", fx.name)
+
+
+class PublishableBinaryTest(unittest.TestCase):
+    def test_a_run_says_when_its_binary_cannot_be_published(self):
+        self.assertIsNone(bench.unpublishable_binary(CLEAN_BINARY))
+        self.assertIn("no revision", bench.unpublishable_binary(dict(CLEAN_BINARY, revision=None, version="vepo 0.1.0 (unknown)")))
+        self.assertIn("dirty tree", bench.unpublishable_binary(dict(CLEAN_BINARY, dirty=True)))
 
 
 if __name__ == "__main__":

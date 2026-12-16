@@ -292,7 +292,7 @@ def main() -> int:
             "disk_growth_mb_median": round(statistics.median(x["disk_growth_mb"] for x in ok), 1) if ok else None,
         }
     meta = {"machine": machine, "tools": gwb.tool_versions(str(vepo)), "tasks": len(TASKS),
-            "fixture": {"url": fx.url, "head": subprocess.run(["git", "rev-parse", "HEAD"], cwd=pristine, capture_output=True, text=True).stdout.strip()}}
+            "binary": gwb.binary_identity(vepo), "fixture": gwb.fixture_record(fx, pristine)}
     meta["load"] = bench_guard.record()
     (out / "e2e.json").write_text(json.dumps({"meta": meta, "summary": summary, "runs": results}, indent=2))
     print(json.dumps(summary, indent=2))
