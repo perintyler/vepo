@@ -1772,8 +1772,11 @@ impl MacWarmSkeletonProjector {
                             ensure_slot_git_info_excludes(&slot_git, &common_git);
                         }
                     }
-                    let _ =
-                        crate::python_venv::ensure_slot_venvs_isolated(&self.repo_root, slot_dir);
+                    let _ = crate::python_venv::ensure_slot_venvs_isolated_filtered(
+                        &self.repo_root,
+                        slot_dir,
+                        |name| self.has_tracked_under(Path::new(name)),
+                    );
                     // An index written by an older vepo build may carry stat data that was
                     // never verified: re-verify it once (unverifiable entries are re-hashed by
                     // Git) before trusting it again.
@@ -1787,6 +1790,11 @@ impl MacWarmSkeletonProjector {
                 if is_full_git_oid(prev) && is_full_git_oid(&self.base_oid) {
                     let t_rf = Instant::now();
                     if let Some(pending) = self.roll_forward_slot(slot_dir, prev)? {
+                        let _ = crate::python_venv::ensure_slot_venvs_isolated_filtered(
+                            &self.repo_root,
+                            slot_dir,
+                            |name| self.has_tracked_under(Path::new(name)),
+                        );
                         return Ok((false, t_rf.elapsed().as_millis(), pending, None));
                     }
                 }
@@ -1878,10 +1886,11 @@ impl MacWarmSkeletonProjector {
                         if let Some((_, common_git)) = resolve_git_dirs(&self.repo_root) {
                             ensure_slot_git_info_excludes(&slot_git, &common_git);
                         }
-                        let _ = crate::python_venv::retarget_or_isolate_slot_venvs(
+                        let _ = crate::python_venv::retarget_or_isolate_slot_venvs_filtered(
                             &self.repo_root,
                             &sibling,
                             slot_dir,
+                            |name| self.has_tracked_under(Path::new(name)),
                         );
                         // The sibling's index vouches only for sibling files whose stat data
                         // is unchanged since Git (or a verified sync) recorded it; anything a
@@ -2122,8 +2131,16 @@ impl MacWarmSkeletonProjector {
                 let name = entry.file_name().to_string_lossy();
                 if entry.file_type().is_dir() {
                     if skip_dirs.contains(&name.as_ref()) {
-                        it.skip_current_dir();
-                        continue;
+                        let is_tracked_venv = (name == "venv" || name == ".venv")
+                            && path.strip_prefix(&self.repo_root).ok().is_some_and(|rel| {
+                                tracked_dirs
+                                    .as_ref()
+                                    .is_some_and(|tdirs| tdirs.contains(rel))
+                            });
+                        if !is_tracked_venv {
+                            it.skip_current_dir();
+                            continue;
+                        }
                     }
                     if name == "node_modules" {
                         if let Ok(rel) = path.strip_prefix(&self.repo_root) {
@@ -2276,7 +2293,11 @@ impl MacWarmSkeletonProjector {
                 }
             }
 
-            let _ = crate::python_venv::isolate_slot_venvs(&self.repo_root, slot_dir);
+            let _ = crate::python_venv::isolate_slot_venvs_filtered(
+                &self.repo_root,
+                slot_dir,
+                |name| self.has_tracked_under(Path::new(name)),
+            );
 
             // Create an isolated worktree-style `.git` file (`gitdir: <pool>/.git-slots/<slot>`)
             // backed by `objects/info/alternates` and a private `[include]` config (zero symlinks
@@ -3776,10 +3797,11 @@ impl Projector for MacWarmSkeletonProjector {
                 if apfs_clonefile(&src_dir, &dst_dir).is_ok() {
                     let _ = fs::remove_file(dst_dir.join(".vepo-slot-cookie"));
                     let _ = fs::remove_file(dst_dir.join(".vepo-slot-meta"));
-                    let _ = crate::python_venv::retarget_or_isolate_slot_venvs(
+                    let _ = crate::python_venv::retarget_or_isolate_slot_venvs_filtered(
                         &self.repo_root,
                         &src_dir,
                         &dst_dir,
+                        |name| self.has_tracked_under(Path::new(name)),
                     );
                     warm_count += 1;
                 }

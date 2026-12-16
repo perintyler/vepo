@@ -473,3 +473,86 @@ fn sibling_slots_have_independent_rewritten_venvs() {
         "VALUE = \"host\"\n"
     );
 }
+
+#[test]
+fn nested_slot_dir_inside_repo_root_rewrites_once_cleanly() {
+    let mut fx = Fixture::new();
+    // Point VEPO_SKELETON_DIR inside `fx.repo` so `slot_dir` is nested under `repo_root`.
+    fx.skeleton_dir = fx.repo.join(".vepo/nested-slots");
+    fs::create_dir_all(&fx.skeleton_dir).unwrap();
+
+    fx.vepo_ok(&["new", "nested-slot"]);
+    fx.vepo_ok(&[
+        "run",
+        "nested-slot",
+        "--",
+        "sh",
+        "-c",
+        "printf 'VALUE = \"nested-edited\"\\n' > packages/mypkg/__init__.py",
+    ]);
+
+    let out = fx.vepo_ok(&[
+        "run",
+        "nested-slot",
+        "--",
+        "sh",
+        "-c",
+        "unset PYTHONPATH; .venv/bin/python -c 'import mypkg; print(mypkg.VALUE + \"|\" + mypkg.__file__)'",
+    ]);
+    let line = out.lines().last().unwrap_or("").trim();
+    let (val, file_path) = line
+        .split_once('|')
+        .unwrap_or_else(|| panic!("unexpected output: {out:?}"));
+    assert_eq!(val, "nested-edited");
+    assert!(
+        file_path.contains(".vepo/nested-slots/"),
+        "expected nested slot path in {file_path}"
+    );
+    // Ensure `repo_root` was not double-replaced inside the nested slot path.
+    let nested_marker = ".vepo/nested-slots/";
+    assert_eq!(
+        file_path.matches(nested_marker).count(),
+        1,
+        "path must not be double-replaced: {file_path}"
+    );
+}
+
+#[test]
+fn tracked_venv_directory_is_preserved_not_rewritten() {
+    let mut fx = Fixture::new();
+    let tracked_content = format!("#!/bin/sh\necho '{}'\n", fx.repo.display());
+    fs::create_dir_all(fx.repo.join("venv/bin")).unwrap();
+    fs::write(fx.repo.join("venv/bin/tool.sh"), &tracked_content).unwrap();
+
+    for args in [
+        &["add", "venv/bin/tool.sh"][..],
+        &["commit", "-q", "-m", "track venv dir"],
+    ] {
+        let out = Command::new("git")
+            .args(args)
+            .current_dir(&fx.repo)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?} failed");
+    }
+
+    let slot_dir = fx.lease_start("tracked-venv");
+    let slot_tool = slot_dir.join("venv/bin/tool.sh");
+    assert_eq!(
+        fs::read_to_string(&slot_tool).unwrap(),
+        tracked_content,
+        "tracked venv/ files must be preserved untouched and not path-rewritten"
+    );
+
+    let status_out = Command::new("git")
+        .args(["status", "--porcelain", "--", "venv"])
+        .current_dir(&slot_dir)
+        .output()
+        .unwrap();
+    assert!(status_out.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&status_out.stdout).trim(),
+        "",
+        "tracked venv/ must leave git status clean in the Slot"
+    );
+}

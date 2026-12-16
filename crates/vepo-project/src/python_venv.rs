@@ -12,13 +12,15 @@
 //!
 //! This module clones `.venv` / `venv` into the Slot using copy-on-write
 //! (`clonefile(2)` on macOS APFS, `FICLONE` with `fs::copy` fallback on Linux)
-//! while preserving external/broken symlinks as symlinks, and rewrites embedded
-//! `repo_root` (or sibling-slot) paths to `slot_dir`.
+//! via an atomic staging directory while preserving external/broken symlinks as
+//! symlinks, and rewrites embedded `repo_root` (or sibling-slot) paths to
+//! `slot_dir`.
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Virtual environment directory names isolated per Slot.
 pub const VENV_DIR_NAMES: &[&str] = &[".venv", "venv"];
@@ -28,14 +30,26 @@ pub const VENV_DIR_NAMES: &[&str] = &[".venv", "venv"];
 /// are skipped immediately.
 const MAX_BIN_SCRIPT_BYTES: u64 = 256 * 1024;
 
+static STAGING_SEQ: AtomicU64 = AtomicU64::new(0);
+
 /// Isolate any host `.venv` / `venv` directories into `slot_dir` via CoW clone
 /// and rewrite embedded host paths to `slot_dir`.
 ///
 /// Missing `.venv` / `venv` directories are a fast no-op.
 pub fn isolate_slot_venvs(repo_root: &Path, slot_dir: &Path) -> io::Result<()> {
+    isolate_slot_venvs_filtered(repo_root, slot_dir, |_| false)
+}
+
+/// Same as [`isolate_slot_venvs`], skipping any venv directory name for which
+/// `should_skip(venv_name)` returns `true` (e.g. a directory tracked in Git).
+pub fn isolate_slot_venvs_filtered(
+    repo_root: &Path,
+    slot_dir: &Path,
+    should_skip: impl Fn(&str) -> bool,
+) -> io::Result<()> {
     for venv_name in VENV_DIR_NAMES {
         let src = repo_root.join(venv_name);
-        if !src.is_dir() {
+        if !src.is_dir() || should_skip(venv_name) {
             continue;
         }
         let dst = slot_dir.join(venv_name);
@@ -48,11 +62,25 @@ pub fn isolate_slot_venvs(repo_root: &Path, slot_dir: &Path) -> io::Result<()> {
 /// newly-created host venv missing from the warm Slot) into an isolated copy.
 /// When the Slot already has a real `.venv` / `venv` directory, this is O(1).
 pub fn ensure_slot_venvs_isolated(repo_root: &Path, slot_dir: &Path) -> io::Result<()> {
+    ensure_slot_venvs_isolated_filtered(repo_root, slot_dir, |_| false)
+}
+
+/// Same as [`ensure_slot_venvs_isolated`], calling `should_skip(venv_name)`
+/// only on the symlink-upgrade or missing-venv branches so warm hits on real
+/// directories remain O(1).
+pub fn ensure_slot_venvs_isolated_filtered(
+    repo_root: &Path,
+    slot_dir: &Path,
+    should_skip: impl Fn(&str) -> bool,
+) -> io::Result<()> {
     for venv_name in VENV_DIR_NAMES {
-        let src = repo_root.join(venv_name);
         let dst = slot_dir.join(venv_name);
         match fs::symlink_metadata(&dst) {
             Ok(meta) if meta.file_type().is_symlink() => {
+                if should_skip(venv_name) {
+                    continue;
+                }
+                let src = repo_root.join(venv_name);
                 let _ = fs::remove_file(&dst);
                 if src.is_dir() {
                     isolate_single_venv(repo_root, &src, slot_dir, &dst)?;
@@ -60,7 +88,8 @@ pub fn ensure_slot_venvs_isolated(repo_root: &Path, slot_dir: &Path) -> io::Resu
             }
             Ok(_) => {}
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                if src.is_dir() {
+                let src = repo_root.join(venv_name);
+                if src.is_dir() && !should_skip(venv_name) {
                     isolate_single_venv(repo_root, &src, slot_dir, &dst)?;
                 }
             }
@@ -72,32 +101,44 @@ pub fn ensure_slot_venvs_isolated(repo_root: &Path, slot_dir: &Path) -> io::Resu
 
 /// Retarget `.venv` / `venv` inside `slot_dir` after cloning `slot_dir` from a
 /// sibling Slot (`prev_slot_root`).
-///
-/// - If `slot_dir/.venv` is a legacy symlink, replace it with an isolated clone
-///   from `repo_root`.
-/// - If `slot_dir/.venv` is already a real CoW-cloned directory, rewrite its
-///   embedded `prev_slot_root` / `repo_root` paths to `slot_dir` in place.
-/// - If missing in `slot_dir` but present in `repo_root`, isolate from `repo_root`.
 pub fn retarget_or_isolate_slot_venvs(
     repo_root: &Path,
     prev_slot_root: &Path,
     slot_dir: &Path,
 ) -> io::Result<()> {
+    retarget_or_isolate_slot_venvs_filtered(repo_root, prev_slot_root, slot_dir, |_| false)
+}
+
+/// Same as [`retarget_or_isolate_slot_venvs`], skipping any venv directory
+/// name for which `should_skip(venv_name)` returns `true`.
+pub fn retarget_or_isolate_slot_venvs_filtered(
+    repo_root: &Path,
+    prev_slot_root: &Path,
+    slot_dir: &Path,
+    should_skip: impl Fn(&str) -> bool,
+) -> io::Result<()> {
     for venv_name in VENV_DIR_NAMES {
-        let src = repo_root.join(venv_name);
         let dst = slot_dir.join(venv_name);
         match fs::symlink_metadata(&dst) {
             Ok(meta) if meta.file_type().is_symlink() => {
+                if should_skip(venv_name) {
+                    continue;
+                }
+                let src = repo_root.join(venv_name);
                 let _ = fs::remove_file(&dst);
                 if src.is_dir() {
                     isolate_single_venv(repo_root, &src, slot_dir, &dst)?;
                 }
             }
             Ok(meta) if meta.file_type().is_dir() => {
+                if should_skip(venv_name) {
+                    continue;
+                }
                 rewrite_venv_paths(&dst, &[prev_slot_root, repo_root], slot_dir)?;
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                if src.is_dir() {
+                let src = repo_root.join(venv_name);
+                if src.is_dir() && !should_skip(venv_name) {
                     isolate_single_venv(repo_root, &src, slot_dir, &dst)?;
                 }
             }
@@ -119,7 +160,7 @@ pub fn isolate_venv_env(repo_root: &Path, slot_dir: &Path, eff_env: &mut BTreeMa
         return;
     }
 
-    let replacements = build_replacements(&[repo_root], slot_dir);
+    let replacements = build_replacements(&[(repo_root, slot_dir)]);
     if replacements.is_empty() {
         return;
     }
@@ -187,19 +228,48 @@ fn isolate_single_venv(
     slot_dir: &Path,
     dst: &Path,
 ) -> io::Result<()> {
-    remove_path_if_exists(dst)?;
-
-    // If the host's `.venv` itself is a symlink to a directory, clone the target
-    // directory tree into `dst` (without following symlinks *inside* it).
-    let src_real = match fs::symlink_metadata(src) {
-        Ok(meta) if meta.file_type().is_symlink() => fs::canonicalize(src)?,
-        Ok(_) => src.to_path_buf(),
-        Err(e) => return Err(e),
+    // If the host's `.venv` itself is a symlink to an external directory, clone
+    // the target directory tree into `dst` (without following symlinks *inside*
+    // it) and also rewrite embedded `src_real` paths to `dst`.
+    let src_is_symlink = fs::symlink_metadata(src)?.file_type().is_symlink();
+    let src_real = if src_is_symlink {
+        fs::canonicalize(src)?
+    } else {
+        src.to_path_buf()
     };
 
-    clone_venv_tree(&src_real, dst)?;
-    rewrite_venv_paths(dst, &[repo_root], slot_dir)?;
-    Ok(())
+    // Stage into a sibling temporary directory so a partial clone/rewrite is
+    // never left behind at `dst`.
+    let dst_parent = dst.parent().unwrap_or(slot_dir);
+    let dst_name = dst
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| ".venv".to_string());
+    let seq = STAGING_SEQ.fetch_add(1, Ordering::Relaxed);
+    let staging = dst_parent.join(format!("{dst_name}.vepo-tmp-{}-{seq}", std::process::id()));
+    let _ = remove_path_if_exists(&staging);
+
+    let res = (|| -> io::Result<()> {
+        clone_venv_tree(&src_real, &staging)?;
+
+        let mut pair_refs: Vec<(&Path, &Path)> = vec![(repo_root, slot_dir)];
+        if src_is_symlink && src_real != src {
+            pair_refs.push((src_real.as_path(), dst));
+        }
+        let replacements = build_replacements(&pair_refs);
+        if !replacements.is_empty() {
+            rewrite_venv_paths_with_replacements(&staging, &replacements)?;
+        }
+
+        remove_path_if_exists(dst)?;
+        fs::rename(&staging, dst)?;
+        Ok(())
+    })();
+
+    if res.is_err() {
+        let _ = remove_path_if_exists(&staging);
+    }
+    res
 }
 
 fn remove_path_if_exists(path: &Path) -> io::Result<()> {
@@ -265,9 +335,11 @@ fn clone_dir_tree_recursive(src: &Path, dst: &Path) -> io::Result<()> {
         let dst_child = dst.join(entry.file_name());
 
         if ft.is_symlink() {
-            let target = fs::read_link(&src_child)?;
             #[cfg(unix)]
-            std::os::unix::fs::symlink(target, &dst_child)?;
+            {
+                let target = fs::read_link(&src_child)?;
+                std::os::unix::fs::symlink(target, &dst_child)?;
+            }
         } else if ft.is_dir() {
             clone_dir_tree_recursive(&src_child, &dst_child)?;
         } else if ft.is_file() {
@@ -317,15 +389,22 @@ fn cow_copy_file(src: &Path, dst: &Path) -> io::Result<()> {
 
 /// Rewrite embedded `old_roots` references inside `venv_dir` to `new_root`.
 pub fn rewrite_venv_paths(venv_dir: &Path, old_roots: &[&Path], new_root: &Path) -> io::Result<()> {
-    let replacements = build_replacements(old_roots, new_root);
+    let pairs: Vec<(&Path, &Path)> = old_roots.iter().map(|old| (*old, new_root)).collect();
+    let replacements = build_replacements(&pairs);
     if replacements.is_empty() {
         return Ok(());
     }
+    rewrite_venv_paths_with_replacements(venv_dir, &replacements)
+}
 
+fn rewrite_venv_paths_with_replacements(
+    venv_dir: &Path,
+    replacements: &[(String, String)],
+) -> io::Result<()> {
     // 1. `pyvenv.cfg`
     let pyvenv_cfg = venv_dir.join("pyvenv.cfg");
     if is_real_file(&pyvenv_cfg) {
-        let _ = rewrite_text_file(&pyvenv_cfg, &replacements);
+        let _ = rewrite_text_file(&pyvenv_cfg, replacements);
     }
 
     // 2. `bin/` (and `Scripts/` if present): console script shebangs, `activate*` scripts,
@@ -344,11 +423,11 @@ pub fn rewrite_venv_paths(venv_dir: &Path, old_roots: &[&Path], new_root: &Path)
             };
             let path = entry.path();
             if ft.is_symlink() {
-                let _ = rewrite_internal_symlink(&path, &replacements);
+                let _ = rewrite_internal_symlink(&path, replacements);
             } else if ft.is_file() {
                 if let Ok(meta) = entry.metadata() {
                     if meta.len() <= MAX_BIN_SCRIPT_BYTES {
-                        let _ = rewrite_text_file(&path, &replacements);
+                        let _ = rewrite_text_file(&path, replacements);
                     }
                 }
             }
@@ -378,7 +457,7 @@ pub fn rewrite_venv_paths(venv_dir: &Path, old_roots: &[&Path], new_root: &Path)
             }
             let site_packages = py_entry.path().join("site-packages");
             if is_real_dir(&site_packages) {
-                rewrite_site_packages(&site_packages, &replacements);
+                rewrite_site_packages(&site_packages, replacements);
             }
         }
     }
@@ -412,7 +491,7 @@ fn rewrite_site_packages(site_packages: &Path, replacements: &[(String, String)]
         {
             let direct_url = path.join("direct_url.json");
             if is_real_file(&direct_url) {
-                let _ = rewrite_text_file(&direct_url, replacements);
+                let _ = rewrite_direct_url_json(&direct_url, replacements);
             }
         }
     }
@@ -430,15 +509,26 @@ fn is_real_file(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
-fn build_replacements(old_roots: &[&Path], new_root: &Path) -> Vec<(String, String)> {
-    let new_canon = fs::canonicalize(new_root).unwrap_or_else(|_| new_root.to_path_buf());
-    let new_str = strip_trailing_slash(&new_canon.to_string_lossy());
-    if new_str.is_empty() {
-        return Vec::new();
+fn canonicalize_or_normalize(path: &Path) -> PathBuf {
+    if let Ok(canon) = fs::canonicalize(path) {
+        return canon;
     }
+    if let (Some(parent), Some(name)) = (path.parent(), path.file_name()) {
+        if let Ok(canon_parent) = fs::canonicalize(parent) {
+            return canon_parent.join(name);
+        }
+    }
+    path.to_path_buf()
+}
 
+fn build_replacements(root_pairs: &[(&Path, &Path)]) -> Vec<(String, String)> {
     let mut pairs: Vec<(String, String)> = Vec::new();
-    for old_root in old_roots {
+    for (old_root, new_root) in root_pairs {
+        let new_canon = canonicalize_or_normalize(new_root);
+        let new_str = strip_trailing_slash(&new_canon.to_string_lossy());
+        if new_str.is_empty() {
+            continue;
+        }
         let mut candidates = vec![strip_trailing_slash(&old_root.to_string_lossy())];
         if let Ok(canon) = fs::canonicalize(old_root) {
             candidates.push(strip_trailing_slash(&canon.to_string_lossy()));
@@ -453,7 +543,8 @@ fn build_replacements(old_roots: &[&Path], new_root: &Path) -> Vec<(String, Stri
         }
     }
 
-    // Longest prefix first so `/private/var/...` is matched before `/var/...`.
+    // Longest prefix first so `/private/var/...` (or a nested sibling slot) is
+    // matched before `/var/...` (or a parent repo root).
     pairs.sort_by_key(|a| std::cmp::Reverse(a.0.len()));
     pairs
 }
@@ -466,46 +557,64 @@ fn strip_trailing_slash(s: &str) -> String {
     }
 }
 
-/// Replace `old` root prefixes with `new` root prefixes at path boundaries so
-/// `/tmp/repo` matches `/tmp/repo/src` and `file:///tmp/repo` without matching
-/// `/tmp/repo-other`.
+/// Replace `old` root prefixes with `new` root prefixes in a single left-to-right
+/// scan at path boundaries.
+///
+/// Testing `replacements` (sorted longest-first) at each position and advancing
+/// `cursor = end` on match guarantees substituted spans are never re-scanned
+/// (preventing double-replacement when `slot_dir` is nested inside `repo_root`),
+/// and advancing non-matching positions by `char::len_utf8` preserves valid UTF-8.
 fn replace_root_prefixes(text: &str, replacements: &[(String, String)]) -> Option<String> {
-    let mut current = text.to_string();
+    if replacements.is_empty() || text.is_empty() {
+        return None;
+    }
+
+    let bytes = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let mut cursor = 0;
     let mut changed = false;
 
-    for (old, new) in replacements {
-        if !current.contains(old.as_str()) {
-            continue;
-        }
-        let mut out = String::with_capacity(current.len());
-        let bytes = current.as_bytes();
-        let old_len = old.len();
-        let mut cursor = 0;
-
-        while let Some(rel_idx) = current[cursor..].find(old.as_str()) {
-            let start = cursor + rel_idx;
-            let end = start + old_len;
-            let prev_ok = start == 0 || !is_path_word_char(bytes[start - 1]);
-            let next_ok = end == bytes.len() || is_path_end_boundary(bytes[end]);
-
-            if prev_ok && next_ok {
-                out.push_str(&current[cursor..start]);
-                out.push_str(new);
-                cursor = end;
-                changed = true;
-            } else {
-                out.push_str(&current[cursor..start + 1]);
-                cursor = start + 1;
+    while cursor < bytes.len() {
+        let prev_ok = cursor == 0 || !is_path_word_char(bytes[cursor - 1]);
+        if prev_ok {
+            let tail = &text[cursor..];
+            let mut matched = false;
+            for (old, new) in replacements {
+                // If `new` is nested under `old` and `tail` already starts with
+                // `new` at a path boundary, keep `new` intact rather than
+                // re-expanding `old` inside it.
+                if new.starts_with(old.as_str()) && tail.starts_with(new.as_str()) {
+                    let end_new = cursor + new.len();
+                    if end_new == bytes.len() || is_path_end_boundary(bytes[end_new]) {
+                        out.push_str(new);
+                        cursor = end_new;
+                        matched = true;
+                        break;
+                    }
+                }
+                if tail.starts_with(old.as_str()) {
+                    let end = cursor + old.len();
+                    if end == bytes.len() || is_path_end_boundary(bytes[end]) {
+                        out.push_str(new);
+                        cursor = end;
+                        changed = true;
+                        matched = true;
+                        break;
+                    }
+                }
+            }
+            if matched {
+                continue;
             }
         }
 
-        if cursor < current.len() {
-            out.push_str(&current[cursor..]);
-        }
-        current = out;
+        let ch = text[cursor..].chars().next().expect("cursor < len");
+        let len = ch.len_utf8();
+        out.push_str(&text[cursor..cursor + len]);
+        cursor += len;
     }
 
-    changed.then_some(current)
+    changed.then_some(out)
 }
 
 fn is_path_word_char(b: u8) -> bool {
@@ -554,6 +663,92 @@ fn rewrite_text_file(path: &Path, replacements: &[(String, String)]) -> io::Resu
     fs::write(path, updated.as_bytes())?;
     let _ = fs::set_permissions(path, perms);
     Ok(())
+}
+
+/// Parse `direct_url.json` with `serde_json` to safely rewrite `file://` URLs
+/// (including percent-encoded spaces or special characters) while guaranteeing
+/// valid JSON output.
+fn rewrite_direct_url_json(path: &Path, replacements: &[(String, String)]) -> io::Result<()> {
+    let meta = fs::symlink_metadata(path)?;
+    if !meta.file_type().is_file() {
+        return Ok(());
+    }
+    let raw = fs::read_to_string(path)?;
+    let Ok(mut val) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return Ok(());
+    };
+    let Some(url_str) = val.get("url").and_then(|u| u.as_str()) else {
+        return Ok(());
+    };
+    let Some(path_part) = url_str.strip_prefix("file://") else {
+        return Ok(());
+    };
+    let decoded = percent_decode_path(path_part);
+    let Some(rewritten_path) = replace_root_prefixes(&decoded, replacements) else {
+        return Ok(());
+    };
+    let new_url = format!("file://{}", percent_encode_path(&rewritten_path));
+    if new_url == url_str {
+        return Ok(());
+    }
+    val["url"] = serde_json::Value::String(new_url);
+
+    let mut serialized = if raw.trim_end().contains('\n') {
+        serde_json::to_string_pretty(&val)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?
+    } else {
+        serde_json::to_string(&val).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?
+    };
+    if raw.ends_with('\n') {
+        serialized.push('\n');
+    }
+
+    let perms = meta.permissions();
+    fs::remove_file(path)?;
+    fs::write(path, serialized.as_bytes())?;
+    let _ = fs::set_permissions(path, perms);
+    Ok(())
+}
+
+fn percent_decode_path(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(hi), Some(lo)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2])) {
+                out.push((hi << 4) | lo);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8(out).unwrap_or_else(|_| s.to_string())
+}
+
+fn percent_encode_path(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for &b in s.as_bytes() {
+        let unreserved_or_slash = b.is_ascii_alphanumeric()
+            || matches!(b, b'/' | b'-' | b'.' | b'_' | b'~' | b':' | b'@');
+        if unreserved_or_slash {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+fn hex_val(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
 }
 
 #[cfg(unix)]
@@ -606,10 +801,64 @@ mod tests {
     }
 
     #[test]
-    fn isolate_handles_missing_venv_and_broken_symlinks() {
+    fn replace_root_prefixes_nested_slot_inside_repo_no_double_replace() {
+        let replacements = vec![
+            (
+                "/private/tmp/repo".to_string(),
+                "/private/tmp/repo/.vepo/slot-0".to_string(),
+            ),
+            (
+                "/tmp/repo".to_string(),
+                "/private/tmp/repo/.vepo/slot-0".to_string(),
+            ),
+        ];
+
+        // Single-pass scan must not re-scan the substituted span.
+        let once = replace_root_prefixes("/tmp/repo/packages\n", &replacements).unwrap();
+        assert_eq!(once, "/private/tmp/repo/.vepo/slot-0/packages\n");
+
+        // Running a second time on already-rewritten text is a no-op.
+        assert_eq!(replace_root_prefixes(&once, &replacements), None);
+
+        // Multi-byte UTF-8 characters before/after a path are preserved cleanly.
+        let utf8 = replace_root_prefixes("# café /tmp/repo/pkg — end\n", &replacements).unwrap();
+        assert_eq!(utf8, "# café /private/tmp/repo/.vepo/slot-0/pkg — end\n");
+    }
+
+    #[test]
+    fn rewrite_direct_url_json_handles_percent_encoded_spaces() {
         let tmp = TempDir::new().unwrap();
-        let repo = tmp.path().join("repo");
-        let slot = tmp.path().join("slot");
+        let root = tmp.path().canonicalize().unwrap();
+        let repo = root.join("my repo");
+        let slot = root.join("my slot");
+        fs::create_dir_all(&repo).unwrap();
+        fs::create_dir_all(&slot).unwrap();
+
+        let direct_url = slot.join("direct_url.json");
+        let encoded_repo = percent_encode_path(&repo.to_string_lossy());
+        fs::write(
+            &direct_url,
+            format!("{{\"dir_info\":{{\"editable\":true}},\"url\":\"file://{encoded_repo}\"}}\n"),
+        )
+        .unwrap();
+
+        let replacements = build_replacements(&[(&repo, &slot)]);
+        rewrite_direct_url_json(&direct_url, &replacements).unwrap();
+
+        let updated: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&direct_url).unwrap()).unwrap();
+        let expected_url = format!("file://{}", percent_encode_path(&slot.to_string_lossy()));
+        assert_eq!(updated["url"].as_str(), Some(expected_url.as_str()));
+        assert_eq!(updated["dir_info"]["editable"], serde_json::json!(true));
+    }
+
+    #[test]
+    fn isolate_handles_missing_venv_broken_symlinks_and_external_venv_symlink() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let repo = root.join("repo");
+        let slot = root.join("slot");
+        let ext_venv = root.join("external-venv");
         fs::create_dir_all(&repo).unwrap();
         fs::create_dir_all(&slot).unwrap();
 
@@ -617,13 +866,23 @@ mod tests {
         isolate_slot_venvs(&repo, &slot).unwrap();
         assert!(!slot.join(".venv").exists());
 
-        // Broken symlink inside `.venv` is preserved without failing.
-        let venv = repo.join(".venv");
-        fs::create_dir_all(venv.join("bin")).unwrap();
+        // Host `.venv` is a symlink to an external directory with a script pointing
+        // to `ext_venv/bin/python` and a broken symlink.
+        fs::create_dir_all(ext_venv.join("bin")).unwrap();
+        fs::write(
+            ext_venv.join("bin/tool"),
+            format!("#!{}/bin/python\nprint('ok')\n", ext_venv.display()),
+        )
+        .unwrap();
         #[cfg(unix)]
-        std::os::unix::fs::symlink("/nonexistent/python3.99", venv.join("bin/broken-py")).unwrap();
+        {
+            std::os::unix::fs::symlink("/nonexistent/python3.99", ext_venv.join("bin/broken-py"))
+                .unwrap();
+            std::os::unix::fs::symlink(&ext_venv, repo.join(".venv")).unwrap();
+        }
 
         isolate_slot_venvs(&repo, &slot).unwrap();
+
         let slot_broken = slot.join(".venv/bin/broken-py");
         assert!(fs::symlink_metadata(&slot_broken)
             .unwrap()
@@ -632,6 +891,12 @@ mod tests {
         assert_eq!(
             fs::read_link(&slot_broken).unwrap(),
             PathBuf::from("/nonexistent/python3.99")
+        );
+
+        let tool_content = fs::read_to_string(slot.join(".venv/bin/tool")).unwrap();
+        assert!(
+            tool_content.starts_with(&format!("#!{}/.venv/bin/python\n", slot.display())),
+            "external symlink target path should be rewritten to slot/.venv: {tool_content}"
         );
     }
 }
