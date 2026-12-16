@@ -933,31 +933,30 @@ impl MacWarmSkeletonProjector {
         if let Some(cache_base) = repo_skel_dir.parent() {
             if let Ok(entries) = fs::read_dir(cache_base) {
                 for entry in entries.flatten() {
-                    let p = entry.path();
-                    if !p.is_dir() || p == *repo_skel_dir {
+                    if !entry.file_type().map(|ft| ft.is_dir()).unwrap_or(false) {
                         continue;
                     }
-                    let marker = p.join(".vepo-repo-root");
-                    if let Ok(raw) = fs::read_to_string(&marker) {
-                        let src = Path::new(raw.trim());
-                        if !src.exists() {
-                            let any_busy = crate::is_skeleton_pool_busy(&p)
-                                || fs::read_dir(&p)
-                                    .ok()
-                                    .map(|rd| {
-                                        rd.flatten().any(|sub| {
-                                            sub.path().is_dir()
-                                                && crate::is_skeleton_pool_busy(&sub.path())
-                                        })
+                    let p = entry.path();
+                    if p == *repo_skel_dir {
+                        continue;
+                    }
+                    if crate::cache_prune::orphaned_pool_repo_root(&p).is_some() {
+                        let any_busy = crate::is_skeleton_pool_busy(&p)
+                            || fs::read_dir(&p)
+                                .ok()
+                                .map(|rd| {
+                                    rd.flatten().any(|sub| {
+                                        sub.file_type().map(|ft| ft.is_dir()).unwrap_or(false)
+                                            && crate::is_skeleton_pool_busy(&sub.path())
                                     })
-                                    .unwrap_or(false);
-                            if !any_busy {
-                                // Remove only what vepo created; unknown children keep the dir.
-                                let _ = crate::cache_prune::remove_owned_pool_contents(&p, &|d| {
-                                    reclaim_dir(d);
-                                    Ok(())
-                                });
-                            }
+                                })
+                                .unwrap_or(false);
+                        if !any_busy {
+                            // Remove only what vepo created; unknown children keep the dir.
+                            let _ = crate::cache_prune::remove_owned_pool_contents(&p, &|d| {
+                                reclaim_dir(d);
+                                Ok(())
+                            });
                         }
                     }
                 }
@@ -1126,7 +1125,10 @@ impl MacWarmSkeletonProjector {
     ) -> Result<(usize, PathBuf, Arc<File>), ProjectError> {
         fs::create_dir_all(&self.pool_root)?;
         let root_marker = self.pool_root.join(".vepo-repo-root");
-        if !root_marker.exists() {
+        let needs_marker = fs::read_to_string(&root_marker)
+            .map(|s| s.trim().is_empty())
+            .unwrap_or(true);
+        if needs_marker {
             let _ = fs::write(&root_marker, self.repo_root.to_string_lossy().as_bytes());
         }
         // Pass 1 (base + intent-to-add affinity): prefer an unlocked warm slot at `self.base_oid`
@@ -3746,6 +3748,50 @@ pub fn slot_available(dir: &Path) -> bool {
         }
     }
     true
+}
+
+/// Like [`slot_available`], for a Slot whose owning repository has already been deleted from disk.
+///
+/// Dirty/quarantined markers and active Git locks still block reclamation. When the Slot's
+/// `objects/info/alternates` still resolves on disk (for example, a deleted Git worktree whose
+/// main repository still exists), the full index check runs so staged changes are preserved.
+/// When the owning repository's object store is gone too, `git diff --cached HEAD` cannot run
+/// even on a cleanly released Slot, so the index check is skipped.
+pub fn slot_available_for_orphaned_pool(dir: &Path) -> bool {
+    if [".vepo-slot-dirty", ".vepo-slot-quarantined"]
+        .iter()
+        .any(|marker| dir.join(marker).try_exists().unwrap_or(true))
+    {
+        return false;
+    }
+    let private = private_slot_git_dir(dir);
+    let active = crate::slot_git_dir(dir);
+    for git_dir in active.iter().chain(std::iter::once(&private)) {
+        if ["index.lock", "HEAD.lock"]
+            .iter()
+            .any(|name| git_dir.join(name).try_exists().unwrap_or(true))
+        {
+            return false;
+        }
+    }
+    let alternates_live = active
+        .iter()
+        .chain(std::iter::once(&private))
+        .any(|gd| slot_git_alternates_exist(gd));
+    if alternates_live {
+        return slot_available(dir);
+    }
+    true
+}
+
+fn slot_git_alternates_exist(git_dir: &Path) -> bool {
+    let Ok(raw) = fs::read_to_string(git_dir.join("objects/info/alternates")) else {
+        return false;
+    };
+    raw.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .any(|line| Path::new(line).try_exists().unwrap_or(true))
 }
 
 fn slot_at_base(dir: &Path, base: &str) -> bool {

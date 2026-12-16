@@ -455,15 +455,57 @@ pub fn is_vepo_owned_pool_child(name: &str) -> bool {
     is_slot_dir_name(base)
 }
 
+/// If `pool` has a valid `.vepo-repo-root` marker pointing to an absolute path that is
+/// confirmed not to exist on disk, return that missing repository root path.
+///
+/// Returns `None` when:
+/// - `.vepo-repo-root` is missing, unreadable, empty, or not an absolute path (unknown origin);
+/// - the recorded repository path still exists or its existence cannot be verified (e.g. EACCES);
+/// - on macOS, the path lives under an unmounted `/Volumes/<vol>` mount point.
+pub fn orphaned_pool_repo_root(pool: &Path) -> Option<PathBuf> {
+    let raw = fs::read_to_string(pool.join(".vepo-repo-root")).ok()?;
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let repo_root = PathBuf::from(trimmed);
+    if !repo_root.is_absolute() {
+        return None;
+    }
+    #[cfg(target_os = "macos")]
+    if let Ok(rel) = repo_root.strip_prefix("/Volumes") {
+        if let Some(vol) = rel.components().next() {
+            if !Path::new("/Volumes")
+                .join(vol)
+                .try_exists()
+                .unwrap_or(false)
+            {
+                return None;
+            }
+        }
+    }
+    match repo_root.try_exists() {
+        Ok(false) => Some(repo_root),
+        Ok(true) | Err(_) => None,
+    }
+}
+
 /// Keep idle Slot locks until the owning pool has been reclaimed.
 pub struct PoolGuard(Vec<SlotGuard>);
 
 /// Legacy per-commit directories can hold staged changes just like current pools.
 pub fn hold_legacy_pool(pool: &Path) -> Option<PoolGuard> {
-    hold_pool(pool, false).ok().flatten()
+    hold_pool(pool, false, false).ok().flatten()
 }
 
-fn hold_pool(pool: &Path, include_legacy: bool) -> io::Result<Option<PoolGuard>> {
+/// True if `pool` belongs to a deleted repository and can currently be reclaimed (no locked,
+/// dirty, quarantined, or unverified Slots). Used by `--dry-run` so its preview matches actual
+/// reclamation.
+pub fn can_reclaim_orphaned_pool(pool: &Path) -> bool {
+    orphaned_pool_repo_root(pool).is_some() && matches!(hold_pool(pool, true, true), Ok(Some(_)))
+}
+
+fn hold_pool(pool: &Path, include_legacy: bool, repo_gone: bool) -> io::Result<Option<PoolGuard>> {
     // Take the locks before removing any pool metadata. A kept Slot
     // must retain both its lock file and the marker identifying its repo.
     let mut guards = Vec::new();
@@ -472,10 +514,15 @@ fn hold_pool(pool: &Path, include_legacy: bool) -> io::Result<Option<PoolGuard>>
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().into_owned();
         if !entry.file_type()?.is_dir() {
+            if let Some(slot_name) = name.strip_suffix(".lock") {
+                if is_slot_dir_name(slot_name) {
+                    slots.insert(slot_name.to_owned());
+                }
+            }
             continue;
         }
         if include_legacy && is_legacy_base_dir_name(&name) {
-            let Some(nested) = hold_pool(&entry.path(), false)? else {
+            let Some(nested) = hold_pool(&entry.path(), false, repo_gone)? else {
                 return Ok(None);
             };
             guards.extend(nested.0);
@@ -496,7 +543,13 @@ fn hold_pool(pool: &Path, include_legacy: bool) -> io::Result<Option<PoolGuard>>
         let Some(lock) = try_hold(&pool.join(format!("{name}.lock"))) else {
             return Ok(None);
         };
-        if !crate::mac_skeleton::slot_available(&pool.join(&name)) {
+        let slot_path = pool.join(&name);
+        let available = if repo_gone {
+            crate::mac_skeleton::slot_available_for_orphaned_pool(&slot_path)
+        } else {
+            crate::mac_skeleton::slot_available(&slot_path)
+        };
+        if !available {
             return Ok(None);
         }
         guards.push(lock);
@@ -512,7 +565,8 @@ pub fn remove_owned_pool_contents(
     pool: &Path,
     reclaim: &dyn Fn(&Path) -> io::Result<()>,
 ) -> io::Result<bool> {
-    let Some(_guard) = hold_pool(pool, true)? else {
+    let repo_gone = orphaned_pool_repo_root(pool).is_some();
+    let Some(_guard) = hold_pool(pool, true, repo_gone)? else {
         return Ok(false);
     };
     for e in fs::read_dir(pool)?.flatten() {
