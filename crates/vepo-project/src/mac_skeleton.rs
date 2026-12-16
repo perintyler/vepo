@@ -897,17 +897,16 @@ impl MacWarmSkeletonProjector {
     fn auto_prune_stale_pools(&self) {
         let repo_skel_dir = &self.pool_root;
         let explicit_cap = std::env::var("VEPO_MAX_CACHE_GB").ok();
-        let reclaim_dir = |p: &Path| {
+        let reclaim_dir = |p: &Path| -> std::io::Result<()> {
             if p.join(crate::btrfs_snapshot::SLOT_BTRFS_MARKER).is_file() {
-                let _ = crate::btrfs_snapshot::remove_subvolume(p);
-                return;
+                return crate::btrfs_snapshot::remove_subvolume(p);
             }
             if explicit_cap.is_none() && spawn_rm_rf_one_fs(p) {
                 // Reclaim asynchronously via detached one-fs `rm -rf` so a huge orphaned skeleton
                 // cache never blocks `mount()` / `vepo slot create` on the critical path.
-                return;
+                return Ok(());
             }
-            let _ = remove_dir_all_one_fs(p);
+            remove_dir_all_one_fs(p)
         };
         // 1. Remove legacy per-commit `<base12>` subdirs inside `<repo_hash>/`
         // (repo-wide slots now live directly at `slot-0`, `slot-1`, ...).
@@ -953,10 +952,8 @@ impl MacWarmSkeletonProjector {
                                 .unwrap_or(false);
                         if !any_busy {
                             // Remove only what vepo created; unknown children keep the dir.
-                            let _ = crate::cache_prune::remove_owned_pool_contents(&p, &|d| {
-                                reclaim_dir(d);
-                                Ok(())
-                            });
+                            let _ =
+                                crate::cache_prune::remove_orphaned_pool_contents(&p, &reclaim_dir);
                         }
                     }
                 }
@@ -1125,11 +1122,20 @@ impl MacWarmSkeletonProjector {
     ) -> Result<(usize, PathBuf, Arc<File>), ProjectError> {
         fs::create_dir_all(&self.pool_root)?;
         let root_marker = self.pool_root.join(".vepo-repo-root");
-        let needs_marker = fs::read_to_string(&root_marker)
-            .map(|s| s.trim().is_empty())
+        let needs_marker = fs::read(&root_marker)
+            .map(|raw| raw.iter().all(|b| b.is_ascii_whitespace()))
             .unwrap_or(true);
         if needs_marker {
-            let _ = fs::write(&root_marker, self.repo_root.to_string_lossy().as_bytes());
+            #[cfg(unix)]
+            let marker_bytes = {
+                use std::os::unix::ffi::OsStrExt;
+                self.repo_root.as_os_str().as_bytes()
+            };
+            #[cfg(not(unix))]
+            let marker_owned = self.repo_root.to_string_lossy().into_owned();
+            #[cfg(not(unix))]
+            let marker_bytes = marker_owned.as_bytes();
+            let _ = fs::write(&root_marker, marker_bytes);
         }
         // Pass 1 (base + intent-to-add affinity): prefer an unlocked warm slot at `self.base_oid`
         // whose `.vepo-slot-intent-added` set is a subset of `delta_touched` (avoiding redundant
@@ -3785,13 +3791,51 @@ pub fn slot_available_for_orphaned_pool(dir: &Path) -> bool {
 }
 
 fn slot_git_alternates_exist(git_dir: &Path) -> bool {
-    let Ok(raw) = fs::read_to_string(git_dir.join("objects/info/alternates")) else {
-        return false;
+    let objects_dir = git_dir.join("objects");
+    let raw = match fs::read(objects_dir.join("info/alternates")) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            // Without an alternates file, a local `objects/` directory (or non-dangling symlink)
+            // may hold the Slot's own object store (e.g. a full clone or legacy Slot).
+            return objects_dir.try_exists().unwrap_or(true);
+        }
+        Err(_) => {
+            // Fail closed on permission or I/O errors reading alternates.
+            return true;
+        }
     };
-    raw.lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty() && !l.starts_with('#'))
-        .any(|line| Path::new(line).try_exists().unwrap_or(true))
+    let mut saw_entry = false;
+    for mut line in raw.split(|&b| b == b'\n') {
+        if let Some(stripped) = line.strip_suffix(b"\r") {
+            line = stripped;
+        }
+        if line.is_empty() || line.starts_with(b"#") {
+            continue;
+        }
+        saw_entry = true;
+        #[cfg(unix)]
+        let alt_path = {
+            use std::os::unix::ffi::OsStrExt;
+            Path::new(std::ffi::OsStr::from_bytes(line))
+        };
+        #[cfg(not(unix))]
+        let alt_path = match std::str::from_utf8(line) {
+            Ok(s) => Path::new(s),
+            Err(_) => return true,
+        };
+        let resolved = if alt_path.is_relative() {
+            objects_dir.join(alt_path)
+        } else {
+            alt_path.to_path_buf()
+        };
+        if resolved.try_exists().unwrap_or(true) {
+            return true;
+        }
+    }
+    if !saw_entry {
+        return objects_dir.try_exists().unwrap_or(true);
+    }
+    false
 }
 
 fn slot_at_base(dir: &Path, base: &str) -> bool {

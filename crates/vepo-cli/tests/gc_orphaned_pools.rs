@@ -343,3 +343,89 @@ fn gc_reclaims_orphaned_pool_under_vepo_skeleton_dir_and_preserves_staged_worktr
         "deleted-worktree pool with verifiable staged changes must be preserved"
     );
 }
+
+#[test]
+fn gc_preserves_orphaned_slot_with_relative_alternates_or_local_objects_and_dry_run_no_locks() {
+    let td = TempDir::new().unwrap();
+    let home = td.path().join("home");
+    let skel = td.path().join("skels");
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(&skel).unwrap();
+
+    let main_repo = td.path().join("main-repo");
+    init_repo(&main_repo);
+    vepo_ok(&home, Some(&skel), &main_repo, &["init"]);
+
+    // 1. Deleted worktree whose Slot uses a RELATIVE `objects/info/alternates` pointing to
+    //    `main_repo/.git/objects` and holds staged changes must be preserved.
+    let wt_rel = td.path().join("wt-rel");
+    git(
+        &main_repo,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "b-rel",
+            wt_rel.to_str().unwrap(),
+        ],
+    );
+    let (rel_pool, rel_slot) = create_and_release_slot(&home, Some(&skel), &wt_rel, "drel");
+    let slot_git = rel_pool
+        .join(".git-slots")
+        .join(rel_slot.file_name().unwrap());
+    // Rewrite alternates to a relative path from `<slot_git>/objects` to `main_repo/.git/objects`.
+    // Layout: <td.path()>/skels/<pool>/.git-slots/<slot>/objects -> 5 levels up is <td.path()>.
+    fs::write(
+        slot_git.join("objects/info/alternates"),
+        "../../../../../main-repo/.git/objects\n",
+    )
+    .unwrap();
+    fs::write(rel_slot.join("tracked.txt"), "relative alt staged\n").unwrap();
+    git(&rel_slot, &["add", "tracked.txt"]);
+    git(
+        &main_repo,
+        &["worktree", "remove", "--force", wt_rel.to_str().unwrap()],
+    );
+
+    // 2. Orphaned pool containing a standalone git Slot (no `objects/info/alternates`, local
+    //    `.git/objects` exists) with staged changes must be preserved.
+    let standalone_pool = skel.join("orphan-standalone");
+    let standalone_slot = standalone_pool.join("slot-0");
+    init_repo(&standalone_slot);
+    fs::write(
+        standalone_pool.join(".vepo-repo-root"),
+        "/nonexistent/vepo-standalone-gone\n",
+    )
+    .unwrap();
+    fs::write(standalone_slot.join("tracked.txt"), "local staged\n").unwrap();
+    git(&standalone_slot, &["add", "tracked.txt"]);
+
+    // 3. Dry-run on an orphaned pool without a `.lock` file must NOT create `slot-0.lock`.
+    let no_lock_pool = skel.join("orphan-no-lock");
+    fs::create_dir_all(no_lock_pool.join("slot-0")).unwrap();
+    fs::write(
+        no_lock_pool.join(".vepo-repo-root"),
+        "/nonexistent/vepo-dry-run-gone\n",
+    )
+    .unwrap();
+    vepo_ok(&home, Some(&skel), &main_repo, &["gc", "--dry-run"]);
+    assert!(
+        !no_lock_pool.join("slot-0.lock").exists(),
+        "vepo gc --dry-run must not create slot-0.lock"
+    );
+
+    vepo_ok(&home, Some(&skel), &main_repo, &["gc"]);
+    assert!(
+        !no_lock_pool.exists(),
+        "clean lockless orphaned pool should be reclaimed"
+    );
+    assert!(
+        rel_pool.exists() && rel_slot.exists(),
+        "orphaned slot with live relative alternates and staged changes must be preserved"
+    );
+    assert!(
+        standalone_pool.exists() && standalone_slot.exists(),
+        "orphaned slot with local .git/objects and staged changes must be preserved"
+    );
+}

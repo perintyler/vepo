@@ -2828,7 +2828,9 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                             }
                             removed_skeletons += 1;
                         } else {
-                            match vepo_project::cache_prune::remove_owned_pool_contents(&p, &|d| {
+                            match vepo_project::cache_prune::remove_orphaned_pool_contents(
+                                &p,
+                                &|d| {
                                 if d.join(vepo_project::btrfs_snapshot::SLOT_BTRFS_MARKER)
                                     .is_file()
                                 {

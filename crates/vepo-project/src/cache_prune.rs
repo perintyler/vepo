@@ -455,20 +455,74 @@ pub fn is_vepo_owned_pool_child(name: &str) -> bool {
     is_slot_dir_name(base)
 }
 
+#[cfg(target_os = "linux")]
+fn linux_external_mount_point(path: &Path) -> Option<PathBuf> {
+    use std::path::Component;
+    if let Ok(rel) = path.strip_prefix("/mnt") {
+        let mut comps = rel.components();
+        if let Some(Component::Normal(vol)) = comps.next() {
+            return Some(PathBuf::from("/mnt").join(vol));
+        }
+    }
+    for prefix in ["/media", "/run/media"] {
+        if let Ok(rel) = path.strip_prefix(prefix) {
+            let mut comps = rel.components();
+            if let (Some(Component::Normal(user)), Some(Component::Normal(vol))) =
+                (comps.next(), comps.next())
+            {
+                return Some(PathBuf::from(prefix).join(user).join(vol));
+            }
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "linux")]
+fn is_mount_point_mounted(mount_point: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Some(parent) = mount_point.parent() else {
+        return false;
+    };
+    let (Ok(mp_meta), Ok(parent_meta)) = (fs::metadata(mount_point), fs::metadata(parent)) else {
+        return false;
+    };
+    mp_meta.dev() != parent_meta.dev()
+}
+
 /// If `pool` has a valid `.vepo-repo-root` marker pointing to an absolute path that is
 /// confirmed not to exist on disk, return that missing repository root path.
 ///
 /// Returns `None` when:
-/// - `.vepo-repo-root` is missing, unreadable, empty, or not an absolute path (unknown origin);
+/// - `.vepo-repo-root` is missing, unreadable, empty/whitespace-only, contains UTF-8 replacement
+///   characters (`\u{FFFD}` from legacy lossy writes), or is not an absolute path (unknown origin);
 /// - the recorded repository path still exists or its existence cannot be verified (e.g. EACCES);
-/// - on macOS, the path lives under an unmounted `/Volumes/<vol>` mount point.
+/// - on macOS, the path lives under an unmounted `/Volumes/<vol>` mount point;
+/// - on Linux, the path lives under an unmounted `/mnt/<vol>`, `/media/<user>/<vol>`, or
+///   `/run/media/<user>/<vol>` mount point.
 pub fn orphaned_pool_repo_root(pool: &Path) -> Option<PathBuf> {
-    let raw = fs::read_to_string(pool.join(".vepo-repo-root")).ok()?;
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
+    let raw = fs::read(pool.join(".vepo-repo-root")).ok()?;
+    let mut bytes = raw.as_slice();
+    while let Some(&last) = bytes.last() {
+        if last == b'\n' || last == b'\r' {
+            bytes = &bytes[..bytes.len() - 1];
+        } else {
+            break;
+        }
+    }
+    if bytes.is_empty() || bytes.iter().all(|b| b.is_ascii_whitespace()) {
         return None;
     }
-    let repo_root = PathBuf::from(trimmed);
+    // Reject markers containing U+FFFD (`\u{FFFD}` = EF BF BD) written by legacy lossy UTF-8 paths.
+    if bytes.windows(3).any(|w| w == [0xEF, 0xBF, 0xBD]) {
+        return None;
+    }
+    #[cfg(unix)]
+    let repo_root = {
+        use std::os::unix::ffi::OsStrExt;
+        PathBuf::from(std::ffi::OsStr::from_bytes(bytes))
+    };
+    #[cfg(not(unix))]
+    let repo_root = PathBuf::from(std::str::from_utf8(bytes).ok()?);
     if !repo_root.is_absolute() {
         return None;
     }
@@ -484,6 +538,12 @@ pub fn orphaned_pool_repo_root(pool: &Path) -> Option<PathBuf> {
             }
         }
     }
+    #[cfg(target_os = "linux")]
+    if let Some(mp) = linux_external_mount_point(&repo_root) {
+        if !is_mount_point_mounted(&mp) {
+            return None;
+        }
+    }
     match repo_root.try_exists() {
         Ok(false) => Some(repo_root),
         Ok(true) | Err(_) => None,
@@ -493,22 +553,46 @@ pub fn orphaned_pool_repo_root(pool: &Path) -> Option<PathBuf> {
 /// Keep idle Slot locks until the owning pool has been reclaimed.
 pub struct PoolGuard(Vec<SlotGuard>);
 
+/// Enumerated, lock-held snapshot of a pool ready for reclamation.
+struct HeldPool {
+    _guard: PoolGuard,
+    owned_dirs: Vec<PathBuf>,
+    owned_symlinks: Vec<PathBuf>,
+    owned_locks: Vec<PathBuf>,
+}
+
 /// Legacy per-commit directories can hold staged changes just like current pools.
 pub fn hold_legacy_pool(pool: &Path) -> Option<PoolGuard> {
-    hold_pool(pool, false, false).ok().flatten()
+    hold_pool(pool, false, false)
+        .ok()
+        .flatten()
+        .map(|h| h._guard)
 }
 
-/// True if `pool` belongs to a deleted repository and can currently be reclaimed (no locked,
-/// dirty, quarantined, or unverified Slots). Used by `--dry-run` so its preview matches actual
-/// reclamation.
-pub fn can_reclaim_orphaned_pool(pool: &Path) -> bool {
-    orphaned_pool_repo_root(pool).is_some() && matches!(hold_pool(pool, true, true), Ok(Some(_)))
+/// Non-creating lock probe: returns `true` if `path` is currently locked or cannot be probed
+/// safely; returns `false` if `path` does not exist or is unlocked. Never creates `path`.
+#[cfg(unix)]
+fn lock_file_busy_no_create(path: &Path) -> bool {
+    use std::os::unix::io::AsRawFd;
+    let f = match fs::OpenOptions::new().read(true).open(path) {
+        Ok(f) => f,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return false,
+        Err(_) => return true,
+    };
+    let rc = unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+    if rc != 0 {
+        return true;
+    }
+    unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_UN) };
+    false
 }
 
-fn hold_pool(pool: &Path, include_legacy: bool, repo_gone: bool) -> io::Result<Option<PoolGuard>> {
-    // Take the locks before removing any pool metadata. A kept Slot
-    // must retain both its lock file and the marker identifying its repo.
-    let mut guards = Vec::new();
+#[cfg(not(unix))]
+fn lock_file_busy_no_create(_path: &Path) -> bool {
+    false
+}
+
+fn probe_pool_reclaimable(pool: &Path, include_legacy: bool, repo_gone: bool) -> io::Result<bool> {
     let mut slots = HashSet::new();
     for entry in fs::read_dir(pool)? {
         let entry = entry?;
@@ -522,12 +606,77 @@ fn hold_pool(pool: &Path, include_legacy: bool, repo_gone: bool) -> io::Result<O
             continue;
         }
         if include_legacy && is_legacy_base_dir_name(&name) {
+            if !probe_pool_reclaimable(&entry.path(), false, repo_gone)? {
+                return Ok(false);
+            }
+        } else if is_slot_dir_name(&name) {
+            slots.insert(name);
+        } else if name == ".git-slots" {
+            for child in fs::read_dir(entry.path())? {
+                let name = child?.file_name().to_string_lossy().into_owned();
+                if !is_slot_dir_name(&name) {
+                    return Ok(false);
+                }
+                slots.insert(name);
+            }
+        }
+    }
+    for name in slots {
+        if lock_file_busy_no_create(&pool.join(format!("{name}.lock"))) {
+            return Ok(false);
+        }
+        let slot_path = pool.join(&name);
+        let available = if repo_gone {
+            crate::mac_skeleton::slot_available_for_orphaned_pool(&slot_path)
+        } else {
+            crate::mac_skeleton::slot_available(&slot_path)
+        };
+        if !available {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// True if `pool` belongs to a deleted repository and can currently be reclaimed (no locked,
+/// dirty, quarantined, or unverified Slots). Never creates `.lock` files; used by `--dry-run`.
+pub fn can_reclaim_orphaned_pool(pool: &Path) -> bool {
+    orphaned_pool_repo_root(pool).is_some()
+        && probe_pool_reclaimable(pool, true, true).unwrap_or(false)
+}
+
+fn hold_pool(pool: &Path, include_legacy: bool, repo_gone: bool) -> io::Result<Option<HeldPool>> {
+    // Take the locks before removing any pool metadata. A kept Slot
+    // must retain both its lock file and the marker identifying its repo.
+    let mut guards = Vec::new();
+    let mut slots = HashSet::new();
+    let mut owned_dirs = Vec::new();
+    let mut owned_symlinks = Vec::new();
+    let mut owned_locks = Vec::new();
+    for entry in fs::read_dir(pool)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let ft = entry.file_type()?;
+        if !ft.is_dir() {
+            if let Some(slot_name) = name.strip_suffix(".lock") {
+                if is_slot_dir_name(slot_name) {
+                    slots.insert(slot_name.to_owned());
+                    owned_locks.push(entry.path());
+                }
+            } else if ft.is_symlink() && name.starts_with(".trash-") {
+                owned_symlinks.push(entry.path());
+            }
+            continue;
+        }
+        if include_legacy && is_legacy_base_dir_name(&name) {
             let Some(nested) = hold_pool(&entry.path(), false, repo_gone)? else {
                 return Ok(None);
             };
-            guards.extend(nested.0);
+            guards.extend(nested._guard.0);
+            owned_dirs.push(entry.path());
         } else if is_slot_dir_name(&name) {
             slots.insert(name);
+            owned_dirs.push(entry.path());
         } else if name == ".git-slots" {
             // Private indexes can outlive their checkout directories.
             for child in fs::read_dir(entry.path())? {
@@ -537,10 +686,14 @@ fn hold_pool(pool: &Path, include_legacy: bool, repo_gone: bool) -> io::Result<O
                 }
                 slots.insert(name);
             }
+            owned_dirs.push(entry.path());
+        } else if name.starts_with(".trash-") {
+            owned_dirs.push(entry.path());
         }
     }
     for name in slots {
-        let Some(lock) = try_hold(&pool.join(format!("{name}.lock"))) else {
+        let lock_path = pool.join(format!("{name}.lock"));
+        let Some(lock) = try_hold(&lock_path) else {
             return Ok(None);
         };
         let slot_path = pool.join(&name);
@@ -552,9 +705,65 @@ fn hold_pool(pool: &Path, include_legacy: bool, repo_gone: bool) -> io::Result<O
         if !available {
             return Ok(None);
         }
+        if !owned_locks.contains(&lock_path) {
+            owned_locks.push(lock_path);
+        }
         guards.push(lock);
     }
-    Ok(Some(PoolGuard(guards)))
+    Ok(Some(HeldPool {
+        _guard: PoolGuard(guards),
+        owned_dirs,
+        owned_symlinks,
+        owned_locks,
+    }))
+}
+
+fn remove_held_pool(
+    pool: &Path,
+    held: HeldPool,
+    reclaim: &dyn Fn(&Path) -> io::Result<()>,
+) -> io::Result<bool> {
+    let mut all_dirs_removed = true;
+    for dir in &held.owned_dirs {
+        if reclaim(dir).is_err() {
+            all_dirs_removed = false;
+        }
+    }
+    for link in &held.owned_symlinks {
+        if let Err(e) = fs::remove_file(link) {
+            if e.kind() != io::ErrorKind::NotFound {
+                all_dirs_removed = false;
+            }
+        }
+    }
+    if !all_dirs_removed {
+        return Ok(false);
+    }
+    for lock_path in &held.owned_locks {
+        let _ = fs::remove_file(lock_path);
+    }
+    let _ = fs::remove_file(pool.join(".vepo-repo-root"));
+    Ok(fs::remove_dir(pool).is_ok())
+}
+
+/// Remove only vepo-owned children of an orphaned repo Slot pool (whose `.vepo-repo-root` is
+/// confirmed missing on disk both before and after acquiring Slot locks) via `reclaim`, then
+/// `rmdir` the pool if nothing else is left.
+pub fn remove_orphaned_pool_contents(
+    pool: &Path,
+    reclaim: &dyn Fn(&Path) -> io::Result<()>,
+) -> io::Result<bool> {
+    if orphaned_pool_repo_root(pool).is_none() {
+        return Ok(false);
+    }
+    let Some(held) = hold_pool(pool, true, true)? else {
+        return Ok(false);
+    };
+    // Re-verify under the Slot locks so a repository recreated concurrently is never reclaimed.
+    if orphaned_pool_repo_root(pool).is_none() {
+        return Ok(false);
+    }
+    remove_held_pool(pool, held, reclaim)
 }
 
 /// Remove only vepo-owned children (see `is_vepo_owned_pool_child`) of a repo Slot pool via
@@ -566,22 +775,13 @@ pub fn remove_owned_pool_contents(
     reclaim: &dyn Fn(&Path) -> io::Result<()>,
 ) -> io::Result<bool> {
     let repo_gone = orphaned_pool_repo_root(pool).is_some();
-    let Some(_guard) = hold_pool(pool, true, repo_gone)? else {
+    let Some(held) = hold_pool(pool, true, repo_gone)? else {
         return Ok(false);
     };
-    for e in fs::read_dir(pool)?.flatten() {
-        let name = e.file_name().to_string_lossy().to_string();
-        if !is_vepo_owned_pool_child(&name) {
-            continue;
-        }
-        let p = e.path();
-        if e.file_type().map(|t| t.is_dir()).unwrap_or(false) {
-            let _ = reclaim(&p);
-        } else {
-            let _ = fs::remove_file(&p);
-        }
+    if repo_gone && orphaned_pool_repo_root(pool).is_none() {
+        return Ok(false);
     }
-    Ok(fs::remove_dir(pool).is_ok())
+    remove_held_pool(pool, held, reclaim)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1521,5 +1721,79 @@ mod tests {
         assert!(!pool.join("slot-0").exists() && !pool.join("0123456789ab").exists());
         fs::remove_dir_all(pool.join("agent-recovery")).unwrap();
         assert!(remove_owned_pool_contents(&pool, &|p| fs::remove_dir_all(p)).unwrap());
+    }
+
+    #[test]
+    fn orphaned_pool_marker_rejects_replacement_char_and_preserves_trailing_space() {
+        let td = TempDir::new().unwrap();
+        // Existing repo whose name ends with a space must NOT be treated as missing.
+        let spaced_repo = td.path().join("repo with trailing space ");
+        fs::create_dir_all(&spaced_repo).unwrap();
+        let pool_spaced = td.path().join("pool-spaced");
+        fs::create_dir_all(&pool_spaced).unwrap();
+        fs::write(
+            pool_spaced.join(".vepo-repo-root"),
+            format!("{}\n", spaced_repo.display()),
+        )
+        .unwrap();
+        assert!(
+            orphaned_pool_repo_root(&pool_spaced).is_none(),
+            "existing repo with trailing space must not be treated as orphaned"
+        );
+
+        // Once the spaced repo is actually deleted, it is recognized as orphaned.
+        fs::remove_dir_all(&spaced_repo).unwrap();
+        assert_eq!(orphaned_pool_repo_root(&pool_spaced), Some(spaced_repo));
+
+        // Legacy lossy UTF-8 marker containing U+FFFD must be rejected.
+        let pool_lossy = td.path().join("pool-lossy");
+        fs::create_dir_all(&pool_lossy).unwrap();
+        fs::write(
+            pool_lossy.join(".vepo-repo-root"),
+            "/nonexistent/bad\u{FFFD}path\n",
+        )
+        .unwrap();
+        assert!(
+            orphaned_pool_repo_root(&pool_lossy).is_none(),
+            "marker containing U+FFFD must be rejected"
+        );
+    }
+
+    #[test]
+    fn dry_run_probe_never_creates_lock_files() {
+        let td = TempDir::new().unwrap();
+        let pool = td.path().join("orphan-no-lock");
+        fs::create_dir_all(pool.join("slot-0")).unwrap();
+        fs::write(pool.join(".vepo-repo-root"), "/nonexistent/gone-repo\n").unwrap();
+        let lock_path = pool.join("slot-0.lock");
+        assert!(!lock_path.exists());
+        assert!(can_reclaim_orphaned_pool(&pool));
+        assert!(
+            !lock_path.exists(),
+            "can_reclaim_orphaned_pool must not create slot-0.lock"
+        );
+    }
+
+    #[test]
+    fn failed_reclaim_keeps_marker_and_locks_intact() {
+        let td = TempDir::new().unwrap();
+        let pool = td.path().join("orphan-fail");
+        fs::create_dir_all(pool.join("slot-0")).unwrap();
+        fs::write(pool.join("slot-0.lock"), "").unwrap();
+        fs::write(pool.join(".vepo-repo-root"), "/nonexistent/gone-repo\n").unwrap();
+
+        let gone = remove_orphaned_pool_contents(&pool, &|_p| {
+            Err(io::Error::new(io::ErrorKind::PermissionDenied, "boom"))
+        })
+        .unwrap();
+        assert!(!gone);
+        assert!(
+            pool.join(".vepo-repo-root").is_file(),
+            ".vepo-repo-root must stay when directory removal fails"
+        );
+        assert!(
+            pool.join("slot-0.lock").is_file(),
+            "slot-0.lock must stay when directory removal fails"
+        );
     }
 }
