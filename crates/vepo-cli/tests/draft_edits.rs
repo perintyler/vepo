@@ -277,3 +277,73 @@ fn draft_edits_keep_a_pending_mode_change_after_a_cli_splice() {
     assert_eq!(r.git(&["show", "after:tool"]), "abc!\n");
     assert!(r.git(&["ls-tree", "after", "tool"]).starts_with("100644 "));
 }
+
+#[test]
+fn draft_edits_slices_across_cli_mcp_fork_and_git_export() {
+    let r = Repo::new();
+    let start = r.cli(&["draft", "start", "large", "--from", "base"]);
+    let source = format!("{}🦀\r\n{}tail", "a".repeat(32767), "line\n".repeat(10000));
+    let first = r.call(
+        "vepo_draft",
+        json!({"name":"large","action":"edit","token":token(&start),
+       "edits":[{"path":"tool","start_line":1,"end_line":1,"content":source}]}),
+        true,
+    );
+    // Draft reads must never use the mutable checkout for old or new bytes.
+    fs::write(r.0.path().join("tool"), "host\n").unwrap();
+    let second = r.call(
+        "vepo_draft",
+        json!({"name":"large","action":"edit","token":token(&first),
+       "edits":[{"path":"tool","start_line":2,"end_line":3,"content":"二\r\n"},
+                {"path":"tool","start_byte":32767,"end_byte":32771,"content":"λ"}]}),
+        true,
+    );
+    let read = r.cli(&[
+        "draft",
+        "read",
+        "large",
+        "tool",
+        "--start-line",
+        "2",
+        "--end-line",
+        "3",
+    ]);
+    assert_eq!(read["file"]["content"], "二\r\nline\n");
+    assert_eq!(read["file"]["start_byte"], 32771);
+    assert_eq!(read["file"]["total_lines"], 10001);
+    assert_eq!(read["file"]["executable"], true);
+    let fork = r.cli(&["draft", "fork", "large", "child", "--token", token(&second)]);
+    let expected = source
+        .replacen('🦀', "λ", 1)
+        .replacen("line\nline\n", "二\r\n", 1);
+    let result = r.call(
+        "vepo_draft",
+        json!({"name":"large","action":"edit","token":token(&fork),
+       "edits":[{"path":"tool","start_line":10001,"end_line":10001,"content":"end"}]}),
+        true,
+    );
+    r.ok(&[
+        "draft",
+        "publish",
+        "large",
+        "done",
+        "--token",
+        token(&result),
+    ]);
+    r.ok(&["export", "done", "-b", "checked"]);
+    assert_eq!(
+        r.git(&["show", "checked:tool"]),
+        expected.replace("tail", "end")
+    );
+    assert!(r
+        .git(&["ls-tree", "checked", "tool"])
+        .starts_with("100755 "));
+    assert_eq!(
+        r.cli(&["draft", "read", "child", "tool"])["file"]["content"],
+        expected
+    );
+    assert_eq!(
+        fs::read_to_string(r.0.path().join("tool")).unwrap(),
+        "host\n"
+    );
+}

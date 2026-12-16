@@ -2,6 +2,8 @@
 //! A generation stores only the files changed together in that transaction.
 //! Revision numbers support undo; only random tokens authorize a mutation.
 use super::*;
+mod pieces;
+pub use pieces::{Document, Pending, Updates};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, Serialize)]
@@ -32,7 +34,7 @@ impl Buffer {
 pub type Buffers = BTreeMap<String, Buffer>;
 
 pub enum Change<'a> {
-    Edit(&'a Buffers),
+    Edit(&'a Updates),
     Undo,
     Fork {
         child: &'a str,
@@ -77,6 +79,17 @@ fn create(tx: &Transaction<'_>, name: &str, base: &DeltaId) -> Result<DraftHead,
     find(tx, name)
 }
 
+pub struct DraftReader<'a> {
+    tx: Transaction<'a>,
+    pub head: DraftHead,
+}
+
+impl DraftReader<'_> {
+    pub fn file<'a>(&'a self, path: &'a str) -> Result<Option<Document<'a>>, StoreError> {
+        Document::load(&self.tx, &self.head, path)
+    }
+}
+
 impl VepoStore {
     /// Use a dedicated connection so stronger sync settings don't change other clients.
     pub fn open_drafts(repo: &Path) -> Result<Self, StoreError> {
@@ -94,7 +107,14 @@ impl VepoStore {
                 path TEXT NOT NULL, revision INTEGER NOT NULL CHECK(revision>0),
                 data BLOB NOT NULL, executable INTEGER NOT NULL CHECK(executable IN (0,1)), digest TEXT NOT NULL,
                 PRIMARY KEY(name,path,revision)
-            );",
+            );
+            CREATE TABLE IF NOT EXISTS draft_blocks(
+                name TEXT NOT NULL, path TEXT NOT NULL, revision INTEGER NOT NULL,
+                hash TEXT NOT NULL, data BLOB NOT NULL,
+                PRIMARY KEY(name,path,hash),
+                FOREIGN KEY(name,path,revision) REFERENCES draft_files(name,path,revision) ON DELETE CASCADE
+            );
+            CREATE INDEX IF NOT EXISTS draft_block_owner ON draft_blocks(name,path,revision);",
         )?;
         Ok(store)
     }
@@ -114,49 +134,30 @@ impl VepoStore {
         Ok(new)
     }
 
-    /// Read the pointer and selected file versions under one consistent snapshot.
-    pub fn draft_snapshot(
-        &self,
-        name: &str,
-        paths: Option<&[String]>,
-    ) -> Result<(DraftHead, Buffers), StoreError> {
+    /// Pin the head, manifests and lazy block reads to one SQLite snapshot.
+    pub fn draft_reader(&self, name: &str) -> Result<DraftReader<'_>, StoreError> {
         let tx = self.conn.unchecked_transaction()?;
-        let state = find(&tx, name)?;
+        let head = find(&tx, name)?;
+        Ok(DraftReader { tx, head })
+    }
+
+    pub fn draft_snapshot(&self, name: &str) -> Result<(DraftHead, Buffers), StoreError> {
+        let reader = self.draft_reader(name)?;
         let mut files = Buffers::new();
         {
-            let keys;
-            let selected = if let Some(paths) = paths {
-                paths
-            } else {
-                let mut all = tx.prepare("SELECT DISTINCT path FROM draft_files WHERE name=?1")?;
-                keys = all
-                    .query_map([name], |row| row.get::<_, String>(0))?
-                    .collect::<Result<Vec<_>, _>>()?;
-                &keys
-            };
-            let mut stmt = tx.prepare(
-                "SELECT data,executable,digest FROM draft_files
-                WHERE name=?1 AND path=?2 ORDER BY revision DESC LIMIT 1",
-            )?;
-            for path in selected {
-                if files.contains_key(path) {
-                    continue;
-                }
-                let mut rows = stmt.query(params![name, path])?;
-                if let Some(row) = rows.next()? {
-                    let file = Buffer {
-                        data: row.get(0)?,
-                        executable: row.get(1)?,
-                    };
-                    if file.digest(path) != row.get::<_, String>(2)? {
-                        return Err(invalid(format!("draft integrity failure at {path}")));
-                    }
-                    files.insert(path.clone(), file);
-                }
+            let mut all = reader
+                .tx
+                .prepare("SELECT DISTINCT path FROM draft_files WHERE name=?1")?;
+            for path in all.query_map([name], |row| row.get::<_, String>(0))? {
+                let path = path?;
+                let file = reader
+                    .file(&path)?
+                    .ok_or_else(|| invalid("missing draft version"))?;
+                let buf = file.materialize()?;
+                files.insert(path, buf);
             }
         }
-        tx.commit()?;
-        Ok((state, files))
+        Ok((reader.head, files))
     }
 
     /// An encoding may be prepared outside SQLite under the publication lock.
@@ -172,7 +173,7 @@ impl VepoStore {
         if current.token != expected {
             return Err(invalid("STALE_READ: draft moved"));
         }
-        let mut base = current.base;
+        let mut base = current.base.clone();
         let mut revision = current.revision;
         let mut result = Vec::new();
         match change {
@@ -185,8 +186,7 @@ impl VepoStore {
                     if validate_rel_path(path)? != *path || crate::is_slot_marker_path(path) {
                         return Err(invalid("invalid draft path"));
                     }
-                    tx.execute("INSERT INTO draft_files(name,path,revision,data,executable,digest) VALUES(?1,?2,?3,?4,?5,?6)",
-                        params![name,path,revision,file.data,file.executable,file.digest(path)])?;
+                    file.insert(&tx, &current, path, revision)?;
                 }
             }
             Change::Undo => {
@@ -255,16 +255,16 @@ mod tests {
         (dir, store, head)
     }
 
-    fn files(x: u8) -> Buffers {
+    fn files(x: u8) -> Updates {
         ["a", "z"]
             .into_iter()
             .map(|name| {
                 (
                     name.into(),
-                    Buffer {
+                    Pending::flat(Buffer {
                         data: vec![x],
                         executable: name == "z",
-                    },
+                    }),
                 )
             })
             .collect()
@@ -283,7 +283,7 @@ mod tests {
         assert!(store
             .change_draft("task", &head.token, Change::Edit(&files(1)))
             .is_err());
-        let (prior, data) = store.draft_snapshot("task", None).unwrap();
+        let (prior, data) = store.draft_snapshot("task").unwrap();
         assert_eq!(prior.token, head.token);
         assert!(data.is_empty());
         store.conn.execute_batch("DROP TRIGGER fail_file").unwrap();
@@ -320,7 +320,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(log_count, 0);
-        let (current, data) = reopened.draft_snapshot("task", None).unwrap();
+        let (current, data) = reopened.draft_snapshot("task").unwrap();
         assert_eq!(current.token, edited.token);
         assert_eq!(data["a"].data, [2]);
         assert!(data["z"].executable);
@@ -328,7 +328,7 @@ mod tests {
             .conn
             .execute_batch("UPDATE draft_files SET executable=0 WHERE path='z'")
             .unwrap();
-        assert!(reopened.draft_snapshot("task", None).is_err());
+        assert!(reopened.draft_snapshot("task").is_err());
     }
 
     #[test]
@@ -353,7 +353,7 @@ mod tests {
             .filter_map(|w| w.join().unwrap().ok())
             .collect();
         assert_eq!(wins.len(), 1);
-        let (current, data) = store.draft_snapshot("task", None).unwrap();
+        let (current, data) = store.draft_snapshot("task").unwrap();
         for file in data.values() {
             assert_eq!(file.data, wins);
         }
@@ -365,6 +365,162 @@ mod tests {
         assert!(store
             .change_draft("task", &head.token, Change::Drop)
             .is_err());
-        assert!(store.draft_snapshot("task", None).unwrap().1.is_empty());
+        assert!(store.draft_snapshot("task").unwrap().1.is_empty());
+    }
+
+    fn save(store: &VepoStore, head: &DraftHead, pending: Pending) -> DraftHead {
+        let updates = Updates::from([("a".into(), pending)]);
+        store
+            .change_draft("task", &head.token, Change::Edit(&updates))
+            .unwrap()
+            .remove(0)
+    }
+
+    fn block_bytes(store: &VepoStore) -> usize {
+        store
+            .conn
+            .query_row(
+                "SELECT coalesce(sum(length(data)),0) FROM draft_blocks",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn draft_edits_large_legacy_upgrade_block_ownership_and_undo() {
+        let (dir, store, head) = fixture();
+        let original = format!("{}🦀\r\n{}tail", " ".repeat(32767), "é\n".repeat(17000));
+        let legacy = save(
+            &store,
+            &head,
+            Pending::flat(Buffer {
+                data: original.as_bytes().to_vec(),
+                executable: true,
+            }),
+        );
+        assert_eq!(block_bytes(&store), 0);
+        let change = |db: &VepoStore, lo, hi, s: &str| {
+            let reader = db.draft_reader("task").unwrap();
+            let file = reader.file("a").unwrap().unwrap();
+            file.edit(&[(lo, hi, s.into())]).unwrap()
+        };
+        let first = save(&store, &legacy, change(&store, 0, 1, "x"));
+        let used = block_bytes(&store);
+        assert_eq!(used, original.len());
+        let second = save(&store, &first, change(&store, 32803, 32803, "+"));
+        assert_eq!(block_bytes(&store), used + 1);
+        drop(store);
+        let store = VepoStore::open_drafts(dir.path()).unwrap();
+        let mut expected = original.replacen(' ', "x", 1);
+        expected.insert(32803, '+');
+        let (_, files) = store.draft_snapshot("task").unwrap();
+        assert!(files["a"].executable);
+        assert_eq!(files["a"].data, expected.as_bytes());
+        let stale = change(&store, 0, 1, "y");
+        let current = store
+            .change_draft("task", &second.token, Change::Undo)
+            .unwrap()
+            .remove(0);
+        assert_eq!(block_bytes(&store), used);
+        let updates = Updates::from([("a".into(), stale)]);
+        assert!(store
+            .change_draft("task", &current.token, Change::Edit(&updates))
+            .is_err());
+        store
+            .change_draft("task", &current.token, Change::Undo)
+            .unwrap();
+        assert_eq!(block_bytes(&store), 0);
+        assert_eq!(
+            store.draft_snapshot("task").unwrap().1["a"].data,
+            original.as_bytes()
+        );
+    }
+
+    #[test]
+    fn draft_edits_lazy_reads_and_integrity_at_checkpoint() {
+        let (_dir, store, head) = fixture();
+        let input = format!("first\n{}{}", "b".repeat(65530), "c".repeat(1024));
+        let doc = Document::flat(Buffer {
+            data: input.into_bytes(),
+            executable: false,
+        })
+        .unwrap();
+        let first = save(&store, &head, doc.edit(&[(0, 1, "F".into())]).unwrap());
+        let id = HashId::from_bytes(&[b'c'; 1024]);
+        assert_eq!(
+            store
+                .conn
+                .execute(
+                    "UPDATE draft_blocks SET data=x'78' WHERE hash=?1",
+                    [id.as_str()]
+                )
+                .unwrap(),
+            1
+        );
+        {
+            let reader = store.draft_reader("task").unwrap();
+            let doc = reader.file("a").unwrap().unwrap();
+            let (lo, hi) = doc.line_span(1, 1).unwrap();
+            assert_eq!(doc.range(lo, hi).unwrap(), b"First\n");
+            assert!(doc.range(65536, 65537).is_err());
+        }
+        assert!(store.draft_snapshot("task").is_err());
+        assert_eq!(store.list_drafts().unwrap()[0].token, first.token);
+        store
+            .change_draft("task", &first.token, Change::Drop)
+            .unwrap();
+        assert_eq!(block_bytes(&store), 0);
+    }
+
+    #[test]
+    fn draft_edits_fragmented_unicode_matches_flat_oracle() {
+        let (_dir, store, head) = fixture();
+        let mut oracle = "abé\r\n".repeat(12000);
+        let doc = Document::flat(Buffer {
+            data: oracle.as_bytes().to_vec(),
+            executable: true,
+        })
+        .unwrap();
+        let mut current = save(
+            &store,
+            &head,
+            doc.edit(&[(oracle.len(), oracle.len(), "end".into())])
+                .unwrap(),
+        );
+        oracle.push_str("end");
+        for i in 1..=160 {
+            let at = i * 36 + 3 * ((i - 1) / 2);
+            let pending = {
+                let reader = store.draft_reader("task").unwrap();
+                let file = reader.file("a").unwrap().unwrap();
+                assert!(file.edit(&[(at + 3, at + 3, "".into())]).is_err());
+                assert!(file
+                    .edit(&[(at, at + 3, "".into()), (at + 3, at + 4, "".into())])
+                    .is_err());
+                let replacement = if i % 2 == 0 { "🌲\n" } else { "Ω" };
+                oracle.replace_range(at + 2..at + 4, replacement);
+                file.edit(&[(at + 2, at + 4, replacement.into())]).unwrap()
+            };
+            current = save(&store, &current, pending);
+            if i % 20 == 0 {
+                let reader = store.draft_reader("task").unwrap();
+                let doc = reader.file("a").unwrap().unwrap();
+                assert_eq!(doc.lines(), oracle.lines().count());
+                assert_eq!(doc.materialize().unwrap().data, oracle.as_bytes());
+                let (a, b) = doc.line_span(doc.lines(), doc.lines()).unwrap();
+                assert_eq!(doc.range(a, b).unwrap(), b"end");
+            }
+        }
+        let small = store
+            .draft_reader("task")
+            .unwrap()
+            .file("a")
+            .unwrap()
+            .unwrap()
+            .edit(&[(0, oracle.len(), "".into())])
+            .unwrap();
+        save(&store, &current, small);
+        assert!(store.draft_snapshot("task").unwrap().1["a"].data.is_empty());
     }
 }
