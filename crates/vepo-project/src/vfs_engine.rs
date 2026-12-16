@@ -260,7 +260,14 @@ impl VfsEngine {
         for raw_rel in view.touched_paths() {
             let rel = validate_rel_path(&raw_rel)
                 .map_err(|e| VfsError::InvalidArgument(e.to_string()))?;
-            if let Some(target) = view.symlink_target(&rel) {
+            if let Some(target) = view
+                .projected_link(&rel)
+                .map_err(|e| VfsError::InvalidArgument(e.to_string()))?
+            {
+                let target = target
+                    .into_os_string()
+                    .into_string()
+                    .map_err(|_| VfsError::InvalidArgument(format!("non-UTF-8 link at {rel}")))?;
                 self.record_delta_ancestors(&rel);
                 self.delta_files.insert(rel, DeltaEntry::Symlink { target });
             } else {

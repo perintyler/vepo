@@ -419,22 +419,18 @@ fn slot_path_matches_view(
     check_exec_bit: bool,
 ) -> bool {
     let Ok(expected) = view.read_file(rel) else {
-        return true;
+        return false;
+    };
+    let Ok(link) = view.projected_link(rel) else {
+        return false;
     };
     match fs::symlink_metadata(dst) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => expected.is_none(),
-        Err(_) => true,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => expected.is_none() && link.is_none(),
+        Err(_) => false,
         Ok(m) if m.file_type().is_symlink() => {
-            let Ok(on_disk) = fs::read_link(dst) else {
-                return true;
-            };
-            let on_disk = on_disk.to_string_lossy().into_owned();
-            // A Delta symlink op, else a base symlink (its Git blob is the target path).
-            match view.symlink_target(rel) {
-                Some(t) => t == on_disk,
-                None => expected.is_some_and(|(want, _)| want == on_disk.as_bytes()),
-            }
+            matches!((fs::read_link(dst),link), (Ok(have),Some(want)) if have.as_os_str() == want.as_os_str())
         }
+        Ok(_) if link.is_some() => false,
         Ok(m) if m.is_file() => match (fs::read(dst), expected) {
             (Ok(bytes), Some((want, exec))) => {
                 #[cfg(unix)]
@@ -449,7 +445,7 @@ fn slot_path_matches_view(
                 bytes == want
             }
             (Ok(_), None) => false,
-            (Err(_), _) => true,
+            (Err(_), _) => false,
         },
         Ok(_) => expected.is_none(),
     }
@@ -1137,7 +1133,11 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             )
         })
     };
-    let is_overlay = projector.protected_sync_paths(&opts.sync_files, &view.touched_paths());
+    let overlays = recovery
+        .as_ref()
+        .map(|intent| intent.overlays.clone())
+        .unwrap_or_else(|| projector.protected_sync_paths(&opts.sync_files, &view.touched_paths()));
+    let is_overlay = |path: &str| overlays.matches(path);
     let mut cur_ops_by_path = group_ops(&cur.ops);
     let mut last_committed_id = cur.id.clone();
     if let Some(intent) = recovery {
@@ -1335,6 +1335,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                             &checkout,
                             target,
                             &cur.id,
+                            &overlays,
                             &latest,
                             &plan,
                             &targets,
@@ -1739,11 +1740,10 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 };
                 // A regular file replacing a base symlink needs an explicit
                 // type-changing op even if its bytes spell the old target.
-                let lifted = if let Some(bytes) = disk_bytes.as_ref().filter(|_| {
-                    had_base
-                        && vepo_direct::git_link_bytes(repo_root, &cur.base.git_oid, &clean)
-                            .is_some()
-                }) {
+                let base_link = had_base
+                    && disk_bytes.is_some()
+                    && vepo_direct::git_link_bytes(repo_root, &cur.base.git_oid, &clean)?.is_some();
+                let lifted = if let Some(bytes) = disk_bytes.as_ref().filter(|_| base_link) {
                     vec![DeltaOp {
                         path: clean.clone(),
                         tier: vepo_core::OpTier::Blob,
@@ -2541,7 +2541,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                             paths.as_deref(),
                             &cur,
                             &store,
-                            &opts.sync_files,
+                            &is_overlay,
                             get_rule(),
                         );
                         if errors.is_empty() {
@@ -2715,7 +2715,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                                 continue;
                             };
                             if should_skip_watch_path(&clean)
-                                || opts.sync_files.iter().any(|s| s == &clean)
+                                || is_overlay(&clean)
                             {
                                 continue;
                             }
@@ -2815,7 +2815,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             unmount_paths.as_deref(),
             &cur,
             &store,
-            &opts.sync_files,
+            &is_overlay,
             get_rule(),
         );
         if !errors.is_empty() {
@@ -2965,16 +2965,31 @@ fn preserve_local_files_before_reset(
     reset_paths: Option<&[String]>,
     cur: &Delta,
     store: &VepoStore,
-    sync_files: &[String],
+    is_overlay: &dyn Fn(&str) -> bool,
     rule: &vepo_project::local_files::DisposableRule,
 ) -> (Option<vepo_project::local_files::Preserved>, Vec<String>) {
     let Some(paths) = reset_paths else {
         return (None, Vec::new());
     };
     let cur_view = VirtualView::for_delta(repo_root, cur, store.cas());
+    let mut observation_errors = Vec::new();
     let files = rule.user_files_to_keep(&checkout.mount_path, paths, &mut |rel| {
         if should_skip_watch_path(rel) {
             return false;
+        }
+        // Overlays never enter the Delta. An edited overlay needs a recovery
+        // copy even if the same path also exists in the Git base.
+        if is_overlay(rel) {
+            return match (
+                native::working(&checkout.mount_path, rel),
+                native::working(repo_root, rel),
+            ) {
+                (Ok(a), Ok(b)) => a != b,
+                (Err(e), _) | (_, Err(e)) => {
+                    observation_errors.push(format!("cannot inspect overlay {rel}: {e}"));
+                    false
+                }
+            };
         }
         // Tracked at base: the reset restores it, and its edits were saved (or the caller asked
         // to discard them with `--no-capture`).
@@ -2986,19 +3001,12 @@ fn preserve_local_files_before_reset(
         }
         let dst = checkout.mount_path.join(rel);
         // Saved in the Delta with these exact bytes: nothing is lost.
-        if matches!(cur_view.read_file(rel), Ok(Some(_)))
-            && slot_path_matches_view(&dst, &cur_view, rel, false)
-        {
-            return false;
-        }
-        // An unchanged copy of a host file (`sync_files`).
-        if sync_files.iter().any(|s| s == rel)
-            && fs::read(&dst).ok() == fs::read(repo_root.join(rel)).ok()
-        {
-            return false;
-        }
-        true
+        !(matches!(cur_view.read_file(rel), Ok(Some(_)))
+            && slot_path_matches_view(&dst, &cur_view, rel, false))
     });
+    if !observation_errors.is_empty() {
+        return (None, observation_errors);
+    }
     // Test hook: fail every move while the file named by `VEPO_TEST_FAIL_RECOVERY_MOVE` exists.
     if std::env::var("VEPO_TEST_HOOKS").as_deref() == Ok("1")
         && std::env::var_os("VEPO_TEST_FAIL_RECOVERY_MOVE").is_some_and(|f| Path::new(&f).exists())

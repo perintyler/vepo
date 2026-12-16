@@ -2861,6 +2861,9 @@ fn slot_transition_recovery_requires_pinned_ref_and_idle_git() {
     assert_pending();
     assert_eq!(run_ok(&repo, &vepo, &["read", "w", "b.txt"]), "beta base\n");
 
+    store.delete_ref("w").unwrap();
+    assert!(!restart().status.success());
+    assert!(store.get_ref_id("w").unwrap().is_none());
     store.set_ref("w", &pinned).unwrap();
     let git_dir = run_ok(
         &slot,
@@ -2956,4 +2959,20 @@ fn slot_transition_restores_base_symlink_without_phantom_checkpoint() {
     );
     let store = vepo_core::VepoStore::open(&repo).unwrap();
     assert!(store.resolve("w").unwrap().ops.is_empty());
+    run_ok(&repo, &vepo, &["mv", "original", "link", "renamed"]);
+    run_ok(
+        &repo,
+        &vepo,
+        &["export", "original", "--branch", "renamed-link"],
+    );
+    let entry = run_ok(
+        &repo,
+        Path::new("git"),
+        &["ls-tree", "renamed-link", "renamed"],
+    );
+    assert!(entry.starts_with("120000 "), "{entry}");
+    assert_eq!(
+        run_ok(&repo, Path::new("git"), &["show", "renamed-link:renamed"]),
+        "missing"
+    );
 }

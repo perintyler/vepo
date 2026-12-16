@@ -121,6 +121,24 @@ pub struct MacWarmSkeletonProjector {
     pool_root: PathBuf,
 }
 
+/// The overlay policy belongs to the installed Slot. Retain it across a
+/// daemon crash even if the host configuration changes before recovery.
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub struct SlotOverlays {
+    defaults: Vec<String>,
+    patterns: Vec<String>,
+}
+
+impl SlotOverlays {
+    pub fn matches(&self, path: &str) -> bool {
+        self.defaults.iter().any(|p| p == path)
+            || self
+                .patterns
+                .iter()
+                .any(|p| glob_match(p.trim().trim_start_matches("./"), path))
+    }
+}
+
 impl MacWarmSkeletonProjector {
     pub fn new(repo_root: impl AsRef<Path>, base_oid: &str) -> Self {
         let repo_root = fs::canonicalize(repo_root.as_ref())
@@ -359,19 +377,14 @@ impl MacWarmSkeletonProjector {
     }
 
     /// Keep the same ownership set for mount, incoming sync and checkpoint.
-    pub fn protected_sync_paths<'a>(
-        &self,
-        patterns: &'a [String],
-        touched: &[String],
-    ) -> impl Fn(&str) -> bool + 'a {
-        let defaults = patterns
-            .is_empty()
-            .then(|| self.sync_paths(patterns, &touched.iter().cloned().collect()));
-        move |path| match &defaults {
-            Some(paths) => paths.iter().any(|p| p == path),
-            None => patterns
-                .iter()
-                .any(|p| glob_match(p.trim().trim_start_matches("./"), path)),
+    pub fn protected_sync_paths(&self, patterns: &[String], touched: &[String]) -> SlotOverlays {
+        SlotOverlays {
+            defaults: if patterns.is_empty() {
+                self.sync_paths(patterns, &touched.iter().cloned().collect())
+            } else {
+                Vec::new()
+            },
+            patterns: patterns.to_vec(),
         }
     }
 
@@ -2281,6 +2294,18 @@ impl MacWarmSkeletonProjector {
             };
             let dst = slot_dir.join(&clean_rel);
             let _ = fs::remove_file(&dst);
+            #[cfg(unix)]
+            if let Some(target) =
+                vepo_direct::git_link_bytes(&self.repo_root, &self.base_oid, &clean_rel)?
+            {
+                use std::os::unix::ffi::OsStrExt;
+                if let Some(p) = dst.parent() {
+                    fs::create_dir_all(p)?;
+                }
+                std::os::unix::fs::symlink(std::ffi::OsStr::from_bytes(&target), &dst)?;
+                progress.tick("hydrate-base", (idx + 1) as u64, total);
+                continue;
+            }
             if let Ok(Some((bytes, exec))) =
                 vepo_direct::read_file_from_git_oid(&self.repo_root, &self.base_oid, &clean_rel)
             {

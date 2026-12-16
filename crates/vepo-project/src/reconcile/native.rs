@@ -498,6 +498,7 @@ pub struct Intent {
     version: u8,
     pub lease: String,
     pub previous: String,
+    pub overlays: crate::mac_skeleton::SlotOverlays,
     pub delta: String,
     pub base: String,
     pub slot_index: usize,
@@ -558,11 +559,13 @@ impl Intent {
         Ok(Some(intent))
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn prepare(
         journal: &Path,
         checkout: &MountedCheckout,
         lease: &str,
         previous: &vepo_core::DeltaId,
+        overlays: &crate::mac_skeleton::SlotOverlays,
         delta: &vepo_core::Delta,
         plan: &Plan<'_>,
         targets: &BTreeMap<String, Leaf>,
@@ -579,6 +582,31 @@ impl Intent {
         // Keep the exchange directory out of gc --all's empty-directory sweep
         // until its journal has been retired.
         File::create_new(tmp.path().join(".pending"))?.sync_all()?;
+        // Some filesystems accept ordinary renames but lack exchange or
+        // no-replace. Find that out before publishing an unreplayable intent.
+        let probe = directory(tmp.path())?;
+        let left = name("probe-left")?;
+        let right = name("probe-right")?;
+        File::create_new(tmp.path().join("probe-left"))?;
+        if plan
+            .updates
+            .values()
+            .any(|u| u.expected != Entry::Absent && u.target != Entry::Absent)
+        {
+            File::create_new(tmp.path().join("probe-right"))?;
+            exchange(&probe, &left, &probe, &right, true)?;
+            fs::remove_file(tmp.path().join("probe-right"))?;
+        }
+        if plan
+            .updates
+            .values()
+            .any(|u| u.expected == Entry::Absent || u.target == Entry::Absent)
+        {
+            exchange(&probe, &left, &probe, &right, false)?;
+            fs::remove_file(tmp.path().join("probe-right"))?;
+        } else {
+            fs::remove_file(tmp.path().join("probe-left"))?;
+        }
         let mut changes = BTreeMap::new();
         for (&path, replacement) in &plan.updates {
             let target = targets
@@ -599,6 +627,7 @@ impl Intent {
             version: 1,
             lease: lease.to_owned(),
             previous: previous.0.clone(),
+            overlays: overlays.clone(),
             delta: delta.id.0.clone(),
             base: delta.base.git_oid.clone(),
             slot_index: checkout.slot_index,
@@ -1014,8 +1043,17 @@ mod tests {
         // volume does not support creating btrfs subvolumes.
         fs::write(root.join(crate::btrfs_snapshot::SLOT_BTRFS_MARKER), b"test").unwrap();
         let journal = tmp.path().join("test.transition");
-        let tx =
-            Intent::prepare(&journal, &checkout, "w", &delta.id, &delta, &plan, &targets).unwrap();
+        let tx = Intent::prepare(
+            &journal,
+            &checkout,
+            "w",
+            &delta.id,
+            &Default::default(),
+            &delta,
+            &plan,
+            &targets,
+        )
+        .unwrap();
         let saved = fs::read(&journal).unwrap();
         assert_eq!(fs::read(root.join("a")).unwrap(), b"old");
         fs::write(&journal, &saved[..saved.len() - 1]).unwrap();

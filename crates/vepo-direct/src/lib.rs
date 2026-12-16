@@ -2948,22 +2948,58 @@ fn slice_lines_with_checkpoints(
 }
 
 /// Read Git link bytes without converting a non-UTF-8 target through text.
-pub fn git_link_bytes(repo_root: &Path, base_oid: &str, path: &str) -> Option<Vec<u8>> {
-    let repo = open_cached_gix_repo(repo_root)?;
-    let oid = gix::ObjectId::from_hex(base_oid.as_bytes()).ok()?;
-    let tree = repo
-        .find_object(oid)
-        .ok()?
-        .try_into_commit()
-        .ok()?
-        .tree()
-        .ok()?;
-    let entry = tree.lookup_entry_by_path(path).ok()??;
-    if !entry.mode().is_link() {
-        return None;
+pub fn git_link_bytes(
+    repo_root: &Path,
+    base_oid: &str,
+    path: &str,
+) -> Result<Option<Vec<u8>>, DirectError> {
+    let fast = || -> Option<Option<Vec<u8>>> {
+        let repo = open_cached_gix_repo(repo_root)?;
+        let oid = gix::ObjectId::from_hex(base_oid.as_bytes()).ok()?;
+        let tree = repo
+            .find_object(oid)
+            .ok()?
+            .try_into_commit()
+            .ok()?
+            .tree()
+            .ok()?;
+        let Some(entry) = tree.lookup_entry_by_path(path).ok()? else {
+            return Some(None);
+        };
+        if !entry.mode().is_link() {
+            return Some(None);
+        }
+        let object = entry.object().ok()?;
+        Some(Some(object.data.to_vec()))
+    };
+    if let Some(entry) = fast() {
+        return Ok(entry);
     }
-    let object = entry.object().ok()?;
-    Some(object.data.to_vec())
+    let ls = Command::new("git")
+        .current_dir(repo_root)
+        .args(["--literal-pathspecs", "ls-tree", "-z", base_oid, "--", path])
+        .output()?;
+    if !ls.status.success() {
+        return Err(std::io::Error::other(format!("cannot read Git mode for {path}")).into());
+    }
+    if !ls.stdout.starts_with(b"120000 ") {
+        return Ok(None);
+    }
+    let oid = ls
+        .stdout
+        .split(|b| *b == b'\t')
+        .next()
+        .and_then(|prefix| prefix.split(|b| *b == b' ').next_back())
+        .and_then(|id| std::str::from_utf8(id).ok())
+        .ok_or_else(|| std::io::Error::other("invalid Git link entry"))?;
+    let blob = Command::new("git")
+        .current_dir(repo_root)
+        .args(["cat-file", "blob", oid])
+        .output()?;
+    if !blob.status.success() {
+        return Err(std::io::Error::other(format!("cannot read Git link {path}")).into());
+    }
+    Ok(Some(blob.stdout))
 }
 
 pub fn read_file_from_git_oid(
@@ -3124,7 +3160,7 @@ impl<'a> VirtualView<'a> {
         let Some(oid) = self.base_oid() else {
             return Ok(None);
         };
-        let Some(bytes) = git_link_bytes(&self.repo_root, oid, source) else {
+        let Some(bytes) = git_link_bytes(&self.repo_root, oid, source)? else {
             return Ok(None);
         };
         #[cfg(unix)]

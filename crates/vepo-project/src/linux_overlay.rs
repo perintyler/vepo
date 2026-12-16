@@ -341,14 +341,14 @@ impl Projector for LinuxOverlayProjector {
             let rel = validate_rel_path(&raw_rel)?;
             touched_set.insert(rel.clone());
             let dst = upper.join(&rel);
-            if let Some(sym_target) = view.symlink_target(&rel) {
+            if let Some(sym_target) = view.projected_link(&rel)? {
                 if let Some(parent) = dst.parent() {
                     fs::create_dir_all(parent)?;
                 }
                 #[cfg(unix)]
                 std::os::unix::fs::symlink(&sym_target, &dst)?;
                 #[cfg(not(unix))]
-                fs::write(&dst, sym_target.as_bytes())?;
+                fs::write(&dst, sym_target.as_os_str().as_encoded_bytes())?;
                 if use_git_base
                     && vepo_direct::read_file_from_git_oid(&self.repo_root, &self.base_oid, &rel)
                         .ok()
