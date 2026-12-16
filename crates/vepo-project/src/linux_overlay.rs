@@ -1070,7 +1070,7 @@ mod tests {
         git(repo.path(), &["commit", "-m", "init"]);
         let head = git(repo.path(), &["rev-parse", "HEAD"]);
 
-        let proj = LinuxOverlayProjector::new(repo.path().to_path_buf(), head, false, false);
+        let proj = LinuxOverlayProjector::new(repo.path(), head, false, false);
 
         let upper = TempDir::new().unwrap();
         fs::write(upper.path().join("new-delta.txt"), "delta content\n").unwrap();
@@ -1169,7 +1169,7 @@ mod tests {
         git(repo.path(), &["commit", "-m", "init"]);
         let head = git(repo.path(), &["rev-parse", "HEAD"]);
 
-        let proj = LinuxOverlayProjector::new(repo.path().to_path_buf(), head, false, false);
+        let proj = LinuxOverlayProjector::new(repo.path(), head, false, false);
         let upper = TempDir::new().unwrap();
         fs::write(upper.path().join("schema.generated.ts"), "export {};\n").unwrap();
         let lower = TempDir::new().unwrap();
