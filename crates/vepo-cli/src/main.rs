@@ -7895,8 +7895,8 @@ fn rebase_delta_onto(
                 "rebase:modify-delete",
                 "modified in delta and deleted upstream",
             ),
-            (Leaf::File(..), Leaf::File(..), Leaf::File(bytes, exec)) => {
-                match vepo_lift::project_file(&path, Some(bytes), *exec, &ops, store.cas()) {
+            (Leaf::File(original, _), Leaf::File(..), Leaf::File(bytes, exec)) => {
+                match vepo_lift::replay_file(&path, original, bytes, *exec, &ops, store.cas()) {
                     Ok(Some((projected, mode))) => {
                         rebased_ops.extend(vepo_lift::lift_file_with_mode(
                             &path,

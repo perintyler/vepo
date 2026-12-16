@@ -8,6 +8,7 @@ pub mod ts_lift;
 pub mod vue_lift;
 pub mod yaml_lift;
 
+use hunk_lift::AnchorPolicy;
 use thiserror::Error;
 use ts_lift::LangKind;
 use vepo_core::{CasError, CasStore, DeltaOp, HashId, OpKind, OpTier};
@@ -234,7 +235,9 @@ pub fn lift_file_with_mode(
     }
 }
 
-/// Project a list of `DeltaOp`s for a single `path` onto `base` bytes (preserving `base_executable` for Tier-1 ops).
+/// Reconstruct a file on its recorded base. Retain the original anchor matching
+/// semantics so already-published Deltas remain readable. For a changed base
+/// use [replay_file] to detect overlapping candidate positions.
 /// Returns `Ok(None)` if the file was deleted.
 pub fn project_file(
     path: &str,
@@ -242,6 +245,42 @@ pub fn project_file(
     base_executable: bool,
     ops: &[DeltaOp],
     cas: &CasStore,
+) -> Result<Option<(Vec<u8>, bool)>, LiftError> {
+    project_with_anchors(
+        path,
+        base,
+        base_executable,
+        ops,
+        cas,
+        AnchorPolicy::Historical,
+    )
+}
+
+/// Replay edits to an existing regular file during rebase. A change only to
+/// the executable bit leaves the recorded text and its anchor positions intact.
+pub fn replay_file(
+    path: &str,
+    original: &[u8],
+    upstream: &[u8],
+    upstream_executable: bool,
+    ops: &[DeltaOp],
+    cas: &CasStore,
+) -> Result<Option<(Vec<u8>, bool)>, LiftError> {
+    let policy = if original == upstream {
+        AnchorPolicy::Historical
+    } else {
+        AnchorPolicy::UniqueStart
+    };
+    project_with_anchors(path, Some(upstream), upstream_executable, ops, cas, policy)
+}
+
+fn project_with_anchors(
+    path: &str,
+    base: Option<&[u8]>,
+    base_executable: bool,
+    ops: &[DeltaOp],
+    cas: &CasStore,
+    policy: AnchorPolicy,
 ) -> Result<Option<(Vec<u8>, bool)>, LiftError> {
     if ops.is_empty() {
         return Ok(base.map(|b| (b.to_vec(), base_executable)));
@@ -356,7 +395,7 @@ pub fn project_file(
             }
         }
         if !tier2_ops.is_empty() {
-            cur = hunk_lift::project_hunks(&cur, &tier2_ops)
+            cur = hunk_lift::project_with_policy(&cur, &tier2_ops, policy)
                 .ok_or_else(|| LiftError::ProjectionFailed(path.to_string()))?;
         }
         return Ok(Some((cur, base_executable)));
