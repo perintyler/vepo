@@ -1727,6 +1727,23 @@ TUNED_GIT_CONFIG = {
 }
 
 
+def fsmonitor_trace_problem(kind: str, trace: str) -> str | None:
+    """Whether a `git status` run with GIT_TRACE_FSMONITOR=1 got its answer from the monitor.
+    The hook path traces `fsmonitor process '<hook>' returned success|failure`. The builtin
+    daemon's path traces no result line, but the token Git read or wrote starts with
+    `builtin:`; Git writes an empty token after a failed query, and drops the extension
+    (`remove fsmonitor`) when it is not using a monitor at all."""
+    if "returned failure" in trace or "write fsmonitor extension successful ''" in trace:
+        return "the monitor query failed"
+    if "remove fsmonitor" in trace or "refresh fsmonitor" not in trace:
+        return "Git did not use the monitor"
+    if kind == "watchman" and "returned success" not in trace:
+        return "no successful hook query in the trace"
+    if kind == "builtin" and "fsmonitor extension successful 'builtin:" not in trace:
+        return "no builtin daemon token in the trace"
+    return None
+
+
 class TunedGit:
     """One working copy under the best-tuned Git configuration, with its file-system monitor."""
 
@@ -1750,8 +1767,8 @@ class TunedGit:
         if prepare:
             self.prepare(repo)
 
-    def git(self, *args: str, cwd: Path | None = None, check: bool = True):
-        return sh(["git", *args], cwd or self.repo, self.env, check=check)
+    def git(self, *args: str, cwd: Path | None = None, check: bool = True, env_extra: dict | None = None):
+        return sh(["git", *args], cwd or self.repo, dict(self.env, **(env_extra or {})), check=check)
 
     def prepare(self, root: Path) -> None:
         """Rewrite the index of `root` (the repo or one of its worktrees) under the tuned settings."""
@@ -1790,6 +1807,32 @@ class TunedGit:
     def label(self) -> str:
         return {"builtin": "builtin fsmonitor daemon", "watchman": "Watchman via Git's fsmonitor hook",
                 "none": "no fsmonitor available"}[self.kind]
+
+    def tool(self, extra: str = "") -> str:
+        """Row label. Without a monitor the row says so: it is never plain `git (tuned)`."""
+        parts = ["tuned"] + ([extra] if extra else []) + (["no fsmonitor"] if self.kind == "none" else [])
+        return f"git ({', '.join(parts)})"
+
+    def verify(self, root: Path | None = None) -> None:
+        """Raise unless the monitor is really answering Git for `root`, so a tuned row never runs
+        silently untuned (Git falls back to a full scan when its monitor fails). Called untimed,
+        after settling, before every timed tuned command."""
+        root = root or self.repo
+        if self.kind == "none":
+            return  # labelled `no fsmonitor`; render_bench.py refuses it as proof
+        if self.kind == "builtin":
+            st = self.git("fsmonitor--daemon", "status", cwd=root, check=False)
+            if st.returncode != 0:
+                raise RuntimeError(f"fsmonitor daemon not running for {root}: {(st.stdout + st.stderr).strip()[-200:]}")
+        else:
+            roots = json.loads(self.wm._run(["watch-list"])).get("roots", [])
+            real = Path(root).resolve()
+            if not any(real == Path(r).resolve() or Path(r).resolve() in real.parents for r in roots):
+                raise RuntimeError(f"Watchman is not watching {root} (watching: {roots})")
+        trace = self.git("status", cwd=root, env_extra={"GIT_TRACE_FSMONITOR": "1"}).stderr
+        why = fsmonitor_trace_problem(self.kind, trace)
+        if why:
+            raise RuntimeError(f"fsmonitor did not answer for {root}: {why}")
 
 
 def _git_status_paths(out: str) -> set[str]:
@@ -1880,6 +1923,8 @@ def git_lane(tool: str, root: Path, env: dict, edits, notes: dict[str, str], tun
             tuned.sync(root)
         run("status")
         run("status")
+        if tuned:
+            tuned.verify(root)
 
     return Lane(
         tool,
@@ -1935,7 +1980,7 @@ def everyday_tuned_lanes(E: Env, edits, lanes: list[Lane]) -> None:
     fx = E.fx
     t = E.copy("git-tuned")
     tuned = TunedGit(E, t)
-    lanes.append(git_lane("git (tuned)", t, tuned.env, edits, {
+    lanes.append(git_lane(tuned.tool(), t, tuned.env, edits, {
         "clean": f"{tuned.label}, untracked cache, index v4: asks the monitor what changed since the last command",
         "edited": f"{tuned.label}: stats only the paths the monitor reports",
         "cold": "monitor restarted with no state: the monitor crawls the tree and Git falls back to a full scan",
@@ -1949,7 +1994,7 @@ def everyday_tuned_lanes(E: Env, edits, lanes: list[Lane]) -> None:
         sparse.git("sparse-checkout", "set", "--cone", "--sparse-index", fx.sparse_dir, cwd=sp)
         sparse.git("checkout", "-q", cwd=sp)
         sparse.prepare(sp)
-        lanes.append(git_lane(f"git (tuned, sparse: {fx.sparse_dir}/)", sp, sparse.env, edits, {
+        lanes.append(git_lane(sparse.tool(f"sparse: {fx.sparse_dir}/"), sp, sparse.env, edits, {
             "clean": f"cone-mode sparse checkout of {fx.sparse_dir}/ only, sparse index, {sparse.label}",
             "edited": f"cone-mode sparse checkout of {fx.sparse_dir}/ only (not the whole tree)",
             "cold": "monitor restarted with no state; only the sparse cone is on disk",
@@ -2034,13 +2079,14 @@ def scenario_everyday_changed(E: Env) -> list[Case]:
     return lane_cases("", lanes, ["clean", "edited", "cold"], len(edits), want)
 
 
-def ensure_history(fx: Fixture, pristine: Path) -> None:
-    """Deepen the pinned fixture to `fx.history_depth` (the pristine checkout stays shallow)."""
-    marker = pristine / ".git" / f"bench-history-{fx.history_depth}"
-    if fx.history_depth > 1 and not marker.exists():
-        commit = fx.commit or sh(["git", "rev-parse", "HEAD"], pristine).stdout.strip()
-        sh(["git", "fetch", "-q", "--depth", str(fx.history_depth), "origin", commit], pristine)
-        marker.write_text("ok\n")
+def ensure_history(fx: Fixture, repo: Path, env: dict) -> None:
+    """Deepen `repo`, a copy of the fixture, to `fx.history_depth` of its HEAD. The cached
+    pristine fixture stays as it is, so no other scenario sees the extra history."""
+    if fx.history_depth > 1:
+        # The upstream commit: the fixture's HEAD may carry harness commits origin does not have.
+        upstream = (fixture_base(repo) or {}).get("commit") or fx.commit
+        upstream = upstream or sh(["git", "rev-parse", "HEAD"], repo, env).stdout.strip()
+        sh(["git", "fetch", "-q", "--depth", str(fx.history_depth), "origin", upstream], repo, env)
 
 
 def make_history_complete(repo: Path, env: dict) -> int:
@@ -2111,8 +2157,8 @@ def scenario_everyday_history(E: Env) -> list[Case]:
     log_dir = fx.log_dir or str(Path(fx.edit_a.path).parent)
     log_file = fx.log_file or fx.edit_a.path
     blame = fx.blame_path or fx.edit_a.path
-    ensure_history(fx, E.pristine)
     base = E.copy("history-base")
+    ensure_history(fx, base, E.env)
     commits = make_history_complete(base, E.env)
     sh(["git", "update-index", "-q", "--refresh"], base, E.env, check=False)
     if sh(["git", "status", "--porcelain", "--untracked-files=no"], base, E.env).stdout.strip():
@@ -2140,11 +2186,11 @@ def scenario_everyday_history(E: Env) -> list[Case]:
     gits = []
     if E.wants("git"):
         g = E.copy("history-git", base)
-        gits.append(("git (single checkout)", g, E.env, lambda what, argv: f"`git {' '.join(argv)}`; {commits:,} commits of history; defaults, no commit-graph"))
+        gits.append(("git (single checkout)", g, E.env, None, lambda what, argv: f"`git {' '.join(argv)}`; {commits:,} commits of history; defaults, no commit-graph"))
     if E.wants("git-tuned"):
         t = E.copy("history-git-tuned", base)
         tuned = TunedGit(E, t)
-        gits.append(("git (tuned)", t, tuned.env, lambda what, argv: f"{what}; commit-graph with changed-path Bloom filters"))
+        gits.append((tuned.tool(), t, tuned.env, tuned, lambda what, argv: f"{what}; commit-graph with changed-path Bloom filters"))
     j = None
     if E.wants("jj") and shutil.which("jj"):
         j = E.copy("history-jj", base)
@@ -2167,11 +2213,11 @@ def scenario_everyday_history(E: Env) -> list[Case]:
         return None
 
     for name, git_argv, jj_argv, what in ops:
-        for tool, root, env, describe in gits:
+        for tool, root, env, tg, describe in gits:
             note = describe(what, git_argv)
             box: dict = {}
             cases.append(Case(
-                name, tool, setup=lambda: {},
+                name, tool, setup=lambda tg=tg, root=root: (tg and (tg.sync(root), tg.verify(root)), {})[1],
                 steps=lambda s, root=root, env=env, git_argv=git_argv, box=box: [
                     Step(git_argv[0], fn=lambda: box.__setitem__("o", sh(["git", *git_argv], root, env).stdout))],
                 verify=lambda s, box=box, name=name: None if box["o"] == expect[name] else "output differs from plain Git's",
@@ -2214,6 +2260,8 @@ def scenario_everyday_record(E: Env) -> list[Case]:
             if tuned:
                 tuned.sync(root)
             sh(["git", "status"], root, env)
+            if tuned:
+                tuned.verify(root)
             return {}
 
         def verify(s):
@@ -2238,7 +2286,7 @@ def scenario_everyday_record(E: Env) -> list[Case]:
     if E.wants("git-tuned"):
         t = E.copy("record-git-tuned")
         tuned = TunedGit(E, t)
-        cases.append(git_case("git (tuned)", t, tuned.env, f"the same, with {tuned.label}", tuned))
+        cases.append(git_case(tuned.tool(), t, tuned.env, f"the same, with {tuned.label}", tuned))
 
     if E.wants("jj") and shutil.which("jj"):
         j = E.copy("record-jj")

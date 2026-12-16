@@ -143,14 +143,39 @@ def file_problems(meta: dict) -> list[str]:
     return out
 
 
+TUNED_MONITORS = ("builtin", "watchman")
+
+
+def tuned_git_problems(meta: dict, rows: list[dict]) -> list[str]:
+    """Why a file's tuned-Git rows are not proof: the run had no working file-system monitor,
+    or a tuned row has no result (its monitor check, or the command, failed). A missing tuned
+    row would otherwise drop out of the comparison silently and flatter vepo."""
+    tuned = [r for r in rows if r.get("tool", "").startswith("git (tuned") and not r.get("stored")]
+    if not tuned:
+        return []
+    repos = ", ".join(meta.get("fixtures", {})) or "no fixture"
+    out = []
+    monitor = (meta.get("tuned_git") or {}).get("fsmonitor")
+    if monitor not in TUNED_MONITORS:
+        out.append(f"{repos}: tuned Git ran without a file-system monitor (meta.tuned_git.fsmonitor = {monitor!r})")
+    for r in tuned:
+        if "no fsmonitor" in r["tool"]:
+            out.append(f"{repos}: `{r['tool']}` in {r.get('scenario')} ran without a file-system monitor")
+        elif r.get("median_ms") is None and not r.get("na"):
+            why = " ".join(((r.get("failures") or ["no samples"])[0]).split())[:160]
+            out.append(f"{repos}: `{r['tool']}` in {r.get('scenario')} has no result ({why})")
+    return out
+
+
 def refusals(paths: list[str]) -> tuple[list[str], bool]:
     """(why these files can't be published, whether any is a compare-tier run). Looks at
     the metadata of every file: rows from all of them end up in the same tables, so one
     quiet proof run must not vouch for another file about the same repository."""
     reasons, compare = [], False
     for p in paths:
-        meta = json.loads(Path(p).read_text())["meta"]
-        reasons += [f"{why} [{p}]" for why in file_problems(meta)]
+        data = json.loads(Path(p).read_text())
+        meta = data["meta"]
+        reasons += [f"{why} [{p}]" for why in file_problems(meta) + tuned_git_problems(meta, data.get("results", []))]
         compare = compare or meta.get("tier") == "compare"
     return reasons, compare
 

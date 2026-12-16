@@ -824,6 +824,35 @@ class RendererInputsTest(unittest.TestCase):
         self.assertIn("| `abc1234` | exploratory |", p.stdout)
         self.assertIn("tier not recorded", p.stdout)
 
+    def test_tuned_git_rows_need_a_working_monitor(self):
+        """(c): a proof render refuses tuned-Git rows that ran, or may have run, without a monitor."""
+        vepo = self.write("vepo.json", "vepo land", tier="proof")
+        ok = self.write("ok.json", "git (tuned)", tier="proof", tuned_git={"config": {}, "fsmonitor": "watchman"})
+        p = self.render(ok, vepo)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        for name, tool, meta, why in (
+            ("none.json", "git (tuned)", {"fsmonitor": "none"}, "tuned Git ran without a file-system monitor"),
+            ("unrecorded.json", "git (tuned)", None, "tuned Git ran without a file-system monitor"),
+            ("label.json", "git (tuned, no fsmonitor)", {"fsmonitor": "builtin"}, "ran without a file-system monitor"),
+        ):
+            bad = self.write(name, tool, tier="proof", tuned_git=meta)
+            p = self.render(bad, vepo)
+            self.assertEqual(p.returncode, 2, name)
+            self.assertIn(why, p.stderr)
+            self.assertEqual(self.render(bad, vepo, "--draft").returncode, 0, name)
+
+    def test_a_failed_tuned_git_row_refuses_proof(self):
+        """A tuned row whose monitor check failed has no median; it must not drop out silently."""
+        vepo = self.write("vepo.json", "vepo land", tier="proof")
+        path = self.root / "failed.json"
+        d = json.loads(Path(self.write("failed.json", "git (tuned)", tier="proof",
+                                        tuned_git={"fsmonitor": "builtin"})).read_text())
+        d["results"][0].update(median_ms=None, n=0, failures=["setup: fsmonitor did not answer"])
+        path.write_text(json.dumps(d))
+        p = self.render(str(path), vepo)
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("`git (tuned)` in land has no result (setup: fsmonitor did not answer)", p.stderr)
+
     def test_a_proof_row_needs_a_clean_vepo_revision(self):
         git = self.write("git.json", "git (single checkout)", tier="proof")
         for name, binary, why in (
@@ -1116,6 +1145,63 @@ class PublishableBinaryTest(unittest.TestCase):
         self.assertIsNone(bench.unpublishable_binary(CLEAN_BINARY))
         self.assertIn("no revision", bench.unpublishable_binary(dict(CLEAN_BINARY, revision=None, version="vepo 0.1.0 (unknown)")))
         self.assertIn("dirty tree", bench.unpublishable_binary(dict(CLEAN_BINARY, dirty=True)))
+
+
+
+class TunedGitMonitorTest(unittest.TestCase):
+    """(a), (b): tuned rows never run silently untuned."""
+
+    def tuned(self, kind: str, repo: Path | None = None) -> "bench.TunedGit":
+        tg = object.__new__(bench.TunedGit)
+        tg.kind, tg.repo, tg.wm, tg.env = kind, repo, None, dict(os.environ)
+        return tg
+
+    def test_rows_without_a_monitor_say_so(self):
+        self.assertEqual(self.tuned("builtin").tool(), "git (tuned)")
+        self.assertEqual(self.tuned("watchman").tool("sparse: lib/"), "git (tuned, sparse: lib/)")
+        self.assertEqual(self.tuned("none").tool(), "git (tuned, no fsmonitor)")
+        self.assertEqual(self.tuned("none").tool("sparse: lib/"), "git (tuned, sparse: lib/, no fsmonitor)")
+        self.assertEqual(bench.family("git (tuned, no fsmonitor)"), "git-tuned")
+
+    def test_trace_must_show_the_monitor_answering(self):
+        hook_ok = "refresh fsmonitor\nfsmonitor process 'hook' returned success\nwrite fsmonitor extension successful 'c:1'\n"
+        builtin_ok = "read fsmonitor extension successful 'builtin:0.1:0'\nrefresh fsmonitor\n"
+        self.assertIsNone(bench.fsmonitor_trace_problem("watchman", hook_ok))
+        self.assertIsNone(bench.fsmonitor_trace_problem("builtin", builtin_ok))
+        self.assertIn("failed", bench.fsmonitor_trace_problem("watchman", hook_ok.replace("success\n", "failure\n", 1)))
+        self.assertIsNotNone(bench.fsmonitor_trace_problem("watchman", "write fsmonitor extension successful 'c:1'\n"))
+        self.assertIsNotNone(bench.fsmonitor_trace_problem("builtin", ""))
+        self.assertIsNotNone(bench.fsmonitor_trace_problem("builtin", builtin_ok + "remove fsmonitor\n"))
+        self.assertIsNotNone(bench.fsmonitor_trace_problem("watchman", hook_ok + "write fsmonitor extension successful ''\n"))
+
+    def test_verify_fails_when_the_daemon_is_down(self):
+        tg = self.tuned("builtin", Path("."))
+        tg.git = Mock(return_value=Mock(returncode=1, stdout="", stderr="fsmonitor-daemon is not watching"))
+        with self.assertRaisesRegex(RuntimeError, "fsmonitor daemon not running"):
+            tg.verify()
+
+    def test_builtin_daemon_end_to_end(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "r"
+            bench.sh(["git", "init", "-q", str(repo)], Path(tmp))
+            if bench.fsmonitor_kind(repo) != "builtin":
+                self.skipTest("no builtin fsmonitor daemon in this Git")
+            (repo / "a").write_text("a\n")
+            bench.sh(["git", "add", "a"], repo)
+            bench.sh(["git", *bench.GIT_ID, "commit", "-qm", "a"], repo)
+            bench.sh(["git", "config", "core.fsmonitor", "true"], repo)
+            tg = self.tuned("builtin", repo)
+            try:
+                tg.sync(repo)
+                tg.git("status")
+                tg.git("status")
+                tg.verify(repo)
+                tg.restart(repo)  # stops the daemon
+                with self.assertRaises(RuntimeError):
+                    tg.git("config", "core.fsmonitor", "false")
+                    tg.verify(repo)
+            finally:
+                tg.git("fsmonitor--daemon", "stop", check=False)
 
 
 if __name__ == "__main__":
