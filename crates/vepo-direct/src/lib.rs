@@ -452,6 +452,27 @@ pub fn is_tracked_tree_in_git_oid(repo_root: &Path, base_oid: &str, rel: &str) -
         .is_some_and(|out| out.status.success() && out.stdout.trim_ascii() == b"tree")
 }
 
+/// Return `Some(true)` if `base_oid` tracks any entry (blob, symlink, submodule, or tree) at `rel`,
+/// `Some(false)` if it does not, or `None` if `gix` cannot open the repo or commit.
+pub fn has_tracked_entry_in_git_oid(repo_root: &Path, base_oid: &str, rel: &str) -> Option<bool> {
+    let rel = rel.trim_end_matches('/');
+    if base_oid.len() != 40 || rel.is_empty() {
+        return Some(false);
+    }
+    let repo = open_cached_gix_repo(repo_root)?;
+    let oid = gix::ObjectId::from_hex(base_oid.as_bytes()).ok()?;
+    let tree_id = repo
+        .find_object(oid)
+        .ok()?
+        .try_into_commit()
+        .ok()?
+        .tree_id()
+        .ok()?
+        .detach();
+    let tree = repo.find_object(tree_id).ok()?.try_into_tree().ok()?;
+    Some(tree.lookup_entry_by_path(rel).ok()?.is_some())
+}
+
 pub fn read_entries_from_git_oid(
     repo_root: &Path,
     base_oid: &str,
@@ -6928,5 +6949,55 @@ export function handleSubmit(payload: SubmitPayload): string {
                 );
             }
         }
+    }
+
+    #[test]
+    fn has_tracked_entry_in_git_oid_matches_tracked_files_and_trees() {
+        let dir = TempDir::new().unwrap();
+        git_cmd(dir.path(), &["init"]);
+        git_cmd(dir.path(), &["config", "user.email", "t@e.com"]);
+        git_cmd(dir.path(), &["config", "user.name", "t"]);
+        fs::create_dir_all(dir.path().join("packages/a/src")).unwrap();
+        fs::write(dir.path().join("packages/a/src/index.ts"), "export {};\n").unwrap();
+        git_cmd(dir.path(), &["add", "."]);
+        git_cmd(dir.path(), &["commit", "-m", "seed"]);
+        let head = git_cmd(dir.path(), &["rev-parse", "HEAD"]);
+
+        // Untracked workspace node_modules on disk must report false.
+        fs::create_dir_all(dir.path().join("packages/a/node_modules/pkg")).unwrap();
+        fs::write(
+            dir.path().join("packages/a/node_modules/pkg/index.js"),
+            "module.exports = 1;\n",
+        )
+        .unwrap();
+
+        assert_eq!(
+            has_tracked_entry_in_git_oid(dir.path(), &head, "packages/a/src/index.ts"),
+            Some(true)
+        );
+        assert_eq!(
+            has_tracked_entry_in_git_oid(dir.path(), &head, "packages/a"),
+            Some(true)
+        );
+        assert_eq!(
+            has_tracked_entry_in_git_oid(dir.path(), &head, "packages/a/"),
+            Some(true)
+        );
+        assert_eq!(
+            has_tracked_entry_in_git_oid(dir.path(), &head, "packages/a/node_modules"),
+            Some(false)
+        );
+        assert_eq!(
+            has_tracked_entry_in_git_oid(dir.path(), &head, "node_modules"),
+            Some(false)
+        );
+        assert_eq!(
+            has_tracked_entry_in_git_oid(dir.path(), &head, "packages/a/src/index.ts/nested"),
+            Some(false)
+        );
+        assert_eq!(
+            has_tracked_entry_in_git_oid(dir.path(), "not-a-sha", "packages/a"),
+            Some(false)
+        );
     }
 }

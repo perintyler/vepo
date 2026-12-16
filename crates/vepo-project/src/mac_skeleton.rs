@@ -428,6 +428,11 @@ impl MacWarmSkeletonProjector {
             return false;
         }
         let rel_posix = rel.to_string_lossy().replace('\\', "/");
+        if let Some(tracked) =
+            vepo_direct::has_tracked_entry_in_git_oid(&self.repo_root, &self.base_oid, &rel_posix)
+        {
+            return tracked;
+        }
         crate::slot_head::git_command()
             .arg("-C")
             .arg(&self.repo_root)
@@ -436,6 +441,74 @@ impl MacWarmSkeletonProjector {
             .ok()
             .filter(|o| o.status.success())
             .is_none_or(|o| !o.stdout.is_empty())
+    }
+
+    /// Single-pass depth-3 directory scan of `root` using `fs::read_dir` + `d_type`
+    /// to collect both `dist/` directories and nested `node_modules/` directories
+    /// without stat'ing regular files or walking the host tree twice per mount.
+    fn scan_host_depth3_dirs(root: &Path) -> (Vec<PathBuf>, BTreeSet<PathBuf>) {
+        fn visit(
+            dir: &Path,
+            rel_prefix: &Path,
+            depth: usize,
+            dists: &mut Vec<PathBuf>,
+            nested_nm: &mut BTreeSet<PathBuf>,
+        ) {
+            if depth > 3 {
+                return;
+            }
+            let Ok(rd) = fs::read_dir(dir) else {
+                return;
+            };
+            for entry in rd.flatten() {
+                let Ok(ft) = entry.file_type() else {
+                    continue;
+                };
+                if !ft.is_dir() && !ft.is_symlink() {
+                    continue;
+                }
+                let name = entry.file_name();
+                let name_str = name.to_string_lossy();
+                if name_str == "node_modules" {
+                    let rel = rel_prefix.join(&name);
+                    if rel != Path::new("node_modules") {
+                        nested_nm.insert(rel);
+                    }
+                    continue;
+                }
+                if !ft.is_dir() {
+                    continue;
+                }
+                if matches!(
+                    name_str.as_ref(),
+                    ".git"
+                        | ".vepo"
+                        | ".worktrees"
+                        | ".pnpm-store"
+                        | ".venv"
+                        | "venv"
+                        | "target"
+                        | ".build"
+                        | ".next"
+                        | ".turbo"
+                        | "DerivedData"
+                ) {
+                    continue;
+                }
+                let rel = rel_prefix.join(&name);
+                if name_str == "dist" {
+                    dists.push(rel);
+                    continue;
+                }
+                if depth < 3 {
+                    visit(&entry.path(), &rel, depth + 1, dists, nested_nm);
+                }
+            }
+        }
+        let mut dists = Vec::new();
+        let mut nested_nm = BTreeSet::new();
+        visit(root, Path::new(""), 1, &mut dists, &mut nested_nm);
+        (dists, nested_nm)
     }
 
     // Guarantee `slot_dir/node_modules` matches the Delta's declared dependency identity (`dep_env_key`).
@@ -448,7 +521,19 @@ impl MacWarmSkeletonProjector {
         // Cover discovery, removal and copying as well as the package manager.
         // Dropping the sender wakes the reporter on every return path.
         with_dep_progress(opts.startup_progress_path.as_deref(), || {
-            self.prepare_modules(slot_dir, view, opts)
+            self.prepare_modules(slot_dir, view, opts, None)
+        })
+    }
+
+    fn sync_slot_deps_with_host_scan(
+        &self,
+        slot_dir: &Path,
+        view: &VirtualView<'_>,
+        opts: &MountOpts,
+        host_nested_nm: Option<&BTreeSet<PathBuf>>,
+    ) -> Result<(), ProjectError> {
+        with_dep_progress(opts.startup_progress_path.as_deref(), || {
+            self.prepare_modules(slot_dir, view, opts, host_nested_nm)
         })
     }
 
@@ -457,6 +542,7 @@ impl MacWarmSkeletonProjector {
         slot_dir: &Path,
         view: &VirtualView<'_>,
         opts: &MountOpts,
+        pre_scanned_host_nm: Option<&BTreeSet<PathBuf>>,
     ) -> Result<(), ProjectError> {
         let host_nm = self.repo_root.join("node_modules");
         let slot_nm = slot_dir.join("node_modules");
@@ -483,56 +569,57 @@ impl MacWarmSkeletonProjector {
             opts.writable_deps || was_writable || (installing && workspace_project);
         // On an ordinary read-only reuse, keep the shallow warm repair for
         // dependencies installed since this Slot was first materialized.
-        for root in
-            std::iter::once(self.repo_root.as_path()).chain(refresh_nested.then_some(slot_dir))
-        {
-            let walk = WalkDir::new(root).min_depth(1);
-            let mut it = if refresh_nested {
-                walk
+        if !refresh_nested {
+            if let Some(scanned) = pre_scanned_host_nm {
+                workspaces.extend(scanned.iter().cloned());
             } else {
-                walk.max_depth(3)
+                let (_, scanned) = Self::scan_host_depth3_dirs(&self.repo_root);
+                workspaces.extend(scanned);
             }
-            .into_iter();
-            while let Some(entry) = it.next() {
-                // A build on the host may delete files while we walk.
-                let entry = match entry {
-                    Ok(entry) => entry,
-                    Err(e)
-                        if e.io_error()
-                            .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound) =>
+        } else {
+            for root in [self.repo_root.as_path(), slot_dir] {
+                let mut it = WalkDir::new(root).min_depth(1).into_iter();
+                while let Some(entry) = it.next() {
+                    // A build on the host may delete files while we walk.
+                    let entry = match entry {
+                        Ok(entry) => entry,
+                        Err(e)
+                            if e.io_error()
+                                .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound) =>
+                        {
+                            continue
+                        }
+                        Err(e) => return Err(std::io::Error::from(e).into()),
+                    };
+                    let name = entry.file_name();
+                    let rel = entry.path().strip_prefix(root).expect("walked below root");
+                    if name == "node_modules" {
+                        if entry.file_type().is_dir() {
+                            it.skip_current_dir();
+                        }
+                        if rel != Path::new("node_modules") {
+                            workspaces.insert(rel.to_owned());
+                        }
+                    } else if entry.file_type().is_dir()
+                        && matches!(
+                            name.to_str(),
+                            Some(
+                                ".git"
+                                    | ".vepo"
+                                    | ".worktrees"
+                                    | ".pnpm-store"
+                                    | ".venv"
+                                    | "venv"
+                                    | "target"
+                                    | ".build"
+                                    | ".next"
+                                    | ".turbo"
+                                    | "DerivedData"
+                            )
+                        )
                     {
-                        continue
-                    }
-                    Err(e) => return Err(std::io::Error::from(e).into()),
-                };
-                let name = entry.file_name();
-                let rel = entry.path().strip_prefix(root).expect("walked below root");
-                if name == "node_modules" {
-                    if entry.file_type().is_dir() {
                         it.skip_current_dir();
                     }
-                    if rel != Path::new("node_modules") {
-                        workspaces.insert(rel.to_owned());
-                    }
-                } else if entry.file_type().is_dir()
-                    && matches!(
-                        name.to_str(),
-                        Some(
-                            ".git"
-                                | ".vepo"
-                                | ".worktrees"
-                                | ".pnpm-store"
-                                | ".venv"
-                                | "venv"
-                                | "target"
-                                | ".build"
-                                | ".next"
-                                | ".turbo"
-                                | "DerivedData"
-                        )
-                    )
-                {
-                    it.skip_current_dir();
                 }
             }
         }
@@ -2394,39 +2481,26 @@ impl Projector for MacWarmSkeletonProjector {
         crate::trace_slot_phase("skeleton", seed_start);
         let t0 = Instant::now();
 
-        // If the host built workspace `dist/` directories (e.g. `sdk/dist`, `engine/*/dist`)
-        // AFTER this skeleton was warmed (or rolled forward), APFS-clone any missing `dist/` dir into the slot.
+        // Single-pass depth-3 scan of host repo for both `dist/` and nested `node_modules/`.
+        // If the host built workspace `dist/` directories AFTER this skeleton was warmed,
+        // APFS-clone any missing `dist/` dir into the slot, and pass discovered nested
+        // `node_modules/` to `sync_slot_deps_with_host_scan` so we never walk the host twice.
         let t_dist = Instant::now();
-        if !is_cold_rebuild {
-            let mut it = WalkDir::new(&self.repo_root).max_depth(3).into_iter();
-            while let Some(Ok(entry)) = it.next() {
-                let p = entry.path();
-                if p == self.repo_root || !entry.file_type().is_dir() {
-                    continue;
-                }
-                let name = entry.file_name().to_string_lossy();
-                if name == "node_modules" {
-                    it.skip_current_dir();
-                    continue;
-                }
-                if matches!(name.as_ref(), ".git" | ".vepo" | "target" | ".pnpm-store") {
-                    it.skip_current_dir();
-                    continue;
-                }
-                if name == "dist" {
-                    if let Ok(rel) = p.strip_prefix(&self.repo_root) {
-                        let dst_dist = slot_dir.join(rel);
-                        if !dst_dist.exists() {
-                            if let Some(parent) = dst_dist.parent() {
-                                let _ = fs::create_dir_all(parent);
-                            }
-                            let _ = apfs_clonefile(p, &dst_dist);
-                        }
+        let host_nested_nm = if !is_cold_rebuild {
+            let (host_dists, nested_nm) = Self::scan_host_depth3_dirs(&self.repo_root);
+            for rel in host_dists {
+                let dst_dist = slot_dir.join(&rel);
+                if !dst_dist.exists() {
+                    if let Some(parent) = dst_dist.parent() {
+                        let _ = fs::create_dir_all(parent);
                     }
-                    it.skip_current_dir();
+                    let _ = apfs_clonefile(&self.repo_root.join(&rel), &dst_dist);
                 }
             }
-        }
+            Some(nested_nm)
+        } else {
+            None
+        };
 
         crate::trace_slot_phase("mount_host_dist_walk", t_dist);
 
@@ -2771,7 +2845,7 @@ impl Projector for MacWarmSkeletonProjector {
         // Ensure `slot_dir/node_modules` matches the Delta's declared dependency identity (`dep_env_key`).
         progress.phase("deps");
         let t_deps = Instant::now();
-        self.sync_slot_deps(&slot_dir, view, opts)?;
+        self.sync_slot_deps_with_host_scan(&slot_dir, view, opts, host_nested_nm.as_ref())?;
         crate::trace_slot_phase("mount_sync_deps", t_deps);
 
         // Allow ephemeral writes inside the slot even under `--no-capture` / `vepo verify`
@@ -3113,7 +3187,8 @@ impl Projector for MacWarmSkeletonProjector {
 
     fn capture_writes(&self, checkout: &MountedCheckout) -> Result<RawWriteSet, ProjectError> {
         let post = Self::snapshot_source_tree(&checkout.mount_path);
-        let classifier = SplitPlaneClassifier::for_repo(&self.repo_root);
+        // Lazily initialize the split-plane classifier so no-op runs never walk the repo for `.gitignore` files.
+        let mut classifier: Option<SplitPlaneClassifier> = None;
         let mut writes = Vec::new();
         let mut ignored_artifacts = Vec::new();
         let mut changed_paths = Vec::new();
@@ -3125,12 +3200,12 @@ impl Projector for MacWarmSkeletonProjector {
             };
             if changed {
                 changed_paths.push(rel.clone());
+                let clf = classifier
+                    .get_or_insert_with(|| SplitPlaneClassifier::for_repo(&self.repo_root));
                 // Classify BEFORE reading bytes for untracked files: skip `fs::read()` completely
                 // for non-cacheable build/runtime artifacts (e.g. 64 MiB `.pyc`) to keep RSS tiny,
                 // while ALWAYS capturing tracked files even if they live under an ignored directory.
-                if classifier.is_artifact(rel, false)
-                    && !classifier.is_cacheable_build_artifact(rel)
-                {
+                if clf.is_artifact(rel, false) && !clf.is_cacheable_build_artifact(rel) {
                     let is_tracked = checkout.applied_paths.iter().any(|p| p == rel)
                         || vepo_direct::read_base_file(&self.repo_root, Some(&self.base_oid), rel)
                             .ok()
@@ -3178,9 +3253,9 @@ impl Projector for MacWarmSkeletonProjector {
         for rel in checkout.pre_snapshot.keys() {
             if !post.contains_key(rel) {
                 changed_paths.push(rel.clone());
-                if classifier.is_artifact(rel, false)
-                    && !classifier.is_cacheable_build_artifact(rel)
-                {
+                let clf = classifier
+                    .get_or_insert_with(|| SplitPlaneClassifier::for_repo(&self.repo_root));
+                if clf.is_artifact(rel, false) && !clf.is_cacheable_build_artifact(rel) {
                     ignored_artifacts.push(rel.clone());
                     continue;
                 }

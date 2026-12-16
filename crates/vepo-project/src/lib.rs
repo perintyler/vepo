@@ -645,6 +645,9 @@ pub fn run_in_virtual_checkout(
                         .map_err(refused)?;
                 }
                 artifact_files_ignored.extend(raw_writes.ignored_artifacts);
+                if raw_writes.writes.is_empty() {
+                    return Ok(());
+                }
                 let classifier = SplitPlaneClassifier::for_repo(repo_root);
                 // Hold a shared GC publication lock across `lift_file` (`cas.put`) through
                 // `put_delta_and_set_ref` so a concurrent `vepo gc` cannot sweep newly written
