@@ -106,9 +106,12 @@ enum LeaseCmd {
     /// Perform final checkpoint and cleanly release the leased slot
     End {
         target: String,
-        /// Skip final write capture. Staged changes still block native Slot release
+        /// Skip final write capture. Staged changes still block native Slot release unless --discard-staged is passed
         #[arg(long)]
         no_capture: bool,
+        /// Discard staged Git index state in the Slot (even when it differs from the working tree or with --no-capture)
+        #[arg(long)]
+        discard_staged: bool,
     },
     /// List active leased execution slots
     Ls,
@@ -154,18 +157,22 @@ enum SlotCmd {
     },
     /// Save working files to the Delta and release the directory for reuse.
     ///
-    /// A native Slot with staged changes stays open. Inspect `git diff --cached` there
-    /// and preserve any staged-only content before unstaging. Use `vepo slot path <name>`
-    /// to return to the same directory without releasing it.
+    /// Staged changes that already match the working tree are captured into the Delta and
+    /// unstaged cleanly during teardown. A native Slot with staged-only changes that differ
+    /// from the working tree stays open unless `--discard-staged` is passed. Use
+    /// `vepo slot path <name>` to return to the same directory without releasing it.
     Remove {
         /// Delta name or slot directory path (optional when --from-hook is set)
         target: Option<String>,
         /// Read Codex/Claude hook JSON (`worktree_path` / `cwd`) from stdin; exits 0 quietly if not a vepo slot
         #[arg(long)]
         from_hook: bool,
-        /// Skip final write capture. Staged changes still block native Slot release
+        /// Skip final write capture. Staged changes still block native Slot release unless --discard-staged is passed
         #[arg(long)]
         no_capture: bool,
+        /// Discard staged Git index state in the Slot (even when it differs from the working tree or with --no-capture)
+        #[arg(long)]
+        discard_staged: bool,
         /// Also drop the Delta ref after releasing the slot
         #[arg(long)]
         drop: bool,
@@ -4397,8 +4404,18 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             LeaseCmd::Checkpoint { target } => {
                 lease::cmd_lease_checkpoint(&repo_root, &target, Some(op_id))?;
             }
-            LeaseCmd::End { target, no_capture } => {
-                lease::cmd_lease_end(&repo_root, &target, no_capture, Some(op_id))?;
+            LeaseCmd::End {
+                target,
+                no_capture,
+                discard_staged,
+            } => {
+                lease::cmd_lease_end(
+                    &repo_root,
+                    &target,
+                    no_capture,
+                    discard_staged,
+                    Some(op_id),
+                )?;
             }
             LeaseCmd::Ls => {
                 lease::cmd_lease_ls(&repo_root)?;
@@ -4654,6 +4671,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 target,
                 from_hook,
                 no_capture,
+                discard_staged,
                 drop: drop_ref,
                 drop_empty,
                 json,
@@ -4675,6 +4693,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     &effective_repo,
                     &meta.delta,
                     !no_capture,
+                    discard_staged,
                     Some(op_id),
                 )?;
                 let mut dropped = false;
