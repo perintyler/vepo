@@ -453,3 +453,30 @@ fn gc_keeps_a_slot_marked_dirty() {
     let out = f.ok(&["gc"]);
     assert!(slot.join("only-copy.txt").is_file(), "{out}");
 }
+
+#[test]
+fn slot_transition_saves_edited_tracked_glob_overlay_to_recovery() {
+    let f = Fixture::with_repo(
+        "",
+        &[
+            ("vepo.toml", "sync_files = [\"config/*.txt\"]\n"),
+            ("config/settings.txt", "base\n"),
+        ],
+    );
+    fs::write(f.path().join("config/settings.txt"), "host\n").unwrap();
+    let slot = f.slot_create("feat");
+    let path = slot.join("config/settings.txt");
+    assert_eq!(fs::read_to_string(&path).unwrap(), "host\n");
+    fs::write(&path, "private\n").unwrap();
+    f.ok(&["slot", "sync", "feat"]);
+    f.ok(&["slot", "remove", "feat"]);
+    f.slots.borrow_mut().clear();
+    assert_eq!(
+        f.ok(&["read", "feat", "config/settings.txt"]).trim(),
+        "base"
+    );
+    assert_eq!(
+        fs::read_to_string(f.recovery_dirs()[0].join("config/settings.txt")).unwrap(),
+        "private\n"
+    );
+}

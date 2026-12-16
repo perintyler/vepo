@@ -28,6 +28,7 @@ pub const SLOT_MARKER_FILES: &[&str] = &[
     ".vepo-slot-applied",
     ".vepo-slot-dep-key",
     ".vepo-slot-cookie",
+    ".vepo-slot-exchange",
     ".vepo-slot-meta",
     ".vepo-slot-btrfs",
     ".vepo-slot-intent-added",
@@ -38,7 +39,7 @@ pub const SLOT_MARKER_FILES: &[&str] = &[
 /// (see [`SLOT_MARKER_FILES`]). They are never user content: a Delta op on one of these
 /// paths is an old capture accident, not an edit.
 pub fn is_slot_marker_path(path: &str) -> bool {
-    SLOT_MARKER_FILES.contains(&path)
+    SLOT_MARKER_FILES.contains(&path) || path.starts_with(".vepo-slot-exchange/")
 }
 
 /// Strictly validate and normalize a repo-relative POSIX path.

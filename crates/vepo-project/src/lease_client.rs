@@ -68,6 +68,23 @@ pub fn lease_sock_path(repo_root: &Path, target: &str) -> PathBuf {
     PathBuf::from(format!("/tmp/vepo-l-{}.sock", &h[..16]))
 }
 
+/// Shared by the daemon and every client that could otherwise fall through
+/// to a new writable checkout when the owning daemon is gone.
+pub fn transition_path(repo_root: &Path, target: &str) -> PathBuf {
+    let hash = blake3::hash(target.as_bytes()).to_hex();
+    repo_root
+        .join(".vepo/leases")
+        .join(format!("{}.transition", &hash[..16]))
+}
+
+pub fn require_no_transition(repo_root: &Path, target: &str) -> Result<(), String> {
+    let path = transition_path(repo_root, target);
+    if path.try_exists().map_err(|e| e.to_string())? {
+        return Err(format!("Slot `{target}` has an unfinished transition. Stop writers and run `vepo slot create {target}` to resume. Keep {} intact.", path.display()));
+    }
+    Ok(())
+}
+
 /// Typed outcome of requesting a live lease daemon to checkpoint its dirty slot writes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LeaseCheckpointOutcome {
@@ -88,7 +105,13 @@ pub fn checkpoint_active_lease(
     read_timeout: Duration,
 ) -> LeaseCheckpointOutcome {
     let sock = lease_sock_path(repo_root, target);
-    checkpoint_active_lease_at_sock(&sock, read_timeout)
+    let result = checkpoint_active_lease_at_sock(&sock, read_timeout);
+    if result == LeaseCheckpointOutcome::NoActiveLease {
+        if let Err(detail) = require_no_transition(repo_root, target) {
+            return LeaseCheckpointOutcome::Failed(detail);
+        }
+    }
+    result
 }
 
 /// Request a live lease daemon listening at `sock` to checkpoint any pending writes.
@@ -311,6 +334,12 @@ pub enum SlotWork {
 /// Ask the live Slot of `target` (if any) whether it holds unsaved writes. The lease compares
 /// what is on disk with the Delta; it saves nothing.
 pub fn slot_work(repo_root: &Path, target: &str) -> SlotWork {
+    if let Err(detail) = require_no_transition(repo_root, target) {
+        return SlotWork::Unknown {
+            slot_dir: String::new(),
+            detail,
+        };
+    }
     let req = serde_json::json!({ "op": "unsaved" });
     let slot_dir_of = |v: &serde_json::Value| {
         v.get("slot_dir")
@@ -410,6 +439,7 @@ pub fn prepare_drop(
     target: &str,
     force: bool,
 ) -> Result<DropPrep, String> {
+    require_no_transition(repo_root, target)?;
     let mut prep = DropPrep::default();
     let (slot_dir, why) = match slot_work(repo_root, target) {
         SlotWork::NoSlot => return Ok(prep),

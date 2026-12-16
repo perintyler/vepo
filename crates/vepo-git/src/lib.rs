@@ -358,8 +358,8 @@ pub fn export_to_branch_with_parents(
 
     for rel_path in touched_paths {
         has_updates = true;
-        if let Some(sym_target) = view.symlink_target(&rel_path) {
-            let bytes = sym_target.as_bytes();
+        if let Some(sym_target) = view.projected_link(&rel_path)? {
+            let bytes = sym_target.as_os_str().as_encoded_bytes();
             let blob_oid = if let Some(ref repo) = gix_repo {
                 match repo.write_blob(bytes) {
                     Ok(id) => id.to_string(),
@@ -772,8 +772,10 @@ pub fn write_commit_in_process(
     let base_tree = base_commit.tree_id().map_err(|e| err(&e))?;
     let mut editor = repo.edit_tree(base_tree).map_err(|e| err(&e))?;
     for rel_path in view.touched_paths() {
-        if let Some(target) = view.symlink_target(&rel_path) {
-            let id = repo.write_blob(target.as_bytes()).map_err(|e| err(&e))?;
+        if let Some(target) = view.projected_link(&rel_path)? {
+            let id = repo
+                .write_blob(target.as_os_str().as_encoded_bytes())
+                .map_err(|e| err(&e))?;
             editor
                 .upsert(rel_path.as_str(), EntryKind::Link, id)
                 .map_err(|e| err(&e))?;

@@ -1516,6 +1516,13 @@ fn lease_debug_op(sock: &Path, op: &str) {
 /// Sets up base files a/b/c, Delta `a` (edits a.txt), `b` forked from `a` (edits b.txt), and a
 /// live Slot for `w` (forked from `a`) whose lease exposes test hooks and never autosaves.
 fn retarget_fixture(tmp: &TempDir) -> (PathBuf, PathBuf, PathBuf, PathBuf) {
+    retarget_with_env(tmp, &[])
+}
+
+fn retarget_with_env(
+    tmp: &TempDir,
+    extra: &[(&str, &str)],
+) -> (PathBuf, PathBuf, PathBuf, PathBuf) {
     let repo = tmp.path().join("repo");
     fs::create_dir_all(&repo).unwrap();
     fs::write(repo.join("a.txt"), "alpha base\n").unwrap();
@@ -1558,7 +1565,11 @@ fn retarget_fixture(tmp: &TempDir) -> (PathBuf, PathBuf, PathBuf, PathBuf) {
         &repo,
         &vepo,
         &["slot", "create", "w"],
-        &[("VEPO_TEST_HOOKS", "1"), ("VEPO_LEASE_AUTOSAVE_SECS", "0")],
+        &[
+            &[("VEPO_TEST_HOOKS", "1"), ("VEPO_LEASE_AUTOSAVE_SECS", "0")][..],
+            extra,
+        ]
+        .concat(),
     );
     let env_out = run_ok(&repo, &vepo, &["slot", "env", "w"]);
     let slot_dir = PathBuf::from(parse_export(&env_out, "VEPO_SLOT_DIR"));
@@ -2587,5 +2598,381 @@ fn lease_pauses_autosave_on_dropped_ref_and_exits_when_socket_removed() {
     assert!(
         exited,
         "lease daemon (pid {pid}) did not self-exit after its socket was removed"
+    );
+}
+
+#[cfg(all(debug_assertions, any(target_os = "macos", target_os = "linux")))]
+fn exercise_sync_recovery(local_edit: bool) {
+    let tmp = TempDir::new().unwrap();
+    let pool = tmp.path().join("pool");
+    let location = ("VEPO_SKELETON_DIR", pool.to_str().unwrap());
+    let (repo, vepo, slot, _) =
+        retarget_with_env(&tmp, &[("VEPO_TEST_CRASH_SYNC_AFTER", "1"), location]);
+    let _guard = SlotGuard::new(repo.clone(), "w");
+    run_ok(
+        &repo,
+        &vepo,
+        &[
+            "edit",
+            "b",
+            "c.txt",
+            "--replace",
+            "gamma base",
+            "--with",
+            "gamma-C",
+        ],
+    );
+    run_ok(&repo, &vepo, &["fork", "b", "w", "--force"]);
+    let interrupted = run_cmd(&repo, &vepo, &["slot", "sync", "w"], &[]);
+    assert!(
+        !interrupted.status.success(),
+        "expected lease crash: {interrupted:?}"
+    );
+    let expected = [("b.txt", "beta-B\n"), ("c.txt", "gamma-C\n")];
+    let completed: Vec<_> = expected
+        .iter()
+        .filter(|(path, value)| fs::read_to_string(slot.join(path)).unwrap() == *value)
+        .collect();
+    assert_eq!(completed.len(), 1, "expected a partially applied update");
+    let touched = slot.join(completed[0].0);
+    if local_edit {
+        fs::write(&touched, "private work\n").unwrap();
+    }
+    let restart = run_cmd(
+        &repo,
+        &vepo,
+        &["slot", "create", "w"],
+        &[("VEPO_LEASE_AUTOSAVE_SECS", "0"), location],
+    );
+    if local_edit {
+        if restart.status.success() {
+            assert!(!run_cmd(&repo, &vepo, &["slot", "sync", "w"], &[])
+                .status
+                .success());
+        }
+        assert_eq!(fs::read_to_string(touched).unwrap(), "private work\n");
+    } else {
+        assert!(restart.status.success(), "{restart:?}");
+        run_ok(&repo, &vepo, &["slot", "sync", "w"]);
+        run_ok(&repo, &vepo, &["slot", "sync", "w"]);
+        for (path, value) in expected {
+            assert_eq!(fs::read_to_string(slot.join(path)).unwrap(), value);
+            assert_eq!(run_ok(&repo, &vepo, &["read", "w", path]), value);
+        }
+    }
+}
+#[cfg(all(debug_assertions, any(target_os = "macos", target_os = "linux")))]
+#[test]
+fn slot_transition_replays_partial_sync() {
+    exercise_sync_recovery(false);
+}
+#[cfg(all(debug_assertions, any(target_os = "macos", target_os = "linux")))]
+#[test]
+fn slot_transition_refuses_post_crash_edit() {
+    exercise_sync_recovery(true);
+}
+
+#[test]
+fn slot_transition_refuses_index_only_edit() {
+    let tmp = TempDir::new().unwrap();
+    let (repo, vepo, slot, _) = retarget_fixture(&tmp);
+    let _guard = SlotGuard::new(repo.clone(), "w");
+    let git = Path::new("git");
+    let staged = tmp.path().join("index-only");
+    fs::write(&staged, "staged work\n").unwrap();
+    let blob = run_ok(&slot, git, &["hash-object", "-w", staged.to_str().unwrap()]);
+    run_ok(
+        &slot,
+        git,
+        &[
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            &format!("100644,{},b.txt", blob.trim()),
+        ],
+    );
+    run_ok(&repo, &vepo, &["fork", "b", "w", "--force"]);
+    let sync = run_cmd(&repo, &vepo, &["slot", "sync", "w"], &[]);
+    assert!(!sync.status.success(), "{sync:?}");
+    assert_eq!(
+        fs::read_to_string(slot.join("b.txt")).unwrap(),
+        "beta base\n"
+    );
+    assert_eq!(run_ok(&slot, git, &["show", ":b.txt"]), "staged work\n");
+}
+
+fn assert_staged_overlap_refused(staged: &str, incoming: &str) {
+    let tmp = TempDir::new().unwrap();
+    let pool = tmp.path().join("pool");
+    let (repo, vepo, slot, _) =
+        retarget_with_env(&tmp, &[("VEPO_SKELETON_DIR", pool.to_str().unwrap())]);
+    let _guard = SlotGuard::new(repo.clone(), "w");
+    let git = Path::new("git");
+
+    // Only the index knows about the staged path. A working tree scan alone
+    // cannot detect that incoming would turn a file into a directory or vice versa.
+    let oid = run_ok(&slot, git, &["rev-parse", "HEAD:c.txt"]);
+    run_ok(
+        &slot,
+        git,
+        &[
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            &format!("100644,{},{staged}", oid.trim()),
+        ],
+    );
+    run_ok(&repo, &vepo, &["edit", "b", incoming, "--file", "a.txt"]);
+    run_ok(&repo, &vepo, &["fork", "b", "w", "--force"]);
+    let sync = run_cmd(&repo, &vepo, &["slot", "sync", "w"], &[]);
+    assert!(!sync.status.success(), "{staged} vs {incoming}: {sync:?}");
+    assert_eq!(
+        run_ok(&slot, git, &["show", &format!(":{staged}")]),
+        "gamma base\n"
+    );
+    assert!(!slot.join("tree").try_exists().unwrap());
+    // b.txt sorts first. Refusal must precede even this unrelated update.
+    assert_eq!(
+        fs::read_to_string(slot.join("b.txt")).unwrap(),
+        "beta base\n"
+    );
+}
+
+#[test]
+fn slot_transition_refuses_staged_ancestor() {
+    assert_staged_overlap_refused("tree", "tree/leaf.txt");
+}
+
+#[test]
+fn slot_transition_refuses_staged_descendant() {
+    assert_staged_overlap_refused("tree/leaf.txt", "tree");
+}
+
+#[cfg(all(debug_assertions, any(target_os = "macos", target_os = "linux")))]
+#[test]
+fn slot_transition_recovery_refuses_new_staged_ancestor() {
+    let tmp = TempDir::new().unwrap();
+    let pool = tmp.path().join("pool");
+    let location = ("VEPO_SKELETON_DIR", pool.to_str().unwrap());
+    let (repo, vepo, slot, _) =
+        retarget_with_env(&tmp, &[("VEPO_TEST_CRASH_SYNC_AFTER", "1"), location]);
+    let _guard = SlotGuard::new(repo.clone(), "w");
+    run_ok(
+        &repo,
+        &vepo,
+        &["edit", "b", "tree/leaf.txt", "--file", "a.txt"],
+    );
+    run_ok(&repo, &vepo, &["fork", "b", "w", "--force"]);
+    assert!(!run_cmd(&repo, &vepo, &["slot", "sync", "w"], &[])
+        .status
+        .success());
+    assert_eq!(fs::read_to_string(slot.join("b.txt")).unwrap(), "beta-B\n");
+    assert!(!slot.join("tree").exists());
+
+    let git = Path::new("git");
+    let oid = run_ok(&slot, git, &["rev-parse", "HEAD:c.txt"]);
+    run_ok(
+        &slot,
+        git,
+        &[
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            &format!("100644,{},tree", oid.trim()),
+        ],
+    );
+    let restart = run_cmd(&repo, &vepo, &["slot", "create", "w"], &[location]);
+    assert!(!restart.status.success(), "{restart:?}");
+    assert!(!slot.join("tree").exists());
+    assert_eq!(run_ok(&slot, git, &["show", ":tree"]), "gamma base\n");
+
+    // Once the conflict is gone, the same journal must still be resumable.
+    run_ok(&slot, git, &["update-index", "--force-remove", "tree"]);
+    run_ok_env(&repo, &vepo, &["slot", "create", "w"], &[location]);
+    run_ok(&repo, &vepo, &["slot", "sync", "w"]);
+    assert_eq!(
+        fs::read_to_string(slot.join("tree/leaf.txt")).unwrap(),
+        "alpha base\n"
+    );
+}
+
+#[cfg(all(debug_assertions, any(target_os = "macos", target_os = "linux")))]
+#[test]
+fn slot_transition_recovery_requires_pinned_ref_and_idle_git() {
+    let tmp = TempDir::new().unwrap();
+    let pool = tmp.path().join("pool");
+    let location = ("VEPO_SKELETON_DIR", pool.to_str().unwrap());
+    let (repo, vepo, slot, _) =
+        retarget_with_env(&tmp, &[("VEPO_TEST_CRASH_SYNC_AFTER", "1"), location]);
+    let _guard = SlotGuard::new(repo.clone(), "w");
+    run_ok(
+        &repo,
+        &vepo,
+        &[
+            "edit",
+            "b",
+            "c.txt",
+            "--replace",
+            "gamma base",
+            "--with",
+            "gamma-C",
+        ],
+    );
+    let point_to = |name: &str| run_ok(&repo, &vepo, &["fork", name, "w", "--force"]);
+    point_to("b");
+    assert!(!run_cmd(&repo, &vepo, &["slot", "sync", "w"], &[])
+        .status
+        .success());
+    let assert_pending = || {
+        assert_eq!(fs::read_to_string(slot.join("b.txt")).unwrap(), "beta-B\n");
+        assert_eq!(
+            fs::read_to_string(slot.join("c.txt")).unwrap(),
+            "gamma base\n"
+        );
+        assert!(fs::read_dir(repo.join(".vepo/leases"))
+            .unwrap()
+            .flatten()
+            .any(|entry| entry
+                .path()
+                .extension()
+                .is_some_and(|ext| ext == "transition")));
+    };
+    assert_pending();
+    for args in [
+        &["run", "w", "--", "touch", "wrong-slot"][..],
+        &["run", "--no-capture", "w", "--", "true"],
+        &["drop", "w"],
+    ] {
+        let out = run_cmd(&repo, &vepo, args, &[location]);
+        assert!(!out.status.success(), "{out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("transition"),
+            "{out:?}"
+        );
+    }
+    let store = vepo_core::VepoStore::open(&repo).unwrap();
+    let pinned = store.resolve("w").unwrap().id;
+    point_to("a");
+    store.delete_ref("b").unwrap();
+    store.gc_prune_unreferenced(false).unwrap();
+    assert!(store.get_delta(&pinned).is_ok());
+    let restart = || run_cmd(&repo, &vepo, &["slot", "create", "w"], &[location]);
+    assert!(!restart().status.success());
+    assert_pending();
+    assert_eq!(run_ok(&repo, &vepo, &["read", "w", "b.txt"]), "beta base\n");
+
+    store.delete_ref("w").unwrap();
+    assert!(!restart().status.success());
+    assert!(store.get_ref_id("w").unwrap().is_none());
+    store.set_ref("w", &pinned).unwrap();
+    let git_dir = run_ok(
+        &slot,
+        Path::new("git"),
+        &["rev-parse", "--absolute-git-dir"],
+    );
+    let lock = Path::new(git_dir.trim()).join("index.lock");
+    fs::write(&lock, b"busy").unwrap();
+    assert!(!restart().status.success());
+    assert_pending();
+    assert_eq!(fs::read(&lock).unwrap(), b"busy");
+    fs::remove_file(lock).unwrap();
+    let reopened = restart();
+    assert!(reopened.status.success(), "{reopened:?}");
+    run_ok(&repo, &vepo, &["slot", "sync", "w"]);
+    assert_eq!(fs::read_to_string(slot.join("c.txt")).unwrap(), "gamma-C\n");
+}
+
+#[test]
+fn slot_transition_refuses_local_parent_before_publishing_checkpoint() {
+    let tmp = TempDir::new().unwrap();
+    let (repo, vepo, slot, _) = retarget_fixture(&tmp);
+    let _guard = SlotGuard::new(repo.clone(), "w");
+    run_ok(&repo, &vepo, &["edit", "b", "tree/leaf", "--file", "a.txt"]);
+    fs::write(slot.join("tree"), b"mine").unwrap();
+    run_ok(&repo, &vepo, &["fork", "b", "w", "--force"]);
+    let store = vepo_core::VepoStore::open(&repo).unwrap();
+    let before = store.resolve("w").unwrap().id;
+    assert!(!run_cmd(&repo, &vepo, &["slot", "sync", "w"], &[])
+        .status
+        .success());
+    assert_eq!(store.resolve("w").unwrap().id, before);
+    assert_eq!(fs::read(slot.join("tree")).unwrap(), b"mine");
+}
+
+#[cfg(all(debug_assertions, any(target_os = "macos", target_os = "linux")))]
+#[test]
+fn slot_transition_recovers_ignored_local_work_before_reuse() {
+    let tmp = TempDir::new().unwrap();
+    let pool = tmp.path().join("pool");
+    let location = ("VEPO_SKELETON_DIR", pool.to_str().unwrap());
+    let (repo, vepo, slot, _) =
+        retarget_with_env(&tmp, &[("VEPO_TEST_CRASH_SYNC_AFTER", "1"), location]);
+    let mut guard = SlotGuard::new(repo.clone(), "w");
+    fs::create_dir_all(slot.join("config")).unwrap();
+    fs::write(slot.join("config/local.env"), b"private").unwrap();
+    run_ok(&repo, &vepo, &["fork", "b", "w", "--force"]);
+    assert!(!run_cmd(&repo, &vepo, &["slot", "sync", "w"], &[])
+        .status
+        .success());
+    run_ok_env(&repo, &vepo, &["slot", "create", "w"], &[location]);
+    run_ok_env(&repo, &vepo, &["slot", "remove", "w"], &[location]);
+    guard.disarm();
+    assert!(!slot.join("config/local.env").exists());
+    assert!(fs::read_dir(&pool).unwrap().flatten().any(|e| e
+        .file_name()
+        .to_string_lossy()
+        .starts_with(".recovery-")
+        && fs::read(e.path().join("config/local.env")).is_ok_and(|bytes| bytes == b"private")));
+}
+
+#[cfg(unix)]
+#[test]
+fn slot_transition_restores_base_symlink_without_phantom_checkpoint() {
+    let tmp = TempDir::new().unwrap();
+    let repo = tmp.path().join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    std::os::unix::fs::symlink("missing", repo.join("link")).unwrap();
+    init_git_repo(&repo);
+    let vepo = vepo_bin();
+    run_ok(&repo, &vepo, &["init"]);
+    run_ok(&repo, &vepo, &["new", "original"]);
+    run_ok(&repo, &vepo, &["fork", "original", "w"]);
+    let slot = PathBuf::from(
+        run_ok_env(
+            &repo,
+            &vepo,
+            &["slot", "create", "w"],
+            &[("VEPO_LEASE_AUTOSAVE_SECS", "0")],
+        )
+        .trim(),
+    );
+    let _guard = SlotGuard::new(repo.clone(), "w");
+    fs::remove_file(slot.join("link")).unwrap();
+    run_ok(&repo, &vepo, &["slot", "sync", "w"]);
+    run_ok(&repo, &vepo, &["fork", "original", "w", "--force"]);
+    for _ in 0..3 {
+        run_ok(&repo, &vepo, &["slot", "sync", "w"]);
+    }
+    assert_eq!(
+        fs::read_link(slot.join("link")).unwrap(),
+        Path::new("missing")
+    );
+    let store = vepo_core::VepoStore::open(&repo).unwrap();
+    assert!(store.resolve("w").unwrap().ops.is_empty());
+    run_ok(&repo, &vepo, &["mv", "original", "link", "renamed"]);
+    run_ok(
+        &repo,
+        &vepo,
+        &["export", "original", "--branch", "renamed-link"],
+    );
+    let entry = run_ok(
+        &repo,
+        Path::new("git"),
+        &["ls-tree", "renamed-link", "renamed"],
+    );
+    assert!(entry.starts_with("120000 "), "{entry}");
+    assert_eq!(
+        run_ok(&repo, Path::new("git"), &["show", "renamed-link:renamed"]),
+        "missing"
     );
 }

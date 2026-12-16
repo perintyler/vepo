@@ -1281,8 +1281,8 @@ fn fast_land_onto_head(
 
     for rel_path in view.touched_paths() {
         let qpath = fast_import_quote_path(&rel_path);
-        if let Some(sym_target) = view.symlink_target(&rel_path) {
-            let b = sym_target.as_bytes();
+        if let Some(sym_target) = view.projected_link(&rel_path)? {
+            let b = sym_target.as_os_str().as_encoded_bytes();
             writeln!(stream, "M 120000 inline {qpath}")?;
             writeln!(stream, "data {}", b.len())?;
             stream.extend_from_slice(b);
@@ -4523,7 +4523,11 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     Ok(s) => s,
                     Err(_) => VepoStore::init(&repo_root)?,
                 };
-                if let Some(existing_id) = store.get_ref_id(&name)? {
+                let existing_id = store.get_ref_id(&name)?;
+                if existing_id.is_none() {
+                    vepo_project::lease_client::require_no_transition(&repo_root,&name).map_err(anyhow::Error::msg)?;
+                }
+                if let Some(existing_id) = existing_id {
                     let existing = store.get_delta(&existing_id)?;
                     if existing.has_conflicts() {
                         bail!(
@@ -7437,6 +7441,8 @@ fn run_in_slot(repo_root: &Path, op_id: &str, args: RunArgs) -> Result<i32> {
             return Ok(exit_code);
         }
     }
+    vepo_project::lease_client::require_no_transition(repo_root, &target)
+        .map_err(anyhow::Error::msg)?;
     vepo_project::trace_slot_phase("cli_lease_probe", t_lease_probe);
     let t_init_resolve = std::time::Instant::now();
     let store = VepoStore::open(repo_root)?;

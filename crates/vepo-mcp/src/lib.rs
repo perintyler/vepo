@@ -755,6 +755,7 @@ fn run_in_delta_slot(
             return Ok(leased_val);
         }
     }
+    vepo_project::lease_client::require_no_transition(repo_root, dref)?;
     let opts = MountOpts {
         readonly_paths: merged_readonly,
         env_templates: cfg.env.clone(),

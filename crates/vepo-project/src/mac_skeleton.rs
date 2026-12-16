@@ -121,6 +121,24 @@ pub struct MacWarmSkeletonProjector {
     pool_root: PathBuf,
 }
 
+/// The overlay policy belongs to the installed Slot. Retain it across a
+/// daemon crash even if the host configuration changes before recovery.
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub struct SlotOverlays {
+    defaults: Vec<String>,
+    patterns: Vec<String>,
+}
+
+impl SlotOverlays {
+    pub fn matches(&self, path: &str) -> bool {
+        self.defaults.iter().any(|p| p == path)
+            || self
+                .patterns
+                .iter()
+                .any(|p| glob_match(p.trim().trim_start_matches("./"), path))
+    }
+}
+
 impl MacWarmSkeletonProjector {
     pub fn new(repo_root: impl AsRef<Path>, base_oid: &str) -> Self {
         let repo_root = fs::canonicalize(repo_root.as_ref())
@@ -239,6 +257,135 @@ impl MacWarmSkeletonProjector {
 
     pub fn pool_path(&self) -> &Path {
         &self.pool_root
+    }
+
+    /// Take back the original, still-dirty lease after an interrupted native
+    /// transition. Never warm, clean, reseed or allocate a substitute Slot.
+    #[cfg(unix)]
+    pub fn reopen_transition(
+        &self,
+        intent: &crate::reconcile::native::Intent,
+        opts: &MountOpts,
+        applied_paths: Vec<String>,
+    ) -> Result<MountedCheckout, ProjectError> {
+        let index = intent.slot_index;
+        // The primary pool name can become free while this process is
+        // down. The previous lease may live in a collision-suffixed pool
+        // or a Mac legacy pool. Reopen its exact path and validate the
+        // owning repository as well as the device/inode recorded in intent.
+        let pool = intent
+            .slot
+            .parent()
+            .ok_or_else(|| ProjectError::Backend("invalid recovery pool".into()))?;
+        let mut allowed = pool.parent() == self.pool_root.parent();
+        if cfg!(target_os = "macos") && std::env::var_os("VEPO_SKELETON_DIR").is_none() {
+            if let Some(home) = std::env::var_os("HOME") {
+                let legacy = PathBuf::from(home).join(".vepo");
+                allowed |= pool.parent() == Some(&legacy)
+                    || pool.parent() == Some(&legacy.join("slots.noindex"));
+            }
+        }
+        let path = pool.join(format!("slot-{index}"));
+        if !allowed
+            || index >= 64
+            || intent.slot != path
+            || intent.base != self.base_oid
+            || !pool.symlink_metadata()?.is_dir()
+            || fs::canonicalize(fs::read_to_string(pool.join(".vepo-repo-root"))?.trim())?
+                != self.repo_root
+        {
+            return Err(ProjectError::Backend(format!(
+                "pending transition belongs to a different Slot at {}",
+                intent.slot.display()
+            )));
+        }
+        let lock = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(pool.join(format!("slot-{index}.lock")))?;
+        // The lease socket can close before process teardown releases flock.
+        // Never substitute another Slot, or continue without its exclusive lock.
+        let until = std::time::Instant::now() + std::time::Duration::from_millis(500);
+        while !try_flock_exclusive(&lock) {
+            let err = std::io::Error::last_os_error();
+            if err.kind() != std::io::ErrorKind::WouldBlock || std::time::Instant::now() >= until {
+                return Err(ProjectError::Backend(format!(
+                    "cannot lock recovering Slot {}: {err}",
+                    path.display()
+                )));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        if !path.join(".vepo-slot-dirty").symlink_metadata()?.is_file()
+            || path.join(".vepo-slot-quarantined").try_exists()?
+        {
+            return Err(ProjectError::Backend(format!(
+                "cannot recover Slot {}",
+                path.display()
+            )));
+        }
+        Ok(MountedCheckout {
+            mount_path: path,
+            canonical_path: self.repo_root.clone(),
+            applied_paths,
+            deleted_paths: Vec::new(),
+            pre_snapshot: BTreeMap::new(),
+            upper_dir: None,
+            work_dir: None,
+            cold_ms: 0,
+            mount_ms: 0,
+            warmth: vepo_core::events::RunWarmth::Unknown,
+            slot_index: index,
+            readonly_slot: false,
+            slot_lock: Some(Arc::new(lock)),
+            captured_changed_paths: Default::default(),
+            stream_output: opts.stream_output,
+            pty: opts.pty,
+            net_isolate: opts.net_isolate,
+            no_sandbox: opts.no_sandbox,
+            direct_seatbelt: opts.direct_seatbelt,
+        })
+    }
+
+    fn sync_paths(
+        &self,
+        patterns: &[String],
+        delta_touched: &std::collections::HashSet<String>,
+    ) -> Vec<String> {
+        if !patterns.is_empty() {
+            resolve_sync_file_paths(&self.repo_root, patterns)
+        } else {
+            let use_git = self.base_oid.len() == 40;
+            discover_default_sync_files(&self.repo_root)
+                .into_iter()
+                .filter(|rel| {
+                    if delta_touched.contains(rel) {
+                        return false;
+                    }
+                    if use_git
+                        && vepo_direct::read_file_from_git_oid(&self.repo_root, &self.base_oid, rel)
+                            .ok()
+                            .flatten()
+                            .is_some()
+                    {
+                        return false;
+                    }
+                    true
+                })
+                .collect()
+        }
+    }
+
+    /// Keep the same ownership set for mount, incoming sync and checkpoint.
+    pub fn protected_sync_paths(&self, patterns: &[String], touched: &[String]) -> SlotOverlays {
+        SlotOverlays {
+            defaults: if patterns.is_empty() {
+                self.sync_paths(patterns, &touched.iter().cloned().collect())
+            } else {
+                Vec::new()
+            },
+            patterns: patterns.to_vec(),
+        }
     }
 
     // Hash the same inputs, in the same order, on every projection path.
@@ -1154,7 +1301,10 @@ impl MacWarmSkeletonProjector {
                 .write(true)
                 .truncate(false)
                 .open(&lock_path)?;
-            if !try_flock_exclusive(&file) {
+            if !try_flock_exclusive(&file)
+                || dirty.try_exists()?
+                || slot_dir.join(".vepo-slot-quarantined").try_exists()?
+            {
                 continue;
             }
             if !slot_available(&slot_dir) {
@@ -2231,6 +2381,18 @@ impl MacWarmSkeletonProjector {
             };
             let dst = slot_dir.join(&clean_rel);
             let _ = fs::remove_file(&dst);
+            #[cfg(unix)]
+            if let Some(target) =
+                vepo_direct::git_link_bytes(&self.repo_root, &self.base_oid, &clean_rel)?
+            {
+                use std::os::unix::ffi::OsStrExt;
+                if let Some(p) = dst.parent() {
+                    fs::create_dir_all(p)?;
+                }
+                std::os::unix::fs::symlink(std::ffi::OsStr::from_bytes(&target), &dst)?;
+                progress.tick("hydrate-base", (idx + 1) as u64, total);
+                continue;
+            }
             if let Ok(Some((bytes, exec))) =
                 vepo_direct::read_file_from_git_oid(&self.repo_root, &self.base_oid, &clean_rel)
             {
@@ -2512,28 +2674,7 @@ impl Projector for MacWarmSkeletonProjector {
         // Refresh declared `sync_files` (supporting globs like `**/.env`, `config/credentials/*.key`),
         // or run an O(1) fast check for untracked local secret/config files when `sync_files` is empty.
         let t_sync_files = Instant::now();
-        let sync_paths: Vec<String> = if !opts.sync_files.is_empty() {
-            resolve_sync_file_paths(&self.repo_root, &opts.sync_files)
-        } else {
-            let use_git = self.base_oid.len() == 40;
-            discover_default_sync_files(&self.repo_root)
-                .into_iter()
-                .filter(|rel| {
-                    if delta_touched.contains(rel) {
-                        return false;
-                    }
-                    if use_git
-                        && vepo_direct::read_file_from_git_oid(&self.repo_root, &self.base_oid, rel)
-                            .ok()
-                            .flatten()
-                            .is_some()
-                    {
-                        return false;
-                    }
-                    true
-                })
-                .collect()
-        };
+        let sync_paths = self.sync_paths(&opts.sync_files, &delta_touched);
         for clean in &sync_paths {
             let src = self.repo_root.join(clean);
             let dst = slot_dir.join(clean);
@@ -2647,10 +2788,10 @@ impl Projector for MacWarmSkeletonProjector {
             check_module_parents(&slot_dir, &rel)?;
             let dst = slot_dir.join(&rel);
             let mut exists_in_delta = false;
-            if let Some(sym_target) = view.symlink_target(&rel) {
+            if let Some(sym_target) = view.projected_link(&rel)? {
                 exists_in_delta = true;
                 let unchanged = fs::read_link(&dst)
-                    .map(|cur| cur.to_string_lossy() == sym_target)
+                    .map(|cur| cur.as_os_str() == sym_target.as_os_str())
                     .unwrap_or(false);
                 if !unchanged {
                     if dst.exists() || dst.symlink_metadata().is_ok() {
@@ -2662,11 +2803,11 @@ impl Projector for MacWarmSkeletonProjector {
                     #[cfg(unix)]
                     std::os::unix::fs::symlink(&sym_target, &dst)?;
                     #[cfg(not(unix))]
-                    fs::write(&dst, sym_target.as_bytes())?;
+                    fs::write(&dst, sym_target.as_os_str().as_encoded_bytes())?;
                 }
             } else if let Some((bytes, executable)) = view.read_file(&rel)? {
                 exists_in_delta = true;
-                let bytes_unchanged = dst.is_file()
+                let bytes_unchanged = dst.symlink_metadata().is_ok_and(|m| m.is_file())
                     && fs::read(&dst)
                         .map(|existing| existing == bytes)
                         .unwrap_or(false);
