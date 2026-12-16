@@ -1,0 +1,173 @@
+{
+  "meta": {
+    "machine": {
+      "platform": "Linux-6.18.44-fc-v1782-x86_64-with-glibc2.39",
+      "machine": "x86_64",
+      "cpus": 2,
+      "loadavg_start": [
+        8.29541015625,
+        4.74609375,
+        3.28857421875
+      ]
+    },
+    "tools": {
+      "vepo": "vepo 0.1.0",
+      "git": "git version 2.43.0",
+      "jj": "jj 0.48.0-7c41378fabc3603d72c4b77fc3ab77cc0aab1412",
+      "worktrunk": "wt v0.85.1",
+      "clove": "clove 0.1.50",
+      "ripgrep": "ripgrep 14.1.0",
+      "mergiraf": null
+    },
+    "tasks": 8,
+    "fixture": {
+      "url": "https://github.com/vuejs/core",
+      "head": "c38f697f17840716c2ce6cdaba26ed7853b1c1e3"
+    }
+  },
+  "summary": {
+    "git worktree": {
+      "runs_correct": "3/3",
+      "total_s_median": 15.6,
+      "agents_s_median": 11.58,
+      "integrate_s_median": 3.79,
+      "peak_rss_mb_median": 2045.8,
+      "disk_growth_mb_median": 313.7
+    },
+    "Worktrunk": {
+      "runs_correct": "3/3",
+      "total_s_median": 14.4,
+      "agents_s_median": 10.62,
+      "integrate_s_median": 3.79,
+      "peak_rss_mb_median": 901.8,
+      "disk_growth_mb_median": 552.8
+    },
+    "vepo": {
+      "runs_correct": "3/3",
+      "total_s_median": 10.38,
+      "agents_s_median": 6.74,
+      "integrate_s_median": 3.75,
+      "peak_rss_mb_median": 1530.4,
+      "disk_growth_mb_median": 140.8
+    }
+  },
+  "runs": [
+    {
+      "flow": "git worktree",
+      "total_s": 16.181,
+      "phases_s": {
+        "agents": 12.473,
+        "integrate": 3.707
+      },
+      "peak_rss_mb": 2371.7,
+      "disk_growth_mb": 301.5,
+      "correct": true,
+      "error": null,
+      "run": 0
+    },
+    {
+      "flow": "Worktrunk",
+      "total_s": 14.945,
+      "phases_s": {
+        "agents": 11.141,
+        "integrate": 3.804
+      },
+      "peak_rss_mb": 1029.1,
+      "disk_growth_mb": 557.3,
+      "correct": true,
+      "error": null,
+      "run": 0
+    },
+    {
+      "flow": "vepo",
+      "total_s": 9.825,
+      "phases_s": {
+        "agents": 5.757,
+        "integrate": 4.068
+      },
+      "peak_rss_mb": 1530.4,
+      "disk_growth_mb": 140.8,
+      "correct": true,
+      "error": null,
+      "run": 0
+    },
+    {
+      "flow": "git worktree",
+      "total_s": 14.8,
+      "phases_s": {
+        "agents": 11.013,
+        "integrate": 3.787
+      },
+      "peak_rss_mb": 2045.8,
+      "disk_growth_mb": 347.8,
+      "correct": true,
+      "error": null,
+      "run": 1
+    },
+    {
+      "flow": "Worktrunk",
+      "total_s": 14.404,
+      "phases_s": {
+        "agents": 10.616,
+        "integrate": 3.787
+      },
+      "peak_rss_mb": 901.8,
+      "disk_growth_mb": 486.3,
+      "correct": true,
+      "error": null,
+      "run": 1
+    },
+    {
+      "flow": "vepo",
+      "total_s": 10.644,
+      "phases_s": {
+        "agents": 6.889,
+        "integrate": 3.755
+      },
+      "peak_rss_mb": 1536.5,
+      "disk_growth_mb": 152.5,
+      "correct": true,
+      "error": null,
+      "run": 1
+    },
+    {
+      "flow": "git worktree",
+      "total_s": 15.601,
+      "phases_s": {
+        "agents": 11.583,
+        "integrate": 4.018
+      },
+      "peak_rss_mb": 1883.7,
+      "disk_growth_mb": 313.7,
+      "correct": true,
+      "error": null,
+      "run": 2
+    },
+    {
+      "flow": "Worktrunk",
+      "total_s": 14.087,
+      "phases_s": {
+        "agents": 10.395,
+        "integrate": 3.692
+      },
+      "peak_rss_mb": 763.1,
+      "disk_growth_mb": 552.8,
+      "correct": true,
+      "error": null,
+      "run": 2
+    },
+    {
+      "flow": "vepo",
+      "total_s": 10.382,
+      "phases_s": {
+        "agents": 6.736,
+        "integrate": 3.646
+      },
+      "peak_rss_mb": 1509.2,
+      "disk_growth_mb": 101.2,
+      "correct": true,
+      "error": null,
+      "run": 2
+    }
+  ]
+}
