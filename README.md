@@ -102,7 +102,7 @@ Different tools solve different problems. Pick the one that matches your workflo
 
 ## Benchmarks
 
-No published number meets [GOAL.md](GOAL.md)'s proof rules yet. Every Git baseline so far is untuned (no fsmonitor, untracked cache, commit-graph or sparse index), the macOS runs were made on a loaded laptop, and no result file records the vepo revision it measured. The verdicts below come from the quietest measurement available for each operation, mostly a 2-vCPU Linux VM (ext4, with a btrfs repeat) running vepo `d911353`. All of them predate the 15 December changes on `main`. Sources, conditions and the full list of losses: [docs/BENCHMARKS.md](docs/BENCHMARKS.md#current-verdicts).
+No published number meets [GOAL.md](GOAL.md)'s proof rules yet. Every Git baseline so far is untuned (no fsmonitor, untracked cache, commit-graph or sparse index), the macOS runs were made on a busy laptop (Apple M4, 1-minute load average 4–42 at the start of each run), and no result file records the vepo revision it measured. macOS rows will be re-measured on an otherwise idle machine. The verdicts below come mostly from an idle 2-vCPU Linux VM (ext4, with a btrfs repeat) running vepo `d911353`. All of them predate the 15 December changes on `main`. Sources, conditions and the full list of losses: [docs/BENCHMARKS.md](docs/BENCHMARKS.md#current-verdicts).
 
 | Operation | Verdict | vepo vs best alternative |
 |---|---|---|
@@ -114,11 +114,11 @@ No published number meets [GOAL.md](GOAL.md)'s proof rules yet. Every Git baseli
 | Open runnable directories, vuejs/core (pnpm) | Win, narrow against clove | 4 directories: 222 vs 296 ms (clove, btrfs). 16 on ext4: 1.45 vs 1.17 s, a loss |
 | Switch and test, edit and test, lockfile switch, Rust builds | Tie | Test and build time dominate: 3.84 vs 3.86 s; 3.98 vs 4.08 s |
 | `git status` inside a Slot | Tie | 120 vs 119 ms (kernel) |
-| Open a directory on the Linux kernel, cold Slot | **Loss, 8–20×** | 1: 3.95 vs 0.38 s; 4: 15.7 vs 0.80 s (sparse worktree). clove (whole tree): 0.72 s for 1 on btrfs. macOS, 4: 14.2 vs 1.57 s |
+| Open a directory on the Linux kernel, cold Slot | **Loss, 8–20×** | 1: 3.95 vs 0.38 s; 4: 15.7 vs 0.80 s (sparse worktree). clove (whole tree): 0.72 s for 1 on btrfs. macOS (busy laptop, start load 32), 4: 14.2 vs 1.57 s |
 | First search query (cold index) | **Loss** | Kernel 632 vs 449 ms (ripgrep); vuejs/core regex 12.5 vs 8.8 ms |
 | Millisecond operations on small repositories | Loss or tie | requests: start and edit 8.7 vs 8.1 ms, land 8.9 vs 8.2 ms. Bare `git merge-tree` is 1.2–1.8× faster than `vepo compose` |
 
-A cold kernel Slot holds the whole tree and the sparse worktree only `lib/`, but clove is a whole tree too and still wins. A warm Slot pool closes most of the gap (4 directories: 1.42 vs 0.80 s on ext4, 1.48 vs 1.57 s on macOS).
+A cold kernel Slot holds the whole tree and the sparse worktree only `lib/`, but clove is a whole tree too and still wins. A warm Slot pool closes most of the gap (4 directories: 1.42 vs 0.80 s on ext4, 1.48 vs 1.57 s on macOS, busy laptop at start load 32).
 
 **Merge quality.** Replaying 186 real two-parent merges from requests, mermaid, serde, cobra and express ([`scripts/merge_replay_bench.py`](scripts/merge_replay_bench.py)), vepo reproduces 158 exactly (Git 154, Mergiraf 159) with zero regressions against Git: wherever `git merge-file` merges a file cleanly, vepo's result is identical. In 4 files Git leaves conflicted, vepo's clean result differs from the human merge. Measured after `1251492`; the lifter has changed since (details in [docs/BENCHMARKS.md](docs/BENCHMARKS.md#merge-quality)).
 
