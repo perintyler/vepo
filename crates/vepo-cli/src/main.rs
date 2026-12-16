@@ -297,12 +297,12 @@ enum Cmd {
         #[arg(long)]
         force: bool,
     },
-    /// Garbage-collect stale skeleton caches and orphaned per-Delta artifact directories
+    /// Garbage-collect stale skeleton caches, orphaned Slot pools of deleted repositories, and orphaned per-Delta artifact directories
     Gc {
         /// Preview what would be removed without deleting anything
         #[arg(long)]
         dry_run: bool,
-        /// Also sweep orphaned skeleton caches, empty dirs, and prune cargo-target/dep-envs under `~/.cache/vepo/` by age (7d) and size (10 GB), skipping live leases
+        /// Also sweep empty skeleton dirs and prune cargo-target/dep-envs under `~/.cache/vepo/` by age (7d) and size (10 GB), skipping live leases
         #[arg(long)]
         all: bool,
         /// With `--all`: remove every idle `cargo-target`/`dep-envs` entry instead of applying the
@@ -2795,68 +2795,63 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 }
             }
 
-            // 2b. When `--all` is passed, sweep orphaned repo caches across BOTH `~/.vepo/`
-            // and legacy `~/.cache/vepo/skeletons/` (or `VEPO_SKELETON_DIR`).
-            if all {
-                for cache_base in &skeleton_bases {
-                    if !cache_base.is_dir() {
-                        continue;
-                    }
-                    if let Ok(entries) = fs::read_dir(cache_base) {
-                        for entry in entries.flatten() {
-                            let p = entry.path();
-                            if !p.is_dir() || repo_skel_dirs.contains(&p) {
+            // 2b. Sweep orphaned Slot pools whose recorded `.vepo-repo-root` no longer exists on
+            // disk across `~/.vepo/slots.noindex/`, `~/.vepo/`, and legacy
+            // `~/.cache/vepo/skeletons/` (or `VEPO_SKELETON_DIR`). Never touches live repos,
+            // unknown-origin pools, symlinks, or pools with locked/dirty/quarantined Slots.
+            for cache_base in &skeleton_bases {
+                if !cache_base.is_dir() {
+                    continue;
+                }
+                if let Ok(entries) = fs::read_dir(cache_base) {
+                    for entry in entries.flatten() {
+                        if !entry.file_type().map(|ft| ft.is_dir()).unwrap_or(false) {
+                            continue;
+                        }
+                        let p = entry.path();
+                        if repo_skel_dirs.contains(&p) {
+                            continue;
+                        }
+                        if vepo_project::cache_prune::orphaned_pool_repo_root(&p).is_none() {
+                            continue;
+                        }
+                        if dry_run {
+                            if !vepo_project::cache_prune::can_reclaim_orphaned_pool(&p) {
+                                skipped_busy_skeletons += 1;
                                 continue;
                             }
-                            let marker = p.join(".vepo-repo-root");
-                            let is_orphan = if let Ok(raw) = fs::read_to_string(&marker) {
-                                !Path::new(raw.trim()).exists()
-                            } else {
-                                false
-                            };
-                            if is_orphan {
-                                let any_busy = vepo_project::is_skeleton_pool_busy(&p)
-                                    || fs::read_dir(&p)
-                                        .ok()
-                                        .map(|rd| {
-                                            rd.flatten().any(|sub| {
-                                                let sp = sub.path();
-                                                sp.is_dir()
-                                                    && (vepo_project::is_skeleton_pool_busy(&sp)
-                                                        || sp.join(".vepo-slot-dirty").exists()
-                                                        || sp
-                                                            .join(".vepo-slot-quarantined")
-                                                            .exists())
-                                            })
-                                        })
-                                        .unwrap_or(false);
-                                if any_busy {
-                                    skipped_busy_skeletons += 1;
-                                    continue;
-                                }
-                                if dry_run {
-                                    if !json {
-                                        println!(
-                                            "  [dry-run] would remove orphaned repo skeleton cache {}",
-                                            p.display()
-                                        );
-                                    }
-                                    removed_skeletons += 1;
-                                } else if vepo_project::cache_prune::remove_owned_pool_contents(
-                                    &p,
-                                    &|d| {
-                                        if d.join(vepo_project::btrfs_snapshot::SLOT_BTRFS_MARKER)
-                                            .is_file()
-                                        {
-                                            vepo_project::btrfs_snapshot::remove_subvolume(d)
-                                        } else {
-                                            vepo_project::remove_dir_all_one_fs(d)
-                                        }
-                                    },
-                                )
-                                .unwrap_or(false)
+                            if !json {
+                                println!(
+                                    "  [dry-run] would remove orphaned repo skeleton cache {}",
+                                    p.display()
+                                );
+                            }
+                            removed_skeletons += 1;
+                        } else {
+                            match vepo_project::cache_prune::remove_orphaned_pool_contents(
+                                &p,
+                                &|d| {
+                                if d.join(vepo_project::btrfs_snapshot::SLOT_BTRFS_MARKER)
+                                    .is_file()
                                 {
+                                    vepo_project::btrfs_snapshot::remove_subvolume(d)
+                                } else {
+                                    vepo_project::remove_dir_all_one_fs(d)
+                                }
+                            }) {
+                                Ok(true) => {
                                     removed_skeletons += 1;
+                                }
+                                Ok(false) if p.join(".vepo-repo-root").exists() => {
+                                    skipped_busy_skeletons += 1;
+                                }
+                                Ok(false) => {
+                                    // Owned contents were reclaimed, but unknown/foreign entries
+                                    // kept the pool directory itself alive.
+                                    removed_skeletons += 1;
+                                }
+                                Err(_) => {
+                                    skipped_busy_skeletons += 1;
                                 }
                             }
                         }

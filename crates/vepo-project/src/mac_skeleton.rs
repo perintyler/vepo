@@ -1044,17 +1044,16 @@ impl MacWarmSkeletonProjector {
     fn auto_prune_stale_pools(&self) {
         let repo_skel_dir = &self.pool_root;
         let explicit_cap = std::env::var("VEPO_MAX_CACHE_GB").ok();
-        let reclaim_dir = |p: &Path| {
+        let reclaim_dir = |p: &Path| -> std::io::Result<()> {
             if p.join(crate::btrfs_snapshot::SLOT_BTRFS_MARKER).is_file() {
-                let _ = crate::btrfs_snapshot::remove_subvolume(p);
-                return;
+                return crate::btrfs_snapshot::remove_subvolume(p);
             }
             if explicit_cap.is_none() && spawn_rm_rf_one_fs(p) {
                 // Reclaim asynchronously via detached one-fs `rm -rf` so a huge orphaned skeleton
                 // cache never blocks `mount()` / `vepo slot create` on the critical path.
-                return;
+                return Ok(());
             }
-            let _ = remove_dir_all_one_fs(p);
+            remove_dir_all_one_fs(p)
         };
         // 1. Remove legacy per-commit `<base12>` subdirs inside `<repo_hash>/`
         // (repo-wide slots now live directly at `slot-0`, `slot-1`, ...).
@@ -1080,31 +1079,28 @@ impl MacWarmSkeletonProjector {
         if let Some(cache_base) = repo_skel_dir.parent() {
             if let Ok(entries) = fs::read_dir(cache_base) {
                 for entry in entries.flatten() {
-                    let p = entry.path();
-                    if !p.is_dir() || p == *repo_skel_dir {
+                    if !entry.file_type().map(|ft| ft.is_dir()).unwrap_or(false) {
                         continue;
                     }
-                    let marker = p.join(".vepo-repo-root");
-                    if let Ok(raw) = fs::read_to_string(&marker) {
-                        let src = Path::new(raw.trim());
-                        if !src.exists() {
-                            let any_busy = crate::is_skeleton_pool_busy(&p)
-                                || fs::read_dir(&p)
-                                    .ok()
-                                    .map(|rd| {
-                                        rd.flatten().any(|sub| {
-                                            sub.path().is_dir()
-                                                && crate::is_skeleton_pool_busy(&sub.path())
-                                        })
+                    let p = entry.path();
+                    if p == *repo_skel_dir {
+                        continue;
+                    }
+                    if crate::cache_prune::orphaned_pool_repo_root(&p).is_some() {
+                        let any_busy = crate::is_skeleton_pool_busy(&p)
+                            || fs::read_dir(&p)
+                                .ok()
+                                .map(|rd| {
+                                    rd.flatten().any(|sub| {
+                                        sub.file_type().map(|ft| ft.is_dir()).unwrap_or(false)
+                                            && crate::is_skeleton_pool_busy(&sub.path())
                                     })
-                                    .unwrap_or(false);
-                            if !any_busy {
-                                // Remove only what vepo created; unknown children keep the dir.
-                                let _ = crate::cache_prune::remove_owned_pool_contents(&p, &|d| {
-                                    reclaim_dir(d);
-                                    Ok(())
-                                });
-                            }
+                                })
+                                .unwrap_or(false);
+                        if !any_busy {
+                            // Remove only what vepo created; unknown children keep the dir.
+                            let _ =
+                                crate::cache_prune::remove_orphaned_pool_contents(&p, &reclaim_dir);
                         }
                     }
                 }
@@ -1273,8 +1269,20 @@ impl MacWarmSkeletonProjector {
     ) -> Result<(usize, PathBuf, Arc<File>), ProjectError> {
         fs::create_dir_all(&self.pool_root)?;
         let root_marker = self.pool_root.join(".vepo-repo-root");
-        if !root_marker.exists() {
-            let _ = fs::write(&root_marker, self.repo_root.to_string_lossy().as_bytes());
+        let needs_marker = fs::read(&root_marker)
+            .map(|raw| raw.iter().all(|b| b.is_ascii_whitespace()))
+            .unwrap_or(true);
+        if needs_marker {
+            #[cfg(unix)]
+            let marker_bytes = {
+                use std::os::unix::ffi::OsStrExt;
+                self.repo_root.as_os_str().as_bytes()
+            };
+            #[cfg(not(unix))]
+            let marker_owned = self.repo_root.to_string_lossy().into_owned();
+            #[cfg(not(unix))]
+            let marker_bytes = marker_owned.as_bytes();
+            let _ = fs::write(&root_marker, marker_bytes);
         }
         // Pass 1 (base + intent-to-add affinity): prefer an unlocked warm slot at `self.base_oid`
         // whose `.vepo-slot-intent-added` set is a subset of `delta_touched` (avoiding redundant
@@ -3887,6 +3895,88 @@ pub fn slot_available(dir: &Path) -> bool {
         }
     }
     true
+}
+
+/// Like [`slot_available`], for a Slot whose owning repository has already been deleted from disk.
+///
+/// Dirty/quarantined markers and active Git locks still block reclamation. When the Slot's
+/// `objects/info/alternates` still resolves on disk (for example, a deleted Git worktree whose
+/// main repository still exists), the full index check runs so staged changes are preserved.
+/// When the owning repository's object store is gone too, `git diff --cached HEAD` cannot run
+/// even on a cleanly released Slot, so the index check is skipped.
+pub fn slot_available_for_orphaned_pool(dir: &Path) -> bool {
+    if [".vepo-slot-dirty", ".vepo-slot-quarantined"]
+        .iter()
+        .any(|marker| dir.join(marker).try_exists().unwrap_or(true))
+    {
+        return false;
+    }
+    let private = private_slot_git_dir(dir);
+    let active = crate::slot_git_dir(dir);
+    for git_dir in active.iter().chain(std::iter::once(&private)) {
+        if ["index.lock", "HEAD.lock"]
+            .iter()
+            .any(|name| git_dir.join(name).try_exists().unwrap_or(true))
+        {
+            return false;
+        }
+    }
+    let alternates_live = active
+        .iter()
+        .chain(std::iter::once(&private))
+        .any(|gd| slot_git_alternates_exist(gd));
+    if alternates_live {
+        return slot_available(dir);
+    }
+    true
+}
+
+fn slot_git_alternates_exist(git_dir: &Path) -> bool {
+    let objects_dir = git_dir.join("objects");
+    let raw = match fs::read(objects_dir.join("info/alternates")) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            // Without an alternates file, a local `objects/` directory (or non-dangling symlink)
+            // may hold the Slot's own object store (e.g. a full clone or legacy Slot).
+            return objects_dir.try_exists().unwrap_or(true);
+        }
+        Err(_) => {
+            // Fail closed on permission or I/O errors reading alternates.
+            return true;
+        }
+    };
+    let mut saw_entry = false;
+    for mut line in raw.split(|&b| b == b'\n') {
+        if let Some(stripped) = line.strip_suffix(b"\r") {
+            line = stripped;
+        }
+        if line.is_empty() || line.starts_with(b"#") {
+            continue;
+        }
+        saw_entry = true;
+        #[cfg(unix)]
+        let alt_path = {
+            use std::os::unix::ffi::OsStrExt;
+            Path::new(std::ffi::OsStr::from_bytes(line))
+        };
+        #[cfg(not(unix))]
+        let alt_path = match std::str::from_utf8(line) {
+            Ok(s) => Path::new(s),
+            Err(_) => return true,
+        };
+        let resolved = if alt_path.is_relative() {
+            objects_dir.join(alt_path)
+        } else {
+            alt_path.to_path_buf()
+        };
+        if resolved.try_exists().unwrap_or(true) {
+            return true;
+        }
+    }
+    if !saw_entry {
+        return objects_dir.try_exists().unwrap_or(true);
+    }
+    false
 }
 
 fn slot_at_base(dir: &Path, base: &str) -> bool {
