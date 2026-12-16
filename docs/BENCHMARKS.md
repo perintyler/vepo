@@ -127,7 +127,7 @@ The runs varied a lot as the VM got busier: totals ranged from 10.1 to 34.9 s fo
 
 ## Disk use and sparse checkout
 
-Re-run on 2026-12-14 on macOS with 7 iterations for vue and 5 for the Linux kernel. Physical disk growth is recorded around every case, so copy-on-write sharing counts once. The kernel now also has a sparse-worktree baseline: a cone-mode sparse checkout with only `lib/`, the edited directory. This was the same busy laptop, not an idle machine: 1-minute load average 12 at the start of the vue run and 32 at the start of the kernel run (12–40 across the 1/5/15-minute figures). The directory name is historical. Raw data and per-tool tables: [`benchmarks/2026-12-14-quiet/`](benchmarks/2026-12-14-quiet/results.md).
+Re-run on 2026-12-14 on macOS with 7 iterations for vue and 5 for the Linux kernel. Physical disk growth is recorded around every case, so copy-on-write sharing counts once. The kernel now also has a sparse-worktree baseline: a cone-mode sparse checkout with only `lib/`, the edited directory. This was the same busy laptop, not an idle machine: 1-minute load average 12 at the start of the vue run and 32 at the start of the kernel run (11–41 across the 1/5/15-minute figures). The directory name is historical. Raw data and per-tool tables: [`benchmarks/2026-12-14-quiet/`](benchmarks/2026-12-14-quiet/results.md).
 
 **Opening runnable directories with dependencies, vuejs/core** (time, then disk growth):
 
@@ -160,7 +160,7 @@ Line B removes one dev dependency (`markdown-table`) from vuejs/core, so its `pa
 | `git worktree`, already open (B's install done before timing) | 7.2 s | 15.4 s |
 | Single checkout: `git switch` + `pnpm install --offline` | 9.7 s | 13.8 s |
 
-Medians of 5 runs ([macOS](benchmarks/2026-12-14-lockfile/macos.json), [Linux](benchmarks/2026-12-14-lockfile/linux.json)); both machines were loaded (busy laptop at start load 32, load average up to 52, on macOS; 13 in the VM), so spreads are wide. On an idle VM the scenario is a tie: 3.98 s for an open vepo Slot against 4.08 s for an open `git worktree` ([CL]). On Linux, one `git worktree` iteration failed a vue test on its 5-second timeout under load.
+Medians of 5 runs ([macOS](benchmarks/2026-12-14-lockfile/macos.json), [Linux](benchmarks/2026-12-14-lockfile/linux.json)); both machines were loaded (busy laptop at start load 32, load average up to 42, on macOS; 13 in the VM), so spreads are wide. On an idle VM the scenario is a tie: 3.98 s for an open vepo Slot against 4.08 s for an open `git worktree` ([CL]). On Linux, one `git worktree` iteration failed a vue test on its 5-second timeout under load.
 
 This scenario exposed a real bug, now fixed. A Slot for a Delta that changed its lockfile got the host's installed packages instead of its own. On Linux, `vepo run` did the same through the overlay backend. vepo now installs (and caches) dependencies for such Deltas, and on Linux routes those runs through the Slot projector. The exception is when `--readonly`, `--net-isolate` or `--sudo` needs the overlay: vepo then keeps the overlay and warns. `diverged_lockfile_gets_its_own_dependencies_in_slots_and_runs` covers this.
 
