@@ -842,3 +842,176 @@ fn slot_transition_mcp_refuses_fresh_slot_when_recovery_is_pending() {
     }
     assert_eq!(fs::read(path).unwrap(), b"interrupted");
 }
+
+#[test]
+fn admission_required_hook_never_yields_a_false_mcp_pass() {
+    let f = Fixture::new(0);
+    f.vepo_ok(&["new", "work"]);
+    fs::write(
+        f.repo.join("vepo.toml"),
+        "check_cmd = 'echo ran'\n[hooks]\non_mount = 'exit 42'\n",
+    )
+    .unwrap();
+    let (code, stdout, stderr) = f.vepo(&["check", "work"]);
+    assert_ne!(code, 0, "{stdout}");
+    assert!(stderr.contains("checkout hook failed"), "{stderr}");
+    let (failed, message) = f.mcp_tool("vepo_check", json!({"delta":"work"}));
+    assert!(failed && message.contains("hook"), "{message}");
+}
+
+#[test]
+fn admission_checks_backend_before_syncing_the_lease() {
+    let mut f = Fixture::new(0);
+    f.vepo_ok(&["new", "work"]);
+    let slot = f.lease_start("work");
+    let before = f.delta_id("work");
+    fs::write(slot.join("pending.txt"), "still pending").unwrap();
+    let marker = f.home.join("plugin");
+    fs::write(
+        f.repo.join("vepo.toml"),
+        format!("backend = \"plugin:touch {}\"\n", marker.display()),
+    )
+    .unwrap();
+    let (code, out, err) = f.vepo(&["run", "work", "--", "touch", "child"]);
+    assert_ne!(code, 0, "{out}");
+    assert!(err.contains("lease"), "{err}");
+    let (failed, message) = f.mcp_tool(
+        "vepo_run",
+        json!({"delta":"work", "command":["touch","child"]}),
+    );
+    assert!(failed && message.contains("backend"), "{message}");
+    assert!(!marker.exists() && !slot.join("child").exists());
+    assert_eq!(before, f.delta_id("work"), "unexpected checkpoint");
+    // Explicit local choice overrides configuration and can still use this owner.
+    f.vepo_ok(&[
+        "run",
+        "work",
+        "--backend",
+        "mac-skeleton",
+        "--",
+        "touch",
+        "local",
+    ]);
+    assert!(slot.join("local").exists());
+    assert!(!marker.exists());
+    f.lease_end("work");
+}
+
+#[test]
+fn admission_mcp_never_substitutes_a_local_command_for_a_plugin() {
+    let f = Fixture::new(0);
+    f.vepo_ok(&["new", "work"]);
+    let marker = f.home.join("plugin");
+    fs::write(
+        f.repo.join("vepo.toml"),
+        format!("backend = \"plugin:touch {}\"\n", marker.display()),
+    )
+    .unwrap();
+    let before = f.delta_id("work");
+    let (failed, message) = f.mcp_tool(
+        "vepo_run",
+        json!({"delta":"work", "command":["touch","child"]}),
+    );
+    assert!(failed && message.contains("backend"), "{message}");
+    assert!(!marker.exists());
+    assert_eq!(before, f.delta_id("work"));
+}
+
+#[test]
+fn admission_config_and_command_use_one_snapshot_across_checkpoint() {
+    use std::io::{BufRead, BufReader};
+    use std::os::unix::net::UnixListener;
+    for client in [Client::Cli, Client::Mcp] {
+        let f = Fixture::new(0);
+        f.vepo_ok(&["new", "work"]);
+        let cfg = f.repo.join("vepo.toml");
+        fs::write(&cfg, "check_cmd = 'echo original'\n").unwrap();
+        let sock = vepo_project::lease_client::lease_sock_path(&f.repo, "work");
+        let listener = UnixListener::bind(&sock).unwrap();
+        let owner = std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            let mut line = String::new();
+            BufReader::new(&s).read_line(&mut line).unwrap();
+            let request: Value = serde_json::from_str(&line).unwrap();
+            assert_eq!(request["op"], "checkpoint");
+            fs::write(cfg, "check_cmd = 'exit 41'\nbackend = 'remote'\n").unwrap();
+            fs::remove_file(sock).unwrap();
+            writeln!(s, "{}", json!({"ok":true})).unwrap();
+        });
+        match client {
+            Client::Cli => assert!(f.vepo_ok(&["check", "work"]).contains("original")),
+            Client::Mcp => {
+                let (err, msg) = f.mcp_tool("vepo_check", json!({"delta":"work"}));
+                assert!(!err && msg.contains("original"), "{msg}");
+            }
+        }
+        owner.join().unwrap();
+    }
+}
+
+#[test]
+fn admission_refuses_changed_links_before_external_transport() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let f = Fixture::new(0);
+    symlink("src/lib.ts", f.repo.join("link")).unwrap();
+    for args in [["add", "link"].as_slice(), &["commit", "-qm", "link"]] {
+        assert!(Command::new("git")
+            .args(args)
+            .current_dir(&f.repo)
+            .status()
+            .unwrap()
+            .success());
+    }
+    f.vepo_ok(&["new", "work"]);
+    // An unchanged link needs no staging and is accepted by a recording plugin.
+    f.vepo_ok(&[
+        "run",
+        "work",
+        "--no-capture",
+        "--backend",
+        "plugin:cat >/dev/null; echo '{\"exit_code\":0}'",
+        "--",
+        "true",
+    ]);
+    f.vepo_ok(&["mv", "work", "link", "moved"]);
+    // Supply only local stubs for every external transport, even on regression.
+    for name in ["ssh", "limactl", "tar", "plugin-stub"] {
+        let stub = f.home.join(name);
+        fs::write(&stub, "#!/bin/sh\ntouch \"$HOME/launched\"\nexit 1\n").unwrap();
+        fs::set_permissions(stub, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let path = std::env::join_paths(
+        std::iter::once(f.home.clone())
+            .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+    )
+    .unwrap();
+    for backend in [
+        &["plugin:plugin-stub"][..],
+        &["mac-vm", "--vm", "guest"],
+        &[
+            "remote",
+            "--remote-host",
+            "unused.invalid",
+            "--remote-repo",
+            "/repo",
+        ],
+    ] {
+        for capture in [true, false] {
+            let mut args = vec!["run", "work", "--backend"];
+            args.extend_from_slice(backend);
+            if !capture {
+                args.push("--no-capture");
+            }
+            args.extend(["--", "true"]);
+            let output = f.command(&args).env("PATH", &path).output().unwrap();
+            let err = String::from_utf8_lossy(&output.stderr);
+            assert!(
+                !output.status.success()
+                    && err.contains("changed symlink")
+                    && err.contains("moved"),
+                "{args:?} {err}"
+            );
+            assert!(!f.home.join("launched").exists());
+        }
+    }
+}

@@ -487,3 +487,98 @@ fn slot_transition_saves_edited_tracked_glob_overlay_to_recovery() {
         "private\n"
     );
 }
+
+#[test]
+fn live_slot_ignores_stay_local_across_checkpoint_and_release() {
+    let f = Fixture::new();
+    let slot = f.slot_create("local-rules");
+    // Warm the classifier before any of the Slot-only rules exist.
+    fs::write(slot.join("warm.txt"), "saved").unwrap();
+    f.ok(&["lease", "checkpoint", "local-rules"]);
+    fs::create_dir_all(slot.join("plans/nested")).unwrap();
+    fs::write(slot.join("plans/.gitignore"), "*\n!shared.txt\n").unwrap();
+    fs::write(slot.join("plans/nested/private.txt"), "private notes").unwrap();
+    fs::write(slot.join("plans/shared.txt"), "shared").unwrap();
+    fs::write(
+        slot.join(".gitignore"),
+        "build/\n.env\n/private.txt\n/src/calc.ts\n/warm.txt\n",
+    )
+    .unwrap();
+    fs::write(slot.join("private.txt"), "root local").unwrap();
+    fs::write(slot.join("src/calc.ts"), "tracked").unwrap();
+    fs::write(slot.join("warm.txt"), "delta").unwrap();
+    f.ok(&["lease", "checkpoint", "local-rules"]);
+    let verify = || {
+        for path in [
+            "plans/.gitignore",
+            "plans/nested/private.txt",
+            "private.txt",
+        ] {
+            let (rc, out, err) = f.vepo(&["read", "local-rules", path]);
+            assert!(
+                rc != 0 && err.contains("file not found"),
+                "{path} unexpectedly saved or unreadable: {out}{err}"
+            );
+        }
+        for (path, expected) in [
+            ("plans/shared.txt", "shared"),
+            ("src/calc.ts", "tracked"),
+            ("warm.txt", "delta"),
+        ] {
+            assert_eq!(f.ok(&["read", "local-rules", path]), expected);
+        }
+    };
+    verify();
+    f.ok(&["slot", "remove", "local-rules"]);
+    f.slots.borrow_mut().clear();
+    verify();
+    let dirs = f.recovery_dirs();
+    assert_eq!(dirs.len(), 1);
+    for (path, expected) in [
+        ("plans/nested/private.txt", "private notes"),
+        ("private.txt", "root local"),
+    ] {
+        assert_eq!(fs::read_to_string(dirs[0].join(path)).unwrap(), expected);
+    }
+    assert!(dirs[0].join("plans/.gitignore").exists());
+}
+
+#[test]
+fn land_consent_keeps_newline_names_distinct() {
+    let f = Fixture::new();
+    let slot = f.slot_create("names");
+    fs::write(slot.join("other\nextra.txt"), "staged").unwrap();
+    fs::write(slot.join("extra.txt"), "disk only").unwrap();
+    git(&slot, &["add", "--", "other\nextra.txt"]);
+    f.ok(&["slot", "remove", "names"]);
+    f.slots.borrow_mut().clear();
+    let (rc, _, err) = f.vepo(&["land", "names"]);
+    assert_ne!(rc, 0);
+    let refusal = err.split("NEW_FILES_UNCONFIRMED").nth(1).unwrap();
+    assert!(refusal.contains("Git: extra.txt."), "{err}");
+}
+
+#[test]
+fn land_consent_does_not_cross_a_saved_deletion() {
+    let f = Fixture::new();
+    let slot = f.slot_create("new-life");
+    for name in ["keep", "target.txt"] {
+        fs::write(slot.join(name), "staged").unwrap();
+    }
+    git(&slot, &["add", "keep", "target.txt"]);
+    f.ok(&["lease", "checkpoint", "new-life"]);
+    git(&slot, &["rm", "-f", "target.txt"]);
+    f.ok(&["lease", "checkpoint", "new-life"]);
+    assert_ne!(f.vepo(&["read", "new-life", "target.txt"]).0, 0);
+    fs::write(slot.join("target.txt"), "new disk file").unwrap();
+    f.ok(&["slot", "remove", "new-life"]);
+    f.slots.borrow_mut().clear();
+    let before = git(f.path(), &["rev-parse", "HEAD"]);
+    let (rc, _, err) = f.vepo(&["land", "new-life"]);
+    assert_ne!(rc, 0, "old staging must not authorize a different addition");
+    assert!(
+        err.contains("NEW_FILES_UNCONFIRMED") && err.contains("Git: target.txt."),
+        "{err}"
+    );
+    assert_eq!(git(f.path(), &["rev-parse", "HEAD"]), before);
+}

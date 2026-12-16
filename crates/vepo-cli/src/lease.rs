@@ -136,9 +136,9 @@ pub struct LeaseResp {
 
 /// Provenance key: commits made with Git inside a Slot (JSON [`SlotCommitRecord`]).
 pub(crate) const SLOT_COMMITS_KEY: &str = "slot_commits";
-/// Provenance key: newline-separated new files (absent at base) that Git in the Slot tracks
-/// because the user staged or committed them, i.e. files the user added explicitly.
-pub(crate) const GIT_ADDED_KEY: &str = "git_added";
+/// JSON array of exact paths. Legacy LF-separated records are ambiguous
+/// for valid file names and cannot establish consent.
+pub(crate) const GIT_ADDED_KEY: &str = "git_added_v2";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct SlotCommit {
@@ -171,21 +171,13 @@ fn git_out(dir: &Path, args: &[&str]) -> Option<Vec<u8>> {
 }
 
 /// What Git in the Slot says about the user's own Git use since the Delta's base: the commits
-/// made there (oldest first) and the new files staged or committed there. vepo's own
-/// intent-to-add entries (`.vepo-slot-intent-added`) do not count as the user adding a file.
+/// made there (oldest first) and additions in the current index relative to the base.
 fn read_slot_git_record(slot_dir: &Path, base_oid: &str) -> (Vec<SlotCommit>, Vec<String>) {
     if !slot_dir.join(".git").exists() {
         return (Vec::new(), Vec::new());
     }
     let head = vepo_project::slot_head::slot_head_oid(slot_dir).unwrap_or_default();
     let mut commits = Vec::new();
-    let mut added: BTreeSet<String> = BTreeSet::new();
-    let split_z = |raw: Vec<u8>| -> Vec<String> {
-        raw.split(|b| *b == 0)
-            .filter(|s| !s.is_empty())
-            .map(|s| String::from_utf8_lossy(s).into_owned())
-            .collect()
-    };
     if !head.is_empty() && head != base_oid {
         let range = format!("{base_oid}..{head}");
         if let Some(raw) = git_out(
@@ -204,56 +196,30 @@ fn read_slot_git_record(slot_dir: &Path, base_oid: &str) -> (Vec<SlotCommit>, Ve
                 }
             }
         }
-        if let Some(raw) = git_out(
-            slot_dir,
-            &[
-                "diff",
-                "--name-only",
-                "-z",
-                "--no-renames",
-                "--diff-filter=A",
-                base_oid,
-                &head,
-            ],
-        ) {
-            added.extend(split_z(raw));
-        }
     }
-    let vepo_intents: BTreeSet<String> =
-        fs::read_to_string(slot_dir.join(".vepo-slot-intent-added"))
-            .map(|s| {
-                s.lines()
-                    .map(str::trim)
-                    .filter(|l| !l.is_empty())
-                    .map(str::to_string)
-                    .collect()
-            })
-            .unwrap_or_default();
-    let staged_against = if head.is_empty() {
-        base_oid
-    } else {
-        head.as_str()
-    };
-    if let Some(raw) = git_out(
+    // Compare the index directly with the pinned base. This includes private
+    // commits, omits intent-to-add placeholders, and recognizes a later full
+    // add of the same path. Unavailable evidence never waives confirmation.
+    let added = git_out(
         slot_dir,
         &[
             "diff",
             "--cached",
+            "--ita-invisible-in-index",
             "--name-only",
             "-z",
             "--no-renames",
             "--diff-filter=A",
-            staged_against,
+            base_oid,
         ],
-    ) {
-        added.extend(
-            split_z(raw)
-                .into_iter()
-                .filter(|p| !vepo_intents.contains(p)),
-        );
-    }
-    added.retain(|p| !should_skip_watch_path(p));
-    (commits, added.into_iter().collect())
+    )
+    .unwrap_or_default()
+    .split(|b| *b == 0)
+    .filter_map(|raw| std::str::from_utf8(raw).ok())
+    .filter(|p| !p.is_empty() && !should_skip_watch_path(p))
+    .map(str::to_owned)
+    .collect();
+    (commits, added)
 }
 
 /// Combine commit messages into one: a single commit's message unchanged; for several, the
@@ -1180,6 +1146,18 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             )
         })
     };
+    // The cached host rules are a floor. A private owner may add its own
+    // exclusions (including a self-ignoring directory) at any time.
+    let slot_ignores = |paths: &BTreeSet<String>| {
+        if private.is_some() {
+            vepo_project::local_files::slot_ignored_paths(&checkout.mount_path, paths)
+        } else {
+            Ok(BTreeSet::new())
+        }
+    };
+    let ignored_local = |path: &str, ignored: &BTreeSet<String>| {
+        ignored.contains(path) || get_rule().skips_untracked_artifact(path)
+    };
     let overlays = recovery
         .as_ref()
         .map(|intent| intent.overlays.clone())
@@ -1303,6 +1281,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                         slot_dir: root.clone(),
                     };
 
+                    let ignored_paths = slot_ignores(&rewritten)?;
                     for p in rewritten {
                         let before = base.project(
                             &p,
@@ -1326,7 +1305,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                         let ignored = matches!(before, Leaf::Absent)
                             && !cur_ops_by_path.contains_key(&p)
                             && disk != Entry::Absent
-                            && get_rule().skips_untracked_artifact(&p);
+                            && ignored_local(&p, &ignored_paths);
                         if overlay || ignored {
                             if overlay {
                                 unsaved.excluded.push(p.clone());
@@ -1473,44 +1452,8 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             }
         }
     };
-    // Git use inside the Slot (commit messages, explicitly added files), recorded in the
-    // provenance of each save. Recomputed only when the Slot's Git index or HEAD changed.
+    // Index metadata cannot attest which files the user staged.
     let slot_session = format!("{}-{}", std::process::id(), now_unix_secs());
-    type GitKey = (Option<std::time::SystemTime>, Option<u64>, String);
-    type GitRecord = (Vec<SlotCommit>, Vec<String>);
-    let git_record_cache: std::cell::RefCell<Option<(GitKey, GitRecord)>> =
-        std::cell::RefCell::new(None);
-    let slot_git_record = |base_oid: &str| -> (Vec<SlotCommit>, Vec<String>) {
-        let slot_dir = &checkout.mount_path;
-        if checkout.upper_dir.is_some() {
-            return (Vec::new(), Vec::new());
-        }
-        // `.git` may be a directory or a gitdir file.
-        let Some(git_dir) = vepo_project::slot_head::slot_git_dir(slot_dir).filter(|d| d.is_dir())
-        else {
-            return (Vec::new(), Vec::new());
-        };
-        let key: GitKey = (
-            fs::metadata(git_dir.join("index"))
-                .and_then(|m| m.modified())
-                .ok(),
-            fs::metadata(git_dir.join("logs/HEAD"))
-                .ok()
-                .map(|m| m.len()),
-            format!(
-                "{}:{base_oid}",
-                vepo_project::slot_head::slot_head_oid(slot_dir).unwrap_or_default()
-            ),
-        );
-        if let Some((k, v)) = git_record_cache.borrow().as_ref() {
-            if *k == key {
-                return v.clone();
-            }
-        }
-        let v = read_slot_git_record(slot_dir, base_oid);
-        *git_record_cache.borrow_mut() = Some((key, v.clone()));
-        v
-    };
     let do_checkpoint = |cur: &mut Delta,
                          cur_ops_by_path: &mut BTreeMap<String, Vec<DeltaOp>>,
                          last_committed_id: &mut DeltaId,
@@ -1643,7 +1586,11 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             // Record the user's own Git use in the Slot (commit messages for `land`, files they
             // staged or committed so `land` knows they were added on purpose). A change here is
             // saved even when no file changed (a commit of already-saved edits).
-            let (slot_commits, git_added) = slot_git_record(&cur.base.git_oid);
+            let (slot_commits, git_added) = if checkout.upper_dir.is_some() {
+                (Vec::new(), Vec::new())
+            } else {
+                read_slot_git_record(&checkout.mount_path, &cur.base.git_oid)
+            };
             let mut record_extra: BTreeMap<String, String> = BTreeMap::new();
             let commit_message = combine_commit_messages(&slot_commits);
             if !slot_commits.is_empty() {
@@ -1656,7 +1603,10 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 }
             }
             if !git_added.is_empty() {
-                record_extra.insert(GIT_ADDED_KEY.to_string(), git_added.join("\n"));
+                record_extra.insert(
+                    GIT_ADDED_KEY.to_string(),
+                    serde_json::to_string(&git_added)?,
+                );
             }
             let record_changed = record_extra
                 .iter()
@@ -1682,6 +1632,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             let _pub_guard = store.acquire_pub_lock()?;
             let mut lifted_ops_by_path: BTreeMap<String, Vec<DeltaOp>> = BTreeMap::new();
             let mut ignored_count = 0usize;
+            let ignored_paths = slot_ignores(&candidate_paths)?;
 
             for rel in &candidate_paths {
                 let Ok(clean) = validate_rel_path(rel) else {
@@ -1694,7 +1645,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 let base_entry =
                     vepo_direct::read_base_file(repo_root, Some(&cur.base.git_oid), &clean)?;
                 let is_tracked = base_entry.is_some() || cur.ops.iter().any(|o| o.path == clean);
-                if !is_tracked && get_rule().skips_untracked_artifact(&clean) {
+                if !is_tracked && ignored_local(&clean, &ignored_paths) {
                     ignored_count += 1;
                     continue;
                 }
@@ -2651,15 +2602,17 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                         }
                     }
                     if private.is_some() {
-                        for path in fresh::changes(
+                        let remaining = fresh::changes(
                             &checkout.mount_path,
                             repo_root,
                             &store,
                             &cur,
                             &terminal_files,
-                        )? {
+                        )?;
+                        let ignored_paths = slot_ignores(&remaining)?;
+                        for path in remaining {
                             if !(is_overlay(&path)
-                                || get_rule().skips_untracked_artifact(&path)
+                                || ignored_local(&path, &ignored_paths)
                                     && !cur_ops_by_path.contains_key(&path)
                                     && vepo_direct::read_base_file(
                                         repo_root,
@@ -2872,18 +2825,18 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                         None => None,
                     }
                 };
+                let candidates = candidates
+                    .context("the file watcher needs a rescan and `git status` is unavailable in the Slot")
+                    .and_then(|paths| Ok((slot_ignores(&paths)?, paths)));
                 match candidates {
-                    None => LeaseResp {
+                    Err(err) => LeaseResp {
                         ok: false,
-                        error: Some(
-                            "unsaved Slot changes unknown: the file watcher needs a rescan and `git status` is unavailable in the Slot"
-                                .to_string(),
-                        ),
+                        error: Some(format!("unsaved Slot changes unknown: {err}")),
                         slot_index: checkout.slot_index,
                         slot_dir: Some(checkout.mount_path.display().to_string()),
                         ..Default::default()
                     },
-                    Some(candidates) => {
+                    Ok((ignored_paths, candidates)) => {
                         let view = VirtualView::for_delta(repo_root, &cur, store.cas());
                         let check_exec_bit = git_respects_file_mode(&checkout.mount_path);
                         let mut unsaved = Vec::new();
@@ -2891,9 +2844,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                             let Ok(clean) = validate_rel_path(&rel) else {
                                 continue;
                             };
-                            if should_skip_watch_path(&clean)
-                                || is_overlay(&clean)
-                            {
+                            if should_skip_watch_path(&clean) || is_overlay(&clean) {
                                 continue;
                             }
                             let full = checkout.mount_path.join(&clean);
@@ -2909,7 +2860,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                                     &clean,
                                 )
                                 .map_or(true, |e| e.is_some());
-                            if !is_tracked && get_rule().skips_untracked_artifact(&clean) {
+                            if !is_tracked && ignored_local(&clean, &ignored_paths) {
                                 continue;
                             }
                             if !slot_path_matches_view(&full, &view, &clean, check_exec_bit) {
@@ -3656,7 +3607,7 @@ pub fn try_run_in_lease(
     let base_oid = sync_resp.base_oid.unwrap_or_default();
     let compose_project = sync_resp.compose_project.unwrap_or_default();
     let port_offset = sync_resp.slot_index * 100;
-    let disable_sandbox = no_sandbox || sync_resp.sandbox_off;
+    let disable_sandbox = no_sandbox;
 
     let mut cmd = {
         #[cfg(target_os = "macos")]
@@ -3666,17 +3617,13 @@ pub fn try_run_in_lease(
                 c.args(&command[1..]);
                 c
             } else {
+                // An older lease may have mounted before the current policy
+                // was loaded. Always enforce paths in this command's snapshot.
                 let profile = match sync_resp.seatbelt_profile {
-                    Some(p) => p,
-                    None => {
-                        let cfg = VepoConfig::load(repo_root);
-                        vepo_project::build_macos_seatbelt_profile(
-                            repo_root,
-                            &slot_dir,
-                            &cfg.readonly_paths,
-                            false,
-                        )?
-                    }
+                    Some(p) if _readonly.is_empty() => p,
+                    _ => vepo_project::build_macos_seatbelt_profile(
+                        repo_root, &slot_dir, _readonly, false,
+                    )?,
                 };
                 let mut c = Command::new(&command[0]);
                 c.args(&command[1..]);
@@ -3686,9 +3633,7 @@ pub fn try_run_in_lease(
         }
         #[cfg(target_os = "linux")]
         {
-            let mut paths = VepoConfig::load(repo_root).readonly_paths;
-            paths.extend_from_slice(_readonly);
-            vepo_project::linux_overlay::directory_command(&command[0], &command[1..], &paths)?
+            vepo_project::linux_overlay::directory_command(&command[0], &command[1..], _readonly)?
         }
         #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         {
@@ -4446,5 +4391,12 @@ mod tests {
         assert_eq!(commits.len(), 1);
         assert_eq!(commits[0].message, "Add b");
         assert_eq!(added, vec!["b.txt".to_string()]);
+
+        fs::write(slot.join(" extra "), "").unwrap();
+        git(&["add", "-N", "--", " extra "]);
+        assert_eq!(read_slot_git_record(&slot, &base).1, ["b.txt"]);
+        fs::write(slot.join(".vepo-slot-intent-added"), " extra \n").unwrap();
+        git(&["add", "--", " extra "]);
+        assert_eq!(read_slot_git_record(&slot, &base).1, [" extra ", "b.txt"]);
     }
 }

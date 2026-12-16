@@ -644,3 +644,44 @@ fn export_push_timeout_kills_git_hook_child() {
     assert!(String::from_utf8_lossy(&o.stderr).contains("timed out"));
     assert!(!pid_alive(&pid), "git hook child still running");
 }
+
+#[test]
+fn export_push_uses_the_checked_commit_when_the_local_branch_moves() {
+    let fx = Fx::new();
+    fx.ok(&fx.repo, &["new", "feat"]);
+    fx.edit("feat", "checked\n");
+    // Interpose at the Git invocation so the race is deterministic. The only
+    // remote is this fixture's private bare repository.
+    let bin = fx._tmp.path().join("bin");
+    fs::create_dir(&bin).unwrap();
+    let shim = bin.join("git");
+    fs::write(
+        &shim,
+        r#"#!/bin/sh
+export PATH="$ORIGINAL_PATH"
+if [ "$1" = push ]; then
+    git update-ref refs/heads/vepo/feat HEAD || exit 1
+fi
+exec git "$@"
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&shim, fs::Permissions::from_mode(0o755)).unwrap();
+    let path = std::env::var("PATH").unwrap();
+    let out = fx.vepo_env(
+        &fx.repo,
+        &["export", "feat", "--push", "--json"],
+        &[
+            ("PATH", &format!("{}:{path}", bin.display())),
+            ("ORIGINAL_PATH", &path),
+        ],
+    );
+    assert!(out.status.success(), "{out:?}");
+    let reported: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let local = git(&fx.repo, &["rev-parse", "vepo/feat"]);
+    let remote = git(&fx.origin, &["rev-parse", "vepo/feat"]);
+    assert_eq!(local, git(&fx.repo, &["rev-parse", "HEAD"]));
+    assert_ne!(reported["commit"], local);
+    assert_eq!(reported["commit"], remote);
+    assert_eq!(fx.remote_show("vepo/feat", "src/lib.txt"), "checked");
+}

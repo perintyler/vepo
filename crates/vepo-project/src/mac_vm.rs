@@ -66,32 +66,8 @@ impl Projector for MacMicroVMProjector {
         let run_id = format!("vm-ovl-{}-{seq}", std::process::id());
         let guest_base = format!("/tmp/vepo-{run_id}");
         let host_stage = self.repo_root.join(".vepo").join("vm-stage").join(&run_id);
-        fs::create_dir_all(&host_stage)?;
-
-        let mut applied_paths = Vec::new();
-        let mut deleted_paths = Vec::new();
-        for raw_rel in view.touched_paths() {
-            let rel = validate_rel_path(&raw_rel)?;
-            if let Some((bytes, executable)) = view.read_file(&rel)? {
-                let dst = host_stage.join(&rel);
-                if let Some(p) = dst.parent() {
-                    fs::create_dir_all(p)?;
-                }
-                fs::write(&dst, &bytes)?;
-                #[cfg(unix)]
-                if executable {
-                    use std::os::unix::fs::PermissionsExt;
-                    let _ = fs::set_permissions(&dst, fs::Permissions::from_mode(0o755));
-                }
-                applied_paths.push(rel);
-            } else {
-                deleted_paths.push(rel);
-            }
-        }
-        if let Some(env_content) = &opts.virtual_env_file {
-            fs::write(host_stage.join(".env"), env_content)?;
-            applied_paths.push(".env".to_string());
-        }
+        let (applied_paths, deleted_paths) =
+            crate::execution::stage_overlay(view, opts, &host_stage)?;
 
         Ok(MountedCheckout {
             mount_path: PathBuf::from(&self.guest_repo_path),

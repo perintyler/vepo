@@ -29,6 +29,12 @@ printf '%s' "$edit" | vepo splice doc-base --expected-delta-id "$id"
 
 Both editing commands accept `--edits FILE` in place of stdin. A saved Delta is the starting point. Checkpoint any wanted, unsaved editor changes first. Creating a draft never captures a live directory. Unpublished edits are visible through draft reads. Publish to use existing search, symbol tools, composition, checks and Git export. Recheck the published result before relying on it.
 
+## Guarding literal edits
+
+For a single literal edit, pass the full ID from `vepo read --json` as `--expected-delta-id` and the file's digest as `--expected-digest`. Use `<missing>` as the digest to require a new path. CLI `vepo edit --batch` and MCP `vepo_batch_edit` apply items in order. Put `expected_digest` on the individual item. Later edits of the same path see the preceding result. Use either `content` or a `replace` and `with` pair. A malformed guard or stale input stops the entire batch.
+
+A new edit or composition cannot keep a file or link and a child of that path at the same time. Remove the displaced entries explicitly before replacing a file with a directory or a directory with a file. Older invalid revisions remain available for inspection and repair.
+
 ## Coordinates and conflicts
 
 * Supply an array of objects containing `path`, `content` and exactly one pair of coordinates. Every range refers to **the same input revision**. Multiple changes to one file need disjoint ranges with distinct starts. The existing batch replacement API still applies its items in order.

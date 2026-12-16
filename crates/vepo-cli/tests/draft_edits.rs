@@ -347,3 +347,179 @@ fn draft_edits_slices_across_cli_mcp_fork_and_git_export() {
         "host\n"
     );
 }
+
+#[test]
+fn literal_batches_guard_intermediate_bytes_and_publish_once() {
+    let r = Repo::new();
+    let original = r.cli(&["read", "base", "tool", "--json"]);
+    let id = original["delta_id"].as_str().unwrap();
+    let digest = |s: &str| vepo_core::HashId::from_bytes(s.as_bytes()).0;
+    for name in ["cli", "mcp"] {
+        r.ok(&["fork", "base", name]);
+        let apply = |items: Value, ok| {
+            if name == "mcp" {
+                r.call(
+                    "vepo_batch_edit",
+                    json!({"delta":name,"expected_delta_id":id,"edits":items}),
+                    ok,
+                )
+            } else {
+                json!(r.run(
+                    env!("CARGO_BIN_EXE_vepo"),
+                    &["edit", name, "--expected-delta-id", id, "--batch", "-"],
+                    &items.to_string(),
+                    ok
+                ))
+            }
+        };
+        let first = json!({"path":"tool","content":"é ababa","expected_digest":digest("abc\n")});
+        let stale = json!({"path":"tool","content":"lost","expected_digest":digest("abc\n")});
+        let error = apply(json!([first, stale]), false);
+        assert!(error.as_str().unwrap().contains("STALE_READ"), "{error}");
+        for invalid in [
+            json!({"path":"tool","content":"x","expected_digest":123}),
+            json!({"path":"tool","content":"x","expected_digest":null}),
+            json!({"path":"tool","content":"x","expected_delta_id":id}),
+            json!({"path":"tool","content":"x","replace":"aba","with":"?"}),
+            json!({"path":"tool","replace":"aba","with":"?","all":"yes"}),
+            json!({"path":"tool","content":"x","expected_digest":"<missing>"}),
+        ] {
+            apply(json!([first, invalid]), false);
+        }
+        assert_eq!(r.cli(&["read", name, "tool", "--json"]), original);
+        let updated = apply(
+            json!([
+                first,
+                {"path":"tool","replace":"aba","with":"X","expected_digest":digest("é ababa")},
+                {"path":"fresh","content":"new","expected_digest":"<missing>"}
+            ]),
+            true,
+        );
+        let result = r.cli(&["read", name, "tool", "--json"]);
+        assert_eq!(result["content"], "é Xba");
+        assert_eq!(result["executable"], true);
+        if name == "mcp" {
+            assert_eq!(updated["edits_applied"], 3);
+            assert_eq!(updated["digests"]["tool"], digest("é Xba"));
+            assert_eq!(updated["digests"]["fresh"], digest("new"));
+        }
+        let store = VepoStore::open_readonly(r.0.path()).unwrap();
+        let saved = store.resolve(name).unwrap();
+        assert_eq!(saved.parents, vec![store.resolve("base").unwrap().id]);
+    }
+}
+
+#[test]
+fn literal_single_rejects_stale_and_malformed_guards() {
+    let r = Repo::new();
+    let original = r.cli(&["read", "base", "tool", "--json"]);
+    let id = original["delta_id"].as_str().unwrap();
+    let cli = |args: &[&str]| r.run(env!("CARGO_BIN_EXE_vepo"), args, "", false);
+    assert!(cli(&[
+        "edit",
+        "base",
+        "tool",
+        "--file",
+        "text",
+        "--expected-digest",
+        "stale"
+    ])
+    .contains("STALE_READ"));
+    assert!(cli(&[
+        "edit",
+        "base",
+        "tool",
+        "--stdin",
+        "--expected-delta-id",
+        "stale"
+    ])
+    .contains("STALE_READ"));
+    cli(&[
+        "edit",
+        "base",
+        "tool",
+        "--stdin",
+        "--replace",
+        "abc",
+        "--with",
+        "x",
+    ]);
+    for bad in [json!(null), json!(false), json!(42), json!("stale")] {
+        r.call(
+            "vepo_edit",
+            json!({"delta":"base","path":"tool","content":"x","expected_delta_id":bad}),
+            false,
+        );
+        r.call(
+            "vepo_batch_edit",
+            json!({"delta":"base","edits":[{"path":"tool","content":"x"}],"expected_delta_id":bad}),
+            false,
+        );
+        r.call(
+            "vepo_edit",
+            json!({"delta":"base","path":"tool","content":"x","expected_digest":bad}),
+            false,
+        );
+    }
+    r.call(
+        "vepo_batch_edit",
+        json!({"delta":"base","edits":[{"path":"tool","content":"x"}],"expected_digest":"stale"}),
+        false,
+    );
+    assert_eq!(r.cli(&["read", "base", "tool", "--json"]), original);
+    let updated = r.call(
+        "vepo_edit",
+        json!({"delta":"base","path":"tool","replace":"abc","with":"x","expected_delta_id":id}),
+        true,
+    );
+    r.ok(&[
+        "edit",
+        "base",
+        "tool",
+        "--replace",
+        "x",
+        "--with",
+        "y",
+        "--expected-digest",
+        updated["digest"].as_str().unwrap(),
+    ]);
+    assert_eq!(r.cli(&["read", "base", "tool", "--json"])["content"], "y\n");
+}
+
+#[test]
+fn literal_publication_cannot_overwrite_a_concurrent_edit() {
+    use vepo_direct::literal;
+    let r = Repo::new();
+    let store = VepoStore::open(r.0.path()).unwrap();
+    let parent = literal::resolve(&store, "base", None).unwrap();
+    r.ok(&[
+        "edit",
+        "base",
+        "tool",
+        "--replace",
+        "abc",
+        "--with",
+        "winner",
+    ]);
+    let items = serde_json::from_value(json!([{"path":"tool","content":"stale"}])).unwrap();
+    let error = literal::apply(
+        &store,
+        r.0.path(),
+        "base",
+        &parent,
+        items,
+        vepo_core::Provenance::new("test", "late write"),
+    )
+    .unwrap_err();
+    assert!(
+        matches!(
+            error,
+            vepo_direct::DirectError::Store(vepo_core::StoreError::ConcurrentUpdate { .. })
+        ),
+        "{error}"
+    );
+    assert_eq!(
+        r.cli(&["read", "base", "tool", "--json"])["content"],
+        "winner\n"
+    );
+}

@@ -64,16 +64,58 @@ impl Repo {
         self.vepo(&["edit", name, "--batch", ".git/edits"]);
     }
 
+    // Old stores can contain impossible trees. Seed the original invalid
+    // operations directly, bypassing today's edit-time admission checks.
+    fn legacy_add(&self, paths: &[&str]) {
+        use vepo_core::{DeltaOp, OpKind, OpTier, Provenance, VepoStore};
+        let store = VepoStore::open(self.0.path().join("repo")).unwrap();
+        let mut work = store.resolve("work").unwrap();
+        for &path in paths {
+            work.ops.push(DeltaOp {
+                path: path.into(),
+                key: "file:*".into(),
+                tier: OpTier::Blob,
+                op: OpKind::PutBlob {
+                    blob: store.put_blob(path.as_bytes()).unwrap(),
+                    executable: false,
+                    base_hash: None,
+                },
+            });
+        }
+        store
+            .create_root_delta(
+                "work",
+                work.base,
+                work.ops,
+                Provenance::new("fixture", "legacy edits"),
+                true,
+            )
+            .unwrap();
+    }
+
+    fn markers(&self) -> std::collections::BTreeMap<std::ffi::OsString, Vec<u8>> {
+        let dir = self.0.path().join("repo/.vepo/exports");
+        if !dir.exists() {
+            return Default::default();
+        }
+        fs::read_dir(dir)
+            .unwrap()
+            .map(|f| {
+                let f = f.unwrap();
+                (f.file_name(), fs::read(f.path()).unwrap())
+            })
+            .collect()
+    }
+
     fn refuse(&self, args: &[&str], reason: &str) {
         let before = self.git(&["show-ref"]);
         let index = self.git(&["write-tree"]);
-        let marker = || vepo_git::read_export_marker(&self.0.path().join("repo"), "out");
-        let prior = marker();
+        let prior = self.markers();
         let error = self.run(VEPO, args, false);
         assert!(error.contains(reason), "{args:?}: {error}");
         assert_eq!(self.git(&["show-ref"]), before);
         assert_eq!(self.git(&["write-tree"]), index);
-        assert_eq!(marker(), prior);
+        assert_eq!(self.markers(), prior);
         assert!(self.git(&["diff", "--name-only"]).is_empty());
     }
 }
@@ -81,7 +123,7 @@ impl Repo {
 #[test]
 fn publication_tree_rejects_incompatible_leaves_on_export_and_both_land_paths() {
     let r = Repo::new();
-    r.add("work", &["a/b", "a-", "a"]);
+    r.legacy_add(&["a/b", "a-", "a"]);
     let head = r.git(&["rev-parse", "HEAD"]);
     r.refuse(&["export", "work", "-b", "out"], "path conflict");
     r.refuse(&["land", "work", "--include-new"], "path conflict");
@@ -103,11 +145,11 @@ fn publication_tree_rejects_incompatible_leaves_on_export_and_both_land_paths() 
 #[test]
 fn publication_tree_requires_explicit_removal_of_displaced_entries() {
     let r = Repo::new();
-    r.add("work", &["keep/sub"]);
+    r.legacy_add(&["keep/sub"]);
     r.refuse(&["export", "work", "-b", "out"], "path conflict");
     r.vepo(&["rm", "work", "keep"]);
     r.vepo(&["rm", "work", "dir/one"]);
-    r.add("work", &["dir"]);
+    r.legacy_add(&["dir"]);
     r.refuse(&["export", "work", "-b", "out"], "path conflict");
     r.vepo(&["rm", "work", "dir/two"]);
     r.add("work", &["a", "ab/b"]);

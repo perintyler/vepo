@@ -48,32 +48,8 @@ impl Projector for RemoteOverlayProjector {
         let run_id = format!("remote-ovl-{}-{seq}", std::process::id());
         let local_stage = std::env::temp_dir().join("vepo-remote-stage").join(&run_id);
         let remote_tmp = format!("/tmp/vepo-{run_id}");
-        fs::create_dir_all(&local_stage)?;
-
-        let mut applied_paths = Vec::new();
-        let mut deleted_paths = Vec::new();
-        for raw_rel in view.touched_paths() {
-            let rel = validate_rel_path(&raw_rel)?;
-            if let Some((bytes, executable)) = view.read_file(&rel)? {
-                let dst = local_stage.join(&rel);
-                if let Some(p) = dst.parent() {
-                    fs::create_dir_all(p)?;
-                }
-                fs::write(&dst, &bytes)?;
-                #[cfg(unix)]
-                if executable {
-                    use std::os::unix::fs::PermissionsExt;
-                    let _ = fs::set_permissions(&dst, fs::Permissions::from_mode(0o755));
-                }
-                applied_paths.push(rel);
-            } else {
-                deleted_paths.push(rel);
-            }
-        }
-        if let Some(env_content) = &opts.virtual_env_file {
-            fs::write(local_stage.join(".env"), env_content)?;
-            applied_paths.push(".env".to_string());
-        }
+        let (applied_paths, deleted_paths) =
+            crate::execution::stage_overlay(view, opts, &local_stage)?;
 
         // Ship tiny staged Delta (~KB) to remote Linux host via `tar -cf - | ssh <host> tar -xf -`
         let mut tar = Command::new("tar")

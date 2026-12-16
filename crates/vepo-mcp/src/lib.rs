@@ -6,9 +6,10 @@ use std::path::Path;
 use vepo_core::{BaseRef, CasStore, Provenance, VepoStore};
 use vepo_direct::VirtualView;
 use vepo_git::{current_head, resolve_commit};
-use vepo_project::{require_private_backend, run_private_checkout, PrivateUse, RunIntent};
+use vepo_project::execution::{self, Route};
 use vepo_project::{
-    run_in_virtual_checkout, LinuxOverlayProjector, MacWarmSkeletonProjector, MountOpts, Projector,
+    require_private_backend, run_in_virtual_checkout, run_private_checkout, MountOpts, PrivateUse,
+    RunIntent,
 };
 
 #[derive(Debug, Deserialize)]
@@ -191,9 +192,6 @@ fn try_mcp_run_in_lease(
             ))
         }
     };
-    let send = |op: &str, cap: bool, run_id: Option<&str>| -> Option<Value> {
-        request(op, cap, run_id).ok().flatten()
-    };
     let t_sync = std::time::Instant::now();
     // `sync_all` checkpoints pending Slot writes before applying a moved ref, so a retarget can
     // never overwrite unsaved work (the bare `sync` op adopts the ref's content as is). A refusal
@@ -278,8 +276,9 @@ fn try_mcp_run_in_lease(
             .or_else(|| out.status.signal().map(|s| 128 + s))
             .unwrap_or(-1)
     };
-    let chk_res = send("checkpoint", true, Some(&run_op_id))
-        .ok_or_else(|| format!("lease checkpoint failed for `{target}`"));
+    let chk_res = request("checkpoint", true, Some(&run_op_id))
+        .map_err(|e| format!("lease checkpoint failed for `{target}`: {e}"))
+        .and_then(|reply| reply.ok_or_else(|| format!("lease checkpoint failed for `{target}`")));
     let total_us = t_total.elapsed().as_micros() as u64;
     vepo_core::events::record_run(
         Some(repo_root),
@@ -465,7 +464,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "vepo_edit",
-            "description": "Zero-checkout file edit on a Delta (automatically lifted into commutative Tier-1 semantic ops).",
+            "description": "Edit a Delta without checkout. Supply content or replace+with. Replacement matches are non-overlapping.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -484,7 +483,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "vepo_batch_edit",
-            "description": "Atomically apply multiple file edits (replace+with or full content, with optional per-file expected_digest CAS) in a single Delta revision.",
+            "description": "Apply sequential edits atomically in one Delta revision. Each expected_digest checks the bytes after preceding edits. Use <missing> to require absence.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -747,6 +746,7 @@ fn ensure_writable_store<'s>(
 }
 
 /// Run `cmd` in a Slot of Delta `dref` (shared by `vepo_run` and `vepo_check`); returns the run outcome as JSON.
+#[allow(clippy::too_many_arguments)]
 fn run_in_delta_slot(
     repo_root: &Path,
     op_id: &str,
@@ -755,16 +755,24 @@ fn run_in_delta_slot(
     cmd: &[String],
     intent: RunIntent,
     readonly_paths: Vec<String>,
+    cfg: &vepo_core::VepoConfig,
 ) -> Result<Value, String> {
-    // A run with capture off never executes in an active leased Slot: its writes would
-    // stay there and be saved later. `plan_capture_off_run` decides where it executes.
-    let capture = intent == RunIntent::Capture;
-    if !capture {
-        match vepo_project::lease_client::plan_capture_off_run(repo_root, dref)? {
-            // Falls through to `run_in_virtual_checkout` below with capture disabled.
-            vepo_project::lease_client::CaptureOffExecution::OwnSlot => {}
-        }
+    let opts = MountOpts::for_run(cfg, dref, op_id, intent, readonly_paths);
+    // This client has never launched project hooks or external backends.
+    // Refuse before a checkpoint, sync or child rather than silently enabling
+    // commands or reporting a check that skipped a prerequisite.
+    if opts.on_mount_hook.is_some() || opts.on_teardown_hook.is_some() {
+        return Err("MCP does not support configured checkout hooks. Use the CLI.".into());
     }
+    let backend = cfg.backend.as_str();
+    if !opts.capture_writes {
+        require_private_backend(backend).map_err(|e| e.to_string())?;
+    } else if !(matches!(backend, "auto" | "mac-skeleton")
+        || cfg!(target_os = "linux") && backend == "linux-overlay")
+    {
+        return Err("MCP does not support this configured backend. Use the CLI.".into());
+    }
+    let route = execution::admit(repo_root, dref, backend, intent, &opts, false)?;
     let d = store.resolve(dref).map_err(|e| e.to_string())?;
     if d.has_conflicts() {
         return Err(format!(
@@ -772,35 +780,15 @@ fn run_in_delta_slot(
                 d.conflicts.len()
             ));
     }
-    let cfg = vepo_core::VepoConfig::load(repo_root);
-    let mut merged_readonly = cfg.readonly_paths.clone();
-    for p in readonly_paths {
-        if !merged_readonly.contains(&p) {
-            merged_readonly.push(p);
-        }
-    }
-    // Fast-path: execute inside active lease with merged vepo.toml + request readonly_paths [RB-6]
-    if capture {
+    if route == Route::TryLease {
         if let Some(leased_val) =
-            try_mcp_run_in_lease(repo_root, dref, cmd, &merged_readonly, Some(op_id))?
+            try_mcp_run_in_lease(repo_root, dref, cmd, &opts.readonly_paths, Some(op_id))?
         {
             return Ok(leased_val);
         }
     }
     vepo_project::lease_client::require_no_transition(repo_root, dref)?;
-    let opts = MountOpts {
-        readonly_paths: merged_readonly,
-        env_templates: cfg.env.clone(),
-        services: cfg.services.clone(),
-        sync_files: cfg.sync_files.clone(),
-        setup_cmd: cfg.setup_cmd.clone(),
-        delta_name: Some(dref.to_string()),
-        parent_op_id: Some(op_id.to_string()),
-        ..Default::default()
-    };
-
-    if !capture {
-        require_private_backend(&cfg.backend).map_err(|e| e.to_string())?;
+    if route == Route::Private {
         let purpose = if intent == RunIntent::Diagnostic {
             PrivateUse::Diagnostic
         } else {
@@ -812,19 +800,8 @@ fn run_in_delta_slot(
         return serde_json::to_value(outcome).map_err(|e| e.to_string());
     }
     let dep_view = VirtualView::for_delta(repo_root, &d, store.cas());
-    let projector: Box<dyn Projector> = if cfg!(target_os = "linux")
-        && !MacWarmSkeletonProjector::needs_private_install(repo_root, &dep_view)
-    {
-        Box::new(LinuxOverlayProjector::new(
-            repo_root,
-            &d.base.git_oid,
-            false,
-            false,
-        ))
-    } else {
-        Box::new(MacWarmSkeletonProjector::new(repo_root, &d.base.git_oid))
-    };
-
+    let projector =
+        execution::local_projector(&dep_view, backend, false, false).map_err(|e| e.to_string())?;
     let outcome = run_in_virtual_checkout(
         projector.as_ref(),
         store,
@@ -835,7 +812,7 @@ fn run_in_delta_slot(
         &cmd[1..],
         &BTreeMap::new(),
         &opts,
-        capture,
+        opts.capture_writes,
     )
     .map_err(|e| e.to_string())?;
 
@@ -1270,187 +1247,73 @@ fn dispatch_tool<'a>(
             let syms = view.symbols(path).map_err(|e| e.to_string())?;
             Ok(json!({ "symbols": syms }))
         }
-        "vepo_edit" => {
+        "vepo_edit" | "vepo_batch_edit" => {
+            use vepo_direct::literal;
+
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Batch {
+                edits: Vec<literal::Edit>,
+            }
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Request<T> {
+                #[serde(rename = "delta")]
+                _delta: Option<String>,
+                expected_delta_id: Option<String>,
+                message: Option<String>,
+                #[serde(flatten)]
+                body: T,
+            }
+
+            // A null guard must not turn into an unconditional write.
+            if args.get("expected_delta_id").is_some_and(Value::is_null) {
+                return Err("expected_delta_id must be a string".into());
+            }
+            let batch = name == "vepo_batch_edit";
+            let (items, expected, message) = if batch {
+                let req = Request::<Batch>::deserialize(args).map_err(|e| e.to_string())?;
+                (req.body.edits, req.expected_delta_id, req.message)
+            } else {
+                let req = Request::<literal::Edit>::deserialize(args).map_err(|e| e.to_string())?;
+                (vec![req.body], req.expected_delta_id, req.message)
+            };
+
             let dref = resolve_writable_delta(repo_root, args)?;
             let store = ensure_writable_store(repo_root, store)?;
-            let path = args["path"].as_str().ok_or("missing `path`")?;
-            let msg = args["message"].as_str().unwrap_or("mcp edit");
-            let d = store.resolve(&dref).map_err(|e| e.to_string())?;
-            if let Some(exp_did) = args["expected_delta_id"].as_str() {
-                if d.id.0 != exp_did {
-                    return Err(format!(
-                        "STALE_READ: delta `{dref}` moved (expected delta_id {exp_did}, found {})",
-                        d.id.0
-                    ));
-                }
-            }
-            let needs_cur = args["expected_digest"].is_string() || args["replace"].is_string();
-            let cur_bytes_opt = if needs_cur {
-                let view = VirtualView::for_delta(repo_root, &d, store.cas());
-                view.read_file(path)
-                    .map_err(|e| e.to_string())?
-                    .map(|(b, _)| b)
-            } else {
-                None
-            };
-            if let Some(exp_dig) = args["expected_digest"].as_str() {
-                let actual_dig = cur_bytes_opt
-                    .as_ref()
-                    .map(|b| blake3::hash(b).to_hex().to_string())
-                    .unwrap_or_else(|| "<missing>".into());
-                if actual_dig != exp_dig {
-                    return Err(format!(
-                        "STALE_READ: file `{path}` on `{dref}` changed since read (expected digest {exp_dig}, found {actual_dig})"
-                    ));
-                }
-            }
-            let new_bytes: Vec<u8> = if let Some(needle) = args["replace"].as_str() {
-                let rep = args["with"].as_str().ok_or("`replace` requires `with`")?;
-                let all = args["all"].as_bool().unwrap_or(false);
-                let cur_bytes = cur_bytes_opt
-                    .ok_or_else(|| format!("file not found in delta `{dref}`: {path}"))?;
-                let cur_str = String::from_utf8(cur_bytes).map_err(|e| e.to_string())?;
-                let count = cur_str.matches(needle).count();
-                if count == 0 {
-                    return Err(format!("`replace` target text not found in {path}"));
-                }
-                if count > 1 && !all {
-                    return Err(format!(
-                        "`replace` matched {count} times in {path}; pass `all: true`"
-                    ));
-                }
-                if all {
-                    cur_str.replace(needle, rep).into_bytes()
-                } else {
-                    cur_str.replacen(needle, rep, 1).into_bytes()
-                }
-            } else {
-                args["content"]
-                    .as_str()
-                    .ok_or("missing `content` (or `replace`+`with`)")?
-                    .as_bytes()
-                    .to_vec()
-            };
-            let new_digest = blake3::hash(&new_bytes).to_hex().to_string();
-            let next = VirtualView::edit_file(
+            let parent =
+                literal::resolve(store, &dref, expected.as_deref()).map_err(|e| e.to_string())?;
+            let count = items.len();
+            let default = if batch { "mcp batch edit" } else { "mcp edit" };
+            let (next, files) = literal::apply(
                 store,
                 repo_root,
-                &d,
-                Some(&dref),
-                path,
-                Some(&new_bytes),
-                None,
-                "mcp",
-                msg,
+                &dref,
+                &parent,
+                items,
+                Provenance::new("mcp", message.as_deref().unwrap_or(default)),
             )
             .map_err(|e| e.to_string())?;
-            Ok(json!({
-                "delta_id": next.id.0,
-                "digest": new_digest,
-                "ops_count": next.ops.len(),
-                "ops_for_path": next.ops.iter().filter(|o| o.path == path).collect::<Vec<_>>()
-            }))
-        }
-        "vepo_batch_edit" => {
-            let dref = resolve_writable_delta(repo_root, args)?;
-            let store = ensure_writable_store(repo_root, store)?;
-            let edits = args["edits"].as_array().ok_or("missing `edits` array")?;
-            if edits.is_empty() {
-                return Err("`edits` array cannot be empty".into());
+
+            let mut digests = files
+                .into_iter()
+                .map(|(path, bytes)| (path, vepo_core::HashId::from_bytes(&bytes)));
+            if batch {
+                Ok(json!({
+                    "delta_id": next.id,
+                    "edits_applied": count,
+                    "ops_count": next.ops.len(),
+                    "digests": digests.collect::<BTreeMap<_, _>>()
+                }))
+            } else {
+                let (path, digest) = digests.next().expect("one published file");
+                Ok(json!({
+                    "delta_id": next.id,
+                    "digest": digest,
+                    "ops_count": next.ops.len(),
+                    "ops_for_path": next.ops.iter().filter(|o| o.path == path).collect::<Vec<_>>()
+                }))
             }
-            let msg = args["message"].as_str().unwrap_or("mcp batch edit");
-            let d = store.resolve(&dref).map_err(|e| e.to_string())?;
-            if let Some(exp_did) = args["expected_delta_id"].as_str() {
-                if d.id.0 != exp_did {
-                    return Err(format!(
-                        "STALE_READ: delta `{dref}` moved (expected delta_id {exp_did}, found {})",
-                        d.id.0
-                    ));
-                }
-            }
-            let view = VirtualView::for_delta(repo_root, &d, store.cas());
-            let mut file_cache: BTreeMap<String, Option<Vec<u8>>> = BTreeMap::new();
-            for item in edits {
-                let raw_p = item["path"]
-                    .as_str()
-                    .ok_or("each edit item requires a `path` string")?;
-                let clean_p = vepo_core::validate_rel_path(raw_p).map_err(|e| e.to_string())?;
-                let cur_bytes_opt = if let Some(cached) = file_cache.get(&clean_p) {
-                    cached.clone()
-                } else {
-                    view.read_file(&clean_p)
-                        .map_err(|e| e.to_string())?
-                        .map(|(b, _)| b)
-                };
-                if let Some(exp_dig) = item["expected_digest"].as_str() {
-                    let actual_dig = cur_bytes_opt
-                        .as_ref()
-                        .map(|b| blake3::hash(b).to_hex().to_string())
-                        .unwrap_or_else(|| "<missing>".into());
-                    if actual_dig != exp_dig {
-                        return Err(format!(
-                            "STALE_READ: file `{clean_p}` on `{dref}` changed since read (expected digest {exp_dig}, found {actual_dig})"
-                        ));
-                    }
-                }
-                let new_bytes: Vec<u8> = if let Some(needle) = item["replace"].as_str() {
-                    let rep = item["with"].as_str().ok_or_else(|| {
-                        format!("edit item for `{clean_p}` with `replace` requires `with`")
-                    })?;
-                    let all = item["all"].as_bool().unwrap_or(false);
-                    let cur_bytes = cur_bytes_opt
-                        .ok_or_else(|| format!("file not found in delta `{dref}`: {clean_p}"))?;
-                    let cur_str = String::from_utf8(cur_bytes).map_err(|e| e.to_string())?;
-                    let count = cur_str.matches(needle).count();
-                    if count == 0 {
-                        return Err(format!("`replace` target text not found in {clean_p}"));
-                    }
-                    if count > 1 && !all {
-                        return Err(format!(
-                            "`replace` matched {count} times in {clean_p}; pass `all: true`"
-                        ));
-                    }
-                    if all {
-                        cur_str.replace(needle, rep).into_bytes()
-                    } else {
-                        cur_str.replacen(needle, rep, 1).into_bytes()
-                    }
-                } else if let Some(c) = item["content"].as_str() {
-                    c.as_bytes().to_vec()
-                } else {
-                    return Err(format!(
-                        "edit item for `{clean_p}` must specify `replace`+`with` or `content`"
-                    ));
-                };
-                file_cache.insert(clean_p, Some(new_bytes));
-            }
-            let mut digests: BTreeMap<String, String> = BTreeMap::new();
-            for (path, bytes) in &file_cache {
-                if let Some(b) = bytes {
-                    digests.insert(path.clone(), blake3::hash(b).to_hex().to_string());
-                }
-            }
-            let next = VirtualView::edit_files(
-                store,
-                repo_root,
-                &d,
-                Some(&dref),
-                file_cache
-                    .iter()
-                    .map(|(path, bytes)| vepo_direct::FileEdit {
-                        path,
-                        bytes: bytes.as_deref(),
-                        executable: None,
-                    }),
-                Provenance::new("mcp", msg),
-            )
-            .map_err(|e| e.to_string())?;
-            Ok(json!({
-                "delta_id": next.id.0,
-                "edits_applied": edits.len(),
-                "ops_count": next.ops.len(),
-                "digests": digests
-            }))
         }
         "vepo_compose" => {
             let store = ensure_writable_store(repo_root, store)?;
@@ -1490,14 +1353,16 @@ fn dispatch_tool<'a>(
             if cmd.is_empty() {
                 return Err("`command` cannot be empty".into());
             }
-            let capture = args["capture"].as_bool().unwrap_or(true);
-            let readonly_paths: Vec<String> = args["readonly_paths"]
-                .as_array()
-                .map(|a| {
-                    a.iter()
-                        .filter_map(|v| v.as_str().map(str::to_string))
-                        .collect()
-                })
+            let capture = args
+                .get("capture")
+                .map(|v| v.as_bool().ok_or("capture must be a boolean"))
+                .transpose()?
+                .unwrap_or(true);
+            let readonly_paths: Vec<String> = args
+                .get("readonly_paths")
+                .map(|v| serde_json::from_value(v.clone()))
+                .transpose()
+                .map_err(|e| format!("invalid readonly_paths: {e}"))?
                 .unwrap_or_default();
             run_in_delta_slot(
                 repo_root,
@@ -1511,6 +1376,7 @@ fn dispatch_tool<'a>(
                     RunIntent::Build
                 },
                 readonly_paths,
+                &vepo_core::VepoConfig::load(repo_root),
             )
         }
         "vepo_check" => {
@@ -1539,6 +1405,7 @@ fn dispatch_tool<'a>(
                 &cmd,
                 RunIntent::Diagnostic,
                 Vec::new(),
+                &cfg,
             )?;
             let wall_ms = started.elapsed().as_millis() as u64;
             let exit_code = out["exec"]["exit_code"].as_i64().unwrap_or(-1);

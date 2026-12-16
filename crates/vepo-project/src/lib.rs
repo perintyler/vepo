@@ -1,6 +1,7 @@
 pub mod btrfs_snapshot;
 pub mod cache_prune;
 pub mod cargo_target;
+pub mod execution;
 mod git_lower;
 mod index_stat_sync;
 #[cfg(any(target_os = "linux", target_os = "macos"))]

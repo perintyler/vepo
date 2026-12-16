@@ -1278,7 +1278,8 @@ impl VepoStore {
         Ok(false)
     }
 
-    /// Compose `N` Deltas (by ref or ID) into a new persistent Delta node, optionally naming it.
+    /// Persist the low-level algebra result. Callers publishing user edits
+    /// should use vepo_direct::compose_resolved for projection and path checks.
     pub fn compose(
         &self,
         refs_or_ids: &[&str],
@@ -1306,11 +1307,44 @@ impl VepoStore {
         Ok(inputs)
     }
 
-    /// Labels are used only for provenance. Never resolve an ID as a mutable ref.
+    /// Low-level algebra only, like [Self::compose]. Labels are used only
+    /// for provenance. Never resolve an ID as a mutable ref.
     pub fn compose_pinned(
         &self,
         resolved: &[Delta],
         output_ref: Option<&str>,
+        author: &str,
+        labels: &[&str],
+    ) -> Result<Delta, StoreError> {
+        self.compose_checked(resolved, output_ref, author, labels, Ok)
+    }
+
+    /// Repair and validate the candidate before any ref or history update.
+    /// A fast-forward reuses the input node unless the check replaces it.
+    pub fn compose_checked<E: From<StoreError>>(
+        &self,
+        resolved: &[Delta],
+        output_ref: Option<&str>,
+        author: &str,
+        labels: &[&str],
+        check: impl FnOnce(Delta) -> Result<Delta, E>,
+    ) -> Result<Delta, E> {
+        let delta = check(self.plan_composition(resolved, author, labels)?)?;
+        if resolved.iter().any(|d| d.id == delta.id) {
+            if let Some(name) = output_ref {
+                self.set_ref(name, &delta.id)?;
+            }
+        } else if let Some(name) = output_ref {
+            self.put_delta_and_set_ref(&delta, name)?;
+        } else {
+            self.put_delta(&delta)?;
+        }
+        Ok(delta)
+    }
+
+    fn plan_composition(
+        &self,
+        resolved: &[Delta],
         author: &str,
         labels: &[&str],
     ) -> Result<Delta, StoreError> {
@@ -1349,11 +1383,7 @@ impl VepoStore {
             }
         }
         if minimal.len() == 1 {
-            let winner = minimal.remove(0);
-            if let Some(name) = output_ref {
-                self.set_ref(name, &winner.id)?;
-            }
-            return Ok(winner);
+            return Ok(minimal.remove(0));
         }
         let minimal_ids: Vec<DeltaId> = minimal.iter().map(|d| d.id.clone()).collect();
         let lca = match self.find_lca_id(&minimal_ids)? {
@@ -1365,19 +1395,13 @@ impl VepoStore {
         let parents: Vec<DeltaId> = resolved.iter().map(|d| d.id.clone()).collect();
         let base = resolved[0].base.clone();
         let msg = format!("compose({})", labels.join(" + "));
-        let new_delta = Delta::new(
+        Ok(Delta::new(
             parents,
             base,
             composed.ops,
             composed.conflicts,
             Provenance::new(author, msg),
-        );
-        if let Some(name) = output_ref {
-            self.put_delta_and_set_ref(&new_delta, name)?;
-        } else {
-            self.put_delta(&new_delta)?;
-        }
-        Ok(new_delta)
+        ))
     }
 
     /// Find the Lowest Common Ancestor (LCA) of `ids` in the SQLite `delta_parents` DAG

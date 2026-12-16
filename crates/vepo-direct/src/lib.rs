@@ -1,6 +1,8 @@
 pub mod drafts;
 mod edit;
 pub use edit::FileEdit;
+pub mod literal;
+mod namespace;
 pub mod query_plan;
 mod vsym2;
 
@@ -25,6 +27,8 @@ use vsym2::{serialize_vsym2, Vsym2Index};
 
 #[derive(Debug, Error)]
 pub enum DirectError {
+    #[error("{0}")]
+    InvalidEdit(String),
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
     #[error("invalid path: {0}")]
@@ -3488,8 +3492,22 @@ pub fn compose_pinned(
     as_ref: Option<&str>,
     actor: &str,
 ) -> Result<Delta, DirectError> {
-    let composed = store.compose_pinned(input_deltas, as_ref, actor, labels)?;
+    // Repair can stage new blobs. Protect them from GC through validation
+    // and the store's final publication, including the output ref update.
+    let _guard = store.acquire_pub_lock()?;
+    store.compose_checked(input_deltas, as_ref, actor, labels, |composed| {
+        let delta = repair_composition(repo_root, store, input_deltas, composed)?;
+        namespace::validate(repo_root, &delta)?;
+        Ok(delta)
+    })
+}
 
+fn repair_composition(
+    repo_root: &Path,
+    store: &VepoStore,
+    input_deltas: &[Delta],
+    composed: Delta,
+) -> Result<Delta, DirectError> {
     let mut touch_count: BTreeMap<String, usize> = BTreeMap::new();
     for d in input_deltas {
         let unique: std::collections::BTreeSet<&str> =
@@ -3620,9 +3638,6 @@ pub fn compose_pinned(
     }
     candidate_paths.extend(prefer_line_merge.keys().cloned());
 
-    // Hold a shared GC publication lock across `lift_file_with_mode` (`cas.put`) through
-    // `store.put_delta` / `set_ref` so a concurrent `vepo gc` cannot sweep newly written blobs.
-    let _pub_guard = store.acquire_pub_lock()?;
     let mut next_ops = composed.ops.clone();
     let mut next_conflicts = composed.conflicts.clone();
     let mut changed = false;
@@ -3782,18 +3797,13 @@ pub fn compose_pinned(
         return Ok(composed);
     }
 
-    let checked = Delta::new(
+    Ok(Delta::new(
         composed.parents.clone(),
         composed.base.clone(),
         next_ops,
         next_conflicts,
         composed.provenance.clone(),
-    );
-    store.put_delta(&checked)?;
-    if let Some(r) = as_ref {
-        store.set_ref(r, &checked.id)?;
-    }
-    Ok(checked)
+    ))
 }
 
 /// True when every input Delta touches `path` only with `ReplaceDecl` body replacements of
@@ -5449,12 +5459,7 @@ impl<'a> VirtualView<'a> {
             parent.conflicts.clone(),
             Provenance::new(author, message),
         );
-        if let Some(r) = ref_to_update {
-            store.put_delta_and_cas_ref(&delta, r, &parent.id)?;
-        } else {
-            store.put_delta(&delta)?;
-        }
-        Ok(delta)
+        edit::publish(store, repo_root, parent, ref_to_update, delta)
     }
 
     /// Record a first-class zero-checkout file rename (`from -> to`) in a Delta.
@@ -5537,11 +5542,13 @@ impl<'a> VirtualView<'a> {
             parent.conflicts.clone(),
             Provenance::new(author, message),
         );
-        store.put_delta(&delta)?;
-        if let Some(r) = ref_to_update {
-            store.cas_ref(r, &parent.id, &delta.id)?;
-        }
-        Ok(delta)
+        edit::publish(
+            store,
+            Path::new(&parent.base.repo_root),
+            parent,
+            ref_to_update,
+            delta,
+        )
     }
 }
 

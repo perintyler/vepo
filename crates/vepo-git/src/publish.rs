@@ -118,9 +118,9 @@ pub fn split_commit_message(message: &str) -> (String, String) {
 
 /// Export `delta` to `opts.branch` and optionally push it and open a pull request.
 ///
-/// When pushing without `--force`, an existing branch is extended with a fast-forward follow-up
-/// commit (the `--append` semantics) so re-running after more edits never needs a force-push. If
-/// the branch already contains this exact Delta revision nothing new is written.
+/// An append without a merge parent can reuse a checked export when its
+/// commit, base and Delta ID still match. Legacy markers require validation.
+/// The push uses the checked commit, even if the local branch subsequently moves.
 pub fn export_and_publish(
     repo_root: &Path,
     store: &VepoStore,
@@ -140,7 +140,7 @@ pub fn export_and_publish(
     }
 
     let marker = export_marker(repo_root, branch);
-    let tip = run_git(repo_root, &["rev-parse", "--verify", &ref_name], &[]).ok();
+    let tip = run_git(repo_root, &["rev-parse", "--verify", &ref_name]).ok();
     let vepo_owned = matches!((&tip, &marker), (Some(t), Some(m)) if &m.commit == t);
 
     if opts.untrusted {
@@ -212,7 +212,14 @@ pub fn export_and_publish(
         return Ok(out);
     }
 
-    push_branch(repo_root, opts.remote, branch, opts.force && !append).map_err(|e| {
+    push_commit(
+        repo_root,
+        opts.remote,
+        branch,
+        &commit,
+        opts.force && !append,
+    )
+    .map_err(|e| {
         GitError::GitCmd(format!(
             "exported `{branch}` ({}) but `git push {} {branch}` failed: {e}",
             &commit[..commit.len().min(12)],
@@ -341,14 +348,14 @@ fn host_git(repo_root: &Path) -> Command {
 }
 
 fn checked_out_branch(repo_root: &Path) -> Option<String> {
-    let head = run_git(repo_root, &["symbolic-ref", "-q", "HEAD"], &[]).ok()?;
+    let head = run_git(repo_root, &["symbolic-ref", "-q", "HEAD"]).ok()?;
     head.strip_prefix("refs/heads/").map(str::to_string)
 }
 
 /// The remote's default branch: the cached `refs/remotes/<remote>/HEAD`, else `ls-remote --symref`.
 fn remote_default_branch(repo_root: &Path, remote: &str) -> Option<String> {
     let cached = format!("refs/remotes/{remote}/HEAD");
-    if let Ok(r) = run_git(repo_root, &["symbolic-ref", "-q", &cached], &[]) {
+    if let Ok(r) = run_git(repo_root, &["symbolic-ref", "-q", &cached]) {
         if let Some(b) = r.strip_prefix(&format!("refs/remotes/{remote}/")) {
             return Some(b.to_string());
         }
@@ -366,7 +373,7 @@ fn remote_default_branch(repo_root: &Path, remote: &str) -> Option<String> {
 /// Only a remote that `git remote` lists for the host repository may be pushed to: never a URL,
 /// a path (which could carry hooks) or something git would parse as an option.
 fn validate_remote(repo_root: &Path, remote: &str) -> Result<(), GitError> {
-    let listed = run_git(repo_root, &["remote"], &[])?;
+    let listed = run_git(repo_root, &["remote"])?;
     let names: Vec<&str> = listed
         .lines()
         .map(str::trim)
@@ -385,14 +392,20 @@ fn validate_remote(repo_root: &Path, remote: &str) -> Result<(), GitError> {
     Ok(())
 }
 
-fn push_branch(repo_root: &Path, remote: &str, branch: &str, force: bool) -> Result<(), String> {
+fn push_commit(
+    repo_root: &Path,
+    remote: &str,
+    branch: &str,
+    commit: &str,
+    force: bool,
+) -> Result<(), String> {
     let mut cmd = host_git(repo_root);
     cmd.arg("push");
     if force {
         // The user asked to overwrite the remote branch (e.g. after the divergence error below).
         cmd.arg("--force");
     }
-    let refspec = format!("refs/heads/{branch}:refs/heads/{branch}");
+    let refspec = format!("{commit}:refs/heads/{branch}");
     cmd.arg("--").arg(remote).arg(&refspec);
     let out = run_captured(cmd, timeout_for(120), "git push")
         .map_err(|e| format!("cannot run git push: {e}"))?;

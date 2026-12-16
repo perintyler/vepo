@@ -127,12 +127,7 @@ impl VirtualView<'_> {
             parent.conflicts.clone(),
             provenance,
         );
-        if let Some(name) = target {
-            store.put_delta_and_cas_ref(&next, name, &parent.id)?;
-        } else {
-            store.put_delta(&next)?;
-        }
-        Ok(next)
+        publish(store, repo, parent, target, next)
     }
 
     pub(super) fn import_target(
@@ -163,4 +158,22 @@ impl VirtualView<'_> {
         };
         Ok((t.rename.cloned(), mode))
     }
+}
+
+/// Regular edits, large imports and renames publish through the same check
+/// and atomic conditional ref update.
+pub(super) fn publish(
+    store: &VepoStore,
+    repo: &Path,
+    parent: &Delta,
+    target: Option<&str>,
+    next: Delta,
+) -> Result<Delta, DirectError> {
+    namespace::validate(repo, &next)?;
+    if let Some(name) = target {
+        store.put_delta_and_cas_ref(&next, name, &parent.id)?;
+    } else {
+        store.put_delta(&next)?;
+    }
+    Ok(next)
 }

@@ -1,3 +1,8 @@
+mod compat;
+pub use compat::{
+    export_to_branch, export_to_branch_opts, export_to_branch_with_lineage,
+    export_to_branch_with_parents, read_export_marker,
+};
 pub mod ancestry;
 pub mod publish;
 pub mod read_target;
@@ -18,12 +23,9 @@ pub enum GitError {
     GitCmd(String),
 }
 
-fn run_git(repo_root: &Path, args: &[&str], env: &[(&str, &str)]) -> Result<String, GitError> {
+fn run_git(repo_root: &Path, args: &[&str]) -> Result<String, GitError> {
     let mut cmd = Command::new("git");
     cmd.arg("-C").arg(repo_root).args(args);
-    for (k, v) in env {
-        cmd.env(k, v);
-    }
     let out = cmd.output()?;
     if !out.status.success() {
         return Err(GitError::GitCmd(
@@ -146,110 +148,6 @@ pub fn current_head(repo_root: &Path) -> Result<String, GitError> {
     Err(GitError::GitCmd(stderr.trim().to_string()))
 }
 
-/// Export a checked Git tree for this view to a real Git branch.
-///
-/// Refuses to overwrite an existing branch whose tip is not `base_oid` unless `force` is true.
-/// **Never touches the user's working tree or `.git/index`!**
-pub fn export_to_branch(
-    repo_root: &Path,
-    view: &VirtualView<'_>,
-    base_oid: &str,
-    branch_name: &str,
-    commit_message: &str,
-    force: bool,
-) -> Result<String, GitError> {
-    export_to_branch_opts(
-        repo_root,
-        view,
-        base_oid,
-        branch_name,
-        commit_message,
-        force,
-        false,
-    )
-}
-
-// Export a `VirtualView` to a real Git branch with optional `--append` mode.
-pub fn export_to_branch_opts(
-    repo_root: &Path,
-    view: &VirtualView<'_>,
-    base_oid: &str,
-    branch_name: &str,
-    commit_message: &str,
-    force: bool,
-    append: bool,
-) -> Result<String, GitError> {
-    export_to_branch_with_lineage(
-        repo_root,
-        view,
-        base_oid,
-        branch_name,
-        commit_message,
-        force,
-        append,
-        None,
-        false,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-pub fn export_to_branch_with_lineage(
-    repo_root: &Path,
-    view: &VirtualView<'_>,
-    base_oid: &str,
-    branch_name: &str,
-    commit_message: &str,
-    force: bool,
-    append: bool,
-    delta_id: Option<&str>,
-    is_descendant_of_prev: bool,
-) -> Result<String, GitError> {
-    export_to_branch_with_parents(
-        repo_root,
-        view,
-        base_oid,
-        branch_name,
-        commit_message,
-        force,
-        append,
-        delta_id,
-        is_descendant_of_prev,
-        &[],
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-pub fn export_to_branch_with_parents(
-    repo_root: &Path,
-    view: &VirtualView<'_>,
-    base_oid: &str,
-    branch_name: &str,
-    commit_message: &str,
-    force: bool,
-    append: bool,
-    delta_id: Option<&str>,
-    is_descendant_of_prev: bool,
-    extra_parents: &[String],
-) -> Result<String, GitError> {
-    let prior = if is_descendant_of_prev {
-        export_marker(repo_root, branch_name)
-    } else {
-        None
-    };
-    export_with_prior(
-        repo_root,
-        view,
-        base_oid,
-        branch_name,
-        commit_message,
-        force,
-        append,
-        delta_id,
-        prior,
-        extra_parents,
-    )
-}
-
 #[allow(clippy::too_many_arguments)]
 fn export_with_prior(
     repo_root: &Path,
@@ -273,7 +171,7 @@ fn export_with_prior(
     let ref_name = format!("refs/heads/{branch_name}");
     // Spec §3.6 & §9 #5: refuse overwriting a branch checked out in host or any linked worktree,
     // even when `--force` is passed.
-    if let Ok(wt_out) = run_git(repo_root, &["worktree", "list", "--porcelain"], &[]) {
+    if let Ok(wt_out) = run_git(repo_root, &["worktree", "list", "--porcelain"]) {
         let needle = format!("branch {ref_name}");
         if wt_out.lines().any(|l| l.trim() == needle) {
             return Err(GitError::GitCmd(format!(
@@ -282,7 +180,7 @@ fn export_with_prior(
         }
     }
     // Check if branch already exists and moved past base_oid
-    let existing_ref = run_git(repo_root, &["rev-parse", "--verify", &ref_name], &[]).ok();
+    let existing_ref = run_git(repo_root, &["rev-parse", "--verify", &ref_name]).ok();
     if let Some(ref existing_oid) = existing_ref {
         if !force && !append && existing_oid != base_oid {
             return Err(GitError::GitCmd(format!(
@@ -340,20 +238,16 @@ fn export_with_prior(
     }
     commit_args.push("-m");
     commit_args.push(commit_message);
-    let commit_oid = run_git(repo_root, &commit_args, &[])?;
+    let commit_oid = run_git(repo_root, &commit_args)?;
 
     // Atomic compare-and-swap update-ref when not forcing
     if !force {
         let old_val = existing_ref
             .as_deref()
             .unwrap_or("0000000000000000000000000000000000000000");
-        run_git(
-            repo_root,
-            &["update-ref", &ref_name, &commit_oid, old_val],
-            &[],
-        )?;
+        run_git(repo_root, &["update-ref", &ref_name, &commit_oid, old_val])?;
     } else {
-        run_git(repo_root, &["update-ref", &ref_name, &commit_oid], &[])?;
+        run_git(repo_root, &["update-ref", &ref_name, &commit_oid])?;
     }
 
     let source = if matches!(basis, tree::Basis::Append { .. }) {
@@ -413,7 +307,7 @@ pub enum PublishCasError {
 pub fn pin_host_head(repo_root: &Path) -> Result<PublishTargetPin, GitError> {
     let canon = std::fs::canonicalize(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
     let head_oid = resolve_commit(repo_root, "HEAD")?;
-    let symbolic_branch_ref = run_git(repo_root, &["symbolic-ref", "-q", "HEAD"], &[])
+    let symbolic_branch_ref = run_git(repo_root, &["symbolic-ref", "-q", "HEAD"])
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
@@ -440,7 +334,6 @@ pub fn publish_commit_onto_head_cas(
     let tracked_status = run_git(
         repo_root,
         &["status", "--porcelain", "--untracked-files=no"],
-        &[],
     )?;
     if !tracked_status.trim().is_empty() {
         return Err(PublishCasError::DirtyHost(
@@ -456,8 +349,7 @@ pub fn publish_commit_onto_head_cas(
     for rel in touched_paths {
         let host_path = repo_root.join(rel);
         if host_path.exists() {
-            let tracked =
-                run_git(repo_root, &["ls-files", "--error-unmatch", "--", rel], &[]).is_ok();
+            let tracked = run_git(repo_root, &["ls-files", "--error-unmatch", "--", rel]).is_ok();
             if !tracked {
                 return Err(PublishCasError::DirtyHost(format!(
                     "untracked/ignored file `{rel}` would be overwritten"
@@ -486,7 +378,6 @@ pub fn publish_commit_onto_head_cas(
     if let Err(e) = run_git(
         repo_root,
         &["update-ref", target_ref, commit_oid, &pin.head_oid],
-        &[],
     ) {
         let after = pin_host_head(repo_root).ok();
         if let Some(a) = after {
@@ -501,7 +392,7 @@ pub fn publish_commit_onto_head_cas(
     }
 
     // 5. Phase 2: synchronize clean host index and working tree
-    if let Err(e) = run_git(repo_root, &["read-tree", "-u", "--reset", commit_oid], &[]) {
+    if let Err(e) = run_git(repo_root, &["read-tree", "-u", "--reset", commit_oid]) {
         return Err(PublishCasError::SyncIncomplete {
             branch: target_ref.to_string(),
             commit_oid: commit_oid.to_string(),
@@ -523,7 +414,7 @@ pub fn sync_vepo_ref_mirror(
         return Ok(());
     }
     let full_ref = format!("refs/vepo/{ref_name}");
-    run_git(repo_root, &["update-ref", &full_ref, commit_oid], &[])?;
+    run_git(repo_root, &["update-ref", &full_ref, commit_oid])?;
     Ok(())
 }
 
@@ -533,7 +424,7 @@ pub fn delete_vepo_ref_mirror(repo_root: &Path, ref_name: &str) {
         return;
     }
     let full_ref = format!("refs/vepo/{ref_name}");
-    let _ = run_git(repo_root, &["update-ref", "-d", &full_ref], &[]);
+    let _ = run_git(repo_root, &["update-ref", "-d", &full_ref]);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -548,13 +439,6 @@ struct ExportMarker {
     base: String,
     delta: Option<String>,
     source: Source,
-}
-
-pub fn read_export_marker(
-    repo_root: &Path,
-    branch_name: &str,
-) -> Option<(String, String, Option<String>)> {
-    export_marker(repo_root, branch_name).map(|m| (m.commit, m.base, m.delta))
 }
 
 fn export_marker(repo_root: &Path, branch_name: &str) -> Option<ExportMarker> {
@@ -612,7 +496,7 @@ fn write_export_marker(
 // Resolve any Git revision (branch, remote ref like `origin/master`, tag, or SHA) to its 40-char commit OID.
 pub fn resolve_commit(repo_root: &Path, rev: &str) -> Result<String, GitError> {
     let spec = format!("{rev}^{{commit}}");
-    run_git(repo_root, &["rev-parse", "--verify", &spec], &[])
+    run_git(repo_root, &["rev-parse", "--verify", &spec])
 }
 
 /// Write a single-parent commit for `view` on top of `base_oid` entirely in-process (gitoxide),
@@ -664,13 +548,13 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let root = dir.path();
 
-        run_git(root, &["init", "-b", "main"], &[]).unwrap();
-        run_git(root, &["config", "user.email", "vepo@test.local"], &[]).unwrap();
-        run_git(root, &["config", "user.name", "vepo"], &[]).unwrap();
+        run_git(root, &["init", "-b", "main"]).unwrap();
+        run_git(root, &["config", "user.email", "vepo@test.local"]).unwrap();
+        run_git(root, &["config", "user.name", "vepo"]).unwrap();
 
         fs::write(root.join("lib.ts"), "export function one() { return 1; }\n").unwrap();
-        run_git(root, &["add", "lib.ts"], &[]).unwrap();
-        run_git(root, &["commit", "-m", "initial"], &[]).unwrap();
+        run_git(root, &["add", "lib.ts"]).unwrap();
+        run_git(root, &["commit", "-m", "initial"]).unwrap();
         let head = current_head(root).unwrap();
 
         let store = VepoStore::init(root).unwrap();
@@ -713,7 +597,7 @@ mod tests {
         assert_eq!(commit_oid.len(), 40);
 
         // Exported branch has two() AND does NOT contain SECRET LOCAL WIP!
-        let exported = run_git(root, &["show", "vepo/feat:lib.ts"], &[]).unwrap();
+        let exported = run_git(root, &["show", "vepo/feat:lib.ts"]).unwrap();
         assert!(exported.contains("export function two()"));
         assert!(!exported.contains("SECRET LOCAL WIP"));
     }
@@ -721,18 +605,18 @@ mod tests {
     fn init_test_repo() -> (TempDir, String) {
         let dir = TempDir::new().unwrap();
         let root = dir.path();
-        run_git(root, &["init", "-b", "main"], &[]).unwrap();
-        run_git(root, &["config", "user.email", "vepo@test.local"], &[]).unwrap();
-        run_git(root, &["config", "user.name", "vepo"], &[]).unwrap();
+        run_git(root, &["init", "-b", "main"]).unwrap();
+        run_git(root, &["config", "user.email", "vepo@test.local"]).unwrap();
+        run_git(root, &["config", "user.name", "vepo"]).unwrap();
         fs::write(root.join("base.txt"), "base v1\n").unwrap();
-        run_git(root, &["add", "base.txt"], &[]).unwrap();
-        run_git(root, &["commit", "-m", "initial"], &[]).unwrap();
+        run_git(root, &["add", "base.txt"]).unwrap();
+        run_git(root, &["commit", "-m", "initial"]).unwrap();
         let base_oid = current_head(root).unwrap();
         (dir, base_oid)
     }
 
     fn commit_parents(root: &Path, oid: &str) -> Vec<String> {
-        let out = run_git(root, &["rev-list", "--parents", "-n", "1", oid], &[]).unwrap();
+        let out = run_git(root, &["rev-list", "--parents", "-n", "1", oid]).unwrap();
         out.split_whitespace()
             .skip(1)
             .map(ToString::to_string)
@@ -745,12 +629,12 @@ mod tests {
         let root = dir.path();
 
         // Independently advance target branch with a disjoint file.
-        run_git(root, &["checkout", "-b", "vepo/feat"], &[]).unwrap();
+        run_git(root, &["checkout", "-b", "vepo/feat"]).unwrap();
         fs::write(root.join("tip_only.txt"), "from branch tip\n").unwrap();
-        run_git(root, &["add", "tip_only.txt"], &[]).unwrap();
-        run_git(root, &["commit", "-m", "tip commit"], &[]).unwrap();
+        run_git(root, &["add", "tip_only.txt"]).unwrap();
+        run_git(root, &["commit", "-m", "tip commit"]).unwrap();
         let tip_oid = current_head(root).unwrap();
-        run_git(root, &["checkout", "main"], &[]).unwrap();
+        run_git(root, &["checkout", "main"]).unwrap();
 
         let store = VepoStore::init(root).unwrap();
         let d0 = store
@@ -802,7 +686,7 @@ mod tests {
         );
 
         // Branch ref must remain untouched at tip_oid.
-        let ref_after = run_git(root, &["rev-parse", "refs/heads/vepo/feat"], &[]).unwrap();
+        let ref_after = run_git(root, &["rev-parse", "refs/heads/vepo/feat"]).unwrap();
         assert_eq!(ref_after, tip_oid);
     }
 
@@ -812,12 +696,12 @@ mod tests {
         let root = dir.path();
 
         // Case 1: tip only modifies base.txt, which is also touched by the delta.
-        run_git(root, &["checkout", "-b", "vepo/covered"], &[]).unwrap();
+        run_git(root, &["checkout", "-b", "vepo/covered"]).unwrap();
         fs::write(root.join("base.txt"), "tip version\n").unwrap();
-        run_git(root, &["add", "base.txt"], &[]).unwrap();
-        run_git(root, &["commit", "-m", "tip modifies base.txt"], &[]).unwrap();
+        run_git(root, &["add", "base.txt"]).unwrap();
+        run_git(root, &["commit", "-m", "tip modifies base.txt"]).unwrap();
         let tip_oid = current_head(root).unwrap();
-        run_git(root, &["checkout", "main"], &[]).unwrap();
+        run_git(root, &["checkout", "main"]).unwrap();
 
         let store = VepoStore::init(root).unwrap();
         let d0 = store
@@ -861,7 +745,7 @@ mod tests {
         .unwrap();
         assert_eq!(commit_parents(root, &c1), vec![tip_oid, base_oid.clone()]);
         assert_eq!(
-            run_git(root, &["show", "vepo/covered:base.txt"], &[]).unwrap(),
+            run_git(root, &["show", "vepo/covered:base.txt"]).unwrap(),
             "delta version"
         );
 
@@ -894,7 +778,7 @@ mod tests {
         .unwrap();
         assert_eq!(commit_parents(root, &c2), vec![c1, base_oid]);
         assert_eq!(
-            run_git(root, &["show", "vepo/covered:extra.txt"], &[]).unwrap(),
+            run_git(root, &["show", "vepo/covered:extra.txt"]).unwrap(),
             "second delta"
         );
     }
@@ -954,12 +838,12 @@ mod tests {
         let root = dir.path();
 
         // Create an unrelated side commit to use as --merge-parent.
-        run_git(root, &["checkout", "-b", "side"], &[]).unwrap();
+        run_git(root, &["checkout", "-b", "side"]).unwrap();
         fs::write(root.join("side.txt"), "from side\n").unwrap();
-        run_git(root, &["add", "side.txt"], &[]).unwrap();
-        run_git(root, &["commit", "-m", "side commit"], &[]).unwrap();
+        run_git(root, &["add", "side.txt"]).unwrap();
+        run_git(root, &["commit", "-m", "side commit"]).unwrap();
         let other_oid = current_head(root).unwrap();
-        run_git(root, &["checkout", "main"], &[]).unwrap();
+        run_git(root, &["checkout", "main"]).unwrap();
 
         let store = VepoStore::init(root).unwrap();
         let d0 = store
@@ -1004,15 +888,15 @@ mod tests {
 
         assert_eq!(commit_parents(root, &commit_oid), vec![base_oid, other_oid]);
         assert_eq!(
-            run_git(root, &["show", "vepo/merge-order:delta.txt"], &[]).unwrap(),
+            run_git(root, &["show", "vepo/merge-order:delta.txt"]).unwrap(),
             "delta content"
         );
         assert_eq!(
-            run_git(root, &["show", "vepo/merge-order:base.txt"], &[]).unwrap(),
+            run_git(root, &["show", "vepo/merge-order:base.txt"]).unwrap(),
             "base v1"
         );
         assert!(
-            run_git(root, &["show", "vepo/merge-order:side.txt"], &[]).is_err(),
+            run_git(root, &["show", "vepo/merge-order:side.txt"]).is_err(),
             "non-append export should preserve delta tree (base ⊕ delta), not pull side.txt"
         );
     }
@@ -1022,12 +906,12 @@ mod tests {
         let (dir, base_oid) = init_test_repo();
         let root = dir.path();
 
-        run_git(root, &["checkout", "-b", "vepo/append"], &[]).unwrap();
+        run_git(root, &["checkout", "-b", "vepo/append"]).unwrap();
         fs::write(root.join("tip_only.txt"), "keep me\n").unwrap();
-        run_git(root, &["add", "tip_only.txt"], &[]).unwrap();
-        run_git(root, &["commit", "-m", "independent tip commit"], &[]).unwrap();
+        run_git(root, &["add", "tip_only.txt"]).unwrap();
+        run_git(root, &["commit", "-m", "independent tip commit"]).unwrap();
         let tip_oid = current_head(root).unwrap();
-        run_git(root, &["checkout", "main"], &[]).unwrap();
+        run_git(root, &["checkout", "main"]).unwrap();
 
         let store = VepoStore::init(root).unwrap();
         let d0 = store
@@ -1072,11 +956,11 @@ mod tests {
 
         assert_eq!(commit_parents(root, &commit_oid), vec![tip_oid]);
         assert_eq!(
-            run_git(root, &["show", "vepo/append:tip_only.txt"], &[]).unwrap(),
+            run_git(root, &["show", "vepo/append:tip_only.txt"]).unwrap(),
             "keep me"
         );
         assert_eq!(
-            run_git(root, &["show", "vepo/append:delta_only.txt"], &[]).unwrap(),
+            run_git(root, &["show", "vepo/append:delta_only.txt"]).unwrap(),
             "from delta"
         );
     }
@@ -1085,18 +969,18 @@ mod tests {
     fn publish_cas_rejects_branch_switch_at_same_oid_and_dirty_host() {
         let dir = TempDir::new().unwrap();
         let root = dir.path();
-        run_git(root, &["init", "-b", "main"], &[]).unwrap();
-        run_git(root, &["config", "user.email", "t@e.com"], &[]).unwrap();
-        run_git(root, &["config", "user.name", "Test"], &[]).unwrap();
+        run_git(root, &["init", "-b", "main"]).unwrap();
+        run_git(root, &["config", "user.email", "t@e.com"]).unwrap();
+        run_git(root, &["config", "user.name", "Test"]).unwrap();
         std::fs::write(root.join("a.txt"), "hello\n").unwrap();
-        run_git(root, &["add", "."], &[]).unwrap();
-        run_git(root, &["commit", "-m", "init"], &[]).unwrap();
+        run_git(root, &["add", "."]).unwrap();
+        run_git(root, &["commit", "-m", "init"]).unwrap();
 
         let pin = pin_host_head(root).unwrap();
         assert_eq!(pin.symbolic_branch_ref.as_deref(), Some("refs/heads/main"));
 
         // Switch to a different branch at the EXACT SAME commit OID
-        run_git(root, &["checkout", "-b", "other"], &[]).unwrap();
+        run_git(root, &["checkout", "-b", "other"]).unwrap();
         let err = publish_commit_onto_head_cas(root, &pin, &pin.head_oid, &[]).unwrap_err();
         assert!(
             matches!(err, PublishCasError::BranchMoved { .. }),
@@ -1104,7 +988,7 @@ mod tests {
         );
 
         // Switch back to main and dirty a tracked file
-        run_git(root, &["checkout", "main"], &[]).unwrap();
+        run_git(root, &["checkout", "main"]).unwrap();
         std::fs::write(root.join("a.txt"), "dirty\n").unwrap();
         let err = publish_commit_onto_head_cas(root, &pin, &pin.head_oid, &[]).unwrap_err();
         assert!(
@@ -1117,12 +1001,12 @@ mod tests {
     fn export_force_refuses_checked_out_branch() {
         let dir = TempDir::new().unwrap();
         let root = dir.path();
-        run_git(root, &["init", "-b", "main"], &[]).unwrap();
-        run_git(root, &["config", "user.email", "t@e.com"], &[]).unwrap();
-        run_git(root, &["config", "user.name", "Test"], &[]).unwrap();
+        run_git(root, &["init", "-b", "main"]).unwrap();
+        run_git(root, &["config", "user.email", "t@e.com"]).unwrap();
+        run_git(root, &["config", "user.name", "Test"]).unwrap();
         std::fs::write(root.join("a.txt"), "hello\n").unwrap();
-        run_git(root, &["add", "."], &[]).unwrap();
-        run_git(root, &["commit", "-m", "init"], &[]).unwrap();
+        run_git(root, &["add", "."]).unwrap();
+        run_git(root, &["commit", "-m", "init"]).unwrap();
         let base_oid = resolve_commit(root, "HEAD").unwrap();
 
         let store = VepoStore::init(root).unwrap();

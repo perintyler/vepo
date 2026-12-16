@@ -7,11 +7,11 @@ use std::path::{Path, PathBuf};
 use vepo_core::{BaseRef, Provenance, VepoConfig, VepoStore};
 use vepo_direct::VirtualView;
 use vepo_git::{current_head, resolve_commit};
+use vepo_project::execution::{self, Route};
 use vepo_project::{
     detect_fskit_status, require_private_backend, run_in_virtual_checkout, run_private_checkout,
-    FskitMountRecord, LinuxOverlayProjector, MacFSKitProjector, MacMicroVMProjector,
-    MacWarmSkeletonProjector, MountOpts, PluginProjector, PrivateUse, Projector,
-    RemoteOverlayProjector, RunIntent, ServiceLease,
+    FskitMountRecord, MacFSKitProjector, MacMicroVMProjector, MacWarmSkeletonProjector, MountOpts,
+    PluginProjector, PrivateUse, Projector, RemoteOverlayProjector, RunIntent, ServiceLease,
 };
 
 #[derive(Parser)]
@@ -440,23 +440,35 @@ enum Cmd {
     /// Zero-checkout file edit (auto-lifted into Tier-1 commutative ops; supports `--batch <file|->`)
     Edit {
         target: String,
+        #[arg(conflicts_with = "batch")]
         path: Option<String>,
-        #[arg(long)]
+        #[arg(long, group = "edit_source")]
         file: Option<PathBuf>,
-        #[arg(long)]
+        #[arg(long, group = "edit_source")]
         stdin: bool,
-        /// Targeted find-and-replace: exact text to replace in the current virtual file
-        #[arg(long, allow_hyphen_values = true)]
+        /// Exact text to replace in the current virtual file
+        #[arg(
+            long,
+            allow_hyphen_values = true,
+            group = "edit_source",
+            requires = "with_text"
+        )]
         replace: Option<String>,
         /// Replacement text (used with --replace)
-        #[arg(long = "with", allow_hyphen_values = true)]
+        #[arg(long = "with", allow_hyphen_values = true, requires = "replace")]
         with_text: Option<String>,
-        /// Replace all occurrences (default: require unique match)
-        #[arg(long)]
+        /// Replace all non-overlapping occurrences (default requires one match)
+        #[arg(long, requires = "replace")]
         all: bool,
-        /// Apply a JSON array of edits (`-` for stdin or path to JSON file) as one atomic Delta revision
-        #[arg(long, allow_hyphen_values = true)]
+        /// Apply a JSON array atomically. Each expected_digest checks the bytes after preceding edits.
+        #[arg(long, allow_hyphen_values = true, group = "edit_source")]
         batch: Option<String>,
+        /// Require this full Delta ID before editing
+        #[arg(long, alias = "expected-delta")]
+        expected_delta_id: Option<String>,
+        /// Require this file's BLAKE3 digest or <missing> (for batches, specify it per item)
+        #[arg(long, conflicts_with = "batch")]
+        expected_digest: Option<String>,
         #[arg(short, long, default_value = "direct edit")]
         message: String,
     },
@@ -990,9 +1002,8 @@ enum Cmd {
 #[allow(clippy::too_many_arguments)]
 /// Resolve the execution projector and return `(projector, supports_streaming)`.
 fn select_projector(
-    repo_root: &Path,
-    base_oid: &str,
-    choice: &str,
+    view: &VirtualView<'_>,
+    effective: &str,
     cfg: &VepoConfig,
     vm_name: Option<&str>,
     remote_host: Option<&str>,
@@ -1000,11 +1011,8 @@ fn select_projector(
     sudo: bool,
     net_isolate: bool,
 ) -> Result<(Box<dyn Projector + Send + Sync>, bool)> {
-    let effective = if choice == "auto" {
-        cfg.backend.as_str()
-    } else {
-        choice
-    };
+    let repo_root = view.repo_root();
+    let base_oid = view.base_oid().context("execution requires a Git base")?;
 
     if let Some(plugin_cmd) = effective.strip_prefix("plugin:") {
         if plugin_cmd.trim().is_empty() {
@@ -1017,17 +1025,8 @@ fn select_projector(
     }
 
     match effective {
-        "linux-overlay" => Ok((
-            Box::new(LinuxOverlayProjector::new(
-                repo_root,
-                base_oid,
-                sudo,
-                net_isolate,
-            )),
-            true,
-        )),
-        "mac-skeleton" => Ok((
-            Box::new(MacWarmSkeletonProjector::new(repo_root, base_oid)),
+        "auto" | "mac-skeleton" | "linux-overlay" => Ok((
+            execution::local_projector(view, effective, sudo, net_isolate)?,
             true,
         )),
         "mac-fskit" => Ok((Box::new(MacFSKitProjector::new(repo_root)), false)),
@@ -1050,25 +1049,6 @@ fn select_projector(
                 Box::new(RemoteOverlayProjector::new(host, rrepo, sudo)),
                 false,
             ))
-        }
-        "auto" => {
-            if cfg!(target_os = "linux") {
-                Ok((
-                    Box::new(LinuxOverlayProjector::new(
-                        repo_root,
-                        base_oid,
-                        sudo,
-                        net_isolate,
-                    )),
-                    true,
-                ))
-            } else {
-                // Never auto-select an arbitrary running Lima VM on macOS (prevents cross-project VM hijack & lost output).
-                Ok((
-                    Box::new(MacWarmSkeletonProjector::new(repo_root, base_oid)),
-                    true,
-                ))
-            }
         }
         other => bail!(
             "unknown backend `{other}` (expected auto, mac-skeleton, mac-fskit, linux-overlay, mac-vm, remote, or plugin:<cmd>)"
@@ -1228,27 +1208,11 @@ fn resolve_git_identity(repo_root: &Path) -> (String, String) {
     )
 }
 
-/// Publish only the checked tree. A failed candidate must never be reinterpreted
-/// by another writer or leave a temporary branch behind.
-fn fast_land_onto_head(
-    repo_root: &Path,
-    view: &VirtualView<'_>,
-    base_oid: &str,
-    commit_msg: &str,
-) -> Result<String> {
-    let (name, email) = resolve_git_identity(repo_root);
-    let ts = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
-
-    let oid = vepo_git::write_commit_in_process(
-        repo_root, view, base_oid, &name, &email, ts as i64, commit_msg,
-    )?;
+fn fast_forward_head(repo_root: &Path, oid: &str) -> Result<()> {
     let merge_out = std::process::Command::new("git")
         .arg("-C")
         .arg(repo_root)
-        .args(["merge", "--ff-only", "--quiet", &oid])
+        .args(["merge", "--ff-only", "--quiet", oid])
         .output()?;
     if !merge_out.status.success() {
         let stderr = String::from_utf8_lossy(&merge_out.stderr);
@@ -1260,7 +1224,7 @@ fn fast_land_onto_head(
         }
         bail!("failed to fast-forward HEAD: {}", stderr.trim());
     }
-    Ok(oid)
+    Ok(())
 }
 
 // Pairwise conflict radar across active Deltas sharing a base commit.
@@ -3300,142 +3264,58 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             with_text,
             all,
             batch,
+            expected_delta_id,
+            expected_digest,
             message,
         } => {
+            use vepo_direct::literal;
             let store = VepoStore::open(&repo_root)?;
-            let d = store.resolve(&target)?;
-            if let Some(batch_src) = batch {
-                let raw_json = if batch_src == "-" {
-                    let mut buf = String::new();
-                    std::io::stdin().read_to_string(&mut buf)?;
-                    buf
-                } else {
-                    fs::read_to_string(&batch_src)?
-                };
-                let items: Vec<serde_json::Value> = serde_json::from_str(&raw_json)
-                    .context("`--batch` expects a JSON array of edit objects")?;
-                if items.is_empty() {
-                    bail!("`--batch` array is empty");
+            let d = literal::resolve(&store, &target, expected_delta_id.as_deref())?;
+            let mut summary = String::new();
+            let next = if let Some(src) = file {
+                let path = path.context("`<path>` is required with --file")?;
+                if let Some(expected) = expected_digest {
+                    let view = VirtualView::for_delta(&repo_root, &d, store.cas());
+                    let current = view.read_file(&path)?;
+                    literal::check_digest(&path, current.as_ref().map(|(b, _)| b.as_slice()), &expected)?;
                 }
-                let mut file_cache: BTreeMap<String, Option<Vec<u8>>> = BTreeMap::new();
-                for (idx, item) in items.iter().enumerate() {
-                    let p = item["path"]
-                        .as_str()
-                        .with_context(|| format!("batch edit[{idx}] requires a `path` string"))?;
-                    let clean_p = vepo_core::validate_rel_path(p)?;
-                    let new_bytes: Vec<u8> = if let Some(needle) = item["replace"].as_str() {
-                        let rep = item["with"].as_str().with_context(|| {
-                            format!(
-                                "batch edit[{idx}] for `{clean_p}` with `replace` requires `with`"
-                            )
-                        })?;
-                        let replace_all = item["all"].as_bool().unwrap_or(false);
-                        let cur_bytes = if let Some(cached) = file_cache.get(&clean_p) {
-                            cached.clone()
-                        } else {
-                            let view = VirtualView::for_delta(&repo_root, &d, store.cas());
-                            view.read_file(&clean_p)?.map(|(b, _)| b)
-                        }
-                        .with_context(|| {
-                            format!(
-                                "batch edit[{idx}]: file not found in delta `{target}`: {clean_p}"
-                            )
-                        })?;
-                        let cur_str = String::from_utf8(cur_bytes).with_context(|| {
-                            format!(
-                                "batch edit[{idx}]: cannot use `replace` on a non-UTF-8 binary file `{clean_p}`"
-                            )
-                        })?;
-                        let count = cur_str.matches(needle).count();
-                        if count == 0 {
-                            bail!("batch edit[{idx}]: `replace` target text not found in {clean_p}");
-                        }
-                        if count > 1 && !replace_all {
-                            bail!(
-                                "batch edit[{idx}]: `replace` matched {count} times in {clean_p}; set `\"all\": true`"
-                            );
-                        }
-                        if replace_all {
-                            cur_str.replace(needle, rep).into_bytes()
-                        } else {
-                            cur_str.replacen(needle, rep, 1).into_bytes()
-                        }
-                    } else if let Some(c) = item["content"].as_str() {
-                        c.as_bytes().to_vec()
-                    } else {
-                        bail!(
-                            "batch edit[{idx}] for `{clean_p}` must specify `replace`+`with` or `content`"
-                        );
-                    };
-                    file_cache.insert(clean_p, Some(new_bytes));
-                }
-let next = VirtualView::edit_files(&store, &repo_root, &d, Some(&target),
-            file_cache.iter().map(|(path, bytes)| vepo_direct::FileEdit {
-                path, bytes: bytes.as_deref(), executable: None,
-            }), Provenance::new("cli", message))?;
-                println!(
-                    "Updated `{target}` -> {} ({} batch edit(s), {} total ops)",
-                    next.id.short(),
-                    items.len(),
-                    next.ops.len()
-                );
-                return Ok(());
-            }
-            let path = path.context("`<path>` is required unless `--batch` is used")?;
-            let next = if let (None, Some(src)) = (&replace, &file) {
                 VirtualView::edit_file_from_path(
-                    &store,
-                    &repo_root,
-                    &d,
-                    Some(&target),
-                    &path,
-                    src,
-                    None,
-                    "cli",
-                    &message,
+                    &store, &repo_root, &d, Some(&target), &path, &src, None, "cli", &message,
                 )?
             } else {
-                let content = if let Some(needle) = replace {
-                    let rep = with_text.context("`--replace` requires `--with <text>`")?;
-                    let view = VirtualView::for_delta(&repo_root, &d, store.cas());
-                    let (cur_bytes, _) = view
-                        .read_file(&path)?
-                        .with_context(|| format!("file not found in delta `{target}`: {path}"))?;
-                    let cur_str = String::from_utf8(cur_bytes)
-                        .context("cannot use `--replace` on a non-UTF-8 binary file")?;
-                    let count = cur_str.matches(&needle).count();
-                    if count == 0 {
-                        bail!("`--replace` target text not found in {path}");
-                    }
-                    if count > 1 && !all {
-                        bail!("`--replace` matched {count} times in {path}; pass `--all` or include more context");
-                    }
-                    if all {
-                        cur_str.replace(&needle, &rep).into_bytes()
+                let items = if let Some(batch_src) = batch {
+                    let raw = if batch_src == "-" {
+                        let mut buf = String::new();
+                        std::io::stdin().read_to_string(&mut buf)?;
+                        buf
                     } else {
-                        cur_str.replacen(&needle, &rep, 1).into_bytes()
-                    }
-                } else if stdin {
-                    let mut buf = Vec::new();
-                    std::io::stdin().read_to_end(&mut buf)?;
-                    buf
+                        fs::read_to_string(batch_src)?
+                    };
+                    let items: Vec<literal::Edit> = serde_json::from_str(&raw)
+                        .context("`--batch` expects a JSON array of edit objects")?;
+                    summary = format!("{} batch edit(s), ", items.len());
+                    items
                 } else {
-                    bail!("pass --replace <old> --with <new>, --file <path>, or --stdin");
+                    let path = path.context("`<path>` is required unless `--batch` is used")?;
+                    let content = if stdin {
+                        let mut buf = Vec::new();
+                        std::io::stdin().read_to_end(&mut buf)?;
+                        Some(buf)
+                    } else if replace.is_some() {
+                        None
+                    } else {
+                        bail!("pass --replace <old> --with <new>, --file <path>, or --stdin");
+                    };
+                    vec![literal::Edit {
+                        path, expected_digest, content, replace, with: with_text, all,
+                    }]
                 };
-                VirtualView::edit_file(
-                    &store,
-                    &repo_root,
-                    &d,
-                    Some(&target),
-                    &path,
-                    Some(&content),
-                    None,
-                    "cli",
-                    &message,
-                )?
+                literal::apply(
+                    &store, &repo_root, &target, &d, items, Provenance::new("cli", message),
+                )?.0
             };
             println!(
-                "Updated `{target}` -> {} ({} total ops)",
+                "Updated `{target}` -> {} ({summary}{} total ops)",
                 next.id.short(),
                 next.ops.len()
             );
@@ -4103,6 +3983,7 @@ let next = VirtualView::edit_files(&store, &repo_root, &d, Some(&target),
             let code = run_in_slot(
                 &repo_root,
                 op_id,
+                &VepoConfig::load(&repo_root),
                 RunArgs {
                     target,
                     backend,
@@ -4150,6 +4031,7 @@ let next = VirtualView::edit_files(&store, &repo_root, &d, Some(&target),
             let code = run_in_slot(
                 &repo_root,
                 op_id,
+                &cfg,
                 RunArgs {
                     target,
                     backend: "auto".to_string(),
@@ -5691,19 +5573,19 @@ let next = VirtualView::edit_files(&store, &repo_root, &d, Some(&target),
 
             let view = VirtualView::for_delta(&repo_root, &d, store.cas());
             let commit_msg = build_commit_message(&store, message.as_deref(), &target, &d, "Land");
+            let (author_name, author_email) = resolve_git_identity(&repo_root);
+            let ts = chrono::Utc::now().timestamp();
+            let c_oid = vepo_git::write_commit_in_process(
+                &repo_root,
+                &view,
+                &d.base.git_oid,
+                &author_name,
+                &author_email,
+                ts,
+                &commit_msg,
+            )?;
             let mut verification = None::<serde_json::Value>;
             let oid = if inline || expected_head.is_some() || expected_branch.is_some() {
-                let (author_name, author_email) = resolve_git_identity(&repo_root);
-                let ts = chrono::Utc::now().timestamp();
-                let c_oid = vepo_git::write_commit_in_process(
-                    &repo_root,
-                    &view,
-                    &d.base.git_oid,
-                    &author_name,
-                    &author_email,
-                    ts,
-                    &commit_msg,
-                )?;
                 let touched: Vec<String> = view.touched_paths().into_iter().collect();
                 let publish = || vepo_git::publish_commit_onto_head_cas(&repo_root, &pin, &c_oid, &touched);
                 let publication = if inline {
@@ -5739,7 +5621,8 @@ let next = VirtualView::edit_files(&store, &repo_root, &d, Some(&target),
                     Err(e) => bail!("{e}"),
                 }
             } else {
-                fast_land_onto_head(&repo_root, &view, &d.base.git_oid, &commit_msg)?
+                fast_forward_head(&repo_root, &c_oid)?;
+                c_oid
             };
             if let Some(proof) = &verification {
                 let current = vepo_git::pin_host_head(&repo_root)?;
@@ -6997,45 +6880,45 @@ fn land_consent(
         return Ok(());
     }
 
-    // Find each new file's introducing revision and any Git add of it in the Slot.
+    // Follow each addition only through its own uninterrupted lifetime.
+    // A saved deletion closes a path even if a neighbor keeps the walk going.
     let mut open: std::collections::BTreeSet<&str> = added.iter().map(String::as_str).collect();
-    let mut introduced_by: BTreeMap<String, String> = BTreeMap::new();
-    let mut git_added: std::collections::HashSet<String> = std::collections::HashSet::new();
-    let mut prev_author: Option<String> = None;
+    let mut confirmed = std::collections::HashSet::new();
+    let mut previous_explicit = false;
     let complete = walk_first_parents(store, d, |c| {
-        if let Some(list) = c.provenance.extra.get(lease::GIT_ADDED_KEY) {
-            git_added.extend(list.lines().map(str::to_string));
-        }
-        let here: std::collections::HashSet<&str> = c.ops.iter().map(|o| o.path.as_str()).collect();
-        open.retain(|p| {
-            if here.contains(p) {
-                true
-            } else {
-                if let Some(a) = &prev_author {
-                    introduced_by.insert((*p).to_string(), a.clone());
+        let here: std::collections::HashSet<_> = c
+            .ops
+            .iter()
+            .filter(|op| !matches!(op.op, vepo_core::OpKind::DeleteFile))
+            .map(|op| op.path.as_str())
+            .collect();
+        let staged = c
+            .provenance
+            .extra
+            .get(lease::GIT_ADDED_KEY)
+            .and_then(|raw| serde_json::from_str::<std::collections::HashSet<String>>(raw).ok())
+            .unwrap_or_default();
+        open.retain(|&path| {
+            if !here.contains(path) {
+                if previous_explicit {
+                    confirmed.insert(path);
                 }
-                false
+            } else if staged.contains(path) {
+                confirmed.insert(path);
+            } else {
+                return true;
             }
+            false
         });
-        prev_author = Some(c.provenance.author.clone());
+        previous_explicit = !DISK_CAPTURE_AUTHORS.contains(&c.provenance.author.as_str());
         !open.is_empty()
     });
-    if complete {
-        // Paths still open reached the root revision, which introduced them.
-        if let Some(a) = &prev_author {
-            for p in &open {
-                introduced_by.insert((*p).to_string(), a.clone());
-            }
-        }
+    if complete && previous_explicit {
+        confirmed.extend(open);
     }
-    let unconfirmed: Vec<&String> = added
+    let unconfirmed: Vec<_> = added
         .iter()
-        .filter(|p| !git_added.contains(*p))
-        .filter(|p| {
-            introduced_by
-                .get(*p)
-                .is_none_or(|a| DISK_CAPTURE_AUTHORS.contains(&a.as_str()))
-        })
+        .filter(|p| !confirmed.contains(p.as_str()))
         .collect();
     if unconfirmed.is_empty() {
         return Ok(());
@@ -7149,7 +7032,7 @@ struct RunArgs {
 }
 
 /// Run `command` in an ephemeral Slot of `target` and return its exit code (the body of `vepo run`).
-fn run_in_slot(repo_root: &Path, op_id: &str, args: RunArgs) -> Result<i32> {
+fn run_in_slot(repo_root: &Path, op_id: &str, cfg: &VepoConfig, args: RunArgs) -> Result<i32> {
     let RunArgs {
         target,
         backend,
@@ -7170,36 +7053,42 @@ fn run_in_slot(repo_root: &Path, op_id: &str, args: RunArgs) -> Result<i32> {
         manifest,
         command,
     } = args;
-    let no_capture = intent != RunIntent::Capture;
-    // Fast-path: if an active lease exists for `target` (and no custom backend/readonly/env overrides),
-    // execute directly inside the leased slot with 0 full-tree snapshots and 0 redundant DB opens!
-    // A `--no-capture` run never does: its writes would stay in the leased Slot and be saved
-    // later. `plan_capture_off_run` decides where it executes instead.
     let t_lease_probe = std::time::Instant::now();
-    if no_capture {
-        match vepo_project::lease_client::plan_capture_off_run(repo_root, &target)
-            .map_err(anyhow::Error::msg)?
-        {
-            // Falls through to the ordinary path below with capture disabled.
-            vepo_project::lease_client::CaptureOffExecution::OwnSlot => {}
-        }
-    } else if (backend == "auto" || backend == "mac-skeleton")
-        && (readonly.is_empty() || cfg!(target_os = "linux"))
-        && env_file.is_none()
-        && on_mount.is_none()
-        && on_teardown.is_none()
-        && !writable_deps
-        && !keep_artifacts
-        && !pty
-        && !net_isolate
+    let effective = if backend == "auto" {
+        cfg.backend.as_str()
+    } else {
+        &backend
+    };
+    if (vm.is_some() && effective != "mac-vm")
+        || ((remote_host.is_some() || remote_repo.is_some()) && effective != "remote")
     {
+        bail!("VM and remote options require their matching backend");
+    }
+    let mut opts = MountOpts::for_run(cfg, &target, op_id, intent, readonly);
+    if let Some(p) = env_file {
+        opts.virtual_env_file = Some(fs::read_to_string(p)?);
+        opts.env_templates.clear();
+    }
+    opts.on_mount_hook = on_mount.or(opts.on_mount_hook);
+    opts.on_teardown_hook = on_teardown.or(opts.on_teardown_hook);
+    opts.writable_deps |= writable_deps;
+    opts.no_sandbox = no_sandbox || cfg.sandbox.as_deref() == Some("off");
+    opts.manifest_path = manifest;
+    opts.keep_artifacts = keep_artifacts;
+    opts.pty = pty;
+    opts.net_isolate = net_isolate;
+    opts.direct_seatbelt = true;
+    opts.stream_output = true;
+    let route = execution::admit(repo_root, &target, effective, intent, &opts, sudo)
+        .map_err(anyhow::Error::msg)?;
+    if route == Route::TryLease {
         if let Some(exit_code) = lease::try_run_in_lease(
             repo_root,
             &target,
             &command,
-            &readonly,
-            no_sandbox,
-            manifest.as_deref(),
+            &opts.readonly_paths,
+            opts.no_sandbox,
+            opts.manifest_path.as_deref(),
             Some(op_id),
         )? {
             return Ok(exit_code);
@@ -7221,11 +7110,9 @@ fn run_in_slot(repo_root: &Path, op_id: &str, args: RunArgs) -> Result<i32> {
             return Err(CliExit::new(2, vepo_core::events::Outcome::Conflict).into());
         }
     }
-    let cfg = VepoConfig::load(repo_root);
-    let effective_no_sandbox = no_sandbox || cfg.sandbox.as_deref() == Some("off");
     let (d, is_git_rev) = match resolved {
         Ok(d) => (d, false),
-        Err(e) if no_capture => {
+        Err(e @ vepo_core::StoreError::NotFound(_)) if !opts.capture_writes => {
             let oid = resolve_commit(repo_root, &target).map_err(|_| e)?;
             let d = vepo_core::Delta::new(
                 vec![],
@@ -7241,61 +7128,13 @@ fn run_in_slot(repo_root: &Path, op_id: &str, args: RunArgs) -> Result<i32> {
         }
         Err(e) => return Err(e.into()),
     };
-    let (virtual_env_file, env_templates) = match env_file {
-        Some(p) => (Some(fs::read_to_string(p)?), BTreeMap::new()),
-        None => (None, cfg.env.clone()),
-    };
-    let mut eff_readonly = cfg.readonly_paths.clone();
-    eff_readonly.extend(readonly);
-    // The Linux overlay uses the host checkout (including `node_modules`) as its lower
-    // layer and cannot give a Delta whose lockfile differs from the host its own
-    // dependencies. Use the Slot projector there, which installs and caches them.
-    // Linux directory Slots also enforce readonly paths. Network isolation
-    // and sudo still need the overlay, which cannot replace host dependencies.
-    let effective = if backend == "auto" {
-        cfg.backend.as_str()
-    } else {
-        &backend
-    };
-    if intent == RunIntent::Diagnostic {
-        require_private_backend(effective)?;
-    }
-    let private = no_capture
-        && matches!(effective, "auto" | "mac-skeleton")
-        && !(cfg!(target_os = "linux") && (net_isolate || sudo));
-    let mut opts = MountOpts {
-        virtual_env_file,
-        env_templates,
-        readonly_paths: eff_readonly,
-        on_mount_hook: on_mount.or_else(|| cfg.hooks.on_mount.clone()),
-        on_teardown_hook: on_teardown.or_else(|| cfg.hooks.on_teardown.clone()),
-        capture_writes: !no_capture,
-        artifact_overlay_dir: None,
-        writable_deps: writable_deps || cfg.writable_deps,
-        install_diverged_deps: false,
-        delta_name: Some(target.clone()),
-        services: cfg.services.clone(),
-        sync_files: cfg.sync_files.clone(),
-        manifest_path: manifest,
-        stream_output: true,
-        setup_cmd: cfg.setup_cmd.clone(),
-        keep_artifacts,
-        pty,
-        net_isolate,
-        readonly_slot: false,
-        no_sandbox: effective_no_sandbox,
-        skip_pre_snapshot: false,
-        direct_seatbelt: true,
-        parent_op_id: Some(op_id.to_string()),
-        startup_progress_path: None,
-    };
     let ref_update = if is_git_rev {
         None
     } else {
         Some(target.as_str())
     };
     vepo_project::trace_slot_phase("cli_init_resolve", t_init_resolve);
-    let outcome = if private {
+    let outcome = if route == Route::Private {
         let purpose = if intent == RunIntent::Diagnostic {
             PrivateUse::Diagnostic
         } else {
@@ -7311,24 +7150,10 @@ fn run_in_slot(repo_root: &Path, op_id: &str, args: RunArgs) -> Result<i32> {
             &opts,
         )?
     } else {
-        let backend = if cfg!(target_os = "linux")
-            && matches!(effective, "auto" | "linux-overlay")
-            && MacWarmSkeletonProjector::needs_private_install(
-                repo_root,
-                &VirtualView::for_delta(repo_root, &d, store.cas()),
-            ) {
-            if net_isolate || sudo || effective == "linux-overlay" {
-                bail!("Linux overlay cannot isolate changed dependencies or a Python virtual environment. Use the directory backend without --net-isolate or --sudo.");
-            }
-            "mac-skeleton".to_string()
-        } else {
-            backend
-        };
         let (projector, stream) = select_projector(
-            repo_root,
-            &d.base.git_oid,
-            &backend,
-            &cfg,
+            &VirtualView::for_delta(repo_root, &d, store.cas()),
+            effective,
+            cfg,
             vm.as_deref(),
             remote_host.as_deref(),
             remote_repo.as_deref(),
@@ -7346,7 +7171,7 @@ fn run_in_slot(repo_root: &Path, op_id: &str, args: RunArgs) -> Result<i32> {
             &command[1..],
             &BTreeMap::new(),
             &opts,
-            !no_capture,
+            opts.capture_writes,
         )?
     };
     if !opts.stream_output {
@@ -7367,7 +7192,7 @@ fn run_in_slot(repo_root: &Path, op_id: &str, args: RunArgs) -> Result<i32> {
         outcome.artifact_files_ignored.len(),
     );
     if outcome.exec.exit_code != 0
-        && !writable_deps
+        && !opts.writable_deps
         && (outcome
             .exec
             .stderr
