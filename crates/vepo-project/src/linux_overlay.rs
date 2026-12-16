@@ -77,9 +77,9 @@ impl LinuxOverlayProjector {
                         .output()
                 });
                 (
-                    h_diff.join().unwrap_or_else(|_| {
-                        Err(std::io::Error::other("git diff thread panicked"))
-                    }),
+                    h_diff
+                        .join()
+                        .unwrap_or_else(|_| Err(std::io::Error::other("git diff thread panicked"))),
                     h_untracked.join().unwrap_or_else(|_| {
                         Err(std::io::Error::other("git ls-files thread panicked"))
                     }),
@@ -1077,7 +1077,12 @@ mod tests {
         let paths = vec!["new-delta.txt".to_string()];
 
         let lower1 = TempDir::new().unwrap();
-        assert!(proj.prepare_cached_intent_index_in(lower1.path(), upper.path(), &paths, &cache_dir));
+        assert!(proj.prepare_cached_intent_index_in(
+            lower1.path(),
+            upper.path(),
+            &paths,
+            &cache_dir
+        ));
         let idx1 = lower1.path().join(".git/index");
         assert!(idx1.is_file());
 
@@ -1098,24 +1103,46 @@ mod tests {
 
         // Second call with unchanged host index must hard-link the exact same cached inode.
         let lower2 = TempDir::new().unwrap();
-        assert!(proj.prepare_cached_intent_index_in(lower2.path(), upper.path(), &paths, &cache_dir));
+        assert!(proj.prepare_cached_intent_index_in(
+            lower2.path(),
+            upper.path(),
+            &paths,
+            &cache_dir
+        ));
         let idx2 = lower2.path().join(".git/index");
         #[cfg(unix)]
         {
             use std::os::unix::fs::{MetadataExt, PermissionsExt};
             let m1 = fs::metadata(&idx1).unwrap();
             let m2 = fs::metadata(&idx2).unwrap();
-            assert_eq!(m1.ino(), m2.ino(), "expected warm cache hit to hard-link same inode");
-            assert_eq!(m1.permissions().mode() & 0o777, 0o400, "cached index must be 0400");
+            assert_eq!(
+                m1.ino(),
+                m2.ino(),
+                "expected warm cache hit to hard-link same inode"
+            );
+            assert_eq!(
+                m1.permissions().mode() & 0o777,
+                0o400,
+                "cached index must be 0400"
+            );
             let cm = fs::symlink_metadata(&cache_dir).unwrap();
-            assert_eq!(cm.permissions().mode() & 0o777, 0o700, "cache dir must be 0700");
+            assert_eq!(
+                cm.permissions().mode() & 0o777,
+                0o700,
+                "cache dir must be 0700"
+            );
         }
 
         // Mutating host `.git/index` must invalidate the cache key and produce a fresh inode.
         fs::write(repo.path().join("second.txt"), "v2\n").unwrap();
         git(repo.path(), &["add", "second.txt"]);
         let lower3 = TempDir::new().unwrap();
-        assert!(proj.prepare_cached_intent_index_in(lower3.path(), upper.path(), &paths, &cache_dir));
+        assert!(proj.prepare_cached_intent_index_in(
+            lower3.path(),
+            upper.path(),
+            &paths,
+            &cache_dir
+        ));
         let idx3 = lower3.path().join(".git/index");
         #[cfg(unix)]
         {
