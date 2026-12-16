@@ -348,7 +348,11 @@ fn run_watcher_loop(
                 };
 
                 if rel == ".vepo-slot-cookie" {
-                    let _ = cookie_tx.send(());
+                    // CREATE and MODIFY can arrive in separate reads. Only the close
+                    // acknowledges this barrier, once, after the entire write.
+                    if ev.mask & libc::IN_CLOSE_WRITE != 0 {
+                        let _ = cookie_tx.send(());
+                    }
                     continue;
                 }
                 if should_skip_watch_path(&rel) {
@@ -408,6 +412,48 @@ fn run_watcher_loop(
     }
 }
 
+/// Keep at most one outstanding write. After a timeout a delayed CLOSE_WRITE
+/// must be consumed before another cookie can be issued. Until then the
+/// caller scans the Slot. An overflow can therefore cost scans, never edits.
+#[derive(Default)]
+pub(crate) struct CookieBarrier {
+    pending: std::cell::Cell<bool>,
+}
+impl CookieBarrier {
+    pub(crate) fn wait(
+        &self,
+        path: &Path,
+        seq: u64,
+        rx: &std::sync::mpsc::Receiver<()>,
+        timeout: std::time::Duration,
+    ) -> bool {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        if self.pending.get() && rx.try_recv().is_err() {
+            return false;
+        }
+        self.pending.set(false);
+        while rx.try_recv().is_ok() {}
+        let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(true)
+            .write(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(path)
+        else {
+            return false;
+        };
+        self.pending.set(true);
+        let written = file.write_all(&seq.to_le_bytes()).is_ok();
+        drop(file);
+        if rx.recv_timeout(timeout).is_err() {
+            return false;
+        }
+        self.pending.set(false);
+        written
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -438,6 +484,37 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         panic!("timed out waiting for linux watcher registration");
+    }
+
+    #[test]
+    fn only_close_completes_a_cookie_write() {
+        use std::io::Write;
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let journal = make_journal(true);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let _watcher = LinuxInotifyWatcher::spawn(root.clone(), Arc::clone(&journal), tx).unwrap();
+        wait_registered(&journal);
+        let mut file = std::fs::File::create(root.join(".vepo-slot-cookie")).unwrap();
+        file.write_all(b"barrier").unwrap();
+        assert!(rx.recv_timeout(Duration::from_millis(80)).is_err());
+        drop(file);
+        rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(rx.recv_timeout(Duration::from_millis(80)).is_err());
+    }
+
+    #[test]
+    fn late_close_cannot_acknowledge_a_later_checkpoint() {
+        let tmp = TempDir::new().unwrap();
+        let path = tmp.path().join(".vepo-slot-cookie");
+        let barrier = CookieBarrier::default();
+        let (tx, rx) = std::sync::mpsc::channel();
+        assert!(!barrier.wait(&path, 1, &rx, Duration::ZERO));
+        assert!(!barrier.wait(&path, 2, &rx, Duration::ZERO));
+        assert_eq!(std::fs::read(&path).unwrap(), 1u64.to_le_bytes());
+        tx.send(()).unwrap();
+        assert!(!barrier.wait(&path, 3, &rx, Duration::ZERO));
+        assert_eq!(std::fs::read(&path).unwrap(), 3u64.to_le_bytes());
     }
 
     fn flush_events(root: &Path, cookie_rx: &std::sync::mpsc::Receiver<()>, seq: u64) {

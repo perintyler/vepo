@@ -7437,6 +7437,8 @@ fn run_in_slot(repo_root: &Path, op_id: &str, args: RunArgs) -> Result<i32> {
             return Ok(exit_code);
         }
     }
+    vepo_project::lease_client::require_no_transition(repo_root, &target)
+        .map_err(anyhow::Error::msg)?;
     vepo_project::trace_slot_phase("cli_lease_probe", t_lease_probe);
     let t_init_resolve = std::time::Instant::now();
     let store = VepoStore::open(repo_root)?;

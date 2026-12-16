@@ -549,7 +549,9 @@ fn read_file_from_gix_repo(
     let tree = commit.tree().ok()?;
     if let Some(entry) = tree.lookup_entry_by_path(rel_path).ok().flatten() {
         let mode = entry.mode();
-        if mode.is_blob() {
+        // LS-tree calls both regular files and symlink targets blobs.
+        // Keep the fast path consistent with the git plumbing fallback.
+        if mode.is_blob() || mode.is_link() {
             let executable = mode.is_executable();
             let blob = entry.object().ok()?;
             return Some(Some((blob.data.to_vec(), executable)));
@@ -2945,6 +2947,25 @@ fn slice_lines_with_checkpoints(
     )
 }
 
+/// Read Git link bytes without converting a non-UTF-8 target through text.
+pub fn git_link_bytes(repo_root: &Path, base_oid: &str, path: &str) -> Option<Vec<u8>> {
+    let repo = open_cached_gix_repo(repo_root)?;
+    let oid = gix::ObjectId::from_hex(base_oid.as_bytes()).ok()?;
+    let tree = repo
+        .find_object(oid)
+        .ok()?
+        .try_into_commit()
+        .ok()?
+        .tree()
+        .ok()?;
+    let entry = tree.lookup_entry_by_path(path).ok()??;
+    if !entry.mode().is_link() {
+        return None;
+    }
+    let object = entry.object().ok()?;
+    Some(object.data.to_vec())
+}
+
 pub fn read_file_from_git_oid(
     repo_root: &Path,
     base_oid: &str,
@@ -3084,6 +3105,37 @@ impl<'a> VirtualView<'a> {
             }
         }
         target
+    }
+
+    /// Native projection must also preserve a Git link renamed without edits.
+    /// Git targets are arbitrary bytes on Unix.
+    pub fn projected_link(&self, path: &str) -> Result<Option<PathBuf>, DirectError> {
+        if let Some(target) = self.symlink_target(path) {
+            return Ok(Some(target.into()));
+        }
+        let source = match self.ops_by_path.get(path).map(Vec::as_slice) {
+            Some([op]) => match &op.op {
+                OpKind::RenameFile { from } => from.as_str(),
+                _ => return Ok(None),
+            },
+            None => path,
+            _ => return Ok(None),
+        };
+        let Some(oid) = self.base_oid() else {
+            return Ok(None);
+        };
+        let Some(bytes) = git_link_bytes(&self.repo_root, oid, source) else {
+            return Ok(None);
+        };
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStringExt;
+            Ok(Some(std::ffi::OsString::from_vec(bytes).into()))
+        }
+        #[cfg(not(unix))]
+        {
+            Ok(Some(String::from_utf8_lossy(&bytes).into_owned().into()))
+        }
     }
 
     pub fn touched_paths(&self) -> Vec<String> {

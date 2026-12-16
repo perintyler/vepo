@@ -823,3 +823,22 @@ fn check_with_active_lease_never_leaves_writes_in_slot_or_delta() {
     );
     assert!(f.delta_file("work", "src/capture_off_new.ts").is_none());
 }
+
+#[test]
+fn slot_transition_mcp_refuses_fresh_slot_when_recovery_is_pending() {
+    let f = Fixture::new(0);
+    f.vepo_ok(&["new", "pending"]);
+    let path = vepo_project::lease_client::transition_path(&f.repo, "pending");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, b"interrupted").unwrap();
+    for capture in [true, false] {
+        let (error, message) = f.mcp_tool(
+            "vepo_run",
+            json!({
+                "delta":"pending", "command":["true"],"capture":capture
+            }),
+        );
+        assert!(error && message.contains("transition"), "{message}");
+    }
+    assert_eq!(fs::read(path).unwrap(), b"interrupted");
+}

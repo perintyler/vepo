@@ -13,6 +13,7 @@ pub mod local_files;
 pub mod mac_fskit;
 pub mod mac_skeleton;
 pub mod mac_vm;
+pub mod reconcile;
 pub mod remote_overlay;
 pub mod slot_guidance;
 pub mod slot_head;
@@ -1165,13 +1166,18 @@ fn is_lock_file_busy(lock_path: &Path) -> bool {
     false
 }
 
-/// Returns true if `pool_dir` is currently leased by a live `vepo` process:
+/// Returns true when a live lease or a pending recovery protects this Slot.
 /// checks both (a) a sibling `<dir_name>.lock` (for repo-wide `slot-N` dirs) and
 /// (b) any `slot-*.lock` directly inside `pool_dir` (for `<repo_hash>/` or legacy pool dirs).
 pub fn is_skeleton_pool_busy(pool_dir: &Path) -> bool {
     #[cfg(unix)]
     {
         if let (Some(parent), Some(name)) = (pool_dir.parent(), pool_dir.file_name()) {
+            if cache_prune::is_slot_dir_name(&name.to_string_lossy())
+                && reconcile::native::recovery_pending(pool_dir)
+            {
+                return true;
+            }
             let sibling_lock = parent.join(format!("{}.lock", name.to_string_lossy()));
             if sibling_lock.is_file() && is_lock_file_busy(&sibling_lock) {
                 return true;

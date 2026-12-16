@@ -1567,6 +1567,49 @@ impl VepoStore {
                         }
                     }
                 }
+                // A transition survives the daemon and a subsequent ref move.
+                // Its journal is published under the shared GC lock. A corrupt
+                // journal must stop deletion until the recovery roots are known.
+                #[derive(serde::Deserialize)]
+                struct TransitionRoots {
+                    previous: String,
+                    delta: String,
+                }
+                match std::fs::read_dir(self.vepo_dir().join("leases")) {
+                    Ok(entries) => {
+                        for entry in entries {
+                            let entry = entry?;
+                            let path = entry.path();
+                            if path.extension().is_none_or(|ext| ext != "transition") {
+                                continue;
+                            }
+                            let damaged = || {
+                                std::io::Error::other(format!(
+                                    "cannot verify Slot recovery roots in {}",
+                                    path.display()
+                                ))
+                            };
+                            if !entry.file_type()?.is_file() {
+                                return Err(damaged().into());
+                            }
+                            let raw = match std::fs::read(&path) {
+                                Ok(raw) => raw,
+                                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                                Err(e) => return Err(e.into()),
+                            };
+                            if raw.len() < 32
+                                || raw[..32] != blake3::hash(&raw[32..]).as_bytes()[..]
+                            {
+                                return Err(damaged().into());
+                            }
+                            let roots: TransitionRoots = serde_json::from_slice(&raw[32..])?;
+                            push_root(roots.previous);
+                            push_root(roots.delta);
+                        }
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+                    Err(e) => return Err(e.into()),
+                }
                 // 3. In-flight pinned GC roots (run/verify/compare/compose/queue)
                 if let Ok(mut stmt) = self.conn.prepare("SELECT delta_id FROM pinned_gc_roots") {
                     if let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(0)) {
