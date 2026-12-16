@@ -992,7 +992,8 @@ class ArchivedResultsTest(unittest.TestCase):
         for folder, inputs in (("2026-12-12/macos", ["linux.json", "requests.json", "vue.json"]),
                                ("2026-12-12/linux", ["linux.json", "requests.json", "vue.json"]),
                                ("2026-12-14-quiet", ["linux.json", "vue-open.json"]),
-                               ("2026-12-14-cloud-linux", ["linux/results.json", "small/results.json"])):
+                               ("2026-12-14-cloud-linux", ["linux/results.json", "small/results.json"]),
+                               ("2026-12-14-everyday-linux", ["vue.json", "linux.json", "chromium.json"])):
             root = Path(__file__).resolve().parent.parent / "docs" / "benchmarks" / folder
             p = subprocess.run([sys.executable, str(script), *inputs, "--draft"], cwd=root, capture_output=True, text=True)
             self.assertEqual(p.returncode, 0, p.stderr)

@@ -21,6 +21,9 @@ records no tier predates tiers and is not proof), or lacks the vepo revision (`m
 `vepo --version`) or was measured with a dirty build, nothing is rendered without `--draft`,
 whatever the other files are. With `--draft`, every summary row says whether it is proof or
 exploratory and which vepo revision it measured.
+
+`--pivot` writes one table per repo with a row per scenario and a column per tool, which is how
+the everyday-command scenarios are read: plain Git, tuned Git, jj and vepo side by side.
 """
 
 from __future__ import annotations
@@ -55,6 +58,22 @@ SCENARIO_LABEL = {
     "lockfile switch+test": "Switch between lines with different lockfiles and test",
 }
 ORDER = list(SCENARIO_LABEL)
+# The everyday-command scenarios carry their state in the name ("status: 100 edited"), so they are
+# ordered by prefix, after the scenarios above.
+EVERYDAY_ORDER = [
+    "status: clean", "status: ", "diff: clean", "diff: ", "history: log of", "history: log -1", "history: blame",
+    "record: ", "in a Slot, git status: clean", "in a Slot, git status: ", "in a Slot, git diff: clean", "in a Slot, git diff: ",
+]
+
+
+def order(scenario: str) -> tuple[int, str]:
+    if scenario in ORDER:
+        return (ORDER.index(scenario), scenario)
+    for i, prefix in enumerate(EVERYDAY_ORDER):
+        if scenario.startswith(prefix):
+            # "cold" sorts after "clean" and "N edited" within status and diff.
+            return (len(ORDER) + 2 * i + (1 if scenario.endswith(": cold") else 0), scenario)
+    return (len(ORDER) + 2 * len(EVERYDAY_ORDER), scenario)
 
 
 # Rows marked stored come from an earlier run (compare tier). Keep in step with
@@ -244,7 +263,7 @@ def summary(rows: list[dict], exclude_vepo: set[str]) -> str:
     ]
     if floors:
         out = [out[0] + " Noise floor (same tool twice) |", out[1] + "---:|"]
-    keys = sorted(groups, key=lambda k: (ORDER.index(k[0]) if k[0] in ORDER else 99, k[1]))
+    keys = sorted(groups, key=lambda k: (order(k[0]), k[1]))
     expanded = [(scen, repo, label_key, pick, drop)
                 for scen, repo in keys for label_key, pick, drop in summary_rows(scen)]
     for scen, repo, label_key, pick, drop in expanded:
@@ -304,7 +323,7 @@ def full(metas: dict, rows: list[dict]) -> str:
         for r in rows:
             if r["repo"] == repo:
                 by.setdefault(r["scenario"], []).append(r)
-        for scen in sorted(by, key=lambda s: ORDER.index(s) if s in ORDER else 99):
+        for scen in sorted(by, key=order):
             out.append(f"\n### {SCENARIO_LABEL.get(scen, scen)}\n")
             # Results from before the worst-case, CPU and memory metrics keep the old table.
             extended = any("max_ms" in r for r in by[scen])
@@ -322,6 +341,9 @@ def full(metas: dict, rows: list[dict]) -> str:
             ok = [r for r in by[scen] if r.get("median_ms") is not None and not r.get("noise_control_of")]
             best = min((r["median_ms"] for r in ok), default=None)
             for r in by[scen]:
+                if r.get("na"):
+                    out.append(f"| {r['tool']} | n/a | | {'| | | | | | ' if extended else ''}0 | | {r['na']} |")
+                    continue
                 if r.get("median_ms") is None:
                     why = (r.get("failures") or ["no samples"])[0].splitlines()[0][:140]
                     out.append(f"| {r['tool']} | failed | | {'| | | | | | ' if extended else ''}0 | | {why} |")
@@ -363,11 +385,50 @@ def sources(paths: list[str]) -> str:
     return "\n".join(out) + "\n"
 
 
+def pivot(metas: dict, rows: list[dict]) -> str:
+    """Per repo: scenarios down, tools across, medians in the cells (fastest in bold). Scenarios
+    that compare different sets of tools get separate tables."""
+    out = []
+    for repo, (meta, info) in metas.items():
+        mine = [r for r in rows if r["repo"] == repo and r["tool"] != "(setup)"]
+        by: dict[str, dict[str, dict]] = {}
+        for r in mine:
+            by.setdefault(r["scenario"], {})[r["tool"]] = r
+        out.append(f"\n## {repo} ({info['tracked_files']:,} tracked files)")
+        tools: list[str] = []
+        for scen in sorted(by, key=order):
+            cells = by[scen]
+            if list(cells) != tools:
+                tools = list(cells)
+                out.append("\n| Operation | " + " | ".join(tools) + " |")
+                out.append("|---|" + "---:|" * len(tools))
+            best = min((r["median_ms"] for r in cells.values() if r.get("median_ms") is not None), default=None)
+            line = []
+            for tool in tools:
+                r = cells.get(tool)
+                if r is None:
+                    line.append("")
+                elif r.get("na"):
+                    line.append("n/a")
+                elif r.get("median_ms") is None:
+                    line.append("failed")
+                else:
+                    text = fmt(r["median_ms"])
+                    line.append(f"**{text}**" if r["median_ms"] == best else text)
+            out.append(f"| {SCENARIO_LABEL.get(scen, scen)} | " + " | ".join(line) + " |")
+        for r in rows:
+            if r["repo"] == repo and r["tool"] == "(setup)":
+                why = " ".join((r.get("failures") or ["?"])[0].split())
+                out.append(f"\n`{r['scenario']}` did not run: {why[:300]}")
+    return "\n".join(out) + "\n"
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("results", nargs="+")
     ap.add_argument("--summary")
     ap.add_argument("--full")
+    ap.add_argument("--pivot", help="write one scenario-by-tool table per repo")
     ap.add_argument("--exclude-vepo", action="append", default=[], help="vepo rows to leave out of the summary")
     ap.add_argument(
         "--draft", action="store_true",
@@ -398,6 +459,8 @@ def main() -> int:
         print(s)
     if a.full:
         Path(a.full).write_text(banner + full(metas, rows))
+    if a.pivot:
+        Path(a.pivot).write_text(banner + pivot(metas, rows))
     return 0
 
 

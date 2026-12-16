@@ -126,6 +126,14 @@ class Fixture:
     # Per-worktree dependency setup for the plain-git baselines (cwd = new worktree,
     # {main} = the primary checkout).
     worktree_deps: list[list[str]] = field(default_factory=list)
+    # Everyday-command scenarios. History is fetched as `--depth history_depth` of the pinned
+    # commit (deterministic), only when a history scenario runs.
+    history_depth: int = 1
+    log_dir: str | None = None  # `git log -- <dir>`; default: the directory of edit_a
+    log_file: str | None = None  # `git log -1 -- <file>`; default: edit_a.path
+    blame_path: str | None = None  # `git blame <file>`; default: edit_a.path
+    # Huge tree: only the required rows (no extra working copies for optional baselines).
+    lean: bool = False
 
 
 FIXTURES: dict[str, Fixture] = {
@@ -153,6 +161,9 @@ FIXTURES: dict[str, Fixture] = {
         smoke=[".venv/bin/python", "-c", "import pytest, urllib3, idna, charset_normalizer, certifi, requests"],
         test_env={"PYTHONPATH": "src"},
         worktree_deps=[["ln", "-s", "{main}/.venv", ".venv"]],
+        history_depth=2000,
+        log_dir="src/requests",
+        blame_path="src/requests/models.py",
     ),
     "vue": Fixture(
         name="vue",
@@ -175,6 +186,9 @@ FIXTURES: dict[str, Fixture] = {
         smoke=["node_modules/.bin/vitest", "--version"],
         drop_dev_dep="markdown-table",
         worktree_deps=[["pnpm", "install", "--offline", "--frozen-lockfile", "--config.confirmModulesPurge=false"]],
+        history_depth=2000,
+        log_dir="packages/runtime-core",
+        blame_path="packages/runtime-core/src/renderer.ts",
     ),
     "linux": Fixture(
         name="linux",
@@ -185,6 +199,35 @@ FIXTURES: dict[str, Fixture] = {
         literal="strchrnul",
         regex=r"EXPORT_SYMBOL\(str[a-z]+\)",
         sparse_dir="lib",
+        # The kernel's history is merge-heavy: depth 50 is 12,105 commits. Deeper is possible
+        # (depth 120 is 147,001), but one `jj log <path>` over that takes more than five minutes.
+        history_depth=50,
+        log_dir="lib",
+        blame_path="kernel/sched/core.c",
+    ),
+    # Chromium scale (the published `git status` bar in GOAL.md is Chromium at 393K files).
+    # About 525K files and 6 GB checked out at this commit; every working copy needs that much disk.
+    "chromium": Fixture(
+        name="chromium",
+        url="https://github.com/chromium/chromium",
+        commit="c4f8fb85b3915f271a69a70b3cf9318eabe8812e",
+        edit_a=Edit(
+            "base/strings/string_util.cc",
+            "std::string ToLowerASCII(std::string_view str) {\n",
+            "std::string ToLowerASCII(std::string_view str) {\n  // a\n",
+        ),
+        edit_b=Edit(
+            "base/strings/string_util.cc",
+            "bool ContainsOnlyChars(std::string_view input, std::string_view characters) {\n",
+            "bool ContainsOnlyChars(std::string_view input, std::string_view characters) {\n  // b\n",
+        ),
+        literal="ContainsOnlyChars",
+        regex=r"bool StartsWith\(",
+        sparse_dir="base",
+        history_depth=1000,  # linear history: 1,000 commits
+        log_dir="base",
+        blame_path="net/http/http_network_transaction_unittest.cc",
+        lean=True,
     ),
 }
 
@@ -376,6 +419,8 @@ class Case:
     cache: str = ""
     # Set on the second copy of a case that runs as the scenario's noise control.
     control_of: str = ""
+    # Set when the tool has no equivalent operation: the case is listed, not run.
+    na: str = ""
     samples: list[float] = field(default_factory=list)
     # Per timed iteration, by metric name; a metric that could not be measured in an
     # iteration has no entry for it.
@@ -514,7 +559,7 @@ def run_cases(cases: list[Case], iterations: int, warmup: int,
     for i in range(warmup + iterations):
         ran = []
         for case in (cases[k] for k in round_order(len(cases), i)):
-            if len(case.failures) >= 2:
+            if case.na or len(case.failures) >= 2:
                 continue
             ran.append(case.tool)
             state = None
@@ -595,6 +640,8 @@ def summarize(case: Case) -> dict:
         "n": len(s),
         "failures": case.failures,
     }
+    if case.na:
+        out["na"] = case.na
     if s:
         q = statistics.quantiles(s, n=4) if len(s) >= 2 else [s[0]] * 3
         out.update(
@@ -663,6 +710,8 @@ class Env:
         self.test_env = dict(self.env)
         self.test_env.update(fx.test_env)
         self.clove_repos: list[Path] = []
+        # Run after a scenario (daemons to stop, slots to release), last registered first.
+        self.cleanups: list[Callable[[], None]] = []
 
     def wants(self, fam: str) -> bool:
         """Whether this run measures the tool family `fam`. Scenarios skip the setup of the rest."""
@@ -670,10 +719,17 @@ class Env:
             return False
         return self.tools is None or fam in self.tools
 
-    def copy(self, tool: str) -> Path:
+    def cleanup(self) -> None:
+        while self.cleanups:
+            try:
+                self.cleanups.pop()()
+            except Exception as exc:  # noqa: BLE001
+                print(f"  cleanup: {exc}", flush=True)
+
+    def copy(self, tool: str, src: Path | None = None) -> Path:
         dst = self.work / tool / self.fx.name
         dst.parent.mkdir(parents=True, exist_ok=True)
-        clone_tree(self.pristine, dst)
+        clone_tree(src or self.pristine, dst)
         # A copied checkout has new inodes/ctimes, so Git's index stat cache is stale and the next
         # Git command would rehash every file. A real working copy has a fresh index; refresh it
         # untimed so no tool (Git, jj or vepo) pays for the copy.
@@ -1487,6 +1543,784 @@ def scenario_lockfile_switch(E: Env) -> list[Case]:
     return cases
 
 
+# --------------------------------------------------------------------------- everyday commands
+#
+# The commands developers run hundreds of times a day, against plain Git, the best-tuned Git
+# (GOAL.md, "Rules for proof"), jj and vepo:
+#
+#   everyday-changed  see what changed: status and diff; clean, with edited files, and cold
+#   everyday-history  history of one path: log -- <dir>, log -1 -- <file>, blame
+#   everyday-record   record work: add + commit of 10 edited files / vepo edit + land
+#   everyday-slot     plain Git inside an open vepo Slot against a plain worktree
+#
+# `--scenarios everyday` runs all four.
+
+# Comment prefix per file type, so an appended line leaves the file's syntax alone.
+EVERYDAY_COMMENT = {
+    ".c": "// ", ".h": "// ", ".cc": "// ", ".cpp": "// ", ".S": "// ", ".ts": "// ", ".tsx": "// ",
+    ".js": "// ", ".mjs": "// ", ".rs": "// ", ".go": "// ", ".java": "// ", ".py": "# ", ".sh": "# ",
+    ".toml": "# ", ".yml": "# ", ".yaml": "# ", ".cfg": "# ", ".md": "", ".rst": "", ".txt": "",
+}
+
+
+def everyday_edits(E: Env, n: int) -> list[tuple[str, bytes, bytes]]:
+    """A deterministic set of up to `n` one-line edits: (path, old bytes, new bytes).
+
+    Files are taken at an even stride through `git ls-files` (already sorted), from the fixture's
+    sparse directory when it has one, so a sparse checkout of that directory sees the same edits.
+    Each edit appends one comment line, so the file size changes and no tool can miss it."""
+    scope = [E.fx.sparse_dir] if E.fx.sparse_dir else []
+    listed = sh(["git", "ls-files", "-z", "--", *scope], E.pristine).stdout.split("\0")
+    cand = [f for f in listed if f and Path(f).suffix in EVERYDAY_COMMENT]
+    stride = max(1, len(cand) // n)
+    out, used = [], set()
+    for k in range(n):
+        for f in cand[k * stride : (k + 1) * stride if k < n - 1 else len(cand)]:
+            p = E.pristine / f
+            if f in used or p.is_symlink() or not p.is_file() or not 0 < p.stat().st_size < 1_000_000:
+                continue
+            old = p.read_bytes()
+            try:
+                old.decode("utf-8")
+            except UnicodeDecodeError:
+                continue
+            if not old.endswith(b"\n") or b"\r" in old:
+                continue
+            used.add(f)
+            out.append((f, old, old + (EVERYDAY_COMMENT[p.suffix] + "vepo-bench everyday edit\n").encode()))
+            break
+    if not out:
+        raise RuntimeError(f"{E.fx.name}: no editable text files found for the everyday scenarios")
+    return out
+
+
+def write_edits(root: Path, edits: list[tuple[str, bytes, bytes]], dirty: bool) -> None:
+    for path, old, new in edits:
+        (root / path).write_bytes(new if dirty else old)
+
+
+def vepo_batch_file(E: Env, name: str, edits: list[tuple[str, bytes, bytes]]) -> Path:
+    """The same edits as a `vepo edit --batch` file (whole-file contents)."""
+    f = E.work / name
+    f.write_text(json.dumps([{"path": p, "content": new.decode("utf-8")} for p, _, new in edits]))
+    return f
+
+
+_FSMONITOR_KIND: str | None = None
+
+
+def fsmonitor_hook() -> Path | None:
+    """Git's own Watchman hook (`fsmonitor-watchman.sample`, hook version 2), shipped in its templates."""
+    exec_path = Path(subprocess.run(["git", "--exec-path"], capture_output=True, text=True).stdout.strip())
+    for base in (exec_path / "../../share", exec_path / "../share", Path("/usr/share"), Path("/usr/local/share")):
+        hook = (base / "git-core/templates/hooks/fsmonitor-watchman.sample").resolve()
+        if hook.is_file():
+            return hook
+    return None
+
+
+def install_fsmonitor_hook(dst: Path) -> None:
+    """Copy Git's hook, pointing its three `watchman` invocations at the server named by
+    $WATCHMAN_SOCK. Without this the hook talks to the user's default Watchman server: the
+    Watchman CLI (4.9 at least) ignores that variable, so the benchmark could neither isolate
+    nor restart the server Git was really using."""
+    text = fsmonitor_hook().read_text()
+    patched = (
+        text.replace("'watchman -j --no-pretty'", '"watchman --sockname=$ENV{WATCHMAN_SOCK} -j --no-pretty"')
+        .replace("qx/watchman clock ", "qx/watchman --sockname=$ENV{WATCHMAN_SOCK} clock ")
+        .replace("qx/watchman watch ", "qx/watchman --sockname=$ENV{WATCHMAN_SOCK} watch ")
+    )
+    if patched.count("--sockname=$ENV{WATCHMAN_SOCK}") != 3:
+        raise RuntimeError("unexpected fsmonitor-watchman.sample: could not point it at a private Watchman server")
+    dst.write_text(patched)
+    dst.chmod(0o755)
+
+
+def fsmonitor_kind(repo: Path) -> str:
+    """Which file-system monitor tuned Git uses on this machine:
+
+    * `builtin`: `git fsmonitor--daemon` (macOS and Windows builds of Git);
+    * `watchman`: Watchman through Git's fsmonitor hook, where the builtin daemon does not exist
+      (Linux);
+    * `none`: neither is available. The tuned row then has every other setting but no monitor."""
+    global _FSMONITOR_KIND
+    if _FSMONITOR_KIND is None:
+        p = subprocess.run(["git", "fsmonitor--daemon", "status"], cwd=repo, capture_output=True, text=True)
+        if "not supported" not in p.stderr and "is not a git command" not in p.stderr:
+            _FSMONITOR_KIND = "builtin"
+        elif shutil.which("watchman") and shutil.which("perl") and fsmonitor_hook():
+            _FSMONITOR_KIND = "watchman"
+        else:
+            _FSMONITOR_KIND = "none"
+    return _FSMONITOR_KIND
+
+
+class Watchman:
+    """A private Watchman server for one working copy, so the benchmark never touches the user's
+    own Watchman state and one tool's restart cannot make another tool cold."""
+
+    def __init__(self, env: dict):
+        # Unix socket paths are limited to about 100 bytes, so keep this out of the work directory.
+        self.dir = Path(tempfile.mkdtemp(prefix="vb-wm-"))
+        self.sock = self.dir / "sock"
+        self.env = dict(env, WATCHMAN_SOCK=str(self.sock))
+        self.start()
+
+    def _run(self, args: list[str], stdin: str | None = None, check: bool = True) -> str:
+        argv = ["watchman", f"--sockname={self.sock}", f"--logfile={self.dir / 'log'}",
+                f"--statefile={self.dir / 'state'}", f"--pidfile={self.dir / 'pid'}", "--no-pretty", *args]
+        p = subprocess.run(argv, cwd=self.dir, env=self.env, input=stdin, capture_output=True, text=True)
+        if check and (p.returncode != 0 or '"error"' in p.stdout):
+            raise RuntimeError(f"watchman {' '.join(args)} failed: {(p.stdout + p.stderr)[-400:]}")
+        return p.stdout
+
+    def start(self) -> None:
+        self._run(["version"])  # the client starts the server on first use
+
+    def stop(self) -> None:
+        pid = None
+        try:
+            pid = int((self.dir / "pid").read_text().strip())
+        except (OSError, ValueError):
+            pass
+        self._run(["--no-spawn", "shutdown-server"], check=False)
+        deadline = time.time() + 30
+        while pid and time.time() < deadline:
+            try:
+                os.kill(pid, 0)
+            except OSError:
+                break
+            time.sleep(0.02)
+        for name in ("state", "sock"):
+            (self.dir / name).unlink(missing_ok=True)
+
+    def restart(self) -> None:
+        """Forget everything: the next query gets a fresh instance and the tool must rescan."""
+        self.stop()
+        self.start()
+
+    def sync(self, root: Path) -> None:
+        """Block until Watchman has crawled `root` and seen every change made so far."""
+        self._run(["watch-project", str(root)])
+        self._run(["-j"], stdin=json.dumps(["clock", str(root), {"sync_timeout": 600_000}]))
+
+    def close(self) -> None:
+        self.stop()
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+
+# What "tuned Git" means here: the settings `scalar register` applies that affect local commands,
+# set by hand so the benchmark does not register background maintenance (cron, systemd or launchd)
+# on the machine it runs on. `index.sparse` is added only in the sparse-checkout rows.
+TUNED_GIT_CONFIG = {
+    "feature.manyFiles": "true",  # index version 4, index.skipHash, untracked cache
+    "core.untrackedCache": "true",
+    "index.version": "4",
+    "index.threads": "true",
+    "core.preloadIndex": "true",
+    "core.commitGraph": "true",
+    "commitGraph.readChangedPaths": "true",
+    "core.multiPackIndex": "true",
+    "pack.useSparse": "true",
+    "status.aheadBehind": "false",
+    "gc.auto": "0",
+}
+
+
+class TunedGit:
+    """One working copy under the best-tuned Git configuration, with its file-system monitor."""
+
+    def __init__(self, E: Env, repo: Path, commit_graph: bool = True, prepare: bool = True):
+        self.E, self.repo = E, repo
+        self.kind = fsmonitor_kind(repo)
+        self.wm = Watchman(E.env) if self.kind == "watchman" else None
+        self.env = self.wm.env if self.wm else dict(E.env)
+        E.cleanups.append(self.close)
+        for key, value in TUNED_GIT_CONFIG.items():
+            self.git("config", key, value)
+        if self.kind == "builtin":
+            self.git("config", "core.fsmonitor", "true")
+        elif self.kind == "watchman":
+            hook = E.work / "fsmonitor-watchman"
+            install_fsmonitor_hook(hook)
+            self.git("config", "core.fsmonitor", str(hook))
+            self.git("config", "core.fsmonitorHookVersion", "2")
+        if commit_graph:
+            self.git("commit-graph", "write", "--reachable", "--changed-paths")
+        if prepare:
+            self.prepare(repo)
+
+    def git(self, *args: str, cwd: Path | None = None, check: bool = True):
+        return sh(["git", *args], cwd or self.repo, self.env, check=check)
+
+    def prepare(self, root: Path) -> None:
+        """Rewrite the index of `root` (the repo or one of its worktrees) under the tuned settings."""
+        self.git("update-index", "--index-version", "4", cwd=root)
+        self.git("update-index", "--untracked-cache", cwd=root)
+        self.sync(root)
+        self.git("status", cwd=root)
+
+    def sync(self, root: Path | None = None) -> None:
+        """Wait until the monitor has caught up with the working copy."""
+        root = root or self.repo
+        if self.wm:
+            self.wm.sync(root)
+        elif self.kind == "builtin":
+            if self.git("fsmonitor--daemon", "status", cwd=root, check=False).returncode != 0:
+                self.git("fsmonitor--daemon", "start", cwd=root)
+
+    def restart(self, root: Path | None = None) -> None:
+        """Cold monitor: the next Git command has no usable token and scans the whole tree. The
+        builtin daemon is started again by that command; Watchman by the hook's first query."""
+        if self.wm:
+            self.wm.restart()
+        elif self.kind == "builtin":
+            self.git("fsmonitor--daemon", "stop", cwd=root or self.repo, check=False)
+
+    def close(self) -> None:
+        if self.wm:
+            self.wm.close()
+        elif self.kind == "builtin":
+            roots = [l.split(" ", 1)[1] for l in self.git("worktree", "list", "--porcelain", check=False).stdout.splitlines()
+                     if l.startswith("worktree ")]
+            for root in roots or [str(self.repo)]:
+                self.git("fsmonitor--daemon", "stop", cwd=Path(root), check=False)
+
+    @property
+    def label(self) -> str:
+        return {"builtin": "builtin fsmonitor daemon", "watchman": "Watchman via Git's fsmonitor hook",
+                "none": "no fsmonitor available"}[self.kind]
+
+
+def _git_status_paths(out: str) -> set[str]:
+    paths = set(re.findall(r"^\t(?:modified|new file|deleted|renamed|typechange):\s+(.+)$", out, re.M))
+    if "Untracked files:" in out:
+        paths.add("(untracked files listed)")
+    return paths
+
+
+def _git_diff_paths(out: str) -> set[str]:
+    return set(re.findall(r"^diff --git a/(.+) b/\1$", out, re.M))
+
+
+def _jj_status_paths(out: str) -> set[str]:
+    return set(re.findall(r"^[MADRC] (.+)$", out, re.M))
+
+
+def _jj_diff_paths(out: str) -> set[str]:
+    return set(re.findall(r"^(?:Modified|Added|Removed) (?:regular|executable) file (.+):$", out, re.M))
+
+
+def _vepo_diff_paths(out: str) -> set[str]:
+    return set(re.findall(r"^--- a/(.+)$", out, re.M))
+
+
+def _same_paths(got: set[str], want: set[str]) -> str | None:
+    if got == want:
+        return None
+    return f"changed paths differ: missing={sorted(want - got)[:3]} extra={sorted(got - want)[:3]}"
+
+
+@dataclass
+class Lane:
+    """One tool's working copy in the status/diff scenarios."""
+
+    tool: str
+    status: Callable[[], str]  # timed; returns the command's output
+    diff: Callable[[], str]  # timed
+    check_status: Callable[[str, set[str]], str | None]
+    check_diff: Callable[[str, set[str]], str | None]
+    set_dirty: Callable[[bool], None]  # untimed: apply or revert the edits
+    settle: Callable[[], None]  # untimed: monitor in sync, then the tool's own status once (warm)
+    chill: Callable[[], None]  # untimed: what "cold" means for this tool
+    notes: dict[str, str] = field(default_factory=dict)  # per state: clean, edited, cold
+    dirty: bool = False
+
+    def enter(self, state: str) -> None:
+        want_dirty = state == "edited"
+        if self.dirty != want_dirty:
+            self.set_dirty(want_dirty)
+            self.dirty = want_dirty
+            # Git compares whole-second mtimes unless built with USE_NSEC: a file written in the
+            # same second as the index is "racily clean" and gets re-hashed by every later
+            # command. Let the second pass so the settling commands below leave a steady state.
+            time.sleep(1.1)
+        self.settle()
+        if state == "cold":
+            self.chill()
+
+
+def lane_cases(prefix: str, lanes: list[Lane], states: list[str], n_edits: int, want: set[str]) -> list[Case]:
+    """status and diff for every lane in every state. States are the outer loop, so each working
+    copy changes state once per iteration instead of before every command."""
+    cases = []
+    label = {"clean": "clean", "edited": f"{n_edits} edited", "cold": "cold"}
+    for state in states:
+        for op in ("status", "diff"):
+            for lane in lanes:
+                box: dict = {}
+                run = lane.status if op == "status" else lane.diff
+                check = lane.check_status if op == "status" else lane.check_diff
+                cases.append(Case(
+                    f"{prefix}{op}: {label[state]}", lane.tool,
+                    setup=lambda lane=lane, state=state: (lane.enter(state), {})[1],
+                    steps=lambda s, run=run, box=box, op=op: [Step(op, fn=lambda: box.__setitem__("o", run()))],
+                    verify=lambda s, box=box, check=check, state=state: check(box["o"], want if state == "edited" else set()),
+                    teardown=lambda s: None,
+                    note=lane.notes.get(state, ""),
+                ))
+    return cases
+
+
+def git_lane(tool: str, root: Path, env: dict, edits, notes: dict[str, str], tuned: TunedGit | None = None) -> Lane:
+    run = lambda *args: sh(["git", *args], root, env).stdout  # noqa: E731
+
+    def settle():
+        if tuned:
+            tuned.sync(root)
+        run("status")
+        run("status")
+
+    return Lane(
+        tool,
+        status=lambda: run("status"),
+        diff=lambda: run("diff"),
+        check_status=lambda out, want: _same_paths(_git_status_paths(out), want),
+        check_diff=lambda out, want: _same_paths(_git_diff_paths(out), want),
+        set_dirty=lambda dirty: write_edits(root, edits, dirty),
+        settle=settle,
+        chill=(lambda: tuned.restart(root)) if tuned else (lambda: None),
+        notes=notes,
+    )
+
+
+def jj_phantom_paths(root: Path, env: dict) -> set[str]:
+    """Paths jj reports as modified in a checkout Git considers clean. jj does not apply Git's
+    end-of-line attributes, so a file Git checked out with converted line endings looks edited
+    to it. They are left out of the path comparison and named in the row's note."""
+    return _jj_status_paths(sh(["jj", "status"], root, env).stdout)
+
+
+def jj_lane(tool: str, root: Path, env: dict, edits, notes: dict[str, str], wm: Watchman | None = None) -> Lane:
+    run = lambda *args: sh(["jj", *args], root, env).stdout  # noqa: E731
+    phantom = jj_phantom_paths(root, env)
+    if phantom:
+        extra = f"; ignores {len(phantom)} path(s) jj shows as modified in a clean checkout (Git end-of-line attributes)"
+        notes = {state: text + extra for state, text in notes.items()}
+
+    def settle():
+        if wm:
+            wm.sync(root)
+        run("status")  # snapshots the working copy
+        run("status")
+
+    return Lane(
+        tool,
+        status=lambda: run("status"),
+        diff=lambda: run("diff"),
+        check_status=lambda out, want: _same_paths(_jj_status_paths(out) - phantom, want),
+        check_diff=lambda out, want: _same_paths(_jj_diff_paths(out) - phantom, want),
+        set_dirty=lambda dirty: write_edits(root, edits, dirty),
+        settle=settle,
+        chill=wm.restart if wm else (lambda: None),
+        notes=notes,
+    )
+
+
+NO_DAEMON = "no daemon or cache to start: the same work as the clean state"
+
+
+def everyday_tuned_lanes(E: Env, edits, lanes: list[Lane]) -> None:
+    """The tuned-Git lanes of everyday-changed: whole tree, and a sparse cone where the fixture has one."""
+    fx = E.fx
+    t = E.copy("git-tuned")
+    tuned = TunedGit(E, t)
+    lanes.append(git_lane("git (tuned)", t, tuned.env, edits, {
+        "clean": f"{tuned.label}, untracked cache, index v4: asks the monitor what changed since the last command",
+        "edited": f"{tuned.label}: stats only the paths the monitor reports",
+        "cold": "monitor restarted with no state: the monitor crawls the tree and Git falls back to a full scan",
+    }, tuned))
+
+    if fx.sparse_dir:
+        # Sparse checkout applies when you work in one directory. The edits are all inside it.
+        sp = E.work / "git-tuned" / "sparse-wt"
+        tuned.git("worktree", "add", "-q", "--no-checkout", "--detach", str(sp), "main")
+        sparse = TunedGit(E, t, commit_graph=False, prepare=False)  # its own monitor for this worktree
+        sparse.git("sparse-checkout", "set", "--cone", "--sparse-index", fx.sparse_dir, cwd=sp)
+        sparse.git("checkout", "-q", cwd=sp)
+        sparse.prepare(sp)
+        lanes.append(git_lane(f"git (tuned, sparse: {fx.sparse_dir}/)", sp, sparse.env, edits, {
+            "clean": f"cone-mode sparse checkout of {fx.sparse_dir}/ only, sparse index, {sparse.label}",
+            "edited": f"cone-mode sparse checkout of {fx.sparse_dir}/ only (not the whole tree)",
+            "cold": "monitor restarted with no state; only the sparse cone is on disk",
+        }, sparse))
+
+
+def scenario_everyday_changed(E: Env) -> list[Case]:
+    """See what changed: `status` and `diff` with a clean tree, with edited files, and cold."""
+    fx = E.fx
+    edits = everyday_edits(E, 100)
+    want = {p for p, _, _ in edits}
+    lanes: list[Lane] = []
+
+    if E.wants("git"):
+        g = E.copy("git")
+        lanes.append(git_lane("git (single checkout)", g, E.env, edits, {
+            "clean": "defaults: lstat of every tracked file, readdir of every directory",
+            "edited": "defaults: full scan, then diff of the edited files",
+            "cold": NO_DAEMON,
+        }))
+
+    if E.wants("git-tuned"):
+        everyday_tuned_lanes(E, edits, lanes)
+
+    if E.wants("jj") and shutil.which("jj"):
+        j = E.copy("jj")
+        sh(["jj", "git", "init", "--colocate"], j, E.env)
+        sh(["jj", "status"], j, E.env)
+        lanes.append(jj_lane("jj", j, E.env, edits, {
+            "clean": "defaults: snapshots the working copy (stat of every tracked file) on every command",
+            "edited": "defaults: snapshot, then diff of the edited files",
+            "cold": NO_DAEMON,
+        }))
+        if shutil.which("watchman") and not fx.lean:
+            jw = E.copy("jj-watchman")
+            wm = Watchman(E.env)
+            E.cleanups.append(wm.close)
+            cfg = E.work / "jj-watchman-config.toml"
+            cfg.write_text((E.work / "jj-config.toml").read_text() + '[fsmonitor]\nbackend = "watchman"\n')
+            jw_env = dict(wm.env, JJ_CONFIG=str(cfg))
+            sh(["jj", "git", "init", "--colocate"], jw, jw_env)
+            sh(["jj", "status"], jw, jw_env)
+            lanes.append(jj_lane("jj (watchman)", jw, jw_env, edits, {
+                "clean": "fsmonitor.backend = watchman: snapshots only the paths Watchman reports",
+                "edited": "fsmonitor.backend = watchman",
+                "cold": "Watchman restarted with no state: full crawl and full snapshot",
+            }, wm))
+
+    if E.wants("vepo"):
+        v = E.copy("vepo")
+        E.v(v, "init")
+        E.v(v, "new", "work")
+        batch = vepo_batch_file(E, "everyday-batch.json", edits)
+        vrun = lambda *args: sh([E.vepo, *args], v, E.env).stdout  # noqa: E731
+
+        def v_dirty(dirty: bool) -> None:
+            E.v(v, "new", "work", "--force")
+            if dirty:
+                E.v(v, "edit", "work", "--batch", str(batch))
+
+        def v_check_status(out: str, want_paths: set[str]) -> str | None:
+            m = re.search(r"^\s+work\s+\S+\s+\((\d+) ops", out, re.M)
+            if not m:
+                return "Delta `work` not listed"
+            return None if (int(m.group(1)) > 0) == bool(want_paths) else f"wrong op count: {m.group(1)}"
+
+        lanes.append(Lane(
+            "vepo",
+            status=lambda: vrun("status"),
+            diff=lambda: vrun("diff", "work"),
+            check_status=v_check_status,
+            check_diff=lambda out, want_paths: _same_paths(_vepo_diff_paths(out), want_paths),
+            set_dirty=v_dirty,
+            settle=lambda: vrun("status"),
+            chill=lambda: None,
+            notes={
+                "clean": "reads the Delta store; never scans a working tree. `vepo status` lists Deltas and Slots, not paths",
+                "edited": "the same edits recorded in a Delta with `vepo edit --batch`; `vepo diff` reads them back from the store",
+                "cold": NO_DAEMON,
+            },
+        ))
+    return lane_cases("", lanes, ["clean", "edited", "cold"], len(edits), want)
+
+
+def ensure_history(fx: Fixture, pristine: Path) -> None:
+    """Deepen the pinned fixture to `fx.history_depth` (the pristine checkout stays shallow)."""
+    marker = pristine / ".git" / f"bench-history-{fx.history_depth}"
+    if fx.history_depth > 1 and not marker.exists():
+        commit = fx.commit or sh(["git", "rev-parse", "HEAD"], pristine).stdout.strip()
+        sh(["git", "fetch", "-q", "--depth", str(fx.history_depth), "origin", commit], pristine)
+        marker.write_text("ok\n")
+
+
+def make_history_complete(repo: Path, env: dict) -> int:
+    """Turn a shallow copy into a complete repository with the same trees.
+
+    Git ignores the commit-graph, and with it the changed-path Bloom filters, in a shallow
+    repository, so tuned Git could not be measured on a shallow fixture. This rewrites the commit
+    objects only: parents beyond the shallow boundary are dropped, every tree and blob is reused.
+    Commit ids change, and they change the same way on every machine. Returns the commit count."""
+    revs = sh(["git", "rev-list", "--topo-order", "--reverse", "HEAD"], repo, env).stdout.split()
+    cat = subprocess.Popen(["git", "cat-file", "--batch"], cwd=repo, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    imp = subprocess.Popen(["git", "fast-import", "--quiet", "--done", "--date-format=raw-permissive"],
+                           cwd=repo, env=env, stdin=subprocess.PIPE)
+    marks: dict[bytes, int] = {}
+    for i, oid in enumerate(revs, 1):
+        cat.stdin.write(oid.encode() + b"\n")
+        cat.stdin.flush()
+        size = int(cat.stdout.readline().split()[2])
+        raw = cat.stdout.read(size + 1)[:-1]
+        head, _, message = raw.partition(b"\n\n")
+        tree, parents, author, committer = b"", [], b"", b""
+        for line in head.split(b"\n"):
+            key, _, value = line.partition(b" ")
+            if key == b"tree":
+                tree = value
+            elif key == b"parent" and value in marks:
+                parents.append(marks[value])
+            elif key == b"author":
+                author = value
+            elif key == b"committer":
+                committer = value
+        marks[oid.encode()] = i
+        # A root commit, or one at the shallow boundary, has no parent left: `reset` keeps
+        # fast-import from parenting it on the previous commit of this branch.
+        out = [] if parents else [b"reset refs/heads/bench-complete"]
+        out += [b"commit refs/heads/bench-complete", b"mark :%d" % i, b"author " + author, b"committer " + committer,
+                b"data %d" % len(message), message]
+        if parents:
+            out.append(b"from :%d" % parents[0])
+            out += [b"merge :%d" % p for p in parents[1:]]
+        out += [b"deleteall", b"M 040000 " + tree + b" ", b""]
+        imp.stdin.write(b"\n".join(out) + b"\n")
+    imp.stdin.write(b"done\n")
+    imp.stdin.close()
+    cat.stdin.close()
+    if imp.wait() != 0 or cat.wait() != 0:
+        raise RuntimeError("could not rewrite history")
+    tree_before = sh(["git", "rev-parse", "HEAD^{tree}"], repo, env).stdout
+    sh(["git", "update-ref", "refs/heads/main", "refs/heads/bench-complete"], repo, env)
+    sh(["git", "update-ref", "-d", "refs/heads/bench-complete"], repo, env)
+    (repo / ".git" / "shallow").unlink(missing_ok=True)
+    if sh(["git", "rev-parse", "HEAD^{tree}"], repo, env).stdout != tree_before:
+        raise RuntimeError("history rewrite changed the tree")
+    # Leave no ref to the old commits, so no tool can walk them.
+    for ref in sh(["git", "for-each-ref", "--format=%(refname)", "refs/remotes", "refs/tags"], repo, env).stdout.split():
+        sh(["git", "update-ref", "-d", ref], repo, env)
+    (repo / ".git" / "FETCH_HEAD").unlink(missing_ok=True)
+    sh(["git", "reflog", "expire", "--expire=now", "--all"], repo, env)
+    return len(revs)
+
+
+NA_HISTORY = "not applicable: `vepo log` shows a Delta's own revisions, not the Git history of a path"
+
+
+def scenario_everyday_history(E: Env) -> list[Case]:
+    """History of one path: `log -- <dir>`, `log -1 -- <file>` and `blame` of a large file."""
+    fx = E.fx
+    log_dir = fx.log_dir or str(Path(fx.edit_a.path).parent)
+    log_file = fx.log_file or fx.edit_a.path
+    blame = fx.blame_path or fx.edit_a.path
+    ensure_history(fx, E.pristine)
+    base = E.copy("history-base")
+    commits = make_history_complete(base, E.env)
+    sh(["git", "update-index", "-q", "--refresh"], base, E.env, check=False)
+    if sh(["git", "status", "--porcelain", "--untracked-files=no"], base, E.env).stdout.strip():
+        raise RuntimeError("history copy is dirty after the rewrite")
+    blame_lines = (base / blame).read_bytes().count(b"\n")
+    ops = [
+        ("history: log of a directory", ["log", "--", log_dir], ["log", "-r", "::@", log_dir], log_dir),
+        ("history: log -1 of a file", ["log", "-1", "--", log_file], ["log", "-r", "::@", "-n", "1", log_file], log_file),
+        ("history: blame of a large file", ["blame", blame], ["file", "annotate", blame], f"{blame}, {blame_lines:,} lines"),
+    ]
+    # The reference result, from plain Git before any timing.
+    expect = {name: sh(["git", *argv], base, E.env).stdout for name, argv, _, _ in ops}
+    for name, out in expect.items():
+        if not out.strip():
+            raise RuntimeError(f"{fx.name}: `{name}` has no output; check the fixture's paths")
+    # `jj log <path>` has no history simplification, so around merges it lists a few commits
+    # `git log -- <path>` leaves out, and the reverse. The two agree exactly on non-merge commits
+    # once Git is told not to simplify, and that set is what jj's result is checked against.
+    log_ids = {
+        name: set(sh(["git", "log", "--format=%H", "--full-history", "--no-merges", *argv[1:]], base, E.env).stdout.split())
+        for name, argv, _, _ in ops[:2]
+    }
+    cases = []
+
+    gits = []
+    if E.wants("git"):
+        g = E.copy("history-git", base)
+        gits.append(("git (single checkout)", g, E.env, lambda what, argv: f"`git {' '.join(argv)}`; {commits:,} commits of history; defaults, no commit-graph"))
+    if E.wants("git-tuned"):
+        t = E.copy("history-git-tuned", base)
+        tuned = TunedGit(E, t)
+        gits.append(("git (tuned)", t, tuned.env, lambda what, argv: f"{what}; commit-graph with changed-path Bloom filters"))
+    j = None
+    if E.wants("jj") and shutil.which("jj"):
+        j = E.copy("history-jj", base)
+        sh(["jj", "git", "init", "--colocate"], j, E.env)
+        sh(["jj", "status"], j, E.env)
+    shutil.rmtree(base.parent, ignore_errors=True)
+
+    def jj_verify(name: str, jj_argv: list[str], out: str, seen: dict) -> str | None:
+        if name not in log_ids:
+            n = len(out.splitlines())
+            return None if n == blame_lines else f"annotated {n} lines, file has {blame_lines}"
+        if seen.get("ok") == out:
+            return None
+        argv = ["::@ & ~merges()" if a == "::@" else a for a in jj_argv]
+        ids = set(sh(["jj", *argv, "--no-graph", "-T", 'commit_id ++ "\\n"'], j, E.env).stdout.split())
+        if ids != log_ids[name]:
+            return (f"non-merge commits differ from `git log --full-history --no-merges`: jj {len(ids)}, "
+                    f"git {len(log_ids[name])}, only jj {len(ids - log_ids[name])}, only git {len(log_ids[name] - ids)}")
+        seen["ok"] = out
+        return None
+
+    for name, git_argv, jj_argv, what in ops:
+        for tool, root, env, describe in gits:
+            note = describe(what, git_argv)
+            box: dict = {}
+            cases.append(Case(
+                name, tool, setup=lambda: {},
+                steps=lambda s, root=root, env=env, git_argv=git_argv, box=box: [
+                    Step(git_argv[0], fn=lambda: box.__setitem__("o", sh(["git", *git_argv], root, env).stdout))],
+                verify=lambda s, box=box, name=name: None if box["o"] == expect[name] else "output differs from plain Git's",
+                teardown=lambda s: None, note=note,
+            ))
+        if j is not None:
+            box, seen = {}, {}
+            cases.append(Case(
+                name, "jj", setup=lambda: {},
+                steps=lambda s, jj_argv=jj_argv, box=box: [
+                    Step(jj_argv[0], fn=lambda: box.__setitem__("o", sh(["jj", *jj_argv], j, E.env).stdout))],
+                verify=lambda s, box=box, name=name, jj_argv=jj_argv, seen=seen: jj_verify(name, jj_argv, box["o"], seen),
+                teardown=lambda s: None,
+                note=f"`jj {' '.join(jj_argv)}`"
+                + ("; no history simplification, so merges are listed differently from Git" if name in log_ids else ""),
+            ))
+        if E.wants("vepo"):
+            cases.append(Case(name, "vepo", setup=lambda: {}, steps=lambda s: [], verify=lambda s: None,
+                              teardown=lambda s: None, na=NA_HISTORY))
+    return cases
+
+
+def scenario_everyday_record(E: Env) -> list[Case]:
+    """Record work: 10 edited files become one commit on the current branch."""
+    edits = everyday_edits(E, 10)
+    paths = [p for p, _, _ in edits]
+    name = f"record: {len(edits)} edited files"
+    cases = []
+
+    g = E.copy("record-git")
+    base = E.git(g, "rev-parse", "HEAD").stdout.strip()
+    # The tree every tool must produce.
+    write_edits(g, edits, True)
+    E.git(g, "add", "--", *paths)
+    want_tree = E.git(g, "write-tree").stdout.strip()
+    E.git(g, "reset", "-q", "--hard", base)
+
+    def git_case(tool: str, root: Path, env: dict, note: str, tuned: TunedGit | None = None) -> Case:
+        def setup():
+            if tuned:
+                tuned.sync(root)
+            sh(["git", "status"], root, env)
+            return {}
+
+        def verify(s):
+            if sh(["git", "rev-parse", "HEAD^{tree}", "HEAD^"], root, env).stdout.split() != [want_tree, base]:
+                return "wrong tree or parent"
+            return "checkout not clean" if sh(["git", "status", "--porcelain"], root, env).stdout.strip() else None
+
+        return Case(
+            name, tool, setup=setup,
+            steps=lambda s: [
+                Step("edit", fn=lambda: write_edits(root, edits, True)),
+                Step("add", ["git", "add", "--", *paths], root, env),
+                Step("commit", ["git", *GIT_ID, "commit", "-qm", "record"], root, env),
+            ],
+            verify=verify,
+            teardown=lambda s: sh(["git", "reset", "-q", "--hard", base], root, env),
+            note=note,
+        )
+
+    if E.wants("git"):
+        cases.append(git_case("git (single checkout)", g, E.env, "write the files, `git add`, `git commit`"))
+    if E.wants("git-tuned"):
+        t = E.copy("record-git-tuned")
+        tuned = TunedGit(E, t)
+        cases.append(git_case("git (tuned)", t, tuned.env, f"the same, with {tuned.label}", tuned))
+
+    if E.wants("jj") and shutil.which("jj"):
+        j = E.copy("record-jj")
+        sh(["jj", "git", "init", "--colocate"], j, E.env)
+        # Where jj sees phantom changes in a clean checkout, commit only the edited paths.
+        phantom = jj_phantom_paths(j, E.env)
+        only = paths if phantom else []
+
+        def jj_verify(s):
+            got = sh(["jj", "log", "--no-graph", "-r", "@-", "-T", 'commit_id ++ " " ++ parents.map(|c| c.commit_id()).join(",")'], j, E.env).stdout.split()
+            tree = sh(["git", "rev-parse", f"{got[0]}^{{tree}}"], j, E.env).stdout.strip()
+            return None if tree == want_tree and got[1] == base else "wrong tree or parent"
+
+        cases.append(Case(
+            name, "jj", setup=lambda: {},
+            steps=lambda s: [
+                Step("edit", fn=lambda: write_edits(j, edits, True)),
+                Step("commit", ["jj", "commit", "-m", "record", *only], j, E.env),
+            ],
+            verify=jj_verify,
+            teardown=lambda s: sh(["jj", "abandon", "@-"], j, E.env),
+            note="write the files, `jj commit` (snapshot and commit; no staging step)"
+            + (f"; commits only the edited paths, because jj shows {len(phantom)} other path(s) as modified in a clean checkout" if phantom else ""),
+        ))
+
+    if E.wants("vepo"):
+        v = E.copy("record-vepo")
+        E.v(v, "init")
+        batch = vepo_batch_file(E, "record-batch.json", edits)
+
+        def v_verify(s):
+            if E.git(v, "rev-parse", "HEAD^{tree}", "HEAD^").stdout.split() != [want_tree, base]:
+                return "wrong tree or parent"
+            if any((v / p).read_bytes() != new for p, _, new in edits):
+                return "checkout does not have the landed content"
+            return "checkout not clean" if E.git(v, "status", "--porcelain").stdout.strip() else None
+
+        cases.append(Case(
+            name, "vepo", setup=lambda: (E.v(v, "new", "rec", "--force"), {})[1],
+            steps=lambda s: [
+                Step("edit", [E.vepo, "edit", "rec", "--batch", str(batch)], v, E.env),
+                Step("land", [E.vepo, "land", "rec", "--delete", "-m", "record"], v, E.env),
+            ],
+            verify=v_verify,
+            teardown=lambda s: E.git(v, "reset", "-q", "--hard", base),
+            note="`vepo edit --batch` records the 10 files in a Delta, `vepo land` commits it and updates the checkout",
+        ))
+    return cases
+
+
+def scenario_everyday_slot(E: Env) -> list[Case]:
+    """Plain Git inside an open vepo Slot against a plain checkout and a plain worktree. People
+    and tools run Git in Slots, so a Slot must not make Git slower."""
+    edits = everyday_edits(E, 100)
+    want = {p for p, _, _ in edits}
+    plain = {"clean": "default Git configuration", "edited": "default Git configuration"}
+    lanes = []
+
+    if E.wants("git") or E.wants("worktree"):
+        g = E.copy("slot-git")
+        if E.wants("git"):
+            lanes.append(git_lane("git (single checkout)", g, E.env, edits, plain))
+        if E.wants("worktree"):
+            wt = E.work / "slot-git" / "wt"
+            E.git(g, "worktree", "add", "-q", "--detach", str(wt), "main")
+            lanes.append(git_lane("git worktree", wt, E.env, edits, plain))
+
+    if E.wants("vepo"):
+        v = E.copy("slot-vepo")
+        E.v(v, "init")
+        slot = Path(E.v(v, "slot", "create", "everyday").stdout.strip())
+        E.cleanups.append(lambda: (E.v(v, "slot", "remove", "everyday", check=False), E.v(v, "drop", "everyday", check=False)))
+        lanes.append(git_lane("vepo slot (git inside)", slot, E.env, edits, {
+            "clean": "`vepo slot create`, then the same Git commands inside the Slot directory",
+            "edited": "files edited inside the Slot; its lease daemon is running",
+        }))
+    return lane_cases("in a Slot, git ", lanes, ["clean", "edited"], len(edits), want)
+
+
+EVERYDAY = ["everyday-changed", "everyday-history", "everyday-record", "everyday-slot"]
+
+
 SCENARIOS = {
     "start-edit": scenario_start_edit,
     "switch": scenario_switch,
@@ -1498,14 +2332,22 @@ SCENARIOS = {
     "combine": scenario_combine,
     "land": scenario_land,
     "lockfile-switch": scenario_lockfile_switch,
+    "everyday-changed": scenario_everyday_changed,
+    "everyday-history": scenario_everyday_history,
+    "everyday-record": scenario_everyday_record,
+    "everyday-slot": scenario_everyday_slot,
 }
+# Names that stand for several scenarios on the command line.
+GROUPS = {"everyday": EVERYDAY}
 
 
 # --------------------------------------------------------------------------- tiers
 
 # `--slot-focus` leaves these out, whatever the tier.
 SLOT_FOCUS_SKIPS = ("worktree", "worktrunk", "jj")
-FAMILIES = ("git", "worktree", "sparse", "worktrunk", "clove", "jj", "ripgrep", "git-grep", "vepo")
+# `git-tuned`: Git with the scalar settings and a file-system monitor (TUNED_GIT_CONFIG, TunedGit),
+# measured by the everyday scenarios. A proof run measures every family, so it always includes it.
+FAMILIES = ("git", "git-tuned", "worktree", "sparse", "worktrunk", "clove", "jj", "ripgrep", "git-grep", "vepo")
 TIERS = {
     "explore": {"iterations": 1, "warmup": 0, "tools": {"vepo"}},
     "compare": {"iterations": 3, "warmup": 1, "tools": {"vepo"}},
@@ -1545,6 +2387,8 @@ def family(tool: str) -> str:
     tool = tool.removesuffix(NOISE_SUFFIX)
     if tool.startswith("vepo"):
         return "vepo"
+    if tool.startswith("git (tuned"):
+        return "git-tuned"
     if tool.startswith("git worktree (sparse"):
         return "sparse"
     if tool.startswith("git worktree"):
@@ -1846,7 +2690,7 @@ def tool_versions(vepo: str) -> dict:
     out = {}
     for name, argv in {
         "vepo": [vepo, "--version"], "git": ["git", "--version"], "jj": ["jj", "--version"],
-        "worktrunk": ["wt", "--version"], "clove": ["clove", "--version"], "ripgrep": ["rg", "--version"], "mergiraf": ["mergiraf", "--version"],
+        "watchman": ["watchman", "--version"], "worktrunk": ["wt", "--version"], "clove": ["clove", "--version"], "ripgrep": ["rg", "--version"], "mergiraf": ["mergiraf", "--version"],
     }.items():
         try:
             out[name] = subprocess.run(argv, capture_output=True, text=True).stdout.splitlines()[0]
@@ -1863,6 +2707,7 @@ def machine() -> dict:
         info["loadavg_start"] = os.getloadavg()
     except OSError:
         pass
+    info["uptime_start"] = uptime()
     return info
 
 
@@ -1908,6 +2753,13 @@ def _cell(value: float | None, unit: str) -> str:
     return "—" if value is None else f"{value:.1f} {unit}"
 
 
+def uptime() -> str | None:
+    try:
+        return subprocess.run(["uptime"], capture_output=True, text=True).stdout.strip() or None
+    except OSError:
+        return None
+
+
 def render_markdown(results: list[dict]) -> str:
     lines = []
     by = {}
@@ -1927,6 +2779,9 @@ def render_markdown(results: list[dict]) -> str:
         ok = [r for r in rows if r.get("median_ms") is not None and not r.get("noise_control_of")]
         best = min((r["median_ms"] for r in ok), default=None)
         for r in rows:
+            if r.get("na"):
+                lines.append(f"| {r['tool']} | — | — | 0 | {r['na']} |")
+                continue
             if r.get("median_ms") is None:
                 lines.append(f"| {r['tool']} | — | — | — | — | 0 | — | — | — | — | FAILED: {r['failures'][0][:120] if r['failures'] else 'no samples'} |")
                 continue
@@ -1972,7 +2827,9 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--vepo", required=True)
     ap.add_argument("--repos", default="requests,vue")
-    ap.add_argument("--scenarios", default=",".join(SCENARIOS))
+    ap.add_argument("--scenarios", default=",".join(s for s in SCENARIOS if s not in EVERYDAY),
+                    help="comma-separated scenario names (default: all but the everyday ones); `everyday` stands for "
+                         + ", ".join(EVERYDAY) + ", which measure plain Git, tuned Git (family git-tuned), jj and vepo")
     ap.add_argument("--tier", choices=tuple(TIERS), default=None,
                     help=f"explore: vepo only, 1 iteration; compare: vepo against stored competitor results; "
                          f"proof: every tool re-measured, the only tier that can be published (default: {DEFAULT_TIER})")
@@ -2024,7 +2881,11 @@ def main() -> int:
     out.mkdir(parents=True, exist_ok=True)
     work = Path(args.work).resolve() if args.work else out / "work"
     bench_guard.watch_disk(work)
+    scenarios = [s for name in args.scenarios.split(",") for s in GROUPS.get(name, [name])]
     results = []
+    load, cpus = os.getloadavg()[0], os.cpu_count() or 1
+    if load > cpus:
+        print(f"warning: load average {load:.1f} on {cpus} CPUs; timings will be noisy", flush=True)
     meta = {"machine": machine(), "tools": tool_versions(str(vepo)), "started": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
             "iterations": args.iterations, "warmup": args.warmup, "slot_focus": args.slot_focus,
             "tier": args.tier, "measured_tools": sorted(tools) if tools else "all", "harness_version": HARNESS_VERSION}
@@ -2071,7 +2932,9 @@ def main() -> int:
             anchor_ms = measure_anchor(Env(fx, pristine, work, vepo))
             meta["baselines"]["anchor_ms"][repo_name] = anchor_ms
             print(f"[{repo_name}] anchor (git worktree add): {anchor_ms:.1f} ms", flush=True)
-        for scen in args.scenarios.split(","):
+        if any(s in EVERYDAY for s in scenarios):
+            meta["tuned_git"] = {"config": TUNED_GIT_CONFIG, "fsmonitor": fsmonitor_kind(pristine)}
+        for scen in scenarios:
             if repo_name == "linux" and scen == "open16":
                 continue
             measure, entry, key = tools, None, None
@@ -2108,6 +2971,9 @@ def main() -> int:
                 results.append({"repo": repo_name, "scenario": scen, "tool": "(setup)", "n": 0, "failures": [str(exc)[:800]]})
                 print(f"  setup failed: {exc}", flush=True)
                 E.clove_cleanup()
+                E.cleanup()
+                if not args.keep_work:
+                    shutil.rmtree(E.work, ignore_errors=True)
                 continue
 
             def save_round(completed: int) -> None:
@@ -2134,7 +3000,7 @@ def main() -> int:
                 meta["noise_floor"][f"{repo_name}/{label}"] = detail
             for r in rows:
                 results.append(r)
-                med = f"{r['median_ms']:.1f} ms" if r.get("median_ms") is not None else "FAILED"
+                med = f"{r['median_ms']:.1f} ms" if r.get("median_ms") is not None else ("n/a" if r.get("na") else "FAILED")
                 extra = "" if r.get("cpu_ms") is None else f"  cpu {r['cpu_ms']:.0f} ms"
                 extra += "" if r.get("peak_rss_mb") is None else f"  peak {r['peak_rss_mb']:.0f} MB"
                 extra += "" if not r.get("quiet_ms") else f"  quiet after {r['quiet_ms']:.0f} ms"
@@ -2159,12 +3025,14 @@ def main() -> int:
             write_json(out / "results.json", {"meta": meta, "results": results})
             (out / "progress.json").unlink(missing_ok=True)
             E.clove_cleanup()
+            E.cleanup()
             if not args.keep_work:
                 shutil.rmtree(E.work, ignore_errors=True)
     try:
         meta["loadavg_end"] = os.getloadavg()
     except OSError:
         pass
+    meta["uptime_end"] = uptime()
     meta["load"] = bench_guard.record()
     write_json(out / "results.json", {"meta": meta, "results": results})
     heading = "Focused Slot comparison (excludes full worktrees, Worktrunk and jj).\n" if args.slot_focus else ""

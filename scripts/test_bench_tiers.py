@@ -43,6 +43,8 @@ class FamilyTest(unittest.TestCase):
             "git worktree (sparse: lib/)": "sparse", "Worktrunk": "worktrunk", "clove": "clove",
             "jj": "jj", "jj new A B": "jj", "ripgrep": "ripgrep", "git grep": "git-grep",
             "vepo": "vepo", "vepo slot (cold pool)": "vepo", "vepo grep (warm index)": "vepo",
+            "git (tuned)": "git-tuned", "git (tuned, sparse: lib/)": "git-tuned", "jj (watchman)": "jj",
+            "vepo slot (git inside)": "vepo",
         }
         for label, fam in labels.items():
             self.assertEqual(gwb.family(label), fam, label)
