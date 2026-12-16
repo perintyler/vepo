@@ -4930,7 +4930,15 @@ fn v1_interface_switch_verify_logs_and_land_require_verified() {
 
 #[test]
 fn python_same_second_slot_reuse_never_loads_stale_bytecode() {
-    if !Command::new("python3")
+    // Prefer `/usr/bin/python3` on macOS when available because Apple's system Python sets
+    // `sys.pycache_prefix = ~/Library/Caches/com.apple.python`, which lives outside the Slot.
+    let py_bin = if cfg!(target_os = "macos") && std::path::Path::new("/usr/bin/python3").is_file()
+    {
+        "/usr/bin/python3"
+    } else {
+        "python3"
+    };
+    if !Command::new(py_bin)
         .arg("--version")
         .output()
         .map(|o| o.status.success())
@@ -4973,19 +4981,23 @@ fn python_same_second_slot_reuse_never_loads_stale_bytecode() {
         0
     );
 
-    let run_py = |delta: &str| -> (i32, String, String) {
-        let out = Command::new(vepo_bin())
-            .current_dir(p)
+    let run_py = |delta: &str, custom_prefix: Option<&std::path::Path>| -> (i32, String, String) {
+        let mut cmd = Command::new(vepo_bin());
+        cmd.current_dir(p)
             .env_remove("PYTHONDONTWRITEBYTECODE")
-            .env_remove("PYTHONPYCACHEPREFIX")
+            .env_remove("PYTHONPYCACHEPREFIX");
+        if let Some(pref) = custom_prefix {
+            cmd.env("PYTHONPYCACHEPREFIX", pref);
+        }
+        let out = cmd
             .args([
                 "run",
                 "--no-capture",
                 delta,
                 "--",
-                "python3",
+                py_bin,
                 "-c",
-                "import mypkg; print(mypkg.WHO)",
+                "import mypkg, sys; print(mypkg.WHO); print(sys.pycache_prefix or '')",
             ])
             .output()
             .unwrap();
@@ -4997,9 +5009,9 @@ fn python_same_second_slot_reuse_never_loads_stale_bytecode() {
     };
 
     // Warm slot-0 first so subsequent back-to-back runs execute in <50ms (same integer second).
-    let (rc_warm, out_warm, err_warm) = run_py("py-a");
+    let (rc_warm, out_warm, err_warm) = run_py("py-a", None);
     assert_eq!(rc_warm, 0, "warmup failed: {err_warm}");
-    assert_eq!(out_warm.trim(), "from-a");
+    assert_eq!(out_warm.lines().next().unwrap_or(""), "from-a");
 
     for round in 0..3 {
         // Align near the start of a wall-clock second so A and B share `int(mtime)`.
@@ -5011,11 +5023,47 @@ fn python_same_second_slot_reuse_never_loads_stale_bytecode() {
             std::thread::sleep(std::time::Duration::from_millis((1020 - subsec_ms) as u64));
         }
 
-        let (rc_a, out_a, err_a) = run_py("py-a");
-        let (rc_b, out_b, err_b) = run_py("py-b");
+        let (rc_a, out_a, err_a) = run_py("py-a", None);
+        let (rc_b, out_b, err_b) = run_py("py-b", None);
         assert_eq!(rc_a, 0, "round {round} py-a failed: {err_a}");
         assert_eq!(rc_b, 0, "round {round} py-b failed: {err_b}");
-        assert_eq!(out_a.trim(), "from-a", "round {round} py-a stale import");
-        assert_eq!(out_b.trim(), "from-b", "round {round} py-b stale import");
+        let mut lines_a = out_a.lines();
+        let mut lines_b = out_b.lines();
+        assert_eq!(
+            lines_a.next().unwrap_or(""),
+            "from-a",
+            "round {round} py-a stale import"
+        );
+        assert_eq!(
+            lines_b.next().unwrap_or(""),
+            "from-b",
+            "round {round} py-b stale import"
+        );
+        let pref_a = lines_a.next().unwrap_or("");
+        let pref_b = lines_b.next().unwrap_or("");
+        assert!(
+            !pref_a.is_empty() && !pref_b.is_empty(),
+            "round {round}: expected non-empty per-run sys.pycache_prefix (a={pref_a:?}, b={pref_b:?})"
+        );
+        assert_ne!(
+            pref_a, pref_b,
+            "round {round}: py-a and py-b must not share sys.pycache_prefix"
+        );
+        assert!(
+            !std::path::Path::new(pref_a).exists() && !std::path::Path::new(pref_b).exists(),
+            "round {round}: per-run pycache tempdirs must be cleaned up on exit"
+        );
     }
+
+    // Explicit caller-set `PYTHONPYCACHEPREFIX` must be preserved.
+    let custom_dir = TempDir::new().unwrap();
+    let (rc_c, out_c, err_c) = run_py("py-b", Some(custom_dir.path()));
+    assert_eq!(rc_c, 0, "custom PYTHONPYCACHEPREFIX run failed: {err_c}");
+    let mut lines_c = out_c.lines();
+    assert_eq!(lines_c.next().unwrap_or(""), "from-b");
+    assert_eq!(
+        lines_c.next().unwrap_or(""),
+        custom_dir.path().to_string_lossy(),
+        "caller-set PYTHONPYCACHEPREFIX must be preserved"
+    );
 }
