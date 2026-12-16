@@ -16,6 +16,8 @@
 
 #[cfg(unix)]
 pub mod native;
+#[cfg(unix)]
+pub(crate) mod pool;
 
 use std::collections::{BTreeMap, BTreeSet};
 use vepo_core::{is_slot_marker_path, validate_rel_path};
@@ -114,6 +116,77 @@ pub fn diverged(previous: Entry, working: Entry, target: Entry) -> bool {
     previous != target && working != previous && working != target
 }
 
+impl Entry {
+    pub fn file(bytes: &[u8], executable: bool) -> Self {
+        Self::File {
+            content: blake3::hash(bytes),
+            executable,
+        }
+    }
+
+    pub fn link(target: &[u8]) -> Self {
+        Self::Symlink {
+            target: blake3::hash(target),
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Decision {
+    Current,
+    Preserve,
+    Replace(Replacement),
+}
+
+impl PathState {
+    /// The caller has established ownership and separately guarded the index.
+    pub fn managed(previous: Entry, working: Entry, target: Entry) -> Self {
+        Self {
+            previous: Some(previous),
+            working: Some(working),
+            target: Some(target),
+            ownership: Ownership::Managed,
+            index: Index::Clean,
+        }
+    }
+
+    /// Per-leaf contract shared by lease sync, workspace switching and
+    /// incremental pool reuse. Each caller owns its directory shape checks.
+    pub fn decide(self) -> Result<Decision, Reason<'static>> {
+        let (Some(previous), Some(target), Some(working)) =
+            (self.previous, self.target, self.working)
+        else {
+            return Err(Reason::Unknown);
+        };
+        if self.ownership == Ownership::Unknown || self.index == Index::Unknown {
+            return Err(Reason::Unknown);
+        }
+        if previous == target {
+            return Ok(if working != target || self.index == Index::Staged {
+                Decision::Preserve
+            } else {
+                Decision::Current
+            });
+        }
+        if self.ownership == Ownership::Protected {
+            return Err(Reason::Protected);
+        }
+        if self.index == Index::Staged {
+            return Err(Reason::Staged);
+        }
+        if diverged(previous, working, target) {
+            return Err(Reason::Diverged);
+        }
+        if working == target {
+            return Ok(Decision::Current);
+        }
+        Ok(Decision::Replace(Replacement {
+            expected: working,
+            target,
+        }))
+    }
+}
+
 /// Decide a batch atomically. The backend supplies a filesystem comparison key
 /// for a relative path, preserving separators and folding aliases to the same
 /// spelling (including reserved names). Return None if equivalence is unknown.
@@ -139,34 +212,15 @@ pub fn plan<'a>(
             return Err(refuse(Reason::Overlap(other)));
         }
 
-        let (Some(previous), Some(target), Some(working)) =
-            (state.previous, state.target, state.working)
-        else {
-            return Err(refuse(Reason::Unknown));
-        };
-        if state.ownership == Ownership::Unknown || state.index == Index::Unknown {
-            return Err(refuse(Reason::Unknown));
-        }
-        if previous == target {
-            if working != target || state.index == Index::Staged {
+        match state.decide().map_err(refuse)? {
+            Decision::Replace(update) => {
+                plan.updates.insert(path, update);
+            }
+            Decision::Preserve => {
                 plan.preserved.insert(path);
             }
-        } else if state.ownership == Ownership::Protected {
-            return Err(refuse(Reason::Protected));
-        } else if state.index == Index::Staged {
-            return Err(refuse(Reason::Staged));
-        } else if diverged(previous, working, target) {
-            return Err(refuse(Reason::Diverged));
-        } else if working == previous {
-            plan.updates.insert(
-                path,
-                Replacement {
-                    expected: working,
-                    target,
-                },
-            );
+            Decision::Current => {}
         }
-        // A managed working entry already equal to the new target needs no write.
     }
 
     // The input and filesystem keys need not sort in the same order.

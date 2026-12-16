@@ -1277,8 +1277,8 @@ impl MacWarmSkeletonProjector {
         ))
     }
 
-    /// Incrementally roll a clean warm slot from `prev_base` to `self.base_oid` via single-pass
-    /// in-process `gix` tree diff (zero `git diff` subprocesses, zero `lookup_entry_by_path`).
+    /// Incrementally roll a clean warm slot from `prev_base` to `self.base_oid` via an
+    /// in-process tree diff and a batched read of the old entries.
     /// Returns `Ok(None)` to fall back to a full rebuild, or `Ok(Some(pending_index_child))`
     /// where `pending_index_child` is an optional in-flight `PendingIndexChild` handle
     /// that the caller MUST wait on before executing commands in the slot.
@@ -1320,6 +1320,30 @@ impl MacWarmSkeletonProjector {
             changed.push(clean);
             entries.push(entry);
         }
+
+        // A released Slot may still have been edited by an old shell.
+        // Check the whole diff before moving HEAD, updating the index or
+        // replacing a leaf. Never cold-rebuild over an unexplained edit.
+        let plan = match crate::reconcile::pool::preflight(
+            &self.repo_root,
+            slot_dir,
+            prev_base,
+            &self.base_oid,
+            &changed,
+            &entries,
+        ) {
+            Ok(plan) => plan,
+            Err(e) => {
+                fs::write(
+                    slot_dir.join(".vepo-slot-quarantined"),
+                    b"roll-forward refused",
+                )?;
+                return Err(ProjectError::Backend(format!(
+                    "Cannot reuse Slot {}. Original files kept for recovery. {e}",
+                    slot_dir.display()
+                )));
+            }
+        };
 
         // Crash guard: mark slot dirty before mutating any file on disk.
         let dirty = slot_dir.join(".vepo-slot-dirty");
@@ -1429,124 +1453,7 @@ impl MacWarmSkeletonProjector {
             ));
         }
 
-        // Pass A: Deletions first (handles file <-> directory swaps cleanly) + prune empty parent dirs.
-        for (rel, entry) in changed.iter().zip(entries.iter()) {
-            if entry.is_none() {
-                let dst = slot_dir.join(rel);
-                if let Ok(meta) = fs::symlink_metadata(&dst) {
-                    if meta.file_type().is_dir() {
-                        let _ = fs::remove_dir_all(&dst);
-                    } else {
-                        let _ = fs::remove_file(&dst);
-                    }
-                }
-                prune_empty_parents(slot_dir, &dst);
-            }
-        }
-
-        // Pass B: Additions & modifications.
-        // Group & create unique parent dirs up front so parallel writers never contend on `create_dir_all`.
-        let mut parent_dirs: BTreeSet<PathBuf> = BTreeSet::new();
-        for (rel, entry) in changed.iter().zip(entries.iter()) {
-            if entry.is_some() {
-                if let Some(p) = slot_dir.join(rel).parent() {
-                    parent_dirs.insert(p.to_path_buf());
-                }
-            }
-        }
-        for p in &parent_dirs {
-            fs::create_dir_all(p)?;
-        }
-        let bulk = changed.len() >= 64;
-        if bulk {
-            changed.par_iter().zip(entries.par_iter()).try_for_each(
-                |(rel, entry)| -> std::io::Result<()> {
-                    let Some(e) = entry else {
-                        return Ok(());
-                    };
-                    let dst = slot_dir.join(rel);
-                    match e {
-                        vepo_direct::GitTreeEntry::File { bytes, executable } => {
-                            if fs::write(&dst, bytes).is_err() {
-                                if let Ok(meta) = fs::symlink_metadata(&dst) {
-                                    if meta.file_type().is_dir() {
-                                        let _ = fs::remove_dir_all(&dst);
-                                    } else {
-                                        let _ = fs::remove_file(&dst);
-                                    }
-                                }
-                                fs::write(&dst, bytes)?;
-                            }
-                            #[cfg(unix)]
-                            if *executable {
-                                use std::os::unix::fs::PermissionsExt;
-                                let _ =
-                                    fs::set_permissions(&dst, fs::Permissions::from_mode(0o755));
-                            }
-                        }
-                        vepo_direct::GitTreeEntry::Symlink { target } => {
-                            if let Ok(meta) = fs::symlink_metadata(&dst) {
-                                if meta.file_type().is_dir() {
-                                    let _ = fs::remove_dir_all(&dst);
-                                } else {
-                                    let _ = fs::remove_file(&dst);
-                                }
-                            }
-                            #[cfg(unix)]
-                            std::os::unix::fs::symlink(target, &dst)?;
-                            #[cfg(not(unix))]
-                            fs::write(&dst, target.as_bytes())?;
-                        }
-                        vepo_direct::GitTreeEntry::Submodule => unreachable!(),
-                    }
-                    Ok(())
-                },
-            )?;
-        } else {
-            for (rel, entry) in changed.iter().zip(entries.iter()) {
-                let Some(e) = entry else {
-                    continue;
-                };
-                let dst = slot_dir.join(rel);
-                match e {
-                    vepo_direct::GitTreeEntry::File { bytes, executable } => {
-                        if let Ok(meta) = fs::symlink_metadata(&dst) {
-                            if meta.file_type().is_dir() {
-                                let _ = fs::remove_dir_all(&dst);
-                            } else if meta.file_type().is_symlink() {
-                                let _ = fs::remove_file(&dst);
-                            }
-                        }
-                        fs::write(&dst, bytes)?;
-                        #[cfg(unix)]
-                        {
-                            use std::os::unix::fs::PermissionsExt;
-                            let cur_exec = fs::metadata(&dst)
-                                .map(|m| m.permissions().mode() & 0o111 != 0)
-                                .unwrap_or(false);
-                            if cur_exec != *executable {
-                                let mode = if *executable { 0o755 } else { 0o644 };
-                                let _ = fs::set_permissions(&dst, fs::Permissions::from_mode(mode));
-                            }
-                        }
-                    }
-                    vepo_direct::GitTreeEntry::Symlink { target } => {
-                        if let Ok(meta) = fs::symlink_metadata(&dst) {
-                            if meta.file_type().is_dir() {
-                                let _ = fs::remove_dir_all(&dst);
-                            } else {
-                                let _ = fs::remove_file(&dst);
-                            }
-                        }
-                        #[cfg(unix)]
-                        std::os::unix::fs::symlink(target, &dst)?;
-                        #[cfg(not(unix))]
-                        fs::write(&dst, target.as_bytes())?;
-                    }
-                    vepo_direct::GitTreeEntry::Submodule => unreachable!(),
-                }
-            }
-        }
+        plan.apply(slot_dir, &changed, &entries)?;
 
         // Reconcile `.vepo-slot-applied`: remove any path updated by roll-forward.
         let applied_file = slot_dir.join(".vepo-slot-applied");
@@ -3063,6 +2970,7 @@ impl Projector for MacWarmSkeletonProjector {
             let _ = fs::remove_file(&intent_marker);
         }
         crate::trace_slot_phase("mount_intent_to_add", t_intent);
+        crate::reconcile::pool::remember(&slot_dir, &self.base_oid, &new_applied_set)?;
 
         Ok(MountedCheckout {
             mount_path: slot_dir,
@@ -7698,6 +7606,86 @@ mod tests {
             "one of the colliding entries always differs from its blob, got status:\n{st}"
         );
         proj.unmount(checkout).unwrap();
+    }
+
+    #[test]
+    fn pool_reconciliation_retained_overlay_case_rename_and_shared_new_parents() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        let pool = tmp.path().join("pool");
+        init_stat_repo(&repo);
+        fs::write(repo.join("p"), "old").unwrap();
+        fs::write(repo.join("foo"), "same").unwrap();
+        let old = commit_all(&repo, "old");
+        let store = vepo_core::VepoStore::init(&repo).unwrap();
+        let ops = [vepo_core::DeltaOp {
+            path: "p".into(),
+            tier: vepo_core::OpTier::Blob,
+            key: "file:*".into(),
+            op: vepo_core::OpKind::PutBlob {
+                blob: store.cas().put(b"overlay").unwrap(),
+                executable: false,
+                base_hash: None,
+            },
+        }];
+        let view = VirtualView::new(&repo, &ops, store.cas());
+        let first = stat_projector(&repo, &old, &pool);
+        let checkout = first.mount(&view, &MountOpts::default()).unwrap();
+        let slot = checkout.mount_path.clone();
+        first.unmount(checkout).unwrap();
+        assert_eq!(fs::read(slot.join("p")).unwrap(), b"overlay");
+        git_ok(&repo, &["mv", "foo", "temporary"]);
+        git_ok(&repo, &["mv", "temporary", "Foo"]);
+        fs::write(repo.join("p"), "new").unwrap();
+        fs::create_dir_all(repo.join("nested/shared")).unwrap();
+        for i in 0..80 {
+            fs::write(repo.join(format!("nested/shared/{i}")), "shared").unwrap();
+        }
+        let new = commit_all(&repo, "new");
+        let next = stat_projector(&repo, &new, &pool);
+        let clean = VirtualView::new(&repo, &[], store.cas());
+        let mounted = next.mount(&clean, &MountOpts::default()).unwrap();
+        assert_eq!(mounted.mount_path, slot);
+        assert_eq!(fs::read(slot.join("p")).unwrap(), b"new");
+        assert!(fs::read_dir(&slot)
+            .unwrap()
+            .any(|e| e.unwrap().file_name() == "Foo"));
+        assert_eq!(fs::read(slot.join("Foo")).unwrap(), b"same");
+        assert_eq!(
+            fs::read_dir(slot.join("nested/shared")).unwrap().count(),
+            80
+        );
+        next.unmount(mounted).unwrap();
+    }
+
+    #[test]
+    fn pool_reconciliation_refuses_late_edit_before_moving_index_or_other_leaves() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        let pool = tmp.path().join("pool");
+        init_stat_repo(&repo);
+        for p in ["a", "b"] {
+            fs::write(repo.join(p), "old").unwrap();
+        }
+        let old = commit_all(&repo, "old");
+        let store = vepo_core::VepoStore::init(&repo).unwrap();
+        let view = VirtualView::new(&repo, &[], store.cas());
+        let first = stat_projector(&repo, &old, &pool);
+        let checkout = first.mount(&view, &MountOpts::default()).unwrap();
+        let slot = checkout.mount_path.clone();
+        first.unmount(checkout).unwrap();
+        fs::write(slot.join("b"), "mine").unwrap();
+        for p in ["a", "b"] {
+            fs::write(repo.join(p), "new").unwrap();
+        }
+        let new = commit_all(&repo, "new");
+        let next = stat_projector(&repo, &new, &pool);
+        assert!(next.roll_forward_slot(&slot, &old).is_err());
+        assert_eq!(fs::read(slot.join("a")).unwrap(), b"old");
+        assert_eq!(fs::read(slot.join("b")).unwrap(), b"mine");
+        assert_eq!(git_ok(&slot, &["rev-parse", "HEAD"]).trim(), old);
+        assert!(slot.join(".vepo-slot-quarantined").exists());
+        assert!(!slot_available(&slot));
     }
 
     /// B4: after a roll-forward through `git read-tree`, files mount wrote from something other

@@ -1102,3 +1102,84 @@ fn randomized_switch_sequences_never_lose_or_mix_work() {
         );
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn switch_reconciliation_distinguishes_link_from_file_with_identical_bytes() {
+    let dir = setup();
+    let repo = dir.path();
+    fs::write(repo.join("kind"), b"target").unwrap();
+    git(repo, &["add", "kind"]);
+    git(repo, &["commit", "-qm", "add kind"]);
+    vepo_ok(repo, &["new", "a"]);
+    vepo_ok(repo, &["new", "b"]);
+    let ws = switch(repo, "a");
+    fs::remove_file(ws.join("kind")).unwrap();
+    std::os::unix::fs::symlink("target", ws.join("kind")).unwrap();
+    switch(repo, "b");
+    assert!(ws.join("kind").symlink_metadata().unwrap().is_file());
+    assert_eq!(fs::read(ws.join("kind")).unwrap(), b"target");
+    switch(repo, "a");
+    assert_eq!(fs::read_link(ws.join("kind")).unwrap(), Path::new("target"));
+}
+
+#[cfg(unix)]
+#[test]
+fn switch_reconciliation_directory_replaced_by_git_link_is_a_leaf() {
+    let dir = setup();
+    let repo = dir.path();
+    for name in ["real", "dir"] {
+        fs::create_dir(repo.join(name)).unwrap();
+        fs::write(repo.join(name).join("file"), name).unwrap();
+    }
+    std::os::unix::fs::symlink("real", repo.join("old")).unwrap();
+    git(repo, &["add", "dir", "real", "old"]);
+    git(repo, &["commit", "-qm", "link and directory"]);
+    vepo_ok(repo, &["new", "a"]);
+    vepo_ok(repo, &["new", "b"]);
+    vepo_ok(repo, &["rm", "b", "dir/file"]);
+    vepo_ok(repo, &["mv", "b", "old", "dir"]);
+    let ws = switch(repo, "a");
+    switch(repo, "b");
+    assert_eq!(fs::read_link(ws.join("dir")).unwrap(), Path::new("real"));
+    switch(repo, "a");
+    assert_eq!(fs::read(ws.join("dir/file")).unwrap(), b"dir");
+    assert_eq!(fs::read(ws.join("real/file")).unwrap(), b"real");
+}
+
+#[cfg(unix)]
+#[test]
+fn switch_reconciliation_non_utf8_recovery_preserves_link_and_explains_retry() {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = setup();
+    let repo = dir.path();
+    let raw = std::ffi::OsStr::from_bytes(&[0xff]);
+    std::os::unix::fs::symlink(raw, repo.join("old")).unwrap();
+    git(repo, &["add", "old"]);
+    git(repo, &["commit", "-qm", "raw link"]);
+    vepo_ok(repo, &["new", "A"]);
+    vepo_ok(repo, &["new", "B"]);
+    vepo_ok(repo, &["mv", "B", "old", "a"]);
+    edit_line(repo, "B", "z", "after link");
+    let ws = switch(repo, "A");
+    let (rc, out, err) = run_env(
+        repo,
+        vepo_bin(),
+        &["switch", "B"],
+        None,
+        &[("VEPO_TEST_ABORT_SWITCH_AFTER_WRITES", "2")],
+    );
+    assert_eq!(rc, 86, "{out} {err}");
+    let args = ["workspace", "recover", "user-primary", "--as", "rescued"];
+    let (rc, out, err) = run(repo, vepo_bin(), &args, None);
+    assert_ne!(rc, 0, "{out} {err}");
+    assert!(err.contains("Move the link itself"), "{out} {err}");
+    assert_eq!(fs::read_link(ws.join("a")).unwrap(), Path::new(raw));
+    let outside = tempfile::tempdir().unwrap();
+    fs::rename(ws.join("a"), outside.path().join("saved")).unwrap();
+    vepo_ok(repo, &args);
+    assert_eq!(
+        fs::read_link(outside.path().join("saved")).unwrap(),
+        Path::new(raw)
+    );
+}

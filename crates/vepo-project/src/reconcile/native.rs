@@ -110,7 +110,12 @@ fn parent(slot: &Path, path: &str, create: bool) -> Result<Option<(File, CString
                 }
                 // SAFETY: the descriptor points to the pinned parent directory.
                 if unsafe { libc::mkdirat(dir.as_raw_fd(), c.as_ptr(), 0o755) } != 0 {
-                    return Err(io::Error::last_os_error().into());
+                    // Parallel writes can create the same missing ancestor.
+                    // Always reopen it as a directory with O_NOFOLLOW.
+                    let err = io::Error::last_os_error();
+                    if err.kind() != io::ErrorKind::AlreadyExists {
+                        return Err(err.into());
+                    }
                 }
                 dir.sync_all()?;
                 at(&dir, &c, libc::O_DIRECTORY)?
@@ -227,6 +232,63 @@ fn exchange(src: &File, from: &CStr, dst: &File, to: &CStr, swap: bool) -> io::R
     if rc != 0 {
         return Err(io::Error::last_os_error());
     }
+    Ok(())
+}
+
+/// A released pool Slot has no ref to replay. Keep displaced bytes in a
+/// private directory until the exchange is verified. The caller keeps the
+/// Slot dirty on interruption so another task cannot claim a partial tree.
+pub(super) fn replace_pool_leaf(
+    slot: &Path,
+    path: &str,
+    change: super::Replacement,
+    target: Option<&vepo_direct::GitTreeEntry>,
+) -> Result<()> {
+    let scratch = tempfile::Builder::new()
+        .prefix(".vepo-roll-")
+        .tempdir_in(stage_parent(slot)?)?;
+    let staged = scratch.path().join("entry");
+    match target {
+        Some(vepo_direct::GitTreeEntry::File { bytes, executable }) => {
+            fs::write(&staged, bytes)?;
+            fs::set_permissions(
+                &staged,
+                fs::Permissions::from_mode(if *executable { 0o755 } else { 0o644 }),
+            )?;
+        }
+        Some(vepo_direct::GitTreeEntry::Symlink { target }) => symlink(target, &staged)?,
+        Some(vepo_direct::GitTreeEntry::Submodule) => return Err(refuse("unsupported Git entry")),
+        None => (),
+    }
+    let (dir, leaf) = parent(slot, path, target.is_some())?
+        .ok_or_else(|| refuse(format!("missing parent of {path}")))?;
+    if observe(&dir, &leaf)? != change.expected {
+        return Err(refuse(format!(
+            "Slot changed before roll-forward at {path}"
+        )));
+    }
+    let stage = directory(scratch.path())?;
+    let key = name("entry")?;
+    if target.is_none() {
+        exchange(&dir, &leaf, &stage, &key, false)?;
+    } else {
+        exchange(&stage, &key, &dir, &leaf, change.expected != Entry::Absent)?;
+    }
+    // After exchange the directory may hold a concurrent writer's only copy.
+    let saved = scratch.keep();
+    if observe(&stage, &key).ok() != Some(change.expected)
+        || observe(&dir, &leaf).ok() != Some(change.target)
+    {
+        return Err(refuse(format!(
+            "Slot changed during roll-forward at {path}. Inspect {} and {}",
+            slot.display(),
+            saved.display()
+        )));
+    }
+    if change.expected != Entry::Absent {
+        fs::remove_file(staged)?;
+    }
+    fs::remove_dir(saved)?;
     Ok(())
 }
 
