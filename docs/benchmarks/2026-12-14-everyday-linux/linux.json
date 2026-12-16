@@ -1,0 +1,1068 @@
+{
+  "meta": {
+    "machine": {
+      "platform": "Linux-6.18.44-fc-v1782-x86_64-with-glibc2.39",
+      "machine": "x86_64",
+      "cpus": 2,
+      "loadavg_start": [
+        0.3173828125,
+        0.54833984375,
+        0.89453125
+      ],
+      "uptime_start": "02:18:51 up  1:51,  0 user,  load average: 0.32, 0.55, 0.89"
+    },
+    "tools": {
+      "vepo": "vepo 0.1.0",
+      "git": "git version 2.43.0",
+      "jj": "jj 0.48.0-7c41378fabc3603d72c4b77fc3ab77cc0aab1412",
+      "watchman": "4.9.0",
+      "worktrunk": null,
+      "clove": null,
+      "ripgrep": "ripgrep 14.1.0",
+      "mergiraf": null
+    },
+    "started": "2026-12-15T02:18:51+0000",
+    "iterations": 7,
+    "warmup": 1,
+    "fixtures": {
+      "linux": {
+        "url": "https://github.com/torvalds/linux",
+        "head": "c7e6e95444f8ce006354c276220cbcf1948d086a",
+        "tracked_files": 97402
+      }
+    },
+    "tuned_git": {
+      "config": {
+        "feature.manyFiles": "true",
+        "core.untrackedCache": "true",
+        "index.version": "4",
+        "index.threads": "true",
+        "core.preloadIndex": "true",
+        "core.commitGraph": "true",
+        "commitGraph.readChangedPaths": "true",
+        "core.multiPackIndex": "true",
+        "pack.useSparse": "true",
+        "status.aheadBehind": "false",
+        "gc.auto": "0"
+      },
+      "fsmonitor": "watchman"
+    },
+    "loadavg_end": [
+      1.830078125,
+      1.75732421875,
+      1.3271484375
+    ],
+    "uptime_end": "02:51:01 up  2:24,  0 user,  load average: 1.83, 1.76, 1.33"
+  },
+  "results": [
+    {
+      "scenario": "status: clean",
+      "tool": "git (single checkout)",
+      "note": "defaults: lstat of every tracked file, readdir of every directory",
+      "n": 7,
+      "failures": [],
+      "median_ms": 167.74,
+      "p25_ms": 152.67,
+      "p75_ms": 170.68,
+      "min_ms": 149.64,
+      "breakdown_median_ms": {
+        "status": 167.74
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "status: clean",
+      "tool": "git (tuned)",
+      "note": "Watchman via Git's fsmonitor hook, untracked cache, index v4: asks the monitor what changed since the last command",
+      "n": 7,
+      "failures": [],
+      "median_ms": 47.79,
+      "p25_ms": 42.2,
+      "p75_ms": 50.53,
+      "min_ms": 42.01,
+      "breakdown_median_ms": {
+        "status": 47.79
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "status: clean",
+      "tool": "git (tuned, sparse: lib/)",
+      "note": "cone-mode sparse checkout of lib/ only, sparse index, Watchman via Git's fsmonitor hook",
+      "n": 7,
+      "failures": [],
+      "median_ms": 23.84,
+      "p25_ms": 21.7,
+      "p75_ms": 24.51,
+      "min_ms": 21.45,
+      "breakdown_median_ms": {
+        "status": 23.84
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "status: clean",
+      "tool": "jj",
+      "note": "defaults: snapshots the working copy (stat of every tracked file) on every command",
+      "n": 7,
+      "failures": [],
+      "median_ms": 247.42,
+      "p25_ms": 237.03,
+      "p75_ms": 250.64,
+      "min_ms": 235.19,
+      "breakdown_median_ms": {
+        "status": 247.42
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "status: clean",
+      "tool": "jj (watchman)",
+      "note": "fsmonitor.backend = watchman: snapshots only the paths Watchman reports",
+      "n": 7,
+      "failures": [],
+      "median_ms": 41.68,
+      "p25_ms": 40.22,
+      "p75_ms": 43.9,
+      "min_ms": 38.71,
+      "breakdown_median_ms": {
+        "status": 41.68
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "status: clean",
+      "tool": "vepo",
+      "note": "reads the Delta store; never scans a working tree. `vepo status` lists Deltas and Slots, not paths",
+      "n": 7,
+      "failures": [],
+      "median_ms": 4.47,
+      "p25_ms": 4.3,
+      "p75_ms": 4.57,
+      "min_ms": 3.97,
+      "breakdown_median_ms": {
+        "status": 4.47
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "diff: clean",
+      "tool": "git (single checkout)",
+      "note": "defaults: lstat of every tracked file, readdir of every directory",
+      "n": 7,
+      "failures": [],
+      "median_ms": 77.85,
+      "p25_ms": 73.01,
+      "p75_ms": 81.66,
+      "min_ms": 69.35,
+      "breakdown_median_ms": {
+        "diff": 77.85
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "diff: clean",
+      "tool": "git (tuned)",
+      "note": "Watchman via Git's fsmonitor hook, untracked cache, index v4: asks the monitor what changed since the last command",
+      "n": 7,
+      "failures": [],
+      "median_ms": 32.42,
+      "p25_ms": 32.38,
+      "p75_ms": 33.18,
+      "min_ms": 30.33,
+      "breakdown_median_ms": {
+        "diff": 32.42
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "diff: clean",
+      "tool": "git (tuned, sparse: lib/)",
+      "note": "cone-mode sparse checkout of lib/ only, sparse index, Watchman via Git's fsmonitor hook",
+      "n": 7,
+      "failures": [],
+      "median_ms": 20.74,
+      "p25_ms": 20.29,
+      "p75_ms": 21.48,
+      "min_ms": 19.46,
+      "breakdown_median_ms": {
+        "diff": 20.74
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "diff: clean",
+      "tool": "jj",
+      "note": "defaults: snapshots the working copy (stat of every tracked file) on every command",
+      "n": 7,
+      "failures": [],
+      "median_ms": 237.46,
+      "p25_ms": 234.58,
+      "p75_ms": 243.89,
+      "min_ms": 232.87,
+      "breakdown_median_ms": {
+        "diff": 237.46
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "diff: clean",
+      "tool": "jj (watchman)",
+      "note": "fsmonitor.backend = watchman: snapshots only the paths Watchman reports",
+      "n": 7,
+      "failures": [],
+      "median_ms": 36.08,
+      "p25_ms": 35.39,
+      "p75_ms": 36.66,
+      "min_ms": 34.65,
+      "breakdown_median_ms": {
+        "diff": 36.08
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "diff: clean",
+      "tool": "vepo",
+      "note": "reads the Delta store; never scans a working tree. `vepo status` lists Deltas and Slots, not paths",
+      "n": 7,
+      "failures": [],
+      "median_ms": 2.87,
+      "p25_ms": 2.81,
+      "p75_ms": 3.01,
+      "min_ms": 2.67,
+      "breakdown_median_ms": {
+        "diff": 2.87
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "status: 100 edited",
+      "tool": "git (single checkout)",
+      "note": "defaults: full scan, then diff of the edited files",
+      "n": 7,
+      "failures": [],
+      "median_ms": 160.04,
+      "p25_ms": 151.73,
+      "p75_ms": 166.42,
+      "min_ms": 145.54,
+      "breakdown_median_ms": {
+        "status": 160.04
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "status: 100 edited",
+      "tool": "git (tuned)",
+      "note": "Watchman via Git's fsmonitor hook: stats only the paths the monitor reports",
+      "n": 7,
+      "failures": [],
+      "median_ms": 46.62,
+      "p25_ms": 43.97,
+      "p75_ms": 47.58,
+      "min_ms": 41.79,
+      "breakdown_median_ms": {
+        "status": 46.62
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "status: 100 edited",
+      "tool": "git (tuned, sparse: lib/)",
+      "note": "cone-mode sparse checkout of lib/ only (not the whole tree)",
+      "n": 7,
+      "failures": [],
+      "median_ms": 23.73,
+      "p25_ms": 22.45,
+      "p75_ms": 23.98,
+      "min_ms": 21.67,
+      "breakdown_median_ms": {
+        "status": 23.73
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "status: 100 edited",
+      "tool": "jj",
+      "note": "defaults: snapshot, then diff of the edited files",
+      "n": 7,
+      "failures": [],
+      "median_ms": 259.17,
+      "p25_ms": 240.62,
+      "p75_ms": 261.43,
+      "min_ms": 239.0,
+      "breakdown_median_ms": {
+        "status": 259.17
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "status: 100 edited",
+      "tool": "jj (watchman)",
+      "note": "fsmonitor.backend = watchman",
+      "n": 7,
+      "failures": [],
+      "median_ms": 49.36,
+      "p25_ms": 47.09,
+      "p75_ms": 52.29,
+      "min_ms": 45.25,
+      "breakdown_median_ms": {
+        "status": 49.36
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "status: 100 edited",
+      "tool": "vepo",
+      "note": "the same edits recorded in a Delta with `vepo edit --batch`; `vepo diff` reads them back from the store",
+      "n": 7,
+      "failures": [],
+      "median_ms": 4.75,
+      "p25_ms": 4.49,
+      "p75_ms": 5.09,
+      "min_ms": 4.46,
+      "breakdown_median_ms": {
+        "status": 4.75
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "diff: 100 edited",
+      "tool": "git (single checkout)",
+      "note": "defaults: full scan, then diff of the edited files",
+      "n": 7,
+      "failures": [],
+      "median_ms": 93.67,
+      "p25_ms": 91.93,
+      "p75_ms": 103.06,
+      "min_ms": 91.75,
+      "breakdown_median_ms": {
+        "diff": 93.67
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "diff: 100 edited",
+      "tool": "git (tuned)",
+      "note": "Watchman via Git's fsmonitor hook: stats only the paths the monitor reports",
+      "n": 7,
+      "failures": [],
+      "median_ms": 49.78,
+      "p25_ms": 48.97,
+      "p75_ms": 52.89,
+      "min_ms": 48.96,
+      "breakdown_median_ms": {
+        "diff": 49.78
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "diff: 100 edited",
+      "tool": "git (tuned, sparse: lib/)",
+      "note": "cone-mode sparse checkout of lib/ only (not the whole tree)",
+      "n": 7,
+      "failures": [],
+      "median_ms": 36.88,
+      "p25_ms": 36.17,
+      "p75_ms": 38.26,
+      "min_ms": 36.01,
+      "breakdown_median_ms": {
+        "diff": 36.88
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "diff: 100 edited",
+      "tool": "jj",
+      "note": "defaults: snapshot, then diff of the edited files",
+      "n": 7,
+      "failures": [],
+      "median_ms": 267.7,
+      "p25_ms": 260.17,
+      "p75_ms": 284.25,
+      "min_ms": 259.48,
+      "breakdown_median_ms": {
+        "diff": 267.7
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "diff: 100 edited",
+      "tool": "jj (watchman)",
+      "note": "fsmonitor.backend = watchman",
+      "n": 7,
+      "failures": [],
+      "median_ms": 59.45,
+      "p25_ms": 58.92,
+      "p75_ms": 61.68,
+      "min_ms": 57.35,
+      "breakdown_median_ms": {
+        "diff": 59.45
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "diff: 100 edited",
+      "tool": "vepo",
+      "note": "the same edits recorded in a Delta with `vepo edit --batch`; `vepo diff` reads them back from the store",
+      "n": 7,
+      "failures": [],
+      "median_ms": 37.38,
+      "p25_ms": 37.04,
+      "p75_ms": 37.58,
+      "min_ms": 35.77,
+      "breakdown_median_ms": {
+        "diff": 37.38
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "status: cold",
+      "tool": "git (single checkout)",
+      "note": "no daemon or cache to start: the same work as the clean state",
+      "n": 7,
+      "failures": [],
+      "median_ms": 167.22,
+      "p25_ms": 160.19,
+      "p75_ms": 171.25,
+      "min_ms": 153.59,
+      "breakdown_median_ms": {
+        "status": 167.22
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "status: cold",
+      "tool": "git (tuned)",
+      "note": "monitor restarted with no state: the monitor crawls the tree and Git falls back to a full scan",
+      "n": 7,
+      "failures": [],
+      "median_ms": 752.8,
+      "p25_ms": 714.47,
+      "p75_ms": 761.46,
+      "min_ms": 708.26,
+      "breakdown_median_ms": {
+        "status": 752.8
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "status: cold",
+      "tool": "git (tuned, sparse: lib/)",
+      "note": "monitor restarted with no state; only the sparse cone is on disk",
+      "n": 7,
+      "failures": [],
+      "median_ms": 45.64,
+      "p25_ms": 44.99,
+      "p75_ms": 47.25,
+      "min_ms": 42.19,
+      "breakdown_median_ms": {
+        "status": 45.64
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "status: cold",
+      "tool": "jj",
+      "note": "no daemon or cache to start: the same work as the clean state",
+      "n": 7,
+      "failures": [],
+      "median_ms": 252.72,
+      "p25_ms": 244.48,
+      "p75_ms": 252.86,
+      "min_ms": 244.43,
+      "breakdown_median_ms": {
+        "status": 252.72
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "status: cold",
+      "tool": "jj (watchman)",
+      "note": "Watchman restarted with no state: full crawl and full snapshot",
+      "n": 7,
+      "failures": [],
+      "median_ms": 821.03,
+      "p25_ms": 801.6,
+      "p75_ms": 842.43,
+      "min_ms": 791.18,
+      "breakdown_median_ms": {
+        "status": 821.03
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "status: cold",
+      "tool": "vepo",
+      "note": "no daemon or cache to start: the same work as the clean state",
+      "n": 7,
+      "failures": [],
+      "median_ms": 4.78,
+      "p25_ms": 4.48,
+      "p75_ms": 5.02,
+      "min_ms": 4.2,
+      "breakdown_median_ms": {
+        "status": 4.78
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "diff: cold",
+      "tool": "git (single checkout)",
+      "note": "no daemon or cache to start: the same work as the clean state",
+      "n": 7,
+      "failures": [],
+      "median_ms": 78.95,
+      "p25_ms": 72.79,
+      "p75_ms": 88.84,
+      "min_ms": 69.68,
+      "breakdown_median_ms": {
+        "diff": 78.95
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "diff: cold",
+      "tool": "git (tuned)",
+      "note": "monitor restarted with no state: the monitor crawls the tree and Git falls back to a full scan",
+      "n": 7,
+      "failures": [],
+      "median_ms": 694.09,
+      "p25_ms": 677.4,
+      "p75_ms": 702.22,
+      "min_ms": 650.76,
+      "breakdown_median_ms": {
+        "diff": 694.09
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "diff: cold",
+      "tool": "git (tuned, sparse: lib/)",
+      "note": "monitor restarted with no state; only the sparse cone is on disk",
+      "n": 7,
+      "failures": [],
+      "median_ms": 43.14,
+      "p25_ms": 41.84,
+      "p75_ms": 44.18,
+      "min_ms": 41.76,
+      "breakdown_median_ms": {
+        "diff": 43.14
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "diff: cold",
+      "tool": "jj",
+      "note": "no daemon or cache to start: the same work as the clean state",
+      "n": 7,
+      "failures": [],
+      "median_ms": 250.64,
+      "p25_ms": 242.11,
+      "p75_ms": 253.75,
+      "min_ms": 240.49,
+      "breakdown_median_ms": {
+        "diff": 250.64
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "diff: cold",
+      "tool": "jj (watchman)",
+      "note": "Watchman restarted with no state: full crawl and full snapshot",
+      "n": 7,
+      "failures": [],
+      "median_ms": 833.28,
+      "p25_ms": 819.37,
+      "p75_ms": 841.53,
+      "min_ms": 798.3,
+      "breakdown_median_ms": {
+        "diff": 833.28
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "diff: cold",
+      "tool": "vepo",
+      "note": "no daemon or cache to start: the same work as the clean state",
+      "n": 7,
+      "failures": [],
+      "median_ms": 2.96,
+      "p25_ms": 2.8,
+      "p75_ms": 3.08,
+      "min_ms": 2.54,
+      "breakdown_median_ms": {
+        "diff": 2.96
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "history: log of a directory",
+      "tool": "git (single checkout)",
+      "note": "`git log -- lib`; 12,105 commits of history; defaults, no commit-graph",
+      "n": 7,
+      "failures": [],
+      "median_ms": 7.74,
+      "p25_ms": 7.38,
+      "p75_ms": 7.78,
+      "min_ms": 7.24,
+      "breakdown_median_ms": {
+        "log": 7.74
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "history: log of a directory",
+      "tool": "git (tuned)",
+      "note": "lib; commit-graph with changed-path Bloom filters",
+      "n": 7,
+      "failures": [],
+      "median_ms": 4.54,
+      "p25_ms": 4.26,
+      "p75_ms": 4.84,
+      "min_ms": 4.17,
+      "breakdown_median_ms": {
+        "log": 4.54
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "history: log of a directory",
+      "tool": "jj",
+      "note": "`jj log -r ::@ lib`; no history simplification, so merges are listed differently from Git",
+      "n": 7,
+      "failures": [],
+      "median_ms": 131926.33,
+      "p25_ms": 130463.04,
+      "p75_ms": 132912.6,
+      "min_ms": 129992.72,
+      "breakdown_median_ms": {
+        "log": 131926.33
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "history: log of a directory",
+      "tool": "vepo",
+      "note": "",
+      "n": 0,
+      "failures": [],
+      "na": "not applicable: `vepo log` shows a Delta's own revisions, not the Git history of a path",
+      "repo": "linux"
+    },
+    {
+      "scenario": "history: log -1 of a file",
+      "tool": "git (single checkout)",
+      "note": "`git log -1 -- lib/string.c`; 12,105 commits of history; defaults, no commit-graph",
+      "n": 7,
+      "failures": [],
+      "median_ms": 7.56,
+      "p25_ms": 7.52,
+      "p75_ms": 8.03,
+      "min_ms": 7.43,
+      "breakdown_median_ms": {
+        "log": 7.56
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "history: log -1 of a file",
+      "tool": "git (tuned)",
+      "note": "lib/string.c; commit-graph with changed-path Bloom filters",
+      "n": 7,
+      "failures": [],
+      "median_ms": 3.48,
+      "p25_ms": 3.35,
+      "p75_ms": 3.49,
+      "min_ms": 3.34,
+      "breakdown_median_ms": {
+        "log": 3.48
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "history: log -1 of a file",
+      "tool": "jj",
+      "note": "`jj log -r ::@ -n 1 lib/string.c`; no history simplification, so merges are listed differently from Git",
+      "n": 7,
+      "failures": [],
+      "median_ms": 1068.36,
+      "p25_ms": 1051.68,
+      "p75_ms": 1092.66,
+      "min_ms": 1046.86,
+      "breakdown_median_ms": {
+        "log": 1068.36
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "history: log -1 of a file",
+      "tool": "vepo",
+      "note": "",
+      "n": 0,
+      "failures": [],
+      "na": "not applicable: `vepo log` shows a Delta's own revisions, not the Git history of a path",
+      "repo": "linux"
+    },
+    {
+      "scenario": "history: blame of a large file",
+      "tool": "git (single checkout)",
+      "note": "`git blame kernel/sched/core.c`; 12,105 commits of history; defaults, no commit-graph",
+      "n": 7,
+      "failures": [],
+      "median_ms": 56.33,
+      "p25_ms": 55.18,
+      "p75_ms": 58.16,
+      "min_ms": 53.88,
+      "breakdown_median_ms": {
+        "blame": 56.33
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "history: blame of a large file",
+      "tool": "git (tuned)",
+      "note": "kernel/sched/core.c, 11,428 lines; commit-graph with changed-path Bloom filters",
+      "n": 7,
+      "failures": [],
+      "median_ms": 101.09,
+      "p25_ms": 98.62,
+      "p75_ms": 110.93,
+      "min_ms": 97.64,
+      "breakdown_median_ms": {
+        "blame": 101.09
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "history: blame of a large file",
+      "tool": "jj",
+      "note": "`jj file annotate kernel/sched/core.c`",
+      "n": 7,
+      "failures": [],
+      "median_ms": 1717.44,
+      "p25_ms": 1702.44,
+      "p75_ms": 1752.59,
+      "min_ms": 1657.33,
+      "breakdown_median_ms": {
+        "file": 1717.44
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "history: blame of a large file",
+      "tool": "vepo",
+      "note": "",
+      "n": 0,
+      "failures": [],
+      "na": "not applicable: `vepo log` shows a Delta's own revisions, not the Git history of a path",
+      "repo": "linux"
+    },
+    {
+      "scenario": "record: 10 edited files",
+      "tool": "git (single checkout)",
+      "note": "write the files, `git add`, `git commit`",
+      "n": 7,
+      "failures": [],
+      "median_ms": 199.85,
+      "p25_ms": 197.41,
+      "p75_ms": 210.52,
+      "min_ms": 196.45,
+      "breakdown_median_ms": {
+        "edit": 0.69,
+        "add": 74.19,
+        "commit": 125.78
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "record: 10 edited files",
+      "tool": "git (tuned)",
+      "note": "the same, with Watchman via Git's fsmonitor hook",
+      "n": 7,
+      "failures": [],
+      "median_ms": 142.61,
+      "p25_ms": 142.18,
+      "p75_ms": 153.45,
+      "min_ms": 137.93,
+      "breakdown_median_ms": {
+        "edit": 0.95,
+        "add": 78.61,
+        "commit": 63.23
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "record: 10 edited files",
+      "tool": "jj",
+      "note": "write the files, `jj commit` (snapshot and commit; no staging step)",
+      "n": 7,
+      "failures": [],
+      "median_ms": 682.2,
+      "p25_ms": 657.93,
+      "p75_ms": 689.77,
+      "min_ms": 639.83,
+      "breakdown_median_ms": {
+        "edit": 0.87,
+        "commit": 680.98
+      },
+      "disk_growth_mb_median": 0.1,
+      "repo": "linux"
+    },
+    {
+      "scenario": "record: 10 edited files",
+      "tool": "vepo",
+      "note": "`vepo edit --batch` records the 10 files in a Delta, `vepo land` commits it and updates the checkout",
+      "n": 7,
+      "failures": [],
+      "median_ms": 152.9,
+      "p25_ms": 146.75,
+      "p75_ms": 159.12,
+      "min_ms": 141.31,
+      "breakdown_median_ms": {
+        "edit": 6.48,
+        "land": 146.42
+      },
+      "disk_growth_mb_median": 0.1,
+      "repo": "linux"
+    },
+    {
+      "scenario": "in a Slot, git status: clean",
+      "tool": "git (single checkout)",
+      "note": "default Git configuration",
+      "n": 7,
+      "failures": [],
+      "median_ms": 181.3,
+      "p25_ms": 167.96,
+      "p75_ms": 187.75,
+      "min_ms": 165.35,
+      "breakdown_median_ms": {
+        "status": 181.3
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "in a Slot, git status: clean",
+      "tool": "git worktree",
+      "note": "default Git configuration",
+      "n": 7,
+      "failures": [],
+      "median_ms": 160.77,
+      "p25_ms": 154.76,
+      "p75_ms": 168.83,
+      "min_ms": 148.51,
+      "breakdown_median_ms": {
+        "status": 160.77
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "in a Slot, git status: clean",
+      "tool": "vepo slot (git inside)",
+      "note": "`vepo slot create`, then the same Git commands inside the Slot directory",
+      "n": 7,
+      "failures": [],
+      "median_ms": 216.42,
+      "p25_ms": 212.59,
+      "p75_ms": 219.73,
+      "min_ms": 209.6,
+      "breakdown_median_ms": {
+        "status": 216.42
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "in a Slot, git diff: clean",
+      "tool": "git (single checkout)",
+      "note": "default Git configuration",
+      "n": 7,
+      "failures": [],
+      "median_ms": 84.66,
+      "p25_ms": 82.91,
+      "p75_ms": 88.37,
+      "min_ms": 77.3,
+      "breakdown_median_ms": {
+        "diff": 84.66
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "in a Slot, git diff: clean",
+      "tool": "git worktree",
+      "note": "default Git configuration",
+      "n": 7,
+      "failures": [],
+      "median_ms": 72.17,
+      "p25_ms": 70.11,
+      "p75_ms": 82.21,
+      "min_ms": 63.07,
+      "breakdown_median_ms": {
+        "diff": 72.17
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "in a Slot, git diff: clean",
+      "tool": "vepo slot (git inside)",
+      "note": "`vepo slot create`, then the same Git commands inside the Slot directory",
+      "n": 7,
+      "failures": [],
+      "median_ms": 61.29,
+      "p25_ms": 58.35,
+      "p75_ms": 67.98,
+      "min_ms": 53.54,
+      "breakdown_median_ms": {
+        "diff": 61.29
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "in a Slot, git status: 100 edited",
+      "tool": "git (single checkout)",
+      "note": "default Git configuration",
+      "n": 7,
+      "failures": [],
+      "median_ms": 175.57,
+      "p25_ms": 166.31,
+      "p75_ms": 181.2,
+      "min_ms": 152.48,
+      "breakdown_median_ms": {
+        "status": 175.57
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "in a Slot, git status: 100 edited",
+      "tool": "git worktree",
+      "note": "default Git configuration",
+      "n": 7,
+      "failures": [],
+      "median_ms": 168.89,
+      "p25_ms": 159.06,
+      "p75_ms": 171.07,
+      "min_ms": 139.18,
+      "breakdown_median_ms": {
+        "status": 168.89
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "in a Slot, git status: 100 edited",
+      "tool": "vepo slot (git inside)",
+      "note": "files edited inside the Slot; its lease daemon is running",
+      "n": 7,
+      "failures": [],
+      "median_ms": 223.67,
+      "p25_ms": 221.63,
+      "p75_ms": 228.29,
+      "min_ms": 210.03,
+      "breakdown_median_ms": {
+        "status": 223.67
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "in a Slot, git diff: 100 edited",
+      "tool": "git (single checkout)",
+      "note": "default Git configuration",
+      "n": 7,
+      "failures": [],
+      "median_ms": 100.62,
+      "p25_ms": 94.79,
+      "p75_ms": 113.12,
+      "min_ms": 94.35,
+      "breakdown_median_ms": {
+        "diff": 100.62
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "in a Slot, git diff: 100 edited",
+      "tool": "git worktree",
+      "note": "default Git configuration",
+      "n": 7,
+      "failures": [],
+      "median_ms": 92.38,
+      "p25_ms": 90.02,
+      "p75_ms": 101.93,
+      "min_ms": 84.75,
+      "breakdown_median_ms": {
+        "diff": 92.38
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    },
+    {
+      "scenario": "in a Slot, git diff: 100 edited",
+      "tool": "vepo slot (git inside)",
+      "note": "files edited inside the Slot; its lease daemon is running",
+      "n": 7,
+      "failures": [],
+      "median_ms": 85.71,
+      "p25_ms": 79.94,
+      "p75_ms": 90.17,
+      "min_ms": 79.5,
+      "breakdown_median_ms": {
+        "diff": 85.71
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux"
+    }
+  ]
+}

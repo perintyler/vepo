@@ -1,0 +1,789 @@
+{
+  "meta": {
+    "machine": {
+      "platform": "Linux-6.18.44-fc-v1782-x86_64-with-glibc2.39",
+      "machine": "x86_64",
+      "cpus": 2,
+      "loadavg_start": [
+        0.5537109375,
+        2.20654296875,
+        2.27587890625
+      ],
+      "uptime_start": "03:12:42 up  2:45,  0 user,  load average: 0.55, 2.21, 2.28"
+    },
+    "tools": {
+      "vepo": "vepo 0.1.0",
+      "git": "git version 2.43.0",
+      "jj": "jj 0.48.0-7c41378fabc3603d72c4b77fc3ab77cc0aab1412",
+      "watchman": "4.9.0",
+      "worktrunk": null,
+      "clove": null,
+      "ripgrep": "ripgrep 14.1.0",
+      "mergiraf": null
+    },
+    "started": "2026-12-15T03:12:42+0000",
+    "iterations": 5,
+    "warmup": 1,
+    "fixtures": {
+      "chromium": {
+        "url": "https://github.com/chromium/chromium",
+        "head": "c4f8fb85b3915f271a69a70b3cf9318eabe8812e",
+        "tracked_files": 525234
+      }
+    },
+    "tuned_git": {
+      "config": {
+        "feature.manyFiles": "true",
+        "core.untrackedCache": "true",
+        "index.version": "4",
+        "index.threads": "true",
+        "core.preloadIndex": "true",
+        "core.commitGraph": "true",
+        "commitGraph.readChangedPaths": "true",
+        "core.multiPackIndex": "true",
+        "pack.useSparse": "true",
+        "status.aheadBehind": "false",
+        "gc.auto": "0"
+      },
+      "fsmonitor": "watchman"
+    },
+    "loadavg_end": [
+      1.11376953125,
+      1.32763671875,
+      1.56396484375
+    ],
+    "uptime_end": "04:10:12 up  3:43,  0 user,  load average: 1.11, 1.33, 1.56"
+  },
+  "results": [
+    {
+      "scenario": "status: clean",
+      "tool": "git (single checkout)",
+      "note": "defaults: lstat of every tracked file, readdir of every directory",
+      "n": 5,
+      "failures": [],
+      "median_ms": 1473.05,
+      "p25_ms": 1356.31,
+      "p75_ms": 1509.84,
+      "min_ms": 1345.35,
+      "breakdown_median_ms": {
+        "status": 1473.05
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "chromium"
+    },
+    {
+      "scenario": "status: clean",
+      "tool": "git (tuned)",
+      "note": "Watchman via Git's fsmonitor hook, untracked cache, index v4: asks the monitor what changed since the last command",
+      "n": 5,
+      "failures": [],
+      "median_ms": 336.29,
+      "p25_ms": 332.48,
+      "p75_ms": 339.46,
+      "min_ms": 332.42,
+      "breakdown_median_ms": {
+        "status": 336.29
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "chromium"
+    },
+    {
+      "scenario": "status: clean",
+      "tool": "git (tuned, sparse: base/)",
+      "note": "cone-mode sparse checkout of base/ only, sparse index, Watchman via Git's fsmonitor hook",
+      "n": 5,
+      "failures": [],
+      "median_ms": 27.1,
+      "p25_ms": 25.73,
+      "p75_ms": 27.26,
+      "min_ms": 25.18,
+      "breakdown_median_ms": {
+        "status": 27.1
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "chromium"
+    },
+    {
+      "scenario": "status: clean",
+      "tool": "jj",
+      "note": "defaults: snapshots the working copy (stat of every tracked file) on every command; ignores 1 path(s) jj shows as modified in a clean checkout (Git end-of-line attributes)",
+      "n": 5,
+      "failures": [],
+      "median_ms": 2157.34,
+      "p25_ms": 2109.11,
+      "p75_ms": 2190.21,
+      "min_ms": 2104.19,
+      "breakdown_median_ms": {
+        "status": 2157.34
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "chromium"
+    },
+    {
+      "scenario": "status: clean",
+      "tool": "vepo",
+      "note": "reads the Delta store; never scans a working tree. `vepo status` lists Deltas and Slots, not paths",
+      "n": 5,
+      "failures": [],
+      "median_ms": 4.35,
+      "p25_ms": 4.18,
+      "p75_ms": 4.55,
+      "min_ms": 4.18,
+      "breakdown_median_ms": {
+        "status": 4.35
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "chromium"
+    },
+    {
+      "scenario": "diff: clean",
+      "tool": "git (single checkout)",
+      "note": "defaults: lstat of every tracked file, readdir of every directory",
+      "n": 5,
+      "failures": [],
+      "median_ms": 523.03,
+      "p25_ms": 515.54,
+      "p75_ms": 569.1,
+      "min_ms": 509.11,
+      "breakdown_median_ms": {
+        "diff": 523.03
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "chromium"
+    },
+    {
+      "scenario": "diff: clean",
+      "tool": "git (tuned)",
+      "note": "Watchman via Git's fsmonitor hook, untracked cache, index v4: asks the monitor what changed since the last command",
+      "n": 5,
+      "failures": [],
+      "median_ms": 114.26,
+      "p25_ms": 106.75,
+      "p75_ms": 122.15,
+      "min_ms": 105.54,
+      "breakdown_median_ms": {
+        "diff": 114.26
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "chromium"
+    },
+    {
+      "scenario": "diff: clean",
+      "tool": "git (tuned, sparse: base/)",
+      "note": "cone-mode sparse checkout of base/ only, sparse index, Watchman via Git's fsmonitor hook",
+      "n": 5,
+      "failures": [],
+      "median_ms": 23.13,
+      "p25_ms": 22.3,
+      "p75_ms": 23.4,
+      "min_ms": 21.72,
+      "breakdown_median_ms": {
+        "diff": 23.13
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "chromium"
+    },
+    {
+      "scenario": "diff: clean",
+      "tool": "jj",
+      "note": "defaults: snapshots the working copy (stat of every tracked file) on every command; ignores 1 path(s) jj shows as modified in a clean checkout (Git end-of-line attributes)",
+      "n": 5,
+      "failures": [],
+      "median_ms": 2168.39,
+      "p25_ms": 2156.87,
+      "p75_ms": 2169.84,
+      "min_ms": 2151.75,
+      "breakdown_median_ms": {
+        "diff": 2168.39
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "chromium"
+    },
+    {
+      "scenario": "diff: clean",
+      "tool": "vepo",
+      "note": "reads the Delta store; never scans a working tree. `vepo status` lists Deltas and Slots, not paths",
+      "n": 5,
+      "failures": [],
+      "median_ms": 3.03,
+      "p25_ms": 2.74,
+      "p75_ms": 3.08,
+      "min_ms": 2.63,
+      "breakdown_median_ms": {
+        "diff": 3.03
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "chromium"
+    },
+    {
+      "scenario": "status: 100 edited",
+      "tool": "git (single checkout)",
+      "note": "defaults: full scan, then diff of the edited files",
+      "n": 5,
+      "failures": [],
+      "median_ms": 1461.09,
+      "p25_ms": 1433.49,
+      "p75_ms": 1515.05,
+      "min_ms": 1431.99,
+      "breakdown_median_ms": {
+        "status": 1461.09
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "chromium"
+    },
+    {
+      "scenario": "status: 100 edited",
+      "tool": "git (tuned)",
+      "note": "Watchman via Git's fsmonitor hook: stats only the paths the monitor reports",
+      "n": 5,
+      "failures": [],
+      "median_ms": 323.86,
+      "p25_ms": 316.23,
+      "p75_ms": 343.27,
+      "min_ms": 308.76,
+      "breakdown_median_ms": {
+        "status": 323.86
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "chromium"
+    },
+    {
+      "scenario": "status: 100 edited",
+      "tool": "git (tuned, sparse: base/)",
+      "note": "cone-mode sparse checkout of base/ only (not the whole tree)",
+      "n": 5,
+      "failures": [],
+      "median_ms": 28.26,
+      "p25_ms": 26.17,
+      "p75_ms": 29.61,
+      "min_ms": 25.2,
+      "breakdown_median_ms": {
+        "status": 28.26
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "chromium"
+    },
+    {
+      "scenario": "status: 100 edited",
+      "tool": "jj",
+      "note": "defaults: snapshot, then diff of the edited files; ignores 1 path(s) jj shows as modified in a clean checkout (Git end-of-line attributes)",
+      "n": 5,
+      "failures": [],
+      "median_ms": 2149.89,
+      "p25_ms": 2111.62,
+      "p75_ms": 2188.29,
+      "min_ms": 2093.57,
+      "breakdown_median_ms": {
+        "status": 2149.89
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "chromium"
+    },
+    {
+      "scenario": "status: 100 edited",
+      "tool": "vepo",
+      "note": "the same edits recorded in a Delta with `vepo edit --batch`; `vepo diff` reads them back from the store",
+      "n": 5,
+      "failures": [],
+      "median_ms": 4.92,
+      "p25_ms": 4.7,
+      "p75_ms": 5.07,
+      "min_ms": 4.64,
+      "breakdown_median_ms": {
+        "status": 4.92
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "chromium"
+    },
+    {
+      "scenario": "diff: 100 edited",
+      "tool": "git (single checkout)",
+      "note": "defaults: full scan, then diff of the edited files",
+      "n": 5,
+      "failures": [],
+      "median_ms": 549.8,
+      "p25_ms": 541.67,
+      "p75_ms": 590.73,
+      "min_ms": 535.69,
+      "breakdown_median_ms": {
+        "diff": 549.8
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "chromium"
+    },
+    {
+      "scenario": "diff: 100 edited",
+      "tool": "git (tuned)",
+      "note": "Watchman via Git's fsmonitor hook: stats only the paths the monitor reports",
+      "n": 5,
+      "failures": [],
+      "median_ms": 122.78,
+      "p25_ms": 118.81,
+      "p75_ms": 133.26,
+      "min_ms": 114.88,
+      "breakdown_median_ms": {
+        "diff": 122.78
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "chromium"
+    },
+    {
+      "scenario": "diff: 100 edited",
+      "tool": "git (tuned, sparse: base/)",
+      "note": "cone-mode sparse checkout of base/ only (not the whole tree)",
+      "n": 5,
+      "failures": [],
+      "median_ms": 36.38,
+      "p25_ms": 35.77,
+      "p75_ms": 37.8,
+      "min_ms": 35.36,
+      "breakdown_median_ms": {
+        "diff": 36.38
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "chromium"
+    },
+    {
+      "scenario": "diff: 100 edited",
+      "tool": "jj",
+      "note": "defaults: snapshot, then diff of the edited files; ignores 1 path(s) jj shows as modified in a clean checkout (Git end-of-line attributes)",
+      "n": 5,
+      "failures": [],
+      "median_ms": 2132.84,
+      "p25_ms": 2123.81,
+      "p75_ms": 2200.94,
+      "min_ms": 2122.92,
+      "breakdown_median_ms": {
+        "diff": 2132.84
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "chromium"
+    },
+    {
+      "scenario": "diff: 100 edited",
+      "tool": "vepo",
+      "note": "the same edits recorded in a Delta with `vepo edit --batch`; `vepo diff` reads them back from the store",
+      "n": 5,
+      "failures": [],
+      "median_ms": 35.78,
+      "p25_ms": 35.46,
+      "p75_ms": 38.07,
+      "min_ms": 35.42,
+      "breakdown_median_ms": {
+        "diff": 35.78
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "chromium"
+    },
+    {
+      "scenario": "status: cold",
+      "tool": "git (single checkout)",
+      "note": "no daemon or cache to start: the same work as the clean state",
+      "n": 5,
+      "failures": [],
+      "median_ms": 1433.8,
+      "p25_ms": 1420.87,
+      "p75_ms": 1523.63,
+      "min_ms": 1410.21,
+      "breakdown_median_ms": {
+        "status": 1433.8
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "chromium"
+    },
+    {
+      "scenario": "status: cold",
+      "tool": "git (tuned)",
+      "note": "monitor restarted with no state: the monitor crawls the tree and Git falls back to a full scan",
+      "n": 5,
+      "failures": [],
+      "median_ms": 6752.87,
+      "p25_ms": 6535.24,
+      "p75_ms": 7084.69,
+      "min_ms": 6371.32,
+      "breakdown_median_ms": {
+        "status": 6752.87
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "chromium"
+    },
+    {
+      "scenario": "status: cold",
+      "tool": "git (tuned, sparse: base/)",
+      "note": "monitor restarted with no state; only the sparse cone is on disk",
+      "n": 5,
+      "failures": [],
+      "median_ms": 91.23,
+      "p25_ms": 88.3,
+      "p75_ms": 93.49,
+      "min_ms": 86.55,
+      "breakdown_median_ms": {
+        "status": 91.23
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "chromium"
+    },
+    {
+      "scenario": "status: cold",
+      "tool": "jj",
+      "note": "no daemon or cache to start: the same work as the clean state; ignores 1 path(s) jj shows as modified in a clean checkout (Git end-of-line attributes)",
+      "n": 5,
+      "failures": [],
+      "median_ms": 2188.0,
+      "p25_ms": 2145.22,
+      "p75_ms": 2240.33,
+      "min_ms": 2142.73,
+      "breakdown_median_ms": {
+        "status": 2188.0
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "chromium"
+    },
+    {
+      "scenario": "status: cold",
+      "tool": "vepo",
+      "note": "no daemon or cache to start: the same work as the clean state",
+      "n": 5,
+      "failures": [],
+      "median_ms": 4.8,
+      "p25_ms": 4.43,
+      "p75_ms": 5.15,
+      "min_ms": 4.22,
+      "breakdown_median_ms": {
+        "status": 4.8
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "chromium"
+    },
+    {
+      "scenario": "diff: cold",
+      "tool": "git (single checkout)",
+      "note": "no daemon or cache to start: the same work as the clean state",
+      "n": 5,
+      "failures": [],
+      "median_ms": 543.7,
+      "p25_ms": 516.64,
+      "p75_ms": 554.93,
+      "min_ms": 497.18,
+      "breakdown_median_ms": {
+        "diff": 543.7
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "chromium"
+    },
+    {
+      "scenario": "diff: cold",
+      "tool": "git (tuned)",
+      "note": "monitor restarted with no state: the monitor crawls the tree and Git falls back to a full scan",
+      "n": 5,
+      "failures": [],
+      "median_ms": 6161.25,
+      "p25_ms": 5967.63,
+      "p75_ms": 6278.46,
+      "min_ms": 5941.43,
+      "breakdown_median_ms": {
+        "diff": 6161.25
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "chromium"
+    },
+    {
+      "scenario": "diff: cold",
+      "tool": "git (tuned, sparse: base/)",
+      "note": "monitor restarted with no state; only the sparse cone is on disk",
+      "n": 5,
+      "failures": [],
+      "median_ms": 80.95,
+      "p25_ms": 76.53,
+      "p75_ms": 84.83,
+      "min_ms": 74.56,
+      "breakdown_median_ms": {
+        "diff": 80.95
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "chromium"
+    },
+    {
+      "scenario": "diff: cold",
+      "tool": "jj",
+      "note": "no daemon or cache to start: the same work as the clean state; ignores 1 path(s) jj shows as modified in a clean checkout (Git end-of-line attributes)",
+      "n": 5,
+      "failures": [],
+      "median_ms": 2132.69,
+      "p25_ms": 2063.4,
+      "p75_ms": 2165.35,
+      "min_ms": 2042.47,
+      "breakdown_median_ms": {
+        "diff": 2132.69
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "chromium"
+    },
+    {
+      "scenario": "diff: cold",
+      "tool": "vepo",
+      "note": "no daemon or cache to start: the same work as the clean state",
+      "n": 5,
+      "failures": [],
+      "median_ms": 2.88,
+      "p25_ms": 2.75,
+      "p75_ms": 3.0,
+      "min_ms": 2.74,
+      "breakdown_median_ms": {
+        "diff": 2.88
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "chromium"
+    },
+    {
+      "scenario": "history: log of a directory",
+      "tool": "git (single checkout)",
+      "note": "`git log -- base`; 1,000 commits of history; defaults, no commit-graph",
+      "n": 5,
+      "failures": [],
+      "median_ms": 19.28,
+      "p25_ms": 19.05,
+      "p75_ms": 19.37,
+      "min_ms": 18.98,
+      "breakdown_median_ms": {
+        "log": 19.28
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "chromium"
+    },
+    {
+      "scenario": "history: log of a directory",
+      "tool": "git (tuned)",
+      "note": "base; commit-graph with changed-path Bloom filters",
+      "n": 5,
+      "failures": [],
+      "median_ms": 5.14,
+      "p25_ms": 5.11,
+      "p75_ms": 5.35,
+      "min_ms": 5.11,
+      "breakdown_median_ms": {
+        "log": 5.14
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "chromium"
+    },
+    {
+      "scenario": "history: log of a directory",
+      "tool": "jj",
+      "note": "`jj log -r ::@ base`; no history simplification, so merges are listed differently from Git",
+      "n": 5,
+      "failures": [],
+      "median_ms": 1602.1,
+      "p25_ms": 1578.24,
+      "p75_ms": 1632.51,
+      "min_ms": 1561.07,
+      "breakdown_median_ms": {
+        "log": 1602.1
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "chromium"
+    },
+    {
+      "scenario": "history: log of a directory",
+      "tool": "vepo",
+      "note": "",
+      "n": 0,
+      "failures": [],
+      "na": "not applicable: `vepo log` shows a Delta's own revisions, not the Git history of a path",
+      "repo": "chromium"
+    },
+    {
+      "scenario": "history: log -1 of a file",
+      "tool": "git (single checkout)",
+      "note": "`git log -1 -- base/strings/string_util.cc`; 1,000 commits of history; defaults, no commit-graph",
+      "n": 5,
+      "failures": [],
+      "median_ms": 18.34,
+      "p25_ms": 17.53,
+      "p75_ms": 19.61,
+      "min_ms": 16.9,
+      "breakdown_median_ms": {
+        "log": 18.34
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "chromium"
+    },
+    {
+      "scenario": "history: log -1 of a file",
+      "tool": "git (tuned)",
+      "note": "base/strings/string_util.cc; commit-graph with changed-path Bloom filters",
+      "n": 5,
+      "failures": [],
+      "median_ms": 3.09,
+      "p25_ms": 2.86,
+      "p75_ms": 3.37,
+      "min_ms": 2.67,
+      "breakdown_median_ms": {
+        "log": 3.09
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "chromium"
+    },
+    {
+      "scenario": "history: log -1 of a file",
+      "tool": "jj",
+      "note": "`jj log -r ::@ -n 1 base/strings/string_util.cc`; no history simplification, so merges are listed differently from Git",
+      "n": 5,
+      "failures": [],
+      "median_ms": 1630.91,
+      "p25_ms": 1593.28,
+      "p75_ms": 1654.73,
+      "min_ms": 1582.59,
+      "breakdown_median_ms": {
+        "log": 1630.91
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "chromium"
+    },
+    {
+      "scenario": "history: log -1 of a file",
+      "tool": "vepo",
+      "note": "",
+      "n": 0,
+      "failures": [],
+      "na": "not applicable: `vepo log` shows a Delta's own revisions, not the Git history of a path",
+      "repo": "chromium"
+    },
+    {
+      "scenario": "history: blame of a large file",
+      "tool": "git (single checkout)",
+      "note": "`git blame net/http/http_network_transaction_unittest.cc`; 1,000 commits of history; defaults, no commit-graph",
+      "n": 5,
+      "failures": [],
+      "median_ms": 192.8,
+      "p25_ms": 191.51,
+      "p75_ms": 196.81,
+      "min_ms": 190.27,
+      "breakdown_median_ms": {
+        "blame": 192.8
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "chromium"
+    },
+    {
+      "scenario": "history: blame of a large file",
+      "tool": "git (tuned)",
+      "note": "net/http/http_network_transaction_unittest.cc, 31,442 lines; commit-graph with changed-path Bloom filters",
+      "n": 5,
+      "failures": [],
+      "median_ms": 262.74,
+      "p25_ms": 245.72,
+      "p75_ms": 265.34,
+      "min_ms": 240.58,
+      "breakdown_median_ms": {
+        "blame": 262.74
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "chromium"
+    },
+    {
+      "scenario": "history: blame of a large file",
+      "tool": "jj",
+      "note": "`jj file annotate net/http/http_network_transaction_unittest.cc`",
+      "n": 5,
+      "failures": [],
+      "median_ms": 2096.76,
+      "p25_ms": 2077.53,
+      "p75_ms": 2134.35,
+      "min_ms": 2076.35,
+      "breakdown_median_ms": {
+        "file": 2096.76
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "chromium"
+    },
+    {
+      "scenario": "history: blame of a large file",
+      "tool": "vepo",
+      "note": "",
+      "n": 0,
+      "failures": [],
+      "na": "not applicable: `vepo log` shows a Delta's own revisions, not the Git history of a path",
+      "repo": "chromium"
+    },
+    {
+      "scenario": "record: 10 edited files",
+      "tool": "git (single checkout)",
+      "note": "write the files, `git add`, `git commit`",
+      "n": 5,
+      "failures": [],
+      "median_ms": 1424.41,
+      "p25_ms": 1287.51,
+      "p75_ms": 1476.64,
+      "min_ms": 1275.12,
+      "breakdown_median_ms": {
+        "edit": 2.27,
+        "add": 615.17,
+        "commit": 723.64
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "chromium"
+    },
+    {
+      "scenario": "record: 10 edited files",
+      "tool": "git (tuned)",
+      "note": "the same, with Watchman via Git's fsmonitor hook",
+      "n": 5,
+      "failures": [],
+      "median_ms": 571.52,
+      "p25_ms": 563.82,
+      "p75_ms": 606.46,
+      "min_ms": 562.5,
+      "breakdown_median_ms": {
+        "edit": 2.03,
+        "add": 332.46,
+        "commit": 239.8
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "chromium"
+    },
+    {
+      "scenario": "record: 10 edited files",
+      "tool": "jj",
+      "note": "write the files, `jj commit` (snapshot and commit; no staging step); commits only the edited paths, because jj shows 1 other path(s) as modified in a clean checkout",
+      "n": 5,
+      "failures": [],
+      "median_ms": 6906.52,
+      "p25_ms": 6610.3,
+      "p75_ms": 7198.45,
+      "min_ms": 6347.1,
+      "breakdown_median_ms": {
+        "edit": 2.05,
+        "commit": 6903.03
+      },
+      "disk_growth_mb_median": 0.1,
+      "repo": "chromium"
+    },
+    {
+      "scenario": "record: 10 edited files",
+      "tool": "vepo",
+      "note": "`vepo edit --batch` records the 10 files in a Delta, `vepo land` commits it and updates the checkout",
+      "n": 5,
+      "failures": [],
+      "median_ms": 3015.72,
+      "p25_ms": 2626.86,
+      "p75_ms": 3275.61,
+      "min_ms": 2555.74,
+      "breakdown_median_ms": {
+        "edit": 9.05,
+        "land": 3001.87
+      },
+      "disk_growth_mb_median": 0.1,
+      "repo": "chromium"
+    },
+    {
+      "repo": "chromium",
+      "scenario": "everyday-slot",
+      "tool": "(setup)",
+      "n": 0,
+      "failures": [
+        "/home/claude/vepo/target/release/vepo slot create everyday (cwd=/home/claude/bench-out/run-chromium/work/chromium/slot-vepo/chromium) rc=1\n\nError: timed out waiting for lease daemon on `everyday`\n"
+      ]
+    }
+  ]
+}

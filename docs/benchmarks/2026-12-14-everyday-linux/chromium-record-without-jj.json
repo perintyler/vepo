@@ -1,0 +1,112 @@
+{
+  "meta": {
+    "machine": {
+      "platform": "Linux-6.18.44-fc-v1782-x86_64-with-glibc2.39",
+      "machine": "x86_64",
+      "cpus": 2,
+      "loadavg_start": [
+        0.90576171875,
+        0.91845703125,
+        0.5732421875
+      ],
+      "uptime_start": "05:59:09 up 10 min,  0 user,  load average: 0.91, 0.92, 0.57"
+    },
+    "tools": {
+      "vepo": "vepo 0.1.0",
+      "git": "git version 2.43.0",
+      "jj": null,
+      "watchman": "4.9.0",
+      "worktrunk": null,
+      "clove": null,
+      "ripgrep": "ripgrep 14.1.0",
+      "mergiraf": null
+    },
+    "started": "2026-12-15T05:59:09+0000",
+    "iterations": 5,
+    "warmup": 1,
+    "fixtures": {
+      "chromium": {
+        "url": "https://github.com/chromium/chromium",
+        "head": "c4f8fb85b3915f271a69a70b3cf9318eabe8812e",
+        "tracked_files": 525234
+      }
+    },
+    "tuned_git": {
+      "config": {
+        "feature.manyFiles": "true",
+        "core.untrackedCache": "true",
+        "index.version": "4",
+        "index.threads": "true",
+        "core.preloadIndex": "true",
+        "core.commitGraph": "true",
+        "commitGraph.readChangedPaths": "true",
+        "core.multiPackIndex": "true",
+        "pack.useSparse": "true",
+        "status.aheadBehind": "false",
+        "gc.auto": "0"
+      },
+      "fsmonitor": "watchman"
+    },
+    "loadavg_end": [
+      1.3330078125,
+      1.98583984375,
+      1.3935546875
+    ],
+    "uptime_end": "06:08:39 up 19 min,  0 user,  load average: 1.33, 1.99, 1.39"
+  },
+  "results": [
+    {
+      "scenario": "record: 10 edited files",
+      "tool": "git (single checkout)",
+      "note": "write the files, `git add`, `git commit`",
+      "n": 5,
+      "failures": [],
+      "median_ms": 1386.94,
+      "p25_ms": 1345.68,
+      "p75_ms": 1412.39,
+      "min_ms": 1316.89,
+      "breakdown_median_ms": {
+        "edit": 1.08,
+        "add": 461.14,
+        "commit": 912.38
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "chromium"
+    },
+    {
+      "scenario": "record: 10 edited files",
+      "tool": "git (tuned)",
+      "note": "the same, with Watchman via Git's fsmonitor hook",
+      "n": 5,
+      "failures": [],
+      "median_ms": 614.67,
+      "p25_ms": 611.27,
+      "p75_ms": 633.77,
+      "min_ms": 608.17,
+      "breakdown_median_ms": {
+        "edit": 1.05,
+        "add": 358.05,
+        "commit": 253.89
+      },
+      "disk_growth_mb_median": 0.0,
+      "repo": "chromium"
+    },
+    {
+      "scenario": "record: 10 edited files",
+      "tool": "vepo",
+      "note": "`vepo edit --batch` records the 10 files in a Delta, `vepo land` commits it and updates the checkout",
+      "n": 5,
+      "failures": [],
+      "median_ms": 1142.31,
+      "p25_ms": 1031.16,
+      "p75_ms": 1443.92,
+      "min_ms": 971.85,
+      "breakdown_median_ms": {
+        "edit": 8.52,
+        "land": 1134.39
+      },
+      "disk_growth_mb_median": 0.1,
+      "repo": "chromium"
+    }
+  ]
+}
