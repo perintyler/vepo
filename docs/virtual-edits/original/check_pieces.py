@@ -160,4 +160,3 @@ if __name__ == "__main__":
             print("FAILED", case.id(), (result.errors + result.failures)[-1][1])
             raise SystemExit(1)
     print("All", result.testsRun, "checks passed")
-

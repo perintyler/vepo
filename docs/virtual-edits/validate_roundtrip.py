@@ -124,4 +124,3 @@ if __name__ == "__main__":
         raise SystemExit("assertions required")
     with TemporaryDirectory(prefix="vepo-virtual-test-") as root:
         raise SystemExit(run(Path(sys.argv[1]).resolve(strict=True), Path(root)))
-

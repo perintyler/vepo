@@ -243,4 +243,3 @@ class Task:
 
     def edit(self, expected, a, b, data):
         return self.publish(expected, replace(expected, body=splice(expected.body, a, b, data)))
-

@@ -46,3 +46,5 @@ The last command intentionally returns status 1 on the tested build because the 
 2. Compare ordinary agent operations with checked ranges on flat files, then defer encoding, then add pieces, then enable checked checkout blocks. Hold output, durability and cache state equivalent at each step. Stop at the simplest variant delivering a workload win.
 3. Test the integrated store with concurrent existing clients, base movement, disk full, missing objects, interrupted publication, retention limits, staged content and recovery. A frozen root must remain reachable until durable promotion or explicit discard.
 4. Measure full workflows on authorized remote hosts, including time to a trusted answer, memory, retained bytes and cleanup. Include native Git controls. No benchmarks or new infrastructure were used here.
+
+The published original fixture omits an extra trailing blank line in two Python files. Its [output](original/validate_slices.txt) was regenerated against that copy. The original report retains the initial local hash. All behavioral results matched.

@@ -1,4 +1,4 @@
-pieces.py SHA256 d639746143f1b3ed5dd6d6a285e83635c464b4fe2ea5caff6748555be6e617f6
+pieces.py SHA256 179ce1dd1493c712e6fd9400df968f0a989921f16fa27ffb72b0948419a9fe03
 validate_slices.py SHA256 ff2623e414002fe721112d4962a83837142d631247938df80453ef354b8c5d1c
 PASS exhaustive 683 segmentations 13047 ranges 52188 splices 20490 searches 9975 line selections
 PASS end, front, middle and alternating insertion/deletion with 512 retained roots
