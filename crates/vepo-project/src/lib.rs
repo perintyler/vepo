@@ -775,10 +775,14 @@ pub fn run_in_virtual_checkout(
                 // Resolve tracked status and link identity from the pinned tree.
                 // Never classify a failed Git read as an untracked artifact.
                 use reconcile::source::{self, Leaf};
-                let repo = native_git
-                    .then(|| source::open_repo(repo_root))
-                    .transpose()
-                    .map_err(|e| ProjectError::Backend(e.to_string()))?;
+                let repo = if native_git {
+                    Some(
+                        source::open_repo(repo_root)
+                            .map_err(|e| ProjectError::Backend(e.to_string()))?,
+                    )
+                } else {
+                    None
+                };
                 let tree = repo
                     .as_ref()
                     .map(|r| source::open_tree(r, &delta.base.git_oid))
