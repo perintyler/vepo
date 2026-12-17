@@ -143,6 +143,7 @@ pub(super) fn execute(
     tools: &Tools,
     command: &[String],
     registry: &Path,
+    cancellation: Option<&super::AtomicBool>,
 ) -> Result<(ExecReport, String, String)> {
     let attempt = super::attempt::Attempt::begin(registry)?;
     let path = attempt.path();
@@ -150,7 +151,12 @@ pub(super) fn execute(
         let session =
             crate::lazy_slot::mount_engine(Arc::new(Mutex::new(engine)), &path, &attempt.name)?;
         let start = Instant::now();
-        let out = sandbox(&path, tools, false).args(command).output()?;
+        let cmd = &mut sandbox(&path, tools, false);
+        cmd.args(command);
+        let out = match cancellation {
+            None => cmd.output()?,
+            Some(flag) => cancellable_output(cmd, flag)?,
+        };
         let elapsed = start.elapsed();
         drop(session);
         let mut digest = blake3::Hasher::new();
@@ -175,4 +181,112 @@ pub(super) fn execute(
         .retire()
         .with_context(|| format!("failed to retire {}", path.display()))?;
     result
+}
+
+// Own the child handle until reaped. Never signal a cached PID. The two
+// readers keep a verbose child from filling either pipe while we wait.
+fn cancellable_output(cmd: &mut Command, flag: &super::AtomicBool) -> Result<std::process::Output> {
+    use std::{
+        io::Read,
+        process::{Output, Stdio},
+        thread,
+        time::Duration,
+    };
+    super::check_cancelled(Some(flag))?;
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    fn read(mut pipe: impl Read) -> std::io::Result<Vec<u8>> {
+        let mut bytes = vec![];
+        pipe.read_to_end(&mut bytes)?;
+        Ok(bytes)
+    }
+    thread::scope(|scope| {
+        let stdout = child.stdout.take().unwrap();
+        let stderr = child.stderr.take().unwrap();
+        let out = scope.spawn(move || read(stdout));
+        let err = scope.spawn(move || read(stderr));
+        let status = loop {
+            if let Some(status) = child.try_wait()? {
+                break status;
+            }
+            if flag.load(std::sync::atomic::Ordering::Acquire) {
+                // Terminating the sandbox supervisor tears down the private
+                // PID namespace. Do not release pins before reaping it.
+                let _ = child.kill();
+                break child.wait()?;
+            }
+            thread::sleep(Duration::from_millis(20));
+        };
+        let stdout = out
+            .join()
+            .map_err(|_| anyhow::anyhow!("stdout reader failed"))??;
+        let stderr = err
+            .join()
+            .map_err(|_| anyhow::anyhow!("stderr reader failed"))??;
+        super::check_cancelled(Some(flag))?;
+        Ok(Output {
+            status,
+            stdout,
+            stderr,
+        })
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[test]
+    fn cancelled_requests_do_not_launch_or_accept_child_success() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("started");
+        let flag = AtomicBool::new(true);
+        let mut cmd = Command::new("sh");
+        cmd.arg("-c").arg("touch \"$1\"").arg("test").arg(&marker);
+        assert!(cancellable_output(&mut cmd, &flag).is_err());
+        assert!(!marker.exists());
+
+        flag.store(false, Ordering::Release);
+        std::thread::scope(|scope| {
+            let worker = scope.spawn(|| {
+                let mut cmd = Command::new("sh");
+                cmd.arg("-c")
+                    .arg("touch \"$1\"; exec sleep 5")
+                    .arg("test")
+                    .arg(&marker);
+                cancellable_output(&mut cmd, &flag)
+            });
+            for _ in 0..300 {
+                if marker.exists() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            flag.store(true, Ordering::Release);
+            assert!(marker.exists());
+            assert!(worker
+                .join()
+                .unwrap()
+                .unwrap_err()
+                .to_string()
+                .contains("cancelled"));
+        });
+    }
+
+    #[test]
+    fn both_output_pipes_are_drained() {
+        let mut cmd = Command::new("sh");
+        cmd.args([
+            "-c",
+            "head -c 262144 /dev/zero; head -c 262145 /dev/zero >&2; exit 7",
+        ]);
+        let out = cancellable_output(&mut cmd, &AtomicBool::new(false)).unwrap();
+        assert_eq!(out.stdout.len(), 262144);
+        assert_eq!(out.stderr.len(), 262145);
+        assert_eq!(out.status.code(), Some(7));
+    }
 }

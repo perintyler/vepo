@@ -18,6 +18,7 @@ mod platform {
         _: &Tools,
         _: &[String],
         _: &Path,
+        _: Option<&AtomicBool>,
     ) -> Result<(ExecReport, String, String)> {
         bail!("frozen pnpm execution requires Linux FUSE")
     }
@@ -27,7 +28,10 @@ use crate::{lease_client, vfs_engine::VfsEngine, ExecReport, MountOpts};
 use anyhow::{bail, ensure, Context, Result};
 use installation::Tools;
 use serde::Serialize;
-use std::path::Path;
+use std::{
+    path::Path,
+    sync::atomic::{AtomicBool, Ordering},
+};
 use vepo_core::{
     store::{drafts::Buffers, ReadPins},
     Delta, VepoConfig, VepoStore,
@@ -136,6 +140,7 @@ pub struct Receipt {
 /// Identical opt-in semantics on both front ends. Never publish the private
 /// upper layer or treat a successful process as verification of a task name.
 pub struct Request<'a> {
+    pub cancellation: Option<&'a AtomicBool>,
     pub target: &'a str,
     pub draft_token: Option<&'a str>,
     pub installation: &'a str,
@@ -144,11 +149,20 @@ pub struct Request<'a> {
     pub readonly: Vec<String>,
 }
 
+fn check_cancelled(flag: Option<&AtomicBool>) -> Result<()> {
+    ensure!(
+        !flag.is_some_and(|f| f.load(Ordering::Acquire)),
+        "virtual diagnostic cancelled"
+    );
+    Ok(())
+}
+
 pub fn run(root: &Path, store: &VepoStore, request: Request<'_>) -> Result<Diagnostic> {
     ensure!(
         !request.capture,
         "frozen pnpm diagnostics require capture off"
     );
+    check_cancelled(request.cancellation)?;
     ensure!(!request.command.is_empty(), "missing command");
     let cfg = VepoConfig::load(root);
     let opts = MountOpts::for_run(
@@ -191,6 +205,7 @@ pub fn run(root: &Path, store: &VepoStore, request: Request<'_>) -> Result<Diagn
         &tools,
         request.command,
         &store.vepo_dir().join("pnpm-runs"),
+        request.cancellation,
     )
     .context("virtual pnpm diagnostic")?;
     let receipt = Receipt {
@@ -205,6 +220,9 @@ pub fn run(root: &Path, store: &VepoStore, request: Request<'_>) -> Result<Diagn
         exit_code: exec.exit_code,
         retired: true,
     };
+    // Last cancellation decision after retirement. Once acceptance starts, a
+    // late notification cannot retroactively invalidate a completed command.
+    check_cancelled(request.cancellation)?;
     ensure!(
         store.record_diagnostic(
             request.target,

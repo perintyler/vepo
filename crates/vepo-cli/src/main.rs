@@ -4049,6 +4049,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 }
                 let store = VepoStore::open(&repo_root)?;
                 let request = vepo_project::pnpm::Request {
+                    cancellation: None,
                     target: &target,
                     draft_token: draft_token.as_deref(),
                     installation: &id,

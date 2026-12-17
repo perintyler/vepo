@@ -3,6 +3,10 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::io::{self, BufRead, Write};
 use std::path::Path;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 use vepo_core::{BaseRef, CasStore, Provenance, VepoStore};
 use vepo_direct::VirtualView;
 use vepo_git::{current_head, resolve_commit};
@@ -43,7 +47,12 @@ pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
     let mut store = VepoStore::open(repo_root).ok();
     let cas = CasStore::open_readonly(repo_root.join(".vepo").join("objects"));
     let mut cached_view: Option<CachedView<'_>> = None;
-    let mut in_flight: Vec<std::thread::JoinHandle<()>> = Vec::new();
+    struct Pending {
+        id: Value,
+        cancelled: Arc<AtomicBool>,
+        handle: std::thread::JoinHandle<()>,
+    }
+    let mut in_flight: Vec<Pending> = Vec::new();
 
     for line in stdin.lock().lines() {
         let line = line?;
@@ -69,6 +78,13 @@ pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
 
         // Notifications (no id) require no response
         let Some(id) = req.id else {
+            if req.method == "notifications/cancelled" {
+                for pending in &in_flight {
+                    if req.params.get("requestId") == Some(&pending.id) {
+                        pending.cancelled.store(true, Ordering::Release);
+                    }
+                }
+            }
             continue;
         };
 
@@ -80,7 +96,10 @@ pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
                 Some("vepo_run" | "vepo_verify" | "vepo_check")
             );
         if is_long_running {
-            in_flight.retain(|h| !h.is_finished());
+            in_flight.retain(|h| !h.handle.is_finished());
+            let request_id = id.clone();
+            let cancelled = Arc::new(AtomicBool::new(false));
+            let flag = cancelled.clone();
             let repo_bg = repo_root.to_path_buf();
             let out_bg = std::sync::Arc::clone(&stdout);
             let method = req.method;
@@ -94,16 +113,23 @@ pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
                     &mut bg_store,
                     &bg_cas,
                     &mut bg_view,
-                    id,
-                    &method,
-                    &params,
+                    RpcCall {
+                        id,
+                        method: &method,
+                        params: &params,
+                        cancellation: Some(&flag),
+                    },
                 );
                 if let Ok(mut out) = out_bg.lock() {
                     let _ = writeln!(out, "{}", serde_json::to_string(&resp).unwrap());
                     let _ = out.flush();
                 }
             });
-            in_flight.push(handle);
+            in_flight.push(Pending {
+                id: request_id,
+                cancelled,
+                handle,
+            });
             continue;
         }
 
@@ -112,9 +138,12 @@ pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
             &mut store,
             &cas,
             &mut cached_view,
-            id,
-            &req.method,
-            &req.params,
+            RpcCall {
+                id,
+                method: &req.method,
+                params: &req.params,
+                cancellation: None,
+            },
         );
 
         if let Ok(mut out) = stdout.lock() {
@@ -124,8 +153,8 @@ pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
     }
 
     // Drain all in-flight background MCP tool calls before exiting on stdin EOF.
-    for handle in in_flight {
-        let _ = handle.join();
+    for pending in in_flight {
+        let _ = pending.handle.join();
     }
 
     Ok(())
@@ -770,15 +799,25 @@ fn run_in_delta_slot(
     serde_json::to_value(&outcome).map_err(|e| e.to_string())
 }
 
+struct ToolCall<'a> {
+    name: &'a str,
+    args: &'a Value,
+    op_id: &'a str,
+    cancellation: Option<&'a AtomicBool>,
+}
 fn dispatch_tool<'a>(
     repo_root: &Path,
     store: &mut Option<VepoStore>,
     cas: &'a CasStore,
     cached_view: &mut Option<CachedView<'a>>,
-    name: &str,
-    args: &Value,
-    op_id: &str,
+    call: ToolCall<'_>,
 ) -> Result<Value, String> {
+    let ToolCall {
+        name,
+        args,
+        op_id,
+        cancellation,
+    } = call;
     match name {
         "vepo_syntax" => {
             let request = serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
@@ -1322,6 +1361,7 @@ fn dispatch_tool<'a>(
                 .unwrap_or_default();
             if let Some(id) = args.get("installation") {
                 let request = vepo_project::pnpm::Request {
+                    cancellation,
                     target: &dref,
                     draft_token: args
                         .get("draft_token")
@@ -2038,15 +2078,25 @@ fn get_or_load_view<'a, 'b>(
     Ok(&get_or_load_cached(repo_root, store, cas, cache, dref)?.view)
 }
 
+struct RpcCall<'a> {
+    id: Value,
+    method: &'a str,
+    params: &'a Value,
+    cancellation: Option<&'a AtomicBool>,
+}
 fn handle_rpc_request<'a>(
     repo_root: &Path,
     store: &mut Option<VepoStore>,
     cas: &'a CasStore,
     cached_view: &mut Option<CachedView<'a>>,
-    id: Value,
-    method: &str,
-    params: &Value,
+    call: RpcCall<'_>,
 ) -> JsonRpcResp {
+    let RpcCall {
+        id,
+        method,
+        params,
+        cancellation,
+    } = call;
     #[cfg(test)]
     {
         static TEST_DATA_DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
@@ -2128,7 +2178,18 @@ fn handle_rpc_request<'a>(
             let op_id = vepo_core::events::new_op_id();
             let t0 = std::time::Instant::now();
             let tool_kind = vepo_core::events::McpToolKind::from_tool_name(name);
-            let res = dispatch_tool(repo_root, store, cas, cached_view, name, args, &op_id);
+            let res = dispatch_tool(
+                repo_root,
+                store,
+                cas,
+                cached_view,
+                ToolCall {
+                    name,
+                    args,
+                    op_id: &op_id,
+                    cancellation,
+                },
+            );
             let duration_us = t0.elapsed().as_micros() as u64;
             match res {
                 Ok(val) => {
@@ -2204,6 +2265,50 @@ mod tests {
     use super::*;
     use std::process::Command;
 
+    fn handle_rpc_request<'a>(
+        repo_root: &Path,
+        store: &mut Option<VepoStore>,
+        cas: &'a CasStore,
+        cached_view: &mut Option<CachedView<'a>>,
+        id: Value,
+        method: &str,
+        params: &Value,
+    ) -> JsonRpcResp {
+        super::handle_rpc_request(
+            repo_root,
+            store,
+            cas,
+            cached_view,
+            RpcCall {
+                id,
+                method,
+                params,
+                cancellation: None,
+            },
+        )
+    }
+    fn dispatch_tool<'a>(
+        repo_root: &Path,
+        store: &mut Option<VepoStore>,
+        cas: &'a CasStore,
+        cached_view: &mut Option<CachedView<'a>>,
+        name: &str,
+        args: &Value,
+        op_id: &str,
+    ) -> Result<Value, String> {
+        super::dispatch_tool(
+            repo_root,
+            store,
+            cas,
+            cached_view,
+            ToolCall {
+                name,
+                args,
+                op_id,
+                cancellation: None,
+            },
+        )
+    }
     static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     #[test]
