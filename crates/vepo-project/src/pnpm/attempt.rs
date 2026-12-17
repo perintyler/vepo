@@ -11,9 +11,18 @@ use std::{
 };
 
 pub(super) struct Attempt {
-    _owner: File,
+    owner: File,
     dir: PathBuf,
     pub name: String,
+}
+
+impl Drop for Attempt {
+    fn drop(&mut self) {
+        // Between fork and exec another thread's child can temporarily hold
+        // a duplicate of this descriptor. Closing our copy alone can leave
+        // the next recovery scan seeing an owner that has already finished.
+        let _ = self.owner.unlock();
+    }
 }
 
 impl Attempt {
@@ -47,11 +56,7 @@ impl Attempt {
                 Err(std::fs::TryLockError::Error(e)) => return Err(e.into()),
                 Ok(()) => {}
             }
-            let dead = Self {
-                _owner: owner,
-                dir,
-                name,
-            };
+            let dead = Self { owner, dir, name };
             dead.recover()?;
         }
         let name = format!("vepo-{}", vepo_core::events::new_op_id());
@@ -59,11 +64,7 @@ impl Attempt {
         fs::create_dir(&dir)?;
         let owner = File::open(&dir)?;
         owner.lock()?;
-        let run = Self {
-            _owner: owner,
-            dir,
-            name,
-        };
+        let run = Self { owner, dir, name };
         fs::create_dir(run.path())?;
         Ok(run)
     }
@@ -124,6 +125,9 @@ mod tests {
         let b = Attempt::begin(tmp.path()).unwrap();
         let path = b.path();
         assert!(a.path().exists());
+        // Model a sibling between fork and exec. It has no attempt of its
+        // own at this path and must not extend the dead owner's lifetime.
+        let _other_handle = b.owner.try_clone().unwrap();
         drop(b);
         let c = Attempt::begin(tmp.path()).unwrap();
         assert!(!path.exists());
