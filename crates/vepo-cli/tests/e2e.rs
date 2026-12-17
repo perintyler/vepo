@@ -4313,9 +4313,7 @@ fn grep_rejects_newline_patterns_instead_of_reporting_no_matches() {
 }
 
 #[test]
-fn grep_reads_clean_worktree_files_but_never_dirty_ones() {
-    // Exercise the working-tree read path on a small repo.
-    std::env::set_var("VEPO_WORKTREE_READ_MIN_FILES", "1");
+fn grep_reads_pinned_files_despite_dirty_host() {
     let tmp = setup_repo();
     let p = tmp.path();
     for i in 0..40 {
@@ -4328,9 +4326,6 @@ fn grep_reads_clean_worktree_files_but_never_dirty_ones() {
     fs::write(p.join("src/hit.ts"), "export const needle = 1;\n").unwrap();
     run_cmd(p, "git", &["add", "."], None);
     run_cmd(p, "git", &["commit", "-qm", "files"], None);
-    // Let the index timestamp move past the files' mtimes so stat data is not racy.
-    std::thread::sleep(std::time::Duration::from_millis(1100));
-    run_cmd(p, "git", &["status", "--porcelain"], None);
     assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
     assert_eq!(run_cmd(p, vepo_bin(), &["new", "g"], None).0, 0);
 

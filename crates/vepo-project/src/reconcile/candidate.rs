@@ -5,6 +5,7 @@ use super::{
     source::{open_tree, read_leaf, Base, Leaf},
     Entry,
 };
+use crate::reconcile::source::LeafEntry as _;
 use crate::ProjectError;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -126,7 +127,7 @@ fn derive(
         }
         if let Some(dir) = install {
             let path = crate::mac_skeleton::private::destination(dir, &name)?;
-            actual.create(&path, false)?;
+            super::native::create(&actual, &path, false)?;
         }
         files.insert(name, actual.entry());
     }

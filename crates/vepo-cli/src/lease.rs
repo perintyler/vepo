@@ -17,12 +17,14 @@ use std::time::{Duration, Instant};
 use vepo_core::{
     validate_rel_path, Delta, DeltaId, DeltaOp, Provenance, StoreError, VepoConfig, VepoStore,
 };
-use vepo_direct::VirtualView;
+use vepo_direct::{source::Leaf, VirtualView};
 use vepo_project::cache_prune::PruneOptions;
+#[cfg(unix)]
+use vepo_project::reconcile::source::LeafEntry as _;
 #[cfg(unix)]
 use vepo_project::reconcile::{
     self,
-    native::{self, Intent, Leaf},
+    native::{self, Intent},
     Entry, Index, Ownership, PathState,
 };
 use vepo_project::{
@@ -403,36 +405,27 @@ fn slot_path_matches_view(
     rel: &str,
     check_exec_bit: bool,
 ) -> bool {
-    let Ok(expected) = view.read_file(rel) else {
+    let Ok(expected) = view.leaf(rel) else {
         return false;
     };
-    let Ok(link) = view.projected_link(rel) else {
-        return false;
-    };
-    match fs::symlink_metadata(dst) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => expected.is_none() && link.is_none(),
-        Err(_) => false,
-        Ok(m) if m.file_type().is_symlink() => {
-            matches!((fs::read_link(dst),link), (Ok(have),Some(want)) if have.as_os_str() == want.as_os_str())
+    match (fs::symlink_metadata(dst), expected) {
+        (Err(e), Leaf::Absent) => e.kind() == std::io::ErrorKind::NotFound,
+        (Ok(m), Leaf::Link(target)) if m.is_symlink() => {
+            fs::read_link(dst).is_ok_and(|have| have.as_os_str().as_encoded_bytes() == target)
         }
-        Ok(_) if link.is_some() => false,
-        Ok(m) if m.is_file() => match (fs::read(dst), expected) {
-            (Ok(bytes), Some((want, exec))) => {
-                #[cfg(unix)]
-                if check_exec_bit {
-                    use std::os::unix::fs::PermissionsExt;
-                    if (m.permissions().mode() & 0o111 != 0) != exec {
-                        return false;
-                    }
+        (Ok(m), Leaf::File(want, exec)) if m.is_file() => {
+            #[cfg(unix)]
+            if check_exec_bit {
+                use std::os::unix::fs::PermissionsExt;
+                if (m.permissions().mode() & 0o111 != 0) != exec {
+                    return false;
                 }
-                #[cfg(not(unix))]
-                let _ = (exec, check_exec_bit);
-                bytes == want
             }
-            (Ok(_), None) => false,
-            (Err(_), _) => false,
-        },
-        Ok(_) => expected.is_none(),
+            #[cfg(not(unix))]
+            let _ = (exec, check_exec_bit);
+            fs::read(dst).is_ok_and(|bytes| bytes == want)
+        }
+        _ => false,
     }
 }
 
@@ -452,46 +445,7 @@ fn staged_path_captured_in_view(
     if should_skip_watch_path(&clean) || sync_files.iter().any(|s| s == &clean) {
         return false;
     }
-    let Ok(expected) = view.read_file(&clean) else {
-        return false;
-    };
-    let full = slot_dir.join(&clean);
-    match fs::symlink_metadata(&full) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            expected.is_none() && view.symlink_target(&clean).is_none()
-        }
-        Err(_) => false,
-        Ok(m) if m.file_type().is_symlink() => {
-            let Ok(on_disk) = fs::read_link(&full) else {
-                return false;
-            };
-            let on_disk = on_disk.to_string_lossy();
-            match view.symlink_target(&clean) {
-                Some(t) => t == on_disk,
-                None => expected.is_some_and(|(want, _)| want == on_disk.as_bytes()),
-            }
-        }
-        Ok(m) if m.is_file() => {
-            if view.symlink_target(&clean).is_some() {
-                return false;
-            }
-            let (Ok(bytes), Some((want, exec))) = (fs::read(&full), expected) else {
-                return false;
-            };
-            #[cfg(unix)]
-            if check_exec_bit {
-                use std::os::unix::fs::PermissionsExt;
-                if (m.permissions().mode() & 0o111 != 0) != exec {
-                    return false;
-                }
-            }
-            #[cfg(not(unix))]
-            let _ = (exec, check_exec_bit);
-            bytes == want
-        }
-        // Directories, gitlinks, or special files are never captured into a Delta.
-        Ok(_) => false,
-    }
+    slot_path_matches_view(&slot_dir.join(&clean), view, &clean, check_exec_bit)
 }
 
 fn now_unix_secs() -> u64 {
@@ -1632,6 +1586,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             let mut lifted_ops_by_path: BTreeMap<String, Vec<DeltaOp>> = BTreeMap::new();
             let mut ignored_count = 0usize;
             let ignored_paths = slot_ignores(&candidate_paths)?;
+            let cur_view = VirtualView::for_delta(repo_root, cur, store.cas());
 
             for rel in &candidate_paths {
                 let Ok(clean) = validate_rel_path(rel) else {
@@ -1642,8 +1597,9 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     continue;
                 }
                 let base_entry =
-                    vepo_direct::read_base_file(repo_root, Some(&cur.base.git_oid), &clean)?;
-                let is_tracked = base_entry.is_some() || cur.ops.iter().any(|o| o.path == clean);
+                    vepo_direct::source::read_base(repo_root, Some(&cur.base.git_oid), &clean)?;
+                let had_base = base_entry != Leaf::Absent;
+                let is_tracked = had_base || cur_ops_by_path.contains_key(&clean);
                 if !is_tracked && ignored_local(&clean, &ignored_paths) {
                     ignored_count += 1;
                     continue;
@@ -1665,104 +1621,23 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 if sym_meta.as_ref().is_some_and(|m| m.file_type().is_dir()) {
                     continue;
                 }
-                let cur_view = VirtualView::for_delta(repo_root, cur, store.cas());
-                if sym_meta
-                    .as_ref()
-                    .is_some_and(|m| m.file_type().is_symlink())
-                {
-                    let link = fs::read_link(&full)?;
-                    if cur_view
-                        .projected_link(&clean)?
-                        .as_ref()
-                        .is_some_and(|expected| expected.as_os_str() == link.as_os_str())
-                    {
-                        continue;
-                    }
-                    let target_str = link.into_os_string().into_string().map_err(|_| anyhow::anyhow!(
-                        "cannot save non-UTF-8 symlink at {clean}. The original link remains in the Slot."
-                    ))?;
-                    let existed_before = cur_ops_by_path
-                        .get(&clean)
-                        .map(|ops| {
-                            !ops.iter()
-                                .any(|o| matches!(o.op, vepo_core::OpKind::DeleteFile))
-                        })
-                        .unwrap_or_else(|| base_entry.is_some());
-                    if existed_before {
-                        save_modified = save_modified.saturating_add(1);
-                    } else {
-                        save_added = save_added.saturating_add(1);
-                    }
-                    let sym_ops = vec![DeltaOp {
-                        path: clean.clone(),
-                        tier: vepo_core::OpTier::Blob,
-                        key: "file:*".to_string(),
-                        op: vepo_core::OpKind::PutSymlink { target: target_str },
-                    }];
-                    if base_entry.is_some() {
-                        let prev_ops = cur_ops_by_path
-                            .get(&clean)
-                            .map(Vec::as_slice)
-                            .unwrap_or(&[]);
-                        vepo_core::events::accumulate_lifted_tiers(
-                            &mut save_tiers,
-                            &clean,
-                            &sym_ops,
-                            prev_ops,
-                        );
-                    }
-                    lifted_ops_by_path.insert(clean.clone(), sym_ops);
+                let disk = match sym_meta {
+                    Some(m) if m.is_symlink() => Leaf::Link(
+                        fs::read_link(&full)?
+                            .as_os_str()
+                            .as_encoded_bytes()
+                            .to_vec(),
+                    ),
+                    Some(_) => Leaf::File(fs::read(&full)?, is_executable(&full)),
+                    None => Leaf::Absent,
+                };
+                let previous = cur_view.leaf(&clean)?;
+                if disk == previous {
                     continue;
                 }
-                let disk_entry = if sym_meta.as_ref().is_some_and(|m| m.file_type().is_file()) {
-                    Some((fs::read(&full)?, is_executable(&full)))
-                } else {
-                    None
-                };
-                let cur_entry = cur_view.read_file(&clean)?;
-                if disk_entry == cur_entry && cur_view.projected_link(&clean)?.is_none() {
-                    continue;
-                }
-                let existed_before =
-                    cur_entry.is_some() || cur_view.symlink_target(&clean).is_some();
-                let exists_after = disk_entry.is_some();
-                let had_base = base_entry.is_some();
-                let (base_bytes, base_exec) = match base_entry {
-                    Some((b, e)) => (Some(b), e),
-                    None => (None, false),
-                };
-                let (disk_bytes, disk_exec) = match disk_entry {
-                    Some((b, e)) => (Some(b), e),
-                    None => (None, false),
-                };
-                // A regular file replacing a base symlink needs an explicit
-                // type-changing op even if its bytes spell the old target.
-                let base_link = had_base
-                    && disk_bytes.is_some()
-                    && vepo_direct::git_link_bytes(repo_root, &cur.base.git_oid, &clean)?.is_some();
-                let lifted = if let Some(bytes) = disk_bytes.as_ref().filter(|_| base_link) {
-                    vec![DeltaOp {
-                        path: clean.clone(),
-                        tier: vepo_core::OpTier::Blob,
-                        key: "file:*".into(),
-                        op: vepo_core::OpKind::PutBlob {
-                            blob: store.cas().put(bytes)?,
-                            executable: disk_exec,
-                            base_hash: base_bytes
-                                .as_deref()
-                                .map(|b| vepo_core::HashId::from_bytes(b).0),
-                        },
-                    }]
-                } else {
-                    vepo_lift::lift_file_with_mode(
-                        &clean,
-                        base_bytes.as_deref(),
-                        disk_bytes.as_deref(),
-                        base_exec,
-                        disk_exec,
-                        store.cas(),
-                    )?
-                };
+                let existed_before = previous != Leaf::Absent;
+                let exists_after = disk != Leaf::Absent;
+                let lifted = disk.lift_from(&clean, &base_entry, &store)?;
                 match (existed_before, exists_after) {
                     (false, true) => save_added = save_added.saturating_add(1),
                     (true, true) => save_modified = save_modified.saturating_add(1),
@@ -4232,6 +4107,34 @@ mod tests {
         let after = native::working(repo, "script.sh").unwrap();
         assert_ne!(installed(before, after, true), after);
         assert_eq!(installed(before, after, false), after);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn source_view_staged_link_is_not_a_file_with_identical_bytes() {
+        let fixture = tempfile::tempdir().unwrap();
+        let store = VepoStore::init(fixture.path()).unwrap();
+        let slot = tempfile::tempdir().unwrap();
+        let view = VirtualView::new(fixture.path(), &[], store.cas());
+        let path = "entry";
+        fs::write(fixture.path().join(path), b"target").unwrap();
+        std::os::unix::fs::symlink("target", slot.path().join(path)).unwrap();
+        assert!(!staged_path_captured_in_view(
+            slot.path(),
+            &view,
+            path,
+            &[],
+            true
+        ));
+        fs::remove_file(fixture.path().join(path)).unwrap();
+        std::os::unix::fs::symlink("target", fixture.path().join(path)).unwrap();
+        assert!(staged_path_captured_in_view(
+            slot.path(),
+            &view,
+            path,
+            &[],
+            true
+        ));
     }
 
     static SYNC_TIMEOUT_ENV_LOCK: Mutex<()> = Mutex::new(());

@@ -8,6 +8,8 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use vepo_core::{validate_rel_path, Delta, DeltaOp, Provenance, VepoConfig, VepoStore};
 use vepo_direct::VirtualView;
+#[cfg(unix)]
+use vepo_project::reconcile::source::LeafEntry as _;
 use vepo_project::{
     MacWarmSkeletonProjector, MountOpts, Projector, ServiceLease, SplitPlaneClassifier,
 };

@@ -206,7 +206,7 @@ impl Job<'_> {
             progress.tick("project-source", i as u64, total);
             let leaf = base.project(&path, &ops)?;
             if !matches!(leaf, Leaf::Absent) {
-                leaf.create(&destination(root, &path)?, false)?;
+                crate::reconcile::native::create(&leaf, &destination(root, &path)?, false)?;
             } else {
                 added.remove(&path);
             }
@@ -307,7 +307,7 @@ impl Job<'_> {
                 fs::remove_file(&dst)?;
             }
             let leaf = Leaf::File(bytes, false);
-            leaf.create(&dst, false)?;
+            crate::reconcile::native::create(&leaf, &dst, false)?;
             expected.insert(path, leaf.entry());
         }
         if let Some(rendered) = rendered.filter(|_| env_free) {

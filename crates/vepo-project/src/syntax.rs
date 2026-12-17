@@ -1,12 +1,12 @@
 //! A syntax diagnostic has a closed input list. There is no command, path
 //! discovery, implicit checkout, checkpoint, or verification record.
-use crate::reconcile::source::{project_from, Leaf};
 use crate::ProjectError;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
-use vepo_core::store::drafts::{Buffer, Document, FrozenText};
+use vepo_core::store::drafts::FrozenText;
 use vepo_core::{HashId, VepoStore};
+use vepo_direct::{drafts::document, VirtualView};
 use vepo_lift::ts_lift::{syntax_issue, LangKind, SyntaxIssue};
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -83,55 +83,6 @@ fn refuse(message: impl Into<String>) -> ProjectError {
     ProjectError::Backend(message.into())
 }
 
-// A successful Git object decode alone does not establish object identity.
-// Verify every edge on a selected path including the commit and parent trees.
-fn object(repo: &gix::Repository, oid: gix::ObjectId) -> Result<gix::Object<'_>, ProjectError> {
-    let obj = repo.find_object(oid).map_err(|e| refuse(e.to_string()))?;
-    if gix::objs::compute_hash(oid.kind(), obj.kind, &obj.data) != oid {
-        return Err(refuse(format!("Git object integrity failure: {oid}")));
-    }
-    Ok(obj)
-}
-
-fn read(repo: &gix::Repository, mut tree: gix::ObjectId, path: &str) -> Result<Leaf, ProjectError> {
-    let mut names = path.split('/').peekable();
-    while let Some(name) = names.next() {
-        let dir = object(repo, tree)?
-            .try_into_tree()
-            .map_err(|e| refuse(e.to_string()))?;
-        let Some(entry) = dir
-            .lookup_entry([name])
-            .map_err(|e| refuse(e.to_string()))?
-        else {
-            return Ok(Leaf::Absent);
-        };
-        let mode = entry.mode();
-        if names.peek().is_some() {
-            // A Delta can delete a parent leaf and add a child in its place.
-            if !mode.is_tree() {
-                return Ok(Leaf::Absent);
-            }
-            tree = entry.object_id();
-            continue;
-        }
-        if mode.is_tree() {
-            return Ok(Leaf::Absent);
-        }
-        if !mode.is_blob() && !mode.is_link() {
-            return Err(refuse(format!("unsupported Git entry at {path}")));
-        }
-        let blob = object(repo, entry.object_id())?
-            .try_into_blob()
-            .map_err(|e| refuse(e.to_string()))?;
-        return Ok(if mode.is_link() {
-            Leaf::Link(blob.data.to_vec())
-        } else {
-            Leaf::File(blob.data.to_vec(), mode.is_executable())
-        });
-    }
-    Err(refuse("missing file name"))
-}
-
 enum Target {
     Saved(String),
     Draft(Draft),
@@ -161,36 +112,12 @@ fn bind(
     if delta.has_conflicts() {
         return Err(refuse("unresolved conflicts"));
     }
-    let oid = gix::ObjectId::from_hex(delta.base.git_oid.as_bytes())
-        .map_err(|_| refuse("expected a pinned Git commit"))?;
-    let commit = object(repo, oid)?
-        .try_into_commit()
-        .map_err(|e| refuse(e.to_string()))?;
-    let tree = commit
-        .tree_id()
-        .map_err(|e| refuse(e.to_string()))?
-        .detach();
+    vepo_direct::source::open_tree(repo, &delta.base.git_oid)?;
     vepo_direct::validate_namespace(root, &delta)?;
+    let view = VirtualView::for_delta(root, &delta, store.cas());
     let mut files = Vec::with_capacity(paths.len());
     for (path, lang) in paths {
-        let edited = reader.as_ref().map(|r| r.file(path)).transpose()?.flatten();
-        let doc = if let Some(doc) = edited {
-            doc
-        } else {
-            let ops: Vec<_> = delta
-                .ops
-                .iter()
-                .filter(|op| op.path == *path)
-                .cloned()
-                .collect();
-            match project_from(path, &ops, store.cas(), |source| read(repo, tree, source))? {
-                Leaf::File(data, executable) => Document::flat(Buffer { data, executable })?,
-                Leaf::Link(_) => {
-                    return Err(refuse(format!("symlink is not a source file: {path}")))
-                }
-                Leaf::Absent => return Err(refuse(format!("file not found: {path}"))),
-            }
-        };
+        let doc = document(path, reader.as_ref(), || view.leaf(path))?;
         if doc.size() > u32::MAX as usize {
             return Err(refuse("file exceeds Tree-sitter byte range"));
         }

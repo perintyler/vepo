@@ -45,27 +45,13 @@ pub fn validate(root: &Path, delta: &Delta) -> Result<(), DirectError> {
     // Walk only directories containing requested leaves or being replaced
     // by one. In the latter case every descendant must have been deleted.
     let oid = &delta.base.git_oid;
-    let git = if matches!(oid.as_str(), "" | "0000" | "UNBORN") {
-        None
-    } else {
-        if !can_use_git_base(root, Some(oid)) {
-            return Err(invalid("missing repository for pinned Git base"));
-        }
-        Some(open_cached_gix_repo(root).ok_or_else(|| invalid("cannot open Git base"))?)
-    };
-    let first = if let Some(repo) = &git {
-        let id =
-            gix::ObjectId::from_hex(oid.as_bytes()).map_err(|_| invalid("invalid Git base"))?;
-        Some(
-            repo.find_commit(id)
-                .map_err(|_| invalid("missing Git commit"))?
-                .tree_id()
-                .map_err(|_| invalid("missing Git tree"))?
-                .detach(),
-        )
-    } else {
-        None
-    };
+    let git = source::pinned(Some(oid))
+        .map(|_| source::repo(root))
+        .transpose()?;
+    let first = git
+        .as_ref()
+        .map(|repo| source::open_tree(repo, oid).map(|tree| tree.id))
+        .transpose()?;
     if leaves.is_empty() {
         return Ok(());
     }
@@ -99,8 +85,7 @@ pub fn validate(root: &Path, delta: &Delta) -> Result<(), DirectError> {
                 Ok(())
             };
         if let (Some(repo), Some(tree)) = (&git, tree) {
-            let tree = repo
-                .find_tree(tree)
+            let tree = source::tree(repo, tree)
                 .map_err(|_| invalid(format!("cannot read Git tree at {dir:?}")))?;
             for entry in tree.iter() {
                 let entry = entry.map_err(|_| invalid("invalid Git tree entry"))?;

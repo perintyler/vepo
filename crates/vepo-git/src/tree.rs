@@ -21,22 +21,14 @@ fn project(
     view: &VirtualView<'_>,
     path: &str,
 ) -> Result<Option<Leaf>, GitError> {
-    let (kind, id) = if let Some(target) = view.projected_link(path)? {
-        (
-            Kind::Link,
-            repo.write_blob(target.as_os_str().as_encoded_bytes()),
-        )
-    } else if let Some((bytes, executable)) = view.read_file(path)? {
-        (
-            if executable {
-                Kind::BlobExecutable
-            } else {
-                Kind::Blob
-            },
+    use vepo_direct::source::Leaf as Source;
+    let (kind, id) = match view.leaf(path)? {
+        Source::Absent => return Ok(None),
+        Source::Link(target) => (Kind::Link, repo.write_blob(target)),
+        Source::File(bytes, x) => (
+            if x { Kind::BlobExecutable } else { Kind::Blob },
             repo.write_blob(bytes),
-        )
-    } else {
-        return Ok(None);
+        ),
     };
     Ok(Some(Leaf {
         kind,

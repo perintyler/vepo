@@ -1,5 +1,6 @@
 //! Transition an idle native directory under its pool lock. A dirty marker
 //! fences interrupted work. No fallback may rebuild over a failed preflight.
+use crate::reconcile::source::LeafEntry as _;
 use crate::reconcile::{native, source, source::Leaf, Entry};
 use crate::ProjectError;
 use std::collections::{BTreeMap, BTreeSet, HashSet};

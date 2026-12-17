@@ -526,3 +526,67 @@ fn literal_publication_cannot_overwrite_a_concurrent_edit() {
 
 #[path = "draft_edits/syntax.rs"]
 mod syntax;
+
+#[test]
+fn source_view_moves_keep_independent_names_and_raw_git_modes_after_reopen() {
+    let r = Repo::new();
+    // Each CLI invocation and MCP call opens the store afresh. Exercise both
+    // the inverse and a longer chain, including a move of a literal Git link.
+    r.ok(&["mv", "base", "tool", "intermediate"]);
+    r.call(
+        "vepo_mv",
+        json!({"delta":"base","from":"intermediate","to":"last"}),
+        true,
+    );
+    r.ok(&["mv", "base", "last", "tool"]);
+    r.ok(&["mv", "base", "link", "other-link"]);
+    r.call(
+        "vepo_mv",
+        json!({"delta":"base","from":"other-link","to":"link"}),
+        true,
+    );
+    assert_eq!(
+        r.cli(&["read", "base", "tool", "--json"])["content"],
+        "abc\n"
+    );
+    // A byte-identical tree is a legitimate no-op for export. Include one
+    // observable move so Git publication is required to build a new tree.
+    r.ok(&["mv", "base", "text", "before"]);
+    r.run(
+        env!("CARGO_BIN_EXE_vepo"),
+        &["edit", "base", "text", "--stdin"],
+        "é\r\nsecond\n",
+        true,
+    );
+    r.ok(&["mv", "base", "before", "after"]);
+    r.ok(&["export", "base", "-b", "roundtrip"]);
+    for (p, original) in [
+        ("tool", "tool"),
+        ("link", "link"),
+        ("text", "text"),
+        ("after", "text"),
+    ] {
+        let old = r.git(&["ls-tree", "main", original]);
+        let new = r.git(&["ls-tree", "roundtrip", p]);
+        assert!(!new.is_empty(), "{p}");
+        assert_eq!(new.split('\t').next(), old.split('\t').next(), "{p}");
+    }
+    assert_eq!(
+        r.git(&["ls-tree", "--name-only", "roundtrip"]),
+        "after\nlink\ntext\ntool\n"
+    );
+}
+
+#[test]
+fn source_view_refuses_occupied_move_without_advancing_ref() {
+    let r = Repo::new();
+    let before = r.cli(&["read", "base", "tool", "--json"]);
+    for to in ["link", "text"] {
+        r.call(
+            "vepo_mv",
+            json!({"delta":"base","from":"tool","to":to}),
+            false,
+        );
+        assert_eq!(before, r.cli(&["read", "base", "tool", "--json"]));
+    }
+}

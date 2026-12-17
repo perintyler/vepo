@@ -2,6 +2,7 @@
 mod pool;
 #[cfg(unix)]
 pub(crate) mod private;
+use crate::reconcile::source::LeafEntry as _;
 use crate::reconcile::Entry;
 use crate::{
     ExecReport, MountOpts, MountedCheckout, ProjectError, Projector, RawWrite, RawWriteSet,
@@ -2413,33 +2414,15 @@ impl MacWarmSkeletonProjector {
     /// Return the subset of `paths` that are tracked in the current base (`self.base_oid`).
     /// Used to guard `force_remove_index_entries` and `.vepo-slot-intent-added` so a stale
     /// intent-to-add entry that outlived a base change never removes a real tracked index entry.
-    fn base_tracked_paths(&self, paths: &[String]) -> BTreeSet<String> {
+    fn base_tracked_paths(&self, paths: &[String]) -> Result<BTreeSet<String>, ProjectError> {
+        use vepo_direct::source::{base_kind, Kind};
         let mut tracked = BTreeSet::new();
-        if paths.is_empty() {
-            return tracked;
-        }
-        if self.base_oid.len() == 40 {
-            if let Some(entries) =
-                vepo_direct::read_entries_from_git_oid(&self.repo_root, &self.base_oid, paths)
-            {
-                for (path, entry) in paths.iter().zip(entries) {
-                    if entry.is_some() {
-                        tracked.insert(path.clone());
-                    }
-                }
-                return tracked;
-            }
-        }
         for path in paths {
-            if vepo_direct::read_base_file(&self.repo_root, Some(&self.base_oid), path)
-                .ok()
-                .flatten()
-                .is_some()
-            {
+            if base_kind(&self.repo_root, Some(&self.base_oid), path)? != Kind::Absent {
                 tracked.insert(path.clone());
             }
         }
-        tracked
+        Ok(tracked)
     }
 }
 
@@ -2619,76 +2602,89 @@ impl Projector for MacWarmSkeletonProjector {
             let rel = validate_rel_path(&raw_rel)?;
             check_module_parents(&slot_dir, &rel)?;
             let dst = slot_dir.join(&rel);
-            let mut exists_in_delta = false;
-            if let Some(sym_target) = view.projected_link(&rel)? {
-                exists_in_delta = true;
-                let unchanged = fs::read_link(&dst)
-                    .map(|cur| cur.as_os_str() == sym_target.as_os_str())
-                    .unwrap_or(false);
-                if !unchanged {
-                    if dst.exists() || dst.symlink_metadata().is_ok() {
-                        let _ = fs::remove_file(&dst);
-                    }
-                    if let Some(parent) = dst.parent() {
-                        fs::create_dir_all(parent)?;
-                    }
-                    #[cfg(unix)]
-                    std::os::unix::fs::symlink(&sym_target, &dst)?;
-                    #[cfg(not(unix))]
-                    fs::write(&dst, sym_target.as_os_str().as_encoded_bytes())?;
-                }
-            } else if let Some((bytes, executable)) = view.read_file(&rel)? {
-                exists_in_delta = true;
-                let bytes_unchanged = dst.symlink_metadata().is_ok_and(|m| m.is_file())
-                    && fs::read(&dst)
-                        .map(|existing| existing == bytes)
+            use vepo_direct::source::Leaf;
+            let desired = view.leaf(&rel)?;
+            let exists_in_delta = desired != Leaf::Absent;
+            match desired {
+                Leaf::Link(target) => {
+                    let sym_target = target.as_slice();
+                    let unchanged = fs::read_link(&dst)
+                        .map(|cur| cur.as_os_str().as_encoded_bytes() == sym_target)
                         .unwrap_or(false);
-                if !bytes_unchanged {
-                    let prev_mtime = fs::metadata(&dst).ok().and_then(|m| m.modified().ok());
-                    if dst.exists() || dst.symlink_metadata().is_ok() {
-                        let _ = fs::remove_file(&dst);
+                    if !unchanged {
+                        if dst.exists() || dst.symlink_metadata().is_ok() {
+                            let _ = fs::remove_file(&dst);
+                        }
+                        if let Some(parent) = dst.parent() {
+                            fs::create_dir_all(parent)?;
+                        }
+                        #[cfg(unix)]
+                        {
+                            use std::os::unix::ffi::OsStrExt;
+                            std::os::unix::fs::symlink(
+                                std::ffi::OsStr::from_bytes(sym_target),
+                                &dst,
+                            )?;
+                        }
+                        #[cfg(not(unix))]
+                        fs::write(&dst, sym_target)?;
                     }
-                    if let Some(parent) = dst.parent() {
-                        fs::create_dir_all(parent)?;
-                    }
-                    fs::write(&dst, &bytes)?;
-                    // Spec §3.3 & §9 #3: guarantee strictly monotonic mtime on changed/rewound files
-                    // so incremental compilers (cargo/tsc/make) always recompile affected targets.
-                    if let Some(prev) = prev_mtime {
-                        if let Ok(cur) = fs::metadata(&dst).and_then(|m| m.modified()) {
-                            if cur <= prev {
-                                if let Ok(f) = OpenOptions::new().write(true).open(&dst) {
-                                    let _ =
-                                        f.set_modified(prev + std::time::Duration::from_millis(1));
+                }
+                Leaf::File(bytes, executable) => {
+                    let bytes_unchanged = dst.symlink_metadata().is_ok_and(|m| m.is_file())
+                        && fs::read(&dst)
+                            .map(|existing| existing == bytes)
+                            .unwrap_or(false);
+                    if !bytes_unchanged {
+                        let prev_mtime = fs::metadata(&dst).ok().and_then(|m| m.modified().ok());
+                        if dst.exists() || dst.symlink_metadata().is_ok() {
+                            let _ = fs::remove_file(&dst);
+                        }
+                        if let Some(parent) = dst.parent() {
+                            fs::create_dir_all(parent)?;
+                        }
+                        fs::write(&dst, &bytes)?;
+                        // Spec §3.3 & §9 #3: guarantee strictly monotonic mtime on changed/rewound files
+                        // so incremental compilers (cargo/tsc/make) always recompile affected targets.
+                        if let Some(prev) = prev_mtime {
+                            if let Ok(cur) = fs::metadata(&dst).and_then(|m| m.modified()) {
+                                if cur <= prev {
+                                    if let Ok(f) = OpenOptions::new().write(true).open(&dst) {
+                                        let _ = f.set_modified(
+                                            prev + std::time::Duration::from_millis(1),
+                                        );
+                                    }
                                 }
                             }
                         }
                     }
-                }
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    let cur_exec = fs::metadata(&dst)
-                        .map(|m| m.permissions().mode() & 0o111 != 0)
-                        .unwrap_or(false);
-                    if cur_exec != executable {
-                        let mode = if executable { 0o755 } else { 0o644 };
-                        let _ = fs::set_permissions(&dst, fs::Permissions::from_mode(mode));
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::PermissionsExt;
+                        let cur_exec = fs::metadata(&dst)
+                            .map(|m| m.permissions().mode() & 0o111 != 0)
+                            .unwrap_or(false);
+                        if cur_exec != executable {
+                            let mode = if executable { 0o755 } else { 0o644 };
+                            let _ = fs::set_permissions(&dst, fs::Permissions::from_mode(mode));
+                        }
                     }
                 }
-            } else if dst.exists() || dst.symlink_metadata().is_ok() {
-                let _ = fs::remove_file(&dst);
-                prune_empty_parents(&slot_dir, &dst);
-            }
-            if exists_in_delta && use_git_base_for_new {
-                let in_base =
-                    vepo_direct::read_file_from_git_oid(&self.repo_root, &self.base_oid, &rel)
-                        .ok()
-                        .flatten()
-                        .is_some();
-                if !in_base {
-                    newly_added_paths.push(rel.clone());
+                Leaf::Absent => {
+                    if dst.symlink_metadata().is_ok() {
+                        let _ = fs::remove_file(&dst);
+                        prune_empty_parents(&slot_dir, &dst);
+                    }
                 }
+            }
+            if exists_in_delta
+                && use_git_base_for_new
+                && matches!(
+                    vepo_direct::source::base_kind(&self.repo_root, Some(&self.base_oid), &rel)?,
+                    vepo_direct::source::Kind::Absent | vepo_direct::source::Kind::Directory
+                )
+            {
+                newly_added_paths.push(rel.clone());
             }
             new_applied_set.insert(rel.clone());
             applied_paths.push(rel);
@@ -2833,7 +2829,7 @@ impl Projector for MacWarmSkeletonProjector {
         let new_intent_set: BTreeSet<String> = newly_added_paths.iter().cloned().collect();
         let raw_stale_intent: Vec<String> =
             prev_intent.difference(&new_intent_set).cloned().collect();
-        let base_tracked_stale = self.base_tracked_paths(&raw_stale_intent);
+        let base_tracked_stale = self.base_tracked_paths(&raw_stale_intent)?;
         let stale_intent: Vec<String> = raw_stale_intent
             .into_iter()
             .filter(|p| !base_tracked_stale.contains(p))
@@ -2895,18 +2891,7 @@ impl Projector for MacWarmSkeletonProjector {
             }
             for (path, entry) in &mut expected {
                 if delta_touched.contains(path) {
-                    *entry = if let Some(target) = view.projected_link(path)? {
-                        Entry::Symlink {
-                            target: blake3::hash(target.as_os_str().as_encoded_bytes()),
-                        }
-                    } else if let Some((bytes, executable)) = view.read_file(path)? {
-                        Entry::File {
-                            content: blake3::hash(&bytes),
-                            executable,
-                        }
-                    } else {
-                        Entry::Absent
-                    };
+                    *entry = view.leaf(path)?.entry();
                 }
             }
             pool::verify(&slot_dir, &expected)?;
@@ -3241,12 +3226,10 @@ impl Projector for MacWarmSkeletonProjector {
                 .map(|rel| validate_rel_path(rel))
                 .collect::<Result<_, _>>()?
         };
-        let base_entries_opt: Option<Vec<Option<vepo_direct::GitTreeEntry>>> = if use_git_base
-            && !clean_restore.is_empty()
-        {
-            vepo_direct::read_entries_from_git_oid(&self.repo_root, &self.base_oid, &clean_restore)
+        let base_entries = if use_git_base && !clean_restore.is_empty() {
+            vepo_direct::source::read_leaves(&self.repo_root, &self.base_oid, &clean_restore)?
         } else {
-            None
+            Vec::new()
         };
         let mut restore_errors: Vec<String> = Vec::new();
         for (idx, clean_rel) in clean_restore.iter().enumerate() {
@@ -3276,77 +3259,25 @@ impl Projector for MacWarmSkeletonProjector {
                 }
             }
             if use_git_base {
-                match base_entries_opt.as_ref().and_then(|v| v.get(idx)) {
-                    Some(Some(vepo_direct::GitTreeEntry::File { bytes, executable })) => {
-                        if let Some(p) = dst.parent() {
-                            if let Err(e) = fs::create_dir_all(p) {
-                                restore_errors
-                                    .push(format!("{clean_rel}: create parent dir failed: {e}"));
-                                continue;
-                            }
-                        }
-                        if let Err(e) = fs::write(&dst, bytes) {
-                            restore_errors.push(format!("{clean_rel}: write failed: {e}"));
+                let leaf = &base_entries[idx];
+                if !matches!(leaf, vepo_direct::source::Leaf::Absent) {
+                    if let Some(p) = dst.parent() {
+                        if let Err(e) = fs::create_dir_all(p) {
+                            restore_errors
+                                .push(format!("{clean_rel}: create parent dir failed: {e}"));
                             continue;
-                        }
-                        #[cfg(unix)]
-                        if *executable {
-                            use std::os::unix::fs::PermissionsExt;
-                            if let Err(e) =
-                                fs::set_permissions(&dst, fs::Permissions::from_mode(0o755))
-                            {
-                                restore_errors.push(format!("{clean_rel}: chmod failed: {e}"));
-                                continue;
-                            }
                         }
                     }
                     #[cfg(unix)]
-                    Some(Some(vepo_direct::GitTreeEntry::Symlink { target })) => {
-                        if let Some(p) = dst.parent() {
-                            if let Err(e) = fs::create_dir_all(p) {
-                                restore_errors
-                                    .push(format!("{clean_rel}: create parent dir failed: {e}"));
-                                continue;
-                            }
-                        }
-                        if let Err(e) = std::os::unix::fs::symlink(target, &dst) {
-                            restore_errors
-                                .push(format!("{clean_rel}: restore symlink failed: {e}"));
-                            continue;
-                        }
+                    if let Err(e) = crate::reconcile::native::create(leaf, &dst, false) {
+                        restore_errors.push(format!("{clean_rel}: restore failed: {e}"));
+                        continue;
                     }
-                    Some(Some(vepo_direct::GitTreeEntry::Submodule)) | Some(None) => {}
-                    None => {
-                        // Fallback if gix batch read returned None
-                        match vepo_direct::read_file_from_git_oid(
-                            &self.repo_root,
-                            &self.base_oid,
-                            clean_rel,
-                        ) {
-                            Ok(Some((bytes, exec))) => {
-                                if let Some(p) = dst.parent() {
-                                    let _ = fs::create_dir_all(p);
-                                }
-                                if let Err(e) = fs::write(&dst, &bytes) {
-                                    restore_errors.push(format!("{clean_rel}: write failed: {e}"));
-                                    continue;
-                                }
-                                #[cfg(unix)]
-                                if exec {
-                                    use std::os::unix::fs::PermissionsExt;
-                                    let _ = fs::set_permissions(
-                                        &dst,
-                                        fs::Permissions::from_mode(0o755),
-                                    );
-                                }
-                            }
-                            Ok(None) => {}
-                            Err(e) => {
-                                restore_errors
-                                    .push(format!("{clean_rel}: read base blob failed: {e}"));
-                                continue;
-                            }
-                        }
+                    #[cfg(not(unix))]
+                    if let vepo_direct::source::Leaf::File(bytes, _) = leaf {
+                        fs::write(&dst, bytes)?;
+                    } else {
+                        return Err(ProjectError::Backend("unsupported symlink restore".into()));
                     }
                 }
             } else {
@@ -3438,7 +3369,7 @@ impl Projector for MacWarmSkeletonProjector {
                     .filter(|l| !l.is_empty())
                     .map(str::to_string)
                     .collect();
-                let base_tracked = self.base_tracked_paths(&all_intent);
+                let base_tracked = self.base_tracked_paths(&all_intent)?;
                 let mut to_remove_intent: Vec<String> = Vec::new();
                 let mut retained_intent: Vec<String> = Vec::new();
                 for path in all_intent {

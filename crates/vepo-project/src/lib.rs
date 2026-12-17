@@ -38,6 +38,7 @@ pub use remote_overlay::RemoteOverlayProjector;
 pub use slot_head::{check_checkout_head, check_slot_head, slot_git_dir, CaptureStamp, HeadMoved};
 pub use split_plane::{should_skip_watch_path, SplitPlaneClassifier};
 
+use crate::reconcile::source::LeafEntry as _;
 pub use plugin::PluginProjector;
 use serde::{Deserialize, Serialize};
 pub use services::{prepare_port_offset_overrides, ServiceLease};
@@ -1398,6 +1399,7 @@ mod tests {
 
     #[test]
     fn mac_warm_skeleton_runs_isolated_and_lifts_source_writes_only() {
+        // This fixture has no Git repository. Never ask for an invented pinned base.
         let dir = TempDir::new().unwrap();
         let root = dir.path();
         fs::create_dir_all(root.join("src")).unwrap();
@@ -1415,14 +1417,14 @@ mod tests {
                 vec![],
                 BaseRef {
                     repo_root: root.display().to_string(),
-                    git_oid: "111122223333".into(),
+                    git_oid: "UNBORN".into(),
                 },
                 vec![],
                 Provenance::new("agent-a", "init"),
             )
             .unwrap();
 
-        let projector = MacWarmSkeletonProjector::new(root, "111122223333");
+        let projector = MacWarmSkeletonProjector::new(root, "UNBORN");
 
         // Run a command that writes BOTH a source file (src/lib.ts) AND an ignored artifact (dist/out.js)
         let outcome = run_in_virtual_checkout(
@@ -1479,7 +1481,7 @@ mod tests {
                     vec![],
                     BaseRef {
                         repo_root: root.display().to_string(),
-                        git_oid: "cafebabe0000".into(),
+                        git_oid: "UNBORN".into(),
                     },
                     vec![],
                     Provenance::new(&name, "init"),
@@ -1496,7 +1498,7 @@ mod tests {
                 let root_c = root.clone();
                 std::thread::spawn(move || {
                     let s = VepoStore::open(&root_c).unwrap();
-                    let proj = MacWarmSkeletonProjector::new(&root_c, "cafebabe0000");
+                    let proj = MacWarmSkeletonProjector::new(&root_c, "UNBORN");
                     let cmd = if i == 0 {
                         // Worker 0 deletes `src/delete_me.ts`!
                         "sleep 0.05 && rm src/delete_me.ts && echo worker-0-ok".to_string()

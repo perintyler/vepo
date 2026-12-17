@@ -1,5 +1,6 @@
 use super::*;
 use std::{fs, process::Command};
+use vepo_core::store::drafts::{Buffer, Document};
 use vepo_core::{BaseRef, DeltaOp, OpKind, OpTier, Provenance};
 
 fn git(root: &Path, args: &[&str]) -> String {

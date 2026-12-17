@@ -260,33 +260,23 @@ impl VfsEngine {
         for raw_rel in view.touched_paths() {
             let rel = validate_rel_path(&raw_rel)
                 .map_err(|e| VfsError::InvalidArgument(e.to_string()))?;
-            if let Some(target) = view
-                .projected_link(&rel)
-                .map_err(|e| VfsError::InvalidArgument(e.to_string()))?
-            {
-                let target = target
-                    .into_os_string()
-                    .into_string()
-                    .map_err(|_| VfsError::InvalidArgument(format!("non-UTF-8 link at {rel}")))?;
-                self.record_delta_ancestors(&rel);
-                self.delta_files.insert(rel, DeltaEntry::Symlink { target });
-            } else {
-                match view.read_file(&rel) {
-                    Ok(Some((bytes, executable))) => {
-                        self.record_delta_ancestors(&rel);
-                        self.delta_files
-                            .insert(rel, DeltaEntry::File { bytes, executable });
-                    }
-                    Ok(None) => {
-                        self.delta_deleted.insert(rel);
-                    }
-                    Err(e) => {
-                        return Err(VfsError::InvalidArgument(format!(
-                            "failed to project delta path `{rel}`: {e}"
-                        )));
-                    }
+            use vepo_direct::source::Leaf;
+            let entry = match view.leaf(&rel).map_err(|e| {
+                VfsError::InvalidArgument(format!("failed to project delta path `{rel}`: {e}"))
+            })? {
+                Leaf::Link(raw) => DeltaEntry::Symlink {
+                    target: String::from_utf8(raw).map_err(|_| {
+                        VfsError::InvalidArgument(format!("non-UTF-8 link at {rel}"))
+                    })?,
+                },
+                Leaf::File(bytes, executable) => DeltaEntry::File { bytes, executable },
+                Leaf::Absent => {
+                    self.delta_deleted.insert(rel);
+                    continue;
                 }
-            }
+            };
+            self.record_delta_ancestors(&rel);
+            self.delta_files.insert(rel, entry);
         }
 
         if let Some(env_content) = virtual_env_file {

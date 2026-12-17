@@ -6912,7 +6912,7 @@ fn land_consent(
     for rel in view.touched_paths() {
         let at_base =
             vepo_direct::read_base_file(repo_root, Some(&d.base.git_oid), &rel)?.is_some();
-        let after = view.read_file(&rel)?.is_some() || view.symlink_target(&rel).is_some();
+        let after = view.leaf(&rel)? != vepo_direct::source::Leaf::Absent;
         match (at_base, after) {
             (false, true) => added.push(rel),
             (true, true) => modified.push(rel),

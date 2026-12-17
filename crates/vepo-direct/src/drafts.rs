@@ -2,7 +2,9 @@
 //! coordinates always refer to the input, even for repeated paths.
 use super::edit::invalid;
 use super::*;
-use vepo_core::store::drafts::{Buffer, Buffers, Change, Document, DraftHead, Updates};
+use vepo_core::store::drafts::{
+    Buffer, Buffers, Change, Document, DraftHead, DraftReader, Updates,
+};
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -75,24 +77,30 @@ fn checked_base(root: &Path, delta: &Delta) -> Result<(), DirectError> {
     if !delta.conflicts.is_empty() {
         return Err(invalid("resolve conflicts before editing ranges"));
     }
-    let commit = gix::ObjectId::from_hex(delta.base.git_oid.as_bytes())
-        .map_err(|_| invalid("a committed Git base is required"))?;
-    let repo = open_cached_gix_repo(root).ok_or_else(|| invalid("cannot open Git repository"))?;
-    let c = repo
-        .find_commit(commit)
-        .map_err(|_| invalid("missing Git base"))?;
-    c.tree().map_err(|_| invalid("missing Git tree"))?;
+    source::open_tree(&source::repo(root)?, &delta.base.git_oid)?;
     Ok(())
 }
 
-fn regular(view: &VirtualView<'_>, path: &str) -> Result<Document<'static>, DirectError> {
-    if vepo_core::is_slot_marker_path(path) || view.projected_link(path)?.is_some() {
+/// Read private edits first, so an owned draft remains readable even
+/// after its Git base has been pruned. Errors never select another source.
+pub fn document<'a>(
+    path: &'a str,
+    reader: Option<&'a DraftReader<'_>>,
+    saved: impl FnOnce() -> Result<source::Leaf, DirectError>,
+) -> Result<Document<'a>, DirectError> {
+    if vepo_core::is_slot_marker_path(path) {
         return Err(invalid(format!("expected regular file at {path}")));
     }
-    let (data, executable) = view
-        .read_file(path)?
-        .ok_or_else(|| invalid(format!("missing file {path}")))?;
-    Ok(Document::flat(Buffer { data, executable })?)
+    if let Some(reader) = reader {
+        if let Some(file) = reader.file(path)? {
+            return Ok(file);
+        }
+    }
+    match saved()? {
+        source::Leaf::File(data, executable) => Ok(Document::flat(Buffer { data, executable })?),
+        source::Leaf::Link(_) => Err(invalid(format!("symlink is not a regular file at {path}"))),
+        source::Leaf::Absent => Err(invalid(format!("missing file {path}"))),
+    }
 }
 
 fn groups(edits: Vec<Splice>) -> Result<BTreeMap<String, Vec<Splice>>, DirectError> {
@@ -165,8 +173,9 @@ pub fn splice(
     let view = VirtualView::for_delta(root, &base, store.cas());
     let mut files = Buffers::new();
     for (path, group) in groups(edits)? {
-        let doc = regular(&view, &path)?;
-        files.insert(path, doc.replace(&spans(&doc, group)?)?);
+        let doc = document(&path, None, || view.leaf(&path))?;
+        let update = doc.replace(&spans(&doc, group)?)?;
+        files.insert(path, update);
     }
     lift(store, root, &base, &files, Some(target))
 }
@@ -193,13 +202,11 @@ pub fn run(root: &Path, request: Request) -> Result<Response, DirectError> {
         } => {
             let path = validate_rel_path(&path)?;
             let reader = store.draft_reader(&name)?;
-            let doc = if let Some(file) = reader.file(&path)? {
-                file
-            } else {
+            let doc = document(&path, Some(&reader), || {
                 let base = store.get_delta(&reader.head.base)?;
                 checked_base(root, &base)?;
-                regular(&VirtualView::for_delta(root, &base, store.cas()), &path)?
-            };
+                VirtualView::for_delta(root, &base, store.cas()).leaf(&path)
+            })?;
             let total_lines = doc.lines();
             let (start_byte, end_byte) = if start_line.is_none() && end_line.is_none() {
                 (0, doc.size())
@@ -228,10 +235,7 @@ pub fn run(root: &Path, request: Request) -> Result<Response, DirectError> {
             let view = VirtualView::for_delta(root, &base, store.cas());
             let mut changed = Updates::new();
             for (path, group) in groups(edits)? {
-                let doc = match reader.file(&path)? {
-                    Some(file) => file,
-                    None => regular(&view, &path)?,
-                };
+                let doc = document(&path, Some(&reader), || view.leaf(&path))?;
                 let update = doc.edit(&spans(&doc, group)?)?;
                 changed.insert(path, update);
             }

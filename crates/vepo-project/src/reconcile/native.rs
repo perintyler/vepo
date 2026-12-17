@@ -6,6 +6,7 @@
 //! A third state is never overwritten. The Git index is only observed.
 
 use super::{valid_path, Entry, Plan};
+use crate::reconcile::source::LeafEntry as _;
 use crate::{CaptureStamp, MountedCheckout, ProjectError};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -26,29 +27,23 @@ fn refuse(s: impl Into<String>) -> ProjectError {
 
 pub use super::source::{open_repo, Base, Leaf};
 
-impl Leaf {
-    fn stage(&self, path: &Path) -> Result<()> {
-        self.create(path, true)
-    }
-
-    /// Exclusive creation. Disposable jobs need no durable journal entry.
-    pub(crate) fn create(&self, path: &Path, durable: bool) -> Result<()> {
-        match self {
-            Leaf::Absent => (),
-            Leaf::File(bytes, executable) => {
-                let mut f = OpenOptions::new().write(true).create_new(true).open(path)?;
-                f.write_all(bytes)?;
-                if *executable {
-                    f.set_permissions(fs::Permissions::from_mode(0o755))?;
-                }
-                if durable {
-                    f.sync_all()?;
-                }
+/// Exclusive creation. Disposable jobs need no durable journal entry.
+pub(crate) fn create(leaf: &Leaf, path: &Path, durable: bool) -> Result<()> {
+    match leaf {
+        Leaf::Absent => (),
+        Leaf::File(bytes, executable) => {
+            let mut f = OpenOptions::new().write(true).create_new(true).open(path)?;
+            f.write_all(bytes)?;
+            if *executable {
+                f.set_permissions(fs::Permissions::from_mode(0o755))?;
             }
-            Leaf::Link(target) => symlink(OsStr::from_bytes(target), path)?,
+            if durable {
+                f.sync_all()?;
+            }
         }
-        Ok(())
+        Leaf::Link(target) => symlink(OsStr::from_bytes(target), path)?,
     }
+    Ok(())
 }
 
 fn name(s: &str) -> Result<CString> {
@@ -273,7 +268,7 @@ pub(crate) fn replace_idle(slot: &Path, path: &str, old: Entry, target: &Leaf) -
         .tempdir_in(slot_scratch(slot)?)?;
     let stage = directory(tmp.path())?;
     let key = name("leaf")?;
-    target.create(&tmp.path().join("leaf"), false)?;
+    create(target, &tmp.path().join("leaf"), false)?;
     let (dir, leaf) = parent(slot, path, true)?.ok_or_else(|| refuse("missing Slot parent"))?;
     if observe(&dir, &leaf)? != old {
         return Err(refuse(format!("Slot entry changed: {path}")));
@@ -598,9 +593,11 @@ impl Intent {
             if target.entry() != replacement.target {
                 return Err(refuse("inconsistent transition target"));
             }
-            target.stage(
+            create(
+                target,
                 &tmp.path()
                     .join(blake3::hash(path.as_bytes()).to_hex().as_str()),
+                true,
             )?;
             changes.insert(path.to_owned(), (replacement.expected, replacement.target));
         }
