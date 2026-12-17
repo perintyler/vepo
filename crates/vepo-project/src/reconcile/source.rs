@@ -161,57 +161,66 @@ impl<'a> Base<'a> {
     }
 
     pub fn project(&self, path: &str, ops: &[vepo_core::DeltaOp]) -> Result<Leaf> {
-        use vepo_core::OpKind;
-        let mut rename = None;
-        let mut edits = Vec::new();
-        for op in ops {
-            if let OpKind::RenameFile { from } = &op.op {
-                if rename.replace(from.as_str()).is_some() {
-                    return Err(refuse(format!("ambiguous rename at {path}")));
-                }
-            } else {
-                edits.push(op.clone());
-            }
-        }
-        let source = rename.unwrap_or(path);
-        if !valid_path(source) || !valid_path(path) {
-            return Err(refuse(format!("invalid source path {path:?}")));
-        }
-        let base = read_leaf(&self.tree, source)?;
-        if edits.is_empty() {
-            if rename.is_some() && base == Leaf::Absent {
-                return Err(refuse(format!("missing rename source {source}")));
-            }
-            return Ok(base);
-        }
-        let (bytes, exec, link) = match base {
-            Leaf::Absent => (None, false, false),
-            Leaf::Link(bytes) => (Some(bytes), false, true),
-            Leaf::File(bytes, exec) => (Some(bytes), exec, false),
-        };
-        // Link replacements are whole leaves. Never send them through a
-        // byte-only file projection or combine them with partial edits.
-        if let [edit] = edits.as_slice() {
-            if let OpKind::PutSymlink { target } = &edit.op {
-                return Leaf::link(target.as_bytes().to_vec(), path);
-            }
-        }
-        if edits
-            .iter()
-            .any(|op| matches!(op.op, OpKind::PutSymlink { .. }))
-            || (link
-                && (edits.len() != 1
-                    || !matches!(edits[0].op, OpKind::DeleteFile | OpKind::PutBlob { .. })))
-        {
-            return Err(refuse(format!("ambiguous symlink edit at {path}")));
-        }
-        Ok(
-            match vepo_lift::project_file(path, bytes.as_deref(), exec, &edits, self.cas)? {
-                None => Leaf::Absent,
-                Some((bytes, exec)) => Leaf::File(bytes, exec),
-            },
-        )
+        project_from(path, ops, self.cas, |source| read_leaf(&self.tree, source))
     }
+}
+
+pub(crate) fn project_from(
+    path: &str,
+    ops: &[vepo_core::DeltaOp],
+    cas: &vepo_core::CasStore,
+    read: impl FnOnce(&str) -> Result<Leaf>,
+) -> Result<Leaf> {
+    use vepo_core::OpKind;
+    let mut rename = None;
+    let mut edits = Vec::new();
+    for op in ops {
+        if let OpKind::RenameFile { from } = &op.op {
+            if rename.replace(from.as_str()).is_some() {
+                return Err(refuse(format!("ambiguous rename at {path}")));
+            }
+        } else {
+            edits.push(op.clone());
+        }
+    }
+    let source = rename.unwrap_or(path);
+    if !valid_path(source) || !valid_path(path) {
+        return Err(refuse(format!("invalid source path {path:?}")));
+    }
+    let base = read(source)?;
+    if edits.is_empty() {
+        if rename.is_some() && base == Leaf::Absent {
+            return Err(refuse(format!("missing rename source {source}")));
+        }
+        return Ok(base);
+    }
+    let (bytes, exec, link) = match base {
+        Leaf::Absent => (None, false, false),
+        Leaf::Link(bytes) => (Some(bytes), false, true),
+        Leaf::File(bytes, exec) => (Some(bytes), exec, false),
+    };
+    // Link replacements are whole leaves. Never send them through a
+    // byte-only file projection or combine them with partial edits.
+    if let [edit] = edits.as_slice() {
+        if let OpKind::PutSymlink { target } = &edit.op {
+            return Leaf::link(target.as_bytes().to_vec(), path);
+        }
+    }
+    if edits
+        .iter()
+        .any(|op| matches!(op.op, OpKind::PutSymlink { .. }))
+        || (link
+            && (edits.len() != 1
+                || !matches!(edits[0].op, OpKind::DeleteFile | OpKind::PutBlob { .. })))
+    {
+        return Err(refuse(format!("ambiguous symlink edit at {path}")));
+    }
+    Ok(
+        match vepo_lift::project_file(path, bytes.as_deref(), exec, &edits, cas)? {
+            None => Leaf::Absent,
+            Some((bytes, exec)) => Leaf::File(bytes, exec),
+        },
+    )
 }
 
 pub use gix::open as open_repo;

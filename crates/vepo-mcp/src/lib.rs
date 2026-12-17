@@ -271,14 +271,26 @@ fn splice_schema() -> Value {
 }
 
 fn tool_definitions() -> Value {
-    json!([
-        {
+    Value::Array(vec![
+        json!({
+            "name":"vepo_syntax",
+            "description":"Compare file syntax using Tree-sitter without a checkout. Supply full saved Delta IDs and/or exact draft tokens. Results are ordered by deltas then drafts. This does not compile or verify a task.",
+            "inputSchema":{"type":"object","additionalProperties":false,"required":["paths"],
+                "anyOf":[{"required":["deltas"]},{"required":["drafts"]}],
+                "properties":{
+                    "paths":{"type":"array","minItems":1,"items":{"type":"string"}},
+                    "deltas":{"type":"array","minItems":1,"items":{"type":"string","pattern":"^[0-9a-f]{64}$"}},
+                    "drafts":{"type":"array","minItems":1,"items":{"type":"object","additionalProperties":false,
+                        "required":["name","token"],"properties":{"name":{"type":"string"},"token":{"type":"string","pattern":"^[0-9a-f]{64}$"}}}}
+                }}
+        }),
+        json!({
             "name":"vepo_splice",
             "description":"Apply non-overlapping edits to existing text files and commit one Delta. Use the exact delta_id from vepo_read. Every range addresses that same revision.",
             "inputSchema":{"type":"object","required":["delta","expected_delta_id","edits"],
                 "properties":{"delta":{"type":"string"},"expected_delta_id":{"type":"string"},"edits":splice_schema()}}
-        },
-        {
+        }),
+        json!({
             "name":"vepo_draft",
             "description":"Private agent edits. start(name,from saved Delta), list(), read(name,path[,start_line,end_line]), edit(name,token,edits), undo(name,token), fork(name,token,child), publish(name,token,target new Delta ref), drop(name,token). Use heads[0].token from the latest response. Fork and publish checkpoint the draft and reset undo. Only published Deltas are visible to ordinary tools.",
             "inputSchema":{"type":"object","required":["action"],"additionalProperties":false,
@@ -286,8 +298,8 @@ fn tool_definitions() -> Value {
                     "name":{"type":"string"},"from":{"type":"string"},"path":{"type":"string"},"child":{"type":"string"},
                     "target":{"type":"string"},"token":{"type":"string"},"edits":splice_schema(),
                     "start_line":{"type":"integer","minimum":1},"end_line":{"type":"integer","minimum":1}}}
-        },
-        {
+        }),
+        json!({
             "name": "vepo_delta_create",
             "description": "Create a new named Delta anchored at HEAD or an explicit Git ref/SHA (or fork an existing Delta).",
             "inputSchema": {
@@ -300,13 +312,13 @@ fn tool_definitions() -> Value {
                 },
                 "required": ["name"]
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_delta_list",
             "description": "List named Deltas, base commits, edit counts and conflicts. When integrating parallel work, preview the intended same-base Deltas together with vepo_compose.",
             "inputSchema": { "type": "object", "properties": {} }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_read",
             "description": "Zero-checkout read of a file in Base ⊕ Delta (supports O(1) start_line/end_line slicing, single-symbol read, and compact symbol outline).",
             "inputSchema": {
@@ -321,8 +333,8 @@ fn tool_definitions() -> Value {
                 },
                 "required": ["path"]
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_grep",
             "description": "Fast VTR7 indexed regex/literal grep across Base ⊕ Delta. Supports ignore_case (-i), alternation (foo|bar), context_lines, files_only, glob, path_prefix, max_per_file, and def_only.",
             "inputSchema": {
@@ -344,8 +356,8 @@ fn tool_definitions() -> Value {
                 },
                 "required": ["pattern"]
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_find_files",
             "description": "Search indexed paths with delta changes. Warm queries scan the mmap VTR7 file table (zero git subprocess). Supports glob, case-insensitive query substring, and path_prefix.",
             "inputSchema": {
@@ -358,8 +370,8 @@ fn tool_definitions() -> Value {
                     "max_results": { "type": "integer", "description": "Max files to return (default: 100)" }
                 }
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_context",
             "description": "One-shot symbol dossier: returns symbol definition source, grouped src vs test call sites (excluding the definition), and related test files in a single call. Prefer this over separate find_symbol + read + grep calls.",
             "inputSchema": {
@@ -373,8 +385,8 @@ fn tool_definitions() -> Value {
                 },
                 "required": ["symbol"]
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_find_symbol",
             "description": "Fast O(1) repo-wide symbol definition lookup across Base ⊕ Delta (supports TS/JS/Vue/Rust/Python/Go/Ruby/Swift).",
             "inputSchema": {
@@ -386,8 +398,8 @@ fn tool_definitions() -> Value {
                 },
                 "required": ["query"]
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_symbols",
             "description": "Zero-checkout Tree-sitter symbol outline for a file in Base ⊕ Delta.",
             "inputSchema": {
@@ -398,8 +410,8 @@ fn tool_definitions() -> Value {
                 },
                 "required": ["path"]
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_edit",
             "description": "Edit a Delta without checkout. Supply content or replace+with. Replacement matches are non-overlapping.",
             "inputSchema": {
@@ -417,8 +429,8 @@ fn tool_definitions() -> Value {
                 },
                 "required": ["path"]
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_batch_edit",
             "description": "Apply sequential edits atomically in one Delta revision. Each expected_digest checks the bytes after preceding edits. Use <missing> to require absence.",
             "inputSchema": {
@@ -445,8 +457,8 @@ fn tool_definitions() -> Value {
                 },
                 "required": ["edits"]
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_compose",
             "description": "Combine parallel Deltas before export or landing. Pass two or more names or IDs from vepo_delta_list with the same base_oid. Omit as_ref to preview without updating named Deltas. Inspect conflicts and test the clean result with vepo_verify before publishing.",
             "inputSchema": {
@@ -457,8 +469,8 @@ fn tool_definitions() -> Value {
                 },
                 "required": ["deltas"]
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_run",
             "description": "Run a command inside an isolated ephemeral Virtual Checkout of a Delta with Split-Plane Write-Back.",
             "inputSchema": {
@@ -471,8 +483,8 @@ fn tool_definitions() -> Value {
                 },
                 "required": ["command"]
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_check",
             "description": "Run the repo's configured `check_cmd` (vepo.toml) in an ephemeral Slot of a Delta without capturing writes into the Delta. Returns exit_code, passed, wall_ms and the command output (exec.stdout/stderr).",
             "inputSchema": {
@@ -482,8 +494,8 @@ fn tool_definitions() -> Value {
                     "args": { "type": "array", "items": { "type": "string" }, "description": "Optional extra arguments appended to `check_cmd`" }
                 }
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_export",
             "description": "Export a Delta to a Git branch without touching the working tree or committing in the Slot. For multiple lines of work, preview the intended inputs with vepo_compose first. To open a pull request without any Git write in the Slot, pass pr=true (implies push=true): the host writes the branch (default `vepo/<delta name>` when branch is omitted), pushes it to `remote`, and runs `gh pr create` (title/body default to the commit message; optional base, draft). Re-calling after more edits fast-forwards the branch and returns the existing PR URL. Returns {branch, commit_oid, pushed, remote, pr_url}; if the PR cannot be opened (gh missing, unauthenticated, non-GitHub remote) the branch is still pushed and the call returns an error saying so.",
             "inputSchema": {
@@ -505,13 +517,13 @@ fn tool_definitions() -> Value {
                 },
                 "required": []
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_status",
             "description": "Show Git HEAD, active Deltas, op/conflict counts, and each Delta's base relation to HEAD by Git ancestry (base_relation: same, behind, ahead, diverged, unrelated or unknown; behind_head is true only when the base is strictly behind HEAD).",
             "inputSchema": { "type": "object", "properties": {} }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_diff",
             "description": "Inspect lifted semantic ops and unified diff for a Delta (optionally scoped to paths).",
             "inputSchema": {
@@ -521,16 +533,16 @@ fn tool_definitions() -> Value {
                     "paths": { "type": "array", "items": { "type": "string" } }
                 }
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_conflicts",
             "description": "Inspect first-class structural conflicts on a Delta.",
             "inputSchema": {
                 "type": "object",
                 "properties": { "delta": { "type": "string", "description": "Optional Delta ref/ID (defaults to VEPO_DELTA, VEPO_TASK, or active slot)" } }
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_resolve",
             "description": "Resolve a first-class conflict on a Delta by choosing `side` index or `drop: true`.",
             "inputSchema": {
@@ -543,8 +555,8 @@ fn tool_definitions() -> Value {
                 },
                 "required": ["conflict_id"]
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_verify",
             "description": "Compose Deltas and run a diagnostic check. The verified field describes command success only. Verified landing is unavailable.",
             "inputSchema": {
@@ -555,8 +567,8 @@ fn tool_definitions() -> Value {
                 },
                 "required": ["deltas", "command"]
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_rm",
             "description": "Mark a file deleted in a Delta without touching host disk.",
             "inputSchema": {
@@ -568,8 +580,8 @@ fn tool_definitions() -> Value {
                 },
                 "required": ["path"]
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_mv",
             "description": "Rename/move a file in a Delta (edits from other Deltas automatically follow the rename).",
             "inputSchema": {
@@ -582,8 +594,8 @@ fn tool_definitions() -> Value {
                 },
                 "required": ["from", "to"]
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_rewind",
             "description": "O(1) rewind a named Delta ref N steps back.",
             "inputSchema": {
@@ -593,8 +605,8 @@ fn tool_definitions() -> Value {
                     "steps": { "type": "integer" }
                 }
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_redo",
             "description": "Redo the last undone operation on a named Delta ref.",
             "inputSchema": {
@@ -603,8 +615,8 @@ fn tool_definitions() -> Value {
                     "delta": { "type": "string" }
                 }
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_drop",
             "description": "Delete a named Delta ref (explicit `delta` required; never inherited). An open Slot for the Delta is closed first; refused with DIRTY_WORKSPACE while that Slot holds unsaved changes unless force is true, which saves them as a new ref `recovered/<delta>-<unix time>` before dropping.",
             "inputSchema": {
@@ -615,8 +627,8 @@ fn tool_definitions() -> Value {
                 },
                 "required": ["delta"]
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_log",
             "description": "Show Delta ancestry or recently dropped dangling Deltas.",
             "inputSchema": {
@@ -627,8 +639,8 @@ fn tool_definitions() -> Value {
                     "all_dangling": { "type": "boolean" }
                 }
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_logs",
             "description": "Retrieve bounded persisted log chunks by `log_id`.",
             "inputSchema": {
@@ -641,8 +653,8 @@ fn tool_definitions() -> Value {
                 },
                 "required": ["log_id"]
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_assumptions",
             "description": "List, drop, or acknowledge recorded assumptions.",
             "inputSchema": {
@@ -655,7 +667,7 @@ fn tool_definitions() -> Value {
                 },
                 "required": ["action"]
             }
-        }
+        }),
     ])
 }
 
@@ -766,6 +778,11 @@ fn dispatch_tool<'a>(
     op_id: &str,
 ) -> Result<Value, String> {
     match name {
+        "vepo_syntax" => {
+            let request = serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
+            let report = vepo_project::syntax::run(repo_root, request)?;
+            serde_json::to_value(report).map_err(|e| e.to_string())
+        }
         "vepo_draft" => {
             let request = serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
             let response =

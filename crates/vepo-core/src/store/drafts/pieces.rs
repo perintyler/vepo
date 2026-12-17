@@ -2,7 +2,7 @@
 //! No edit replay. Blocks belong to the revision that first stored the bytes.
 //! Undo is strictly newest first; older owners survive every reference to them.
 use super::*;
-use std::{cell::OnceCell, rc::Rc};
+use std::sync::{Arc, OnceLock};
 
 const BLOCK: usize = 32 * 1024;
 const FLAT: usize = 64 * 1024;
@@ -31,7 +31,7 @@ impl Piece {
 
 struct Part {
     piece: Piece,
-    block: Rc<OnceCell<String>>,
+    block: Arc<OnceLock<String>>,
 }
 
 pub struct Document<'a> {
@@ -39,6 +39,33 @@ pub struct Document<'a> {
     parts: Vec<Part>,
     size: usize,
     pub executable: bool,
+}
+
+/// An owned file snapshot. No SQLite snapshot, object-store access or
+/// name resolution is needed once the consumer starts reading.
+pub struct FrozenText {
+    parts: Vec<(usize, Part)>,
+    pub digest: blake3::Hash,
+    pub executable: bool,
+}
+
+impl FrozenText {
+    /// Contiguous bytes beginning at any byte offset, including inside a
+    /// UTF-8 scalar. An empty slice denotes EOF. Text edits still require
+    /// character boundaries.
+    pub fn chunk_at(&self, offset: usize) -> &[u8] {
+        let i = self.parts.partition_point(|(start, _)| *start <= offset);
+        let Some((start, part)) = i.checked_sub(1).map(|j| &self.parts[j]) else {
+            return &[];
+        };
+        let p = &part.piece;
+        let skip = offset - start;
+        if skip >= p.len {
+            return &[];
+        }
+        let block = part.block.get().expect("all frozen extents validated");
+        &block.as_bytes()[p.start + skip..p.start + p.len]
+    }
 }
 
 pub struct Pending {
@@ -126,7 +153,7 @@ impl<'a> Document<'a> {
             source: None,
             parts: vec![Part {
                 piece,
-                block: Rc::new(OnceCell::from(
+                block: Arc::new(OnceLock::from(
                     String::from_utf8(file.data).map_err(|_| invalid("invalid draft text"))?,
                 )),
             }],
@@ -165,7 +192,7 @@ impl<'a> Document<'a> {
         let mut size = 0usize;
         let mut parts = Vec::with_capacity(pieces.len());
         // Many slices can share a block. Fetch and verify it at most once per snapshot.
-        let mut cache = BTreeMap::<String, Rc<OnceCell<String>>>::new();
+        let mut cache = BTreeMap::<String, Arc<OnceLock<String>>>::new();
         for piece in pieces {
             if piece.len == 0
                 || piece.len > BLOCK
@@ -289,6 +316,34 @@ impl<'a> Document<'a> {
                     .as_bytes(),
             );
             Ok(())
+        })
+    }
+
+    /// Verify and retain the selected file's blocks before ending the read
+    /// transaction. Repeated slices share the block, with no flattened copy.
+    pub fn freeze(self) -> Result<FrozenText, StoreError> {
+        let mut digest = blake3::Hasher::new();
+        for part in &self.parts {
+            let bytes = self.text(part)?.as_bytes();
+            if bytes.contains(&0) {
+                return Err(invalid("unexpected NUL in source"));
+            }
+            digest.update(bytes);
+        }
+        let mut offset = 0;
+        let parts = self
+            .parts
+            .into_iter()
+            .map(|part| {
+                let start = offset;
+                offset += part.piece.len;
+                (start, part)
+            })
+            .collect();
+        Ok(FrozenText {
+            parts,
+            executable: self.executable,
+            digest: digest.finalize(),
         })
     }
 

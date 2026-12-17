@@ -459,7 +459,7 @@ One eligibility rule applies identically across CLI, `rg` shim, harness hooks, a
 
 ### 5.2 MCP Tool Catalog
 
-> **Current tools.** `tools/list` returns 29 tools including `vepo_assumptions`, `vepo_batch_edit`, `vepo_check`, `vepo_compose`, `vepo_conflicts`, `vepo_context`, `vepo_delta_create`, `vepo_delta_list`, `vepo_diff`, `vepo_draft`, `vepo_drop`, `vepo_edit`, `vepo_export`, `vepo_find_files`, `vepo_find_symbol`, `vepo_grep`, `vepo_log`, `vepo_logs`, `vepo_mv`, `vepo_read`, `vepo_redo`, `vepo_resolve`, `vepo_rewind`, `vepo_rm`, `vepo_run`, `vepo_splice`, `vepo_status`, `vepo_symbols`, `vepo_verify`. Parameter names often differ from the catalog below (for example `vepo_grep` takes `max_matches`, `fixed_strings`, `path_prefix`, `glob`; `vepo_resolve` takes `conflict_id`, `side`, `drop`). The Status column summarizes; the server's `tools/list` is authoritative.
+> **Current tools.** `tools/list` returns 30 tools including `vepo_assumptions`, `vepo_batch_edit`, `vepo_check`, `vepo_compose`, `vepo_conflicts`, `vepo_context`, `vepo_delta_create`, `vepo_delta_list`, `vepo_diff`, `vepo_draft`, `vepo_drop`, `vepo_edit`, `vepo_export`, `vepo_find_files`, `vepo_find_symbol`, `vepo_grep`, `vepo_log`, `vepo_logs`, `vepo_mv`, `vepo_read`, `vepo_redo`, `vepo_resolve`, `vepo_rewind`, `vepo_rm`, `vepo_run`, `vepo_splice`, `vepo_status`, `vepo_symbols`, `vepo_syntax`, `vepo_verify`. Parameter names often differ from the catalog below (for example `vepo_grep` takes `max_matches`, `fixed_strings`, `path_prefix`, `glob`; `vepo_resolve` takes `conflict_id`, `side`, `drop`). The Status column summarizes; the server's `tools/list` is authoritative.
 
 | Category | Tool | Key Params | Target Kind | Returns | Status |
 |---|---|---|---|---|---|
@@ -475,6 +475,7 @@ One eligibility rule applies identically across CLI, `rg` shim, harness hooks, a
 | | `vepo_find_symbol` | `delta?`, `name`, `paths[]?` | `ReadTarget` | `{ schema_version, delta_id, observed_view, matches, complete }` | `partial`: `query` instead of `name` |
 | | `vepo_symbols` | `delta?`, `path` | `ReadTarget` | `{ schema_version, delta_id, observed_view, symbols }` | `implemented` (params) |
 | | `vepo_context` | `delta?`, `path`, `symbol`, `watch?` | `ReadTarget` | `{ schema_version, delta_id, observed_view, symbol, body, digest, assumption_id? }` | `partial`: no `watch` |
+| **Diagnostics** | `vepo_syntax` | `paths`, `deltas?`, `drafts?` | Full saved IDs and/or guarded drafts | [Ordered syntax results](AGENT_DRAFTS.md#compare-syntax-before-publishing) | implemented |
 | **Drafts** | `vepo_draft` | `action` and [action fields](AGENT_DRAFTS.md) | private draft | heads and optional file | implemented |
 | | `vepo_splice` | `delta`, `expected_delta_id`, `edits[]` | saved Delta ref | `delta_id` | implemented |
 | **Edit** | `vepo_edit` | `delta?`, `path`, `replace?`, `with?`, `all?`, `create?`, `content?`, `patch?`, `expected_digest?`, `expected_delta_id?` | `WriteTarget` | `{ schema_version, ref, delta_id, digest, op_summary }` | `partial`: no `create`, `patch` |
@@ -791,6 +792,7 @@ Only flags this spec names are listed; the binary has more (see each command's `
 | `vepo workspace stop` | `--all` | partial | Skips the User Primary Workspace (no daemon). |
 | `vepo workspace recover` | `--as` | partial | Saves into the ref (#29); refuses staged entries and private commits. |
 | `vepo workspace purge-quarantined` | | implemented | |
+| `vepo syntax` | `--delta`, `--draft`, `--json` | implemented | [Syntax only](AGENT_DRAFTS.md#compare-syntax-before-publishing). Accepts one or more paths. |
 | `vepo read` | `--lines`, `--symbol` | partial | Target is positional. |
 | `vepo read` | `--target`, `-t`, `--watch` | planned | |
 | `vepo grep` | | partial | Exit codes 0/1/2 implemented; no completeness reporting. |

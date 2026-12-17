@@ -233,8 +233,8 @@ fn cli_mcp_stdio_roundtrip() {
         lines[0]
     );
     let tools = lines[1]["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 29);
-    for name in ["vepo_draft", "vepo_splice"] {
+    assert_eq!(tools.len(), 30);
+    for name in ["vepo_draft", "vepo_splice", "vepo_syntax"] {
         assert!(tools.iter().any(|tool| tool["name"] == name));
     }
     assert!(lines[2]["result"]["content"][0]["text"]

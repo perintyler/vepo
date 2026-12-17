@@ -1545,3 +1545,4 @@ mod tests {
 pub mod plugin;
 
 pub mod services;
+pub mod syntax;

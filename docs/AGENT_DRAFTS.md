@@ -27,7 +27,34 @@ id=$(printf '%s' "$view" | jq -r .delta_id)
 printf '%s' "$edit" | vepo splice doc-base --expected-delta-id "$id"
 ```
 
-Both editing commands accept `--edits FILE` in place of stdin. A saved Delta is the starting point. Checkpoint any wanted, unsaved editor changes first. Creating a draft never captures a live directory. Unpublished edits are visible through draft reads. Publish to use existing search, symbol tools, composition, checks and Git export. Recheck the published result before relying on it.
+Both editing commands accept `--edits FILE` in place of stdin. A saved Delta is the starting point. Checkpoint any wanted, unsaved editor changes first. Creating a draft never captures a live directory. Unpublished edits are visible through draft reads and explicit syntax diagnostics. Publish to use existing search, symbol tools, composition, checks and Git export. Recheck the published result before relying on it.
+
+## Compare syntax before publishing
+
+Use `vepo syntax` to check a short list of files across several alternatives. For example, after editing the draft `idea`, compare it with the saved ref `doc-base` from the example above.
+
+```sh
+file=crates/vepo-core/src/lib.rs
+id=$(vepo read doc-base "$file" --json | jq -r .delta_id)
+token=$(vepo draft list | jq -r '.heads[] | select(.name=="idea") | .token')
+vepo syntax --delta "$id" --draft "idea=$token" "$file" --json
+```
+
+Repeat either flag for more inputs. Use the token returned by the edit itself to check that exact edit. Listing the drafts deliberately selects the current version. MCP tool `vepo_syntax` takes `paths`, optional `deltas` (full lowercase 64-hex IDs) and optional `drafts` (objects with `name` and `token`). Supply at least one input. A ref, abbreviated ID, unrecognized option or unsupported extension makes the request invalid.
+
+Results list saved IDs in order, then drafts in order. For a draft, `delta_id` identifies its saved base and `draft.token` identifies the private version. Each checked file includes its path, language, executable bit, BLAKE3 digest of the exact bytes and first issue, if any. Line numbers and byte columns start at one. For a completed report the CLI exits with the highest applicable code.
+
+| Status | Code | Meaning |
+|---|---|---|
+| `clean` | 0 | Tree-sitter parsed all requested files without syntax errors. |
+| `parse_error` | 1 | At least one file needed error recovery. |
+| `unavailable` | 2 | Vepo could not check this entire input. Inspect its error. A stale token requires a new observation. |
+
+A parse error reflects the bundled grammar. For example, the current Rust grammar can report an error for the valid expression `&raw` when `raw` is a variable name. Confirm unexpected findings with the project compiler. A rejected request or setup failure exits 2 with an error instead of a report.
+
+Only canonical repository-relative paths to UTF-8 regular files without NUL are supported. The bundled grammars cover Rust, Python, Go, Ruby, Swift, JavaScript (including JSX), TypeScript and TSX. Vepo reads the logical Git and Delta bytes plus any requested draft edits. It does not apply checkout filters, follow symlinks, read live files, load project configuration or discover dependencies. Missing inputs and conflicts produce `unavailable`. Each input is acquired independently. A later change or deletion cannot change bytes already acquired.
+
+No Slot opens and no draft is published. The batch retains the selected file data in memory and parses up to two alternatives concurrently. A clean parse can still fail compilation or tests. Publish the chosen draft and use the usual `vepo check` or `vepo verify` workflow for project evidence.
 
 ## Guarding literal edits
 

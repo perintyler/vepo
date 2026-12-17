@@ -856,8 +856,14 @@ fn extract_container_members(lang: LangKind, node: Node<'_>, src: &[u8]) -> Cont
     }
 }
 
-/// and unattached top-level nodes. Returns `None` if the CST has any syntax errors.
 fn parse_with_cached_parser(lang: LangKind, src: &[u8]) -> Option<tree_sitter::Tree> {
+    parse_with(lang, |p| p.parse(src, None))
+}
+
+fn parse_with(
+    lang: LangKind,
+    parse: impl FnOnce(&mut Parser) -> Option<tree_sitter::Tree>,
+) -> Option<tree_sitter::Tree> {
     use std::cell::RefCell;
     thread_local! {
         static PARSERS: RefCell<[(Option<Parser>, bool); 8]> = const {
@@ -890,7 +896,7 @@ fn parse_with_cached_parser(lang: LangKind, src: &[u8]) -> Option<tree_sitter::T
             p.set_language(&lang.ts_language()).ok()?;
             slots[idx] = (Some(p), true);
         }
-        slots[idx].0.as_mut()?.parse(src, None)
+        parse(slots[idx].0.as_mut()?)
     })
 }
 
@@ -2600,6 +2606,47 @@ pub fn project_source_with_base(
     }
 
     Some(out)
+}
+
+#[derive(Debug, Clone, serde::Serialize, PartialEq, Eq)]
+pub struct SyntaxIssue {
+    pub line: usize,
+    pub byte_column: usize,
+    pub message: String,
+}
+
+/// Tree-sitter consumes arbitrary byte windows. Report the first recovery
+/// site, including inserted (missing) tokens, without claiming type safety.
+pub fn syntax_issue(
+    lang: LangKind,
+    file: &vepo_core::store::drafts::FrozenText,
+) -> Result<Option<SyntaxIssue>, &'static str> {
+    let tree = parse_with(lang, |parser| {
+        parser.parse_with_options(&mut |offset, _| file.chunk_at(offset), None, None)
+    })
+    .ok_or("Tree-sitter could not parse the input")?;
+    let mut node = tree.root_node();
+    if !node.has_error() {
+        return Ok(None);
+    }
+    while !node.is_error() && !node.is_missing() {
+        let mut cursor = node.walk();
+        let child = node
+            .children(&mut cursor)
+            .find(|c| c.has_error() || c.is_missing());
+        let Some(child) = child else { break };
+        node = child;
+    }
+    let pos = node.start_position();
+    Ok(Some(SyntaxIssue {
+        line: pos.row + 1,
+        byte_column: pos.column + 1,
+        message: if node.is_missing() {
+            format!("missing {}", node.kind())
+        } else {
+            "unexpected syntax".into()
+        },
+    }))
 }
 
 pub fn has_valid_syntax(lang: LangKind, src: &[u8]) -> bool {

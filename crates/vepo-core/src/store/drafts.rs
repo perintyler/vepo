@@ -3,7 +3,7 @@
 //! Revision numbers support undo; only random tokens authorize a mutation.
 use super::*;
 mod pieces;
-pub use pieces::{Document, Pending, Updates};
+pub use pieces::{Document, FrozenText, Pending, Updates};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, Serialize)]
@@ -438,6 +438,47 @@ mod tests {
     }
 
     #[test]
+    fn draft_edits_frozen_chunks_survive_undo_drop_and_recreation() {
+        let (dir, store, head) = fixture();
+        let text = format!("{}🦀{}", "a".repeat(32767), "é".repeat(18000));
+        let doc = Document::flat(Buffer {
+            data: text.as_bytes().to_vec(),
+            executable: true,
+        })
+        .unwrap();
+        let changed = save(
+            &store,
+            &head,
+            doc.edit(&[(32767, 32767, "abc".into())]).unwrap(),
+        );
+        drop(store);
+        let store = VepoStore::open_drafts(dir.path()).unwrap();
+        let frozen = {
+            let reader = store.draft_reader("task").unwrap();
+            reader.file("a").unwrap().unwrap().freeze().unwrap()
+        };
+        let undone = store
+            .change_draft("task", &changed.token, Change::Undo)
+            .unwrap()
+            .remove(0);
+        store
+            .change_draft("task", &undone.token, Change::Drop)
+            .unwrap();
+        store.start_draft("task", &head.base).unwrap();
+        assert_eq!(block_bytes(&store), 0);
+        drop(store);
+        let mut expected = text;
+        expected.insert_str(32767, "abc");
+        assert!(frozen.executable);
+        assert_eq!(frozen.digest, blake3::hash(expected.as_bytes()));
+        for (offset, byte) in expected.as_bytes().iter().enumerate() {
+            assert_eq!(frozen.chunk_at(offset).first(), Some(byte));
+        }
+        assert!(frozen.chunk_at(expected.len()).is_empty());
+        assert!(frozen.chunk_at(usize::MAX).is_empty());
+    }
+
+    #[test]
     fn draft_edits_lazy_reads_and_integrity_at_checkpoint() {
         let (_dir, store, head) = fixture();
         let input = format!("first\n{}{}", "b".repeat(65530), "c".repeat(1024));
@@ -464,6 +505,7 @@ mod tests {
             let (lo, hi) = doc.line_span(1, 1).unwrap();
             assert_eq!(doc.range(lo, hi).unwrap(), b"First\n");
             assert!(doc.range(65536, 65537).is_err());
+            assert!(doc.freeze().is_err());
         }
         assert!(store.draft_snapshot("task").is_err());
         assert_eq!(store.list_drafts().unwrap()[0].token, first.token);

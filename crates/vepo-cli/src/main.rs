@@ -394,6 +394,20 @@ enum Cmd {
         path: String,
         key: String,
     },
+    /// Report Tree-sitter parse errors in saved Deltas or drafts without a checkout
+    Syntax {
+        /// Full saved Delta ID. Repeat to compare revisions.
+        #[arg(long = "delta", value_name = "ID")]
+        deltas: Vec<String>,
+        /// Exact draft token returned by vepo draft. Repeat to compare drafts.
+        #[arg(long = "draft", value_name = "NAME=TOKEN")]
+        drafts: Vec<vepo_project::syntax::Draft>,
+        /// Repository-relative UTF-8 source files to parse
+        #[arg(required = true)]
+        paths: Vec<String>,
+        #[arg(long)]
+        json: bool,
+    },
     /// Zero-checkout read of a file in Base ⊕ Delta (supports --lines, --symbol, --outline, and --line-numbers / -N)
     Read {
         target: String,
@@ -1362,7 +1376,7 @@ fn command_kind_for(cmd: &Cmd) -> Option<vepo_core::events::CommandKind> {
         Cmd::Undo { .. } => C::Undo,
         Cmd::Rewind { .. } => C::Rewind,
         Cmd::Unrecord { .. } => C::Unrecord,
-        Cmd::Read { .. } => C::Read,
+        Cmd::Read { .. } | Cmd::Syntax { .. } => C::Read,
         Cmd::Grep { .. } => C::Grep,
         Cmd::Symbols { .. } => C::Symbols,
         Cmd::Ls { .. } => C::Ls,
@@ -3064,6 +3078,49 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 d.id.short(),
                 d.ops.len()
             );
+        }
+        Cmd::Syntax { deltas, drafts, paths, json } => {
+            use vepo_project::syntax::{self, Outcome, Request};
+            let report = syntax::run(&repo_root, Request { deltas, drafts, paths })
+                .map_err(|error| {
+                    eprintln!("vepo syntax: {error}");
+                    CliExit::new(2, vepo_core::events::Outcome::InvalidInput)
+                })?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            }
+            let mut code = 0;
+            for item in &report.results {
+                let checked = match item {
+                    Outcome::Unavailable { delta_id, draft, error } => {
+                        code = 2;
+                        if !json {
+                            let label = draft.as_ref().map(|d| d.name.as_str()).or(delta_id.as_deref()).unwrap_or("input");
+                            println!("{label} unavailable: {error}");
+                        }
+                        continue;
+                    }
+                    Outcome::ParseError(row) => {
+                        code = code.max(1);
+                        row
+                    }
+                    Outcome::Clean(row) => row,
+                };
+                if !json {
+                    let label = checked.draft.as_ref().map(|d| d.name.as_str()).unwrap_or(&checked.delta_id);
+                    for file in &checked.files {
+                        let path = &file.path;
+                        if let Some(issue) = &file.issue {
+                            println!("{label} {path}:{}:{}: Tree-sitter: {}", issue.line, issue.byte_column, issue.message);
+                        } else {
+                            println!("{label} {path}: Tree-sitter parse clean");
+                        }
+                    }
+                }
+            }
+            if code != 0 {
+                return Err(CliExit::new(code, vepo_core::events::Outcome::CommandFailed).into());
+            }
         }
         Cmd::Read {
             target,

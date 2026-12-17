@@ -523,3 +523,6 @@ fn literal_publication_cannot_overwrite_a_concurrent_edit() {
         "winner\n"
     );
 }
+
+#[path = "draft_edits/syntax.rs"]
+mod syntax;
