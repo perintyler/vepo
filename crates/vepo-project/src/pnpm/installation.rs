@@ -8,7 +8,7 @@ use crate::vfs_engine::{
 use anyhow::{bail, ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap, HashSet},
     fs,
     io::{BufReader, BufWriter, Read, Write},
     os::unix::fs::{OpenOptionsExt, PermissionsExt},
@@ -99,6 +99,7 @@ type Index = Vec<(String, Member)>;
 fn snapshot(work: &Path, files: &Files, dest: &Path) -> Result<String> {
     let root = work.canonicalize()?;
     let mut entries = Index::new();
+    let mut written = HashSet::new();
     let mut output = BufWriter::new(fs::File::create_new(dest.join("packages.bin"))?);
     for dir in workspace_dirs(files) {
         let modules = root.join(dir).join("node_modules");
@@ -135,10 +136,15 @@ fn snapshot(work: &Path, files: &Files, dest: &Path) -> Result<String> {
             } else {
                 ensure!(e.file_type().is_file(), "unsupported package entry {rel}");
                 let data = fs::read(path)?;
-                output.write_all(&data)?;
+                // pnpm can expose the same bytes under its store and several
+                // package paths. The first occurrence alone consumes space.
+                let digest = blake3::hash(&data);
+                if written.insert(digest) {
+                    output.write_all(&data)?;
+                }
                 Member::File {
                     len: data.len(),
-                    digest: blake3::hash(&data).to_string(),
+                    digest: digest.to_string(),
                     executable: e.metadata()?.permissions().mode() & 0o111 != 0,
                 }
             };
@@ -156,7 +162,7 @@ fn snapshot(work: &Path, files: &Files, dest: &Path) -> Result<String> {
 /// admission. A valid digest alone does not establish a valid package layout.
 /// Accept direct links only. Never normalize through a symlink ancestor.
 fn validate_layout(entries: &Index, files: &Files) -> Result<()> {
-    use std::{collections::HashSet, path::Component};
+    use std::path::Component;
     let workspaces: HashSet<_> = workspace_dirs(files).collect();
     let mut leaves = HashSet::new();
     let mut dirs = HashSet::new();
@@ -238,6 +244,7 @@ fn open_image(dir: &Path, expected: &str, files: &Files) -> Result<(Layer, Arc<I
     let mut input = BufReader::with_capacity(256 * 1024, &image.file);
     let mut layer = Layer::new();
     let mut offset = 0;
+    let mut bodies = HashMap::<blake3::Hash, Arc<ImageFile>>::new();
     for (path, entry) in entries {
         let value = match entry {
             Member::Link(target) => DeltaEntry::Symlink { target },
@@ -246,19 +253,27 @@ fn open_image(dir: &Path, expected: &str, files: &Files) -> Result<(Layer, Arc<I
                 executable,
                 digest,
             } => {
-                ensure!(
-                    len as u64 <= end - offset,
-                    "truncated package {path}, run prepare-pnpm"
-                );
                 let expected = blake3::Hash::from_hex(&digest)?;
-                let mut hash = blake3::Hasher::new();
-                let n = std::io::copy(&mut input.by_ref().take(len as u64), &mut hash)?;
-                ensure!(
-                    n == len as u64 && hash.finalize() == expected,
-                    "package contents changed at {path}, run prepare-pnpm"
-                );
-                let file = ImageFile::new(&image, offset, len, expected);
-                offset += n;
+                let file = if let Some(existing) = bodies.get(&expected) {
+                    ensure!(existing.len == len, "inconsistent package length at {path}");
+                    Arc::clone(existing)
+                } else {
+                    ensure!(
+                        len as u64 <= end - offset,
+                        "truncated package {path}, run prepare-pnpm"
+                    );
+
+                    let mut hash = blake3::Hasher::new();
+                    let n = std::io::copy(&mut input.by_ref().take(len as u64), &mut hash)?;
+                    ensure!(
+                        n == len as u64 && hash.finalize() == expected,
+                        "package contents changed at {path}, run prepare-pnpm"
+                    );
+                    let file = Arc::new(ImageFile::new(&image, offset, len, expected));
+                    offset += n;
+                    bodies.insert(expected, Arc::clone(&file));
+                    file
+                };
                 DeltaEntry::Packed { file, executable }
             }
         };
@@ -306,7 +321,7 @@ pub(super) fn prepare(
     let packages = snapshot(&work, files, temp.path())?;
     fs::remove_dir_all(&work)?;
     let record = Record {
-        format: 2,
+        format: 3,
         input_times,
         filter,
         inputs: fingerprint(files),
@@ -350,7 +365,7 @@ pub(super) fn load(cache: &Path, id: &str, files: &Files, tools: &Tools) -> Resu
     );
     let record: Record = serde_json::from_slice(&bytes)?;
     ensure!(
-        record.format == 2 && record.platform == platform(),
+        record.format == 3 && record.platform == platform(),
         "installation platform or format changed, run prepare-pnpm"
     );
     let wanted = fingerprint(files);
@@ -416,6 +431,41 @@ mod tests {
         fs::remove_file(&link).unwrap();
         symlink("../..", &link).unwrap();
         assert!(snap().is_err());
+    }
+
+    #[test]
+    fn identical_files_share_payload_but_not_permissions() {
+        let dir = tempfile::tempdir().unwrap();
+        let work = dir.path().join("work");
+        let modules = work.join("node_modules");
+        fs::create_dir_all(&modules).unwrap();
+        fs::write(modules.join(".modules.yaml"), b"metadata").unwrap();
+        for (name, mode) in [("run", 0o755), ("copy", 0o644)] {
+            fs::write(modules.join(name), b"same").unwrap();
+            fs::set_permissions(modules.join(name), fs::Permissions::from_mode(mode)).unwrap();
+        }
+        let files = Files::from([("package.json".into(), vec![])]);
+        let hash = snapshot(&work, &files, dir.path()).unwrap();
+        assert_eq!(
+            fs::read(dir.path().join("packages.bin")).unwrap(),
+            b"metadatasame"
+        );
+        let (layer, _) = open_image(dir.path(), &hash, &files).unwrap();
+        let DeltaEntry::Packed {
+            file: a,
+            executable: true,
+        } = &layer["node_modules/run"]
+        else {
+            panic!()
+        };
+        let DeltaEntry::Packed {
+            file: b,
+            executable: false,
+        } = &layer["node_modules/copy"]
+        else {
+            panic!()
+        };
+        assert!(Arc::ptr_eq(a, b));
     }
 
     #[test]

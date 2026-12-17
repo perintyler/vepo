@@ -30,7 +30,7 @@ impl Image {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub(crate) struct ImageFile {
     image: Arc<Image>,
     offset: u64,

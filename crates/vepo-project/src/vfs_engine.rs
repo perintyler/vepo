@@ -118,7 +118,7 @@ pub struct SwitchDeltaReport {
 #[derive(Debug, Clone)]
 pub(crate) enum DeltaEntry {
     Packed {
-        file: image::ImageFile,
+        file: Arc<image::ImageFile>,
         executable: bool,
     },
     File {
