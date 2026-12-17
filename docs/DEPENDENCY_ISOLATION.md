@@ -44,11 +44,11 @@ vepo run task --no-capture --installation "$installation" -- \
   sh -ec 'pnpm --dir sdk run build && pnpm --dir consumer run test'
 ~~~
 
-Preparation uses network access, a private home and a frozen lockfile. It projects installation inputs into a temporary directory and runs pnpm with installation scripts and pnpmfile hooks disabled. Use repeated `--filter <exact-package-name>` arguments to scope preparation to specific workspace packages. Include every required package. A filtered install only supports its selected graph. Projects requiring native installation scripts or generated prerequisites outside this graph need a different workflow.
+Preparation uses network access, a private home and a frozen lockfile. It projects installation inputs into a temporary directory and runs pnpm with installation scripts and pnpmfile hooks disabled. Use repeated `--filter <exact-package-name>` arguments to select workspace packages. pnpm includes each selected package’s workspace dependencies. Preparation rejects a requested name outside the workspace even when other names match. Include additional independent packages explicitly or omit filters for the entire workspace. A successful diagnostic only covers the selected graph. Projects requiring native installation scripts or generated prerequisites outside this graph need a different workflow.
 
 Prepared installations live under `.vepo/pnpm/<id>`. Preparation and execution read the revision's manifests, workspace and lock files, supported .npmrc settings and patch files. A new nested manifest, changed dependency settings, missing package, changed executable mode, redirected link or mismatched toolchain requires new preparation. Source-only changes can reuse the installation. No host node_modules directory is used.
 
-Version 3 stores the prepared files in one package image with a checked index. Paths with identical contents share one payload and retain independent permissions and private writes. Run `prepare-pnpm` again for an earlier installation. The preparation directory is discarded. Only direct relative links to workspace or installed directories are supported. Every run verifies all indexed bytes before launch. The operating system can share cached image pages between processes. Vepo reads from the open image descriptor and checks a file again before retaining its bytes on first use. A failed package read invalidates the diagnostic even if the child ignores the error. Memory still scales with the working set of each active command.
+Version 4 records that filtered preparation includes workspace dependencies. Regenerate filtered version 3 installations with `prepare-pnpm`. Unfiltered version 3 installations remain usable. Both versions store the prepared files in one package image with a checked index. Paths with identical contents share one payload and retain independent permissions and private writes. The preparation directory is discarded. Only direct relative links to workspace or installed directories are supported. Every run verifies all indexed bytes before launch. The operating system can share cached image pages between processes. Vepo reads from the open image descriptor and checks a file again before retaining its bytes on first use. A failed package read invalidates the diagnostic even if the child ignores the error. Memory still scales with the working set of each active command.
 
 For a draft, supply its name in place of the task and add `--draft-token <token>` to both commands. For MCP, prepare with the CLI and pass the installation ID to `vepo_run` with `capture` set to false. Use `draft_token` only when `delta` names a draft.
 
@@ -61,3 +61,21 @@ Execution has private scratch space and an isolated network namespace. Child wri
 The last 256 completed diagnostics are recorded in the store's virtual_diagnostics table. The transaction checks the selected Delta or draft token again. A command that exits zero on an obsolete revision still returns an error. Receipts contain identity and output digests. They never authorize publication. Verify the final integrated candidate separately. Omitting the installation option preserves ordinary execution behavior.
 
 For a frozen diagnostic over MCP, send a `notifications/cancelled` notification with the original `requestId` on the same connection. The server checks cancellation before launching the command, while waiting, and after retirement before accepting a result. An observed cancellation returns a tool error without recording a completed diagnostic. Late notifications cannot revoke completed results. Other execution modes retain their existing behavior.
+
+
+### Reproduce the Linux pnpm acceptance check
+
+On a disposable Linux x86-64 host with glibc and the prerequisites above, run the following from the repository root. The installer downloads standalone binaries into a fresh directory and verifies both archive digests. Dependencies come from the public registry using the [fixture lockfile](../scripts/virtual-pnpm/fixture/pnpm-lock.yaml).
+
+~~~sh
+set -eu
+cargo build --locked --bin vepo
+tmp=$(mktemp -d)
+export VEPO_PNPM_TOOLS="$tmp/tools"
+bash scripts/virtual-pnpm/install-tools.sh "$VEPO_PNPM_TOOLS"
+python3 scripts/virtual-pnpm/check.py target/debug/vepo
+rm -r "$VEPO_PNPM_TOOLS"
+rmdir "$tmp"
+~~~
+
+The [test](../scripts/virtual-pnpm/check.py) holds an MCP build open while the CLI repairs a type error and builds the conflicting revision. It checks runtime values, resolved declaration paths and types, Vitest results and private outputs. It repeats the build against the same revision in two simultaneous attempts. A failed retirement preserves the temporary repository for diagnosis.

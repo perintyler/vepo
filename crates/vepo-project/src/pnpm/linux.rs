@@ -116,12 +116,35 @@ pub(super) fn install(work: &Path, tools: &Tools, filter: &[String]) -> Result<[
         manifest["packageManager"] == format!("pnpm@{pnpm}"),
         "packageManager must match the standalone pnpm version"
     );
-    let mut cmd = sandbox(work, tools, true);
-    cmd.arg("pnpm");
-    for pkg in filter {
-        cmd.arg("--filter").arg(pkg);
+    // Let pnpm expand each exact name to its workspace dependencies.
+    // A nested package.json alone does not prove workspace membership. With
+    // several selectors pnpm can silently ignore just one unmatched name.
+    let selected = |network| {
+        let mut cmd = sandbox(work, tools, network);
+        cmd.arg("pnpm");
+        for pkg in filter {
+            cmd.arg("--filter").arg(format!("{pkg}..."));
+        }
+        cmd
+    };
+    if !filter.is_empty() {
+        let out = selected(false)
+            .args(["list", "--recursive", "--depth", "-1", "--json"])
+            .output()?;
+        ensure!(
+            out.status.success(),
+            "cannot resolve workspace package filter"
+        );
+        let projects: Vec<serde_json::Value> = serde_json::from_slice(&out.stdout)
+            .context("cannot resolve workspace package filter")?;
+        for pkg in filter {
+            ensure!(
+                projects.iter().any(|p| p["name"] == *pkg),
+                "unknown workspace package in filter: {pkg}"
+            );
+        }
     }
-    let out = cmd
+    let out = selected(true)
         .args([
             "install",
             "--frozen-lockfile",

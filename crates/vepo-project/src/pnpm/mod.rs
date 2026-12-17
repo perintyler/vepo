@@ -96,12 +96,7 @@ pub fn prepare(
                 && !package.contains("..")
                 && package
                     .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"@-_/.".contains(&b))
-                && inputs::workspace_dirs(&files).any(|dir| {
-                    let file = dir.join("package.json");
-                    serde_json::from_slice::<serde_json::Value>(&files[file.to_str().unwrap()])
-                        .is_ok_and(|manifest| manifest["name"] == *package)
-                }),
+                    .all(|b| b.is_ascii_alphanumeric() || b"@-_/.".contains(&b)),
             "unknown workspace package in filter"
         );
     }

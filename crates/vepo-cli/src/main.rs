@@ -574,7 +574,7 @@ enum Cmd {
     /// Prepare frozen pnpm dependencies for opt-in virtual diagnostics (Linux).
     PreparePnpm {
         target: String,
-        /// Only prepare these exact workspace package names (repeatable).
+        /// Prepare these exact package names and their workspace dependencies (repeatable).
         #[arg(long)]
         filter: Vec<String>,
         /// Select a draft by name and exact token instead of a saved Delta.

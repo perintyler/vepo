@@ -321,7 +321,7 @@ pub(super) fn prepare(
     let packages = snapshot(&work, files, temp.path())?;
     fs::remove_dir_all(&work)?;
     let record = Record {
-        format: 3,
+        format: 4,
         input_times,
         filter,
         inputs: fingerprint(files),
@@ -365,7 +365,10 @@ pub(super) fn load(cache: &Path, id: &str, files: &Files, tools: &Tools) -> Resu
     );
     let record: Record = serde_json::from_slice(&bytes)?;
     ensure!(
-        record.format == 3 && record.platform == platform(),
+        // Version 3 filtered installs may omit dependencies of a linked
+        // workspace. The unfiltered image layout and checks are unchanged.
+        (record.format == 4 || (record.format == 3 && record.filter.is_empty()))
+            && record.platform == platform(),
         "installation platform or format changed, run prepare-pnpm"
     );
     let wanted = fingerprint(files);
