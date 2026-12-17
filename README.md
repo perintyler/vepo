@@ -43,6 +43,8 @@ $ vepo queue agent-a agent-b -- pytest
 Queue summary (pinned 9e0fdefbb615): accepted=[agent-a, agent-b] solo_failed=[] incompatible=0
 ```
 
+**Experimental Linux diagnostics.** Use `vepo run task --virtual --no-capture -- /usr/bin/python3 -IB -m unittest discover` for a fresh source-only mount. Add `--installation <id>` for a prepared frozen pnpm image. To test several authors together while they keep editing, send complete snapshots of approved Delta IDs and commands to `vepo live --jobs 2`. Each check gets private outputs. Only the latest snapshot counts, and results never authorize landing. See [requirements and Linux tests](docs/DEPENDENCY_ISOLATION.md#virtual-diagnostics-on-linux) and the [CLI and MCP protocol](docs/INTERFACE_SPEC.md#live-diagnostics).
+
 **Verified landing for read-only checks.** Use `vepo land task --require-verified --verify-cmd 'test -f src/lib.rs'` to run a fresh shell check against the proposed commit. This path needs Seatbelt on macOS or Bubblewrap with user namespaces on Linux. Only Git source and system tools are available. Setup hooks, mutable dependencies and build outputs are unsupported. A refused check never falls back to unchecked landing. Earlier verdicts, policy lookup and queue results remain diagnostic. Ordinary `vepo land` makes no verification guarantee.
 
 `vepo --help` lists the editing (`read`, `grep`, `symbols`, `edit`, `mv`, `rm`), history (`log`, `rewind`, `undo`, `op`) and Slot commands; `vepo help-all` lists everything, including live IDE mounts (`vepo mount`).

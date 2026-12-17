@@ -1,4 +1,4 @@
-//! Opt-in frozen pnpm diagnostics. One selection and one validation path for
+//! Virtual diagnostics and frozen pnpm preparation. One selection and one validation path for
 //! CLI and MCP. A directory backend is never a substitute for this request.
 #[cfg(target_os = "linux")]
 mod attempt;
@@ -15,11 +15,14 @@ mod platform {
     }
     pub(super) fn execute(
         _: VfsEngine,
-        _: &Tools,
+        tools: Option<&Tools>,
         _: &[String],
         _: &Path,
         _: Option<&AtomicBool>,
     ) -> Result<(ExecReport, String, String)> {
+        if tools.is_none() {
+            bail!("virtual source execution requires Linux FUSE")
+        }
         bail!("frozen pnpm execution requires Linux FUSE")
     }
 }
@@ -50,6 +53,7 @@ fn select<'a>(
     target: &str,
     token: Option<&str>,
 ) -> Result<Selected<'a>> {
+    lease_client::require_no_transition(root, target).map_err(anyhow::Error::msg)?;
     let (delta, draft, pins) = if let Some(token) = token {
         let (head, files) = store.draft_snapshot(target)?;
         ensure!(head.token == token, "stale draft token");
@@ -57,9 +61,12 @@ fn select<'a>(
         ensure!(base.id == head.base, "draft base changed");
         (base, files, pins)
     } else {
-        lease_client::checkpoint_before_read(root, target).map_err(anyhow::Error::msg)?;
-        lease_client::require_no_transition(root, target).map_err(anyhow::Error::msg)?;
         let (d, pins) = store.retain_input(target)?;
+        // Resolution prefers a mutable ref to an ID. A ref named after
+        // a composed ID must never redirect an approved live command.
+        if target.len() == 64 && target.bytes().all(|b| b.is_ascii_hexdigit()) {
+            ensure!(d.id.as_str() == target, "selected revision ID mismatch");
+        }
         (d, Buffers::new(), pins)
     };
     ensure!(
@@ -85,6 +92,9 @@ pub fn prepare(
     mut filter: Vec<String>,
 ) -> Result<String> {
     let store = VepoStore::open(root)?;
+    if token.is_none() {
+        lease_client::checkpoint_before_read(root, target).map_err(anyhow::Error::msg)?;
+    }
     let selected = select(root, &store, target, token)?;
     let view = VirtualView::for_delta(root, &selected.delta, store.cas());
     let files = inputs::select(&view, &selected.draft)?;
@@ -109,12 +119,12 @@ pub fn prepare(
 }
 
 #[derive(Serialize)]
-pub struct Diagnostic {
+pub struct Diagnostic<I = String> {
     pub exec: ExecReport,
     pub receipt: Receipt,
     pub delta_id: String,
     pub base: String,
-    pub installation: String,
+    pub installation: I,
     pub draft_token: Option<String>,
 }
 
@@ -122,27 +132,29 @@ pub struct Diagnostic {
 /// verify/queue can certify an integrated publication candidate.
 #[derive(Serialize)]
 pub struct Receipt {
-    attempt: String,
+    pub attempt: String,
     base: String,
-    installation: String,
+    installation: Option<String>,
     draft_digest: Option<String>,
     command_digest: String,
     output_digest: String,
     exit_code: i32,
-    retired: bool,
+    pub retired: bool,
 }
 
 /// Identical opt-in semantics on both front ends. Never publish the private
 /// upper layer or treat a successful process as verification of a task name.
-pub struct Request<'a> {
+pub struct VirtualRequest<'a, I> {
     pub cancellation: Option<&'a AtomicBool>,
     pub target: &'a str,
     pub draft_token: Option<&'a str>,
-    pub installation: &'a str,
+    pub installation: I,
     pub command: &'a [String],
     pub capture: bool,
     pub readonly: Vec<String>,
 }
+
+pub type Request<'a> = VirtualRequest<'a, &'a str>;
 
 fn check_cancelled(flag: Option<&AtomicBool>) -> Result<()> {
     ensure!(
@@ -153,17 +165,38 @@ fn check_cancelled(flag: Option<&AtomicBool>) -> Result<()> {
 }
 
 pub fn run(root: &Path, store: &VepoStore, request: Request<'_>) -> Result<Diagnostic> {
-    ensure!(
-        !request.capture,
-        "frozen pnpm diagnostics require capture off"
-    );
+    run_with(root, store, request, &VepoConfig::load(root), str::to_owned)
+}
+
+// Preserve the original pnpm Rust API, whose installation is mandatory.
+pub(crate) fn run_with<'a, I: Copy + Into<Option<&'a str>>, O>(
+    root: &Path,
+    store: &VepoStore,
+    request: VirtualRequest<'a, I>,
+    cfg: &VepoConfig,
+    own: impl FnOnce(I) -> O,
+) -> Result<Diagnostic<O>> {
+    ensure!(!request.capture, "virtual diagnostics require capture off");
     check_cancelled(request.cancellation)?;
-    ensure!(!request.command.is_empty(), "missing command");
-    let cfg = VepoConfig::load(root);
-    let opts = MountOpts::for_run(
-        &cfg,
+    ensure!(
+        request.command.first().is_some_and(|arg| !arg.is_empty()),
+        "missing command"
+    );
+    ensure!(
+        !request.command.iter().any(|arg| arg.contains('\0')),
+        "invalid command"
+    );
+    let installation = request.installation.into();
+    if let Some(id) = installation {
+        ensure!(
+            id.len() == 64 && id.bytes().all(|b| b.is_ascii_hexdigit()),
+            "invalid installation ID"
+        );
+    }
+    let mut opts = MountOpts::for_run(
+        cfg,
         request.target,
-        "pnpm",
+        "virtual",
         crate::RunIntent::Diagnostic,
         request.readonly,
     );
@@ -176,41 +209,48 @@ pub fn run(root: &Path, store: &VepoStore, request: Request<'_>) -> Result<Diagn
         || !opts.env_templates.is_empty()
         || !opts.sync_files.is_empty()
     {
-        bail!("unsupported configured backend, hooks, setup, services, environment or writable dependencies for frozen pnpm");
+        bail!("unsupported configured backend, hooks, setup, services, environment or writable dependencies for virtual diagnostics");
     }
+    for path in &mut opts.readonly_paths {
+        *path = vepo_core::validate_rel_path(path).context("invalid readonly path")?;
+    }
+    // Checkpointing would save another writer's pending edits.
+    ensure!(
+        !lease_client::lease_sock_path(root, request.target).try_exists()?,
+        "virtual diagnostics require a target without an active lease"
+    );
     let selected = select(root, store, request.target, request.draft_token)?;
     let view = VirtualView::for_delta(root, &selected.delta, store.cas());
-    let files = inputs::select(&view, &selected.draft)?;
-    let tools = Tools::locate()?;
-    let installed = installation::load(
-        &store.vepo_dir().join("pnpm"),
-        request.installation,
-        &files,
-        &tools,
-    )?;
-    let engine = VfsEngine::for_attempt(
-        &view,
-        &opts,
-        selected.draft,
-        installed.layer,
-        installed.input_times,
-    )?;
+    let (tools, image, layer, times) = if let Some(id) = installation {
+        let files = inputs::select(&view, &selected.draft)?;
+        let tools = Tools::locate()?;
+        let installed = installation::load(&store.vepo_dir().join("pnpm"), id, &files, &tools)?;
+        (
+            Some(tools),
+            Some(installed.image),
+            installed.layer,
+            installed.input_times,
+        )
+    } else {
+        (None, None, Default::default(), Default::default())
+    };
+    let engine = VfsEngine::for_attempt(&view, &opts, selected.draft, layer, times)?;
+    check_cancelled(request.cancellation)?;
     let (exec, attempt, output_digest) = platform::execute(
         engine,
-        &tools,
+        tools.as_ref(),
         request.command,
         &store.vepo_dir().join("pnpm-runs"),
         request.cancellation,
-    )
-    .context("virtual pnpm diagnostic")?;
+    )?;
     ensure!(
-        !installed.image.failed(),
+        !image.is_some_and(|i| i.failed()),
         "package image changed during execution, run prepare-pnpm"
     );
     let receipt = Receipt {
         attempt,
         base: selected.delta.base.git_oid.clone(),
-        installation: request.installation.into(),
+        installation: installation.map(str::to_owned),
         draft_digest: request
             .draft_token
             .map(|t| blake3::hash(t.as_bytes()).to_string()),
@@ -236,7 +276,43 @@ pub fn run(root: &Path, store: &VepoStore, request: Request<'_>) -> Result<Diagn
         receipt,
         delta_id: selected.delta.id.to_string(),
         base: selected.delta.base.git_oid,
-        installation: request.installation.to_owned(),
+        installation: own(request.installation),
         draft_token: request.draft_token.map(str::to_owned),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vepo_core::{BaseRef, Provenance};
+
+    #[test]
+    fn virtual_source_rejects_a_ref_shadowing_an_approved_id() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let store = VepoStore::init(root)?;
+        let create = |oid: &str| {
+            store.create_delta(
+                None,
+                vec![],
+                BaseRef {
+                    repo_root: root.display().to_string(),
+                    git_oid: oid.repeat(40),
+                },
+                vec![],
+                Provenance::new("test", "source"),
+            )
+        };
+        let approved = create("a")?;
+        let other = create("b")?;
+        let id = approved.id.as_str();
+        assert_eq!(select(root, &store, id, None)?.delta.id, approved.id);
+        store.set_ref(id, &other.id)?;
+        assert_eq!(store.resolve(id)?.id, other.id);
+        let Err(err) = select(root, &store, id, None) else {
+            panic!("executing a shadowed ID would select an unapproved input");
+        };
+        assert_eq!(err.to_string(), "selected revision ID mismatch");
+        Ok(())
+    }
 }

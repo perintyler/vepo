@@ -1,6 +1,7 @@
 pub mod btrfs_snapshot;
 pub mod cache_prune;
 pub mod cargo_target;
+pub mod diagnostic;
 pub mod execution;
 mod git_lower;
 mod index_stat_sync;
@@ -10,6 +11,7 @@ pub mod lease_client;
 #[cfg(target_os = "linux")]
 mod linux_fuse;
 pub mod linux_overlay;
+pub mod live;
 pub mod local_files;
 pub mod mac_fskit;
 pub mod mac_skeleton;

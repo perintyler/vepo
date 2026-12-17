@@ -1,3 +1,5 @@
+mod live;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -22,7 +24,7 @@ struct JsonRpcReq {
     jsonrpc: Option<String>,
     id: Option<Value>,
     method: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "live::unique_params")]
     params: Value,
 }
 
@@ -36,26 +38,113 @@ struct JsonRpcResp {
     error: Option<Value>,
 }
 
+// A response can fail on any worker while the main thread is reading stdin
+// or draining on EOF. Invalidate the connection and signal all active calls.
+#[derive(Default)]
+struct Connection {
+    closed: bool,
+    calls: Vec<(Value, Arc<AtomicBool>)>,
+}
+
+impl Connection {
+    fn register(&mut self, id: Value) -> Option<Arc<AtomicBool>> {
+        if self.closed {
+            return None;
+        }
+        self.calls.retain(|(_, flag)| Arc::strong_count(flag) > 1);
+        let flag = Arc::new(AtomicBool::new(false));
+        self.calls.push((id, flag.clone()));
+        Some(flag)
+    }
+
+    fn close(&mut self) {
+        self.closed = true;
+        for (_, flag) in self.calls.drain(..) {
+            flag.store(true, Ordering::Release);
+        }
+    }
+}
+
+fn respond(connection: &std::sync::Mutex<Connection>, response: &JsonRpcResp) -> io::Result<()> {
+    let mut out = io::stdout().lock();
+    let result = writeln!(out, "{}", serde_json::to_string(response)?).and_then(|()| out.flush());
+    if result.is_err() {
+        connection.lock().unwrap().close();
+    }
+    result
+}
+
+// Poll before each raw read, below the buffering layer. A partial frame
+// must not hide a disconnected output pipe from an active session.
+#[cfg(unix)]
+struct PolledInput<'a> {
+    file: std::fs::File,
+    connection: &'a std::sync::Mutex<Connection>,
+}
+
+#[cfg(unix)]
+impl io::Read for PolledInput<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        loop {
+            if self.connection.lock().unwrap().closed {
+                return Err(io::ErrorKind::BrokenPipe.into());
+            }
+            if vepo_project::live::poll_stdio(100)? {
+                return io::Read::read(&mut self.file, buf);
+            }
+        }
+    }
+}
+
+const MAX_FRAME: u64 = 16 * 1024 * 1024;
+
+fn read_frame(input: &mut impl BufRead) -> io::Result<Option<String>> {
+    let mut line = String::new();
+    let length = io::Read::take(input, MAX_FRAME + 1).read_line(&mut line)?;
+    if length as u64 > MAX_FRAME {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "MCP frame exceeds 16 MiB",
+        ));
+    }
+    Ok((length > 0).then_some(line))
+}
+
 pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
     vepo_project::slot_guidance::observe_process(
         vepo_project::slot_guidance::BypassSurface::Mcp,
         Some(repo_root),
         None,
     );
-    let stdin = io::stdin();
-    let stdout = std::sync::Arc::new(std::sync::Mutex::new(io::stdout()));
+    let connection = Arc::new(std::sync::Mutex::new(Connection::default()));
+    #[cfg(unix)]
+    let mut input = {
+        use std::os::fd::AsFd;
+        let file = io::stdin().as_fd().try_clone_to_owned()?.into();
+        io::BufReader::new(PolledInput {
+            file,
+            connection: &connection,
+        })
+    };
+    #[cfg(not(unix))]
+    let mut input = io::stdin().lock();
     let mut store = VepoStore::open(repo_root).ok();
     let cas = CasStore::open_readonly(repo_root.join(".vepo").join("objects"));
     let mut cached_view: Option<CachedView<'_>> = None;
-    struct Pending {
-        id: Value,
-        cancelled: Arc<AtomicBool>,
-        handle: std::thread::JoinHandle<()>,
-    }
-    let mut in_flight: Vec<Pending> = Vec::new();
-
-    for line in stdin.lock().lines() {
-        let line = line?;
+    let mut in_flight: Vec<std::thread::JoinHandle<()>> = Vec::new();
+    let mut error = None;
+    loop {
+        let line = match read_frame(&mut input) {
+            Ok(Some(line)) => line,
+            Ok(None) => break,
+            Err(e) => {
+                error = Some(e);
+                break;
+            }
+        };
+        if connection.lock().unwrap().closed {
+            break;
+        }
         if line.trim().is_empty() {
             continue;
         }
@@ -68,9 +157,9 @@ pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
                     result: None,
                     error: Some(json!({ "code": -32700, "message": format!("Parse error: {e}") })),
                 };
-                if let Ok(mut out) = stdout.lock() {
-                    writeln!(out, "{}", serde_json::to_string(&err).unwrap())?;
-                    out.flush()?;
+                if let Err(e) = respond(&connection, &err) {
+                    error = Some(e);
+                    break;
                 }
                 continue;
             }
@@ -79,9 +168,9 @@ pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
         // Notifications (no id) require no response
         let Some(id) = req.id else {
             if req.method == "notifications/cancelled" {
-                for pending in &in_flight {
-                    if req.params.get("requestId") == Some(&pending.id) {
-                        pending.cancelled.store(true, Ordering::Release);
+                for (request_id, flag) in &connection.lock().unwrap().calls {
+                    if req.params.get("requestId") == Some(request_id) {
+                        flag.store(true, Ordering::Release);
                     }
                 }
             }
@@ -93,18 +182,18 @@ pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
         let is_long_running = req.method == "tools/call"
             && matches!(
                 req.params["name"].as_str(),
-                Some("vepo_run" | "vepo_verify" | "vepo_check")
+                Some("vepo_run" | "vepo_verify" | "vepo_check" | "vepo_live")
             );
         if is_long_running {
-            in_flight.retain(|h| !h.handle.is_finished());
-            let request_id = id.clone();
-            let cancelled = Arc::new(AtomicBool::new(false));
-            let flag = cancelled.clone();
+            in_flight.retain(|h| !h.is_finished());
+            let Some(flag) = connection.lock().unwrap().register(id.clone()) else {
+                break;
+            };
             let repo_bg = repo_root.to_path_buf();
-            let out_bg = std::sync::Arc::clone(&stdout);
+            let out_bg = connection.clone();
             let method = req.method;
             let params = req.params;
-            let handle = std::thread::spawn(move || {
+            let handle = std::thread::Builder::new().spawn(move || {
                 let mut bg_store = VepoStore::open(&repo_bg).ok();
                 let bg_cas = CasStore::open_readonly(repo_bg.join(".vepo").join("objects"));
                 let mut bg_view: Option<CachedView<'_>> = None;
@@ -120,16 +209,15 @@ pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
                         cancellation: Some(&flag),
                     },
                 );
-                if let Ok(mut out) = out_bg.lock() {
-                    let _ = writeln!(out, "{}", serde_json::to_string(&resp).unwrap());
-                    let _ = out.flush();
+                let _ = respond(&out_bg, &resp);
+            });
+            match handle {
+                Ok(h) => in_flight.push(h),
+                Err(e) => {
+                    error = Some(e);
+                    break;
                 }
-            });
-            in_flight.push(Pending {
-                id: request_id,
-                cancelled,
-                handle,
-            });
+            }
             continue;
         }
 
@@ -146,17 +234,33 @@ pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
             },
         );
 
-        if let Ok(mut out) = stdout.lock() {
-            writeln!(out, "{}", serde_json::to_string(&resp).unwrap())?;
-            out.flush()?;
+        if let Err(e) = respond(&connection, &resp) {
+            error = Some(e);
+            break;
         }
     }
 
-    // Drain all in-flight background MCP tool calls before exiting on stdin EOF.
-    for pending in in_flight {
-        let _ = pending.handle.join();
+    #[cfg(unix)]
+    while error.is_none() && in_flight.iter().any(|h| !h.is_finished()) {
+        if let Err(e) = vepo_project::live::poll_stdio(0) {
+            error = Some(e);
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
     }
-
+    if error.is_some() {
+        connection.lock().unwrap().close();
+    }
+    // Drain on stdin EOF. On I/O failure workers first observe cancellation.
+    for pending in in_flight {
+        let _ = pending.join();
+    }
+    if let Some(e) = error {
+        return Err(e);
+    }
+    if connection.lock().unwrap().closed {
+        return Err(io::ErrorKind::BrokenPipe.into());
+    }
     Ok(())
 }
 
@@ -299,8 +403,8 @@ fn splice_schema() -> Value {
         "oneOf":[{"required":["start_byte","end_byte"]},{"required":["start_line","end_line"]}]}})
 }
 
-fn tool_definitions() -> Value {
-    Value::Array(vec![
+fn tool_definitions() -> Vec<Value> {
+    vec![
         json!({
             "name":"vepo_syntax",
             "description":"Compare file syntax using Tree-sitter without a checkout. Supply full saved Delta IDs and/or exact draft tokens. Results are ordered by deltas then drafts. This does not compile or verify a task.",
@@ -509,8 +613,9 @@ fn tool_definitions() -> Value {
                     "command": { "type": "array", "items": { "type": "string" } },
                     "readonly_paths": { "type": "array", "items": { "type": "string" } },
                     "capture": { "type": "boolean" },
+                    "virtual": { "type": "boolean", "description":"Linux FUSE diagnostic. Requires capture false. Source only unless installation is supplied." },
                     "installation": { "type": "string", "description":"Frozen pnpm installation ID. Requires capture false. Linux FUSE only." },
-                    "draft_token": { "type": "string", "description":"Exact token when delta names a draft. Requires installation." }
+                    "draft_token": { "type": "string", "description":"Exact token when delta names a draft. Requires virtual true or installation." }
                 },
                 "required": ["command"]
             }
@@ -699,7 +804,8 @@ fn tool_definitions() -> Value {
                 "required": ["action"]
             }
         }),
-    ])
+        live::definition(),
+    ]
 }
 
 fn maybe_open_existing_store<'s>(
@@ -1333,9 +1439,51 @@ fn dispatch_tool<'a>(
                 "conflicts": composed.conflicts
             }))
         }
+        "vepo_live" => live::run(
+            repo_root,
+            store.as_ref().ok_or("missing Vepo store")?,
+            args,
+            cancellation,
+        ),
         "vepo_run" => {
-            let dref = resolve_writable_delta(repo_root, args)?;
-            let store = ensure_writable_store(repo_root, store)?;
+            let virtual_run = args
+                .get("virtual")
+                .map(|v| v.as_bool().ok_or("virtual must be a boolean"))
+                .transpose()?
+                .unwrap_or(false);
+            let installation = args
+                .get("installation")
+                .map(|id| id.as_str().ok_or("invalid installation ID"))
+                .transpose()?;
+            let diagnostic = virtual_run || installation.is_some();
+            let dref = if diagnostic {
+                for field in args.as_object().ok_or("missing arguments")?.keys() {
+                    match field.as_str() {
+                        "virtual" | "installation" | "delta" | "draft_token" | "command"
+                        | "capture" | "readonly_paths" => {}
+                        _ => return Err(format!("unknown virtual run option: {field}")),
+                    }
+                }
+                if let Some(value) = args.get("delta") {
+                    value
+                        .as_str()
+                        .filter(|s| !s.trim().is_empty())
+                        .ok_or("invalid delta")?
+                        .to_owned()
+                } else {
+                    resolve_writable_delta(repo_root, args)?
+                }
+            } else {
+                if args.get("draft_token").is_some() {
+                    return Err("draft_token requires installation or virtual true".into());
+                }
+                resolve_writable_delta(repo_root, args)?
+            };
+            let store = if diagnostic {
+                store.as_ref().ok_or("missing Vepo store")?
+            } else {
+                ensure_writable_store(repo_root, store)?
+            };
             let cmd_arr = args["command"].as_array().ok_or("missing `command`")?;
             let cmd: Vec<String> = cmd_arr
                 .iter()
@@ -1359,25 +1507,22 @@ fn dispatch_tool<'a>(
                 .transpose()
                 .map_err(|e| format!("invalid readonly_paths: {e}"))?
                 .unwrap_or_default();
-            if let Some(id) = args.get("installation") {
-                let request = vepo_project::pnpm::Request {
+            if diagnostic {
+                let request = vepo_project::diagnostic::Request {
                     cancellation,
                     target: &dref,
                     draft_token: args
                         .get("draft_token")
                         .map(|s| s.as_str().ok_or("invalid draft token"))
                         .transpose()?,
-                    installation: id.as_str().ok_or("invalid installation ID")?,
+                    installation,
                     command: &cmd,
                     capture,
                     readonly: readonly_paths,
                 };
-                let result = vepo_project::pnpm::run(repo_root, store, request)
+                let result = vepo_project::diagnostic::run(repo_root, store, request)
                     .map_err(|e| format!("{e:#}"))?;
                 return serde_json::to_value(result).map_err(|e| e.to_string());
-            }
-            if args.get("draft_token").is_some() {
-                return Err("draft_token requires installation".into());
             }
             run_in_delta_slot(
                 repo_root,
@@ -2138,12 +2283,36 @@ fn handle_rpc_request<'a>(
             result: Some(json!({})),
             error: None,
         },
-        "tools/list" => JsonRpcResp {
-            jsonrpc: "2.0",
-            id,
-            result: Some(json!({ "tools": tool_definitions() })),
-            error: None,
-        },
+        "tools/list" => {
+            // Preserve the original first page. Consumers follow nextCursor for new tools.
+            const PAGE: usize = 30;
+            let tools = tool_definitions();
+            let offset = match params.get("cursor") {
+                None => 0,
+                Some(cursor) => match cursor.as_str().and_then(|s| s.parse::<usize>().ok()) {
+                    Some(n) if n > 0 && n % PAGE == 0 && n < tools.len() => n,
+                    _ => {
+                        return JsonRpcResp {
+                            jsonrpc: "2.0",
+                            id,
+                            result: None,
+                            error: Some(json!({"code":-32602,"message":"invalid tools cursor"})),
+                        }
+                    }
+                },
+            };
+            let end = (offset + PAGE).min(tools.len());
+            let mut page = json!({"tools":&tools[offset..end]});
+            if end < tools.len() {
+                page["nextCursor"] = json!(end.to_string());
+            }
+            JsonRpcResp {
+                jsonrpc: "2.0",
+                id,
+                result: Some(page),
+                error: None,
+            }
+        }
         "tools/call" => {
             let Some(name) = params
                 .get("name")
@@ -2178,6 +2347,12 @@ fn handle_rpc_request<'a>(
             let op_id = vepo_core::events::new_op_id();
             let t0 = std::time::Instant::now();
             let tool_kind = vepo_core::events::McpToolKind::from_tool_name(name);
+            // Diagnostic arguments and errors may contain private commands or draft tokens.
+            let trace = name != "vepo_live"
+                && !(name == "vepo_run"
+                    && ["virtual", "installation", "draft_token"]
+                        .iter()
+                        .any(|field| args.get(*field).is_some()));
             let res = dispatch_tool(
                 repo_root,
                 store,
@@ -2204,15 +2379,17 @@ fn handle_rpc_request<'a>(
                         Value::String(s) => s,
                         other => serde_json::to_string(&other).unwrap_or_default(),
                     };
-                    vepo_core::trace::record_mcp(
-                        Some(repo_root),
-                        name,
-                        args,
-                        true,
-                        Some(&text),
-                        None,
-                        duration_us,
-                    );
+                    if trace {
+                        vepo_core::trace::record_mcp(
+                            Some(repo_root),
+                            name,
+                            args,
+                            true,
+                            Some(&text),
+                            None,
+                            duration_us,
+                        );
+                    }
                     JsonRpcResp {
                         jsonrpc: "2.0",
                         id,
@@ -2230,15 +2407,17 @@ fn handle_rpc_request<'a>(
                         vepo_core::events::Outcome::from_error_message(&msg),
                         duration_us,
                     );
-                    vepo_core::trace::record_mcp(
-                        Some(repo_root),
-                        name,
-                        args,
-                        false,
-                        None,
-                        Some(&msg),
-                        duration_us,
-                    );
+                    if trace {
+                        vepo_core::trace::record_mcp(
+                            Some(repo_root),
+                            name,
+                            args,
+                            false,
+                            None,
+                            Some(&msg),
+                            duration_us,
+                        );
+                    }
                     JsonRpcResp {
                         jsonrpc: "2.0",
                         id,
@@ -2309,6 +2488,54 @@ mod tests {
             },
         )
     }
+    #[test]
+    fn virtual_source_mcp_frame_bound() {
+        let mut frames = &b"{}\n{}"[..];
+        assert_eq!(read_frame(&mut frames).unwrap().unwrap(), "{}\n");
+        assert_eq!(read_frame(&mut frames).unwrap().unwrap(), "{}");
+        assert!(read_frame(&mut frames).unwrap().is_none());
+        assert_eq!(
+            read_frame(&mut io::BufReader::new(io::repeat(b' ')))
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
+
+    #[test]
+    fn virtual_source_mcp_connection_failure() {
+        let mut c = Connection::default();
+        let first = c.register(json!(1)).unwrap();
+        drop(c.register(json!(2)).unwrap());
+        let last = c.register(json!(3)).unwrap();
+        assert_eq!(c.calls.len(), 2);
+        c.close();
+        assert!(first.load(Ordering::Acquire));
+        assert!(last.load(Ordering::Acquire));
+        assert!(c.register(json!(4)).is_none());
+    }
+
+    #[test]
+    fn virtual_source_live_mcp_discovery() {
+        let root = Path::new(".");
+        let cas = CasStore::open_readonly(root.join(".vepo/objects"));
+        let list = |p: Value| {
+            handle_rpc_request(root, &mut None, &cas, &mut None, json!(1), "tools/list", &p)
+        };
+        let first = list(json!({})).result.unwrap();
+        assert_eq!(first["tools"].as_array().unwrap().len(), 30);
+        assert!(first["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["name"] == "vepo_run"
+                && t["inputSchema"]["properties"]["virtual"]["type"] == "boolean"));
+        let second = list(json!({"cursor":first["nextCursor"]})).result.unwrap();
+        assert_eq!(second["tools"][0]["name"], "vepo_live");
+        assert!(second.get("nextCursor").is_none());
+        assert!(list(json!({"cursor":"invalid"})).error.is_some());
+    }
+
     static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     #[test]

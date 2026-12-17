@@ -228,6 +228,7 @@ enum OpCmd {
 }
 
 mod drafts;
+mod live;
 
 #[derive(Subcommand)]
 enum Cmd {
@@ -581,13 +582,27 @@ enum Cmd {
         #[arg(long)]
         draft_token: Option<String>,
     },
+    /// Run approved virtual snapshots from stdin, emitting JSON Lines until EOF and retirement.
+    Live {
+        /// Maximum concurrent diagnostics.
+        #[arg(long, default_value_t = 2, value_parser = clap::value_parser!(u8).range(1..=4))]
+        jobs: u8,
+    },
     /// Execute a command inside an isolated ephemeral Virtual Checkout with Split-Plane Write-Back
+    #[command(group(clap::ArgGroup::new("diagnostic")
+        .args(["virtual_run", "installation"])
+        .multiple(true)
+        .conflicts_with_all(["vm","remote_host","remote_repo","sudo","net_isolate","no_sandbox","env_file","on_mount","on_teardown","keep_artifacts","writable_deps","pty","manifest"])))]
     Run {
         target: String,
+        /// Require a private Linux FUSE diagnostic with --no-capture. Source only unless --installation is set.
+        #[arg(long = "virtual")]
+        virtual_run: bool,
         /// Require this frozen pnpm installation, isolated Linux FUSE and no capture.
-        #[arg(long, conflicts_with_all=["vm","remote_host","remote_repo","sudo","net_isolate","no_sandbox","env_file","on_mount","on_teardown","keep_artifacts","writable_deps","pty","manifest"])]
+        #[arg(long)]
         installation: Option<String>,
-        #[arg(long, requires = "installation")]
+        /// Select the named draft at this exact token for a virtual diagnostic.
+        #[arg(long, requires = "diagnostic")]
         draft_token: Option<String>,
         /// Backend: auto | mac-skeleton | linux-overlay | mac-vm | remote | plugin:<cmd>
         #[arg(long, default_value = "auto")]
@@ -1405,7 +1420,7 @@ fn command_kind_for(cmd: &Cmd) -> Option<vepo_core::events::CommandKind> {
         Cmd::Compose { .. } => C::Compose,
         Cmd::Conflicts { .. } => C::Conflicts,
         Cmd::Resolve { .. } => C::Resolve,
-        Cmd::Run { .. } | Cmd::Check { .. } => C::Run,
+        Cmd::Live { .. } | Cmd::Run { .. } | Cmd::Check { .. } => C::Run,
         Cmd::Mount { .. } => C::Mount,
         Cmd::Unmount { .. } => C::Unmount,
         Cmd::Fskit { .. } => C::Fskit,
@@ -1473,7 +1488,19 @@ fn main() -> Result<()> {
         }
     }
     let t0 = std::time::Instant::now();
-    let trace_args: Option<Vec<String>> = if vepo_core::trace::is_enabled() {
+    let cli = Cli::parse();
+    // Diagnostic commands can include private draft tokens and arbitrary argv.
+    let diagnostic = matches!(
+        cli.cmd,
+        Cmd::Run {
+            virtual_run: true,
+            ..
+        } | Cmd::Run {
+            installation: Some(_),
+            ..
+        } | Cmd::Live { .. }
+    );
+    let trace_args: Option<Vec<String>> = if !diagnostic && vepo_core::trace::is_enabled() {
         Some(
             std::env::args_os()
                 .skip(1)
@@ -1483,7 +1510,6 @@ fn main() -> Result<()> {
     } else {
         None
     };
-    let cli = Cli::parse();
     let cmd_kind = command_kind_for(&cli.cmd);
     let is_mcp = matches!(cli.cmd, Cmd::Mcp);
     let op_id = vepo_core::events::new_op_id();
@@ -4021,8 +4047,10 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             let id = vepo_project::pnpm::prepare(&repo_root, &target, draft_token.as_deref(), filter)?;
             println!("{id}");
         }
+        Cmd::Live { jobs } => return live::stream(&repo_root, jobs),
         Cmd::Run {
             target,
+            virtual_run,
             installation,
             draft_token,
             backend,
@@ -4043,31 +4071,22 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             manifest,
             command,
         } => {
-            if let Some(id) = installation {
+            if virtual_run || installation.is_some() {
                 if backend != "auto" {
-                    bail!("--installation does not accept a different backend");
+                    bail!("virtual execution does not accept a different backend");
                 }
                 let store = VepoStore::open(&repo_root)?;
-                let request = vepo_project::pnpm::Request {
-                    cancellation: None,
+                let request = vepo_project::diagnostic::Request {
+                    cancellation: Some(live::cancellation()?),
                     target: &target,
                     draft_token: draft_token.as_deref(),
-                    installation: &id,
+                    installation: installation.as_deref(),
                     command: &command,
                     capture: !no_capture,
                     readonly,
                 };
-                let result = vepo_project::pnpm::run(&repo_root, &store, request)?;
-                print!("{}", result.exec.stdout);
-                eprint!("{}", result.exec.stderr);
-                eprintln!(
-                    "[vepo] virtual diagnostic delta={} installation={} exit={}",
-                    result.delta_id, id, result.exec.exit_code
-                );
-                if result.exec.exit_code != 0 {
-                    return Err(CliExit::new(result.exec.exit_code, vepo_core::events::Outcome::CommandFailed).into());
-                }
-                return Ok(());
+                let result = vepo_project::diagnostic::run(&repo_root, &store, request)?;
+                return live::report(result);
             }
             let code = run_in_slot(
                 &repo_root,
@@ -6336,6 +6355,11 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             )?;
         }
         Cmd::Mcp => {
+            // Let the transport cancel and drain active diagnostics on write errors.
+            #[cfg(unix)]
+            if unsafe { libc::signal(libc::SIGPIPE, libc::SIG_IGN) } == libc::SIG_ERR {
+                return Err(std::io::Error::last_os_error().into());
+            }
             let effective_repo = find_repo_root_from_slot_path(&repo_root).unwrap_or(repo_root);
             vepo_mcp::serve_stdio(&effective_repo)?;
         }
@@ -6597,7 +6621,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             println!("vepo — All Subcommands");
             println!();
             println!("Core Workflow:");
-            println!("  init, setup, doctor, new, slot, hydrate, status, diff, run, compose, conflicts,");
+            println!("  init, setup, doctor, new, slot, hydrate, status, diff, run, live, compose, conflicts,");
             println!("  resolve, verify, queue, land, export, drop, try, serve, mcp, merge-driver");
             println!();
             println!("Direct Mode (zero-checkout file ops):");

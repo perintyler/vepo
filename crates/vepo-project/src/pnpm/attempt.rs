@@ -5,7 +5,7 @@ use anyhow::{ensure, Context, Result};
 use std::{
     fs::{self, File},
     io::ErrorKind,
-    os::unix::fs::OpenOptionsExt,
+    os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
     process::Command,
 };
@@ -76,6 +76,11 @@ impl Attempt {
     /// remove_dir fails on both a busy mount and unexpected files. Only
     /// attempt lazy detach when mountinfo confirms our FUSE label and path.
     fn recover(&self) -> Result<()> {
+        // The owner can retire after we open its directory and before
+        // we acquire its lock. A removed directory needs no recovery.
+        if self.owner.metadata()?.nlink() == 0 {
+            return Ok(());
+        }
         let root = self.path();
         let path = root
             .to_str()
@@ -118,6 +123,22 @@ impl Attempt {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn virtual_source_recovery_racing_successful_retirement() {
+        let tmp = tempfile::tempdir().unwrap();
+        let run = Attempt::begin(tmp.path()).unwrap();
+        let scan = Attempt {
+            owner: File::open(&run.dir).unwrap(),
+            dir: run.dir.clone(),
+            name: run.name.clone(),
+        };
+        run.retire().unwrap();
+        drop(run);
+        scan.owner.try_lock().unwrap();
+        scan.recover().unwrap();
+        assert!(!scan.dir.exists());
+    }
+
     #[test]
     fn restart_only_reclaims_abandoned_attempts() {
         let tmp = tempfile::tempdir().unwrap();

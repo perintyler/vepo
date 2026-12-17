@@ -296,6 +296,32 @@ Executes `<cmd...>` in an exclusive Private Session Workspace.
 
 > Target is positional (`vepo run <target> -- <cmd>`); `-t` and `--timeout` are `planned`. The binary has many flags this spec does not describe (`--backend`, `--sudo`, `--net-isolate`, `--no-sandbox`, `--env-file`, `--on-mount`, `--on-teardown`, `--keep-artifacts`, `--writable-deps`, `--pty`, `--manifest`, ...).
 
+For a Linux virtual diagnostic, use `vepo run <target> --virtual --no-capture -- <cmd...>`. Adding `--installation <id>` or specifying it alone with capture disabled selects a frozen pnpm image. See [selection and isolation](DEPENDENCY_ISOLATION.md#virtual-diagnostics-on-linux).
+
+#### Live diagnostics
+
+Run `vepo live [--jobs N]` in the foreground. Feed one complete snapshot per line on stdin. Read stdout concurrently for JSON events. The caller must approve both the immutable source and the exact command. Vepo does no shell expansion. For example, substitute full saved Delta IDs for A1, A2 and B1 before sending these lines.
+
+~~~jsonl
+{"generation":1,"checks":[{"key":"unit","inputs":["A1"],"argv":["/usr/bin/python3","-IB","-m","unittest"]},{"key":"client","inputs":["A1","B1"],"argv":["/usr/bin/python3","-IB","-m","unittest","integration"]}]}
+{"generation":2,"checks":[{"key":"client","inputs":["A2","B1"],"argv":["/usr/bin/python3","-IB","-m","unittest","integration"]}]}
+~~~
+
+- Use 1–4 jobs (default 2). Each line allows 65,536 bytes excluding LF, a strictly increasing positive unsigned 64-bit `generation` and 1–32 checks. Unknown fields and duplicate keys are invalid.
+- A check requires a unique `key` of 1–64 ASCII letters, digits, dots, underscores or hyphens, 1–16 distinct ordered `inputs` and an `argv` array of 1–128 strings with a nonblank program and no NUL. Optional fields are `installation` and `readonly_paths` (up to 128 canonical repository-relative paths). Omit `installation` for source only. All IDs must be 64 lowercase hexadecimal digits. Names, prefixes and drafts are invalid here.
+- Start with a single saved Delta. For multiple inputs use independent additions or replacements of ordinary files on one Git base, with disjoint paths and no shared edits, moves, deletions, directory collisions or symlink aliases. Conflicts or inability to verify the composed paths, bytes and modes cause refusal before dispatch.
+- Each generation replaces the whole list. Here generation 2 drops `unit` and changes `client`. Superseded queued work never starts. An obsolete running command can finish privately with `stale: true`. Only unchanged outstanding checks can follow a new generation. Changing any field, even input order, breaks continuity. Reverting a change starts fresh. Omit completed checks to avoid rerunning them.
+
+Read the `event` field for `accepted`, `started`, `superseded`, `finished`, `failed`, `cancelled` or `summary`. Match check events by generation, key and exact inputs. For a terminal event, `started_generation` identifies the launch and `generation` identifies the snapshot receiving the result. Stale events keep their original generation and count toward no snapshot. Compare `integrated` with `diagnostic.delta_id` and check `diagnostic.receipt.retired` before using a result. Read child output under `diagnostic.exec`. Infrastructure failures can supply `error` without a diagnostic. EOF closes admission and drains work. Require a clean exit and a successful summary for the latest nonempty generation. Protocol errors terminate the session. On interruption or output failure, discard partial results and resubmit. No durable session, verification credit or publication follows.
+
+For MCP call `vepo_live` with one snapshot and an optional job count. For example, replace A1 with a full ID in these tool arguments.
+
+~~~json
+{"snapshot":{"generation":1,"checks":[{"key":"unit","inputs":["A1"],"argv":["/usr/bin/python3","-IB","-m","unittest"]}]},"jobs":2}
+~~~
+
+The serialized snapshot limit is 65,536 bytes. The response text carries JSON with `passed` and `events`. The serialized events share a 16 MiB limit. Check for tool errors before reading results. Calls are finite and independent.
+
 #### `vepo verify [read_target...] [--mode <standard|counterfactual>] [--policy <name>] [--test-paths <glob>...] [--test-ops <op_id>...] [--test-ids <id>...] [--ablate <op_id|decl_key>...] [--ablate-all] [--allow-opaque-exit-code] [--reruns <n>] [--timeout <sec>] -- [cmd...]`  (`partial`)
 Runs a diagnostic against a projection of the selected candidate. Each distinct input spelling is resolved once per composition. Ordered inputs drive both projection and reporting. This does not provide an atomic multi-ref snapshot. Both JSON modes report `publication_eligible: false`. Stored records remain readable. **Never mutates author refs.** *(`--reruns` and `--timeout` are `planned`; the rest of the flags exist.)*
 - **Execution requests.** CLI and MCP select the backend and check command from one configuration snapshot. A live lease can serve a compatible local capture. An incompatible active lease blocks a second capture. MCP run and check refuse configured checkout hooks or unsupported external backends before launching the command. Use the CLI for those operations. The plugin, VM and remote transports refuse projected symlinks they cannot represent.
@@ -450,18 +476,24 @@ One eligibility rule applies identically across CLI, `rg` shim, harness hooks, a
 
 ## 5. MCP Server Reference (`vepo mcp`)
 
+### Stdio framing and disconnects
+
+Send one UTF-8 JSON-RPC message per line. The **16 MiB input limit** applies to the entire encoded line, including the envelope, escapes and any line ending. This affects every tool, including large edits and batches. An oversized line ends the connection with an I/O error before dispatch. For large atomic batches use `vepo edit <target> --batch <file>`. Duplicate fields in request parameters cause a JSON-RPC parse error. The smaller [live snapshot limit](#live-diagnostics) still applies.
+
+Closing stdin normally drains outstanding calls. Keep reading stdout to completion. A transport failure signals cancellation to active virtual diagnostics and stops admission. On Unix the server detects a closed output pipe even while waiting for input or draining after EOF. After a disconnect, inspect the state of any writes before retrying. Resubmit the latest approved snapshot to start a new session.
+
 ### 5.1 Concurrency, Output, `isError` & Schema Parity
-1. **Non-blocking dispatch:** `vepo_run`, `vepo_verify`, `vepo_compare`, and `vepo_queue` MUST NOT block read/status/log tools on the same MCP connection. *(`planned`: requests are handled in order; `vepo_compare` and `vepo_queue` do not exist.)*
+1. **Non-blocking dispatch** uses worker threads for `vepo_run`, `vepo_live`, `vepo_verify` and `vepo_check` so the same MCP connection can still handle reads, status, logs and cancellation. `vepo_compare` and `vepo_queue` remain planned.
 2. **Per-Ref write serialization:** Concurrent writes to the same `ref` are serialized and CAS-guarded; distinct refs run concurrently. *(`partial`: `expected_delta_id`/`expected_digest` CAS on `vepo_edit`/`vepo_batch_edit`.)*
-3. **Unified log retrieval:** Both sync and async execution tools cap inline output (default 16 KiB) and return `log_id`, retrievable via `vepo_logs`. *(`partial`: `vepo_logs` exists; no async tools.)*
+3. **Unified log retrieval** via `vepo_logs` supports tools returning `log_id`. *(`partial`)* Virtual diagnostics return bounded output inline without a `log_id`.
 4. **JSON schema parity:** Machine-readable JSON Schemas (`schemas/v1/*.schema.json`) are normative; CLI `--json` and MCP return identical shapes (`schema_version: 1`). *(`planned`: `schemas/v1/interface.schema.json` defines `ErrorEnvelope`, `WorkspaceInfo` and related shapes, but no output is validated against it, and CLI and MCP shapes differ, for example `vepo_grep` returns `{ matches }` without `schema_version` or `complete`.)*
 5. **`isError` mapping:** `ErrorEnvelope` failures return MCP `isError: true`. Structured domain outcomes (`CONFLICT`, `VERIFY_FAILED`, `INCONCLUSIVE`, `PARTIAL`) return `isError: false` with the domain JSON object. *(`partial`: failures return `isError: true` with a plain-text message, not an `ErrorEnvelope`.)*
-6. **Target inheritance:** All MCP tools (except `vepo_drop`) accept `delta?` (or `deltas?` on `vepo_verify`) as optional, resolving via `.vepo-slot-meta` then server spawn `VEPO_DELTA`. *(`implemented`)*
+6. **Target inheritance:** All MCP tools (except `vepo_drop` and `vepo_live`) accept `delta?` (or `deltas?` on `vepo_verify`) as optional, resolving via `.vepo-slot-meta` then server spawn `VEPO_DELTA`. *(`implemented`)*
 7. **Lazy read-only startup:** Global `vepo mcp` MUST NOT create `.vepo/` in non-opted-in repos. *(`implemented`: tested in the `vepo-mcp` unit test `mcp_uninitialized_repo_grep_head_creates_no_vepo_dir`.)*
 
 ### 5.2 MCP Tool Catalog
 
-> **Current tools.** `tools/list` returns 30 tools including `vepo_assumptions`, `vepo_batch_edit`, `vepo_check`, `vepo_compose`, `vepo_conflicts`, `vepo_context`, `vepo_delta_create`, `vepo_delta_list`, `vepo_diff`, `vepo_draft`, `vepo_drop`, `vepo_edit`, `vepo_export`, `vepo_find_files`, `vepo_find_symbol`, `vepo_grep`, `vepo_log`, `vepo_logs`, `vepo_mv`, `vepo_read`, `vepo_redo`, `vepo_resolve`, `vepo_rewind`, `vepo_rm`, `vepo_run`, `vepo_splice`, `vepo_status`, `vepo_symbols`, `vepo_syntax`, `vepo_verify`. Parameter names often differ from the catalog below (for example `vepo_grep` takes `max_matches`, `fixed_strings`, `path_prefix`, `glob`; `vepo_resolve` takes `conflict_id`, `side`, `drop`). The Status column summarizes; the server's `tools/list` is authoritative.
+> **Current tools.** `tools/list` returns 30 tools on the first page. Send its `nextCursor` as `cursor` in the next request to discover `vepo_live`. The full catalog contains 31 tools including `vepo_assumptions`, `vepo_batch_edit`, `vepo_check`, `vepo_compose`, `vepo_conflicts`, `vepo_context`, `vepo_delta_create`, `vepo_delta_list`, `vepo_diff`, `vepo_draft`, `vepo_drop`, `vepo_edit`, `vepo_export`, `vepo_find_files`, `vepo_find_symbol`, `vepo_grep`, `vepo_live`, `vepo_log`, `vepo_logs`, `vepo_mv`, `vepo_read`, `vepo_redo`, `vepo_resolve`, `vepo_rewind`, `vepo_rm`, `vepo_run`, `vepo_splice`, `vepo_status`, `vepo_symbols`, `vepo_syntax`, `vepo_verify`. Parameter names often differ from the catalog below (for example `vepo_grep` takes `max_matches`, `fixed_strings`, `path_prefix`, `glob`; `vepo_resolve` takes `conflict_id`, `side`, `drop`). The Status column summarizes; the server's `tools/list` is authoritative.
 
 | Category | Tool | Key Params | Target Kind | Returns | Status |
 |---|---|---|---|---|---|
@@ -492,7 +524,8 @@ One eligibility rule applies identically across CLI, `rg` shim, harness hooks, a
 | | `vepo_restack` | `delta?`, `all?`, `onto?` | `WriteTarget` | `{ schema_version, onto_oid, results[] }` | `planned` |
 | **Verify/Run** | `vepo_verify` | `deltas[]?`, `mode?`, `policy?`, `command[]?`, `test_paths[]?`, `test_ops[]?`, `test_ids[]?`, `ablate[]?`, `ablate_all?`, `allow_opaque_exit_code?`, `reruns?`, `timeout_sec?`, `async?` | `ReadTarget[]` | `Verdict` \| `CounterfactualMatrix` \| `JobHandle` | `partial`: `deltas`, `command` only. `verified` describes child success and `publication_eligible` is false |
 | | `vepo_compare` | `deltas[]`, `cross_test?`, `test_from?`, `policy?`, `command[]?`, `timeout_sec?`, `async?` | `ReadTarget[]` | `CompareResult` \| `JobHandle` | `planned` (CLI only) |
-| | `vepo_run` | `delta?`, `command[]`, `readonly[]?`, `allow_readonly_warn?`, `capture?`, `timeout_sec?`, `async?` | `WriteTarget` (if `capture`) / `ReadTarget` | `RunResult` \| `JobHandle` | `partial`: `delta`, `command`, `capture`, `readonly_paths`, [frozen pnpm diagnostics](DEPENDENCY_ISOLATION.md#frozen-pnpm-diagnostics-on-linux) via `installation` and optional `draft_token` |
+| | `vepo_run` | `delta?`, `command[]`, `readonly[]?`, `allow_readonly_warn?`, `capture?`, `timeout_sec?`, `async?` | `WriteTarget` (if `capture`) / `ReadTarget` | `RunResult` \| `JobHandle` | `partial`: `delta`, `command`, `capture`, `readonly_paths`, [virtual diagnostics](DEPENDENCY_ISOLATION.md#virtual-diagnostics-on-linux) via `virtual` or `installation` and optional `draft_token` |
+| | `vepo_live` | `snapshot`, `jobs?` | Full saved IDs | `passed`, `events` | [Finite diagnostic](#live-diagnostics) |
 | | `vepo_queue` | `deltas[]`, `policy?`, `command[]?`, `land?`, `strict?`, `allow_dependent?`, `message?`, `expected_head?`, `expected_branch?`, `async?` | `ReadTarget[]` | `QueueResult` \| `JobHandle` | `planned` (CLI only) |
 | **Jobs/Logs** | `vepo_logs` | `log_id`, `offset?`, `limit?`, `stream?` | — | `{ schema_version, log_id, chunk, next_offset, eof }` | `implemented` (params) |
 | | `vepo_job_status` | `job_id`, `wait_ms?` | — | `JobHandle` | `planned` |
@@ -707,6 +740,7 @@ Error code → exit code mapping:
 | Existing Command / Surface | Status in v1.0 (design) | Status today |
 |---|---|---|
 | `grep`, `edit`, `run`, `read`, `symbols`, `mv`, `rm` | **Breaking grammar change:** Target moves from optional leading positional arg (`vepo grep fix-auth verifyToken`) to `-t/--target` (`vepo grep -t fix-auth verifyToken`) or scoped implicit context, eliminating `/` ref-vs-path ambiguity. | `planned`: the target is still a required positional argument. |
+| MCP stdio | Bounded transport | [16 MiB per incoming message](#stdio-framing-and-disconnects), including the line ending. Follow `nextCursor` in `tools/list` for additional tools. |
 | `queue` exit codes | **Breaking change:** Partial best-effort and strict partial refusal exit `8` (`PARTIAL`), and empty accepted set exits `6` (`VERIFY_FAILED`) — replacing pre-1.0 `3` and `1`. | `planned`: still `3` and `1`. |
 | `new`, `diff`, `log`, `undo`, `rewind`, `verify`, `compose`, `resolve`, `land`, `export`, `status`, `setup`, `doctor`, `gc`, `stats`, `mcp` | **Retained** (with refinements in §3–§5). | `implemented` as commands; refinements as marked in §3–§5. |
 | `fork` / `rebase` / `ls` | **Aliases** for `new --from` / `restack` / `status`. | `planned`: `fork` and `rebase` are separate commands (no `new --from`, no `restack`); `ls` lists files in a Delta, not status. |
@@ -825,7 +859,8 @@ Only flags this spec names are listed; the binary has more (see each command's `
 | `vepo assumptions drop` | | implemented | |
 | `vepo assumptions ack` | `--for` | implemented | |
 | `vepo logs` | `--offset`, `--limit`, `--stream` | implemented | |
-| `vepo run` | `--readonly`, `--no-capture` | partial | Target is positional; infra errors exit 1, not 125. |
+| `vepo live` | `--jobs` | implemented | Foreground diagnostics only. |
+| `vepo run` | `--readonly`, `--no-capture`, `--virtual`, `--installation`, `--draft-token` | partial | Target is positional; infra errors exit 1, not 125. |
 | `vepo run` | `--target`, `-t`, `--allow-readonly-warn`, `--timeout` | planned | |
 | `vepo verify` | `--mode`, `--policy`, `--test-paths`, `--test-ops`, `--test-ids`, `--ablate`, `--ablate-all`, `--allow-opaque-exit-code` | partial | Standard mode passes the command's exit code through. |
 | `vepo verify` | `--reruns`, `--timeout` | planned | |

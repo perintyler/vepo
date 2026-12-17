@@ -10,7 +10,7 @@ use std::{
 
 /// No host worktree, user home, ancestor modules or host environment. Both
 /// preparation and execution see /work, including paths baked into bin shims.
-fn sandbox(work: &Path, tools: &Tools, install: bool) -> Command {
+fn sandbox(work: &Path, tools: Option<&Tools>, install: bool) -> Command {
     let mut cmd = Command::new("/usr/bin/bwrap");
     cmd.env_clear().args([
         "--die-with-parent",
@@ -51,7 +51,11 @@ fn sandbox(work: &Path, tools: &Tools, install: bool) -> Command {
         "/tmp",
         "--setenv",
         "PATH",
-        "/tools:/usr/bin:/bin",
+        if tools.is_some() {
+            "/tools:/usr/bin:/bin"
+        } else {
+            "/usr/bin:/bin"
+        },
         "--setenv",
         "CI",
         "true",
@@ -69,22 +73,21 @@ fn sandbox(work: &Path, tools: &Tools, install: bool) -> Command {
             "/etc/ssl/certs",
         ]);
     } else {
-        // Treat any disagreement as an error. Never let an implicit install
-        // replace the requested immutable graph during a command.
-        cmd.args([
-            "--unshare-net",
-            "--setenv",
-            "pnpm_config_verify_deps_before_run",
-            "error",
-        ]);
+        cmd.arg("--unshare-net");
     }
-    cmd.arg("--ro-bind")
-        .arg(&tools.node)
-        .arg("/tools/node")
-        .arg("--ro-bind")
-        .arg(&tools.pnpm)
-        .arg("/tools/pnpm")
-        .arg("--bind")
+    if let Some(tools) = tools {
+        // Never let an implicit install replace the requested immutable graph.
+        if !install {
+            cmd.args(["--setenv", "pnpm_config_verify_deps_before_run", "error"]);
+        }
+        cmd.arg("--ro-bind")
+            .arg(&tools.node)
+            .arg("/tools/node")
+            .arg("--ro-bind")
+            .arg(&tools.pnpm)
+            .arg("/tools/pnpm");
+    }
+    cmd.arg("--bind")
         .arg(work)
         .args(["/work", "--chdir", "/work", "--"]);
     cmd
@@ -92,7 +95,7 @@ fn sandbox(work: &Path, tools: &Tools, install: bool) -> Command {
 
 pub(super) fn install(work: &Path, tools: &Tools, filter: &[String]) -> Result<[String; 2]> {
     let version = |args: &[&str]| -> Result<String> {
-        let out = sandbox(work, tools, false)
+        let out = sandbox(work, Some(tools), false)
             .args(args)
             .output()
             .context("launching bubblewrap")?;
@@ -120,7 +123,7 @@ pub(super) fn install(work: &Path, tools: &Tools, filter: &[String]) -> Result<[
     // A nested package.json alone does not prove workspace membership. With
     // several selectors pnpm can silently ignore just one unmatched name.
     let selected = |network| {
-        let mut cmd = sandbox(work, tools, network);
+        let mut cmd = sandbox(work, Some(tools), network);
         cmd.arg("pnpm");
         for pkg in filter {
             cmd.arg("--filter").arg(format!("{pkg}..."));
@@ -163,7 +166,7 @@ pub(super) fn install(work: &Path, tools: &Tools, filter: &[String]) -> Result<[
 
 pub(super) fn execute(
     engine: VfsEngine,
-    tools: &Tools,
+    tools: Option<&Tools>,
     command: &[String],
     registry: &Path,
     cancellation: Option<&super::AtomicBool>,
@@ -172,14 +175,13 @@ pub(super) fn execute(
     let path = attempt.path();
     let result = (|| {
         let session =
-            crate::lazy_slot::mount_engine(Arc::new(Mutex::new(engine)), &path, &attempt.name)?;
+            crate::lazy_slot::mount_engine(Arc::new(Mutex::new(engine)), &path, &attempt.name)
+                .context("mounting diagnostic FUSE")?;
         let start = Instant::now();
         let cmd = &mut sandbox(&path, tools, false);
         cmd.args(command);
-        let out = match cancellation {
-            None => cmd.output()?,
-            Some(flag) => cancellable_output(cmd, flag)?,
-        };
+        let never_cancel = super::AtomicBool::new(false);
+        let out = cancellable_output(cmd, cancellation.unwrap_or(&never_cancel))?;
         let elapsed = start.elapsed();
         drop(session);
         let mut digest = blake3::Hasher::new();
@@ -206,6 +208,8 @@ pub(super) fn execute(
     result
 }
 
+const STREAM_LIMIT: u64 = 1024 * 1024;
+
 // Own the child handle until reaped. Never signal a cached PID. The two
 // readers keep a verbose child from filling either pipe while we wait.
 fn cancellable_output(cmd: &mut Command, flag: &super::AtomicBool) -> Result<std::process::Output> {
@@ -221,21 +225,30 @@ fn cancellable_output(cmd: &mut Command, flag: &super::AtomicBool) -> Result<std
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
-    fn read(mut pipe: impl Read) -> std::io::Result<Vec<u8>> {
+    fn read(pipe: impl Read, abort: &super::AtomicBool) -> Result<Vec<u8>> {
         let mut bytes = vec![];
-        pipe.read_to_end(&mut bytes)?;
+        let result = pipe.take(STREAM_LIMIT + 1).read_to_end(&mut bytes);
+        if result.is_err() || bytes.len() as u64 > STREAM_LIMIT {
+            // Even a child ignoring EPIPE must be stopped and reaped.
+            abort.store(true, std::sync::atomic::Ordering::Release);
+            result?;
+            anyhow::bail!("virtual diagnostic output exceeds 1 MiB per stream");
+        }
         Ok(bytes)
     }
+    let abort = super::AtomicBool::new(false);
     thread::scope(|scope| {
         let stdout = child.stdout.take().unwrap();
         let stderr = child.stderr.take().unwrap();
-        let out = scope.spawn(move || read(stdout));
-        let err = scope.spawn(move || read(stderr));
+        let out = scope.spawn(|| read(stdout, &abort));
+        let err = scope.spawn(|| read(stderr, &abort));
         let status = loop {
             if let Some(status) = child.try_wait()? {
                 break status;
             }
-            if flag.load(std::sync::atomic::Ordering::Acquire) {
+            if flag.load(std::sync::atomic::Ordering::Acquire)
+                || abort.load(std::sync::atomic::Ordering::Acquire)
+            {
                 // Terminating the sandbox supervisor tears down the private
                 // PID namespace. Do not release pins before reaping it.
                 let _ = child.kill();
@@ -262,6 +275,32 @@ fn cancellable_output(cmd: &mut Command, flag: &super::AtomicBool) -> Result<std
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[test]
+    fn virtual_source_omits_pnpm_bindings_and_keeps_isolation() {
+        let cmd = sandbox(Path::new("/example"), None, false);
+        let args: Vec<_> = cmd.get_args().map(|arg| arg.to_str().unwrap()).collect();
+        for required in [
+            "--unshare-net",
+            "--unshare-pid",
+            "--die-with-parent",
+            "/usr/bin:/bin",
+            "/work",
+        ] {
+            assert!(args.contains(&required));
+        }
+        assert!(!args
+            .iter()
+            .any(|arg| arg.contains("/tools") || arg.contains("pnpm")));
+    }
+
+    #[test]
+    fn virtual_source_rejects_excess_output_even_on_success() {
+        let mut cmd = Command::new("head");
+        cmd.args(["-c", "1048577", "/dev/zero"]);
+        let error = cancellable_output(&mut cmd, &AtomicBool::new(false)).unwrap_err();
+        assert!(error.to_string().contains("exceeds"));
+    }
 
     #[test]
     fn cancelled_requests_do_not_launch_or_accept_child_success() {
