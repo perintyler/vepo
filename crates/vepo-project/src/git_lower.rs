@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 use std::process::Command;
+use vepo_direct::source;
 
 #[derive(Clone, Copy)]
 struct Entry {
@@ -30,14 +31,7 @@ fn io(e: impl std::fmt::Display) -> VfsError {
 impl GitLower {
     pub fn open(path: &Path, base: &str) -> Result<Self, VfsError> {
         let repo = gix::open_opts(path, gix::open::Options::isolated()).map_err(io)?;
-        let commit = ObjectId::from_hex(base.as_bytes()).map_err(io)?;
-        let root = repo
-            .find_commit(commit)
-            .map_err(io)?
-            .tree_id()
-            .map_err(io)?
-            .detach();
-
+        let root = source::open_tree(&repo, base).map_err(io)?.id;
         // Give stock Git a private, detached HEAD and index. Share only the
         // object database via alternates. Don't inherit staged host changes.
         let git_dir = tempfile::Builder::new()
@@ -81,7 +75,7 @@ impl GitLower {
 
     fn tree(&mut self, id: ObjectId) -> Result<&HashMap<String, Entry>, VfsError> {
         if let std::collections::hash_map::Entry::Vacant(slot) = self.trees.entry(id) {
-            let tree = self.repo.find_tree(id).map_err(io)?;
+            let tree = source::tree(&self.repo, id).map_err(io)?;
             let mut children = HashMap::new();
             for entry in tree.iter() {
                 let entry = entry.map_err(io)?;
@@ -154,7 +148,11 @@ impl GitLower {
 
     pub fn blob(&mut self, rel: &str) -> Result<Vec<u8>, VfsError> {
         let id = self.entry(rel)?.id;
-        Ok(self.repo.find_blob(id).map_err(io)?.take_data())
+        Ok(source::object(&self.repo, id)
+            .map_err(io)?
+            .try_into_blob()
+            .map_err(|_| io("expected Git blob"))?
+            .take_data())
     }
 }
 

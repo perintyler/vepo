@@ -130,7 +130,8 @@ pub fn rename<'a>(ops: &'a [DeltaOp], path: &str) -> Result<Option<(&'a DeltaOp,
     Ok(rename)
 }
 
-pub(crate) fn object(repo: &gix::Repository, oid: gix::ObjectId) -> Result<gix::Object<'_>> {
+/// Read and authenticate an object before using its contents.
+pub fn object(repo: &gix::Repository, oid: gix::ObjectId) -> Result<gix::Object<'_>> {
     let obj = repo
         .find_object(oid)
         .map_err(|e| refuse(format!("missing Git object {oid}: {e}")))?;
@@ -140,7 +141,8 @@ pub(crate) fn object(repo: &gix::Repository, oid: gix::ObjectId) -> Result<gix::
     Ok(obj)
 }
 
-pub(crate) fn tree(repo: &gix::Repository, oid: gix::ObjectId) -> Result<gix::Tree<'_>> {
+/// Read an authenticated Git tree by object ID.
+pub fn tree(repo: &gix::Repository, oid: gix::ObjectId) -> Result<gix::Tree<'_>> {
     object(repo, oid)?
         .try_into_tree()
         .map_err(|_| refuse(format!("expected Git tree {oid}")))

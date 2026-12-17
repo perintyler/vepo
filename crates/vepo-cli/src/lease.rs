@@ -1109,7 +1109,11 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         }
     };
     let ignored_local = |path: &str, ignored: &BTreeSet<String>| {
-        ignored.contains(path) || get_rule().skips_untracked_artifact(path)
+        // A virtual mount observes writes even inside watcher exclusions.
+        // Apply those exclusions only after confirming the path is untracked.
+        (lazy.is_some() && should_skip_watch_path(path))
+            || ignored.contains(path)
+            || get_rule().skips_untracked_artifact(path)
     };
     let overlays = recovery
         .as_ref()
@@ -1441,12 +1445,9 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         // events have been delivered in ~1-3ms on fast hosts, while safely falling back
         // to a full rescan if a busy VM delays FSEvents past 50ms.
         let (dirty, rescan, seen_rescan_gen) = if let Some(slot) = &lazy {
-            let paths = slot
-                .changed_paths()
-                .into_iter()
-                .filter(|p| !should_skip_watch_path(p))
-                .collect();
-            (paths, false, 0)
+            // The engine reports actual mutations, including tracked files under
+            // target/. Only the tracked/ignored decision below may discard them.
+            (slot.changed_paths().into_iter().collect(), false, 0)
         } else {
             let cookie_arrived = flush_watcher();
             let mut j = journal.lock().unwrap();
@@ -2680,12 +2681,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             // may be incomplete.
             "unsaved" => {
                 let candidates: Option<BTreeSet<String>> = if let Some(slot) = &lazy {
-                    Some(
-                        slot.changed_paths()
-                            .into_iter()
-                            .filter(|p| !should_skip_watch_path(p))
-                            .collect(),
-                    )
+                    Some(slot.changed_paths().into_iter().collect())
                 } else {
                     let cookie_arrived = flush_watcher();
                     let (snapshot, rescan) = journal
@@ -2739,7 +2735,9 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                             let Ok(clean) = validate_rel_path(&rel) else {
                                 continue;
                             };
-                            if should_skip_watch_path(&clean) || is_overlay(&clean) {
+                            if (lazy.is_none() && should_skip_watch_path(&clean))
+                                || is_overlay(&clean)
+                            {
                                 continue;
                             }
                             let full = checkout.mount_path.join(&clean);

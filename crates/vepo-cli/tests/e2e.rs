@@ -4587,6 +4587,12 @@ fn lazy_slot_pins_untouched_trees_and_checkpoints_writes() {
         String::from_utf8(output.stdout).unwrap().trim().to_owned()
     };
     fs::create_dir_all(repo.join("outside/deep")).unwrap();
+    fs::create_dir_all(repo.join("target")).unwrap();
+    fs::write(repo.join("target/tracked.txt"), "initial").unwrap();
+    assert_eq!(
+        run_cmd(repo, "git", &["add", "-f", "target/tracked.txt"], None).0,
+        0
+    );
     let file = repo.join("outside/deep/tool");
     fs::write(&file, "#!/bin/sh\necho pinned\n").unwrap();
     fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
@@ -4644,6 +4650,8 @@ fn lazy_slot_pins_untouched_trees_and_checkpoints_writes() {
         Path::new("deep/tool")
     );
     assert_eq!(run_cmd(&slot, "./outside/link", &[], None).1, "pinned\n");
+    fs::write(slot.join("target/tracked.txt"), "changed").unwrap();
+    fs::write(slot.join("target/generated"), "ignore me").unwrap();
     fs::write(slot.join("outside/new"), "local\n").unwrap();
     v(&["lease", "checkpoint", "lazy"]);
     assert_eq!(v(&["read", "lazy", "outside/new"]), "local");
@@ -4658,6 +4666,11 @@ fn lazy_slot_pins_untouched_trees_and_checkpoints_writes() {
     let reopened = std::path::PathBuf::from(v(&["slot", "create", "lazy"]));
     assert!(!reopened.join("outside/deep/tool").exists());
     assert!(!reopened.join("outside/new").exists());
+    assert_eq!(
+        fs::read(reopened.join("target/tracked.txt")).unwrap(),
+        b"changed"
+    );
+    assert!(!reopened.join("target/generated").exists());
     v(&["slot", "remove", "lazy"]);
 }
 
