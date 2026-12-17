@@ -46,7 +46,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 use vepo_core::{Delta, DeltaOp, PathError, Provenance, ServiceConfig, StoreError, VepoStore};
-use vepo_direct::{read_base_file, DirectError, VirtualView};
+use vepo_direct::{DirectError, VirtualView};
 use vepo_lift::LiftError;
 
 #[derive(Debug, Error)]
@@ -746,6 +746,8 @@ pub fn run_in_virtual_checkout(
                     return Ok(());
                 }
                 let classifier = SplitPlaneClassifier::for_repo(repo_root);
+                let rule =
+                    local_files::DisposableRule::new(&classifier, repo_root, &delta.base.git_oid);
                 // Hold a shared GC publication lock across `lift_file` (`cas.put`) through
                 // `put_delta_and_set_ref` so a concurrent `vepo gc` cannot sweep newly written
                 // CAS blobs before the referencing Delta is committed to SQLite.
@@ -780,14 +782,15 @@ pub fn run_in_virtual_checkout(
                     let original = if let Some(tree) = &tree {
                         source::read_leaf(tree, &w.path)?
                     } else {
-                        match read_base_file(repo_root, Some(&delta.base.git_oid), &w.path)? {
-                            Some((bytes, exec)) => Leaf::File(bytes, exec),
-                            None => Leaf::Absent,
-                        }
+                        vepo_direct::source::read_base(
+                            repo_root,
+                            Some(&delta.base.git_oid),
+                            &w.path,
+                        )?
                     };
                     let had_base = original != Leaf::Absent;
                     let is_tracked = had_base || delta_path_exists.contains_key(w.path.as_str());
-                    if !is_tracked && classifier.is_artifact(&w.path, false) {
+                    if !is_tracked && rule.skips_untracked_artifact(&w.path) {
                         if classifier.is_cacheable_build_artifact(&w.path) {
                             if let Some(bytes) = w.content {
                                 cacheable_artifacts.push((w.path.clone(), bytes));

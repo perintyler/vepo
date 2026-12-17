@@ -205,8 +205,6 @@ enum JsonSpanKind {
 
 #[derive(Debug, Clone)]
 struct JsonSpan {
-    #[allow(dead_code)]
-    start: usize,
     end: usize,
     kind: JsonSpanKind,
 }
@@ -258,7 +256,6 @@ fn parse_json_span(b: &[u8], pos: usize) -> Option<JsonSpan> {
             let mut entries = Vec::new();
             if b.get(i) == Some(&b'}') {
                 return Some(JsonSpan {
-                    start,
                     end: i + 1,
                     kind: JsonSpanKind::Object {
                         open_brace,
@@ -293,7 +290,6 @@ fn parse_json_span(b: &[u8], pos: usize) -> Option<JsonSpan> {
                     }
                     Some(&b'}') => {
                         return Some(JsonSpan {
-                            start,
                             end: i + 1,
                             kind: JsonSpanKind::Object {
                                 open_brace,
@@ -310,7 +306,6 @@ fn parse_json_span(b: &[u8], pos: usize) -> Option<JsonSpan> {
             let mut i = skip_ws(b, start + 1);
             if b.get(i) == Some(&b']') {
                 return Some(JsonSpan {
-                    start,
                     end: i + 1,
                     kind: JsonSpanKind::Other,
                 });
@@ -322,7 +317,6 @@ fn parse_json_span(b: &[u8], pos: usize) -> Option<JsonSpan> {
                     Some(&b',') => i += 1,
                     Some(&b']') => {
                         return Some(JsonSpan {
-                            start,
                             end: i + 1,
                             kind: JsonSpanKind::Other,
                         });
@@ -334,7 +328,6 @@ fn parse_json_span(b: &[u8], pos: usize) -> Option<JsonSpan> {
         b'"' => {
             let (end, _) = parse_json_string_span(b, start)?;
             Some(JsonSpan {
-                start,
                 end,
                 kind: JsonSpanKind::Other,
             })
@@ -349,7 +342,6 @@ fn parse_json_span(b: &[u8], pos: usize) -> Option<JsonSpan> {
                 return None;
             }
             Some(JsonSpan {
-                start,
                 end: i,
                 kind: JsonSpanKind::Other,
             })

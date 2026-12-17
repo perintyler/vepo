@@ -10,7 +10,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 #[cfg(target_os = "macos")]
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+#[cfg(unix)]
+use std::sync::{Mutex, MutexGuard};
 use std::time::Instant;
 use vepo_direct::VirtualView;
 
@@ -223,11 +224,11 @@ struct ActiveFskitMount {
 /// 64 KiB `VEPOFS01` synthetic block device attached via `hdiutil` + `mount -F -t vepo`.
 pub struct MacFSKitProjector {
     #[cfg(target_os = "macos")]
-    lease_base: Option<String>,
+    lease_admitted: bool,
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     repo_root: PathBuf,
     #[cfg(unix)]
-    active: Arc<Mutex<HashMap<PathBuf, ActiveFskitMount>>>,
+    active: Mutex<HashMap<PathBuf, ActiveFskitMount>>,
 }
 
 impl MacFSKitProjector {
@@ -237,22 +238,48 @@ impl MacFSKitProjector {
         Self {
             repo_root,
             #[cfg(target_os = "macos")]
-            lease_base: None,
+            lease_admitted: false,
             #[cfg(unix)]
-            active: Arc::new(Mutex::new(HashMap::new())),
+            active: Mutex::new(HashMap::new()),
         }
     }
 
     #[cfg(target_os = "macos")]
-    pub(crate) fn for_lease(root: &Path, base: &str) -> Self {
-        let mut projector = Self::new(root);
-        projector.lease_base = Some(base.to_owned());
-        projector
+    pub(crate) fn for_lease(root: &Path) -> Self {
+        Self {
+            lease_admitted: true,
+            ..Self::new(root)
+        }
+    }
+
+    #[cfg(unix)]
+    fn active_mounts(
+        &self,
+    ) -> Result<MutexGuard<'_, HashMap<PathBuf, ActiveFskitMount>>, ProjectError> {
+        self.active
+            .lock()
+            .map_err(|_| ProjectError::Backend("mac-fskit mount registry is unavailable".into()))
+    }
+
+    #[cfg(unix)]
+    fn with_server<T>(
+        &self,
+        mount: &Path,
+        observe: impl FnOnce(&VfsSocketServer) -> Result<T, ProjectError>,
+    ) -> Result<T, ProjectError> {
+        let active = self.active_mounts()?;
+        let registered = active.get(mount).ok_or_else(|| {
+            ProjectError::Backend(format!(
+                "mac-fskit mount is not registered: {}",
+                mount.display()
+            ))
+        })?;
+        observe(&registered.server)
     }
 
     #[cfg(target_os = "macos")]
-    pub(crate) fn changed_paths(&self, mount: &Path) -> Vec<String> {
-        self.active.lock().unwrap()[mount].server.changed_paths()
+    pub(crate) fn changed_paths(&self, mount: &Path) -> Result<Vec<String>, ProjectError> {
+        self.with_server(mount, VfsSocketServer::changed_paths)
     }
 
     #[cfg(target_os = "macos")]
@@ -344,9 +371,24 @@ impl Projector for MacFSKitProjector {
         #[cfg(target_os = "macos")]
         {
             let t0 = Instant::now();
-            // An explicit lease request can try the mount directly. The SDK
-            // and extension inventory is only needed for diagnostics.
-            if self.lease_base.is_none() {
+            // LazySlot already checked eligibility before acquiring the slot.
+            // An explicit backend request cannot fall back to a directory.
+            if !self.lease_admitted {
+                crate::MacWarmSkeletonProjector::check_external_deps(view)?;
+                if !crate::lazy_slot::supports_source_only(&self.repo_root, view, opts) {
+                    return Err(ProjectError::Backend(
+                        "mac-fskit requires a source-only checkout. Use --backend auto for dependencies, synced files, services, artifact overlays or network isolation.".into()
+                    ));
+                }
+            }
+            // One-shot commands and leases must read the same saved view.
+            // Refuse an unavailable base before probing the extension or mounting.
+            let volume_name = format!("vepo-{}", opts.delta_name.as_deref().unwrap_or("delta"));
+            let engine = VfsEngine::for_execution(&self.repo_root, &volume_name, view, opts)
+                .map_err(|e| ProjectError::Backend(format!("VfsEngine init failed: {e}")))?;
+            let delta_id = engine.delta_id().to_owned();
+            let readonly_slot = engine.readonly();
+            if !self.lease_admitted {
                 let diag = detect_fskit_status();
                 if !diag.ready_to_mount {
                     return Err(ProjectError::Backend(format!(
@@ -357,11 +399,6 @@ impl Projector for MacFSKitProjector {
             }
             let seq = FSKIT_MOUNT_COUNTER.fetch_add(1, Ordering::Relaxed);
             let mount_id = format!("fskit-{}-{seq}", std::process::id());
-            let delta_id = opts
-                .delta_name
-                .clone()
-                .unwrap_or_else(|| "delta".to_string());
-            let volume_name = format!("vepo-{delta_id}");
             let auth_token = Self::generate_auth_token(&mount_id);
 
             let fskit_dir = self.repo_root.join(".vepo").join("fskit");
@@ -375,22 +412,6 @@ impl Projector for MacFSKitProjector {
             let socket_path = sock_dir.join(format!("{mount_id}.sock"));
             let image_path = fskit_dir.join(format!("{mount_id}.img"));
 
-            let mut engine = VfsEngine::new(
-                &self.repo_root,
-                &volume_name,
-                &delta_id,
-                view,
-                opts.virtual_env_file.as_deref(),
-                opts.readonly_slot || !opts.capture_writes,
-                opts.readonly_paths.clone(),
-            )
-            .map_err(|e| ProjectError::Backend(format!("VfsEngine init failed: {e}")))?;
-
-            if let Some(base) = &self.lease_base {
-                engine
-                    .pin_git(base)
-                    .map_err(|e| ProjectError::Backend(e.to_string()))?;
-            }
             let server = VfsSocketServer::start(&socket_path, engine, auth_token.clone())?;
 
             let sb = VepoSuperblock {
@@ -442,7 +463,7 @@ impl Projector for MacFSKitProjector {
                 let _ = fs::write(&record_path, json);
             }
 
-            self.active.lock().unwrap().insert(
+            self.active_mounts()?.insert(
                 mount_point.clone(),
                 ActiveFskitMount {
                     server,
@@ -463,9 +484,9 @@ impl Projector for MacFSKitProjector {
                 mount_ms: t0.elapsed().as_millis(),
                 warmth: vepo_core::events::RunWarmth::Unknown,
                 slot_index: 0,
-                readonly_slot: opts.readonly_slot,
+                readonly_slot,
                 slot_lock: None,
-                captured_changed_paths: Arc::new(Mutex::new(None)),
+                captured_changed_paths: Default::default(),
                 stream_output: opts.stream_output,
                 pty: opts.pty,
                 net_isolate: opts.net_isolate,
@@ -503,21 +524,21 @@ impl Projector for MacFSKitProjector {
     fn capture_writes(&self, checkout: &MountedCheckout) -> Result<RawWriteSet, ProjectError> {
         #[cfg(unix)]
         {
-            let guard = self.active.lock().unwrap();
-            if let Some(m) = guard.get(&checkout.mount_path) {
-                return Ok(m.server.capture_writes());
-            }
+            let raw =
+                self.with_server(&checkout.mount_path, VfsSocketServer::try_capture_writes)?;
+            crate::vfs_engine::filter_ignored(&checkout.mount_path, raw)
         }
-        Ok(RawWriteSet {
-            writes: Vec::new(),
-            ignored_artifacts: Vec::new(),
-        })
+        #[cfg(not(unix))]
+        Err(ProjectError::Backend(
+            "mac-fskit backend requires macOS 15.4+".into(),
+        ))
     }
 
     fn unmount(&self, checkout: MountedCheckout) -> Result<(), ProjectError> {
         #[cfg(unix)]
         {
-            if let Some(active) = self.active.lock().unwrap().remove(&checkout.mount_path) {
+            let registered = self.active_mounts()?.remove(&checkout.mount_path);
+            if let Some(active) = registered {
                 let umount_ok = Command::new("umount")
                     .arg(&active.record.mount_point)
                     .status()
@@ -543,6 +564,71 @@ impl Projector for MacFSKitProjector {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn missing_mount_is_not_a_clean_capture() {
+        let root = tempfile::tempdir().unwrap();
+        let projector = MacFSKitProjector::new(root.path());
+        let checkout = MountedCheckout {
+            mount_path: root.path().join("unregistered"),
+            canonical_path: root.path().to_owned(),
+            applied_paths: vec![],
+            deleted_paths: vec![],
+            pre_snapshot: Default::default(),
+            upper_dir: None,
+            work_dir: None,
+            cold_ms: 0,
+            mount_ms: 0,
+            warmth: vepo_core::events::RunWarmth::Unknown,
+            slot_index: 0,
+            readonly_slot: false,
+            slot_lock: None,
+            captured_changed_paths: Default::default(),
+            stream_output: false,
+            pty: false,
+            net_isolate: false,
+            no_sandbox: false,
+            direct_seatbelt: false,
+        };
+        let err = projector.capture_writes(&checkout).unwrap_err();
+        assert!(err.to_string().contains("not registered"));
+        #[cfg(target_os = "macos")]
+        assert!(projector.changed_paths(&checkout.mount_path).is_err());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn explicit_fskit_refuses_unpinned_source_and_unsupported_setup() {
+        let root = tempfile::tempdir().unwrap();
+        let cas = vepo_core::CasStore::open(root.path().join(".vepo/objects")).unwrap();
+        // Even a regression must never attach a disk in this unit test.
+        fs::write(root.path().join(".vepo/fskit"), b"reserved").unwrap();
+        let view = VirtualView::new(root.path(), &[], &cas);
+        let projector = MacFSKitProjector::new(root.path());
+        for capture_writes in [false, true] {
+            let opts = MountOpts {
+                capture_writes,
+                ..Default::default()
+            };
+            let err = projector.mount(&view, &opts).unwrap_err();
+            assert!(err.to_string().contains("saved Git commit"), "{err}");
+        }
+
+        for opts in [
+            MountOpts {
+                setup_cmd: Some("install".into()),
+                ..Default::default()
+            },
+            MountOpts {
+                net_isolate: true,
+                ..Default::default()
+            },
+        ] {
+            let err = projector.mount(&view, &opts).unwrap_err();
+            assert!(err.to_string().contains("source-only"), "{err}");
+        }
+    }
 
     #[test]
     fn superblock_image_encode_decode_roundtrip() {

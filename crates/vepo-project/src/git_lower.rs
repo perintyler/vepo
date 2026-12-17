@@ -5,7 +5,6 @@ use gix::ObjectId;
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
-use std::process::Command;
 use vepo_direct::source;
 
 #[derive(Clone, Copy)]
@@ -55,11 +54,10 @@ impl GitLower {
         if self.index_ready {
             return Ok(());
         }
-        let out = Command::new("git")
+        let out = crate::slot_head::git_command()
             .current_dir(self.git_dir.path())
             .arg("--git-dir")
             .arg(self.git_dir.path())
-            .env_remove("GIT_INDEX_FILE")
             .args(["read-tree", "HEAD"])
             .output()?;
         if !out.status.success() {

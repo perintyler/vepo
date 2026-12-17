@@ -81,7 +81,7 @@ enum FskitCmd {
     },
     /// List active macOS FSKit mounts in this repository
     Ls,
-    /// Instantly switch a live FSKit mount to another Delta in-place (without reopening editors)
+    /// Switch a legacy unpinned FSKit mount. Execution mounts require reopening.
     Switch {
         /// Mount ID (from `vepo fskit ls`) or path to a `.sock` / mount record JSON
         mount: String,

@@ -309,6 +309,9 @@ fn dispatch_request(
             target,
             discard_upper,
         } => {
+            if guard.pinned() {
+                return (map_err(VfsError::PermissionDenied), Vec::new());
+            }
             let repo_root = guard.repo_root().to_path_buf();
             match VepoStore::open(&repo_root) {
                 Ok(store) => match store.resolve(&target) {
@@ -440,8 +443,14 @@ impl VfsSocketServer {
     }
 
     #[cfg(target_os = "macos")]
-    pub(crate) fn changed_paths(&self) -> Vec<String> {
-        self.engine.lock().unwrap().changed_paths()
+    pub(crate) fn changed_paths(&self) -> Result<Vec<String>, crate::ProjectError> {
+        VfsEngine::observe(&self.engine, VfsEngine::changed_paths)
+    }
+
+    pub(crate) fn try_capture_writes(
+        &self,
+    ) -> Result<(RawWriteSet, std::collections::BTreeSet<String>), crate::ProjectError> {
+        VfsEngine::observe(&self.engine, VfsEngine::snapshot)
     }
 
     pub fn capture_writes(&self) -> RawWriteSet {

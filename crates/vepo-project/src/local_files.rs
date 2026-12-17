@@ -75,6 +75,12 @@ pub fn slot_ignored_paths(
         .collect()
 }
 
+/// The lease watcher skips these potentially enormous output directories.
+/// This exclusion applies to new files only. Git and Delta ownership win.
+pub fn unwatched_output(path: &str) -> bool {
+    matches!(path.split('/').next(), Some("node_modules" | "target"))
+}
+
 /// Dependency directories vepo itself installs or clones into Slots (`writable_deps`). Their
 /// contents are disposable even when the repository does not ignore them.
 const MANAGED_DEPENDENCY_DIRS: &[&str] = &["node_modules", ".venv", "venv", ".pnpm-store"];
@@ -251,6 +257,9 @@ impl<'a> DisposableRule<'a> {
     /// apply inside such a directory when the base tracks files there; only the repository's own
     /// ignore rules do. So a new `build/ci/new.sh` beside a tracked `build/ci/run.sh` is saved.
     pub fn skips_untracked_artifact(&self, rel: &str) -> bool {
+        if unwatched_output(rel) {
+            return true;
+        }
         if !self.classifier.is_artifact(rel, false) {
             return false;
         }

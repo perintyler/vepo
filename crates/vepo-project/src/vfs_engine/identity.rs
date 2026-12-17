@@ -105,3 +105,100 @@ fn ignore_changes_cannot_hide_saved_content() {
     fs::write(root.path().join(".gitignore"), b"/saved\n").unwrap();
     assert!(e.capture_writes().writes.iter().any(|w| w.path == "saved"));
 }
+
+#[test]
+fn failed_switch_is_atomic_even_when_discarding_writes() {
+    let (root, mut e) = fixture();
+    let saved = e.lookup(ROOT_INO, "saved").unwrap().ino;
+    let pending = e.create_file(ROOT_INO, "pending", 0o644).unwrap().ino;
+    e.write(pending, 0, b"local").unwrap();
+    let before = e.readdir(ROOT_INO, 0, 0).unwrap();
+    let cas = CasStore::open(root.path().join(".vepo/objects")).unwrap();
+    let mut ops = vepo_lift::lift_file("a/new", None, Some(b"new"), false, &cas).unwrap();
+    let mut bad = ops[0].clone();
+    bad.path = "z/../invalid".into();
+    ops.push(bad);
+    let broken = VirtualView::new(root.path(), &ops, &cas);
+    assert_eq!(broken.touched_paths(), ["a/new", "z/../invalid"]);
+    assert!(e.switch_delta("broken", &broken, None, true).is_err());
+    assert_eq!(e.delta_id(), "saved");
+    assert_eq!(e.generation(), 1);
+    assert_eq!(e.readdir(ROOT_INO, 0, 0).unwrap(), before);
+    assert_eq!(e.lookup(ROOT_INO, "saved").unwrap().ino, saved);
+    assert_eq!(e.read(saved, 0, 32).unwrap(), b"OLD!");
+    assert_eq!(e.read(pending, 0, 32).unwrap(), b"local");
+    assert_eq!(e.changed_paths(), ["pending"]);
+}
+
+#[test]
+fn rebinding_and_detaching_share_saved_bytes_until_a_write() {
+    let (_root, mut e) = fixture();
+    let original = e.file_body("saved").unwrap();
+    let ino = e.lookup(ROOT_INO, "saved").unwrap().ino;
+    e.rename(ROOT_INO, "saved", ROOT_INO, "renamed").unwrap();
+    assert!(Arc::ptr_eq(&original, &e.file_body("renamed").unwrap()));
+    e.remove(ROOT_INO, "renamed").unwrap();
+    assert!(Arc::ptr_eq(&original, &e.detached[&ino].1));
+    e.write(ino, 0, b"LATE").unwrap();
+    assert_eq!(original.as_slice(), b"OLD!");
+    assert_eq!(e.read(ino, 0, 4).unwrap(), b"LATE");
+    assert_eq!(e.changed_paths(), ["saved"]);
+}
+
+#[test]
+fn execution_uses_the_saved_tree_and_cannot_be_retargeted() {
+    let (root, _) = fixture();
+    let git = |args: &[&str]| {
+        let out = crate::slot_head::git_command()
+            .current_dir(root.path())
+            .args(["-c", "user.name=test", "-c", "user.email=t@example.invalid"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{:?}", out.stderr);
+        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    };
+    git(&["init", "-q"]);
+    git(&["add", "src/leaf"]);
+    git(&["commit", "-qm", "base"]);
+    let base = git(&["rev-parse", "HEAD"]);
+    fs::write(root.path().join("src/leaf"), "HEAD").unwrap();
+    git(&["commit", "-qam", "advance"]);
+    fs::write(root.path().join("src/leaf"), "HOST").unwrap();
+    fs::write(root.path().join("untracked"), "local").unwrap();
+    let cas = CasStore::open(root.path().join(".vepo/objects")).unwrap();
+    let view = VirtualView::new_with_base(root.path(), Some(base), &[], &cas);
+    for capture_writes in [false, true] {
+        let opts = MountOpts {
+            capture_writes,
+            delta_name: Some("saved".into()),
+            virtual_env_file: Some("V=1".into()),
+            readonly_paths: vec!["src".into()],
+            ..Default::default()
+        };
+        let mut e = VfsEngine::for_execution(root.path(), "test", &view, &opts).unwrap();
+        let src = e.lookup(ROOT_INO, "src").unwrap().ino;
+        let file = e.lookup(src, "leaf").unwrap().ino;
+        assert_eq!(e.read(file, 0, 4).unwrap(), b"base");
+        assert!(matches!(
+            e.lookup(ROOT_INO, "untracked"),
+            Err(VfsError::NotFound)
+        ));
+        assert!(matches!(
+            e.write(file, 0, b"FAIL"),
+            Err(VfsError::PermissionDenied)
+        ));
+        let env = e.lookup(ROOT_INO, ".env").unwrap().ino;
+        assert_eq!(e.read(env, 0, 3).unwrap(), b"V=1");
+        assert_eq!(
+            e.create_file(ROOT_INO, "new", 0o644).is_ok(),
+            capture_writes
+        );
+        assert!(matches!(
+            e.switch_delta("other", &view, None, true),
+            Err(VfsError::PermissionDenied)
+        ));
+        assert_eq!(e.delta_id(), "saved");
+        assert_eq!(e.lookup(src, "leaf").unwrap().ino, file);
+    }
+}

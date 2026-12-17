@@ -4563,6 +4563,135 @@ fn check_diverged_lockfile(lazy: bool, lock: &str) {
     assert!(p.join("node_modules/dep-a").exists());
 }
 
+#[cfg(unix)]
+#[test]
+fn private_lease_save_policy() {
+    lease_save_policy(false);
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+#[ignore = "needs enabled VepoFS extension or /dev/fuse and fusermount3"]
+fn virtual_lease_save_policy() {
+    lease_save_policy(true);
+}
+
+#[cfg(unix)]
+fn lease_save_policy(lazy: bool) {
+    let tmp = setup_repo();
+    let repo = tmp.path();
+    let pool = TempDir::new().unwrap();
+    let v = |args: &[&str]| {
+        let output = Command::new(vepo_bin())
+            .current_dir(repo)
+            .env("VEPO_LAZY_SLOT", if lazy { "1" } else { "0" })
+            .env("VEPO_LEASE_AUTOSAVE_SECS", "0")
+            .env("VEPO_SKELETON_DIR", pool.path())
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    let status = || serde_json::from_str::<serde_json::Value>(&v(&["status", "--json"])).unwrap();
+    fs::create_dir_all(repo.join("target")).unwrap();
+    fs::write(repo.join("target/tracked"), "base").unwrap();
+    assert_eq!(
+        run_cmd(repo, "git", &["add", "-f", "target/tracked"], None).0,
+        0
+    );
+    assert_eq!(
+        run_cmd(repo, "git", &["commit", "-qm", "track fixture"], None).0,
+        0
+    );
+    v(&["init"]);
+    v(&["new", "policy"]);
+    let slot = std::path::PathBuf::from(v(&["slot", "create", "policy"]));
+    let used_virtual = slot.join(".git").is_file();
+    let recovery_root = slot.parent().unwrap().parent().unwrap();
+    fs::write(slot.join("src/delta.ts"), "first").unwrap();
+    v(&["lease", "checkpoint", "policy"]);
+
+    // The new rule matches itself, two local files, two base files and a
+    // previously checkpointed addition. Only the latter three are source.
+    fs::write(slot.join("src/.gitignore"), "*\n").unwrap();
+    fs::write(slot.join("src/local.txt"), "keep local").unwrap();
+    fs::write(slot.join("src/promoted.txt"), "save later").unwrap();
+    fs::write(slot.join("src/lib.ts"), "modified").unwrap();
+    fs::write(slot.join("src/delta.ts"), "second").unwrap();
+    fs::remove_file(slot.join("src/obsolete.ts")).unwrap();
+    fs::write(slot.join("target/tracked"), "changed").unwrap();
+    let before = status();
+    v(&["lease", "checkpoint", "policy"]);
+    let after = status();
+    // A rule alone can make a previously excluded file saveable.
+    fs::write(slot.join("src/.gitignore"), "*\n!promoted.txt\n").unwrap();
+    let promoted = status();
+    v(&["lease", "checkpoint", "policy"]);
+    let saved = status();
+    v(&["slot", "remove", "policy"]);
+    let reopened = std::path::PathBuf::from(v(&["slot", "create", "policy"]));
+    let modified = fs::read_to_string(reopened.join("src/lib.ts"));
+    let delta = fs::read_to_string(reopened.join("src/delta.ts"));
+    let included = fs::read_to_string(reopened.join("src/promoted.txt"));
+    let tracked = fs::read_to_string(reopened.join("target/tracked"));
+    let absent = ["src/local.txt", "src/.gitignore", "src/obsolete.ts"]
+        .iter()
+        .all(|p| !reopened.join(p).exists());
+    v(&["slot", "remove", "policy"]);
+
+    assert_eq!(used_virtual, lazy, "unexpected Slot backend");
+    assert_eq!(
+        before["active_slots"][0]["unsaved_paths"],
+        serde_json::json!([
+            "src/delta.ts",
+            "src/lib.ts",
+            "src/obsolete.ts",
+            "target/tracked"
+        ]),
+        "{before}"
+    );
+    assert_eq!(
+        after["active_slots"][0]["unsaved_paths"],
+        serde_json::json!([]),
+        "{after}"
+    );
+    assert_eq!(
+        promoted["active_slots"][0]["unsaved_paths"],
+        serde_json::json!(["src/promoted.txt"]),
+        "{promoted}"
+    );
+    assert_eq!(
+        saved["active_slots"][0]["unsaved_paths"],
+        serde_json::json!([]),
+        "{saved}"
+    );
+    assert_eq!(included.unwrap(), "save later");
+    assert_eq!(tracked.unwrap(), "changed");
+    assert_eq!(modified.unwrap(), "modified");
+    assert_eq!(delta.unwrap(), "second");
+    assert!(absent);
+    let recovery = fs::read_dir(recovery_root)
+        .unwrap()
+        .flatten()
+        .find(|item| {
+            item.file_name()
+                .to_string_lossy()
+                .starts_with(".recovery-policy-")
+        })
+        .expect("ignored local files must be recoverable")
+        .path();
+    assert_eq!(
+        fs::read(recovery.join("src/local.txt")).unwrap(),
+        b"keep local"
+    );
+    assert!(recovery.join("src/.gitignore").is_file());
+}
+
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 #[ignore = "needs enabled VepoFS extension or /dev/fuse and fusermount3"]

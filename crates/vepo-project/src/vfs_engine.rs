@@ -1,10 +1,10 @@
-use crate::split_plane::SplitPlaneClassifier;
-use crate::{RawWrite, RawWriteSet};
+use crate::{MountOpts, ProjectError, RawWrite, RawWriteSet};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 use thiserror::Error;
 use vepo_core::validate_rel_path;
@@ -116,14 +116,19 @@ pub struct SwitchDeltaReport {
 
 #[derive(Debug, Clone)]
 enum DeltaEntry {
-    File { bytes: Vec<u8>, executable: bool },
-    Symlink { target: String },
+    File {
+        bytes: Arc<Vec<u8>>,
+        executable: bool,
+    },
+    Symlink {
+        target: String,
+    },
 }
 
 #[derive(Debug, Clone)]
 enum UpperEntry {
     File {
-        bytes: Vec<u8>,
+        bytes: Arc<Vec<u8>>,
         mode: u32,
         mtime_sec: i64,
         mtime_nsec: u32,
@@ -165,7 +170,8 @@ fn current_uid_gid() -> (u32, u32) {
 /// Layers (highest to lowest priority):
 /// 1. `upper`: in-memory CoW writes, creations, renames, and whiteouts (never mutates host repo).
 /// 2. `delta`: touched files/symlinks/deletions from the active `vepo` `VirtualView`.
-/// 3. `repo_root`: zero-copy read-only passthrough to host repo (including `node_modules`, `.venv`, etc.).
+/// 3. A pinned Git tree for every execution. Only standalone, unpinned
+///    engines created with `new` read files from the host.
 pub struct VfsEngine {
     git: Option<crate::git_lower::GitLower>,
     repo_root: PathBuf,
@@ -186,7 +192,7 @@ pub struct VfsEngine {
     upper: BTreeMap<String, UpperEntry>,
     // No open/close counts in the FSKit protocol. Keep displaced objects alive
     // for this mount, outside the visible namespace and the capture set.
-    detached: HashMap<u64, (VfsAttr, Vec<u8>)>,
+    detached: HashMap<u64, (VfsAttr, Arc<Vec<u8>>)>,
     // Git leaves verified during lookup, before a mutation can mask them.
     git_leaves: BTreeSet<String>,
 }
@@ -240,19 +246,67 @@ impl VfsEngine {
         Ok(engine)
     }
 
-    /// A persistent leased mount must outlive host edits and branch switches.
-    pub(crate) fn pin_git(&mut self, base: &str) -> Result<(), VfsError> {
-        let git = crate::git_lower::GitLower::open(&self.repo_root, base)?;
-        self.delta_files.insert(
+    /// Single entry point for execution adapters. Source identity and access
+    /// policy are fixed before either kernel can issue its first lookup.
+    pub(crate) fn for_execution(
+        root: &Path,
+        volume: &str,
+        view: &VirtualView<'_>,
+        opts: &MountOpts,
+    ) -> Result<Self, VfsError> {
+        if root != view.repo_root()
+            && fs::canonicalize(root)? != fs::canonicalize(view.repo_root())?
+        {
+            return Err(VfsError::InvalidArgument(
+                "virtual source belongs to a different repository".into(),
+            ));
+        }
+        let base = view
+            .base_oid()
+            .filter(|s| crate::mac_skeleton::is_full_git_oid(s))
+            .ok_or_else(|| {
+                VfsError::InvalidArgument("virtual execution requires a saved Git commit".into())
+            })?;
+        let mut engine = Self::new(
+            root,
+            volume,
+            opts.delta_name.as_deref().unwrap_or("delta"),
+            view,
+            opts.virtual_env_file.as_deref(),
+            opts.readonly_slot || !opts.capture_writes,
+            opts.readonly_paths.clone(),
+        )?;
+        let git = crate::git_lower::GitLower::open(&engine.repo_root, base)?;
+        engine.delta_files.insert(
             ".git".into(),
             DeltaEntry::File {
-                bytes: git.gitfile(),
+                bytes: Arc::new(git.gitfile()),
                 executable: false,
             },
         );
-        self.readonly_paths.push(".git".into());
-        self.git = Some(git);
-        Ok(())
+        engine.readonly_paths.push(".git".into());
+        engine.git = Some(git);
+        Ok(engine)
+    }
+
+    pub(crate) fn readonly(&self) -> bool {
+        self.readonly
+    }
+
+    pub(crate) fn pinned(&self) -> bool {
+        self.git.is_some()
+    }
+
+    /// Copy the observation under the engine lock. Any later Git query may
+    /// read .gitignore through this same mount and must run outside the lock.
+    pub(crate) fn observe<T>(
+        engine: &std::sync::Mutex<Self>,
+        read: impl FnOnce(&Self) -> T,
+    ) -> Result<T, ProjectError> {
+        let guard = engine
+            .lock()
+            .map_err(|_| ProjectError::Backend("virtual filesystem state unavailable".into()))?;
+        Ok(read(&guard))
     }
 
     fn load_delta_layer(
@@ -260,9 +314,10 @@ impl VfsEngine {
         view: &VirtualView<'_>,
         virtual_env_file: Option<&str>,
     ) -> Result<(), VfsError> {
-        self.delta_files.clear();
-        self.delta_dirs.clear();
-        self.delta_deleted.clear();
+        // Build off to the side. A failed leaf must leave the old generation intact.
+        let mut files = BTreeMap::new();
+        let mut dirs = BTreeSet::new();
+        let mut deleted = BTreeSet::new();
 
         for raw_rel in view.touched_paths() {
             let rel = validate_rel_path(&raw_rel)
@@ -276,37 +331,43 @@ impl VfsEngine {
                         VfsError::InvalidArgument(format!("non-UTF-8 link at {rel}"))
                     })?,
                 },
-                Leaf::File(bytes, executable) => DeltaEntry::File { bytes, executable },
+                Leaf::File(bytes, executable) => DeltaEntry::File {
+                    bytes: Arc::new(bytes),
+                    executable,
+                },
                 Leaf::Absent => {
-                    self.delta_deleted.insert(rel);
+                    deleted.insert(rel);
                     continue;
                 }
             };
-            self.record_delta_ancestors(&rel);
-            self.delta_files.insert(rel, entry);
+            Self::record_delta_ancestors(&mut dirs, &rel);
+            files.insert(rel, entry);
         }
 
         if let Some(env_content) = virtual_env_file {
-            self.delta_deleted.remove(".env");
-            self.delta_files.insert(
+            deleted.remove(".env");
+            files.insert(
                 ".env".to_string(),
                 DeltaEntry::File {
-                    bytes: env_content.as_bytes().to_vec(),
+                    bytes: Arc::new(env_content.as_bytes().to_vec()),
                     executable: false,
                 },
             );
         }
 
+        self.delta_files = files;
+        self.delta_dirs = dirs;
+        self.delta_deleted = deleted;
         Ok(())
     }
 
-    fn record_delta_ancestors(&mut self, rel: &str) {
+    fn record_delta_ancestors(dirs: &mut BTreeSet<String>, rel: &str) {
         let mut cur = rel;
         while let Some((parent, _)) = cur.rsplit_once('/') {
             if parent.is_empty() {
                 break;
             }
-            if !self.delta_dirs.insert(parent.to_string()) {
+            if !dirs.insert(parent.to_string()) {
                 break;
             }
             cur = parent;
@@ -334,7 +395,7 @@ impl VfsEngine {
         virtual_env_file: Option<&str>,
         discard_upper: bool,
     ) -> Result<SwitchDeltaReport, VfsError> {
-        if self.git.is_some() {
+        if self.pinned() {
             return Err(VfsError::PermissionDenied);
         }
         // Track previously delta-touched paths so we can rotate their inodes on switch
@@ -934,20 +995,11 @@ impl VfsEngine {
             return Err(VfsError::IsADirectory);
         }
 
-        if let Some(UpperEntry::File { bytes, .. }) = self.upper.get(&rel) {
-            return Ok(slice_bytes(bytes, offset, len));
-        }
-        if rel == ".git" {
-            if let Some(git) = &mut self.git {
-                git.ensure_index()?;
-            }
-        }
-        if let Some(DeltaEntry::File { bytes, .. }) = self.delta_files.get(&rel) {
-            return Ok(slice_bytes(bytes, offset, len));
-        }
-
-        if let Some(git) = &mut self.git {
-            return Ok(slice_bytes(&git.blob(&rel)?, offset, len));
+        if self.git.is_some()
+            || self.upper.contains_key(&rel)
+            || self.delta_files.contains_key(&rel)
+        {
+            return Ok(slice_bytes(&self.file_body(&rel)?, offset, len));
         }
         // Direct range read from host file (zero full-file copy for large files)
         let host = self.host_path(&rel);
@@ -966,6 +1018,26 @@ impl VfsEngine {
         Ok(buf)
     }
 
+    // Rebinding a name, detaching an inode, and changing metadata all
+    // preserve the same contents. Only a byte mutation needs a private copy.
+    fn file_body(&mut self, rel: &str) -> Result<Arc<Vec<u8>>, VfsError> {
+        if let Some(UpperEntry::File { bytes, .. }) = self.upper.get(rel) {
+            return Ok(Arc::clone(bytes));
+        }
+        if rel == ".git" {
+            if let Some(git) = &mut self.git {
+                git.ensure_index()?;
+            }
+        }
+        if let Some(DeltaEntry::File { bytes, .. }) = self.delta_files.get(rel) {
+            return Ok(Arc::clone(bytes));
+        }
+        if let Some(git) = &mut self.git {
+            return git.blob(rel).map(Arc::new);
+        }
+        Ok(Arc::new(fs::read(self.host_path(rel))?))
+    }
+
     fn ensure_upper_file(&mut self, rel: &str) -> Result<(), VfsError> {
         if matches!(self.upper.get(rel), Some(UpperEntry::File { .. })) {
             return Ok(());
@@ -974,13 +1046,7 @@ impl VfsEngine {
         if attr.kind != VfsItemKind::File {
             return Err(VfsError::IsADirectory);
         }
-        let bytes = if let Some(DeltaEntry::File { bytes, .. }) = self.delta_files.get(rel) {
-            bytes.clone()
-        } else if let Some(git) = &mut self.git {
-            git.blob(rel)?
-        } else {
-            fs::read(self.host_path(rel))?
-        };
+        let bytes = self.file_body(rel)?;
         let (sec, nsec) = now_timespec();
         self.upper.insert(
             rel.to_string(),
@@ -999,7 +1065,7 @@ impl VfsEngine {
             if attr.kind != VfsItemKind::File {
                 return Err(VfsError::IsADirectory);
             }
-            write_range(bytes, offset, data)?;
+            write_range(Arc::make_mut(bytes), offset, data)?;
             attr.size = bytes.len() as u64;
             (attr.mtime_sec, attr.mtime_nsec) = now_timespec();
             return Ok(data.len() as u64);
@@ -1015,7 +1081,7 @@ impl VfsEngine {
             ..
         }) = self.upper.get_mut(&rel)
         {
-            write_range(bytes, offset, data)?;
+            write_range(Arc::make_mut(bytes), offset, data)?;
             *mtime_sec = sec;
             *mtime_nsec = nsec;
             Ok(data.len() as u64)
@@ -1045,7 +1111,7 @@ impl VfsEngine {
         self.upper.insert(
             child_rel.clone(),
             UpperEntry::File {
-                bytes: Vec::new(),
+                bytes: Arc::default(),
                 mode: if mode == 0 { 0o644 } else { mode & 0o7777 },
                 mtime_sec: sec,
                 mtime_nsec: nsec,
@@ -1112,7 +1178,7 @@ impl VfsEngine {
             if attr.kind != VfsItemKind::Symlink {
                 return Err(VfsError::InvalidArgument("not a symlink".into()));
             }
-            return String::from_utf8(bytes.clone())
+            return String::from_utf8(bytes.to_vec())
                 .map_err(|e| VfsError::Io(std::io::Error::other(e)));
         }
         let rel = self.path_for_ino(ino)?;
@@ -1159,15 +1225,9 @@ impl VfsEngine {
     // Complete every fallible read before changing the namespace.
     fn detach(&mut self, path: &str, mut attr: VfsAttr) -> Result<(), VfsError> {
         let data = match attr.kind {
-            VfsItemKind::File => {
-                if let Some(UpperEntry::File { bytes, .. }) = self.upper.get_mut(path) {
-                    std::mem::take(bytes)
-                } else {
-                    self.read(attr.ino, 0, attr.size as usize)?
-                }
-            }
-            VfsItemKind::Symlink => self.readlink(attr.ino)?.into_bytes(),
-            VfsItemKind::Directory => Vec::new(),
+            VfsItemKind::File => self.file_body(path)?,
+            VfsItemKind::Symlink => Arc::new(self.readlink(attr.ino)?.into_bytes()),
+            VfsItemKind::Directory => Arc::default(),
         };
         attr.nlink = 0;
         self.unbind(path);
@@ -1258,7 +1318,7 @@ impl VfsEngine {
                     }
                 }
                 VfsItemKind::File => UpperEntry::File {
-                    bytes: self.read(a.ino, 0, a.size as usize)?,
+                    bytes: self.file_body(&from)?,
                     mode: a.mode,
                     mtime_sec,
                     mtime_nsec,
@@ -1289,7 +1349,7 @@ impl VfsEngine {
         if let Some((attr, bytes)) = self.detached.get_mut(&ino) {
             if attr.kind == VfsItemKind::File {
                 if let Some(sz) = req.size {
-                    resize_file(bytes, sz)?;
+                    resize_file(Arc::make_mut(bytes), sz)?;
                     attr.size = sz;
                 }
                 if let Some(mode) = req.mode {
@@ -1317,7 +1377,7 @@ impl VfsEngine {
                 }) = self.upper.get_mut(&rel)
                 {
                     if let Some(sz) = req.size {
-                        resize_file(bytes, sz)?;
+                        resize_file(Arc::make_mut(bytes), sz)?;
                     }
                     if let Some(m) = req.mode {
                         *mode = m & 0o7777;
@@ -1380,45 +1440,36 @@ impl VfsEngine {
             || vepo_core::is_slot_marker_path(path)
     }
 
+    fn visible_change(&self, path: &str) -> bool {
+        !Self::internal(path) && (self.tracked(path) || !Self::is_macos_volume_metadata(path))
+    }
+
     /// Only metadata is excluded here. The lease classifies source and
     /// artifacts against its current saved revision at each checkpoint.
     pub(crate) fn changed_paths(&self) -> Vec<String> {
         self.upper
             .keys()
-            .filter(|p| {
-                !Self::internal(p) && (self.tracked(p) || !Self::is_macos_volume_metadata(p))
-            })
+            .filter(|p| self.visible_change(p))
             .cloned()
             .collect()
     }
 
     pub fn capture_writes(&self) -> RawWriteSet {
-        let classifier = SplitPlaneClassifier::for_repo(&self.repo_root);
         let mut writes = Vec::new();
         let mut ignored_artifacts = Vec::new();
 
         for (rel, entry) in &self.upper {
-            if Self::internal(rel) {
-                continue;
-            }
-            let tracked = self.tracked(rel);
-            if !tracked && Self::is_macos_volume_metadata(rel) {
-                ignored_artifacts.push(rel.clone());
-                continue;
-            }
-            let is_dir = matches!(entry, UpperEntry::Dir { .. });
-            if !tracked
-                && classifier.is_artifact(rel, is_dir)
-                && !classifier.is_cacheable_build_artifact(rel)
-            {
-                ignored_artifacts.push(rel.clone());
+            if !self.visible_change(rel) {
+                if !Self::internal(rel) {
+                    ignored_artifacts.push(rel.clone());
+                }
                 continue;
             }
             match entry {
                 UpperEntry::File { bytes, mode, .. } => {
                     writes.push(RawWrite {
                         path: rel.clone(),
-                        content: Some(bytes.clone()),
+                        content: Some(bytes.to_vec()),
                         executable: (mode & 0o111) != 0,
                         symlink_target: None,
                     });
@@ -1448,6 +1499,31 @@ impl VfsEngine {
             ignored_artifacts,
         }
     }
+
+    /// Snapshot both bytes and source ownership in one critical section.
+    pub(crate) fn snapshot(&self) -> (RawWriteSet, BTreeSet<String>) {
+        let raw = self.capture_writes();
+        let untracked = raw
+            .writes
+            .iter()
+            .filter(|w| !self.tracked(&w.path) && !self.delta_deleted.contains(&w.path))
+            .map(|w| w.path.clone())
+            .collect();
+        (raw, untracked)
+    }
+}
+
+/// Current in-mount rules apply to new files only. Host safety and artifact
+/// policy are applied once, during publication, along with other projectors.
+#[cfg(unix)]
+pub(crate) fn filter_ignored(
+    mount: &Path,
+    (mut raw, untracked): (RawWriteSet, BTreeSet<String>),
+) -> Result<RawWriteSet, ProjectError> {
+    let ignored = crate::local_files::slot_ignored_paths(mount, &untracked)?;
+    raw.writes.retain(|w| !ignored.contains(&w.path));
+    raw.ignored_artifacts.extend(ignored);
+    Ok(raw)
 }
 
 fn resize_file(bytes: &mut Vec<u8>, size: u64) -> Result<(), VfsError> {
