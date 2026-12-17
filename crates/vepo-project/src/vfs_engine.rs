@@ -1,3 +1,4 @@
+pub(crate) mod image;
 use crate::{MountOpts, ProjectError, RawWrite, RawWriteSet};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -116,6 +117,10 @@ pub struct SwitchDeltaReport {
 
 #[derive(Debug, Clone)]
 pub(crate) enum DeltaEntry {
+    Packed {
+        file: image::ImageFile,
+        executable: bool,
+    },
     File {
         bytes: Arc<Vec<u8>>,
         executable: bool,
@@ -746,40 +751,35 @@ impl VfsEngine {
 
         // 2. Check delta layer
         if let Some(entry) = self.delta_files.get(rel) {
-            return match entry {
-                DeltaEntry::File { bytes, executable } => Ok(VfsAttr {
-                    ino,
-                    parent_ino,
-                    kind: VfsItemKind::File,
-                    size: bytes.len() as u64,
-                    mode: if *executable { 0o755 } else { 0o644 },
-                    nlink: 1,
-                    uid: self.uid,
-                    gid: self.gid,
-                    atime_sec: self.mount_time.0,
-                    atime_nsec: self.mount_time.1,
-                    mtime_sec: self.mount_time.0,
-                    mtime_nsec: self.mount_time.1,
-                    ctime_sec: self.mount_time.0,
-                    ctime_nsec: self.mount_time.1,
-                }),
-                DeltaEntry::Symlink { target } => Ok(VfsAttr {
-                    ino,
-                    parent_ino,
-                    kind: VfsItemKind::Symlink,
-                    size: target.len() as u64,
-                    mode: 0o777,
-                    nlink: 1,
-                    uid: self.uid,
-                    gid: self.gid,
-                    atime_sec: self.mount_time.0,
-                    atime_nsec: self.mount_time.1,
-                    mtime_sec: self.mount_time.0,
-                    mtime_nsec: self.mount_time.1,
-                    ctime_sec: self.mount_time.0,
-                    ctime_nsec: self.mount_time.1,
-                }),
+            let (kind, size, mode) = match entry {
+                DeltaEntry::File { bytes, executable } => (
+                    VfsItemKind::File,
+                    bytes.len(),
+                    if *executable { 0o755 } else { 0o644 },
+                ),
+                DeltaEntry::Packed { file, executable } => (
+                    VfsItemKind::File,
+                    file.len,
+                    if *executable { 0o755 } else { 0o644 },
+                ),
+                DeltaEntry::Symlink { target } => (VfsItemKind::Symlink, target.len(), 0o777),
             };
+            return Ok(VfsAttr {
+                ino,
+                parent_ino,
+                kind,
+                size: size as u64,
+                mode,
+                nlink: 1,
+                uid: self.uid,
+                gid: self.gid,
+                atime_sec: self.mount_time.0,
+                atime_nsec: self.mount_time.1,
+                mtime_sec: self.mount_time.0,
+                mtime_nsec: self.mount_time.1,
+                ctime_sec: self.mount_time.0,
+                ctime_nsec: self.mount_time.1,
+            });
         }
 
         if self.delta_deleted.contains(rel) {
@@ -1108,8 +1108,10 @@ impl VfsEngine {
                 git.ensure_index()?;
             }
         }
-        if let Some(DeltaEntry::File { bytes, .. }) = self.delta_files.get(rel) {
-            return Ok(Arc::clone(bytes));
+        match self.delta_files.get(rel) {
+            Some(DeltaEntry::File { bytes, .. }) => return Ok(Arc::clone(bytes)),
+            Some(DeltaEntry::Packed { file, .. }) => return Ok(file.bytes()?),
+            _ => {}
         }
         if let Some(git) = &mut self.git {
             return git.blob(rel).map(Arc::new);

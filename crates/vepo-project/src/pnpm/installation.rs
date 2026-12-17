@@ -1,13 +1,17 @@
 //! Only a private, frozen pnpm install may seed the virtual filesystem.
 //! The record names the bytes and placement of every package, link and bin.
 use super::inputs::{workspace_dirs, Files};
-use crate::vfs_engine::DeltaEntry;
+use crate::vfs_engine::{
+    image::{Image, ImageFile},
+    DeltaEntry,
+};
 use anyhow::{bail, ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     fs,
-    os::unix::fs::PermissionsExt,
+    io::{BufReader, BufWriter, Read, Write},
+    os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -77,11 +81,25 @@ impl Tools {
 
 pub(super) type Layer = BTreeMap<String, DeltaEntry>;
 
-/// Build the in-memory layer from the very bytes we hash. Never reopen a
-/// verified path to supply later reads, even if the cache is concurrently lost.
-fn snapshot(work: &Path, files: &Files) -> Result<(Layer, String)> {
+#[derive(Serialize, Deserialize)]
+enum Member {
+    File {
+        len: usize,
+        executable: bool,
+        digest: String,
+    },
+    Link(String),
+}
+
+type Index = Vec<(String, Member)>;
+
+/// Serialize pnpm's resolved links, modes and byte ranges once. This is the
+/// only walk of node_modules. A record authenticates the ordered index, which
+/// in turn authenticates each successive range of the single payload.
+fn snapshot(work: &Path, files: &Files, dest: &Path) -> Result<String> {
     let root = work.canonicalize()?;
-    let mut layer = Layer::new();
+    let mut entries = Index::new();
+    let mut output = BufWriter::new(fs::File::create_new(dest.join("packages.bin"))?);
     for dir in workspace_dirs(files) {
         let modules = root.join(dir).join("node_modules");
         if !modules.try_exists()? {
@@ -93,6 +111,7 @@ fn snapshot(work: &Path, files: &Files) -> Result<(Layer, String)> {
             dir.display()
         );
         for e in WalkDir::new(&modules)
+            .sort_by_file_name()
             .follow_links(false)
             .follow_root_links(false)
         {
@@ -107,55 +126,149 @@ fn snapshot(work: &Path, files: &Files) -> Result<(Layer, String)> {
                 .context("non-UTF8 package name")?;
             let entry = if e.file_type().is_symlink() {
                 let target = fs::read_link(path)?;
-                ensure!(target.is_relative(), "absolute package link {rel}");
-                let resolved = path
-                    .canonicalize()
-                    .with_context(|| format!("dangling package link {rel}"))?;
-                let destination = resolved
-                    .strip_prefix(&root)
-                    .with_context(|| format!("escaping package link {rel}"))?;
-                ensure!(
-                    destination
-                        .components()
-                        .any(|s| s.as_os_str() == "node_modules")
-                        || workspace_dirs(files).any(|p| p == destination),
-                    "unexpected installation link {rel}"
-                );
-                DeltaEntry::Symlink {
-                    target: target
+                Member::Link(
+                    target
                         .into_os_string()
                         .into_string()
                         .map_err(|_| anyhow::anyhow!("invalid package link {rel}"))?,
-                }
+                )
             } else {
                 ensure!(e.file_type().is_file(), "unsupported package entry {rel}");
-                DeltaEntry::File {
-                    bytes: Arc::new(fs::read(path)?),
+                let data = fs::read(path)?;
+                output.write_all(&data)?;
+                Member::File {
+                    len: data.len(),
+                    digest: blake3::hash(&data).to_string(),
                     executable: e.metadata()?.permissions().mode() & 0o111 != 0,
                 }
             };
-            ensure!(
-                layer.insert(rel.to_owned(), entry).is_none(),
-                "duplicate package {rel}"
-            );
+            entries.push((rel.to_owned(), entry));
         }
     }
-    ensure!(
-        layer.contains_key("node_modules/.modules.yaml"),
-        "missing pnpm installation metadata"
-    );
-    let mut h = blake3::Hasher::new();
-    for (path, entry) in &layer {
-        let (mode, data): (u8, &[u8]) = match entry {
-            DeltaEntry::File { bytes, executable } => (u8::from(*executable), bytes),
-            DeltaEntry::Symlink { target } => (2, target.as_bytes()),
-        };
-        h.update(&(path.len() as u64).to_le_bytes())
-            .update(path.as_bytes())
-            .update(&[mode])
-            .update(blake3::hash(data).as_bytes());
+    validate_layout(&entries, files)?;
+    output.flush()?;
+    let index = serde_json::to_vec(&entries)?;
+    fs::write(dest.join("index.json"), &index)?;
+    Ok(blake3::hash(&index).to_string())
+}
+
+/// Check the namespace we actually serve, both before publication and before
+/// admission. A valid digest alone does not establish a valid package layout.
+/// Accept direct links only. Never normalize through a symlink ancestor.
+fn validate_layout(entries: &Index, files: &Files) -> Result<()> {
+    use std::{collections::HashSet, path::Component};
+    let workspaces: HashSet<_> = workspace_dirs(files).collect();
+    let mut leaves = HashSet::new();
+    let mut dirs = HashSet::new();
+    let mut metadata = false;
+    for (name, member) in entries {
+        let (parent, _) = name
+            .split_once("node_modules/")
+            .context("invalid package path")?;
+        ensure!(
+            vepo_core::validate_rel_path(name)? == *name
+                && (parent.is_empty() || parent.ends_with('/'))
+                && workspaces.contains(Path::new(parent)),
+            "invalid package path {name}"
+        );
+        let path = Path::new(name);
+        ensure!(leaves.insert(path), "duplicate package {name}");
+        for ancestor in path.ancestors().skip(1) {
+            if !dirs.insert(ancestor) {
+                break;
+            }
+        }
+        metadata |= name == "node_modules/.modules.yaml" && matches!(member, Member::File { .. });
     }
-    Ok((layer, h.finalize().to_string()))
+    ensure!(metadata, "missing pnpm installation metadata");
+    ensure!(dirs.is_disjoint(&leaves), "package file used as directory");
+    for (name, member) in entries {
+        let Member::Link(target) = member else {
+            continue;
+        };
+        let mut dest = PathBuf::from(name);
+        dest.pop();
+        ensure!(!target.is_empty(), "empty package link");
+        for part in Path::new(target).components() {
+            ensure!(
+                !leaves.contains(dest.as_path()),
+                "indirect package link {name}"
+            );
+            match part {
+                Component::Normal(s) => dest.push(s),
+                Component::ParentDir if dest.pop() => {}
+                Component::CurDir => {}
+                _ => bail!("escaping package link {name}"),
+            }
+        }
+        ensure!(
+            workspaces.contains(dest.as_path())
+                || (dirs.contains(dest.as_path()) && dest.iter().any(|s| s == "node_modules")),
+            "dangling or unsupported package link {name}"
+        );
+    }
+    Ok(())
+}
+
+fn open_regular(path: &Path) -> Result<fs::File> {
+    let file = fs::File::options()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+        .with_context(|| format!("cannot open {}, run prepare-pnpm", path.display()))?;
+    ensure!(
+        file.metadata()?.is_file(),
+        "expected regular package image file"
+    );
+    Ok(file)
+}
+
+fn open_image(dir: &Path, expected: &str, files: &Files) -> Result<(Layer, Arc<Image>)> {
+    let mut index = Vec::new();
+    open_regular(&dir.join("index.json"))?.read_to_end(&mut index)?;
+    ensure!(
+        blake3::hash(&index).to_hex().as_str() == expected,
+        "package index changed, run prepare-pnpm"
+    );
+    let entries: Index = serde_json::from_slice(&index)?;
+    drop(index);
+    validate_layout(&entries, files)?;
+    let image = Image::new(open_regular(&dir.join("packages.bin"))?);
+    let end = image.file.metadata()?.len();
+    let mut input = BufReader::with_capacity(256 * 1024, &image.file);
+    let mut layer = Layer::new();
+    let mut offset = 0;
+    for (path, entry) in entries {
+        let value = match entry {
+            Member::Link(target) => DeltaEntry::Symlink { target },
+            Member::File {
+                len,
+                executable,
+                digest,
+            } => {
+                ensure!(
+                    len as u64 <= end - offset,
+                    "truncated package {path}, run prepare-pnpm"
+                );
+                let expected = blake3::Hash::from_hex(&digest)?;
+                let mut hash = blake3::Hasher::new();
+                let n = std::io::copy(&mut input.by_ref().take(len as u64), &mut hash)?;
+                ensure!(
+                    n == len as u64 && hash.finalize() == expected,
+                    "package contents changed at {path}, run prepare-pnpm"
+                );
+                let file = ImageFile::new(&image, offset, len, expected);
+                offset += n;
+                DeltaEntry::Packed { file, executable }
+            }
+        };
+        layer.insert(path, value);
+    }
+    ensure!(
+        offset == end && image.file.metadata()?.len() == end,
+        "package image size changed, run prepare-pnpm"
+    );
+    Ok((layer, image))
 }
 
 pub(super) fn prepare(
@@ -190,9 +303,10 @@ pub(super) fn prepare(
     for (path, bytes) in files {
         ensure!(fs::read(work.join(path))? == *bytes, "pnpm changed {path}");
     }
-    let (_, packages) = snapshot(&work, files)?;
+    let packages = snapshot(&work, files, temp.path())?;
+    fs::remove_dir_all(&work)?;
     let record = Record {
-        format: 1,
+        format: 2,
         input_times,
         filter,
         inputs: fingerprint(files),
@@ -217,6 +331,7 @@ pub(super) fn prepare(
 
 pub(super) struct Installation {
     pub layer: Layer,
+    pub image: Arc<Image>,
     pub input_times: BTreeMap<String, std::time::Duration>,
 }
 pub(super) fn load(cache: &Path, id: &str, files: &Files, tools: &Tools) -> Result<Installation> {
@@ -225,16 +340,18 @@ pub(super) fn load(cache: &Path, id: &str, files: &Files, tools: &Tools) -> Resu
         "invalid installation ID"
     );
     let dir = cache.join(id);
-    let bytes = fs::read(dir.join("record.json"))
-        .context("missing installation record, run prepare-pnpm")?;
+    let mut bytes = Vec::new();
+    open_regular(&dir.join("record.json"))
+        .context("missing installation record, run prepare-pnpm")?
+        .read_to_end(&mut bytes)?;
     ensure!(
         blake3::hash(&bytes).to_hex().as_str() == id,
         "damaged installation record"
     );
     let record: Record = serde_json::from_slice(&bytes)?;
     ensure!(
-        record.format == 1 && record.platform == platform(),
-        "installation platform or format changed"
+        record.format == 2 && record.platform == platform(),
+        "installation platform or format changed, run prepare-pnpm"
     );
     let wanted = fingerprint(files);
     for path in record.inputs.keys().chain(wanted.keys()) {
@@ -246,13 +363,10 @@ pub(super) fn load(cache: &Path, id: &str, files: &Files, tools: &Tools) -> Resu
         record.tools == tools.hashes()?,
         "node or pnpm changed, run prepare-pnpm"
     );
-    let (layer, packages) = snapshot(&dir.join("work"), files)?;
-    ensure!(
-        record.packages == packages,
-        "package contents or layout changed, run prepare-pnpm"
-    );
+    let (layer, image) = open_image(&dir, &record.packages, files)?;
     Ok(Installation {
         layer,
+        image,
         input_times: record.input_times,
     })
 }
@@ -271,29 +385,63 @@ mod tests {
         fs::write(modules.join(".modules.yaml"), b"installed").unwrap();
         fs::write(peer.join("bin"), b"foo").unwrap();
         let files = Files::from([("package.json".into(), vec![])]);
-        let (frozen, hash) = snapshot(&work, &files).unwrap();
+        let snap = || {
+            let dest = tempfile::tempdir()?;
+            snapshot(&work, &files, dest.path())
+        };
+        let hash = snap().unwrap();
+        let dest = tempfile::tempdir().unwrap();
+        assert_eq!(snapshot(&work, &files, dest.path()).unwrap(), hash);
+        let (frozen, _) = open_image(dest.path(), &hash, &files).unwrap();
         let bin = peer.join("bin");
         fs::write(&bin, b"bar").unwrap();
-        assert_ne!(hash, snapshot(&work, &files).unwrap().1);
-        let DeltaEntry::File { bytes, .. } = &frozen["node_modules/pkg@1(peer@2)/bin"] else {
+        assert_ne!(hash, snap().unwrap());
+        let DeltaEntry::Packed { file, .. } = &frozen["node_modules/pkg@1(peer@2)/bin"] else {
             panic!()
         };
-        assert_eq!(bytes.as_slice(), b"foo");
+        assert_eq!(file.len, 3);
         fs::write(&bin, b"foo").unwrap();
-        assert_eq!(hash, snapshot(&work, &files).unwrap().1);
+        assert_eq!(hash, snap().unwrap());
         fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).unwrap();
-        let executable = snapshot(&work, &files).unwrap().1;
+        let executable = snap().unwrap();
         assert_ne!(hash, executable);
         fs::rename(&peer, modules.join("pkg@1(peer@3)")).unwrap();
-        assert_ne!(executable, snapshot(&work, &files).unwrap().1);
+        assert_ne!(executable, snap().unwrap());
         let link = modules.join("pkg");
         symlink("pkg@1(peer@3)", &link).unwrap();
-        let linked = snapshot(&work, &files).unwrap().1;
+        let linked = snap().unwrap();
         fs::remove_file(&link).unwrap();
         symlink("..", &link).unwrap();
-        assert_ne!(linked, snapshot(&work, &files).unwrap().1);
+        assert_ne!(linked, snap().unwrap());
         fs::remove_file(&link).unwrap();
         symlink("../..", &link).unwrap();
-        assert!(snapshot(&work, &files).is_err());
+        assert!(snap().is_err());
+    }
+
+    #[test]
+    fn preflight_checks_whole_image_including_unused_members() {
+        let dir = tempfile::tempdir().unwrap();
+        let work = dir.path().join("work");
+        let modules = work.join("node_modules");
+        fs::create_dir_all(&modules).unwrap();
+        fs::write(modules.join(".modules.yaml"), b"installed").unwrap();
+        fs::write(modules.join("empty"), []).unwrap();
+        fs::write(modules.join("unused"), b"test").unwrap();
+        let files = Files::from([("package.json".into(), vec![])]);
+        let hash = snapshot(&work, &files, dir.path()).unwrap();
+        fs::remove_dir_all(work).unwrap();
+        assert_eq!(open_image(dir.path(), &hash, &files).unwrap().0.len(), 3);
+        let image = dir.path().join("packages.bin");
+        for invalid in [
+            b"installedfail".as_slice(),
+            b"installedtes",
+            b"installedtest!",
+        ] {
+            fs::write(&image, invalid).unwrap();
+            assert!(open_image(dir.path(), &hash, &files).is_err());
+        }
+        fs::write(&image, b"installedtest").unwrap();
+        fs::write(dir.path().join("index.json"), "[]").unwrap();
+        assert!(open_image(dir.path(), &hash, &files).is_err());
     }
 }

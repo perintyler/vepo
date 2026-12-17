@@ -208,6 +208,10 @@ pub fn run(root: &Path, store: &VepoStore, request: Request<'_>) -> Result<Diagn
         request.cancellation,
     )
     .context("virtual pnpm diagnostic")?;
+    ensure!(
+        !installed.image.failed(),
+        "package image changed during execution, run prepare-pnpm"
+    );
     let receipt = Receipt {
         attempt,
         base: selected.delta.base.git_oid.clone(),
