@@ -26,3 +26,34 @@ cargo test -p vepo-cli --test e2e lease_refuses_to_run
 ```
 
 The fixture builds three local file dependencies. It runs Node against Delta environments 2, 3, 2 and 1 and checks the host still reads version 1 after every invocation. Pass --managers followed by a subset of npm, pnpm, yarn and bun to target installed tools. Package manager launchers such as Corepack may need to provision their own binaries.
+
+## Frozen pnpm diagnostics on Linux
+
+This opt-in path runs a command on a saved Delta or an exact draft token. Tools see files under `/work` on a new FUSE mount. Git supplies the base files, the selected revision supplies edits, and a verified pnpm installation supplies dependencies. Every invocation owns its generated files. Keep the build and tests together in one invocation if the tests need the build outputs.
+
+### Requirements
+
+Use a trusted project on Linux with FUSE 3, unprivileged user namespaces, a merged /usr layout, system OpenSSL configuration and bubblewrap at `/usr/bin/bwrap`. Set `VEPO_PNPM_TOOLS` to an absolute directory containing trusted standalone executables named `node` and `pnpm`. Keep those executables stable. The initial trial used Node 26.15.0 and pnpm 12.8.1. The root packageManager must pin that installation's pnpm version. Corepack shims, interactive terminals, Git operations inside the mount, credentials, services, setup hooks and automatic native fallback are outside this path.
+
+### Example
+
+~~~sh
+export VEPO_PNPM_TOOLS=/opt/vepo-tools
+installation=$(vepo prepare-pnpm task) || exit 1
+vepo run task --no-capture --installation "$installation" -- \
+  sh -ec 'pnpm --dir sdk run build && pnpm --dir consumer run test'
+~~~
+
+Preparation uses network access, a private home and a frozen lockfile. It projects installation inputs into a temporary directory and runs pnpm with installation scripts and pnpmfile hooks disabled. Use repeated `--filter <exact-package-name>` arguments to scope preparation to specific workspace packages. Include every required package. A filtered install only supports its selected graph. Projects requiring native installation scripts or generated prerequisites outside this graph need a different workflow.
+
+Prepared installations live under `.vepo/pnpm/<id>`. Preparation and execution read the revision's manifests, workspace and lock files, supported .npmrc settings and patch files. A new nested manifest, changed dependency settings, missing package, changed executable mode, redirected link or mismatched toolchain requires new preparation. Source-only changes can reuse the installation. This first implementation reads and hashes package contents on each run and keeps them in memory. Budget memory per concurrent build. No host node_modules directory is used.
+
+For a draft, supply its name in place of the task and add `--draft-token <token>` to both commands. For MCP, prepare with the CLI and pass the installation ID to `vepo_run` with `capture` set to false. Use `draft_token` only when `delta` names a draft.
+
+~~~json
+{"delta":"task","installation":"<64 hex characters>","capture":false,"command":["pnpm","--dir","sdk","run","build"]}
+~~~
+
+Execution has private scratch space and an isolated network namespace. Child writes disappear on retirement, including edits to dependencies. Save intentional source edits with Vepo. After a crash, the next attempt checks for abandoned mounts in this repository. An active owner or an unrecognised mount prevents cleanup of that root.
+
+The last 256 completed diagnostics are recorded in the store's virtual_diagnostics table. The transaction checks the selected Delta or draft token again. A command that exits zero on an obsolete revision still returns an error. Receipts contain identity and output digests. They never authorize publication. Verify the final integrated candidate separately. Omitting the installation option preserves ordinary execution behavior.

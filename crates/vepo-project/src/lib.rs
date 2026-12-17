@@ -16,6 +16,7 @@ pub mod mac_skeleton;
 #[cfg(unix)]
 pub use mac_skeleton::private::{run_private_checkout, PrivateUse};
 pub mod mac_vm;
+pub mod pnpm;
 pub mod python_venv;
 pub mod reconcile;
 pub mod remote_overlay;

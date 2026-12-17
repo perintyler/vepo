@@ -479,7 +479,9 @@ fn tool_definitions() -> Value {
                     "delta": { "type": "string", "description": "Optional Delta ref/ID (defaults to VEPO_DELTA, VEPO_TASK, or active slot)" },
                     "command": { "type": "array", "items": { "type": "string" } },
                     "readonly_paths": { "type": "array", "items": { "type": "string" } },
-                    "capture": { "type": "boolean" }
+                    "capture": { "type": "boolean" },
+                    "installation": { "type": "string", "description":"Frozen pnpm installation ID. Requires capture false. Linux FUSE only." },
+                    "draft_token": { "type": "string", "description":"Exact token when delta names a draft. Requires installation." }
                 },
                 "required": ["command"]
             }
@@ -1318,6 +1320,25 @@ fn dispatch_tool<'a>(
                 .transpose()
                 .map_err(|e| format!("invalid readonly_paths: {e}"))?
                 .unwrap_or_default();
+            if let Some(id) = args.get("installation") {
+                let request = vepo_project::pnpm::Request {
+                    target: &dref,
+                    draft_token: args
+                        .get("draft_token")
+                        .map(|s| s.as_str().ok_or("invalid draft token"))
+                        .transpose()?,
+                    installation: id.as_str().ok_or("invalid installation ID")?,
+                    command: &cmd,
+                    capture,
+                    readonly: readonly_paths,
+                };
+                let result = vepo_project::pnpm::run(repo_root, store, request)
+                    .map_err(|e| format!("{e:#}"))?;
+                return serde_json::to_value(result).map_err(|e| e.to_string());
+            }
+            if args.get("draft_token").is_some() {
+                return Err("draft_token requires installation".into());
+            }
             run_in_delta_slot(
                 repo_root,
                 op_id,

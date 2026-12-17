@@ -19,7 +19,7 @@ pub(crate) struct GitLower {
     root: ObjectId,
     trees: HashMap<ObjectId, HashMap<String, Entry>>,
     sizes: HashMap<ObjectId, u64>,
-    git_dir: tempfile::TempDir,
+    git_dir: Option<tempfile::TempDir>,
     index_ready: bool,
 }
 
@@ -31,18 +31,12 @@ impl GitLower {
     pub fn open(path: &Path, base: &str) -> Result<Self, VfsError> {
         let repo = gix::open_opts(path, gix::open::Options::isolated()).map_err(io)?;
         let root = source::open_tree(&repo, base).map_err(io)?.id;
-        // Give stock Git a private, detached HEAD and index. Share only the
-        // object database via alternates. Don't inherit staged host changes.
-        let git_dir = tempfile::Builder::new()
-            .prefix("vepo-git-")
-            .tempdir_in(path.join(".vepo"))?;
-        init_detached_git(git_dir.path(), &repo.common_dir().join("objects"), base)?;
         Ok(Self {
             repo,
             root,
             trees: HashMap::new(),
             sizes: HashMap::new(),
-            git_dir,
+            git_dir: None,
             index_ready: false,
         })
     }
@@ -54,10 +48,11 @@ impl GitLower {
         if self.index_ready {
             return Ok(());
         }
+        let git_dir = self.git_dir.as_ref().ok_or(VfsError::NotFound)?;
         let out = crate::slot_head::git_command()
-            .current_dir(self.git_dir.path())
+            .current_dir(git_dir.path())
             .arg("--git-dir")
-            .arg(self.git_dir.path())
+            .arg(git_dir.path())
             .args(["read-tree", "HEAD"])
             .output()?;
         if !out.status.success() {
@@ -67,8 +62,20 @@ impl GitLower {
         Ok(())
     }
 
-    pub fn gitfile(&self) -> Vec<u8> {
-        format!("gitdir: {}\n", self.git_dir.path().display()).into_bytes()
+    pub fn attach_gitfile(&mut self, path: &Path, base: &str) -> Result<Vec<u8>, VfsError> {
+        // Give stock Git a private, detached HEAD and index. Share only the
+        // object database via alternates. Don't inherit staged host changes.
+        let git_dir = tempfile::Builder::new()
+            .prefix("vepo-git-")
+            .tempdir_in(path.join(".vepo"))?;
+        init_detached_git(
+            git_dir.path(),
+            &self.repo.common_dir().join("objects"),
+            base,
+        )?;
+        let data = format!("gitdir: {}\n", git_dir.path().display()).into_bytes();
+        self.git_dir = Some(git_dir);
+        Ok(data)
     }
 
     fn tree(&mut self, id: ObjectId) -> Result<&HashMap<String, Entry>, VfsError> {

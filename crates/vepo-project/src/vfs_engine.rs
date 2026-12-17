@@ -115,7 +115,7 @@ pub struct SwitchDeltaReport {
 }
 
 #[derive(Debug, Clone)]
-enum DeltaEntry {
+pub(crate) enum DeltaEntry {
     File {
         bytes: Arc<Vec<u8>>,
         executable: bool,
@@ -183,6 +183,7 @@ pub struct VfsEngine {
     uid: u32,
     gid: u32,
     mount_time: (i64, u32),
+    input_times: BTreeMap<String, std::time::Duration>,
     next_ino: u64,
     path_to_ino: HashMap<String, u64>,
     ino_to_path: HashMap<u64, String>,
@@ -232,6 +233,7 @@ impl VfsEngine {
             uid,
             gid,
             mount_time,
+            input_times: BTreeMap::new(),
             next_ino: ROOT_INO + 1,
             path_to_ino,
             ino_to_path,
@@ -254,6 +256,25 @@ impl VfsEngine {
         view: &VirtualView<'_>,
         opts: &MountOpts,
     ) -> Result<Self, VfsError> {
+        let (mut engine, mut git, base) = Self::from_revision(root, volume, view, opts)?;
+        let gitfile = git.attach_gitfile(root, base)?;
+        engine.delta_files.insert(
+            ".git".into(),
+            DeltaEntry::File {
+                bytes: Arc::new(gitfile),
+                executable: false,
+            },
+        );
+        engine.git = Some(git);
+        Ok(engine)
+    }
+
+    fn from_revision<'a>(
+        root: &Path,
+        volume: &str,
+        view: &'a VirtualView<'_>,
+        opts: &MountOpts,
+    ) -> Result<(Self, crate::git_lower::GitLower, &'a str), VfsError> {
         if root != view.repo_root()
             && fs::canonicalize(root)? != fs::canonicalize(view.repo_root())?
         {
@@ -286,15 +307,43 @@ impl VfsEngine {
             opts.readonly_paths.clone(),
         )?;
         let git = crate::git_lower::GitLower::open(&engine.repo_root, base)?;
-        engine.delta_files.insert(
-            ".git".into(),
-            DeltaEntry::File {
-                bytes: Arc::new(git.gitfile()),
-                executable: false,
-            },
-        );
         engine.readonly_paths.push(".git".into());
+        Ok((engine, git, base))
+    }
+
+    /// A diagnostic owns a fresh disposable upper layer. Only this engine
+    /// receives the frozen files. No capture or ownership transfer follows.
+    pub(crate) fn for_attempt(
+        view: &VirtualView<'_>,
+        opts: &MountOpts,
+        draft: vepo_core::store::drafts::Buffers,
+        packages: BTreeMap<String, DeltaEntry>,
+        input_times: BTreeMap<String, std::time::Duration>,
+    ) -> Result<Self, VfsError> {
+        let (mut engine, git, _) = Self::from_revision(view.repo_root(), "vepo", view, opts)?;
         engine.git = Some(git);
+        engine.readonly = false;
+        engine.input_times = input_times;
+        for (path, buf) in draft {
+            if validate_rel_path(&path).map_err(|_| VfsError::PermissionDenied)? != path {
+                return Err(VfsError::PermissionDenied);
+            }
+            Self::record_delta_ancestors(&mut engine.delta_dirs, &path);
+            engine.delta_deleted.remove(&path);
+            engine.delta_files.insert(
+                path,
+                DeltaEntry::File {
+                    bytes: Arc::new(buf.data),
+                    executable: buf.executable,
+                },
+            );
+        }
+        for (path, entry) in packages {
+            Self::record_delta_ancestors(&mut engine.delta_dirs, &path);
+            if engine.delta_files.insert(path, entry).is_some() {
+                return Err(VfsError::AlreadyExists);
+            }
+        }
         Ok(engine)
     }
 
@@ -580,6 +629,19 @@ impl VfsEngine {
     }
 
     fn attr_for_path(&mut self, rel: &str) -> Result<VfsAttr, VfsError> {
+        let mut attr = self.layer_attr(rel)?;
+        // pnpm revalidates linked packages newer than the install. A new
+        // mount does not change a verified input. Upper writes own their time.
+        if !self.upper.contains_key(rel) {
+            if let Some(t) = self.input_times.get(rel) {
+                attr.mtime_sec = t.as_secs() as i64;
+                attr.mtime_nsec = t.subsec_nanos();
+            }
+        }
+        Ok(attr)
+    }
+
+    fn layer_attr(&mut self, rel: &str) -> Result<VfsAttr, VfsError> {
         if Self::is_hidden_host_name(rel) {
             return Err(VfsError::NotFound);
         }
@@ -912,7 +974,11 @@ impl VfsEngine {
         } else {
             format!("{dir_rel}/")
         };
-        for k in self.delta_files.keys() {
+        for (k, _) in self
+            .delta_files
+            .range(prefix.clone()..)
+            .take_while(|(key, _)| key.starts_with(&prefix))
+        {
             if let Some(rest) = k.strip_prefix(&prefix) {
                 if let Some(first) = rest.split('/').next() {
                     if !first.is_empty() {
@@ -921,7 +987,11 @@ impl VfsEngine {
                 }
             }
         }
-        for k in &self.delta_dirs {
+        for k in self
+            .delta_dirs
+            .range(prefix.clone()..)
+            .take_while(|key| key.starts_with(&prefix))
+        {
             if let Some(rest) = k.strip_prefix(&prefix) {
                 if let Some(first) = rest.split('/').next() {
                     if !first.is_empty() {

@@ -85,17 +85,7 @@ impl LazySlot {
                 .pool_path()
                 .join(format!("lazy-{index}-{}", std::process::id()));
             std::fs::create_dir(&mount_path)?;
-            let session = fuser::spawn_mount2(
-                crate::linux_fuse::Fuse(engine.clone()),
-                &mount_path,
-                &[
-                    fuser::MountOption::FSName("vepo".into()),
-                    fuser::MountOption::DefaultPermissions,
-                    fuser::MountOption::NoSuid,
-                    fuser::MountOption::NoDev,
-                ],
-            )
-            .map_err(|err| {
+            let session = mount_engine(engine.clone(), &mount_path, "vepo").map_err(|err| {
                 let _ = std::fs::remove_dir(&mount_path);
                 ProjectError::Backend(format!("mounting lazy Slot with FUSE: {err}"))
             })?;
@@ -146,4 +136,22 @@ impl Drop for LazySlot {
             let _ = std::fs::remove_dir(&self.checkout.mount_path);
         }
     }
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn mount_engine(
+    engine: Arc<Mutex<VfsEngine>>,
+    mount_path: &std::path::Path,
+    name: &str,
+) -> std::io::Result<fuser::BackgroundSession> {
+    fuser::spawn_mount2(
+        crate::linux_fuse::Fuse(engine),
+        mount_path,
+        &[
+            fuser::MountOption::FSName(name.into()),
+            fuser::MountOption::DefaultPermissions,
+            fuser::MountOption::NoSuid,
+            fuser::MountOption::NoDev,
+        ],
+    )
 }

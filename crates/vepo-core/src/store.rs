@@ -1360,6 +1360,49 @@ impl VepoStore {
         Ok((inputs, pins))
     }
 
+    /// Atomically classify the completed diagnostic against its original
+    /// selection. History only, never a verification or a GC root. Store no
+    /// command, output bytes, or draft capability in the bounded journal.
+    pub fn record_diagnostic(
+        &self,
+        target: &str,
+        expected: &DeltaId,
+        draft_token: Option<&str>,
+        metadata: &impl Serialize,
+    ) -> Result<bool, StoreError> {
+        let data = serde_json::to_string(metadata)?;
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let current = if let Some(token) = draft_token {
+            tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM draft_heads WHERE name=?1 AND token=?2 AND base=?3)",
+                params![target, token, expected.as_str()],
+                |row| row.get::<_, bool>(0),
+            )?
+        } else {
+            match self.resolve(target) {
+                Ok(delta) => delta.id == *expected,
+                Err(StoreError::NotFound(_)) => false,
+                Err(e) => return Err(e),
+            }
+        };
+        tx.execute_batch(
+            "CREATE TABLE IF NOT EXISTS virtual_diagnostics(
+            id INTEGER PRIMARY KEY, recorded_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            delta_id TEXT NOT NULL, current_at_exit INTEGER NOT NULL, metadata TEXT NOT NULL
+        )",
+        )?;
+        tx.execute(
+            "INSERT INTO virtual_diagnostics(delta_id,current_at_exit,metadata) VALUES(?1,?2,?3)",
+            params![expected.as_str(), current, data],
+        )?;
+        tx.execute(
+            "DELETE FROM virtual_diagnostics WHERE id <= last_insert_rowid()-256",
+            [],
+        )?;
+        tx.commit()?;
+        Ok(current)
+    }
+
     /// Resolve each distinct spelling once, keeping order and multiplicity.
     /// This alone does not protect against GC. See [Self::retain_inputs].
     pub fn pin_inputs(&self, names: &[&str]) -> Result<Vec<Delta>, StoreError> {
@@ -2384,6 +2427,53 @@ mod tests {
         assert_eq!(pruned, 0);
         assert!(store.get_delta(&bound.id).is_ok());
         assert!(store.cas().contains(&blob));
+    }
+
+    #[test]
+    fn diagnostic_receipts_cannot_follow_a_reassigned_name_or_draft() {
+        let dir = TempDir::new().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+        let selected = store
+            .create_delta(
+                Some("selected"),
+                vec![],
+                test_base(dir.path()),
+                vec![],
+                Provenance::new("t", "before"),
+            )
+            .unwrap();
+        let other = store
+            .create_delta(
+                None,
+                vec![],
+                test_base(dir.path()),
+                vec![],
+                Provenance::new("t", "after"),
+            )
+            .unwrap();
+        let drafts = VepoStore::open_drafts(dir.path()).unwrap();
+        let head = drafts.start_draft("draft", &selected.id).unwrap();
+        let record = |name, token| {
+            store
+                .record_diagnostic(name, &selected.id, token, &"metadata")
+                .unwrap()
+        };
+        assert!(record("selected", None));
+        assert!(record("draft", Some(&head.token)));
+        assert!(!record("draft", Some("obsolete")));
+        store.set_ref("selected", &other.id).unwrap();
+        assert!(!record("selected", None));
+        store.delete_ref("selected").unwrap();
+        assert!(!record("selected", None));
+        let counts: (u32, u32) = store
+            .conn
+            .query_row(
+                "SELECT count(*),sum(current_at_exit) FROM virtual_diagnostics",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(counts, (5, 2));
     }
 
     #[test]

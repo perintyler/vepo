@@ -571,9 +571,24 @@ enum Cmd {
         #[arg(long)]
         drop: bool,
     },
+    /// Prepare frozen pnpm dependencies for opt-in virtual diagnostics (Linux).
+    PreparePnpm {
+        target: String,
+        /// Only prepare these exact workspace package names (repeatable).
+        #[arg(long)]
+        filter: Vec<String>,
+        /// Select a draft by name and exact token instead of a saved Delta.
+        #[arg(long)]
+        draft_token: Option<String>,
+    },
     /// Execute a command inside an isolated ephemeral Virtual Checkout with Split-Plane Write-Back
     Run {
         target: String,
+        /// Require this frozen pnpm installation, isolated Linux FUSE and no capture.
+        #[arg(long, conflicts_with_all=["vm","remote_host","remote_repo","sudo","net_isolate","no_sandbox","env_file","on_mount","on_teardown","keep_artifacts","writable_deps","pty","manifest"])]
+        installation: Option<String>,
+        #[arg(long, requires = "installation")]
+        draft_token: Option<String>,
         /// Backend: auto | mac-skeleton | linux-overlay | mac-vm | remote | plugin:<cmd>
         #[arg(long, default_value = "auto")]
         backend: String,
@@ -1381,7 +1396,7 @@ fn command_kind_for(cmd: &Cmd) -> Option<vepo_core::events::CommandKind> {
         Cmd::Symbols { .. } => C::Symbols,
         Cmd::Ls { .. } => C::Ls,
         Cmd::Edit { .. } | Cmd::Splice { .. } => C::Edit,
-        Cmd::Draft { .. } => C::Other,
+        Cmd::Draft { .. } | Cmd::PreparePnpm { .. } => C::Other,
         Cmd::Rm { .. } => C::Rm,
         Cmd::Mv { .. } => C::Mv,
         Cmd::Split { .. } => C::Split,
@@ -4002,8 +4017,14 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 resolved.conflicts.len()
             );
         }
+        Cmd::PreparePnpm { target, draft_token, filter } => {
+            let id = vepo_project::pnpm::prepare(&repo_root, &target, draft_token.as_deref(), filter)?;
+            println!("{id}");
+        }
         Cmd::Run {
             target,
+            installation,
+            draft_token,
             backend,
             vm,
             remote_host,
@@ -4022,6 +4043,31 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             manifest,
             command,
         } => {
+            if let Some(id) = installation {
+                if backend != "auto" {
+                    bail!("--installation does not accept a different backend");
+                }
+                let store = VepoStore::open(&repo_root)?;
+                let request = vepo_project::pnpm::Request {
+                    target: &target,
+                    draft_token: draft_token.as_deref(),
+                    installation: &id,
+                    command: &command,
+                    capture: !no_capture,
+                    readonly,
+                };
+                let result = vepo_project::pnpm::run(&repo_root, &store, request)?;
+                print!("{}", result.exec.stdout);
+                eprint!("{}", result.exec.stderr);
+                eprintln!(
+                    "[vepo] virtual diagnostic delta={} installation={} exit={}",
+                    result.delta_id, id, result.exec.exit_code
+                );
+                if result.exec.exit_code != 0 {
+                    return Err(CliExit::new(result.exec.exit_code, vepo_core::events::Outcome::CommandFailed).into());
+                }
+                return Ok(());
+            }
             let code = run_in_slot(
                 &repo_root,
                 op_id,
