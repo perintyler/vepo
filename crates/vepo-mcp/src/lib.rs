@@ -722,7 +722,7 @@ fn run_in_delta_slot(
         return Err("MCP does not support this configured backend. Use the CLI.".into());
     }
     let route = execution::admit(repo_root, dref, backend, intent, &opts, false)?;
-    let d = store.resolve(dref).map_err(|e| e.to_string())?;
+    let (d, _pins) = store.retain_input(dref).map_err(|e| e.to_string())?;
     if d.has_conflicts() {
         return Err(format!(
                 "cannot run delta `{dref}` with {} unresolved conflict(s); inspect with `vepo_conflicts` and resolve with `vepo_resolve` first",
@@ -1573,10 +1573,8 @@ fn dispatch_tool<'a>(
             if cmd.is_empty() {
                 return Err("`command` cannot be empty".into());
             }
-            let inputs = store.pin_inputs(&refs).map_err(|e| e.to_string())?;
-            let pinned: Vec<_> = inputs.iter().map(|d| d.id.as_str()).collect();
-            let composed =
-                vepo_direct::compose_pinned(repo_root, store, &inputs, &refs, None, "mcp-verify")
+            let (pinned, composed, _pins) =
+                vepo_direct::compose_retained(repo_root, store, &refs, "mcp-verify")
                     .map_err(|e| e.to_string())?;
             if composed.has_conflicts() {
                 return Ok(json!({

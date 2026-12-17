@@ -392,6 +392,7 @@ fn run_single_check(
 pub fn run_counterfactual_verify(
     repo_root: &Path,
     store: &VepoStore,
+    pins: &vepo_core::store::ReadPins<'_>,
     cfg: &VepoConfig,
     candidate: &Delta,
     pinned_delta_ids: Vec<String>,
@@ -492,7 +493,7 @@ pub fn run_counterfactual_verify(
         vec![],
         Provenance::new("vepo-verify", "counterfactual base_plus_test"),
     );
-    store.put_delta(&base_plus_test)?;
+    pins.put_candidate(&base_plus_test)?;
 
     let (base_check, base_parsed, base_mutated) = run_single_check(
         repo_root,
@@ -592,7 +593,7 @@ pub fn run_counterfactual_verify(
                 vec![],
                 Provenance::new("vepo-verify", format!("ablation without {target_op}")),
             );
-            store.put_delta(&ablated)?;
+            pins.put_candidate(&ablated)?;
             let (ab_check, _, ab_mut) = run_single_check(
                 repo_root,
                 store,
@@ -671,6 +672,7 @@ pub fn run_counterfactual_verify(
 pub fn run_compare(
     repo_root: &Path,
     store: &VepoStore,
+    pins: &vepo_core::store::ReadPins<'_>,
     cfg: &VepoConfig,
     candidates: &[(Option<String>, Delta)],
     cross_test: bool,
@@ -764,7 +766,7 @@ pub fn run_compare(
                     vec![],
                     Provenance::new("vepo-compare", "cross_test"),
                 );
-                store.put_delta(&combined)?;
+                pins.put_candidate(&combined)?;
                 let (chk, _, _) = run_single_check(
                     repo_root,
                     store,

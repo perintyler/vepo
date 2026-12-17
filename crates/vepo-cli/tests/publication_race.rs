@@ -584,3 +584,39 @@ fn open_does_not_publish_partially_written_truncated_file() {
 #[cfg(all(debug_assertions, any(target_os = "macos", target_os = "linux")))]
 #[path = "publication_race/verified.rs"]
 mod strict_publication;
+
+#[test]
+#[cfg(debug_assertions)]
+fn queue_keeps_selected_bytes_across_unrelated_replacement_and_gc() {
+    let f = Fixture::new();
+    f.edit("selected.txt", "original\n");
+    let id = f.store().resolve("work").unwrap().id;
+    let site = "queue-selected";
+    let queue = f.pause_writer(
+        &[
+            "queue",
+            "work",
+            "--json",
+            "--",
+            "grep",
+            "-qx",
+            "original",
+            "selected.txt",
+        ],
+        site,
+    );
+    vepo_core::VepoStore::open(&f.repo)
+        .unwrap()
+        .delete_ref("work")
+        .unwrap();
+    f.ok(&["new", "work"]);
+    f.edit("selected.txt", "replacement\n");
+    f.ok(&["gc"]);
+    let output = f.resume_writer(queue, site);
+    assert!(output.status.success(), "{output:?}");
+    let verdict: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(verdict["accepted"], serde_json::json!(["work"]));
+    assert_eq!(f.read("selected.txt").unwrap().trim(), "replacement");
+    f.ok(&["gc"]);
+    assert!(f.store().get_delta(&id).is_err());
+}

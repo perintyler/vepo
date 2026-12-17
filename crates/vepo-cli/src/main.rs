@@ -3879,6 +3879,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             let store = VepoStore::open(&repo_root)?;
             let cfg = VepoConfig::load(&repo_root);
             let refs: Vec<&str> = deltas.iter().map(String::as_str).collect();
+            let _publication = store.acquire_pub_lock()?;
             let mut composed =
                 vepo_direct::compose_resolved(&repo_root, &store, &refs, as_ref.as_deref(), "cli")?;
 
@@ -3912,9 +3913,10 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                             ),
                         ),
                     );
-                    store.put_delta(&clean_delta)?;
                     if let Some(r) = as_ref.as_deref() {
-                        store.set_ref(r, &clean_delta.id)?;
+                        store.put_delta_and_cas_ref(&clean_delta, r, &composed.id)?;
+                    } else {
+                        store.put_delta(&clean_delta)?;
                     }
                     for lf in &dropped_locks {
                         if let Some(regen) = lockfiles.get(lf) {
@@ -5163,11 +5165,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             };
 
             let refs: Vec<&str> = deltas.iter().map(String::as_str).collect();
-            let inputs = store.pin_inputs(&refs)?;
-            let pinned_ids = inputs.iter().map(|d| d.id.0.clone()).collect();
-            let composed = vepo_direct::compose_pinned(
-                &repo_root, &store, &inputs, &refs, None, "vepo-verify",
-            )?;
+            let (pinned_ids,composed,pins) = vepo_direct::compose_retained(&repo_root,&store,&refs,"vepo-verify")?;
             if composed.has_conflicts() {
                 eprintln!(
                     "[vepo verify] {} structural conflict(s) detected before execution:",
@@ -5204,6 +5202,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 let matrix = verify_engine::run_counterfactual_verify(
                     &repo_root,
                     &store,
+                    &pins,
                     &cfg,
                     &composed,
                     pinned_ids,
@@ -5328,12 +5327,13 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             require_private_backend(&cfg.backend)?;
             let mut names: Vec<&str> = deltas.iter().map(String::as_str).collect();
             names.extend(test_from.as_deref());
-            let mut inputs = store.pin_inputs(&names)?;
+            let (mut inputs, pins) = store.retain_inputs(&names)?;
             let tf = test_from.map(|name| (Some(name), inputs.pop().expect("pinned test source")));
             let cands: Vec<_> = deltas.into_iter().map(Some).zip(inputs).collect();
             let res = verify_engine::run_compare(
                 &repo_root,
                 &store,
+                &pins,
                 &cfg,
                 &cands,
                 cross_test,
@@ -5812,7 +5812,8 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 bail!("duplicate queue input: {name}");
             }
             let names: Vec<_> = deltas.iter().map(String::as_str).collect();
-            for (name, d) in deltas.iter().zip(store.pin_inputs(&names)?) {
+            let (inputs,pins) = store.retain_inputs(&names)?;
+            for (name, d) in deltas.iter().zip(inputs) {
                 if d.base.git_oid != pinned_head {
                     // Same rule as `vepo rebase`: only a base strictly behind HEAD is
                     // re-anchored; any other relation would drop commits the Delta is built on.
@@ -5878,6 +5879,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                             );
                             continue;
                         }
+                        pins.keep(&rebased)?;
                         store.cas_ref(name, &d.id, &rebased.id)?;
                         pinned_ids.insert(name.clone(), rebased.id.clone());
                         eligible_deltas.push(name.clone());
@@ -5901,6 +5903,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             }
 
             if !eligible_deltas.is_empty() {
+                test_publish_barrier("queue-selected");
                 let verify_opts = MountOpts {
                     capture_writes: false,
                     readonly_paths: cfg.readonly_paths.clone(),
@@ -5924,9 +5927,11 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     names.iter().map(|n| pinned_ids[n].0.as_str()).collect()
                 };
                 let compose_for_queue = |s: &VepoStore, ids: &[&str]| -> Result<vepo_core::Delta> {
+                    let _publication = s.acquire_pub_lock()?;
                     let inputs = ids.iter().map(|id| s.get_delta(&vepo_core::HashId((*id).to_owned())))
                         .collect::<Result<Vec<_>, _>>()?;
                     let composed = vepo_direct::compose_pinned(&repo_root, s, &inputs, ids, None, "vepo-queue")?;
+                    pins.keep(&composed)?;
                     if regen_lockfiles && composed.has_conflicts() {
                         let all_lockfiles = composed
                             .conflicts
@@ -5943,7 +5948,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                                     "auto-drop lockfile conflicts for verification",
                                 ),
                             );
-                            s.put_delta(&clean)?;
+                            pins.put_candidate(&clean)?;
                             return Ok(clean);
                         }
                     }
@@ -7139,9 +7144,9 @@ fn run_in_slot(repo_root: &Path, op_id: &str, cfg: &VepoConfig, args: RunArgs) -
     vepo_project::trace_slot_phase("cli_lease_probe", t_lease_probe);
     let t_init_resolve = std::time::Instant::now();
     let store = VepoStore::open(repo_root)?;
-    let resolved = store.resolve(&target);
+    let resolved = store.retain_input(&target);
     // Refuse to execute a conflicted Delta (prevents running stale/base tree with exit 0).
-    if let Ok(d_chk) = &resolved {
+    if let Ok((d_chk, _)) = &resolved {
         if d_chk.has_conflicts() {
             eprintln!(
                 "Cannot run `{target}`: {} unresolved conflict(s) (run `vepo conflicts {target}` and `vepo resolve` first)",
@@ -7150,8 +7155,8 @@ fn run_in_slot(repo_root: &Path, op_id: &str, cfg: &VepoConfig, args: RunArgs) -
             return Err(CliExit::new(2, vepo_core::events::Outcome::Conflict).into());
         }
     }
-    let (d, is_git_rev) = match resolved {
-        Ok(d) => (d, false),
+    let (d, pins) = match resolved {
+        Ok((d, pins)) => (d, Some(pins)),
         Err(e @ vepo_core::StoreError::NotFound(_)) if !opts.capture_writes => {
             let oid = resolve_commit(repo_root, &target).map_err(|_| e)?;
             let d = vepo_core::Delta::new(
@@ -7164,15 +7169,11 @@ fn run_in_slot(repo_root: &Path, op_id: &str, cfg: &VepoConfig, args: RunArgs) -
                 vec![],
                 Provenance::new("git-ro", format!("run --no-capture on {target}")),
             );
-            (d, true)
+            (d, None)
         }
         Err(e) => return Err(e.into()),
     };
-    let ref_update = if is_git_rev {
-        None
-    } else {
-        Some(target.as_str())
-    };
+    let ref_update = pins.as_ref().map(|_| target.as_str());
     vepo_project::trace_slot_phase("cli_init_resolve", t_init_resolve);
     let outcome = if route == Route::Private {
         let purpose = if intent == RunIntent::Diagnostic {

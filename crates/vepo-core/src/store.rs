@@ -101,6 +101,51 @@ pub struct OpLogEntry {
     pub new_delta_id: Option<String>,
 }
 
+/// A coordinator owns the roots until all its workers have joined. The file
+/// lock is independent of gc.lock so a child can itself run GC. After a crash
+/// the kernel releases the lock and the next collection reaps the roots.
+#[must_use]
+pub struct ReadPins<'a> {
+    store: &'a VepoStore,
+    group: String,
+    _owner: fs::File,
+}
+
+impl ReadPins<'_> {
+    /// Keep a derived candidate available for the rest of this operation.
+    pub fn put_candidate(&self, delta: &Delta) -> Result<(), StoreError> {
+        let _publication = self.store.acquire_pub_lock()?;
+        self.store.put_delta(delta)?;
+        self.keep(delta)
+    }
+
+    /// Call under the publication lock, before exposing a new candidate to workers.
+    pub fn keep(&self, delta: &Delta) -> Result<(), StoreError> {
+        self.store.pin_gc_root(
+            &format!("{}:{}", self.group, delta.id.as_str()),
+            delta.id.as_str(),
+            &self.group,
+        )
+    }
+}
+
+impl Drop for ReadPins<'_> {
+    fn drop(&mut self) {
+        // On failure leave both registration and marker for the next collection.
+        if self
+            .store
+            .conn
+            .execute(
+                "DELETE FROM pinned_gc_roots WHERE reason = ?1 AND pin_id = reason || ':' || delta_id",
+                [&self.group],
+            )
+            .is_ok()
+        {
+            let _ = fs::remove_file(self.store.root.join(&self.group));
+        }
+    }
+}
+
 /// RAII guard for the repo-wide advisory publication / GC lock (`<repo>/.vepo/gc.lock`).
 ///
 /// Publication paths hold a shared lock (`LOCK_SH`); GC holds an exclusive lock (`LOCK_EX`),
@@ -1286,11 +1331,37 @@ impl VepoStore {
         output_ref: Option<&str>,
         author: &str,
     ) -> Result<Delta, StoreError> {
+        let _publication = self.acquire_pub_lock()?;
         let inputs = self.pin_inputs(refs_or_ids)?;
         self.compose_pinned(&inputs, output_ref, author, refs_or_ids)
     }
 
+    pub fn retain_input(&self, name: &str) -> Result<(Delta, ReadPins<'_>), StoreError> {
+        let (mut inputs, pins) = self.retain_inputs(&[name])?;
+        Ok((inputs.pop().expect("one input"), pins))
+    }
+
+    /// Resolve and retain in one publication window. Only the operation's own
+    /// lock survives into command execution.
+    pub fn retain_inputs(&self, names: &[&str]) -> Result<(Vec<Delta>, ReadPins<'_>), StoreError> {
+        let _publication = self.acquire_pub_lock()?;
+        let inputs = self.pin_inputs(names)?;
+        let group = format!("gc-read-{}", crate::events::new_op_id());
+        let owner = fs::File::create_new(self.root.join(&group))?;
+        owner.lock()?;
+        let pins = ReadPins {
+            store: self,
+            group,
+            _owner: owner,
+        };
+        for d in &inputs {
+            pins.keep(d)?;
+        }
+        Ok((inputs, pins))
+    }
+
     /// Resolve each distinct spelling once, keeping order and multiplicity.
+    /// This alone does not protect against GC. See [Self::retain_inputs].
     pub fn pin_inputs(&self, names: &[&str]) -> Result<Vec<Delta>, StoreError> {
         let mut inputs: Vec<Delta> = Vec::with_capacity(names.len());
         let mut seen = std::collections::HashMap::<&str, usize>::new();
@@ -1512,6 +1583,7 @@ impl VepoStore {
         );
 
         self.conn.execute_batch("BEGIN IMMEDIATE")?;
+        let mut stale_markers = Vec::new();
         let tx_res: Result<(usize, HashSet<HashId>), StoreError> = (|| {
             let mut reachable: HashSet<String> = HashSet::new();
             let mut queue: VecDeque<String> = VecDeque::new();
@@ -1589,12 +1661,55 @@ impl VepoStore {
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
                     Err(e) => return Err(e.into()),
                 }
-                // 3. In-flight pinned GC roots (run/verify/compare/compose/queue)
-                if let Ok(mut stmt) = self.conn.prepare("SELECT delta_id FROM pinned_gc_roots") {
-                    if let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(0)) {
-                        for id in rows.flatten() {
-                            push_root(id);
+                // New readers cannot register while we hold the exclusive GC lock.
+                // Reap only our own unlocked markers, never infer death from PID or age.
+                let mut stale = HashSet::new();
+                for entry in fs::read_dir(&self.root)? {
+                    let entry = entry?;
+                    let name = entry.file_name();
+                    let Some(group) = name.to_str().filter(|name| {
+                        name.strip_prefix("gc-read-").is_some_and(|id| {
+                            id.len() == 16 && id.bytes().all(|b| b.is_ascii_hexdigit())
+                        })
+                    }) else {
+                        continue;
+                    };
+                    if !entry.file_type()?.is_file() {
+                        continue;
+                    }
+                    let marker = match fs::File::options()
+                        .read(true)
+                        .write(true)
+                        .open(entry.path())
+                    {
+                        Ok(file) => file,
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                        Err(e) => return Err(e.into()),
+                    };
+                    match marker.try_lock() {
+                        Ok(()) => {
+                            stale.insert(group.to_owned());
+                            if !dry_run {
+                                self.conn.execute(
+                                    "DELETE FROM pinned_gc_roots WHERE reason = ?1 AND pin_id = reason || ':' || delta_id",
+                                    [group],
+                                )?;
+                                stale_markers.push(entry.path());
+                            }
                         }
+                        Err(fs::TryLockError::WouldBlock) => (),
+                        Err(fs::TryLockError::Error(e)) => return Err(e.into()),
+                    }
+                }
+                let mut stmt = self
+                    .conn
+                    .prepare("SELECT delta_id, CASE WHEN pin_id = reason || ':' || delta_id THEN reason ELSE '' END FROM pinned_gc_roots")?;
+                for row in
+                    stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+                {
+                    let (id, group) = row?;
+                    if !stale.contains(&group) {
+                        push_root(id);
                     }
                 }
                 // 4. Retained verdicts and their constituent candidates
@@ -1741,6 +1856,9 @@ impl VepoStore {
         let (deltas_pruned, referenced_blobs) = match tx_res {
             Ok(v) => {
                 self.conn.execute_batch("COMMIT")?;
+                for marker in stale_markers {
+                    let _ = fs::remove_file(marker);
+                }
                 v
             }
             Err(e) => {
@@ -2020,11 +2138,14 @@ impl VepoStore {
     ) -> Result<(), StoreError> {
         let now = chrono::Utc::now().to_rfc3339();
         let pid = std::process::id() as i64;
-        self.conn.execute(
+        let changed = self.conn.execute(
             "INSERT OR REPLACE INTO pinned_gc_roots (pin_id, delta_id, owner_pid, reason, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5)",
             params![pin_id, delta_id, pid, reason, now],
         )?;
+        if changed != 1 {
+            return Err(std::io::Error::other("GC root registration failed").into());
+        }
         Ok(())
     }
 
@@ -2263,6 +2384,129 @@ mod tests {
         assert_eq!(pruned, 0);
         assert!(store.get_delta(&bound.id).is_ok());
         assert!(store.cas().contains(&blob));
+    }
+
+    #[test]
+    fn read_pins_survive_ref_loss_without_blocking_another_collector() {
+        let dir = TempDir::new().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+        let collector = VepoStore::open(dir.path()).unwrap();
+        let blob = store.put_blob(b"original").unwrap();
+        let op = DeltaOp {
+            path: "selected".into(),
+            tier: OpTier::Blob,
+            key: "file:*".into(),
+            op: OpKind::PutBlob {
+                blob: blob.clone(),
+                executable: true,
+                base_hash: None,
+            },
+        };
+        let delta = store
+            .create_delta(
+                Some("job"),
+                vec![],
+                test_base(dir.path()),
+                vec![op],
+                Provenance::new("t", "input"),
+            )
+            .unwrap();
+        let (inputs, pins) = store.retain_inputs(&["job", "job"]).unwrap();
+        assert_eq!(inputs.len(), 2);
+        let candidate = store
+            .create_delta(
+                None,
+                vec![],
+                test_base(dir.path()),
+                vec![],
+                Provenance::new("t", "candidate"),
+            )
+            .unwrap();
+        pins.keep(&candidate).unwrap();
+        collector.delete_ref("job").unwrap();
+        let orphan = collector.put_blob(b"unrelated").unwrap();
+        collector.gc_prune_unreferenced(false).unwrap();
+        assert!(store.get_blob(&orphan).is_err());
+        assert_eq!(store.get_delta(&delta.id).unwrap().id, delta.id);
+        assert_eq!(store.get_blob(&blob).unwrap(), b"original");
+        assert!(store.get_delta(&candidate.id).is_ok());
+        drop(pins);
+        collector.gc_prune_unreferenced(false).unwrap();
+        assert!(store.get_delta(&delta.id).is_err());
+        assert!(store.get_delta(&candidate.id).is_err());
+        assert!(store.get_blob(&blob).is_err());
+    }
+
+    #[test]
+    fn read_pins_reaped_after_owner_exit() {
+        const CHILD: &str = "VEPO_TEST_PIN_CHILD";
+        if let Some(path) = std::env::var_os(CHILD) {
+            let store = VepoStore::open(PathBuf::from(path)).unwrap();
+            let _held = store.retain_inputs(&["job"]).unwrap();
+            // Exit without running destructors.
+            std::process::exit(42);
+        }
+        let dir = TempDir::new().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+        let d = store
+            .create_delta(
+                Some("job"),
+                vec![],
+                test_base(dir.path()),
+                vec![],
+                Provenance::new("t", "input"),
+            )
+            .unwrap();
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "store::tests::read_pins_reaped_after_owner_exit"])
+            .env(CHILD, dir.path())
+            .status()
+            .unwrap();
+        assert_eq!(status.code(), Some(42));
+        store.delete_ref("job").unwrap();
+        let count = || {
+            store
+                .conn
+                .query_row("SELECT COUNT(*) FROM pinned_gc_roots", [], |row| {
+                    row.get::<_, i64>(0)
+                })
+                .unwrap()
+        };
+        assert_eq!(store.gc_prune_unreferenced(true).unwrap().0, 1);
+        assert_eq!(count(), 1);
+        assert!(store.get_delta(&d.id).is_ok());
+        assert_eq!(store.gc_prune_unreferenced(false).unwrap().0, 1);
+        assert_eq!(count(), 0);
+    }
+
+    #[test]
+    fn read_pins_reject_silently_ignored_registration() {
+        let dir = TempDir::new().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+        store
+            .create_delta(
+                Some("job"),
+                vec![],
+                test_base(dir.path()),
+                vec![],
+                Provenance::new("t", "input"),
+            )
+            .unwrap();
+        store.conn.execute_batch("CREATE TRIGGER refuse_pin BEFORE INSERT ON pinned_gc_roots BEGIN SELECT RAISE(IGNORE); END;").unwrap();
+        assert!(store.retain_input("job").is_err());
+    }
+
+    #[test]
+    fn read_pins_unreadable_stops_sweep() {
+        let dir = TempDir::new().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+        let blob = store.put_blob(b"must survive").unwrap();
+        store
+            .conn
+            .execute_batch("DROP TABLE pinned_gc_roots")
+            .unwrap();
+        assert!(store.gc_prune_unreferenced(false).is_err());
+        assert!(store.get_blob(&blob).is_ok());
     }
 
     #[test]

@@ -3096,8 +3096,24 @@ pub fn compose_resolved(
     as_ref: Option<&str>,
     actor: &str,
 ) -> Result<Delta, DirectError> {
+    let _publication = store.acquire_pub_lock()?;
     let inputs = store.pin_inputs(refs)?;
     compose_pinned(repo_root, store, &inputs, refs, as_ref, actor)
+}
+
+/// Keep both the selected revisions and any newly merged bytes alive while
+/// a diagnostic command runs. The caller owns the guard until recording its result.
+pub fn compose_retained<'a>(
+    repo_root: &Path,
+    store: &'a VepoStore,
+    refs: &[&str],
+    actor: &str,
+) -> Result<(Vec<String>, Delta, vepo_core::store::ReadPins<'a>), DirectError> {
+    let (inputs, pins) = store.retain_inputs(refs)?;
+    let _publication = store.acquire_pub_lock()?;
+    let composed = compose_pinned(repo_root, store, &inputs, refs, None, actor)?;
+    pins.keep(&composed)?;
+    Ok((inputs.into_iter().map(|d| d.id.0).collect(), composed, pins))
 }
 
 /// Use the same immutable inputs for algebra, projection checks and merge repair.
