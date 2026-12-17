@@ -54,7 +54,9 @@ A parse error reflects the bundled grammar. For example, the current Rust gramma
 
 Only canonical repository-relative paths to UTF-8 regular files without NUL are supported. The bundled grammars cover Rust, Python, Go, Ruby, Swift, JavaScript (including JSX), TypeScript and TSX. Vepo reads the logical Git and Delta bytes plus any requested draft edits. It does not apply checkout filters, follow symlinks, read live files, load project configuration or discover dependencies. Missing inputs and conflicts produce `unavailable`. Each input is acquired independently. A later change or deletion cannot change bytes already acquired.
 
-No Slot opens and no draft is published. The batch retains the selected file data in memory and parses up to two alternatives concurrently. A clean parse can still fail compilation or tests. Publish the chosen draft and use the usual `vepo check` or `vepo verify` workflow for project evidence.
+No Slot opens and no draft is published. The batch holds the selected files in memory and checks up to two alternatives concurrently. Within one request, files with identical bytes and the same grammar share a parse. Each result keeps its own path, executable bit, Delta ID and draft identity. To benefit from reuse, pass related alternatives together. Separate requests do their own work.
+
+A clean parse can still fail compilation or tests. Publish the chosen draft and use the usual `vepo check` or `vepo verify` workflow for project evidence.
 
 ## Guarding literal edits
 

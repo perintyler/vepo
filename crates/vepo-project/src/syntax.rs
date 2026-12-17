@@ -3,7 +3,9 @@
 use crate::ProjectError;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::Path;
+use std::sync::{Arc, OnceLock};
 use vepo_core::store::drafts::FrozenText;
 use vepo_core::{HashId, VepoStore};
 use vepo_direct::{drafts::document, VirtualView};
@@ -76,7 +78,55 @@ pub struct Diagnostic {
 struct Input {
     delta_id: String,
     draft: Option<Draft>,
-    files: Vec<(String, LangKind, FrozenText)>,
+    files: Vec<File>,
+}
+
+struct File {
+    path: String,
+    executable: bool,
+    parse: Arc<Parse>,
+}
+
+type ParseResult = Result<Option<SyntaxIssue>, &'static str>;
+
+// The bundled parser sees only the grammar and byte stream. Metadata
+// belongs to each occurrence, even when multiple occurrences share a parse.
+struct Parse {
+    language: LangKind,
+    text: FrozenText,
+    result: OnceLock<ParseResult>,
+}
+
+impl File {
+    fn new(path: String, language: LangKind, text: FrozenText) -> Self {
+        Self {
+            path,
+            executable: text.executable,
+            parse: Arc::new(Parse {
+                language,
+                text,
+                result: OnceLock::new(),
+            }),
+        }
+    }
+}
+
+// A digest match is a candidate. Compare the actual bytes even when a
+// draft splits them into different extents than the saved file.
+fn same_bytes(left: &FrozenText, right: &FrozenText) -> bool {
+    let mut offset = 0;
+    loop {
+        let a = left.chunk_at(offset);
+        let b = right.chunk_at(offset);
+        let n = a.len().min(b.len());
+        if n == 0 {
+            return a.is_empty() && b.is_empty();
+        }
+        if a[..n] != b[..n] {
+            return false;
+        }
+        offset += n;
+    }
 }
 
 fn refuse(message: impl Into<String>) -> ProjectError {
@@ -121,7 +171,7 @@ fn bind(
         if doc.size() > u32::MAX as usize {
             return Err(refuse("file exceeds Tree-sitter byte range"));
         }
-        files.push((path.clone(), *lang, doc.freeze()?));
+        files.push(File::new(path.clone(), *lang, doc.freeze()?));
     }
     Ok(Input {
         delta_id: id.0,
@@ -131,10 +181,16 @@ fn bind(
 }
 
 impl Input {
-    fn check(self) -> Outcome {
-        let mut files = Vec::new();
-        for (path, language, file) in self.files {
-            let issue = match syntax_issue(language, &file) {
+    fn check(self, parser: &impl Fn(LangKind, &FrozenText) -> ParseResult) -> Outcome {
+        let mut files = Vec::with_capacity(self.files.len());
+        for File {
+            path,
+            executable,
+            parse,
+        } in self.files
+        {
+            let language = parse.language;
+            let issue = match parse.result.get_or_init(|| parser(language, &parse.text)) {
                 Ok(issue) => issue,
                 Err(message) => {
                     return Outcome::Unavailable {
@@ -147,9 +203,9 @@ impl Input {
             files.push(Diagnostic {
                 path,
                 language: format!("{language:?}"),
-                digest: file.digest.to_hex().to_string(),
-                executable: file.executable,
-                issue,
+                digest: parse.text.digest.to_hex().to_string(),
+                executable,
+                issue: issue.clone(),
             });
         }
         let result = Checked {
@@ -163,6 +219,38 @@ impl Input {
             Outcome::Clean(result)
         }
     }
+}
+
+fn check_batch(
+    mut inputs: Vec<Result<Input, Outcome>>,
+    parser: impl Fn(LangKind, &FrozenText) -> ParseResult + Sync,
+) -> Result<Vec<Outcome>, String> {
+    // Bind every input independently before sharing. Missing objects,
+    // stale drafts and other acquisition errors never acquire a cache hit.
+    let mut shared = HashMap::new();
+    for input in inputs.iter_mut().flatten() {
+        for file in &mut input.files {
+            let parse = &mut file.parse;
+            let key = (std::mem::discriminant(&parse.language), parse.text.digest);
+            let candidate = shared.entry(key).or_insert_with(|| Arc::clone(parse));
+            if !Arc::ptr_eq(candidate, parse) && same_bytes(&candidate.text, &parse.text) {
+                *parse = Arc::clone(candidate);
+            }
+        }
+    }
+    drop(shared);
+    // Two workers at most. Each parse is lazy so a parser failure still
+    // short-circuits subsequent paths in that variant, in request order.
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(inputs.len().min(2))
+        .build()
+        .map_err(|e| e.to_string())?;
+    Ok(pool.install(|| {
+        inputs
+            .into_par_iter()
+            .map(|input| input.map_or_else(|e| e, |input| input.check(&parser)))
+            .collect()
+    }))
 }
 
 pub fn run(root: &Path, request: Request) -> Result<Report, String> {
@@ -218,20 +306,9 @@ pub fn run(root: &Path, request: Request) -> Result<Report, String> {
             })
             .collect::<Vec<_>>()
     };
-    // At most two variants run at once. Ordered collection preserves input identity.
-    let pool = rayon::ThreadPoolBuilder::new()
-        .num_threads(inputs.len().min(2))
-        .build()
-        .map_err(|e| e.to_string())?;
-    let results = pool.install(|| {
-        inputs
-            .into_par_iter()
-            .map(|input| input.map_or_else(|e| e, Input::check))
-            .collect()
-    });
     Ok(Report {
         tool: "tree-sitter",
-        results,
+        results: check_batch(inputs, syntax_issue)?,
     })
 }
 

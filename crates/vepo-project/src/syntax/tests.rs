@@ -1,4 +1,5 @@
 use super::*;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::{fs, process::Command};
 use vepo_core::store::drafts::{Buffer, Document};
 use vepo_core::{BaseRef, DeltaOp, OpKind, OpTier, Provenance};
@@ -90,7 +91,7 @@ fn bound_files_survive_both_collectors_and_ref_replacement() {
         .unwrap()
         .find_commit(gix::ObjectId::from_hex(delta.base.git_oid.as_bytes()).unwrap())
         .is_err());
-    let Outcome::Clean(out) = input.check() else {
+    let Outcome::Clean(out) = input.check(&syntax_issue) else {
         panic!("stale read")
     };
     assert_eq!(out.files[0].digest, HashId::from_bytes(b"fn old() {}\n").0);
@@ -134,6 +135,162 @@ fn corrupted_git_blob_cannot_be_substituted_or_read_from_the_host() {
     assert!(matches!(check(), Outcome::Unavailable { .. }));
 }
 
+fn frozen(src: &str, executable: bool) -> FrozenText {
+    Document::flat(Buffer {
+        data: src.as_bytes().to_vec(),
+        executable,
+    })
+    .unwrap()
+    .freeze()
+    .unwrap()
+}
+
+fn file(path: &str, src: &str, executable: bool) -> File {
+    File::new(
+        path.into(),
+        LangKind::from_path(path).unwrap(),
+        frozen(src, executable),
+    )
+}
+
+#[test]
+fn repeated_variants_parse_only_distinct_sources_per_request() {
+    // Eight bound inputs, each with one unique and twelve shared sources.
+    let batch = || {
+        (0..8).map(|i| Input {
+            delta_id: format!("{i:064x}"),
+            draft: (i >= 4).then(|| Draft {
+                name: format!("draft{i}"),
+                token: format!("{:064x}", i + 8),
+            }),
+            files: (0..13)
+                .map(|j| {
+                    let src = match j {
+                        0 => format!("fn variant_{i}() {{}}"),
+                        1 => "fn broken() {".into(),
+                        _ => format!("fn shared_{j}() {{}}"),
+                    };
+                    file(&format!("f{j}.rs"), &src, i % 2 == 0)
+                })
+                .collect(),
+        })
+    };
+    let calls = AtomicUsize::new(0);
+    let counted = |language, text: &FrozenText| {
+        calls.fetch_add(1, Relaxed);
+        syntax_issue(language, text)
+    };
+    let expected: Vec<_> = batch().map(|input| input.check(&counted)).collect();
+    assert_eq!(calls.swap(0, Relaxed), 104);
+    for _ in 0..2 {
+        let results = check_batch(batch().map(Ok).collect(), counted).unwrap();
+        assert_eq!(calls.swap(0, Relaxed), 20);
+        assert_eq!(
+            serde_json::to_vec(&results).unwrap(),
+            serde_json::to_vec(&expected).unwrap()
+        );
+    }
+}
+
+#[test]
+fn exact_match_compares_past_draft_block_boundaries() {
+    use vepo_core::store::drafts::{Change, Updates};
+    let tmp = tempfile::tempdir().unwrap();
+    let (store, base) = fixture(tmp.path());
+    let delta = store
+        .create_root_delta("d", base, vec![], Provenance::new("test", "d"), false)
+        .unwrap();
+    let store = VepoStore::open_drafts(tmp.path()).unwrap();
+    let head = store.start_draft("draft", &delta.id).unwrap();
+    let prefix = format!("// {}\n", "λ".repeat(40_000));
+    let src = format!("{prefix}fn old() {{}}\n");
+    let pending = Document::flat(Buffer {
+        data: b"fn old() {}\n".to_vec(),
+        executable: false,
+    })
+    .unwrap()
+    .edit(&[(0, 0, prefix)])
+    .unwrap();
+    let updates = Updates::from([("src/lib.rs".into(), pending)]);
+    store
+        .change_draft("draft", &head.token, Change::Edit(&updates))
+        .unwrap();
+    let reader = store.draft_reader("draft").unwrap();
+    let split = reader
+        .file("src/lib.rs")
+        .unwrap()
+        .unwrap()
+        .freeze()
+        .unwrap();
+    assert!(split.chunk_at(0).len() < src.len());
+    assert!(same_bytes(&frozen(&src, false), &split));
+    assert!(!same_bytes(&split, &frozen(src.trim_end(), false)));
+    assert!(!same_bytes(
+        &split,
+        &frozen(&src.replace("old", "new"), false)
+    ));
+}
+
+#[test]
+fn sharing_requires_matching_grammar_and_exact_bytes() {
+    let src = "const n: number = 3;";
+    let mut different = frozen("const n: = ;", false);
+    different.digest = frozen(src, false).digest; // Simulate a digest collision.
+    let input = Input {
+        delta_id: "a".repeat(64),
+        draft: None,
+        files: vec![
+            file("a.ts", src, false),
+            file("b.ts", src, true),
+            file("a.js", src, false),
+            File::new("c.ts".into(), LangKind::TypeScript, different),
+        ],
+    };
+    let calls = AtomicUsize::new(0);
+    let results = check_batch(vec![Ok(input)], |language, text| {
+        calls.fetch_add(1, Relaxed);
+        syntax_issue(language, text)
+    })
+    .unwrap();
+    assert_eq!(calls.load(Relaxed), 3);
+    let Outcome::ParseError(result) = &results[0] else {
+        panic!("missing issues")
+    };
+    assert!(result.files[0].issue.is_none());
+    assert!(result.files[1].issue.is_none());
+    assert_eq!(result.files[1].path, "b.ts");
+    assert!(result.files[1].executable);
+    assert!(result.files[2].issue.is_some());
+    assert!(result.files[3].issue.is_some());
+}
+
+#[test]
+fn shared_parser_failure_preserves_each_first_error_and_skips_later_paths() {
+    let input = |path| {
+        Ok(Input {
+            delta_id: "a".repeat(64),
+            draft: None,
+            files: vec![
+                file(path, "fn first() {}", false),
+                file("later.rs", "fn later() {}", false),
+            ],
+        })
+    };
+    let calls = AtomicUsize::new(0);
+    let results = check_batch(vec![input("a.rs"), input("b.rs")], |_, _| {
+        calls.fetch_add(1, Relaxed);
+        Err("parser failed")
+    })
+    .unwrap();
+    assert_eq!(calls.load(Relaxed), 1);
+    for (result, path) in results.iter().zip(["a.rs", "b.rs"]) {
+        let Outcome::Unavailable { error, .. } = result else {
+            panic!("missing failure")
+        };
+        assert_eq!(error, &format!("{path}: parser failed"));
+    }
+}
+
 #[test]
 fn syntax_windows_agree_with_whole_file_parsing_in_every_grammar() {
     use vepo_lift::ts_lift::has_valid_syntax;
@@ -153,13 +310,7 @@ fn syntax_windows_agree_with_whole_file_parsing_in_every_grammar() {
     ] {
         let lang = LangKind::from_path(path).unwrap();
         for (src, valid) in [(bad, false), (good, true)] {
-            let doc = Document::flat(Buffer {
-                data: src.as_bytes().to_vec(),
-                executable: false,
-            })
-            .unwrap()
-            .freeze()
-            .unwrap();
+            let doc = frozen(src, false);
             assert_eq!(
                 has_valid_syntax(lang, src.as_bytes()),
                 valid,

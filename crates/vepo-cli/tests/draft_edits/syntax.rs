@@ -192,3 +192,57 @@ fn syntax_honors_leaf_to_directory_and_rejects_symlinks() {
         "{refused}"
     );
 }
+
+#[test]
+fn syntax_sharing_preserves_each_occurrence_and_grammar() {
+    let r = Repo::new();
+    let text = "const answer: number = 42;\n";
+    r.ok(&["mv", "base", "tool", "bin.ts"]);
+    save(&r, "base", "bin.ts", text);
+    save(&r, "base", "normal.ts", text);
+    let id = save(&r, "base", "normal.js", text);
+    r.ok(&["fork", "base", "other"]);
+    let sibling = save(&r, "other", "extra.ts", "// unrelated\n");
+    let start = r.cli(&["draft", "start", "idea", "--from", "base"]);
+    let edited = r.call(
+        "vepo_draft",
+        json!({"action":"edit","name":"idea","token":token(&start),
+            "edits":[{"path":"normal.js","start_line":1,"end_line":1,
+                      "content":"const answer = 42;\n"}]}),
+        true,
+    );
+    let paths = ["bin.ts", "normal.ts", "normal.js", "bin.ts"];
+    let report = r.call(
+        "vepo_syntax",
+        json!({"paths": paths,"deltas":[sibling,id,sibling],"drafts":[
+            {"name":"idea","token":token(&start)},
+            {"name":"idea","token":token(&edited)}]}),
+        true,
+    );
+    let rows = report["results"].as_array().unwrap();
+    assert_eq!(rows.len(), 5);
+    assert_eq!(rows[0], rows[2]);
+    assert_eq!(rows[0]["delta_id"], sibling);
+    assert_eq!(rows[1]["delta_id"], id);
+    assert_eq!(rows[0]["files"], rows[1]["files"]);
+    assert_eq!(rows[1]["status"], "parse_error");
+    let files = rows[1]["files"].as_array().unwrap();
+    assert_eq!(files.len(), paths.len());
+    for (i, path) in paths.iter().enumerate() {
+        assert_eq!(files[i]["path"], *path);
+        assert_eq!(files[i]["executable"], *path == "bin.ts");
+        assert_eq!(
+            files[i]["digest"],
+            blake3::hash(text.as_bytes()).to_hex().as_str()
+        );
+        assert_eq!(files[i]["issue"].is_object(), *path == "normal.js");
+    }
+    assert_eq!(rows[3]["status"], "unavailable");
+    assert_eq!(rows[4]["status"], "clean");
+    assert_eq!(rows[4]["delta_id"], id);
+    assert_eq!(rows[4]["draft"]["token"], token(&edited));
+    let spec = format!("idea={}", token(&edited));
+    let mut args = vec!["syntax", "--draft", &spec, "--json"];
+    args.extend(paths);
+    assert_eq!(rows[4], r.cli(&args)["results"][0]);
+}
