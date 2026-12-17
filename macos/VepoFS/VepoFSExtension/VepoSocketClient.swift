@@ -67,6 +67,7 @@ public struct VfsResponseWire: Codable, Sendable {
     public let total_files: UInt64?
     public let free_files: UInt64?
     public let generation: UInt64?
+    public let delta_id: String?
 }
 
 /// Thread-safe POSIX AF_UNIX client matching `crates/vepo-project/src/vfs_server.rs`.
@@ -76,14 +77,23 @@ public final class VepoSocketClient: @unchecked Sendable {
     private let lock = NSLock()
     private let decoder = JSONDecoder()
 
-    public init(socketPath: String, authToken: String) throws {
+    public init(superblock: VepoSuperblock) throws {
         let sock = socket(AF_UNIX, SOCK_STREAM, 0)
         guard sock >= 0 else {
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
+        // Retirement disconnects the client. A subsequent write must fail as
+        // an ordinary operation, without taking down the extension process.
+        var enabled: Int32 = 1
+        guard setsockopt(sock, SOL_SOCKET, SO_NOSIGPIPE, &enabled,
+                         socklen_t(MemoryLayout.size(ofValue: enabled))) == 0 else {
+            let err = errno
+            close(sock)
+            throw POSIXError(POSIXErrorCode(rawValue: err) ?? .EIO)
+        }
         var addr = sockaddr_un()
         addr.sun_family = sa_family_t(AF_UNIX)
-        let pathBytes = Array(socketPath.utf8CString)
+        let pathBytes = Array(superblock.socket_path.utf8CString)
         let maxLen = MemoryLayout.size(ofValue: addr.sun_path)
         guard pathBytes.count <= maxLen else {
             close(sock)
@@ -107,11 +117,11 @@ public final class VepoSocketClient: @unchecked Sendable {
         }
         self.fd = sock
 
-        // Authenticate via Hello handshake
-        let (resp, _) = try call(jsonObject: ["op": "hello", "auth_token": authToken])
-        guard resp.status == "ok_hello" else {
-            close(sock)
-            throw POSIXError(.EACCES)
+        // After initialization deinit owns the descriptor, including on a throw.
+        let (resp, _) = try call(jsonObject: ["op": "hello", "auth_token": superblock.auth_token])
+        guard resp.status == "ok_hello" else { throw POSIXError(.EACCES) }
+        guard resp.delta_id == superblock.delta_id, resp.volume_name == superblock.volume_name else {
+            throw POSIXError(.ESTALE)
         }
     }
 
@@ -124,8 +134,16 @@ public final class VepoSocketClient: @unchecked Sendable {
         payload: Data = Data()
     ) throws -> (VfsResponseWire, Data) {
         let headerData = try JSONSerialization.data(withJSONObject: jsonObject)
+        guard headerData.count <= 4 * 1024 * 1024, payload.count <= 64 * 1024 * 1024 else {
+            throw POSIXError(.EIO)
+        }
         lock.lock()
-        defer { lock.unlock() }
+        var complete = false
+        defer {
+            // Never interpret the rest of a broken frame as the next response.
+            if !complete { _ = shutdown(fd, SHUT_RDWR) }
+            lock.unlock()
+        }
 
         try writeUInt32LE(UInt32(headerData.count))
         try writeAll(headerData)
@@ -135,11 +153,14 @@ public final class VepoSocketClient: @unchecked Sendable {
         }
 
         let respHeaderLen = Int(try readUInt32LE())
+        guard respHeaderLen <= 4 * 1024 * 1024 else { throw POSIXError(.EIO) }
         let respHeader = try readExact(respHeaderLen)
         let respPayloadLen = Int(try readUInt32LE())
+        guard respPayloadLen <= 64 * 1024 * 1024 else { throw POSIXError(.EIO) }
         let respPayload = respPayloadLen > 0 ? try readExact(respPayloadLen) : Data()
 
         let decoded = try decoder.decode(VfsResponseWire.self, from: respHeader)
+        complete = true
         if decoded.status == "error" {
             let code = POSIXErrorCode(rawValue: decoded.errno ?? EIO) ?? .EIO
             throw POSIXError(code)
@@ -155,7 +176,7 @@ public final class VepoSocketClient: @unchecked Sendable {
 
     private func readUInt32LE() throws -> UInt32 {
         let data = try readExact(4)
-        return data.withUnsafeBytes { $0.load(as: UInt32.self).littleEndian }
+        return data.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self).littleEndian }
     }
 
     private func writeAll(_ data: Data) throws {
@@ -164,7 +185,8 @@ public final class VepoSocketClient: @unchecked Sendable {
             var written = 0
             while written < data.count {
                 let n = Darwin.write(fd, base.advanced(by: written), data.count - written)
-                if n <= 0 {
+                if n == 0 { throw POSIXError(.EIO) }
+                if n < 0 {
                     throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
                 }
                 written += n
@@ -179,7 +201,8 @@ public final class VepoSocketClient: @unchecked Sendable {
             var total = 0
             while total < count {
                 let n = Darwin.read(fd, base.advanced(by: total), count - total)
-                if n <= 0 {
+                if n == 0 { throw POSIXError(.EIO) }
+                if n < 0 {
                     throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
                 }
                 total += n

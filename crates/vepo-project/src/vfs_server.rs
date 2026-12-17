@@ -13,7 +13,10 @@ use vepo_core::VepoStore;
 use vepo_direct::VirtualView;
 
 #[cfg(unix)]
-use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::{
+    fs::{FileTypeExt, MetadataExt},
+    net::{UnixListener, UnixStream},
+};
 
 const MAX_HEADER_BYTES: usize = 4 * 1024 * 1024;
 const MAX_PAYLOAD_BYTES: usize = 64 * 1024 * 1024;
@@ -343,10 +346,41 @@ fn dispatch_request(
     }
 }
 
+// A connected client may be idle or partway through a frame at retirement.
+// The listener owns every worker and can interrupt its socket in either case.
+#[cfg(unix)]
+fn serve_client(
+    mut stream: &UnixStream,
+    engine: &Arc<Mutex<VfsEngine>>,
+    token: &str,
+    stop: &AtomicBool,
+) -> io::Result<()> {
+    let mut authed = token.is_empty();
+    while !stop.load(Ordering::Acquire) {
+        let (header, payload) = read_frame(&mut stream)?;
+        if stop.load(Ordering::Acquire) {
+            break;
+        }
+        let (response, data) = match serde_json::from_slice(&header) {
+            Ok(req) => dispatch_request(engine, token, &mut authed, req, &payload),
+            Err(err) => (
+                VfsResponse::Error {
+                    errno: libc::EINVAL,
+                    message: format!("invalid JSON: {err}"),
+                },
+                Vec::new(),
+            ),
+        };
+        write_frame(&mut stream, &serde_json::to_vec(&response)?, &data)?;
+    }
+    Ok(())
+}
+
 /// Multi-connection Unix domain socket server exposing a `VfsEngine` to the macOS FSKit `.appex`.
 #[cfg(unix)]
 pub struct VfsSocketServer {
     socket_path: PathBuf,
+    socket_identity: (u64, u64),
     engine: Arc<Mutex<VfsEngine>>,
     stop: Arc<AtomicBool>,
     accept_thread: Option<JoinHandle<()>>,
@@ -363,8 +397,10 @@ impl VfsSocketServer {
         if let Some(parent) = socket_path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let _ = std::fs::remove_file(&socket_path);
+        // A name collision is not proof of abandonment.
         let listener = UnixListener::bind(&socket_path)?;
+        let meta = std::fs::symlink_metadata(&socket_path)?;
+        let socket_identity = (meta.dev(), meta.ino());
         listener.set_nonblocking(true)?;
 
         let engine = Arc::new(Mutex::new(engine));
@@ -375,52 +411,27 @@ impl VfsSocketServer {
         let accept_thread = thread::Builder::new()
             .name("vepo-vfs-accept".to_string())
             .spawn(move || {
-                while !stop_bg.load(Ordering::Relaxed) {
+                let mut workers = Vec::new();
+                while !stop_bg.load(Ordering::Acquire) {
                     match listener.accept() {
-                        Ok((mut stream, _)) => {
-                            let _ = stream.set_nonblocking(false);
+                        Ok((stream, _)) => {
+                            if stream.set_nonblocking(false).is_err() {
+                                continue;
+                            }
                             let eng = Arc::clone(&engine_bg);
                             let tok = auth_token.clone();
                             let stop_conn = Arc::clone(&stop_bg);
-                            let _ = thread::Builder::new()
+                            let client = Arc::new(stream);
+                            let socket = Arc::downgrade(&client);
+                            if let Ok(worker) = thread::Builder::new()
                                 .name("vepo-vfs-conn".to_string())
                                 .spawn(move || {
-                                    let mut authed = tok.is_empty();
-                                    while !stop_conn.load(Ordering::Relaxed) {
-                                        let (header_bytes, payload) = match read_frame(&mut stream)
-                                        {
-                                            Ok(f) => f,
-                                            Err(_) => break,
-                                        };
-                                        let req: VfsRequest =
-                                            match serde_json::from_slice(&header_bytes) {
-                                                Ok(r) => r,
-                                                Err(e) => {
-                                                    let resp = VfsResponse::Error {
-                                                        errno: libc::EINVAL,
-                                                        message: format!("invalid JSON: {e}"),
-                                                    };
-                                                    if let Ok(jb) = serde_json::to_vec(&resp) {
-                                                        let _ = write_frame(&mut stream, &jb, &[]);
-                                                    }
-                                                    continue;
-                                                }
-                                            };
-                                        let (resp, out_payload) = dispatch_request(
-                                            &eng,
-                                            &tok,
-                                            &mut authed,
-                                            req,
-                                            &payload,
-                                        );
-                                        if let Ok(jb) = serde_json::to_vec(&resp) {
-                                            if write_frame(&mut stream, &jb, &out_payload).is_err()
-                                            {
-                                                break;
-                                            }
-                                        }
-                                    }
-                                });
+                                    let _ = serve_client(&client, &eng, &tok, &stop_conn);
+                                })
+                            {
+                                workers.push((socket, worker));
+                                workers.retain(|(_, task)| !task.is_finished());
+                            }
                         }
                         Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => {
                             thread::sleep(Duration::from_millis(5));
@@ -428,10 +439,19 @@ impl VfsSocketServer {
                         Err(_) => break,
                     }
                 }
+                for (socket, _) in &workers {
+                    if let Some(client) = socket.upgrade() {
+                        let _ = client.shutdown(std::net::Shutdown::Both);
+                    }
+                }
+                for (_, worker) in workers {
+                    let _ = worker.join();
+                }
             })?;
 
         Ok(Self {
             socket_path,
+            socket_identity,
             engine,
             stop,
             accept_thread: Some(accept_thread),
@@ -462,11 +482,16 @@ impl VfsSocketServer {
     }
 
     fn stop_inner(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-        if let Some(handle) = self.accept_thread.take() {
-            let _ = handle.join();
+        let Some(handle) = self.accept_thread.take() else {
+            return;
+        };
+        self.stop.store(true, Ordering::Release);
+        let _ = handle.join();
+        if let Ok(meta) = std::fs::symlink_metadata(&self.socket_path) {
+            if meta.file_type().is_socket() && (meta.dev(), meta.ino()) == self.socket_identity {
+                let _ = std::fs::remove_file(&self.socket_path);
+            }
         }
-        let _ = std::fs::remove_file(&self.socket_path);
     }
 }
 
@@ -604,5 +629,56 @@ mod tests {
 
         server.stop();
         assert!(!sock_path.exists());
+    }
+
+    fn test_engine(root: &Path) -> VfsEngine {
+        let cas = CasStore::open(root.join(".vepo/objects")).unwrap();
+        let view = VirtualView::new(root, &[], &cas);
+        VfsEngine::new(root, "test", "d1", &view, None, false, vec![]).unwrap()
+    }
+
+    #[test]
+    fn retirement_disconnects_idle_and_partial_clients() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("s");
+        let server = VfsSocketServer::start(&path, test_engine(dir.path()), "t".into()).unwrap();
+        let engine = Arc::downgrade(&server.engine);
+        let mut idle = VfsSocketClient::connect(&path, "t").unwrap();
+        idle.stream.set_nonblocking(true).unwrap();
+        let mut partial = VfsSocketClient::connect(&path, "t").unwrap();
+        partial.stream.write_all(&[2, 0]).unwrap();
+        server.stop();
+        assert!(
+            engine.upgrade().is_none(),
+            "retired server still retains the engine"
+        );
+        assert_eq!(idle.stream.read(&mut [0]).unwrap(), 0);
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn start_never_replaces_another_owner() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("s");
+        let server = VfsSocketServer::start(&path, test_engine(dir.path()), "a".into()).unwrap();
+        assert!(VfsSocketServer::start(&path, test_engine(dir.path()), "b".into()).is_err());
+        VfsSocketClient::connect(&path, "a").unwrap();
+        server.stop();
+        std::fs::write(&path, "keep").unwrap();
+        assert!(VfsSocketServer::start(&path, test_engine(dir.path()), "c".into()).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "keep");
+    }
+
+    #[test]
+    fn retirement_preserves_a_replacement_socket() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("s");
+        let old = VfsSocketServer::start(&path, test_engine(dir.path()), "old".into()).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        let next = VfsSocketServer::start(&path, test_engine(dir.path()), "new".into()).unwrap();
+        old.stop();
+        VfsSocketClient::connect(&path, "new").unwrap();
+        next.stop();
+        assert!(!path.exists());
     }
 }
