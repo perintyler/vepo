@@ -267,10 +267,19 @@ impl VfsEngine {
             .ok_or_else(|| {
                 VfsError::InvalidArgument("virtual execution requires a saved Git commit".into())
             })?;
+        let identity = match view.delta_id() {
+            Some(id) => id.as_str().to_owned(),
+            None if view.touched_paths().is_empty() => format!("git:{base}"),
+            None => {
+                return Err(VfsError::InvalidArgument(
+                    "virtual execution requires an identified Delta for edited source".into(),
+                ))
+            }
+        };
         let mut engine = Self::new(
             root,
             volume,
-            opts.delta_name.as_deref().unwrap_or("delta"),
+            identity,
             view,
             opts.virtual_env_file.as_deref(),
             opts.readonly_slot || !opts.capture_writes,

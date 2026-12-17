@@ -167,7 +167,34 @@ fn execution_uses_the_saved_tree_and_cannot_be_retargeted() {
     fs::write(root.path().join("src/leaf"), "HOST").unwrap();
     fs::write(root.path().join("untracked"), "local").unwrap();
     let cas = CasStore::open(root.path().join(".vepo/objects")).unwrap();
-    let view = VirtualView::new_with_base(root.path(), Some(base), &[], &cas);
+    let view = VirtualView::new_with_base(root.path(), Some(base.clone()), &[], &cas);
+    let mut previous = None;
+    for bytes in [b"one", b"two"] {
+        let ops = vepo_lift::lift_file("fresh", None, Some(bytes), false, &cas).unwrap();
+        let anonymous = VirtualView::new_with_base(root.path(), Some(base.clone()), &ops, &cas);
+        let opts = MountOpts {
+            delta_name: Some("saved".into()),
+            ..Default::default()
+        };
+        assert!(VfsEngine::for_execution(root.path(), "test", &anonymous, &opts).is_err());
+        let d = vepo_core::Delta::new(
+            vec![],
+            vepo_core::BaseRef {
+                repo_root: root.path().display().to_string(),
+                git_oid: base.clone(),
+            },
+            ops,
+            vec![],
+            vepo_core::Provenance::new("test", "retarget"),
+        );
+        let pinned = VirtualView::for_delta(root.path(), &d, &cas);
+        let mut e = VfsEngine::for_execution(root.path(), "test", &pinned, &opts).unwrap();
+        assert_eq!(e.delta_id(), d.id.as_str());
+        assert_ne!(previous.as_ref(), Some(&d.id));
+        previous = Some(d.id);
+        let file = e.lookup(ROOT_INO, "fresh").unwrap().ino;
+        assert_eq!(e.read(file, 0, 3).unwrap(), bytes);
+    }
     for capture_writes in [false, true] {
         let opts = MountOpts {
             capture_writes,
@@ -198,7 +225,7 @@ fn execution_uses_the_saved_tree_and_cannot_be_retargeted() {
             e.switch_delta("other", &view, None, true),
             Err(VfsError::PermissionDenied)
         ));
-        assert_eq!(e.delta_id(), "saved");
+        assert_eq!(e.delta_id(), format!("git:{base}"));
         assert_eq!(e.lookup(src, "leaf").unwrap().ino, file);
     }
 }

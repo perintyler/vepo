@@ -2141,11 +2141,17 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                                 req.run_id.as_deref(),
                                 req.events_off.unwrap_or(false),
                             )
-                            .map(|_| ())
+                            .map(|(_, _, id)| Some(id))
                         } else {
-                            Ok(())
+                            Ok(None)
                         };
-                        match pre.and_then(|()| crate::export::run_export(repo_root, &ereq, true)) {
+                        match pre.and_then(|id| {
+                            crate::export::run_export(
+                                repo_root,
+                                &ereq,
+                                crate::export::Origin::Lease(id),
+                            )
+                        }) {
                             Ok(out) => LeaseResp {
                                 ok: true,
                                 slot_index: checkout.slot_index,
@@ -3391,7 +3397,7 @@ pub fn cmd_lease_ls(repo_root: &Path) -> Result<()> {
 /// Fast-path execution inside an active leased slot (`vepo run` auto-reuses an active lease).
 /// Returns `Ok(Some(exit_code))` if an active lease handled the command, or `Ok(None)` if no lease is active.
 /// The command's writes are checkpointed into the Delta, so this is only for runs with capture on;
-/// `vepo_project::lease_client::plan_capture_off_run` places the others.
+/// `vepo_project::execution::admit` places the others.
 #[allow(clippy::too_many_arguments)]
 pub fn try_run_in_lease(
     repo_root: &Path,

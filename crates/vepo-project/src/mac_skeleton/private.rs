@@ -440,6 +440,10 @@ impl Job<'_> {
 }
 
 impl Projector for Job<'_> {
+    fn execution_site(&self) -> crate::execution::ExecutionSite {
+        crate::execution::ExecutionSite::NativeDirectory
+    }
+
     fn mount(&self, view: &VirtualView<'_>, opts: &MountOpts) -> Result<MountedCheckout> {
         let start = Instant::now();
         MacWarmSkeletonProjector::check_external_deps(view)?;

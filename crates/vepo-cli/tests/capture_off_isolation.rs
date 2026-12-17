@@ -1128,3 +1128,155 @@ fn admission_refuses_changed_links_before_external_transport() {
         }
     }
 }
+
+#[test]
+fn admission_refuses_host_hooks_before_checkpoint_or_plugin_launch() {
+    let mut f = Fixture::new(0);
+    f.vepo_ok(&["new", "work"]);
+    let slot = f.lease_start("work");
+    let before = f.delta_id("work");
+    fs::write(slot.join("pending.txt"), "pending").unwrap();
+    let plugin = "plugin:touch plugin-started; cat >/dev/null; echo '{\"exit_code\":0}'";
+    for flag in ["--on-mount", "--on-teardown"] {
+        let (code, out, err) = f.vepo(&[
+            "run",
+            "work",
+            "--no-capture",
+            "--backend",
+            plugin,
+            flag,
+            "touch host-changed",
+            "--",
+            "touch",
+            "child",
+        ]);
+        assert!(
+            !f.repo.join("host-changed").exists(),
+            "hook wrote to repository"
+        );
+        assert!(!f.repo.join("plugin-started").exists());
+        assert!(!slot.join("child").exists());
+        assert_ne!(code, 0, "{out}");
+        assert!(err.contains("CHECKOUT_HOOK_UNAVAILABLE"), "{err}");
+        assert_eq!(before, f.delta_id("work"));
+    }
+    f.lease_end("work");
+}
+
+#[test]
+fn resolve_clients_keep_the_whole_side_and_only_move_named_refs() {
+    use vepo_core::{
+        Conflict, ConflictSide, Delta, DeltaOp, HashId, OpKind, OpTier, Provenance, VepoStore,
+    };
+    let f = Fixture::new(0);
+    fs::write(f.repo.join("cfg.json"), "{}\n").unwrap();
+    for args in [&["add", "cfg.json"][..], &["commit", "-qm", "config"]] {
+        assert!(Command::new("git")
+            .args(args)
+            .current_dir(&f.repo)
+            .status()
+            .unwrap()
+            .success());
+    }
+    f.vepo_ok(&["new", "cli"]);
+    let store = VepoStore::open(&f.repo).unwrap();
+    let initial = store.resolve("cli").unwrap();
+    let side = |owner: &str, key: &str| ConflictSide {
+        delta_id: HashId::from_bytes(owner.as_bytes()),
+        op: DeltaOp {
+            path: "cfg.json".into(),
+            tier: OpTier::Structural,
+            key: format!("key:/{key}"),
+            op: OpKind::SetKey {
+                key_path: format!("/{key}"),
+                value_json: "1".into(),
+                base_value_json: None,
+                after_key: None,
+            },
+        },
+    };
+    let group = side("one", "a");
+    let conflict = Conflict::new(
+        "cfg.json",
+        "file:*",
+        "file conflict",
+        vec![group.clone(), side("one", "b"), side("two", "c")],
+    );
+    let index = conflict
+        .sides
+        .iter()
+        .position(|s| s.delta_id == group.delta_id)
+        .unwrap();
+    let cid = conflict.id.short().to_owned();
+    let parent = Delta::new(
+        vec![initial.id],
+        initial.base,
+        vec![],
+        vec![conflict],
+        Provenance::new("fixture", "group"),
+    );
+    store.put_delta_and_set_ref(&parent, "cli").unwrap();
+    store.set_ref("mcp", &parent.id).unwrap();
+    f.vepo_ok(&["resolve", "cli", &cid, "--side", &index.to_string()]);
+    let (error, msg) = f.mcp_tool(
+        "vepo_resolve",
+        json!({"delta":"mcp","conflict_id":cid,"side":index}),
+    );
+    assert!(!error, "{msg}");
+    for name in ["cli", "mcp"] {
+        let resolved = store.resolve(name).unwrap();
+        assert!(resolved.conflicts.is_empty());
+        let contents = f.delta_file(name, "cfg.json").unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&contents).unwrap(),
+            json!({"a":1,"b":1}),
+            "{name}"
+        );
+    }
+    for target in [parent.id.as_str(), parent.id.short()] {
+        assert_ne!(f.vepo(&["resolve", target, &cid, "--drop"]).0, 0);
+        assert!(
+            f.mcp_tool(
+                "vepo_resolve",
+                json!({"delta":target, "conflict_id":cid,"drop":true})
+            )
+            .0
+        );
+        assert!(store.resolve_ref_delta(target).unwrap().is_none());
+    }
+}
+
+#[test]
+fn exports_include_live_edits_and_mcp_cannot_force_over_a_foreign_branch() {
+    let mut f = Fixture::new(0);
+    f.vepo_ok(&["new", "work"]);
+    let slot = f.lease_start("work");
+    for (branch, body) in [("from-mcp", "first"), ("from-cli", "second")] {
+        fs::write(slot.join("pending.txt"), body).unwrap();
+        if branch == "from-mcp" {
+            let (error, msg) = f.mcp_tool("vepo_export", json!({"delta":"work","branch":branch}));
+            assert!(!error, "{msg}");
+        } else {
+            f.vepo_ok(&["export", "work", "--branch", branch]);
+        }
+        let out = Command::new("git")
+            .current_dir(&f.repo)
+            .args(["show", &format!("{branch}:pending.txt")])
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        assert_eq!(out.stdout, body.as_bytes());
+    }
+    assert!(Command::new("git")
+        .current_dir(&f.repo)
+        .args(["branch", "foreign"])
+        .status()
+        .unwrap()
+        .success());
+    let (error, msg) = f.mcp_tool(
+        "vepo_export",
+        json!({"delta":"work","branch":"foreign","force":true}),
+    );
+    assert!(error && msg.contains("--force"), "{msg}");
+    f.lease_end("work");
+}

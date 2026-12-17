@@ -133,7 +133,7 @@ pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
 
 /// Run `cmd` inside the active leased Slot for `target` and checkpoint its writes into the Delta.
 /// Only for runs with capture on: whatever a command writes in the leased Slot gets saved.
-/// `vepo_project::lease_client::plan_capture_off_run` places the others.
+/// `vepo_project::execution::admit` places the others.
 #[cfg(unix)]
 fn try_mcp_run_in_lease(
     repo_root: &Path,
@@ -544,13 +544,13 @@ fn tool_definitions() -> Value {
         }),
         json!({
             "name": "vepo_resolve",
-            "description": "Resolve a first-class conflict on a Delta by choosing `side` index or `drop: true`.",
+            "description": "Resolve a first-class conflict by choosing all operations of the Delta at `side` index or `drop: true`.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "delta": { "type": "string", "description": "Optional Delta ref/ID (defaults to VEPO_DELTA, VEPO_TASK, or active slot)" },
+                    "delta": { "type": "string", "description": "Existing named Delta (defaults to VEPO_DELTA, VEPO_TASK, or active slot)" },
                     "conflict_id": { "type": "string" },
-                    "side": { "type": "integer" },
+                    "side": { "type": "integer", "minimum": 0 },
                     "drop": { "type": "boolean" }
                 },
                 "required": ["conflict_id"]
@@ -1379,28 +1379,21 @@ fn dispatch_tool<'a>(
             };
             let pr = args["pr"].as_bool().unwrap_or(false);
             let push = args["push"].as_bool().unwrap_or(false) || pr;
-            let branch = match str_arg("branch") {
-                Some(b) => b,
-                None if push => {
-                    let d0 = store.resolve(&dref).map_err(|e| e.to_string())?;
-                    match vepo_git::publish::delta_ref_name(store, &dref, &d0) {
-                        Some(n) => vepo_git::publish::default_branch_name(&n),
-                        None => {
-                            return Err(
-                                "delta has no name to derive a branch from; pass `branch`".into()
-                            )
-                        }
-                    }
-                }
-                None => return Err("missing `branch` (optional only with push or pr)".into()),
-            };
+            let requested = str_arg("branch");
+            if !push && requested.is_none() {
+                return Err("missing `branch` (optional only with push or pr)".into());
+            }
+            let expected = vepo_project::lease_client::checkpoint_before_read(repo_root, &dref)?;
+            let d = vepo_direct::literal::resolve(store, &dref, expected.as_deref())
+                .map_err(|e| e.to_string())?;
+            let branch = vepo_git::publish::export_branch(store, &dref, &d, requested.as_deref())
+                .map_err(|e| e.to_string())?;
             let title = str_arg("title");
             let msg = str_arg("message")
                 .or_else(|| title.clone())
                 .unwrap_or_else(|| "Export from vepo".to_string());
             let remote = str_arg("remote").unwrap_or_else(|| "origin".to_string());
             let merge_parent = str_arg("merge_parent");
-            let d = store.resolve(&dref).map_err(|e| e.to_string())?;
             if d.has_conflicts() {
                 return Err(format!(
                     "cannot export delta `{dref}` with {} unresolved conflict(s)",
@@ -1421,7 +1414,7 @@ fn dispatch_tool<'a>(
                     base: str_arg("base"),
                     draft: args["draft"].as_bool().unwrap_or(false),
                 }),
-                untrusted: false,
+                untrusted: true,
             };
             let o = vepo_git::publish::export_and_publish(repo_root, store, &d, &opts)
                 .map_err(|e| e.to_string())?;
@@ -1533,35 +1526,29 @@ fn dispatch_tool<'a>(
             let cid = args["conflict_id"]
                 .as_str()
                 .ok_or("missing `conflict_id`")?;
-            let drop_it = args["drop"].as_bool().unwrap_or(false);
-            let d = store.resolve(&dref).map_err(|e| e.to_string())?;
-            let conflict = d
-                .conflicts
-                .iter()
-                .find(|c| c.id.as_str() == cid || c.id.short() == cid)
-                .ok_or("conflict ID not found on delta")?;
-            let chosen_op = if drop_it {
-                None
-            } else if let Some(idx) = args["side"].as_u64() {
-                let s = conflict
-                    .sides
-                    .get(idx as usize)
-                    .ok_or("side index out of range")?;
-                Some(s.op.clone())
-            } else {
-                return Err("pass `side` index or `drop: true`".into());
-            };
-            let resolved = vepo_core::resolve_conflict(
-                &d,
+            let side = args
+                .get("side")
+                .map(|v| {
+                    v.as_u64()
+                        .and_then(|i| usize::try_from(i).ok())
+                        .ok_or("invalid side index")
+                })
+                .transpose()?;
+            let drop_it = args
+                .get("drop")
+                .map(|v| v.as_bool().ok_or("invalid drop flag"))
+                .transpose()?
+                .unwrap_or(false);
+            let resolved = vepo_direct::resolve_named_conflict(
+                store,
+                repo_root,
+                &dref,
                 cid,
-                chosen_op,
+                side,
+                drop_it,
                 Provenance::new("mcp", format!("resolve conflict {cid}")),
             )
-            .ok_or("failed to resolve conflict")?;
-            store.put_delta(&resolved).map_err(|e| e.to_string())?;
-            store
-                .set_ref(&dref, &resolved.id)
-                .map_err(|e| e.to_string())?;
+            .map_err(|e| e.to_string())?;
             Ok(json!({
                 "delta_id": resolved.id.0,
                 "remaining_conflicts": resolved.conflicts.len()

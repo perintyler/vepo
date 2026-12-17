@@ -329,6 +329,8 @@ Semantically composes 2+ Deltas into an immutable candidate `delta_id` (even whe
 - `--as <ref>`: creates/updates `<ref>` pointing to the candidate `delta_id` **even if conflicts exist**, enabling `vepo resolve` on `<ref>`. *(`implemented`)*
 - Replays recorded `Assumption`s from all inputs against the candidate and returns `conflicts[]` + `advisories`. Exits `3` (`CONFLICT`) if `conflicts.len() > 0`. *(`partial`: prints conflicts; no assumption replay (none are recorded); exits `0` with conflicts, or `2` with `--fail-on-conflict`. Also has `--drop-lockfile-conflicts`.)*
 
+CLI and MCP conflict resolution require an existing named Delta. Choosing a side retains every operation from that side’s Delta in this conflict. A moved or deleted target causes publication to fail. A bare ID or prefix cannot create a new ref through resolution.
+
 #### `vepo conflicts [read_target]` & `vepo resolve [write_target] <path> (--ours | --theirs | --file <path> | --stdin) [--symbol <key>]`  (`partial`)
 > **Status:** `vepo conflicts <target> [--json]` is implemented (target required). `vepo resolve` exists with a different grammar: `vepo resolve <target> <conflict_id> (--side <N> | --drop)`. `--ours`, `--theirs`, `--file`, `--stdin` and `--symbol` are `planned`.
 

@@ -353,6 +353,10 @@ pub fn trace_slot_phase(name: &str, start: std::time::Instant) {
 }
 
 pub trait Projector {
+    fn execution_site(&self) -> execution::ExecutionSite {
+        execution::ExecutionSite::External
+    }
+
     /// This backend can keep a failed one-shot capture at its original
     /// path by leaving the dirty Slot out of circulation.
     fn can_quarantine_capture(&self) -> bool {
@@ -474,6 +478,11 @@ pub fn run_in_virtual_checkout(
     let view = VirtualView::for_delta(repo_root, delta, store.cas());
     let mut mount_opts = opts.clone();
     mount_opts.capture_writes = capture_to_delta;
+    // Validate the actual projector too. Library callers may bypass admission.
+    projector
+        .execution_site()
+        .validate(&mount_opts, capture_to_delta)
+        .map_err(ProjectError::Backend)?;
     let native_capture = capture_to_delta && projector.can_quarantine_capture();
     if native_capture {
         // Only live leases can replace the baseline with their journal.

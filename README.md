@@ -160,8 +160,8 @@ Run `vepo doctor` to verify shims, repo opt-in, active slots, indexes, and backe
 
 | Platform | `vepo run` (`--backend auto`) | `vepo slot` / leases | Notes |
 |---|---|---|---|
-| **macOS (APFS)** | Warm skeleton (`clonefile(2)`) | Warm skeleton (`clonefile(2)`) | Explicit `--backend fskit` available on macOS 15.4+ with a signed FSKit extension ([docs/VFS_ARCHITECTURE.md](docs/VFS_ARCHITECTURE.md)). |
-| **Linux** | `overlayfs` (mount namespace; skeleton fallback) | Skeleton projector (reflink on btrfs/XFS, copy on ext4) | Benchmarked on btrfs in a VM (see Benchmarks). Linux FUSE is a target architecture, not implemented yet. |
+| **macOS (APFS)** | Warm skeleton (`clonefile(2)`) | Warm skeleton (`clonefile(2)`) | Explicit `--backend mac-fskit` available on macOS 15.4+ with a signed FSKit extension ([docs/VFS_ARCHITECTURE.md](docs/VFS_ARCHITECTURE.md)). |
+| **Linux** | `overlayfs` (mount namespace; skeleton fallback) | Skeleton projector (reflink on btrfs/XFS, copy on ext4) | Benchmarked on btrfs in a VM (see Benchmarks). Opt-in source-only leases can use Linux FUSE via `VEPO_LAZY_SLOT=1`. |
 | **Windows** | Unsupported | Unsupported | Not planned for initial releases. |
 
 **Sandbox and dependency scope:** `vepo run --readonly <path>` enforces read-only paths via Seatbelt on macOS (nested Seatbelt may warn and continue without an inner policy) and mount namespaces on Linux. Raw `vepo slot` checkouts run external agents directly without Seatbelt. To give each slot a private copy-on-write `node_modules` for mutable installs, pass `--writable-deps` or set `writable_deps = true` in `vepo.toml`.

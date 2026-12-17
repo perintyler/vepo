@@ -560,7 +560,7 @@ enum Cmd {
     },
     /// Resolve a first-class conflict on a Delta by choosing side index (0, 1, ...) or --drop
     Resolve {
-        /// Delta name or ID containing the conflict
+        /// Existing named Delta containing the conflict
         target: String,
         /// Full or short conflict ID (from `vepo conflicts <target>`)
         conflict_id: String,
@@ -3990,27 +3990,10 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             drop,
         } => {
             let store = VepoStore::open(&repo_root)?;
-            let d = store.resolve(&target)?;
-            let conflict = d
-                .conflicts
-                .iter()
-                .find(|c| c.id.as_str() == conflict_id || c.id.short() == conflict_id)
-                .context("conflict ID not found on delta")?;
-            let prov = Provenance::new("cli", format!("resolve conflict {conflict_id}"));
-            let resolved = if drop {
-                vepo_core::resolve_conflict(&d, &conflict_id, None, prov)
-                    .context("failed to resolve conflict")?
-            } else if let Some(idx) = side {
-                if idx >= conflict.sides.len() {
-                    bail!("side index {idx} out of range");
-                }
-                vepo_core::resolve_conflict_side(&d, &conflict_id, idx, prov)
-                    .context("failed to resolve conflict")?
-            } else {
-                bail!("pass --side <index> or --drop");
-            };
-            store.put_delta(&resolved)?;
-            store.set_ref(&target, &resolved.id)?;
+            let resolved = vepo_direct::resolve_named_conflict(
+                &store, &repo_root, &target, &conflict_id, side, drop,
+                Provenance::new("cli", format!("resolve conflict {conflict_id}")),
+            )?;
             println!(
                 "Resolved conflict `{conflict_id}` -> `{target}` is now {} ({} remaining conflicts)",
                 resolved.id.short(),
@@ -5519,7 +5502,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             // network: let the host-side lease daemon do the export/push/PR when one is reachable.
             let out = match lease::export_via_lease(&repo_root, &req, Some(op_id))? {
                 Some(out) => out,
-                None => export::run_export(&repo_root, &req, false)?,
+                None => export::run_export(&repo_root, &req, export::Origin::Local)?,
             };
             let short = &out.commit[..out.commit.len().min(12)];
             if json {

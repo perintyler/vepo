@@ -355,6 +355,10 @@ impl MacFSKitProjector {
 }
 
 impl Projector for MacFSKitProjector {
+    fn execution_site(&self) -> crate::execution::ExecutionSite {
+        crate::execution::ExecutionSite::LocalMount
+    }
+
     fn mount(
         &self,
         view: &VirtualView<'_>,

@@ -40,6 +40,38 @@ impl MountOpts {
     }
 }
 
+/// Where a backend actually executes the command. A display path alone
+/// cannot establish that a host process can enter the same filesystem.
+#[derive(Clone, Copy)]
+pub enum ExecutionSite {
+    NativeDirectory,
+    LocalMount,
+    LinuxOverlay,
+    External,
+}
+
+impl ExecutionSite {
+    pub(crate) fn validate(self, opts: &MountOpts, capture: bool) -> Result<(), String> {
+        if !capture
+            && (opts.on_mount_hook.is_some() || opts.on_teardown_hook.is_some())
+            && !matches!(self, Self::NativeDirectory | Self::LocalMount)
+        {
+            return Err("CHECKOUT_HOOK_UNAVAILABLE: capture-off hooks require a local checkout visible to the hook process".into());
+        }
+        if opts.net_isolate {
+            let supported = match self {
+                Self::LinuxOverlay => cfg!(target_os = "linux"),
+                Self::NativeDirectory => cfg!(target_os = "macos") && !opts.no_sandbox,
+                _ => false,
+            };
+            if !supported {
+                return Err("NETWORK_ISOLATION_UNAVAILABLE: this backend or sandbox configuration cannot enforce --net-isolate".into());
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(PartialEq, Eq)]
 pub enum Route {
     /// A compatible capture may reuse its owner, falling through if absent.
@@ -66,8 +98,17 @@ pub fn admit(
     if needs_overlay && backend == "mac-skeleton" {
         return Err("Linux --net-isolate and --sudo require the overlay backend".into());
     }
+    let site = match backend {
+        "auto" if needs_overlay => ExecutionSite::LinuxOverlay,
+        "auto" | "mac-skeleton" => ExecutionSite::NativeDirectory,
+        "mac-fskit" => ExecutionSite::LocalMount,
+        "linux-overlay" => ExecutionSite::LinuxOverlay,
+        _ => ExecutionSite::External,
+    };
+    site.validate(opts, intent == RunIntent::Capture)?;
     if intent != RunIntent::Capture {
-        lease_client::plan_capture_off_run(repo, target)?;
+        lease_client::checkpoint_before_read(repo, target)
+            .map_err(|e| format!("cannot run `{target}` with capture off: {e}"))?;
         return Ok(if directory && !needs_overlay {
             Route::Private
         } else {
@@ -187,4 +228,41 @@ pub(crate) fn stage_overlay(
         applied.push(".env".to_string());
     }
     Ok((applied, deleted))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn local_hooks_and_network_isolation_require_backend_support() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut opts = MountOpts {
+            on_teardown_hook: Some("true".into()),
+            ..Default::default()
+        };
+        for backend in ["remote", "mac-vm", "linux-overlay", "plugin:true"] {
+            assert!(
+                matches!(admit(tmp.path(), "d", backend, RunIntent::Build, &opts, false),
+                Err(e) if e.contains("CHECKOUT_HOOK_UNAVAILABLE"))
+            );
+        }
+        if cfg!(target_os = "linux") {
+            assert!(admit(tmp.path(), "d", "auto", RunIntent::Build, &opts, true).is_err());
+        }
+        opts.on_teardown_hook = None;
+        opts.net_isolate = true;
+        for backend in ["remote", "mac-vm", "mac-fskit", "plugin:true"] {
+            for intent in [RunIntent::Build, RunIntent::Capture] {
+                assert!(
+                    matches!(admit(tmp.path(), "d", backend, intent, &opts, false),
+                    Err(e) if e.contains("NETWORK_ISOLATION_UNAVAILABLE"))
+                );
+            }
+        }
+        opts.no_sandbox = true;
+        assert!(ExecutionSite::NativeDirectory
+            .validate(&opts, false)
+            .is_err());
+    }
 }

@@ -100,6 +100,25 @@ pub fn delta_ref_name(store: &VepoStore, target: &str, delta: &Delta) -> Option<
         .map(|(n, _)| n)
 }
 
+/// Derive the destination from the same selected input that will be exported.
+pub fn export_branch(
+    store: &VepoStore,
+    target: &str,
+    delta: &Delta,
+    explicit: Option<&str>,
+) -> Result<String, GitError> {
+    if let Some(name) = explicit.filter(|s| !s.is_empty()) {
+        return Ok(name.to_owned());
+    }
+    delta_ref_name(store, target, delta)
+        .map(|name| default_branch_name(&name))
+        .ok_or_else(|| {
+            GitError::GitCmd(format!(
+                "delta `{target}` has no name to derive a branch from; pass --branch"
+            ))
+        })
+}
+
 /// Split an export commit message into a PR title (first line) and body (the rest, without the
 /// trailing `Vepo-*` trailers).
 pub fn split_commit_message(message: &str) -> (String, String) {

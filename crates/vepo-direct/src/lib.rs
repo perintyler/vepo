@@ -1,6 +1,6 @@
 pub mod drafts;
 mod edit;
-pub use edit::FileEdit;
+pub use edit::{resolve_named_conflict, FileEdit};
 pub mod literal;
 mod moves;
 mod namespace;
@@ -2844,6 +2844,7 @@ pub fn read_base_file(
 /// Reads, greps, globs, and symbol-queries run directly in memory without touching or reading
 /// uncommitted local edits in the host working tree.
 pub struct VirtualView<'a> {
+    delta_id: Option<HashId>,
     repo_root: PathBuf,
     base_oid: Option<String>,
     ops_by_path: BTreeMap<String, Vec<DeltaOp>>,
@@ -2854,7 +2855,15 @@ pub struct VirtualView<'a> {
 
 impl<'a> VirtualView<'a> {
     pub fn for_delta(repo_root: impl AsRef<Path>, delta: &Delta, cas: &'a CasStore) -> Self {
-        Self::new_with_base(repo_root, Some(delta.base.git_oid.clone()), &delta.ops, cas)
+        let mut view =
+            Self::new_with_base(repo_root, Some(delta.base.git_oid.clone()), &delta.ops, cas);
+        view.delta_id = Some(delta.id.clone());
+        view
+    }
+
+    /// Only views built from a specific Delta can attest to its identity.
+    pub fn delta_id(&self) -> Option<&HashId> {
+        self.delta_id.as_ref()
     }
 
     pub fn new(repo_root: impl AsRef<Path>, ops: &[DeltaOp], cas: &'a CasStore) -> Self {
@@ -2877,6 +2886,7 @@ impl<'a> VirtualView<'a> {
         Self {
             repo_root: repo_root.as_ref().to_path_buf(),
             base_oid,
+            delta_id: None,
             ops_by_path,
             cas,
             symbol_index_cache: OnceLock::new(),

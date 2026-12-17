@@ -2427,6 +2427,10 @@ impl MacWarmSkeletonProjector {
 }
 
 impl Projector for MacWarmSkeletonProjector {
+    fn execution_site(&self) -> crate::execution::ExecutionSite {
+        crate::execution::ExecutionSite::NativeDirectory
+    }
+
     fn can_quarantine_capture(&self) -> bool {
         cfg!(unix)
     }

@@ -144,3 +144,42 @@ pub(super) fn publish(
     }
     Ok(next)
 }
+
+/// Resolve one conflict on an existing named Delta. Never turn a read-only
+/// ID or prefix into a new ref, and never advance a ref that moved meanwhile.
+pub fn resolve_named_conflict(
+    store: &VepoStore,
+    repo: &Path,
+    target: &str,
+    cid: &str,
+    side: Option<usize>,
+    drop_it: bool,
+    provenance: Provenance,
+) -> Result<Delta, DirectError> {
+    let _guard = store.acquire_pub_lock()?;
+    let parent = store
+        .resolve_ref_delta(target)?
+        .ok_or_else(|| invalid("conflict resolution requires an existing named Delta"))?;
+    let mut matches = parent
+        .conflicts
+        .iter()
+        .filter(|c| c.id.as_str() == cid || c.id.short() == cid);
+    let conflict = matches
+        .next()
+        .ok_or_else(|| invalid("conflict ID not found on delta"))?;
+    if matches.next().is_some() {
+        return Err(invalid("ambiguous conflict ID, specify the full ID"));
+    }
+    let next = match (side, drop_it) {
+        (Some(index), false) => {
+            vepo_core::resolve_conflict_side(&parent, conflict.id.as_str(), index, provenance)
+                .ok_or_else(|| invalid("side index out of range"))?
+        }
+        (None, true) => {
+            vepo_core::resolve_conflict(&parent, conflict.id.as_str(), None, provenance)
+                .ok_or_else(|| invalid("failed to resolve conflict"))?
+        }
+        _ => return Err(invalid("choose exactly one side or drop the conflict")),
+    };
+    publish(store, repo, &parent, Some(target), next)
+}

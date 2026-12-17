@@ -6,15 +6,13 @@ On Apple Silicon with 5,000 tracked files (`e345294`):
 - **Leased `vepo lease` + FSEvents journal:** `57.7 ms` single command, **`115.1 ms` 4-agent parallel wave** (**17.6× faster** than the `2.03 s` baseline)
 - **Filesystem scanning cost inside a lease:** **`0 ms`** (remaining ~50 ms is fixed macOS process + `sandbox-exec` spawn).
 
-## Where a Native VFS Still Adds Unique Value
-Because leased slots already eliminate per-command tree scanning for CLI/agent execution, the native VFS backend is scoped specifically to what skeleton slots still cannot do:
-1. **Zero-copy persistent IDE mounts** (VS Code, Cursor, Zed, JetBrains) with zero initial skeleton directory cloning and zero duplicate disk inodes.
-2. **Instant in-place Delta switching** inside a single open editor window (re-pointing the virtual root without reopening windows or re-indexing `node_modules`).
+## Execution mounts
 
-## Target Backend Interfaces (macOS + Linux Only)
-- **Linux (`fuse-overlay`):** Combine `fuser` (read-only virtual lower backed by `VirtualView`) with kernel OverlayFS upper/work dirs inside an unprivileged mount namespace (`unshare -r -m`).
+Linux FUSE and macOS FSKit share the Rust copy-on-write engine. Execution mounts use a pinned Git lower layer. They refuse live Delta switching and unsupported dependency setups. The mount label may be a branch name. The execution identity is the selected Delta ID, or `git:<oid>` for an unedited base-only view. This identifies the input before command writes.
+
+- **Linux** supports opt-in source-only leases via `VEPO_LAZY_SLOT=1`. Combining a read-only FUSE lower with a separate kernel OverlayFS upper is a future design.
 - **macOS 15.4+ (`FSKit`):** Implemented via:
-  - Pure-Rust three-tier CoW `VfsEngine` (`crates/vepo-project/src/vfs_engine.rs`) with `ROOT_INO = 2` (matching `FSItem.Identifier.rootDirectory`), zero-copy host passthrough for `node_modules`/`.venv`, O(dirty) write capture, and live in-place `switch_delta`.
+  - Pure-Rust three-tier CoW `VfsEngine` (`crates/vepo-project/src/vfs_engine.rs`) with `ROOT_INO = 2` (matching `FSItem.Identifier.rootDirectory`), shared source lookup and private writes. The legacy switch protocol is unavailable on execution mounts.
   - Binary-framed Unix domain socket server `VfsSocketServer` (`crates/vepo-project/src/vfs_server.rs`) with `Hello` token auth.
   - `MacFSKitProjector` (`crates/vepo-project/src/mac_fskit.rs`) using a 64 KiB `VEPOFS01` synthetic block device (`hdiutil attach -nomount` + `mount -F -t vepo`), wired as `--backend mac-fskit` plus `vepo fskit status|ls|switch`.
   - Swift `FSUnaryFileSystem` extension + host app (`macos/VepoFS/README.md`) targeting macOS 15.4+ SDK (Xcode 16.3+).

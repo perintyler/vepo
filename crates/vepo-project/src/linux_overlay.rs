@@ -498,6 +498,10 @@ fn set_deterministic_mtime(path: &Path, content: &[u8]) {
 }
 
 impl Projector for LinuxOverlayProjector {
+    fn execution_site(&self) -> crate::execution::ExecutionSite {
+        crate::execution::ExecutionSite::LinuxOverlay
+    }
+
     fn mount(
         &self,
         view: &VirtualView<'_>,
