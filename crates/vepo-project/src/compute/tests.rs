@@ -90,6 +90,137 @@ fn create_delta(
     d.id.0
 }
 
+#[test]
+fn concurrent_cold_selectors_share_the_same_base_tree() {
+    let (dir, store, head) = init_git_repo(&[("src/lib.rs", "pub fn f() {}")]);
+    let root = dir.path();
+    create_delta(&store, root, "cold", &head, vec![]);
+    let delta = store.resolve("cold").unwrap();
+    let cache = BaseMerkleCache::new();
+    let barrier = std::sync::Barrier::new(8);
+    let cas = store.cas();
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..8)
+            .map(|_| {
+                scope.spawn(|| {
+                    barrier.wait();
+                    cache
+                        .input_tree(root, &delta, cas, &InputSpec::FullTree)
+                        .unwrap()
+                })
+            })
+            .collect();
+        let trees: Vec<_> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+        assert!(trees.iter().all(|tree| Arc::ptr_eq(tree, &trees[0])));
+    });
+}
+
+#[test]
+fn virtual_source_uses_the_keyed_tree_for_lookup_listing_and_delta_edits() {
+    use crate::vfs_engine::{VfsEngine, VfsError, ROOT_INO};
+    let (dir, store, head) = init_git_repo(&[
+        ("src/base.rs", "base"),
+        ("src/private.txt", "secret"),
+        ("gone/only.rs", "deleted"),
+        ("private/hidden.txt", "secret"),
+    ]);
+    let root = dir.path();
+    fs::write(root.join("src/base.rs"), "dirty").unwrap();
+    create_delta(
+        &store,
+        root,
+        "selected",
+        &head,
+        vec![
+            make_delete_op("gone/only.rs"),
+            make_blob_op(&store, "src/fresh.rs", b"new", true),
+            make_blob_op(&store, "src/extra.txt", b"hidden", false),
+            make_blob_op(&store, "other/extra.txt", b"hidden", false),
+        ],
+    );
+    let delta = store.resolve("selected").unwrap();
+    let view = vepo_direct::VirtualView::for_delta(root, &delta, store.cas());
+    let tree = BaseMerkleCache::new()
+        .input_tree(
+            root,
+            &delta,
+            store.cas(),
+            &InputSpec::Globs(vec!["**/*.rs".into()]),
+        )
+        .unwrap();
+    let collision = BTreeMap::from([(
+        "src/base.rs/pkg".into(),
+        crate::vfs_engine::DeltaEntry::Symlink { target: ".".into() },
+    )]);
+    assert!(matches!(
+        VfsEngine::for_compute(
+            &view,
+            &crate::MountOpts::default(),
+            tree.clone(),
+            collision,
+            BTreeMap::new(),
+        ),
+        Err(VfsError::AlreadyExists)
+    ));
+    let mut fs = VfsEngine::for_compute(
+        &view,
+        &crate::MountOpts::default(),
+        tree,
+        BTreeMap::new(),
+        BTreeMap::new(),
+    )
+    .unwrap();
+    let list = |fs: &mut VfsEngine, ino| {
+        fs.readdir(ino, 0, 0)
+            .unwrap()
+            .0
+            .into_iter()
+            .map(|entry| entry.name)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(list(&mut fs, ROOT_INO), ["src"]);
+    for name in [".git", "gone", "private", "other"] {
+        assert!(matches!(fs.lookup(ROOT_INO, name), Err(VfsError::NotFound)));
+    }
+    let src = fs.lookup(ROOT_INO, "src").unwrap().ino;
+    assert_eq!(list(&mut fs, src), ["base.rs", "fresh.rs"]);
+    for name in ["private.txt", "extra.txt"] {
+        assert!(matches!(fs.lookup(src, name), Err(VfsError::NotFound)));
+    }
+    let base = fs.lookup(src, "base.rs").unwrap();
+    assert_eq!(fs.read(base.ino, 0, 100).unwrap(), b"base");
+    let fresh = fs.lookup(src, "fresh.rs").unwrap();
+    assert_eq!(fs.read(fresh.ino, 0, 100).unwrap(), b"new");
+    assert_ne!(fresh.mode & 0o111, 0);
+    for file in [base, fresh] {
+        assert_eq!(file.mtime_sec, 0);
+        assert_eq!(file.mode & 0o222, 0);
+        assert!(matches!(
+            fs.write(file.ino, 0, b"change"),
+            Err(VfsError::PermissionDenied)
+        ));
+    }
+    let scratch = fs.create_file(src, "private.txt", 0o644).unwrap();
+    fs.write(scratch.ino, 0, b"local").unwrap();
+    assert_eq!(fs.read(scratch.ino, 0, 100).unwrap(), b"local");
+    assert!(!fs.source_guard().load(Ordering::Acquire));
+
+    // Force a keyed path missing from the pinned revision. Even if a tool
+    // treats the failed lookup as optional, the runner must reject its result.
+    let missing = MerkleNode::from_leaves([("missing".to_string(), [0; 32])]);
+    let mut broken = VfsEngine::for_compute(
+        &view,
+        &crate::MountOpts::default(),
+        missing,
+        BTreeMap::new(),
+        BTreeMap::new(),
+    )
+    .unwrap();
+    let failed = broken.source_guard();
+    assert!(broken.lookup(ROOT_INO, "missing").is_err());
+    assert!(failed.load(Ordering::Acquire));
+}
+
 fn basic_step(name: &str, cmd: &str) -> ComputeSpec {
     ComputeSpec {
         name: name.to_string(),
@@ -2018,4 +2149,23 @@ fn remove_dir_all_writable_never_follows_root_or_dangling_symlinks() {
     // Restore permissions so TempDir cleanup succeeds cleanly.
     fs::set_permissions(&external_dir, fs::Permissions::from_mode(0o755)).unwrap();
     fs::set_permissions(&external_file, fs::Permissions::from_mode(0o644)).unwrap();
+}
+
+#[test]
+fn exact_compute_input_rejects_shadowing_mutable_ref() {
+    let (dir, store, head) = init_git_repo(&[("source", "original")]);
+    let id = create_delta(&store, dir.path(), "saved", &head, vec![]);
+    let labels = [id.clone()];
+    engine::PinnedBatch::resolve(&store, &labels).unwrap();
+    let other = create_delta(
+        &store,
+        dir.path(),
+        &id,
+        &head,
+        vec![make_blob_op(&store, "source", b"changed", false)],
+    );
+    assert_eq!(store.resolve(&id).unwrap().id.0, other);
+    assert!(
+        matches!(engine::PinnedBatch::resolve(&store, &labels), Err(ComputeError::InvalidPlan(e)) if e.contains("shadows"))
+    );
 }

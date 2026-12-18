@@ -306,3 +306,46 @@ fn retry_submission_without_replaying_the_edit() {
         );
     }
 }
+
+#[test]
+#[cfg_attr(
+    target_os = "linux",
+    ignore = "needs /dev/fuse, fusermount3, bwrap and user namespaces"
+)]
+fn virtual_verify_requires_the_exact_view_without_checkout_fallback() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut client = connect(&temp);
+    client.call(1, "vepo_delta_create", json!({"name":"work"}));
+    let base = client.recv(1)["structuredContent"]["delta_id"].clone();
+    client.call(
+        2,
+        "vepo_edit",
+        json!({
+            "delta":"work","expected_delta_id":base,"path":"input","content":"saved"
+        }),
+    );
+    let saved = client.recv(2)["structuredContent"]["delta_id"].clone();
+    assert!(saved.is_string() && saved != base);
+    client.call(3, "vepo_verify", json!({
+        "deltas":["work"],
+        "virtual_compute":{"steps":[
+            {"name":"producer","command":["/bin/sh","-ec","mkdir out; cat input > out/value"],"outputs":["out"]},
+            {"name":"consumer","command":["/bin/sh","-ec",r#"test ! -e input && test "$(cat out/value)" = saved"#],"inputs":{"PathPrefixes":[]},"deps":["producer"]}
+        ]}
+    }));
+    let response = client.recv(3);
+    let report = &response["structuredContent"];
+    assert_eq!(report["delta_id"], saved, "{response}");
+    assert_eq!(report["execution"], "virtual");
+    assert_eq!(report["publication_eligible"], false);
+    if cfg!(target_os = "linux") {
+        assert_eq!(report["status"], "passed", "{response}");
+        assert_eq!(report["steps"][1]["delta_id"], saved);
+        assert!(report["steps"][0]["artifact_digest"].is_string());
+    } else {
+        assert_eq!(report["status"], "error", "{response}");
+        assert_eq!(report["verified"], false);
+        assert!(report["reason"].as_str().unwrap().contains("Linux"));
+    }
+    assert!(!temp.path().join("repo/out").exists());
+}

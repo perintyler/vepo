@@ -1,5 +1,57 @@
 # Vepo Shared Computation Architecture
 
+## Shared virtual execution on Linux
+
+Use a saved Git-based Delta and a JSON plan. Each action runs from `/work` in its own Bubblewrap namespace with a private FUSE view. The executor requires Linux, access to `/dev/fuse`, `/usr/bin/fusermount3`, `/usr/bin/bwrap` and working user namespaces. An explicit virtual request fails on unsupported hosts. Omitting `--virtual` from compute selects the existing physical executor.
+
+```sh
+vepo compute batch left right --plan plan.json --virtual --jobs 2 --json
+vepo compute run left --plan plan.json --virtual
+vepo run left --virtual --no-capture --plan plan.json
+```
+
+Here is a minimal plan for a repository with tracked files `lib/value` and `client/expected`. Keep the plan outside the source view. Check each step's exit code in batch JSON, since the CLI can return success for a complete report containing failed actions.
+
+```json
+{
+  "steps": [
+    {
+      "name": "package",
+      "inputs": {"PathPrefixes": ["lib"]},
+      "command": ["/bin/sh", "-ec", "mkdir dist && cat lib/value > dist/value"],
+      "outputs": ["dist"]
+    },
+    {
+      "name": "check",
+      "inputs": {"PathPrefixes": ["client"]},
+      "deps": ["package"],
+      "command": ["/usr/bin/cmp", "client/expected", "dist/value"]
+    }
+  ]
+}
+```
+
+The example executes fresh. To share a deterministic step, set its `env.VEPO_FROZEN_HOST_ID` to the 64 hexadecimal characters of the trusted runtime image's SHA-256. This is a caller assertion. Vepo hashes declared system tools, the resolved system command, Bubblewrap and mounted configuration, but cannot attest to the host image. Keep the runtime including `/usr` immutable throughout use and change the ID whenever the image changes. Leave the ID unset or use `"cacheable": false` for mutable or unknown inputs, time, randomness, machine-specific behavior or side effects. Network access is disabled during execution. This boundary assumes trusted plans and deterministic tools.
+
+For pnpm, run `vepo prepare-pnpm left --filter client` once in a supported workspace and use the returned digest as `toolchain.installation_id` on each step requiring it. Use the same pinned tools during preparation and execution. The runner controls PATH and pnpm dependency verification. Include all workspace files that the command needs in the source selector. The batch authenticates the package image once per installation and checks installation inputs against each revision before cache lookup. Changing package inputs requires a matching prepared installation.
+
+### What a consumer sees
+
+* The input Merkle tree controls both lookup and directory listing. Unselected source files are absent. Observed selectors use the conservative selected tree without accepting a previous read trace as proof. Source, frozen packages and mounted artifacts are read-only. Writes to fresh paths live in the private upper.
+* Declare outputs at fresh paths with visible parent directories. Successful jobs stream regular files and directories from the mounted view into the existing atomic CAS stage. Output symlinks, reserved paths, overlapping roots and artifacts over 128 MiB or 16,384 entries are rejected. Modes preserve executable status. Consumers mount the authenticated manifest and read file bodies on demand. Even when a producer reruns, an identical sealed artifact allows downstream reuse.
+* The graph shares the existing action store, singleflight and prune guard. At most four virtual actions per compute root can hold lanes across clients. `--jobs` limits workers within a call. Each pinned batch verifies an immutable artifact once on cache hits. File reads from mounted artifacts still authenticate their contents. Physical costs include Git objects, package and tool images, CAS data and staging, SQLite, lock files, mount points, memory for private writes and retained artifact bytes, and sandbox scratch space. Preparing dependencies and building the runner are separate operations.
+
+### Integration feedback
+
+Pass the plan object as `virtual_compute` in `vepo_verify` with `deltas`, or in a `vepo mcp --integrate` session plan with `groups` and `target_ref`. Omit the private `command` field. Use absolute executable paths for integration. Up to 32 virtual combinations can be requested. External session inputs disable action reuse. Ordinary named reads and edits receive feedback bound to their saved revisions. A changed ref, target or verification profile invalidates that selection. A green diagnostic grants no authority to publish.
+
+On a Linux runner with the prerequisites, run the real mount checks using these commands.
+
+```sh
+cargo test -p vepo-cli --test compute_cli --test code_mode virtual -- --ignored
+python3 -IB examples/integration/motion.py "$PWD/target/debug/vepo" --virtual
+```
+
 ## Overview
 
 Vepo's shared computation architecture generalizes PR #56's single-slot, pnpm/Barry-specific `--sdk-build` cache into reusable, cross-platform, content-addressed computation primitives so the marginal cost of developing and verifying an additional software candidate approaches the cost of its unique work.

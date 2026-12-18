@@ -2,12 +2,23 @@
 //! identifies the declared inputs, not a hermetic environment or a cache key.
 use super::*;
 use std::sync::OnceLock;
+use vepo_project::compute::{ComputeEngine, ComputePlan, StepReport, StepStatus};
+
+// Reject explicit null rather than silently selecting a private checkout.
+pub(crate) fn virtual_plan<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<ComputePlan>, D::Error> {
+    ComputePlan::deserialize(d).map(Some)
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Request {
     deltas: Vec<String>,
+    #[serde(default)]
     command: Vec<String>,
+    #[serde(default, deserialize_with = "virtual_plan")]
+    virtual_compute: Option<ComputePlan>,
 }
 
 fn digest(value: impl Serialize) -> Result<String, String> {
@@ -50,11 +61,14 @@ pub(super) fn integrate(
     names: &[String],
     ids: &[String],
     target: &str,
-    command: &[String],
+    plan: &flow::Plan,
     profile: &str,
 ) -> Result<Value, String> {
     blake3::Hash::from_hex(profile).map_err(|_| "invalid integration profile")?;
-    let args = json!({"deltas": names, "command": command});
+    let args = match &plan.virtual_compute {
+        Some(compute) => json!({"deltas":names, "virtual_compute":compute}),
+        None => json!({"deltas":names, "command":plan.command}),
+    };
     let call = ToolCall {
         name: "vepo_integrate",
         args: &args,
@@ -130,6 +144,72 @@ fn failure_detail(stderr: &str) -> Option<&str> {
     (!detail.is_empty()).then_some(detail)
 }
 
+// Bind evidence to the ordered action keys and immutable output identities.
+// Cache hits must have the same build ID as the corresponding cold executions.
+fn virtual_report(
+    id: &str,
+    plan: &ComputePlan,
+    steps: &[StepReport],
+    background: bool,
+) -> Result<(&'static str, Value), String> {
+    let order = plan.validate().map_err(|e| e.to_string())?;
+    if steps.is_empty()
+        || steps.len() != order.len()
+        || steps
+            .iter()
+            .zip(order)
+            .any(|(s, i)| s.delta_id != id || s.step_name != plan.steps[i].name)
+    {
+        return Err("incomplete or mismatched virtual computation".into());
+    }
+    let keys: Vec<_> = steps
+        .iter()
+        .map(|s| (&s.compute_key, &s.artifact_digest))
+        .collect();
+    let failure = steps
+        .iter()
+        .find(|s| s.exit_code != 0 && s.status != StepStatus::SkippedFailedDep);
+    if failure.is_none()
+        && steps
+            .iter()
+            .any(|s| s.status == StepStatus::SkippedFailedDep)
+    {
+        return Err("virtual computation skipped a required step".into());
+    }
+    let mut report = json!({
+        "input_digest": digest(keys)?,
+        "exit_code":failure.map_or(0,|s|s.exit_code),
+    });
+    if background {
+        // Never put output, argv, environment, or arbitrary step names on
+        // the shared candidate list. Flow scopes detail to the exact author.
+        report["steps"] = Value::Array(
+            steps
+                .iter()
+                .map(|s| {
+                    json!({
+                        "compute_key":s.compute_key,"artifact_digest":s.artifact_digest,
+                        "status":s.status,"exit_code":s.exit_code,
+                    })
+                })
+                .collect(),
+        );
+        if let Some(detail) = failure.and_then(|s| failure_detail(&s.stderr)) {
+            report["detail"] = json!(detail);
+        }
+    } else {
+        report["steps"] = json!(steps);
+    }
+    Ok((
+        if failure.is_some() {
+            "failed"
+        } else {
+            "passed"
+        },
+        report,
+    ))
+}
+
 fn verify(
     repo: &Path,
     store: &VepoStore,
@@ -145,7 +225,11 @@ fn verify(
     let started = std::time::Instant::now();
     let cfg = vepo_core::VepoConfig::load(repo);
     let check = name == "vepo_check";
-    let Request { deltas, command } = if check {
+    let Request {
+        deltas,
+        command,
+        virtual_compute,
+    } = if check {
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Check {
@@ -165,6 +249,7 @@ fn verify(
             .ok_or("TARGET_REQUIRED: missing `delta`")?;
         Request {
             deltas: vec![target],
+            virtual_compute: None,
             command,
         }
     } else {
@@ -173,13 +258,20 @@ fn verify(
     if deltas.is_empty() || deltas.iter().any(|s| s.trim().is_empty()) {
         return Err("expected at least one non-empty Delta ref or ID".into());
     }
-    if command.first().is_none_or(String::is_empty) || command.iter().any(|s| s.contains('\0')) {
+    if let Some(plan) = &virtual_compute {
+        if args.get("command").is_some() || plan.steps.is_empty() {
+            return Err("expected either command or a nonempty virtual_compute plan".into());
+        }
+        plan.validate().map_err(|e| e.to_string())?;
+    } else if command.first().is_none_or(String::is_empty)
+        || command.iter().any(|s| s.contains('\0'))
+    {
         return Err("invalid verification command".into());
     }
 
     let refs: Vec<_> = deltas.iter().map(String::as_str).collect();
     // Only the explicit plan can supply executable behavior for background work.
-    let mut opts = if integration.is_some() {
+    let mut opts = if integration.is_some() || virtual_compute.is_some() {
         integration_opts()
     } else {
         MountOpts::for_run(&cfg, refs[0], op_id, RunIntent::Diagnostic, Vec::new())
@@ -264,6 +356,10 @@ fn verify(
     // Hash argv and config instead of reflecting potentially sensitive values.
     let config_digest = digest(&cfg)?;
     let server = server_digest()?;
+    let command_digest = match &virtual_compute {
+        Some(plan) => digest(("virtual", plan))?,
+        None => digest(&command)?,
+    };
     let finish = |status: &str, mut report: Value| -> Result<Value, String> {
         let inputs = json!({
             "protocol": "vepo-verify-v1",
@@ -271,12 +367,15 @@ fn verify(
             "base_oid": source.base.git_oid,
             "delta_id": source.id.0,
             "pinned_delta_ids": pinned,
-            "command_digest": digest(&command)?,
+            "command_digest": command_digest,
             "config_digest": config_digest,
             "server_digest": server,
             "delta_name": opts.delta_name,
             "projected_digest": report["input_digest"],
         });
+        if virtual_compute.is_some() {
+            report["execution"] = json!("virtual");
+        }
         report["delta_id"] = json!(source.id.0);
         report["base_oid"] = json!(source.base.git_oid);
         report["pinned_delta_ids"] = json!(pinned);
@@ -307,6 +406,41 @@ fn verify(
     if integration.is_some() && source.ops.is_empty() {
         return finish("integrated", json!({}));
     }
+    // A deleted or newly ambiguous input is also stale. Read a fresh snapshot
+    // of the entire selection while the publication guard protects against GC.
+    let current = || -> Result<bool, String> {
+        Ok(
+            digest(vepo_core::VepoConfig::load(repo))? == config_digest && {
+                let _guard = store.acquire_pub_lock().map_err(|e| e.to_string())?;
+                store
+                    .pin_inputs(&refs)
+                    .is_ok_and(|now| now.iter().map(|d| &d.id.0).eq(pinned.iter()))
+            },
+        )
+    };
+    if let Some(plan) = &virtual_compute {
+        let result = ComputeEngine::open_virtual(repo)
+            .and_then(|engine| engine.run_plan(store, source.id.as_str(), plan));
+        if cancelled() {
+            return finish("cancelled", json!({}));
+        }
+        let steps = match result {
+            Ok(steps) => steps,
+            Err(e) => return finish("error", json!({"reason":e.to_string()})),
+        };
+        let (status, report) =
+            virtual_report(source.id.as_str(), plan, &steps, integration.is_some())?;
+        return finish(
+            if cancelled() {
+                "cancelled"
+            } else if !current()? {
+                "stale"
+            } else {
+                status
+            },
+            report,
+        );
+    }
     if integration.is_some() {
         use vepo_project::MacWarmSkeletonProjector as Projector;
         let view = VirtualView::for_delta(repo, &source, store.cas());
@@ -336,14 +470,7 @@ fn verify(
         Err(e) => return finish("error", json!({"reason": e.to_string()})),
     };
 
-    // A deleted or newly ambiguous input is also stale. Read a fresh snapshot
-    // of the entire selection while the publication guard protects against GC.
-    let current = digest(vepo_core::VepoConfig::load(repo))? == config_digest && {
-        let _guard = store.acquire_pub_lock().map_err(|e| e.to_string())?;
-        store
-            .pin_inputs(&refs)
-            .is_ok_and(|now| now.iter().map(|d| &d.id.0).eq(pinned.iter()))
-    };
+    let current = current()?;
     if cancelled() {
         return finish("cancelled", json!({"input_digest": outcome.input_digest}));
     }
@@ -389,6 +516,46 @@ mod integration_flow {
         let prefix = "x".repeat(1023);
         let stderr = format!("VEPO_FEEDBACK: {prefix}é");
         assert_eq!(failure_detail(&stderr), Some(prefix.as_str()));
+    }
+
+    #[test]
+    fn virtual_results_are_complete_exact_and_redacted() {
+        let plan: ComputePlan = serde_json::from_value(json!({"steps":[
+            {"name":"sensitive","command":["/bin/false"]},
+            {"name":"second","deps":["sensitive"],"command":["/bin/true"]}
+        ]}))
+        .unwrap();
+        let mut failure = StepReport {
+            delta_id: "revision".into(),
+            step_name: "sensitive".into(),
+            compute_key: "key".into(),
+            recipe_digest: "recipe".into(),
+            input_digest: "input".into(),
+            status: StepStatus::Executed,
+            exit_code: 27,
+            stdout: "private".into(),
+            stderr: "private\nVEPO_FEEDBACK: fix me".into(),
+            duration_ms: 1,
+            cpu_ms: 1,
+            artifact_digest: None,
+        };
+        let skipped = StepReport {
+            step_name: "second".into(),
+            status: StepStatus::SkippedFailedDep,
+            exit_code: -1,
+            ..failure.clone()
+        };
+        assert!(virtual_report("revision", &plan, std::slice::from_ref(&failure), true).is_err());
+        let reports = [failure.clone(), skipped.clone()];
+        assert!(virtual_report("other", &plan, &reports, true).is_err());
+        let (status, r) = virtual_report("revision", &plan, &reports, true).unwrap();
+        assert_eq!(status, "failed");
+        assert_eq!(r["exit_code"], 27);
+        assert_eq!(r["detail"], "fix me");
+        assert!(!r.to_string().contains("private"));
+        assert!(!r.to_string().contains("sensitive"));
+        failure.exit_code = 0;
+        assert!(virtual_report("revision", &plan, &[failure, skipped], true).is_err());
     }
 
     #[test]

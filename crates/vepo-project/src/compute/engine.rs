@@ -1,7 +1,7 @@
 //! Early-cutoff DAG scheduler with CSE, O(k) Merkle input hashing, two-level singleflight,
 //! and bounded worker pool.
 
-use super::executor::ComputeExecutor;
+use super::executor::{ComputeExecutor, ExecOutcome};
 use super::key::{
     compute_input_digest, compute_key, recipe_digest, resolve_toolchain_with_env, BaseMerkleCache,
 };
@@ -86,6 +86,16 @@ impl<'a> PinnedBatch<'a> {
         let (inputs, pins) = store.retain_inputs(&names)?;
         let mut deltas = Vec::with_capacity(inputs.len());
         for (label, delta) in names.into_iter().zip(inputs) {
+            // Resolution prefers names. An exact candidate ID passed by
+            // verification must never execute a shadowing mutable ref.
+            if label.len() == 64
+                && label.bytes().all(|b| b.is_ascii_hexdigit())
+                && label != delta.id.as_str()
+            {
+                return Err(ComputeError::InvalidPlan(format!(
+                    "a Delta ref shadows immutable input ID {label}"
+                )));
+            }
             if !delta.conflicts.is_empty() {
                 return Err(ComputeError::InvalidPlan(format!(
                     "delta `{label}` ({}) has unresolved conflicts",
@@ -102,22 +112,65 @@ impl<'a> PinnedBatch<'a> {
     }
 }
 
+enum Executor {
+    Native(ComputeExecutor),
+    #[cfg(target_os = "linux")]
+    Virtual(super::virtual_runner::VirtualRunner),
+}
+
+impl Executor {
+    fn cacheable(&self, step: &ComputeSpec) -> bool {
+        match self {
+            Self::Native(_) => step.cacheable,
+            #[cfg(target_os = "linux")]
+            Self::Virtual(_) => super::key::virtual_cacheable(step),
+        }
+    }
+}
+
 /// Generalized Shared Computation Engine (Architecture A + O(k) Merkle Subtree Hashing).
 pub struct ComputeEngine {
     repo_root: PathBuf,
     store: ComputeStore,
     singleflight: Singleflight<FlightOutcome>,
-    executor: ComputeExecutor,
+    executor: Executor,
     merkle_cache: BaseMerkleCache,
 }
 
 impl ComputeEngine {
     /// Open (or initialize) the compute cache, artifact CAS, and CoW workspace pool for `repo_root`.
     pub fn open(repo_root: impl AsRef<Path>) -> Result<Self, ComputeError> {
-        let repo_root = repo_root.as_ref().to_path_buf();
+        Self::open_with(repo_root.as_ref(), |repo, root| {
+            ComputeExecutor::new(repo, root).map(Executor::Native)
+        })
+    }
+
+    /// Require Linux FUSE, including for warm hits. Never construct a CoW executor
+    /// or fall back to native execution if the virtual backend is unavailable.
+    pub fn open_virtual(repo_root: impl AsRef<Path>) -> Result<Self, ComputeError> {
+        #[cfg(target_os = "linux")]
+        {
+            Self::open_with(repo_root.as_ref(), |repo, root| {
+                super::virtual_runner::VirtualRunner::open(repo, root).map(Executor::Virtual)
+            })
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = repo_root;
+            Err(ComputeError::Execution(
+                "virtual compute requires Linux FUSE".into(),
+            ))
+        }
+    }
+
+    fn open_with(
+        repo_root: &Path,
+        open_executor: impl FnOnce(&Path, &Path) -> Result<Executor, ComputeError>,
+    ) -> Result<Self, ComputeError> {
+        let repo_root = repo_root.to_path_buf();
         let store = ComputeStore::open(&repo_root)?;
         let singleflight = Singleflight::new(store.compute_root());
-        let executor = ComputeExecutor::new(&repo_root, store.compute_root())?;
+        let executor = open_executor(&repo_root, store.compute_root())?;
         let merkle_cache = BaseMerkleCache::new();
         Ok(Self {
             repo_root,
@@ -157,7 +210,8 @@ impl ComputeEngine {
 
     /// Execute a validated `ComputePlan` across multiple Deltas using a bounded thread pool
     /// of `jobs` workers with level-by-level CSE, two-level singleflight, O(k) Merkle hashing,
-    /// and early cutoff.
+    /// and early cutoff. Virtual executions also share four cross-process lanes
+    /// per compute root. Hits and singleflight waiters never reserve a lane.
     pub fn run_batch(
         &self,
         vepo_store: &VepoStore,
@@ -176,6 +230,12 @@ impl ComputeEngine {
         jobs: usize,
     ) -> Result<BatchReport, ComputeError> {
         let _activity = self.store.acquire_activity_guard()?;
+        // Virtual mounts independently authenticate every lazily opened file.
+        let verification = match &self.executor {
+            Executor::Native(_) => None,
+            #[cfg(target_os = "linux")]
+            Executor::Virtual(_) => Some(&_activity),
+        };
         let t0 = Instant::now();
         let topo_order = plan.validate()?;
         let levels = plan.step_levels(&topo_order);
@@ -184,7 +244,7 @@ impl ComputeEngine {
         let step_cacheable: HashMap<&str, bool> = plan
             .steps
             .iter()
-            .map(|s| (s.name.as_str(), s.cacheable))
+            .map(|s| (s.name.as_str(), self.executor.cacheable(s)))
             .collect();
 
         // Pre-resolve toolchains and recipe digests once per step using a fresh
@@ -193,17 +253,29 @@ impl ComputeEngine {
         let mut recipe_digests: Vec<String> = vec![String::new(); plan.steps.len()];
         for &idx in &topo_order {
             let step = &plan.steps[idx];
-            let tc_hashes = resolve_toolchain_with_env(
-                &step.toolchain,
-                &step.env,
-                &self.repo_root,
-                &mut tc_batch_cache,
-            )?;
-            recipe_digests[idx] = recipe_digest(step, &tc_hashes)?;
+            recipe_digests[idx] = match &self.executor {
+                Executor::Native(_) => {
+                    let tc_hashes = resolve_toolchain_with_env(
+                        &step.toolchain,
+                        &step.env,
+                        &self.repo_root,
+                        &mut tc_batch_cache,
+                    )?;
+                    recipe_digest(step, &tc_hashes)?
+                }
+                #[cfg(target_os = "linux")]
+                Executor::Virtual(_) => {
+                    super::key::virtual_recipe_digest(step, &self.repo_root, &mut tc_batch_cache)?
+                }
+            };
         }
 
-        let vepo_cas = batch.store.cas();
         let deltas = &batch.deltas;
+        let vepo_cas = batch.store.cas();
+        #[cfg(target_os = "linux")]
+        let vepo_dir = batch.store.vepo_dir();
+        #[cfg(target_os = "linux")]
+        let installations = super::deps::Installations::default();
 
         // Per-delta completed step reports keyed by step name.
         let delta_states: Vec<Mutex<HashMap<String, StepReport>>> = (0..deltas.len())
@@ -211,6 +283,11 @@ impl ComputeEngine {
             .collect();
 
         let worker_count = jobs.max(1);
+        #[cfg(target_os = "linux")]
+        let worker_count = match &self.executor {
+            Executor::Native(_) => worker_count,
+            Executor::Virtual(_) => worker_count.min(lanes::LIMIT),
+        };
 
         // Execute topological levels in order; within each level, all (delta, step) tasks
         // are independent and run concurrently across `worker_count` threads.
@@ -266,7 +343,12 @@ impl ComputeEngine {
                         };
 
                         match self.run_single_step(
+                            verification,
                             vepo_cas,
+                            #[cfg(target_os = "linux")]
+                            vepo_dir,
+                            #[cfg(target_os = "linux")]
+                            &installations,
                             delta,
                             step,
                             r_digest,
@@ -346,7 +428,10 @@ impl ComputeEngine {
     #[allow(clippy::too_many_arguments)]
     fn run_single_step(
         &self,
+        verification: Option<&super::store::StoreActivityGuard>,
         vepo_cas: &CasStore,
+        #[cfg(target_os = "linux")] vepo_dir: &Path,
+        #[cfg(target_os = "linux")] installations: &super::deps::Installations,
         delta: &Delta,
         spec: &ComputeSpec,
         r_digest: &str,
@@ -396,8 +481,17 @@ impl ComputeEngine {
 
         let view = VirtualView::for_delta(&self.repo_root, delta, vepo_cas);
 
+        #[cfg(target_os = "linux")]
+        if matches!(self.executor, Executor::Virtual(_))
+            && !super::key::is_pinned_git_oid(&delta.base.git_oid)
+        {
+            return Err(ComputeError::InvalidPlan(
+                "virtual compute requires an immutable Git base".into(),
+            ));
+        }
+
         // Fast-path observed-input trace matching when InputSpec::Observed is configured.
-        if spec.cacheable {
+        if spec.cacheable && matches!(self.executor, Executor::Native(_)) {
             if let InputSpec::Observed { .. } = &spec.inputs {
                 if let Some(hit) =
                     self.try_observed_cache_hit(&view, spec, r_digest, &upstream_artifacts)?
@@ -426,19 +520,48 @@ impl ComputeEngine {
         }
 
         // O(k) Adaptive Merkle Subtree Input Hashing (base-OID-independent).
-        let in_digest = self.merkle_cache.compute_input_digest(
-            &self.repo_root,
-            delta,
-            vepo_cas,
-            &spec.inputs,
-            &upstream_artifacts,
-        )?;
+        let source =
+            self.merkle_cache
+                .input_tree(&self.repo_root, delta, vepo_cas, &spec.inputs)?;
+        let in_digest = source.digest_with_artifacts(&upstream_artifacts);
         let c_key = compute_key(r_digest, &in_digest);
 
-        if !spec.cacheable {
-            let out =
-                self.executor
-                    .execute_step(&view, spec, &upstream_artifacts, self.store.cas())?;
+        // Validate the pinned installation before looking up a verdict. A stale
+        // installation must fail even when another process is already building.
+        #[cfg(target_os = "linux")]
+        let dependencies = match &self.executor {
+            Executor::Virtual(_) => installations.load(
+                &self.repo_root,
+                vepo_dir,
+                vepo_cas,
+                delta,
+                spec.toolchain.installation_id.as_deref(),
+            )?,
+            Executor::Native(_) => super::deps::Dependencies::default(),
+        };
+
+        let execute = || -> Result<ExecOutcome, ComputeError> {
+            let cas = self.store.cas();
+            match &self.executor {
+                Executor::Native(native) => {
+                    native.execute_step(&view, spec, &upstream_artifacts, cas)
+                }
+                #[cfg(target_os = "linux")]
+                Executor::Virtual(runner) => {
+                    let _lane = lanes::acquire(self.store.compute_root())?;
+                    runner.execute_step(
+                        &view,
+                        spec,
+                        &upstream_artifacts,
+                        cas,
+                        source,
+                        &dependencies,
+                    )
+                }
+            }
+        };
+        if !step_cacheable[spec.name.as_str()] {
+            let out = execute()?;
             return Ok(StepReport {
                 delta_id: delta.id.0.clone(),
                 step_name: spec.name.clone(),
@@ -456,7 +579,7 @@ impl ComputeEngine {
         }
 
         // Lock-free fast path: check SQLite WAL cache before touching singleflight.
-        if let Some(hit) = self.store.lookup(&c_key)? {
+        if let Some(hit) = self.store.lookup_pinned(&c_key, verification)? {
             let status = if eligible_early_cutoff {
                 StepStatus::EarlyCutoff
             } else {
@@ -482,22 +605,20 @@ impl ComputeEngine {
         let sf_res = self.singleflight.run(
             &c_key,
             || {
-                Ok(self.store.lookup(&c_key)?.map(|rec| FlightOutcome {
-                    exit_code: rec.exit_code,
-                    stdout: rec.stdout,
-                    stderr: rec.stderr,
-                    duration_ms: 0,
-                    cpu_ms: 0,
-                    artifact_digest: rec.artifact_digest,
-                }))
+                Ok(self
+                    .store
+                    .lookup_pinned(&c_key, verification)?
+                    .map(|rec| FlightOutcome {
+                        exit_code: rec.exit_code,
+                        stdout: rec.stdout,
+                        stderr: rec.stderr,
+                        duration_ms: 0,
+                        cpu_ms: 0,
+                        artifact_digest: rec.artifact_digest,
+                    }))
             },
             || {
-                let out = self.executor.execute_step(
-                    &view,
-                    spec,
-                    &upstream_artifacts,
-                    self.store.cas(),
-                )?;
+                let out = execute()?;
                 if out.exit_code == 0 {
                     let now = unix_now_secs();
                     let record = ActionRecord {
@@ -581,5 +702,74 @@ impl ComputeEngine {
             }
         }
         Ok(None)
+    }
+}
+
+// Cross-process mount budget. Lock files stay in the compute root so all
+// clients contend on the same inodes. Process death releases the locks.
+#[cfg(any(target_os = "linux", all(test, unix)))]
+mod lanes {
+    use std::fs::{File, TryLockError};
+    use std::io;
+    use std::path::Path;
+    use std::time::Duration;
+
+    pub(super) const LIMIT: usize = 4;
+
+    fn try_acquire(root: &Path) -> io::Result<Option<File>> {
+        for index in 0..LIMIT {
+            let lane = File::options()
+                .read(true)
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .open(root.join(format!("virtual-lane-{index}.lock")))?;
+            match lane.try_lock() {
+                Ok(()) => return Ok(Some(lane)),
+                Err(TryLockError::WouldBlock) => continue,
+                Err(TryLockError::Error(e)) => return Err(e),
+            }
+        }
+        Ok(None)
+    }
+
+    pub(super) fn acquire(root: &Path) -> io::Result<File> {
+        loop {
+            if let Some(lane) = try_acquire(root)? {
+                return Ok(lane);
+            }
+            // No single lane is privileged: any of the four may finish first.
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn virtual_lanes_are_shared_across_processes() {
+        const CHILD: &str = "VEPO_TEST_LANE_DIRECTORY";
+        if let Some(path) = std::env::var_os(CHILD) {
+            let root = Path::new(&path);
+            assert!(try_acquire(root).unwrap().is_none());
+            File::create(root.join("observed-limit")).unwrap();
+            return;
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut guards = Vec::new();
+        for _ in 0..LIMIT {
+            guards.push(try_acquire(dir.path()).unwrap().unwrap());
+        }
+        assert!(try_acquire(dir.path()).unwrap().is_none());
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg("virtual_lanes_are_shared_across_processes")
+            .env(CHILD, dir.path())
+            .status()
+            .unwrap();
+        assert!(status.success());
+        assert!(dir.path().join("observed-limit").is_file());
+
+        // Keep the first three busy. A caller must claim the fourth.
+        drop(guards.pop());
+        let _last = acquire(dir.path()).unwrap();
+        assert!(try_acquire(dir.path()).unwrap().is_none());
     }
 }

@@ -1,5 +1,6 @@
 //! Read an authenticated byte range without mapping mutable external memory.
-//! The attempt pins an open descriptor, so unlink and replacement are safe.
+//! Package images pin an open descriptor. CAS files use a batch prune guard
+//! and immutable path + digest, avoiding one descriptor per output.
 //! A same-inode overwrite must never supply unverified bytes to a tool.
 use std::{
     fs::File,
@@ -31,9 +32,15 @@ impl Image {
 }
 
 #[derive(Debug)]
+enum Backing {
+    Package(Arc<Image>, u64),
+    #[cfg(any(target_os = "linux", test))]
+    Artifact(std::path::PathBuf, Arc<AtomicBool>),
+}
+
+#[derive(Debug)]
 pub(crate) struct ImageFile {
-    image: Arc<Image>,
-    offset: u64,
+    backing: Backing,
     pub len: usize,
     digest: blake3::Hash,
     loaded: OnceLock<Arc<Vec<u8>>>,
@@ -42,8 +49,22 @@ pub(crate) struct ImageFile {
 impl ImageFile {
     pub fn new(image: &Arc<Image>, offset: u64, len: usize, digest: blake3::Hash) -> Self {
         Self {
-            image: Arc::clone(image),
-            offset,
+            backing: Backing::Package(Arc::clone(image), offset),
+            len,
+            digest,
+            loaded: OnceLock::new(),
+        }
+    }
+
+    #[cfg(any(target_os = "linux", test))]
+    pub(super) fn artifact(
+        path: std::path::PathBuf,
+        failed: Arc<AtomicBool>,
+        len: usize,
+        digest: blake3::Hash,
+    ) -> Self {
+        Self {
+            backing: Backing::Artifact(path, failed),
             len,
             digest,
             loaded: OnceLock::new(),
@@ -55,11 +76,31 @@ impl ImageFile {
             return Ok(Arc::clone(known));
         }
         let mut data = vec![0; self.len];
-        let result = self.image.file.read_exact_at(&mut data, self.offset);
+        let (result, failed) = match &self.backing {
+            Backing::Package(image, offset) => {
+                (image.file.read_exact_at(&mut data, *offset), &image.failed)
+            }
+            #[cfg(any(target_os = "linux", test))]
+            Backing::Artifact(path, failed) => {
+                use std::os::unix::fs::OpenOptionsExt;
+                let result = File::options()
+                    .read(true)
+                    .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+                    .open(path)
+                    .and_then(|file| {
+                        let meta = file.metadata()?;
+                        if !meta.is_file() || meta.len() != self.len as u64 {
+                            return Err(io::Error::other("invalid artifact file"));
+                        }
+                        file.read_exact_at(&mut data, 0)
+                    });
+                (result, failed.as_ref())
+            }
+        };
         if result.is_err() || blake3::hash(&data) != self.digest {
             // A child may swallow EIO or treat a failed lookup as optional.
-            self.image.failed.store(true, Ordering::Release);
-            return Err(io::Error::other("package image changed during execution"));
+            failed.store(true, Ordering::Release);
+            return Err(io::Error::other("input image changed during execution"));
         }
         Ok(Arc::clone(self.loaded.get_or_init(|| Arc::new(data))))
     }

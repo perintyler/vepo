@@ -25,6 +25,11 @@ pub enum ComputeSubcommand {
         /// Path to the JSON compute plan file
         #[arg(long)]
         plan: PathBuf,
+        /// Require private Linux FUSE views with no checkout fallback.
+        /// Reuse requires a deterministic step with env.VEPO_FROZEN_HOST_ID
+        /// set to the SHA-256 of its immutable execution image.
+        #[arg(long = "virtual")]
+        virtual_run: bool,
         /// Maximum concurrent worker threads (defaults to 1)
         #[arg(long, default_value_t = 1)]
         jobs: usize,
@@ -40,6 +45,11 @@ pub enum ComputeSubcommand {
         /// Path to the JSON compute plan file
         #[arg(long)]
         plan: PathBuf,
+        /// Require private Linux FUSE views with no checkout fallback.
+        /// Reuse requires a deterministic step with env.VEPO_FROZEN_HOST_ID
+        /// set to the SHA-256 of its immutable execution image.
+        #[arg(long = "virtual")]
+        virtual_run: bool,
         /// Maximum concurrent worker threads (defaults to available parallelism or 4)
         #[arg(long)]
         jobs: Option<usize>,
@@ -70,15 +80,17 @@ pub fn run(repo_root: &Path, args: ComputeArgs) -> Result<i32> {
         ComputeSubcommand::Run {
             delta,
             plan,
+            virtual_run,
             jobs,
             json,
-        } => run_single(repo_root, &delta, &plan, jobs, json),
+        } => run_single(repo_root, &delta, &plan, jobs, json, virtual_run),
         ComputeSubcommand::Batch {
             deltas,
             plan,
+            virtual_run,
             jobs,
             json,
-        } => run_batch(repo_root, &deltas, &plan, jobs, json),
+        } => run_batch(repo_root, &deltas, &plan, jobs, json, virtual_run),
         ComputeSubcommand::Stats { json } => run_stats(repo_root, json),
         ComputeSubcommand::Prune { max_mb, json } => run_prune(repo_root, max_mb, json),
     }
@@ -102,18 +114,27 @@ fn load_plan(repo_root: &Path, plan_path: &Path) -> Result<ComputePlan> {
     Ok(plan)
 }
 
-fn run_single(
+fn open_engine(repo_root: &Path, virtual_run: bool) -> Result<ComputeEngine> {
+    Ok(if virtual_run {
+        ComputeEngine::open_virtual(repo_root)?
+    } else {
+        ComputeEngine::open(repo_root)?
+    })
+}
+
+pub(super) fn run_single(
     repo_root: &Path,
     delta: &str,
     plan_path: &Path,
     jobs: usize,
     json: bool,
+    virtual_run: bool,
 ) -> Result<i32> {
     let store = VepoStore::open(repo_root)?;
     let inputs = PinnedBatch::resolve(&store, &[delta.to_owned()])
         .with_context(|| format!("failed to resolve immutable delta `{delta}`"))?;
     let plan = load_plan(repo_root, plan_path)?;
-    let engine = ComputeEngine::open(repo_root)?;
+    let engine = open_engine(repo_root, virtual_run)?;
 
     let batch = engine.run_pinned(&inputs, &plan, jobs)?;
     let reports = batch
@@ -124,6 +145,20 @@ fn run_single(
 
     if json {
         println!("{}", serde_json::to_string_pretty(&reports)?);
+    } else if virtual_run {
+        if let Some(first) = reports.first() {
+            eprintln!("[vepo] virtual plan delta={}", first.delta_id);
+        }
+        for report in &reports {
+            print!("{}", report.stdout);
+            eprint!("{}", report.stderr);
+            eprintln!(
+                "[vepo] {} {} exit={}",
+                report.step_name,
+                status_label(report.status),
+                report.exit_code
+            );
+        }
     } else {
         print_step_table(&reports);
     }
@@ -147,12 +182,13 @@ fn run_batch(
     plan_path: &Path,
     jobs: Option<usize>,
     json: bool,
+    virtual_run: bool,
 ) -> Result<i32> {
     let store = VepoStore::open(repo_root)?;
     let inputs =
         PinnedBatch::resolve(&store, deltas).context("failed to resolve immutable deltas")?;
     let plan = load_plan(repo_root, plan_path)?;
-    let engine = ComputeEngine::open(repo_root)?;
+    let engine = open_engine(repo_root, virtual_run)?;
 
     let worker_jobs = jobs
         .unwrap_or_else(|| {

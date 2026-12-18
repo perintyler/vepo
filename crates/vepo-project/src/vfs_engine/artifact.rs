@@ -209,6 +209,24 @@ fn validate(path: &str) -> Result<()> {
     Ok(())
 }
 
+/// Keep the producer and the consumer on the same bounded representation:
+/// every regular file may be loaded once and retained until unmount.
+pub(crate) fn validate_compute_artifact(entries: &[crate::compute::ArtifactEntry]) -> Result<()> {
+    ensure!(entries.len() <= MAX_ENTRIES, "too many artifact entries");
+    let mut remaining = MAX_PAYLOAD as u64;
+    for entry in entries {
+        validate(&entry.rel_path)?;
+        ensure!(
+            matches!(entry.kind.as_str(), "dir" | "file"),
+            "unsupported artifact entry: {}",
+            entry.rel_path
+        );
+        ensure!(entry.size <= remaining, "artifact exceeds 128 MiB");
+        remaining -= entry.size;
+    }
+    Ok(())
+}
+
 impl VfsEngine {
     fn check_artifact_parents(&mut self, path: &str) -> Result<()> {
         for (offset, _) in path.match_indices('/') {
@@ -289,6 +307,115 @@ impl VfsEngine {
             Role::Producer { .. } => unreachable!(),
         }
         Ok(())
+    }
+
+    /// Install only names, modes and authenticated file lengths. The caller
+    /// holds the compute activity guard through unmount and checks the returned
+    /// failure flag before accepting a verdict, even if the tool ignored EIO.
+    #[cfg(any(target_os = "linux", test))]
+    pub(crate) fn install_compute_artifact(
+        &mut self,
+        cas: &crate::compute::ArtifactCas,
+        digest: &str,
+    ) -> Result<Arc<std::sync::atomic::AtomicBool>> {
+        use crate::compute::store::ensure_no_symlink_ancestors;
+
+        ensure!(
+            self.upper.is_empty(),
+            "artifact setup requires a fresh attempt"
+        );
+        let mut roots = match &self.artifact {
+            Role::None => Vec::new(),
+            Role::Consumer(roots) => roots.clone(),
+            Role::Producer { .. } => bail!("cannot mount on an SDK producer"),
+        };
+        let manifest = cas.read_manifest(digest, false)?;
+        let mut dirs = BTreeSet::new();
+        let mut files = BTreeMap::new();
+        let mut declared = BTreeSet::new();
+        for root in manifest.output_roots {
+            validate(&root)?;
+            ensure!(
+                !roots.iter().any(|other| Path::new(other).starts_with(&root)
+                    || Path::new(&root).starts_with(other)),
+                "overlapping artifact root: {root}"
+            );
+            // A consumer may see no source under e.g. packages/sdk. Synthesize
+            // just the missing ancestors without exposing unrelated source.
+            for (offset, _) in root.match_indices('/') {
+                let parent = &root[..offset];
+                ensure!(
+                    !self.delta_deleted.contains(parent),
+                    "deleted artifact ancestor"
+                );
+                match self.existing(parent)? {
+                    Some(attr) => ensure!(
+                        attr.kind == VfsItemKind::Directory,
+                        "non-directory artifact ancestor: {parent}"
+                    ),
+                    None => {
+                        dirs.insert(parent.to_owned());
+                    }
+                }
+            }
+            ensure!(
+                self.existing(&root)?.is_none()
+                    && !self
+                        .delta_deleted
+                        .iter()
+                        .any(|p| Path::new(p).starts_with(&root)),
+                "artifact collides with source: {root}"
+            );
+            declared.insert(root.clone());
+            roots.push(root);
+        }
+        ensure!(!declared.is_empty(), "artifact has no roots");
+        let failed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let base = cas.artifact_dir(digest).join("files");
+        ensure!(
+            fs::symlink_metadata(&base)?.is_dir(),
+            "invalid artifact base"
+        );
+        validate_compute_artifact(&manifest.entries)?;
+        let mut seen = BTreeSet::new();
+        for entry in manifest.entries {
+            let name = entry.rel_path;
+            ensure!(seen.insert(name.clone()), "duplicate artifact path: {name}");
+            ensure!(
+                declared.contains(&name)
+                    || (dirs.contains(Self::parent_rel(&name))
+                        && seen.contains(Self::parent_rel(&name))),
+                "orphan artifact path: {name}"
+            );
+            match entry.kind.as_str() {
+                "dir" => {
+                    dirs.insert(name);
+                }
+                "file" => {
+                    ensure_no_symlink_ancestors(&base, &name)?;
+                    let len = usize::try_from(entry.size)?;
+                    let file = image::ImageFile::artifact(
+                        base.join(&name),
+                        Arc::clone(&failed),
+                        len,
+                        blake3::Hash::from_hex(&entry.blake3)?,
+                    );
+                    files.insert(
+                        name,
+                        DeltaEntry::Packed {
+                            file: Arc::new(file),
+                            executable: entry.executable,
+                        },
+                    );
+                }
+                _ => bail!("unsupported artifact entry: {name}"),
+            }
+        }
+        ensure!(declared.is_subset(&seen), "missing artifact root");
+        self.delta_dirs.extend(dirs);
+        self.delta_files.extend(files);
+        self.artifact = Role::Consumer(roots);
+        Ok(failed)
     }
 
     pub(crate) fn seal_artifact(&mut self, path: &str) -> Result<Artifact> {
@@ -374,6 +501,86 @@ mod tests {
         let cas = vepo_core::CasStore::open(repo.join(".vepo/objects")).unwrap();
         let view = VirtualView::new(repo, &[], &cas);
         VfsEngine::new(repo, "test", "v", &view, None, false, vec![]).unwrap()
+    }
+
+    #[test]
+    fn compute_mount_rejects_excess_retained_bytes_and_entries() -> Result<()> {
+        let mut entry = crate::compute::ArtifactEntry {
+            rel_path: "result".to_owned(),
+            kind: "file".to_owned(),
+            executable: false,
+            blake3: blake3::hash(b"").to_string(),
+            size: 0,
+            link_target: None,
+        };
+        let entries = vec![entry.clone(); MAX_ENTRIES + 1];
+        assert!(validate_compute_artifact(&entries).is_err());
+        entry.size = MAX_PAYLOAD as u64;
+        validate_compute_artifact(std::slice::from_ref(&entry))?;
+        let mut next = entry.clone();
+        next.rel_path = "other".to_owned();
+        next.size = 1;
+        assert!(validate_compute_artifact(&[entry, next]).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn compute_mount_reads_on_demand_and_rejects_corruption() -> Result<()> {
+        use std::sync::atomic::Ordering;
+        let tmp = tempfile::tempdir()?;
+        let producer = tmp.path().join("work");
+        fs::create_dir_all(producer.join("packages/sdk/dist"))?;
+        fs::write(producer.join("packages/sdk/dist/index.js"), b"abc")?;
+        fs::write(producer.join("result"), b"ok")?;
+        let cas = crate::compute::ArtifactCas::open(tmp.path())?;
+        let digest = cas
+            .publish_outputs(&producer, &["packages/sdk/dist".into(), "result".into()])?
+            .unwrap();
+        let mut view = engine(tmp.path());
+        let failed = view.install_compute_artifact(&cas, &digest)?;
+        assert!(view.install_compute_artifact(&cas, &digest).is_err());
+        let packages = view.lookup(ROOT_INO, "packages")?.ino;
+        let sdk = view.lookup(packages, "sdk")?.ino;
+        let dist = view.lookup(sdk, "dist")?.ino;
+        let file = view.lookup(dist, "index.js")?;
+        assert_eq!(file.size, 3);
+        assert_eq!(file.mode, 0o444);
+        assert!(view
+            .rename(ROOT_INO, "packages", ROOT_INO, "elsewhere")
+            .is_err());
+        assert!(view.remove(dist, "index.js").is_err());
+        assert!(view.write(file.ino, 0, b"bad").is_err());
+        view.mkdir(sdk, "sibling", 0o755)?;
+        let result = view.lookup(ROOT_INO, "result")?.ino;
+        assert_eq!(view.read(result, 1, 1)?, b"k");
+        assert!(!failed.load(Ordering::Acquire));
+        // No payload read during setup, lookup, or blocked mutations.
+        let path = cas
+            .artifact_dir(&digest)
+            .join("files/packages/sdk/dist/index.js");
+        fs::remove_file(&path)?;
+        fs::write(path, b"xyz")?;
+        assert!(view.read(file.ino, 0, 1).is_err());
+        assert!(failed.load(Ordering::Acquire));
+        Ok(())
+    }
+
+    #[test]
+    fn compute_mount_authenticates_file_length_before_stat() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let producer = tmp.path().join("work");
+        fs::create_dir(&producer)?;
+        fs::write(producer.join("result"), b"ok")?;
+        let cas = crate::compute::ArtifactCas::open(tmp.path())?;
+        let digest = cas.publish_outputs(&producer, &["result".into()])?.unwrap();
+        let manifest = cas.artifact_dir(&digest).join("manifest.json");
+        let mut data = cas.verify_artifact(&digest)?;
+        data.entries[0].size = 0;
+        fs::write(manifest, serde_json::to_vec(&data)?)?;
+        let mut view = engine(tmp.path());
+        assert!(view.install_compute_artifact(&cas, &digest).is_err());
+        assert!(view.lookup(ROOT_INO, "result").is_err());
+        Ok(())
     }
 
     #[test]

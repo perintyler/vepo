@@ -84,31 +84,34 @@ fn hash_python_inputs(repo: &Path, hash: &mut blake3::Hasher) -> io::Result<()> 
 /// This cannot detect a mutation restored between observations. The caller
 /// must keep external tools and inputs stable throughout execution.
 pub(super) fn identity(repo: &Path, plan: &Plan) -> Result<String, String> {
-    let tool = Path::new(plan.command.first().ok_or("missing command")?);
     let mut hash = blake3::Hasher::new();
-    let cfg = vepo_core::VepoConfig::load(repo);
-    // Match the two dependency keys checked by verify::integrate. These
-    // read known manifests and lockfiles, without walking node_modules.
-    let installed =
-        hash_installation(&repo.join("node_modules"), &mut hash).map_err(|e| e.to_string())?;
-    let requested = Projector::compute_dep_inputs_key_from_host_files(repo);
-    // Writable projections may seed from an untracked cache if the root
-    // install is missing or a projected pnpm workspace lacks an install.
-    if (!installed || repo.join("pnpm-workspace.yaml").is_file())
-        && requested
-            .as_deref()
-            .is_some_and(|key| Projector::new(repo, "").has_cached_node_modules(key))
-    {
-        return Err("integration cannot verify an implicit node_modules cache seed".into());
-    }
-    let dependencies = (requested, Projector::compute_dep_env_key_from_host(repo));
-    hash.update(
-        &serde_json::to_vec(&(&plan.command, &plan.inputs, &cfg, dependencies))
-            .map_err(|e| e.to_string())?,
-    );
-    hash_python_inputs(repo, &mut hash).map_err(|e| e.to_string())?;
+    let tool = if let Some(compute) = &plan.virtual_compute {
+        let cfg = vepo_core::VepoConfig::load(repo);
+        // Frozen packages belong to the plan. Host installations play
+        // no part in virtual execution or its feedback identity.
+        hash.update(
+            &serde_json::to_vec(&("virtual", compute, &plan.inputs, &cfg))
+                .map_err(|e| e.to_string())?,
+        );
+        let mut cache = std::collections::HashMap::new();
+        for step in &compute.steps {
+            // Resolve executables in the same namespace as the runner.
+            // In particular /work and /tools do not name files on the host.
+            let recipe = vepo_project::compute::key::virtual_recipe_digest(step, repo, &mut cache)
+                .map_err(|e| e.to_string())?;
+            hash.update(recipe.as_bytes());
+        }
+        None
+    } else {
+        let tool = Path::new(plan.command.first().ok_or("missing command")?);
+        hash_private_inputs(repo, plan, &mut hash)?;
+        Some(tool)
+    };
     // Each appended digest has fixed width, so file boundaries are significant.
-    for path in std::iter::once(tool).chain(plan.inputs.iter().map(|p| p.as_path())) {
+    for path in tool
+        .into_iter()
+        .chain(plan.inputs.iter().map(|p| p.as_path()))
+    {
         if !path.is_absolute() || !path.is_file() {
             return Err("integration requires absolute, regular files".into());
         }
@@ -130,6 +133,31 @@ pub(super) fn identity(repo: &Path, plan: &Plan) -> Result<String, String> {
         hash.update(contents.finalize().as_bytes());
     }
     Ok(hash.finalize().to_hex().to_string())
+}
+
+fn hash_private_inputs(repo: &Path, plan: &Plan, hash: &mut blake3::Hasher) -> Result<(), String> {
+    let cfg = vepo_core::VepoConfig::load(repo);
+    // Match the two dependency keys checked by verify::integrate. These
+    // read known manifests and lockfiles, without walking node_modules.
+    let installed =
+        hash_installation(&repo.join("node_modules"), hash).map_err(|e| e.to_string())?;
+    let requested = Projector::compute_dep_inputs_key_from_host_files(repo);
+    // Writable projections may seed from an untracked cache if the root
+    // install is missing or a projected pnpm workspace lacks an install.
+    if (!installed || repo.join("pnpm-workspace.yaml").is_file())
+        && requested
+            .as_deref()
+            .is_some_and(|key| Projector::new(repo, "").has_cached_node_modules(key))
+    {
+        return Err("integration cannot verify an implicit node_modules cache seed".into());
+    }
+    let dependencies = (requested, Projector::compute_dep_env_key_from_host(repo));
+    hash.update(
+        &serde_json::to_vec(&(&plan.command, &plan.inputs, &cfg, dependencies))
+            .map_err(|e| e.to_string())?,
+    );
+    hash_python_inputs(repo, hash).map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 pub(super) fn target(repo: &Path, plan: &Plan) -> Result<String, String> {
@@ -214,6 +242,7 @@ mod tests {
         let plan = Plan {
             groups: vec![],
             target_ref: "refs/heads/main".into(),
+            virtual_compute: None,
             command: vec![tool.to_str().unwrap().into()],
             inputs: vec![],
         };
@@ -242,6 +271,7 @@ mod tests {
         let plan = Plan {
             groups: vec![],
             target_ref: "refs/heads/main".into(),
+            virtual_compute: None,
             command: vec!["/bin/sh".into()],
             inputs: vec![],
         };
@@ -271,6 +301,7 @@ mod tests {
         let plan = Plan {
             groups: vec![],
             target_ref: "refs/heads/main".into(),
+            virtual_compute: None,
             command: vec![tool.to_str().unwrap().into()],
             inputs: vec![],
         };
@@ -309,6 +340,7 @@ mod tests {
         let mut plan = Plan {
             groups: vec![],
             target_ref: "refs/heads/main".into(),
+            virtual_compute: None,
             command: vec![tool.to_str().unwrap().into()],
             inputs: vec![input.clone()],
         };

@@ -20,7 +20,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex};
 use vepo_core::{CasStore, Delta, OpKind};
 use vepo_direct::source::Leaf;
 use vepo_direct::VirtualView;
@@ -105,6 +105,39 @@ impl MerkleNode {
 
     pub fn digest(&self) -> Digest {
         self.digest
+    }
+
+    pub(super) fn digest_with_artifacts(
+        &self,
+        upstream_artifacts: &BTreeMap<String, String>,
+    ) -> String {
+        finalize_merkle_input_digest(&self.digest(), upstream_artifacts)
+    }
+
+    fn directory(&self, rel: &str) -> Option<&Self> {
+        if rel.is_empty() {
+            return Some(self);
+        }
+        rel.split('/')
+            .try_fold(self, |node, name| node.dirs.get(name).map(Arc::as_ref))
+    }
+
+    pub(crate) fn contains(&self, rel: &str) -> bool {
+        let (parent, name) = rel.rsplit_once('/').unwrap_or(("", rel));
+        self.directory(parent)
+            .is_some_and(|dir| dir.files.contains_key(name) || dir.dirs.contains_key(name))
+    }
+
+    pub(crate) fn is_file(&self, rel: &str) -> bool {
+        let (parent, name) = rel.rsplit_once('/').unwrap_or(("", rel));
+        self.directory(parent)
+            .is_some_and(|dir| dir.files.contains_key(name))
+    }
+
+    pub(crate) fn children(&self, rel: &str) -> impl Iterator<Item = &String> {
+        self.directory(rel)
+            .into_iter()
+            .flat_map(|dir| dir.files.keys().chain(dir.dirs.keys()))
     }
 
     pub fn digest_hex(&self) -> String {
@@ -318,10 +351,12 @@ struct BaseCacheKey {
     input_spec_key: Vec<u8>,
 }
 
+type BaseTreeSlot = Arc<Mutex<Option<Arc<MerkleNode>>>>;
+
 /// Thread-safe in-memory cache of precomputed base Merkle tries for `O(k)` per-Delta hashing.
 #[derive(Debug, Default)]
 pub struct BaseMerkleCache {
-    entries: RwLock<HashMap<BaseCacheKey, Arc<MerkleNode>>>,
+    entries: Mutex<HashMap<BaseCacheKey, BaseTreeSlot>>,
 }
 
 impl BaseMerkleCache {
@@ -330,7 +365,7 @@ impl BaseMerkleCache {
     }
 
     pub fn len(&self) -> usize {
-        self.entries.read().map(|m| m.len()).unwrap_or(0)
+        self.entries.lock().unwrap_or_else(|e| e.into_inner()).len()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -347,6 +382,19 @@ impl BaseMerkleCache {
         input_spec: &InputSpec,
         upstream_artifacts: &BTreeMap<String, String>,
     ) -> Result<String, ComputeError> {
+        let tree = self.input_tree(repo_root, delta, cas, input_spec)?;
+        Ok(tree.digest_with_artifacts(upstream_artifacts))
+    }
+
+    /// Keep the selected namespace available to the mount. Do not approximate
+    /// a glob's directory ancestors or trust a previous read trace.
+    pub(super) fn input_tree(
+        &self,
+        repo_root: &Path,
+        delta: &Delta,
+        cas: &CasStore,
+        input_spec: &InputSpec,
+    ) -> Result<Arc<MerkleNode>, ComputeError> {
         let matcher = InputMatcher::compile(input_spec)?;
         let base_oid = delta.base.git_oid.as_str();
         let is_pinned = is_pinned_git_oid(base_oid);
@@ -356,18 +404,22 @@ impl BaseMerkleCache {
                 base_oid: base_oid.to_string(),
                 input_spec_key: input_spec.canonical_selector_bytes(),
             };
-            if let Some(existing) = self
+            // Hold the map only to find this key's slot. The first caller
+            // builds the tree; racing workers share it. Errors leave the slot
+            // empty so another caller can retry.
+            let slot = self
                 .entries
-                .read()
-                .ok()
-                .and_then(|m| m.get(&cache_key).cloned())
-            {
-                existing
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .entry(cache_key)
+                .or_default()
+                .clone();
+            let mut tree = slot.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(existing) = tree.as_ref() {
+                existing.clone()
             } else {
                 let built = build_base_merkle_tree(repo_root, Some(base_oid), cas, &matcher)?;
-                if let Ok(mut guard) = self.entries.write() {
-                    guard.insert(cache_key, Arc::clone(&built));
-                }
+                *tree = Some(built.clone());
                 built
             }
         } else {
@@ -392,10 +444,7 @@ impl BaseMerkleCache {
             base_tree.apply_updates(&updates)
         };
 
-        Ok(finalize_merkle_input_digest(
-            &final_tree.digest(),
-            upstream_artifacts,
-        ))
+        Ok(final_tree)
     }
 }
 
@@ -424,17 +473,21 @@ fn build_base_merkle_tree(
         .filter(|p| matcher.matches(p))
         .collect();
 
-    let leaves: Vec<LeafEntry> = matching
-        .par_iter()
-        .map(|rel| -> Result<Option<LeafEntry>, ComputeError> {
-            let leaf = empty_view.leaf(rel)?;
-            Ok(hash_leaf(rel, &leaf).map(|d| (rel.clone(), d)))
-        })
-        .collect::<Result<Vec<_>, _>>()?
-        .into_iter()
-        .flatten()
-        .collect();
-    Ok(MerkleNode::from_leaves(leaves))
+    let hash = |rel: &String| -> Result<Option<LeafEntry>, ComputeError> {
+        let leaf = empty_view.leaf(rel)?;
+        Ok(hash_leaf(rel, &leaf).map(|d| (rel.clone(), d)))
+    };
+    // Do not yield to nested callers of this same key on a Rayon worker
+    // while holding the initialization lock.
+    let leaves = if rayon::current_thread_index().is_some() {
+        matching.iter().map(hash).collect::<Result<Vec<_>, _>>()?
+    } else {
+        matching
+            .par_iter()
+            .map(hash)
+            .collect::<Result<Vec<_>, _>>()?
+    };
+    Ok(MerkleNode::from_leaves(leaves.into_iter().flatten()))
 }
 
 fn finalize_merkle_input_digest(
@@ -751,4 +804,199 @@ pub fn compute_input_digest(
         &root.digest(),
         upstream_artifacts,
     ))
+}
+
+/// The sandbox exposes /usr read-only, but it cannot freeze the host's
+/// libraries and other system inputs. Require a trusted caller to pin the
+/// execution image for the lifetime of the batch and identify it by digest.
+/// As with native compute, cacheable asserts determinism (no clocks, /proc,
+/// randomness etc.). Without both assertions, skip even in-flight reuse.
+pub fn virtual_cacheable(step: &ComputeSpec) -> bool {
+    step.cacheable
+        && step
+            .env
+            .get("VEPO_FROZEN_HOST_ID")
+            .is_some_and(|id| id.len() == 64 && id.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+/// Apply the same defaults and constraints before cache lookup and at execution.
+pub(super) fn virtual_env(step: &ComputeSpec) -> Result<BTreeMap<String, String>, ComputeError> {
+    let pinned = step.toolchain.installation_id.is_some();
+    let path = if pinned {
+        "/tools:/usr/bin:/bin"
+    } else {
+        "/usr/bin:/bin"
+    };
+    let mut env = BTreeMap::from([
+        ("PATH".into(), path.into()),
+        ("LANG".into(), "C.UTF-8".into()),
+        ("LC_ALL".into(), "C".into()),
+        ("PYTHONDONTWRITEBYTECODE".into(), "1".into()),
+    ]);
+    for (key, value) in &step.env {
+        if key.is_empty()
+            || key.contains(['=', '\0'])
+            || value.contains('\0')
+            || (pinned
+                && (key == "PATH"
+                    || key.eq_ignore_ascii_case("pnpm_config_verify_deps_before_run")))
+        {
+            return Err(ComputeError::InvalidPlan(format!(
+                "unsupported virtual environment key or value for {key:?}"
+            )));
+        }
+        env.insert(key.clone(), value.clone());
+    }
+    Ok(env)
+}
+
+/// Key exactly the sandbox PATH, never the caller's PATH. The pnpm image
+/// digest already covers /tools/{node,pnpm}. /work programs are source or
+/// upstream inputs. Only resolve host tools in the mounted system tree.
+pub fn virtual_recipe_digest(
+    step: &ComputeSpec,
+    repo_root: &Path,
+    cache: &mut HashMap<PathBuf, String>,
+) -> Result<String, ComputeError> {
+    if !cfg!(target_os = "linux") {
+        return Err(ComputeError::Execution(
+            "virtual compute requires Linux FUSE".into(),
+        ));
+    }
+    let mut effective = step.clone();
+    effective.env = virtual_env(step)?;
+    let pinned = step.toolchain.installation_id.is_some();
+    let path = &effective.env["PATH"];
+    // /bin is a symlink to usr/bin in the sandbox, even on split-usr hosts.
+    let system_path = |p: &Path| {
+        if p.components().any(|c| c == std::path::Component::ParentDir) {
+            return None;
+        }
+        if let Ok(rest) = p.strip_prefix("/bin") {
+            Some(Path::new("/usr/bin").join(rest))
+        } else {
+            p.starts_with("/usr").then(|| p.to_path_buf())
+        }
+    };
+    let dirs = std::env::split_paths(path.as_str())
+        .filter_map(|p| system_path(&p))
+        .collect::<Vec<_>>();
+    let frozen_tool =
+        |bin: &str| pinned && matches!(bin, "node" | "pnpm" | "/tools/node" | "/tools/pnpm");
+    let system_binary = |bin: &str| {
+        if bin.contains('/') {
+            system_path(Path::new(bin)).filter(|p| is_executable_file(p))
+        } else {
+            dirs.iter()
+                .map(|d| d.join(bin))
+                .find(|p| is_executable_file(p))
+        }
+    };
+    let mut tools = ToolchainSpec::default();
+    for bin in &step.toolchain.binaries {
+        if frozen_tool(bin) {
+            continue;
+        }
+        let resolved =
+            system_binary(bin).ok_or_else(|| ComputeError::ToolchainNotFound(bin.clone()))?;
+        tools.binaries.push(resolved.to_string_lossy().into_owned());
+    }
+    if let Some(program) = step
+        .command
+        .first()
+        .filter(|p| !frozen_tool(p))
+        .and_then(|p| system_binary(p))
+    {
+        tools.binaries.push(program.to_string_lossy().into_owned());
+    }
+    tools.binaries.push("/usr/bin/bwrap".into());
+    let mut hashes = resolve_toolchain_with_env(&tools, &effective.env, repo_root, cache)?;
+    for path in ["/etc/hosts", "/etc/ssl/openssl.cnf"] {
+        hashes.insert(path.into(), hash_file_streaming(Path::new(path))?);
+    }
+    // VfsEngine reports the caller's effective IDs in source metadata.
+    #[cfg(unix)]
+    {
+        // SAFETY: neither libc getter takes arguments or has preconditions.
+        let (uid, gid) = unsafe { (libc::geteuid(), libc::getegid()) };
+        hashes.insert("executor".into(), format!("{uid}:{gid}"));
+    }
+    virtual_recipe(&effective, &hashes)
+}
+
+fn virtual_recipe(
+    effective: &ComputeSpec,
+    hashes: &BTreeMap<String, String>,
+) -> Result<String, ComputeError> {
+    // Version the sandbox defaults separately from native recipes. A native
+    // hit (full checkout, different env and cwd) cannot authorize this run.
+    Ok(compute_key(
+        "vepo.compute.virtual.bwrap./work.v1",
+        &recipe_digest(effective, hashes)?,
+    ))
+}
+
+#[cfg(test)]
+mod virtual_key_tests {
+    use super::*;
+
+    fn step() -> ComputeSpec {
+        serde_json::from_str(r#"{"name":"sdk","command":["sh","build"]}"#).unwrap()
+    }
+
+    #[test]
+    fn pinned_programs_cannot_be_shadowed_before_a_cache_hit() {
+        let mut s = step();
+        assert_eq!(virtual_env(&s).unwrap()["PATH"], "/usr/bin:/bin");
+        s.toolchain.installation_id = Some("dependencies".into());
+        assert_eq!(virtual_env(&s).unwrap()["PATH"], "/tools:/usr/bin:/bin");
+        for path in ["/tools:/usr/bin:/bin", "/usr/bin:/tools"] {
+            s.env.insert("PATH".into(), path.into());
+            assert!(virtual_env(&s).is_err());
+        }
+        s.env.remove("PATH");
+        s.env
+            .insert("PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN".into(), "false".into());
+        assert!(virtual_env(&s).is_err());
+    }
+
+    #[test]
+    fn mutable_or_unidentified_hosts_are_never_shared() {
+        let mut s = step();
+        assert!(!virtual_cacheable(&s));
+        let key = "VEPO_FROZEN_HOST_ID".to_string();
+        for invalid in ["".to_string(), "z".repeat(64), "a".repeat(63)] {
+            s.env.insert(key.clone(), invalid);
+            assert!(!virtual_cacheable(&s));
+        }
+        s.env.insert(key, "a".repeat(64));
+        assert!(virtual_cacheable(&s));
+        s.cacheable = false;
+        assert!(!virtual_cacheable(&s));
+    }
+
+    #[test]
+    fn virtual_keys_bind_image_tools_and_environment_and_exclude_revision_labels() {
+        let mut s = step();
+        s.env.insert("VEPO_FROZEN_HOST_ID".into(), "a".repeat(64));
+        let mut hashes = BTreeMap::from([("/usr/bin/sh".into(), "shell".into())]);
+        let key = virtual_recipe(&s, &hashes).unwrap();
+        assert_ne!(recipe_digest(&s, &hashes).unwrap(), key);
+        s.name = "other".into();
+        assert_eq!(virtual_recipe(&s, &hashes).unwrap(), key);
+
+        let mut other = s.clone();
+        other
+            .env
+            .insert("VEPO_FROZEN_HOST_ID".into(), "b".repeat(64));
+        assert_ne!(virtual_recipe(&other, &hashes).unwrap(), key);
+        other = s.clone();
+        other.toolchain.installation_id = Some("dependencies".into());
+        assert_ne!(virtual_recipe(&other, &hashes).unwrap(), key);
+        other = s.clone();
+        other.command.push("--new".into());
+        assert_ne!(virtual_recipe(&other, &hashes).unwrap(), key);
+        hashes.insert("/usr/bin/sh".into(), "different shell".into());
+        assert_ne!(virtual_recipe(&s, &hashes).unwrap(), key);
+    }
 }

@@ -8,12 +8,17 @@
 //! - Early-cutoff DAG scheduler with Common Subexpression Elimination (CSE)
 //! - Fast Copy-on-Write (APFS `clonefile`) workspace pool over immutable cached base trees
 
+#[cfg(target_os = "linux")]
+pub(super) use crate::pnpm::deps;
+
 pub mod engine;
 pub mod executor;
 pub mod key;
 pub mod singleflight;
 pub mod spec;
 pub mod store;
+#[cfg(target_os = "linux")]
+mod virtual_runner;
 
 #[cfg(test)]
 mod tests;

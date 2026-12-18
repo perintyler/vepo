@@ -3,14 +3,19 @@ use std::collections::HashSet;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+use vepo_project::compute::ComputePlan;
+
 const MAX_BYTES: usize = 64 * 1024;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Plan {
+pub(crate) struct Plan {
     pub(super) groups: Vec<Vec<String>>,
     pub(super) target_ref: String,
-    pub(super) command: Vec<String>,
+    #[serde(default)]
+    pub(crate) command: Vec<String>,
+    #[serde(default, deserialize_with = "crate::verify::virtual_plan")]
+    pub(crate) virtual_compute: Option<ComputePlan>,
     #[serde(default)]
     pub(super) inputs: Vec<PathBuf>,
 }
@@ -33,8 +38,17 @@ fn read_plan(reader: impl Read) -> Result<Plan, String> {
         return Err("integration plan exceeds 64 KiB".into());
     }
     // Deserialize directly into Plan so duplicate fields cannot overwrite earlier values.
-    let plan: Plan = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    let mut plan: Plan = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
     plan.validate()?;
+    // Files outside the view are observed by the session, but not
+    // controlled by the compute runner. Never share those executions.
+    if !plan.inputs.is_empty() {
+        if let Some(compute) = &mut plan.virtual_compute {
+            for step in &mut compute.steps {
+                step.cacheable = false;
+            }
+        }
+    }
     Ok(plan)
 }
 
@@ -45,9 +59,16 @@ impl Plan {
         }
         let mut names = HashSet::new();
         let mut count = 1;
+        let limit = if self.virtual_compute.is_some() {
+            32
+        } else {
+            16
+        };
         for group in &self.groups {
-            if group.is_empty() || group.len() > 16 / count {
-                return Err("expected nonempty groups and at most 16 combinations".into());
+            if group.is_empty() || group.len() > limit / count {
+                return Err(format!(
+                    "expected nonempty groups and at most {limit} combinations"
+                ));
             }
             count *= group.len();
             for name in group {
@@ -66,12 +87,19 @@ impl Plan {
             return Err("target_ref must be a full local or remote-tracking branch ref".into());
         }
         vepo_core::validate_ref_name(&self.target_ref)?;
-        if self
-            .command
-            .first()
-            .is_none_or(|exe| !Path::new(exe).is_absolute())
-            || self.command.iter().any(|arg| arg.contains('\0'))
-        {
+        let valid = |argv: &[String]| {
+            argv.first().is_some_and(|exe| Path::new(exe).is_absolute())
+                && !argv.iter().any(|arg| arg.contains('\0'))
+        };
+        if let Some(plan) = &self.virtual_compute {
+            if !self.command.is_empty() || plan.steps.is_empty() {
+                return Err("expected either command or a nonempty virtual_compute plan".into());
+            }
+            plan.validate().map_err(|e| e.to_string())?;
+            if !plan.steps.iter().all(|s| valid(&s.command)) {
+                return Err("virtual integration requires absolute executables and no NULs".into());
+            }
+        } else if !valid(&self.command) {
             return Err("expected command argv with an absolute executable and no NULs".into());
         }
         if self
@@ -132,6 +160,46 @@ mod tests {
             );
             assert!(read_plan(input.as_bytes()).is_err());
         }
+    }
+
+    #[test]
+    fn virtual_plan_is_explicit_and_bounded() {
+        let mut p = json!({
+            "groups": [(0..32).map(|i| format!("n{i}")).collect::<Vec<_>>()],
+            "target_ref":"refs/heads/main",
+            "virtual_compute":{"steps":[{"name":"test","command":["/bin/true"]}]}
+        });
+        let parse = |v: &serde_json::Value| read_plan(v.to_string().as_bytes());
+        let plan = parse(&p).unwrap();
+        assert_eq!(plan.selections().len(), 32);
+        assert!(plan.virtual_compute.unwrap().steps[0].cacheable);
+        for typo in [
+            json!({"cacheble":false}),
+            json!({"cwd":"here"}),
+            json!({"toolchain":{"binary":"foo"}}),
+            json!({"inputs":{"Observed":{"ignore":["a"]}}}),
+        ] {
+            let mut bad = p.clone();
+            bad["virtual_compute"]["steps"][0]
+                .as_object_mut()
+                .unwrap()
+                .extend(typo.as_object().unwrap().clone());
+            assert!(parse(&bad).is_err());
+        }
+        p["inputs"] = json!(["/tmp/external"]);
+        assert!(!parse(&p).unwrap().virtual_compute.unwrap().steps[0].cacheable);
+        p["groups"][0].as_array_mut().unwrap().push(json!("extra"));
+        assert!(parse(&p).is_err());
+        p["groups"] = json!([["author"]]);
+        p["command"] = json!(["/bin/false"]);
+        assert!(parse(&p).is_err());
+        p["virtual_compute"] = json!(null);
+        assert!(parse(&p).is_err());
+        p.as_object_mut().unwrap().remove("command");
+        p["virtual_compute"] = json!({"steps":[]});
+        assert!(parse(&p).is_err());
+        p["virtual_compute"] = json!({"steps":[{"name":"a","command":["local"]}]});
+        assert!(parse(&p).is_err());
     }
 
     #[test]

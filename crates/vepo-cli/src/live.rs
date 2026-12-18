@@ -153,6 +153,38 @@ fn virtual_source_is_opt_in_and_leaves_child_flags_alone() {
 fn check_run_flags() {
     use super::{Cli, Cmd};
     use clap::Parser;
+    let plan = [
+        "vepo",
+        "run",
+        "saved",
+        "--virtual",
+        "--no-capture",
+        "--plan",
+        "tasks.json",
+    ];
+    assert!(matches!(
+        Cli::try_parse_from(plan).unwrap().cmd,
+        Cmd::Run {
+            virtual_run: true,
+            no_capture: true,
+            plan: Some(_),
+            ..
+        }
+    ));
+    for i in [3, 4] {
+        let mut missing = plan.to_vec();
+        missing.remove(i);
+        assert!(Cli::try_parse_from(missing).is_err());
+    }
+    for extra in [
+        ["--", "tool"],
+        ["--installation", "id"],
+        ["--readonly", "src"],
+        ["--draft-token", "token"],
+    ] {
+        assert!(Cli::try_parse_from(plan.into_iter().chain(extra)).is_err());
+    }
+    assert!(Cli::try_parse_from(["vepo", "run", "saved"]).is_err());
     let ordinary = Cli::try_parse_from([
         "vepo",
         "run",

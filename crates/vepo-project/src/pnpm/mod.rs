@@ -5,10 +5,12 @@ mod attempt;
 mod build;
 pub use build::run_sdk;
 pub(crate) use build::run_sdk_configured;
+#[cfg(target_os = "linux")]
+pub(crate) mod deps;
 mod inputs;
 mod installation;
 #[cfg(target_os = "linux")]
-mod pinned;
+pub(crate) mod pinned;
 
 fn pin_requested() -> Result<bool> {
     match std::env::var_os("VEPO_PIN_PNPM_TOOLS").as_deref() {
@@ -20,7 +22,7 @@ fn pin_requested() -> Result<bool> {
 }
 #[cfg(target_os = "linux")]
 #[path = "linux.rs"]
-mod platform;
+pub(crate) mod platform;
 #[cfg(not(target_os = "linux"))]
 mod platform {
     use super::*;

@@ -11,6 +11,15 @@ use std::{
 /// No host worktree, user home, ancestor modules or host environment. Both
 /// preparation and execution see /work, including paths baked into bin shims.
 fn sandbox(work: &Path, tools: Option<&Tools>, install: bool) -> Command {
+    sandbox_env(work, tools, install, &Default::default())
+}
+
+fn sandbox_env(
+    work: &Path,
+    tools: Option<&Tools>,
+    install: bool,
+    env: &std::collections::BTreeMap<String, String>,
+) -> Command {
     let mut cmd = Command::new("/usr/bin/bwrap");
     cmd.env_clear().args([
         "--die-with-parent",
@@ -86,6 +95,11 @@ fn sandbox(work: &Path, tools: Option<&Tools>, install: bool) -> Command {
             .arg("--ro-bind")
             .arg(&tools.pnpm)
             .arg("/tools/pnpm");
+    }
+    // Set recipe variables inside the namespace. In particular, do not
+    // inject LD_* or similar overrides into the sandbox launcher itself.
+    for (key, value) in env {
+        cmd.args(["--setenv", key, value]);
     }
     cmd.arg("--bind")
         .arg(work)
@@ -217,6 +231,46 @@ fn mounted_tools(root: &Path) -> Result<Tools> {
     Ok(tools)
 }
 
+pub(crate) fn require_sandbox() -> Result<()> {
+    super::pinned::require_executable(Path::new("/usr/bin/bwrap"))?;
+    super::pinned::require_executable(Path::new("/usr/bin/fusermount3"))
+}
+
+/// A single Linux command path for diagnostic runs and compute. The caller
+/// must reap the sandbox before returning, so the mounts can safely retire.
+pub(crate) fn with_execution<T>(
+    engine: Arc<Mutex<VfsEngine>>,
+    registry: &Path,
+    pinned: Option<&super::pinned::PinnedTools>,
+    env: &std::collections::BTreeMap<String, String>,
+    run: impl FnOnce(&Path, Command) -> Result<T>,
+) -> Result<(T, String)> {
+    mounted_command(engine, registry, pinned, None, env, run)
+}
+
+fn mounted_command<T>(
+    engine: Arc<Mutex<VfsEngine>>,
+    registry: &Path,
+    pinned: Option<&super::pinned::PinnedTools>,
+    tools: Option<&Tools>,
+    env: &std::collections::BTreeMap<String, String>,
+    run: impl FnOnce(&Path, Command) -> Result<T>,
+) -> Result<(T, String)> {
+    with_mount(registry, engine, |work| {
+        let launch = |bindings: Option<&Tools>| run(work, sandbox_env(work, bindings, false, env));
+        let Some(pair) = pinned else {
+            return launch(tools);
+        };
+        // Keep executable names outside the workspace and bind only the
+        // authenticated pair. Mount failures must never retry with host tools.
+        let tools = VfsEngine::for_tools(pair.node.clone(), pair.pnpm.clone());
+        let (result, _) = with_mount(registry, Arc::new(Mutex::new(tools)), |root| {
+            launch(Some(&mounted_tools(root)?))
+        })?;
+        Ok(result)
+    })
+}
+
 pub(super) fn execute(
     engine: Arc<Mutex<VfsEngine>>,
     tools: Option<&Tools>,
@@ -225,26 +279,20 @@ pub(super) fn execute(
     cancellation: Option<&super::AtomicBool>,
     pinned: Option<&super::pinned::PinnedTools>,
 ) -> Result<(ExecReport, String, String)> {
-    let ((out, elapsed), name) = with_mount(registry, engine, |work| {
-        let run = |bindings: Option<&Tools>| {
+    let ((out, elapsed), name) = mounted_command(
+        engine,
+        registry,
+        pinned,
+        tools,
+        &Default::default(),
+        |_, mut cmd| {
             let start = Instant::now();
-            let mut cmd = sandbox(work, bindings, false);
             cmd.args(command);
             let never_cancel = super::AtomicBool::new(false);
             let out = cancellable_output(&mut cmd, cancellation.unwrap_or(&never_cancel))?;
             Ok((out, start.elapsed()))
-        };
-        let Some(pair) = pinned else {
-            return run(tools);
-        };
-        // Keep executable names outside the workspace and bind only the
-        // authenticated pair. Mount failures must never retry with host tools.
-        let tools = VfsEngine::for_tools(pair.node.clone(), pair.pnpm.clone());
-        let (result, _) = with_mount(registry, Arc::new(Mutex::new(tools)), |root| {
-            run(Some(&mounted_tools(root)?))
-        })?;
-        Ok(result)
-    })?;
+        },
+    )?;
     let mut digest = blake3::Hasher::new();
     for bytes in [&out.stdout, &out.stderr] {
         digest
@@ -266,11 +314,19 @@ pub(super) fn execute(
 
 const STREAM_LIMIT: u64 = 1024 * 1024;
 
+fn cancellable_output(cmd: &mut Command, flag: &super::AtomicBool) -> Result<std::process::Output> {
+    measured_output(cmd, flag).map(|(output, _)| output)
+}
+
 // Own the child handle until reaped. Never signal a cached PID. The two
 // readers keep a verbose child from filling either pipe while we wait.
-fn cancellable_output(cmd: &mut Command, flag: &super::AtomicBool) -> Result<std::process::Output> {
+pub(crate) fn measured_output(
+    cmd: &mut Command,
+    flag: &super::AtomicBool,
+) -> Result<(std::process::Output, u64)> {
     use std::{
         io::Read,
+        os::unix::process::ExitStatusExt,
         process::{Output, Stdio},
         thread,
         time::Duration,
@@ -298,9 +354,34 @@ fn cancellable_output(cmd: &mut Command, flag: &super::AtomicBool) -> Result<std
         let stderr = child.stderr.take().unwrap();
         let out = scope.spawn(|| read(stdout, &abort));
         let err = scope.spawn(|| read(stderr, &abort));
-        let status = loop {
-            if let Some(status) = child.try_wait()? {
-                break status;
+        // Collect this sandbox's CPU only. RUSAGE_CHILDREN would count
+        // unrelated actions completing concurrently in other lanes.
+        let (status, cpu_ms) = loop {
+            let mut status = 0;
+            let mut usage = std::mem::MaybeUninit::<libc::rusage>::uninit();
+            // SAFETY: the two output pointers are valid for this call. We
+            // own this child exclusively, and never signal it after reaping.
+            let pid = unsafe {
+                libc::wait4(
+                    child.id() as libc::pid_t,
+                    &mut status,
+                    libc::WNOHANG,
+                    usage.as_mut_ptr(),
+                )
+            };
+            if pid > 0 {
+                // SAFETY: wait4 returned a reaped child and filled usage.
+                let usage = unsafe { usage.assume_init() };
+                let micros = |t: libc::timeval| t.tv_sec as u64 * 1_000_000 + t.tv_usec as u64;
+                let cpu_ms = (micros(usage.ru_utime) + micros(usage.ru_stime)) / 1000;
+                break (std::process::ExitStatus::from_raw(status), cpu_ms);
+            }
+            if pid < 0 {
+                let error = std::io::Error::last_os_error();
+                if error.kind() == std::io::ErrorKind::Interrupted {
+                    continue;
+                }
+                return Err(error.into());
             }
             if flag.load(std::sync::atomic::Ordering::Acquire)
                 || abort.load(std::sync::atomic::Ordering::Acquire)
@@ -308,7 +389,7 @@ fn cancellable_output(cmd: &mut Command, flag: &super::AtomicBool) -> Result<std
                 // Terminating the sandbox supervisor tears down the private
                 // PID namespace. Do not release pins before reaping it.
                 let _ = child.kill();
-                break child.wait()?;
+                break (child.wait()?, 0);
             }
             thread::sleep(Duration::from_millis(20));
         };
@@ -319,11 +400,14 @@ fn cancellable_output(cmd: &mut Command, flag: &super::AtomicBool) -> Result<std
             .join()
             .map_err(|_| anyhow::anyhow!("stderr reader failed"))??;
         super::check_cancelled(Some(flag))?;
-        Ok(Output {
-            status,
-            stdout,
-            stderr,
-        })
+        Ok((
+            Output {
+                status,
+                stdout,
+                stderr,
+            },
+            cpu_ms,
+        ))
     })
 }
 
@@ -331,6 +415,33 @@ fn cancellable_output(cmd: &mut Command, flag: &super::AtomicBool) -> Result<std
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[test]
+    fn compute_env_is_applied_only_inside_the_sandbox() {
+        let env = std::collections::BTreeMap::from([
+            ("LD_PRELOAD".to_owned(), "/work/example.so".to_owned()),
+            ("VALUE".to_owned(), "--ro-bind".to_owned()),
+        ]);
+        let cmd = sandbox_env(Path::new("/example"), None, false, &env);
+        assert!(cmd.get_envs().next().is_none());
+        let args: Vec<_> = cmd.get_args().map(|s| s.to_str().unwrap()).collect();
+        for (key, value) in &env {
+            assert!(args
+                .windows(3)
+                .any(|w| w == ["--setenv", key.as_str(), value.as_str()]));
+        }
+        assert!(args.ends_with(&["--bind", "/example", "/work", "--chdir", "/work", "--"]));
+    }
+
+    #[test]
+    fn sandbox_wait_preserves_nonzero_exit_and_both_streams() {
+        let mut cmd = Command::new("/bin/sh");
+        cmd.args(["-c", "printf out; printf err >&2; exit 42"]);
+        let (out, _) = measured_output(&mut cmd, &AtomicBool::new(false)).unwrap();
+        assert_eq!(out.status.code(), Some(42));
+        assert_eq!(out.stdout, b"out");
+        assert_eq!(out.stderr, b"err");
+    }
 
     #[test]
     fn mounted_tools_require_executable_bind_sources() {

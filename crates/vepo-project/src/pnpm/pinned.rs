@@ -11,7 +11,7 @@ use std::{
 };
 
 #[derive(Clone)]
-pub(super) struct PinnedTools {
+pub(crate) struct PinnedTools {
     pub node: Arc<Vec<u8>>,
     pub pnpm: Arc<Vec<u8>>,
 }

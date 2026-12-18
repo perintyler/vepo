@@ -1,12 +1,13 @@
 mod artifact;
 pub(crate) mod image;
 use crate::{MountOpts, ProjectError, RawWrite, RawWriteSet};
-pub(crate) use artifact::Artifact;
+pub(crate) use artifact::{validate_compute_artifact, Artifact};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 use thiserror::Error;
@@ -189,6 +190,9 @@ enum Lower {
 ///    engines created with `new` read files from the host.
 pub struct VfsEngine {
     lower: Lower,
+    // For compute actions this is the exact tree hashed by the scheduler.
+    source: Option<Arc<crate::compute::MerkleNode>>,
+    source_failed: Arc<AtomicBool>,
     repo_root: PathBuf,
     volume_name: String,
     delta_id: String,
@@ -249,6 +253,8 @@ impl VfsEngine {
 
         Self {
             lower: Lower::Empty,
+            source: None,
+            source_failed: Arc::default(),
             repo_root,
             volume_name: volume_name.into(),
             delta_id: delta_id.into(),
@@ -300,7 +306,7 @@ impl VfsEngine {
         view: &VirtualView<'_>,
         opts: &MountOpts,
     ) -> Result<Self, VfsError> {
-        let (mut engine, mut git, base) = Self::from_revision(root, volume, view, opts)?;
+        let (mut engine, mut git, base) = Self::from_revision(root, volume, view, opts, None)?;
         let gitfile = git.attach_gitfile(root, base)?;
         engine.delta_files.insert(
             ".git".into(),
@@ -318,6 +324,7 @@ impl VfsEngine {
         volume: &str,
         view: &'a VirtualView<'_>,
         opts: &MountOpts,
+        source: Option<Arc<crate::compute::MerkleNode>>,
     ) -> Result<(Self, crate::git_lower::GitLower, &'a str), VfsError> {
         if root != view.repo_root()
             && fs::canonicalize(root)? != fs::canonicalize(view.repo_root())?
@@ -341,18 +348,49 @@ impl VfsEngine {
                 ))
             }
         };
-        let mut engine = Self::new(
-            root,
+        let mut engine = Self::empty(
+            fs::canonicalize(root)?,
             volume,
             identity,
-            view,
-            opts.virtual_env_file.as_deref(),
             opts.readonly_slot || !opts.capture_writes,
             opts.readonly_paths.clone(),
-        )?;
+        );
+        engine.source = source;
+        engine.load_delta_layer(view, opts.virtual_env_file.as_deref())?;
         let git = crate::git_lower::GitLower::open(&engine.repo_root, base)?;
         engine.readonly_paths.push(".git".into());
         Ok((engine, git, base))
+    }
+
+    /// A tool can ignore I/O errors or interpret ENOENT as a missing optional
+    /// input. Neither is a valid result when the keyed tree contains the path.
+    #[cfg(any(target_os = "linux", test))]
+    pub(crate) fn source_guard(&self) -> Arc<AtomicBool> {
+        self.source_failed.clone()
+    }
+
+    /// Open a private writable layer over exactly the selected Git and Delta
+    /// leaves. No synthetic .git file, environment file, draft or host reads.
+    #[cfg(any(target_os = "linux", test))]
+    pub(crate) fn for_compute(
+        view: &VirtualView<'_>,
+        opts: &MountOpts,
+        source: Arc<crate::compute::MerkleNode>,
+        packages: BTreeMap<String, DeltaEntry>,
+        input_times: BTreeMap<String, std::time::Duration>,
+    ) -> Result<Self, VfsError> {
+        if opts.virtual_env_file.is_some() {
+            return Err(VfsError::InvalidArgument(
+                "compute cannot synthesize unkeyed .env files".into(),
+            ));
+        }
+        let (mut engine, git, _) =
+            Self::from_revision(view.repo_root(), "vepo", view, opts, Some(source))?;
+        engine.lower = Lower::Git(Box::new(git));
+        engine.readonly = false;
+        engine.mount_time = (0, 0);
+        engine.install_packages(packages, input_times)?;
+        Ok(engine)
     }
 
     /// A diagnostic owns a fresh disposable upper layer. Only this engine
@@ -364,10 +402,9 @@ impl VfsEngine {
         packages: BTreeMap<String, DeltaEntry>,
         input_times: BTreeMap<String, std::time::Duration>,
     ) -> Result<Self, VfsError> {
-        let (mut engine, git, _) = Self::from_revision(view.repo_root(), "vepo", view, opts)?;
+        let (mut engine, git, _) = Self::from_revision(view.repo_root(), "vepo", view, opts, None)?;
         engine.lower = Lower::Git(Box::new(git));
         engine.readonly = false;
-        engine.input_times = input_times;
         for (path, buf) in draft {
             if validate_rel_path(&path).map_err(|_| VfsError::PermissionDenied)? != path {
                 return Err(VfsError::PermissionDenied);
@@ -382,13 +419,35 @@ impl VfsEngine {
                 },
             );
         }
+        engine.install_packages(packages, input_times)?;
+        Ok(engine)
+    }
+
+    fn install_packages(
+        &mut self,
+        packages: BTreeMap<String, DeltaEntry>,
+        input_times: BTreeMap<String, std::time::Duration>,
+    ) -> Result<(), VfsError> {
+        self.input_times = input_times;
         for (path, entry) in packages {
-            Self::record_delta_ancestors(&mut engine.delta_dirs, &path);
-            if engine.delta_files.insert(path, entry).is_some() {
+            Self::record_delta_ancestors(&mut self.delta_dirs, &path);
+            if self
+                .source
+                .as_ref()
+                .is_some_and(|tree| tree.contains(&path))
+                || self.delta_files.insert(path, entry).is_some()
+            {
                 return Err(VfsError::AlreadyExists);
             }
         }
-        Ok(engine)
+        // A package directory must not hide a selected file or symlink.
+        // Check unique ancestors, not every component of every package leaf.
+        if let Some(tree) = &self.source {
+            if self.delta_dirs.iter().any(|path| tree.is_file(path)) {
+                return Err(VfsError::AlreadyExists);
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn readonly(&self) -> bool {
@@ -424,6 +483,13 @@ impl VfsEngine {
         for raw_rel in view.touched_paths() {
             let rel = validate_rel_path(&raw_rel)
                 .map_err(|e| VfsError::InvalidArgument(e.to_string()))?;
+            if self
+                .source
+                .as_ref()
+                .is_some_and(|tree| !tree.contains(&rel))
+            {
+                continue;
+            }
             use vepo_direct::source::Leaf;
             let entry = match view.leaf(&rel).map_err(|e| {
                 VfsError::InvalidArgument(format!("failed to project delta path `{rel}`: {e}"))
@@ -438,7 +504,11 @@ impl VfsEngine {
                     executable,
                 },
                 Leaf::Absent => {
-                    deleted.insert(rel);
+                    // The compute tree already excludes deletions. A deleted
+                    // leaf can now be an ancestor of selected new files.
+                    if self.source.is_none() {
+                        deleted.insert(rel);
+                    }
                     continue;
                 }
             };
@@ -560,7 +630,14 @@ impl VfsEngine {
     }
 
     fn check_writable(&self, rel: &str) -> Result<(), VfsError> {
-        if self.readonly || self.artifact.protects(rel) {
+        if self.readonly
+            || self.artifact.protects(rel)
+            || self.source.as_ref().is_some_and(|tree| {
+                tree.contains(rel)
+                    || self.delta_files.contains_key(rel)
+                    || self.delta_dirs.contains(rel)
+            })
+        {
             return Err(VfsError::PermissionDenied);
         }
         for ro in &self.readonly_paths {
@@ -679,7 +756,12 @@ impl VfsEngine {
         let mut attr = self.layer_attr(rel)?;
         // Deny writable opens (including shared mmap) at the kernel boundary.
         // Ancestors must stay writable so consumers can create sibling outputs.
-        if matches!(self.lower, Lower::Empty) || self.artifact.is_readonly_artifact(rel) {
+        if matches!(self.lower, Lower::Empty)
+            || self.artifact.is_readonly_artifact(rel)
+            || (self.source.is_some()
+                && attr.kind == VfsItemKind::File
+                && !self.upper.contains_key(rel))
+        {
             attr.mode &= !0o222;
         }
         // pnpm revalidates linked packages newer than the install. A new
@@ -853,7 +935,12 @@ impl VfsEngine {
         }
 
         if let Lower::Git(git) = &mut self.lower {
-            let (kind, mode, size) = git.stat(rel)?;
+            if self.source.as_ref().is_some_and(|tree| !tree.contains(rel)) {
+                return Err(VfsError::NotFound);
+            }
+            let (kind, mode, size) = git.stat(rel).inspect_err(|_| {
+                self.source_failed.store(true, Ordering::Release);
+            })?;
             if kind != VfsItemKind::Directory {
                 self.git_leaves.insert(rel.to_owned());
             }
@@ -1002,7 +1089,9 @@ impl VfsEngine {
         let mut names: BTreeSet<String> = BTreeSet::new();
 
         // 1. Host repo directory entries (only if dir is not whiteouted)
-        if let Lower::Git(git) = &mut self.lower {
+        if let Some(tree) = &self.source {
+            names.extend(tree.children(dir_rel).cloned());
+        } else if let Lower::Git(git) = &mut self.lower {
             names.extend(git.children(dir_rel)?);
         } else if !self.pinned() && !self.is_whiteouted(dir_rel) {
             let host = self.host_path(dir_rel)?;
@@ -1161,7 +1250,12 @@ impl VfsEngine {
             _ => {}
         }
         if let Lower::Git(git) = &mut self.lower {
-            return git.blob(rel).map(Arc::new);
+            return git
+                .blob(rel)
+                .inspect_err(|_| {
+                    self.source_failed.store(true, Ordering::Release);
+                })
+                .map(Arc::new);
         }
         Ok(Arc::new(fs::read(self.host_path(rel)?)?))
     }
@@ -1321,8 +1415,14 @@ impl VfsEngine {
             return Ok(target.clone());
         }
         if let Lower::Git(git) = &mut self.lower {
-            return String::from_utf8(git.blob(&rel)?)
-                .map_err(|e| VfsError::Io(std::io::Error::other(e)));
+            return git
+                .blob(&rel)
+                .and_then(|bytes| {
+                    String::from_utf8(bytes).map_err(|e| VfsError::Io(std::io::Error::other(e)))
+                })
+                .inspect_err(|_| {
+                    self.source_failed.store(true, Ordering::Release);
+                });
         }
         let target = fs::read_link(self.host_path(&rel)?)?;
         Ok(target.to_string_lossy().to_string())

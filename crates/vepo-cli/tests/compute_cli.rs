@@ -93,6 +93,34 @@ fn setup_repo() -> TempDir {
     dir
 }
 
+#[cfg(unix)]
+#[test]
+fn killed_producer_cannot_publish_partial_outputs() {
+    let dir = setup_repo();
+    let p = dir.path();
+    let path = p.join("plan.json");
+    let mut plan: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    plan["steps"][0]["command"][2] =
+        Value::from("mkdir out && echo partial > out/core.out && kill -KILL $$");
+    fs::write(&path, plan.to_string()).unwrap();
+    for _ in 0..2 {
+        let (code, out, err) = vepo(
+            p,
+            &["compute", "run", "cand-ok", "--plan", "plan.json", "--json"],
+        );
+        assert_eq!(code, 128 + libc::SIGKILL, "stdout={out} stderr={err}");
+        let steps: Vec<Value> = serde_json::from_str(&out).unwrap();
+        assert_eq!(steps[0]["status"], "Executed");
+        assert!(steps[0]["artifact_digest"].is_null());
+        assert_eq!(steps[1]["status"], "SkippedFailedDep");
+        let (code, stats, err) = vepo(p, &["compute", "stats", "--json"]);
+        assert_eq!(code, 0, "{err}");
+        let stats: Value = serde_json::from_str(&stats).unwrap();
+        assert_eq!(stats["action_count"], 0);
+        assert_eq!(stats["artifact_count"], 0);
+    }
+}
+
 #[test]
 fn compute_run_batch_stats_and_prune_end_to_end() {
     let dir = setup_repo();
@@ -237,4 +265,178 @@ fn compute_cache_uses_declared_environment() {
     assert_eq!(bad["status"], "Executed");
     assert_ne!(good["recipe_digest"], bad["recipe_digest"]);
     assert_eq!(run("good").1["status"], "CacheHit");
+}
+
+#[cfg(not(target_os = "linux"))]
+#[test]
+fn virtual_compute_cannot_return_a_native_cache_hit() {
+    let dir = setup_repo();
+    let run = ["compute", "run", "cand-ok", "--plan", "plan.json"];
+    let (code, out, err) = vepo(dir.path(), &run);
+    assert_eq!(code, 0, "{out} {err}");
+    let mut args = run.to_vec();
+    args.push("--virtual");
+    let (code, out, err) = vepo(dir.path(), &args);
+    assert_ne!(code, 0, "{out} {err}");
+    assert!(err.to_lowercase().contains("linux"), "{err}");
+}
+
+// Explicit acceptance gate. An unavailable mount, namespace or tool is a failure.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires Linux FUSE, bubblewrap, user namespaces and /usr/bin/python3"]
+fn virtual_compute_shares_only_visible_inputs() {
+    use serde_json::json;
+
+    let dir = setup_repo();
+    let p = dir.path();
+    let step = |name: &str, visible: &str, body: &str| {
+        let probe = r#"
+from pathlib import Path
+assert Path.cwd() == Path('/work')
+[mount] = [line for line in Path('/proc/self/mountinfo').read_text().splitlines()
+           if line.split()[4] == '/work']
+assert mount.split(' - ')[1].split()[0] == 'fuse', mount
+assert not Path('plan.json').exists()
+assert not Path('private').exists()
+Path('private').write_text('only this action')
+"#;
+        json!({
+            "name": name,
+            "command": ["/usr/bin/python3", "-IB", "-c", format!("{probe}{body}")],
+            "inputs": {"PathPrefixes": [visible]},
+            "env": {"VEPO_FROZEN_HOST_ID": "a".repeat(64)}
+        })
+    };
+    let mut producer = step(
+        "build",
+        "core.txt",
+        r#"
+assert not Path('app.txt').exists()
+Path('out').mkdir()
+Path('out/core').write_text(Path('core.txt').read_text().split('#')[0])
+"#,
+    );
+    producer["outputs"] = json!(["out"]);
+    let mut check = step(
+        "check",
+        "app.txt",
+        r#"
+assert not Path('core.txt').exists()
+assert Path('out/core').read_text() == 'core-v1\n'
+print(Path('app.txt').read_text().strip())
+"#,
+    );
+    check["deps"] = json!(["build"]);
+    let mut isolation = step(
+        "isolation",
+        "missing",
+        r#"
+assert not Path('app.txt').exists()
+for change in (lambda: Path('out/core').write_text('bad'),
+               lambda: Path('out/new').touch(),
+               lambda: Path('out').rename('renamed')):
+    try:
+        change()
+    except PermissionError:
+        continue
+    raise AssertionError('mutable upstream artifact')
+assert Path('out/core').read_text() == 'core-v1\n'
+"#,
+    );
+    isolation["deps"] = json!(["build"]);
+    let mut plan = json!({"steps": [producer, check, isolation]});
+    let batch = |plan: &Value| {
+        fs::write(p.join("plan.json"), plan.to_string()).unwrap();
+        let (code, out, err) = vepo(
+            p,
+            &[
+                "compute",
+                "batch",
+                "cand-ok",
+                "cand-fail",
+                "--plan",
+                "plan.json",
+                "--jobs",
+                "2",
+                "--virtual",
+                "--json",
+            ],
+        );
+        assert_eq!(code, 0, "{out} {err}");
+        let result: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(result["failed_count"], 0, "{result}");
+        result
+    };
+
+    // Distinct app inputs, identical build and isolation inputs.
+    let cold = batch(&plan);
+    assert_eq!(cold["executed_count"], 4, "{cold}");
+    let a = &cold["reports"]["cand-ok"];
+    let b = &cold["reports"]["cand-fail"];
+    assert_ne!(a[0]["delta_id"], b[0]["delta_id"]);
+    assert_eq!(a[0]["compute_key"], b[0]["compute_key"]);
+    assert!(a[0]["artifact_digest"].is_string());
+    assert_eq!(a[0]["artifact_digest"], b[0]["artifact_digest"]);
+    assert_eq!(a[1]["stdout"], "app-ok\n");
+    assert_eq!(b[1]["stdout"], "app-fail\n");
+    assert_eq!(batch(&plan)["executed_count"], 0);
+    assert!(!p.join("out").exists());
+    let bases = p.join(".vepo/compute/bases");
+    assert!(!bases.exists() || fs::read_dir(bases).unwrap().next().is_none());
+
+    let edit = |file: &str, from: &str, to: &str| {
+        let (code, out, err) = vepo(
+            p,
+            &["edit", "cand-ok", file, "--replace", from, "--with", to],
+        );
+        assert_eq!(code, 0, "{out} {err}");
+    };
+    edit("app.txt", "app-ok", "app-next");
+    let changed = batch(&plan);
+    assert_eq!(changed["executed_count"], 1);
+    assert_eq!(changed["reports"]["cand-ok"][1]["stdout"], "app-next\n");
+    edit("core.txt", "core-v1\n", "core-v1\n# comment\n");
+    let cutoff = batch(&plan);
+    assert_eq!(cutoff["executed_count"], 1);
+    assert_eq!(cutoff["early_cutoff_count"], 2);
+    let build = &cutoff["reports"]["cand-ok"][0];
+    assert_ne!(build["compute_key"], a[0]["compute_key"]);
+    assert_eq!(build["artifact_digest"], a[0]["artifact_digest"]);
+
+    // The ordinary run path must agree with the batch for this exact revision.
+    let run = |name: &str| {
+        vepo(
+            p,
+            &[
+                "run",
+                name,
+                "--virtual",
+                "--no-capture",
+                "--plan",
+                "plan.json",
+            ],
+        )
+    };
+    let (code, out, err) = run("cand-ok");
+    assert_eq!(code, 0, "{out} {err}");
+    assert!(out.contains("app-next"), "{out}");
+    assert!(err.contains(build["delta_id"].as_str().unwrap()), "{err}");
+    assert!(err.contains("check cache_hit"), "{err}");
+    edit("core.txt", "core-v1", "core-v2");
+    let (code, out, err) = run("cand-ok");
+    assert_ne!(code, 0, "{out} {err}");
+    assert!(err.contains("AssertionError"), "{err}");
+    let (code, out, err) = run("cand-fail");
+    assert_eq!(code, 0, "{out} {err}");
+    assert!(out.contains("app-fail"), "{out}");
+    edit("core.txt", "core-v2", "core-v1");
+    assert_eq!(batch(&plan)["executed_count"], 0);
+
+    // Without an explicit immutable host binding, even identical inputs must run.
+    for step in plan["steps"].as_array_mut().unwrap() {
+        step["env"] = json!({});
+    }
+    assert_eq!(batch(&plan)["executed_count"], 6);
+    assert_eq!(batch(&plan)["executed_count"], 6);
 }

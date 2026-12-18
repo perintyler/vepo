@@ -1,4 +1,4 @@
-"""Run python3 -IB examples/integration/motion.py /absolute/path/to/vepo."""
+"""Run python3 -IB examples/integration/motion.py /absolute/path/to/vepo [--virtual]."""
 
 import itertools
 import json
@@ -13,11 +13,19 @@ import time
 
 # Every execution records its actual private tree and dependency before blocking.
 CHECK = """
-pair="$(cat task)-$(cat lib)-$(cat version)-$(cat "$1/dep")"
+if test "$1" = motion; then
+    mkdir motion
+    dep=virtual
+else
+    dep="$(cat "$1/dep")"
+fi
+pair="$(cat task)-$(cat lib)-$(cat version)-$dep"
 echo "$pair" >> "$1/runs"
 case "$pair" in
-    one-util-base-A) gate=old ;;
-    three-util-next-A) gate=new ;;
+    one-util-base-A|one-util-base-virtual) gate=old ;;
+    stale-util-next-A|stale-util-next-virtual) gate=late ;;
+    three-util-next-A|three-util-next-virtual) gate=new ;;
+    fixed-util-next-virtual) gate=fixed ;;
     three-util-next-B) exit 0 ;;
     *) exit 2 ;;
 esac
@@ -26,11 +34,15 @@ i=0
 until test -e "$1/$gate.go"; do
     i=$((i+1)); test "$i" -lt 600; sleep 0.1
 done
-test "$gate" = old
+if test "$gate" = late; then
+    echo 'VEPO_FEEDBACK: obsolete failure' >&2
+    exit 19
+fi
+test "$gate" = old || test "$gate" = fixed
 """
 
 
-def exercise(root, binary):
+def exercise(root, binary, virtual=False):
     repo = root / "repo"
     repo.mkdir()
     env = dict(PATH=os.environ["PATH"], HOME=str(root), TMPDIR=str(root),
@@ -66,9 +78,15 @@ def exercise(root, binary):
     dep = root / "dep"
     dep.write_text("A")
     plan = root / "plan.json"
-    plan.write_text(json.dumps(dict(groups=[["task"], ["lib"]], target_ref=target,
-                                    command=["/bin/sh", "-ec", CHECK, "test", str(root)],
-                                    inputs=[str(dep)])))
+    command = ["/bin/sh", "-ec", CHECK, "test", "motion" if virtual else str(root)]
+    config = dict(groups=[["task"], ["lib"]], target_ref=target, inputs=[str(dep)])
+    if virtual:
+        # A gate deliberately involves an outside observer. Never reuse this step.
+        step = dict(name="motion", command=command, outputs=["motion"], cacheable=False)
+        config["virtual_compute"] = dict(steps=[step])
+    else:
+        config["command"] = command
+    plan.write_text(json.dumps(config))
     proc = sp.Popen([binary, "mcp", "--integrate", plan], cwd=repo, env=env,
                     stdin=sp.PIPE, stdout=sp.PIPE, bufsize=0)
     seq = itertools.count(1)
@@ -95,6 +113,7 @@ def exercise(root, binary):
         body = result["structuredContent"]
         info = body["integration"]
         assert json.loads(result["content"][0]["text"])["integration"] == info
+        assert "obsolete failure" not in json.dumps(result), result
         assert info["publication_eligible"] is False
         if args.get("target_ref") == target:
             assert body["target_oid"] == tip, body
@@ -112,6 +131,10 @@ def exercise(root, binary):
         row, = info["candidates"]
         assert row["names"] == ["task", "lib"] and row["ids"] == [ids["task"], ids["lib"]], row
         assert row["target"] == tip and row["publication_eligible"] is False, row
+        if row["status"] in ("passed", "failed"):
+            assert row["pinned_delta_ids"] == row["ids"] and row["base_oid"] == tip, row
+            if virtual:
+                assert row["execution"] == "virtual" and row["steps"][0]["status"] == "Executed", row
         return row
 
     def call(tool, **args):
@@ -137,9 +160,31 @@ def exercise(root, binary):
         assert row["status"] == expected, row
         return row
 
+    # Observe the command's scratch through its actual FUSE mount. No host
+    # file access by the sandbox or instrumentation in Vepo is required.
+    runs = []
+    gates = {}
+
+    def scratch():
+        if not virtual:
+            yield root
+            return
+        for line in Path("/proc/self/mountinfo").read_text().splitlines():
+            fields, fs = line.split(" - ", 1)
+            mount = Path(fields.split()[4].replace(r"\040", " "))
+            if fs.startswith("fuse") and mount.is_relative_to(root):
+                yield mount / "motion"
+
+    def release(gate):
+        (gates.pop(gate) / f"{gate}.go").touch()
+
     def held(gate):
         for _ in range(400):
-            if (root / gate).exists():
+            for directory in scratch():
+                if not (directory / gate).exists():
+                    continue
+                gates[gate] = directory
+                runs.append((directory / "runs").read_text().splitlines()[-1])
                 row = status()
                 assert row["status"] == "pending", row
                 return row
@@ -160,21 +205,27 @@ def exercise(root, binary):
         assert read()["status"] == "pending"
         tip = advance(tip)
         assert call("vepo_status", target_ref=target, wait_for_integration=True) is None
-        assert (root / "runs").read_text().splitlines() == ["one-util-base-A"]
+        assert runs == ["one-util-base-virtual" if virtual else "one-util-base-A"]
 
         # Supersede a queued revision, too. Both waits must return before the
         # old command exits. The second must describe the replacement batch.
         middle = edit("task", "two")
         assert middle["status"] == "pending"
         queued = barrier(middle)
-        newest = edit("task", "three")
-        assert newest["status"] == "pending" and receive(queued) == newest
-        assert read() == read() == newest
-        (root / "old.go").touch()
+        stale = edit("task", "stale")
+        assert stale["status"] == "pending" and receive(queued) == stale
+        release("old")
         # The worker cannot enter the next command until it has handled the old green.
+        assert held("late") == stale
+        waiting = barrier(stale)
+        newest = edit("task", "three")
+        assert newest["status"] == "pending" and receive(waiting) == newest
+        assert read() == read() == newest
+        release("late")
+        # The superseded failure and its diagnostic must stay detached.
         assert held("new") == newest
         current = barrier(newest)
-        (root / "new.go").touch()
+        release("new")
         failed = receive(current)
         assert failed["status"] == "failed" and read() == failed
 
@@ -182,6 +233,10 @@ def exercise(root, binary):
         dep.write_text("B")
         os.utime(dep, ns=(stat.st_atime_ns, stat.st_mtime_ns))
         assert status() is None
+        if virtual:
+            repaired = edit("task", "fixed")
+            assert held("fixed") == repaired
+            release("fixed")
         assert read()["profile"] != failed["profile"]
         passed = wait("passed")
         assert read() == passed
@@ -190,13 +245,13 @@ def exercise(root, binary):
         assert status() is None
         read()
         assert wait("conflict")["paths"] == ["task"]
-        tip = advance(tip, task="three", lib="util")
+        tip = advance(tip, task="fixed" if virtual else "three", lib="util")
         assert status() is None
         read()
         assert wait("integrated") == read()
     finally:
-        for gate in ("old.go", "new.go"):
-            (root / gate).touch()
+        for gate in list(gates):
+            release(gate)
         proc.stdin.close()
         try:
             proc.wait(timeout=15)
@@ -205,17 +260,21 @@ def exercise(root, binary):
             proc.wait()
             raise
     assert proc.returncode == 0
-    runs = (root / "runs").read_text().splitlines()
-    assert runs == ["one-util-base-A", "three-util-next-A", "three-util-next-B"], runs
+    if virtual:
+        assert runs == ["one-util-base-virtual", "stale-util-next-virtual",
+                        "three-util-next-virtual", "fixed-util-next-virtual"], runs
+    else:
+        runs = (root / "runs").read_text().splitlines()
+        assert runs == ["one-util-base-A", "stale-util-next-A", "three-util-next-A", "three-util-next-B"], runs
     rows = json.loads(run(binary, "status", "--json"))["deltas"]
     assert {d["name"]: d["id"] for d in rows} == ids and all(d["base_oid"] == base for d in rows)
     assert run("git", "rev-parse", "HEAD") == base and run("git", "rev-parse", target) == tip
     assert not run("git", "status", "--porcelain", "--untracked-files=no")
-    print("Verified concurrent waits, target moves before and after wait, supersession, late green suppression, coalescing, dependency drift, conflict and integration.", runs)
+    print("Verified concurrent waits, target moves before and after wait, supersession, late pass and failure suppression, coalescing, dependency drift, conflict and integration.", runs)
 
 
 if __name__ == "__main__":
-    if not __debug__ or len(sys.argv) != 2 or not Path(sys.argv[1]).is_absolute():
+    if not __debug__ or len(sys.argv) < 2 or sys.argv[2:] not in ([], ["--virtual"]) or not Path(sys.argv[1]).is_absolute():
         sys.exit(__doc__)
     with tempfile.TemporaryDirectory() as temp:
-        exercise(Path(temp).resolve(), Path(sys.argv[1]).resolve(strict=True))
+        exercise(Path(temp).resolve(), Path(sys.argv[1]).resolve(strict=True), "--virtual" in sys.argv)

@@ -618,6 +618,10 @@ enum Cmd {
         /// Require a private Linux FUSE diagnostic with --no-capture. Source only unless --installation is set.
         #[arg(long = "virtual")]
         virtual_run: bool,
+        /// Run a JSON compute plan instead of a command. Set frozen installations in the plan.
+        #[arg(long, requires_all = ["virtual_run", "no_capture"],
+            conflicts_with_all = ["command", "installation", "readonly", "draft_token"])]
+        plan: Option<PathBuf>,
         /// Require this frozen pnpm installation, isolated Linux FUSE and no capture.
         #[arg(long)]
         installation: Option<String>,
@@ -675,7 +679,7 @@ enum Cmd {
         /// Optional path to write the structured JSON runtime manifest (also exposed via $VEPO_MANIFEST)
         #[arg(long)]
         manifest: Option<PathBuf>,
-        #[arg(last = true, required = true)]
+        #[arg(last = true, required_unless_present = "plan")]
         command: Vec<String>,
     },
     /// Run check_cmd in a private checkout and discard writes. Returns the command exit code.
@@ -4109,6 +4113,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
         Cmd::Run {
             target,
             virtual_run,
+            plan,
             sdk_build,
             installation,
             draft_token,
@@ -4133,6 +4138,13 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             if virtual_run || installation.is_some() {
                 if backend != "auto" {
                     bail!("virtual execution does not accept a different backend");
+                }
+                if let Some(path) = plan {
+                    let code = compute_cmd::run_single(&repo_root, &target, &path, 1, false, true)?;
+                    if code != 0 {
+                        return Err(CliExit::new(code, vepo_core::events::Outcome::CommandFailed).into());
+                    }
+                    return Ok(());
                 }
                 let store = VepoStore::open(&repo_root)?;
                 let request = vepo_project::diagnostic::Request {

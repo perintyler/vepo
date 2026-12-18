@@ -838,15 +838,17 @@ fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "vepo_verify",
-            "description": "Check one exact revision or compose several inputs. Returns status (passed, failed, stale, conflicts, cancelled, mutated, error), pinned IDs and build_id over source, projected files, argv, config and server digests. External dependencies are unsealed. Diagnostic only. Cancellation discards the result after runner cleanup.",
+            "description": "Check one exact revision or compose several inputs. Supply either command (private checkout) or virtual_compute (Linux virtual compute plan, no fallback, per-step output under steps). Returns status (passed, failed, stale, conflicts, cancelled, mutated, error), pinned IDs and build_id over source, projected files, argv, config and server digests. External dependencies are unsealed. Diagnostic only. Cancellation discards the result after runner cleanup.",
             "inputSchema": {
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
                     "deltas": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+                    "virtual_compute":{"type":"object","required":["steps"],"properties":{"steps":{"type":"array","minItems":1,"items":{"type":"object","required":["name","command"]}}}},
                     "command": { "type": "array", "minItems": 1, "items": { "type": "string" } }
                 },
-                "required": ["deltas", "command"]
+                "required": ["deltas"],
+                "oneOf":[{"required":["command"]},{"required":["virtual_compute"]}]
             }
         }),
         json!({

@@ -3,7 +3,7 @@ mod identity;
 mod plan;
 
 use super::{verify, VepoStore};
-use plan::Plan;
+pub(super) use plan::Plan;
 use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
@@ -197,13 +197,7 @@ impl Session {
         };
         fresh()?;
         let mut v = verify::integrate(
-            &self.repo,
-            store,
-            &k.names,
-            &k.ids,
-            &k.target,
-            &self.plan.command,
-            &k.profile,
+            &self.repo, store, &k.names, &k.ids, &k.target, &self.plan, &k.profile,
         )?;
         match v["status"].as_str() {
             Some("conflicts") => v["status"] = json!("conflict"),
