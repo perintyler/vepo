@@ -1,6 +1,7 @@
 pub mod btrfs_snapshot;
 pub mod cache_prune;
 pub mod cargo_target;
+pub mod compute;
 pub mod diagnostic;
 pub mod execution;
 mod git_lower;
@@ -423,6 +424,35 @@ fn copy_or_clonefile(src: &Path, dst: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Remove any pre-existing Apple Python external bytecode cache directory for a Slot path
+/// (`~/Library/Caches/com.apple.python/<abs-slot-path>`) so `PYTHONDONTWRITEBYTECODE=1`
+/// cannot accidentally read stale `.pyc` files left by earlier interactive runs.
+#[cfg(target_os = "macos")]
+fn purge_apple_python_slot_cache(mount_path: &Path) {
+    let Some(home) = std::env::var_os("HOME") else {
+        return;
+    };
+    let base = PathBuf::from(home)
+        .join("Library")
+        .join("Caches")
+        .join("com.apple.python");
+    let canon = std::fs::canonicalize(mount_path).ok();
+    let second = canon.as_deref().filter(|c| *c != mount_path);
+    for candidate in [Some(mount_path), second] {
+        let Some(p) = candidate else {
+            continue;
+        };
+        let stripped = p.strip_prefix("/").unwrap_or(p);
+        if stripped.as_os_str().is_empty() {
+            continue;
+        }
+        let cache_dir = base.join(stripped);
+        if std::fs::symlink_metadata(&cache_dir).is_ok() {
+            let _ = std::fs::remove_dir_all(&cache_dir);
+        }
+    }
+}
+
 /// Locate the most recent cached artifact directory for `delta` (walking its first-parent chain).
 pub fn find_artifact_cache_dir(store: &VepoStore, delta: &Delta) -> Option<PathBuf> {
     let art_root = store.vepo_dir().join("artifacts");
@@ -565,25 +595,32 @@ pub fn run_in_virtual_checkout(
         eff_env.insert("PYTHONPATH".to_string(), py_roots.join(":"));
     }
     python_venv::isolate_venv_env(repo_root, &checkout.mount_path, &mut eff_env);
-    // Isolate Python bytecode caches per run so external caches (notably macOS Apple Python's
-    // `~/Library/Caches/com.apple.python/<abs-slot-path>/`) cannot serve stale `.pyc` files when
+    // Prevent stale Python bytecode caches (notably macOS Apple Python's
+    // `~/Library/Caches/com.apple.python/<abs-slot-path>/`) from serving stale `.pyc` files when
     // two Deltas reuse the same Slot path within the same wall-clock second with equal file size.
-    let _pycache_guard = if !eff_env.contains_key("PYTHONPYCACHEPREFIX")
-        && std::env::var_os("PYTHONPYCACHEPREFIX").is_none()
+    // Use `PYTHONDONTWRITEBYTECODE=1` rather than `PYTHONPYCACHEPREFIX` so CPython still reads
+    // precompiled stdlib and site-packages `.pyc` files at native speed.
+    let has_pycache_prefix = eff_env
+        .get("PYTHONPYCACHEPREFIX")
+        .is_some_and(|v| !v.is_empty())
+        || (!eff_env.contains_key("PYTHONPYCACHEPREFIX")
+            && std::env::var_os("PYTHONPYCACHEPREFIX").is_some_and(|v| !v.is_empty()));
+    let has_dont_write_bytecode = eff_env.contains_key("PYTHONDONTWRITEBYTECODE")
+        || std::env::var_os("PYTHONDONTWRITEBYTECODE").is_some();
+    if !has_pycache_prefix && !has_dont_write_bytecode {
+        eff_env.insert("PYTHONDONTWRITEBYTECODE".to_string(), "1".to_string());
+    }
+    #[cfg(target_os = "macos")]
     {
-        match tempfile::Builder::new().prefix("vepo-pycache-").tempdir() {
-            Ok(dir) => {
-                eff_env.insert(
-                    "PYTHONPYCACHEPREFIX".to_string(),
-                    dir.path().display().to_string(),
-                );
-                Some(dir)
-            }
-            Err(_) => None,
+        let dont_write_active = eff_env
+            .get("PYTHONDONTWRITEBYTECODE")
+            .is_some_and(|v| !v.is_empty())
+            || (!eff_env.contains_key("PYTHONDONTWRITEBYTECODE")
+                && std::env::var_os("PYTHONDONTWRITEBYTECODE").is_some_and(|v| !v.is_empty()));
+        if dont_write_active && !has_pycache_prefix {
+            purge_apple_python_slot_cache(&checkout.mount_path);
         }
-    } else {
-        None
-    };
+    }
     // For Rust repos, give every Slot its own persistent `CARGO_TARGET_DIR` outside the skeleton
     // (`~/.cache/vepo/cargo-target/<repo_hash8>/slot-N`), seeded copy-on-write from the warmest
     // existing target dir the first time, so a new Slot's first build is incremental.
