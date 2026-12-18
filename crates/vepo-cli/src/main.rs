@@ -849,8 +849,8 @@ enum Cmd {
         /// Cross-test each candidate's test edits against base and all other candidates
         #[arg(long)]
         cross_test: bool,
-        /// Optional third Delta supplying the regression test(s)
-        #[arg(long)]
+        /// Additional Delta for --cross-test. Must contain recognized test edits (e.g. tests/ or *.test.*)
+        #[arg(long, requires = "cross_test")]
         test_from: Option<String>,
         /// Named verification policy from `vepo.toml`
         #[arg(long)]
@@ -1069,6 +1069,8 @@ enum Cmd {
         #[command(subcommand)]
         action: WorkspaceCmd,
     },
+    /// Run shared, content-addressed compute plans across one or more immutable Deltas
+    Compute(compute_cmd::ComputeArgs),
     /// Show all subcommands grouped by category, including power-user commands
     HelpAll,
     /// Build the grep trigram index for a base commit (spawned in the background by `vepo grep`)
@@ -1453,7 +1455,11 @@ fn command_kind_for(cmd: &Cmd) -> Option<vepo_core::events::CommandKind> {
         Cmd::Compose { .. } => C::Compose,
         Cmd::Conflicts { .. } => C::Conflicts,
         Cmd::Resolve { .. } => C::Resolve,
-        Cmd::Team { .. } | Cmd::Live { .. } | Cmd::Run { .. } | Cmd::Check { .. } => C::Run,
+        Cmd::Team { .. }
+        | Cmd::Live { .. }
+        | Cmd::Run { .. }
+        | Cmd::Check { .. }
+        | Cmd::Compute(_) => C::Run,
         Cmd::Mount { .. } => C::Mount,
         Cmd::Unmount { .. } => C::Unmount,
         Cmd::Fskit { .. } => C::Fskit,
@@ -6685,11 +6691,17 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 }
             }
         }
+        Cmd::Compute(args) => {
+            let code = compute_cmd::run(&repo_root, args)?;
+            if code != 0 {
+                return Err(CliExit::new(code, vepo_core::events::Outcome::CommandFailed).into());
+            }
+        }
         Cmd::HelpAll => {
             println!("vepo — All Subcommands");
             println!();
             println!("Core Workflow:");
-            println!("  init, setup, doctor, new, slot, hydrate, status, diff, run, live, compose, conflicts,");
+            println!("  init, setup, doctor, new, slot, hydrate, status, diff, run, compute, live, compose, conflicts,");
             println!("  resolve, verify, queue, land, export, drop, try, serve, mcp, merge-driver");
             println!();
             println!("Direct Mode (zero-checkout file ops):");
@@ -7779,6 +7791,7 @@ fn truncate_tail(s: &str, max_chars: usize) -> String {
 }
 
 mod assumptions;
+mod compute_cmd;
 mod export;
 mod lease;
 #[cfg(target_os = "linux")]

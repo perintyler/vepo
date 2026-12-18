@@ -1,5 +1,6 @@
 """Run with python3 -IB examples/integration/oracle.py /absolute/path/to/vepo."""
 
+import fcntl
 import itertools
 import json
 import os
@@ -14,10 +15,13 @@ GROUPS = [["oak", "ash"], ["red", "blue"]]
 PAIRS = list(itertools.product(*GROUPS))
 FAIL = ("ash", "blue")
 CONFIG = b'backend = "auto"\n'
+COMPOSE = "docker-compose.yml"
 
 
 def tree(left, right):
+    compose = f'services:\n  db:\n    image: postgres:{left}\n    ports:\n      - "5432:5432"\n'
     return {"left": (left.encode(), False), "right": (right.encode(), False),
+            COMPOSE: (compose.encode(), False), "wrangler.toml": (b'[dev]\nport = 8787\n', False),
             "tool": (b"#!/bin/sh\nexit 0\n", True), "vepo.toml": (CONFIG, False)}
 
 
@@ -31,6 +35,12 @@ def check():
     pair = next((p for p, contents in expected.items() if contents == files), None)
     with Path(__file__).with_name("runs").open("a") as log:
         print(json.dumps(pair if pair else repr(files)), file=log)
+    # Inspect the file Compose would select, without invoking Docker.
+    selected = Path(os.environ.get("COMPOSE_FILE", COMPOSE).split(os.pathsep)[0])
+    overrides = ("COMPOSE_FILE", "VEPO_WRANGLER_PORT", "WRANGLER_DEV_PORT", "INSPECTOR_PORT")
+    with Path(__file__).with_name("ports").open("a") as log:
+        print(json.dumps([int(os.environ["VEPO_SLOT"]), selected.read_text(),
+                          Path(COMPOSE).read_text(), sorted(set(overrides) & os.environ.keys())]), file=log)
     return 2 if pair is None else int(pair == FAIL)
 
 
@@ -64,6 +74,10 @@ def exercise(root, binary):
             saved = json.loads(run(binary, "read", name, path, "--json"))
             assert saved["content"] == name and saved["executable"] is False, saved
             assert saved["delta_id"] != before["delta_id"], saved
+            if path == "left":
+                run(binary, "edit", name, COMPOSE, "--expected-delta-id", saved["delta_id"],
+                    "--replace", "postgres:base", "--with", f"postgres:{name}")
+                saved = json.loads(run(binary, "read", name, COMPOSE, "--json"))
             ids[name] = saved["delta_id"]
 
     def authors():
@@ -130,11 +144,19 @@ def exercise(root, binary):
                 assert read["content"] == "base" and read["delta_id"] == ids[author], read
                 assert read["integration"]["candidates"] == rows, read
         assert authors() == ids and runs() == initial
-        edit = call("vepo_edit", delta="oak", path="note", content="oak only",
-                    expected_delta_id=ids["oak"])
-        assert edit["parent_delta_id"] == ids["oak"] != edit["delta_id"], edit
-        ids["oak"] = edit["delta_id"]
-        updated = completed()
+        # Reserve the fixture's first slot so the next two checks use a shifted slot.
+        with (root / "pool/repo/slot-0.lock").open("r+") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            edit = call("vepo_edit", delta="oak", path="note", content="oak only",
+                        expected_delta_id=ids["oak"])
+            assert edit["parent_delta_id"] == ids["oak"] != edit["delta_id"], edit
+            ids["oak"] = edit["delta_id"]
+            updated = completed()
+        ports = [json.loads(line) for line in (root / "ports").read_text().splitlines()]
+        assert [slot for slot, *_ in ports] == [0, 0, 0, 0, 1, 1], ports
+        for slot, selected, projected, _ in ports:
+            assert selected == projected, (slot, selected, projected)
+        assert not any(overrides for *_, overrides in ports), ports
         for old, new in zip(rows, updated):
             if old["names"][0] == "oak":
                 assert new["delta_id"] != old["delta_id"], new

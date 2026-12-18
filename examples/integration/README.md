@@ -58,7 +58,7 @@ vepo mcp --integrate /absolute/path/plan.json --listen "$session/mcp"
 rmdir "$session"
 ```
 
-Wait for `READY`, then connect each trusted client directly to the printed Unix socket. Send one newline-delimited MCP JSON-RPC message per line. Clients need Unix stream support. Each connection has its own request IDs and cancellations. Up to 16 clients share one automatic checker. Explicit run and verify tools are separate. The socket grants the same capabilities as stdio to everyone with access. Use explicit Delta names and guarded edits. This is a cooperative environment, with no per-author access controls.
+Wait for `READY`, then connect each trusted client directly to the printed Unix socket. Send one newline-delimited MCP JSON-RPC message per line. Clients need Unix stream support. Each connection has its own request IDs and cancellations. Up to 16 clients share one automatic checker. Explicit run and verify tools are separate. Each MCP connection accepts up to 16 outstanding background requests, including waits and explicit checks. If a request returns JSON-RPC error `-32000` for capacity, let a pending request finish before retrying. Ordinary reads and cancellation stay available. The socket grants the same capabilities as stdio to everyone with access. Use explicit Delta names and guarded edits. This is a cooperative environment, with no per-author access controls.
 
 A third client can ask for `vepo_status` with `wait_for_integration` even if it has never requested a check. An editor remains free to save. Inspect the ordered names, IDs, verifier pins, target, profile and status on each row before using the result. Current results hold temporary pins. Name a candidate you need to keep beyond replacement or session exit.
 
@@ -67,5 +67,7 @@ Close owner stdin for normal shutdown. A separate guardian handles unexpected ow
 ## Scope
 
 The session retains only current entries. One worker executes a check at a time, separate from foreground tool dispatch. Superseded work can finish but cannot update the replacement entry. An idle connection has no timer. Closing a socket client leaves the shared check running. Closing the single stdio session may wait for an active command. Set command deadlines in your trusted runner. After interruption, restart with the plan and read a participating name to reconstruct current work.
+
+Private checks use a fresh scratch directory and do not inject Compose or Wrangler overrides from the host checkout. Plan any required port isolation explicitly. If a workspace might silently use a cached package installation, automatic integration can return unknown. Provide a stable installation and verify the exact dependency inputs before relying on the result.
 
 Keep external dependencies stable and declare relevant immutable files in `inputs`. The command, executable, declared files, dependency keys and configuration are fingerprinted. Keep PATH, host tools and indirect dependencies fixed, including optional Git merge helpers such as mergiraf. Sampling cannot detect a mutation restored between observations. Arbitrary ambient environment changes and installed package contents are not sealed. There is no cross-session verification cache. This implementation uses the native private diagnostic backend. It does not require Linux Live or implement a virtual filesystem.

@@ -198,6 +198,11 @@ impl ArtifactReceipt {
 pub(crate) enum Transfer<'a> {
     None,
     Produce(&'a str),
+    ProduceWith {
+        path: &'a str,
+        always_keyed_prefixes: &'a [String],
+        ignored_prefixes: &'a [String],
+    },
     Consume {
         artifact: &'a Artifact,
         producer: &'a str,
@@ -339,6 +344,15 @@ pub(crate) fn run_attempt<'a, I: Copy + Into<Option<&'a str>>, O>(
     match transfer {
         Transfer::None => {}
         Transfer::Produce(path) => engine.require_artifact_destination(path)?,
+        Transfer::ProduceWith {
+            path,
+            always_keyed_prefixes,
+            ignored_prefixes,
+        } => engine.require_artifact_destination_with(
+            path,
+            always_keyed_prefixes.to_vec(),
+            ignored_prefixes.to_vec(),
+        )?,
         Transfer::Consume { artifact, .. } => engine.install_artifact(artifact)?,
     }
     let engine = Arc::new(Mutex::new(engine));
@@ -372,7 +386,7 @@ pub(crate) fn run_attempt<'a, I: Copy + Into<Option<&'a str>>, O>(
     // The sandbox, FUSE worker and attempt directory have retired. Only
     // this owner may seal the in-memory files. Do not publish on journal error.
     let sealed = match transfer {
-        Transfer::Produce(path) if exec.exit_code == 0 => {
+        Transfer::Produce(path) | Transfer::ProduceWith { path, .. } if exec.exit_code == 0 => {
             check_cancelled(request.cancellation)?;
             let mut engine = Arc::try_unwrap(engine)
                 .map_err(|_| anyhow::anyhow!("artifact producer still mounted"))?

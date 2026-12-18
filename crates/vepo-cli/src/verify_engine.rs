@@ -8,11 +8,12 @@ use std::fs;
 use std::path::Path;
 use std::time::Instant;
 use vepo_core::{
-    Advisories, CompareCandidate, CompareCell, CompareResult, CounterfactualCheck,
+    Advisories, CasStore, CompareCandidate, CompareCell, CompareResult, CounterfactualCheck,
     CounterfactualMatrix, CounterfactualSplit, CounterfactualVerdict, Delta, DeltaOp,
     EvidenceLevel, ExecutionMeta, ExecutionPhasesMs, InconclusiveReason, Provenance,
     StandardVerdict, VepoConfig, VepoStore, VerdictRecord, WorkerTier, SCHEMA_VERSION,
 };
+use vepo_direct::source::Leaf;
 use vepo_direct::VirtualView;
 use vepo_project::{run_private_checkout, MountOpts, PrivateUse};
 
@@ -317,6 +318,199 @@ pub(crate) fn diagnostic_opts(cfg: &VepoConfig) -> MountOpts {
     }
 }
 
+/// Compute a deterministic content-addressed digest of `Base(git_oid) ⊕ candidate`.
+///
+/// Two deltas with different `DeltaId`s (e.g. different provenance or algebraically equivalent
+/// ops) that project to the exact same files, executable bits, symlinks, and deletions on top of
+/// `candidate.base.git_oid` produce the exact same digest. No-op edits that leave a path identical
+/// to `base` are omitted so an empty delta and a no-op delta hash identically.
+pub fn tree_content_digest(repo_root: &Path, candidate: &Delta, cas: &CasStore) -> String {
+    let mut h = blake3::Hasher::new();
+    h.update(b"vepo-tree-digest-v1\0");
+    h.update(candidate.base.git_oid.as_bytes());
+    h.update(b"\0");
+
+    let view = VirtualView::for_delta(repo_root, candidate, cas);
+    let base_view =
+        VirtualView::new_with_base(repo_root, Some(candidate.base.git_oid.clone()), &[], cas);
+    let touched: BTreeSet<String> = view.touched_paths().into_iter().collect();
+
+    for path in touched {
+        let is_canonical = vepo_core::validate_rel_path(&path).as_deref() == Ok(path.as_str());
+        if !is_canonical {
+            // Non-canonical path (e.g. "src//lib.rs"): route to raw-op fallback with a
+            // length-prefixed op count so it can never hash equal to an empty delta.
+            h.update(&(path.len() as u64).to_le_bytes());
+            h.update(path.as_bytes());
+            h.update(b"\0noncanon\0");
+            let ops: Vec<&DeltaOp> = candidate.ops.iter().filter(|o| o.path == path).collect();
+            h.update(&(ops.len() as u64).to_le_bytes());
+            for op in ops {
+                h.update(op.op_hash().0.as_bytes());
+                h.update(b"\0");
+            }
+            continue;
+        }
+        match (view.leaf(&path), base_view.leaf(&path)) {
+            (Ok(leaf), Ok(base_leaf)) if !matches!(leaf, Leaf::Absent) && leaf == base_leaf => {
+                // Path is identical to base (and not an explicit absent tombstone); skip so no-op
+                // file/link deltas match clean base trees. Never skip `Leaf::Absent` because an
+                // explicit deletion op suppresses `sync_files` even when absent in Git base.
+            }
+            (Ok(leaf), _) => {
+                h.update(&(path.len() as u64).to_le_bytes());
+                h.update(path.as_bytes());
+                match leaf {
+                    Leaf::Absent => {
+                        h.update(b"\0absent\0");
+                    }
+                    Leaf::File(bytes, executable) => {
+                        h.update(if executable {
+                            b"\0file:1\0"
+                        } else {
+                            b"\0file:0\0"
+                        });
+                        h.update(blake3::hash(&bytes).as_bytes());
+                    }
+                    Leaf::Link(target) => {
+                        h.update(b"\0link\0");
+                        h.update(blake3::hash(&target).as_bytes());
+                    }
+                }
+            }
+            (Err(_), _) => {
+                // Fallback for unprojectable paths: hash raw ops for this path with a
+                // length-prefixed op count so distinct failing projections never falsely collide.
+                h.update(&(path.len() as u64).to_le_bytes());
+                h.update(path.as_bytes());
+                h.update(b"\0err\0");
+                let ops: Vec<&DeltaOp> = candidate.ops.iter().filter(|o| o.path == path).collect();
+                h.update(&(ops.len() as u64).to_le_bytes());
+                for op in ops {
+                    h.update(op.op_hash().0.as_bytes());
+                    h.update(b"\0");
+                }
+            }
+        }
+    }
+
+    h.finalize().to_hex().to_string()
+}
+
+/// Deterministic `pinned_tree_oid` derived from the content-addressed virtual tree digest.
+pub fn pinned_tree_oid_for_delta(repo_root: &Path, candidate: &Delta, cas: &CasStore) -> String {
+    let digest = tree_content_digest(repo_root, candidate, cas);
+    format!("tree_{}", &digest[..16.min(digest.len())])
+}
+
+/// Execution environment fingerprint used when recording and looking up verdicts.
+/// Includes `cfg.compute_env_fingerprint(command)` plus all execution-affecting `vepo.toml`
+/// isolation fields (`setup_cmd`, `readonly_paths`, `sync_files`, `services`).
+pub fn verdict_env_fingerprint(cfg: &VepoConfig, command: &[String]) -> String {
+    let base_env_fp = cfg.compute_env_fingerprint(command);
+    let mut h = blake3::Hasher::new();
+    h.update(b"vepo-verdict-env-v1\0");
+    h.update(base_env_fp.as_bytes());
+    h.update(b"\0");
+    if let Some(setup) = &cfg.setup_cmd {
+        h.update(b"setup:");
+        h.update(&(setup.len() as u64).to_le_bytes());
+        h.update(setup.as_bytes());
+    }
+    h.update(b"\0");
+    h.update(&(cfg.readonly_paths.len() as u64).to_le_bytes());
+    for p in &cfg.readonly_paths {
+        h.update(&(p.len() as u64).to_le_bytes());
+        h.update(p.as_bytes());
+    }
+    h.update(&(cfg.sync_files.len() as u64).to_le_bytes());
+    for p in &cfg.sync_files {
+        h.update(&(p.len() as u64).to_le_bytes());
+        h.update(p.as_bytes());
+    }
+    h.update(&(cfg.services.len() as u64).to_le_bytes());
+    for (name, svc) in &cfg.services {
+        h.update(&(name.len() as u64).to_le_bytes());
+        h.update(name.as_bytes());
+        if let Ok(raw) = serde_json::to_vec(svc) {
+            h.update(&(raw.len() as u64).to_le_bytes());
+            h.update(&raw);
+        }
+    }
+    h.finalize().to_hex().to_string()
+}
+
+/// Content-addressed key uniquely identifying an execution cell:
+/// `(candidate.id, tree_content_digest, command, env_fingerprint, setup_cmd, readonly_paths, sync_files, env, services)`.
+///
+/// Includes `candidate.id` because `run_in_virtual_checkout` exposes `VEPO_DELTA_ID` to the child
+/// process, so two content-identical Deltas with distinct IDs receive distinct child environments.
+pub fn check_cell_key(
+    repo_root: &Path,
+    candidate: &Delta,
+    cas: &CasStore,
+    command: &[String],
+    cfg: &VepoConfig,
+) -> String {
+    let tree_digest = tree_content_digest(repo_root, candidate, cas);
+    let env_fp = verdict_env_fingerprint(cfg, command);
+
+    let mut h = blake3::Hasher::new();
+    h.update(b"vepo-check-cell-v2\0");
+    h.update(&(candidate.id.0.len() as u64).to_le_bytes());
+    h.update(candidate.id.0.as_bytes());
+    h.update(b"\0");
+    h.update(tree_digest.as_bytes());
+    h.update(b"\0");
+    h.update(&(command.len() as u64).to_le_bytes());
+    for arg in command {
+        h.update(&(arg.len() as u64).to_le_bytes());
+        h.update(arg.as_bytes());
+    }
+    h.update(b"\0");
+    h.update(env_fp.as_bytes());
+    h.update(b"\0");
+    h.update(&(cfg.env.len() as u64).to_le_bytes());
+    for (k, v) in &cfg.env {
+        h.update(&(k.len() as u64).to_le_bytes());
+        h.update(k.as_bytes());
+        h.update(&(v.len() as u64).to_le_bytes());
+        h.update(v.as_bytes());
+    }
+    h.finalize().to_hex().to_string()
+}
+
+#[derive(Debug, Clone)]
+struct SingleCheckOutcome {
+    check: CounterfactualCheck,
+    parsed: ParsedTestOutput,
+    inputs_changed: bool,
+}
+
+/// Execution summary for `vepo compare` showing deduplication savings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct CompareStats {
+    pub total_cells: usize,
+    pub executed_cells: usize,
+    pub deduplicated_cells: usize,
+    pub conflict_cells: usize,
+}
+
+/// Arbitrary check commands can share exclusive resources (ports, databases, locks).
+/// Run one at a time so contention cannot change a verdict. Reuse identical cells.
+fn execute_unique_checks(
+    jobs: &[(String, &Delta)],
+    mut runner: impl FnMut(&str, &Delta) -> Result<SingleCheckOutcome>,
+) -> Result<BTreeMap<String, SingleCheckOutcome>> {
+    let mut out = BTreeMap::new();
+    for (key, delta) in jobs {
+        if !out.contains_key(key) {
+            out.insert(key.clone(), runner(key, delta)?);
+        }
+    }
+    Ok(out)
+}
+
 /// Run a single candidate Delta in a private virtual checkout and return a `CounterfactualCheck`.
 #[allow(clippy::too_many_arguments)]
 fn run_single_check(
@@ -391,7 +585,60 @@ fn run_single_check(
     ))
 }
 
+/// Look up a previously persisted passing `VerdictRecord` via `VepoStore::find_valid_verdict`.
+///
+/// Restricted to `required_mode == "standard"` (counterfactual verdicts are refused because
+/// split/ablation selectors are not bound into `policy_digest`). Only reuses a verdict when
+/// `(candidate_delta_id, pinned_base_oid, pinned_tree_oid, policy_digest, command,
+/// deps_fingerprint, env_fingerprint [including services/sync_files/readonly_paths/setup_cmd],
+/// mode, min_evidence)` all match strictly and the runner did not mutate inputs.
+#[allow(clippy::too_many_arguments, dead_code)]
+pub fn lookup_cached_verdict(
+    repo_root: &Path,
+    store: &VepoStore,
+    cfg: &VepoConfig,
+    candidate: &Delta,
+    policy_digest: &str,
+    command: &[String],
+    required_mode: &str,
+    min_evidence: EvidenceLevel,
+) -> Result<Option<VerdictRecord>> {
+    if required_mode != "standard" || candidate.has_conflicts() {
+        return Ok(None);
+    }
+    let view = VirtualView::for_delta(repo_root, candidate, store.cas());
+    let manifests = collect_manifest_contents(&view);
+    let deps_fp = cfg.compute_deps_fingerprint(&manifests);
+    let env_fp = verdict_env_fingerprint(cfg, command);
+    let tree_oid = pinned_tree_oid_for_delta(repo_root, candidate, store.cas());
+
+    let found = store.find_valid_verdict(
+        &tree_oid,
+        policy_digest,
+        &deps_fp,
+        &env_fp,
+        required_mode,
+        min_evidence,
+        Some(&candidate.base.git_oid),
+    )?;
+    let Some(rec) = found else {
+        return Ok(None);
+    };
+    if rec.candidate_delta_id != candidate.id.0
+        || rec.pinned_base_oid != candidate.base.git_oid
+        || rec.command != command
+        || rec.env_fingerprint != env_fp
+        || rec.runner_mutated_inputs
+    {
+        return Ok(None);
+    }
+    Ok(Some(rec))
+}
+
 /// Execute `--mode counterfactual` verification on a pinned candidate Delta (§3.5 & §6.3).
+///
+/// Deduplicates primary and ablation checks on
+/// `(tree_content_digest, command, env)`.
 #[allow(clippy::too_many_arguments)]
 pub fn run_counterfactual_verify(
     repo_root: &Path,
@@ -424,8 +671,8 @@ pub fn run_counterfactual_verify(
     let view = VirtualView::for_delta(repo_root, candidate, store.cas());
     let manifests = collect_manifest_contents(&view);
     let deps_fp = cfg.compute_deps_fingerprint(&manifests);
-    let env_fp = cfg.compute_env_fingerprint(command);
-    let tree_oid = format!("tree_{}", &candidate.id.0[..16.min(candidate.id.0.len())]);
+    let env_fp = verdict_env_fingerprint(cfg, command);
+    let tree_oid = pinned_tree_oid_for_delta(repo_root, candidate, store.cas());
     let verdict_id = format!(
         "v_{}",
         &blake3::hash(
@@ -499,25 +746,52 @@ pub fn run_counterfactual_verify(
     );
     pins.put_candidate(&base_plus_test)?;
 
-    let (base_check, base_parsed, base_mutated) = run_single_check(
-        repo_root,
-        store,
-        "base_plus_test",
-        None,
-        &base_plus_test,
-        command,
-        cfg,
-    )?;
+    // Execute `base_plus_test` and `fix_plus_test` once per distinct cell.
+    let base_key = check_cell_key(repo_root, &base_plus_test, store.cas(), command, cfg);
+    let fix_key = check_cell_key(repo_root, candidate, store.cas(), command, cfg);
+    let primary_jobs = vec![
+        (base_key.clone(), &base_plus_test),
+        (fix_key.clone(), candidate),
+    ];
+    let mut check_cache = execute_unique_checks(&primary_jobs, |_key, delta| {
+        let (check, parsed, inputs_changed) = run_single_check(
+            repo_root,
+            store,
+            "counterfactual",
+            None,
+            delta,
+            command,
+            cfg,
+        )?;
+        Ok(SingleCheckOutcome {
+            check,
+            parsed,
+            inputs_changed,
+        })
+    })?;
 
-    let (fix_check, fix_parsed, fix_mutated) = run_single_check(
-        repo_root,
-        store,
-        "fix_plus_test",
-        None,
-        candidate,
-        command,
-        cfg,
-    )?;
+    let base_out = check_cache
+        .get(&base_key)
+        .context("missing base_plus_test counterfactual outcome")?
+        .clone();
+    let fix_out = check_cache
+        .get(&fix_key)
+        .context("missing fix_plus_test counterfactual outcome")?
+        .clone();
+
+    let mut base_check = base_out.check;
+    base_check.role = "base_plus_test".to_string();
+    base_check.removed_op = None;
+    base_check.candidate_delta_id = base_plus_test.id.0.clone();
+    let base_parsed = base_out.parsed;
+    let base_mutated = base_out.inputs_changed;
+
+    let mut fix_check = fix_out.check;
+    fix_check.role = "fix_plus_test".to_string();
+    fix_check.removed_op = None;
+    fix_check.candidate_delta_id = candidate.id.0.clone();
+    let fix_parsed = fix_out.parsed;
+    let fix_mutated = fix_out.inputs_changed;
 
     let mut checks = vec![base_check.clone(), fix_check.clone()];
     let mut runner_mutated_inputs = base_mutated || fix_mutated;
@@ -570,7 +844,9 @@ pub fn run_counterfactual_verify(
         CounterfactualVerdict::ReproducedAndFixed
     };
 
-    // Optional ablation checks (only when requested or --ablate-all with >=2 impl ops)
+    // Optional ablation checks (only when requested or --ablate-all with >=2 impl ops).
+    // Deduplicated against both
+    // `base_plus_test`/`fix_plus_test` and sibling ablations.
     if verdict == CounterfactualVerdict::ReproducedAndFixed {
         let targets_to_ablate: Vec<String> = if !ablate_ops.is_empty() {
             ablate_ops.to_vec()
@@ -583,35 +859,62 @@ pub fn run_counterfactual_verify(
             Vec::new()
         };
 
-        for target_op in targets_to_ablate {
-            let remaining: Vec<DeltaOp> = candidate
-                .ops
-                .iter()
-                .filter(|o| format!("{}::{}", o.path, o.key) != target_op && o.key != target_op)
-                .cloned()
-                .collect();
-            let ablated = Delta::new(
-                vec![],
-                candidate.base.clone(),
-                remaining,
-                vec![],
-                Provenance::new("vepo-verify", format!("ablation without {target_op}")),
-            );
-            pins.put_candidate(&ablated)?;
-            let (ab_check, _, ab_mut) = run_single_check(
-                repo_root,
-                store,
-                "ablation",
-                Some(target_op),
-                &ablated,
-                command,
-                cfg,
-            )?;
-            runner_mutated_inputs |= ab_mut;
-            if ab_check.exit_code == 0 {
-                verdict = CounterfactualVerdict::AblationPassed;
+        if !targets_to_ablate.is_empty() {
+            let ablation_prov = Provenance::new("vepo-verify", "ablation");
+            let mut planned_ablations: Vec<(String, Delta, String)> =
+                Vec::with_capacity(targets_to_ablate.len());
+            for target_op in targets_to_ablate {
+                let remaining: Vec<DeltaOp> = candidate
+                    .ops
+                    .iter()
+                    .filter(|o| format!("{}::{}", o.path, o.key) != target_op && o.key != target_op)
+                    .cloned()
+                    .collect();
+                let ablated = Delta::new(
+                    vec![],
+                    candidate.base.clone(),
+                    remaining,
+                    vec![],
+                    ablation_prov.clone(),
+                );
+                pins.put_candidate(&ablated)?;
+                let ab_key = check_cell_key(repo_root, &ablated, store.cas(), command, cfg);
+                planned_ablations.push((target_op, ablated, ab_key));
             }
-            checks.push(ab_check);
+
+            let pending_jobs: Vec<(String, &Delta)> = planned_ablations
+                .iter()
+                .filter(|(_, _, key)| !check_cache.contains_key(key))
+                .map(|(_, delta, key)| (key.clone(), delta))
+                .collect();
+
+            if !pending_jobs.is_empty() {
+                let new_outcomes = execute_unique_checks(&pending_jobs, |_key, delta| {
+                    let (check, parsed, inputs_changed) =
+                        run_single_check(repo_root, store, "ablation", None, delta, command, cfg)?;
+                    Ok(SingleCheckOutcome {
+                        check,
+                        parsed,
+                        inputs_changed,
+                    })
+                })?;
+                check_cache.extend(new_outcomes);
+            }
+
+            for (target_op, ablated, ab_key) in planned_ablations {
+                let ab_out = check_cache
+                    .get(&ab_key)
+                    .context("missing ablation counterfactual outcome")?;
+                let mut ab_check = ab_out.check.clone();
+                ab_check.role = "ablation".to_string();
+                ab_check.removed_op = Some(target_op);
+                ab_check.candidate_delta_id = ablated.id.0.clone();
+                runner_mutated_inputs |= ab_out.inputs_changed;
+                if ab_check.exit_code == 0 {
+                    verdict = CounterfactualVerdict::AblationPassed;
+                }
+                checks.push(ab_check);
+            }
         }
     }
 
@@ -671,7 +974,20 @@ pub fn run_counterfactual_verify(
     })
 }
 
-/// Evaluate competing candidates (`vepo compare [--cross-test] [--test-from]`).
+enum PlannedCompareCell {
+    Conflict(CompareCell),
+    Pending {
+        test_source_delta_id: String,
+        test_source_ref: Option<String>,
+        impl_delta_id: String,
+        impl_ref: Option<String>,
+        cell_key: String,
+    },
+}
+
+/// Evaluate competing candidates (`vepo compare [--cross-test] [--test-from]`),
+/// deduplicating identical `(tree_content_digest, command, env)` cells and executing
+/// unique cells serially.
 #[allow(clippy::too_many_arguments)]
 pub fn run_compare(
     repo_root: &Path,
@@ -683,6 +999,68 @@ pub fn run_compare(
     test_from: Option<(Option<String>, Delta)>,
     command: &[String],
 ) -> Result<CompareResult> {
+    let (res, stats) = run_compare_with_stats(
+        repo_root, store, pins, cfg, candidates, cross_test, test_from, command,
+    )?;
+    if stats.deduplicated_cells > 0 {
+        eprintln!(
+            "[vepo compare] executed={} deduplicated={} total={}",
+            stats.executed_cells, stats.deduplicated_cells, stats.total_cells
+        );
+    }
+    Ok(res)
+}
+
+/// Evaluate competing candidates and return both the `CompareResult` matrix and
+/// content-addressed cell deduplication statistics.
+#[allow(clippy::too_many_arguments)]
+pub fn run_compare_with_stats(
+    repo_root: &Path,
+    store: &VepoStore,
+    pins: &vepo_core::store::ReadPins<'_>,
+    cfg: &VepoConfig,
+    candidates: &[(Option<String>, Delta)],
+    cross_test: bool,
+    test_from: Option<(Option<String>, Delta)>,
+    command: &[String],
+) -> Result<(CompareResult, CompareStats)> {
+    let role = if cross_test { "cross_test" } else { "compare" };
+    run_compare_with_runner(
+        repo_root,
+        store,
+        pins,
+        cfg,
+        candidates,
+        cross_test,
+        test_from,
+        command,
+        |_key, delta| {
+            let (check, parsed, inputs_changed) =
+                run_single_check(repo_root, store, role, None, delta, command, cfg)?;
+            Ok(SingleCheckOutcome {
+                check,
+                parsed,
+                inputs_changed,
+            })
+        },
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_compare_with_runner<Run>(
+    repo_root: &Path,
+    store: &VepoStore,
+    pins: &vepo_core::store::ReadPins<'_>,
+    cfg: &VepoConfig,
+    candidates: &[(Option<String>, Delta)],
+    cross_test: bool,
+    test_from: Option<(Option<String>, Delta)>,
+    command: &[String],
+    runner: Run,
+) -> Result<(CompareResult, CompareStats)>
+where
+    Run: FnMut(&str, &Delta) -> Result<SingleCheckOutcome>,
+{
     if candidates.is_empty() {
         bail!("vepo compare requires at least one candidate");
     }
@@ -694,6 +1072,17 @@ pub fn run_compare(
     {
         bail!("compare requires resolved candidates on one Git base");
     }
+    if let Some((name, source)) = &test_from {
+        if !cross_test {
+            bail!("--test-from requires --cross-test");
+        }
+        if !source.ops.iter().any(|op| is_test_op(op, &[], &[])) {
+            bail!(
+                "--test-from {} has no recognized test edits (try tests/ or *.test.*)",
+                name.as_deref().unwrap_or(&source.id.0)
+            );
+        }
+    }
     let cand_summaries: Vec<CompareCandidate> = candidates
         .iter()
         .map(|(r, d)| CompareCandidate {
@@ -702,18 +1091,23 @@ pub fn run_compare(
         })
         .collect();
 
-    let mut matrix = Vec::new();
+    let mut planned: Vec<PlannedCompareCell> = Vec::new();
+    let mut unique_deltas: Vec<(String, Delta)> = Vec::new();
+    let mut seen_keys: BTreeSet<String> = BTreeSet::new();
+    let mut conflict_cells = 0usize;
+
     if !cross_test {
         for (r, d) in candidates {
-            let (chk, _, _) = run_single_check(repo_root, store, "compare", None, d, command, cfg)?;
-            matrix.push(CompareCell {
+            let key = check_cell_key(repo_root, d, store.cas(), command, cfg);
+            if seen_keys.insert(key.clone()) {
+                unique_deltas.push((key.clone(), d.clone()));
+            }
+            planned.push(PlannedCompareCell::Pending {
                 test_source_delta_id: d.id.0.clone(),
                 test_source_ref: r.clone(),
                 impl_delta_id: d.id.0.clone(),
                 impl_ref: r.clone(),
-                outcome: chk.outcome,
-                exit_code: chk.exit_code,
-                log_id: chk.log_id,
+                cell_key: key,
             });
         }
     } else {
@@ -728,6 +1122,7 @@ pub fn run_compare(
             vec![],
             Provenance::new("vepo-compare", "base"),
         );
+        let cross_test_prov = Provenance::new("vepo-compare", "cross_test");
         for (tr, td) in &test_sources {
             let t_ops: Vec<DeltaOp> = td
                 .ops
@@ -752,7 +1147,8 @@ pub fn run_compare(
             for (ir, idelta) in impls {
                 let composed = vepo_core::compose_deltas(&[&idelta, &test_only]);
                 if !composed.is_clean() {
-                    matrix.push(CompareCell {
+                    conflict_cells += 1;
+                    planned.push(PlannedCompareCell::Conflict(CompareCell {
                         test_source_delta_id: td.id.0.clone(),
                         test_source_ref: tr.clone(),
                         impl_delta_id: idelta.id.0.clone(),
@@ -760,7 +1156,7 @@ pub fn run_compare(
                         outcome: "conflict".to_string(),
                         exit_code: 3,
                         log_id: String::new(),
-                    });
+                    }));
                     continue;
                 }
                 let combined = Delta::new(
@@ -768,37 +1164,76 @@ pub fn run_compare(
                     td.base.clone(),
                     composed.ops,
                     vec![],
-                    Provenance::new("vepo-compare", "cross_test"),
+                    cross_test_prov.clone(),
                 );
                 pins.put_candidate(&combined)?;
-                let (chk, _, _) = run_single_check(
-                    repo_root,
-                    store,
-                    "cross_test",
-                    None,
-                    &combined,
-                    command,
-                    cfg,
-                )?;
-                matrix.push(CompareCell {
+                let key = check_cell_key(repo_root, &combined, store.cas(), command, cfg);
+                if seen_keys.insert(key.clone()) {
+                    unique_deltas.push((key.clone(), combined));
+                }
+                planned.push(PlannedCompareCell::Pending {
                     test_source_delta_id: td.id.0.clone(),
                     test_source_ref: tr.clone(),
                     impl_delta_id: idelta.id.0.clone(),
                     impl_ref: ir,
-                    outcome: chk.outcome,
-                    exit_code: chk.exit_code,
-                    log_id: chk.log_id,
+                    cell_key: key,
                 });
             }
         }
     }
 
-    Ok(CompareResult {
-        schema_version: SCHEMA_VERSION,
-        pinned_base_oid: base_oid,
-        candidates: cand_summaries,
-        matrix,
-    })
+    let job_refs: Vec<(String, &Delta)> =
+        unique_deltas.iter().map(|(k, d)| (k.clone(), d)).collect();
+    let outcomes = execute_unique_checks(&job_refs, runner)?;
+
+    let total_cells = planned.len();
+    let executed_cells = unique_deltas.len();
+    let executable_cells = total_cells.saturating_sub(conflict_cells);
+    let deduplicated_cells = executable_cells.saturating_sub(executed_cells);
+
+    let mut matrix = Vec::with_capacity(total_cells);
+    for item in planned {
+        match item {
+            PlannedCompareCell::Conflict(cell) => matrix.push(cell),
+            PlannedCompareCell::Pending {
+                test_source_delta_id,
+                test_source_ref,
+                impl_delta_id,
+                impl_ref,
+                cell_key,
+            } => {
+                let out = outcomes
+                    .get(&cell_key)
+                    .context("missing deduplicated compare outcome")?;
+                matrix.push(CompareCell {
+                    test_source_delta_id,
+                    test_source_ref,
+                    impl_delta_id,
+                    impl_ref,
+                    outcome: out.check.outcome.clone(),
+                    exit_code: out.check.exit_code,
+                    log_id: out.check.log_id.clone(),
+                });
+            }
+        }
+    }
+
+    let stats = CompareStats {
+        total_cells,
+        executed_cells,
+        deduplicated_cells,
+        conflict_cells,
+    };
+
+    Ok((
+        CompareResult {
+            schema_version: SCHEMA_VERSION,
+            pinned_base_oid: base_oid,
+            candidates: cand_summaries,
+            matrix,
+        },
+        stats,
+    ))
 }
 
 /// Convert a `StandardVerdict` run into a persisted `VerdictRecord`.
@@ -822,8 +1257,8 @@ pub fn record_standard_verdict(
     let view = VirtualView::for_delta(repo_root, candidate, store.cas());
     let manifests = collect_manifest_contents(&view);
     let deps_fp = cfg.compute_deps_fingerprint(&manifests);
-    let env_fp = cfg.compute_env_fingerprint(command);
-    let tree_oid = format!("tree_{}", &candidate.id.0[..16.min(candidate.id.0.len())]);
+    let env_fp = verdict_env_fingerprint(cfg, command);
+    let tree_oid = pinned_tree_oid_for_delta(repo_root, candidate, store.cas());
     let (log_id, _, _, _) = persist_bounded_log(repo_root, stdout, stderr, 16384);
     let parsed = parse_test_output(command, stdout, stderr, exit_code);
     let evidence_level = parsed.evidence_level.unwrap_or(EvidenceLevel::ExitCodeOnly);
@@ -897,4 +1332,716 @@ pub fn record_standard_verdict(
     };
     let _ = store.put_verdict(&rec);
     rec
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::Command;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tempfile::TempDir;
+    use vepo_core::{BaseRef, OpKind, OpTier};
+
+    struct TestRepo {
+        _tmp: TempDir,
+        root: std::path::PathBuf,
+        base_oid: String,
+        store: VepoStore,
+    }
+
+    impl TestRepo {
+        fn new() -> Self {
+            let tmp = TempDir::new().unwrap();
+            let root = tmp.path().to_path_buf();
+            let run_git = |args: &[&str]| {
+                let out = Command::new("git")
+                    .current_dir(&root)
+                    .args(args)
+                    .output()
+                    .unwrap();
+                assert!(
+                    out.status.success(),
+                    "git {:?} failed: {}",
+                    args,
+                    String::from_utf8_lossy(&out.stderr)
+                );
+                String::from_utf8_lossy(&out.stdout).trim().to_string()
+            };
+            run_git(&["init", "-b", "main"]);
+            run_git(&["config", "user.email", "test@example.com"]);
+            run_git(&["config", "user.name", "Test"]);
+            fs::create_dir_all(root.join("src")).unwrap();
+            fs::write(root.join("src/lib.rs"), "pub fn val() -> i32 { 1 }\n").unwrap();
+            run_git(&["add", "."]);
+            run_git(&["commit", "-m", "initial"]);
+            let base_oid = run_git(&["rev-parse", "HEAD"]);
+            let store = VepoStore::init(&root).unwrap();
+            Self {
+                _tmp: tmp,
+                root,
+                base_oid,
+                store,
+            }
+        }
+
+        fn put_blob_op(&self, path: &str, content: &[u8], executable: bool) -> DeltaOp {
+            let blob = self.store.cas().put(content).unwrap();
+            DeltaOp {
+                path: path.to_string(),
+                tier: OpTier::Blob,
+                key: "file:*".to_string(),
+                op: OpKind::PutBlob {
+                    blob,
+                    executable,
+                    base_hash: None,
+                },
+            }
+        }
+
+        fn make_delta(&self, msg: &str, ops: Vec<DeltaOp>) -> Delta {
+            Delta::new(
+                vec![],
+                BaseRef {
+                    repo_root: self.root.display().to_string(),
+                    git_oid: self.base_oid.clone(),
+                },
+                ops,
+                vec![],
+                Provenance::new("test", msg),
+            )
+        }
+    }
+
+    fn mock_outcome(delta: &Delta, tag: &str, exit_code: i32) -> SingleCheckOutcome {
+        SingleCheckOutcome {
+            check: CounterfactualCheck {
+                role: "mock".to_string(),
+                removed_op: None,
+                candidate_delta_id: delta.id.0.clone(),
+                outcome: if exit_code == 0 {
+                    "pass".to_string()
+                } else {
+                    "nonzero_exit".to_string()
+                },
+                exit_code,
+                tests_executed: 1,
+                failed_test_ids: Vec::new(),
+                passed_test_ids: vec!["t1".to_string()],
+                skipped_test_ids: Vec::new(),
+                setup_or_compile_error: false,
+                execution: None,
+                log_id: format!("log_{tag}"),
+            },
+            parsed: ParsedTestOutput::default(),
+            inputs_changed: false,
+        }
+    }
+
+    #[test]
+    fn tree_content_digest_deduplicates_identical_trees_and_separates_differences() {
+        let repo = TestRepo::new();
+        let cfg = VepoConfig::default();
+        let cmd = vec!["cargo".to_string(), "test".to_string()];
+
+        // Two deltas with different provenance / delta_ids but identical resulting content.
+        let d_a = repo.make_delta(
+            "author A",
+            vec![repo.put_blob_op("src/lib.rs", b"pub fn val() -> i32 { 2 }\n", false)],
+        );
+        let d_b = repo.make_delta(
+            "author B",
+            vec![repo.put_blob_op("src/lib.rs", b"pub fn val() -> i32 { 2 }\n", false)],
+        );
+        assert_ne!(d_a.id, d_b.id);
+        assert_eq!(
+            tree_content_digest(&repo.root, &d_a, repo.store.cas()),
+            tree_content_digest(&repo.root, &d_b, repo.store.cas())
+        );
+        // Distinct delta IDs expose distinct VEPO_DELTA_ID to child processes and must NOT share a check_cell_key.
+        assert_ne!(
+            check_cell_key(&repo.root, &d_a, repo.store.cas(), &cmd, &cfg),
+            check_cell_key(&repo.root, &d_b, repo.store.cas(), &cmd, &cfg)
+        );
+        // Identical delta ID, tree, and command produce identical check_cell_key.
+        assert_eq!(
+            check_cell_key(&repo.root, &d_a, repo.store.cas(), &cmd, &cfg),
+            check_cell_key(&repo.root, &d_a, repo.store.cas(), &cmd, &cfg)
+        );
+
+        // No-op delta matches empty base delta.
+        let d_empty = repo.make_delta("empty", vec![]);
+        let d_noop = repo.make_delta(
+            "noop",
+            vec![repo.put_blob_op("src/lib.rs", b"pub fn val() -> i32 { 1 }\n", false)],
+        );
+        assert_eq!(
+            tree_content_digest(&repo.root, &d_empty, repo.store.cas()),
+            tree_content_digest(&repo.root, &d_noop, repo.store.cas())
+        );
+
+        // Different file bytes -> different digest.
+        let d_diff_bytes = repo.make_delta(
+            "diff bytes",
+            vec![repo.put_blob_op("src/lib.rs", b"pub fn val() -> i32 { 3 }\n", false)],
+        );
+        assert_ne!(
+            tree_content_digest(&repo.root, &d_a, repo.store.cas()),
+            tree_content_digest(&repo.root, &d_diff_bytes, repo.store.cas())
+        );
+
+        // Different executable bit -> different digest.
+        let d_exec = repo.make_delta(
+            "exec bit",
+            vec![repo.put_blob_op("src/lib.rs", b"pub fn val() -> i32 { 2 }\n", true)],
+        );
+        assert_ne!(
+            tree_content_digest(&repo.root, &d_a, repo.store.cas()),
+            tree_content_digest(&repo.root, &d_exec, repo.store.cas())
+        );
+
+        // Non-canonical path ("src//lib.rs") must NEVER hash equal to an empty delta.
+        let d_noncanon = repo.make_delta(
+            "non-canonical path",
+            vec![repo.put_blob_op("src//lib.rs", b"pub fn val() -> i32 { 999 }\n", false)],
+        );
+        assert_ne!(
+            tree_content_digest(&repo.root, &d_empty, repo.store.cas()),
+            tree_content_digest(&repo.root, &d_noncanon, repo.store.cas())
+        );
+
+        // Symlink with same target bytes -> different digest from regular file.
+        let d_link = repo.make_delta(
+            "symlink",
+            vec![DeltaOp {
+                path: "src/lib.rs".to_string(),
+                tier: OpTier::Blob,
+                key: "file:*".to_string(),
+                op: OpKind::PutSymlink {
+                    target: "pub fn val() -> i32 { 2 }\n".to_string(),
+                },
+            }],
+        );
+        assert_ne!(
+            tree_content_digest(&repo.root, &d_a, repo.store.cas()),
+            tree_content_digest(&repo.root, &d_link, repo.store.cas())
+        );
+
+        // Deleted file -> different digest from base.
+        let d_del = repo.make_delta(
+            "delete",
+            vec![DeltaOp {
+                path: "src/lib.rs".to_string(),
+                tier: OpTier::Blob,
+                key: "file:*".to_string(),
+                op: OpKind::DeleteFile,
+            }],
+        );
+        assert_ne!(
+            tree_content_digest(&repo.root, &d_empty, repo.store.cas()),
+            tree_content_digest(&repo.root, &d_del, repo.store.cas())
+        );
+
+        // Explicit deletion of an untracked path (absent in Git base) must NEVER hash equal to
+        // an empty delta because `sync_files` suppresses syncing explicitly deleted paths.
+        let d_del_untracked = repo.make_delta(
+            "delete untracked sync_file",
+            vec![DeltaOp {
+                path: "local.ini".to_string(),
+                tier: OpTier::Blob,
+                key: "file:*".to_string(),
+                op: OpKind::DeleteFile,
+            }],
+        );
+        assert_ne!(
+            tree_content_digest(&repo.root, &d_empty, repo.store.cas()),
+            tree_content_digest(&repo.root, &d_del_untracked, repo.store.cas()),
+            "explicit Leaf::Absent tombstone on untracked path must differ from empty delta"
+        );
+        let mut cfg_sync = cfg.clone();
+        cfg_sync.sync_files.push("local.ini".to_string());
+        assert_ne!(
+            check_cell_key(&repo.root, &d_empty, repo.store.cas(), &cmd, &cfg_sync),
+            check_cell_key(
+                &repo.root,
+                &d_del_untracked,
+                repo.store.cas(),
+                &cmd,
+                &cfg_sync
+            )
+        );
+
+        // Different command -> different check_cell_key even on identical tree.
+        let cmd2 = vec!["cargo".to_string(), "check".to_string()];
+        assert_ne!(
+            check_cell_key(&repo.root, &d_a, repo.store.cas(), &cmd, &cfg),
+            check_cell_key(&repo.root, &d_a, repo.store.cas(), &cmd2, &cfg)
+        );
+    }
+
+    #[test]
+    fn compare_deduplicates_identical_cells_and_executes_once() {
+        let repo = TestRepo::new();
+        let cfg = VepoConfig::default();
+        let cmd = vec!["echo".to_string(), "ok".to_string()];
+
+        // Two refs pointing to the exact same Delta (same delta.id / VEPO_DELTA_ID) deduplicate,
+        // while a content-identical Delta with a distinct delta.id (c2) is NOT falsely merged.
+        let c1 = repo.make_delta(
+            "cand 1",
+            vec![repo.put_blob_op("src/lib.rs", b"pub fn val() -> i32 { 42 }\n", false)],
+        );
+        let c2 = repo.make_delta(
+            "cand 2 (same tree, distinct delta.id)",
+            vec![repo.put_blob_op("src/lib.rs", b"pub fn val() -> i32 { 42 }\n", false)],
+        );
+        let c3 = repo.make_delta(
+            "cand 3 (different tree)",
+            vec![repo.put_blob_op("src/lib.rs", b"pub fn val() -> i32 { 99 }\n", false)],
+        );
+        assert_ne!(c1.id, c2.id);
+        repo.store.put_delta(&c1).unwrap();
+        repo.store.put_delta(&c2).unwrap();
+        repo.store.put_delta(&c3).unwrap();
+        let (_, pins) = repo
+            .store
+            .retain_inputs(&[c1.id.0.as_str(), c2.id.0.as_str(), c3.id.0.as_str()])
+            .unwrap();
+
+        let candidates = vec![
+            (Some("c1".to_string()), c1.clone()),
+            (Some("c1-alias".to_string()), c1.clone()),
+            (Some("c2".to_string()), c2.clone()),
+            (Some("c3".to_string()), c3.clone()),
+        ];
+
+        let calls = AtomicUsize::new(0);
+        let (res, stats) = run_compare_with_runner(
+            &repo.root,
+            &repo.store,
+            &pins,
+            &cfg,
+            &candidates,
+            false,
+            None,
+            &cmd,
+            |key, delta| {
+                let n = calls.fetch_add(1, Ordering::SeqCst);
+                Ok(mock_outcome(delta, &format!("{n}_{}", &key[..8]), 0))
+            },
+        )
+        .unwrap();
+
+        assert_eq!(calls.load(Ordering::SeqCst), 3);
+        assert_eq!(stats.total_cells, 4);
+        assert_eq!(stats.executed_cells, 3);
+        assert_eq!(stats.deduplicated_cells, 1);
+        assert_eq!(stats.conflict_cells, 0);
+        assert_eq!(res.matrix.len(), 4);
+        // c1 and c1-alias share the exact same delta.id and deduplicated execution result.
+        assert_eq!(res.matrix[0].log_id, res.matrix[1].log_id);
+        assert_eq!(res.matrix[0].outcome, res.matrix[1].outcome);
+        // c2 has a distinct delta.id (distinct VEPO_DELTA_ID) and must NOT be merged with c1.
+        assert_ne!(res.matrix[0].log_id, res.matrix[2].log_id);
+        // c3 has its own distinct execution result.
+        assert_ne!(res.matrix[0].log_id, res.matrix[3].log_id);
+    }
+
+    #[test]
+    fn compare_cross_test_deduplicates_identical_composed_trees() {
+        let repo = TestRepo::new();
+        let cfg = VepoConfig::default();
+        let cmd = vec!["cargo".to_string(), "test".to_string()];
+
+        // Two candidates share the exact same test file, with different impl files.
+        // Cross-test matrix has 2 test sources x 3 impls (base, c1, c2) = 6 cells,
+        // but only 3 unique composed trees: (base+test), (c1+test), (c2+test)!
+        let test_op = repo.put_blob_op("tests/regression_test.rs", b"#[test] fn t() {}\n", false);
+        let c1 = repo.make_delta(
+            "cand 1",
+            vec![
+                repo.put_blob_op("src/lib.rs", b"pub fn val() -> i32 { 10 }\n", false),
+                test_op.clone(),
+            ],
+        );
+        let c2 = repo.make_delta(
+            "cand 2",
+            vec![
+                repo.put_blob_op("src/lib.rs", b"pub fn val() -> i32 { 20 }\n", false),
+                test_op,
+            ],
+        );
+        repo.store.put_delta(&c1).unwrap();
+        repo.store.put_delta(&c2).unwrap();
+        let (_, pins) = repo
+            .store
+            .retain_inputs(&[c1.id.0.as_str(), c2.id.0.as_str()])
+            .unwrap();
+        let candidates = vec![(Some("c1".to_string()), c1), (Some("c2".to_string()), c2)];
+
+        let calls = AtomicUsize::new(0);
+        let (res, stats) = run_compare_with_runner(
+            &repo.root,
+            &repo.store,
+            &pins,
+            &cfg,
+            &candidates,
+            true,
+            None,
+            &cmd,
+            |key, delta| {
+                let n = calls.fetch_add(1, Ordering::SeqCst);
+                Ok(mock_outcome(delta, &format!("{n}_{}", &key[..8]), 0))
+            },
+        )
+        .unwrap();
+
+        assert_eq!(stats.total_cells, 6);
+        assert_eq!(stats.executed_cells, 3);
+        assert_eq!(stats.deduplicated_cells, 3);
+        assert_eq!(calls.load(Ordering::SeqCst), 3);
+        assert_eq!(res.matrix.len(), 6);
+        // Row 0..3 (test from c1) and Row 3..6 (test from c2) match pairwise!
+        for i in 0..3 {
+            assert_eq!(res.matrix[i].log_id, res.matrix[i + 3].log_id);
+        }
+        // All 3 unique composed trees got distinct log_ids.
+        let unique_logs: BTreeSet<&str> = res.matrix.iter().map(|c| c.log_id.as_str()).collect();
+        assert_eq!(unique_logs.len(), 3);
+    }
+
+    #[test]
+    fn compare_never_collides_different_trees() {
+        let repo = TestRepo::new();
+        let cfg = VepoConfig::default();
+        let cmd = vec!["echo".to_string(), "ok".to_string()];
+
+        let c1 = repo.make_delta(
+            "c1",
+            vec![repo.put_blob_op("src/lib.rs", b"pub fn val() -> i32 { 101 }\n", false)],
+        );
+        let c2 = repo.make_delta(
+            "c2",
+            vec![repo.put_blob_op("src/lib.rs", b"pub fn val() -> i32 { 102 }\n", false)],
+        );
+        let c3 = repo.make_delta(
+            "c3",
+            vec![repo.put_blob_op("src/lib.rs", b"pub fn val() -> i32 { 103 }\n", false)],
+        );
+        repo.store.put_delta(&c1).unwrap();
+        repo.store.put_delta(&c2).unwrap();
+        repo.store.put_delta(&c3).unwrap();
+        let (_, pins) = repo
+            .store
+            .retain_inputs(&[c1.id.0.as_str(), c2.id.0.as_str(), c3.id.0.as_str()])
+            .unwrap();
+        let candidates = vec![
+            (Some("c1".to_string()), c1),
+            (Some("c2".to_string()), c2),
+            (Some("c3".to_string()), c3),
+        ];
+
+        let calls = AtomicUsize::new(0);
+        let (res, stats) = run_compare_with_runner(
+            &repo.root,
+            &repo.store,
+            &pins,
+            &cfg,
+            &candidates,
+            false,
+            None,
+            &cmd,
+            |key, delta| {
+                let n = calls.fetch_add(1, Ordering::SeqCst);
+                let exit_code = if delta.provenance.message == "c2" {
+                    1
+                } else {
+                    0
+                };
+                Ok(mock_outcome(
+                    delta,
+                    &format!("{n}_{}", &key[..8]),
+                    exit_code,
+                ))
+            },
+        )
+        .unwrap();
+
+        assert_eq!(calls.load(Ordering::SeqCst), 3);
+        assert_eq!(stats.executed_cells, 3);
+        assert_eq!(stats.deduplicated_cells, 0);
+        assert_eq!(res.matrix[0].exit_code, 0);
+        assert_eq!(res.matrix[1].exit_code, 1);
+        assert_eq!(res.matrix[2].exit_code, 0);
+        let unique_logs: BTreeSet<&str> = res.matrix.iter().map(|c| c.log_id.as_str()).collect();
+        assert_eq!(unique_logs.len(), 3);
+    }
+
+    #[test]
+    fn unique_checks_share_an_exclusive_resource_serially() {
+        let repo = TestRepo::new();
+        let d1 = repo.make_delta(
+            "d1",
+            vec![repo.put_blob_op("src/lib.rs", b"pub fn val() -> i32 { 11 }\n", false)],
+        );
+        let d2 = repo.make_delta(
+            "d2",
+            vec![repo.put_blob_op("src/lib.rs", b"pub fn val() -> i32 { 22 }\n", false)],
+        );
+        let jobs = vec![("k1".to_string(), &d1), ("k2".to_string(), &d2)];
+        let lock = std::fs::File::create(repo.root.join("shared.lock")).unwrap();
+        let mut order = Vec::new();
+        let outcomes = execute_unique_checks(&jobs, |key, delta| {
+            lock.try_lock().unwrap();
+            order.push(key.to_owned());
+            lock.unlock()?;
+            Ok(mock_outcome(delta, key, 0))
+        })
+        .unwrap();
+        assert_eq!(order, ["k1", "k2"]);
+        assert_eq!(outcomes.len(), 2);
+        assert_eq!(outcomes["k1"].check.log_id, "log_k1");
+        assert_eq!(outcomes["k2"].check.log_id, "log_k2");
+    }
+
+    #[test]
+    fn lookup_cached_verdict_uses_find_valid_verdict_soundly() {
+        let repo = TestRepo::new();
+        let cfg = VepoConfig::default();
+        let cmd = vec!["cargo".to_string(), "test".to_string()];
+        let policy_digest =
+            compute_ad_hoc_policy_digest("standard", &cmd, EvidenceLevel::StructuredTestIds);
+
+        let d1 = repo.make_delta(
+            "d1",
+            vec![repo.put_blob_op("src/lib.rs", b"pub fn val() -> i32 { 7 }\n", false)],
+        );
+        repo.store.put_delta(&d1).unwrap();
+
+        // Initially no cached verdict exists.
+        assert!(lookup_cached_verdict(
+            &repo.root,
+            &repo.store,
+            &cfg,
+            &d1,
+            &policy_digest,
+            &cmd,
+            "standard",
+            EvidenceLevel::StructuredTestIds,
+        )
+        .unwrap()
+        .is_none());
+
+        // Record a passing standard verdict with structured cargo test output.
+        let rec = record_standard_verdict(
+            &repo.root,
+            &repo.store,
+            &cfg,
+            &d1,
+            vec![d1.id.0.clone()],
+            None,
+            policy_digest.clone(),
+            &cmd,
+            "test sample::works ... ok\n",
+            "",
+            0,
+            false,
+            12,
+            Advisories::default(),
+        );
+
+        // Exact match hits cache.
+        let hit = lookup_cached_verdict(
+            &repo.root,
+            &repo.store,
+            &cfg,
+            &d1,
+            &policy_digest,
+            &cmd,
+            "standard",
+            EvidenceLevel::StructuredTestIds,
+        )
+        .unwrap()
+        .expect("expected cached verdict hit");
+        assert_eq!(hit.verdict_id, rec.verdict_id);
+
+        // Different command misses cache.
+        let other_cmd = vec!["cargo".to_string(), "test".to_string(), "--all".to_string()];
+        assert!(lookup_cached_verdict(
+            &repo.root,
+            &repo.store,
+            &cfg,
+            &d1,
+            &policy_digest,
+            &other_cmd,
+            "standard",
+            EvidenceLevel::StructuredTestIds,
+        )
+        .unwrap()
+        .is_none());
+
+        // Different policy digest misses cache.
+        assert!(lookup_cached_verdict(
+            &repo.root,
+            &repo.store,
+            &cfg,
+            &d1,
+            "different-policy-digest",
+            &cmd,
+            "standard",
+            EvidenceLevel::StructuredTestIds,
+        )
+        .unwrap()
+        .is_none());
+
+        // Different delta_id (even with identical tree) misses strict delta_id check.
+        let d1_clone = repo.make_delta(
+            "d1_other_provenance",
+            vec![repo.put_blob_op("src/lib.rs", b"pub fn val() -> i32 { 7 }\n", false)],
+        );
+        assert!(lookup_cached_verdict(
+            &repo.root,
+            &repo.store,
+            &cfg,
+            &d1_clone,
+            &policy_digest,
+            &cmd,
+            "standard",
+            EvidenceLevel::StructuredTestIds,
+        )
+        .unwrap()
+        .is_none());
+
+        // Mutated inputs are never reused.
+        let d2 = repo.make_delta(
+            "d2",
+            vec![repo.put_blob_op("src/lib.rs", b"pub fn val() -> i32 { 8 }\n", false)],
+        );
+        repo.store.put_delta(&d2).unwrap();
+        let _mutated_rec = record_standard_verdict(
+            &repo.root,
+            &repo.store,
+            &cfg,
+            &d2,
+            vec![d2.id.0.clone()],
+            None,
+            policy_digest.clone(),
+            &cmd,
+            "test sample::works ... ok\n",
+            "",
+            0,
+            true,
+            12,
+            Advisories::default(),
+        );
+        assert!(lookup_cached_verdict(
+            &repo.root,
+            &repo.store,
+            &cfg,
+            &d2,
+            &policy_digest,
+            &cmd,
+            "standard",
+            EvidenceLevel::StructuredTestIds,
+        )
+        .unwrap()
+        .is_none());
+
+        // Changing vepo.toml `readonly_paths`, `sync_files`, or `services` invalidates cache.
+        let mut cfg_ro = cfg.clone();
+        cfg_ro.readonly_paths.push("vendor".to_string());
+        assert!(lookup_cached_verdict(
+            &repo.root,
+            &repo.store,
+            &cfg_ro,
+            &d1,
+            &policy_digest,
+            &cmd,
+            "standard",
+            EvidenceLevel::StructuredTestIds,
+        )
+        .unwrap()
+        .is_none());
+
+        let mut cfg_sync = cfg.clone();
+        cfg_sync.sync_files.push(".env.local".to_string());
+        assert!(lookup_cached_verdict(
+            &repo.root,
+            &repo.store,
+            &cfg_sync,
+            &d1,
+            &policy_digest,
+            &cmd,
+            "standard",
+            EvidenceLevel::StructuredTestIds,
+        )
+        .unwrap()
+        .is_none());
+
+        let cfg_svc: VepoConfig = toml::from_str(
+            r#"
+[services.db]
+mode = "cow-file"
+env_var = "DATABASE_URL"
+path = "data/dev.db"
+"#,
+        )
+        .unwrap();
+        assert!(lookup_cached_verdict(
+            &repo.root,
+            &repo.store,
+            &cfg_svc,
+            &d1,
+            &policy_digest,
+            &cmd,
+            "standard",
+            EvidenceLevel::StructuredTestIds,
+        )
+        .unwrap()
+        .is_none());
+
+        // Counterfactual mode lookup refuses unpinned reuse even if a passing counterfactual
+        // VerdictRecord is stored for the same delta/policy/env.
+        let cf_policy =
+            compute_ad_hoc_policy_digest("counterfactual", &cmd, EvidenceLevel::StructuredTestIds);
+        let cf_view = VirtualView::for_delta(&repo.root, &d1, repo.store.cas());
+        let cf_manifests = collect_manifest_contents(&cf_view);
+        let cf_rec = VerdictRecord {
+            schema_version: SCHEMA_VERSION,
+            verdict_id: "v_cf_test_12345678".to_string(),
+            mode: "counterfactual".to_string(),
+            pinned_base_oid: d1.base.git_oid.clone(),
+            pinned_delta_ids: vec![d1.id.0.clone()],
+            candidate_delta_id: d1.id.0.clone(),
+            pinned_tree_oid: pinned_tree_oid_for_delta(&repo.root, &d1, repo.store.cas()),
+            policy: None,
+            policy_digest: cf_policy.clone(),
+            command: cmd.clone(),
+            deps_fingerprint: cfg.compute_deps_fingerprint(&cf_manifests),
+            env_fingerprint: verdict_env_fingerprint(&cfg, &cmd),
+            runner_mutated_inputs: false,
+            evidence_level: EvidenceLevel::StructuredTestIds,
+            verdict: "reproduced_and_fixed".to_string(),
+            exit_code: 0,
+            tests_executed: 1,
+            failed_test_ids: Vec::new(),
+            inconclusive_reason: None,
+            log_id: "log_cf_test".to_string(),
+            created_at: chrono::Utc::now().to_rfc3339(),
+            execution: None,
+            advisories: Advisories::default(),
+        };
+        repo.store.put_verdict(&cf_rec).unwrap();
+        assert!(lookup_cached_verdict(
+            &repo.root,
+            &repo.store,
+            &cfg,
+            &d1,
+            &cf_policy,
+            &cmd,
+            "counterfactual",
+            EvidenceLevel::StructuredTestIds,
+        )
+        .unwrap()
+        .is_none());
+    }
 }
