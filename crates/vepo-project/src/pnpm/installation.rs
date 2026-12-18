@@ -395,21 +395,24 @@ pub(super) fn load(
             bail!("installation input changed: {path}. Run prepare-pnpm");
         }
     }
-    let verified = if pin {
+    let packages = || open_image(&dir, &record.packages, files);
+    let (verified, image) = if pin {
         #[cfg(target_os = "linux")]
         {
-            Verified::Pinned(super::pinned::acquire(tools, &record.tools)?)
+            let pinned = super::pinned::acquire(tools, &record.tools)?;
+            (Verified::Pinned(pinned), packages())
         }
         #[cfg(not(target_os = "linux"))]
         bail!("pinned pnpm tools require Linux FUSE")
     } else {
+        let (hashes, image) = rayon::join(|| tools.hashes(), packages);
         ensure!(
-            record.tools == tools.hashes()?,
+            record.tools == hashes?,
             "node or pnpm changed, run prepare-pnpm"
         );
-        Verified::Live(record.tools)
+        (Verified::Live(record.tools), image)
     };
-    let (layer, image) = open_image(&dir, &record.packages, files)?;
+    let (layer, image) = image?;
     Ok(Installation {
         layer,
         image,
