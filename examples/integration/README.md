@@ -1,0 +1,71 @@
+# Self-integrating Vepo sessions
+
+This opt-in MCP experiment checks combinations of saved Deltas while their authors keep working. Contributors can share a single stdio connection or use independent Unix socket connections to one foreground session. Other sessions' saved changes are observed at the next participating tool call. Ordinary `vepo mcp` leaves integration off.
+
+## Try it locally
+
+Build a clean Vepo checkout with Python 3.11+, Git and Rust installed. The tests create disposable repositories and make real tool calls. Use a host that supports Vepo private verification.
+
+```sh
+cargo build --locked -p vepo-cli
+binary="$PWD/target/debug/vepo"
+python3 -IB examples/integration/oracle.py "$binary"
+python3 -IB examples/integration/feedback.py "$binary"
+python3 -IB examples/integration/motion.py "$binary"
+python3 -IB examples/integration/restart.py "$binary"
+# Unix socket tests
+python3 -IB examples/integration/clients.py "$binary"
+python3 -IB examples/integration/owner_crash.py "$binary"
+```
+
+- The oracle combines two alternatives in each of two groups. It expects one deliberately failing combination, verifies the actual bytes and executable bits and changes one author. Only that author's two combinations should run again.
+- The motion test holds checks open during edits, advances a local Git target, and tests competing results, conflicts, changed dependencies and work already on the target.
+- The restart test stops the server after a pass. A new process must recheck the saved revision. Changed input bytes and command arguments must invalidate reuse.
+
+## Set up a trusted session
+
+Launch `vepo mcp --integrate /absolute/path/plan.json` in an initialized repository. Use an operator-controlled plan outside the repository. Anyone able to edit the selected code can affect what the configured command runs. Use only trusted code and an appropriate isolated environment. A private checkout provides write isolation, not a security boundary.
+
+```json
+{
+  "target_ref": "refs/remotes/origin/main",
+  "groups": [["parser-a", "parser-b"], ["api"], ["tests"]],
+  "command": ["/usr/bin/python3", "-B", "-m", "unittest", "discover"],
+  "inputs": ["/absolute/path/to/trusted-toolchain-manifest"]
+}
+```
+
+Adapt the executable and dependencies to the environment. One name per group forms an ordered combination. Different groups are required together. Names within a group are alternatives. Limit plans to 32 groups, 16 combinations and 64 KiB. Use distinct saved Delta names on one base in one repository. Missing and empty roles do not produce work.
+
+Use guarded `vepo_edit` or `vepo_batch_edit` and `vepo_read` with explicit participating names. A read using the session’s default participating Delta can also trigger work. The result includes `integration.candidates` in both text and structured content. The worker composes and, if necessary, rebases pinned inputs on a descendant target. It never rebases an author ref. Each row identifies the ordered authors, full saved IDs, observed target and execution profile. Conflicts, incompatible bases and unknown inputs cannot pass. A zero-operation result means no remaining changes. Diagnostics never authorize publication. A derived ID is not a durable Git branch or a permanent GC root.
+
+Ordinary `vepo_status` observes without starting more work. At handoff, use `vepo_status` with `{"wait_for_integration":true}` to wait for the outstanding batch to finish or be superseded. Other calls remain usable. Inspect the returned IDs and statuses because a newer batch can already be pending. No polling is necessary for a stable batch. Requests use the locally observed target, without a network fetch.
+
+## Get failure details while editing
+
+On a participating read or edit, inspect `integration.feedback`. Each failure matches the requested Delta name and the full saved ID returned by that call. Match the ordered `names` and `ids`, `target`, `profile`, candidate `delta_id` and `build_id` to the check before acting. An empty list can mean a check is pending. Check each row in `integration.candidates` for its status.
+
+A trusted checker can share one diagnostic by writing a line such as `VEPO_FEEDBACK: parser rejected an empty argument` to stderr and exiting with a failure. Vepo takes the first line beginning with `VEPO_FEEDBACK: ` (including the space), trims the message and limits it to 1,024 UTF-8 bytes. A missing or blank message yields the exit code instead. Integration feedback omits stdout and unmarked stderr. Keep secrets out of marked lines. Any trusted client can request a participating Delta by name.
+
+## Independent local clients on Unix
+
+In an unbound repository, run the owner with a short path in a dedicated private directory. Keep its standard input open while clients work.
+
+```sh
+session="$(mktemp -d /tmp/vp.XXXXXXXX)"
+printf '%s\n' "$session/mcp"
+vepo mcp --integrate /absolute/path/plan.json --listen "$session/mcp"
+rmdir "$session"
+```
+
+Wait for `READY`, then connect each trusted client directly to the printed Unix socket. Send one newline-delimited MCP JSON-RPC message per line. Clients need Unix stream support. Each connection has its own request IDs and cancellations. Up to 16 clients share one automatic checker. Explicit run and verify tools are separate. The socket grants the same capabilities as stdio to everyone with access. Use explicit Delta names and guarded edits. This is a cooperative environment, with no per-author access controls.
+
+A third client can ask for `vepo_status` with `wait_for_integration` even if it has never requested a check. An editor remains free to save. Inspect the ordered names, IDs, verifier pins, target, profile and status on each row before using the result. Current results hold temporary pins. Name a candidate you need to keep beyond replacement or session exit.
+
+Close owner stdin for normal shutdown. A separate guardian handles unexpected owner death and removes its private job tree. It signals the listener process group, including ordinary foreground children. Use trusted commands that stay in that group. Daemonized descendants, external writes, machine loss and simultaneous loss of the guardian are outside this guarantee. Previously saved author work survives. After restart, a participating read or edit starts fresh checks. Do not replace the socket while the owner runs.
+
+## Scope
+
+The session retains only current entries. One worker executes a check at a time, separate from foreground tool dispatch. Superseded work can finish but cannot update the replacement entry. An idle connection has no timer. Closing a socket client leaves the shared check running. Closing the single stdio session may wait for an active command. Set command deadlines in your trusted runner. After interruption, restart with the plan and read a participating name to reconstruct current work.
+
+Keep external dependencies stable and declare relevant immutable files in `inputs`. The command, executable, declared files, dependency keys and configuration are fingerprinted. Keep PATH, host tools and indirect dependencies fixed, including optional Git merge helpers such as mergiraf. Sampling cannot detect a mutation restored between observations. Arbitrary ambient environment changes and installed package contents are not sealed. There is no cross-session verification cache. This implementation uses the native private diagnostic backend. It does not require Linux Live or implement a virtual filesystem.

@@ -46,7 +46,12 @@ pub fn run_private_checkout(
             "private execution requires a resolved Git candidate".into(),
         ));
     }
-    let root = tempfile::Builder::new().prefix("vepo-job-").tempdir()?;
+    // Leave room for child Unix sockets inside the owner's temporary directory.
+    let prefix = match purpose {
+        PrivateUse::Diagnostic => "vj-",
+        PrivateUse::Build(_) => "vepo-job-",
+    };
+    let root = tempfile::Builder::new().prefix(prefix).tempdir()?;
     let job = Job {
         native: &MacWarmSkeletonProjector::new(repo, &delta.base.git_oid),
         delta,
@@ -61,6 +66,9 @@ pub fn run_private_checkout(
     let mut opts = opts.clone();
     let name = match purpose {
         PrivateUse::Diagnostic => {
+            // Keep private diagnostics self-contained even after an owner crash.
+            opts.manifest_path
+                .get_or_insert_with(|| job.root.join("manifest.json"));
             opts.keep_artifacts = false;
             opts.artifact_overlay_dir = None;
             None
@@ -69,6 +77,12 @@ pub fn run_private_checkout(
     };
     let mut env = BTreeMap::new();
     if job.purpose == Use::Diagnostic {
+        // Scratch files must not outlive this check or enter its source tree.
+        let scratch = job.root.join("t");
+        fs::create_dir(&scratch)?;
+        for key in ["TMPDIR", "TMP", "TEMP"] {
+            env.insert(key.into(), scratch.display().to_string());
+        }
         for key in [
             "CARGO_TARGET_DIR",
             "GOCACHE",

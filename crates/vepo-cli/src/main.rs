@@ -9,9 +9,10 @@ use vepo_direct::VirtualView;
 use vepo_git::{current_head, resolve_commit};
 use vepo_project::execution::{self, Route};
 use vepo_project::{
-    detect_fskit_status, require_private_backend, run_in_virtual_checkout, run_private_checkout,
-    FskitMountRecord, MacFSKitProjector, MacMicroVMProjector, MacWarmSkeletonProjector, MountOpts,
-    PluginProjector, PrivateUse, Projector, RemoteOverlayProjector, RunIntent, ServiceLease,
+    detect_fskit_status, rebase_delta_onto, require_private_backend, run_in_virtual_checkout,
+    run_private_checkout, FskitMountRecord, MacFSKitProjector, MacMicroVMProjector,
+    MacWarmSkeletonProjector, MountOpts, PluginProjector, PrivateUse, Projector,
+    RemoteOverlayProjector, RunIntent, ServiceLease,
 };
 
 #[derive(Parser)]
@@ -1022,8 +1023,16 @@ enum Cmd {
         #[arg(long, value_name = "SHA|current")]
         build: Option<String>,
     },
-    /// Start the `vepo` MCP server over stdio
-    Mcp,
+    /// Start the `vepo` MCP server over stdio or a shared Unix socket
+    Mcp {
+        /// Run background checks with a trusted integration plan (absolute JSON path)
+        #[arg(long, value_name = "PLAN")]
+        integrate: Option<PathBuf>,
+        /// Share checks across clients on an absolute Unix socket path in a private directory.
+        /// Prints READY when listening. Keep stdin open for the lifetime of the server.
+        #[arg(long, value_name = "SOCKET", requires = "integrate")]
+        listen: Option<PathBuf>,
+    },
     /// Git / jj / Worktrunk semantic 3-way merge driver (`vepo merge-driver %O %A %B %P`)
     MergeDriver {
         /// Base (common ancestor) file path (%O)
@@ -1467,7 +1476,7 @@ fn command_kind_for(cmd: &Cmd) -> Option<vepo_core::events::CommandKind> {
         Cmd::Queue { .. } => C::Queue,
         Cmd::MergeDriver { .. } => C::MergeDriver,
         Cmd::BuildIndex { .. }
-        | Cmd::Mcp
+        | Cmd::Mcp { .. }
         | Cmd::HelpAll
         | Cmd::Stats { .. }
         | Cmd::Switch { .. }
@@ -1496,6 +1505,10 @@ fn main() -> Result<()> {
     #[cfg(unix)]
     unsafe {
         libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+    }
+    #[cfg(unix)]
+    if let Some(exit) = shared_owner::internal() {
+        return exit;
     }
     // Multicall fast path: when invoked via a symlink named `rg` (`vepo setup rg`),
     // bypass clap/store initialization and serve indexed queries directly over `VEPO_LEASE_SOCK`
@@ -1538,7 +1551,7 @@ fn main() -> Result<()> {
         None
     };
     let cmd_kind = command_kind_for(&cli.cmd);
-    let is_mcp = matches!(cli.cmd, Cmd::Mcp);
+    let is_mcp = matches!(cli.cmd, Cmd::Mcp { .. });
     let op_id = vepo_core::events::new_op_id();
     let repo_root = match cli.repo.clone() {
         Some(p) => fs::canonicalize(&p).unwrap_or(p),
@@ -6401,14 +6414,22 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 build.as_deref(),
             )?;
         }
-        Cmd::Mcp => {
+        Cmd::Mcp { integrate, listen } => {
             // Let the transport cancel and drain active diagnostics on write errors.
             #[cfg(unix)]
             if unsafe { libc::signal(libc::SIGPIPE, libc::SIG_IGN) } == libc::SIG_ERR {
                 return Err(std::io::Error::last_os_error().into());
             }
             let effective_repo = find_repo_root_from_slot_path(&repo_root).unwrap_or(repo_root);
-            vepo_mcp::serve_stdio(&effective_repo)?;
+            match (integrate, listen) {
+                (None, None) => vepo_mcp::serve_stdio(&effective_repo)?,
+                (Some(plan), None) => vepo_mcp::serve_integrating(&effective_repo, &plan)?,
+                #[cfg(unix)]
+                (Some(plan), Some(socket)) => shared_owner::start(&effective_repo, &plan, &socket)?,
+                #[cfg(not(unix))]
+                (Some(_), Some(_)) => bail!("--listen requires Unix. Omit --listen to use stdio."),
+                (None, Some(_)) => bail!("--listen requires --integrate <PLAN>"),
+            }
         }
         Cmd::MergeDriver {
             base,
@@ -7728,124 +7749,6 @@ fn check_rebase_relation(
     }
 }
 
-/// Rebase a Delta onto `new_oid`, storing and returning the new Delta (without moving refs).
-fn rebase_delta_onto(
-    repo_root: &Path,
-    store: &VepoStore,
-    target: &str,
-    d: &vepo_core::Delta,
-    new_oid: &str,
-    onto_label: &str,
-) -> Result<vepo_core::Delta> {
-    let mut by_path: BTreeMap<String, Vec<vepo_core::DeltaOp>> = BTreeMap::new();
-    for op in &d.ops {
-        by_path.entry(op.path.clone()).or_default().push(op.clone());
-    }
-
-    let mut rebased_ops = Vec::new();
-    let mut conflicts = d.conflicts.clone();
-
-    use vepo_core::OpKind;
-    use vepo_project::reconcile::source::{open_repo, Base, Leaf};
-    let repo = open_repo(repo_root)?;
-    let old = Base::open(&repo, &d.base.git_oid, store.cas())?;
-    let new = Base::open(&repo, new_oid, store.cas())?;
-    let upstream = &new_oid[..new_oid.len().min(12)];
-
-    for (path, ops) in by_path {
-        let before = old.project(&path, &[])?;
-        let desired = old.project(&path, &ops)?;
-        let after = new.project(&path, &[])?;
-        if after == Leaf::Absent && desired != Leaf::Absent {
-            new.check_parents(&path)?;
-        }
-
-        // A rename borrows its source from the base. Replaying just one
-        // endpoint on a different tree could retarget it or lose the source.
-        if let Some(from) = ops.iter().find_map(|op| match &op.op {
-            OpKind::RenameFile { from } => Some(from),
-            _ => None,
-        }) {
-            if before != after || old.project(from, &[])? != new.project(from, &[])? {
-                bail!("cannot rebase rename {from} -> {path}: an endpoint changed upstream ({upstream})");
-            }
-            rebased_ops.extend(ops);
-            continue;
-        }
-        if desired == after || desired == before {
-            continue;
-        }
-        if before == after {
-            // The original ops still describe this exact base, including
-            // PutSymlink and same-byte link -> file replacements.
-            rebased_ops.extend(ops);
-            continue;
-        }
-
-        // Both sides changed. Only regular files can use hunk/symbol replay.
-        let (key, reason) = match (&before, &desired, &after) {
-            (Leaf::Absent, _, _) => ("rebase:add-add", "file added differently on both sides"),
-            (_, Leaf::Absent, _) => (
-                "rebase:delete-modify",
-                "deleted in delta and modified upstream",
-            ),
-            (_, _, Leaf::Absent) => (
-                "rebase:modify-delete",
-                "modified in delta and deleted upstream",
-            ),
-            (Leaf::File(original, _), Leaf::File(..), Leaf::File(bytes, exec)) => {
-                match vepo_lift::replay_file(&path, original, bytes, *exec, &ops, store.cas()) {
-                    Ok(Some((projected, mode))) => {
-                        rebased_ops.extend(vepo_lift::lift_file_with_mode(
-                            &path,
-                            Some(bytes),
-                            Some(&projected),
-                            *exec,
-                            mode,
-                            store.cas(),
-                        )?);
-                        continue;
-                    }
-                    Err(vepo_lift::LiftError::ProjectionFailed(_)) => (),
-                    Err(err) => return Err(err.into()),
-                    Ok(None) => bail!("unexpected deletion during rebase of {path}"),
-                }
-                ("rebase:*", "same symbol/hunk modified on both sides")
-            }
-            _ => (
-                "rebase:symlink",
-                "incompatible link target or file type changes",
-            ),
-        };
-        let sides = ops
-            .into_iter()
-            .map(|op| vepo_core::ConflictSide {
-                delta_id: d.id.clone(),
-                op,
-            })
-            .collect();
-        conflicts.push(vepo_core::Conflict::new(
-            path,
-            key,
-            format!("rebase conflict between delta `{target}` and {upstream}: {reason}"),
-            sides,
-        ));
-    }
-
-    let new_delta = vepo_core::Delta::new(
-        vec![d.id.clone()],
-        BaseRef {
-            repo_root: d.base.repo_root.clone(),
-            git_oid: new_oid.to_string(),
-        },
-        rebased_ops,
-        conflicts,
-        Provenance::new("vepo-rebase", format!("rebase onto {onto_label}")),
-    );
-    store.put_delta(&new_delta)?;
-    Ok(new_delta)
-}
-
 /// Test-only barrier between lifting a save and publishing its Delta. Debug builds only: when
 /// `VEPO_TEST_PUBLISH_BARRIER` names a directory, write `<site>.reached` there and wait (at most
 /// 60 s) for `<site>.release`. Release builds compile this to nothing.
@@ -7886,6 +7789,8 @@ mod mount;
 mod rg_shim;
 
 mod serve_proc;
+#[cfg(unix)]
+mod shared_owner;
 
 mod setup;
 

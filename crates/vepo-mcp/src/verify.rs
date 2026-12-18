@@ -34,6 +34,108 @@ fn server_digest() -> Result<&'static str, String> {
 }
 
 pub(super) fn run(repo: &Path, store: &VepoStore, call: ToolCall<'_>) -> Result<Value, String> {
+    verify(repo, store, call, None)
+}
+
+#[derive(Clone, Copy)]
+struct Integration<'a> {
+    ids: &'a [String],
+    target: &'a str,
+    profile: &'a str,
+}
+
+pub(super) fn integrate(
+    repo: &Path,
+    store: &VepoStore,
+    names: &[String],
+    ids: &[String],
+    target: &str,
+    command: &[String],
+    profile: &str,
+) -> Result<Value, String> {
+    blake3::Hash::from_hex(profile).map_err(|_| "invalid integration profile")?;
+    let args = json!({"deltas": names, "command": command});
+    let call = ToolCall {
+        name: "vepo_integrate",
+        args: &args,
+        op_id: &vepo_core::events::new_op_id(),
+        cancellation: None,
+    };
+    verify(
+        repo,
+        store,
+        call,
+        Some(Integration {
+            ids,
+            target,
+            profile,
+        }),
+    )
+}
+
+// A common commit alone is insufficient if a saved Delta names a different
+// checkout. Resolve aliases before comparing the roots.
+fn check_alignment(repo: &Path, inputs: &[vepo_core::Delta]) -> Result<(), String> {
+    let root = repo.canonicalize().map_err(|e| e.to_string())?;
+    let oid = &inputs
+        .first()
+        .ok_or("empty integration selection")?
+        .base
+        .git_oid;
+    if !matches!(oid.len(), 40 | 64) || !oid.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("integration requires a full base commit ID".into());
+    }
+    for d in inputs {
+        if &d.base.git_oid != oid {
+            return Err("integration requires a common base commit".into());
+        }
+        if std::fs::canonicalize(&d.base.repo_root).map_err(|e| e.to_string())? != root {
+            return Err("integration input belongs to a different repository".into());
+        }
+    }
+    Ok(())
+}
+
+// Request an owned dependency copy without automatic package installation.
+// Freshness is checked separately before accepting that copy.
+fn integration_opts() -> MountOpts {
+    MountOpts {
+        capture_writes: false,
+        writable_deps: true,
+        ..Default::default()
+    }
+}
+
+fn record_build(
+    report: &mut Value,
+    mut inputs: Value,
+    profile: Option<&str>,
+) -> Result<(), String> {
+    if let Some(profile) = profile {
+        inputs["profile"] = json!(profile);
+    }
+    report["build_id"] = json!(digest(&inputs)?);
+    report["build_inputs"] = inputs;
+    Ok(())
+}
+
+// A trusted integration checker can explicitly share one diagnostic with
+// session participants. Never fall back to copying raw output.
+fn failure_detail(stderr: &str) -> Option<&str> {
+    let message = stderr
+        .lines()
+        .find_map(|line| line.strip_prefix("VEPO_FEEDBACK: "))?
+        .trim();
+    let detail = message[..message.floor_char_boundary(1024)].trim_end();
+    (!detail.is_empty()).then_some(detail)
+}
+
+fn verify(
+    repo: &Path,
+    store: &VepoStore,
+    call: ToolCall<'_>,
+    integration: Option<Integration<'_>>,
+) -> Result<Value, String> {
     let ToolCall {
         name,
         args,
@@ -76,7 +178,12 @@ pub(super) fn run(repo: &Path, store: &VepoStore, call: ToolCall<'_>) -> Result<
     }
 
     let refs: Vec<_> = deltas.iter().map(String::as_str).collect();
-    let mut opts = MountOpts::for_run(&cfg, refs[0], op_id, RunIntent::Diagnostic, Vec::new());
+    // Only the explicit plan can supply executable behavior for background work.
+    let mut opts = if integration.is_some() {
+        integration_opts()
+    } else {
+        MountOpts::for_run(&cfg, refs[0], op_id, RunIntent::Diagnostic, Vec::new())
+    };
     if opts.on_mount_hook.is_some() || opts.on_teardown_hook.is_some() {
         return Err("MCP does not support configured checkout hooks. Use the CLI.".into());
     }
@@ -94,7 +201,35 @@ pub(super) fn run(repo: &Path, store: &VepoStore, call: ToolCall<'_>) -> Result<
     } else {
         opts.delta_name = None;
     }
-    let (pinned, source, _pins) = if let [name] = refs.as_slice() {
+    let (pinned, mut source, pins) = if let Some(Integration { ids, .. }) = integration {
+        let (inputs, pins) = store.retain_inputs(&refs).map_err(|e| e.to_string())?;
+        if !inputs.iter().map(|d| &d.id.0).eq(ids) {
+            return Err("integration inputs changed".into());
+        }
+        check_alignment(repo, &inputs)?;
+        for (name, d) in refs.iter().zip(&inputs) {
+            validate_output_name(name)?;
+            if store.get_ref_id(name).map_err(|e| e.to_string())?.as_ref() != Some(&d.id)
+                || d.ops.is_empty()
+                || d.has_conflicts()
+            {
+                return Err(format!(
+                    "expected a named, nonempty, resolved Delta: {name}"
+                ));
+            }
+        }
+        let source = if inputs.len() == 1 {
+            inputs.into_iter().next().unwrap()
+        } else {
+            let _guard = store.acquire_pub_lock().map_err(|e| e.to_string())?;
+            let composed =
+                vepo_direct::compose_pinned(repo, store, &inputs, &refs, None, "mcp-integrate")
+                    .map_err(|e| e.to_string())?;
+            pins.keep(&composed).map_err(|e| e.to_string())?;
+            composed
+        };
+        (ids.to_vec(), source, pins)
+    } else if let [name] = refs.as_slice() {
         // Do not recompose a preview: run its exact ID, retaining blobs until completion.
         let (d, pins) = store.retain_input(name).map_err(|e| e.to_string())?;
         (vec![d.id.0.clone()], d, pins)
@@ -103,6 +238,29 @@ pub(super) fn run(repo: &Path, store: &VepoStore, call: ToolCall<'_>) -> Result<
             .map_err(|e| e.to_string())?
     };
     super::check_pinned_ids(&refs, &pinned)?;
+    if let Some(Integration { target, .. }) = integration {
+        use vepo_git::ancestry::{base_relation, BaseRelation};
+        match base_relation(repo, &source.base.git_oid, target) {
+            BaseRelation::Same => (),
+            BaseRelation::Behind { .. } if source.has_conflicts() => (),
+            BaseRelation::Behind { .. } => {
+                // Protect staged blobs until the derived Delta is a GC root.
+                // Only read pins survive into execution. No ref ever moves.
+                let _guard = store.acquire_pub_lock().map_err(|e| e.to_string())?;
+                source = vepo_project::rebase_delta_onto(
+                    repo,
+                    store,
+                    "integration",
+                    &source,
+                    target,
+                    target,
+                )
+                .map_err(|e| e.to_string())?;
+                pins.keep(&source).map_err(|e| e.to_string())?;
+            }
+            rel => return Err(rel.describe("integration target")),
+        }
+    }
     // Hash argv and config instead of reflecting potentially sensitive values.
     let config_digest = digest(&cfg)?;
     let server = server_digest()?;
@@ -122,8 +280,7 @@ pub(super) fn run(repo: &Path, store: &VepoStore, call: ToolCall<'_>) -> Result<
         report["delta_id"] = json!(source.id.0);
         report["base_oid"] = json!(source.base.git_oid);
         report["pinned_delta_ids"] = json!(pinned);
-        report["build_id"] = json!(digest(&inputs)?);
-        report["build_inputs"] = inputs;
+        record_build(&mut report, inputs, integration.map(|i| i.profile))?;
         report["publication_eligible"] = json!(false);
         report["status"] = json!(status);
         report["verified"] = json!(status == "passed");
@@ -138,10 +295,27 @@ pub(super) fn run(repo: &Path, store: &VepoStore, call: ToolCall<'_>) -> Result<
         return finish("cancelled", json!({}));
     }
     if source.has_conflicts() {
+        if integration.is_some() {
+            let paths: Vec<_> = source.conflicts.iter().map(|c| &c.path).collect();
+            return finish("conflicts", json!({"paths": paths}));
+        }
         return finish(
             "conflicts",
             json!({"reason": "conflicts", "conflicts":source.conflicts}),
         );
+    }
+    if integration.is_some() && source.ops.is_empty() {
+        return finish("integrated", json!({}));
+    }
+    if integration.is_some() {
+        use vepo_project::MacWarmSkeletonProjector as Projector;
+        let view = VirtualView::for_delta(repo, &source, store.cas());
+        let expected = Projector::compute_dep_env_key_from_view(&view);
+        if expected != Projector::compute_dep_inputs_key_from_host_files(repo)
+            || expected != Projector::compute_dep_env_key_from_host(repo)
+        {
+            return Err("integration needs matching local dependency inputs".into());
+        }
     }
     let outcome = require_private_backend(&cfg.backend).and_then(|_| {
         run_private_checkout(
@@ -181,12 +355,92 @@ pub(super) fn run(repo: &Path, store: &VepoStore, call: ToolCall<'_>) -> Result<
         _ => "failed",
     };
     // Keep the legacy check and verify output shapes.
-    let mut report = if check {
+    let mut report = if integration.is_some() {
+        json!({"input_digest": outcome.input_digest})
+    } else if check {
         json!(outcome)
     } else {
         json!({"stdout": outcome.exec.stdout, "stderr": outcome.exec.stderr, "input_digest": outcome.input_digest})
     };
+    if integration.is_some() && status == "failed" {
+        if let Some(detail) = failure_detail(&outcome.exec.stderr) {
+            report["detail"] = json!(detail);
+        }
+    }
     report["runner_mutated_inputs"] = json!(outcome.inputs_changed);
     report["exit_code"] = json!(outcome.exec.exit_code);
     finish(status, report)
+}
+
+#[cfg(test)]
+mod integration_flow {
+    use super::*;
+
+    #[test]
+    fn only_the_first_explicit_stderr_diagnostic_is_shared() {
+        assert_eq!(
+            failure_detail(
+                "private\nVEPO_FEEDBACK:   expected 2  \r\nVEPO_FEEDBACK: second\nprivate"
+            ),
+            Some("expected 2")
+        );
+        assert_eq!(failure_detail("log: VEPO_FEEDBACK: secret"), None);
+        assert_eq!(failure_detail("VEPO_FEEDBACK:  \nprivate"), None);
+        let prefix = "x".repeat(1023);
+        let stderr = format!("VEPO_FEEDBACK: {prefix}é");
+        assert_eq!(failure_detail(&stderr), Some(prefix.as_str()));
+    }
+
+    #[test]
+    fn profile_changes_integration_build_id_only() {
+        let inputs = json!({"tool": "vepo_verify"});
+        let mut report = json!({});
+        record_build(&mut report, inputs.clone(), None).unwrap();
+        assert_eq!(report["build_inputs"], inputs);
+        assert_eq!(report["build_id"], digest(&inputs).unwrap());
+
+        let a = digest("first").unwrap();
+        let b = digest("second").unwrap();
+        record_build(&mut report, inputs.clone(), Some(&a)).unwrap();
+        let first = report["build_id"].clone();
+        record_build(&mut report, inputs, Some(&b)).unwrap();
+        assert_eq!(report["build_inputs"]["profile"], b);
+        assert_ne!(report["build_id"], first);
+        assert_eq!(report["build_id"], digest(&report["build_inputs"]).unwrap());
+    }
+
+    #[test]
+    fn background_mount_skips_setup_and_host_overlays() {
+        let opts = integration_opts();
+        assert!(opts.writable_deps && !opts.install_diverged_deps);
+        assert!(!opts.capture_writes && !opts.keep_artifacts);
+        assert!(opts.setup_cmd.is_none() && opts.services.is_empty());
+        assert!(opts.on_mount_hook.is_none() && opts.on_teardown_hook.is_none());
+        assert!(opts.sync_files.is_empty() && opts.env_templates.is_empty());
+    }
+
+    #[test]
+    fn require_one_repo_and_one_full_base_before_composing() {
+        let repo = std::env::current_dir().unwrap();
+        let input = |path: &Path, git_oid: String| {
+            vepo_core::Delta::new(
+                vec![],
+                BaseRef {
+                    repo_root: path.display().to_string(),
+                    git_oid,
+                },
+                vec![],
+                vec![],
+                Provenance::new("test", "alignment"),
+            )
+        };
+        let oid = "a".repeat(40);
+        let pair = |path: &Path, other: String| {
+            check_alignment(&repo, &[input(&repo, oid.clone()), input(path, other)])
+        };
+        assert!(pair(&repo.join("."), oid.clone()).is_ok());
+        assert!(pair(&repo, "b".repeat(40)).is_err());
+        assert!(pair(repo.parent().unwrap(), oid.clone()).is_err());
+        assert!(check_alignment(&repo, &[input(&repo, "HEAD".into())]).is_err());
+    }
 }
