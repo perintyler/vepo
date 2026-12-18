@@ -931,8 +931,9 @@ fn virtual_recipe(
     // Version the sandbox defaults separately from native recipes. A native
     // hit (full checkout, different env and cwd) cannot authorize this run.
     Ok(compute_key(
-        // v1 could seal pre-existing inputs as outputs of a no-op producer.
-        "vepo.compute.virtual.bwrap./work.v2",
+        // v1 could seal pre-existing inputs. v2 predates pinned Linux
+        // page retention and kernel enforcement of protected file modes.
+        "vepo.compute.virtual.bwrap./work.v3",
         &recipe_digest(effective, hashes)?,
     ))
 }
@@ -984,10 +985,12 @@ mod virtual_key_tests {
         let key = virtual_recipe(&s, &hashes).unwrap();
         let native = recipe_digest(&s, &hashes).unwrap();
         assert_ne!(native, key);
-        assert_ne!(
-            compute_key("vepo.compute.virtual.bwrap./work.v1", &native),
-            key
-        );
+        for previous in [
+            "vepo.compute.virtual.bwrap./work.v1",
+            "vepo.compute.virtual.bwrap./work.v2",
+        ] {
+            assert_ne!(compute_key(previous, &native), key);
+        }
         s.name = "other".into();
         assert_eq!(virtual_recipe(&s, &hashes).unwrap(), key);
 

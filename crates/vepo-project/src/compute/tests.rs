@@ -2047,7 +2047,7 @@ mod blind_review_store_tests {
 
         assert!(!cstore.cas().has_artifact(".."));
         assert!(cstore.cas().verify_artifact("..").is_err());
-        assert!(cstore.cas().quarantine_if_corrupt("..").is_ok());
+        assert!(cstore.cas().quarantine_if_corrupt("..", None).is_ok());
 
         let lookup_res = cstore.lookup("k-bad").unwrap();
         assert!(

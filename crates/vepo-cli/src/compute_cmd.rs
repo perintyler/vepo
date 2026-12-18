@@ -1,5 +1,6 @@
 //! CLI wiring for `vepo compute` (shared content-addressed computation engine).
 
+use super::live;
 use anyhow::{Context, Result};
 use clap::{Args, Subcommand};
 use std::fs;
@@ -144,7 +145,7 @@ fn run_single(
     print_single(&reports, json, virtual_run)
 }
 
-pub(super) fn run_diagnostic_plan(repo_root: &Path, target: &str, plan_path: &Path) -> Result<i32> {
+pub(super) fn run_diagnostic_plan(repo_root: &Path, target: &str, plan_path: &Path) -> Result<()> {
     let mut plan = load_plan(repo_root, plan_path)?;
     let store = VepoStore::open(repo_root)?;
     let cfg = vepo_core::VepoConfig::load(repo_root);
@@ -155,7 +156,7 @@ pub(super) fn run_diagnostic_plan(repo_root: &Path, target: &str, plan_path: &Pa
     }
     let engine = ComputeEngine::open_virtual(repo_root)?;
     let reports =
-        engine.run_plan_with_cancel(&store, target, &plan, Some(super::live::cancellation()?))?;
+        engine.run_plan_with_cancel(&store, target, &plan, Some(live::cancellation()?))?;
 
     // A writer may have acquired the name or moved it during execution.
     admit()?;
@@ -164,26 +165,18 @@ pub(super) fn run_diagnostic_plan(repo_root: &Path, target: &str, plan_path: &Pa
         store.resolve(target)?.id.as_str() == selected.delta_id,
         "stale virtual result: selected revision changed"
     );
-    print_single(&reports, false, true)
+    live::finish(0)?;
+    live::finish(print_single(&reports, false, true)?)
 }
 
 fn print_single(reports: &[StepReport], json: bool, virtual_run: bool) -> Result<i32> {
     if json {
         println!("{}", serde_json::to_string_pretty(reports)?);
     } else if virtual_run {
-        if let Some(first) = reports.first() {
-            eprintln!("[vepo] virtual plan delta={}", first.delta_id);
-        }
-        for report in reports {
-            print!("{}", report.stdout);
-            eprint!("{}", report.stderr);
-            eprintln!(
-                "[vepo] {} {} exit={}",
-                report.step_name,
-                status_label(report.status),
-                report.exit_code
-            );
-        }
+        // A failed report can mean stderr itself is full or closed. Do not
+        // recurse through main's error printer on that same pipe.
+        print_virtual(reports)
+            .map_err(|_| super::CliExit::new(1, vepo_core::events::Outcome::Io))?;
     } else {
         print_step_table(reports);
     }
@@ -199,6 +192,33 @@ fn print_single(reports: &[StepReport], json: bool, virtual_run: bool) -> Result
     });
 
     Ok(first_failure.unwrap_or(0))
+}
+
+#[cfg(unix)]
+fn print_virtual(reports: &[StepReport]) -> Result<()> {
+    use std::{fs::File, io, os::fd::AsFd};
+    let mut out = File::from(io::stdout().as_fd().try_clone_to_owned()?);
+    let mut err = File::from(io::stderr().as_fd().try_clone_to_owned()?);
+    let mut log = |msg: &str| live::write_event(&mut err, msg.as_bytes(), false);
+    if let Some(first) = reports.first() {
+        log(&format!("[vepo] virtual plan delta={}\n", first.delta_id))?;
+    }
+    for report in reports {
+        live::write_event(&mut out, report.stdout.as_bytes(), false)?;
+        log(&report.stderr)?;
+        log(&format!(
+            "[vepo] {} {} exit={}\n",
+            report.step_name,
+            status_label(report.status),
+            report.exit_code
+        ))?;
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn print_virtual(_: &[StepReport]) -> Result<()> {
+    anyhow::bail!("virtual compute requires Linux FUSE")
 }
 
 fn run_batch(

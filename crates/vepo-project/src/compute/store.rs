@@ -168,9 +168,13 @@ impl ArtifactCas {
             .open(self.artifacts_dir.join(".staging.lock"))
     }
 
-    fn new_stage(&self) -> Result<(File, TempDir), ComputeError> {
+    fn new_stage(&self, cancel: Option<&AtomicBool>) -> Result<(File, TempDir), ComputeError> {
         let lock = self.staging_lock()?;
-        lock.lock_shared()?;
+        if let Some(flag) = cancel {
+            super::lock_interruptibly(flag, || lock.try_lock_shared())?;
+        } else {
+            lock.lock_shared()?;
+        }
         self.check_staging_dir()?;
         let stage = tempfile::Builder::new()
             .prefix("stage-")
@@ -206,7 +210,11 @@ impl ArtifactCas {
         Ok(bytes)
     }
 
-    fn acquire_digest_lock(&self, digest: &str) -> Result<File, ComputeError> {
+    fn acquire_digest_lock(
+        &self,
+        digest: &str,
+        cancel: Option<&AtomicBool>,
+    ) -> Result<File, ComputeError> {
         if !is_valid_digest(digest) {
             return Err(ComputeError::ArtifactIntegrity(format!(
                 "invalid artifact digest {digest:?}"
@@ -220,7 +228,11 @@ impl ArtifactCas {
             .write(true)
             .truncate(false)
             .open(&lock_path)?;
-        file.lock()?;
+        if let Some(flag) = cancel {
+            super::lock_interruptibly(flag, || file.try_lock())?;
+        } else {
+            file.lock()?;
+        }
         Ok(file)
     }
 
@@ -248,11 +260,16 @@ impl ArtifactCas {
         Ok(())
     }
 
-    pub(crate) fn quarantine_if_corrupt(&self, digest: &str) -> Result<(), ComputeError> {
+    pub(crate) fn quarantine_if_corrupt(
+        &self,
+        digest: &str,
+        cancel: Option<&AtomicBool>,
+    ) -> Result<(), ComputeError> {
         if !is_valid_digest(digest) {
             return Ok(());
         }
-        let _lock = self.acquire_digest_lock(digest)?;
+        let _lock = self.acquire_digest_lock(digest, cancel)?;
+        super::check_cancelled(cancel)?;
         if fs::symlink_metadata(self.artifact_dir(digest)).is_ok()
             && self.verify_artifact(digest).is_err()
         {
@@ -391,7 +408,7 @@ impl ArtifactCas {
 
         // Stage into a tempdir inside `.vepo/compute/artifacts/.tmp/` (same filesystem for atomic rename).
         super::check_cancelled(cancel)?;
-        let (_staging_lock, stage) = self.new_stage()?;
+        let (_staging_lock, stage) = self.new_stage(cancel)?;
         let stage_files = stage.path().join("files");
         fs::create_dir_all(&stage_files)?;
 
@@ -462,7 +479,7 @@ impl ArtifactCas {
             entries,
         };
 
-        let _digest_lock = self.acquire_digest_lock(&digest)?;
+        let _digest_lock = self.acquire_digest_lock(&digest, cancel)?;
         let target_dir = self.artifact_dir(&digest);
         if fs::symlink_metadata(&target_dir).is_ok() {
             if self.verify_artifact(&digest).is_ok() {
@@ -859,13 +876,14 @@ impl ComputeStore {
     /// If the row references an artifact that is missing or corrupt in CAS, the stale row is
     /// evicted, any corrupt bundle is quarantined, and `Ok(None)` is returned so callers heal.
     pub fn lookup(&self, compute_key: &str) -> Result<Option<ActionRecord>, ComputeError> {
-        self.lookup_pinned(compute_key, None)
+        self.lookup_pinned(compute_key, None, None)
     }
 
     pub(super) fn lookup_pinned(
         &self,
         compute_key: &str,
         batch: Option<&StoreActivityGuard>,
+        cancel: Option<&AtomicBool>,
     ) -> Result<Option<ActionRecord>, ComputeError> {
         let mut rec = {
             let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
@@ -902,7 +920,8 @@ impl ComputeStore {
                 None => verify(),
             };
             if !valid {
-                let _ = self.cas.quarantine_if_corrupt(digest);
+                let _ = self.cas.quarantine_if_corrupt(digest, cancel);
+                super::check_cancelled(cancel)?;
                 let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
                 let _ = conn.execute(
                     "DELETE FROM actions WHERE compute_key = ?1 AND artifact_digest = ?2",
@@ -1172,7 +1191,7 @@ fn prune_reclaims_only_abandoned_stages() {
     if let Some(root) = std::env::var_os(CHILD_ROOT) {
         // Exercise a standalone publisher without a batch's activity guard.
         let store = ComputeStore::open(Path::new(&root)).unwrap();
-        let (_lease, stage) = store.cas().new_stage().unwrap();
+        let (_lease, stage) = store.cas().new_stage(None).unwrap();
         fs::write(stage.path().join("partial"), b"abc").unwrap();
         writeln!(std::io::stdout(), "stage-ready").unwrap();
         std::io::stdout().flush().unwrap();
@@ -1483,6 +1502,51 @@ pub(crate) fn remove_dir_all_writable(dir: &Path) -> std::io::Result<()> {
 mod virtual_sealing {
     use super::*;
     use std::os::unix::fs::{symlink, PermissionsExt};
+
+    #[test]
+    fn virtual_cancellation_releases_sealing_and_repair_waiters() {
+        let storage = TempDir::new().unwrap();
+        let cas = ArtifactCas::open(storage.path()).unwrap();
+        let mount = TempDir::new().unwrap();
+        fs::write(mount.path().join("output"), "payload").unwrap();
+        let outputs = ["output".to_string()];
+        let digest = cas
+            .publish_virtual_outputs(mount.path(), &outputs, None)
+            .unwrap()
+            .unwrap();
+        for operation in ["stage", "publish", "repair"] {
+            let held = if operation == "stage" {
+                let lock = cas.staging_lock().unwrap();
+                lock.lock().unwrap();
+                lock
+            } else {
+                cas.acquire_digest_lock(&digest, None).unwrap()
+            };
+            let flag = AtomicBool::new(false);
+            let (send, recv) = std::sync::mpsc::channel();
+            std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    let result = if operation == "repair" {
+                        cas.quarantine_if_corrupt(&digest, Some(&flag))
+                    } else {
+                        cas.publish_virtual_outputs(mount.path(), &outputs, Some(&flag))
+                            .map(|_| ())
+                    };
+                    send.send(result).unwrap();
+                });
+                // The lock owner remains live until the waiter has returned.
+                // Always release on timeout so a regression cannot hang the suite.
+                assert!(recv.recv_timeout(Duration::from_millis(50)).is_err());
+                flag.store(true, Ordering::Release);
+                let result = recv.recv_timeout(Duration::from_secs(5));
+                drop(held);
+                let err = result.unwrap().unwrap_err();
+                assert!(err.to_string().contains("cancelled"));
+            });
+            assert!(fs::read_dir(&cas.tmp_dir).unwrap().next().is_none());
+            cas.verify_artifact(&digest).unwrap();
+        }
+    }
 
     #[test]
     fn virtual_limits_are_checked_before_staging() {

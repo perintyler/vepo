@@ -82,6 +82,28 @@ def check(binary, tools, lab):
         return call(binary, "run", name, "--no-capture", "--installation",
                     installation, "--", *command, success=success)
 
+    # The kernel must reject writable descriptors on protected source before
+    # shared mappings can dirty its cached pages. Other paths remain writable.
+    call(binary, "run", "a", "--no-capture", "--installation", installation,
+         "--readonly", "producer/src", "--", "node", "-e", """
+const fs = require("fs");
+const assert = require("node:assert/strict");
+assert.throws(() => fs.openSync(process.argv[1], "r+"), {code:"EACCES"});
+fs.writeFileSync("scratch", "first");
+assert.equal(fs.readFileSync("scratch", "utf8"), "first");
+const writer = fs.openSync("scratch", "r+");
+assert.equal(fs.writeSync(writer, "other", 0), 5);
+fs.closeSync(writer);
+assert.equal(fs.readFileSync("scratch", "utf8"), "other");
+fs.truncateSync("scratch", 2);
+const fd = fs.openSync("scratch", "r");
+fs.writeFileSync("replacement", "latest");
+fs.renameSync("replacement", "scratch");
+assert.equal(fs.readFileSync(fd, "utf8"), "ot");
+fs.closeSync(fd);
+assert.equal(fs.readFileSync("scratch", "utf8"), "latest");
+""", SOURCE)
+
     @contextlib.contextmanager
     def held(name):
         # The marker is written after the build. Keep this mount alive while a

@@ -458,3 +458,75 @@ assert Path('out/core').read_text() == 'core-v1\n'
         assert!(err.contains("artifact path collides"), "{output}: {err}");
     }
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires Linux FUSE, bubblewrap and user namespaces"]
+fn virtual_plan_interrupts_blocked_report_output() -> anyhow::Result<()> {
+    use std::{
+        os::fd::AsRawFd,
+        process::Stdio,
+        time::{Duration, Instant},
+    };
+
+    let dir = setup_repo();
+    for redirect in ["", " >&2"] {
+        let plan = serde_json::json!({"steps": [{
+            "name": "large",
+            "command": ["/bin/sh", "-c", format!("head -c 524288 /dev/zero{redirect}")]
+        }]});
+        fs::write(dir.path().join("plan.json"), plan.to_string())?;
+        let mut child = Command::new(env!("CARGO_BIN_EXE_vepo"))
+            .current_dir(dir.path())
+            .env_remove("VEPO_DELTA")
+            .env_remove("VEPO_TASK")
+            .args([
+                "run",
+                "cand-ok",
+                "--virtual",
+                "--no-capture",
+                "--plan",
+                "plan.json",
+            ])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        // Wait for report emission and keep both pipes open without draining.
+        let fd = if redirect.is_empty() {
+            child.stdout.as_ref().unwrap().as_raw_fd()
+        } else {
+            child.stderr.as_ref().unwrap().as_raw_fd()
+        };
+        let mut poll = libc::pollfd {
+            fd,
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: child owns the open descriptor and remains unreaped.
+        let ready = unsafe { libc::poll(&mut poll, 1, 30_000) };
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(
+            child.try_wait()?.is_none(),
+            "report exited before cancellation"
+        );
+        // SAFETY: this is our own child and its pid cannot be reused before wait.
+        let signal = unsafe { libc::kill(child.id() as i32, libc::SIGTERM) };
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let status = loop {
+            if let Some(status) = child.try_wait()? {
+                break status;
+            }
+            if Instant::now() >= deadline {
+                child.kill()?;
+                child.wait()?;
+                panic!("interrupted report blocked on pipe {redirect:?}");
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        assert_eq!(ready, 1);
+        assert_ne!(poll.revents & libc::POLLIN, 0);
+        assert_eq!(signal, 0);
+        assert_eq!(status.code(), Some(1));
+    }
+    Ok(())
+}

@@ -58,7 +58,8 @@ pub(super) fn event_writer() -> Result<impl FnMut(&vepo_project::live::Event) ->
         anyhow::ensure!(!broken, "live output unavailable");
         let mut line = serde_json::to_vec(event)?;
         line.push(b'\n');
-        let result = write_event(&mut out, &line);
+        // Live clients still expect cancellation and summary frames.
+        let result = write_event(&mut out, &line, true);
         broken = result.is_err();
         result
     })
@@ -66,7 +67,11 @@ pub(super) fn event_writer() -> Result<impl FnMut(&vepo_project::live::Event) ->
 // Only write pipe-sized chunks after polling so a full pipe cannot
 // indefinitely delay retirement on interruption. File writes are unbuffered.
 #[cfg(unix)]
-fn write_event(out: &mut std::fs::File, mut line: &[u8]) -> Result<()> {
+pub(super) fn write_event(
+    out: &mut std::fs::File,
+    mut line: &[u8],
+    allow_cancelled: bool,
+) -> Result<()> {
     use std::os::fd::AsRawFd;
     let mut fd = libc::pollfd {
         fd: out.as_raw_fd(),
@@ -74,6 +79,9 @@ fn write_event(out: &mut std::fs::File, mut line: &[u8]) -> Result<()> {
         revents: 0,
     };
     while !line.is_empty() {
+        if !allow_cancelled {
+            finish(0)?;
+        }
         // SAFETY: one valid poll descriptor, held open by out.
         match unsafe { libc::poll(&mut fd, 1, 50) } {
             -1 => {
@@ -127,7 +135,7 @@ pub(super) fn report(result: diagnostic::Diagnostic) -> Result<()> {
     finish(result.exec.exit_code)
 }
 
-fn finish(code: i32) -> Result<()> {
+pub(super) fn finish(code: i32) -> Result<()> {
     if code != 0 {
         return Err(super::CliExit::new(code, Outcome::CommandFailed).into());
     }

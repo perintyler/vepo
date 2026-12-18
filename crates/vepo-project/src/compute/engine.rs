@@ -614,7 +614,7 @@ impl ComputeEngine {
         }
 
         // Lock-free fast path: check SQLite WAL cache before touching singleflight.
-        if let Some(hit) = self.store.lookup_pinned(&c_key, verification)? {
+        if let Some(hit) = self.store.lookup_pinned(&c_key, verification, cancel)? {
             let status = if eligible_early_cutoff {
                 StepStatus::EarlyCutoff
             } else {
@@ -643,7 +643,7 @@ impl ComputeEngine {
             || {
                 Ok(self
                     .store
-                    .lookup_pinned(&c_key, verification)?
+                    .lookup_pinned(&c_key, verification, cancel)?
                     .map(|rec| FlightOutcome {
                         exit_code: rec.exit_code,
                         stdout: rec.stdout,
