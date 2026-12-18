@@ -588,6 +588,20 @@ pub fn compose_deltas_with_lca(deltas: &[&Delta], lca: Option<&Delta>) -> Compos
     }
 
     for (path, entries) in by_path {
+        // A single writer already supplied a checked sequence. Regrouping
+        // by semantic key can reorder dependent edits in that sequence.
+        // Leave ancestry reduction and move routing to the existing logic.
+        if lca.is_none_or(|a| a.ops.is_empty())
+            && !conflicts.iter().any(|c| c.path == path)
+            && entries.first().is_some_and(|(writer, _)| {
+                entries
+                    .iter()
+                    .all(|(id, op)| id == writer && !matches!(op.op, OpKind::RenameFile { .. }))
+            })
+        {
+            merged_ops.extend(entries.into_iter().map(|(_, op)| op));
+            continue;
+        }
         // Pull out any `RenameFile` ops on `path` first — they coexist cleanly with Tier-1/Tier-2 edits!
         let mut rename_ops: Vec<DeltaOp> = Vec::new();
         let mut non_rename_entries: Vec<(DeltaId, DeltaOp)> = Vec::new();
@@ -1104,4 +1118,48 @@ pub fn resolve_conflict_side(
         new_conflicts,
         provenance,
     ))
+}
+
+#[test]
+fn unrelated_edits_keep_the_writers_operation_order() {
+    use crate::{BaseRef, Provenance};
+    let make = |path: &str| {
+        Delta::new(
+            vec![],
+            BaseRef {
+                repo_root: "/tmp".into(),
+                git_oid: "abcd".into(),
+            },
+            ["z", "a"]
+                .into_iter()
+                .map(|name| DeltaOp {
+                    path: path.into(),
+                    tier: OpTier::Structural,
+                    key: format!("decl:{name}#body"),
+                    op: OpKind::ReplaceDecl {
+                        symbol: name.into(),
+                        base_hash: "123".into(),
+                        text: format!("fn {name}() {{}}"),
+                        base_text: None,
+                    },
+                })
+                .collect(),
+            vec![],
+            Provenance::new(path, "disjoint"),
+        )
+    };
+    let (a, b) = (make("a.rs"), make("b.rs"));
+    for inputs in [[&a, &b], [&b, &a]] {
+        let combined = compose_deltas(&inputs);
+        assert!(combined.conflicts.is_empty());
+        for d in inputs {
+            let part: Vec<_> = combined
+                .ops
+                .iter()
+                .filter(|op| op.path == d.ops[0].path)
+                .cloned()
+                .collect();
+            assert_eq!(part, d.ops);
+        }
+    }
 }
