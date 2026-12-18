@@ -149,7 +149,7 @@ impl Artifact {
             let mut tag = [0];
             input.read_exact(&mut tag)?;
             if previous.is_empty() {
-                ensure!(tag == [b'd'], "artifact directory missing");
+                ensure!(tag[0] == b'd', "artifact directory missing");
             } else {
                 ensure!(
                     dirs.contains(VfsEngine::parent_rel(name)),

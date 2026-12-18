@@ -621,3 +621,59 @@ fn queue_without_auto_rebase_gives_the_same_advice_as_rebase() {
     assert!(err.contains("vepo rebase behind --onto HEAD"), "{err}");
     assert!(err.contains("--auto-rebase"), "{err}");
 }
+
+#[test]
+fn status_landed_requires_matching_leaf_kind_mode_and_successful_reads() {
+    let fx = Fixture::new();
+    for path in ["link", "mode", "module", "deleted"] {
+        fs::write(fx.repo.join(path), "old").unwrap();
+    }
+    fx.git(&["add", "."]);
+    fx.git(&["commit", "-q", "-m", "base"]);
+    let base = fx.git(&["rev-parse", "HEAD"]);
+    fx.vepo_ok(&["init"]);
+    for name in ["link", "mode", "module", "deleted"] {
+        fx.vepo_ok(&["new", name]);
+        if matches!(name, "link" | "mode") {
+            fx.vepo_ok(&["edit", name, name, "--replace", "old", "--with", "target"]);
+        } else {
+            fx.vepo_ok(&["rm", name, name]);
+        }
+    }
+
+    // Same literal bytes, different Git types or executable permissions.
+    fx.git(&["rm", "-q", "link", "module", "deleted"]);
+    std::os::unix::fs::symlink("target", fx.repo.join("link")).unwrap();
+    fs::write(fx.repo.join("mode"), "target").unwrap();
+    fx.git(&["add", "link", "mode"]);
+    fx.git(&["update-index", "--chmod=+x", "mode"]);
+    // A gitlink is unsupported by the leaf reader. Its error must not
+    // compare equal to a deletion, unlike an actual absent entry.
+    fx.git(&[
+        "update-index",
+        "--add",
+        "--cacheinfo",
+        "160000",
+        &base,
+        "module",
+    ]);
+    fx.git(&["commit", "-q", "-m", "different leaves"]);
+
+    let status = fx.status_json();
+    for name in ["link", "mode", "module", "deleted"] {
+        let d = Fixture::delta_json(&status, name);
+        assert_eq!(d["base_relation"], "behind", "{d}");
+        assert_eq!(d["landed"], name == "deleted", "{d}");
+    }
+
+    let preview = fx.vepo_ok(&["gc", "--dry-run", "--prune-landed"]);
+    let proposed: Vec<_> = preview
+        .lines()
+        .filter_map(|line| {
+            line.trim()
+                .strip_prefix("[dry-run] would drop landed delta ")
+        })
+        .collect();
+    assert_eq!(proposed, ["`deleted`"], "{preview}");
+    assert_eq!(fx.status_json()["deltas"], status["deltas"]);
+}

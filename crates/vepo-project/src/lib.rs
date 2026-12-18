@@ -347,6 +347,10 @@ pub struct RunOutcome {
     /// files. External dependencies and the process environment are unsealed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_digest: Option<String>,
+    /// Synced and rendered files, port overrides and service bindings,
+    /// excluding the source edits under test. Internal diagnostic evidence.
+    #[serde(skip)]
+    pub auxiliary_digest: Option<String>,
 }
 
 /// Emit a single timing line to stderr when `VEPO_SLOT_TRACE=1`.
@@ -386,6 +390,9 @@ pub trait Projector {
     ) -> Result<ExecReport, ProjectError>;
     fn capture_writes(&self, checkout: &MountedCheckout) -> Result<RawWriteSet, ProjectError>;
     fn unmount(&self, checkout: MountedCheckout) -> Result<(), ProjectError>;
+    fn auxiliary_files(&self) -> Option<&BTreeMap<String, reconcile::Entry>> {
+        None
+    }
     fn inputs_changed(&self, _checkout: &MountedCheckout) -> Result<Option<bool>, ProjectError> {
         Ok(None)
     }
@@ -787,8 +794,9 @@ pub fn run_in_virtual_checkout(
     eff_env
         .entry("COMPOSE_PROJECT_NAME".to_string())
         .or_insert_with(|| compose_project.clone());
-    for (k, v) in prepare_port_offset_overrides(repo_root, checkout.slot_index) {
-        eff_env.entry(k).or_insert(v);
+    let port_overrides = prepare_port_offset_overrides(repo_root, checkout.slot_index);
+    for (k, v) in &port_overrides {
+        eff_env.entry(k.clone()).or_insert_with(|| v.clone());
     }
     // Prevent `pnpm` from attempting to rewrite `.bin` shims due to relocated slot path.
     eff_env
@@ -988,6 +996,14 @@ pub fn run_in_virtual_checkout(
         recorded_exec_us = exec.duration_us;
         recorded_exit_class = vepo_core::events::ExitClass::from_exit_code(exec.exit_code);
 
+        let auxiliary_digest = if let Some(files) = projector.auxiliary_files() {
+            let mut hash = blake3::Hasher::new();
+            serde_json::to_writer(&mut hash, &(files, &port_overrides, _service_lease.env()))
+                .map_err(|e| ProjectError::Backend(e.to_string()))?;
+            Some(hash.finalize().to_hex().to_string())
+        } else {
+            None
+        };
         let inputs_changed = projector.inputs_changed(&checkout)?;
         let input_digest = if inputs_changed.is_some() {
             // Hash the original ordered manifest, never the tree left by the command.
@@ -1283,6 +1299,7 @@ pub fn run_in_virtual_checkout(
             new_delta_id: new_delta_id.take(),
             inputs_changed,
             input_digest,
+            auxiliary_digest,
         })
     })();
 
