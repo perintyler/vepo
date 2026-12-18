@@ -122,6 +122,31 @@ fn killed_producer_cannot_publish_partial_outputs() {
 }
 
 #[test]
+fn native_compute_run_and_batch_accept_hexadecimal_ref_names() {
+    let dir = setup_repo();
+    let root = dir.path();
+    let store = vepo_core::VepoStore::open(root).unwrap();
+    let name = "ab".repeat(32);
+    let id = store.resolve("cand-ok").unwrap().id;
+    store.create_ref(&name, &id).unwrap();
+    for command in ["run", "batch"] {
+        let (code, out, err) = vepo(
+            root,
+            &["compute", command, &name, "--plan", "plan.json", "--json"],
+        );
+        assert_eq!(code, 0, "{command}: {err}");
+        let report: Value = serde_json::from_str(&out).unwrap();
+        let steps = if command == "run" {
+            &report
+        } else {
+            &report["reports"][&name]
+        };
+        assert_eq!(steps[0]["delta_id"], id.as_str());
+        assert_eq!(steps[1]["exit_code"], 0);
+    }
+}
+
+#[test]
 fn compute_run_batch_stats_and_prune_end_to_end() {
     let dir = setup_repo();
     let p = dir.path();
@@ -439,6 +464,16 @@ assert Path('out/core').read_text() == 'core-v1\n'
     }
     assert_eq!(batch(&plan)["executed_count"], 6);
     assert_eq!(batch(&plan)["executed_count"], 6);
+
+    // A virtual diagnostic must reject a mutable ref shadowing an exact ID.
+    let store = vepo_core::VepoStore::open(p).unwrap();
+    let id = store.resolve("cand-ok").unwrap().id;
+    store
+        .create_ref(id.as_str(), &store.resolve("cand-fail").unwrap().id)
+        .unwrap();
+    let (code, out, err) = run(id.as_str());
+    assert_ne!(code, 0, "{out} {err}");
+    assert!(err.contains("shadows immutable input ID"), "{err}");
 
     // A no-op must not seal tracked source or a prior step's artifact.
     for output in ["core.txt", "out/", "out/core"] {

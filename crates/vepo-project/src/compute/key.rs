@@ -4,7 +4,7 @@
 //! - **Base-OID-independent**: both `recipe_digest` and `input_digest` depend purely on
 //!   canonical content/metadata/recipe semantics, never on `base_oid`.
 //! - **O(k) incremental Merkle hashing (`BaseMerkleCache`)**: for pinned Git bases, the base
-//!   directory Merkle trie is built once per `(base_oid, InputSpec)` in parallel and memoized.
+//!   directory Merkle trie is shared per `(base_oid, InputSpec)` in parallel and memoized.
 //!   Each candidate Delta touching `k` matching paths only re-hashes those `k` leaves and
 //!   updates their ancestor directory nodes in `O(k * depth)` — bit-for-bit identical to
 //!   hashing the entire `Base ⊕ Δ` tree from scratch.
@@ -373,7 +373,7 @@ impl BaseMerkleCache {
     }
 
     /// Compute the canonical `input_digest` for `(delta, input_spec, upstream_artifacts)` in
-    /// `O(k * depth)` time for pinned Git bases (hashing each `(base_oid, input_spec)` once).
+    /// `O(k * depth)` time for cached pinned Git bases.
     pub fn compute_input_digest(
         &self,
         repo_root: &Path,
@@ -405,7 +405,7 @@ impl BaseMerkleCache {
                 input_spec_key: input_spec.canonical_selector_bytes(),
             };
             // Hold the map only to find this key's slot. The first caller
-            // builds the tree; racing workers share it. Errors leave the slot
+            // builds the tree. Ordinary workers share it. Errors leave the slot
             // empty so another caller can retry.
             let slot = self
                 .entries
@@ -414,14 +414,9 @@ impl BaseMerkleCache {
                 .entry(cache_key)
                 .or_default()
                 .clone();
-            let mut tree = slot.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(existing) = tree.as_ref() {
-                existing.clone()
-            } else {
-                let built = build_base_merkle_tree(repo_root, Some(base_oid), cas, &matcher)?;
-                *tree = Some(built.clone());
-                built
-            }
+            cached_base_tree(&slot, || {
+                build_base_merkle_tree(repo_root, Some(base_oid), cas, &matcher)
+            })?
         } else {
             build_base_merkle_tree(repo_root, Some(base_oid), cas, &matcher)?
         };
@@ -446,6 +441,70 @@ impl BaseMerkleCache {
 
         Ok(final_tree)
     }
+}
+
+fn cached_base_tree(
+    slot: &BaseTreeSlot,
+    build: impl FnOnce() -> Result<Arc<MerkleNode>, ComputeError>,
+) -> Result<Arc<MerkleNode>, ComputeError> {
+    use std::sync::TryLockError;
+    let mut tree = match slot.try_lock() {
+        Ok(tree) => tree,
+        Err(TryLockError::Poisoned(err)) => err.into_inner(),
+        // An ordinary initializer may need this very worker for par_iter.
+        // On contention a Rayon worker builds locally with serial hashing,
+        // leaving the cache entry to its owner.
+        Err(TryLockError::WouldBlock) if rayon::current_thread_index().is_some() => return build(),
+        Err(TryLockError::WouldBlock) => slot.lock().unwrap_or_else(|e| e.into_inner()),
+    };
+    if let Some(existing) = tree.as_ref() {
+        return Ok(existing.clone());
+    }
+    let built = build()?;
+    *tree = Some(built.clone());
+    Ok(built)
+}
+
+#[test]
+fn virtual_merkle_worker_cannot_block_the_initializers_pool() {
+    use std::sync::mpsc::channel;
+    use std::time::Duration;
+
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(1)
+        .build()
+        .unwrap();
+    let slot = BaseTreeSlot::default();
+    let (started, ready) = channel();
+    let (send, result) = channel();
+    let owner = cached_base_tree(&slot, || {
+        // Reproduce a cold ordinary caller listing files while the only
+        // worker in its hashing pool asks for the same base and selector.
+        let other = slot.clone();
+        pool.spawn(move || {
+            started.send(()).unwrap();
+            let tree = cached_base_tree(&other, || Ok(MerkleNode::empty()));
+            let _ = send.send(tree);
+        });
+        ready.recv_timeout(Duration::from_secs(5)).unwrap();
+        // A bounded wait instead of par_iter lets a regression unwind
+        // and release the lock rather than hanging the test process.
+        let (hash, hashed) = channel();
+        pool.spawn(move || {
+            let _ = hash.send(MerkleNode::empty());
+        });
+        Ok(hashed
+            .recv_timeout(Duration::from_secs(5))
+            .expect("hashing pool blocked on the cold Merkle slot"))
+    })
+    .unwrap();
+    let worker = result
+        .recv_timeout(Duration::from_secs(5))
+        .unwrap()
+        .unwrap();
+    assert_eq!(worker.digest(), owner.digest());
+    let warm = cached_base_tree(&slot, || panic!("lost cached tree")).unwrap();
+    assert!(Arc::ptr_eq(&warm, &owner));
 }
 
 /// Collect every repo-relative path affected by a Delta (including `RenameFile { from }` sources).
@@ -933,7 +992,8 @@ fn virtual_recipe(
     Ok(compute_key(
         // v1 could seal pre-existing inputs. v2 predates pinned Linux
         // page retention and kernel enforcement of protected file modes.
-        "vepo.compute.virtual.bwrap./work.v3",
+        // v3 allowed new children under frozen package roots.
+        "vepo.compute.virtual.bwrap./work.v4",
         &recipe_digest(effective, hashes)?,
     ))
 }
@@ -988,6 +1048,7 @@ mod virtual_key_tests {
         for previous in [
             "vepo.compute.virtual.bwrap./work.v1",
             "vepo.compute.virtual.bwrap./work.v2",
+            "vepo.compute.virtual.bwrap./work.v3",
         ] {
             assert_ne!(compute_key(previous, &native), key);
         }

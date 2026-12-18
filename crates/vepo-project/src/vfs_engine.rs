@@ -196,6 +196,7 @@ pub struct VfsEngine {
     // For compute actions this is the exact tree hashed by the scheduler.
     source: Option<Arc<crate::compute::MerkleNode>>,
     source_failed: Arc<AtomicBool>,
+    frozen_packages: bool,
     repo_root: PathBuf,
     volume_name: String,
     delta_id: String,
@@ -258,6 +259,7 @@ impl VfsEngine {
             lower: Lower::Empty,
             source: None,
             source_failed: Arc::default(),
+            frozen_packages: false,
             repo_root,
             volume_name: volume_name.into(),
             delta_id: delta_id.into(),
@@ -432,6 +434,7 @@ impl VfsEngine {
         input_times: BTreeMap<String, std::time::Duration>,
     ) -> Result<(), VfsError> {
         self.input_times = input_times;
+        self.frozen_packages = self.source.is_some() && !packages.is_empty();
         for (path, entry) in packages {
             Self::record_delta_ancestors(&mut self.delta_dirs, &path);
             if self
@@ -632,9 +635,16 @@ impl VfsEngine {
             || base.starts_with("._")
     }
 
+    // Protect missing children too. Creating a new workspace node_modules
+    // directory could shadow a dependency from the frozen root installation.
+    fn frozen_package_path(&self, rel: &str) -> bool {
+        self.frozen_packages && rel.split('/').any(|part| part == "node_modules")
+    }
+
     fn check_writable(&self, rel: &str) -> Result<(), VfsError> {
         if self.readonly
             || self.artifact.protects(rel)
+            || self.frozen_package_path(rel)
             || self.source.as_ref().is_some_and(|tree| {
                 tree.contains(rel)
                     || self.delta_files.contains_key(rel)
@@ -761,6 +771,7 @@ impl VfsEngine {
         // Ancestors must stay writable so consumers can create sibling outputs.
         if matches!(self.lower, Lower::Empty)
             || self.artifact.is_readonly_artifact(rel)
+            || (attr.kind == VfsItemKind::Directory && self.frozen_package_path(rel))
             || (attr.kind == VfsItemKind::File
                 && ((self.source.is_some() && !self.upper.contains_key(rel))
                     || (cfg!(target_os = "linux")

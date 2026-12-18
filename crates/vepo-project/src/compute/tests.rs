@@ -2174,11 +2174,14 @@ fn remove_dir_all_writable_never_follows_root_or_dangling_symlinks() {
 }
 
 #[test]
-fn exact_compute_input_rejects_shadowing_mutable_ref() {
+fn virtual_compute_input_rejects_shadowing_mutable_ref() {
     let (dir, store, head) = init_git_repo(&[("source", "original")]);
     let id = create_delta(&store, dir.path(), "saved", &head, vec![]);
     let labels = [id.clone()];
-    engine::PinnedBatch::resolve(&store, &labels).unwrap();
+    engine::PinnedBatch::resolve(&store, &labels)
+        .unwrap()
+        .validate_virtual_ids()
+        .unwrap();
     let other = create_delta(
         &store,
         dir.path(),
@@ -2187,8 +2190,9 @@ fn exact_compute_input_rejects_shadowing_mutable_ref() {
         vec![make_blob_op(&store, "source", b"changed", false)],
     );
     assert_eq!(store.resolve(&id).unwrap().id.0, other);
+    let batch = engine::PinnedBatch::resolve(&store, &labels).unwrap();
     assert!(
-        matches!(engine::PinnedBatch::resolve(&store, &labels), Err(ComputeError::InvalidPlan(e)) if e.contains("shadows"))
+        matches!(batch.validate_virtual_ids(), Err(ComputeError::InvalidPlan(e)) if e.contains("shadows"))
     );
 }
 

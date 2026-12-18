@@ -86,16 +86,6 @@ impl<'a> PinnedBatch<'a> {
         let (inputs, pins) = store.retain_inputs(&names)?;
         let mut deltas = Vec::with_capacity(inputs.len());
         for (label, delta) in names.into_iter().zip(inputs) {
-            // Resolution prefers names. An exact candidate ID passed by
-            // verification must never execute a shadowing mutable ref.
-            if label.len() == 64
-                && label.bytes().all(|b| b.is_ascii_hexdigit())
-                && label != delta.id.as_str()
-            {
-                return Err(ComputeError::InvalidPlan(format!(
-                    "a Delta ref shadows immutable input ID {label}"
-                )));
-            }
             if !delta.conflicts.is_empty() {
                 return Err(ComputeError::InvalidPlan(format!(
                     "delta `{label}` ({}) has unresolved conflicts",
@@ -109,6 +99,24 @@ impl<'a> PinnedBatch<'a> {
             _pins: pins,
             deltas,
         })
+    }
+
+    // Native compute resolves user labels with the store's normal name-first
+    // semantics. Virtual execution also receives immutable IDs from verification,
+    // so reject any full ID that resolved to a different revision before work.
+    #[cfg(any(target_os = "linux", test))]
+    pub(super) fn validate_virtual_ids(&self) -> Result<(), ComputeError> {
+        for (label, delta) in &self.deltas {
+            if label.len() == 64
+                && label.bytes().all(|b| b.is_ascii_hexdigit())
+                && label != delta.id.as_str()
+            {
+                return Err(ComputeError::InvalidPlan(format!(
+                    "a Delta ref shadows immutable input ID {label}"
+                )));
+            }
+        }
+        Ok(())
     }
 }
 
@@ -258,7 +266,10 @@ impl ComputeEngine {
         let verification = match &self.executor {
             Executor::Native(_) => None,
             #[cfg(target_os = "linux")]
-            Executor::Virtual(_) => Some(&_activity),
+            Executor::Virtual(_) => {
+                batch.validate_virtual_ids()?;
+                Some(&_activity)
+            }
         };
         let t0 = Instant::now();
         let topo_order = match &self.executor {
