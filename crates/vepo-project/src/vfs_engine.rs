@@ -685,6 +685,10 @@ impl VfsEngine {
         // Ancestors must stay writable so consumers can create sibling outputs.
         if matches!(self.lower, Lower::Empty)
             || matches!(&self.artifact, artifact::Role::Consumer(root) if Path::new(rel).starts_with(root))
+            || (cfg!(target_os = "linux")
+                && self.pinned()
+                && attr.kind == VfsItemKind::File
+                && self.check_writable(rel).is_err())
         {
             attr.mode &= !0o222;
         }

@@ -7,7 +7,20 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub(crate) struct Fuse(pub Arc<Mutex<VfsEngine>>);
+pub(crate) struct Fuse {
+    engine: Arc<Mutex<VfsEngine>>,
+    no_open: bool,
+}
+
+impl Fuse {
+    pub(crate) fn new(engine: Arc<Mutex<VfsEngine>>) -> Self {
+        Self {
+            engine,
+            no_open: false,
+        }
+    }
+}
+
 const TTL: Duration = Duration::from_secs(1);
 
 fn ino(id: u64) -> u64 {
@@ -66,10 +79,32 @@ macro_rules! respond {
 }
 
 impl Filesystem for Fuse {
+    fn init(&mut self, _: &Request, config: &mut KernelConfig) -> Result<(), libc::c_int> {
+        // Each pinned Linux mount owns its inodes for its lifetime. Even on
+        // writable mounts, changes go through this kernel and replacements
+        // detach the old inode. A live host lower cannot keep cached pages.
+        self.no_open = self.engine.lock().unwrap().pinned()
+            && config
+                .add_capabilities(consts::FUSE_NO_OPEN_SUPPORT)
+                .is_ok();
+        Ok(())
+    }
+
+    fn open(&mut self, _: &Request, _: u64, _: i32, reply: ReplyOpen) {
+        // DefaultPermissions checks access and we keep no file handles.
+        // ENOSYS tells supporting kernels to retain pages across opens and
+        // skip subsequent OPEN and RELEASE requests for regular files.
+        if self.no_open {
+            reply.error(libc::ENOSYS);
+        } else {
+            reply.opened(0, 0);
+        }
+    }
+
     fn lookup(&mut self, _: &Request, parent: u64, n: &OsStr, reply: ReplyEntry) {
         let a = respond!(
             reply,
-            self.0
+            self.engine
                 .lock()
                 .unwrap()
                 .lookup(ino(parent), respond!(reply, name(n)))
@@ -77,7 +112,7 @@ impl Filesystem for Fuse {
         reply.entry(&TTL, &attr(a), 0);
     }
     fn getattr(&mut self, _: &Request, id: u64, _: Option<u64>, reply: ReplyAttr) {
-        let a = respond!(reply, self.0.lock().unwrap().getattr(ino(id)));
+        let a = respond!(reply, self.engine.lock().unwrap().getattr(ino(id)));
         reply.attr(&TTL, &attr(a));
     }
     fn setattr(
@@ -115,11 +150,11 @@ impl Filesystem for Fuse {
             mtime_sec: time.map(|t| t.as_secs() as i64),
             mtime_nsec: time.map(|t| t.subsec_nanos()),
         };
-        let a = respond!(reply, self.0.lock().unwrap().setattr(ino(id), &req));
+        let a = respond!(reply, self.engine.lock().unwrap().setattr(ino(id), &req));
         reply.attr(&TTL, &attr(a));
     }
     fn readdir(&mut self, _: &Request, id: u64, _: u64, offset: i64, mut reply: ReplyDirectory) {
-        let mut engine = self.0.lock().unwrap();
+        let mut engine = self.engine.lock().unwrap();
         let dir = respond!(reply, engine.getattr(ino(id)));
         if offset == 0 && reply.add(id, 1, FileType::Directory, ".") {
             return reply.ok();
@@ -156,7 +191,7 @@ impl Filesystem for Fuse {
     ) {
         let data = respond!(
             reply,
-            self.0
+            self.engine
                 .lock()
                 .unwrap()
                 .read(ino(id), offset as u64, size as usize)
@@ -164,7 +199,7 @@ impl Filesystem for Fuse {
         reply.data(&data);
     }
     fn readlink(&mut self, _: &Request, id: u64, reply: ReplyData) {
-        let link = respond!(reply, self.0.lock().unwrap().readlink(ino(id)));
+        let link = respond!(reply, self.engine.lock().unwrap().readlink(ino(id)));
         reply.data(link.as_bytes());
     }
     fn write(
@@ -181,7 +216,10 @@ impl Filesystem for Fuse {
     ) {
         let count = respond!(
             reply,
-            self.0.lock().unwrap().write(ino(id), offset as u64, data)
+            self.engine
+                .lock()
+                .unwrap()
+                .write(ino(id), offset as u64, data)
         );
         reply.written(count as u32);
     }
@@ -197,7 +235,7 @@ impl Filesystem for Fuse {
     ) {
         let a = respond!(
             reply,
-            self.0
+            self.engine
                 .lock()
                 .unwrap()
                 .create_file(ino(parent), respond!(reply, name(n)), mode)
@@ -207,7 +245,7 @@ impl Filesystem for Fuse {
     fn mkdir(&mut self, _: &Request, parent: u64, n: &OsStr, mode: u32, _: u32, reply: ReplyEntry) {
         let a = respond!(
             reply,
-            self.0
+            self.engine
                 .lock()
                 .unwrap()
                 .mkdir(ino(parent), respond!(reply, name(n)), mode)
@@ -217,7 +255,7 @@ impl Filesystem for Fuse {
     fn unlink(&mut self, _: &Request, parent: u64, n: &OsStr, reply: ReplyEmpty) {
         respond!(
             reply,
-            self.0
+            self.engine
                 .lock()
                 .unwrap()
                 .remove(ino(parent), respond!(reply, name(n)))
@@ -242,7 +280,7 @@ impl Filesystem for Fuse {
         }
         respond!(
             reply,
-            self.0.lock().unwrap().rename(
+            self.engine.lock().unwrap().rename(
                 ino(parent),
                 respond!(reply, name(n)),
                 ino(newparent),
@@ -254,7 +292,7 @@ impl Filesystem for Fuse {
     fn symlink(&mut self, _: &Request, parent: u64, n: &OsStr, target: &Path, reply: ReplyEntry) {
         let a = respond!(
             reply,
-            self.0.lock().unwrap().symlink(
+            self.engine.lock().unwrap().symlink(
                 ino(parent),
                 respond!(reply, name(n)),
                 respond!(reply, name(target.as_os_str()))
@@ -263,7 +301,7 @@ impl Filesystem for Fuse {
         reply.entry(&TTL, &attr(a), 0);
     }
     fn statfs(&mut self, _: &Request, _: u64, reply: ReplyStatfs) {
-        let s = self.0.lock().unwrap().statfs();
+        let s = self.engine.lock().unwrap().statfs();
         reply.statfs(
             s.total_blocks,
             s.free_blocks,
