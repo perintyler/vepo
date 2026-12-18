@@ -122,7 +122,7 @@ fn open_engine(repo_root: &Path, virtual_run: bool) -> Result<ComputeEngine> {
     })
 }
 
-pub(super) fn run_single(
+fn run_single(
     repo_root: &Path,
     delta: &str,
     plan_path: &Path,
@@ -135,21 +135,46 @@ pub(super) fn run_single(
         .with_context(|| format!("failed to resolve immutable delta `{delta}`"))?;
     let plan = load_plan(repo_root, plan_path)?;
     let engine = open_engine(repo_root, virtual_run)?;
-
     let batch = engine.run_pinned(&inputs, &plan, jobs)?;
     let reports = batch
         .reports
         .into_values()
         .next()
         .context("missing compute report")?;
+    print_single(&reports, json, virtual_run)
+}
 
+pub(super) fn run_diagnostic_plan(repo_root: &Path, target: &str, plan_path: &Path) -> Result<i32> {
+    let mut plan = load_plan(repo_root, plan_path)?;
+    let store = VepoStore::open(repo_root)?;
+    let cfg = vepo_core::VepoConfig::load(repo_root);
+    let admit = || vepo_project::pnpm::admit_diagnostic_plan(repo_root, target, &cfg);
+    let readonly = admit()?;
+    for step in &mut plan.steps {
+        step.readonly_paths.extend_from_slice(&readonly);
+    }
+    let engine = ComputeEngine::open_virtual(repo_root)?;
+    let reports =
+        engine.run_plan_with_cancel(&store, target, &plan, Some(super::live::cancellation()?))?;
+
+    // A writer may have acquired the name or moved it during execution.
+    admit()?;
+    let selected = reports.first().context("missing compute report")?;
+    anyhow::ensure!(
+        store.resolve(target)?.id.as_str() == selected.delta_id,
+        "stale virtual result: selected revision changed"
+    );
+    print_single(&reports, false, true)
+}
+
+fn print_single(reports: &[StepReport], json: bool, virtual_run: bool) -> Result<i32> {
     if json {
-        println!("{}", serde_json::to_string_pretty(&reports)?);
+        println!("{}", serde_json::to_string_pretty(reports)?);
     } else if virtual_run {
         if let Some(first) = reports.first() {
             eprintln!("[vepo] virtual plan delta={}", first.delta_id);
         }
-        for report in &reports {
+        for report in reports {
             print!("{}", report.stdout);
             eprint!("{}", report.stderr);
             eprintln!(
@@ -160,7 +185,7 @@ pub(super) fn run_single(
             );
         }
     } else {
-        print_step_table(&reports);
+        print_step_table(reports);
     }
 
     let first_failure = reports.iter().find_map(|r| {

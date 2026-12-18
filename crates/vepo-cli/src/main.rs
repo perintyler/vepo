@@ -4140,7 +4140,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     bail!("virtual execution does not accept a different backend");
                 }
                 if let Some(path) = plan {
-                    let code = compute_cmd::run_single(&repo_root, &target, &path, 1, false, true)?;
+                    let code = compute_cmd::run_diagnostic_plan(&repo_root, &target, &path)?;
                     if code != 0 {
                         return Err(CliExit::new(code, vepo_core::events::Outcome::CommandFailed).into());
                     }

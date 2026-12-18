@@ -240,7 +240,7 @@ impl VfsEngine {
         Ok(())
     }
 
-    fn check_artifact_destination_available(&mut self, path: &str) -> Result<()> {
+    pub(crate) fn check_artifact_destination_available(&mut self, path: &str) -> Result<()> {
         validate(path)?;
         self.check_artifact_parents(path)?;
         ensure!(
@@ -249,7 +249,7 @@ impl VfsEngine {
                     .delta_deleted
                     .iter()
                     .any(|p| Path::new(p).starts_with(path)),
-            "artifact path collides with source or deletion: {path}"
+            "artifact path collides with an input or deletion: {path}"
         );
         Ok(())
     }
@@ -539,6 +539,18 @@ mod tests {
         let mut view = engine(tmp.path());
         let failed = view.install_compute_artifact(&cas, &digest)?;
         assert!(view.install_compute_artifact(&cas, &digest).is_err());
+        for path in [
+            "sdk",
+            "result",
+            "packages/sdk/dist",
+            "packages/sdk/dist/index.js",
+        ] {
+            assert!(
+                view.check_artifact_destination_available(path).is_err(),
+                "{path}"
+            );
+        }
+        view.check_artifact_destination_available("packages/sdk/sibling")?;
         let packages = view.lookup(ROOT_INO, "packages")?.ino;
         let sdk = view.lookup(packages, "sdk")?.ino;
         let dist = view.lookup(sdk, "dist")?.ino;

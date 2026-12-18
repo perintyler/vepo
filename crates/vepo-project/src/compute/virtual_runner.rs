@@ -43,6 +43,7 @@ impl VirtualRunner {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn execute_step(
         &self,
         view: &VirtualView<'_>,
@@ -51,6 +52,7 @@ impl VirtualRunner {
         cas: &ArtifactCas,
         source: Arc<MerkleNode>,
         deps: &Dependencies,
+        cancel: Option<&AtomicBool>,
     ) -> Result<ExecOutcome, ComputeError> {
         let opts = MountOpts {
             readonly_paths: spec
@@ -70,6 +72,14 @@ impl VirtualRunner {
                     .install_compute_artifact(cas, digest)
                     .map_err(failure)?,
             );
+        }
+        // Sealing walks the merged mount. Require fresh output roots so a
+        // successful no-op cannot republish source or an upstream artifact.
+        for output in &spec.outputs {
+            let root = super::spec::normalize_output_path(output)?;
+            engine
+                .check_artifact_destination_available(&root)
+                .map_err(failure)?;
         }
         let env = super::key::virtual_env(spec)?;
         let check_reads = || -> anyhow::Result<()> {
@@ -96,8 +106,10 @@ impl VirtualRunner {
                         Ok(())
                     });
                 }
-                let (output, cpu_ms) =
-                    platform::measured_output(&mut command, &AtomicBool::new(false))?;
+                let (output, cpu_ms) = platform::measured_output(
+                    &mut command,
+                    cancel.unwrap_or(&AtomicBool::new(false)),
+                )?;
                 let duration_ms = start.elapsed().as_millis() as u64;
                 check_reads()?;
                 // The sandbox PID namespace has exited, but FUSE still serves

@@ -419,8 +419,9 @@ fn verify(
         )
     };
     if let Some(plan) = &virtual_compute {
-        let result = ComputeEngine::open_virtual(repo)
-            .and_then(|engine| engine.run_plan(store, source.id.as_str(), plan));
+        let result = ComputeEngine::open_virtual(repo).and_then(|engine| {
+            engine.run_plan_with_cancel(store, source.id.as_str(), plan, cancellation)
+        });
         if cancelled() {
             return finish("cancelled", json!({}));
         }

@@ -799,6 +799,13 @@ impl ComputeStore {
     /// Acquire a shared cross-process activity lock held by active compute batches so
     /// concurrent `prune` calls wait until active batches finish before evicting artifacts.
     pub fn acquire_activity_guard(&self) -> Result<StoreActivityGuard, ComputeError> {
+        self.activity_guard(None)
+    }
+
+    pub(super) fn activity_guard(
+        &self,
+        flag: Option<&std::sync::atomic::AtomicBool>,
+    ) -> Result<StoreActivityGuard, ComputeError> {
         let lock_path = self.compute_root.join("prune.lock");
         let file = OpenOptions::new()
             .create(true)
@@ -806,7 +813,11 @@ impl ComputeStore {
             .write(true)
             .truncate(false)
             .open(&lock_path)?;
-        file.lock_shared()?;
+        if let Some(flag) = flag {
+            super::lock_interruptibly(flag, || file.try_lock_shared())?;
+        } else {
+            file.lock_shared()?;
+        }
         Ok(StoreActivityGuard {
             _file: file,
             verified: Mutex::default(),

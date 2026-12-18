@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Condvar, Mutex};
 
 const NUM_SHARDS: usize = 64;
@@ -83,7 +84,11 @@ struct CrossProcessLock {
 }
 
 impl CrossProcessLock {
-    fn acquire(inflight_dir: &Path, key: &str) -> Result<Self, ComputeError> {
+    fn acquire(
+        inflight_dir: &Path,
+        key: &str,
+        cancel: Option<&AtomicBool>,
+    ) -> Result<Self, ComputeError> {
         fs::create_dir_all(inflight_dir)?;
         let safe_key: String = key
             .chars()
@@ -97,7 +102,11 @@ impl CrossProcessLock {
             .write(true)
             .truncate(false)
             .open(&lock_path)?;
-        acquire_flock_exclusive(&file)?;
+        if let Some(flag) = cancel {
+            super::lock_interruptibly(flag, || file.try_lock())?;
+        } else {
+            acquire_flock_exclusive(&file)?;
+        }
         Ok(Self {
             _file: file,
             lock_path,
@@ -180,6 +189,34 @@ impl<T: Clone> Singleflight<T> {
         FRecheck: FnOnce() -> Result<Option<T>, ComputeError>,
         FWork: FnOnce() -> Result<T, ComputeError>,
     {
+        self.run_with_cancel(key, None, recheck_cache, work)
+    }
+
+    pub(super) fn run_with_cancel(
+        &self,
+        key: &str,
+        cancel: Option<&AtomicBool>,
+        recheck_cache: impl FnOnce() -> Result<Option<T>, ComputeError>,
+        work: impl FnOnce() -> Result<T, ComputeError>,
+    ) -> Result<SingleflightResult<T>, ComputeError> {
+        // A cancellable verification runs one revision sequentially. Coordinate
+        // with independent callers via the same file lock and durable success
+        // cache, without broadcasting a leader's cancellation to local waiters.
+        if cancel.is_some() {
+            let _lock = CrossProcessLock::acquire(&self.inflight_dir, key, cancel)?;
+            super::check_cancelled(cancel)?;
+            if let Some(value) = recheck_cache()? {
+                return Ok(SingleflightResult {
+                    value,
+                    coalesced: true,
+                });
+            }
+            super::check_cancelled(cancel)?;
+            return Ok(SingleflightResult {
+                value: work()?,
+                coalesced: false,
+            });
+        }
         let shard = self.shard_for(key);
 
         // Level 1: in-process sharded singleflight.
@@ -222,7 +259,7 @@ impl<T: Clone> Singleflight<T> {
         };
 
         // Level 2: cross-process per-key lockfile.
-        let _xproc_lock = match CrossProcessLock::acquire(&self.inflight_dir, key) {
+        let _xproc_lock = match CrossProcessLock::acquire(&self.inflight_dir, key, None) {
             Ok(lock) => lock,
             Err(e) => {
                 let msg = e.to_string();
@@ -262,5 +299,47 @@ impl<T: Clone> Singleflight<T> {
                 Err(e)
             }
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::sync::atomic::Ordering;
+
+    #[test]
+    fn virtual_cancelled_waiter_does_not_interrupt_the_producer() {
+        let dir = tempfile::tempdir().unwrap();
+        let flight = Singleflight::new(dir.path());
+        let flag = AtomicBool::new(false);
+        let result = flight
+            .run(
+                "key",
+                || Ok(None),
+                || {
+                    std::thread::scope(|scope| {
+                        let waiter = scope.spawn(|| {
+                            flight.run_with_cancel(
+                                "key",
+                                Some(&flag),
+                                || panic!("still locked"),
+                                || panic!("cancelled work"),
+                            )
+                        });
+                        flag.store(true, Ordering::Release);
+                        let err = waiter.join().unwrap().unwrap_err();
+                        assert!(err.to_string().contains("cancelled"));
+                    });
+                    Ok(42)
+                },
+            )
+            .unwrap();
+        assert_eq!(result.value, 42);
+        assert!(!result.coalesced);
+        flag.store(false, Ordering::Release);
+        let next = flight
+            .run_with_cancel("key", Some(&flag), || Ok(Some(42)), || panic!("reran"))
+            .unwrap();
+        assert!(next.coalesced);
     }
 }

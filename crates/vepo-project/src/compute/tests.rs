@@ -2169,3 +2169,51 @@ fn exact_compute_input_rejects_shadowing_mutable_ref() {
         matches!(engine::PinnedBatch::resolve(&store, &labels), Err(ComputeError::InvalidPlan(e)) if e.contains("shadows"))
     );
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires Linux FUSE, bubblewrap and user namespaces"]
+fn virtual_cancellation_reaps_running_step_and_releases_pins() {
+    use std::sync::atomic::AtomicBool;
+    use std::time::{Duration, Instant};
+
+    let (dir, store, head) = init_git_repo(&[("source", "input")]);
+    let id = create_delta(&store, dir.path(), "candidate", &head, vec![]);
+    let engine = ComputeEngine::open_virtual(dir.path()).unwrap();
+    let plan = ComputePlan::from_json_str(&serde_json::json!({"steps":[
+        {"name":"producer","inputs":"FullTree","command":["/bin/sh","-ec","touch started && exec sleep 15"],
+         "outputs":["started"],"env":{"VEPO_FROZEN_HOST_ID":"a".repeat(64)}},
+        {"name":"consumer","deps":["producer"],"inputs":"FullTree","command":["/bin/true"],
+         "env":{"VEPO_FROZEN_HOST_ID":"a".repeat(64)}}
+    ]}).to_string()).unwrap();
+    let mounts = engine.store().compute_root().join("mounts");
+    let flag = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        let signal = scope.spawn(|| {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while !fs::read_dir(&mounts)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .any(|entry| entry.path().join("root/started").is_file())
+            {
+                assert!(Instant::now() < deadline, "producer never started");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            let sent = Instant::now();
+            flag.store(true, Ordering::Release);
+            sent
+        });
+        let err = engine
+            .run_plan_with_cancel(&store, &id, &plan, Some(&flag))
+            .unwrap_err();
+        assert!(err.to_string().contains("cancelled"), "{err}");
+        assert!(
+            signal.join().unwrap().elapsed() < Duration::from_secs(10),
+            "cancellation waited for the producer to exit on its own"
+        );
+    });
+    assert_eq!(engine.stats().unwrap().action_count, 0);
+    assert!(fs::read_dir(mounts).unwrap().next().is_none());
+    engine.prune(0).unwrap();
+}

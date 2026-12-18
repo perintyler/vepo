@@ -31,6 +31,10 @@ Here is a minimal plan for a repository with tracked files `lib/value` and `clie
 }
 ```
 
+Each virtual engine opens the FUSE device and runs a Bubblewrap namespace probe before serving cached actions. A cache hit skips the workspace mount, so it cannot detect a later mount failure.
+
+The `run --virtual --no-capture --plan` shortcut applies the same repository configuration and lease checks as a single virtual diagnostic. It checks again for writers and unfinished transitions and verifies the selected revision before reporting. Use `compute run` to target an immutable saved revision independently of active editing.
+
 The example executes fresh. To share a deterministic step, set its `env.VEPO_FROZEN_HOST_ID` to the 64 hexadecimal characters of the trusted runtime image's SHA-256. This is a caller assertion. Vepo hashes declared system tools, the resolved system command, Bubblewrap and mounted configuration, but cannot attest to the host image. Keep the runtime including `/usr` immutable throughout use and change the ID whenever the image changes. Leave the ID unset or use `"cacheable": false` for mutable or unknown inputs, time, randomness, machine-specific behavior or side effects. Network access is disabled during execution. This boundary assumes trusted plans and deterministic tools.
 
 For pnpm, run `vepo prepare-pnpm left --filter client` once in a supported workspace and use the returned digest as `toolchain.installation_id` on each step requiring it. Use the same pinned tools during preparation and execution. The runner controls PATH and pnpm dependency verification. Include all workspace files that the command needs in the source selector. The batch authenticates the package image once per installation and checks installation inputs against each revision before cache lookup. Changing package inputs requires a matching prepared installation.
@@ -38,16 +42,19 @@ For pnpm, run `vepo prepare-pnpm left --filter client` once in a supported works
 ### What a consumer sees
 
 * The input Merkle tree controls both lookup and directory listing. Unselected source files are absent. Observed selectors use the conservative selected tree without accepting a previous read trace as proof. Source, frozen packages and mounted artifacts are read-only. Writes to fresh paths live in the private upper.
-* Declare outputs at fresh paths with visible parent directories. Successful jobs stream regular files and directories from the mounted view into the existing atomic CAS stage. Output symlinks, reserved paths, overlapping roots and artifacts over 128 MiB or 16,384 entries are rejected. Modes preserve executable status. Consumers mount the authenticated manifest and read file bodies on demand. Even when a producer reruns, an identical sealed artifact allows downstream reuse.
+* Declare outputs at fresh paths with visible parent directories. Vepo rejects roots that already exist in the selected source, package image or upstream artifacts before starting the producer. Successful jobs stream regular files and directories from the mounted view into the existing atomic CAS stage. Output symlinks, reserved paths, overlapping roots and artifacts over 128 MiB or 16,384 entries are rejected. Modes preserve executable status. Consumers mount the authenticated manifest and read file bodies on demand. Even when a producer reruns, an identical sealed artifact allows downstream reuse.
 * The graph shares the existing action store, singleflight and prune guard. At most four virtual actions per compute root can hold lanes across clients. `--jobs` limits workers within a call. Each pinned batch verifies an immutable artifact once on cache hits. File reads from mounted artifacts still authenticate their contents. Physical costs include Git objects, package and tool images, CAS data and staging, SQLite, lock files, mount points, memory for private writes and retained artifact bytes, and sandbox scratch space. Preparing dependencies and building the runner are separate operations.
 
 ### Integration feedback
 
 Pass the plan object as `virtual_compute` in `vepo_verify` with `deltas`, or in a `vepo mcp --integrate` session plan with `groups` and `target_ref`. Omit the private `command` field. Use absolute executable paths for integration. Up to 32 virtual combinations can be requested. External session inputs disable action reuse. Ordinary named reads and edits receive feedback bound to their saved revisions. A changed ref, target or verification profile invalidates that selection. A green diagnostic grants no authority to publish.
 
+Cancelling an MCP verification or interrupting a plan diagnostic stops scheduling further work and terminates the active virtual command. Independent callers waiting on the same action can retry after cleanup. Completed successful actions remain reusable.
+
 On a Linux runner with the prerequisites, run the real mount checks using these commands.
 
 ```sh
+cargo test -p vepo-project --lib virtual_cancellation -- --ignored
 cargo test -p vepo-cli --test compute_cli --test code_mode virtual -- --ignored
 python3 -IB examples/integration/motion.py "$PWD/target/debug/vepo" --virtual
 ```

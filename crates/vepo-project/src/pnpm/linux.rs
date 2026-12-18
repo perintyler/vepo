@@ -14,12 +14,7 @@ fn sandbox(work: &Path, tools: Option<&Tools>, install: bool) -> Command {
     sandbox_env(work, tools, install, &Default::default())
 }
 
-fn sandbox_env(
-    work: &Path,
-    tools: Option<&Tools>,
-    install: bool,
-    env: &std::collections::BTreeMap<String, String>,
-) -> Command {
+fn sandbox_base(tools: Option<&Tools>, install: bool) -> Command {
     let mut cmd = Command::new("/usr/bin/bwrap");
     cmd.env_clear().args([
         "--die-with-parent",
@@ -96,6 +91,16 @@ fn sandbox_env(
             .arg(&tools.pnpm)
             .arg("/tools/pnpm");
     }
+    cmd
+}
+
+fn sandbox_env(
+    work: &Path,
+    tools: Option<&Tools>,
+    install: bool,
+    env: &std::collections::BTreeMap<String, String>,
+) -> Command {
+    let mut cmd = sandbox_base(tools, install);
     // Set recipe variables inside the namespace. In particular, do not
     // inject LD_* or similar overrides into the sandbox launcher itself.
     for (key, value) in env {
@@ -233,7 +238,25 @@ fn mounted_tools(root: &Path) -> Result<Tools> {
 
 pub(crate) fn require_sandbox() -> Result<()> {
     super::pinned::require_executable(Path::new("/usr/bin/bwrap"))?;
-    super::pinned::require_executable(Path::new("/usr/bin/fusermount3"))
+    super::pinned::require_executable(Path::new("/usr/bin/fusermount3"))?;
+    // Probe once per engine open, before any warm lookup. Policy can deny
+    // namespace creation even when both helpers are executable. Exercise the
+    // execution flags and system mounts without binding a workspace.
+    probe_sandbox(sandbox_base(None, false))
+}
+
+fn probe_sandbox(mut cmd: Command) -> Result<()> {
+    let out = cmd
+        .args(["--chdir", "/", "--", "/usr/bin/true"])
+        .output()
+        .context("launching bubblewrap namespace probe")?;
+    ensure!(
+        out.status.success(),
+        "bubblewrap namespace probe failed ({}): {}",
+        out.status,
+        String::from_utf8_lossy(&out.stderr).trim()
+    );
+    Ok(())
 }
 
 /// A single Linux command path for diagnostic runs and compute. The caller
@@ -415,6 +438,30 @@ pub(crate) fn measured_output(
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[test]
+    fn virtual_probe_uses_execution_namespaces_without_a_workspace() {
+        let cmd = sandbox_base(None, false);
+        let args: Vec<_> = cmd.get_args().map(|arg| arg.to_str().unwrap()).collect();
+        for required in [
+            "--unshare-user",
+            "--unshare-pid",
+            "--unshare-ipc",
+            "--unshare-net",
+        ] {
+            assert!(args.contains(&required));
+        }
+        assert!(!args.contains(&"/work"));
+    }
+
+    #[test]
+    fn virtual_probe_rejects_namespace_denial_after_previous_success() {
+        probe_sandbox(Command::new("/usr/bin/true")).unwrap();
+        let mut denied = Command::new("/bin/sh");
+        denied.args(["-c", "echo 'namespace denied' >&2; exit 1"]);
+        let err = probe_sandbox(denied).unwrap_err();
+        assert!(err.to_string().contains("namespace denied"));
+    }
 
     #[test]
     fn compute_env_is_applied_only_inside_the_sandbox() {

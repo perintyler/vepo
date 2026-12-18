@@ -224,8 +224,8 @@ mod tests {
         let mut p = plan(json!([]));
         assert!(p.validate().is_err());
         p.groups = (0..32).map(|i| vec![format!("n{i}")]).collect();
-        for i in 0..4 {
-            p.groups[i].push(format!("alt{i}"));
+        for (i, group) in p.groups.iter_mut().take(4).enumerate() {
+            group.push(format!("alt{i}"));
         }
         p.validate().unwrap();
         assert_eq!(p.selections().len(), 16);

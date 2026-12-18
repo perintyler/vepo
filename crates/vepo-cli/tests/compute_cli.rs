@@ -439,4 +439,22 @@ assert Path('out/core').read_text() == 'core-v1\n'
     }
     assert_eq!(batch(&plan)["executed_count"], 6);
     assert_eq!(batch(&plan)["executed_count"], 6);
+
+    // A no-op must not seal tracked source or a prior step's artifact.
+    for output in ["core.txt", "out/", "out/core"] {
+        let collision = json!({"steps": [
+            plan["steps"][0],
+            {
+                "name": "noop",
+                "command": ["/bin/true"],
+                "inputs": {"PathPrefixes": ["core.txt"]},
+                "deps": ["build"],
+                "outputs": [output]
+            }
+        ]});
+        fs::write(p.join("plan.json"), collision.to_string()).unwrap();
+        let (code, out, err) = run("cand-ok");
+        assert_ne!(code, 0, "{output}: {out} {err}");
+        assert!(err.contains("artifact path collides"), "{output}: {err}");
+    }
 }

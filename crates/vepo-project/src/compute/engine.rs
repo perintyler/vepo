@@ -12,7 +12,7 @@ use super::ComputeError;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::Instant;
 use vepo_core::{CasStore, Delta, VepoStore};
@@ -204,7 +204,21 @@ impl ComputeEngine {
         delta_id: &str,
         plan: &ComputePlan,
     ) -> Result<Vec<StepReport>, ComputeError> {
-        let batch = self.run_batch(vepo_store, &[delta_id.to_string()], plan, 1)?;
+        self.run_plan_with_cancel(vepo_store, delta_id, plan, None)
+    }
+
+    /// Cancellation stops new work and interrupts virtual sandbox execution.
+    /// Native commands already running finish before the batch returns.
+    pub fn run_plan_with_cancel(
+        &self,
+        vepo_store: &VepoStore,
+        delta_id: &str,
+        plan: &ComputePlan,
+        cancel: Option<&AtomicBool>,
+    ) -> Result<Vec<StepReport>, ComputeError> {
+        super::check_cancelled(cancel)?;
+        let inputs = PinnedBatch::resolve(vepo_store, &[delta_id.to_string()])?;
+        let batch = self.run_pinned_inner(&inputs, plan, 1, cancel)?;
         Ok(batch.reports.into_values().next().unwrap_or_default())
     }
 
@@ -229,7 +243,17 @@ impl ComputeEngine {
         plan: &ComputePlan,
         jobs: usize,
     ) -> Result<BatchReport, ComputeError> {
-        let _activity = self.store.acquire_activity_guard()?;
+        self.run_pinned_inner(batch, plan, jobs, None)
+    }
+
+    fn run_pinned_inner(
+        &self,
+        batch: &PinnedBatch<'_>,
+        plan: &ComputePlan,
+        jobs: usize,
+        cancel: Option<&AtomicBool>,
+    ) -> Result<BatchReport, ComputeError> {
+        let _activity = self.store.activity_guard(cancel)?;
         // Virtual mounts independently authenticate every lazily opened file.
         let verification = match &self.executor {
             Executor::Native(_) => None,
@@ -252,6 +276,7 @@ impl ComputeEngine {
         let mut tc_batch_cache: HashMap<PathBuf, String> = HashMap::new();
         let mut recipe_digests: Vec<String> = vec![String::new(); plan.steps.len()];
         for &idx in &topo_order {
+            super::check_cancelled(cancel)?;
             let step = &plan.steps[idx];
             recipe_digests[idx] = match &self.executor {
                 Executor::Native(_) => {
@@ -343,6 +368,7 @@ impl ComputeEngine {
                         };
 
                         match self.run_single_step(
+                            cancel,
                             verification,
                             vepo_cas,
                             #[cfg(target_os = "linux")]
@@ -379,6 +405,7 @@ impl ComputeEngine {
             }
         }
 
+        super::check_cancelled(cancel)?;
         // Assemble final BatchReport in topological order per delta.
         let mut reports: BTreeMap<String, Vec<StepReport>> = BTreeMap::new();
         let mut total_cpu_ms = 0u64;
@@ -428,6 +455,7 @@ impl ComputeEngine {
     #[allow(clippy::too_many_arguments)]
     fn run_single_step(
         &self,
+        cancel: Option<&AtomicBool>,
         verification: Option<&super::store::StoreActivityGuard>,
         vepo_cas: &CasStore,
         #[cfg(target_os = "linux")] vepo_dir: &Path,
@@ -438,6 +466,7 @@ impl ComputeEngine {
         dep_reports: &HashMap<String, StepReport>,
         step_cacheable: &HashMap<&str, bool>,
     ) -> Result<StepReport, ComputeError> {
+        super::check_cancelled(cancel)?;
         let mut upstream_artifacts: BTreeMap<String, String> = BTreeMap::new();
         let mut eligible_early_cutoff = false;
         for dep in &spec.deps {
@@ -541,6 +570,7 @@ impl ComputeEngine {
         };
 
         let execute = || -> Result<ExecOutcome, ComputeError> {
+            super::check_cancelled(cancel)?;
             let cas = self.store.cas();
             match &self.executor {
                 Executor::Native(native) => {
@@ -548,7 +578,7 @@ impl ComputeEngine {
                 }
                 #[cfg(target_os = "linux")]
                 Executor::Virtual(runner) => {
-                    let _lane = lanes::acquire(self.store.compute_root())?;
+                    let _lane = lanes::acquire(self.store.compute_root(), cancel)?;
                     runner.execute_step(
                         &view,
                         spec,
@@ -556,6 +586,7 @@ impl ComputeEngine {
                         cas,
                         source,
                         &dependencies,
+                        cancel,
                     )
                 }
             }
@@ -602,8 +633,9 @@ impl ComputeEngine {
         }
 
         // Cache miss: enter two-level singleflight.
-        let sf_res = self.singleflight.run(
+        let sf_res = self.singleflight.run_with_cancel(
             &c_key,
+            cancel,
             || {
                 Ok(self
                     .store
@@ -619,6 +651,7 @@ impl ComputeEngine {
             },
             || {
                 let out = execute()?;
+                super::check_cancelled(cancel)?;
                 if out.exit_code == 0 {
                     let now = unix_now_secs();
                     let record = ActionRecord {
@@ -733,8 +766,12 @@ mod lanes {
         Ok(None)
     }
 
-    pub(super) fn acquire(root: &Path) -> io::Result<File> {
+    pub(super) fn acquire(
+        root: &Path,
+        cancel: Option<&super::AtomicBool>,
+    ) -> Result<File, super::ComputeError> {
         loop {
+            super::super::check_cancelled(cancel)?;
             if let Some(lane) = try_acquire(root)? {
                 return Ok(lane);
             }
@@ -759,6 +796,8 @@ mod lanes {
             guards.push(try_acquire(dir.path()).unwrap().unwrap());
         }
         assert!(try_acquire(dir.path()).unwrap().is_none());
+        let cancel = super::AtomicBool::new(true);
+        assert!(acquire(dir.path(), Some(&cancel)).is_err());
         let status = std::process::Command::new(std::env::current_exe().unwrap())
             .arg("virtual_lanes_are_shared_across_processes")
             .env(CHILD, dir.path())
@@ -769,7 +808,7 @@ mod lanes {
 
         // Keep the first three busy. A caller must claim the fourth.
         drop(guards.pop());
-        let _last = acquire(dir.path()).unwrap();
+        let _last = acquire(dir.path(), None).unwrap();
         assert!(try_acquire(dir.path()).unwrap().is_none());
     }
 }
