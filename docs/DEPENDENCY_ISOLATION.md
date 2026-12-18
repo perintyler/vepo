@@ -94,6 +94,8 @@ vepo run task --installation "$installation" --no-capture --sdk-build -- \
   pnpm --dir engine/agent-gateway run test src/bag-egress-installation.test.ts
 ~~~
 
+MCP `vepo_run` accepts `sdk_build: true` alongside `installation` and `capture: false` on a saved revision. Each `vepo live` or `vepo_live` check can opt in with the same `sdk_build` and `installation` fields. A change in SDK policy supersedes the previous check. Explicit artifact batches already select their producer and reject this option. All these runs produce diagnostics only.
+
 The CLI flag requests a trusted deterministic `node sdk/scripts/build.mjs` producer with one output directory, `sdk/dist`. Vepo mounts it read-only in each consumer. Other writes stay private. The producer and each consumer run in separate disposable FUSE mounts. An existing output path, a draft, a stale named revision or a changed installation input prevents a successful diagnostic. Prepare again for manifest, workspace or lockfile changes. The gateway check covers that package. Barry's repository-wide build, review, preflight and release requirements still apply.
 
 The stderr receipt gives the selected Delta, base, installation, attempt, command time in microseconds, exit status, producer Delta, build digest and reuse decision. An exact ID remains pinned. Check the current head before counting a result for a moving task. The command time excludes the SDK build and mount setup. A failed producer stops execution before the consumer.

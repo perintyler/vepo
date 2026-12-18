@@ -4,6 +4,7 @@
 mod attempt;
 mod build;
 pub use build::run_sdk;
+pub(crate) use build::run_sdk_configured;
 mod inputs;
 mod installation;
 #[cfg(target_os = "linux")]
@@ -205,6 +206,18 @@ pub struct VirtualRequest<'a, I> {
 
 pub type Request<'a> = VirtualRequest<'a, &'a str>;
 
+fn validate_command(command: &[String]) -> Result<()> {
+    ensure!(
+        command.first().is_some_and(|arg| !arg.is_empty()),
+        "missing command"
+    );
+    ensure!(
+        !command.iter().any(|arg| arg.contains('\0')),
+        "invalid command"
+    );
+    Ok(())
+}
+
 fn check_cancelled(flag: Option<&AtomicBool>) -> Result<()> {
     ensure!(
         !flag.is_some_and(|f| f.load(Ordering::Acquire)),
@@ -238,14 +251,7 @@ pub(crate) fn run_attempt<'a, I: Copy + Into<Option<&'a str>>, O>(
 ) -> Result<(Diagnostic<O>, Option<Artifact>)> {
     ensure!(!request.capture, "virtual diagnostics require capture off");
     check_cancelled(request.cancellation)?;
-    ensure!(
-        request.command.first().is_some_and(|arg| !arg.is_empty()),
-        "missing command"
-    );
-    ensure!(
-        !request.command.iter().any(|arg| arg.contains('\0')),
-        "invalid command"
-    );
+    validate_command(request.command)?;
     let installation = request.installation.into();
     if let Some(id) = installation {
         ensure!(
