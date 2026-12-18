@@ -383,11 +383,15 @@ pub(super) fn load(cache: &Path, id: &str, files: &Files, tools: &Tools) -> Resu
             bail!("installation input changed: {path}. Run prepare-pnpm");
         }
     }
+    let (hashes, packages) = rayon::join(
+        || tools.hashes(),
+        || open_image(&dir, &record.packages, files),
+    );
     ensure!(
-        record.tools == tools.hashes()?,
+        record.tools == hashes?,
         "node or pnpm changed, run prepare-pnpm"
     );
-    let (layer, image) = open_image(&dir, &record.packages, files)?;
+    let (layer, image) = packages?;
     Ok(Installation {
         layer,
         image,
