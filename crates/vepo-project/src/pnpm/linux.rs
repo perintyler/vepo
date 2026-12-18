@@ -165,7 +165,7 @@ pub(super) fn install(work: &Path, tools: &Tools, filter: &[String]) -> Result<[
 }
 
 pub(super) fn execute(
-    engine: VfsEngine,
+    engine: Arc<Mutex<VfsEngine>>,
     tools: Option<&Tools>,
     command: &[String],
     registry: &Path,
@@ -173,39 +173,53 @@ pub(super) fn execute(
 ) -> Result<(ExecReport, String, String)> {
     let attempt = super::attempt::Attempt::begin(registry)?;
     let path = attempt.path();
-    let result = (|| {
-        let session =
-            crate::lazy_slot::mount_engine(Arc::new(Mutex::new(engine)), &path, &attempt.name)
-                .context("mounting diagnostic FUSE")?;
-        let start = Instant::now();
-        let cmd = &mut sandbox(&path, tools, false);
-        cmd.args(command);
-        let never_cancel = super::AtomicBool::new(false);
-        let out = cancellable_output(cmd, cancellation.unwrap_or(&never_cancel))?;
-        let elapsed = start.elapsed();
-        drop(session);
-        let mut digest = blake3::Hasher::new();
-        for bytes in [&out.stdout, &out.stderr] {
-            digest
-                .update(&(bytes.len() as u64).to_le_bytes())
-                .update(bytes);
-        }
-        Ok((
-            ExecReport {
-                exit_code: out.status.code().unwrap_or(1),
-                stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
-                stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
-                duration_ms: elapsed.as_millis(),
-                duration_us: elapsed.as_micros() as u64,
-            },
-            attempt.name.clone(),
-            digest.finalize().to_string(),
-        ))
-    })();
+    let result = crate::lazy_slot::mount_engine(engine, &path, &attempt.name)
+        .context("mounting diagnostic FUSE")
+        .map(|session| {
+            let start = Instant::now();
+            let cmd = &mut sandbox(&path, tools, false);
+            cmd.args(command);
+            let never_cancel = super::AtomicBool::new(false);
+            let out = cancellable_output(cmd, cancellation.unwrap_or(&never_cancel));
+            // Keep the worker handle but drop the mount before retirement.
+            (out, session.guard, start.elapsed())
+        });
     attempt
         .retire()
         .with_context(|| format!("failed to retire {}", path.display()))?;
-    result
+    let (output, worker, elapsed) = result?;
+    // A lingering descriptor can outlive lazy unmount. Only seal after the
+    // last FUSE request, and fail closed if the worker does not terminate.
+    let wait = Instant::now();
+    while !worker.is_finished() {
+        ensure!(
+            wait.elapsed() < std::time::Duration::from_secs(5),
+            "diagnostic FUSE worker did not stop"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    worker
+        .join()
+        .map_err(|_| anyhow::anyhow!("diagnostic FUSE worker panicked"))?
+        .context("servicing diagnostic FUSE")?;
+    let out = output?;
+    let mut digest = blake3::Hasher::new();
+    for bytes in [&out.stdout, &out.stderr] {
+        digest
+            .update(&(bytes.len() as u64).to_le_bytes())
+            .update(bytes);
+    }
+    Ok((
+        ExecReport {
+            exit_code: out.status.code().unwrap_or(1),
+            stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+            duration_ms: elapsed.as_millis(),
+            duration_us: elapsed.as_micros() as u64,
+        },
+        attempt.name.clone(),
+        digest.finalize().to_string(),
+    ))
 }
 
 const STREAM_LIMIT: u64 = 1024 * 1024;

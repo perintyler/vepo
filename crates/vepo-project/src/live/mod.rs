@@ -7,6 +7,7 @@ mod queue;
 pub use protocol::*;
 
 use crate::diagnostic::{self, Diagnostic};
+use crate::vfs_engine::Artifact;
 use anyhow::{anyhow, ensure, Result};
 use queue::{Job, Queue};
 use std::{
@@ -29,7 +30,15 @@ pub fn finite(
     snapshot: Snapshot,
     emit: impl FnMut(&Event) -> Result<()>,
 ) -> Result<bool> {
-    run(root, store, jobs, cancellation, Feed::Once(snapshot), emit)
+    run(
+        root,
+        store,
+        jobs,
+        cancellation,
+        Feed::Once(snapshot),
+        None,
+        emit,
+    )
 }
 
 pub fn stream(
@@ -45,11 +54,112 @@ pub fn stream(
         jobs,
         cancellation,
         Feed::Stdin(Vec::new()),
+        None,
         emit,
     )
 }
 
-enum Feed {
+/// One explicitly ordered batch. Validate framing and the entire cohort before
+/// any command starts. The caller declares which inputs suffice for the build.
+pub fn artifact_batch(
+    root: &Path,
+    store: &VepoStore,
+    jobs: usize,
+    cancellation: Option<&AtomicBool>,
+    dir: &str,
+    emit: impl FnMut(&Event) -> Result<()>,
+) -> Result<bool> {
+    validate_jobs(jobs)?;
+    ensure!(
+        vepo_core::validate_rel_path(dir)? == dir,
+        "expected a canonical artifact directory"
+    );
+    let mut feed = Feed::Stdin(Vec::new());
+    let mut batch = None;
+    while !matches!(feed, Feed::Closed) {
+        ensure!(
+            !cancellation.is_some_and(|flag| flag.load(Ordering::Acquire)),
+            "live session cancelled"
+        );
+        if let Some(snapshot) = feed.next(true)? {
+            ensure!(
+                batch.is_none(),
+                "artifact mode requires exactly one snapshot"
+            );
+            validate_artifact(&snapshot)?;
+            batch = Some(snapshot);
+        }
+    }
+    let snapshot = batch.ok_or_else(|| anyhow!("missing artifact snapshot"))?;
+    run(
+        root,
+        store,
+        jobs,
+        cancellation,
+        Feed::Once(snapshot),
+        Some(dir),
+        emit,
+    )
+}
+
+/// Every consumer tests this explicit build. This does not certify that
+/// building with additional consumer-only inputs would yield the same files.
+pub fn validate_artifact(snapshot: &Snapshot) -> Result<()> {
+    snapshot.validate()?;
+    ensure!(
+        snapshot.checks.len() >= 2,
+        "artifact mode requires a producer and consumers"
+    );
+    let producer = &snapshot.checks[0];
+    for consumer in &snapshot.checks[1..] {
+        ensure!(
+            consumer.inputs.starts_with(&producer.inputs),
+            "expected producer inputs as an exact prefix"
+        );
+        ensure!(
+            consumer.installation == producer.installation
+                && consumer.readonly_paths == producer.readonly_paths,
+            "artifact installation and readonly paths must match"
+        );
+    }
+    Ok(())
+}
+
+struct Published {
+    producer: String,
+    data: Artifact,
+}
+
+enum Task {
+    Normal,
+    Build(String),
+    Consume(Arc<Published>),
+}
+
+/// Let a local controller supply complete immutable selections. All admission,
+/// supersession, cancellation, pinning and result credit still belong to live.
+pub fn follow(
+    root: &Path,
+    store: &VepoStore,
+    jobs: usize,
+    cancel: &AtomicBool,
+    dir: Option<&str>,
+    mut poll: impl FnMut() -> Result<Option<Snapshot>>,
+    emit: impl FnMut(&Event) -> Result<()>,
+) -> Result<bool> {
+    run(
+        root,
+        store,
+        jobs,
+        Some(cancel),
+        Feed::Poll(&mut poll),
+        dir,
+        emit,
+    )
+}
+
+enum Feed<'a> {
+    Poll(&'a mut dyn FnMut() -> Result<Option<Snapshot>>),
     Once(Snapshot),
     Stdin(Vec<u8>),
     Closed,
@@ -57,11 +167,17 @@ enum Feed {
 
 const TICK: Duration = Duration::from_millis(25);
 
-impl Feed {
+impl Feed<'_> {
     // Never block waiting for a complete line. The controller must be able
     // to observe cancellation and completions even halfway through a frame.
     fn next(&mut self, wait: bool) -> Result<Option<Snapshot>> {
         match self {
+            Self::Poll(poll) => {
+                if wait {
+                    thread::sleep(TICK);
+                }
+                poll()
+            }
             Self::Once(_) => {
                 let Self::Once(snapshot) = std::mem::replace(self, Self::Closed) else {
                     unreachable!()
@@ -186,15 +302,19 @@ struct Active<'a> {
     started_generation: u64,
     integrated: String,
     _pins: ReadPins<'a>,
-    handle: JoinHandle<Result<Diagnostic>>,
+    handle: JoinHandle<Result<(Diagnostic, Option<Artifact>)>>,
 }
 
 impl Active<'_> {
-    fn finish(self, queue: &mut Queue, cancelled: bool) -> Result<Event> {
+    fn finish(self, queue: &mut Queue, cancelled: bool) -> Result<(Event, Option<Artifact>)> {
         let result = self
             .handle
             .join()
             .map_err(|_| anyhow!("live worker panicked"))?;
+        let (result, artifact) = match result {
+            Ok((d, a)) => (Ok(d), a),
+            Err(e) => (Err(e), None),
+        };
         let success = !cancelled
             && result.as_ref().is_ok_and(|d| {
                 d.exec.exit_code == 0 && d.receipt.retired && d.delta_id == self.integrated
@@ -220,13 +340,16 @@ impl Active<'_> {
                 }
             };
         }
-        Ok(if cancelled {
-            terminal!(Cancelled)
-        } else if success {
-            terminal!(Finished)
-        } else {
-            terminal!(Failed)
-        })
+        Ok((
+            if cancelled {
+                terminal!(Cancelled)
+            } else if success {
+                terminal!(Finished)
+            } else {
+                terminal!(Failed)
+            },
+            artifact,
+        ))
     }
 }
 
@@ -236,26 +359,32 @@ fn launch<'a>(
     (integrated, pins): (String, ReadPins<'a>),
     stop: Arc<AtomicBool>,
     config: Arc<VepoConfig>,
+    task: Task,
 ) -> Result<Active<'a>> {
     let root = root.to_owned();
     let target = integrated.clone();
     let check = job.check;
     let handle = thread::Builder::new().spawn(move || {
         let store = VepoStore::open(&root)?;
-        diagnostic::run_configured(
-            &root,
-            &store,
-            diagnostic::Request {
-                cancellation: Some(&stop),
-                target: &target,
-                draft_token: None,
-                installation: check.installation.as_deref(),
-                command: &check.argv,
-                capture: false,
-                readonly: check.readonly_paths,
-            },
-            &config,
-        )
+        let request = diagnostic::Request {
+            cancellation: Some(&stop),
+            target: &target,
+            draft_token: None,
+            installation: check.installation.as_deref(),
+            command: &check.argv,
+            capture: false,
+            readonly: check.readonly_paths,
+        };
+        match task {
+            Task::Normal => {
+                diagnostic::run_configured(&root, &store, request, &config).map(|d| (d, None))
+            }
+            Task::Build(dir) => diagnostic::produce(&root, &store, request, &config, &dir),
+            Task::Consume(x) => {
+                diagnostic::consume(&root, &store, request, &config, &x.data, &x.producer)
+                    .map(|d| (d, None))
+            }
+        }
     })?;
     Ok(Active {
         id: job.id,
@@ -271,7 +400,8 @@ fn run(
     store: &VepoStore,
     jobs: usize,
     cancellation: Option<&AtomicBool>,
-    mut feed: Feed,
+    mut feed: Feed<'_>,
+    artifact_dir: Option<&str>,
     mut emit: impl FnMut(&Event) -> Result<()>,
 ) -> Result<bool> {
     validate_jobs(jobs)?;
@@ -279,7 +409,7 @@ fn run(
     // across every generation of this stream.
     let config = Arc::new(VepoConfig::load(root));
     #[cfg(unix)]
-    let streaming = matches!(feed, Feed::Stdin(_));
+    let streaming = matches!(feed, Feed::Stdin(_) | Feed::Poll(_)) || artifact_dir.is_some();
     let check_cancelled = || {
         #[cfg(unix)]
         if streaming {
@@ -295,11 +425,26 @@ fn run(
     let mut queue = Queue::default();
     let mut pending = HashMap::new();
     let mut active: Vec<Active<'_>> = Vec::new();
+    let mut ready: Option<Arc<Published>> = None;
+    let mut fixed: Option<Check> = None;
     let mut wait = false;
     let outcome = (|| -> Result<bool> {
         loop {
             check_cancelled()?;
-            if let Some(snapshot) = feed.next(wait)? {
+            if let Some(mut snapshot) = feed.next(wait)? {
+                if artifact_dir.is_some() {
+                    validate_artifact(&snapshot)?;
+                    let producer = &snapshot.checks[0];
+                    ensure!(
+                        fixed.get_or_insert_with(|| producer.clone()) == producer,
+                        "cannot replace a session build"
+                    );
+                    // Until it finishes, the existing queue follows the identical
+                    // in-flight producer. Later selections only rerun consumers.
+                    if ready.is_some() {
+                        snapshot.checks.remove(0);
+                    }
+                }
                 // Stage the transition privately. Publish only once every
                 // pending check has been resolved and pinned. Following jobs
                 // retain their original pins and exact integrated ID.
@@ -330,11 +475,29 @@ fn run(
             wait = true;
             while let Some(index) = active.iter().position(|a| a.handle.is_finished()) {
                 check_cancelled()?;
-                emit(&active.swap_remove(index).finish(&mut queue, false)?)?;
+                let (event, artifact) = active.swap_remove(index).finish(&mut queue, false)?;
+                emit(&event)?;
+                if artifact_dir.is_some() && ready.is_none() {
+                    let Event::Finished { integrated, .. } = event else {
+                        return Ok(false);
+                    };
+                    ready = Some(Arc::new(Published {
+                        producer: integrated,
+                        data: artifact.ok_or_else(|| anyhow!("missing producer artifact"))?,
+                    }));
+                }
                 wait = false;
             }
             while queue.active() < jobs {
                 check_cancelled()?;
+                // FIFO admission makes the producer the only runnable check
+                // until it has retired and sealed its output.
+                let task = match (artifact_dir, &ready) {
+                    (None, _) => Task::Normal,
+                    (Some(_), Some(x)) => Task::Consume(Arc::clone(x)),
+                    (Some(dir), None) if active.is_empty() => Task::Build(dir.to_owned()),
+                    _ => break,
+                };
                 let Some(job) = queue.start() else { break };
                 let prepared = pending
                     .remove(&job.check.key)
@@ -351,6 +514,7 @@ fn run(
                     prepared,
                     Arc::clone(&stop),
                     Arc::clone(&config),
+                    task,
                 )?);
                 emit(&started)?;
                 wait = false;
@@ -366,7 +530,7 @@ fn run(
     // before joining any. Keep all pins until the respective worker retires.
     stop.store(true, Ordering::Release);
     for worker in active {
-        if let Ok(event) = worker.finish(&mut queue, true) {
+        if let Ok((event, _)) = worker.finish(&mut queue, true) {
             let _ = emit(&event);
         }
     }

@@ -30,18 +30,30 @@ pub(super) fn cancellation() -> Result<&'static AtomicBool> {
 }
 
 #[cfg(not(unix))]
-pub(super) fn stream(_: &Path, _: u8) -> Result<()> {
+pub(super) fn stream(_: &Path, _: u8, _: Option<&str>) -> Result<()> {
     anyhow::bail!("live streaming requires Unix")
 }
 
 #[cfg(unix)]
-pub(super) fn stream(root: &Path, jobs: u8) -> Result<()> {
+pub(super) fn stream(root: &Path, jobs: u8, artifact_dir: Option<&str>) -> Result<()> {
     let cancel = cancellation()?;
     let store = vepo_core::VepoStore::open(root)?;
+    let emit = event_writer()?;
+    let ok = match artifact_dir {
+        Some(dir) => {
+            vepo_project::live::artifact_batch(root, &store, jobs.into(), Some(cancel), dir, emit)?
+        }
+        None => vepo_project::live::stream(root, &store, jobs.into(), Some(cancel), emit)?,
+    };
+    finish(if ok { 0 } else { 1 })
+}
+
+#[cfg(unix)]
+pub(super) fn event_writer() -> Result<impl FnMut(&vepo_project::live::Event) -> Result<()>> {
     use std::os::fd::AsFd;
     let mut out = std::fs::File::from(io::stdout().as_fd().try_clone_to_owned()?);
     let mut broken = false;
-    let ok = vepo_project::live::stream(root, &store, jobs.into(), Some(cancel), |event| {
+    Ok(move |event: &vepo_project::live::Event| {
         // Never append more JSON to a partially written frame.
         anyhow::ensure!(!broken, "live output unavailable");
         let mut line = serde_json::to_vec(event)?;
@@ -49,10 +61,8 @@ pub(super) fn stream(root: &Path, jobs: u8) -> Result<()> {
         let result = write_event(&mut out, &line);
         broken = result.is_err();
         result
-    })?;
-    finish(if ok { 0 } else { 1 })
+    })
 }
-
 // Only write pipe-sized chunks after polling so a full pipe cannot
 // indefinitely delay retirement on interruption. File writes are unbuffered.
 #[cfg(unix)]

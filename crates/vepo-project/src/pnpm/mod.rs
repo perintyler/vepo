@@ -14,7 +14,7 @@ mod platform {
         bail!("frozen pnpm execution requires Linux FUSE")
     }
     pub(super) fn execute(
-        _: VfsEngine,
+        _: Arc<Mutex<VfsEngine>>,
         tools: Option<&Tools>,
         _: &[String],
         _: &Path,
@@ -27,13 +27,20 @@ mod platform {
     }
 }
 
-use crate::{lease_client, vfs_engine::VfsEngine, ExecReport, MountOpts};
+use crate::{
+    lease_client,
+    vfs_engine::{Artifact, VfsEngine},
+    ExecReport, MountOpts,
+};
 use anyhow::{bail, ensure, Context, Result};
 use installation::Tools;
 use serde::Serialize;
 use std::{
     path::Path,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
 };
 use vepo_core::{
     store::{drafts::Buffers, ReadPins},
@@ -140,6 +147,35 @@ pub struct Receipt {
     output_digest: String,
     exit_code: i32,
     pub retired: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    artifact: Option<ArtifactReceipt>,
+}
+
+#[derive(Serialize)]
+struct ArtifactReceipt {
+    producer: String,
+    path: String,
+    digest: String,
+}
+
+impl ArtifactReceipt {
+    fn new(producer: &str, artifact: &Artifact) -> Self {
+        Self {
+            producer: producer.to_owned(),
+            path: artifact.path().to_owned(),
+            digest: artifact.digest().to_owned(),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Transfer<'a> {
+    None,
+    Produce(&'a str),
+    Consume {
+        artifact: &'a Artifact,
+        producer: &'a str,
+    },
 }
 
 /// Identical opt-in semantics on both front ends. Never publish the private
@@ -176,6 +212,17 @@ pub(crate) fn run_with<'a, I: Copy + Into<Option<&'a str>>, O>(
     cfg: &VepoConfig,
     own: impl FnOnce(I) -> O,
 ) -> Result<Diagnostic<O>> {
+    run_attempt(root, store, request, cfg, own, Transfer::None).map(|(result, _)| result)
+}
+
+pub(crate) fn run_attempt<'a, I: Copy + Into<Option<&'a str>>, O>(
+    root: &Path,
+    store: &VepoStore,
+    request: VirtualRequest<'a, I>,
+    cfg: &VepoConfig,
+    own: impl FnOnce(I) -> O,
+    transfer: Transfer<'_>,
+) -> Result<(Diagnostic<O>, Option<Artifact>)> {
     ensure!(!request.capture, "virtual diagnostics require capture off");
     check_cancelled(request.cancellation)?;
     ensure!(
@@ -220,6 +267,12 @@ pub(crate) fn run_with<'a, I: Copy + Into<Option<&'a str>>, O>(
         "virtual diagnostics require a target without an active lease"
     );
     let selected = select(root, store, request.target, request.draft_token)?;
+    if !matches!(transfer, Transfer::None) {
+        ensure!(
+            request.draft_token.is_none() && selected.delta.id.as_str() == request.target,
+            "artifact jobs require exact saved revisions"
+        );
+    }
     let view = VirtualView::for_delta(root, &selected.delta, store.cas());
     let (tools, image, layer, times) = if let Some(id) = installation {
         let files = inputs::select(&view, &selected.draft)?;
@@ -234,10 +287,16 @@ pub(crate) fn run_with<'a, I: Copy + Into<Option<&'a str>>, O>(
     } else {
         (None, None, Default::default(), Default::default())
     };
-    let engine = VfsEngine::for_attempt(&view, &opts, selected.draft, layer, times)?;
+    let mut engine = VfsEngine::for_attempt(&view, &opts, selected.draft, layer, times)?;
+    match transfer {
+        Transfer::None => {}
+        Transfer::Produce(path) => engine.require_artifact_destination(path)?,
+        Transfer::Consume { artifact, .. } => engine.install_artifact(artifact)?,
+    }
+    let engine = Arc::new(Mutex::new(engine));
     check_cancelled(request.cancellation)?;
     let (exec, attempt, output_digest) = platform::execute(
-        engine,
+        Arc::clone(&engine),
         tools.as_ref(),
         request.command,
         &store.vepo_dir().join("pnpm-runs"),
@@ -247,7 +306,28 @@ pub(crate) fn run_with<'a, I: Copy + Into<Option<&'a str>>, O>(
         !image.is_some_and(|i| i.failed()),
         "package image changed during execution, run prepare-pnpm"
     );
+    // The sandbox, FUSE worker and attempt directory have retired. Only
+    // this owner may seal the in-memory files. Do not publish on journal error.
+    let sealed = match transfer {
+        Transfer::Produce(path) if exec.exit_code == 0 => {
+            check_cancelled(request.cancellation)?;
+            let mut engine = Arc::try_unwrap(engine)
+                .map_err(|_| anyhow::anyhow!("artifact producer still mounted"))?
+                .into_inner()
+                .map_err(|_| anyhow::anyhow!("artifact producer state poisoned"))?;
+            Some(engine.seal_artifact(path)?)
+        }
+        _ => None,
+    };
     let receipt = Receipt {
+        artifact: match transfer {
+            Transfer::Consume { artifact, producer } => {
+                Some(ArtifactReceipt::new(producer, artifact))
+            }
+            _ => sealed
+                .as_ref()
+                .map(|a| ArtifactReceipt::new(request.target, a)),
+        },
         attempt,
         base: selected.delta.base.git_oid.clone(),
         installation: installation.map(str::to_owned),
@@ -271,14 +351,17 @@ pub(crate) fn run_with<'a, I: Copy + Into<Option<&'a str>>, O>(
         )?,
         "stale virtual result: selected revision changed"
     );
-    Ok(Diagnostic {
-        exec,
-        receipt,
-        delta_id: selected.delta.id.to_string(),
-        base: selected.delta.base.git_oid,
-        installation: own(request.installation),
-        draft_token: request.draft_token.map(str::to_owned),
-    })
+    Ok((
+        Diagnostic {
+            exec,
+            receipt,
+            delta_id: selected.delta.id.to_string(),
+            base: selected.delta.base.git_oid,
+            installation: own(request.installation),
+            draft_token: request.draft_token.map(str::to_owned),
+        },
+        sealed,
+    ))
 }
 
 #[cfg(test)]

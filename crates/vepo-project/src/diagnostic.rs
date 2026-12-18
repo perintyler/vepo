@@ -1,6 +1,9 @@
 //! A virtual diagnostic runs either source alone or an exact frozen installation.
 //! A successful result describes only a retired attempt on the selected input.
-use crate::pnpm;
+use crate::{
+    pnpm::{self, Transfer},
+    vfs_engine::Artifact,
+};
 use anyhow::Result;
 use std::path::Path;
 use vepo_core::{VepoConfig, VepoStore};
@@ -22,4 +25,40 @@ pub(crate) fn run_configured(
     cfg: &VepoConfig,
 ) -> Result<Diagnostic> {
     pnpm::run_with(root, store, request, cfg, |id| id.map(str::to_owned))
+}
+
+pub(crate) fn produce(
+    root: &Path,
+    store: &VepoStore,
+    request: Request<'_>,
+    cfg: &VepoConfig,
+    path: &str,
+) -> Result<(Diagnostic, Option<Artifact>)> {
+    pnpm::run_attempt(
+        root,
+        store,
+        request,
+        cfg,
+        |id| id.map(str::to_owned),
+        Transfer::Produce(path),
+    )
+}
+
+pub(crate) fn consume(
+    root: &Path,
+    store: &VepoStore,
+    request: Request<'_>,
+    cfg: &VepoConfig,
+    artifact: &Artifact,
+    producer: &str,
+) -> Result<Diagnostic> {
+    pnpm::run_attempt(
+        root,
+        store,
+        request,
+        cfg,
+        |id| id.map(str::to_owned),
+        Transfer::Consume { artifact, producer },
+    )
+    .map(|(result, _)| result)
 }

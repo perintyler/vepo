@@ -229,6 +229,7 @@ enum OpCmd {
 
 mod drafts;
 mod live;
+mod team;
 
 #[derive(Subcommand)]
 enum Cmd {
@@ -455,6 +456,9 @@ enum Cmd {
     /// Zero-checkout file edit (auto-lifted into Tier-1 commutative ops; supports `--batch <file|->`)
     Edit {
         target: String,
+        /// Submit this saved revision to the current Linux team watcher.
+        #[arg(long)]
+        submit: bool,
         #[arg(conflicts_with = "batch")]
         path: Option<String>,
         #[arg(long, group = "edit_source")]
@@ -582,11 +586,19 @@ enum Cmd {
         #[arg(long)]
         draft_token: Option<String>,
     },
+    /// Coordinate concurrent proposals in one shared Linux Vepo store.
+    Team {
+        #[command(subcommand)]
+        action: team::Action,
+    },
     /// Run approved virtual snapshots from stdin, emitting JSON Lines until EOF and retirement.
     Live {
         /// Maximum concurrent diagnostics.
         #[arg(long, default_value_t = 2, value_parser = clap::value_parser!(u8).range(1..=4))]
         jobs: u8,
+        /// One snapshot followed by EOF. The first check builds this private output directory.
+        #[arg(long)]
+        artifact_dir: Option<String>,
     },
     /// Execute a command inside an isolated ephemeral Virtual Checkout with Split-Plane Write-Back
     #[command(group(clap::ArgGroup::new("diagnostic")
@@ -1420,7 +1432,7 @@ fn command_kind_for(cmd: &Cmd) -> Option<vepo_core::events::CommandKind> {
         Cmd::Compose { .. } => C::Compose,
         Cmd::Conflicts { .. } => C::Conflicts,
         Cmd::Resolve { .. } => C::Resolve,
-        Cmd::Live { .. } | Cmd::Run { .. } | Cmd::Check { .. } => C::Run,
+        Cmd::Team { .. } | Cmd::Live { .. } | Cmd::Run { .. } | Cmd::Check { .. } => C::Run,
         Cmd::Mount { .. } => C::Mount,
         Cmd::Unmount { .. } => C::Unmount,
         Cmd::Fskit { .. } => C::Fskit,
@@ -1498,7 +1510,9 @@ fn main() -> Result<()> {
         } | Cmd::Run {
             installation: Some(_),
             ..
-        } | Cmd::Live { .. }
+        } | Cmd::Edit { submit: true, .. }
+            | Cmd::Team { .. }
+            | Cmd::Live { .. }
     );
     let trace_args: Option<Vec<String>> = if !diagnostic && vepo_core::trace::is_enabled() {
         Some(
@@ -3355,6 +3369,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
         }
         Cmd::Edit {
             target,
+            submit,
             path,
             file,
             stdin,
@@ -3412,6 +3427,10 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     &store, &repo_root, &target, &d, items, Provenance::new("cli", message),
                 )?.0
             };
+            if submit {
+                return team::run(&repo_root,team::Action::Submit{role:target.clone(),id:next.id.0.clone()})
+                    .with_context(||format!("edit saved as {}. Check team status before retrying submission for {target}",next.id.as_str()));
+            }
             println!(
                 "Updated `{target}` -> {} ({summary}{} total ops)",
                 next.id.short(),
@@ -4047,7 +4066,8 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             let id = vepo_project::pnpm::prepare(&repo_root, &target, draft_token.as_deref(), filter)?;
             println!("{id}");
         }
-        Cmd::Live { jobs } => return live::stream(&repo_root, jobs),
+        Cmd::Team { action } => return team::run(&repo_root,action),
+        Cmd::Live { jobs, artifact_dir } => return live::stream(&repo_root, jobs, artifact_dir.as_deref()),
         Cmd::Run {
             target,
             virtual_run,

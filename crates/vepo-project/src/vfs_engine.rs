@@ -1,5 +1,7 @@
+mod artifact;
 pub(crate) mod image;
 use crate::{MountOpts, ProjectError, RawWrite, RawWriteSet};
+pub(crate) use artifact::Artifact;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
@@ -185,6 +187,7 @@ pub struct VfsEngine {
     generation: u64,
     readonly: bool,
     readonly_paths: Vec<String>,
+    artifact: artifact::Role,
     uid: u32,
     gid: u32,
     mount_time: (i64, u32),
@@ -230,6 +233,7 @@ impl VfsEngine {
             delta_id: delta_id.into(),
             generation: 1,
             readonly,
+            artifact: artifact::Role::None,
             readonly_paths: readonly_paths
                 .into_iter()
                 .map(|p| p.trim_matches('/').to_string())
@@ -521,7 +525,7 @@ impl VfsEngine {
     }
 
     fn check_writable(&self, rel: &str) -> Result<(), VfsError> {
-        if self.readonly {
+        if self.readonly || self.artifact.protects(rel) {
             return Err(VfsError::PermissionDenied);
         }
         for ro in &self.readonly_paths {
@@ -635,6 +639,12 @@ impl VfsEngine {
 
     fn attr_for_path(&mut self, rel: &str) -> Result<VfsAttr, VfsError> {
         let mut attr = self.layer_attr(rel)?;
+        // Deny writable opens (including shared mmap) at the kernel boundary.
+        // Ancestors must stay writable so consumers can create sibling outputs.
+        if matches!(&self.artifact, artifact::Role::Consumer(root) if Path::new(rel).starts_with(root))
+        {
+            attr.mode &= !0o222;
+        }
         // pnpm revalidates linked packages newer than the install. A new
         // mount does not change a verified input. Upper writes own their time.
         if !self.upper.contains_key(rel) {

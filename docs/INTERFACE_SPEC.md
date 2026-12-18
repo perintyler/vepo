@@ -322,6 +322,19 @@ For MCP call `vepo_live` with one snapshot and an optional job count. For exampl
 
 The serialized snapshot limit is 65,536 bytes. The response text carries JSON with `passed` and `events`. The serialized events share a 16 MiB limit. Check for tool errors before reading results. Calls are finite and independent.
 
+##### Share one build across checks (experimental Linux CLI)
+
+Run `vepo live --artifact-dir build/out --jobs 2` with **one** snapshot and close stdin. Replace A1 and B1 with full saved IDs. This example assumes `build/` exists, `build/out` is absent and `input.txt` is identical in both views.
+
+~~~jsonl
+{"generation":1,"checks":[{"key":"build","inputs":["A1"],"argv":["sh","-ec","mkdir build/out && cp input.txt build/out/data"]},{"key":"compare","inputs":["A1","B1"],"argv":["cmp","input.txt","build/out/data"]},{"key":"size","inputs":["A1"],"argv":["test","-s","build/out/data"]}]}
+~~~
+
+- The first check produces the directory. The other 1–31 checks can run concurrently after the producer succeeds and its virtual filesystem retires. Producer failure blocks every consumer. Each consumer sees the same read-only bytes in its own Linux FUSE view. Other writes stay private.
+- Each consumer must start its `inputs` with the producer's exact ordered IDs and match its `installation` and `readonly_paths`. **You must include every build dependency in the producer view.** Vepo cannot tell whether an extra input changes a build through file discovery or configuration. When in doubt, build independently. Trust the producer and its outputs as you would the command itself.
+- Use a canonical relative path with existing directory parents. Source and deletion collisions are refused. Include at least one regular file. Directories count toward the 16,384-entry limit, including the root. File buffers may retain at most 128 MiB in total. Symlinks, deletion markers, special mode bits and reserved paths are refused. The transfer preserves executability and normalizes permissions without preserving timestamps.
+- Match `diagnostic.receipt.artifact` across checks by `producer` (the producer's integrated Delta ID), `path` and `digest`. Only this process shares the directory. A new invocation rebuilds it and reruns every check. MCP `vepo_live` does not offer this option.
+
 #### `vepo verify [read_target...] [--mode <standard|counterfactual>] [--policy <name>] [--test-paths <glob>...] [--test-ops <op_id>...] [--test-ids <id>...] [--ablate <op_id|decl_key>...] [--ablate-all] [--allow-opaque-exit-code] [--reruns <n>] [--timeout <sec>] -- [cmd...]`  (`partial`)
 Runs a diagnostic against a projection of the selected candidate. Each distinct input spelling is resolved once per composition. Ordered inputs drive both projection and reporting. This does not provide an atomic multi-ref snapshot. Both JSON modes report `publication_eligible: false`. Stored records remain readable. **Never mutates author refs.** *(`--reruns` and `--timeout` are `planned`; the rest of the flags exist.)*
 - **Execution requests.** CLI and MCP select the backend and check command from one configuration snapshot. A live lease can serve a compatible local capture. An incompatible active lease blocks a second capture. MCP run and check refuse configured checkout hooks or unsupported external backends before launching the command. Use the CLI for those operations. The plugin, VM and remote transports refuse projected symlinks they cannot represent.
@@ -859,7 +872,7 @@ Only flags this spec names are listed; the binary has more (see each command's `
 | `vepo assumptions drop` | | implemented | |
 | `vepo assumptions ack` | `--for` | implemented | |
 | `vepo logs` | `--offset`, `--limit`, `--stream` | implemented | |
-| `vepo live` | `--jobs` | implemented | Foreground diagnostics only. |
+| `vepo live` | `--jobs`, `--artifact-dir` | implemented | Foreground diagnostics only. Artifact sharing is experimental on Linux. |
 | `vepo run` | `--readonly`, `--no-capture`, `--virtual`, `--installation`, `--draft-token` | partial | Target is positional; infra errors exit 1, not 125. |
 | `vepo run` | `--target`, `-t`, `--allow-readonly-warn`, `--timeout` | planned | |
 | `vepo verify` | `--mode`, `--policy`, `--test-paths`, `--test-ops`, `--test-ids`, `--ablate`, `--ablate-all`, `--allow-opaque-exit-code` | partial | Standard mode passes the command's exit code through. |
@@ -889,3 +902,19 @@ Only flags this spec names are listed; the binary has more (see each command's `
 | `vepo slot create` | | implemented | Not in the design; the README's main workflow. |
 | `vepo merge-driver` | | implemented | |
 <!-- spec-surface:end -->
+
+### Experimental Linux team sessions
+
+Start one foreground `vepo team watch plan.json --jobs 2` in the shared repository. Create each named role with `vepo new`. Use `vepo edit ROLE PATH --stdin --submit` to save and submit in one call. An edit remains saved if submission fails. Inspect team status and resubmit that ID instead of repeating the edit. For multi-edit work use regular guarded edits, then `vepo team submit ROLE FULL_ID` from that repository. When working remotely, SSH into the same account and repository. Only a ref name and expected ID need to cross the connection at submission. Authoring and execution use one object store.
+
+```json
+{"base":"FULL_GIT_COMMIT","roles":{"impl":["src/app.py"],"alt":["src/app.py"],"tests":["tests/test_app.py"]},"checks":[{"key":"main","inputs":["impl","tests"],"argv":["python3","-m","unittest","discover","tests"]},{"key":"alternative","inputs":["alt","tests"],"argv":["python3","-m","unittest","discover","tests"]}]}
+```
+
+The plan is trusted. Roles are named refs with exact path allowlists. Competing roles can own the same path in separate checks. Submissions freeze the current head. Further authoring leaves that selection unchanged until resubmission. Each changed set of ready checks feeds a complete generation into Live. A late result for superseded work earns no credit. Identical running checks can follow the new generation. Completed checks can run again.
+
+`vepo team status` returns current selections, ready keys and per-check feedback, including attempt IDs and output tails. The watcher writes full Live JSON events to stdout. `vepo team approve KEY ATTEMPT --as NAME` saves only the exact current passing check as a fresh local ref. It cannot replace another ref, publish, or certify other checks. `vepo team retry` requests another generation.
+
+For an explicitly fixed build, set top-level `artifact_dir` and use the first check as the producer under the artifact rules above. Every consumer must begin with its roles. The watcher holds that build in memory across consumer changes. Restart to change producer inputs. Test only changes for which that exact build is intended. If consumer changes might affect compilation, build independently.
+
+Sessions are local to one trusted Linux user. Path assignment is a coordination guard. Anyone with direct access to that account can use the CLI or change refs. Keep diagnostics private. SIGINT retires the watcher and its workers. Saved refs and edits survive. Restart and resubmit to rebuild selections and results.
