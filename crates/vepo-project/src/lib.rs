@@ -21,6 +21,7 @@ pub use mac_skeleton::private::{run_private_checkout, PrivateUse};
 pub mod mac_vm;
 pub mod pnpm;
 pub mod python_venv;
+mod rebase;
 pub mod reconcile;
 pub mod remote_overlay;
 pub mod slot_guidance;
@@ -38,6 +39,7 @@ pub use mac_skeleton::{
     hydrate_worktree, remove_dir_all_one_fs, HydrateReport, MacWarmSkeletonProjector,
 };
 pub use mac_vm::MacMicroVMProjector;
+pub use rebase::rebase_delta_onto;
 pub use remote_overlay::RemoteOverlayProjector;
 pub use slot_head::{check_checkout_head, check_slot_head, slot_git_dir, CaptureStamp, HeadMoved};
 pub use split_plane::{should_skip_watch_path, SplitPlaneClassifier};
@@ -367,6 +369,11 @@ pub fn trace_slot_phase(name: &str, start: std::time::Instant) {
 pub trait Projector {
     fn execution_site(&self) -> execution::ExecutionSite {
         execution::ExecutionSite::External
+    }
+
+    /// Whether to derive Compose and Wrangler overrides from the host checkout.
+    fn use_host_port_overrides(&self) -> bool {
+        true
     }
 
     /// This backend can keep a failed one-shot capture at its original
@@ -794,7 +801,11 @@ pub fn run_in_virtual_checkout(
     eff_env
         .entry("COMPOSE_PROJECT_NAME".to_string())
         .or_insert_with(|| compose_project.clone());
-    let port_overrides = prepare_port_offset_overrides(repo_root, checkout.slot_index);
+    let port_overrides = if projector.use_host_port_overrides() {
+        prepare_port_offset_overrides(repo_root, checkout.slot_index)
+    } else {
+        BTreeMap::new()
+    };
     for (k, v) in &port_overrides {
         eff_env.entry(k.clone()).or_insert_with(|| v.clone());
     }

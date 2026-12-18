@@ -47,7 +47,7 @@ path = "../vepo-project"
 [dependencies.serde]
 workspace = true
 
-[dev-dependencies.tempfile]
+[dependencies.tempfile]
 workspace = true
 
 [dev-dependencies.toml]

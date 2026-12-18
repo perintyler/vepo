@@ -359,6 +359,7 @@ Runs a diagnostic against a projection of the selected candidate. Each distinct 
 #### `vepo compare <read_target1> <read_target2> [read_targetN...] [--cross-test] [--test-from <read_target>] [--policy <name>] [--timeout <sec>] -- [cmd...]`  (`partial`)
 Evaluates competing candidates on private workers and returns `CompareResult`. *(`--timeout` is `planned`.)*
 - Default: runs the command against each candidate independently.
+- `--test-from` requires `--cross-test` and a source with recognized test edits. An invalid selection fails before running any checks. Confirm the supplied test source appears in the returned matrix.
 - `--cross-test`: extracts each candidate's `test_ops` (plus `--test-from <read_target>` if a third Delta supplies the regression test) and runs every test set against `base`, every individual candidate, and their composition.
 - **Aggregate exit code:** `0` if at least one candidate passes all evaluated test sets cleanly; `6` (`VERIFY_FAILED`) if all candidates fail; `5` (`INCONCLUSIVE`) if all checks are inconclusive. *(`planned`: `compare` exits `0` whatever the outcome.)*
 

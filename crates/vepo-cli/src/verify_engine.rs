@@ -1072,6 +1072,17 @@ where
     {
         bail!("compare requires resolved candidates on one Git base");
     }
+    if let Some((name, source)) = &test_from {
+        if !cross_test {
+            bail!("--test-from requires --cross-test");
+        }
+        if !source.ops.iter().any(|op| is_test_op(op, &[], &[])) {
+            bail!(
+                "--test-from {} has no recognized test edits (try tests/ or *.test.*)",
+                name.as_deref().unwrap_or(&source.id.0)
+            );
+        }
+    }
     let cand_summaries: Vec<CompareCandidate> = candidates
         .iter()
         .map(|(r, d)| CompareCandidate {

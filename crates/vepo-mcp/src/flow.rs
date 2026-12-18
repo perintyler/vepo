@@ -1,0 +1,520 @@
+//! One session, one bounded set of requested snapshots. No timer or event backlog.
+mod identity;
+mod plan;
+
+use super::{verify, VepoStore};
+use plan::Plan;
+use serde_json::{json, Value};
+use std::{
+    collections::BTreeMap,
+    io,
+    path::{Path, PathBuf},
+    sync::{Arc, Condvar, Mutex, OnceLock},
+    thread,
+};
+use vepo_core::store::ReadPins;
+
+#[derive(PartialEq)]
+struct Key {
+    names: Vec<String>,
+    ids: Vec<String>,
+    target: String,
+    profile: String,
+}
+
+struct Entry {
+    key: Key,
+    result: OnceLock<Value>,
+}
+
+#[derive(Default)]
+struct State {
+    entries: Vec<Arc<Entry>>,
+    stop: bool,
+}
+
+impl State {
+    fn refresh(&mut self, keys: Vec<Key>, schedule: bool) {
+        // Retain siblings first so a busy author cannot starve another choice.
+        self.entries.retain(|e| {
+            keys.contains(&e.key)
+                && !(schedule && e.result.get().is_some_and(|v| v["status"] == "unknown"))
+        });
+        if schedule {
+            for key in keys {
+                if !self.entries.iter().any(|e| e.key == key) {
+                    self.entries.push(Arc::new(Entry {
+                        key,
+                        result: OnceLock::new(),
+                    }));
+                }
+            }
+        }
+    }
+    fn contains(&self, entry: &Arc<Entry>) -> bool {
+        self.entries.iter().any(|e| Arc::ptr_eq(e, entry))
+    }
+
+    // Status takes its own snapshot before integration observes the plan.
+    // Never attach a newer batch to older author IDs or the same ref at a
+    // different commit. A caller may explicitly ask about another branch.
+    fn matches_status(&self, target_ref: &str, status: &Value) -> bool {
+        if self.entries.is_empty() {
+            return true;
+        }
+        let Some(deltas) = status["deltas"].as_array() else {
+            return false;
+        };
+        let heads: BTreeMap<_, _> = deltas
+            .iter()
+            .filter_map(|d| Some((d["name"].as_str()?, d["delta_id"].as_str()?)))
+            .collect();
+        self.entries.iter().all(|entry| {
+            let k = &entry.key;
+            (status["target_ref"] != target_ref || status["target_oid"] == k.target)
+                && k.names
+                    .iter()
+                    .zip(&k.ids)
+                    .all(|(name, id)| heads.get(name.as_str()).copied() == Some(id.as_str()))
+        })
+    }
+
+    fn refresh_batch(&mut self, batch: &[Arc<Entry>], observed: &[Key]) {
+        // Observation ran off the dispatch thread. It cannot invalidate a
+        // replacement scheduled during that observation, even on A -> B -> A.
+        self.entries
+            .retain(|e| observed.contains(&e.key) || !batch.iter().any(|old| Arc::ptr_eq(old, e)));
+    }
+
+    fn report(&self, plan: &Plan, viewer: Option<(&str, &Value)>) -> Value {
+        let mut matched = false;
+        let mut feedback = Vec::new();
+        let mut rows = Vec::new();
+        for names in plan.selections() {
+            if let Some(e) = self.entries.iter().find(|e| e.key.names == names) {
+                let k = &e.key;
+                let mut row = e
+                    .result
+                    .get()
+                    .cloned()
+                    .unwrap_or_else(|| json!({"status":"pending"}));
+                row["names"] = json!(names);
+                row["ids"] = json!(k.ids);
+                row["target"] = json!(k.target);
+                row["profile"] = json!(k.profile);
+                row["publication_eligible"] = json!(false);
+                // Never broadcast command messages through the shared candidate list.
+                let detail = row
+                    .as_object_mut()
+                    .and_then(|object| object.remove("detail"));
+                if viewer.is_some_and(|(author, id)| {
+                    k.names
+                        .iter()
+                        .zip(&k.ids)
+                        .any(|(name, revision)| name == author && id == revision)
+                }) {
+                    matched = true;
+                    if row["status"] == "failed" {
+                        let message = detail.unwrap_or_else(|| {
+                            Value::String(format!(
+                                "Integration check exited with code {}",
+                                row["exit_code"]
+                            ))
+                        });
+                        feedback.push(json!({
+                            "names": k.names, "ids": k.ids, "target": k.target, "profile": k.profile,
+                            "delta_id": row["delta_id"], "status": "failed", "detail": message,
+                            "build_id": row["build_id"], "publication_eligible": false
+                        }));
+                    }
+                }
+                rows.push(row);
+            }
+        }
+        if viewer.is_some() && !matched {
+            // The saved head might have advanced between the tool's own read and our
+            // observation. Never attach a pass for an unrelated revision.
+            return json!({"candidates":[],"feedback":[],"status":"unknown","reason":"no matching complete combination","publication_eligible":false});
+        }
+        let mut report = json!({"target_ref":plan.target_ref,"publication_eligible":false});
+        if viewer.is_some() {
+            report["feedback"] = Value::Array(feedback);
+        }
+        report["candidates"] = Value::Array(rows);
+        report
+    }
+}
+
+struct Session {
+    repo: PathBuf,
+    plan: Plan,
+    state: Mutex<State>,
+    wake: Condvar,
+}
+impl Session {
+    fn observe(&self, store: &VepoStore) -> Result<Vec<Key>, String> {
+        let profile = identity::identity(&self.repo, &self.plan)?;
+        let target = identity::target(&self.repo, &self.plan)?;
+        let mut heads: BTreeMap<_, _> = store
+            .list_refs()
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .collect();
+        for name in self.plan.groups.iter().flatten() {
+            if let Some(id) = heads.get(name) {
+                let delta = store.resolve_ref_delta(name).map_err(|e| e.to_string())?;
+                if !delta.is_some_and(|d| d.id == *id && (!d.ops.is_empty() || d.has_conflicts())) {
+                    heads.remove(name);
+                }
+            }
+        }
+        Ok(self
+            .plan
+            .selections()
+            .into_iter()
+            .filter_map(|names| {
+                let ids = names
+                    .iter()
+                    .map(|n| heads.get(n).map(|id| id.0.clone()))
+                    .collect::<Option<_>>()?;
+                Some(Key {
+                    names,
+                    ids,
+                    target: target.clone(),
+                    profile: profile.clone(),
+                })
+            })
+            .collect())
+    }
+
+    fn evaluate<'a>(&self, store: &'a VepoStore, k: &Key) -> Result<(Value, ReadPins<'a>), String> {
+        let fresh = || {
+            if self.observe(store)?.contains(k) {
+                Ok(())
+            } else {
+                Err("superseded".to_owned())
+            }
+        };
+        fresh()?;
+        let mut v = verify::integrate(
+            &self.repo,
+            store,
+            &k.names,
+            &k.ids,
+            &k.target,
+            &self.plan.command,
+            &k.profile,
+        )?;
+        match v["status"].as_str() {
+            Some("conflicts") => v["status"] = json!("conflict"),
+            Some("passed" | "failed" | "integrated" | "mutated") => {}
+            _ => return Err("inconclusive diagnostic".into()),
+        }
+        // Verification's execution pins have expired. Resolve and retain the
+        // exact diagnostic before exposing it. If GC got there first, fail closed.
+        let id = v["delta_id"].as_str().ok_or("missing candidate ID")?;
+        let (candidate, pins) = store.retain_input(id).map_err(|e| e.to_string())?;
+        if candidate.id.as_str() != id {
+            return Err("candidate ID mismatch".into());
+        }
+        fresh()?;
+        Ok((v, pins))
+    }
+
+    fn work(&self, store: VepoStore) {
+        // ReadPins borrow this worker's SQLite connection. Keep one group per
+        // completed entry and reap evictions on wake, even if no new work ran.
+        let mut retained: Vec<(Arc<Entry>, ReadPins<'_>)> = Vec::new();
+        'work: loop {
+            let entry = {
+                let mut state = self.state.lock().unwrap();
+                loop {
+                    if state.stop {
+                        return;
+                    }
+                    if let Some(i) = retained.iter().position(|(e, _)| !state.contains(e)) {
+                        drop(state);
+                        drop(retained.swap_remove(i));
+                        continue 'work;
+                    }
+                    if let Some(e) = state.entries.iter().find(|e| e.result.get().is_none()) {
+                        break Arc::clone(e);
+                    }
+                    state = self.wake.wait(state).unwrap();
+                }
+            };
+            let result = match self.evaluate(&store, &entry.key) {
+                Ok((value, pins)) => {
+                    retained.push((Arc::clone(&entry), pins));
+                    value
+                }
+                Err(why) => json!({"status":"unknown","reason":why}),
+            };
+            // A removed entry is detached forever, even across A -> B -> A.
+            let _guard = self.state.lock().unwrap();
+            let _ = entry.result.set(result);
+            self.wake.notify_all();
+        }
+    }
+}
+
+pub(super) struct Flow {
+    session: Arc<Session>,
+    worker: Option<thread::JoinHandle<()>>,
+}
+impl Flow {
+    pub(super) fn start(repo: &Path, path: &Path) -> io::Result<Self> {
+        let plan = plan::load(path).map_err(io::Error::other)?;
+        let store = VepoStore::open(repo).map_err(io::Error::other)?;
+        let session = Arc::new(Session {
+            repo: repo.to_owned(),
+            plan,
+            state: Mutex::default(),
+            wake: Condvar::new(),
+        });
+        let work = session.clone();
+        let worker = thread::Builder::new()
+            .name("vepo-integrate".into())
+            .spawn(move || work.work(store))?;
+        Ok(Self {
+            session,
+            worker: Some(worker),
+        })
+    }
+
+    /// Capture the batch before accepting more tool calls. A replacement
+    /// releases a waiter on the original entries, even if its key is identical.
+    pub(super) fn barrier(
+        &self,
+        cancelled: Arc<std::sync::atomic::AtomicBool>,
+    ) -> impl FnOnce() + Send + 'static {
+        let session = self.session.clone();
+        let batch = session.state.lock().unwrap().entries.clone();
+        move || {
+            if cancelled.load(std::sync::atomic::Ordering::Acquire)
+                || batch.iter().all(|e| e.result.get().is_some())
+            {
+                return;
+            }
+            // Observe external moves once before sleeping, without scheduling
+            // work or holding the session mutex over Git and input hashing.
+            // The status response will take its own final observation.
+            let observed = VepoStore::open_readonly(session.repo.join(".vepo"))
+                .map_err(|e| e.to_string())
+                .and_then(|store| session.observe(&store))
+                .unwrap_or_default();
+            let mut state = session.state.lock().unwrap();
+            state.refresh_batch(&batch, &observed);
+            session.wake.notify_all();
+            while !state.stop
+                && !cancelled.load(std::sync::atomic::Ordering::Acquire)
+                && batch
+                    .iter()
+                    .any(|e| e.result.get().is_none() && state.contains(e))
+            {
+                state = session.wake.wait(state).unwrap();
+            }
+        }
+    }
+
+    pub(super) fn wake_waiters(&self) {
+        let _guard = self.session.state.lock().unwrap();
+        self.session.wake.notify_all();
+    }
+
+    pub(super) fn attach(&self, store: Option<&VepoStore>, params: &Value, value: &mut Value) {
+        let name = super::resolve_default_delta(&self.session.repo, &params["arguments"]);
+        let schedule = match params["name"].as_str() {
+            Some("vepo_status") => false,
+            Some("vepo_read" | "vepo_edit" | "vepo_batch_edit")
+                if self
+                    .session
+                    .plan
+                    .groups
+                    .iter()
+                    .flatten()
+                    .any(|n| n == &name) =>
+            {
+                true
+            }
+            _ => return,
+        };
+        let mut state = self.session.state.lock().unwrap();
+        let observed = store
+            .ok_or_else(|| "store unavailable".to_string())
+            .and_then(|s| self.session.observe(s));
+        value["integration"] = match observed {
+            Ok(keys) => {
+                state.refresh(keys, schedule);
+                self.session.wake.notify_all();
+                if !schedule && !state.matches_status(&self.session.plan.target_ref, value) {
+                    json!({"candidates":[],"status":"unknown","reason":"status snapshot changed","publication_eligible":false})
+                } else {
+                    state.report(
+                        &self.session.plan,
+                        schedule.then_some((name.as_str(), &value["delta_id"])),
+                    )
+                }
+            }
+            Err(reason) => {
+                state.entries.clear();
+                self.session.wake.notify_all();
+                let mut unknown = json!({"candidates":[],"status":"unknown","reason":reason,"publication_eligible":false});
+                if schedule {
+                    unknown["feedback"] = json!([]);
+                }
+                unknown
+            }
+        };
+    }
+}
+
+impl Drop for Flow {
+    fn drop(&mut self) {
+        self.session.state.lock().unwrap().stop = true;
+        self.session.wake.notify_all();
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn key(author: &str, version: &str) -> Key {
+        Key {
+            names: vec![author.into()],
+            ids: vec![version.into()],
+            target: "tip".into(),
+            profile: "profile".into(),
+        }
+    }
+
+    #[test]
+    fn failure_detail_is_scoped_to_the_exact_author_and_saved_revision() {
+        let plan: Plan = serde_json::from_value(json!({
+            "groups":[["writer","other"]],"target_ref":"refs/heads/main","command":["/bin/false"]
+        }))
+        .unwrap();
+        let mut state = State::default();
+        state.refresh(vec![key("writer", "shared"), key("other", "shared")], true);
+        for e in &state.entries {
+            e.result.set(json!({"status":"failed","detail":e.key.names[0],"delta_id":"composed","build_id":"build"})).unwrap();
+        }
+        let report = state.report(&plan, Some(("writer", &json!("shared"))));
+        assert_eq!(report["feedback"].as_array().unwrap().len(), 1);
+        assert_eq!(report["feedback"][0]["detail"], "writer");
+        assert_eq!(report["feedback"][0]["ids"], json!(["shared"]));
+        assert!(report["candidates"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r.get("detail").is_none()));
+        let status = state.report(&plan, None);
+        assert!(status.get("feedback").is_none());
+        assert_eq!(report["candidates"], status["candidates"]);
+        let stale = state.report(&plan, Some(("writer", &json!("old"))));
+        assert_eq!(stale["feedback"], json!([]));
+        assert_eq!(stale["candidates"], json!([]));
+    }
+
+    #[test]
+    fn unmarked_failure_uses_exit_code_only() {
+        let plan: Plan = serde_json::from_value(json!({
+            "groups":[["writer"]],"target_ref":"refs/heads/main","command":["/bin/false"]
+        }))
+        .unwrap();
+        let mut state = State::default();
+        state.refresh(vec![key("writer", "one")], true);
+        let ordinary = || state.report(&plan, Some(("writer", &json!("one"))));
+        assert_eq!(ordinary()["feedback"], json!([]));
+        state.entries[0]
+            .result
+            .set(json!({"status":"failed","exit_code":17,"delta_id":"failed-candidate"}))
+            .unwrap();
+        assert_eq!(
+            ordinary()["feedback"][0]["detail"],
+            "Integration check exited with code 17"
+        );
+    }
+
+    #[test]
+    fn bursts_replace_pending_entries_without_losing_an_unchanged_sibling() {
+        let mut state = State::default();
+        state.refresh(vec![key("writer", "one"), key("sibling", "same")], true);
+        let old = state.entries[0].clone();
+        let stable = state.entries[1].clone();
+        for n in 0..100 {
+            state.refresh(
+                vec![key("writer", &n.to_string()), key("sibling", "same")],
+                true,
+            );
+            assert_eq!(state.entries.len(), 2);
+            assert!(Arc::ptr_eq(&state.entries[0], &stable));
+        }
+        state.refresh(vec![key("writer", "one"), key("sibling", "same")], true);
+        old.result.set(json!({"status":"passed"})).unwrap();
+        assert!(state.entries.iter().all(|e| e.result.get().is_none()));
+        state.refresh(vec![key("writer", "two")], false);
+        assert!(state.entries.is_empty(), "status cannot schedule work");
+    }
+
+    #[test]
+    fn status_checks_author_ids_and_only_the_same_target_ref() {
+        let mut state = State::default();
+        state.refresh(vec![key("writer", "two"), key("review", "same")], true);
+        let mut status = json!({
+            "target_ref": "refs/heads/main", "target_oid": "tip",
+            "deltas": [{"name":"review","delta_id":"same"}, {"name":"writer","delta_id":"one"}]
+        });
+        let matches = |value: &Value| state.matches_status("refs/heads/main", value);
+        assert!(!matches(&status));
+        status["deltas"][1]["delta_id"] = json!("two");
+        assert!(matches(&status));
+        status["target_oid"] = json!("old");
+        assert!(!matches(&status));
+        status["target_ref"] = json!("refs/heads/other");
+        assert!(matches(&status));
+        status["deltas"][0]["name"] = json!("unrelated");
+        assert!(!matches(&status));
+    }
+
+    #[test]
+    fn barrier_observation_only_releases_superseded_members_of_its_batch() {
+        let mut state = State::default();
+        let keys = || vec![key("old", "a"), key("stable", "x"), key("replaced", "a")];
+        state.refresh(keys(), true);
+        let batch = state.entries.clone();
+        state.refresh(vec![key("old", "a"), key("stable", "x")], false);
+        state.refresh(keys(), true);
+        let replacement = state.entries[2].clone();
+        let mut moved = key("old", "a");
+        moved.target = "new".into();
+        state.refresh_batch(&batch, &[moved, key("stable", "x")]);
+        assert!(!state.contains(&batch[0]));
+        assert!(state.contains(&batch[1]));
+        assert!(state.contains(&replacement));
+        assert_eq!(state.entries.len(), 2);
+    }
+
+    #[test]
+    fn retry_only_inconclusive_results_on_demand() {
+        let mut state = State::default();
+        let keys = || vec![key("good", "x"), key("bad", "y")];
+        state.refresh(keys(), true);
+        state.entries[0]
+            .result
+            .set(json!({"status":"passed"}))
+            .unwrap();
+        state.entries[1]
+            .result
+            .set(json!({"status":"unknown"}))
+            .unwrap();
+        state.refresh(keys(), false);
+        assert!(state.entries[1].result.get().is_some());
+        state.refresh(keys(), true);
+        assert_eq!(state.entries[0].result.get().unwrap()["status"], "passed");
+        assert!(state.entries[1].result.get().is_none());
+    }
+}

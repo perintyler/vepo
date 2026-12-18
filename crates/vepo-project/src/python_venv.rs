@@ -25,6 +25,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// Virtual environment directory names isolated per Slot.
 pub const VENV_DIR_NAMES: &[&str] = &[".venv", "venv"];
 
+/// Compare these inputs before reusing an active Python environment.
+pub const MANIFESTS: &[&str] = &[
+    "uv.lock",
+    "poetry.lock",
+    "pyproject.toml",
+    "requirements.txt",
+];
+
 /// Maximum size of a file in `bin/` that we inspect for shebang / path rewriting.
 /// Console scripts and `activate*` scripts are a few kilobytes; compiled binaries
 /// are skipped immediately.

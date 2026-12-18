@@ -521,6 +521,11 @@ impl MacWarmSkeletonProjector {
         base.join(repo_hash).join(dep_key)
     }
 
+    /// Whether a writable projection can seed from this key's local package cache.
+    pub fn has_cached_node_modules(&self, dep_key: &str) -> bool {
+        self.dep_cache_dir(dep_key).join("node_modules").is_dir()
+    }
+
     /// Check dependency environments which a JS lockfile hash cannot describe.
     /// Compare actual input bytes so a different Git base is covered too.
     pub fn check_external_deps(view: &VirtualView<'_>) -> Result<(), ProjectError> {
@@ -533,16 +538,12 @@ impl MacWarmSkeletonProjector {
             };
             Ok(view.read_file(path)?.map(|v| v.0) != disk)
         };
-        if root.join(".venv").is_dir()
-            || root.join("venv").is_dir()
+        if crate::python_venv::VENV_DIR_NAMES
+            .iter()
+            .any(|name| root.join(name).is_dir())
             || std::env::var_os("VIRTUAL_ENV").is_some()
         {
-            for path in [
-                "uv.lock",
-                "poetry.lock",
-                "pyproject.toml",
-                "requirements.txt",
-            ] {
+            for &path in crate::python_venv::MANIFESTS {
                 if changed(path)? {
                     return Err(ProjectError::Backend(format!(
                         "{path} differs from the host. Vepo cannot reuse its Python environment safely. Use a separate Git worktree and install the Delta dependencies there."
@@ -922,7 +923,7 @@ impl MacWarmSkeletonProjector {
         // Lease Slots (`install_diverged_deps`) instead install unless a cached install for exactly
         // these dependency inputs exists: seeding the host's packages would be the wrong versions.
         let diverged_cache_ready =
-            !need_workspace_install && self.dep_cache_dir(&delta_key).join("node_modules").is_dir();
+            !need_workspace_install && self.has_cached_node_modules(&delta_key);
         let delta_changed_dep_inputs = changed;
         // A matching root key cannot supply the missing workspace install.
         let needs_setup = missing_ws_nm && opts.setup_cmd.is_some() && opts.install_diverged_deps;
