@@ -679,7 +679,13 @@ impl VfsEngine {
         let mut attr = self.layer_attr(rel)?;
         // Deny writable opens (including shared mmap) at the kernel boundary.
         // Ancestors must stay writable so consumers can create sibling outputs.
-        if matches!(self.lower, Lower::Empty) || self.artifact.is_readonly_artifact(rel) {
+        if matches!(self.lower, Lower::Empty)
+            || self.artifact.is_readonly_artifact(rel)
+            || (cfg!(target_os = "linux")
+                && self.pinned()
+                && attr.kind == VfsItemKind::File
+                && self.check_writable(rel).is_err())
+        {
             attr.mode &= !0o222;
         }
         // pnpm revalidates linked packages newer than the install. A new

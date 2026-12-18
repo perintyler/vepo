@@ -145,7 +145,7 @@ pub(crate) fn mount_engine(
     name: &str,
 ) -> std::io::Result<fuser::BackgroundSession> {
     fuser::spawn_mount2(
-        crate::linux_fuse::Fuse(engine),
+        crate::linux_fuse::Fuse::new(engine),
         mount_path,
         &[
             fuser::MountOption::FSName(name.into()),

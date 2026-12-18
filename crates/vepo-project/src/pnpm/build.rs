@@ -100,7 +100,7 @@ fn recipe(
     always_keyed_prefixes: &[String],
 ) -> Result<blake3::Hasher> {
     // Bump when changing sandbox, projection or build semantics.
-    let mut hash = blake3::Hasher::new_derive_key("vepo.pnpm.build.v3");
+    let mut hash = blake3::Hasher::new_derive_key("vepo.pnpm.build.v4");
     hash.update(&serde_json::to_vec(&(
         base,
         installation,
@@ -656,6 +656,37 @@ mod tests {
         ] {
             assert_ne!(seed, other.finalize());
         }
+        Ok(())
+    }
+
+    #[test]
+    fn protected_file_modes_invalidate_pre_v4_builds() -> Result<()> {
+        let cmd = ["node".into(), "sdk/scripts/build.mjs".into()];
+        let readonly = ["producer/src".into()];
+        let prefixes = ["sdk".into()];
+        // A v3 producer could observe writable mode bits on protected source.
+        let mut old = blake3::Hasher::new_derive_key("vepo.pnpm.build.v3");
+        old.update(&serde_json::to_vec(&(
+            "base", "deps", &cmd, DEST, &readonly, &prefixes,
+        ))?);
+        let previous = old.finalize().to_hex().to_string();
+        let current = recipe("base", "deps", &cmd, DEST, &readonly, &prefixes)?
+            .finalize()
+            .to_hex()
+            .to_string();
+        let tmp = tempfile::tempdir()?;
+        let cache = BuildCache::new(tmp.path().join("inst"));
+        let artifact = make_artifact(DEST, b"0644")?;
+        let record = ActionRecord {
+            producer: "old".into(),
+            observed: BTreeSet::new(),
+            key: previous.clone(),
+            artifact_digest: artifact.digest().to_owned(),
+        };
+        cache.publish(&previous, &record, &artifact, None)?;
+        let lookup = |digest: &str| cache.lookup(digest, DEST, |_| Ok(previous.clone()));
+        assert!(lookup(&previous)?.is_some());
+        assert!(lookup(&current)?.is_none());
         Ok(())
     }
 
