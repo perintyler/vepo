@@ -246,25 +246,36 @@ mod tests {
                 .unwrap(),
             expected
         );
-        // The algebra preserves a single writer's operation order. Check the
-        // exact bytes admitted by live in both orders, including dependent anchors.
+        let (_, merged, _pins) =
+            vepo_direct::compose_retained(root, &store, &[a.id.as_str(), &b], "test").unwrap();
+        assert!(merged.conflicts.is_empty());
+        assert_eq!(
+            VirtualView::for_delta(root, &merged, store.cas())
+                .leaf("a.py")
+                .unwrap(),
+            expected
+        );
         for ids in [[a.id.0.clone(), b.clone()], [b, a.id.0]] {
             let (id, _pins) = prepare(root, &store, &ids).unwrap();
-            let merged = store.get_delta(&HashId(id)).unwrap();
-            let view = VirtualView::for_delta(root, &merged, store.cas());
-            assert_eq!(view.leaf("a.py").unwrap(), expected);
+            let admitted = store.get_delta(&HashId(id)).unwrap();
+            assert_eq!(
+                VirtualView::for_delta(root, &admitted, store.cas())
+                    .leaf("a.py")
+                    .unwrap(),
+                expected
+            );
         }
     }
 
+    // A second author editing another path must preserve Python default
+    // argument evaluation order and the original insertion anchors.
     #[test]
     fn virtual_source_preserves_python_declaration_order() {
-        let body = b"def aa():\n    return 1\n\n\ndef z():\n    return 7\n\n\ndef b(x=z()):\n    return x\n";
-        assert_python_preserved(body);
+        assert_python_preserved(b"def aa():\n    return 1\n\n\ndef z():\n    return 7\n\n\ndef b(x=z()):\n    return x\n");
     }
 
     #[test]
     fn virtual_source_preserves_python_anchor() {
-        let body = b"def z():\n    return 7\n\n\ndef a(x=z()):\n    return x\n";
-        assert_python_preserved(body);
+        assert_python_preserved(b"def z():\n    return 7\n\n\ndef a(x=z()):\n    return x\n");
     }
 }

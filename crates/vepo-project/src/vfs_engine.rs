@@ -638,6 +638,14 @@ impl VfsEngine {
     }
 
     fn attr_for_path(&mut self, rel: &str) -> Result<VfsAttr, VfsError> {
+        // Record failed lookups too. Directory enumeration visits each
+        // existing child here. The SDK and installed packages are always
+        // keyed in full, so avoid retaining their many individual paths.
+        if let artifact::Role::Producer(_, observed) = &mut self.artifact {
+            if !rel.is_empty() && !rel.starts_with("sdk/") && !rel.starts_with("node_modules/") {
+                observed.insert(rel.to_owned());
+            }
+        }
         let mut attr = self.layer_attr(rel)?;
         // Deny writable opens (including shared mmap) at the kernel boundary.
         // Ancestors must stay writable so consumers can create sibling outputs.
@@ -954,6 +962,11 @@ impl VfsEngine {
         &mut self,
         dir_rel: &str,
     ) -> Result<Vec<(String, u64, VfsItemKind)>, VfsError> {
+        if let artifact::Role::Producer(_, roots) = &mut self.artifact {
+            if dir_rel.is_empty() {
+                roots.insert(String::new());
+            }
+        }
         let dir_attr = self.attr_for_path(dir_rel)?;
         if dir_attr.kind != VfsItemKind::Directory {
             return Err(VfsError::NotADirectory);

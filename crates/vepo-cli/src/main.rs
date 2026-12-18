@@ -613,6 +613,9 @@ enum Cmd {
         /// Require this frozen pnpm installation, isolated Linux FUSE and no capture.
         #[arg(long)]
         installation: Option<String>,
+        /// Build Barry sdk/dist privately and reuse validated output for deterministic SDK builds.
+        #[arg(long, requires = "installation", conflicts_with = "draft_token")]
+        sdk_build: bool,
         /// Select the named draft at this exact token for a virtual diagnostic.
         #[arg(long, requires = "diagnostic")]
         draft_token: Option<String>,
@@ -4071,6 +4074,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
         Cmd::Run {
             target,
             virtual_run,
+            sdk_build,
             installation,
             draft_token,
             backend,
@@ -4105,7 +4109,11 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     capture: !no_capture,
                     readonly,
                 };
-                let result = vepo_project::diagnostic::run(&repo_root, &store, request)?;
+                let result = if sdk_build {
+                    vepo_project::pnpm::run_sdk(&repo_root, &store, request)?
+                } else {
+                    vepo_project::diagnostic::run(&repo_root, &store, request)?
+                };
                 return live::report(result);
             }
             let code = run_in_slot(

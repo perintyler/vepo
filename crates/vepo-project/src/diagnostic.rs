@@ -58,7 +58,11 @@ pub(crate) fn consume(
         request,
         cfg,
         |id| id.map(str::to_owned),
-        Transfer::Consume { artifact, producer },
+        Transfer::Consume {
+            artifact,
+            producer,
+            current: None,
+        },
     )
     .map(|(result, _)| result)
 }

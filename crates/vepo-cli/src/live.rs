@@ -104,15 +104,25 @@ pub(super) fn report(result: diagnostic::Diagnostic) -> Result<()> {
         .installation
         .map(|id| format!(" installation={id}"))
         .unwrap_or_default();
+    let build = result
+        .receipt
+        .build()
+        .map(|(producer, digest)| {
+            format!(
+                " producer={producer} build={digest} reuse={}",
+                result.receipt.build_reused.unwrap_or(false)
+            )
+        })
+        .unwrap_or_default();
     writeln!(
         err,
-        "[vepo] virtual diagnostic delta={}{} exit={} attempt={} retired={} base={}",
+        "[vepo] virtual diagnostic delta={}{} exit={} attempt={} retired={} base={} command_us={}{build}",
         result.delta_id,
         installation,
         result.exec.exit_code,
         result.receipt.attempt,
         result.receipt.retired,
-        result.base
+        result.base, result.exec.duration_us
     )?;
     finish(result.exec.exit_code)
 }

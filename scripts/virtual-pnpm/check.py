@@ -41,11 +41,11 @@ def check(binary, tools, lab):
                GIT_CONFIG_NOSYSTEM="1", GIT_AUTHOR_NAME="fixture", GIT_COMMITTER_NAME="fixture",
                GIT_AUTHOR_EMAIL="fixture@example.invalid", GIT_COMMITTER_EMAIL="fixture@example.invalid")
 
-    def call(*args, data=None, success=True):
+    def call(*args, data=None, success=True, receipt=False):
         result = subprocess.run(args, cwd=root, env=env, text=True, input=data,
                                 capture_output=True, timeout=150)
         assert (result.returncode == 0) == success, (args, result.stdout, result.stderr)
-        return result.stdout if success else result.stdout + result.stderr
+        return result.stdout if success and not receipt else result.stdout + result.stderr
 
     call("git", "init", "-q", "-b", "main")
     call("git", "add", ".")
@@ -136,6 +136,68 @@ def check(binary, tools, lab):
             assert not (root / "node_modules").exists()
         assert not list(registry.iterdir())
         print("independent builds passed", sibling, "and a", flush=True)
+
+    # Cache a successful negative lookup. A producer that discovers a
+    # previously absent external input must subsequently track its changes.
+    script = "sdk/scripts/build.mjs"
+    producer = """
+import * as fs from 'node:fs';
+fs.mkdirSync('sdk/dist');
+const path = 'optional/value';
+const value = fs.existsSync(path) ? fs.readFileSync(path, 'utf8') : 'absent';
+fs.writeFileSync('sdk/dist/value', value);
+if (value === 'broken') process.exit(17);
+"""
+    call(binary, "fork", "a", "sdk")
+    call(binary, "edit", "sdk", script, "--stdin", data=producer)
+
+    def sdk(name, expected, reuse):
+        head = json.loads(call(binary, "read", name, script, "--json"))["delta_id"]
+        clean = run(head, "sh", "-ec", "node sdk/scripts/build.mjs; cat sdk/dist/value")
+        assert clean == expected, clean
+        result = call(binary, "run", name, "--no-capture", "--installation",
+                      installation, "--sdk-build", "--", "sh", "-ec",
+                      "cat sdk/dist/value; ! touch sdk/dist/leak", receipt=True)
+        assert result.startswith(clean), result
+        fields = dict(item.split("=", 1) for item in result.splitlines()[-1].split() if "=" in item)
+        assert fields["delta"] == head and fields["reuse"] == reuse, result
+        return fields["producer"], fields["build"]
+
+    shared = sdk("sdk", "absent", "false")
+    call(binary, "fork", "sdk", "consumer")
+    call(binary, "edit", "consumer", "client/src/new.ts", "--stdin", data="export {}")
+    assert sdk("consumer", "absent", "true") == shared
+    call(binary, "edit", "consumer", "optional/value", "--stdin", data="added")
+    assert sdk("consumer", "added", "false")[1] != shared[1]
+    call(binary, "edit", "consumer", "optional/value", "--stdin", data="broken")
+    for _ in range(2):
+        error = call(binary, "run", "consumer", "--no-capture", "--installation",
+                     installation, "--sdk-build", "--", "echo", "UNEXPECTED_CHILD", success=False)
+        assert "exit=17" in error and "UNEXPECTED_CHILD" not in error, error
+    call(binary, "edit", "consumer", "optional/value", "--stdin", data="fixed")
+    sdk("consumer", "fixed", "false")
+
+    # Listing the root must invalidate on creation even without a lookup.
+    listing = producer.replace("fs.existsSync(path) ? fs.readFileSync(path, 'utf8')",
+                               "fs.readdirSync('.').includes('discovered') ? 'listed'")
+    call(binary, "edit", "sdk", script, "--stdin", data=listing)
+    sdk("sdk", "absent", "false")
+    call(binary, "edit", "sdk", "discovered", "--stdin", data="new")
+    sdk("sdk", "listed", "false")
+    # A host policy change need not move any Delta. A clean build would
+    # now fail at mkdir, so the cached success must not bypass that policy.
+    policy = root / "vepo.toml"
+    assert not policy.exists()
+    policy.write_text('readonly_paths = ["sdk/dist"]\n')
+    try:
+        clean_error = run("sdk", "node", script, success=False)
+        assert "EACCES" in clean_error, clean_error
+        error = call(binary, "run", "sdk", "--no-capture", "--installation",
+                     installation, "--sdk-build", "--", "echo", "UNEXPECTED_CHILD", success=False)
+        assert "EACCES" in error and "UNEXPECTED_CHILD" not in error, error
+    finally:
+        policy.unlink()
+    print("SDK reuse, failed build and new input checks passed", flush=True)
 
     config = "pnpm-workspace.yaml"
     call(binary, "edit", "a", config, "--stdin",
