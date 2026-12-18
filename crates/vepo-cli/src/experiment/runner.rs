@@ -37,7 +37,6 @@ pub(super) fn run(
     };
     let exec = res.exec;
     let code = exec.exit_code;
-    let parsed = parse_test_output(command, &exec.stdout, &exec.stderr, code);
     let (id, ..) = persist_bounded_log(root, &exec.stdout, &exec.stderr, MAX_STDOUT);
 
     // The shared log writer is best-effort. Missing or partial logs cannot
@@ -58,8 +57,13 @@ pub(super) fn run(
         _ if res.inputs_changed != Some(false) => {
             ("inconclusive", Some("input integrity unknown or changed"))
         }
-        _ if parsed.setup_or_compile_error => ("inconclusive", Some("setup or compile error")),
+        // A successful probe may itself return a compiler diagnostic.
         0 => ("pass", None),
+        _ if parse_test_output(command, &exec.stdout, &exec.stderr, code)
+            .setup_or_compile_error =>
+        {
+            ("inconclusive", Some("setup or compile error"))
+        }
         // The readonly launcher can exit 1 before the check even starts.
         1 if !cfg.readonly_paths.is_empty()
             && exec.stderr.lines().any(|line| {
@@ -76,7 +80,7 @@ pub(super) fn run(
     json!({
         "outcome": outcome, "reason": reason,
         "exit_code": code, "log_id": complete.then_some(id),
-        "input_digest": res.input_digest,
+        "input_digest": res.input_digest, "auxiliary_digest": res.auxiliary_digest,
         "stdout": exact_stdout(&exec.stdout), "duration_ms": exec.duration_ms,
     })
 }

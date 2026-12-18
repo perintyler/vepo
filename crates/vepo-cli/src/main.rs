@@ -4113,11 +4113,13 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     capture: !no_capture,
                     readonly,
                 };
-                let result = if sdk_build {
-                    vepo_project::pnpm::run_sdk(&repo_root, &store, request)?
-                } else {
-                    vepo_project::diagnostic::run(&repo_root, &store, request)?
-                };
+                let result = vepo_project::diagnostic::run_configured(
+                    &repo_root,
+                    &store,
+                    request,
+                    &VepoConfig::load(&repo_root),
+                    sdk_build,
+                )?;
                 return live::report(result);
             }
             let code = run_in_slot(

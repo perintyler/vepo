@@ -65,7 +65,8 @@ the command. Read the report as follows.
 
 Provide a JSON array of unique inputs. Each probe receives one string as
 a single argument. The probe must exit zero and print the observation.
-Vepo compares exact UTF-8 stdout, including the final newline. Nonzero
+Vepo compares exact UTF-8 stdout, including the final newline. Successful
+probe output is data even when it contains text such as `SyntaxError:`. Nonzero
 probe exits, more than 4096 bytes or U+FFFD give inconclusive results.
 
 ```sh
@@ -107,10 +108,20 @@ local to the store. Preserve source, config, tools and reports for others.
 
 Conflicts, unavailable logs, detected setup errors, changed projected inputs
 and contradictory observations on identical projections stay inconclusive.
-A probe and check with different source digests cannot establish a difference.
+The report separates the full projected `input_digest` from `auxiliary_digest`,
+which fingerprints files installed by `sync_files`, generated `.env` content,
+port overrides and service bindings. When these auxiliary inputs differ across
+otherwise usable checks, Vepo withholds dependency and repair conclusions.
+It applies the same rule to probe observations and checks each probe against
+its own candidate's check. For example, a `{{slot}}` template can change
+between workers. Prefer a fixed fixture for comparisons. Using `--jobs 1`
+can reduce slot variation but does not guarantee the same slot.
+
 There are no automatic retries. A single run can miss flakiness. The input
 digest covers the projected manifest. External executables, dependencies,
-services, timing and process environment can still vary. Run trusted code
+services, timing and process environment can still vary. Checks and probes
+must ignore runtime metadata such as `VEPO_SLOT`, `VEPO_DELTA_ID`, private
+directory names and worker-specific ports. Run trusted code
 with appropriate time and output limits. The budget bounds attempts, not
 elapsed time or log size. Reports and logs may include sensitive output.
 

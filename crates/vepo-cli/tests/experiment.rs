@@ -180,3 +180,6 @@ mod adversary;
 
 #[path = "experiment/stacked.rs"]
 mod stacked;
+
+#[path = "experiment/evidence.rs"]
+mod evidence;

@@ -20,6 +20,9 @@ struct Job<'a> {
     store: &'a VepoStore,
     root: &'a Path,
     purpose: Use,
+    // One mount per private job. Keep only the entries installed outside
+    // Git + Delta so comparisons can distinguish code from local inputs.
+    auxiliary: std::sync::OnceLock<BTreeMap<String, Entry>>,
 }
 
 /// A diagnostic has no artifact input or output. Ordinary capture-off builds
@@ -49,6 +52,7 @@ pub fn run_private_checkout(
         delta,
         store,
         root: root.path(),
+        auxiliary: Default::default(),
         purpose: match purpose {
             PrivateUse::Diagnostic => Use::Diagnostic,
             PrivateUse::Build(_) => Use::Build,
@@ -300,6 +304,7 @@ impl Job<'_> {
         });
         let env_free = !source(".env");
         crate::python_venv::isolate_slot_venvs_filtered(&self.native.repo_root, root, source)?;
+        let mut auxiliary = BTreeMap::new();
         for (path, from) in extras {
             let dst = destination(root, &path)?;
             let bytes = fs::read(from)?;
@@ -308,21 +313,25 @@ impl Job<'_> {
             }
             let leaf = Leaf::File(bytes, false);
             crate::reconcile::native::create(&leaf, &dst, false)?;
-            expected.insert(path, leaf.entry());
+            auxiliary.insert(path, leaf.entry());
         }
         if let Some(rendered) = rendered.filter(|_| env_free) {
             let path = root.join(".env");
-            let merged = if expected.contains_key(".env") {
+            let merged = if auxiliary.contains_key(".env") {
                 merge_env_content(&fs::read_to_string(&path)?, &rendered)
             } else {
                 rendered
             };
             fs::write(path, &merged)?;
-            expected.insert(
+            auxiliary.insert(
                 ".env".into(),
                 Leaf::File(merged.into_bytes(), false).entry(),
             );
         }
+        if self.purpose == Use::Diagnostic {
+            let _ = self.auxiliary.set(auxiliary.clone());
+        }
+        expected.extend(auxiliary);
         let mut deps = opts.clone();
         // Even a diagnostic child can write packages. Never use a host-linked
         // pnpm projection as a substitute for an owned dependency directory.
@@ -369,6 +378,7 @@ impl MacWarmSkeletonProjector {
                 store,
                 delta,
                 root: &root,
+                auxiliary: Default::default(),
                 purpose: Use::Lease,
             };
             let result = (|| {
@@ -482,6 +492,10 @@ impl Projector for Job<'_> {
             }
         }
         self.native.exec(checkout, program, args, env, readonly)
+    }
+
+    fn auxiliary_files(&self) -> Option<&BTreeMap<String, Entry>> {
+        self.auxiliary.get()
     }
 
     fn inputs_changed(&self, checkout: &MountedCheckout) -> Result<Option<bool>> {

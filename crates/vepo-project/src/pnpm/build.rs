@@ -153,6 +153,17 @@ fn publish(
 /// One rolling entry per installation. Hold the writer lock only through
 /// retirement and publication. Concurrent consumers own their decoded bytes.
 pub fn run_sdk(root: &Path, store: &VepoStore, request: Request<'_>) -> Result<Diagnostic> {
+    run_sdk_configured(root, store, request, &VepoConfig::load(root))
+}
+
+pub(crate) fn run_sdk_configured(
+    root: &Path,
+    store: &VepoStore,
+    request: Request<'_>,
+    cfg: &VepoConfig,
+) -> Result<Diagnostic> {
+    // Reject a malformed consumer before invoking its producer.
+    super::validate_command(request.command)?;
     let id = request
         .installation
         .context("SDK builds require a frozen installation")?;
@@ -168,13 +179,12 @@ pub fn run_sdk(root: &Path, store: &VepoStore, request: Request<'_>) -> Result<D
         !crate::lease_client::lease_sock_path(root, request.target).try_exists()?,
         "active lease on SDK target"
     );
-    let cfg = VepoConfig::load(root);
     let selected = select(root, store, request.target, None)?;
     let expected = selected.delta.id.as_str();
     let view = VirtualView::for_delta(root, &selected.delta, store.cas());
     let command = ["node".into(), "sdk/scripts/build.mjs".into()];
     let opts = crate::MountOpts::for_run(
-        &cfg,
+        cfg,
         expected,
         "virtual",
         crate::RunIntent::Diagnostic,
@@ -220,7 +230,7 @@ pub fn run_sdk(root: &Path, store: &VepoStore, request: Request<'_>) -> Result<D
                 readonly: request.readonly.clone(),
                 ..request
             },
-            &cfg,
+            cfg,
             DEST,
         )?;
         let Some(artifact) = sealed else {
@@ -246,7 +256,7 @@ pub fn run_sdk(root: &Path, store: &VepoStore, request: Request<'_>) -> Result<D
         root,
         store,
         request,
-        &cfg,
+        cfg,
         |id| id.map(str::to_owned),
         Transfer::Consume {
             artifact: &artifact,
