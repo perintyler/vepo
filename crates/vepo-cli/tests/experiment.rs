@@ -183,3 +183,54 @@ mod stacked;
 
 #[path = "experiment/evidence.rs"]
 mod evidence;
+
+#[test]
+fn review_rejects_wrong_test_and_replays_pinned_repairs() {
+    let repo = Repo::new();
+    let bundle = repo.0.path().join("review evidence");
+    let output = repo.vepo(&[
+        "review",
+        "alpha",
+        "--repair",
+        "beta",
+        "--replay-clean",
+        "--expect-test",
+        "required",
+        "--out",
+        bundle.to_str().unwrap(),
+        "--json",
+        "--",
+        "sh",
+        "-c",
+        r#"
+            case "$(cat mode)" in
+                off) echo 'test baseline ... ok' ;;
+                first) echo 'test wrong ... ok' ;;
+                second) echo 'test required ... ok' ;;
+            esac
+        "#,
+    ]);
+    let report: Value = serde_json::from_str(&output).unwrap();
+    assert_eq!(report["approval_eligible"], false);
+    assert_eq!(report["rows"][0]["status"], "passed");
+    assert_eq!(report["rows"][1]["exit_code"], 0);
+    assert_eq!(report["rows"][1]["status"], "false_pass_detected");
+    assert_eq!(report["repairs"][0]["verified_on_clean_replay"], true);
+    for (name, old) in [("alpha", "first"), ("beta", "second")] {
+        repo.vepo(&["edit", name, "mode", "--replace", old, "--with", "moved"]);
+    }
+    let replay = repo
+        .command("sh")
+        .arg(bundle.join("replay.sh"))
+        .output()
+        .unwrap();
+    assert!(replay.status.success(), "{replay:?}");
+    let replay: Value = serde_json::from_slice(&replay.stdout).unwrap();
+    assert_eq!(replay["head_id"], report["head_id"]);
+    assert_eq!(
+        replay["repairs"][0]["repair_id"],
+        report["repairs"][0]["repair_id"]
+    );
+    assert_eq!(replay["rows"][1]["status"], "false_pass_detected");
+    assert_eq!(replay["repairs"][0]["verified_on_clean_replay"], true);
+}
