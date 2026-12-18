@@ -115,7 +115,7 @@ impl VirtualRunner {
                 // The sandbox PID namespace has exited, but FUSE still serves
                 // the private upper. Seal directly from it before retirement.
                 let artifact_digest = if output.status.success() && !spec.outputs.is_empty() {
-                    cas.publish_virtual_outputs(work, &spec.outputs)?
+                    cas.publish_virtual_outputs(work, &spec.outputs, cancel)?
                 } else {
                     None
                 };

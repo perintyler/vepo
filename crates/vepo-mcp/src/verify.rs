@@ -152,7 +152,7 @@ fn virtual_report(
     steps: &[StepReport],
     background: bool,
 ) -> Result<(&'static str, Value), String> {
-    let order = plan.validate().map_err(|e| e.to_string())?;
+    let order = plan.validate_virtual().map_err(|e| e.to_string())?;
     if steps.is_empty()
         || steps.len() != order.len()
         || steps
@@ -210,6 +210,23 @@ fn virtual_report(
     ))
 }
 
+fn finalize_virtual_report(
+    (status, report): (&'static str, Value),
+    current: impl FnOnce() -> Result<bool, String>,
+    cancelled: impl Fn() -> bool,
+) -> Result<(&'static str, Value), String> {
+    // Formatting steps can take time, and current() can block on the
+    // publication lock. Discard the entire step report in either race.
+    if cancelled() {
+        return Ok(("cancelled", json!({})));
+    }
+    let fresh = current();
+    if cancelled() {
+        return Ok(("cancelled", json!({})));
+    }
+    Ok((if fresh? { status } else { "stale" }, report))
+}
+
 fn verify(
     repo: &Path,
     store: &VepoStore,
@@ -262,7 +279,7 @@ fn verify(
         if args.get("command").is_some() || plan.steps.is_empty() {
             return Err("expected either command or a nonempty virtual_compute plan".into());
         }
-        plan.validate().map_err(|e| e.to_string())?;
+        plan.validate_virtual().map_err(|e| e.to_string())?;
     } else if command.first().is_none_or(String::is_empty)
         || command.iter().any(|s| s.contains('\0'))
     {
@@ -429,18 +446,9 @@ fn verify(
             Ok(steps) => steps,
             Err(e) => return finish("error", json!({"reason":e.to_string()})),
         };
-        let (status, report) =
-            virtual_report(source.id.as_str(), plan, &steps, integration.is_some())?;
-        return finish(
-            if cancelled() {
-                "cancelled"
-            } else if !current()? {
-                "stale"
-            } else {
-                status
-            },
-            report,
-        );
+        let result = virtual_report(source.id.as_str(), plan, &steps, integration.is_some())?;
+        let (status, report) = finalize_virtual_report(result, current, cancelled)?;
+        return finish(status, report);
     }
     if integration.is_some() {
         use vepo_project::MacWarmSkeletonProjector as Projector;
@@ -503,6 +511,40 @@ fn verify(
 #[cfg(test)]
 mod integration_flow {
     use super::*;
+
+    #[test]
+    fn virtual_cancellation_discards_output_before_and_during_freshness_check() {
+        let result = || {
+            (
+                "passed",
+                json!({"steps":[{"stdout":"private"}],"exit_code":0}),
+            )
+        };
+        let discarded = ("cancelled", json!({}));
+        assert_eq!(
+            finalize_virtual_report(result(), || panic!("already cancelled"), || true).unwrap(),
+            discarded
+        );
+
+        let flag = AtomicBool::new(false);
+        let (entered, wait_for_check) = std::sync::mpsc::channel();
+        let (release, blocked) = std::sync::mpsc::channel();
+        let cancelled = || flag.load(Ordering::Acquire);
+        std::thread::scope(|scope| {
+            let worker = scope.spawn(move || {
+                let current = || {
+                    entered.send(()).unwrap();
+                    blocked.recv().unwrap();
+                    Ok(true)
+                };
+                finalize_virtual_report(result(), current, cancelled)
+            });
+            wait_for_check.recv().unwrap();
+            flag.store(true, Ordering::Release);
+            release.send(()).unwrap();
+            assert_eq!(worker.join().unwrap().unwrap(), discarded);
+        });
+    }
 
     #[test]
     fn only_the_first_explicit_stderr_diagnostic_is_shared() {

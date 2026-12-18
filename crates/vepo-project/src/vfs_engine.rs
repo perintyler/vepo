@@ -1,7 +1,10 @@
 mod artifact;
 pub(crate) mod image;
 use crate::{MountOpts, ProjectError, RawWrite, RawWriteSet};
-pub(crate) use artifact::{validate_compute_artifact, Artifact};
+pub(crate) use artifact::{
+    validate_compute_artifact, Artifact, MAX_ENTRIES as MAX_ARTIFACT_ENTRIES,
+    MAX_PAYLOAD as MAX_ARTIFACT_BYTES,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;

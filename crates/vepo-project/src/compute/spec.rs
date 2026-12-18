@@ -189,6 +189,16 @@ impl ComputePlan {
     /// - dependency cycles (including self-dependencies)
     /// - invalid output paths, readonly paths, input prefixes, or malformed globs
     pub fn validate(&self) -> Result<Vec<usize>, ComputeError> {
+        self.validate_inner(false)
+    }
+
+    /// A virtual producer must declare disjoint output roots. Native capture
+    /// accepts redundant descendants and deduplicates them before staging.
+    pub fn validate_virtual(&self) -> Result<Vec<usize>, ComputeError> {
+        self.validate_inner(true)
+    }
+
+    fn validate_inner(&self, virtual_run: bool) -> Result<Vec<usize>, ComputeError> {
         let n = self.steps.len();
         if n == 0 {
             return Err(ComputeError::InvalidPlan(
@@ -235,16 +245,16 @@ impl ComputePlan {
                 }
                 step_outputs.push(normalized);
             }
-            for out in &step_outputs {
-                // A directory already captures its entire subtree. A second
-                // capture of a descendant would duplicate entries in the CAS.
-                for (slash, _) in out.match_indices('/') {
-                    let ancestor = &out[..slash];
-                    if seen_outputs.contains(ancestor) {
-                        return Err(ComputeError::InvalidPlan(format!(
-                            "step {:?} has nested output paths {ancestor:?} and {out:?}",
-                            step.name
-                        )));
+            if virtual_run {
+                for out in &step_outputs {
+                    for (slash, _) in out.match_indices('/') {
+                        let ancestor = &out[..slash];
+                        if seen_outputs.contains(ancestor) {
+                            return Err(ComputeError::InvalidPlan(format!(
+                                "step {:?} has nested output paths {ancestor:?} and {out:?}",
+                                step.name
+                            )));
+                        }
                     }
                 }
             }
@@ -575,15 +585,17 @@ mod tests {
     }
 
     #[test]
-    fn output_roots_within_a_step_must_be_disjoint() {
+    fn virtual_output_roots_within_a_step_must_be_disjoint() {
         let mut plan = ComputePlan::from_json_str(
             r#"{"steps":[{"name":"build","command":["build"],"outputs":["dist/a/b","dist/"]}]}"#,
         )
         .unwrap();
-        assert!(plan.validate().is_err());
-        plan.steps[0].outputs.reverse();
-        assert!(plan.validate().is_err());
-        plan.steps[0].outputs[0] = "distribution".into();
         plan.validate().unwrap();
+        assert!(plan.validate_virtual().is_err());
+        plan.steps[0].outputs.reverse();
+        plan.validate().unwrap();
+        assert!(plan.validate_virtual().is_err());
+        plan.steps[0].outputs[0] = "distribution".into();
+        plan.validate_virtual().unwrap();
     }
 }

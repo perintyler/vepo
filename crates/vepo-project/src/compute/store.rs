@@ -2,13 +2,14 @@
 
 use super::spec::normalize_output_path;
 use super::ComputeError;
+use crate::vfs_engine::{MAX_ARTIFACT_BYTES, MAX_ARTIFACT_ENTRIES};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tempfile::TempDir;
@@ -267,7 +268,7 @@ impl ArtifactCas {
         workspace_root: &Path,
         output_paths: &[String],
     ) -> Result<Option<String>, ComputeError> {
-        self.capture_outputs(workspace_root, output_paths, false)
+        self.capture_outputs(workspace_root, output_paths, false, None)
     }
 
     /// Stream a quiescent virtual mount directly into the ordinary CAS stage.
@@ -279,8 +280,9 @@ impl ArtifactCas {
         &self,
         mount_root: &Path,
         output_paths: &[String],
+        cancel: Option<&AtomicBool>,
     ) -> Result<Option<String>, ComputeError> {
-        self.capture_outputs(mount_root, output_paths, true)
+        self.capture_outputs(mount_root, output_paths, true, cancel)
     }
 
     fn capture_outputs(
@@ -288,14 +290,21 @@ impl ArtifactCas {
         workspace_root: &Path,
         output_paths: &[String],
         virtual_mount: bool,
+        cancel: Option<&AtomicBool>,
     ) -> Result<Option<String>, ComputeError> {
         if output_paths.is_empty() {
             return Ok(None);
         }
 
+        if virtual_mount && output_paths.len() > MAX_ARTIFACT_ENTRIES {
+            return Err(ComputeError::ArtifactIntegrity(
+                "too many artifact entries".into(),
+            ));
+        }
         // Normalize and validate all declared output roots in sorted order.
         let mut output_roots: Vec<String> = Vec::with_capacity(output_paths.len());
         for raw in output_paths {
+            super::check_cancelled(cancel)?;
             let norm = normalize_output_path(raw)?;
             validate_rel_path(&norm)?;
             ensure_no_symlink_ancestors(workspace_root, &norm)?;
@@ -305,6 +314,9 @@ impl ArtifactCas {
         output_roots.dedup();
 
         // Collect all directories, files, and symlinks under each declared output root.
+        // Reject oversized virtual trees before acquiring a stage or reading
+        // file bodies. Virtual roots are disjoint and symlinks are forbidden.
+        let mut remaining = MAX_ARTIFACT_BYTES as u64;
         let mut rel_paths: Vec<String> = Vec::new();
         for norm in &output_roots {
             if virtual_mount {
@@ -335,7 +347,18 @@ impl ArtifactCas {
                 .follow_root_links(false)
             {
                 let entry = entry.map_err(|e| ComputeError::Io(std::io::Error::other(e)))?;
+                super::check_cancelled(cancel)?;
                 let ft = entry.file_type();
+                if virtual_mount {
+                    if rel_paths.len() >= MAX_ARTIFACT_ENTRIES {
+                        return Err(ComputeError::ArtifactIntegrity(
+                            "too many artifact entries".into(),
+                        ));
+                    }
+                    if ft.is_file() {
+                        charge_payload(&mut remaining, fs::symlink_metadata(entry.path())?.len())?;
+                    }
+                }
                 if !ft.is_dir() && !ft.is_file() {
                     if virtual_mount {
                         return Err(ComputeError::Execution(format!(
@@ -367,12 +390,17 @@ impl ArtifactCas {
         rel_paths.dedup();
 
         // Stage into a tempdir inside `.vepo/compute/artifacts/.tmp/` (same filesystem for atomic rename).
+        super::check_cancelled(cancel)?;
         let (_staging_lock, stage) = self.new_stage()?;
         let stage_files = stage.path().join("files");
         fs::create_dir_all(&stage_files)?;
 
         let mut entries: Vec<ArtifactEntry> = Vec::with_capacity(rel_paths.len());
+        // Independently bound actual bytes before writing each chunk, even
+        // if the filesystem reported a shorter file during traversal.
+        let mut copy_budget = virtual_mount.then_some(MAX_ARTIFACT_BYTES as u64);
         for rel in &rel_paths {
+            super::check_cancelled(cancel)?;
             ensure_no_symlink_ancestors(workspace_root, rel)?;
             let src = workspace_root.join(rel);
             let dst = stage_files.join(rel);
@@ -408,7 +436,8 @@ impl ArtifactCas {
                     fs::create_dir_all(parent)?;
                 }
                 let executable = is_executable_meta(&meta);
-                let (hash, size) = copy_and_hash_file(&src, &dst, executable)?;
+                let (hash, size) =
+                    copy_and_hash_file(&src, &dst, executable, copy_budget.as_mut(), cancel)?;
                 entries.push(ArtifactEntry {
                     rel_path: rel.clone(),
                     kind: "file".into(),
@@ -450,6 +479,7 @@ impl ArtifactCas {
             f.sync_all()?;
         }
 
+        super::check_cancelled(cancel)?;
         let stage_path = stage.keep();
         match fs::rename(&stage_path, &target_dir) {
             Ok(()) => Ok(Some(digest)),
@@ -1280,10 +1310,19 @@ fn hash_file(path: &Path) -> Result<String, ComputeError> {
     Ok(h.finalize().to_hex().to_string())
 }
 
+fn charge_payload(remaining: &mut u64, bytes: u64) -> Result<(), ComputeError> {
+    *remaining = remaining
+        .checked_sub(bytes)
+        .ok_or_else(|| ComputeError::ArtifactIntegrity("artifact exceeds 128 MiB".into()))?;
+    Ok(())
+}
+
 fn copy_and_hash_file(
     src: &Path,
     dst: &Path,
     executable: bool,
+    mut remaining: Option<&mut u64>,
+    cancel: Option<&AtomicBool>,
 ) -> Result<(String, u64), ComputeError> {
     let mut r = File::open(src)?;
     let mut w = File::create(dst)?;
@@ -1294,6 +1333,10 @@ fn copy_and_hash_file(
         let n = r.read(&mut buf)?;
         if n == 0 {
             break;
+        }
+        super::check_cancelled(cancel)?;
+        if let Some(bytes) = remaining.as_deref_mut() {
+            charge_payload(bytes, n as u64)?;
         }
         h.update(&buf[..n]);
         w.write_all(&buf[..n])?;
@@ -1442,6 +1485,42 @@ mod virtual_sealing {
     use std::os::unix::fs::{symlink, PermissionsExt};
 
     #[test]
+    fn virtual_limits_are_checked_before_staging() {
+        let store = TempDir::new().unwrap();
+        let cas = ArtifactCas::open(store.path()).unwrap();
+        let mount = TempDir::new().unwrap();
+        let root = mount.path();
+        let large = File::create(root.join("large")).unwrap();
+        large.set_len(MAX_ARTIFACT_BYTES as u64).unwrap();
+        fs::write(root.join("extra"), [1]).unwrap();
+        let outputs = ["large".into(), "extra".into()];
+        let err = cas
+            .publish_virtual_outputs(root, &outputs, None)
+            .unwrap_err();
+        assert!(matches!(err, ComputeError::ArtifactIntegrity(msg) if msg.contains("128 MiB")));
+        let roots = vec!["file".to_string(); MAX_ARTIFACT_ENTRIES + 1];
+        let err = cas.publish_virtual_outputs(root, &roots, None).unwrap_err();
+        assert!(matches!(err, ComputeError::ArtifactIntegrity(msg) if msg.contains("entries")));
+        // new_stage creates this lock even if the stage is later discarded.
+        assert!(!cas.artifacts_dir().join(".staging.lock").exists());
+    }
+
+    #[test]
+    fn virtual_stream_budget_is_shared_and_charged_before_writing() {
+        let tmp = TempDir::new().unwrap();
+        let src = tmp.path().join("src");
+        let dst = tmp.path().join("dst");
+        let mut remaining = 65_537;
+        fs::write(&src, [1]).unwrap();
+        copy_and_hash_file(&src, &dst, false, Some(&mut remaining), None).unwrap();
+        fs::write(&src, vec![0; 65_537]).unwrap();
+        let err = copy_and_hash_file(&src, &dst, false, Some(&mut remaining), None).unwrap_err();
+        assert!(matches!(err, ComputeError::ArtifactIntegrity(_)));
+        assert_eq!(fs::metadata(dst).unwrap().len(), 65_536);
+        assert_eq!(remaining, 0);
+    }
+
+    #[test]
     fn partial_or_unmountable_output_is_never_published() {
         let store = TempDir::new().unwrap();
         let cas = ArtifactCas::open(store.path()).unwrap();
@@ -1450,20 +1529,20 @@ mod virtual_sealing {
         let outputs = ["dist/".into(), "bin".into()];
         fs::create_dir_all(root.join("dist/empty")).unwrap();
         fs::write(root.join("dist/index"), vec![42; 131_073]).unwrap();
-        assert!(cas.publish_virtual_outputs(root, &outputs).is_err());
+        assert!(cas.publish_virtual_outputs(root, &outputs, None).is_err());
         symlink("dist/index", root.join("bin")).unwrap();
-        assert!(cas.publish_virtual_outputs(root, &outputs).is_err());
+        assert!(cas.publish_virtual_outputs(root, &outputs, None).is_err());
         fs::remove_file(root.join("bin")).unwrap();
         fs::write(root.join("bin"), "tool").unwrap();
         symlink("../../outside", root.join("dist/link")).unwrap();
-        assert!(cas.publish_virtual_outputs(root, &outputs).is_err());
+        assert!(cas.publish_virtual_outputs(root, &outputs, None).is_err());
         fs::remove_file(root.join("dist/link")).unwrap();
         assert!(cas
-            .publish_virtual_outputs(root, &["dist".into(), "dist/index".into()])
+            .publish_virtual_outputs(root, &["dist".into(), "dist/index".into()], None)
             .is_err());
         fs::create_dir(root.join("dist/node_modules")).unwrap();
         assert!(matches!(
-            cas.publish_virtual_outputs(root, &outputs),
+            cas.publish_virtual_outputs(root, &outputs, None),
             Err(ComputeError::ArtifactIntegrity(_))
         ));
         assert!(fs::read_dir(cas.artifacts_dir()).unwrap().all(|e| {
@@ -1474,7 +1553,7 @@ mod virtual_sealing {
         fs::remove_dir(root.join("dist/node_modules")).unwrap();
         fs::set_permissions(root.join("bin"), fs::Permissions::from_mode(0o755)).unwrap();
         let id = cas
-            .publish_virtual_outputs(root, &outputs)
+            .publish_virtual_outputs(root, &outputs, None)
             .unwrap()
             .unwrap();
         assert_eq!(

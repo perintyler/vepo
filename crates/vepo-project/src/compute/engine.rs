@@ -261,7 +261,11 @@ impl ComputeEngine {
             Executor::Virtual(_) => Some(&_activity),
         };
         let t0 = Instant::now();
-        let topo_order = plan.validate()?;
+        let topo_order = match &self.executor {
+            Executor::Native(_) => plan.validate()?,
+            #[cfg(target_os = "linux")]
+            Executor::Virtual(_) => plan.validate_virtual()?,
+        };
         let levels = plan.step_levels(&topo_order);
         let max_level = levels.iter().copied().max().unwrap_or(0);
 

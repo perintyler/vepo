@@ -71,8 +71,8 @@ pub(crate) struct Artifact {
 }
 
 const MAGIC: &[u8] = b"vepo.artifact.v1\0";
-const MAX_ENTRIES: usize = 16_384;
-const MAX_PAYLOAD: usize = 128 * 1024 * 1024;
+pub(crate) const MAX_ENTRIES: usize = 16_384;
+pub(crate) const MAX_PAYLOAD: usize = 128 * 1024 * 1024;
 
 // The cache format is the exact byte stream hashed during sealing, followed
 // by the raw digest. The first directory names the root of the entire tree.

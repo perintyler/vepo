@@ -95,7 +95,7 @@ impl Plan {
             if !self.command.is_empty() || plan.steps.is_empty() {
                 return Err("expected either command or a nonempty virtual_compute plan".into());
             }
-            plan.validate().map_err(|e| e.to_string())?;
+            plan.validate_virtual().map_err(|e| e.to_string())?;
             if !plan.steps.iter().all(|s| valid(&s.command)) {
                 return Err("virtual integration requires absolute executables and no NULs".into());
             }

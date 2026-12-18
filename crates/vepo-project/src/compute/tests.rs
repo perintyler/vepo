@@ -989,6 +989,28 @@ fn merkle_ok_input_digest_matches_full_tree_digest_across_mutations() {
 }
 
 #[test]
+fn native_nested_output_roots_are_captured_once_and_restored() {
+    let (dir, store, head) = init_git_repo(&[("source", "hello")]);
+    let root = dir.path();
+    create_delta(&store, root, "nested", &head, vec![]);
+    let mut producer = basic_step("producer", "mkdir dist && cat source > dist/index.js");
+    producer.outputs = vec!["dist".into(), "dist/index.js".into()];
+    let mut consumer = basic_step("consumer", "cat dist/index.js");
+    consumer.deps = vec!["producer".into()];
+    let plan = ComputePlan {
+        steps: vec![producer, consumer],
+    };
+    let engine = ComputeEngine::open(root).unwrap();
+    let reports = engine.run_plan(&store, "nested", &plan).unwrap();
+    assert_eq!(reports[1].stdout, "hello");
+    let digest = reports[0].artifact_digest.as_deref().unwrap();
+    let manifest = engine.store().cas().verify_artifact(digest).unwrap();
+    assert_eq!(manifest.entries.len(), 2);
+    assert_eq!(manifest.entries[0].rel_path, "dist");
+    assert_eq!(manifest.entries[1].rel_path, "dist/index.js");
+}
+
+#[test]
 fn uncacheable_producer_passes_outputs_to_downstream_step() {
     let (dir, store, head) = init_git_repo(&[("src/in.txt", "hello-uncacheable\n")]);
     let root = dir.path();
