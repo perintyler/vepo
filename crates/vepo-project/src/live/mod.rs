@@ -22,6 +22,32 @@ use std::{
 };
 use vepo_core::{store::ReadPins, VepoConfig, VepoStore};
 
+/// Send one CLI or MCP request to the trusted foreground team watcher.
+/// A lost reply is ambiguous. Query status before resubmitting the saved ID.
+#[cfg(unix)]
+pub fn team_request(store: &VepoStore, action: impl serde::Serialize) -> Result<serde_json::Value> {
+    use anyhow::Context;
+    use std::{io::Write, net::Shutdown, os::unix::net::UnixStream};
+
+    ensure!(
+        cfg!(target_os = "linux"),
+        "team requires Linux virtual execution"
+    );
+    let bytes = serde_json::to_vec(&action)?;
+    ensure!(bytes.len() <= 4096, "team request too large");
+    let mut client = UnixStream::connect(store.vepo_dir().join("team.sock"))
+        .context("start vepo team watch on the same repository")?;
+    client.set_read_timeout(Some(Duration::from_secs(30)))?;
+    client.write_all(&bytes)?;
+    client.shutdown(Shutdown::Write)?;
+    let response: serde_json::Value = serde_json::from_reader(client)?;
+    if let Some(err) = response["error"].as_str() {
+        anyhow::bail!("{err}")
+    }
+    ensure!(response["ok"].is_object(), "invalid team response");
+    Ok(response["ok"].clone())
+}
+
 pub fn finite(
     root: &Path,
     store: &VepoStore,

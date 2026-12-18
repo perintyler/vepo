@@ -85,6 +85,60 @@ fn token(v: &Value) -> &str {
 }
 
 #[test]
+fn mcp_composition_pins_inputs_and_never_replaces_a_ref() {
+    let r = Repo::new();
+    let store = VepoStore::open(r.0.path()).unwrap();
+    let base = store.resolve("base").unwrap().id;
+    let edit = |delta: &str, content: &str| {
+        r.call(
+            "vepo_delta_create",
+            json!({"name":delta, "from":base}),
+            true,
+        );
+        r.call(
+            "vepo_edit",
+            json!({"delta":delta, "path":"tool", "content":content, "expected_delta_id":base}),
+            true,
+        )["delta_id"]
+            .clone()
+    };
+    let a = edit("a", "first\n");
+    let b = edit("b", "second\n");
+    let conflict = r.call(
+        "vepo_compose",
+        json!({"deltas":["a",b],"as_ref":"pair"}),
+        true,
+    );
+    assert_eq!(conflict["status"], "conflicts");
+    assert_eq!(conflict["pinned_delta_ids"], json!([a, b]));
+    assert_eq!(conflict["as_ref"], "pair");
+    let pair = store.resolve("pair").unwrap();
+    assert!(pair.has_conflicts());
+    assert_eq!(conflict["delta_id"], json!(pair.id));
+    let occupied = r.call(
+        "vepo_compose",
+        json!({"deltas":[a,base],"as_ref":"pair"}),
+        true,
+    );
+    assert_eq!(occupied["status"], "ref_exists");
+    assert!(occupied["as_ref"].is_null());
+    assert_eq!(store.resolve("pair").unwrap().id, pair.id);
+
+    // Legacy refs may look exactly like an immutable ID. Reject before binding
+    // anything or returning a different author's bytes.
+    store.create_ref(base.as_str(), &pair.id).unwrap();
+    for (name, args) in [
+        ("vepo_read", json!({"delta":base, "path":"tool"})),
+        ("vepo_delta_create", json!({"from":base, "name":"copy"})),
+        ("vepo_compose", json!({"deltas":[base,b], "as_ref":"copy"})),
+    ] {
+        let error = r.call(name, args, false);
+        assert!(error.as_str().unwrap().contains("shadows"), "{error}");
+    }
+    assert!(store.get_ref_id("copy").unwrap().is_none());
+}
+
+#[test]
 fn draft_edits_preserve_renamed_executable_in_both_batch_clients() {
     let r = Repo::new();
     for name in ["cli", "mcp"] {
@@ -588,5 +642,52 @@ fn source_view_refuses_occupied_move_without_advancing_ref() {
             false,
         );
         assert_eq!(before, r.cli(&["read", "base", "tool", "--json"]));
+    }
+}
+
+#[test]
+fn mcp_guarded_edits_return_lineage_and_reject_retries() {
+    let r = Repo::new();
+    let read = || r.cli(&["read", "base", "tool", "--json"]);
+    for name in ["vepo_edit", "vepo_batch_edit"] {
+        let before = read();
+        let item = json!({"path":"tool", "content": name});
+        let mut request = if name == "vepo_edit" {
+            item
+        } else {
+            json!({"edits":[item]})
+        };
+        request["delta"] = json!("base");
+        request["submit"] = json!(true);
+        let err = r.call(name, request.clone(), false);
+        assert!(err.as_str().unwrap().contains("expected_delta_id"), "{err}");
+        assert_eq!(read(), before);
+
+        request["expected_delta_id"] = before["delta_id"].clone();
+        for target in [Value::Null, json!(""), json!("   ")] {
+            request["delta"] = target;
+            let err = r.call(name, request.clone(), false);
+            assert!(err.as_str().unwrap().contains("TARGET_REQUIRED"), "{err}");
+        }
+
+        request["delta"] = before["delta_id"].clone();
+        let err = r.call(name, request.clone(), false);
+        assert!(err.as_str().unwrap().contains("IMMUTABLE_TARGET"), "{err}");
+
+        request["delta"] = json!("base");
+        let saved = r.call(name, request.clone(), true);
+        let after = read();
+        // This repo has no watcher. The successful edit must survive submission failure.
+        assert_eq!(saved["submission"]["status"], "error");
+        assert!(saved["submission"]["error"].is_string());
+        assert_eq!(saved["parent_delta_id"], before["delta_id"]);
+        assert_eq!(saved["delta_id"], after["delta_id"]);
+        assert_ne!(saved["delta_id"], saved["parent_delta_id"]);
+        assert_eq!(after["content"], name);
+
+        // A lost response must not turn the original request into a second edit.
+        let error = r.call(name, request, false);
+        assert!(error.as_str().unwrap().contains("STALE_READ"), "{error}");
+        assert_eq!(read(), after);
     }
 }

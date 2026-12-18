@@ -222,7 +222,7 @@ mod tests {
         assert!(prepare(root, &store, &[a]).is_err());
     }
 
-    fn assert_python_order(body: &[u8]) {
+    fn assert_python_preserved(body: &[u8]) {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let (store, base) = fixture(root);
@@ -270,12 +270,12 @@ mod tests {
     // A second author editing another path must preserve Python default
     // argument evaluation order and the original insertion anchors.
     #[test]
-    fn virtual_source_preserves_python_order() {
-        assert_python_order(b"def aa():\n    return 1\n\n\ndef z():\n    return 7\n\n\ndef b(x=z()):\n    return x\n");
+    fn virtual_source_preserves_python_declaration_order() {
+        assert_python_preserved(b"def aa():\n    return 1\n\n\ndef z():\n    return 7\n\n\ndef b(x=z()):\n    return x\n");
     }
 
     #[test]
     fn virtual_source_preserves_python_anchor() {
-        assert_python_order(b"def z():\n    return 7\n\n\ndef a(x=z()):\n    return x\n");
+        assert_python_preserved(b"def z():\n    return 7\n\n\ndef a(x=z()):\n    return x\n");
     }
 }

@@ -8,10 +8,33 @@ When the task calls for combining work, use `vepo_delta_list` to find the intend
 
 1. Call `vepo_compose` with the selected Delta IDs and omit `as_ref`. This creates a candidate without moving any named ref.
 2. Inspect `clean` and `conflicts`. Resolve overlaps before publishing. A clean result still needs tests.
-3. Run `vepo_verify` on the same IDs with the project's test command. Use immutable IDs so a concurrent edit cannot change the candidate during review.
-4. If publication is authorized, name the verified combination with a fresh `as_ref` or export the candidate ID. Leave unrelated Deltas alone.
+3. Pass the returned `delta_id` as the only element of `vepo_verify.deltas` with the project's test command. Use immutable IDs so a concurrent edit cannot change the candidate during review.
+4. If publication is authorized, fork the verified ID with `vepo_delta_create({name, from: delta_id})` and export the new ref. Leave unrelated Deltas alone.
 
 For Git-first workflows, `vepo setup merge-driver` installs the existing driver for the current repository. This is optional.
+
+## Comparing edits in Codex Code Mode
+
+[The example cell](../examples/codex/code-mode.js) tries two query encoders and two decoders. It checks all four combinations. A form encoder sends a space as `+`, so the literal decoder fails one round trip. The other three checks should pass.
+
+Run the cell against a disposable repository with Git, Node 18+ and a local Vepo build.
+
+```sh
+cargo build --locked -p vepo-cli
+node examples/codex/replay.mjs target/debug/vepo
+```
+
+The replay runs the same JavaScript twice through real MCP stdio. It serializes the individual calls first, then allows independent work to overlap. It compares projected file digests and verdicts across the two runs. Fresh repositories have different revision IDs. The adapter models one model round trip per separate call versus one per cell. It counts UTF-8 bytes of JSON results visible to the model. Elapsed time excludes fixture setup, initialization and model latency. The stale write is an intentional probe. The example performs no automatic retries.
+
+When adapting the cell to a project, choose fresh names and read the fork's full ID. Use `structuredContent` for object results and check `isError`. Pass the read's `delta_id` as `expected_delta_id` on every edit or batch, including retries. On `STALE_READ`, inspect the current revision before changing the guard. Unguarded edits remain supported for older clients.
+
+With a running Linux `vepo team watch`, add `submit: true` to a guarded edit of an assigned role. The edit saves first. If `submission.status` is `error`, keep the returned `delta_id`. Check `vepo_team_status({})` in case the watcher accepted the request before the connection broke. If `selected[delta]` differs, call `vepo_team_submit({delta, delta_id})` with the saved ID. The watcher rejects superseded role heads.
+
+Composition returns ordered `pinned_delta_ids` and a `delta_id`. A fresh `as_ref` keeps the result reachable, including a conflicted result for resolution. On `ref_exists` the existing name stays unchanged. Unnamed previews can be garbage collected.
+
+Only `status: "passed"` counts as a successful diagnostic. Both `vepo_verify` and `vepo_check` report `failed`, `conflicts`, `stale`, `mutated`, `cancelled` or `error` otherwise. An in-flight cancellation discards the outcome after the child exits and cleanup completes. Vepo resolves the entire list of inputs in one database snapshot before execution and checks it against a fresh snapshot at completion. A different selection or changed configuration at completion makes the result stale. A name that moves away and back between snapshots can still pass. Compare pinned IDs against your current selections before using results.
+
+The BLAKE3 `build_id` covers `build_inputs`, including the source IDs, tool, label, server binary, arguments, configuration and projected file manifest when available. These diagnostics cannot authorize publication. External tools, installed dependencies, per-Slot values and ambient environment remain unsealed. Host files synced into the projection can subsequently change. A check compares its original projected inputs at exit and cannot detect temporary changes that were restored. Rerun when inputs may have changed.
 
 ## 1. MCP Server Registration
 
