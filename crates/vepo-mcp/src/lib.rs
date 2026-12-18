@@ -673,8 +673,10 @@ fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "vepo_status",
-            "description": "Show Git HEAD, active Deltas, op/conflict counts, and each Delta's base relation to HEAD by Git ancestry (base_relation: same, behind, ahead, diverged, unrelated or unknown; behind_head is true only when the base is strictly behind HEAD).",
-            "inputSchema": { "type": "object", "properties": {} }
+            "description": "Show active Deltas and compare their bases with HEAD (base_relation) and a locally known target (target_relation) without fetching. target_advanced means the target strictly descends from the base. A missing target gives unknown.",
+            "inputSchema": { "type": "object", "properties": {
+                "target_ref": { "type": "string", "minLength": 1, "description": "Full refs/remotes/... or refs/heads/... ref. Defaults to the locally known origin default branch or main." }
+            }}
         }),
         json!({
             "name": "vepo_diff",
@@ -1760,11 +1762,22 @@ fn dispatch_tool<'a>(
             }))
         }
         "vepo_status" => {
+            let requested = args
+                .get("target_ref")
+                .map(|v| {
+                    v.as_str()
+                        .filter(|s| !s.trim().is_empty())
+                        .ok_or("target_ref must be a nonempty Git ref")
+                })
+                .transpose()?;
+            let mut target = vepo_git::advance::Target::resolve(repo_root, requested);
             let head = current_head(repo_root).unwrap_or_default();
             let Some(store) = maybe_open_existing_store(repo_root, store) else {
                 return Ok(json!({
                     "repo": repo_root.display().to_string(),
                     "head": head,
+                    "target_ref": target.reference,
+                    "target_oid": target.oid,
                     "deltas": []
                 }));
             };
@@ -1774,7 +1787,12 @@ fn dispatch_tool<'a>(
                 let d = store.get_delta(&id).map_err(|e| e.to_string())?;
                 // Ancestry, not oid inequality: a base ahead of or diverged from HEAD is not
                 // "behind", and rebasing it would turn valid edits into conflicts.
-                let rel = vepo_git::ancestry::base_relation(repo_root, &d.base.git_oid, &head);
+                let against = target.relation(&d.base.git_oid);
+                let rel = if target.oid.as_deref() == Some(head.as_str()) {
+                    against.clone()
+                } else {
+                    vepo_git::ancestry::base_relation(repo_root, &d.base.git_oid, &head)
+                };
                 deltas.push(json!({
                     "name": n,
                     "delta_id": id.0,
@@ -1785,9 +1803,19 @@ fn dispatch_tool<'a>(
                     "base_relation": rel.label(),
                     "base_commits_ahead": rel.ahead_count(),
                     "base_commits_behind": rel.behind_count(),
+                    "target_relation": against.label(),
+                    "target_commits_ahead": against.ahead_count(),
+                    "target_commits_behind": against.behind_count(),
+                    "target_advanced": against.is_behind(),
                 }));
             }
-            Ok(json!({ "repo": repo_root.display().to_string(), "head": head, "deltas": deltas }))
+            Ok(json!({
+                "repo": repo_root.display().to_string(),
+                "head": head,
+                "target_ref": target.reference,
+                "target_oid": target.oid,
+                "deltas": deltas
+            }))
         }
         "vepo_diff" => {
             let dref = resolve_writable_delta(repo_root, args)?;

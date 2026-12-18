@@ -1176,8 +1176,9 @@ fn wave4_status_recognizes_already_landed_delta() {
 
     let (rc_s, out_s, _) = run_cmd(p, vepo_bin(), &["status"], None);
     assert_eq!(rc_s, 0);
+    assert!(!out_s.contains("vepo drop"), "{out_s}");
     assert!(
-        out_s.contains("[landed — safe to `vepo drop`]"),
+        out_s.contains("[saved changes match local HEAD]"),
         "status must recognize already-landed delta: {out_s}"
     );
     let (rc_j, out_j, _) = run_cmd(p, vepo_bin(), &["status", "--json"], None);

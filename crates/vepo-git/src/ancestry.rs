@@ -94,11 +94,12 @@ impl BaseRelation {
     }
 }
 
-fn git(repo_root: &Path, args: &[&str]) -> std::io::Result<std::process::Output> {
+pub(super) fn git(repo_root: &Path, args: &[&str]) -> std::io::Result<std::process::Output> {
     Command::new("git")
         .arg("-C")
         .arg(repo_root)
         .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("GIT_NO_LAZY_FETCH", "1")
         .args(args)
         .output()
 }

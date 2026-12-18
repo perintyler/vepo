@@ -8,6 +8,17 @@ pub(crate) use build::run_sdk_configured;
 mod inputs;
 mod installation;
 #[cfg(target_os = "linux")]
+mod pinned;
+
+fn pin_requested() -> Result<bool> {
+    match std::env::var_os("VEPO_PIN_PNPM_TOOLS").as_deref() {
+        None => Ok(false),
+        Some(v) if v == "1" => Ok(true),
+        Some(v) if v == "0" => Ok(false),
+        _ => bail!("VEPO_PIN_PNPM_TOOLS must be 0 or 1"),
+    }
+}
+#[cfg(target_os = "linux")]
 #[path = "linux.rs"]
 mod platform;
 #[cfg(not(target_os = "linux"))]
@@ -36,7 +47,7 @@ use crate::{
     ExecReport, MountOpts,
 };
 use anyhow::{bail, ensure, Context, Result};
-use installation::Tools;
+use installation::{Tools, Verified};
 use serde::Serialize;
 use std::{
     path::Path,
@@ -150,6 +161,8 @@ pub struct Receipt {
     output_digest: String,
     exit_code: i32,
     pub retired: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub tools_pinned: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     artifact: Option<ArtifactReceipt>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -302,16 +315,22 @@ pub(crate) fn run_attempt<'a, I: Copy + Into<Option<&'a str>>, O>(
         );
     }
     let view = VirtualView::for_delta(root, &selected.delta, store.cas());
-    let (tools, image, layer, times, tool_hashes) = if let Some(id) = installation {
+    let (tools, image, layer, times, verified) = if let Some(id) = installation {
         let files = inputs::select(&view, &selected.draft)?;
         let tools = Tools::locate()?;
-        let installed = installation::load(&store.vepo_dir().join("pnpm"), id, &files, &tools)?;
+        let installed = installation::load(
+            &store.vepo_dir().join("pnpm"),
+            id,
+            &files,
+            &tools,
+            pin_requested()?,
+        )?;
         (
             Some(tools),
             Some(installed.image),
             installed.layer,
             installed.input_times,
-            Some(installed.tool_hashes),
+            Some(installed.verified),
         )
     } else {
         (None, None, Default::default(), Default::default(), None)
@@ -324,21 +343,28 @@ pub(crate) fn run_attempt<'a, I: Copy + Into<Option<&'a str>>, O>(
     }
     let engine = Arc::new(Mutex::new(engine));
     check_cancelled(request.cancellation)?;
+    #[cfg(target_os = "linux")]
+    let pinned = match &verified {
+        Some(Verified::Pinned(pair)) => Some(pair),
+        _ => None,
+    };
     let (exec, attempt, output_digest) = platform::execute(
         Arc::clone(&engine),
         tools.as_ref(),
         request.command,
         &store.vepo_dir().join("pnpm-runs"),
         request.cancellation,
+        #[cfg(target_os = "linux")]
+        pinned,
     )?;
     ensure!(
         !image.is_some_and(|i| i.failed()),
         "package image changed during execution, run prepare-pnpm"
     );
     if !matches!(transfer, Transfer::None) {
-        if let (Some(tools), Some(expected)) = (tools, tool_hashes) {
+        if let (Some(tools), Some(Verified::Live(expected))) = (tools, &verified) {
             ensure!(
-                tools.hashes()? == expected,
+                &tools.hashes()? == expected,
                 "toolchain changed during artifact job"
             );
         }
@@ -382,6 +408,10 @@ pub(crate) fn run_attempt<'a, I: Copy + Into<Option<&'a str>>, O>(
         output_digest,
         exit_code: exec.exit_code,
         retired: true,
+        #[cfg(target_os = "linux")]
+        tools_pinned: pinned.is_some(),
+        #[cfg(not(target_os = "linux"))]
+        tools_pinned: false,
     };
     // Last cancellation decision after retirement. Once acceptance starts, a
     // late notification cannot retroactively invalidate a completed command.
