@@ -1,6 +1,7 @@
 pub mod btrfs_snapshot;
 pub mod cache_prune;
 pub mod cargo_target;
+pub mod compute;
 pub mod diagnostic;
 pub mod execution;
 mod git_lower;
@@ -430,6 +431,256 @@ fn copy_or_clonefile(src: &Path, dst: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Remove any pre-existing Apple Python external bytecode cache directory for a Slot path
+/// (`~/Library/Caches/com.apple.python/<abs-slot-path>`) so `PYTHONDONTWRITEBYTECODE=1`
+/// cannot accidentally read stale `.pyc` files left by earlier interactive runs.
+#[cfg(target_os = "macos")]
+fn open_dir_nofollow(
+    parent_fd: std::os::fd::RawFd,
+    name: &std::ffi::OsStr,
+) -> Option<std::os::fd::OwnedFd> {
+    use std::ffi::CString;
+    use std::os::fd::FromRawFd;
+    use std::os::unix::ffi::OsStrExt;
+    let bytes = name.as_bytes();
+    if bytes.is_empty() || bytes == b"." || bytes == b".." {
+        return None;
+    }
+    let c_name = CString::new(bytes).ok()?;
+    let fd = unsafe {
+        libc::openat(
+            parent_fd,
+            c_name.as_ptr(),
+            libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_DIRECTORY | libc::O_CLOEXEC,
+        )
+    };
+    if fd < 0 {
+        None
+    } else {
+        Some(unsafe { std::os::fd::OwnedFd::from_raw_fd(fd) })
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn remove_dir_contents_nofollow(dir_fd: std::os::fd::OwnedFd) {
+    use std::ffi::{CStr, CString};
+    use std::os::fd::{FromRawFd, IntoRawFd};
+
+    struct DirGuard(*mut libc::DIR);
+    impl Drop for DirGuard {
+        fn drop(&mut self) {
+            unsafe {
+                libc::closedir(self.0);
+            }
+        }
+    }
+
+    let raw = dir_fd.into_raw_fd();
+    let dirp = unsafe { libc::fdopendir(raw) };
+    if dirp.is_null() {
+        unsafe {
+            libc::close(raw);
+        }
+        return;
+    }
+    let _guard = DirGuard(dirp);
+    let fd = unsafe { libc::dirfd(dirp) };
+    if fd < 0 {
+        return;
+    }
+
+    let mut names: Vec<CString> = Vec::new();
+    loop {
+        let ent = unsafe { libc::readdir(dirp) };
+        if ent.is_null() {
+            break;
+        }
+        let name_bytes = unsafe { CStr::from_ptr((*ent).d_name.as_ptr()).to_bytes() };
+        if name_bytes == b"." || name_bytes == b".." {
+            continue;
+        }
+        if let Ok(c_name) = CString::new(name_bytes) {
+            names.push(c_name);
+        }
+    }
+
+    for c_name in names {
+        let mut st: libc::stat = unsafe { std::mem::zeroed() };
+        if unsafe { libc::fstatat(fd, c_name.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) } != 0 {
+            continue;
+        }
+        if (st.st_mode & libc::S_IFMT) == libc::S_IFDIR {
+            let child_fd = unsafe {
+                libc::openat(
+                    fd,
+                    c_name.as_ptr(),
+                    libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_DIRECTORY | libc::O_CLOEXEC,
+                )
+            };
+            if child_fd >= 0 {
+                remove_dir_contents_nofollow(unsafe {
+                    std::os::fd::OwnedFd::from_raw_fd(child_fd)
+                });
+                unsafe {
+                    libc::unlinkat(fd, c_name.as_ptr(), libc::AT_REMOVEDIR);
+                }
+            }
+        } else {
+            unsafe {
+                libc::unlinkat(fd, c_name.as_ptr(), 0);
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn purge_apple_python_slot_cache_in_home(home: &Path, mount_path: &Path) {
+    use std::ffi::CString;
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::os::unix::ffi::OsStrExt;
+
+    let Ok(c_home) = CString::new(home.as_os_str().as_bytes()) else {
+        return;
+    };
+    let home_raw = unsafe {
+        libc::open(
+            c_home.as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
+        )
+    };
+    if home_raw < 0 {
+        return;
+    }
+    let home_fd = unsafe { OwnedFd::from_raw_fd(home_raw) };
+
+    // Strictly verify every ancestor component below $HOME with O_NOFOLLOW | O_DIRECTORY.
+    let Some(lib_fd) = open_dir_nofollow(home_fd.as_raw_fd(), std::ffi::OsStr::new("Library"))
+    else {
+        return;
+    };
+    let Some(caches_fd) = open_dir_nofollow(lib_fd.as_raw_fd(), std::ffi::OsStr::new("Caches"))
+    else {
+        return;
+    };
+    let Some(base_fd) = open_dir_nofollow(
+        caches_fd.as_raw_fd(),
+        std::ffi::OsStr::new("com.apple.python"),
+    ) else {
+        return;
+    };
+
+    let canon = std::fs::canonicalize(mount_path).ok();
+    let second = canon.as_deref().filter(|c| *c != mount_path);
+    for candidate in [Some(mount_path), second] {
+        let Some(p) = candidate else {
+            continue;
+        };
+        let stripped = p.strip_prefix("/").unwrap_or(p);
+        let mut comps: Vec<&std::ffi::OsStr> = Vec::new();
+        let mut valid = true;
+        for c in stripped.components() {
+            match c {
+                std::path::Component::Normal(name) => comps.push(name),
+                _ => {
+                    valid = false;
+                    break;
+                }
+            }
+        }
+        if !valid || comps.is_empty() {
+            continue;
+        }
+
+        let mut parent_fd_owned: Option<OwnedFd> = None;
+        let mut ok = true;
+        for comp in &comps[..comps.len() - 1] {
+            let cur_raw = parent_fd_owned
+                .as_ref()
+                .map_or_else(|| base_fd.as_raw_fd(), |f| f.as_raw_fd());
+            match open_dir_nofollow(cur_raw, comp) {
+                Some(next_fd) => parent_fd_owned = Some(next_fd),
+                None => {
+                    ok = false;
+                    break;
+                }
+            }
+        }
+        if !ok {
+            continue;
+        }
+        let leaf = comps[comps.len() - 1];
+        let parent_raw = parent_fd_owned
+            .as_ref()
+            .map_or_else(|| base_fd.as_raw_fd(), |f| f.as_raw_fd());
+        let Some(target_fd) = open_dir_nofollow(parent_raw, leaf) else {
+            continue;
+        };
+        remove_dir_contents_nofollow(target_fd);
+        if let Ok(c_leaf) = CString::new(leaf.as_bytes()) {
+            unsafe {
+                libc::unlinkat(parent_raw, c_leaf.as_ptr(), libc::AT_REMOVEDIR);
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn purge_apple_python_slot_cache(mount_path: &Path) {
+    let Some(home) = std::env::var_os("HOME") else {
+        return;
+    };
+    purge_apple_python_slot_cache_in_home(Path::new(&home), mount_path);
+}
+
+#[cfg(target_os = "macos")]
+fn token_mentions_python(token: &str) -> bool {
+    let lower = token.to_ascii_lowercase();
+    let base = Path::new(&lower)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or(&lower);
+    base == "python"
+        || base.starts_with("python3")
+        || base.starts_with("python2")
+        || base == "pytest"
+        || base == "pip"
+        || base.starts_with("pip3")
+        || base == "uv"
+        || base == "tox"
+        || lower.ends_with(".py")
+}
+
+#[cfg(target_os = "macos")]
+fn command_or_repo_involves_python(
+    repo_root: &Path,
+    program: &str,
+    args: &[String],
+    eff_env: &BTreeMap<String, String>,
+) -> bool {
+    let prog_base = Path::new(program)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or(program)
+        .to_ascii_lowercase();
+    if matches!(prog_base.as_str(), "sh" | "bash" | "zsh")
+        || eff_env.contains_key("PYTHONPATH")
+        || eff_env.contains_key("VIRTUAL_ENV")
+        || repo_root.join("pyproject.toml").is_file()
+        || repo_root.join("setup.py").is_file()
+        || repo_root.join("requirements.txt").is_file()
+        || repo_root.join(".venv").is_dir()
+    {
+        return true;
+    }
+    let arg_matches = |s: &str| {
+        s.split(|c: char| {
+            c.is_ascii_whitespace() || matches!(c, ';' | '&' | '|' | '(' | ')' | '\"' | '=' | '\'')
+        })
+        .any(token_mentions_python)
+    };
+    arg_matches(program) || args.iter().any(|a| arg_matches(a))
+}
+
 /// Locate the most recent cached artifact directory for `delta` (walking its first-parent chain).
 pub fn find_artifact_cache_dir(store: &VepoStore, delta: &Delta) -> Option<PathBuf> {
     let art_root = store.vepo_dir().join("artifacts");
@@ -573,32 +824,55 @@ pub fn run_in_virtual_checkout(
         eff_env.insert("PYTHONPATH".to_string(), py_roots.join(":"));
     }
     python_venv::isolate_venv_env(repo_root, &checkout.mount_path, &mut eff_env);
-    // Isolate Python bytecode caches per run so external caches (notably macOS Apple Python's
-    // `~/Library/Caches/com.apple.python/<abs-slot-path>/`) cannot serve stale `.pyc` files when
+    // Prevent stale Python bytecode caches (notably macOS Apple Python's
+    // `~/Library/Caches/com.apple.python/<abs-slot-path>/`) from serving stale `.pyc` files when
     // two Deltas reuse the same Slot path within the same wall-clock second with equal file size.
-    let _pycache_guard = if !eff_env.contains_key("PYTHONPYCACHEPREFIX")
-        && std::env::var_os("PYTHONPYCACHEPREFIX").is_none()
+    // Use `PYTHONDONTWRITEBYTECODE=1` rather than `PYTHONPYCACHEPREFIX` so CPython still reads
+    // precompiled stdlib and site-packages `.pyc` files at native speed.
+    let has_pycache_prefix = eff_env
+        .get("PYTHONPYCACHEPREFIX")
+        .is_some_and(|v| !v.is_empty())
+        || (!eff_env.contains_key("PYTHONPYCACHEPREFIX")
+            && std::env::var_os("PYTHONPYCACHEPREFIX").is_some_and(|v| !v.is_empty()));
+    let has_dont_write_bytecode = eff_env.contains_key("PYTHONDONTWRITEBYTECODE")
+        || std::env::var_os("PYTHONDONTWRITEBYTECODE").is_some();
+    if !has_pycache_prefix && !has_dont_write_bytecode {
+        eff_env.insert("PYTHONDONTWRITEBYTECODE".to_string(), "1".to_string());
+    }
+    #[cfg(target_os = "macos")]
     {
-        match tempfile::Builder::new().prefix("vepo-pycache-").tempdir() {
-            Ok(dir) => {
-                eff_env.insert(
-                    "PYTHONPYCACHEPREFIX".to_string(),
-                    dir.path().display().to_string(),
-                );
-                Some(dir)
-            }
-            Err(_) => None,
+        let dont_write_active = eff_env
+            .get("PYTHONDONTWRITEBYTECODE")
+            .is_some_and(|v| !v.is_empty())
+            || (!eff_env.contains_key("PYTHONDONTWRITEBYTECODE")
+                && std::env::var_os("PYTHONDONTWRITEBYTECODE").is_some_and(|v| !v.is_empty()));
+        if dont_write_active
+            && !has_pycache_prefix
+            && command_or_repo_involves_python(repo_root, program, args, &eff_env)
+        {
+            purge_apple_python_slot_cache(&checkout.mount_path);
         }
-    } else {
-        None
-    };
-    // For Rust repos, give every Slot its own persistent `CARGO_TARGET_DIR` outside the skeleton
-    // (`~/.cache/vepo/cargo-target/<repo_hash8>/slot-N`), seeded copy-on-write from the warmest
-    // existing target dir the first time, so a new Slot's first build is incremental.
-    if repo_root.join("Cargo.toml").is_file()
-        && !eff_env.contains_key("CARGO_TARGET_DIR")
-        && std::env::var_os("CARGO_TARGET_DIR").is_none()
-    {
+    }
+    // A nested private run inherits the *caller's* Cargo paths. Cargo's lock
+    // serializes builds, but an earlier checkout can look fresh against a
+    // later checkout's dep-info. Use the numbered lock held by this checkout.
+    // Diagnostics already supply a disposable target through extra_env.
+    let private = !capture_to_delta
+        && matches!(
+            projector.execution_site(),
+            execution::ExecutionSite::NativeDirectory
+        );
+    let inherited_target = std::env::var_os("CARGO_TARGET_DIR").is_some();
+    let rust_repo = repo_root.join("Cargo.toml").is_file();
+    if private {
+        // A nested manifest or Cargo config may redirect intermediates even
+        // when there is no manifest at the repository root.
+        let target = eff_env
+            .get("CARGO_TARGET_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| cargo_target::cargo_target_slot_dir(repo_root, checkout.slot_index));
+        eff_env.extend(cargo_target::private_cargo_env(&target));
+    } else if rust_repo && !eff_env.contains_key("CARGO_TARGET_DIR") && !inherited_target {
         let cargo_dir = cargo_target::prepare_slot_cargo_target_dir(repo_root, checkout.slot_index);
         eff_env.insert(
             "CARGO_TARGET_DIR".to_string(),
@@ -1197,10 +1471,45 @@ pub fn build_macos_seatbelt_profile(
             escape_sbpl_path(&full_ro)
         ));
     }
+    let private_bases = cache_prune::vepo_cache_home().join("private-bases");
+    let canon_private_bases = canonicalize_best_effort(&private_bases);
+    profile.push_str(&format!(
+        "(deny file-write* (subpath \"{}\"))\n",
+        escape_sbpl_path(&private_bases)
+    ));
+    if canon_private_bases != private_bases {
+        profile.push_str(&format!(
+            "(deny file-write* (subpath \"{}\"))\n",
+            escape_sbpl_path(&canon_private_bases)
+        ));
+    }
     if net_isolate {
         profile.push_str("(deny network*)\n(allow network* (local ip))\n");
     }
     Ok(profile)
+}
+
+fn canonicalize_best_effort(path: &Path) -> PathBuf {
+    if let Ok(canon) = std::fs::canonicalize(path) {
+        return canon;
+    }
+    let mut missing_suffix: Vec<std::ffi::OsString> = Vec::new();
+    let mut cur = path;
+    while let Some(parent) = cur.parent() {
+        if let Some(name) = cur.file_name() {
+            missing_suffix.push(name.to_os_string());
+        } else {
+            break;
+        }
+        if let Ok(mut canon) = std::fs::canonicalize(parent) {
+            for comp in missing_suffix.into_iter().rev() {
+                canon.push(comp);
+            }
+            return canon;
+        }
+        cur = parent;
+    }
+    path.to_path_buf()
 }
 
 /// Apply a macOS Seatbelt profile directly in the forked child via `sandbox_init` (`pre_exec`),
@@ -1591,6 +1900,117 @@ mod tests {
             .iter()
             .any(|op| op.path == "src/delete_me.ts"
                 && matches!(op.op, vepo_core::OpKind::DeleteFile)));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn purge_apple_python_slot_cache_refuses_ancestor_symlinks_and_preserves_target() {
+        use std::os::unix::fs::symlink;
+
+        let tmp = TempDir::new().unwrap();
+        let victim = tmp.path().join("victim");
+        let victim_slot = victim.join("com.apple.python/fake/slot-0");
+        fs::create_dir_all(&victim_slot).unwrap();
+        let sentinel_a = victim_slot.join("sentinel.txt");
+        fs::write(&sentinel_a, b"do-not-delete").unwrap();
+
+        // Case 1: Symlink at $HOME/Library/Caches -> victim
+        let home1 = tmp.path().join("home1");
+        fs::create_dir_all(home1.join("Library")).unwrap();
+        symlink(&victim, home1.join("Library/Caches")).unwrap();
+        purge_apple_python_slot_cache_in_home(&home1, Path::new("/fake/slot-0"));
+        assert!(
+            sentinel_a.exists(),
+            "sentinel behind Library/Caches symlink must NEVER be deleted"
+        );
+
+        // Case 2: Symlink at an intermediate component below com.apple.python
+        let home2 = tmp.path().join("home2");
+        let py_base2 = home2.join("Library/Caches/com.apple.python");
+        fs::create_dir_all(&py_base2).unwrap();
+        let victim2 = tmp.path().join("victim2");
+        let victim2_slot = victim2.join("slot-0");
+        fs::create_dir_all(&victim2_slot).unwrap();
+        let sentinel_b = victim2_slot.join("sentinel.txt");
+        fs::write(&sentinel_b, b"do-not-delete-2").unwrap();
+        symlink(&victim2, py_base2.join("fake")).unwrap();
+        purge_apple_python_slot_cache_in_home(&home2, Path::new("/fake/slot-0"));
+        assert!(
+            sentinel_b.exists(),
+            "sentinel behind intermediate symlink must NEVER be deleted"
+        );
+
+        // Case 3: Legitimate non-symlink cache directory IS removed safely.
+        let home3 = tmp.path().join("home3");
+        let legit_slot = home3.join("Library/Caches/com.apple.python/fake/slot-0/sub");
+        fs::create_dir_all(&legit_slot).unwrap();
+        fs::write(legit_slot.join("mod.pyc"), b"pyc-bytes").unwrap();
+        purge_apple_python_slot_cache_in_home(&home3, Path::new("/fake/slot-0"));
+        assert!(
+            !home3
+                .join("Library/Caches/com.apple.python/fake/slot-0")
+                .exists(),
+            "legitimate non-symlink Apple Python slot cache must be removed"
+        );
+
+        // Case 4: Python detection predicate skips non-Python commands/repos,
+        // while still matching shells and Python env vars.
+        let non_py_repo = tmp.path().join("rust-repo");
+        fs::create_dir_all(&non_py_repo).unwrap();
+        let empty_env = BTreeMap::new();
+        assert!(!command_or_repo_involves_python(
+            &non_py_repo,
+            "cargo",
+            &["test".to_string()],
+            &empty_env,
+        ));
+        assert!(command_or_repo_involves_python(
+            &non_py_repo,
+            "sh",
+            &["-c".to_string(), "make test".to_string()],
+            &empty_env,
+        ));
+        assert!(command_or_repo_involves_python(
+            &non_py_repo,
+            "/bin/bash",
+            &["-c".to_string(), "echo ok".to_string()],
+            &empty_env,
+        ));
+        assert!(command_or_repo_involves_python(
+            &non_py_repo,
+            "zsh",
+            &["-c".to_string(), "echo ok".to_string()],
+            &empty_env,
+        ));
+        let mut py_env = BTreeMap::new();
+        py_env.insert("PYTHONPATH".to_string(), "/tmp/lib".to_string());
+        assert!(command_or_repo_involves_python(
+            &non_py_repo,
+            "cargo",
+            &["test".to_string()],
+            &py_env,
+        ));
+        let mut venv_env = BTreeMap::new();
+        venv_env.insert("VIRTUAL_ENV".to_string(), "/tmp/venv".to_string());
+        assert!(command_or_repo_involves_python(
+            &non_py_repo,
+            "cargo",
+            &["test".to_string()],
+            &venv_env,
+        ));
+        assert!(command_or_repo_involves_python(
+            &non_py_repo,
+            "uv",
+            &["run".to_string(), "test".to_string()],
+            &empty_env,
+        ));
+        fs::write(non_py_repo.join("pyproject.toml"), b"[project]\n").unwrap();
+        assert!(command_or_repo_involves_python(
+            &non_py_repo,
+            "make",
+            &["test".to_string()],
+            &empty_env,
+        ));
     }
 }
 
