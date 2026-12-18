@@ -798,7 +798,7 @@ impl ComputeStore {
                 if name.to_string_lossy().starts_with('.') {
                     continue;
                 }
-                if entry.path().is_dir() {
+                if entry.file_type().is_ok_and(|ft| ft.is_dir()) {
                     artifact_count += 1;
                     artifact_bytes += dir_size_bytes(&entry.path());
                 }
@@ -864,13 +864,30 @@ impl ComputeStore {
                 if name.starts_with('.') {
                     continue;
                 }
+                let Ok(ft) = entry.file_type() else {
+                    continue;
+                };
                 let path = entry.path();
-                if !path.is_dir() {
+                if ft.is_symlink() {
+                    if !referenced.contains(&name) {
+                        let age_secs = fs::symlink_metadata(&path)
+                            .and_then(|m| m.modified())
+                            .ok()
+                            .and_then(|mt| now.duration_since(mt).ok())
+                            .map(|d| d.as_secs())
+                            .unwrap_or(0);
+                        if age_secs >= unreferenced_grace_secs {
+                            let _ = fs::remove_file(&path);
+                        }
+                    }
+                    continue;
+                }
+                if !ft.is_dir() {
                     continue;
                 }
                 let sz = dir_size_bytes(&path);
                 if !referenced.contains(&name) {
-                    let age_secs = fs::metadata(&path)
+                    let age_secs = fs::symlink_metadata(&path)
                         .and_then(|m| m.modified())
                         .ok()
                         .and_then(|mt| now.duration_since(mt).ok())
@@ -919,14 +936,18 @@ impl ComputeStore {
                 )?;
                 if still_ref == 0 && is_valid_digest(&digest) {
                     let dir = self.cas.artifact_dir(&digest);
-                    if dir.is_dir() {
-                        let sz = size_map
-                            .get(&digest)
-                            .copied()
-                            .unwrap_or_else(|| dir_size_bytes(&dir));
-                        if remove_dir_all_writable(&dir).is_ok() {
-                            reclaimed += sz;
-                            total_bytes = total_bytes.saturating_sub(sz);
+                    if let Ok(meta) = fs::symlink_metadata(&dir) {
+                        if meta.file_type().is_symlink() {
+                            let _ = fs::remove_file(&dir);
+                        } else if meta.file_type().is_dir() {
+                            let sz = size_map
+                                .get(&digest)
+                                .copied()
+                                .unwrap_or_else(|| dir_size_bytes(&dir));
+                            if remove_dir_all_writable(&dir).is_ok() {
+                                reclaimed += sz;
+                                total_bytes = total_bytes.saturating_sub(sz);
+                            }
                         }
                     }
                 }
@@ -1131,6 +1152,7 @@ fn clone_or_copy_file(src: &Path, dst: &Path) -> std::io::Result<()> {
 fn dir_size_bytes(dir: &Path) -> u64 {
     WalkDir::new(dir)
         .follow_links(false)
+        .follow_root_links(false)
         .into_iter()
         .flatten()
         .filter_map(|e| e.metadata().ok())
@@ -1161,11 +1183,25 @@ pub(crate) fn make_writable(path: &Path) -> std::io::Result<()> {
 }
 
 pub(crate) fn remove_dir_all_writable(dir: &Path) -> std::io::Result<()> {
-    if !dir.exists() {
-        return Ok(());
+    match fs::symlink_metadata(dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+        Ok(meta) if meta.file_type().is_symlink() => return fs::remove_file(dir),
+        Ok(meta) if !meta.file_type().is_dir() => {
+            let _ = make_writable(dir);
+            return fs::remove_file(dir);
+        }
+        Ok(_) => {}
     }
-    for entry in WalkDir::new(dir).follow_links(false).into_iter().flatten() {
-        let _ = make_writable(entry.path());
+    for entry in WalkDir::new(dir)
+        .follow_links(false)
+        .follow_root_links(false)
+        .into_iter()
+        .flatten()
+    {
+        if !entry.file_type().is_symlink() {
+            let _ = make_writable(entry.path());
+        }
     }
     fs::remove_dir_all(dir)
 }

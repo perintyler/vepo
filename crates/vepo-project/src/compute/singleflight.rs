@@ -53,12 +53,12 @@ impl<'a, T: Clone> LeaderGuard<'a, T> {
     fn finish(mut self, result: Result<T, String>) {
         self.finished = true;
         {
-            let mut st = self.slot.state.lock().unwrap_or_else(|e| e.into_inner());
-            *st = SlotState::Completed(result);
-            self.slot.cvar.notify_all();
+            let mut map = self.shard.lock().unwrap_or_else(|e| e.into_inner());
+            map.remove(&self.key);
         }
-        let mut map = self.shard.lock().unwrap_or_else(|e| e.into_inner());
-        map.remove(&self.key);
+        let mut st = self.slot.state.lock().unwrap_or_else(|e| e.into_inner());
+        *st = SlotState::Completed(result);
+        self.slot.cvar.notify_all();
     }
 }
 
@@ -66,12 +66,12 @@ impl<T: Clone> Drop for LeaderGuard<'_, T> {
     fn drop(&mut self) {
         if !self.finished {
             {
-                let mut st = self.slot.state.lock().unwrap_or_else(|e| e.into_inner());
-                *st = SlotState::Completed(Err("singleflight leader aborted".into()));
-                self.slot.cvar.notify_all();
+                let mut map = self.shard.lock().unwrap_or_else(|e| e.into_inner());
+                map.remove(&self.key);
             }
-            let mut map = self.shard.lock().unwrap_or_else(|e| e.into_inner());
-            map.remove(&self.key);
+            let mut st = self.slot.state.lock().unwrap_or_else(|e| e.into_inner());
+            *st = SlotState::Completed(Err("singleflight leader aborted".into()));
+            self.slot.cvar.notify_all();
         }
     }
 }

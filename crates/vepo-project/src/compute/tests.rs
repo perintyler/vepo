@@ -1921,3 +1921,54 @@ mod blind_review_store_tests {
         );
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn remove_dir_all_writable_never_follows_root_or_dangling_symlinks() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+
+    let tmp = TempDir::new().unwrap();
+    let external_dir = tmp.path().join("external");
+    fs::create_dir_all(&external_dir).unwrap();
+    let external_file = external_dir.join("secret.txt");
+    fs::write(&external_file, b"keep-me").unwrap();
+    fs::set_permissions(&external_file, fs::Permissions::from_mode(0o444)).unwrap();
+    fs::set_permissions(&external_dir, fs::Permissions::from_mode(0o555)).unwrap();
+
+    let dir_link = tmp.path().join("link-to-external");
+    symlink(&external_dir, &dir_link).unwrap();
+
+    crate::compute::store::remove_dir_all_writable(&dir_link).unwrap();
+
+    assert!(
+        fs::symlink_metadata(&dir_link).is_err(),
+        "root symlink must be removed"
+    );
+    assert!(
+        external_dir.is_dir() && external_file.is_file(),
+        "external target directory and file must remain untouched"
+    );
+    let file_mode = fs::symlink_metadata(&external_file)
+        .unwrap()
+        .permissions()
+        .mode()
+        & 0o777;
+    assert_eq!(
+        file_mode, 0o444,
+        "external file permissions must remain 0o444"
+    );
+
+    let dangling_link = tmp.path().join("dangling-link");
+    symlink(tmp.path().join("does-not-exist"), &dangling_link).unwrap();
+    assert!(fs::symlink_metadata(&dangling_link).is_ok());
+
+    crate::compute::store::remove_dir_all_writable(&dangling_link).unwrap();
+    assert!(
+        fs::symlink_metadata(&dangling_link).is_err(),
+        "dangling symlink must be removed cleanly"
+    );
+
+    // Restore permissions so TempDir cleanup succeeds cleanly.
+    fs::set_permissions(&external_dir, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(&external_file, fs::Permissions::from_mode(0o644)).unwrap();
+}
