@@ -222,7 +222,7 @@ mod tests {
         assert!(prepare(root, &store, &[a]).is_err());
     }
 
-    fn rejected_python(body: &[u8]) -> Result<Leaf, vepo_direct::DirectError> {
+    fn assert_python_order(body: &[u8]) {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let (store, base) = fixture(root);
@@ -249,28 +249,33 @@ mod tests {
         let (_, merged, _pins) =
             vepo_direct::compose_retained(root, &store, &[a.id.as_str(), &b], "test").unwrap();
         assert!(merged.conflicts.is_empty());
-        let projected = VirtualView::for_delta(root, &merged, store.cas()).leaf("a.py");
-        assert!(prepare(root, &store, &[a.id.0, b]).is_err());
-        projected
-    }
-
-    // Regression witnesses for 7734cbc. Both compositions are conflict-free.
-    // When the algebra is fixed, require exact projection and admission.
-    #[test]
-    fn virtual_source_rejects_clean_but_reordered_python() {
-        let body = b"def aa():\n    return 1\n\n\ndef z():\n    return 7\n\n\ndef b(x=z()):\n    return x\n";
-        assert_ne!(
-            rejected_python(body).unwrap(),
-            Leaf::File(body.to_vec(), false)
+        assert_eq!(
+            VirtualView::for_delta(root, &merged, store.cas())
+                .leaf("a.py")
+                .unwrap(),
+            expected
         );
+        for ids in [[a.id.0.clone(), b.clone()], [b, a.id.0]] {
+            let (id, _pins) = prepare(root, &store, &ids).unwrap();
+            let admitted = store.get_delta(&HashId(id)).unwrap();
+            assert_eq!(
+                VirtualView::for_delta(root, &admitted, store.cas())
+                    .leaf("a.py")
+                    .unwrap(),
+                expected
+            );
+        }
+    }
+
+    // A second author editing another path must preserve Python default
+    // argument evaluation order and the original insertion anchors.
+    #[test]
+    fn virtual_source_preserves_python_order() {
+        assert_python_order(b"def aa():\n    return 1\n\n\ndef z():\n    return 7\n\n\ndef b(x=z()):\n    return x\n");
     }
 
     #[test]
-    fn virtual_source_rejects_unprojectable_python_anchor() {
-        let body = b"def z():\n    return 7\n\n\ndef a(x=z()):\n    return x\n";
-        assert!(matches!(
-            rejected_python(body),
-            Err(vepo_direct::DirectError::Lift(vepo_lift::LiftError::ProjectionFailed(path))) if path == "a.py"
-        ));
+    fn virtual_source_preserves_python_anchor() {
+        assert_python_order(b"def z():\n    return 7\n\n\ndef a(x=z()):\n    return x\n");
     }
 }

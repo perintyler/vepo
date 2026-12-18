@@ -69,7 +69,7 @@ impl Tools {
             pnpm: root.join("pnpm").canonicalize()?,
         })
     }
-    fn hashes(&self) -> Result<[String; 2]> {
+    pub(super) fn hashes(&self) -> Result<[String; 2]> {
         let hash = |p: &Path| -> Result<String> {
             let mut hasher = blake3::Hasher::new();
             std::io::copy(&mut fs::File::open(p)?, &mut hasher)?;
@@ -347,6 +347,7 @@ pub(super) fn prepare(
 pub(super) struct Installation {
     pub layer: Layer,
     pub image: Arc<Image>,
+    pub tool_hashes: [String; 2],
     pub input_times: BTreeMap<String, std::time::Duration>,
 }
 pub(super) fn load(cache: &Path, id: &str, files: &Files, tools: &Tools) -> Result<Installation> {
@@ -385,6 +386,7 @@ pub(super) fn load(cache: &Path, id: &str, files: &Files, tools: &Tools) -> Resu
     Ok(Installation {
         layer,
         image,
+        tool_hashes: record.tools,
         input_times: record.input_times,
     })
 }
