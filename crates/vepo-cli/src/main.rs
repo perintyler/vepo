@@ -273,8 +273,14 @@ enum Cmd {
         #[arg(long)]
         force: bool,
     },
-    /// Show one-glance overview of Git HEAD, active Deltas (including stale/behind-HEAD status), and slots
+    /// Show Git HEAD, Delta bases relative to HEAD and a local target ref, and Slots
     Status {
+        /// Compare with this full refs/remotes/... or refs/heads/... ref without fetching
+        #[arg(long)]
+        target_ref: Option<String>,
+        /// Repeat status when the local target ref or commit changes (sample every 3s, JSON as NDJSON)
+        #[arg(long)]
+        watch_target: bool,
         /// Output structured JSON for editors, dashboards, and orchestrators
         #[arg(long)]
         json: bool,
@@ -335,7 +341,7 @@ enum Cmd {
         /// age/size policy (live leases are still skipped). Implies `--all`.
         #[arg(long)]
         all_caches: bool,
-        /// Drop Delta refs whose changes are already landed in HEAD before sweeping caches
+        /// Drop refs whose bases are strictly behind local HEAD and whose saved changes match it
         #[arg(long)]
         prune_landed: bool,
         /// Emit structured JSON summary
@@ -1703,7 +1709,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             let d = store.fork_with_force(&from, &to, force)?;
             println!("Forked `{from}` -> `{to}` ({})", d.id.short());
         }
-        Cmd::Status { json } => {
+        Cmd::Status { json, target_ref, watch_target } => report_status(&repo_root, target_ref.as_deref(), watch_target, |mut target| {
             let store = VepoStore::open_readonly(&repo_root)?;
             let head = current_head(&repo_root)?;
             let branch_out = std::process::Command::new("git")
@@ -1720,31 +1726,6 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 let d = store.get_delta(&id)?;
                 loaded.push((name, d));
             }
-            let is_landed = |d: &vepo_core::Delta| -> bool {
-                if d.base.git_oid == head || d.ops.is_empty() || d.has_conflicts() {
-                    return false;
-                }
-                let view = VirtualView::for_delta(&repo_root, d, store.cas());
-                let touched = view.touched_paths();
-                if touched.is_empty() {
-                    return false;
-                }
-                touched.iter().all(|rel| {
-                    let delta_f = view.read_file(rel).ok().flatten();
-                    let head_f = vepo_direct::read_file_from_git_oid(&repo_root, &head, rel)
-                        .ok()
-                        .flatten();
-                    delta_f == head_f
-                })
-            };
-            let landed_flags: Vec<bool> = loaded.iter().map(|(_, d)| is_landed(d)).collect();
-            let active_for_radar: Vec<(String, vepo_core::Delta)> = loaded
-                .iter()
-                .zip(landed_flags.iter())
-                .filter(|(_, &landed)| !landed)
-                .map(|(entry, _)| entry.clone())
-                .collect();
-            let radar = compute_conflict_radar(&store, &active_for_radar);
             // Base relation by Git ancestry, not oid equality: a base that differs from HEAD
             // may be ahead of it, diverged or unrelated, and rebasing those replaces valid
             // edits with false conflicts.
@@ -1761,6 +1742,18 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                         .clone()
                 })
                 .collect();
+            let landed_flags: Vec<bool> = loaded
+                .iter()
+                .zip(&relations)
+                .map(|((_, d), rel)| saved_matches_head(&repo_root, &store, d, &head, rel))
+                .collect();
+            let active_for_radar: Vec<(String, vepo_core::Delta)> = loaded
+                .iter()
+                .zip(landed_flags.iter())
+                .filter(|(_, &landed)| !landed)
+                .map(|(entry, _)| entry.clone())
+                .collect();
+            let radar = compute_conflict_radar(&store, &active_for_radar);
             let slot_reports = lease::slot_reports(&repo_root);
             let (active_slots, unreachable_slots): (Vec<_>, Vec<_>) =
                 slot_reports.iter().partition(|r| r.reachable);
@@ -1785,6 +1778,11 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     .zip(landed_flags.iter())
                     .zip(relations.iter())
                     .map(|(((name, d), &landed), rel)| {
+                        let against = if target.oid.as_deref() == Some(head.as_str()) {
+                            rel.clone()
+                        } else {
+                            target.relation(&d.base.git_oid)
+                        };
                         let (slots, unsaved) = unsaved_for(name);
                         // With no Slot open, status has no directory to ask, so it reports
                         // `null` rather than claiming 0.
@@ -1805,6 +1803,10 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                             "base_relation": rel.label(),
                             "base_commits_ahead": rel.ahead_count(),
                             "base_commits_behind": rel.behind_count(),
+                            "target_relation": against.label(),
+                            "target_commits_ahead": against.ahead_count(),
+                            "target_commits_behind": against.behind_count(),
+                            "target_advanced": against.is_behind(),
                             "rebase_recommended": rel.is_behind() && !landed && !d.ops.is_empty(),
                             "open_slots": slots,
                             "unsaved_changes": unsaved,
@@ -1812,8 +1814,9 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                         })
                     })
                     .collect();
-                let slot_json = |r: &lease::SlotReport| {
+                let mut slot_json = |r: &lease::SlotReport| {
                     let m = &r.meta;
+                    let against = target.relation(&m.base_oid);
                     let (paths, err) = match &r.unsaved {
                         lease::SlotUnsaved::Known(p) => (Some(p.clone()), None),
                         lease::SlotUnsaved::Unknown(e) => (None, Some(e.clone())),
@@ -1822,6 +1825,10 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                         "delta": m.delta,
                         "delta_id": m.delta_id,
                         "base_oid": m.base_oid,
+                        "target_relation": against.label(),
+                        "target_commits_ahead": against.ahead_count(),
+                        "target_commits_behind": against.behind_count(),
+                        "target_advanced": against.is_behind(),
                         "slot_index": m.slot_index,
                         "path": m.slot_dir,
                         "pid": m.pid,
@@ -1838,13 +1845,19 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     "repo": repo_root.display().to_string(),
                     "branch": branch,
                     "head": head,
+                    "target_ref": target.reference,
+                    "target_oid": target.oid,
                     "deltas": deltas_json,
                     "radar": radar,
                     "active_slots": active_slots_json,
                     "unreachable_slots": unreachable_slots_json,
                     "mounts": mounts,
                 });
-                println!("{}", serde_json::to_string_pretty(&payload)?);
+                if watch_target {
+                    println!("{payload}");
+                } else {
+                    println!("{}", serde_json::to_string_pretty(&payload)?);
+                }
             } else {
                 println!(
                     "Repo:   {} ({} @ {})",
@@ -1852,6 +1865,11 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     branch,
                     &head[..head.len().min(12)]
                 );
+                if let Some(oid) = &target.oid {
+                    println!("Target: {} @ {} (local ref)", target.reference, &oid[..oid.len().min(12)]);
+                } else {
+                    println!("Target: unavailable locally (base comparison unknown)");
+                }
                 if loaded.is_empty() {
                     println!("Deltas: (none)");
                 } else {
@@ -1861,11 +1879,18 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                         .zip(landed_flags.iter())
                         .zip(relations.iter())
                     {
-                        let behind = if landed {
-                            " [landed — safe to `vepo drop`]".to_string()
+                        let mut behind = if landed {
+                            " [saved changes match local HEAD]".to_string()
                         } else {
                             status_base_note(name, rel, !d.ops.is_empty())
                         };
+                        if target.oid.as_deref() != Some(head.as_str()) {
+                            use vepo_git::ancestry::BaseRelation;
+                            let against = target.relation(&d.base.git_oid);
+                            if !matches!(against, BaseRelation::Same | BaseRelation::Ahead { .. }) && target.oid.is_some() {
+                                behind.push_str(&format!(" [{}]", against.describe(&target.reference)));
+                            }
+                        }
                         let conf = if d.has_conflicts() {
                             format!(" [{} CONFLICTS]", d.conflicts.len())
                         } else {
@@ -1912,17 +1937,25 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     }
                     lease::SlotUnsaved::Unknown(_) => "unsaved=unknown".to_string(),
                 };
+                let mut slot_note = |base: &str| {
+                    if target.oid.is_some() {
+                        target.relation(base).describe(&target.reference)
+                    } else {
+                        "target relation unknown".to_string()
+                    }
+                };
                 if !active_slots.is_empty() {
                     println!("Active Slots ({}):", active_slots.len());
                     for r in &active_slots {
                         let m = &r.meta;
                         println!(
-                            "  {:<20} slot={}  pid={}  {}  {}",
+                            "  {:<20} slot={}  pid={}  {}  {}  [{}]",
                             m.delta,
                             m.slot_index,
                             m.pid,
                             unsaved_label(&r.unsaved),
-                            m.slot_dir
+                            m.slot_dir,
+                            slot_note(&m.base_oid)
                         );
                     }
                 }
@@ -1934,11 +1967,12 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     for r in &unreachable_slots {
                         let m = &r.meta;
                         println!(
-                            "  {:<20} slot={}  {}  {}",
+                            "  {:<20} slot={}  {}  {}  [{}]",
                             m.delta,
                             m.slot_index,
                             unsaved_label(&r.unsaved),
-                            m.slot_dir
+                            m.slot_dir,
+                            slot_note(&m.base_oid)
                         );
                     }
                 }
@@ -1956,7 +1990,8 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     }
                 }
             }
-        }
+            Ok(())
+        })?,
         Cmd::Doctor { json } => {
             let vepo_bin = std::env::current_exe().ok();
             let canon_vepo_bin = vepo_bin
@@ -2448,45 +2483,22 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             let mut refs = store.list_refs()?;
             let mut pruned_landed = 0usize;
             if prune_landed {
+                let mut relations = BTreeMap::new();
                 for (name, id) in &refs {
-                    if let Ok(d) = store.get_delta(id) {
-                        if d.base.git_oid != head && !d.ops.is_empty() && !d.has_conflicts() {
-                            let view = VirtualView::for_delta(&repo_root, &d, store.cas());
-                            let touched = view.touched_paths();
-                            let mut landed = !touched.is_empty();
-                            for rel in &touched {
-                                let delta_bytes = match view.read_file(rel) {
-                                    Ok(v) => v,
-                                    Err(_) => {
-                                        landed = false;
-                                        break;
-                                    }
-                                };
-                                let head_bytes = match vepo_direct::read_file_from_git_oid(
-                                    &repo_root, &head, rel,
-                                ) {
-                                    Ok(v) => v,
-                                    Err(_) => {
-                                        landed = false;
-                                        break;
-                                    }
-                                };
-                                if delta_bytes != head_bytes {
-                                    landed = false;
-                                    break;
-                                }
-                            }
-                            if landed {
-                                if dry_run {
-                                    if !json {
-                                        println!("  [dry-run] would drop landed delta `{name}`");
-                                    }
-                                    pruned_landed += 1;
-                                } else if store.delete_ref_if_matches(name, id)? {
-                                    pruned_landed += 1;
-                                }
-                            }
+                    let Ok(d) = store.get_delta(id) else { continue };
+                    let rel = relations.entry(d.base.git_oid.clone()).or_insert_with(|| {
+                        vepo_git::ancestry::base_relation(&repo_root, &d.base.git_oid, &head)
+                    });
+                    if !saved_matches_head(&repo_root, &store, &d, &head, rel) {
+                        continue;
+                    }
+                    if dry_run {
+                        if !json {
+                            println!("  [dry-run] would drop landed delta `{name}`");
                         }
+                        pruned_landed += 1;
+                    } else if store.delete_ref_if_matches(name, id)? {
+                        pruned_landed += 1;
                     }
                 }
                 if !dry_run && pruned_landed > 0 {
@@ -7551,6 +7563,61 @@ fn detect_backend_readiness(repo_root: &Path) -> serde_json::Value {
             "ready": false,
         })
     }
+}
+
+/// Keep only the observed ref and OID between reports. The callback owns
+/// the snapshot, and its store and Slot handles expire before the next wait.
+fn report_status(
+    root: &Path,
+    requested: Option<&str>,
+    watch: bool,
+    mut report: impl FnMut(vepo_git::advance::Target<'_>) -> Result<()>,
+) -> Result<()> {
+    if requested.is_some_and(|s| s.trim().is_empty()) {
+        bail!("--target-ref must be a nonempty Git ref");
+    }
+    let mut previous = None;
+    loop {
+        let target = vepo_git::advance::Target::resolve(root, requested);
+        let identity = (target.reference.clone(), target.oid.clone());
+        if previous.as_ref() != Some(&identity) {
+            report(target)?;
+            if !watch {
+                return Ok(());
+            }
+            std::io::Write::flush(&mut std::io::stdout())?;
+            previous = Some(identity);
+        }
+        std::thread::sleep(std::time::Duration::from_secs(3));
+    }
+}
+
+/// Status and explicit GC compare only saved edits with local HEAD.
+/// This cannot establish publication or account for unsaved work.
+fn saved_matches_head(
+    root: &Path,
+    store: &VepoStore,
+    d: &vepo_core::Delta,
+    head: &str,
+    relation: &vepo_git::ancestry::BaseRelation,
+) -> bool {
+    use vepo_direct::source::{self, Kind, Leaf};
+    if !relation.is_behind() || d.ops.is_empty() || d.has_conflicts() {
+        return false;
+    }
+    let view = VirtualView::for_delta(root, d, store.cas());
+    let touched = view.touched_paths();
+    !touched.is_empty()
+        && touched.iter().all(|rel| match view.leaf(rel) {
+            // A directory has no leaf bytes but is not an absent path.
+            Ok(Leaf::Absent) => {
+                matches!(source::base_kind(root, Some(head), rel), Ok(Kind::Absent))
+            }
+            Ok(saved) => {
+                source::read_base(root, Some(head), rel).is_ok_and(|actual| actual == saved)
+            }
+            Err(_) => false,
+        })
 }
 
 /// The bracketed base note `vepo status` prints after a Delta (empty when the base is HEAD).

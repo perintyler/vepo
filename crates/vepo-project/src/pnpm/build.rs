@@ -193,7 +193,12 @@ pub(crate) fn run_sdk_configured(
     let make_key = |observed: &BTreeSet<String>| {
         key(observed, &view, id, &command, DEST, &opts.readonly_paths)
     };
-    let cache = store.vepo_dir().join("sdk-builds");
+    // The pinned FUSE tool volume has distinct metadata and mount semantics.
+    let cache = store.vepo_dir().join(if super::pin_requested()? {
+        "sdk-builds-pinned"
+    } else {
+        "sdk-builds"
+    });
     fs::create_dir_all(&cache)?;
     let path = cache.join(id);
     let lock = fs::File::options()

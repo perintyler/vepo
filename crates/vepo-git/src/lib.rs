@@ -3,6 +3,7 @@ pub use compat::{
     export_to_branch, export_to_branch_opts, export_to_branch_with_lineage,
     export_to_branch_with_parents, read_export_marker,
 };
+pub mod advance;
 pub mod ancestry;
 pub mod publish;
 pub mod read_target;
@@ -80,12 +81,11 @@ fn resolve_git_dirs(repo_root: &Path) -> Option<(std::path::PathBuf, std::path::
 fn lookup_packed_ref(common_dir: &Path, ref_name: &str) -> Option<String> {
     let raw = std::fs::read_to_string(common_dir.join("packed-refs")).ok()?;
     for line in raw.lines() {
-        let line = line.trim();
         if line.is_empty() || line.starts_with('#') || line.starts_with('^') {
             continue;
         }
         if let Some((oid, name)) = line.split_once(' ') {
-            if name.trim() == ref_name && is_hex_oid(oid) {
+            if name == ref_name && is_hex_oid(oid) {
                 return Some(oid.to_string());
             }
         }
@@ -97,11 +97,12 @@ fn current_head_pure_rust(repo_root: &Path) -> Option<String> {
     let (git_dir, common_dir) = resolve_git_dirs(repo_root)?;
     let mut cur = std::fs::read_to_string(git_dir.join("HEAD")).ok()?;
     for _ in 0..8 {
-        let trimmed = cur.trim();
+        // Git ref names may end in Unicode whitespace.
+        let trimmed = cur.trim_ascii();
         if is_hex_oid(trimmed) {
             return Some(trimmed.to_string());
         }
-        let ref_name = trimmed.strip_prefix("ref:")?.trim();
+        let ref_name = trimmed.strip_prefix("ref:")?.trim_ascii();
         if ref_name.is_empty() {
             return None;
         }

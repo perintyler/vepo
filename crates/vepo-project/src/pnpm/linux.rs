@@ -164,30 +164,29 @@ pub(super) fn install(work: &Path, tools: &Tools, filter: &[String]) -> Result<[
     Ok([node, pnpm])
 }
 
-pub(super) fn execute(
-    engine: Arc<Mutex<VfsEngine>>,
-    tools: Option<&Tools>,
-    command: &[String],
+// Delay propagating errors from the command (or a nested mount) until this
+// mount has retired and the FUSE worker has stopped.
+fn with_mount<T>(
     registry: &Path,
-    cancellation: Option<&super::AtomicBool>,
-) -> Result<(ExecReport, String, String)> {
+    engine: Arc<Mutex<VfsEngine>>,
+    run: impl FnOnce(&Path) -> Result<T>,
+) -> Result<(T, String)> {
     let attempt = super::attempt::Attempt::begin(registry)?;
     let path = attempt.path();
-    let result = crate::lazy_slot::mount_engine(engine, &path, &attempt.name)
-        .context("mounting diagnostic FUSE")
-        .map(|session| {
-            let start = Instant::now();
-            let cmd = &mut sandbox(&path, tools, false);
-            cmd.args(command);
-            let never_cancel = super::AtomicBool::new(false);
-            let out = cancellable_output(cmd, cancellation.unwrap_or(&never_cancel));
-            // Keep the worker handle but drop the mount before retirement.
-            (out, session.guard, start.elapsed())
-        });
-    attempt
-        .retire()
-        .with_context(|| format!("failed to retire {}", path.display()))?;
-    let (output, worker, elapsed) = result?;
+    let retire = || {
+        attempt
+            .retire()
+            .with_context(|| format!("failed to retire {}", path.display()))
+    };
+    let (output, worker) = match crate::lazy_slot::mount_engine(engine, &path, &attempt.name) {
+        // Drop the remaining session fields (including the mount) here.
+        Ok(session) => (run(&path), session.guard),
+        Err(error) => {
+            retire()?;
+            return Err(error).context("mounting diagnostic FUSE");
+        }
+    };
+    let retired = retire();
     // A lingering descriptor can outlive lazy unmount. Only seal after the
     // last FUSE request, and fail closed if the worker does not terminate.
     let wait = Instant::now();
@@ -202,7 +201,50 @@ pub(super) fn execute(
         .join()
         .map_err(|_| anyhow::anyhow!("diagnostic FUSE worker panicked"))?
         .context("servicing diagnostic FUSE")?;
-    let out = output?;
+    retired?;
+    Ok((output?, attempt.name.clone()))
+}
+
+fn mounted_tools(root: &Path) -> Result<Tools> {
+    // A noexec volume can make PATH search continue into /usr/bin. Fail
+    // before starting the child when either pinned command is unavailable.
+    let tools = Tools {
+        node: root.join("node"),
+        pnpm: root.join("pnpm"),
+    };
+    super::pinned::require_executable(&tools.node)?;
+    super::pinned::require_executable(&tools.pnpm)?;
+    Ok(tools)
+}
+
+pub(super) fn execute(
+    engine: Arc<Mutex<VfsEngine>>,
+    tools: Option<&Tools>,
+    command: &[String],
+    registry: &Path,
+    cancellation: Option<&super::AtomicBool>,
+    pinned: Option<&super::pinned::PinnedTools>,
+) -> Result<(ExecReport, String, String)> {
+    let ((out, elapsed), name) = with_mount(registry, engine, |work| {
+        let run = |bindings: Option<&Tools>| {
+            let start = Instant::now();
+            let mut cmd = sandbox(work, bindings, false);
+            cmd.args(command);
+            let never_cancel = super::AtomicBool::new(false);
+            let out = cancellable_output(&mut cmd, cancellation.unwrap_or(&never_cancel))?;
+            Ok((out, start.elapsed()))
+        };
+        let Some(pair) = pinned else {
+            return run(tools);
+        };
+        // Keep executable names outside the workspace and bind only the
+        // authenticated pair. Mount failures must never retry with host tools.
+        let tools = VfsEngine::for_tools(pair.node.clone(), pair.pnpm.clone());
+        let (result, _) = with_mount(registry, Arc::new(Mutex::new(tools)), |root| {
+            run(Some(&mounted_tools(root)?))
+        })?;
+        Ok(result)
+    })?;
     let mut digest = blake3::Hasher::new();
     for bytes in [&out.stdout, &out.stderr] {
         digest
@@ -217,7 +259,7 @@ pub(super) fn execute(
             duration_ms: elapsed.as_millis(),
             duration_us: elapsed.as_micros() as u64,
         },
-        attempt.name.clone(),
+        name,
         digest.finalize().to_string(),
     ))
 }
@@ -289,6 +331,29 @@ fn cancellable_output(cmd: &mut Command, flag: &super::AtomicBool) -> Result<std
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[test]
+    fn mounted_tools_require_executable_bind_sources() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for file in ["node", "pnpm"] {
+            let path = root.join(file);
+            fs::write(&path, b"tool").unwrap();
+            assert!(mounted_tools(root).is_err());
+            fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let tools = mounted_tools(root).unwrap();
+        let cmd = sandbox(Path::new("/workspace"), Some(&tools), false);
+        let args: Vec<_> = cmd.get_args().collect();
+        for file in ["node", "pnpm"] {
+            let source = root.join(file);
+            let target = format!("/tools/{file}");
+            assert!(args.windows(3).any(|args| args[0] == "--ro-bind"
+                && args[1] == source.as_os_str()
+                && args[2] == target.as_str()));
+        }
+    }
 
     #[test]
     fn virtual_source_omits_pnpm_bindings_and_keeps_isolation() {

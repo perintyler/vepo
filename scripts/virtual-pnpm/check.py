@@ -3,6 +3,7 @@ import contextlib
 import json
 import os
 from pathlib import Path
+import select as select_io
 import shutil
 import subprocess
 import sys
@@ -136,6 +137,72 @@ def check(binary, tools, lab):
             assert not (root / "node_modules").exists()
         assert not list(registry.iterdir())
         print("independent builds passed", sibling, "and a", flush=True)
+
+    # Pin a private copy, then change both backing files between calls on the
+    # same server. Compare the complete sandbox-visible bytes to a normal run.
+    copies = lab / "pin-tools"
+    copies.mkdir()
+    for name in ("node", "pnpm"):
+        shutil.copy2(tools / name, copies / name)
+    fresh = dict(env, VEPO_PNPM_TOOLS=str(copies))
+    pinned = dict(fresh, VEPO_PIN_PNPM_TOOLS="1")
+    probe = ["sh", "-ec", """
+test ! -e .private
+touch .private
+test "$(node -p process.execPath)" = /tools/node
+test ! -w /tools/node
+test ! -w /tools/pnpm
+node --version
+pnpm --version
+sha256sum /tools/node /tools/pnpm
+"""]
+    control = run("a", *probe)
+    head = json.loads(call(binary, "read", "a", SOURCE, "--json"))["delta_id"]
+    args = dict(delta=head, command=probe, capture=False, installation=installation)
+    attempts = set()
+    with subprocess.Popen([binary, "mcp"], cwd=root, env=pinned, text=True,
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+        try:
+            for seq in (1, 2):
+                request = dict(jsonrpc="2.0", id=seq, method="tools/call",
+                               params=dict(name="vepo_run", arguments=args))
+                proc.stdin.write(json.dumps(request) + "\n")
+                proc.stdin.flush()
+                if not select_io.select([proc.stdout], [], [], 90)[0]:
+                    raise TimeoutError("pinned MCP run did not finish")
+                reply = json.loads(proc.stdout.readline())
+                assert reply["id"] == seq and not reply["result"].get("isError"), reply
+                body = reply["result"]["structuredContent"]
+                assert body["delta_id"] == head and body["installation"] == installation
+                assert body["exec"]["exit_code"] == 0 and body["exec"]["stdout"] == control, body
+                assert body["receipt"]["tools_pinned"] and body["receipt"]["retired"]
+                assert not list(registry.iterdir())
+                attempts.add(body["receipt"]["attempt"])
+                if seq == 1:
+                    for path in copies.iterdir():
+                        stat = path.stat()
+                        with path.open("r+b") as tool:
+                            tool.seek(-1, os.SEEK_END)
+                            byte = tool.read(1)[0]
+                            tool.seek(-1, os.SEEK_END)
+                            tool.write(bytes([byte ^ 1]))
+                        os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+                        assert path.stat().st_size == stat.st_size
+                        assert path.stat().st_mtime_ns == stat.st_mtime_ns
+            proc.stdin.close()
+            assert proc.wait(timeout=15) == 0
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+    assert len(attempts) == 2
+    for environment in (fresh, pinned):
+        refused = subprocess.run([binary, "run", head, "--no-capture", "--installation",
+                                  installation, "--", "echo", "UNEXPECTED_CHILD"],
+                                 cwd=root, env=environment, text=True, capture_output=True, timeout=60)
+        assert refused.returncode and "node or pnpm changed" in refused.stderr, refused
+        assert "UNEXPECTED_CHILD" not in refused.stdout and not list(registry.iterdir())
+    print("pinned tool bytes survived mutation, fresh processes rejected changed tools", flush=True)
 
     # Cache a successful negative lookup. A producer that discovers a
     # previously absent external input must subsequently track its changes.

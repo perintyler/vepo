@@ -220,7 +220,7 @@ fn validate_layout(entries: &Index, files: &Files) -> Result<()> {
     Ok(())
 }
 
-fn open_regular(path: &Path) -> Result<fs::File> {
+pub(super) fn open_regular(path: &Path) -> Result<fs::File> {
     let file = fs::File::options()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -344,18 +344,30 @@ pub(super) fn prepare(
             return Err(err.into());
         }
         // Another preparation may have won. Never accept a corrupt winner.
-        load(cache, &id, files, tools)?;
+        load(cache, &id, files, tools, false)?;
     }
     Ok(id)
+}
+
+pub(super) enum Verified {
+    Live([String; 2]),
+    #[cfg(target_os = "linux")]
+    Pinned(super::pinned::PinnedTools),
 }
 
 pub(super) struct Installation {
     pub layer: Layer,
     pub image: Arc<Image>,
-    pub tool_hashes: [String; 2],
+    pub verified: Verified,
     pub input_times: BTreeMap<String, std::time::Duration>,
 }
-pub(super) fn load(cache: &Path, id: &str, files: &Files, tools: &Tools) -> Result<Installation> {
+pub(super) fn load(
+    cache: &Path,
+    id: &str,
+    files: &Files,
+    tools: &Tools,
+    pin: bool,
+) -> Result<Installation> {
     ensure!(
         id.len() == 64 && id.bytes().all(|c| c.is_ascii_hexdigit()),
         "invalid installation ID"
@@ -383,15 +395,25 @@ pub(super) fn load(cache: &Path, id: &str, files: &Files, tools: &Tools) -> Resu
             bail!("installation input changed: {path}. Run prepare-pnpm");
         }
     }
-    ensure!(
-        record.tools == tools.hashes()?,
-        "node or pnpm changed, run prepare-pnpm"
-    );
+    let verified = if pin {
+        #[cfg(target_os = "linux")]
+        {
+            Verified::Pinned(super::pinned::acquire(tools, &record.tools)?)
+        }
+        #[cfg(not(target_os = "linux"))]
+        bail!("pinned pnpm tools require Linux FUSE")
+    } else {
+        ensure!(
+            record.tools == tools.hashes()?,
+            "node or pnpm changed, run prepare-pnpm"
+        );
+        Verified::Live(record.tools)
+    };
     let (layer, image) = open_image(&dir, &record.packages, files)?;
     Ok(Installation {
         layer,
         image,
-        tool_hashes: record.tools,
+        verified,
         input_times: record.input_times,
     })
 }
