@@ -342,8 +342,10 @@ pub fn tree_content_digest(repo_root: &Path, candidate: &Delta, cas: &CasStore) 
             continue;
         }
         match (view.leaf(&path), base_view.leaf(&path)) {
-            (Ok(leaf), Ok(base_leaf)) if leaf == base_leaf => {
-                // Path is identical to base; skip so no-op deltas match clean base trees.
+            (Ok(leaf), Ok(base_leaf)) if !matches!(leaf, Leaf::Absent) && leaf == base_leaf => {
+                // Path is identical to base (and not an explicit absent tombstone); skip so no-op
+                // file/link deltas match clean base trees. Never skip `Leaf::Absent` because an
+                // explicit deletion op suppresses `sync_files` even when absent in Git base.
             }
             (Ok(leaf), _) => {
                 h.update(&(path.len() as u64).to_le_bytes());
@@ -429,7 +431,10 @@ pub fn verdict_env_fingerprint(cfg: &VepoConfig, command: &[String]) -> String {
 }
 
 /// Content-addressed key uniquely identifying an execution cell:
-/// `(tree_content_digest, command, env_fingerprint, setup_cmd, readonly_paths, sync_files, env, services)`.
+/// `(candidate.id, tree_content_digest, command, env_fingerprint, setup_cmd, readonly_paths, sync_files, env, services)`.
+///
+/// Includes `candidate.id` because `run_in_virtual_checkout` exposes `VEPO_DELTA_ID` to the child
+/// process, so two content-identical Deltas with distinct IDs receive distinct child environments.
 pub fn check_cell_key(
     repo_root: &Path,
     candidate: &Delta,
@@ -441,7 +446,10 @@ pub fn check_cell_key(
     let env_fp = verdict_env_fingerprint(cfg, command);
 
     let mut h = blake3::Hasher::new();
-    h.update(b"vepo-check-cell-v1\0");
+    h.update(b"vepo-check-cell-v2\0");
+    h.update(&(candidate.id.0.len() as u64).to_le_bytes());
+    h.update(candidate.id.0.as_bytes());
+    h.update(b"\0");
     h.update(tree_digest.as_bytes());
     h.update(b"\0");
     h.update(&(command.len() as u64).to_le_bytes());
@@ -1200,6 +1208,7 @@ where
             vec![],
             Provenance::new("vepo-compare", "base"),
         );
+        let cross_test_prov = Provenance::new("vepo-compare", "cross_test");
         for (tr, td) in &test_sources {
             let t_ops: Vec<DeltaOp> = td
                 .ops
@@ -1241,7 +1250,7 @@ where
                     td.base.clone(),
                     composed.ops,
                     vec![],
-                    Provenance::new("vepo-compare", "cross_test"),
+                    cross_test_prov.clone(),
                 );
                 pins.put_candidate(&combined)?;
                 let key = check_cell_key(repo_root, &combined, store.cas(), command, cfg);
@@ -1536,9 +1545,15 @@ mod tests {
             tree_content_digest(&repo.root, &d_a, repo.store.cas()),
             tree_content_digest(&repo.root, &d_b, repo.store.cas())
         );
-        assert_eq!(
+        // Distinct delta IDs expose distinct VEPO_DELTA_ID to child processes and must NOT share a check_cell_key.
+        assert_ne!(
             check_cell_key(&repo.root, &d_a, repo.store.cas(), &cmd, &cfg),
             check_cell_key(&repo.root, &d_b, repo.store.cas(), &cmd, &cfg)
+        );
+        // Identical delta ID, tree, and command produce identical check_cell_key.
+        assert_eq!(
+            check_cell_key(&repo.root, &d_a, repo.store.cas(), &cmd, &cfg),
+            check_cell_key(&repo.root, &d_a, repo.store.cas(), &cmd, &cfg)
         );
 
         // No-op delta matches empty base delta.
@@ -1614,6 +1629,35 @@ mod tests {
             tree_content_digest(&repo.root, &d_del, repo.store.cas())
         );
 
+        // Explicit deletion of an untracked path (absent in Git base) must NEVER hash equal to
+        // an empty delta because `sync_files` suppresses syncing explicitly deleted paths.
+        let d_del_untracked = repo.make_delta(
+            "delete untracked sync_file",
+            vec![DeltaOp {
+                path: "local.ini".to_string(),
+                tier: OpTier::Blob,
+                key: "file:*".to_string(),
+                op: OpKind::DeleteFile,
+            }],
+        );
+        assert_ne!(
+            tree_content_digest(&repo.root, &d_empty, repo.store.cas()),
+            tree_content_digest(&repo.root, &d_del_untracked, repo.store.cas()),
+            "explicit Leaf::Absent tombstone on untracked path must differ from empty delta"
+        );
+        let mut cfg_sync = cfg.clone();
+        cfg_sync.sync_files.push("local.ini".to_string());
+        assert_ne!(
+            check_cell_key(&repo.root, &d_empty, repo.store.cas(), &cmd, &cfg_sync),
+            check_cell_key(
+                &repo.root,
+                &d_del_untracked,
+                repo.store.cas(),
+                &cmd,
+                &cfg_sync
+            )
+        );
+
         // Different command -> different check_cell_key even on identical tree.
         let cmd2 = vec!["cargo".to_string(), "check".to_string()];
         assert_ne!(
@@ -1628,19 +1672,21 @@ mod tests {
         let cfg = VepoConfig::default();
         let cmd = vec!["echo".to_string(), "ok".to_string()];
 
-        // Two candidates with identical resulting trees + one distinct candidate.
+        // Two refs pointing to the exact same Delta (same delta.id / VEPO_DELTA_ID) deduplicate,
+        // while a content-identical Delta with a distinct delta.id (c2) is NOT falsely merged.
         let c1 = repo.make_delta(
             "cand 1",
             vec![repo.put_blob_op("src/lib.rs", b"pub fn val() -> i32 { 42 }\n", false)],
         );
         let c2 = repo.make_delta(
-            "cand 2 (same tree as cand 1)",
+            "cand 2 (same tree, distinct delta.id)",
             vec![repo.put_blob_op("src/lib.rs", b"pub fn val() -> i32 { 42 }\n", false)],
         );
         let c3 = repo.make_delta(
             "cand 3 (different tree)",
             vec![repo.put_blob_op("src/lib.rs", b"pub fn val() -> i32 { 99 }\n", false)],
         );
+        assert_ne!(c1.id, c2.id);
         repo.store.put_delta(&c1).unwrap();
         repo.store.put_delta(&c2).unwrap();
         repo.store.put_delta(&c3).unwrap();
@@ -1651,6 +1697,7 @@ mod tests {
 
         let candidates = vec![
             (Some("c1".to_string()), c1.clone()),
+            (Some("c1-alias".to_string()), c1.clone()),
             (Some("c2".to_string()), c2.clone()),
             (Some("c3".to_string()), c3.clone()),
         ];
@@ -1674,17 +1721,19 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(calls.load(Ordering::SeqCst), 2);
-        assert_eq!(stats.total_cells, 3);
-        assert_eq!(stats.executed_cells, 2);
+        assert_eq!(calls.load(Ordering::SeqCst), 3);
+        assert_eq!(stats.total_cells, 4);
+        assert_eq!(stats.executed_cells, 3);
         assert_eq!(stats.deduplicated_cells, 1);
         assert_eq!(stats.conflict_cells, 0);
-        assert_eq!(res.matrix.len(), 3);
-        // c1 and c2 share the exact same deduplicated execution result.
+        assert_eq!(res.matrix.len(), 4);
+        // c1 and c1-alias share the exact same delta.id and deduplicated execution result.
         assert_eq!(res.matrix[0].log_id, res.matrix[1].log_id);
         assert_eq!(res.matrix[0].outcome, res.matrix[1].outcome);
-        // c3 has its own distinct execution result.
+        // c2 has a distinct delta.id (distinct VEPO_DELTA_ID) and must NOT be merged with c1.
         assert_ne!(res.matrix[0].log_id, res.matrix[2].log_id);
+        // c3 has its own distinct execution result.
+        assert_ne!(res.matrix[0].log_id, res.matrix[3].log_id);
     }
 
     #[test]

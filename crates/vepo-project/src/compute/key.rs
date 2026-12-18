@@ -20,8 +20,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock, RwLock};
-use std::time::UNIX_EPOCH;
+use std::sync::{Arc, RwLock};
 use vepo_core::{CasStore, Delta, OpKind};
 use vepo_direct::source::Leaf;
 use vepo_direct::VirtualView;
@@ -311,7 +310,7 @@ fn matches_norm_prefix(path: &str, norm_prefix: &str) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct BaseCacheKey {
     base_oid: String,
-    input_spec_key: String,
+    input_spec_key: Vec<u8>,
 }
 
 /// Thread-safe in-memory cache of precomputed base Merkle tries for `O(k)` per-Delta hashing.
@@ -350,7 +349,7 @@ impl BaseMerkleCache {
         let base_tree = if is_pinned {
             let cache_key = BaseCacheKey {
                 base_oid: base_oid.to_string(),
-                input_spec_key: input_spec.canonical_key(),
+                input_spec_key: input_spec.canonical_selector_bytes(),
             };
             if let Some(existing) = self
                 .entries
@@ -465,6 +464,8 @@ pub fn recipe_digest(
         feed_str(&mut h, arg);
     }
 
+    feed_bytes(&mut h, &spec.inputs.canonical_selector_bytes());
+
     let mut outputs: Vec<String> = Vec::with_capacity(spec.outputs.len());
     for out in &spec.outputs {
         outputs.push(normalize_output_path(out)?);
@@ -523,41 +524,29 @@ pub fn compute_key(recipe_digest: &str, input_digest: &str) -> String {
     h.finalize().to_hex().to_string()
 }
 
-/// Resolve and BLAKE3-hash every binary listed in `spec.binaries`.
+/// Resolve and BLAKE3-hash every binary listed in `spec.binaries` using the step's
+/// environment `PATH` (falling back to the host `PATH`) and `cwd` for relative paths.
 ///
-/// Results are cached in-process by `(canonical_path, mtime_nanos, len)`.
-pub fn resolve_toolchain(spec: &ToolchainSpec) -> Result<BTreeMap<String, String>, ComputeError> {
-    type BinHashCache = Mutex<HashMap<(PathBuf, u128, u64), String>>;
-    static BIN_CACHE: OnceLock<BinHashCache> = OnceLock::new();
-    let cache = BIN_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-
+/// Deduplicates hashing strictly within `batch_cache` (fresh per `run_plan`/`run_batch`
+/// invocation) and never uses a process-wide `(mtime, len)` cache, so in-place binary
+/// replacements with identical length and timestamp are always rehashed on subsequent batches.
+pub fn resolve_toolchain_with_env(
+    spec: &ToolchainSpec,
+    env: &BTreeMap<String, String>,
+    cwd: &Path,
+    batch_cache: &mut HashMap<PathBuf, String>,
+) -> Result<BTreeMap<String, String>, ComputeError> {
     let mut result = BTreeMap::new();
     for bin in &spec.binaries {
-        let resolved =
-            find_binary_on_path(bin).ok_or_else(|| ComputeError::ToolchainNotFound(bin.clone()))?;
+        let resolved = find_binary_with_env(bin, env, cwd)
+            .ok_or_else(|| ComputeError::ToolchainNotFound(bin.clone()))?;
         let canonical = fs::canonicalize(&resolved).unwrap_or(resolved);
-        let meta = fs::metadata(&canonical)?;
-        let mtime_nanos = meta
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        let cache_key = (canonical.clone(), mtime_nanos, meta.len());
-
-        let cached_hash = {
-            let guard = cache.lock().unwrap_or_else(|e| e.into_inner());
-            guard.get(&cache_key).cloned()
-        };
-
-        let digest = match cached_hash {
-            Some(d) => d,
-            None => {
-                let d = hash_file_streaming(&canonical)?;
-                let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
-                guard.insert(cache_key, d.clone());
-                d
-            }
+        let digest = if let Some(cached) = batch_cache.get(&canonical) {
+            cached.clone()
+        } else {
+            let d = hash_file_streaming(&canonical)?;
+            batch_cache.insert(canonical, d.clone());
+            d
         };
         result.insert(bin.clone(), digest);
     }
@@ -565,14 +554,40 @@ pub fn resolve_toolchain(spec: &ToolchainSpec) -> Result<BTreeMap<String, String
     Ok(result)
 }
 
-fn find_binary_on_path(bin: &str) -> Option<PathBuf> {
+/// Resolve and BLAKE3-hash every binary listed in `spec.binaries` against the host `PATH`
+/// and current working directory without process-wide caching.
+pub fn resolve_toolchain(spec: &ToolchainSpec) -> Result<BTreeMap<String, String>, ComputeError> {
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let mut batch_cache = HashMap::new();
+    resolve_toolchain_with_env(spec, &BTreeMap::new(), &cwd, &mut batch_cache)
+}
+
+fn find_binary_with_env(bin: &str, env: &BTreeMap<String, String>, cwd: &Path) -> Option<PathBuf> {
     let p = Path::new(bin);
     if bin.contains('/') || bin.contains('\\') {
-        return is_executable_file(p).then(|| p.to_path_buf());
+        let candidate = if p.is_absolute() {
+            p.to_path_buf()
+        } else {
+            cwd.join(p)
+        };
+        return is_executable_file(&candidate).then_some(candidate);
     }
-    let path_var = std::env::var_os("PATH")?;
+    let path_var = env
+        .get("PATH")
+        .map(std::ffi::OsString::from)
+        .or_else(|| std::env::var_os("PATH"))?;
+    if path_var.is_empty() {
+        return None;
+    }
     for dir in std::env::split_paths(&path_var) {
-        let candidate = dir.join(bin);
+        let search_dir = if dir.as_os_str().is_empty() {
+            cwd.to_path_buf()
+        } else if dir.is_relative() {
+            cwd.join(&dir)
+        } else {
+            dir
+        };
+        let candidate = search_dir.join(bin);
         if is_executable_file(&candidate) {
             return Some(candidate);
         }

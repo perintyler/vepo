@@ -159,7 +159,15 @@ fn try_load_base_manifest(
         return None;
     }
     let git_dir = cache_dir.join("tree/.git");
-    if !git_dir.join("index").is_file() || !git_dir.join("HEAD").is_file() {
+    if !git_dir.join("index").is_file() {
+        return None;
+    }
+    let head = fs::read_to_string(git_dir.join("HEAD")).ok()?;
+    if head != format!("{oid}\n") {
+        return None;
+    }
+    let alternates = fs::read_to_string(git_dir.join("objects/info/alternates")).ok()?;
+    if alternates != format!("{objects_dir}\n") {
         return None;
     }
     Some(manifest)
@@ -1066,6 +1074,152 @@ mod tests {
                 .expect("stale cache_dir must self-heal into a valid manifest");
             assert_eq!(healed.oid, head);
             assert!(!cache_dir.join("tree/bogus.txt").exists());
+        }
+
+        let _ = remove_dir_all_one_fs(&base_cache_root(&native.repo_hash));
+    }
+
+    #[test]
+    fn private_cow_base_cache_rejects_and_heals_corrupted_git_head() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let repo = tmp.path().join("repo");
+        fs::create_dir_all(&repo).unwrap();
+        fs::write(repo.join("hello.txt"), b"hello-world\n").unwrap();
+
+        let run_git = |args: &[&str]| {
+            let out = crate::slot_head::git_command()
+                .current_dir(&repo)
+                .env("GIT_AUTHOR_NAME", "Test")
+                .env("GIT_AUTHOR_EMAIL", "test@example.com")
+                .env("GIT_COMMITTER_NAME", "Test")
+                .env("GIT_COMMITTER_EMAIL", "test@example.com")
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "git {:?} failed: {}",
+                args,
+                String::from_utf8_lossy(&out.stderr)
+            );
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        };
+        run_git(&["init", "-b", "main"]);
+        run_git(&["add", "."]);
+        run_git(&["commit", "-m", "init"]);
+        let head = run_git(&["rev-parse", "HEAD"]);
+
+        let store = VepoStore::init(&repo).unwrap();
+        let delta = Delta::new(
+            vec![],
+            vepo_core::BaseRef {
+                git_oid: head.clone(),
+                repo_root: repo.display().to_string(),
+            },
+            vec![],
+            vec![],
+            vepo_core::Provenance::new("test", "heal corrupt git HEAD"),
+        );
+
+        let native = MacWarmSkeletonProjector::new(&repo, &head);
+        let cache_dir = base_cache_root(&native.repo_hash).join(&head);
+        let objects_dir = repo
+            .join(".git/objects")
+            .canonicalize()
+            .unwrap()
+            .display()
+            .to_string();
+
+        // Populate a valid base cache first.
+        let job_dir1 = tempfile::Builder::new()
+            .prefix("vepo-test-head1-")
+            .tempdir()
+            .unwrap();
+        let tree1 = job_dir1.path().join("tree");
+        fs::create_dir(&tree1).unwrap();
+        let job1 = Job {
+            native: &native,
+            delta: &delta,
+            store: &store,
+            root: job_dir1.path(),
+            purpose: Use::Build,
+        };
+        job1.project(&tree1, &MountOpts::default()).unwrap();
+
+        #[cfg(target_os = "macos")]
+        {
+            assert!(
+                try_load_base_manifest(&cache_dir, &head, &objects_dir).is_some(),
+                "fresh base cache must validate"
+            );
+
+            // Corrupt cached .git/HEAD and verify try_load_base_manifest rejects it.
+            fs::write(
+                cache_dir.join("tree/.git/HEAD"),
+                b"ref: refs/heads/corrupt\n",
+            )
+            .unwrap();
+            assert!(
+                try_load_base_manifest(&cache_dir, &head, &objects_dir).is_none(),
+                "corrupted .git/HEAD must be rejected"
+            );
+
+            // Also verify corrupted alternates is rejected.
+            fs::write(cache_dir.join("tree/.git/HEAD"), format!("{head}\n")).unwrap();
+            fs::write(
+                cache_dir.join("tree/.git/objects/info/alternates"),
+                b"/nonexistent/objects\n",
+            )
+            .unwrap();
+            assert!(
+                try_load_base_manifest(&cache_dir, &head, &objects_dir).is_none(),
+                "corrupted .git/objects/info/alternates must be rejected"
+            );
+
+            // Leave .git/HEAD corrupted for the next projection to self-heal.
+            fs::write(
+                cache_dir.join("tree/.git/HEAD"),
+                b"0000000000000000000000000000000000000000\n",
+            )
+            .unwrap();
+        }
+
+        let job_dir2 = tempfile::Builder::new()
+            .prefix("vepo-test-head2-")
+            .tempdir()
+            .unwrap();
+        let tree2 = job_dir2.path().join("tree");
+        fs::create_dir(&tree2).unwrap();
+        let job2 = Job {
+            native: &native,
+            delta: &delta,
+            store: &store,
+            root: job_dir2.path(),
+            purpose: Use::Build,
+        };
+        job2.project(&tree2, &MountOpts::default()).unwrap();
+
+        assert_eq!(
+            fs::read_to_string(tree2.join(".git/HEAD")).unwrap(),
+            format!("{head}\n")
+        );
+        assert_eq!(
+            fs::read_to_string(tree2.join(".git/objects/info/alternates")).unwrap(),
+            format!("{objects_dir}\n")
+        );
+        let resolved = String::from_utf8(git(&tree2, &["rev-parse", "HEAD"]).unwrap()).unwrap();
+        assert_eq!(resolved.trim(), head);
+
+        #[cfg(target_os = "macos")]
+        {
+            assert!(
+                try_load_base_manifest(&cache_dir, &head, &objects_dir).is_some(),
+                "corrupted base cache must be healed after projection"
+            );
+            assert_eq!(
+                fs::read_to_string(cache_dir.join("tree/.git/HEAD")).unwrap(),
+                format!("{head}\n")
+            );
         }
 
         let _ = remove_dir_all_one_fs(&base_cache_root(&native.repo_hash));

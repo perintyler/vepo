@@ -128,6 +128,35 @@ fn add_leaf(hash: &mut blake3::Hasher, path: &str, leaf: Leaf) {
 const DEST: &str = "sdk/dist";
 const MAX_BLOB_BYTES: u64 = 200 << 20;
 
+fn encode_sealed_json<T: serde::Serialize>(value: &T) -> Result<(Vec<u8>, String)> {
+    let body = serde_json::to_vec(value)?;
+    let digest = blake3::hash(&body);
+    let mut envelope = Vec::with_capacity(32 + body.len());
+    envelope.extend_from_slice(digest.as_bytes());
+    envelope.extend_from_slice(&body);
+    Ok((envelope, digest.to_hex().to_string()))
+}
+
+fn decode_sealed_json<T: serde::de::DeserializeOwned>(
+    bytes: &[u8],
+    expected_hex: Option<&str>,
+) -> Option<T> {
+    if bytes.len() < 32 {
+        return None;
+    }
+    let (stored_hash, body) = bytes.split_at(32);
+    let actual_hash = blake3::hash(body);
+    if stored_hash != actual_hash.as_bytes() {
+        return None;
+    }
+    if let Some(expected) = expected_hex {
+        if actual_hash.to_hex().as_str() != expected {
+            return None;
+        }
+    }
+    serde_json::from_slice(body).ok()
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 struct ActionRecord {
     producer: String,
@@ -229,12 +258,16 @@ impl BuildCache {
         trace_paths.sort();
 
         for trace_path in trace_paths {
+            let Some(trace_stem) = trace_path.file_stem().and_then(|s| s.to_str()) else {
+                continue;
+            };
             let trace_bytes = match fs::read(&trace_path) {
                 Ok(b) => b,
                 Err(e) if e.kind() == ErrorKind::NotFound => continue,
                 Err(e) => return Err(e.into()),
             };
-            let Ok(trace) = serde_json::from_slice::<TraceRecord>(&trace_bytes) else {
+            let Some(trace) = decode_sealed_json::<TraceRecord>(&trace_bytes, Some(trace_stem))
+            else {
                 continue;
             };
             if trace.recipe_digest != recipe_digest {
@@ -250,14 +283,14 @@ impl BuildCache {
                 Err(e) if e.kind() == ErrorKind::NotFound => continue,
                 Err(e) => return Err(e.into()),
             };
-            let Ok(record) = serde_json::from_slice::<ActionRecord>(&record_bytes) else {
+            let Some(record) = decode_sealed_json::<ActionRecord>(&record_bytes, None) else {
                 continue;
             };
             if record.key != candidate_key {
                 continue;
             }
-            // Always verify against the record's own observed set for soundness.
-            if record.observed != trace.observed && make_key(&record.observed)? != record.key {
+            // Always re-verify the action record's key against its own observed set.
+            if make_key(&record.observed)? != record.key {
                 continue;
             }
             if let Some(artifact) = self.read_blob(&record.artifact_digest, destination)? {
@@ -290,9 +323,12 @@ impl BuildCache {
         fs::create_dir_all(&records_dir)?;
         fs::create_dir_all(&traces_dir)?;
 
-        // 1. Content-addressed blob (deduplicated across variants).
+        // 1. Content-addressed blob (deduplicated across variants; replace if corrupt).
         let blob_path = blobs_dir.join(artifact.digest());
-        if !blob_path.exists() {
+        let existing_blob_ok = self
+            .read_blob(artifact.digest(), artifact.path())?
+            .is_some();
+        if !existing_blob_ok {
             let encoded = artifact.encode()?;
             let mut tmp = tempfile::NamedTempFile::new_in(&blobs_dir)?;
             tmp.write_all(&encoded)?;
@@ -300,36 +336,54 @@ impl BuildCache {
             check_cancelled(cancellation)?;
             match tmp.persist_noclobber(&blob_path) {
                 Ok(_) => {}
-                Err(e) if e.error.kind() == ErrorKind::AlreadyExists => {}
+                Err(e) if e.error.kind() == ErrorKind::AlreadyExists => {
+                    if self
+                        .read_blob(artifact.digest(), artifact.path())?
+                        .is_none()
+                    {
+                        e.file.persist(&blob_path).map_err(|err| err.error)?;
+                    }
+                }
                 Err(e) => return Err(e.error.into()),
             }
         }
 
-        // 2. Immutable action record.
+        // 2. Immutable action record (BLAKE3 integrity-sealed).
         let record_path = records_dir.join(format!("{}.json", record.key));
-        let record_bytes = serde_json::to_vec(record)?;
+        let (record_bytes, _) = encode_sealed_json(record)?;
         let mut tmp = tempfile::NamedTempFile::new_in(&records_dir)?;
         tmp.write_all(&record_bytes)?;
         tmp.as_file().sync_all()?;
         check_cancelled(cancellation)?;
         tmp.persist(&record_path)?;
 
-        // 3. Observed-input trace index for lock-free lookups.
+        // 3. Observed-input trace index for lock-free lookups (BLAKE3 integrity-sealed; replace if corrupt).
         let trace = TraceRecord {
             recipe_digest: recipe_digest.to_owned(),
             observed: record.observed.clone(),
         };
-        let trace_bytes = serde_json::to_vec(&trace)?;
-        let trace_hash = blake3::hash(&trace_bytes).to_hex().to_string();
+        let (trace_bytes, trace_hash) = encode_sealed_json(&trace)?;
         let trace_path = traces_dir.join(format!("{trace_hash}.json"));
-        if !trace_path.exists() {
+        let existing_trace_ok = fs::read(&trace_path)
+            .ok()
+            .and_then(|b| decode_sealed_json::<TraceRecord>(&b, Some(&trace_hash)))
+            .is_some_and(|existing| existing == trace);
+        if !existing_trace_ok {
             let mut tmp = tempfile::NamedTempFile::new_in(&traces_dir)?;
             tmp.write_all(&trace_bytes)?;
             tmp.as_file().sync_all()?;
             check_cancelled(cancellation)?;
             match tmp.persist_noclobber(&trace_path) {
                 Ok(_) => {}
-                Err(e) if e.error.kind() == ErrorKind::AlreadyExists => {}
+                Err(e) if e.error.kind() == ErrorKind::AlreadyExists => {
+                    let still_valid = fs::read(&trace_path)
+                        .ok()
+                        .and_then(|b| decode_sealed_json::<TraceRecord>(&b, Some(&trace_hash)))
+                        .is_some_and(|existing| existing == trace);
+                    if !still_valid {
+                        e.file.persist(&trace_path).map_err(|err| err.error)?;
+                    }
+                }
                 Err(e) => return Err(e.error.into()),
             }
         }
@@ -808,6 +862,135 @@ mod tests {
             .lookup(&recipe_digest, "sdk/dist", |_| Ok(key_v1.clone()))?
             .expect("migrated cache must hit after publish");
         assert_eq!(hit.0, "delta-migrated");
+        assert_eq!(hit.1.digest(), art.digest());
+        Ok(())
+    }
+
+    #[test]
+    fn corrupted_action_record_observation_is_rejected() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let cache = BuildCache::new(tmp.path().join("inst"));
+        let recipe_digest = blake3::hash(b"recipe-corrupt-obs").to_hex().to_string();
+
+        let art = make_artifact("sdk/dist", b"valid-v1")?;
+        let obs: BTreeSet<String> = ["src/a.ts".into()].into_iter().collect();
+        let key_v1 = blake3::hash(b"obs-key").to_hex().to_string();
+        let record = ActionRecord {
+            producer: "delta-v1".into(),
+            observed: obs.clone(),
+            key: key_v1.clone(),
+            artifact_digest: art.digest().to_owned(),
+        };
+        cache.publish(&recipe_digest, &record, &art, None)?;
+
+        // Tamper with the observed set in the action record without matching the BLAKE3 envelope.
+        let record_path = cache.records_dir().join(format!("{key_v1}.json"));
+        let mut raw = fs::read(&record_path)?;
+        let mut tampered_record = record.clone();
+        tampered_record.observed.insert("src/evil.ts".into());
+        let tampered_json = serde_json::to_vec(&tampered_record)?;
+        raw.truncate(32);
+        raw.extend_from_slice(&tampered_json);
+        fs::write(&record_path, &raw)?;
+
+        // Lookup must reject the damaged metadata before accepting the record.
+        let hit = cache.lookup(&recipe_digest, "sdk/dist", |seen| {
+            assert_eq!(
+                seen, &obs,
+                "damaged ActionRecord must be rejected before evaluating its observations"
+            );
+            Ok(key_v1.clone())
+        })?;
+        assert!(hit.is_none(), "corrupted ActionRecord must not hit");
+        Ok(())
+    }
+
+    #[test]
+    fn substituted_artifact_digest_in_action_record_is_rejected() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let cache = BuildCache::new(tmp.path().join("inst"));
+        let recipe_digest = blake3::hash(b"recipe-sub-digest").to_hex().to_string();
+
+        let art_a = make_artifact("sdk/dist", b"artifact-A")?;
+        let art_b = make_artifact("sdk/dist", b"artifact-B")?;
+        let obs_a: BTreeSet<String> = ["src/a.ts".into()].into_iter().collect();
+        let obs_b: BTreeSet<String> = ["src/b.ts".into()].into_iter().collect();
+        let key_a = blake3::hash(b"key-a").to_hex().to_string();
+        let key_b = blake3::hash(b"key-b").to_hex().to_string();
+
+        let rec_a = ActionRecord {
+            producer: "delta-a".into(),
+            observed: obs_a.clone(),
+            key: key_a.clone(),
+            artifact_digest: art_a.digest().to_owned(),
+        };
+        let rec_b = ActionRecord {
+            producer: "delta-b".into(),
+            observed: obs_b.clone(),
+            key: key_b.clone(),
+            artifact_digest: art_b.digest().to_owned(),
+        };
+        cache.publish(&recipe_digest, &rec_a, &art_a, None)?;
+        cache.publish(&recipe_digest, &rec_b, &art_b, None)?;
+
+        // Substitute art_b's valid digest into key_a's action record without updating its BLAKE3 prefix.
+        let record_a_path = cache.records_dir().join(format!("{key_a}.json"));
+        let mut raw = fs::read(&record_a_path)?;
+        let mut forged = rec_a.clone();
+        forged.artifact_digest = art_b.digest().to_owned();
+        let forged_json = serde_json::to_vec(&forged)?;
+        raw.truncate(32);
+        raw.extend_from_slice(&forged_json);
+        fs::write(&record_a_path, &raw)?;
+
+        // Lookup for key_a must miss instead of returning art_b.
+        let hit = cache.lookup(&recipe_digest, "sdk/dist", |seen| {
+            Ok(if seen == &obs_a {
+                key_a.clone()
+            } else {
+                blake3::hash(b"other").to_hex().to_string()
+            })
+        })?;
+        assert!(
+            hit.is_none(),
+            "substituted artifact_digest in ActionRecord must be rejected"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn corrupt_blob_is_replaced_on_republish() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let cache = BuildCache::new(tmp.path().join("inst"));
+        let recipe_digest = blake3::hash(b"recipe-corrupt-blob").to_hex().to_string();
+
+        let art = make_artifact("sdk/dist", b"good-artifact-payload")?;
+        let obs: BTreeSet<String> = ["src/index.ts".into()].into_iter().collect();
+        let key_v1 = blake3::hash(b"blob-key").to_hex().to_string();
+        let record = ActionRecord {
+            producer: "delta-v1".into(),
+            observed: obs.clone(),
+            key: key_v1.clone(),
+            artifact_digest: art.digest().to_owned(),
+        };
+        cache.publish(&recipe_digest, &record, &art, None)?;
+
+        // Corrupt the stored blob on disk.
+        let blob_path = cache.blobs_dir().join(art.digest());
+        fs::write(&blob_path, b"corrupted-blob-bytes")?;
+        assert!(
+            cache
+                .lookup(&recipe_digest, "sdk/dist", |_| Ok(key_v1.clone()))?
+                .is_none(),
+            "corrupted blob must not produce a cache hit"
+        );
+
+        // Re-publishing the artifact must atomically replace the corrupted blob.
+        cache.publish(&recipe_digest, &record, &art, None)?;
+        let hit = cache
+            .lookup(&recipe_digest, "sdk/dist", |_| Ok(key_v1.clone()))?
+            .expect("republished artifact must heal corrupted blob and hit");
+        assert_eq!(hit.0, "delta-v1");
         assert_eq!(hit.1.digest(), art.digest());
         Ok(())
     }

@@ -59,36 +59,71 @@ impl InputSpec {
         }
     }
 
-    /// Canonical string representation used as part of the `BaseMerkleCache` key.
-    pub fn canonical_key(&self) -> String {
+    /// Canonical binary encoding of this input selector with explicit variant tags,
+    /// vector lengths, and length-prefixed entries so distinct selectors (such as
+    /// `PathPrefixes([])` vs `PathPrefixes(["."])`) can never collide.
+    pub fn canonical_selector_bytes(&self) -> Vec<u8> {
+        fn push_str(out: &mut Vec<u8>, s: &str) {
+            out.extend_from_slice(&(s.len() as u64).to_le_bytes());
+            out.extend_from_slice(s.as_bytes());
+        }
+        fn push_vec(out: &mut Vec<u8>, items: &[String]) {
+            out.extend_from_slice(&(items.len() as u64).to_le_bytes());
+            for item in items {
+                push_str(out, item);
+            }
+        }
+
+        let mut out = Vec::new();
         match self {
-            InputSpec::FullTree => "full".to_string(),
+            InputSpec::FullTree => {
+                out.push(0u8);
+            }
             InputSpec::PathPrefixes(prefixes) => {
+                out.push(1u8);
                 let mut norm: Vec<String> = prefixes
                     .iter()
                     .map(|p| normalize_input_prefix(p).unwrap_or_else(|_| p.clone()))
                     .collect();
                 norm.sort();
                 norm.dedup();
-                format!("prefixes:{}", norm.join("\0"))
+                push_vec(&mut out, &norm);
             }
             InputSpec::Globs(globs) => {
+                out.push(2u8);
                 let mut sorted = globs.clone();
                 sorted.sort();
                 sorted.dedup();
-                format!("globs:{}", sorted.join("\0"))
+                push_vec(&mut out, &sorted);
             }
             InputSpec::Observed {
-                always_keyed: _,
+                always_keyed,
                 ignored,
             } => {
-                // Without an observed trace, Observed hashes ALL non-ignored files.
-                let mut sorted = ignored.clone();
-                sorted.sort();
-                sorted.dedup();
-                format!("observed_all_minus:{}", sorted.join("\0"))
+                out.push(3u8);
+                let mut sorted_always = always_keyed.clone();
+                sorted_always.sort();
+                sorted_always.dedup();
+                push_vec(&mut out, &sorted_always);
+
+                let mut sorted_ignored = ignored.clone();
+                sorted_ignored.sort();
+                sorted_ignored.dedup();
+                push_vec(&mut out, &sorted_ignored);
             }
         }
+        out
+    }
+
+    /// Canonical string representation used as part of the `BaseMerkleCache` key.
+    pub fn canonical_key(&self) -> String {
+        let bytes = self.canonical_selector_bytes();
+        let mut hex = String::with_capacity(bytes.len() * 2);
+        for b in bytes {
+            use std::fmt::Write as _;
+            let _ = write!(&mut hex, "{b:02x}");
+        }
+        hex
     }
 }
 
@@ -347,15 +382,50 @@ pub(crate) fn normalize_input_prefix(raw: &str) -> Result<String, ComputeError> 
     Ok(validated)
 }
 
+/// Validate that a glob pattern is canonical and can match normalized repo-relative paths.
+///
+/// Rejects empty patterns, leading `./` or bare `.`, leading `/`, backslashes `\`,
+/// empty segments `//`, and `.` or `..` path components.
+pub(crate) fn validate_canonical_glob(pat: &str) -> Result<Glob, ComputeError> {
+    if pat.is_empty() {
+        return Err(ComputeError::InvalidPlan("empty glob pattern".into()));
+    }
+    if pat == "." || pat.starts_with("./") {
+        return Err(ComputeError::InvalidPlan(format!(
+            "non-canonical glob pattern {pat:?} (must not start with \"./\" or \".\")"
+        )));
+    }
+    if pat.starts_with('/') {
+        return Err(ComputeError::InvalidPlan(format!(
+            "non-canonical glob pattern {pat:?} (must be relative, not start with \"/\")"
+        )));
+    }
+    if pat.contains('\\') {
+        return Err(ComputeError::InvalidPlan(format!(
+            "non-canonical glob pattern {pat:?} (must use \"/\", not \"\\\\\")"
+        )));
+    }
+    if pat.contains("//") {
+        return Err(ComputeError::InvalidPlan(format!(
+            "non-canonical glob pattern {pat:?} (contains empty segment \"//\")"
+        )));
+    }
+    for comp in pat.split('/') {
+        if comp == "." || comp == ".." {
+            return Err(ComputeError::InvalidPlan(format!(
+                "non-canonical glob pattern {pat:?} (contains {comp:?} path component)"
+            )));
+        }
+    }
+    Glob::new(pat)
+        .map_err(|e| ComputeError::InvalidPlan(format!("invalid glob pattern {pat:?}: {e}")))
+}
+
 /// Compile a slice of glob patterns strictly via `globset::Glob::new` (never falls back on error).
 pub(crate) fn compile_globset(globs: &[String]) -> Result<GlobSet, ComputeError> {
     let mut builder = GlobSetBuilder::new();
     for pat in globs {
-        if pat.is_empty() {
-            return Err(ComputeError::InvalidPlan("empty glob pattern".into()));
-        }
-        let g = Glob::new(pat)
-            .map_err(|e| ComputeError::InvalidPlan(format!("invalid glob pattern {pat:?}: {e}")))?;
+        let g = validate_canonical_glob(pat)?;
         builder.add(g);
     }
     builder
@@ -364,15 +434,6 @@ pub(crate) fn compile_globset(globs: &[String]) -> Result<GlobSet, ComputeError>
 }
 
 fn validate_pattern_or_prefix(pat: &str) -> Result<(), ComputeError> {
-    if pat.is_empty() {
-        return Err(ComputeError::InvalidPlan(
-            "empty pattern in Observed input spec".into(),
-        ));
-    }
-    Glob::new(pat).map_err(|e| {
-        ComputeError::InvalidPlan(format!(
-            "invalid glob pattern {pat:?} in Observed spec: {e}"
-        ))
-    })?;
+    validate_canonical_glob(pat)?;
     Ok(())
 }

@@ -5,17 +5,28 @@ use super::ComputeError;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tempfile::TempDir;
 use vepo_core::validate_rel_path;
 use walkdir::WalkDir;
 
-const ARTIFACT_DOMAIN: &[u8] = b"vepo.compute.artifact.v1";
+const ARTIFACT_DOMAIN: &[u8] = b"vepo.compute.artifact.v2";
 const DEFAULT_UNREFERENCED_GRACE_SECS: u64 = 60;
+const SQLITE_INIT_TIMEOUT: Duration = Duration::from_secs(5);
+const SQLITE_INIT_BACKOFF: Duration = Duration::from_millis(10);
+
+static CORRUPT_NONCE: AtomicU64 = AtomicU64::new(1);
+
+/// Shared cross-process lock guard held for the duration of an active compute batch
+/// so concurrent `prune` calls wait for active computations before deleting artifacts.
+pub struct StoreActivityGuard {
+    _file: File,
+}
 
 /// One cached action execution record stored in `.vepo/compute/cache.db`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,11 +57,11 @@ pub struct CacheStats {
     pub db_bytes: u64,
 }
 
-/// One file or symlink entry inside a content-addressed artifact bundle.
+/// One file, symlink, or directory entry inside a content-addressed artifact bundle.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ArtifactEntry {
     pub rel_path: String,
-    /// `"file"` or `"symlink"`
+    /// `"file"`, `"symlink"`, or `"dir"`
     pub kind: String,
     pub executable: bool,
     pub blake3: String,
@@ -62,6 +73,8 @@ pub struct ArtifactEntry {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ArtifactManifest {
     pub digest: String,
+    #[serde(default)]
+    pub output_roots: Vec<String>,
     pub entries: Vec<ArtifactEntry>,
 }
 
@@ -121,6 +134,50 @@ impl ArtifactCas {
         self.artifact_dir(digest).join("manifest.json").is_file()
     }
 
+    fn acquire_digest_lock(&self, digest: &str) -> Result<File, ComputeError> {
+        fs::create_dir_all(&self.artifacts_dir)?;
+        let lock_path = self.artifacts_dir.join(format!(".lock-{digest}"));
+        let file = OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .truncate(false)
+            .open(&lock_path)?;
+        file.lock()?;
+        Ok(file)
+    }
+
+    fn quarantine_corrupt_artifact_unlocked(&self, digest: &str) -> Result<(), ComputeError> {
+        let target_dir = self.artifact_dir(digest);
+        if fs::symlink_metadata(&target_dir).is_err() {
+            return Ok(());
+        }
+        let nonce = CORRUPT_NONCE.fetch_add(1, Ordering::Relaxed);
+        let quarantine = self
+            .artifacts_dir
+            .join(format!(".corrupt-{digest}-{}-{nonce}", std::process::id()));
+        let _ = make_writable(&target_dir);
+        match fs::rename(&target_dir, &quarantine) {
+            Ok(()) => {
+                let _ = remove_dir_all_writable(&quarantine);
+            }
+            Err(_) => {
+                let _ = remove_dir_all_writable(&target_dir);
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn quarantine_if_corrupt(&self, digest: &str) -> Result<(), ComputeError> {
+        let _lock = self.acquire_digest_lock(digest)?;
+        if fs::symlink_metadata(self.artifact_dir(digest)).is_ok()
+            && self.verify_artifact(digest).is_err()
+        {
+            self.quarantine_corrupt_artifact_unlocked(digest)?;
+        }
+        Ok(())
+    }
+
     /// Capture declared output paths from `workspace_root` into an immutable CAS directory
     /// via atomic staging tempdir -> manifest + `sync_all` -> rename.
     pub fn publish_outputs(
@@ -132,12 +189,21 @@ impl ArtifactCas {
             return Ok(None);
         }
 
-        // Collect all files/symlinks under each declared output path in sorted order.
-        let mut rel_paths: Vec<String> = Vec::new();
+        // Normalize and validate all declared output roots in sorted order.
+        let mut output_roots: Vec<String> = Vec::with_capacity(output_paths.len());
         for raw in output_paths {
             let norm = normalize_output_path(raw)?;
+            validate_rel_path(&norm)?;
             ensure_no_symlink_ancestors(workspace_root, &norm)?;
-            let full = workspace_root.join(&norm);
+            output_roots.push(norm);
+        }
+        output_roots.sort();
+        output_roots.dedup();
+
+        // Collect all directories, files, and symlinks under each declared output root.
+        let mut rel_paths: Vec<String> = Vec::new();
+        for norm in &output_roots {
+            let full = workspace_root.join(norm);
             let Ok(meta) = fs::symlink_metadata(&full) else {
                 continue;
             };
@@ -146,7 +212,7 @@ impl ArtifactCas {
                     let entry = entry
                         .map_err(|e| ComputeError::Io(std::io::Error::other(e.to_string())))?;
                     let ft = entry.file_type();
-                    if ft.is_file() || ft.is_symlink() {
+                    if ft.is_dir() || ft.is_file() || ft.is_symlink() {
                         let rel = entry
                             .path()
                             .strip_prefix(workspace_root)
@@ -158,7 +224,7 @@ impl ArtifactCas {
                     }
                 }
             } else if meta.file_type().is_file() || meta.file_type().is_symlink() {
-                rel_paths.push(norm);
+                rel_paths.push(norm.clone());
             }
         }
 
@@ -176,11 +242,21 @@ impl ArtifactCas {
             ensure_no_symlink_ancestors(workspace_root, rel)?;
             let src = workspace_root.join(rel);
             let dst = stage_files.join(rel);
-            if let Some(parent) = dst.parent() {
-                fs::create_dir_all(parent)?;
-            }
             let meta = fs::symlink_metadata(&src)?;
-            if meta.file_type().is_symlink() {
+            if meta.file_type().is_dir() {
+                fs::create_dir_all(&dst)?;
+                entries.push(ArtifactEntry {
+                    rel_path: rel.clone(),
+                    kind: "dir".into(),
+                    executable: false,
+                    blake3: String::new(),
+                    size: 0,
+                    link_target: None,
+                });
+            } else if meta.file_type().is_symlink() {
+                if let Some(parent) = dst.parent() {
+                    fs::create_dir_all(parent)?;
+                }
                 let target = fs::read_link(&src)?;
                 let target_str = target.to_string_lossy().to_string();
                 let hash = blake3::hash(target_str.as_bytes()).to_hex().to_string();
@@ -194,6 +270,9 @@ impl ArtifactCas {
                     link_target: Some(target_str),
                 });
             } else {
+                if let Some(parent) = dst.parent() {
+                    fs::create_dir_all(parent)?;
+                }
                 let executable = is_executable_meta(&meta);
                 let (hash, size) = copy_and_hash_file(&src, &dst, executable)?;
                 entries.push(ArtifactEntry {
@@ -207,15 +286,20 @@ impl ArtifactCas {
             }
         }
 
-        let digest = compute_manifest_digest(&entries);
+        let digest = compute_manifest_digest(&output_roots, &entries);
         let manifest = ArtifactManifest {
             digest: digest.clone(),
+            output_roots,
             entries,
         };
 
+        let _digest_lock = self.acquire_digest_lock(&digest)?;
         let target_dir = self.artifact_dir(&digest);
-        if target_dir.join("manifest.json").is_file() {
-            return Ok(Some(digest));
+        if fs::symlink_metadata(&target_dir).is_ok() {
+            if self.verify_artifact(&digest).is_ok() {
+                return Ok(Some(digest));
+            }
+            self.quarantine_corrupt_artifact_unlocked(&digest)?;
         }
 
         let manifest_path = stage.path().join("manifest.json");
@@ -231,7 +315,7 @@ impl ArtifactCas {
             Ok(()) => Ok(Some(digest)),
             Err(e) => {
                 let _ = remove_dir_all_writable(&stage_path);
-                if target_dir.join("manifest.json").is_file() {
+                if self.verify_artifact(&digest).is_ok() {
                     Ok(Some(digest))
                 } else {
                     Err(ComputeError::Io(e))
@@ -240,7 +324,7 @@ impl ArtifactCas {
         }
     }
 
-    /// Verify manifest integrity, path safety, and every file's BLAKE3 digest in the CAS bundle.
+    /// Verify manifest integrity, path safety, and every file/symlink/dir in the CAS bundle.
     pub fn verify_artifact(&self, digest: &str) -> Result<ArtifactManifest, ComputeError> {
         let dir = self.artifact_dir(digest);
         let manifest_path = dir.join("manifest.json");
@@ -248,11 +332,19 @@ impl ArtifactCas {
             ComputeError::ArtifactIntegrity(format!("missing artifact manifest for {digest}: {e}"))
         })?;
         let manifest: ArtifactManifest = serde_json::from_slice(&raw)?;
-        let expected_digest = compute_manifest_digest(&manifest.entries);
+        let expected_digest = compute_manifest_digest(&manifest.output_roots, &manifest.entries);
         if manifest.digest != digest || expected_digest != digest {
             return Err(ComputeError::ArtifactIntegrity(format!(
                 "artifact manifest digest mismatch: expected {digest}, got {expected_digest}"
             )));
+        }
+
+        for root in &manifest.output_roots {
+            validate_rel_path(root).map_err(|e| {
+                ComputeError::ArtifactIntegrity(format!(
+                    "invalid artifact output root {root:?} in {digest}: {e}"
+                ))
+            })?;
         }
 
         let files_root = dir.join("files");
@@ -272,33 +364,56 @@ impl ArtifactCas {
                     entry.rel_path
                 ))
             })?;
-            if entry.kind == "symlink" {
-                if !meta.file_type().is_symlink() {
-                    return Err(ComputeError::ArtifactIntegrity(format!(
-                        "expected symlink for {} in {digest}",
-                        entry.rel_path
-                    )));
+            match entry.kind.as_str() {
+                "dir" => {
+                    if !meta.file_type().is_dir() {
+                        return Err(ComputeError::ArtifactIntegrity(format!(
+                            "expected directory for {} in {digest}",
+                            entry.rel_path
+                        )));
+                    }
                 }
-                let target = fs::read_link(&path)?;
-                let target_str = target.to_string_lossy();
-                let actual = blake3::hash(target_str.as_bytes()).to_hex().to_string();
-                if actual != entry.blake3 {
-                    return Err(ComputeError::ArtifactIntegrity(format!(
-                        "symlink hash mismatch for {} in {digest}",
-                        entry.rel_path
-                    )));
+                "symlink" => {
+                    if !meta.file_type().is_symlink() {
+                        return Err(ComputeError::ArtifactIntegrity(format!(
+                            "expected symlink for {} in {digest}",
+                            entry.rel_path
+                        )));
+                    }
+                    let target = fs::read_link(&path)?;
+                    let target_str = target.to_string_lossy();
+                    if entry.link_target.as_deref() != Some(target_str.as_ref()) {
+                        return Err(ComputeError::ArtifactIntegrity(format!(
+                            "symlink target mismatch for {} in {digest}",
+                            entry.rel_path
+                        )));
+                    }
+                    let actual = blake3::hash(target_str.as_bytes()).to_hex().to_string();
+                    if actual != entry.blake3 {
+                        return Err(ComputeError::ArtifactIntegrity(format!(
+                            "symlink hash mismatch for {} in {digest}",
+                            entry.rel_path
+                        )));
+                    }
                 }
-            } else {
-                if !meta.file_type().is_file() {
-                    return Err(ComputeError::ArtifactIntegrity(format!(
-                        "expected regular file for {} in {digest}",
-                        entry.rel_path
-                    )));
+                "file" => {
+                    if !meta.file_type().is_file() {
+                        return Err(ComputeError::ArtifactIntegrity(format!(
+                            "expected regular file for {} in {digest}",
+                            entry.rel_path
+                        )));
+                    }
+                    let actual = hash_file(&path)?;
+                    if actual != entry.blake3 {
+                        return Err(ComputeError::ArtifactIntegrity(format!(
+                            "file hash mismatch for {} in {digest}",
+                            entry.rel_path
+                        )));
+                    }
                 }
-                let actual = hash_file(&path)?;
-                if actual != entry.blake3 {
+                other => {
                     return Err(ComputeError::ArtifactIntegrity(format!(
-                        "file hash mismatch for {} in {digest}",
+                        "unknown artifact entry kind {other:?} for {} in {digest}",
                         entry.rel_path
                     )));
                 }
@@ -318,9 +433,41 @@ impl ArtifactCas {
     ) -> Result<Vec<String>, ComputeError> {
         let manifest = self.verify_artifact(digest)?;
         let files_root = self.artifact_dir(digest).join("files");
+
+        // First remove any existing file/symlink/directory at each declared output root so
+        // deleted files under an output root are never resurrected from the base tree.
+        for root in &manifest.output_roots {
+            validate_rel_path(root)?;
+            ensure_no_symlink_ancestors(dest_workspace, root)?;
+            let dst = dest_workspace.join(root);
+            if let Ok(meta) = fs::symlink_metadata(&dst) {
+                let _ = make_writable(&dst);
+                if meta.file_type().is_dir() {
+                    remove_dir_all_writable(&dst)?;
+                } else {
+                    fs::remove_file(&dst)?;
+                }
+            }
+        }
+
         let mut materialized = Vec::with_capacity(manifest.entries.len());
 
-        for entry in &manifest.entries {
+        // Recreate all declared directories (including empty directories).
+        for entry in manifest.entries.iter().filter(|e| e.kind == "dir") {
+            ensure_no_symlink_ancestors(dest_workspace, &entry.rel_path)?;
+            let dst = dest_workspace.join(&entry.rel_path);
+            if let Ok(meta) = fs::symlink_metadata(&dst) {
+                if !meta.file_type().is_dir() {
+                    let _ = make_writable(&dst);
+                    fs::remove_file(&dst)?;
+                }
+            }
+            fs::create_dir_all(&dst)?;
+            materialized.push(entry.rel_path.clone());
+        }
+
+        // Restore all files and symlinks.
+        for entry in manifest.entries.iter().filter(|e| e.kind != "dir") {
             ensure_no_symlink_ancestors(dest_workspace, &entry.rel_path)?;
             let src = files_root.join(&entry.rel_path);
             let dst = dest_workspace.join(&entry.rel_path);
@@ -329,18 +476,21 @@ impl ArtifactCas {
             }
             if let Ok(meta) = fs::symlink_metadata(&dst) {
                 let _ = make_writable(&dst);
-                if meta.is_dir() {
-                    let _ = remove_dir_all_writable(&dst);
+                if meta.file_type().is_dir() {
+                    remove_dir_all_writable(&dst)?;
                 } else {
-                    let _ = fs::remove_file(&dst);
+                    fs::remove_file(&dst)?;
                 }
             }
             if entry.kind == "symlink" {
-                let target = entry
-                    .link_target
-                    .as_deref()
-                    .map(PathBuf::from)
-                    .unwrap_or_else(|| fs::read_link(&src).unwrap_or_default());
+                let target = fs::read_link(&src)?;
+                let target_str = target.to_string_lossy();
+                if entry.link_target.as_deref() != Some(target_str.as_ref()) {
+                    return Err(ComputeError::ArtifactIntegrity(format!(
+                        "symlink target mismatch during materialization for {} in {digest}",
+                        entry.rel_path
+                    )));
+                }
                 create_symlink(&target, &dst)?;
             } else {
                 clone_or_copy_file(&src, &dst)?;
@@ -377,35 +527,60 @@ impl ComputeStore {
         fs::create_dir_all(&compute_root)?;
         let cas = ArtifactCas::open(&compute_root)?;
         let db_path = compute_root.join("cache.db");
-        let conn = Connection::open(&db_path)?;
-        // Set busy_timeout BEFORE journal_mode=WAL to prevent SQLITE_BUSY on cold concurrent open.
-        conn.execute_batch(
-            "
-            PRAGMA busy_timeout = 5000;
-            PRAGMA journal_mode = WAL;
-            PRAGMA synchronous = NORMAL;
-            CREATE TABLE IF NOT EXISTS actions (
-                compute_key TEXT PRIMARY KEY,
-                recipe_digest TEXT NOT NULL,
-                input_digest TEXT NOT NULL,
-                observed_json TEXT,
-                artifact_digest TEXT,
-                exit_code INTEGER NOT NULL,
-                stdout TEXT NOT NULL,
-                stderr TEXT NOT NULL,
-                duration_ms INTEGER NOT NULL,
-                cpu_ms INTEGER NOT NULL DEFAULT 0,
-                producer_delta TEXT NOT NULL,
-                created_at INTEGER NOT NULL,
-                last_used_at INTEGER NOT NULL,
-                hit_count INTEGER NOT NULL DEFAULT 0
-            );
-            CREATE INDEX IF NOT EXISTS idx_actions_recipe
-                ON actions(recipe_digest, last_used_at DESC);
-            CREATE INDEX IF NOT EXISTS idx_actions_last_used
-                ON actions(last_used_at ASC);
-            ",
-        )?;
+
+        // Serialize cold SQLite WAL + schema initialization across threads and processes.
+        let init_lock_path = compute_root.join("cache.init.lock");
+        let init_lock = OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .truncate(false)
+            .open(&init_lock_path)?;
+        init_lock.lock()?;
+
+        let deadline = Instant::now() + SQLITE_INIT_TIMEOUT;
+        let conn = loop {
+            let attempt = (|| -> Result<Connection, rusqlite::Error> {
+                let conn = Connection::open(&db_path)?;
+                // Set busy_timeout BEFORE journal_mode=WAL to prevent SQLITE_BUSY on concurrent access.
+                conn.execute_batch(
+                    "
+                    PRAGMA busy_timeout = 5000;
+                    PRAGMA journal_mode = WAL;
+                    PRAGMA synchronous = NORMAL;
+                    CREATE TABLE IF NOT EXISTS actions (
+                        compute_key TEXT PRIMARY KEY,
+                        recipe_digest TEXT NOT NULL,
+                        input_digest TEXT NOT NULL,
+                        observed_json TEXT,
+                        artifact_digest TEXT,
+                        exit_code INTEGER NOT NULL,
+                        stdout TEXT NOT NULL,
+                        stderr TEXT NOT NULL,
+                        duration_ms INTEGER NOT NULL,
+                        cpu_ms INTEGER NOT NULL DEFAULT 0,
+                        producer_delta TEXT NOT NULL,
+                        created_at INTEGER NOT NULL,
+                        last_used_at INTEGER NOT NULL,
+                        hit_count INTEGER NOT NULL DEFAULT 0
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_actions_recipe
+                        ON actions(recipe_digest, last_used_at DESC);
+                    CREATE INDEX IF NOT EXISTS idx_actions_last_used
+                        ON actions(last_used_at ASC);
+                    ",
+                )?;
+                Ok(conn)
+            })();
+            match attempt {
+                Ok(conn) => break conn,
+                Err(e) if is_sqlite_busy(&e) && Instant::now() < deadline => {
+                    std::thread::sleep(SQLITE_INIT_BACKOFF);
+                }
+                Err(e) => return Err(ComputeError::Sql(e)),
+            }
+        };
+        drop(init_lock);
 
         Ok(Self {
             compute_root,
@@ -423,10 +598,24 @@ impl ComputeStore {
         &self.cas
     }
 
+    /// Acquire a shared cross-process activity lock held by active compute batches so
+    /// concurrent `prune` calls wait until active batches finish before evicting artifacts.
+    pub fn acquire_activity_guard(&self) -> Result<StoreActivityGuard, ComputeError> {
+        let lock_path = self.compute_root.join("prune.lock");
+        let file = OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .truncate(false)
+            .open(&lock_path)?;
+        file.lock_shared()?;
+        Ok(StoreActivityGuard { _file: file })
+    }
+
     /// Look up a cached action by `compute_key`, updating `hit_count` and `last_used_at` on hit.
     ///
-    /// If the row references an artifact that is missing from CAS, the stale row is evicted
-    /// and `Ok(None)` is returned.
+    /// If the row references an artifact that is missing or corrupt in CAS, the stale row is
+    /// evicted, any corrupt bundle is quarantined, and `Ok(None)` is returned so callers heal.
     pub fn lookup(&self, compute_key: &str) -> Result<Option<ActionRecord>, ComputeError> {
         let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let record: Option<ActionRecord> = conn
@@ -453,11 +642,12 @@ impl ComputeStore {
         }
 
         if let Some(ref digest) = rec.artifact_digest {
-            if !self.cas.has_artifact(digest) {
+            if self.cas.verify_artifact(digest).is_err() {
                 let _ = conn.execute(
                     "DELETE FROM actions WHERE compute_key = ?1",
                     params![compute_key],
                 );
+                let _ = self.cas.quarantine_if_corrupt(digest);
                 return Ok(None);
             }
         }
@@ -581,6 +771,17 @@ impl ComputeStore {
         max_bytes: u64,
         unreferenced_grace_secs: u64,
     ) -> Result<u64, ComputeError> {
+        // Acquire exclusive prune lock BEFORE the SQLite mutex so lock ordering matches
+        // active compute batches (`prune.lock` -> `self.conn`) and active batches finish first.
+        let lock_path = self.compute_root.join("prune.lock");
+        let _prune_lock = OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .truncate(false)
+            .open(&lock_path)?;
+        _prune_lock.lock()?;
+
         let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
 
         let mut referenced: HashSet<String> = HashSet::new();
@@ -678,6 +879,19 @@ impl ComputeStore {
     }
 }
 
+fn is_sqlite_busy(err: &rusqlite::Error) -> bool {
+    matches!(
+        err,
+        rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error {
+                code: rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked,
+                ..
+            },
+            _,
+        )
+    )
+}
+
 fn row_to_action_record(row: &rusqlite::Row<'_>) -> rusqlite::Result<ActionRecord> {
     Ok(ActionRecord {
         compute_key: row.get(0)?,
@@ -704,10 +918,15 @@ pub(crate) fn unix_now_secs() -> u64 {
         .unwrap_or(0)
 }
 
-fn compute_manifest_digest(entries: &[ArtifactEntry]) -> String {
+fn compute_manifest_digest(output_roots: &[String], entries: &[ArtifactEntry]) -> String {
     let mut h = blake3::Hasher::new();
     h.update(&(ARTIFACT_DOMAIN.len() as u64).to_le_bytes());
     h.update(ARTIFACT_DOMAIN);
+    h.update(&(output_roots.len() as u64).to_le_bytes());
+    for root in output_roots {
+        h.update(&(root.len() as u64).to_le_bytes());
+        h.update(root.as_bytes());
+    }
     h.update(&(entries.len() as u64).to_le_bytes());
     for e in entries {
         h.update(&(e.rel_path.len() as u64).to_le_bytes());
@@ -717,6 +936,16 @@ fn compute_manifest_digest(entries: &[ArtifactEntry]) -> String {
         h.update(&[u8::from(e.executable)]);
         h.update(&(e.blake3.len() as u64).to_le_bytes());
         h.update(e.blake3.as_bytes());
+        match &e.link_target {
+            Some(target) => {
+                h.update(&[1]);
+                h.update(&(target.len() as u64).to_le_bytes());
+                h.update(target.as_bytes());
+            }
+            None => {
+                h.update(&[0]);
+            }
+        }
     }
     h.finalize().to_hex().to_string()
 }

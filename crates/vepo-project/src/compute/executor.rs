@@ -132,6 +132,7 @@ impl ComputeExecutor {
                         } else {
                             let _ = fs::remove_file(&dst);
                         }
+                        prune_empty_ancestors(&job_dir, dst.parent())?;
                     }
                 }
                 Leaf::File(bytes, executable) => {
@@ -199,10 +200,14 @@ impl ComputeExecutor {
     }
 
     /// Ensure `.vepo/compute/bases/<base_oid>/` is populated once and immutable.
+    ///
+    /// Readiness is recorded in a sibling file `.vepo/compute/bases/<base_oid>.ready`
+    /// (outside `base_dir`) so real repository files named `.vepo-base-ready` are never
+    /// overwritten or stripped.
     fn ensure_base_tree(&self, base_oid: &str) -> Result<PathBuf, ComputeError> {
         let base_dir = self.bases_dir.join(base_oid);
-        let ready_marker = base_dir.join(".vepo-base-ready");
-        if ready_marker.is_file() {
+        let ready_marker = self.bases_dir.join(format!("{base_oid}.ready"));
+        if ready_marker.is_file() && base_dir.is_dir() {
             return Ok(base_dir);
         }
 
@@ -215,10 +220,12 @@ impl ComputeExecutor {
             .open(&lock_path)?;
         flock_exclusive(&lock_file)?;
 
-        if ready_marker.is_file() {
+        if ready_marker.is_file() && base_dir.is_dir() {
             flock_unlock(&lock_file);
             return Ok(base_dir);
         }
+
+        let _ = fs::remove_file(&ready_marker);
 
         let tmp_parent = self.bases_dir.join(".tmp");
         fs::create_dir_all(&tmp_parent)?;
@@ -246,14 +253,29 @@ impl ComputeExecutor {
         let stage = TempDir::new_in(&tmp_parent)?;
 
         extract_git_tree_gix(&self.repo_root, base_oid, stage.path())?;
-        File::create(stage.path().join(".vepo-base-ready"))?.sync_all()?;
 
         let stage_path = stage.keep();
         let res = match fs::rename(&stage_path, &base_dir) {
-            Ok(()) => Ok(base_dir),
+            Ok(()) => {
+                let tmp_ready = tmp_parent.join(format!(
+                    ".ready-{base_oid}-{}-{}",
+                    std::process::id(),
+                    JOB_SEQ.fetch_add(1, Ordering::Relaxed)
+                ));
+                let publish_res = File::create(&tmp_ready)
+                    .and_then(|f| f.sync_all())
+                    .and_then(|()| fs::rename(&tmp_ready, &ready_marker));
+                match publish_res {
+                    Ok(()) => Ok(base_dir),
+                    Err(e) => {
+                        let _ = fs::remove_file(&tmp_ready);
+                        Err(ComputeError::Io(e))
+                    }
+                }
+            }
             Err(e) => {
                 let _ = remove_dir_all_writable(&stage_path);
-                if ready_marker.is_file() {
+                if ready_marker.is_file() && base_dir.is_dir() {
                     Ok(base_dir)
                 } else {
                     Err(ComputeError::Io(e))
@@ -520,11 +542,34 @@ fn materialize_unborn_base(repo_root: &Path, dest: &Path) -> Result<(), ComputeE
     Ok(())
 }
 
+/// Walk up ancestor directories inside `job_dir` and remove empty directories
+/// (stopping at `job_dir`), matching Git's tree representation.
+/// Propagates real I/O errors, ignoring only `NotFound` and `DirectoryNotEmpty`.
+fn prune_empty_ancestors(job_dir: &Path, mut cur: Option<&Path>) -> Result<(), ComputeError> {
+    while let Some(dir) = cur {
+        if dir == job_dir || !dir.starts_with(job_dir) {
+            break;
+        }
+        match fs::remove_dir(dir) {
+            Ok(()) => {
+                cur = dir.parent();
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                cur = dir.parent();
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::DirectoryNotEmpty => {
+                break;
+            }
+            Err(e) => return Err(ComputeError::Io(e)),
+        }
+    }
+    Ok(())
+}
+
 /// Clone `src_dir` to `dst_dir` using a single APFS directory `clonefile(2)` syscall on macOS,
 /// falling back to a recursive file clone/copy on other filesystems/OSes.
 fn clone_tree_cow(src_dir: &Path, dst_dir: &Path) -> Result<(), ComputeError> {
     if apfs_clonefile(src_dir, dst_dir).is_ok() {
-        let _ = fs::remove_file(dst_dir.join(".vepo-base-ready"));
         return Ok(());
     }
     fs::create_dir_all(dst_dir)?;
@@ -536,7 +581,7 @@ fn clone_tree_cow(src_dir: &Path, dst_dir: &Path) -> Result<(), ComputeError> {
         let Ok(rel) = entry.path().strip_prefix(src_dir) else {
             continue;
         };
-        if rel.as_os_str().is_empty() || rel == Path::new(".vepo-base-ready") {
+        if rel.as_os_str().is_empty() {
             continue;
         }
         let dst = dst_dir.join(rel);

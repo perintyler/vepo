@@ -8,9 +8,9 @@ Vepo's shared computation architecture generalizes PR #56's single-slot, pnpm/Ba
 
 1. **Generalized Computation Engine (`crates/vepo-project/src/compute/`)**:
    - **Declarative DAG Plans (`spec.rs`)**: `ComputeSpec` and `ComputePlan` express multi-stage build and verification DAGs (`inputs`, `outputs`, `deps`, `env`, `readonly_paths`, `toolchain`, `cacheable`), validated with Kahn's topological sort, strict glob compilation, and canonical path-prefix checks.
-   - **Base-OID-Independent Content Keying & `O(k)` Merkle Subtree Hashing (`key.rs`)**:
+   - **Base-OID-Independent Content Keying & Merkle Subtree Hashing (`key.rs`)**:
      - `recipe_digest` binds command, outputs, env, `readonly_paths`, platform, and binary toolchain hashes under `vepo.compute.recipe.v1` — independent of `base_oid`.
-     - `BaseMerkleCache` memoizes canonical directory Merkle tries per `(base_oid, InputSpec)` and folds each candidate Delta's `k` matching touched paths in `O(k * depth)` via CoW `Arc<MerkleNode>` updates, producing digests bit-for-bit identical to full-tree hashing while remaining base-OID-independent (cache hits survive rebases onto unrelated commits).
+     - `BaseMerkleCache` memoizes canonical directory Merkle tries per `(base_oid, InputSpec)` and folds each candidate Delta's `k` matching touched paths in `O(k * depth + modified_dir_fanout)` via CoW `Arc<MerkleNode>` updates (re-hashing each modified directory's sorted sibling entries along the path to the root), producing digests bit-for-bit identical to full-tree hashing while remaining base-OID-independent (cache hits survive rebases onto unrelated commits).
      - Upstream `artifact_digest` values fold directly into downstream `input_digest`s, enabling **early cutoff**: if an upstream build re-runs (e.g., after a comment-only edit) and emits identical output bytes, downstream consumers skip execution.
    - **Content-Addressed Artifact CAS & SQLite WAL Multi-Variant Action Cache (`store.rs`)**:
      - Immutable output artifacts live at `.vepo/compute/artifacts/<digest>/` with atomic tempdir staging, BLAKE3 manifest verification, symlink-ancestor rejection, and APFS `clonefile(2)` / copy materialization (never hardlinks, preventing CAS mutation).
@@ -29,6 +29,7 @@ Vepo's shared computation architecture generalizes PR #56's single-slot, pnpm/Ba
    - Implemented and unit-tested `lookup_cached_verdict` (backed by `VepoStore::find_valid_verdict`) as a helper in `verify_engine.rs` with full `vepo.toml` (`setup_cmd`, `readonly_paths`, `sync_files`, `services`) environment binding and strict non-canonical path handling (not yet wired into default `vepo verify` to preserve fresh-run semantics).
 4. **CLI Interface (`crates/vepo-cli/src/compute_cmd.rs`)**:
    - Added `vepo compute run`, `vepo compute batch`, `vepo compute stats`, and `vepo compute prune` (human and `--json` output).
+   - `vepo compute batch --json` always exits `0` after emitting the structured JSON `BatchReport` (returning per-candidate/per-step exit codes and failure counts so harnesses can inspect all verdicts), whereas human mode exits `1` if any step fails.
 5. **macOS Execution Overhead Root-Cause Fix (`crates/vepo-project/src/lib.rs`, `crates/vepo-project/src/mac_skeleton/private.rs`)**:
    - **Root cause of the `Results.md` +39ms/+112ms / 2.37x Python regression**: Vepo unconditionally injected `PYTHONPYCACHEPREFIX=<fresh empty tempdir>`. In CPython, `PYTHONPYCACHEPREFIX` redirects *all* `.pyc` lookups globally — including stdlib and `site-packages` — even when `PYTHONDONTWRITEBYTECODE=1` is set, forcing CPython to re-parse and compile stdlib `.py` files on every launch.
    - **Fix**: Replace unconditional `PYTHONPYCACHEPREFIX` injection with `PYTHONDONTWRITEBYTECODE=1` (preserving explicit caller `PYTHONPYCACHEPREFIX` or `PYTHONDONTWRITEBYTECODE`, clearing `PYTHONPYCACHEPREFIX` in isolated `Diagnostic` runs, and purging any pre-existing `~/Library/Caches/com.apple.python/<slot>` on macOS warm slots).
@@ -55,42 +56,42 @@ On the pre-fix binary, `python3_stdlib_imports` suffered **+1,106 ms (6.12x)** o
 
 | Probe | Git Worktree (ms) | Vepo `run --no-capture` (ms) | Overhead (ms) | Python Overhead Above `true` |
 |---|---:|---:|---:|---:|
-| `/usr/bin/true` | 3.88 | 38.99 | +35.11 | — |
-| `python3 -S -c pass` | 20.40 | 58.59 | +38.19 | +3.08 ms |
-| `python3 -c pass` | 25.60 | 63.75 | +38.15 | **+3.04 ms** (down from +39 ms) |
-| `python3` stdlib imports | 46.66 | 82.33 | +35.67 | **+0.56 ms** (down from +1,106 ms) |
+| `/usr/bin/true` | 3.95 | 40.50 | +36.55 | — |
+| `python3 -S -c pass` | 23.31 | 67.31 | +44.00 | +7.45 ms |
+| `python3 -c pass` | 31.72 | 85.63 | +53.92 | **+17.37 ms** (down from +39 ms) |
+| `python3` stdlib imports | 58.36 | 100.70 | +42.34 | **+5.79 ms** (down from +1,106 ms) |
 
 ### 2. Ten Competing Implementations (K Scaling at J=4, 3 Repeats)
 
 | K | Git Fresh (ms) | Git Warm (ms) | Git Manual Cache (ms) | Vepo Cold (ms) | Vepo Warm Re-verify (ms) | Vepo Marginal K+1 (ms) | Speedup vs Git Warm | CPU Speedup | Correctness |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|:---:|
-| 1 | 838.0 | 823.4 | 854.0 | 762.6 | 18.5 | 173.5 | **1.08x** | 0.90x | PASS |
-| 3 | 898.1 | 859.2 | 877.0 | 853.9 | 21.2 | 171.2 | **1.01x** | 2.13x | PASS |
-| 5 | 1788.3 | 1705.7 | 1266.8 | 928.9 | 23.8 | 173.5 | **1.84x** | 2.89x | PASS |
-| 10 | 2837.1 | 2559.9 | 1674.1 | 1119.8 | 100.9 | 167.5 | **2.29x** | **4.06x** | PASS |
+| 1 | 852.3 | 812.0 | 858.7 | 770.8 | 18.3 | 177.3 | **1.05x** | 0.93x | PASS |
+| 3 | 874.8 | 854.1 | 878.8 | 853.5 | 21.2 | 169.0 | **1.00x** | 2.05x | PASS |
+| 5 | 1825.7 | 1778.9 | 1324.0 | 946.6 | 25.1 | 171.8 | **1.88x** | 2.86x | PASS |
+| 10 | 2652.5 | 2544.7 | 1651.8 | 1124.4 | 100.7 | 169.1 | **2.26x** | **3.88x** | PASS |
 
 ### 3. Concurrency Scaling (K=10, 40 Logical Tasks)
 
 | Jobs (J) | Git Warm Wall (ms) | Git Manual Cache Wall (ms) | Vepo Cold Wall (ms) | Git Warm CPU (ms) | Vepo Cold CPU (ms) | Redundant Avoided | Wall Speedup | CPU Speedup |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 1 | 8228.6 | 4318.5 | 2139.9 | 7459.0 | 1872.8 | 27/40 (67.5%) | **3.85x** | **3.98x** |
-| 2 | 4088.6 | 2389.7 | 1389.4 | 7415.9 | 1923.2 | 27/40 (67.5%) | **2.94x** | **3.86x** |
-| 4 | 2518.4 | 1669.1 | 1086.4 | 7812.6 | 1968.0 | 27/40 (67.5%) | **2.32x** | **3.97x** |
-| 8 | 2030.8 | 1448.9 | 1018.5 | 10361.4 | 2329.5 | 27/40 (67.5%) | **1.99x** | **4.45x** |
+| 1 | 8131.0 | 4286.8 | 2199.9 | 7197.0 | 1845.3 | 27/40 (67.5%) | **3.70x** | **3.90x** |
+| 2 | 4090.3 | 2391.3 | 1377.4 | 7342.6 | 1860.9 | 27/40 (67.5%) | **2.97x** | **3.95x** |
+| 4 | 2475.4 | 1590.1 | 1076.7 | 7684.5 | 1947.4 | 27/40 (67.5%) | **2.30x** | **3.95x** |
+| 8 | 1972.6 | 1364.7 | 957.1 | 9912.6 | 2171.5 | 27/40 (67.5%) | **2.06x** | **4.56x** |
 
 ### 4. Divergent Revisions, Multi-Variant Builds & Early Cutoff (J=4)
 
 | System | Wall Median (ms) | CPU Median (ms) | Notes |
 |---|---:|---:|---|
-| `git-worktree-warm` | 2723.7 | 9127.4 | Full rebuild per candidate |
-| `git-worktree-manual-cache` | 2354.2 | 6402.1 | Single clean-`main` cache only |
-| `vepo-compute-batch` | **1812.3** | **3170.3** | **1.50x** vs git-warm, **1.30x** vs manual-cache; 6 early cutoffs; rebased candidate hit in **17.8 ms**; 11/11 exact equivalence |
+| `git-worktree-warm` | 2754.9 | 9315.4 | Full rebuild per candidate |
+| `git-worktree-manual-cache` | 2539.2 | 6765.4 | Single clean-`main` cache only |
+| `vepo-compute-batch` | **1974.1** | **3481.2** | **1.40x** vs git-warm, **1.29x** vs manual-cache; 6 early cutoffs; rebased candidate hit in **19.9 ms**; **11/11 exact equivalence (55 materialized output files compared by SHA-256, 0 mismatches)** |
 
 ### 5. Where Performance Regresses & Storage Overhead
 
-- **Zero-sharing tiny-task regression**: When 10 candidates have **0% shared work** and every task takes only ~5 ms, Vepo's per-job CoW workspace setup, hashing, and cache bookkeeping take **785.5 ms** vs Git Warm's **487.1 ms** (**1.61x slower**). Shared computation wins decisively whenever shared build/check work exceeds ~10–15 ms per job, and regresses on unshared micro-tasks.
+- **Zero-sharing tiny-task regression**: When 10 candidates have **0% shared work** and every task takes only ~5 ms, Vepo's per-job CoW workspace setup, hashing, and cache bookkeeping take **829.8 ms** vs Git Warm's **499.9 ms** (**1.66x slower**). Shared computation wins decisively whenever shared build/check work exceeds ~10–15 ms per job, and regresses on unshared micro-tasks.
 - **Storage overhead (APFS physical blocks vs logical bytes)**:
-  - `.vepo/compute/` (multi-variant cache): **216.0 KiB physical** (52.8 KiB logical, 67 files)
+  - `.vepo/compute/` (multi-variant cache): **216.0 KiB physical** (53.4 KiB logical, 72 files)
   - 10 built Git worktrees: **1.68 MiB physical** (221.5 KiB logical, 440 files) — **8.0x less physical disk usage**.
 
 ---
@@ -108,7 +109,7 @@ On the pre-fix binary, `python3_stdlib_imports` suffered **+1,106 ms (6.12x)** o
 - **Child-stderr Seatbelt fallback (Architecture A v1)**: Triggering unsandboxed fallback from child exit code 71 + stderr string was trivially spoofable; replaced with a one-time benign `/usr/bin/true` probe via `OnceLock`.
 
 ### What Vepo Still Needs
-1. **Cross-platform observed-input tracing**: `InputSpec::Observed` currently hashes all non-ignored files unless a trace is supplied (as Linux FUSE `vfs_engine` does). Adding lightweight macOS EndpointSecurity / FSKit / `fs_usage` or `ptrace`/`fanotify` observation will unlock automatic minimal dependency discovery on macOS without declarative prefixes.
+1. **Cross-platform observed-input tracing**: Inside `compute/`, `InputSpec::Observed` currently hashes all non-ignored files when no trace is passed (Linux FUSE tracing currently lives in `vfs_engine`/`pnpm` and is not yet wired into `compute/`). Wiring Linux FUSE tracing into `compute/` and adding lightweight macOS EndpointSecurity / FSKit / `fs_usage` or `ptrace`/`fanotify` observation will unlock automatic minimal dependency discovery without declarative prefixes.
 2. **Persistent daemon / warm runner to cut the ~35 ms CLI launch floor**: Single-command `vepo run --no-capture` still pays ~35 ms for Rust CLI startup, SQLite open, and private checkout setup. A persistent local compute worker daemon (keeping `VepoStore`, `BaseMerkleCache`, and warm CoW slots resident) would bring single-invocation overhead close to ~3–5 ms.
 3. **Remote / team-shared CAS & action cache**: The content-addressed `(recipe_digest, input_digest) -> artifact_digest` protocol is ready for HTTP/S3/gRPC remote caching so CI and developer machines share builds seamlessly.
 4. **Incremental compiler-state seeding**: Extending artifacts from read-only outputs to copy-on-write seeded incremental state (e.g., `.tsbuildinfo`, `target/`, `.pytest_cache/`) would further shrink unique-work execution times.

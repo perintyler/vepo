@@ -3,7 +3,7 @@
 
 use super::executor::ComputeExecutor;
 use super::key::{
-    compute_input_digest, compute_key, recipe_digest, resolve_toolchain, BaseMerkleCache,
+    compute_input_digest, compute_key, recipe_digest, resolve_toolchain_with_env, BaseMerkleCache,
 };
 use super::singleflight::Singleflight;
 use super::spec::{ComputePlan, ComputeSpec, InputSpec};
@@ -131,6 +131,7 @@ impl ComputeEngine {
         plan: &ComputePlan,
         jobs: usize,
     ) -> Result<BatchReport, ComputeError> {
+        let _activity = self.store.acquire_activity_guard()?;
         let t0 = Instant::now();
         let topo_order = plan.validate()?;
         let levels = plan.step_levels(&topo_order);
@@ -142,11 +143,18 @@ impl ComputeEngine {
             .map(|s| (s.name.as_str(), s.cacheable))
             .collect();
 
-        // Pre-resolve toolchains and recipe digests once per step.
+        // Pre-resolve toolchains and recipe digests once per step using a fresh
+        // per-batch binary hash cache and each step's own environment PATH.
+        let mut tc_batch_cache: HashMap<PathBuf, String> = HashMap::new();
         let mut recipe_digests: Vec<String> = vec![String::new(); plan.steps.len()];
         for &idx in &topo_order {
             let step = &plan.steps[idx];
-            let tc_hashes = resolve_toolchain(&step.toolchain)?;
+            let tc_hashes = resolve_toolchain_with_env(
+                &step.toolchain,
+                &step.env,
+                &self.repo_root,
+                &mut tc_batch_cache,
+            )?;
             recipe_digests[idx] = recipe_digest(step, &tc_hashes)?;
         }
 

@@ -428,14 +428,140 @@ fn copy_or_clonefile(src: &Path, dst: &Path) -> std::io::Result<()> {
 /// (`~/Library/Caches/com.apple.python/<abs-slot-path>`) so `PYTHONDONTWRITEBYTECODE=1`
 /// cannot accidentally read stale `.pyc` files left by earlier interactive runs.
 #[cfg(target_os = "macos")]
-fn purge_apple_python_slot_cache(mount_path: &Path) {
-    let Some(home) = std::env::var_os("HOME") else {
+fn open_dir_nofollow(
+    parent_fd: std::os::fd::RawFd,
+    name: &std::ffi::OsStr,
+) -> Option<std::os::fd::OwnedFd> {
+    use std::ffi::CString;
+    use std::os::fd::FromRawFd;
+    use std::os::unix::ffi::OsStrExt;
+    let bytes = name.as_bytes();
+    if bytes.is_empty() || bytes == b"." || bytes == b".." {
+        return None;
+    }
+    let c_name = CString::new(bytes).ok()?;
+    let fd = unsafe {
+        libc::openat(
+            parent_fd,
+            c_name.as_ptr(),
+            libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_DIRECTORY | libc::O_CLOEXEC,
+        )
+    };
+    if fd < 0 {
+        None
+    } else {
+        Some(unsafe { std::os::fd::OwnedFd::from_raw_fd(fd) })
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn remove_dir_contents_nofollow(dir_fd: std::os::fd::OwnedFd) {
+    use std::ffi::{CStr, CString};
+    use std::os::fd::{FromRawFd, IntoRawFd};
+
+    struct DirGuard(*mut libc::DIR);
+    impl Drop for DirGuard {
+        fn drop(&mut self) {
+            unsafe {
+                libc::closedir(self.0);
+            }
+        }
+    }
+
+    let raw = dir_fd.into_raw_fd();
+    let dirp = unsafe { libc::fdopendir(raw) };
+    if dirp.is_null() {
+        unsafe {
+            libc::close(raw);
+        }
+        return;
+    }
+    let _guard = DirGuard(dirp);
+    let fd = unsafe { libc::dirfd(dirp) };
+    if fd < 0 {
+        return;
+    }
+
+    let mut names: Vec<CString> = Vec::new();
+    loop {
+        let ent = unsafe { libc::readdir(dirp) };
+        if ent.is_null() {
+            break;
+        }
+        let name_bytes = unsafe { CStr::from_ptr((*ent).d_name.as_ptr()).to_bytes() };
+        if name_bytes == b"." || name_bytes == b".." {
+            continue;
+        }
+        if let Ok(c_name) = CString::new(name_bytes) {
+            names.push(c_name);
+        }
+    }
+
+    for c_name in names {
+        let mut st: libc::stat = unsafe { std::mem::zeroed() };
+        if unsafe { libc::fstatat(fd, c_name.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) } != 0 {
+            continue;
+        }
+        if (st.st_mode & libc::S_IFMT) == libc::S_IFDIR {
+            let child_fd = unsafe {
+                libc::openat(
+                    fd,
+                    c_name.as_ptr(),
+                    libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_DIRECTORY | libc::O_CLOEXEC,
+                )
+            };
+            if child_fd >= 0 {
+                remove_dir_contents_nofollow(unsafe {
+                    std::os::fd::OwnedFd::from_raw_fd(child_fd)
+                });
+                unsafe {
+                    libc::unlinkat(fd, c_name.as_ptr(), libc::AT_REMOVEDIR);
+                }
+            }
+        } else {
+            unsafe {
+                libc::unlinkat(fd, c_name.as_ptr(), 0);
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn purge_apple_python_slot_cache_in_home(home: &Path, mount_path: &Path) {
+    use std::ffi::CString;
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::os::unix::ffi::OsStrExt;
+
+    let Ok(c_home) = CString::new(home.as_os_str().as_bytes()) else {
         return;
     };
-    let base = PathBuf::from(home)
-        .join("Library")
-        .join("Caches")
-        .join("com.apple.python");
+    let home_raw = unsafe {
+        libc::open(
+            c_home.as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
+        )
+    };
+    if home_raw < 0 {
+        return;
+    }
+    let home_fd = unsafe { OwnedFd::from_raw_fd(home_raw) };
+
+    // Strictly verify every ancestor component below $HOME with O_NOFOLLOW | O_DIRECTORY.
+    let Some(lib_fd) = open_dir_nofollow(home_fd.as_raw_fd(), std::ffi::OsStr::new("Library"))
+    else {
+        return;
+    };
+    let Some(caches_fd) = open_dir_nofollow(lib_fd.as_raw_fd(), std::ffi::OsStr::new("Caches"))
+    else {
+        return;
+    };
+    let Some(base_fd) = open_dir_nofollow(
+        caches_fd.as_raw_fd(),
+        std::ffi::OsStr::new("com.apple.python"),
+    ) else {
+        return;
+    };
+
     let canon = std::fs::canonicalize(mount_path).ok();
     let second = canon.as_deref().filter(|c| *c != mount_path);
     for candidate in [Some(mount_path), second] {
@@ -443,14 +569,96 @@ fn purge_apple_python_slot_cache(mount_path: &Path) {
             continue;
         };
         let stripped = p.strip_prefix("/").unwrap_or(p);
-        if stripped.as_os_str().is_empty() {
+        let mut comps: Vec<&std::ffi::OsStr> = Vec::new();
+        let mut valid = true;
+        for c in stripped.components() {
+            match c {
+                std::path::Component::Normal(name) => comps.push(name),
+                _ => {
+                    valid = false;
+                    break;
+                }
+            }
+        }
+        if !valid || comps.is_empty() {
             continue;
         }
-        let cache_dir = base.join(stripped);
-        if std::fs::symlink_metadata(&cache_dir).is_ok() {
-            let _ = std::fs::remove_dir_all(&cache_dir);
+
+        let mut parent_fd_owned: Option<OwnedFd> = None;
+        let mut ok = true;
+        for comp in &comps[..comps.len() - 1] {
+            let cur_raw = parent_fd_owned
+                .as_ref()
+                .map_or_else(|| base_fd.as_raw_fd(), |f| f.as_raw_fd());
+            match open_dir_nofollow(cur_raw, comp) {
+                Some(next_fd) => parent_fd_owned = Some(next_fd),
+                None => {
+                    ok = false;
+                    break;
+                }
+            }
+        }
+        if !ok {
+            continue;
+        }
+        let leaf = comps[comps.len() - 1];
+        let parent_raw = parent_fd_owned
+            .as_ref()
+            .map_or_else(|| base_fd.as_raw_fd(), |f| f.as_raw_fd());
+        let Some(target_fd) = open_dir_nofollow(parent_raw, leaf) else {
+            continue;
+        };
+        remove_dir_contents_nofollow(target_fd);
+        if let Ok(c_leaf) = CString::new(leaf.as_bytes()) {
+            unsafe {
+                libc::unlinkat(parent_raw, c_leaf.as_ptr(), libc::AT_REMOVEDIR);
+            }
         }
     }
+}
+
+#[cfg(target_os = "macos")]
+fn purge_apple_python_slot_cache(mount_path: &Path) {
+    let Some(home) = std::env::var_os("HOME") else {
+        return;
+    };
+    purge_apple_python_slot_cache_in_home(Path::new(&home), mount_path);
+}
+
+#[cfg(target_os = "macos")]
+fn token_mentions_python(token: &str) -> bool {
+    let lower = token.to_ascii_lowercase();
+    let base = Path::new(&lower)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or(&lower);
+    base == "python"
+        || base.starts_with("python3")
+        || base.starts_with("python2")
+        || base == "pytest"
+        || base == "pip"
+        || base.starts_with("pip3")
+        || base == "uv"
+        || base == "tox"
+        || lower.ends_with(".py")
+}
+
+#[cfg(target_os = "macos")]
+fn command_or_repo_involves_python(repo_root: &Path, program: &str, args: &[String]) -> bool {
+    if repo_root.join("pyproject.toml").is_file()
+        || repo_root.join("setup.py").is_file()
+        || repo_root.join("requirements.txt").is_file()
+        || repo_root.join(".venv").is_dir()
+    {
+        return true;
+    }
+    let arg_matches = |s: &str| {
+        s.split(|c: char| {
+            c.is_ascii_whitespace() || matches!(c, ';' | '&' | '|' | '(' | ')' | '\"' | '=' | '\'')
+        })
+        .any(token_mentions_python)
+    };
+    arg_matches(program) || args.iter().any(|a| arg_matches(a))
 }
 
 /// Locate the most recent cached artifact directory for `delta` (walking its first-parent chain).
@@ -617,7 +825,10 @@ pub fn run_in_virtual_checkout(
             .is_some_and(|v| !v.is_empty())
             || (!eff_env.contains_key("PYTHONDONTWRITEBYTECODE")
                 && std::env::var_os("PYTHONDONTWRITEBYTECODE").is_some_and(|v| !v.is_empty()));
-        if dont_write_active && !has_pycache_prefix {
+        if dont_write_active
+            && !has_pycache_prefix
+            && command_or_repo_involves_python(repo_root, program, args)
+        {
             purge_apple_python_slot_cache(&checkout.mount_path);
         }
     }
@@ -1611,6 +1822,83 @@ mod tests {
             .iter()
             .any(|op| op.path == "src/delete_me.ts"
                 && matches!(op.op, vepo_core::OpKind::DeleteFile)));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn purge_apple_python_slot_cache_refuses_ancestor_symlinks_and_preserves_target() {
+        use std::os::unix::fs::symlink;
+
+        let tmp = TempDir::new().unwrap();
+        let victim = tmp.path().join("victim");
+        let victim_slot = victim.join("com.apple.python/fake/slot-0");
+        fs::create_dir_all(&victim_slot).unwrap();
+        let sentinel_a = victim_slot.join("sentinel.txt");
+        fs::write(&sentinel_a, b"do-not-delete").unwrap();
+
+        // Case 1: Symlink at $HOME/Library/Caches -> victim
+        let home1 = tmp.path().join("home1");
+        fs::create_dir_all(home1.join("Library")).unwrap();
+        symlink(&victim, home1.join("Library/Caches")).unwrap();
+        purge_apple_python_slot_cache_in_home(&home1, Path::new("/fake/slot-0"));
+        assert!(
+            sentinel_a.exists(),
+            "sentinel behind Library/Caches symlink must NEVER be deleted"
+        );
+
+        // Case 2: Symlink at an intermediate component below com.apple.python
+        let home2 = tmp.path().join("home2");
+        let py_base2 = home2.join("Library/Caches/com.apple.python");
+        fs::create_dir_all(&py_base2).unwrap();
+        let victim2 = tmp.path().join("victim2");
+        let victim2_slot = victim2.join("slot-0");
+        fs::create_dir_all(&victim2_slot).unwrap();
+        let sentinel_b = victim2_slot.join("sentinel.txt");
+        fs::write(&sentinel_b, b"do-not-delete-2").unwrap();
+        symlink(&victim2, py_base2.join("fake")).unwrap();
+        purge_apple_python_slot_cache_in_home(&home2, Path::new("/fake/slot-0"));
+        assert!(
+            sentinel_b.exists(),
+            "sentinel behind intermediate symlink must NEVER be deleted"
+        );
+
+        // Case 3: Legitimate non-symlink cache directory IS removed safely.
+        let home3 = tmp.path().join("home3");
+        let legit_slot = home3.join("Library/Caches/com.apple.python/fake/slot-0/sub");
+        fs::create_dir_all(&legit_slot).unwrap();
+        fs::write(legit_slot.join("mod.pyc"), b"pyc-bytes").unwrap();
+        purge_apple_python_slot_cache_in_home(&home3, Path::new("/fake/slot-0"));
+        assert!(
+            !home3
+                .join("Library/Caches/com.apple.python/fake/slot-0")
+                .exists(),
+            "legitimate non-symlink Apple Python slot cache must be removed"
+        );
+
+        // Case 4: Python detection predicate skips non-Python commands/repos.
+        let non_py_repo = tmp.path().join("rust-repo");
+        fs::create_dir_all(&non_py_repo).unwrap();
+        assert!(!command_or_repo_involves_python(
+            &non_py_repo,
+            "cargo",
+            &["test".to_string()]
+        ));
+        assert!(command_or_repo_involves_python(
+            &non_py_repo,
+            "sh",
+            &["-c".to_string(), "pytest -q".to_string()]
+        ));
+        assert!(command_or_repo_involves_python(
+            &non_py_repo,
+            "uv",
+            &["run".to_string(), "test".to_string()]
+        ));
+        fs::write(non_py_repo.join("pyproject.toml"), b"[project]\n").unwrap();
+        assert!(command_or_repo_involves_python(
+            &non_py_repo,
+            "make",
+            &["test".to_string()]
+        ));
     }
 }
 

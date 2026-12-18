@@ -937,11 +937,14 @@ fn corrupt_base_tree_directory_self_heals() {
 
     let engine = ComputeEngine::open(root).unwrap();
 
-    // Simulate a corrupt/interrupted base extraction: directory exists without `.vepo-base-ready`.
+    // Simulate a corrupt/interrupted base extraction: directory exists without `<head>.ready`.
     let corrupt_base = root.join(".vepo/compute/bases").join(&head);
+    let ready_marker = root
+        .join(".vepo/compute/bases")
+        .join(format!("{head}.ready"));
     fs::create_dir_all(&corrupt_base).unwrap();
     fs::write(corrupt_base.join("junk.txt"), "corrupt\n").unwrap();
-    assert!(!corrupt_base.join(".vepo-base-ready").exists());
+    assert!(!ready_marker.exists());
 
     let step = basic_step("check-base", "test ! -e junk.txt && cat src/hello.txt");
     let plan = ComputePlan { steps: vec![step] };
@@ -949,5 +952,670 @@ fn corrupt_base_tree_directory_self_heals() {
     let res = engine.run_plan(&store, "heal-d", &plan).unwrap();
     assert_eq!(res[0].exit_code, 0);
     assert_eq!(res[0].stdout.trim(), "from-git");
-    assert!(corrupt_base.join(".vepo-base-ready").is_file());
+    assert!(ready_marker.is_file());
+}
+
+mod blind_review_key_exec_tests {
+    use super::*;
+    use crate::compute::key::resolve_toolchain_with_env;
+    use std::collections::HashMap;
+
+    #[test]
+    fn empty_path_prefixes_never_collides_with_root_dot_prefix() {
+        let (dir, store, head) =
+            init_git_repo(&[("src/a.txt", "alpha\n"), ("README.md", "hello\n")]);
+        let root = dir.path();
+        create_delta(&store, root, "pfx-d", &head, vec![]);
+        let delta = store.resolve("pfx-d").unwrap();
+
+        let empty_spec = InputSpec::PathPrefixes(vec![]);
+        let dot_spec = InputSpec::PathPrefixes(vec![".".into()]);
+
+        // Canonical selector bytes and keys must be strictly distinct.
+        assert_ne!(
+            empty_spec.canonical_selector_bytes(),
+            dot_spec.canonical_selector_bytes()
+        );
+        assert_ne!(empty_spec.canonical_key(), dot_spec.canonical_key());
+
+        // Recipe digests must include the encoded InputSpec selector.
+        let mut step_empty = basic_step("run", "echo ok");
+        step_empty.inputs = empty_spec.clone();
+        let mut step_dot = basic_step("run", "echo ok");
+        step_dot.inputs = dot_spec.clone();
+        let tc = BTreeMap::new();
+        assert_ne!(
+            recipe_digest(&step_empty, &tc).unwrap(),
+            recipe_digest(&step_dot, &tc).unwrap()
+        );
+
+        // Shared BaseMerkleCache must never alias PathPrefixes([]) with PathPrefixes(["."]).
+        let upstream = BTreeMap::new();
+        let cache = BaseMerkleCache::new();
+        let d_empty = cache
+            .compute_input_digest(root, &delta, store.cas(), &empty_spec, &upstream)
+            .unwrap();
+        let d_dot = cache
+            .compute_input_digest(root, &delta, store.cas(), &dot_spec, &upstream)
+            .unwrap();
+        assert_ne!(d_empty, d_dot);
+        assert_eq!(cache.len(), 2);
+
+        // Reverse order in a fresh cache must also stay distinct and match full-tree computation.
+        let cache_rev = BaseMerkleCache::new();
+        let d_dot_rev = cache_rev
+            .compute_input_digest(root, &delta, store.cas(), &dot_spec, &upstream)
+            .unwrap();
+        let d_empty_rev = cache_rev
+            .compute_input_digest(root, &delta, store.cas(), &empty_spec, &upstream)
+            .unwrap();
+        assert_eq!(d_empty, d_empty_rev);
+        assert_eq!(d_dot, d_dot_rev);
+
+        // End-to-end ComputeEngine must not falsely cache-hit between the two selectors.
+        let engine = ComputeEngine::open(root).unwrap();
+        let r_empty = engine
+            .run_plan(
+                &store,
+                "pfx-d",
+                &ComputePlan {
+                    steps: vec![step_empty],
+                },
+            )
+            .unwrap();
+        let r_dot = engine
+            .run_plan(
+                &store,
+                "pfx-d",
+                &ComputePlan {
+                    steps: vec![step_dot],
+                },
+            )
+            .unwrap();
+        assert_ne!(r_empty[0].compute_key, r_dot[0].compute_key);
+        assert_eq!(r_empty[0].status, StepStatus::Executed);
+        assert_eq!(r_dot[0].status, StepStatus::Executed);
+    }
+
+    #[test]
+    fn noncanonical_globs_like_dot_slash_are_rejected() {
+        let noncanonical = [
+            "",
+            ".",
+            "./src/**",
+            "/src/**",
+            "src/../other/**",
+            "../escape/**",
+            "src/./foo/**",
+            "src//foo/**",
+            "src\\foo/**",
+        ];
+
+        for pat in noncanonical {
+            let mut s_glob = basic_step("g", "echo hi");
+            s_glob.inputs = InputSpec::Globs(vec![pat.into()]);
+            assert!(
+                ComputePlan {
+                    steps: vec![s_glob]
+                }
+                .validate()
+                .is_err(),
+                "expected InputSpec::Globs({pat:?}) to be rejected"
+            );
+
+            let mut s_obs_ign = basic_step("oi", "echo hi");
+            s_obs_ign.inputs = InputSpec::Observed {
+                always_keyed: vec![],
+                ignored: vec![pat.into()],
+            };
+            assert!(
+                ComputePlan {
+                    steps: vec![s_obs_ign]
+                }
+                .validate()
+                .is_err(),
+                "expected InputSpec::Observed ignored={pat:?} to be rejected"
+            );
+
+            let mut s_obs_ak = basic_step("oa", "echo hi");
+            s_obs_ak.inputs = InputSpec::Observed {
+                always_keyed: vec![pat.into()],
+                ignored: vec![],
+            };
+            assert!(
+                ComputePlan {
+                    steps: vec![s_obs_ak]
+                }
+                .validate()
+                .is_err(),
+                "expected InputSpec::Observed always_keyed={pat:?} to be rejected"
+            );
+        }
+
+        // Canonical globs must remain valid.
+        let mut ok_glob = basic_step("ok-g", "echo hi");
+        ok_glob.inputs = InputSpec::Globs(vec!["src/**/*.rs".into()]);
+        assert!(ComputePlan {
+            steps: vec![ok_glob]
+        }
+        .validate()
+        .is_ok());
+
+        let mut ok_obs = basic_step("ok-o", "echo hi");
+        ok_obs.inputs = InputSpec::Observed {
+            always_keyed: vec!["Cargo.toml".into()],
+            ignored: vec!["target/**".into()],
+        };
+        assert!(ComputePlan {
+            steps: vec![ok_obs]
+        }
+        .validate()
+        .is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn toolchain_resolution_uses_step_env_path_not_host_path() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let (dir, store, head) = init_git_repo(&[("src/a.txt", "hello\n")]);
+        let root = dir.path();
+        create_delta(&store, root, "tc-env-d", &head, vec![]);
+
+        let tools_dir = TempDir::new().unwrap();
+        let bin_a = tools_dir.path().join("bin_a");
+        let bin_b = tools_dir.path().join("bin_b");
+        fs::create_dir_all(&bin_a).unwrap();
+        fs::create_dir_all(&bin_b).unwrap();
+
+        let tool_name = "vepo-blind-review-custom-tool";
+        let tool_a = bin_a.join(tool_name);
+        let tool_b = bin_b.join(tool_name);
+        fs::write(&tool_a, "#!/bin/sh\necho tool-from-a\n").unwrap();
+        fs::write(&tool_b, "#!/bin/sh\necho tool-from-b\n").unwrap();
+        fs::set_permissions(&tool_a, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::set_permissions(&tool_b, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let host_path = std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".into());
+
+        // Relative binary path containing `/` must resolve against `cwd` (repo_root).
+        let rel_dir = root.join("local_tools");
+        fs::create_dir_all(&rel_dir).unwrap();
+        let rel_tool = rel_dir.join("rel-tool");
+        fs::write(&rel_tool, "#!/bin/sh\necho rel\n").unwrap();
+        fs::set_permissions(&rel_tool, fs::Permissions::from_mode(0o755)).unwrap();
+        let mut batch_cache = HashMap::new();
+        let rel_spec = ToolchainSpec {
+            binaries: vec!["local_tools/rel-tool".into()],
+            installation_id: None,
+        };
+        let rel_hashes =
+            resolve_toolchain_with_env(&rel_spec, &BTreeMap::new(), root, &mut batch_cache)
+                .unwrap();
+        assert!(rel_hashes.contains_key("local_tools/rel-tool"));
+
+        // Step A uses bin_a on step.env["PATH"]; Step B uses bin_b on step.env["PATH"].
+        let mut step_a = basic_step("run-tool", tool_name);
+        step_a.toolchain.binaries = vec![tool_name.into()];
+        step_a
+            .env
+            .insert("PATH".into(), format!("{}:{host_path}", bin_a.display()));
+
+        let mut step_b = basic_step("run-tool", tool_name);
+        step_b.toolchain.binaries = vec![tool_name.into()];
+        step_b
+            .env
+            .insert("PATH".into(), format!("{}:{host_path}", bin_b.display()));
+
+        let engine = ComputeEngine::open(root).unwrap();
+        let r_a = engine
+            .run_plan(
+                &store,
+                "tc-env-d",
+                &ComputePlan {
+                    steps: vec![step_a],
+                },
+            )
+            .unwrap();
+        let r_b = engine
+            .run_plan(
+                &store,
+                "tc-env-d",
+                &ComputePlan {
+                    steps: vec![step_b],
+                },
+            )
+            .unwrap();
+
+        assert_eq!(r_a[0].exit_code, 0);
+        assert_eq!(r_a[0].stdout.trim(), "tool-from-a");
+        assert_eq!(r_b[0].exit_code, 0);
+        assert_eq!(r_b[0].stdout.trim(), "tool-from-b");
+        assert_ne!(r_a[0].recipe_digest, r_b[0].recipe_digest);
+        assert_ne!(r_a[0].compute_key, r_b[0].compute_key);
+        assert_eq!(r_b[0].status, StepStatus::Executed);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn toolchain_rehashes_same_length_same_mtime_binary_across_batches() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let (dir, store, head) = init_git_repo(&[("src/a.txt", "hello\n")]);
+        let root = dir.path();
+        create_delta(&store, root, "tc-mtime-d", &head, vec![]);
+
+        let tools_dir = TempDir::new().unwrap();
+        let tool_path = tools_dir.path().join("same-len-tool");
+        let bytes_v1 = b"#!/bin/sh\necho V111\n";
+        let bytes_v2 = b"#!/bin/sh\necho V222\n";
+        assert_eq!(bytes_v1.len(), bytes_v2.len());
+
+        fs::write(&tool_path, bytes_v1).unwrap();
+        fs::set_permissions(&tool_path, fs::Permissions::from_mode(0o755)).unwrap();
+        let orig_meta = fs::metadata(&tool_path).unwrap();
+        let orig_mtime = orig_meta.modified().unwrap();
+        let orig_len = orig_meta.len();
+
+        let mut step = basic_step("run-tool", &tool_path.display().to_string());
+        step.toolchain.binaries = vec![tool_path.display().to_string()];
+        let plan = ComputePlan { steps: vec![step] };
+
+        let engine = ComputeEngine::open(root).unwrap();
+        let r1 = engine.run_plan(&store, "tc-mtime-d", &plan).unwrap();
+        assert_eq!(r1[0].exit_code, 0);
+        assert_eq!(r1[0].status, StepStatus::Executed);
+        assert_eq!(r1[0].stdout.trim(), "V111");
+
+        // Replace binary in place with identical byte length and identical mtime.
+        fs::write(&tool_path, bytes_v2).unwrap();
+        fs::set_permissions(&tool_path, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&tool_path)
+            .unwrap()
+            .set_modified(orig_mtime)
+            .unwrap();
+        let new_meta = fs::metadata(&tool_path).unwrap();
+        assert_eq!(new_meta.len(), orig_len);
+        assert_eq!(new_meta.modified().unwrap(), orig_mtime);
+
+        // Next batch MUST rehash the binary instead of returning a stale cached hash.
+        let r2 = engine.run_plan(&store, "tc-mtime-d", &plan).unwrap();
+        assert_eq!(r2[0].exit_code, 0);
+        assert_eq!(r2[0].status, StepStatus::Executed);
+        assert_eq!(r2[0].stdout.trim(), "V222");
+        assert_ne!(r1[0].recipe_digest, r2[0].recipe_digest);
+        assert_ne!(r1[0].compute_key, r2[0].compute_key);
+    }
+
+    #[test]
+    fn deleting_last_file_prunes_empty_ancestor_dir_matching_git() {
+        let (dir, store, head) = init_git_repo(&[
+            ("nested/sub/only.txt", "gone\n"),
+            ("keep/stay.txt", "stay\n"),
+        ]);
+        let root = dir.path();
+
+        create_delta(
+            &store,
+            root,
+            "del-last-file",
+            &head,
+            vec![make_delete_op("nested/sub/only.txt")],
+        );
+
+        let step = basic_step(
+            "check-pruned",
+            "test ! -e nested/sub && test ! -e nested && test -d keep && echo pruned-ok",
+        );
+        let plan = ComputePlan { steps: vec![step] };
+
+        let engine = ComputeEngine::open(root).unwrap();
+        let res = engine.run_plan(&store, "del-last-file", &plan).unwrap();
+        assert_eq!(res[0].exit_code, 0, "stderr: {}", res[0].stderr);
+        assert_eq!(res[0].stdout.trim(), "pruned-ok");
+    }
+
+    #[test]
+    fn repo_file_named_vepo_base_ready_is_preserved() {
+        let (dir, store, head) = init_git_repo(&[
+            (".vepo-base-ready", "real-repo-file-content\n"),
+            ("src/a.txt", "ok\n"),
+        ]);
+        let root = dir.path();
+        create_delta(&store, root, "ready-file-d", &head, vec![]);
+
+        let step = basic_step("read-ready-file", "cat .vepo-base-ready");
+        let plan = ComputePlan { steps: vec![step] };
+
+        let engine = ComputeEngine::open(root).unwrap();
+        let res = engine.run_plan(&store, "ready-file-d", &plan).unwrap();
+        assert_eq!(res[0].exit_code, 0, "stderr: {}", res[0].stderr);
+        assert_eq!(res[0].stdout.trim(), "real-repo-file-content");
+
+        // Readiness marker must live outside base_dir as `<base_oid>.ready`.
+        let sibling_marker = root
+            .join(".vepo/compute/bases")
+            .join(format!("{head}.ready"));
+        assert!(sibling_marker.is_file());
+        let cached_repo_file = root
+            .join(".vepo/compute/bases")
+            .join(&head)
+            .join(".vepo-base-ready");
+        assert_eq!(
+            fs::read_to_string(cached_repo_file).unwrap(),
+            "real-repo-file-content\n"
+        );
+    }
+}
+
+mod blind_review_store_tests {
+    use super::*;
+    use std::sync::Barrier;
+    use std::time::Duration;
+
+    #[test]
+    fn artifact_restoration_replaces_output_root_and_does_not_resurrect_deleted_files() {
+        let (dir, store, head) =
+            init_git_repo(&[("dist/old.txt", "stale\n"), ("dist/keep.txt", "v1\n")]);
+        let root = dir.path();
+        create_delta(&store, root, "d-replace", &head, vec![]);
+
+        let mut producer = basic_step(
+            "producer",
+            "rm -f dist/old.txt && echo fresh > dist/new.txt",
+        );
+        producer.outputs = vec!["dist".into()];
+
+        let mut consumer = basic_step(
+            "consumer",
+            "test ! -e dist/old.txt && cat dist/keep.txt && cat dist/new.txt",
+        );
+        consumer.deps = vec!["producer".into()];
+
+        let plan = ComputePlan {
+            steps: vec![producer, consumer],
+        };
+        let engine = ComputeEngine::open(root).unwrap();
+        let reports = engine.run_plan(&store, "d-replace", &plan).unwrap();
+        assert_eq!(reports.len(), 2);
+        assert_eq!(
+            reports[0].exit_code, 0,
+            "producer stderr: {}",
+            reports[0].stderr
+        );
+        assert_eq!(
+            reports[1].exit_code, 0,
+            "consumer stderr: {}",
+            reports[1].stderr
+        );
+        assert_eq!(reports[1].stdout.trim(), "v1\nfresh");
+
+        // Also verify direct CAS restoration when the entire output root was deleted.
+        let cas = engine.store().cas();
+        let ws_src = TempDir::new().unwrap();
+        let digest = cas
+            .publish_outputs(ws_src.path(), &["dist".into()])
+            .unwrap()
+            .expect("empty output root still produces a manifest");
+
+        let ws_dst = TempDir::new().unwrap();
+        fs::create_dir_all(ws_dst.path().join("dist")).unwrap();
+        fs::write(ws_dst.path().join("dist/old.txt"), "should-be-removed\n").unwrap();
+
+        cas.materialize_artifact(&digest, ws_dst.path(), true)
+            .unwrap();
+        assert!(
+            !ws_dst.path().join("dist/old.txt").exists(),
+            "deleted output root must not resurrect tracked files"
+        );
+        assert!(!ws_dst.path().join("dist").exists());
+    }
+
+    #[test]
+    fn artifact_preserves_empty_directories() {
+        let (dir, store, head) = init_git_repo(&[("README.md", "hi\n")]);
+        let root = dir.path();
+        create_delta(&store, root, "d-empty-dir", &head, vec![]);
+
+        let mut producer = basic_step("producer", "mkdir -p out/empty out/nested/empty2");
+        producer.outputs = vec!["out".into()];
+
+        let mut consumer = basic_step(
+            "consumer",
+            "test -d out/empty && test -d out/nested/empty2 && echo preserved",
+        );
+        consumer.deps = vec!["producer".into()];
+
+        let plan = ComputePlan {
+            steps: vec![producer, consumer],
+        };
+        let engine = ComputeEngine::open(root).unwrap();
+        let reports = engine.run_plan(&store, "d-empty-dir", &plan).unwrap();
+        assert_eq!(reports.len(), 2);
+        assert_eq!(
+            reports[0].exit_code, 0,
+            "producer stderr: {}",
+            reports[0].stderr
+        );
+        assert_eq!(
+            reports[1].exit_code, 0,
+            "consumer stderr: {}",
+            reports[1].stderr
+        );
+        assert_eq!(reports[1].stdout.trim(), "preserved");
+
+        let digest = reports[0]
+            .artifact_digest
+            .as_ref()
+            .expect("artifact digest");
+        let manifest = engine.store().cas().verify_artifact(digest).unwrap();
+        assert!(
+            manifest
+                .entries
+                .iter()
+                .any(|e| e.kind == "dir" && e.rel_path == "out/empty"),
+            "manifest should record explicit empty dir entry"
+        );
+        assert!(
+            manifest
+                .entries
+                .iter()
+                .any(|e| e.kind == "dir" && e.rel_path == "out/nested/empty2"),
+            "manifest should record nested empty dir entry"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn tampered_manifest_link_target_is_rejected() {
+        let compute_tmp = TempDir::new().unwrap();
+        let cas = ArtifactCas::open(compute_tmp.path()).unwrap();
+
+        let ws_src = TempDir::new().unwrap();
+        fs::create_dir_all(ws_src.path().join("out")).unwrap();
+        std::os::unix::fs::symlink("target.txt", ws_src.path().join("out/link")).unwrap();
+
+        let digest = cas
+            .publish_outputs(ws_src.path(), &["out/link".into()])
+            .unwrap()
+            .expect("symlink artifact digest");
+        assert!(cas.verify_artifact(&digest).is_ok());
+
+        // Tamper link_target in manifest.json.
+        let manifest_path = cas.artifact_dir(&digest).join("manifest.json");
+        let original = fs::read_to_string(&manifest_path).unwrap();
+        let tampered = original.replace("\"target.txt\"", "\"/etc/passwd\"");
+        assert_ne!(original, tampered);
+        fs::write(&manifest_path, &tampered).unwrap();
+
+        assert!(
+            matches!(
+                cas.verify_artifact(&digest),
+                Err(ComputeError::ArtifactIntegrity(_))
+            ),
+            "tampered manifest link_target must fail verify_artifact"
+        );
+
+        let ws_dst = TempDir::new().unwrap();
+        assert!(
+            cas.materialize_artifact(&digest, ws_dst.path(), true)
+                .is_err(),
+            "tampered manifest link_target must fail materialize_artifact"
+        );
+        assert!(!ws_dst.path().join("out/link").exists());
+
+        // Restore original manifest, then tamper the stored CAS symlink itself.
+        fs::write(&manifest_path, &original).unwrap();
+        let cas_link = cas.artifact_dir(&digest).join("files/out/link");
+        fs::remove_file(&cas_link).unwrap();
+        std::os::unix::fs::symlink("/etc/shadow", &cas_link).unwrap();
+
+        assert!(
+            matches!(
+                cas.verify_artifact(&digest),
+                Err(ComputeError::ArtifactIntegrity(_))
+            ),
+            "tampered CAS symlink target must fail verify_artifact"
+        );
+        assert!(cas
+            .materialize_artifact(&digest, ws_dst.path(), true)
+            .is_err());
+        assert!(!ws_dst.path().join("out/link").exists());
+    }
+
+    #[test]
+    fn prune_zero_does_not_invalidate_active_batch() {
+        let (dir, store, head) = init_git_repo(&[("src/a.txt", "hello\n")]);
+        let root = dir.path().to_path_buf();
+        create_delta(&store, &root, "d-prune", &head, vec![]);
+
+        let mut producer = basic_step("producer", "echo hi > out");
+        producer.outputs = vec!["out".into()];
+
+        let slow = basic_step("slow", "sleep 0.3");
+
+        let mut consumer = basic_step("consumer", "cat out");
+        consumer.deps = vec!["producer".into(), "slow".into()];
+
+        let plan = ComputePlan {
+            steps: vec![producer, slow, consumer],
+        };
+        let engine = ComputeEngine::open(&root).unwrap();
+
+        // Spawn a concurrent pruner using a second ComputeStore while the batch is active.
+        let prune_root = root.clone();
+        let pruner = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            let store2 = ComputeStore::open(&prune_root).unwrap();
+            store2.prune(0)
+        });
+
+        let batch = engine
+            .run_batch(&store, &["d-prune".to_string()], &plan, 2)
+            .expect("active batch must succeed despite concurrent prune(0)");
+        let pruned = pruner
+            .join()
+            .unwrap()
+            .expect("prune(0) must succeed after batch finishes");
+
+        let reports = &batch.reports["d-prune"];
+        assert_eq!(reports.len(), 3);
+        for r in reports {
+            assert_eq!(r.exit_code, 0, "step {} failed: {}", r.step_name, r.stderr);
+        }
+        let consumer_rep = reports.iter().find(|r| r.step_name == "consumer").unwrap();
+        assert_eq!(consumer_rep.stdout.trim(), "hi");
+        assert!(
+            pruned > 0,
+            "prune(0) should reclaim artifacts once batch releases lock"
+        );
+    }
+
+    #[test]
+    fn corrupt_cas_bundle_is_quarantined_and_healed_on_republish() {
+        let (dir, store, head) = init_git_repo(&[("src/in.txt", "ok\n")]);
+        let root = dir.path();
+        create_delta(&store, root, "d-heal", &head, vec![]);
+
+        let mut build = basic_step("build", "echo valid-payload > out.txt");
+        build.outputs = vec!["out.txt".into()];
+        let plan = ComputePlan { steps: vec![build] };
+
+        let engine = ComputeEngine::open(root).unwrap();
+        let first = engine.run_plan(&store, "d-heal", &plan).unwrap();
+        assert_eq!(first[0].status, StepStatus::Executed);
+        let digest = first[0].artifact_digest.clone().expect("artifact digest");
+
+        let second = engine.run_plan(&store, "d-heal", &plan).unwrap();
+        assert_eq!(second[0].status, StepStatus::CacheHit);
+
+        // Corrupt the cached artifact payload on disk.
+        let artifact_file = engine
+            .store()
+            .cas()
+            .artifact_dir(&digest)
+            .join("files/out.txt");
+        fs::write(&artifact_file, "CORRUPTED\n").unwrap();
+        assert!(engine.store().cas().verify_artifact(&digest).is_err());
+
+        // Next run must miss, quarantine the corrupt bundle, re-execute, and heal CAS.
+        let healed = engine.run_plan(&store, "d-heal", &plan).unwrap();
+        assert_eq!(healed[0].status, StepStatus::Executed);
+        assert_eq!(healed[0].artifact_digest.as_deref(), Some(digest.as_str()));
+        assert!(engine.store().cas().verify_artifact(&digest).is_ok());
+        assert_eq!(
+            fs::read_to_string(&artifact_file).unwrap(),
+            "valid-payload\n"
+        );
+
+        // Subsequent run must hit the healed cache.
+        let after = engine.run_plan(&store, "d-heal", &plan).unwrap();
+        assert_eq!(after[0].status, StepStatus::CacheHit);
+
+        // Also test direct publish_outputs healing when target_dir is corrupt without lookup first.
+        fs::write(&artifact_file, "CORRUPTED-AGAIN\n").unwrap();
+        assert!(engine.store().cas().verify_artifact(&digest).is_err());
+        let ws = TempDir::new().unwrap();
+        fs::write(ws.path().join("out.txt"), "valid-payload\n").unwrap();
+        let republished = engine
+            .store()
+            .cas()
+            .publish_outputs(ws.path(), &["out.txt".into()])
+            .unwrap()
+            .expect("republished digest");
+        assert_eq!(republished, digest);
+        assert!(engine.store().cas().verify_artifact(&digest).is_ok());
+        assert_eq!(
+            fs::read_to_string(&artifact_file).unwrap(),
+            "valid-payload\n"
+        );
+    }
+
+    #[test]
+    fn eight_barrier_threads_opening_fresh_store_never_hit_database_busy() {
+        let dir = TempDir::new().unwrap();
+        let root = Arc::new(dir.path().to_path_buf());
+        let barrier = Arc::new(Barrier::new(8));
+
+        let mut handles = Vec::with_capacity(8);
+        for _ in 0..8 {
+            let r = Arc::clone(&root);
+            let b = Arc::clone(&barrier);
+            handles.push(std::thread::spawn(move || {
+                b.wait();
+                let store = ComputeStore::open(&r)?;
+                store.stats()
+            }));
+        }
+
+        for h in handles {
+            let stats = h
+                .join()
+                .expect("thread panicked")
+                .expect("cold concurrent ComputeStore::open must never fail with DatabaseBusy");
+            assert_eq!(stats.action_count, 0);
+        }
+    }
 }
