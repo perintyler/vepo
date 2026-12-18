@@ -131,10 +131,15 @@ impl ArtifactCas {
     }
 
     pub fn has_artifact(&self, digest: &str) -> bool {
-        self.artifact_dir(digest).join("manifest.json").is_file()
+        is_valid_digest(digest) && self.artifact_dir(digest).join("manifest.json").is_file()
     }
 
     fn acquire_digest_lock(&self, digest: &str) -> Result<File, ComputeError> {
+        if !is_valid_digest(digest) {
+            return Err(ComputeError::ArtifactIntegrity(format!(
+                "invalid artifact digest {digest:?}"
+            )));
+        }
         fs::create_dir_all(&self.artifacts_dir)?;
         let lock_path = self.artifacts_dir.join(format!(".lock-{digest}"));
         let file = OpenOptions::new()
@@ -148,6 +153,9 @@ impl ArtifactCas {
     }
 
     fn quarantine_corrupt_artifact_unlocked(&self, digest: &str) -> Result<(), ComputeError> {
+        if !is_valid_digest(digest) {
+            return Ok(());
+        }
         let target_dir = self.artifact_dir(digest);
         if fs::symlink_metadata(&target_dir).is_err() {
             return Ok(());
@@ -169,6 +177,9 @@ impl ArtifactCas {
     }
 
     pub(crate) fn quarantine_if_corrupt(&self, digest: &str) -> Result<(), ComputeError> {
+        if !is_valid_digest(digest) {
+            return Ok(());
+        }
         let _lock = self.acquire_digest_lock(digest)?;
         if fs::symlink_metadata(self.artifact_dir(digest)).is_ok()
             && self.verify_artifact(digest).is_err()
@@ -326,6 +337,11 @@ impl ArtifactCas {
 
     /// Verify manifest integrity, path safety, and every file/symlink/dir in the CAS bundle.
     pub fn verify_artifact(&self, digest: &str) -> Result<ArtifactManifest, ComputeError> {
+        if !is_valid_digest(digest) {
+            return Err(ComputeError::ArtifactIntegrity(format!(
+                "invalid artifact digest {digest:?}"
+            )));
+        }
         let dir = self.artifact_dir(digest);
         let manifest_path = dir.join("manifest.json");
         let raw = fs::read(&manifest_path).map_err(|e| {
@@ -431,6 +447,11 @@ impl ArtifactCas {
         dest_workspace: &Path,
         make_readonly: bool,
     ) -> Result<Vec<String>, ComputeError> {
+        if !is_valid_digest(digest) {
+            return Err(ComputeError::ArtifactIntegrity(format!(
+                "invalid artifact digest {digest:?}"
+            )));
+        }
         let manifest = self.verify_artifact(digest)?;
         let files_root = self.artifact_dir(digest).join("files");
 
@@ -451,6 +472,7 @@ impl ArtifactCas {
         }
 
         let mut materialized = Vec::with_capacity(manifest.entries.len());
+        let mut restored_dirs: Vec<String> = Vec::new();
 
         // Recreate all declared directories (including empty directories).
         for entry in manifest.entries.iter().filter(|e| e.kind == "dir") {
@@ -463,6 +485,7 @@ impl ArtifactCas {
                 }
             }
             fs::create_dir_all(&dst)?;
+            restored_dirs.push(entry.rel_path.clone());
             materialized.push(entry.rel_path.clone());
         }
 
@@ -507,6 +530,33 @@ impl ArtifactCas {
                 }
             }
             materialized.push(entry.rel_path.clone());
+        }
+
+        // When materializing read-only upstream artifacts, strip write bits from restored
+        // directories deepest-first (children before parents) so downstream steps cannot
+        // unlink or replace files inside read-only upstream artifact directories.
+        #[cfg(unix)]
+        if make_readonly {
+            use std::os::unix::fs::PermissionsExt;
+            restored_dirs.sort_by(|a, b| {
+                let depth_a = a.bytes().filter(|&c| c == b'/').count();
+                let depth_b = b.bytes().filter(|&c| c == b'/').count();
+                depth_b.cmp(&depth_a).then_with(|| b.cmp(a))
+            });
+            restored_dirs.dedup();
+            for rel in &restored_dirs {
+                let dst = dest_workspace.join(rel);
+                if let Ok(meta) = fs::symlink_metadata(&dst) {
+                    if meta.file_type().is_dir() {
+                        let mode = meta.permissions().mode() & !0o222;
+                        fs::set_permissions(&dst, fs::Permissions::from_mode(mode))?;
+                    }
+                }
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = (&mut restored_dirs, make_readonly);
         }
 
         Ok(materialized)
@@ -617,46 +667,54 @@ impl ComputeStore {
     /// If the row references an artifact that is missing or corrupt in CAS, the stale row is
     /// evicted, any corrupt bundle is quarantined, and `Ok(None)` is returned so callers heal.
     pub fn lookup(&self, compute_key: &str) -> Result<Option<ActionRecord>, ComputeError> {
-        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
-        let record: Option<ActionRecord> = conn
-            .query_row(
-                "SELECT compute_key, recipe_digest, input_digest, observed_json, artifact_digest,
-                        exit_code, stdout, stderr, duration_ms, cpu_ms, producer_delta,
-                        created_at, last_used_at, hit_count
-                 FROM actions WHERE compute_key = ?1",
-                params![compute_key],
-                row_to_action_record,
-            )
-            .optional()?;
+        let mut rec = {
+            let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+            let record: Option<ActionRecord> = conn
+                .query_row(
+                    "SELECT compute_key, recipe_digest, input_digest, observed_json, artifact_digest,
+                            exit_code, stdout, stderr, duration_ms, cpu_ms, producer_delta,
+                            created_at, last_used_at, hit_count
+                     FROM actions WHERE compute_key = ?1",
+                    params![compute_key],
+                    row_to_action_record,
+                )
+                .optional()?;
 
-        let Some(mut rec) = record else {
-            return Ok(None);
-        };
+            let Some(rec) = record else {
+                return Ok(None);
+            };
 
-        if rec.exit_code != 0 {
-            let _ = conn.execute(
-                "DELETE FROM actions WHERE compute_key = ?1",
-                params![compute_key],
-            );
-            return Ok(None);
-        }
-
-        if let Some(ref digest) = rec.artifact_digest {
-            if self.cas.verify_artifact(digest).is_err() {
+            if rec.exit_code != 0 {
                 let _ = conn.execute(
                     "DELETE FROM actions WHERE compute_key = ?1",
                     params![compute_key],
                 );
+                return Ok(None);
+            }
+            rec
+        };
+
+        // Release SQLite mutex before CAS verification and quarantine I/O.
+        if let Some(ref digest) = rec.artifact_digest {
+            if self.cas.verify_artifact(digest).is_err() {
                 let _ = self.cas.quarantine_if_corrupt(digest);
+                let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+                let _ = conn.execute(
+                    "DELETE FROM actions WHERE compute_key = ?1 AND artifact_digest = ?2",
+                    params![compute_key, digest],
+                );
                 return Ok(None);
             }
         }
 
         let now = unix_now_secs();
-        conn.execute(
-            "UPDATE actions SET hit_count = hit_count + 1, last_used_at = ?1 WHERE compute_key = ?2",
-            params![now as i64, compute_key],
-        )?;
+        {
+            let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+            conn.execute(
+                "UPDATE actions SET hit_count = hit_count + 1, last_used_at = ?1 WHERE compute_key = ?2",
+                params![now as i64, compute_key],
+            )?;
+        }
         rec.hit_count = rec.hit_count.saturating_add(1);
         rec.last_used_at = now;
         Ok(Some(rec))
@@ -859,7 +917,7 @@ impl ComputeStore {
                     params![digest],
                     |row| row.get(0),
                 )?;
-                if still_ref == 0 {
+                if still_ref == 0 && is_valid_digest(&digest) {
                     let dir = self.cas.artifact_dir(&digest);
                     if dir.is_dir() {
                         let sz = size_map
@@ -877,6 +935,13 @@ impl ComputeStore {
 
         Ok(reclaimed)
     }
+}
+
+pub(crate) fn is_valid_digest(digest: &str) -> bool {
+    digest.len() == 64
+        && digest
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 fn is_sqlite_busy(err: &rusqlite::Error) -> bool {

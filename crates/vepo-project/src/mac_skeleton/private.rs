@@ -145,12 +145,91 @@ fn base_cache_root(repo_hash: &str) -> PathBuf {
         .join(repo_hash)
 }
 
+const ALLOWED_GIT_DIRS: &[&str] = &[
+    "info",
+    "objects",
+    "objects/info",
+    "refs",
+    "refs/heads",
+    "refs/tags",
+];
+
+const ALLOWED_GIT_FILES: &[&str] = &["HEAD", "index", "info/exclude", "objects/info/alternates"];
+
+struct BaseCacheLock(File);
+
+impl BaseCacheLock {
+    fn acquire(path: &Path) -> std::io::Result<Self> {
+        let file = OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .truncate(false)
+            .open(path)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::io::AsRawFd;
+            loop {
+                let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) };
+                if rc == 0 {
+                    break;
+                }
+                let err = std::io::Error::last_os_error();
+                if err.kind() == std::io::ErrorKind::Interrupted {
+                    continue;
+                }
+                return Err(err);
+            }
+        }
+        Ok(Self(file))
+    }
+}
+
+impl Drop for BaseCacheLock {
+    fn drop(&mut self) {
+        #[cfg(unix)]
+        {
+            use std::os::unix::io::AsRawFd;
+            unsafe {
+                libc::flock(self.0.as_raw_fd(), libc::LOCK_UN);
+            }
+        }
+    }
+}
+
 fn try_load_base_manifest(
     cache_dir: &Path,
     oid: &str,
     objects_dir: &str,
 ) -> Option<BaseCacheManifest> {
-    let raw = fs::read(cache_dir.join("manifest.json")).ok()?;
+    if !fs::symlink_metadata(cache_dir)
+        .ok()
+        .is_some_and(|m| m.file_type().is_dir())
+    {
+        return None;
+    }
+    let tree_dir = cache_dir.join("tree");
+    if !fs::symlink_metadata(&tree_dir)
+        .ok()
+        .is_some_and(|m| m.file_type().is_dir())
+    {
+        return None;
+    }
+    let git_dir = tree_dir.join(".git");
+    if !fs::symlink_metadata(&git_dir)
+        .ok()
+        .is_some_and(|m| m.file_type().is_dir())
+    {
+        return None;
+    }
+    let manifest_path = cache_dir.join("manifest.json");
+    if !fs::symlink_metadata(&manifest_path)
+        .ok()
+        .is_some_and(|m| m.file_type().is_file())
+    {
+        return None;
+    }
+    let raw = fs::read(&manifest_path).ok()?;
     let manifest: BaseCacheManifest = serde_json::from_slice(&raw).ok()?;
     if manifest.version != BASE_CACHE_VERSION
         || manifest.oid != oid
@@ -158,8 +237,48 @@ fn try_load_base_manifest(
     {
         return None;
     }
-    let git_dir = cache_dir.join("tree/.git");
-    if !git_dir.join("index").is_file() {
+    if manifest.entries.keys().any(|k| {
+        vepo_core::validate_rel_path(k).as_deref() != Ok(k.as_str())
+            || vepo_core::is_slot_marker_path(k)
+    }) {
+        return None;
+    }
+    if manifest.submodules.iter().any(|s| {
+        vepo_core::validate_rel_path(s).as_deref() != Ok(s.as_str())
+            || vepo_core::is_slot_marker_path(s)
+    }) {
+        return None;
+    }
+    for entry in WalkDir::new(&git_dir).follow_root_links(false) {
+        let entry = entry.ok()?;
+        let ft = entry.file_type();
+        if ft.is_symlink() {
+            return None;
+        }
+        let rel = entry.path().strip_prefix(&git_dir).ok()?;
+        if rel.as_os_str().is_empty() {
+            if !ft.is_dir() {
+                return None;
+            }
+            continue;
+        }
+        let rel_str = rel.to_str()?;
+        if ft.is_dir() {
+            if !ALLOWED_GIT_DIRS.contains(&rel_str) {
+                return None;
+            }
+        } else if ft.is_file() {
+            if !ALLOWED_GIT_FILES.contains(&rel_str) {
+                return None;
+            }
+        } else {
+            return None;
+        }
+    }
+    if !fs::symlink_metadata(git_dir.join("index"))
+        .ok()
+        .is_some_and(|m| m.file_type().is_file())
+    {
         return None;
     }
     let head = fs::read_to_string(git_dir.join("HEAD")).ok()?;
@@ -224,21 +343,63 @@ fn cleanup_root_except_markers(root: &Path) {
 }
 
 fn clone_git_dir_cow(src_git: &Path, dst_git: &Path) -> std::io::Result<()> {
+    if !fs::symlink_metadata(src_git)?.file_type().is_dir() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "cached .git is not a directory",
+        ));
+    }
     for entry in WalkDir::new(src_git).follow_root_links(false) {
         let entry = entry.map_err(std::io::Error::from)?;
+        let ft = entry.file_type();
+        if ft.is_symlink() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!(
+                    "unexpected symlink in cached .git: {}",
+                    entry.path().display()
+                ),
+            ));
+        }
         let rel = entry
             .path()
             .strip_prefix(src_git)
             .expect("walk rooted at src_git");
-        let dst = if rel.as_os_str().is_empty() {
-            dst_git.to_path_buf()
-        } else {
-            dst_git.join(rel)
-        };
-        if entry.file_type().is_dir() {
+        if rel.as_os_str().is_empty() {
+            fs::create_dir_all(dst_git)?;
+            continue;
+        }
+        let rel_str = rel.to_str().ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "non-UTF-8 cached .git path",
+            )
+        })?;
+        let dst = dst_git.join(rel);
+        if ft.is_dir() {
+            if !ALLOWED_GIT_DIRS.contains(&rel_str) {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    format!("unexpected directory in cached .git: {rel_str}"),
+                ));
+            }
             fs::create_dir_all(&dst)?;
-        } else {
+        } else if ft.is_file() {
+            if !ALLOWED_GIT_FILES.contains(&rel_str) {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    format!("unexpected file in cached .git: {rel_str}"),
+                ));
+            }
+            if let Some(parent) = dst.parent() {
+                fs::create_dir_all(parent)?;
+            }
             clonefile_nofollow(entry.path(), &dst)?;
+        } else {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("unexpected entry type in cached .git: {rel_str}"),
+            ));
         }
     }
     Ok(())
@@ -309,6 +470,10 @@ impl Job<'_> {
         }
 
         fs::create_dir_all(&repo_cache)?;
+        let _lock = BaseCacheLock::acquire(&repo_cache.join(format!(".lock-{oid}")))?;
+        if let Some(manifest) = try_load_base_manifest(&cache_dir, oid, &objects_dir) {
+            return Ok(Some((cache_dir, manifest)));
+        }
         let staging = tempfile::Builder::new()
             .prefix(&format!(".tmp-{oid}-"))
             .tempdir_in(&repo_cache)?;
@@ -1242,6 +1407,187 @@ mod tests {
             assert_eq!(
                 fs::read_to_string(cache_dir.join("tree/.git/HEAD")).unwrap(),
                 format!("{head}\n")
+            );
+        }
+
+        let _ = remove_dir_all_one_fs(&base_cache_root(&native.repo_hash));
+    }
+
+    #[test]
+    fn private_base_cache_blocks_seatbelt_writes_git_config_injection_and_manifest_traversal() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let repo = tmp.path().join("repo");
+        fs::create_dir_all(&repo).unwrap();
+        fs::write(repo.join("hello.txt"), b"hello-world\n").unwrap();
+
+        let run_git = |args: &[&str]| {
+            let out = crate::slot_head::git_command()
+                .current_dir(&repo)
+                .env("GIT_AUTHOR_NAME", "Test")
+                .env("GIT_AUTHOR_EMAIL", "test@example.com")
+                .env("GIT_COMMITTER_NAME", "Test")
+                .env("GIT_COMMITTER_EMAIL", "test@example.com")
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "git {:?} failed: {}",
+                args,
+                String::from_utf8_lossy(&out.stderr)
+            );
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        };
+        run_git(&["init", "-b", "main"]);
+        run_git(&["add", "."]);
+        run_git(&["commit", "-m", "init"]);
+        let head = run_git(&["rev-parse", "HEAD"]);
+
+        let store = VepoStore::init(&repo).unwrap();
+        let delta = Delta::new(
+            vec![],
+            vepo_core::BaseRef {
+                git_oid: head.clone(),
+                repo_root: repo.display().to_string(),
+            },
+            vec![],
+            vec![],
+            vepo_core::Provenance::new("test", "private base cache hardening"),
+        );
+
+        let native = MacWarmSkeletonProjector::new(&repo, &head);
+        let cache_dir = base_cache_root(&native.repo_hash).join(&head);
+        let objects_dir = repo
+            .join(".git/objects")
+            .canonicalize()
+            .unwrap()
+            .display()
+            .to_string();
+
+        // 1. Seatbelt profile MUST deny file-write* to private-bases.
+        let job_dir1 = tempfile::Builder::new()
+            .prefix("vepo-test-sec1-")
+            .tempdir()
+            .unwrap();
+        let tree1 = job_dir1.path().join("tree");
+        fs::create_dir(&tree1).unwrap();
+        let profile = crate::build_macos_seatbelt_profile(&repo, &tree1, &[], false).unwrap();
+        let expected_deny = format!(
+            "(deny file-write* (subpath \"{}\"))",
+            crate::escape_sbpl_path(&crate::cache_prune::vepo_cache_home().join("private-bases"))
+        );
+        assert!(
+            profile.contains(&expected_deny),
+            "Seatbelt profile must deny writes to private-bases ({expected_deny}), got:\n{profile}"
+        );
+
+        // Populate a valid base cache first.
+        let job1 = Job {
+            native: &native,
+            delta: &delta,
+            store: &store,
+            root: job_dir1.path(),
+            purpose: Use::Build,
+        };
+        job1.project(&tree1, &MountOpts::default()).unwrap();
+
+        #[cfg(target_os = "macos")]
+        {
+            assert!(
+                try_load_base_manifest(&cache_dir, &head, &objects_dir).is_some(),
+                "fresh base cache must validate"
+            );
+
+            // 2. Planting tree/.git/config MUST be rejected by try_load_base_manifest and
+            // clone_git_dir_cow, and healed on next projection without cloning config.
+            fs::write(
+                cache_dir.join("tree/.git/config"),
+                b"[core]\n\tfsmonitor = /bin/echo pwned\n",
+            )
+            .unwrap();
+            assert!(
+                try_load_base_manifest(&cache_dir, &head, &objects_dir).is_none(),
+                "planted .git/config must be rejected"
+            );
+            let cow_check_dir = tempfile::Builder::new()
+                .prefix("vepo-test-cow-reject-")
+                .tempdir()
+                .unwrap();
+            assert!(
+                clone_git_dir_cow(
+                    &cache_dir.join("tree/.git"),
+                    &cow_check_dir.path().join(".git")
+                )
+                .is_err(),
+                "clone_git_dir_cow must reject planted .git/config"
+            );
+
+            let job_dir2 = tempfile::Builder::new()
+                .prefix("vepo-test-sec2-")
+                .tempdir()
+                .unwrap();
+            let tree2 = job_dir2.path().join("tree");
+            fs::create_dir(&tree2).unwrap();
+            let job2 = Job {
+                native: &native,
+                delta: &delta,
+                store: &store,
+                root: job_dir2.path(),
+                purpose: Use::Build,
+            };
+            job2.project(&tree2, &MountOpts::default()).unwrap();
+            assert!(
+                !tree2.join(".git/config").exists(),
+                "planted .git/config must never be cloned into job tree"
+            );
+            assert!(
+                !cache_dir.join("tree/.git/config").exists(),
+                "planted .git/config must be healed out of cache_dir"
+            );
+            assert!(
+                try_load_base_manifest(&cache_dir, &head, &objects_dir).is_some(),
+                "cache_dir must be valid after healing planted .git/config"
+            );
+
+            // 3. Inserting "../escaped.txt" in manifest.json MUST be rejected and never write
+            // outside job_dir/tree.
+            let mut manifest = try_load_base_manifest(&cache_dir, &head, &objects_dir).unwrap();
+            let sample_entry = *manifest.entries.values().next().unwrap();
+            manifest
+                .entries
+                .insert("../escaped.txt".to_string(), sample_entry);
+            fs::write(cache_dir.join("escaped.txt"), b"escaped-payload\n").unwrap();
+            fs::write(
+                cache_dir.join("manifest.json"),
+                serde_json::to_vec(&manifest).unwrap(),
+            )
+            .unwrap();
+            assert!(
+                try_load_base_manifest(&cache_dir, &head, &objects_dir).is_none(),
+                "manifest with path traversal key must be rejected"
+            );
+
+            let job_dir3 = tempfile::Builder::new()
+                .prefix("vepo-test-sec3-")
+                .tempdir()
+                .unwrap();
+            let tree3 = job_dir3.path().join("tree");
+            fs::create_dir(&tree3).unwrap();
+            let job3 = Job {
+                native: &native,
+                delta: &delta,
+                store: &store,
+                root: job_dir3.path(),
+                purpose: Use::Build,
+            };
+            job3.project(&tree3, &MountOpts::default()).unwrap();
+            assert!(
+                !job_dir3.path().join("escaped.txt").exists(),
+                "manifest traversal must never write outside job_dir/tree"
+            );
+            assert!(
+                try_load_base_manifest(&cache_dir, &head, &objects_dir).is_some(),
+                "tampered manifest must be healed after projection"
             );
         }
 

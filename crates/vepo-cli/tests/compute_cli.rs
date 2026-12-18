@@ -209,19 +209,21 @@ fn compute_run_batch_stats_and_prune_end_to_end() {
 }
 
 #[test]
-fn compute_cache_tracks_inherited_environment() {
+fn compute_cache_uses_declared_environment() {
     let dir = setup_repo();
     let plan = serde_json::json!({
         "steps": [{"name": "check", "command": ["sh", "-c", "test \"$MODE\" = good"]}]
     });
-    fs::write(dir.path().join("plan.json"), plan.to_string()).unwrap();
-    let run = |mode| {
+    let run = |mode: &str| {
+        let mut plan = plan.clone();
+        plan["steps"][0]["env"] = serde_json::json!({"MODE":mode});
+        fs::write(dir.path().join("plan.json"), plan.to_string()).unwrap();
         let output = Command::new(env!("CARGO_BIN_EXE_vepo"))
             .current_dir(dir.path())
             .args(["compute", "run", "cand-ok", "--plan", "plan.json", "--json"])
             .env_remove("VEPO_DELTA")
             .env_remove("VEPO_TASK")
-            .env("MODE", mode)
+            .env("MODE", "good")
             .output()
             .unwrap();
         let reports: Vec<Value> =

@@ -856,6 +856,7 @@ pub fn run_counterfactual_verify(
         };
 
         if !targets_to_ablate.is_empty() {
+            let ablation_prov = Provenance::new("vepo-verify", "ablation");
             let mut planned_ablations: Vec<(String, Delta, String)> =
                 Vec::with_capacity(targets_to_ablate.len());
             for target_op in targets_to_ablate {
@@ -870,7 +871,7 @@ pub fn run_counterfactual_verify(
                     candidate.base.clone(),
                     remaining,
                     vec![],
-                    Provenance::new("vepo-verify", format!("ablation without {target_op}")),
+                    ablation_prov.clone(),
                 );
                 pins.put_candidate(&ablated)?;
                 let ab_key = check_cell_key(repo_root, &ablated, store.cas(), command, cfg);

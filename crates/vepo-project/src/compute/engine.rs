@@ -1,10 +1,9 @@
 //! Early-cutoff DAG scheduler with CSE, O(k) Merkle input hashing, two-level singleflight,
 //! and bounded worker pool.
 
-use super::executor::{ComputeExecutor, StepEnv};
+use super::executor::ComputeExecutor;
 use super::key::{
-    compute_input_digest, compute_key, recipe_digest_with_env, resolve_toolchain_with_path,
-    BaseMerkleCache,
+    compute_input_digest, compute_key, recipe_digest, resolve_toolchain_with_env, BaseMerkleCache,
 };
 use super::singleflight::Singleflight;
 use super::spec::{ComputePlan, ComputeSpec, InputSpec};
@@ -190,23 +189,17 @@ impl ComputeEngine {
 
         // Pre-resolve toolchains and recipe digests once per step using a fresh
         // per-batch binary hash cache and each step's own environment PATH.
-        let environments: Vec<_> = plan
-            .steps
-            .iter()
-            .map(|step| self.executor.environment(step))
-            .collect::<Result<_, _>>()?;
         let mut tc_batch_cache: HashMap<PathBuf, String> = HashMap::new();
         let mut recipe_digests: Vec<String> = vec![String::new(); plan.steps.len()];
         for &idx in &topo_order {
             let step = &plan.steps[idx];
-            let env = &environments[idx];
-            let tc_hashes = resolve_toolchain_with_path(
+            let tc_hashes = resolve_toolchain_with_env(
                 &step.toolchain,
-                env.get(std::ffi::OsStr::new("PATH")).map(|p| p.as_os_str()),
+                &step.env,
                 &self.repo_root,
                 &mut tc_batch_cache,
             )?;
-            recipe_digests[idx] = recipe_digest_with_env(step, &tc_hashes, env)?;
+            recipe_digests[idx] = recipe_digest(step, &tc_hashes)?;
         }
 
         let vepo_cas = batch.store.cas();
@@ -276,7 +269,6 @@ impl ComputeEngine {
                             vepo_cas,
                             delta,
                             step,
-                            &environments[s_idx],
                             r_digest,
                             &dep_reports,
                             &step_cacheable,
@@ -357,7 +349,6 @@ impl ComputeEngine {
         vepo_cas: &CasStore,
         delta: &Delta,
         spec: &ComputeSpec,
-        env: &StepEnv,
         r_digest: &str,
         dep_reports: &HashMap<String, StepReport>,
         step_cacheable: &HashMap<&str, bool>,
@@ -445,13 +436,9 @@ impl ComputeEngine {
         let c_key = compute_key(r_digest, &in_digest);
 
         if !spec.cacheable {
-            let out = self.executor.execute_with_env(
-                &view,
-                spec,
-                env,
-                &upstream_artifacts,
-                self.store.cas(),
-            )?;
+            let out =
+                self.executor
+                    .execute_step(&view, spec, &upstream_artifacts, self.store.cas())?;
             return Ok(StepReport {
                 delta_id: delta.id.0.clone(),
                 step_name: spec.name.clone(),
@@ -505,10 +492,9 @@ impl ComputeEngine {
                 }))
             },
             || {
-                let out = self.executor.execute_with_env(
+                let out = self.executor.execute_step(
                     &view,
                     spec,
-                    env,
                     &upstream_artifacts,
                     self.store.cas(),
                 )?;

@@ -8,6 +8,7 @@
 //!   child-spoofable) and `PYTHONDONTWRITEBYTECODE=1`.
 //! - Measures both wall time (`duration_ms`) and exact per-child CPU time (`cpu_ms` via `wait4`).
 
+use super::key::DEFAULT_COMPUTE_PATH;
 use super::spec::ComputeSpec;
 use super::store::{
     apfs_clonefile, create_symlink, ensure_no_symlink_ancestors, make_writable,
@@ -16,7 +17,6 @@ use super::store::{
 use super::ComputeError;
 use ignore::WalkBuilder;
 use std::collections::BTreeMap;
-use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -72,33 +72,11 @@ impl Drop for TempJobDir {
     }
 }
 
-pub(super) type StepEnv = BTreeMap<OsString, OsString>;
-
-/// Keep the environment in memory only. Keys and execution must use this same snapshot.
-pub(super) fn step_env(spec: &ComputeSpec) -> StepEnv {
-    let mut env: StepEnv = std::env::vars_os().collect();
-    env.insert("PYTHONDONTWRITEBYTECODE".into(), "1".into());
-    env.extend(spec.env.iter().map(|(k, v)| (k.into(), v.into())));
-    // Git must not use the enclosing checkout, even when launched from a hook.
-    env.retain(|k, _| {
-        ![
-            "GIT_DIR",
-            "GIT_WORK_TREE",
-            "GIT_COMMON_DIR",
-            "GIT_INDEX_FILE",
-            "GIT_OBJECT_DIRECTORY",
-            "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-            "GIT_CEILING_DIRECTORIES",
-        ]
-        .iter()
-        .any(|name| k.eq_ignore_ascii_case(name))
-    });
-    env
-}
-
 /// CoW workspace pool and command runner.
 pub struct ComputeExecutor {
     repo_root: PathBuf,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    compute_root: PathBuf,
     bases_dir: PathBuf,
     jobs_dir: PathBuf,
 }
@@ -111,18 +89,10 @@ impl ComputeExecutor {
         fs::create_dir_all(&jobs_dir)?;
         Ok(Self {
             repo_root: repo_root.to_path_buf(),
+            compute_root: compute_root.to_path_buf(),
             bases_dir,
             jobs_dir,
         })
-    }
-
-    pub(super) fn environment(&self, spec: &ComputeSpec) -> Result<StepEnv, ComputeError> {
-        let mut env = step_env(spec);
-        // Jobs live below the host repository. Stop Git before it climbs out of the job.
-        let ceiling = std::env::join_paths([self.jobs_dir.canonicalize()?])
-            .map_err(|e| ComputeError::Execution(format!("invalid Git ceiling: {e}")))?;
-        env.insert("GIT_CEILING_DIRECTORIES".into(), ceiling);
-        Ok(env)
     }
 
     /// Materialize an ephemeral CoW workspace for `(view, upstream_artifacts)`, execute `spec`,
@@ -134,32 +104,19 @@ impl ComputeExecutor {
         upstream_artifacts: &BTreeMap<String, String>,
         cas: &ArtifactCas,
     ) -> Result<ExecOutcome, ComputeError> {
-        self.execute_with_env(
-            view,
-            spec,
-            &self.environment(spec)?,
-            upstream_artifacts,
-            cas,
-        )
-    }
-
-    pub(super) fn execute_with_env(
-        &self,
-        view: &VirtualView<'_>,
-        spec: &ComputeSpec,
-        env: &StepEnv,
-        upstream_artifacts: &BTreeMap<String, String>,
-        cas: &ArtifactCas,
-    ) -> Result<ExecOutcome, ComputeError> {
         let job_id = format!(
             "job-{}-{}",
             std::process::id(),
             JOB_SEQ.fetch_add(1, Ordering::Relaxed)
         );
-        let job_dir = self.jobs_dir.join(&job_id);
+        let job_root = self.jobs_dir.join(&job_id);
+        fs::create_dir_all(&job_root)?;
         let _cleanup = TempJobDir {
-            path: job_dir.clone(),
+            path: job_root.clone(),
         };
+        let job_dir = job_root.join("ws");
+        fs::create_dir_all(job_root.join("home"))?;
+        fs::create_dir_all(job_root.join("tmp"))?;
 
         // 1. Clone immutable base tree (or copy working tree for UNBORN repos).
         if let Some(base_oid) = pinned_git_oid(view.base_oid()) {
@@ -169,23 +126,53 @@ impl ComputeExecutor {
             materialize_unborn_base(&self.repo_root, &job_dir)?;
         }
 
-        // 2. Overlay ONLY Delta's touched paths (creates, updates, renames, tombstones).
-        for rel in view.touched_paths() {
-            let rel = validate_rel_path(&rel)?;
+        // 2. Overlay ONLY Delta's touched paths in two passes so tombstones under a replaced
+        //    directory (e.g. `foo/bar.txt` -> Absent) are deleted BEFORE a replacement file
+        //    or symlink at `foo` is created.
+        let mut deletions: Vec<String> = Vec::new();
+        let mut creations: Vec<(String, Leaf)> = Vec::new();
+        for raw_rel in view.touched_paths() {
+            let rel = validate_rel_path(&raw_rel)?;
+            match view.leaf(&rel)? {
+                Leaf::Absent => deletions.push(rel),
+                leaf => creations.push((rel, leaf)),
+            }
+        }
+
+        // Pass 1: apply all Leaf::Absent tombstones deepest-first (reverse depth, then reverse lex).
+        deletions.sort_by(|a, b| {
+            let depth_a = a.bytes().filter(|&c| c == b'/').count();
+            let depth_b = b.bytes().filter(|&c| c == b'/').count();
+            depth_b.cmp(&depth_a).then_with(|| b.cmp(a))
+        });
+        for rel in deletions {
             ensure_no_symlink_ancestors(&job_dir, &rel)?;
             let dst = job_dir.join(&rel);
-            match view.leaf(&rel)? {
-                Leaf::Absent => {
-                    if let Ok(meta) = fs::symlink_metadata(&dst) {
-                        let _ = make_writable(&dst);
-                        if meta.is_dir() {
-                            let _ = remove_dir_all_writable(&dst);
-                        } else {
-                            let _ = fs::remove_file(&dst);
+            match fs::symlink_metadata(&dst) {
+                Ok(meta) => {
+                    let _ = make_writable(&dst);
+                    let rm_res = if meta.is_dir() {
+                        remove_dir_all_writable(&dst)
+                    } else {
+                        fs::remove_file(&dst)
+                    };
+                    if let Err(e) = rm_res {
+                        if e.kind() != std::io::ErrorKind::NotFound {
+                            return Err(ComputeError::Io(e));
                         }
-                        prune_empty_ancestors(&job_dir, dst.parent())?;
                     }
+                    prune_empty_ancestors(&job_dir, dst.parent())?;
                 }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(ComputeError::Io(e)),
+            }
+        }
+
+        // Pass 2: apply all Leaf::File and Leaf::Link creations.
+        for (rel, leaf) in creations {
+            ensure_no_symlink_ancestors(&job_dir, &rel)?;
+            let dst = job_dir.join(&rel);
+            match leaf {
                 Leaf::File(bytes, executable) => {
                     if let Some(parent) = dst.parent() {
                         fs::create_dir_all(parent)?;
@@ -222,6 +209,7 @@ impl ComputeExecutor {
                     let target_path = bytes_to_path(&target)?;
                     create_symlink(&target_path, &dst)?;
                 }
+                Leaf::Absent => unreachable!("absent leaves handled in pass 1"),
             }
         }
 
@@ -231,8 +219,7 @@ impl ComputeExecutor {
         }
 
         // 4. Execute command with isolation and PYTHONDONTWRITEBYTECODE=1.
-        let (exit_code, stdout, stderr, duration_ms, cpu_ms) =
-            self.run_command(&job_dir, spec, env)?;
+        let (exit_code, stdout, stderr, duration_ms, cpu_ms) = self.run_command(&job_dir, spec)?;
 
         // 5. Capture declared outputs into CAS ONLY when execution succeeded.
         let artifact_digest = if exit_code == 0 && !spec.outputs.is_empty() {
@@ -343,27 +330,67 @@ impl ComputeExecutor {
         &self,
         job_dir: &Path,
         spec: &ComputeSpec,
-        env: &StepEnv,
     ) -> Result<(i32, String, String, u64, u64), ComputeError> {
         let program = &spec.command[0];
         let args = &spec.command[1..];
 
-        let configure = |cmd: &mut Command| {
-            cmd.current_dir(job_dir).env_clear().envs(env);
-        };
+        let job_parent = job_dir.parent().unwrap_or(job_dir);
+        let job_home = job_parent.join("home");
+        let job_tmp = job_parent.join("tmp");
+        fs::create_dir_all(&job_home)?;
+        fs::create_dir_all(&job_tmp)?;
+
+        let mut env_map: BTreeMap<String, String> = BTreeMap::new();
+        env_map.insert("PATH".to_string(), DEFAULT_COMPUTE_PATH.to_string());
+        env_map.insert("HOME".to_string(), job_home.to_string_lossy().into_owned());
+        env_map.insert("TMPDIR".to_string(), job_tmp.to_string_lossy().into_owned());
+        env_map.insert("LANG".to_string(), "C.UTF-8".to_string());
+        env_map.insert("LC_ALL".to_string(), "C".to_string());
+        env_map.insert("PYTHONDONTWRITEBYTECODE".to_string(), "1".to_string());
+        for (k, v) in &spec.env {
+            env_map.insert(k.clone(), v.clone());
+        }
+        // Stop Git discovery before it reaches the enclosing repository.
+        let ceiling = std::env::join_paths([job_parent.canonicalize()?])
+            .map_err(|e| ComputeError::Execution(format!("invalid Git ceiling: {e}")))?;
+        env_map.insert(
+            "GIT_CEILING_DIRECTORIES".into(),
+            ceiling
+                .into_string()
+                .map_err(|_| ComputeError::Execution("non-UTF-8 Git ceiling".into()))?,
+        );
 
         #[cfg(target_os = "macos")]
         {
             if macos_seatbelt_available() {
-                let profile = crate::build_macos_seatbelt_profile(
+                let mut profile = crate::build_macos_seatbelt_profile(
                     &self.repo_root,
                     job_dir,
                     &spec.readonly_paths,
                     false,
                 )?;
+                append_seatbelt_dir_rule(&mut profile, "deny", &self.compute_root);
+                append_seatbelt_dir_rule(&mut profile, "allow", job_dir);
+                append_seatbelt_dir_rule(&mut profile, "allow", &job_home);
+                append_seatbelt_dir_rule(&mut profile, "allow", &job_tmp);
+                let canon_job = fs::canonicalize(job_dir).unwrap_or_else(|_| job_dir.to_path_buf());
+                for ro in &spec.readonly_paths {
+                    let clean_ro = vepo_core::validate_rel_path(ro)
+                        .map_err(|e| ComputeError::InvalidPlan(e.to_string()))?;
+                    let full_ro = canon_job.join(&clean_ro);
+                    profile.push_str(&format!(
+                        "(deny file-write* (subpath \"{}\"))\n",
+                        escape_seatbelt_path(&full_ro)
+                    ));
+                }
                 let mut cmd = Command::new("/usr/bin/sandbox-exec");
-                cmd.arg("-p").arg(&profile).arg(program).args(args);
-                configure(&mut cmd);
+                cmd.env_clear()
+                    .arg("-p")
+                    .arg(&profile)
+                    .arg(program)
+                    .args(args)
+                    .current_dir(job_dir)
+                    .envs(&env_map);
 
                 let (code, stdout, stderr, wall_ms, cpu_ms) = spawn_and_measure(&mut cmd)?;
 
@@ -390,8 +417,10 @@ impl ComputeExecutor {
             }
             apply_readonly_chmod(job_dir, &spec.readonly_paths);
             let mut fb = Command::new(program);
-            fb.args(args);
-            configure(&mut fb);
+            fb.env_clear()
+                .args(args)
+                .current_dir(job_dir)
+                .envs(&env_map);
             spawn_and_measure(&mut fb)
         }
 
@@ -399,10 +428,34 @@ impl ComputeExecutor {
         {
             apply_readonly_chmod(job_dir, &spec.readonly_paths);
             let mut cmd = Command::new(program);
-            cmd.args(args);
-            configure(&mut cmd);
+            cmd.env_clear()
+                .args(args)
+                .current_dir(job_dir)
+                .envs(&env_map);
             spawn_and_measure(&mut cmd)
         }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn escape_seatbelt_path(p: &Path) -> String {
+    p.to_string_lossy()
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+}
+
+#[cfg(target_os = "macos")]
+fn append_seatbelt_dir_rule(profile: &mut String, action: &str, dir: &Path) {
+    let canon = fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    profile.push_str(&format!(
+        "({action} file-write* (subpath \"{}\"))\n",
+        escape_seatbelt_path(&canon)
+    ));
+    if canon != dir {
+        profile.push_str(&format!(
+            "({action} file-write* (subpath \"{}\"))\n",
+            escape_seatbelt_path(dir)
+        ));
     }
 }
 
@@ -663,14 +716,32 @@ fn apply_readonly_chmod(job_dir: &Path, readonly_paths: &[String]) {
     {
         use std::os::unix::fs::PermissionsExt;
         for rel in readonly_paths {
-            let p = job_dir.join(rel.trim_end_matches('/'));
-            if !p.exists() {
+            let clean_rel = rel.trim_end_matches('/');
+            if vepo_core::validate_rel_path(clean_rel).as_deref() != Ok(clean_rel) {
                 continue;
             }
-            for entry in WalkDir::new(&p).follow_links(false).into_iter().flatten() {
-                if let Ok(meta) = fs::symlink_metadata(entry.path()) {
-                    if !meta.file_type().is_symlink() {
-                        let mode = meta.permissions().mode() & !0o222;
+            if ensure_no_symlink_ancestors(job_dir, clean_rel).is_err() {
+                continue;
+            }
+            let p = job_dir.join(clean_rel);
+            let Ok(meta) = fs::symlink_metadata(&p) else {
+                continue;
+            };
+            if meta.file_type().is_symlink() {
+                continue;
+            }
+            for entry in WalkDir::new(&p)
+                .follow_links(false)
+                .follow_root_links(false)
+                .into_iter()
+                .flatten()
+            {
+                if entry.file_type().is_symlink() {
+                    continue;
+                }
+                if let Ok(entry_meta) = fs::symlink_metadata(entry.path()) {
+                    if !entry_meta.file_type().is_symlink() {
+                        let mode = entry_meta.permissions().mode() & !0o222;
                         let _ = fs::set_permissions(entry.path(), fs::Permissions::from_mode(mode));
                     }
                 }

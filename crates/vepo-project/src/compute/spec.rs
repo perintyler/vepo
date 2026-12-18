@@ -5,6 +5,7 @@ use globset::{Glob, GlobSet, GlobSetBuilder};
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet};
+use std::path::Path;
 use vepo_core::validate_rel_path;
 
 /// Which repository files are hashed into a step's input digest.
@@ -186,6 +187,7 @@ impl ComputePlan {
     pub fn validate(&self) -> Result<Vec<usize>, ComputeError> {
         let n = self.steps.len();
         let mut name_to_idx: HashMap<&str, usize> = HashMap::with_capacity(n);
+        let mut normalized_outputs: Vec<Vec<String>> = Vec::with_capacity(n);
 
         for (idx, step) in self.steps.iter().enumerate() {
             let trimmed = step.name.trim();
@@ -213,14 +215,35 @@ impl ComputePlan {
             })?;
 
             let mut seen_outputs = HashSet::new();
+            let mut step_outputs = Vec::with_capacity(step.outputs.len());
             for out in &step.outputs {
                 let normalized = normalize_output_path(out)?;
-                if !seen_outputs.insert(normalized) {
+                if !seen_outputs.insert(normalized.clone()) {
                     return Err(ComputeError::InvalidPlan(format!(
                         "step {:?} declares duplicate output path {:?}",
                         step.name, out
                     )));
                 }
+                step_outputs.push(normalized);
+            }
+            normalized_outputs.push(step_outputs);
+
+            for bin in &step.toolchain.binaries {
+                validate_toolchain_binary(bin).map_err(|e| {
+                    ComputeError::InvalidPlan(format!(
+                        "step {:?} has invalid toolchain binary {:?}: {e}",
+                        step.name, bin
+                    ))
+                })?;
+            }
+
+            if let Some(path_val) = step.env.get("PATH") {
+                validate_path_env(path_val).map_err(|e| {
+                    ComputeError::InvalidPlan(format!(
+                        "step {:?} has invalid PATH in env: {e}",
+                        step.name
+                    ))
+                })?;
             }
 
             for ro in &step.readonly_paths {
@@ -291,6 +314,41 @@ impl ComputePlan {
                 "dependency cycle detected involving steps: {}",
                 stuck.join(", ")
             )));
+        }
+
+        // Reject overlapping or nested output paths across distinct upstream dependencies.
+        for step in &self.steps {
+            if step.deps.len() < 2 {
+                continue;
+            }
+            let mut unique_deps: Vec<usize> = Vec::with_capacity(step.deps.len());
+            let mut seen = HashSet::with_capacity(step.deps.len());
+            for dep in &step.deps {
+                if let Some(&dep_idx) = name_to_idx.get(dep.as_str()) {
+                    if seen.insert(dep_idx) {
+                        unique_deps.push(dep_idx);
+                    }
+                }
+            }
+            for i in 0..unique_deps.len() {
+                let dep_a = unique_deps[i];
+                for &dep_b in &unique_deps[i + 1..] {
+                    for out_a in &normalized_outputs[dep_a] {
+                        for out_b in &normalized_outputs[dep_b] {
+                            if paths_overlap(out_a, out_b) {
+                                return Err(ComputeError::InvalidPlan(format!(
+                                    "step {:?} has overlapping upstream outputs: dep {:?} declares {:?} and dep {:?} declares {:?}",
+                                    step.name,
+                                    self.steps[dep_a].name,
+                                    out_a,
+                                    self.steps[dep_b].name,
+                                    out_b
+                                )));
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         Ok(order)
@@ -435,5 +493,52 @@ pub(crate) fn compile_globset(globs: &[String]) -> Result<GlobSet, ComputeError>
 
 fn validate_pattern_or_prefix(pat: &str) -> Result<(), ComputeError> {
     validate_canonical_glob(pat)?;
+    Ok(())
+}
+
+fn paths_overlap(a: &str, b: &str) -> bool {
+    let pa = Path::new(a);
+    let pb = Path::new(b);
+    pa.starts_with(pb) || pb.starts_with(pa)
+}
+
+/// Validate a toolchain binary specifier: must be either a bare binary name (no `/`, no `\`,
+/// not starting with `.`) resolved via `PATH`, or an absolute path. Relative paths like
+/// `./scripts/tool.sh` or `bin/tool` are rejected because repo-local tools belong in `inputs`.
+pub(crate) fn validate_toolchain_binary(bin: &str) -> Result<(), ComputeError> {
+    if bin.is_empty() || bin.trim() != bin {
+        return Err(ComputeError::InvalidPlan(format!(
+            "empty or whitespace-padded toolchain binary {bin:?}"
+        )));
+    }
+    if bin == "." || bin == ".." || bin.starts_with('.') {
+        return Err(ComputeError::InvalidPlan(format!(
+            "relative toolchain binary {bin:?} is not allowed (repo-local tools belong in inputs)"
+        )));
+    }
+    if (bin.contains('/') || bin.contains('\\')) && !Path::new(bin).is_absolute() {
+        return Err(ComputeError::InvalidPlan(format!(
+            "relative toolchain binary {bin:?} is not allowed (repo-local tools belong in inputs)"
+        )));
+    }
+    Ok(())
+}
+
+/// Validate an explicit `PATH` environment variable: must be non-empty and every segment
+/// must be a non-empty absolute path (no relative segments such as `.` or `bin`).
+pub(crate) fn validate_path_env(path_val: &str) -> Result<(), ComputeError> {
+    if path_val.is_empty() {
+        return Err(ComputeError::InvalidPlan(
+            "PATH must not be empty".to_string(),
+        ));
+    }
+    for seg in std::env::split_paths(path_val) {
+        if seg.as_os_str().is_empty() || !seg.is_absolute() {
+            return Err(ComputeError::InvalidPlan(format!(
+                "PATH segment {:?} must be an absolute path (in PATH={path_val:?})",
+                seg
+            )));
+        }
+    }
     Ok(())
 }

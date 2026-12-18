@@ -1136,36 +1136,31 @@ mod blind_review_key_exec_tests {
         fs::set_permissions(&tool_a, fs::Permissions::from_mode(0o755)).unwrap();
         fs::set_permissions(&tool_b, fs::Permissions::from_mode(0o755)).unwrap();
 
-        let host_path = std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".into());
+        let base_path = crate::compute::key::DEFAULT_COMPUTE_PATH;
 
-        // Relative binary path containing `/` must resolve against `cwd` (repo_root).
-        let rel_dir = root.join("local_tools");
-        fs::create_dir_all(&rel_dir).unwrap();
-        let rel_tool = rel_dir.join("rel-tool");
-        fs::write(&rel_tool, "#!/bin/sh\necho rel\n").unwrap();
-        fs::set_permissions(&rel_tool, fs::Permissions::from_mode(0o755)).unwrap();
+        // Relative binary path containing `/` must be rejected (repo-local tools belong in inputs).
         let mut batch_cache = HashMap::new();
         let rel_spec = ToolchainSpec {
             binaries: vec!["local_tools/rel-tool".into()],
             installation_id: None,
         };
-        let rel_hashes =
+        let rel_err =
             resolve_toolchain_with_env(&rel_spec, &BTreeMap::new(), root, &mut batch_cache)
-                .unwrap();
-        assert!(rel_hashes.contains_key("local_tools/rel-tool"));
+                .expect_err("relative toolchain binary must be rejected");
+        assert!(matches!(rel_err, ComputeError::InvalidPlan(_)));
 
         // Step A uses bin_a on step.env["PATH"]; Step B uses bin_b on step.env["PATH"].
         let mut step_a = basic_step("run-tool", tool_name);
         step_a.toolchain.binaries = vec![tool_name.into()];
         step_a
             .env
-            .insert("PATH".into(), format!("{}:{host_path}", bin_a.display()));
+            .insert("PATH".into(), format!("{}:{base_path}", bin_a.display()));
 
         let mut step_b = basic_step("run-tool", tool_name);
         step_b.toolchain.binaries = vec![tool_name.into()];
         step_b
             .env
-            .insert("PATH".into(), format!("{}:{host_path}", bin_b.display()));
+            .insert("PATH".into(), format!("{}:{base_path}", bin_b.display()));
 
         let engine = ComputeEngine::open(root).unwrap();
         let r_a = engine
@@ -1617,6 +1612,313 @@ mod blind_review_store_tests {
                 .expect("cold concurrent ComputeStore::open must never fail with DatabaseBusy");
             assert_eq!(stats.action_count, 0);
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dir_to_symlink_replacement_succeeds() {
+        let (dir, store, head) = init_git_repo(&[
+            ("foo/bar.txt", "inside-dir\n"),
+            ("target.txt", "symlink-target\n"),
+        ]);
+        let root = dir.path();
+
+        // Replace directory `foo` (containing `foo/bar.txt`) with a symlink `foo -> target.txt`.
+        create_delta(
+            &store,
+            root,
+            "d-dir-to-link",
+            &head,
+            vec![
+                make_delete_op("foo/bar.txt"),
+                DeltaOp {
+                    path: "foo".into(),
+                    tier: OpTier::Blob,
+                    key: "file:*".into(),
+                    op: OpKind::PutSymlink {
+                        target: "target.txt".into(),
+                    },
+                },
+            ],
+        );
+
+        let step = basic_step("check", "test -L foo && cat foo");
+        let plan = ComputePlan { steps: vec![step] };
+        let engine = ComputeEngine::open(root).unwrap();
+        let reports = engine
+            .run_plan(&store, "d-dir-to-link", &plan)
+            .expect("dir-to-symlink replacement must succeed without symlink-ancestor error");
+        assert_eq!(reports.len(), 1);
+        assert_eq!(reports[0].exit_code, 0, "stderr={}", reports[0].stderr);
+        assert_eq!(reports[0].stdout.trim(), "symlink-target");
+    }
+
+    #[test]
+    fn overlapping_upstream_outputs_rejected_by_plan_validation() {
+        // Identical upstream outputs across two deps of consumer -> rejected.
+        let mut p1 = basic_step("p1", "echo 1");
+        p1.outputs = vec!["dist/out.txt".into()];
+        let mut p2 = basic_step("p2", "echo 2");
+        p2.outputs = vec!["dist/out.txt".into()];
+        let mut consumer = basic_step("consumer", "echo c");
+        consumer.deps = vec!["p1".into(), "p2".into()];
+
+        let plan_identical = ComputePlan {
+            steps: vec![p1.clone(), p2, consumer.clone()],
+        };
+        assert!(matches!(
+            plan_identical.validate(),
+            Err(ComputeError::InvalidPlan(_))
+        ));
+
+        // Nested upstream outputs (`dist` vs `dist/sub/a.out`) -> rejected.
+        let mut parent_out = basic_step("parent_out", "echo 1");
+        parent_out.outputs = vec!["dist".into()];
+        let mut nested_out = basic_step("nested_out", "echo 2");
+        nested_out.outputs = vec!["dist/sub/a.out".into()];
+        let mut consumer_nested = basic_step("consumer", "echo c");
+        consumer_nested.deps = vec!["parent_out".into(), "nested_out".into()];
+
+        let plan_nested = ComputePlan {
+            steps: vec![parent_out.clone(), nested_out, consumer_nested],
+        };
+        assert!(matches!(
+            plan_nested.validate(),
+            Err(ComputeError::InvalidPlan(_))
+        ));
+
+        // Disjoint sibling outputs (`dist` vs `dist2`, and `dist/a` vs `dist/b`) -> accepted.
+        let mut sib = basic_step("sib", "echo 2");
+        sib.outputs = vec!["dist2".into()];
+        let mut consumer_ok = basic_step("consumer", "echo c");
+        consumer_ok.deps = vec!["parent_out".into(), "sib".into()];
+
+        let plan_ok = ComputePlan {
+            steps: vec![parent_out, sib, consumer_ok],
+        };
+        assert!(plan_ok.validate().is_ok());
+    }
+
+    #[test]
+    fn host_env_is_cleared_and_cannot_poison_cache() {
+        let (dir, store, head) = init_git_repo(&[("src/a.txt", "hello\n")]);
+        let root = dir.path();
+        create_delta(&store, root, "d-env-hermetic", &head, vec![]);
+
+        let var_name = "VEPO_COMPUTE_TEST_AMBIENT_LEAK";
+        std::env::set_var(var_name, "ALPHA");
+
+        let step = basic_step(
+            "check-env",
+            &format!(
+                "printf 'LEAK=%s;LC=%s;PY=%s;HAS_HOME=%s;HAS_TMP=%s\n' \"${{{var_name}:-UNSET}}\" \"$LC_ALL\" \"$PYTHONDONTWRITEBYTECODE\" \"$(test -d \"$HOME\" && echo yes || echo no)\" \"$(test -d \"$TMPDIR\" && echo yes || echo no)\""
+            ),
+        );
+        let plan = ComputePlan { steps: vec![step] };
+        let engine = ComputeEngine::open(root).unwrap();
+
+        let r1 = engine.run_plan(&store, "d-env-hermetic", &plan).unwrap();
+        assert_eq!(r1[0].exit_code, 0, "stderr={}", r1[0].stderr);
+        assert_eq!(r1[0].status, StepStatus::Executed);
+        assert_eq!(
+            r1[0].stdout.trim(),
+            "LEAK=UNSET;LC=C;PY=1;HAS_HOME=yes;HAS_TMP=yes"
+        );
+
+        // Mutate the ambient host env var to BETA; cache must still hit and child never saw host var.
+        std::env::set_var(var_name, "BETA");
+        let r2 = engine.run_plan(&store, "d-env-hermetic", &plan).unwrap();
+        std::env::remove_var(var_name);
+
+        assert_eq!(r2[0].exit_code, 0);
+        assert_eq!(r2[0].status, StepStatus::CacheHit);
+        assert_eq!(r2[0].compute_key, r1[0].compute_key);
+        assert_eq!(r2[0].stdout, r1[0].stdout);
+    }
+
+    #[test]
+    fn relative_toolchain_and_relative_path_rejected_in_validation() {
+        for bad_bin in ["./scripts/tool.sh", "bin/tool", "../tool", ".", "..", ""] {
+            let mut step = basic_step("s", "echo ok");
+            step.toolchain.binaries = vec![bad_bin.into()];
+            let plan = ComputePlan { steps: vec![step] };
+            assert!(
+                matches!(plan.validate(), Err(ComputeError::InvalidPlan(_))),
+                "expected relative/empty toolchain binary {bad_bin:?} to be rejected"
+            );
+        }
+
+        for bad_path in [
+            "",
+            "bin:/usr/bin",
+            ".:/usr/bin",
+            ":/usr/bin",
+            "/usr/bin:",
+            "/usr/bin::/bin",
+        ] {
+            let mut step = basic_step("s", "echo ok");
+            step.env.insert("PATH".into(), bad_path.into());
+            let plan = ComputePlan { steps: vec![step] };
+            assert!(
+                matches!(plan.validate(), Err(ComputeError::InvalidPlan(_))),
+                "expected relative/empty PATH {bad_path:?} to be rejected"
+            );
+        }
+
+        // Bare binary names, absolute binary paths, and absolute PATH entries are accepted.
+        let mut ok_step = basic_step("s", "echo ok");
+        ok_step.toolchain.binaries = vec!["sh".into(), "/bin/sh".into()];
+        ok_step.env.insert("PATH".into(), "/usr/bin:/bin".into());
+        let ok_plan = ComputePlan {
+            steps: vec![ok_step],
+        };
+        assert!(ok_plan.validate().is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn readonly_upstream_artifact_dir_prevents_unlink() {
+        let (dir, store, head) = init_git_repo(&[("src/in.txt", "ok\n")]);
+        let root = dir.path();
+        create_delta(&store, root, "d-ro-dir", &head, vec![]);
+
+        let mut producer = basic_step(
+            "producer",
+            "mkdir -p out/nested && echo immutable > out/nested/data.txt",
+        );
+        producer.outputs = vec!["out".into()];
+
+        let mut consumer = basic_step(
+            "consumer",
+            "cat out/nested/data.txt && ! rm -f out/nested/data.txt 2>/dev/null && ! touch out/nested/new.txt 2>/dev/null",
+        );
+        consumer.deps = vec!["producer".into()];
+
+        let plan = ComputePlan {
+            steps: vec![producer, consumer],
+        };
+        let engine = ComputeEngine::open(root).unwrap();
+        let reports = engine.run_plan(&store, "d-ro-dir", &plan).unwrap();
+        assert_eq!(reports.len(), 2);
+        assert_eq!(
+            reports[0].exit_code, 0,
+            "producer stderr={}",
+            reports[0].stderr
+        );
+        assert_eq!(
+            reports[1].exit_code, 0,
+            "consumer must not be able to unlink/create inside readonly upstream artifact dir; stderr={}",
+            reports[1].stderr
+        );
+        assert_eq!(reports[1].stdout.trim(), "immutable");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn apply_readonly_chmod_never_follows_symlinks_outside_workspace() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let victim_dir = TempDir::new().unwrap();
+        let victim_file = victim_dir.path().join("victim.txt");
+        fs::write(&victim_file, "host-data\n").unwrap();
+        fs::set_permissions(&victim_file, fs::Permissions::from_mode(0o644)).unwrap();
+
+        let (dir, store, head) = init_git_repo(&[("src/in.txt", "ok\n")]);
+        let root = dir.path();
+        create_delta(
+            &store,
+            root,
+            "d-ro-symlink",
+            &head,
+            vec![DeltaOp {
+                path: "ro_link".into(),
+                tier: OpTier::Blob,
+                key: "file:*".into(),
+                op: OpKind::PutSymlink {
+                    target: victim_dir.path().to_string_lossy().into_owned(),
+                },
+            }],
+        );
+
+        let mut step = basic_step("check", "echo ok");
+        step.readonly_paths = vec!["ro_link".into()];
+        let plan = ComputePlan { steps: vec![step] };
+
+        let engine = ComputeEngine::open(root).unwrap();
+        let reports = engine.run_plan(&store, "d-ro-symlink", &plan).unwrap();
+        assert_eq!(reports.len(), 1);
+        assert_eq!(reports[0].exit_code, 0, "stderr={}", reports[0].stderr);
+
+        let mode = fs::metadata(&victim_file).unwrap().permissions().mode();
+        assert_ne!(
+            mode & 0o200,
+            0,
+            "external victim.txt write bit (0o200) must not be stripped via symlink; mode={mode:#o}"
+        );
+    }
+
+    #[test]
+    fn invalid_digest_in_cache_db_never_deletes_compute_root() {
+        let tmp = TempDir::new().unwrap();
+        let cstore = ComputeStore::open(tmp.path()).unwrap();
+        let compute_root = cstore.compute_root().to_path_buf();
+
+        // Publish one real artifact so total_bytes > 0 and prune_with_grace(0, 0) exercises LRU eviction.
+        let src_ws = tmp.path().join("ws");
+        fs::create_dir_all(src_ws.join("out")).unwrap();
+        fs::write(src_ws.join("out/a.txt"), "hello world\n").unwrap();
+        let real_digest = cstore
+            .cas()
+            .publish_outputs(&src_ws, &["out".into()])
+            .unwrap()
+            .expect("expected real artifact digest");
+
+        let db_path = compute_root.join("cache.db");
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        for (key, digest, ts) in [
+            ("k-bad", "..", 1i64),
+            ("k-bad-prune", "..", 2i64),
+            ("k-real", real_digest.as_str(), 3i64),
+        ] {
+            conn.execute(
+                "INSERT INTO actions (
+                    compute_key, recipe_digest, input_digest, observed_json, artifact_digest,
+                    exit_code, stdout, stderr, duration_ms, cpu_ms, producer_delta,
+                    created_at, last_used_at, hit_count
+                ) VALUES (?1, 'r', 'i', NULL, ?2, 0, '', '', 1, 0, 'd', ?3, ?3, 0)",
+                rusqlite::params![key, digest, ts],
+            )
+            .unwrap();
+        }
+        drop(conn);
+
+        assert!(!cstore.cas().has_artifact(".."));
+        assert!(cstore.cas().verify_artifact("..").is_err());
+        assert!(cstore.cas().quarantine_if_corrupt("..").is_ok());
+
+        let lookup_res = cstore.lookup("k-bad").unwrap();
+        assert!(
+            lookup_res.is_none(),
+            "lookup with invalid digest must return None"
+        );
+        assert!(
+            compute_root.is_dir(),
+            "compute_root must remain intact after lookup"
+        );
+        assert!(
+            db_path.is_file(),
+            "cache.db must remain intact after lookup"
+        );
+
+        cstore.prune_with_grace(0, 0).unwrap();
+        assert!(
+            compute_root.is_dir(),
+            "compute_root must remain intact after prune_with_grace(0, 0)"
+        );
+        assert!(
+            db_path.is_file(),
+            "cache.db must remain intact after prune_with_grace(0, 0)"
+        );
     }
 }
 
