@@ -878,6 +878,7 @@ Only flags this spec names are listed; the binary has more (see each command's `
 | `vepo verify` | `--mode`, `--policy`, `--test-paths`, `--test-ops`, `--test-ids`, `--ablate`, `--ablate-all`, `--allow-opaque-exit-code` | partial | Standard mode passes the command's exit code through. |
 | `vepo verify` | `--reruns`, `--timeout` | planned | |
 | `vepo compare` | `--cross-test`, `--test-from`, `--policy` | partial | Always exits 0. |
+| `vepo experiment` | `--budget`, `--jobs`, `--probe`, `--cases` | implemented | [Diagnostic JSON and regression replay](EXPERIMENT.md). |
 | `vepo compare` | `--timeout` | planned | |
 | `vepo compose` | `--as` | partial | Conflicts exit 0 (2 with `--fail-on-conflict`), not 3. |
 | `vepo compose` | `--preview` | planned | Omitting `--as` previews. |

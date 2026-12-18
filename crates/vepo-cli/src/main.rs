@@ -228,6 +228,7 @@ enum OpCmd {
 }
 
 mod drafts;
+mod experiment;
 mod live;
 mod team;
 
@@ -832,6 +833,8 @@ enum Cmd {
         #[arg(last = true)]
         command: Vec<String>,
     },
+    /// Explore check dependencies, repairs and differential probes (diagnostic JSON).
+    Experiment(experiment::Args),
     /// Compare competing candidate Deltas (optionally cross-testing each other's tests) (§3.5)
     Compare {
         #[arg(required = true)]
@@ -855,7 +858,7 @@ enum Cmd {
         #[command(subcommand)]
         action: AssumptionsCmd,
     },
-    /// Retrieve persisted bounded logs emitted by `run`, `verify`, `compare`, or `queue` (§3.4)
+    /// Retrieve persisted bounded logs emitted by `run`, `verify`, `compare`, `experiment`, or `queue` (§3.4)
     Logs {
         log_id: String,
         #[arg(long, default_value_t = 0)]
@@ -1463,6 +1466,7 @@ fn command_kind_for(cmd: &Cmd) -> Option<vepo_core::events::CommandKind> {
         | Cmd::Stats { .. }
         | Cmd::Switch { .. }
         | Cmd::Workspace { .. }
+        | Cmd::Experiment(_)
         | Cmd::Compare { .. }
         | Cmd::Assumptions { .. }
         | Cmd::Logs { .. }
@@ -5394,6 +5398,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 }
             }
         }
+        Cmd::Experiment(args) => experiment::run(&repo_root, args)?,
         Cmd::Compare {
             deltas,
             cross_test,
