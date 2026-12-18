@@ -1,3 +1,4 @@
+mod flow;
 mod live;
 mod team;
 mod verify;
@@ -113,6 +114,15 @@ fn read_frame(input: &mut impl BufRead) -> io::Result<Option<String>> {
 }
 
 pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
+    serve(repo_root, None)
+}
+
+pub fn serve_integrating(repo_root: &Path, path: &Path) -> io::Result<()> {
+    serve(repo_root, Some(flow::Flow::start(repo_root, path)?))
+}
+
+fn serve(repo_root: &Path, integration: Option<flow::Flow>) -> io::Result<()> {
+    let integration = integration.map(Arc::new);
     vepo_project::slot_guidance::observe_process(
         vepo_project::slot_guidance::BypassSurface::Mcp,
         Some(repo_root),
@@ -175,18 +185,25 @@ pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
                         flag.store(true, Ordering::Release);
                     }
                 }
+                if let Some(flow) = &integration {
+                    flow.wake_waiters();
+                }
             }
             continue;
         };
 
         // Spec §5.1 #1: long-running execution tools MUST NOT block read/status/log tools
         // on the same MCP connection. Dispatch them on a worker thread.
+        let wait = integration.is_some()
+            && req.params["name"] == "vepo_status"
+            && req.params["arguments"]["wait_for_integration"] == true;
         let is_long_running = req.method == "tools/call"
             && match req.params["name"].as_str() {
                 Some(
                     "vepo_run" | "vepo_verify" | "vepo_check" | "vepo_live" | "vepo_team_submit"
                     | "vepo_team_status",
                 ) => true,
+                Some("vepo_status") => wait,
                 Some("vepo_edit" | "vepo_batch_edit") => req.params["arguments"]["submit"] == true,
                 _ => false,
             };
@@ -195,15 +212,23 @@ pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
             let Some(flag) = connection.lock().unwrap().register(id.clone()) else {
                 break;
             };
+            let flow = integration.clone();
+            let barrier = flow
+                .as_ref()
+                .filter(|_| wait)
+                .map(|f| f.barrier(flag.clone()));
             let repo_bg = repo_root.to_path_buf();
             let out_bg = connection.clone();
             let method = req.method;
             let params = req.params;
             let handle = std::thread::Builder::new().spawn(move || {
+                if let Some(ready) = barrier {
+                    ready();
+                }
                 let mut bg_store = VepoStore::open(&repo_bg).ok();
                 let bg_cas = CasStore::open_readonly(repo_bg.join(".vepo").join("objects"));
                 let mut bg_view: Option<CachedView<'_>> = None;
-                let resp = handle_rpc_request(
+                let mut resp = handle_rpc_request(
                     &repo_bg,
                     &mut bg_store,
                     &bg_cas,
@@ -215,6 +240,11 @@ pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
                         cancellation: Some(&flag),
                     },
                 );
+                if let (Some(flow), Some(response)) = (flow, &mut resp.result) {
+                    if !flag.load(Ordering::Acquire) && response["isError"] != true {
+                        flow.attach(bg_store.as_ref(), &params, response);
+                    }
+                }
                 let _ = respond(&out_bg, &resp);
             });
             match handle {
@@ -227,7 +257,7 @@ pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
             continue;
         }
 
-        let resp = handle_rpc_request(
+        let mut resp = handle_rpc_request(
             repo_root,
             &mut store,
             &cas,
@@ -240,6 +270,11 @@ pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
             },
         );
 
+        if let (Some(flow), Some(response)) = (&integration, &mut resp.result) {
+            if req.method == "tools/call" && response["isError"] != true {
+                flow.attach(store.as_ref(), &req.params, response);
+            }
+        }
         if let Err(e) = respond(&connection, &resp) {
             error = Some(e);
             break;
@@ -256,6 +291,9 @@ pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
     }
     if error.is_some() {
         connection.lock().unwrap().close();
+    }
+    if let Some(flow) = &integration {
+        flow.wake_waiters();
     }
     // Drain on stdin EOF. On I/O failure workers first observe cancellation.
     for pending in in_flight {
@@ -675,6 +713,7 @@ fn tool_definitions() -> Vec<Value> {
             "name": "vepo_status",
             "description": "Show active Deltas and compare their bases with HEAD (base_relation) and a locally known target (target_relation) without fetching. target_advanced means the target strictly descends from the base. A missing target gives unknown.",
             "inputSchema": { "type": "object", "properties": {
+                "wait_for_integration": {"type":"boolean","description":"With --integrate, wait for the observed batch to finish or be superseded. Returns the latest snapshot, which may include new pending work."},
                 "target_ref": { "type": "string", "minLength": 1, "description": "Full refs/remotes/... or refs/heads/... ref. Defaults to the locally known origin default branch or main." }
             }}
         }),
@@ -1762,6 +1801,12 @@ fn dispatch_tool<'a>(
             }))
         }
         "vepo_status" => {
+            if args
+                .get("wait_for_integration")
+                .is_some_and(|v| !v.is_boolean())
+            {
+                return Err("wait_for_integration must be boolean".into());
+            }
             let requested = args
                 .get("target_ref")
                 .map(|v| {
@@ -2647,6 +2692,30 @@ mod tests {
 
     static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+    // A fixture exercising the unbound HEAD default must not inherit the
+    // outer "vepo check" job's author. Hold ENV_LOCK until restoration.
+    struct Unbound([(&'static str, Option<std::ffi::OsString>); 2]);
+
+    impl Unbound {
+        fn fixture(_lock: &std::sync::MutexGuard<'_, ()>) -> Self {
+            Self(["VEPO_DELTA", "VEPO_TASK"].map(|key| {
+                let old = std::env::var_os(key);
+                std::env::remove_var(key);
+                (key, old)
+            }))
+        }
+    }
+
+    impl Drop for Unbound {
+        fn drop(&mut self) {
+            for (key, old) in &self.0 {
+                if let Some(value) = old {
+                    std::env::set_var(key, value);
+                }
+            }
+        }
+    }
+
     #[test]
     fn mcp_ping_invalid_params_unknown_method_and_vepo_toml_loading() {
         let dir = std::env::temp_dir().join(format!(
@@ -3004,6 +3073,7 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
     #[test]
     fn mcp_default_head_and_git_sha_resolution_without_delta_arg() {
         let _guard = ENV_LOCK.lock().unwrap();
+        let _unbound = Unbound::fixture(&_guard);
         let dir = std::env::temp_dir().join(format!(
             "vepo-mcp-head-ut-{}",
             std::time::SystemTime::now()
@@ -3469,6 +3539,7 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
     #[test]
     fn mcp_uninitialized_repo_grep_head_creates_no_vepo_dir() {
         let _guard = ENV_LOCK.lock().unwrap();
+        let _unbound = Unbound::fixture(&_guard);
         let dir = std::env::temp_dir().join(format!(
             "vepo-mcp-uninit-{}",
             std::time::SystemTime::now()

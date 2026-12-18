@@ -20,6 +20,7 @@ pub use mac_skeleton::private::{run_private_checkout, PrivateUse};
 pub mod mac_vm;
 pub mod pnpm;
 pub mod python_venv;
+mod rebase;
 pub mod reconcile;
 pub mod remote_overlay;
 pub mod slot_guidance;
@@ -37,6 +38,7 @@ pub use mac_skeleton::{
     hydrate_worktree, remove_dir_all_one_fs, HydrateReport, MacWarmSkeletonProjector,
 };
 pub use mac_vm::MacMicroVMProjector;
+pub use rebase::rebase_delta_onto;
 pub use remote_overlay::RemoteOverlayProjector;
 pub use slot_head::{check_checkout_head, check_slot_head, slot_git_dir, CaptureStamp, HeadMoved};
 pub use split_plane::{should_skip_watch_path, SplitPlaneClassifier};

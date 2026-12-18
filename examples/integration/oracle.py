@@ -1,0 +1,159 @@
+"""Run with python3 -IB examples/integration/oracle.py /absolute/path/to/vepo."""
+
+import itertools
+import json
+import os
+from pathlib import Path
+import select
+import subprocess as sp
+import sys
+import tempfile
+
+
+GROUPS = [["oak", "ash"], ["red", "blue"]]
+PAIRS = list(itertools.product(*GROUPS))
+FAIL = ("ash", "blue")
+CONFIG = b'backend = "auto"\n'
+
+
+def tree(left, right):
+    return {"left": (left.encode(), False), "right": (right.encode(), False),
+            "tool": (b"#!/bin/sh\nexit 0\n", True), "vepo.toml": (CONFIG, False)}
+
+
+def check():
+    # Record every invocation, including invalid trees and the deliberate failure.
+    files = {p.name: (p.read_bytes(), bool(p.stat().st_mode & 0o111))
+             for p in Path.cwd().iterdir() if p.name not in (".git", ".vepo")}
+    expected = {p: tree(*p) for p in PAIRS}
+    for right in GROUPS[1]:
+        expected["oak", right, "edited"] = tree("oak", right) | {"note": (b"oak only", False)}
+    pair = next((p for p, contents in expected.items() if contents == files), None)
+    with Path(__file__).with_name("runs").open("a") as log:
+        print(json.dumps(pair if pair else repr(files)), file=log)
+    return 2 if pair is None else int(pair == FAIL)
+
+
+def exercise(root, binary):
+    repo = root / "repo"
+    repo.mkdir()
+    env = dict(PATH=os.environ["PATH"], HOME=str(root), TMPDIR=str(root),
+               VEPO_DATA_DIR=str(root / "data"), VEPO_SKELETON_DIR=str(root / "pool"),
+               GIT_CONFIG_NOSYSTEM="1", VEPO_NO_SHIM="1")
+
+    def run(*args):
+        return sp.check_output(args, cwd=repo, env=env, timeout=30)
+
+    run("git", "init", "-qb", "main")
+    for path, (data, executable) in tree("base", "base").items():
+        (repo / path).write_bytes(data)
+        (repo / path).chmod(0o755 if executable else 0o644)
+    run("git", "add", ".")
+    run("git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+        "commit", "-qm", "fixture")
+    target = run("git", "rev-parse", "HEAD").decode().strip()
+    run(binary, "init")
+    ids = {}
+    for group, path in zip(GROUPS, ["left", "right"]):
+        for name in group:
+            run(binary, "new", name)
+            before = json.loads(run(binary, "read", name, path, "--json"))
+            assert before["content"] == "base" and before["executable"] is False, before
+            run(binary, "edit", name, path, "--expected-delta-id", before["delta_id"],
+                "--replace", "base", "--with", name)
+            saved = json.loads(run(binary, "read", name, path, "--json"))
+            assert saved["content"] == name and saved["executable"] is False, saved
+            assert saved["delta_id"] != before["delta_id"], saved
+            ids[name] = saved["delta_id"]
+
+    def authors():
+        return {d["name"]: d["id"] for d in json.loads(run(binary, "status", "--json"))["deltas"]}
+
+    assert authors() == ids
+    script = root / "checker.py"
+    script.write_bytes(Path(__file__).read_bytes())
+    plan = root / "plan.json"
+    plan.write_text(json.dumps(dict(groups=GROUPS, target_ref="refs/heads/main",
+                                    command=[str(Path(sys.executable).resolve()), "-IB", str(script), "--check"],
+                                    inputs=[str(script)])))
+    proc = sp.Popen([binary, "mcp", "--integrate", plan], cwd=repo, env=env,
+                    stdin=sp.PIPE, stdout=sp.PIPE, text=True)
+    seq = itertools.count(1)
+
+    def call(name, **args):
+        request = dict(jsonrpc="2.0", id=next(seq), method="tools/call",
+                       params=dict(name=name, arguments=args))
+        print(json.dumps(request), file=proc.stdin, flush=True)
+        if not select.select([proc.stdout], [], [], 60)[0]:
+            raise TimeoutError(name)
+        reply = json.loads(proc.stdout.readline())
+        assert reply["id"] == request["id"] and not reply["result"].get("isError"), reply
+        result = reply["result"]
+        structured = result["structuredContent"]
+        assert json.loads(result["content"][0]["text"])["integration"] == structured["integration"]
+        return structured
+
+    def runs():
+        return [json.loads(line) for line in (root / "runs").read_text().splitlines()]
+
+    def completed():
+        rows = call("vepo_status", wait_for_integration=True)["integration"]["candidates"]
+        assert [tuple(r["names"]) for r in rows] == PAIRS, rows
+        assert len({r["delta_id"] for r in rows}) == 4, rows
+        for row in rows:
+            pair = tuple(row["names"])
+            assert row["ids"] == [ids[n] for n in pair] and row["target"] == target, row
+            assert row["publication_eligible"] is False and row["delta_id"], row
+            assert row["status"] == ("failed" if pair == FAIL else "passed"), row
+        return rows
+
+    try:
+        for _ in range(3):
+            read = call("vepo_read", delta="oak", path="left")
+            assert read["integration"] is not None and read["content"] == "oak", read
+        rows = completed()
+        initial = runs()
+        assert len(initial) == 4 and all(list(pair) in initial for pair in PAIRS), initial
+        for left, right in PAIRS:
+            for author, path in [(left, "right"), (right, "left")]:
+                read = call("vepo_read", delta=author, path=path)
+                assert read["content"] == "base" and read["delta_id"] == ids[author], read
+                assert read["integration"]["candidates"] == rows, read
+        assert authors() == ids and runs() == initial
+        edit = call("vepo_edit", delta="oak", path="note", content="oak only",
+                    expected_delta_id=ids["oak"])
+        assert edit["parent_delta_id"] == ids["oak"] != edit["delta_id"], edit
+        ids["oak"] = edit["delta_id"]
+        updated = completed()
+        for old, new in zip(rows, updated):
+            if old["names"][0] == "oak":
+                assert new["delta_id"] != old["delta_id"], new
+            else:
+                assert new == old, new
+        for name, revision in ids.items():
+            read = call("vepo_read", delta=name, path="note")
+            assert read["delta_id"] == revision and read["exists"] == (name == "oak"), read
+            if name == "oak":
+                assert read["content"] == "oak only", read
+            assert read["integration"]["candidates"] == updated, read
+        proc.stdin.close()
+        assert proc.wait(timeout=15) == 0
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=5)
+    final = runs()
+    assert final[:4] == initial and sorted(final[4:]) == [
+        ["oak", "blue", "edited"], ["oak", "red", "edited"]
+    ], final
+    assert authors() == ids and run("git", "rev-parse", "HEAD").decode().strip() == target
+    print("Verified four initial trees, one deliberate failure and exactly two reruns after one edit.")
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--check"]:
+        sys.exit(check())
+    if len(sys.argv) != 2 or not Path(sys.argv[1]).is_absolute():
+        sys.exit(__doc__)
+    with tempfile.TemporaryDirectory() as temp:
+        exercise(Path(temp).resolve(), Path(sys.argv[1]).resolve())
