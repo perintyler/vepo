@@ -289,6 +289,12 @@ impl ArtifactCas {
                     )));
                 }
             } else {
+                if !meta.file_type().is_file() {
+                    return Err(ComputeError::ArtifactIntegrity(format!(
+                        "expected regular file for {} in {digest}",
+                        entry.rel_path
+                    )));
+                }
                 let actual = hash_file(&path)?;
                 if actual != entry.blake3 {
                     return Err(ComputeError::ArtifactIntegrity(format!(
@@ -321,9 +327,13 @@ impl ArtifactCas {
             if let Some(parent) = dst.parent() {
                 fs::create_dir_all(parent)?;
             }
-            if fs::symlink_metadata(&dst).is_ok() {
+            if let Ok(meta) = fs::symlink_metadata(&dst) {
                 let _ = make_writable(&dst);
-                let _ = fs::remove_file(&dst);
+                if meta.is_dir() {
+                    let _ = remove_dir_all_writable(&dst);
+                } else {
+                    let _ = fs::remove_file(&dst);
+                }
             }
             if entry.kind == "symlink" {
                 let target = entry

@@ -856,3 +856,98 @@ fn merkle_ok_input_digest_matches_full_tree_digest_across_mutations() {
     // Verify base trees were actually memoized (1 entry per InputSpec for the shared base_oid).
     assert_eq!(merkle_cache.len(), specs.len());
 }
+
+#[test]
+fn uncacheable_producer_passes_outputs_to_downstream_step() {
+    let (dir, store, head) = init_git_repo(&[("src/in.txt", "hello-uncacheable\n")]);
+    let root = dir.path();
+    create_delta(&store, root, "uncache-d", &head, vec![]);
+
+    let mut produce = basic_step("produce", "mkdir -p dist && cat src/in.txt > dist/out.txt");
+    produce.cacheable = false;
+    produce.outputs = vec!["dist/out.txt".into()];
+
+    let mut consume = basic_step("consume", "cat dist/out.txt");
+    consume.deps = vec!["produce".into()];
+
+    let plan = ComputePlan {
+        steps: vec![produce, consume],
+    };
+
+    let engine = ComputeEngine::open(root).unwrap();
+
+    // First run: both execute; uncacheable producer publishes artifact for consumer.
+    let r1 = engine.run_plan(&store, "uncache-d", &plan).unwrap();
+    assert_eq!(r1[0].step_name, "produce");
+    assert_eq!(r1[0].status, StepStatus::Executed);
+    assert_eq!(r1[0].exit_code, 0);
+    assert!(r1[0].artifact_digest.is_some());
+    assert_eq!(r1[1].step_name, "consume");
+    assert_eq!(r1[1].status, StepStatus::Executed);
+    assert_eq!(r1[1].exit_code, 0);
+    assert_eq!(r1[1].stdout.trim(), "hello-uncacheable");
+
+    // Second run: producer MUST still execute (never cached in SQLite), while consumer
+    // receives the same artifact digest and skips execution via cache/early-cutoff.
+    let r2 = engine.run_plan(&store, "uncache-d", &plan).unwrap();
+    assert_eq!(r2[0].status, StepStatus::Executed);
+    assert_eq!(r2[0].artifact_digest, r1[0].artifact_digest);
+    assert!(matches!(
+        r2[1].status,
+        StepStatus::CacheHit | StepStatus::EarlyCutoff
+    ));
+    assert_eq!(r2[1].stdout.trim(), "hello-uncacheable");
+
+    // Only the cacheable consumer step should be recorded in SQLite.
+    let stats = engine.stats().unwrap();
+    assert_eq!(stats.action_count, 1);
+}
+
+#[test]
+fn dir_to_file_replacement_in_delta_succeeds() {
+    let (dir, store, head) = init_git_repo(&[("pkg/sub.txt", "nested\n")]);
+    let root = dir.path();
+
+    // Replace directory `pkg/` with a regular file `pkg`.
+    create_delta(
+        &store,
+        root,
+        "dir-to-file",
+        &head,
+        vec![
+            make_delete_op("pkg/sub.txt"),
+            make_blob_op(&store, "pkg", b"now-a-file\n", false),
+        ],
+    );
+
+    let step = basic_step("read-pkg", "cat pkg");
+    let plan = ComputePlan { steps: vec![step] };
+    let engine = ComputeEngine::open(root).unwrap();
+
+    let res = engine.run_plan(&store, "dir-to-file", &plan).unwrap();
+    assert_eq!(res[0].exit_code, 0);
+    assert_eq!(res[0].stdout.trim(), "now-a-file");
+}
+
+#[test]
+fn corrupt_base_tree_directory_self_heals() {
+    let (dir, store, head) = init_git_repo(&[("src/hello.txt", "from-git\n")]);
+    let root = dir.path();
+    create_delta(&store, root, "heal-d", &head, vec![]);
+
+    let engine = ComputeEngine::open(root).unwrap();
+
+    // Simulate a corrupt/interrupted base extraction: directory exists without `.vepo-base-ready`.
+    let corrupt_base = root.join(".vepo/compute/bases").join(&head);
+    fs::create_dir_all(&corrupt_base).unwrap();
+    fs::write(corrupt_base.join("junk.txt"), "corrupt\n").unwrap();
+    assert!(!corrupt_base.join(".vepo-base-ready").exists());
+
+    let step = basic_step("check-base", "test ! -e junk.txt && cat src/hello.txt");
+    let plan = ComputePlan { steps: vec![step] };
+
+    let res = engine.run_plan(&store, "heal-d", &plan).unwrap();
+    assert_eq!(res[0].exit_code, 0);
+    assert_eq!(res[0].stdout.trim(), "from-git");
+    assert!(corrupt_base.join(".vepo-base-ready").is_file());
+}

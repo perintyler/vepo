@@ -138,9 +138,13 @@ impl ComputeExecutor {
                     if let Some(parent) = dst.parent() {
                         fs::create_dir_all(parent)?;
                     }
-                    if fs::symlink_metadata(&dst).is_ok() {
+                    if let Ok(meta) = fs::symlink_metadata(&dst) {
                         let _ = make_writable(&dst);
-                        let _ = fs::remove_file(&dst);
+                        if meta.is_dir() {
+                            let _ = remove_dir_all_writable(&dst);
+                        } else {
+                            let _ = fs::remove_file(&dst);
+                        }
                     }
                     let mut f = File::create(&dst)?;
                     f.write_all(&bytes)?;
@@ -155,9 +159,13 @@ impl ComputeExecutor {
                     if let Some(parent) = dst.parent() {
                         fs::create_dir_all(parent)?;
                     }
-                    if fs::symlink_metadata(&dst).is_ok() {
+                    if let Ok(meta) = fs::symlink_metadata(&dst) {
                         let _ = make_writable(&dst);
-                        let _ = fs::remove_file(&dst);
+                        if meta.is_dir() {
+                            let _ = remove_dir_all_writable(&dst);
+                        } else {
+                            let _ = fs::remove_file(&dst);
+                        }
                     }
                     let target_path = bytes_to_path(&target)?;
                     create_symlink(&target_path, &dst)?;
@@ -174,7 +182,7 @@ impl ComputeExecutor {
         let (exit_code, stdout, stderr, duration_ms, cpu_ms) = self.run_command(&job_dir, spec)?;
 
         // 5. Capture declared outputs into CAS ONLY when execution succeeded.
-        let artifact_digest = if exit_code == 0 && spec.cacheable && !spec.outputs.is_empty() {
+        let artifact_digest = if exit_code == 0 && !spec.outputs.is_empty() {
             cas.publish_outputs(&job_dir, &spec.outputs)?
         } else {
             None
@@ -214,6 +222,27 @@ impl ComputeExecutor {
 
         let tmp_parent = self.bases_dir.join(".tmp");
         fs::create_dir_all(&tmp_parent)?;
+
+        if let Ok(meta) = fs::symlink_metadata(&base_dir) {
+            let stale_path = tmp_parent.join(format!(
+                ".stale-{base_oid}-{}-{}",
+                std::process::id(),
+                JOB_SEQ.fetch_add(1, Ordering::Relaxed)
+            ));
+            let _ = make_writable(&base_dir);
+            if fs::rename(&base_dir, &stale_path).is_ok() {
+                if meta.is_dir() {
+                    let _ = remove_dir_all_writable(&stale_path);
+                } else {
+                    let _ = fs::remove_file(&stale_path);
+                }
+            } else if meta.is_dir() {
+                let _ = remove_dir_all_writable(&base_dir);
+            } else {
+                let _ = fs::remove_file(&base_dir);
+            }
+        }
+
         let stage = TempDir::new_in(&tmp_parent)?;
 
         extract_git_tree_gix(&self.repo_root, base_oid, stage.path())?;
