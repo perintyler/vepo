@@ -2,20 +2,22 @@
 
 use super::spec::normalize_output_path;
 use super::ComputeError;
+use crate::vfs_engine::{MAX_ARTIFACT_BYTES, MAX_ARTIFACT_ENTRIES};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tempfile::TempDir;
 use vepo_core::validate_rel_path;
 use walkdir::WalkDir;
 
-const ARTIFACT_DOMAIN: &[u8] = b"vepo.compute.artifact.v2";
+const ARTIFACT_DOMAIN: &[u8] = b"vepo.compute.artifact.v3";
+const LEGACY_ARTIFACT_DOMAIN: &[u8] = b"vepo.compute.artifact.v2";
 const DEFAULT_UNREFERENCED_GRACE_SECS: u64 = 60;
 const SQLITE_INIT_TIMEOUT: Duration = Duration::from_secs(5);
 const SQLITE_INIT_BACKOFF: Duration = Duration::from_millis(10);
@@ -26,6 +28,27 @@ static CORRUPT_NONCE: AtomicU64 = AtomicU64::new(1);
 /// so concurrent `prune` calls wait for active computations before deleting artifacts.
 pub struct StoreActivityGuard {
     _file: File,
+    verified: Mutex<HashMap<String, Arc<Mutex<bool>>>>,
+}
+
+impl StoreActivityGuard {
+    // A published digest cannot be evicted for the life of this batch.
+    // Keep only successful integrity checks, never bytes or action results.
+    // Different digests verify in parallel. A repair can retry a failed check.
+    fn verify_once(&self, digest: &str, verify: impl FnOnce() -> bool) -> bool {
+        let state = self
+            .verified
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .entry(digest.to_owned())
+            .or_default()
+            .clone();
+        let mut valid = state.lock().unwrap_or_else(|e| e.into_inner());
+        if !*valid {
+            *valid = verify();
+        }
+        *valid
+    }
 }
 
 /// One cached action execution record stored in `.vepo/compute/cache.db`.
@@ -134,7 +157,64 @@ impl ArtifactCas {
         is_valid_digest(digest) && self.artifact_dir(digest).join("manifest.json").is_file()
     }
 
-    fn acquire_digest_lock(&self, digest: &str) -> Result<File, ComputeError> {
+    // ArtifactCas can also publish outside a ComputeEngine batch. Serialize only
+    // reclamation against staging, without recursively taking the batch lock.
+    fn staging_lock(&self) -> std::io::Result<File> {
+        OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .truncate(false)
+            .open(self.artifacts_dir.join(".staging.lock"))
+    }
+
+    fn new_stage(&self, cancel: Option<&AtomicBool>) -> Result<(File, TempDir), ComputeError> {
+        let lock = self.staging_lock()?;
+        if let Some(flag) = cancel {
+            super::lock_interruptibly(flag, || lock.try_lock_shared())?;
+        } else {
+            lock.lock_shared()?;
+        }
+        self.check_staging_dir()?;
+        let stage = tempfile::Builder::new()
+            .prefix("stage-")
+            .tempdir_in(&self.tmp_dir)?;
+        Ok((lock, stage))
+    }
+
+    fn check_staging_dir(&self) -> Result<(), ComputeError> {
+        if !fs::symlink_metadata(&self.tmp_dir)?.is_dir() {
+            return Err(ComputeError::ArtifactIntegrity(
+                "expected a real CAS staging directory".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    // A process killed before rename leaves no action record or published
+    // digest. Its file lock is released by the OS, even on SIGKILL.
+    fn reclaim_abandoned_stages(&self) -> Result<u64, ComputeError> {
+        let lock = self.staging_lock()?;
+        lock.lock()?;
+        self.check_staging_dir()?;
+        let mut bytes = 0;
+        for entry in fs::read_dir(&self.tmp_dir)? {
+            let entry = entry?;
+            if entry.file_type()?.is_dir()
+                && entry.file_name().to_string_lossy().starts_with("stage-")
+            {
+                bytes += dir_size_bytes(&entry.path());
+                fs::remove_dir_all(entry.path())?;
+            }
+        }
+        Ok(bytes)
+    }
+
+    fn acquire_digest_lock(
+        &self,
+        digest: &str,
+        cancel: Option<&AtomicBool>,
+    ) -> Result<File, ComputeError> {
         if !is_valid_digest(digest) {
             return Err(ComputeError::ArtifactIntegrity(format!(
                 "invalid artifact digest {digest:?}"
@@ -148,7 +228,11 @@ impl ArtifactCas {
             .write(true)
             .truncate(false)
             .open(&lock_path)?;
-        file.lock()?;
+        if let Some(flag) = cancel {
+            super::lock_interruptibly(flag, || file.try_lock())?;
+        } else {
+            file.lock()?;
+        }
         Ok(file)
     }
 
@@ -176,11 +260,16 @@ impl ArtifactCas {
         Ok(())
     }
 
-    pub(crate) fn quarantine_if_corrupt(&self, digest: &str) -> Result<(), ComputeError> {
+    pub(crate) fn quarantine_if_corrupt(
+        &self,
+        digest: &str,
+        cancel: Option<&AtomicBool>,
+    ) -> Result<(), ComputeError> {
         if !is_valid_digest(digest) {
             return Ok(());
         }
-        let _lock = self.acquire_digest_lock(digest)?;
+        let _lock = self.acquire_digest_lock(digest, cancel)?;
+        super::check_cancelled(cancel)?;
         if fs::symlink_metadata(self.artifact_dir(digest)).is_ok()
             && self.verify_artifact(digest).is_err()
         {
@@ -196,13 +285,43 @@ impl ArtifactCas {
         workspace_root: &Path,
         output_paths: &[String],
     ) -> Result<Option<String>, ComputeError> {
+        self.capture_outputs(workspace_root, output_paths, false, None)
+    }
+
+    /// Stream a quiescent virtual mount directly into the ordinary CAS stage.
+    /// The caller keeps the mount alive after the producer and its descendants
+    /// exit. Unlike native restoration, a virtual reference requires every
+    /// declared root to exist and contain only mountable entries.
+    #[cfg(any(target_os = "linux", test))]
+    pub(crate) fn publish_virtual_outputs(
+        &self,
+        mount_root: &Path,
+        output_paths: &[String],
+        cancel: Option<&AtomicBool>,
+    ) -> Result<Option<String>, ComputeError> {
+        self.capture_outputs(mount_root, output_paths, true, cancel)
+    }
+
+    fn capture_outputs(
+        &self,
+        workspace_root: &Path,
+        output_paths: &[String],
+        virtual_mount: bool,
+        cancel: Option<&AtomicBool>,
+    ) -> Result<Option<String>, ComputeError> {
         if output_paths.is_empty() {
             return Ok(None);
         }
 
+        if virtual_mount && output_paths.len() > MAX_ARTIFACT_ENTRIES {
+            return Err(ComputeError::ArtifactIntegrity(
+                "too many artifact entries".into(),
+            ));
+        }
         // Normalize and validate all declared output roots in sorted order.
         let mut output_roots: Vec<String> = Vec::with_capacity(output_paths.len());
         for raw in output_paths {
+            super::check_cancelled(cancel)?;
             let norm = normalize_output_path(raw)?;
             validate_rel_path(&norm)?;
             ensure_no_symlink_ancestors(workspace_root, &norm)?;
@@ -212,30 +331,75 @@ impl ArtifactCas {
         output_roots.dedup();
 
         // Collect all directories, files, and symlinks under each declared output root.
+        // Reject oversized virtual trees before acquiring a stage or reading
+        // file bodies. Virtual roots are disjoint and symlinks are forbidden.
+        let mut remaining = MAX_ARTIFACT_BYTES as u64;
         let mut rel_paths: Vec<String> = Vec::new();
         for norm in &output_roots {
-            let full = workspace_root.join(norm);
-            let Ok(meta) = fs::symlink_metadata(&full) else {
-                continue;
-            };
-            if meta.file_type().is_dir() {
-                for entry in WalkDir::new(&full).follow_links(false) {
-                    let entry = entry
-                        .map_err(|e| ComputeError::Io(std::io::Error::other(e.to_string())))?;
-                    let ft = entry.file_type();
-                    if ft.is_dir() || ft.is_file() || ft.is_symlink() {
-                        let rel = entry
-                            .path()
-                            .strip_prefix(workspace_root)
-                            .map_err(|e| ComputeError::Execution(e.to_string()))?;
-                        let rel_str = rel.to_string_lossy().replace('\\', "/");
-                        validate_rel_path(&rel_str)?;
-                        ensure_no_symlink_ancestors(workspace_root, &rel_str)?;
-                        rel_paths.push(rel_str);
+            if virtual_mount {
+                for (end, _) in norm.match_indices('/') {
+                    let parent = &norm[..end];
+                    if output_roots
+                        .binary_search_by(|p| p.as_str().cmp(parent))
+                        .is_ok()
+                    {
+                        return Err(ComputeError::InvalidPlan(format!(
+                            "overlapping virtual outputs: {parent:?} and {norm:?}"
+                        )));
                     }
                 }
-            } else if meta.file_type().is_file() || meta.file_type().is_symlink() {
-                rel_paths.push(norm.clone());
+            }
+            let full = workspace_root.join(norm);
+            match fs::symlink_metadata(&full) {
+                Err(e) if !virtual_mount && e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => {
+                    return Err(ComputeError::Execution(format!(
+                        "cannot seal output {norm:?}: {e}"
+                    )))
+                }
+                Ok(_) => {}
+            }
+            for entry in WalkDir::new(&full)
+                .follow_links(false)
+                .follow_root_links(false)
+            {
+                let entry = entry.map_err(|e| ComputeError::Io(std::io::Error::other(e)))?;
+                super::check_cancelled(cancel)?;
+                let ft = entry.file_type();
+                if virtual_mount {
+                    if rel_paths.len() >= MAX_ARTIFACT_ENTRIES {
+                        return Err(ComputeError::ArtifactIntegrity(
+                            "too many artifact entries".into(),
+                        ));
+                    }
+                    if ft.is_file() {
+                        charge_payload(&mut remaining, fs::symlink_metadata(entry.path())?.len())?;
+                    }
+                }
+                if !ft.is_dir() && !ft.is_file() {
+                    if virtual_mount {
+                        return Err(ComputeError::Execution(format!(
+                            "virtual outputs require regular files or directories: {}",
+                            entry.path().display()
+                        )));
+                    }
+                    if !ft.is_symlink() {
+                        continue;
+                    }
+                }
+                let rel = entry
+                    .path()
+                    .strip_prefix(workspace_root)
+                    .map_err(|e| ComputeError::Execution(e.to_string()))?;
+                let rel_str = rel.to_string_lossy().replace('\\', "/");
+                if virtual_mount && rel.to_str() != Some(rel_str.as_str()) {
+                    return Err(ComputeError::Execution(format!(
+                        "noncanonical virtual output path: {rel:?}"
+                    )));
+                }
+                validate_rel_path(&rel_str)?;
+                ensure_no_symlink_ancestors(workspace_root, &rel_str)?;
+                rel_paths.push(rel_str);
             }
         }
 
@@ -243,13 +407,17 @@ impl ArtifactCas {
         rel_paths.dedup();
 
         // Stage into a tempdir inside `.vepo/compute/artifacts/.tmp/` (same filesystem for atomic rename).
-        fs::create_dir_all(&self.tmp_dir)?;
-        let stage = TempDir::new_in(&self.tmp_dir)?;
+        super::check_cancelled(cancel)?;
+        let (_staging_lock, stage) = self.new_stage(cancel)?;
         let stage_files = stage.path().join("files");
         fs::create_dir_all(&stage_files)?;
 
         let mut entries: Vec<ArtifactEntry> = Vec::with_capacity(rel_paths.len());
+        // Independently bound actual bytes before writing each chunk, even
+        // if the filesystem reported a shorter file during traversal.
+        let mut copy_budget = virtual_mount.then_some(MAX_ARTIFACT_BYTES as u64);
         for rel in &rel_paths {
+            super::check_cancelled(cancel)?;
             ensure_no_symlink_ancestors(workspace_root, rel)?;
             let src = workspace_root.join(rel);
             let dst = stage_files.join(rel);
@@ -285,7 +453,8 @@ impl ArtifactCas {
                     fs::create_dir_all(parent)?;
                 }
                 let executable = is_executable_meta(&meta);
-                let (hash, size) = copy_and_hash_file(&src, &dst, executable)?;
+                let (hash, size) =
+                    copy_and_hash_file(&src, &dst, executable, copy_budget.as_mut(), cancel)?;
                 entries.push(ArtifactEntry {
                     rel_path: rel.clone(),
                     kind: "file".into(),
@@ -297,6 +466,12 @@ impl ArtifactCas {
             }
         }
 
+        if virtual_mount {
+            // Reject entries a downstream virtual mount would refuse before
+            // a digest can escape into either the CAS or the action cache.
+            crate::vfs_engine::validate_compute_artifact(&entries)
+                .map_err(|e| ComputeError::ArtifactIntegrity(e.to_string()))?;
+        }
         let digest = compute_manifest_digest(&output_roots, &entries);
         let manifest = ArtifactManifest {
             digest: digest.clone(),
@@ -304,7 +479,7 @@ impl ArtifactCas {
             entries,
         };
 
-        let _digest_lock = self.acquire_digest_lock(&digest)?;
+        let _digest_lock = self.acquire_digest_lock(&digest, cancel)?;
         let target_dir = self.artifact_dir(&digest);
         if fs::symlink_metadata(&target_dir).is_ok() {
             if self.verify_artifact(&digest).is_ok() {
@@ -321,6 +496,7 @@ impl ArtifactCas {
             f.sync_all()?;
         }
 
+        super::check_cancelled(cancel)?;
         let stage_path = stage.keep();
         match fs::rename(&stage_path, &target_dir) {
             Ok(()) => Ok(Some(digest)),
@@ -335,8 +511,13 @@ impl ArtifactCas {
         }
     }
 
-    /// Verify manifest integrity, path safety, and every file/symlink/dir in the CAS bundle.
-    pub fn verify_artifact(&self, digest: &str) -> Result<ArtifactManifest, ComputeError> {
+    // A lazy mount exposes file lengths before reading their bodies. Only v3
+    // authenticates those lengths. Legacy records require full verification.
+    pub(crate) fn read_manifest(
+        &self,
+        digest: &str,
+        allow_legacy: bool,
+    ) -> Result<ArtifactManifest, ComputeError> {
         if !is_valid_digest(digest) {
             return Err(ComputeError::ArtifactIntegrity(format!(
                 "invalid artifact digest {digest:?}"
@@ -349,7 +530,15 @@ impl ArtifactCas {
         })?;
         let manifest: ArtifactManifest = serde_json::from_slice(&raw)?;
         let expected_digest = compute_manifest_digest(&manifest.output_roots, &manifest.entries);
-        if manifest.digest != digest || expected_digest != digest {
+        if manifest.digest != digest
+            || (expected_digest != digest
+                && !(allow_legacy
+                    && manifest_digest(
+                        LEGACY_ARTIFACT_DOMAIN,
+                        &manifest.output_roots,
+                        &manifest.entries,
+                    ) == digest))
+        {
             return Err(ComputeError::ArtifactIntegrity(format!(
                 "artifact manifest digest mismatch: expected {digest}, got {expected_digest}"
             )));
@@ -363,7 +552,13 @@ impl ArtifactCas {
             })?;
         }
 
-        let files_root = dir.join("files");
+        Ok(manifest)
+    }
+
+    /// Verify manifest integrity, path safety, and every file/symlink/dir in the CAS bundle.
+    pub fn verify_artifact(&self, digest: &str) -> Result<ArtifactManifest, ComputeError> {
+        let manifest = self.read_manifest(digest, true)?;
+        let files_root = self.artifact_dir(digest).join("files");
         for entry in &manifest.entries {
             validate_rel_path(&entry.rel_path).map_err(|e| {
                 ComputeError::ArtifactIntegrity(format!(
@@ -413,7 +608,7 @@ impl ArtifactCas {
                     }
                 }
                 "file" => {
-                    if !meta.file_type().is_file() {
+                    if !meta.file_type().is_file() || meta.len() != entry.size {
                         return Err(ComputeError::ArtifactIntegrity(format!(
                             "expected regular file for {} in {digest}",
                             entry.rel_path
@@ -651,6 +846,13 @@ impl ComputeStore {
     /// Acquire a shared cross-process activity lock held by active compute batches so
     /// concurrent `prune` calls wait until active batches finish before evicting artifacts.
     pub fn acquire_activity_guard(&self) -> Result<StoreActivityGuard, ComputeError> {
+        self.activity_guard(None)
+    }
+
+    pub(super) fn activity_guard(
+        &self,
+        flag: Option<&std::sync::atomic::AtomicBool>,
+    ) -> Result<StoreActivityGuard, ComputeError> {
         let lock_path = self.compute_root.join("prune.lock");
         let file = OpenOptions::new()
             .create(true)
@@ -658,8 +860,15 @@ impl ComputeStore {
             .write(true)
             .truncate(false)
             .open(&lock_path)?;
-        file.lock_shared()?;
-        Ok(StoreActivityGuard { _file: file })
+        if let Some(flag) = flag {
+            super::lock_interruptibly(flag, || file.try_lock_shared())?;
+        } else {
+            file.lock_shared()?;
+        }
+        Ok(StoreActivityGuard {
+            _file: file,
+            verified: Mutex::default(),
+        })
     }
 
     /// Look up a cached action by `compute_key`, updating `hit_count` and `last_used_at` on hit.
@@ -667,6 +876,15 @@ impl ComputeStore {
     /// If the row references an artifact that is missing or corrupt in CAS, the stale row is
     /// evicted, any corrupt bundle is quarantined, and `Ok(None)` is returned so callers heal.
     pub fn lookup(&self, compute_key: &str) -> Result<Option<ActionRecord>, ComputeError> {
+        self.lookup_pinned(compute_key, None, None)
+    }
+
+    pub(super) fn lookup_pinned(
+        &self,
+        compute_key: &str,
+        batch: Option<&StoreActivityGuard>,
+        cancel: Option<&AtomicBool>,
+    ) -> Result<Option<ActionRecord>, ComputeError> {
         let mut rec = {
             let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
             let record: Option<ActionRecord> = conn
@@ -696,8 +914,14 @@ impl ComputeStore {
 
         // Release SQLite mutex before CAS verification and quarantine I/O.
         if let Some(ref digest) = rec.artifact_digest {
-            if self.cas.verify_artifact(digest).is_err() {
-                let _ = self.cas.quarantine_if_corrupt(digest);
+            let verify = || self.cas.verify_artifact(digest).is_ok();
+            let valid = match batch {
+                Some(pin) => pin.verify_once(digest, verify),
+                None => verify(),
+            };
+            if !valid {
+                let _ = self.cas.quarantine_if_corrupt(digest, cancel);
+                super::check_cancelled(cancel)?;
                 let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
                 let _ = conn.execute(
                     "DELETE FROM actions WHERE compute_key = ?1 AND artifact_digest = ?2",
@@ -839,6 +1063,7 @@ impl ComputeStore {
             .truncate(false)
             .open(&lock_path)?;
         _prune_lock.lock()?;
+        let mut reclaimed = self.cas.reclaim_abandoned_stages()?;
 
         let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
 
@@ -854,7 +1079,6 @@ impl ComputeStore {
         }
 
         let now = SystemTime::now();
-        let mut reclaimed = 0u64;
         let mut artifact_sizes: Vec<(String, u64)> = Vec::new();
         let mut total_bytes = 0u64;
 
@@ -958,6 +1182,54 @@ impl ComputeStore {
     }
 }
 
+#[test]
+fn prune_reclaims_only_abandoned_stages() {
+    use std::io::BufRead;
+    use std::process::{Command, Stdio};
+
+    const CHILD_ROOT: &str = "VEPO_TEST_STAGE_CHILD_ROOT";
+    if let Some(root) = std::env::var_os(CHILD_ROOT) {
+        // Exercise a standalone publisher without a batch's activity guard.
+        let store = ComputeStore::open(Path::new(&root)).unwrap();
+        let (_lease, stage) = store.cas().new_stage(None).unwrap();
+        fs::write(stage.path().join("partial"), b"abc").unwrap();
+        writeln!(std::io::stdout(), "stage-ready").unwrap();
+        std::io::stdout().flush().unwrap();
+        // EOF also releases the child if the parent panics before killing it.
+        let _ = std::io::stdin().read_exact(&mut [0u8]);
+        return;
+    }
+
+    let repo = TempDir::new().unwrap();
+    let store = ComputeStore::open(repo.path()).unwrap();
+    let unrelated = TempDir::new_in(&store.cas().tmp_dir).unwrap();
+    let mut child = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "--nocapture",
+            "compute::store::prune_reclaims_only_abandoned_stages",
+        ])
+        .env(CHILD_ROOT, repo.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let output = std::io::BufReader::new(child.stdout.take().unwrap());
+    assert!(output
+        .lines()
+        .any(|line| line.unwrap().contains("stage-ready")));
+    assert!(matches!(
+        store.cas().staging_lock().unwrap().try_lock(),
+        Err(std::fs::TryLockError::WouldBlock)
+    ));
+    assert_eq!(store.stats().unwrap().artifact_count, 0);
+    child.kill().unwrap();
+    assert!(!child.wait().unwrap().success());
+    assert_eq!(store.prune(0).unwrap(), 3);
+    assert!(unrelated.path().exists());
+    assert_eq!(store.prune(0).unwrap(), 0);
+}
+
 pub(crate) fn is_valid_digest(digest: &str) -> bool {
     digest.len() == 64
         && digest
@@ -1005,9 +1277,13 @@ pub(crate) fn unix_now_secs() -> u64 {
 }
 
 fn compute_manifest_digest(output_roots: &[String], entries: &[ArtifactEntry]) -> String {
+    manifest_digest(ARTIFACT_DOMAIN, output_roots, entries)
+}
+
+fn manifest_digest(domain: &[u8], output_roots: &[String], entries: &[ArtifactEntry]) -> String {
     let mut h = blake3::Hasher::new();
-    h.update(&(ARTIFACT_DOMAIN.len() as u64).to_le_bytes());
-    h.update(ARTIFACT_DOMAIN);
+    h.update(&(domain.len() as u64).to_le_bytes());
+    h.update(domain);
     h.update(&(output_roots.len() as u64).to_le_bytes());
     for root in output_roots {
         h.update(&(root.len() as u64).to_le_bytes());
@@ -1020,6 +1296,9 @@ fn compute_manifest_digest(output_roots: &[String], entries: &[ArtifactEntry]) -
         h.update(&(e.kind.len() as u64).to_le_bytes());
         h.update(e.kind.as_bytes());
         h.update(&[u8::from(e.executable)]);
+        if domain != LEGACY_ARTIFACT_DOMAIN {
+            h.update(&e.size.to_le_bytes());
+        }
         h.update(&(e.blake3.len() as u64).to_le_bytes());
         h.update(e.blake3.as_bytes());
         match &e.link_target {
@@ -1050,10 +1329,19 @@ fn hash_file(path: &Path) -> Result<String, ComputeError> {
     Ok(h.finalize().to_hex().to_string())
 }
 
+fn charge_payload(remaining: &mut u64, bytes: u64) -> Result<(), ComputeError> {
+    *remaining = remaining
+        .checked_sub(bytes)
+        .ok_or_else(|| ComputeError::ArtifactIntegrity("artifact exceeds 128 MiB".into()))?;
+    Ok(())
+}
+
 fn copy_and_hash_file(
     src: &Path,
     dst: &Path,
     executable: bool,
+    mut remaining: Option<&mut u64>,
+    cancel: Option<&AtomicBool>,
 ) -> Result<(String, u64), ComputeError> {
     let mut r = File::open(src)?;
     let mut w = File::create(dst)?;
@@ -1064,6 +1352,10 @@ fn copy_and_hash_file(
         let n = r.read(&mut buf)?;
         if n == 0 {
             break;
+        }
+        super::check_cancelled(cancel)?;
+        if let Some(bytes) = remaining.as_deref_mut() {
+            charge_payload(bytes, n as u64)?;
         }
         h.update(&buf[..n]);
         w.write_all(&buf[..n])?;
@@ -1204,4 +1496,165 @@ pub(crate) fn remove_dir_all_writable(dir: &Path) -> std::io::Result<()> {
         }
     }
     fs::remove_dir_all(dir)
+}
+
+#[cfg(all(test, unix))]
+mod virtual_sealing {
+    use super::*;
+    use std::os::unix::fs::{symlink, PermissionsExt};
+
+    #[test]
+    fn virtual_cancellation_releases_sealing_and_repair_waiters() {
+        let storage = TempDir::new().unwrap();
+        let cas = ArtifactCas::open(storage.path()).unwrap();
+        let mount = TempDir::new().unwrap();
+        fs::write(mount.path().join("output"), "payload").unwrap();
+        let outputs = ["output".to_string()];
+        let digest = cas
+            .publish_virtual_outputs(mount.path(), &outputs, None)
+            .unwrap()
+            .unwrap();
+        for operation in ["stage", "publish", "repair"] {
+            let held = if operation == "stage" {
+                let lock = cas.staging_lock().unwrap();
+                lock.lock().unwrap();
+                lock
+            } else {
+                cas.acquire_digest_lock(&digest, None).unwrap()
+            };
+            let flag = AtomicBool::new(false);
+            let (send, recv) = std::sync::mpsc::channel();
+            std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    let result = if operation == "repair" {
+                        cas.quarantine_if_corrupt(&digest, Some(&flag))
+                    } else {
+                        cas.publish_virtual_outputs(mount.path(), &outputs, Some(&flag))
+                            .map(|_| ())
+                    };
+                    send.send(result).unwrap();
+                });
+                // The lock owner remains live until the waiter has returned.
+                // Always release on timeout so a regression cannot hang the suite.
+                assert!(recv.recv_timeout(Duration::from_millis(50)).is_err());
+                flag.store(true, Ordering::Release);
+                let result = recv.recv_timeout(Duration::from_secs(5));
+                drop(held);
+                let err = result.unwrap().unwrap_err();
+                assert!(err.to_string().contains("cancelled"));
+            });
+            assert!(fs::read_dir(&cas.tmp_dir).unwrap().next().is_none());
+            cas.verify_artifact(&digest).unwrap();
+        }
+    }
+
+    #[test]
+    fn virtual_limits_are_checked_before_staging() {
+        let store = TempDir::new().unwrap();
+        let cas = ArtifactCas::open(store.path()).unwrap();
+        let mount = TempDir::new().unwrap();
+        let root = mount.path();
+        let large = File::create(root.join("large")).unwrap();
+        large.set_len(MAX_ARTIFACT_BYTES as u64).unwrap();
+        fs::write(root.join("extra"), [1]).unwrap();
+        let outputs = ["large".into(), "extra".into()];
+        let err = cas
+            .publish_virtual_outputs(root, &outputs, None)
+            .unwrap_err();
+        assert!(matches!(err, ComputeError::ArtifactIntegrity(msg) if msg.contains("128 MiB")));
+        let roots = vec!["file".to_string(); MAX_ARTIFACT_ENTRIES + 1];
+        let err = cas.publish_virtual_outputs(root, &roots, None).unwrap_err();
+        assert!(matches!(err, ComputeError::ArtifactIntegrity(msg) if msg.contains("entries")));
+        // new_stage creates this lock even if the stage is later discarded.
+        assert!(!cas.artifacts_dir().join(".staging.lock").exists());
+    }
+
+    #[test]
+    fn virtual_stream_budget_is_shared_and_charged_before_writing() {
+        let tmp = TempDir::new().unwrap();
+        let src = tmp.path().join("src");
+        let dst = tmp.path().join("dst");
+        let mut remaining = 65_537;
+        fs::write(&src, [1]).unwrap();
+        copy_and_hash_file(&src, &dst, false, Some(&mut remaining), None).unwrap();
+        fs::write(&src, vec![0; 65_537]).unwrap();
+        let err = copy_and_hash_file(&src, &dst, false, Some(&mut remaining), None).unwrap_err();
+        assert!(matches!(err, ComputeError::ArtifactIntegrity(_)));
+        assert_eq!(fs::metadata(dst).unwrap().len(), 65_536);
+        assert_eq!(remaining, 0);
+    }
+
+    #[test]
+    fn partial_or_unmountable_output_is_never_published() {
+        let store = TempDir::new().unwrap();
+        let cas = ArtifactCas::open(store.path()).unwrap();
+        let mount = TempDir::new().unwrap();
+        let root = mount.path();
+        let outputs = ["dist/".into(), "bin".into()];
+        fs::create_dir_all(root.join("dist/empty")).unwrap();
+        fs::write(root.join("dist/index"), vec![42; 131_073]).unwrap();
+        assert!(cas.publish_virtual_outputs(root, &outputs, None).is_err());
+        symlink("dist/index", root.join("bin")).unwrap();
+        assert!(cas.publish_virtual_outputs(root, &outputs, None).is_err());
+        fs::remove_file(root.join("bin")).unwrap();
+        fs::write(root.join("bin"), "tool").unwrap();
+        symlink("../../outside", root.join("dist/link")).unwrap();
+        assert!(cas.publish_virtual_outputs(root, &outputs, None).is_err());
+        fs::remove_file(root.join("dist/link")).unwrap();
+        assert!(cas
+            .publish_virtual_outputs(root, &["dist".into(), "dist/index".into()], None)
+            .is_err());
+        fs::create_dir(root.join("dist/node_modules")).unwrap();
+        assert!(matches!(
+            cas.publish_virtual_outputs(root, &outputs, None),
+            Err(ComputeError::ArtifactIntegrity(_))
+        ));
+        assert!(fs::read_dir(cas.artifacts_dir()).unwrap().all(|e| {
+            let path = e.unwrap().path();
+            !path.join("manifest.json").exists()
+        }));
+
+        fs::remove_dir(root.join("dist/node_modules")).unwrap();
+        fs::set_permissions(root.join("bin"), fs::Permissions::from_mode(0o755)).unwrap();
+        let id = cas
+            .publish_virtual_outputs(root, &outputs, None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            cas.publish_outputs(root, &outputs).unwrap(),
+            Some(id.clone())
+        );
+        drop(mount);
+        let manifest = cas.verify_artifact(&id).unwrap();
+        assert_eq!(manifest.output_roots, ["bin", "dist"]);
+        assert_eq!(manifest.entries.len(), 4);
+        assert!(manifest.entries[0].executable);
+        assert_eq!(manifest.entries[2].rel_path, "dist/empty");
+        assert_eq!(manifest.entries[3].size, 131_073);
+    }
+}
+
+#[test]
+fn pinned_verification_shares_success_until_batch_release() {
+    let root = tempfile::tempdir().unwrap();
+    let store = ComputeStore::open(root.path()).unwrap();
+    let count = AtomicU64::new(0);
+    let verify = || {
+        count.fetch_add(1, Ordering::Relaxed);
+        true
+    };
+    {
+        let pin = store.acquire_activity_guard().unwrap();
+        assert!(!pin.verify_once("a", || false));
+        std::thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| assert!(pin.verify_once("a", verify)));
+            }
+        });
+        assert!(pin.verify_once("b", verify));
+        assert_eq!(count.load(Ordering::Relaxed), 2);
+    }
+    let next = store.acquire_activity_guard().unwrap();
+    assert!(next.verify_once("a", verify));
+    assert_eq!(count.load(Ordering::Relaxed), 3);
 }

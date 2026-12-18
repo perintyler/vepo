@@ -8,12 +8,17 @@
 //! - Early-cutoff DAG scheduler with Common Subexpression Elimination (CSE)
 //! - Fast Copy-on-Write (APFS `clonefile`) workspace pool over immutable cached base trees
 
+#[cfg(target_os = "linux")]
+pub(super) use crate::pnpm::deps;
+
 pub mod engine;
 pub mod executor;
 pub mod key;
 pub mod singleflight;
 pub mod spec;
 pub mod store;
+#[cfg(target_os = "linux")]
+mod virtual_runner;
 
 #[cfg(test)]
 mod tests;
@@ -56,4 +61,29 @@ pub enum ComputeError {
     Project(#[from] crate::ProjectError),
     #[error("execution error: {0}")]
     Execution(String),
+}
+
+fn check_cancelled(flag: Option<&std::sync::atomic::AtomicBool>) -> Result<(), ComputeError> {
+    if flag.is_some_and(|f| f.load(std::sync::atomic::Ordering::Acquire)) {
+        return Err(ComputeError::Execution("compute cancelled".into()));
+    }
+    Ok(())
+}
+
+// Keep ordinary locks blocking. Only requests that can be cancelled need
+// bounded waits, so they can release revision pins while another client runs.
+fn lock_interruptibly(
+    flag: &std::sync::atomic::AtomicBool,
+    mut attempt: impl FnMut() -> Result<(), std::fs::TryLockError>,
+) -> Result<(), ComputeError> {
+    loop {
+        check_cancelled(Some(flag))?;
+        match attempt() {
+            Ok(()) => return Ok(()),
+            Err(std::fs::TryLockError::WouldBlock) => {
+                std::thread::sleep(std::time::Duration::from_millis(10))
+            }
+            Err(std::fs::TryLockError::Error(e)) => return Err(e.into()),
+        }
+    }
 }

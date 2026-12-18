@@ -10,6 +10,7 @@ use vepo_core::validate_rel_path;
 
 /// Which repository files are hashed into a step's input digest.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum InputSpec {
     /// Every file in the virtual repository view.
     #[default]
@@ -130,6 +131,7 @@ impl InputSpec {
 
 /// External toolchain identity hashed into the recipe digest.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ToolchainSpec {
     #[serde(default)]
     pub binaries: Vec<String>,
@@ -143,6 +145,7 @@ fn default_cacheable() -> bool {
 
 /// A single build, check, lint, or test step in a computation DAG.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ComputeSpec {
     pub name: String,
     pub command: Vec<String>,
@@ -164,6 +167,7 @@ pub struct ComputeSpec {
 
 /// A DAG of `ComputeSpec` steps to execute over one or more Deltas.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ComputePlan {
     pub steps: Vec<ComputeSpec>,
 }
@@ -179,13 +183,28 @@ impl ComputePlan {
     /// `self.steps`) computed via Kahn's algorithm.
     ///
     /// Rejects:
-    /// - empty step names or empty commands
+    /// - empty plans, empty step names, or empty commands
     /// - duplicate step names
     /// - unknown dependencies
     /// - dependency cycles (including self-dependencies)
     /// - invalid output paths, readonly paths, input prefixes, or malformed globs
     pub fn validate(&self) -> Result<Vec<usize>, ComputeError> {
+        self.validate_inner(false)
+    }
+
+    /// A virtual producer must declare disjoint output roots. Native capture
+    /// accepts redundant descendants and deduplicates them before staging.
+    pub fn validate_virtual(&self) -> Result<Vec<usize>, ComputeError> {
+        self.validate_inner(true)
+    }
+
+    fn validate_inner(&self, virtual_run: bool) -> Result<Vec<usize>, ComputeError> {
         let n = self.steps.len();
+        if n == 0 {
+            return Err(ComputeError::InvalidPlan(
+                "a compute plan requires at least one step".into(),
+            ));
+        }
         let mut name_to_idx: HashMap<&str, usize> = HashMap::with_capacity(n);
         let mut normalized_outputs: Vec<Vec<String>> = Vec::with_capacity(n);
 
@@ -225,6 +244,19 @@ impl ComputePlan {
                     )));
                 }
                 step_outputs.push(normalized);
+            }
+            if virtual_run {
+                for out in &step_outputs {
+                    for (slash, _) in out.match_indices('/') {
+                        let ancestor = &out[..slash];
+                        if seen_outputs.contains(ancestor) {
+                            return Err(ComputeError::InvalidPlan(format!(
+                                "step {:?} has nested output paths {ancestor:?} and {out:?}",
+                                step.name
+                            )));
+                        }
+                    }
+                }
             }
             normalized_outputs.push(step_outputs);
 
@@ -541,4 +573,29 @@ pub(crate) fn validate_path_env(path_val: &str) -> Result<(), ComputeError> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_successful_plan_must_have_work() {
+        assert!(ComputePlan { steps: vec![] }.validate().is_err());
+    }
+
+    #[test]
+    fn virtual_output_roots_within_a_step_must_be_disjoint() {
+        let mut plan = ComputePlan::from_json_str(
+            r#"{"steps":[{"name":"build","command":["build"],"outputs":["dist/a/b","dist/"]}]}"#,
+        )
+        .unwrap();
+        plan.validate().unwrap();
+        assert!(plan.validate_virtual().is_err());
+        plan.steps[0].outputs.reverse();
+        plan.validate().unwrap();
+        assert!(plan.validate_virtual().is_err());
+        plan.steps[0].outputs[0] = "distribution".into();
+        plan.validate_virtual().unwrap();
+    }
 }

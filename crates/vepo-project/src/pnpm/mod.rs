@@ -5,10 +5,12 @@ mod attempt;
 mod build;
 pub use build::run_sdk;
 pub(crate) use build::run_sdk_configured;
+#[cfg(target_os = "linux")]
+pub(crate) mod deps;
 mod inputs;
 mod installation;
 #[cfg(target_os = "linux")]
-mod pinned;
+pub(crate) mod pinned;
 
 fn pin_requested() -> Result<bool> {
     match std::env::var_os("VEPO_PIN_PNPM_TOOLS").as_deref() {
@@ -20,7 +22,7 @@ fn pin_requested() -> Result<bool> {
 }
 #[cfg(target_os = "linux")]
 #[path = "linux.rs"]
-mod platform;
+pub(crate) mod platform;
 #[cfg(not(target_os = "linux"))]
 mod platform {
     use super::*;
@@ -259,6 +261,49 @@ pub(crate) fn run_with<'a, I: Copy + Into<Option<&'a str>>, O>(
     run_attempt(root, store, request, cfg, own, Transfer::None).map(|(result, _)| result)
 }
 
+fn diagnostic_options(
+    root: &Path,
+    target: &str,
+    cfg: &VepoConfig,
+    readonly: Vec<String>,
+) -> Result<MountOpts> {
+    let mut opts = MountOpts::for_run(
+        cfg,
+        target,
+        "virtual",
+        crate::RunIntent::Diagnostic,
+        readonly,
+    );
+    if cfg.backend != "auto"
+        || opts.setup_cmd.is_some()
+        || !opts.services.is_empty()
+        || opts.on_mount_hook.is_some()
+        || opts.on_teardown_hook.is_some()
+        || opts.writable_deps
+        || !opts.env_templates.is_empty()
+        || !opts.sync_files.is_empty()
+    {
+        bail!("unsupported configured backend, hooks, setup, services, environment or writable dependencies for virtual diagnostics");
+    }
+    for path in &mut opts.readonly_paths {
+        *path = vepo_core::validate_rel_path(path).context("invalid readonly path")?;
+    }
+    // Checkpointing would save another writer's pending edits.
+    ensure!(
+        !lease_client::lease_sock_path(root, target).try_exists()?,
+        "virtual diagnostics require a target without an active lease"
+    );
+    Ok(opts)
+}
+
+/// Validate a plan diagnostic against the single-command admission policy.
+/// The caller must include the returned paths in every step's recipe.
+pub fn admit_diagnostic_plan(root: &Path, target: &str, cfg: &VepoConfig) -> Result<Vec<String>> {
+    let opts = diagnostic_options(root, target, cfg, Vec::new())?;
+    lease_client::require_no_transition(root, target).map_err(anyhow::Error::msg)?;
+    Ok(opts.readonly_paths)
+}
+
 pub(crate) fn run_attempt<'a, I: Copy + Into<Option<&'a str>>, O>(
     root: &Path,
     store: &VepoStore,
@@ -277,32 +322,7 @@ pub(crate) fn run_attempt<'a, I: Copy + Into<Option<&'a str>>, O>(
             "invalid installation ID"
         );
     }
-    let mut opts = MountOpts::for_run(
-        cfg,
-        request.target,
-        "virtual",
-        crate::RunIntent::Diagnostic,
-        request.readonly,
-    );
-    if cfg.backend != "auto"
-        || opts.setup_cmd.is_some()
-        || !opts.services.is_empty()
-        || opts.on_mount_hook.is_some()
-        || opts.on_teardown_hook.is_some()
-        || opts.writable_deps
-        || !opts.env_templates.is_empty()
-        || !opts.sync_files.is_empty()
-    {
-        bail!("unsupported configured backend, hooks, setup, services, environment or writable dependencies for virtual diagnostics");
-    }
-    for path in &mut opts.readonly_paths {
-        *path = vepo_core::validate_rel_path(path).context("invalid readonly path")?;
-    }
-    // Checkpointing would save another writer's pending edits.
-    ensure!(
-        !lease_client::lease_sock_path(root, request.target).try_exists()?,
-        "virtual diagnostics require a target without an active lease"
-    );
+    let opts = diagnostic_options(root, request.target, cfg, request.readonly)?;
     let selected = select(root, store, request.target, request.draft_token)?;
     if let Transfer::Consume {
         current: Some((expected, _)),

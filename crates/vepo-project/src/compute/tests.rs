@@ -90,6 +90,137 @@ fn create_delta(
     d.id.0
 }
 
+#[test]
+fn concurrent_cold_selectors_share_the_same_base_tree() {
+    let (dir, store, head) = init_git_repo(&[("src/lib.rs", "pub fn f() {}")]);
+    let root = dir.path();
+    create_delta(&store, root, "cold", &head, vec![]);
+    let delta = store.resolve("cold").unwrap();
+    let cache = BaseMerkleCache::new();
+    let barrier = std::sync::Barrier::new(8);
+    let cas = store.cas();
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..8)
+            .map(|_| {
+                scope.spawn(|| {
+                    barrier.wait();
+                    cache
+                        .input_tree(root, &delta, cas, &InputSpec::FullTree)
+                        .unwrap()
+                })
+            })
+            .collect();
+        let trees: Vec<_> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+        assert!(trees.iter().all(|tree| Arc::ptr_eq(tree, &trees[0])));
+    });
+}
+
+#[test]
+fn virtual_source_uses_the_keyed_tree_for_lookup_listing_and_delta_edits() {
+    use crate::vfs_engine::{VfsEngine, VfsError, ROOT_INO};
+    let (dir, store, head) = init_git_repo(&[
+        ("src/base.rs", "base"),
+        ("src/private.txt", "secret"),
+        ("gone/only.rs", "deleted"),
+        ("private/hidden.txt", "secret"),
+    ]);
+    let root = dir.path();
+    fs::write(root.join("src/base.rs"), "dirty").unwrap();
+    create_delta(
+        &store,
+        root,
+        "selected",
+        &head,
+        vec![
+            make_delete_op("gone/only.rs"),
+            make_blob_op(&store, "src/fresh.rs", b"new", true),
+            make_blob_op(&store, "src/extra.txt", b"hidden", false),
+            make_blob_op(&store, "other/extra.txt", b"hidden", false),
+        ],
+    );
+    let delta = store.resolve("selected").unwrap();
+    let view = vepo_direct::VirtualView::for_delta(root, &delta, store.cas());
+    let tree = BaseMerkleCache::new()
+        .input_tree(
+            root,
+            &delta,
+            store.cas(),
+            &InputSpec::Globs(vec!["**/*.rs".into()]),
+        )
+        .unwrap();
+    let collision = BTreeMap::from([(
+        "src/base.rs/pkg".into(),
+        crate::vfs_engine::DeltaEntry::Symlink { target: ".".into() },
+    )]);
+    assert!(matches!(
+        VfsEngine::for_compute(
+            &view,
+            &crate::MountOpts::default(),
+            tree.clone(),
+            collision,
+            BTreeMap::new(),
+        ),
+        Err(VfsError::AlreadyExists)
+    ));
+    let mut fs = VfsEngine::for_compute(
+        &view,
+        &crate::MountOpts::default(),
+        tree,
+        BTreeMap::new(),
+        BTreeMap::new(),
+    )
+    .unwrap();
+    let list = |fs: &mut VfsEngine, ino| {
+        fs.readdir(ino, 0, 0)
+            .unwrap()
+            .0
+            .into_iter()
+            .map(|entry| entry.name)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(list(&mut fs, ROOT_INO), ["src"]);
+    for name in [".git", "gone", "private", "other"] {
+        assert!(matches!(fs.lookup(ROOT_INO, name), Err(VfsError::NotFound)));
+    }
+    let src = fs.lookup(ROOT_INO, "src").unwrap().ino;
+    assert_eq!(list(&mut fs, src), ["base.rs", "fresh.rs"]);
+    for name in ["private.txt", "extra.txt"] {
+        assert!(matches!(fs.lookup(src, name), Err(VfsError::NotFound)));
+    }
+    let base = fs.lookup(src, "base.rs").unwrap();
+    assert_eq!(fs.read(base.ino, 0, 100).unwrap(), b"base");
+    let fresh = fs.lookup(src, "fresh.rs").unwrap();
+    assert_eq!(fs.read(fresh.ino, 0, 100).unwrap(), b"new");
+    assert_ne!(fresh.mode & 0o111, 0);
+    for file in [base, fresh] {
+        assert_eq!(file.mtime_sec, 0);
+        assert_eq!(file.mode & 0o222, 0);
+        assert!(matches!(
+            fs.write(file.ino, 0, b"change"),
+            Err(VfsError::PermissionDenied)
+        ));
+    }
+    let scratch = fs.create_file(src, "private.txt", 0o644).unwrap();
+    fs.write(scratch.ino, 0, b"local").unwrap();
+    assert_eq!(fs.read(scratch.ino, 0, 100).unwrap(), b"local");
+    assert!(!fs.source_guard().load(Ordering::Acquire));
+
+    // Force a keyed path missing from the pinned revision. Even if a tool
+    // treats the failed lookup as optional, the runner must reject its result.
+    let missing = MerkleNode::from_leaves([("missing".to_string(), [0; 32])]);
+    let mut broken = VfsEngine::for_compute(
+        &view,
+        &crate::MountOpts::default(),
+        missing,
+        BTreeMap::new(),
+        BTreeMap::new(),
+    )
+    .unwrap();
+    let failed = broken.source_guard();
+    assert!(broken.lookup(ROOT_INO, "missing").is_err());
+    assert!(failed.load(Ordering::Acquire));
+}
+
 fn basic_step(name: &str, cmd: &str) -> ComputeSpec {
     ComputeSpec {
         name: name.to_string(),
@@ -855,6 +986,28 @@ fn merkle_ok_input_digest_matches_full_tree_digest_across_mutations() {
 
     // Verify base trees were actually memoized (1 entry per InputSpec for the shared base_oid).
     assert_eq!(merkle_cache.len(), specs.len());
+}
+
+#[test]
+fn native_nested_output_roots_are_captured_once_and_restored() {
+    let (dir, store, head) = init_git_repo(&[("source", "hello")]);
+    let root = dir.path();
+    create_delta(&store, root, "nested", &head, vec![]);
+    let mut producer = basic_step("producer", "mkdir dist && cat source > dist/index.js");
+    producer.outputs = vec!["dist".into(), "dist/index.js".into()];
+    let mut consumer = basic_step("consumer", "cat dist/index.js");
+    consumer.deps = vec!["producer".into()];
+    let plan = ComputePlan {
+        steps: vec![producer, consumer],
+    };
+    let engine = ComputeEngine::open(root).unwrap();
+    let reports = engine.run_plan(&store, "nested", &plan).unwrap();
+    assert_eq!(reports[1].stdout, "hello");
+    let digest = reports[0].artifact_digest.as_deref().unwrap();
+    let manifest = engine.store().cas().verify_artifact(digest).unwrap();
+    assert_eq!(manifest.entries.len(), 2);
+    assert_eq!(manifest.entries[0].rel_path, "dist");
+    assert_eq!(manifest.entries[1].rel_path, "dist/index.js");
 }
 
 #[test]
@@ -1894,7 +2047,7 @@ mod blind_review_store_tests {
 
         assert!(!cstore.cas().has_artifact(".."));
         assert!(cstore.cas().verify_artifact("..").is_err());
-        assert!(cstore.cas().quarantine_if_corrupt("..").is_ok());
+        assert!(cstore.cas().quarantine_if_corrupt("..", None).is_ok());
 
         let lookup_res = cstore.lookup("k-bad").unwrap();
         assert!(
@@ -2018,4 +2171,75 @@ fn remove_dir_all_writable_never_follows_root_or_dangling_symlinks() {
     // Restore permissions so TempDir cleanup succeeds cleanly.
     fs::set_permissions(&external_dir, fs::Permissions::from_mode(0o755)).unwrap();
     fs::set_permissions(&external_file, fs::Permissions::from_mode(0o644)).unwrap();
+}
+
+#[test]
+fn virtual_compute_input_rejects_shadowing_mutable_ref() {
+    let (dir, store, head) = init_git_repo(&[("source", "original")]);
+    let id = create_delta(&store, dir.path(), "saved", &head, vec![]);
+    let labels = [id.clone()];
+    engine::PinnedBatch::resolve(&store, &labels)
+        .unwrap()
+        .validate_virtual_ids()
+        .unwrap();
+    let other = create_delta(
+        &store,
+        dir.path(),
+        &id,
+        &head,
+        vec![make_blob_op(&store, "source", b"changed", false)],
+    );
+    assert_eq!(store.resolve(&id).unwrap().id.0, other);
+    let batch = engine::PinnedBatch::resolve(&store, &labels).unwrap();
+    assert!(
+        matches!(batch.validate_virtual_ids(), Err(ComputeError::InvalidPlan(e)) if e.contains("shadows"))
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires Linux FUSE, bubblewrap and user namespaces"]
+fn virtual_cancellation_reaps_running_step_and_releases_pins() {
+    use std::sync::atomic::AtomicBool;
+    use std::time::{Duration, Instant};
+
+    let (dir, store, head) = init_git_repo(&[("source", "input")]);
+    let id = create_delta(&store, dir.path(), "candidate", &head, vec![]);
+    let engine = ComputeEngine::open_virtual(dir.path()).unwrap();
+    let plan = ComputePlan::from_json_str(&serde_json::json!({"steps":[
+        {"name":"producer","inputs":"FullTree","command":["/bin/sh","-ec","touch started && exec sleep 15"],
+         "outputs":["started"],"env":{"VEPO_FROZEN_HOST_ID":"a".repeat(64)}},
+        {"name":"consumer","deps":["producer"],"inputs":"FullTree","command":["/bin/true"],
+         "env":{"VEPO_FROZEN_HOST_ID":"a".repeat(64)}}
+    ]}).to_string()).unwrap();
+    let mounts = engine.store().compute_root().join("mounts");
+    let flag = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        let signal = scope.spawn(|| {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while !fs::read_dir(&mounts)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .any(|entry| entry.path().join("root/started").is_file())
+            {
+                assert!(Instant::now() < deadline, "producer never started");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            let sent = Instant::now();
+            flag.store(true, Ordering::Release);
+            sent
+        });
+        let err = engine
+            .run_plan_with_cancel(&store, &id, &plan, Some(&flag))
+            .unwrap_err();
+        assert!(err.to_string().contains("cancelled"), "{err}");
+        assert!(
+            signal.join().unwrap().elapsed() < Duration::from_secs(10),
+            "cancellation waited for the producer to exit on its own"
+        );
+    });
+    assert_eq!(engine.stats().unwrap().action_count, 0);
+    assert!(fs::read_dir(mounts).unwrap().next().is_none());
+    engine.prune(0).unwrap();
 }

@@ -229,3 +229,52 @@ fn execution_uses_the_saved_tree_and_cannot_be_retargeted() {
         assert_eq!(e.lookup(src, "leaf").unwrap().ino, file);
     }
 }
+
+#[test]
+fn virtual_frozen_packages_deny_new_children_and_allow_sibling_outputs() {
+    let (_root, mut engine) = fixture();
+    engine.source = Some(crate::compute::MerkleNode::empty());
+    let layer = ["node_modules", "client/node_modules"]
+        .into_iter()
+        .map(|root| {
+            (
+                format!("{root}/pkg/index.js"),
+                DeltaEntry::File {
+                    bytes: Arc::new(b"frozen".to_vec()),
+                    executable: false,
+                },
+            )
+        })
+        .collect();
+    engine.install_packages(layer, BTreeMap::new()).unwrap();
+    let client = engine.lookup(ROOT_INO, "client").unwrap();
+    assert_ne!(client.mode & 0o200, 0);
+    let scratch = engine
+        .mkdir(client.ino, "node_modules-cache", 0o755)
+        .unwrap();
+    engine.create_file(scratch.ino, "new", 0o644).unwrap();
+    for parent in [ROOT_INO, client.ino] {
+        let modules = engine.lookup(parent, "node_modules").unwrap();
+        let package = engine.lookup(modules.ino, "pkg").unwrap();
+        for dir in [modules, package] {
+            assert!(matches!(
+                engine.create_file(dir.ino, "new", 0o644),
+                Err(VfsError::PermissionDenied)
+            ));
+            assert!(matches!(
+                engine.mkdir(dir.ino, "missing", 0o755),
+                Err(VfsError::PermissionDenied)
+            ));
+            assert!(matches!(
+                engine.symlink(dir.ino, "link", "index.js"),
+                Err(VfsError::PermissionDenied)
+            ));
+            assert!(matches!(
+                engine.rename(scratch.ino, "new", dir.ino, "moved"),
+                Err(VfsError::PermissionDenied)
+            ));
+            assert_eq!(dir.mode & 0o222, 0);
+        }
+    }
+    engine.lookup(scratch.ino, "new").unwrap();
+}
