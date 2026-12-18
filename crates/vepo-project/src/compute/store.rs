@@ -131,10 +131,15 @@ impl ArtifactCas {
     }
 
     pub fn has_artifact(&self, digest: &str) -> bool {
-        self.artifact_dir(digest).join("manifest.json").is_file()
+        is_valid_digest(digest) && self.artifact_dir(digest).join("manifest.json").is_file()
     }
 
     fn acquire_digest_lock(&self, digest: &str) -> Result<File, ComputeError> {
+        if !is_valid_digest(digest) {
+            return Err(ComputeError::ArtifactIntegrity(format!(
+                "invalid artifact digest {digest:?}"
+            )));
+        }
         fs::create_dir_all(&self.artifacts_dir)?;
         let lock_path = self.artifacts_dir.join(format!(".lock-{digest}"));
         let file = OpenOptions::new()
@@ -148,6 +153,9 @@ impl ArtifactCas {
     }
 
     fn quarantine_corrupt_artifact_unlocked(&self, digest: &str) -> Result<(), ComputeError> {
+        if !is_valid_digest(digest) {
+            return Ok(());
+        }
         let target_dir = self.artifact_dir(digest);
         if fs::symlink_metadata(&target_dir).is_err() {
             return Ok(());
@@ -169,6 +177,9 @@ impl ArtifactCas {
     }
 
     pub(crate) fn quarantine_if_corrupt(&self, digest: &str) -> Result<(), ComputeError> {
+        if !is_valid_digest(digest) {
+            return Ok(());
+        }
         let _lock = self.acquire_digest_lock(digest)?;
         if fs::symlink_metadata(self.artifact_dir(digest)).is_ok()
             && self.verify_artifact(digest).is_err()
@@ -326,6 +337,11 @@ impl ArtifactCas {
 
     /// Verify manifest integrity, path safety, and every file/symlink/dir in the CAS bundle.
     pub fn verify_artifact(&self, digest: &str) -> Result<ArtifactManifest, ComputeError> {
+        if !is_valid_digest(digest) {
+            return Err(ComputeError::ArtifactIntegrity(format!(
+                "invalid artifact digest {digest:?}"
+            )));
+        }
         let dir = self.artifact_dir(digest);
         let manifest_path = dir.join("manifest.json");
         let raw = fs::read(&manifest_path).map_err(|e| {
@@ -431,6 +447,11 @@ impl ArtifactCas {
         dest_workspace: &Path,
         make_readonly: bool,
     ) -> Result<Vec<String>, ComputeError> {
+        if !is_valid_digest(digest) {
+            return Err(ComputeError::ArtifactIntegrity(format!(
+                "invalid artifact digest {digest:?}"
+            )));
+        }
         let manifest = self.verify_artifact(digest)?;
         let files_root = self.artifact_dir(digest).join("files");
 
@@ -896,7 +917,7 @@ impl ComputeStore {
                     params![digest],
                     |row| row.get(0),
                 )?;
-                if still_ref == 0 {
+                if still_ref == 0 && is_valid_digest(&digest) {
                     let dir = self.cas.artifact_dir(&digest);
                     if dir.is_dir() {
                         let sz = size_map
@@ -914,6 +935,13 @@ impl ComputeStore {
 
         Ok(reclaimed)
     }
+}
+
+pub(crate) fn is_valid_digest(digest: &str) -> bool {
+    digest.len() == 64
+        && digest
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 fn is_sqlite_busy(err: &rusqlite::Error) -> bool {

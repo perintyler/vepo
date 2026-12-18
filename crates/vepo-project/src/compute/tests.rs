@@ -1812,4 +1812,112 @@ mod blind_review_store_tests {
         );
         assert_eq!(reports[1].stdout.trim(), "immutable");
     }
+
+    #[cfg(unix)]
+    #[test]
+    fn apply_readonly_chmod_never_follows_symlinks_outside_workspace() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let victim_dir = TempDir::new().unwrap();
+        let victim_file = victim_dir.path().join("victim.txt");
+        fs::write(&victim_file, "host-data\n").unwrap();
+        fs::set_permissions(&victim_file, fs::Permissions::from_mode(0o644)).unwrap();
+
+        let (dir, store, head) = init_git_repo(&[("src/in.txt", "ok\n")]);
+        let root = dir.path();
+        create_delta(
+            &store,
+            root,
+            "d-ro-symlink",
+            &head,
+            vec![DeltaOp {
+                path: "ro_link".into(),
+                tier: OpTier::Blob,
+                key: "file:*".into(),
+                op: OpKind::PutSymlink {
+                    target: victim_dir.path().to_string_lossy().into_owned(),
+                },
+            }],
+        );
+
+        let mut step = basic_step("check", "echo ok");
+        step.readonly_paths = vec!["ro_link".into()];
+        let plan = ComputePlan { steps: vec![step] };
+
+        let engine = ComputeEngine::open(root).unwrap();
+        let reports = engine.run_plan(&store, "d-ro-symlink", &plan).unwrap();
+        assert_eq!(reports.len(), 1);
+        assert_eq!(reports[0].exit_code, 0, "stderr={}", reports[0].stderr);
+
+        let mode = fs::metadata(&victim_file).unwrap().permissions().mode();
+        assert_ne!(
+            mode & 0o200,
+            0,
+            "external victim.txt write bit (0o200) must not be stripped via symlink; mode={mode:#o}"
+        );
+    }
+
+    #[test]
+    fn invalid_digest_in_cache_db_never_deletes_compute_root() {
+        let tmp = TempDir::new().unwrap();
+        let cstore = ComputeStore::open(tmp.path()).unwrap();
+        let compute_root = cstore.compute_root().to_path_buf();
+
+        // Publish one real artifact so total_bytes > 0 and prune_with_grace(0, 0) exercises LRU eviction.
+        let src_ws = tmp.path().join("ws");
+        fs::create_dir_all(src_ws.join("out")).unwrap();
+        fs::write(src_ws.join("out/a.txt"), "hello world\n").unwrap();
+        let real_digest = cstore
+            .cas()
+            .publish_outputs(&src_ws, &["out".into()])
+            .unwrap()
+            .expect("expected real artifact digest");
+
+        let db_path = compute_root.join("cache.db");
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        for (key, digest, ts) in [
+            ("k-bad", "..", 1i64),
+            ("k-bad-prune", "..", 2i64),
+            ("k-real", real_digest.as_str(), 3i64),
+        ] {
+            conn.execute(
+                "INSERT INTO actions (
+                    compute_key, recipe_digest, input_digest, observed_json, artifact_digest,
+                    exit_code, stdout, stderr, duration_ms, cpu_ms, producer_delta,
+                    created_at, last_used_at, hit_count
+                ) VALUES (?1, 'r', 'i', NULL, ?2, 0, '', '', 1, 0, 'd', ?3, ?3, 0)",
+                rusqlite::params![key, digest, ts],
+            )
+            .unwrap();
+        }
+        drop(conn);
+
+        assert!(!cstore.cas().has_artifact(".."));
+        assert!(cstore.cas().verify_artifact("..").is_err());
+        assert!(cstore.cas().quarantine_if_corrupt("..").is_ok());
+
+        let lookup_res = cstore.lookup("k-bad").unwrap();
+        assert!(
+            lookup_res.is_none(),
+            "lookup with invalid digest must return None"
+        );
+        assert!(
+            compute_root.is_dir(),
+            "compute_root must remain intact after lookup"
+        );
+        assert!(
+            db_path.is_file(),
+            "cache.db must remain intact after lookup"
+        );
+
+        cstore.prune_with_grace(0, 0).unwrap();
+        assert!(
+            compute_root.is_dir(),
+            "compute_root must remain intact after prune_with_grace(0, 0)"
+        );
+        assert!(
+            db_path.is_file(),
+            "cache.db must remain intact after prune_with_grace(0, 0)"
+        );
+    }
 }

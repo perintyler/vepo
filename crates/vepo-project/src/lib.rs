@@ -1442,8 +1442,7 @@ pub fn build_macos_seatbelt_profile(
         ));
     }
     let private_bases = cache_prune::vepo_cache_home().join("private-bases");
-    let canon_private_bases =
-        std::fs::canonicalize(&private_bases).unwrap_or_else(|_| private_bases.clone());
+    let canon_private_bases = canonicalize_best_effort(&private_bases);
     profile.push_str(&format!(
         "(deny file-write* (subpath \"{}\"))\n",
         escape_sbpl_path(&private_bases)
@@ -1458,6 +1457,29 @@ pub fn build_macos_seatbelt_profile(
         profile.push_str("(deny network*)\n(allow network* (local ip))\n");
     }
     Ok(profile)
+}
+
+fn canonicalize_best_effort(path: &Path) -> PathBuf {
+    if let Ok(canon) = std::fs::canonicalize(path) {
+        return canon;
+    }
+    let mut missing_suffix: Vec<std::ffi::OsString> = Vec::new();
+    let mut cur = path;
+    while let Some(parent) = cur.parent() {
+        if let Some(name) = cur.file_name() {
+            missing_suffix.push(name.to_os_string());
+        } else {
+            break;
+        }
+        if let Ok(mut canon) = std::fs::canonicalize(parent) {
+            for comp in missing_suffix.into_iter().rev() {
+                canon.push(comp);
+            }
+            return canon;
+        }
+        cur = parent;
+    }
+    path.to_path_buf()
 }
 
 /// Apply a macOS Seatbelt profile directly in the forked child via `sandbox_init` (`pre_exec`),

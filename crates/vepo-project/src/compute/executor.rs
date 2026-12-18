@@ -75,6 +75,8 @@ impl Drop for TempJobDir {
 /// CoW workspace pool and command runner.
 pub struct ComputeExecutor {
     repo_root: PathBuf,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    compute_root: PathBuf,
     bases_dir: PathBuf,
     jobs_dir: PathBuf,
 }
@@ -87,6 +89,7 @@ impl ComputeExecutor {
         fs::create_dir_all(&jobs_dir)?;
         Ok(Self {
             repo_root: repo_root.to_path_buf(),
+            compute_root: compute_root.to_path_buf(),
             bases_dir,
             jobs_dir,
         })
@@ -145,14 +148,23 @@ impl ComputeExecutor {
         for rel in deletions {
             ensure_no_symlink_ancestors(&job_dir, &rel)?;
             let dst = job_dir.join(&rel);
-            if let Ok(meta) = fs::symlink_metadata(&dst) {
-                let _ = make_writable(&dst);
-                if meta.is_dir() {
-                    let _ = remove_dir_all_writable(&dst);
-                } else {
-                    let _ = fs::remove_file(&dst);
+            match fs::symlink_metadata(&dst) {
+                Ok(meta) => {
+                    let _ = make_writable(&dst);
+                    let rm_res = if meta.is_dir() {
+                        remove_dir_all_writable(&dst)
+                    } else {
+                        fs::remove_file(&dst)
+                    };
+                    if let Err(e) = rm_res {
+                        if e.kind() != std::io::ErrorKind::NotFound {
+                            return Err(ComputeError::Io(e));
+                        }
+                    }
+                    prune_empty_ancestors(&job_dir, dst.parent())?;
                 }
-                prune_empty_ancestors(&job_dir, dst.parent())?;
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(ComputeError::Io(e)),
             }
         }
 
@@ -348,8 +360,20 @@ impl ComputeExecutor {
                     &spec.readonly_paths,
                     false,
                 )?;
-                append_seatbelt_allow_dir(&mut profile, &job_home);
-                append_seatbelt_allow_dir(&mut profile, &job_tmp);
+                append_seatbelt_dir_rule(&mut profile, "deny", &self.compute_root);
+                append_seatbelt_dir_rule(&mut profile, "allow", job_dir);
+                append_seatbelt_dir_rule(&mut profile, "allow", &job_home);
+                append_seatbelt_dir_rule(&mut profile, "allow", &job_tmp);
+                let canon_job = fs::canonicalize(job_dir).unwrap_or_else(|_| job_dir.to_path_buf());
+                for ro in &spec.readonly_paths {
+                    let clean_ro = vepo_core::validate_rel_path(ro)
+                        .map_err(|e| ComputeError::InvalidPlan(e.to_string()))?;
+                    let full_ro = canon_job.join(&clean_ro);
+                    profile.push_str(&format!(
+                        "(deny file-write* (subpath \"{}\"))\n",
+                        escape_seatbelt_path(&full_ro)
+                    ));
+                }
                 let mut cmd = Command::new("/usr/bin/sandbox-exec");
                 cmd.env_clear()
                     .arg("-p")
@@ -405,21 +429,23 @@ impl ComputeExecutor {
 }
 
 #[cfg(target_os = "macos")]
-fn append_seatbelt_allow_dir(profile: &mut String, dir: &Path) {
-    let escape = |p: &Path| {
-        p.to_string_lossy()
-            .replace('\\', "\\\\")
-            .replace('"', "\\\"")
-    };
+fn escape_seatbelt_path(p: &Path) -> String {
+    p.to_string_lossy()
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+}
+
+#[cfg(target_os = "macos")]
+fn append_seatbelt_dir_rule(profile: &mut String, action: &str, dir: &Path) {
     let canon = fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
     profile.push_str(&format!(
-        "(allow file-write* (subpath \"{}\"))\n",
-        escape(&canon)
+        "({action} file-write* (subpath \"{}\"))\n",
+        escape_seatbelt_path(&canon)
     ));
     if canon != dir {
         profile.push_str(&format!(
-            "(allow file-write* (subpath \"{}\"))\n",
-            escape(dir)
+            "({action} file-write* (subpath \"{}\"))\n",
+            escape_seatbelt_path(dir)
         ));
     }
 }
@@ -679,14 +705,32 @@ fn apply_readonly_chmod(job_dir: &Path, readonly_paths: &[String]) {
     {
         use std::os::unix::fs::PermissionsExt;
         for rel in readonly_paths {
-            let p = job_dir.join(rel.trim_end_matches('/'));
-            if !p.exists() {
+            let clean_rel = rel.trim_end_matches('/');
+            if vepo_core::validate_rel_path(clean_rel).as_deref() != Ok(clean_rel) {
                 continue;
             }
-            for entry in WalkDir::new(&p).follow_links(false).into_iter().flatten() {
-                if let Ok(meta) = fs::symlink_metadata(entry.path()) {
-                    if !meta.file_type().is_symlink() {
-                        let mode = meta.permissions().mode() & !0o222;
+            if ensure_no_symlink_ancestors(job_dir, clean_rel).is_err() {
+                continue;
+            }
+            let p = job_dir.join(clean_rel);
+            let Ok(meta) = fs::symlink_metadata(&p) else {
+                continue;
+            };
+            if meta.file_type().is_symlink() {
+                continue;
+            }
+            for entry in WalkDir::new(&p)
+                .follow_links(false)
+                .follow_root_links(false)
+                .into_iter()
+                .flatten()
+            {
+                if entry.file_type().is_symlink() {
+                    continue;
+                }
+                if let Ok(entry_meta) = fs::symlink_metadata(entry.path()) {
+                    if !entry_meta.file_type().is_symlink() {
+                        let mode = entry_meta.permissions().mode() & !0o222;
                         let _ = fs::set_permissions(entry.path(), fs::Permissions::from_mode(mode));
                     }
                 }

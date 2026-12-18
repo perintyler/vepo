@@ -25,7 +25,7 @@ Vepo's shared computation architecture generalizes PR #56's single-slot, pnpm/Ba
    - Generalized `Role::Consumer` to support multiple simultaneous non-overlapping read-only mounted artifacts (`Consumer(Vec<String>)`) protecting all mounted roots and ancestors.
    - Upgraded `pnpm/build.rs` from a single rolling `.vepo/sdk-builds/<installation_id>` file + global lock to a multi-variant CAS (`blobs/`, `records/`, `traces/`) with lock-free cache-hit reads, per-variant inflight locks, and automatic migration from legacy single-slot cache files.
 3. **Parallel `vepo compare` & Sound `vepo verify` Caching (`crates/vepo-cli/src/verify_engine.rs`)**:
-   - Parallelized `vepo compare` and `vepo verify --mode counterfactual` with content-addressed `(tree_content_digest, command, config)` cell deduplication and bounded worker threads.
+   - Parallelized `vepo compare` and `vepo verify --mode counterfactual` with content-addressed `(candidate.id, tree_content_digest, command, config)` cell deduplication and bounded worker threads.
    - Implemented and unit-tested `lookup_cached_verdict` (backed by `VepoStore::find_valid_verdict`) as a helper in `verify_engine.rs` with full `vepo.toml` (`setup_cmd`, `readonly_paths`, `sync_files`, `services`) environment binding and strict non-canonical path handling (not yet wired into default `vepo verify` to preserve fresh-run semantics).
 4. **CLI Interface (`crates/vepo-cli/src/compute_cmd.rs`)**:
    - Added `vepo compute run`, `vepo compute batch`, `vepo compute stats`, and `vepo compute prune` (human and `--json` output).
