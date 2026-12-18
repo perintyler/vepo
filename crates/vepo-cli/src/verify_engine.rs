@@ -305,6 +305,18 @@ pub fn compute_ad_hoc_policy_digest(
     p.policy_digest()
 }
 
+pub(crate) fn diagnostic_opts(cfg: &VepoConfig) -> MountOpts {
+    MountOpts {
+        readonly_paths: cfg.readonly_paths.clone(),
+        setup_cmd: cfg.setup_cmd.clone(),
+        sync_files: cfg.sync_files.clone(),
+        env_templates: cfg.env.clone(),
+        services: cfg.services.clone(),
+        stream_output: false,
+        ..Default::default()
+    }
+}
+
 /// Run a single candidate Delta in a private virtual checkout and return a `CounterfactualCheck`.
 #[allow(clippy::too_many_arguments)]
 fn run_single_check(
@@ -317,15 +329,7 @@ fn run_single_check(
     cfg: &VepoConfig,
 ) -> Result<(CounterfactualCheck, ParsedTestOutput, bool)> {
     let t0 = Instant::now();
-    let opts = MountOpts {
-        readonly_paths: cfg.readonly_paths.clone(),
-        setup_cmd: cfg.setup_cmd.clone(),
-        sync_files: cfg.sync_files.clone(),
-        env_templates: cfg.env.clone(),
-        services: cfg.services.clone(),
-        stream_output: false,
-        ..Default::default()
-    };
+    let opts = diagnostic_opts(cfg);
     let run_res = run_private_checkout(
         store,
         repo_root,

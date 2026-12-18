@@ -82,6 +82,26 @@ The last 256 completed diagnostics are recorded in the store's virtual_diagnosti
 
 To cancel a virtual diagnostic or live session over MCP, send a `notifications/cancelled` notification with the original `requestId` on the same connection. The server checks cancellation before launching the command, while waiting, and after retirement before accepting a result. Cancellation stops dispatch and triggers child cleanup. A late notification cannot revoke an already completed result or erase a recorded receipt. A normal stdin EOF lets outstanding calls finish. See [stdio framing and disconnects](INTERFACE_SPEC.md#stdio-framing-and-disconnects).
 
+### Shared Barry SDK builds
+
+On Linux, prepare the agent gateway and its workspace dependencies once for the group. Each agent can use the same installation ID on a different saved Delta.
+
+~~~sh
+installation=$(vepo prepare-pnpm task --filter @barry-rocks/agent-gateway-bag) || exit 1
+vepo run task --installation "$installation" --no-capture --sdk-build -- \
+  pnpm --dir engine/agent-gateway typecheck
+vepo run task --installation "$installation" --no-capture --sdk-build -- \
+  pnpm --dir engine/agent-gateway run test src/bag-egress-installation.test.ts
+~~~
+
+The CLI flag requests a trusted deterministic `node sdk/scripts/build.mjs` producer with one output directory, `sdk/dist`. Vepo mounts it read-only in each consumer. Other writes stay private. The producer and each consumer run in separate disposable FUSE mounts. An existing output path, a draft, a stale named revision or a changed installation input prevents a successful diagnostic. Prepare again for manifest, workspace or lockfile changes. The gateway check covers that package. Barry's repository-wide build, review, preflight and release requirements still apply.
+
+The stderr receipt gives the selected Delta, base, installation, attempt, command time in microseconds, exit status, producer Delta, build digest and reuse decision. An exact ID remains pinned. Check the current head before counting a result for a moving task. The command time excludes the SDK build and mount setup. A failed producer stops execution before the consumer.
+
+One rolling cache entry per installation lives in `.vepo/sdk-builds`. Writers coordinate with a file lock. Vepo seals a successful producer after retirement, checks cancellation and atomically replaces the entry. Readers validate checksums and decode a private copy. A damaged entry stops execution. While idle, remove the damaged data file named by the installation ID to force a rebuild.
+
+The key covers the Git base, installation, producer command, read-only policy, SDK edits and observed source inputs. The filesystem records failed lookups and enumerations. A root listing makes additions and deletions anywhere relevant. An existing regular file outside the SDK can change without invalidating a build if the build never looked up that file and its mode stays unchanged. These checks assume deterministic behavior based on workspace contents and a stable trusted host, tool directory and local store. Time, inode numbers, random data, host files and external services are outside this contract. For such builds omit `--sdk-build` and run a fresh build and check together in one command. No native retry occurs.
+
 ## Reproduce the Linux diagnostics
 
 Use the reviewed revision on a fresh disposable host meeting the requirements above, with Git, a Rust toolchain and `/usr/bin/python3` including the `sqlite3` module for read-only journal inspection. From the repository root in Bash, keep the logs outside the checkout. The ignored tests exercise actual mounts. Confirm both source and live suites ran tests and passed. A suite with zero executed tests provides no Linux evidence.

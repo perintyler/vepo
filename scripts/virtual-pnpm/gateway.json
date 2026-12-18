@@ -1,0 +1,26 @@
+[
+  {
+    "path": "engine/agent-gateway/src/bag-egress-installation.ts",
+    "workspace": "engine/agent-gateway",
+    "test": "src/bag-egress-installation.test.ts",
+    "old": "const method = (request.method",
+    "new": "const method: number = (request.method",
+    "reject": "bag-egress-installation.ts(44,9): error TS2322"
+  },
+  {
+    "path": "engine/agent-gateway/src/bag-egress-installation.ts",
+    "workspace": "engine/agent-gateway",
+    "test": "src/bag-egress-installation.test.ts",
+    "old": "const method = (request.method",
+    "new": "const method: string = (request.method",
+    "passed": 3
+  },
+  {
+    "path": "engine/agent-gateway/src/bag-egress-installation.test.ts",
+    "workspace": "engine/agent-gateway",
+    "test": "src/bag-egress-installation.test.ts",
+    "old": "expect(upstreamHits[1]?.headers.authorization).toBeUndefined();",
+    "new": "expect(upstreamHits[1]?.headers.authorization).toBeUndefined();\n    expect(JSON.stringify(upstreamHits[1]?.headers)).not.toContain(INSTALL_SECRET);",
+    "passed": 3
+  }
+]

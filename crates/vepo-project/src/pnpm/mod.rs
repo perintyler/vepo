@@ -2,6 +2,8 @@
 //! CLI and MCP. A directory backend is never a substitute for this request.
 #[cfg(target_os = "linux")]
 mod attempt;
+mod build;
+pub use build::run_sdk;
 mod inputs;
 mod installation;
 #[cfg(target_os = "linux")]
@@ -149,6 +151,8 @@ pub struct Receipt {
     pub retired: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     artifact: Option<ArtifactReceipt>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub build_reused: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -156,6 +160,14 @@ struct ArtifactReceipt {
     producer: String,
     path: String,
     digest: String,
+}
+
+impl Receipt {
+    pub fn build(&self) -> Option<(&str, &str)> {
+        self.artifact
+            .as_ref()
+            .map(|a| (a.producer.as_str(), a.digest.as_str()))
+    }
 }
 
 impl ArtifactReceipt {
@@ -175,6 +187,7 @@ pub(crate) enum Transfer<'a> {
     Consume {
         artifact: &'a Artifact,
         producer: &'a str,
+        current: Option<(&'a str, bool)>,
     },
 }
 
@@ -267,14 +280,23 @@ pub(crate) fn run_attempt<'a, I: Copy + Into<Option<&'a str>>, O>(
         "virtual diagnostics require a target without an active lease"
     );
     let selected = select(root, store, request.target, request.draft_token)?;
-    if !matches!(transfer, Transfer::None) {
+    if let Transfer::Consume {
+        current: Some((expected, _)),
+        ..
+    } = transfer
+    {
+        ensure!(
+            request.draft_token.is_none() && selected.delta.id.as_str() == expected,
+            "source changed during SDK build"
+        );
+    } else if !matches!(transfer, Transfer::None) {
         ensure!(
             request.draft_token.is_none() && selected.delta.id.as_str() == request.target,
             "artifact jobs require exact saved revisions"
         );
     }
     let view = VirtualView::for_delta(root, &selected.delta, store.cas());
-    let (tools, image, layer, times) = if let Some(id) = installation {
+    let (tools, image, layer, times, tool_hashes) = if let Some(id) = installation {
         let files = inputs::select(&view, &selected.draft)?;
         let tools = Tools::locate()?;
         let installed = installation::load(&store.vepo_dir().join("pnpm"), id, &files, &tools)?;
@@ -283,9 +305,10 @@ pub(crate) fn run_attempt<'a, I: Copy + Into<Option<&'a str>>, O>(
             Some(installed.image),
             installed.layer,
             installed.input_times,
+            Some(installed.tool_hashes),
         )
     } else {
-        (None, None, Default::default(), Default::default())
+        (None, None, Default::default(), Default::default(), None)
     };
     let mut engine = VfsEngine::for_attempt(&view, &opts, selected.draft, layer, times)?;
     match transfer {
@@ -306,6 +329,14 @@ pub(crate) fn run_attempt<'a, I: Copy + Into<Option<&'a str>>, O>(
         !image.is_some_and(|i| i.failed()),
         "package image changed during execution, run prepare-pnpm"
     );
+    if !matches!(transfer, Transfer::None) {
+        if let (Some(tools), Some(expected)) = (tools, tool_hashes) {
+            ensure!(
+                tools.hashes()? == expected,
+                "toolchain changed during artifact job"
+            );
+        }
+    }
     // The sandbox, FUSE worker and attempt directory have retired. Only
     // this owner may seal the in-memory files. Do not publish on journal error.
     let sealed = match transfer {
@@ -320,10 +351,17 @@ pub(crate) fn run_attempt<'a, I: Copy + Into<Option<&'a str>>, O>(
         _ => None,
     };
     let receipt = Receipt {
+        build_reused: match transfer {
+            Transfer::Consume {
+                current: Some((_, reused)),
+                ..
+            } => Some(reused),
+            _ => None,
+        },
         artifact: match transfer {
-            Transfer::Consume { artifact, producer } => {
-                Some(ArtifactReceipt::new(producer, artifact))
-            }
+            Transfer::Consume {
+                artifact, producer, ..
+            } => Some(ArtifactReceipt::new(producer, artifact)),
             _ => sealed
                 .as_ref()
                 .map(|a| ArtifactReceipt::new(request.target, a)),
