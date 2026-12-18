@@ -1,4 +1,6 @@
 mod live;
+mod team;
+mod verify;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -180,10 +182,14 @@ pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
         // Spec §5.1 #1: long-running execution tools MUST NOT block read/status/log tools
         // on the same MCP connection. Dispatch them on a worker thread.
         let is_long_running = req.method == "tools/call"
-            && matches!(
-                req.params["name"].as_str(),
-                Some("vepo_run" | "vepo_verify" | "vepo_check" | "vepo_live")
-            );
+            && match req.params["name"].as_str() {
+                Some(
+                    "vepo_run" | "vepo_verify" | "vepo_check" | "vepo_live" | "vepo_team_submit"
+                    | "vepo_team_status",
+                ) => true,
+                Some("vepo_edit" | "vepo_batch_edit") => req.params["arguments"]["submit"] == true,
+                _ => false,
+            };
         if is_long_running {
             in_flight.retain(|h| !h.is_finished());
             let Some(flag) = connection.lock().unwrap().register(id.clone()) else {
@@ -548,16 +554,17 @@ fn tool_definitions() -> Vec<Value> {
             "name": "vepo_edit",
             "description": "Edit a Delta without checkout. Supply content or replace+with. Replacement matches are non-overlapping.",
             "inputSchema": {
-                "type": "object",
+                "type": "object", "additionalProperties": false,
                 "properties": {
-                    "delta": { "type": "string", "description": "Optional Delta ref/ID (defaults to VEPO_DELTA, VEPO_TASK, or active slot)" },
+                    "delta": { "type": "string", "description": "Writable Delta name. Omit only to use the active Slot or environment." },
                     "path": { "type": "string" },
                     "content": { "type": "string" },
                     "replace": { "type": "string" },
                     "with": { "type": "string" },
                     "all": { "type": "boolean" },
                     "expected_digest": { "type": "string" },
-                    "expected_delta_id": { "type": "string" },
+                    "submit": { "type": "boolean", "description": "After saving, submit to the Linux team watcher. Requires expected_delta_id. On submission.status = error, inspect vepo_team_status and retry only vepo_team_submit with the returned delta_id." },
+                    "expected_delta_id": { "type": "string", "description": "Full delta_id from vepo_read. Reuse this guard on retries. On STALE_READ, read the current revision before deciding whether to edit again." },
                     "message": { "type": "string" }
                 },
                 "required": ["path"]
@@ -567,13 +574,13 @@ fn tool_definitions() -> Vec<Value> {
             "name": "vepo_batch_edit",
             "description": "Apply sequential edits atomically in one Delta revision. Each expected_digest checks the bytes after preceding edits. Use <missing> to require absence.",
             "inputSchema": {
-                "type": "object",
+                "type": "object", "additionalProperties": false,
                 "properties": {
-                    "delta": { "type": "string", "description": "Optional Delta ref/ID (defaults to VEPO_DELTA, VEPO_TASK, or active slot)" },
+                    "delta": { "type": "string", "description": "Writable Delta name. Omit only to use the active Slot or environment." },
                     "edits": {
-                        "type": "array",
+                        "type": "array", "minItems": 1,
                         "items": {
-                            "type": "object",
+                            "type": "object", "additionalProperties": false,
                             "properties": {
                                 "path": { "type": "string" },
                                 "replace": { "type": "string" },
@@ -585,7 +592,8 @@ fn tool_definitions() -> Vec<Value> {
                             "required": ["path"]
                         }
                     },
-                    "expected_delta_id": { "type": "string" },
+                    "submit": { "type": "boolean", "description": "After saving, submit to the Linux team watcher. Requires expected_delta_id. On submission.status = error, inspect vepo_team_status and retry only vepo_team_submit with the returned delta_id." },
+                    "expected_delta_id": { "type": "string", "description": "Full delta_id from vepo_read. Reuse this guard on retries. On STALE_READ, read the current revision before deciding whether to edit again." },
                     "message": { "type": "string" }
                 },
                 "required": ["edits"]
@@ -593,12 +601,13 @@ fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "vepo_compose",
-            "description": "Combine parallel Deltas before export or landing. Pass two or more names or IDs from vepo_delta_list with the same base_oid. Omit as_ref to preview without updating named Deltas. Inspect conflicts and test the clean result with vepo_verify before publishing.",
+            "description": "Combine same-base Deltas. Prefer full immutable IDs. Returns pinned_delta_ids in input order and a readable delta_id. Unnamed previews are subject to GC. Optional as_ref binds a new name even for conflicts (for vepo_resolve), never overwriting an existing ref. Check status (clean, conflicts, ref_exists) before using the result.",
             "inputSchema": {
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
-                    "deltas": { "type": "array", "items": { "type": "string" } },
-                    "as_ref": { "type": "string" }
+                    "deltas": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+                    "as_ref": { "type": "string", "minLength": 1 }
                 },
                 "required": ["deltas"]
             }
@@ -622,9 +631,10 @@ fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "vepo_check",
-            "description": "Run the repo's configured `check_cmd` (vepo.toml) in an ephemeral Slot of a Delta without capturing writes into the Delta. Returns exit_code, passed, wall_ms and the command output (exec.stdout/stderr).",
+            "description": "Run check_cmd against a named Delta or exact ID in a private checkout. Returns status, delta_id, build_id, passed, wall_ms and command output under exec. As with vepo_verify, only passed means success. External dependencies are unsealed.",
             "inputSchema": {
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
                     "delta": { "type": "string", "description": "Optional Delta ref/ID (defaults to VEPO_DELTA, VEPO_TASK, or active slot)" },
                     "args": { "type": "array", "items": { "type": "string" }, "description": "Optional extra arguments appended to `check_cmd`" }
@@ -694,12 +704,13 @@ fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "vepo_verify",
-            "description": "Compose Deltas and run a diagnostic check. The verified field describes command success only. Verified landing is unavailable.",
+            "description": "Check one exact revision or compose several inputs. Returns status (passed, failed, stale, conflicts, cancelled, mutated, error), pinned IDs and build_id over source, projected files, argv, config and server digests. External dependencies are unsealed. Diagnostic only. Cancellation discards the result after runner cleanup.",
             "inputSchema": {
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
-                    "deltas": { "type": "array", "items": { "type": "string" } },
-                    "command": { "type": "array", "items": { "type": "string" } }
+                    "deltas": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+                    "command": { "type": "array", "minItems": 1, "items": { "type": "string" } }
                 },
                 "required": ["deltas", "command"]
             }
@@ -805,6 +816,17 @@ fn tool_definitions() -> Vec<Value> {
             }
         }),
         live::definition(),
+        json!({
+            "name":"vepo_team_submit",
+            "description":"Submit a saved role head to the running Linux team watcher without editing. Check submission.status (submitted or error). If a reply is lost, inspect vepo_team_status first.",
+            "inputSchema":{"type":"object","additionalProperties":false,"required":["delta","delta_id"],
+                "properties":{"delta":{"type":"string","minLength":1},"delta_id":{"type":"string","pattern":"^[0-9a-f]{64}$"}}}
+        }),
+        json!({
+            "name":"vepo_team_status",
+            "description":"Read selections, generation and current checks from the running Linux team watcher.",
+            "inputSchema":{"type":"object","additionalProperties":false,"properties":{}}
+        }),
     ]
 }
 
@@ -831,7 +853,7 @@ fn ensure_writable_store<'s>(
     Ok(store.as_ref().unwrap())
 }
 
-/// Run `cmd` in a Slot of Delta `dref` (shared by `vepo_run` and `vepo_check`); returns the run outcome as JSON.
+/// Run `cmd` in a Slot of Delta `dref`; returns the run outcome as JSON.
 #[allow(clippy::too_many_arguments)]
 fn run_in_delta_slot(
     repo_root: &Path,
@@ -875,11 +897,7 @@ fn run_in_delta_slot(
     }
     vepo_project::lease_client::require_no_transition(repo_root, dref)?;
     if route == Route::Private {
-        let purpose = if intent == RunIntent::Diagnostic {
-            PrivateUse::Diagnostic
-        } else {
-            PrivateUse::Build(Some(dref))
-        };
+        let purpose = PrivateUse::Build(Some(dref));
         let outcome =
             run_private_checkout(store, repo_root, &d, purpose, &cmd[0], &cmd[1..], &opts)
                 .map_err(|e| e.to_string())?;
@@ -903,6 +921,36 @@ fn run_in_delta_slot(
     .map_err(|e| e.to_string())?;
 
     serde_json::to_value(&outcome).map_err(|e| e.to_string())
+}
+
+fn is_delta_id(name: &str) -> bool {
+    name.len() == 64 && name.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+// Store resolution prefers mutable names, even names that look like full IDs.
+// Never accept one of these as a different revision in a pinned tool request.
+pub(crate) fn check_pinned_ids(refs: &[&str], pinned: &[String]) -> Result<(), String> {
+    if refs.len() != pinned.len() {
+        return Err("missing pinned Delta ID".into());
+    }
+    for (name, id) in refs.iter().zip(pinned) {
+        check_pinned_id(name, id)?;
+    }
+    Ok(())
+}
+
+fn check_pinned_id(name: &str, id: &str) -> Result<(), String> {
+    if is_delta_id(name) && name != id {
+        return Err("a Delta ref shadows an immutable input ID".into());
+    }
+    Ok(())
+}
+
+fn validate_output_name(name: &str) -> Result<(), String> {
+    if name.trim().is_empty() || name == "HEAD" || is_delta_id(name) {
+        return Err("expected a nonempty Delta name other than HEAD or a full ID".into());
+    }
+    Ok(())
 }
 
 struct ToolCall<'a> {
@@ -955,6 +1003,7 @@ fn dispatch_tool<'a>(
         "vepo_delta_create" => {
             let store = ensure_writable_store(repo_root, store)?;
             let dname = args["name"].as_str().ok_or("missing `name`")?;
+            validate_output_name(dname)?;
             let force = args["force"].as_bool().unwrap_or(false);
             if !force
                 && store
@@ -966,10 +1015,17 @@ fn dispatch_tool<'a>(
                     "delta ref `{dname}` already exists; pass `force: true` to replace it"
                 ));
             }
-            if let Some(from) = args["from"].as_str() {
-                let d = store
-                    .fork_with_force(from, dname, force)
-                    .map_err(|e| e.to_string())?;
+            if let Some(value) = args.get("from") {
+                let from = value.as_str().ok_or("expected a Delta name or ID")?;
+                let _publication = store.acquire_pub_lock().map_err(|e| e.to_string())?;
+                let d = store.resolve(from).map_err(|e| e.to_string())?;
+                check_pinned_id(from, &d.id.0)?;
+                if force {
+                    store.set_ref(dname, &d.id)
+                } else {
+                    store.create_ref(dname, &d.id)
+                }
+                .map_err(|e| e.to_string())?;
                 return Ok(json!({ "name": dname, "delta_id": d.id.0 }));
             }
             let base_oid = match args["base"].as_str() {
@@ -1363,24 +1419,51 @@ fn dispatch_tool<'a>(
                 _delta: Option<String>,
                 expected_delta_id: Option<String>,
                 message: Option<String>,
+                #[serde(default)]
+                submit: bool,
                 #[serde(flatten)]
                 body: T,
             }
 
+            // Explicit but invalid targets must never fall back to a Slot or env ref.
+            if let Some(delta) = args.get("delta") {
+                if delta.as_str().is_none_or(|s| s.trim().is_empty()) {
+                    return Err("TARGET_REQUIRED: delta must be a nonblank name".into());
+                }
+            }
             // A null guard must not turn into an unconditional write.
             if args.get("expected_delta_id").is_some_and(Value::is_null) {
                 return Err("expected_delta_id must be a string".into());
             }
             let batch = name == "vepo_batch_edit";
-            let (items, expected, message) = if batch {
+            let (items, expected, message, submit) = if batch {
                 let req = Request::<Batch>::deserialize(args).map_err(|e| e.to_string())?;
-                (req.body.edits, req.expected_delta_id, req.message)
+                (
+                    req.body.edits,
+                    req.expected_delta_id,
+                    req.message,
+                    req.submit,
+                )
             } else {
                 let req = Request::<literal::Edit>::deserialize(args).map_err(|e| e.to_string())?;
-                (vec![req.body], req.expected_delta_id, req.message)
+                (
+                    vec![req.body],
+                    req.expected_delta_id,
+                    req.message,
+                    req.submit,
+                )
             };
 
+            if submit && expected.is_none() {
+                return Err("submit requires expected_delta_id".into());
+            }
             let dref = resolve_writable_delta(repo_root, args)?;
+            // Even a pre-existing name that shadows an immutable ID is not an edit target.
+            if is_delta_id(&dref) {
+                return Err(
+                    "IMMUTABLE_TARGET: fork the revision into a named Delta before editing".into(),
+                );
+            }
             let store = ensure_writable_store(repo_root, store)?;
             let parent =
                 literal::resolve(store, &dref, expected.as_deref()).map_err(|e| e.to_string())?;
@@ -1394,51 +1477,100 @@ fn dispatch_tool<'a>(
                 items,
                 Provenance::new("mcp", message.as_deref().unwrap_or(default)),
             )
-            .map_err(|e| e.to_string())?;
+            .map_err(|error| match error {
+                // A competing writer can win after resolve but before publication.
+                vepo_direct::DirectError::Store(vepo_core::StoreError::ConcurrentUpdate {
+                    ..
+                }) => {
+                    format!("STALE_READ: {error}")
+                }
+                _ => error.to_string(),
+            })?;
 
             let mut digests = files
                 .into_iter()
                 .map(|(path, bytes)| (path, vepo_core::HashId::from_bytes(&bytes)));
-            if batch {
-                Ok(json!({
+            let mut result = if batch {
+                json!({
                     "delta_id": next.id,
+                    "parent_delta_id": parent.id,
                     "edits_applied": count,
                     "ops_count": next.ops.len(),
                     "digests": digests.collect::<BTreeMap<_, _>>()
-                }))
+                })
             } else {
                 let (path, digest) = digests.next().expect("one published file");
-                Ok(json!({
+                json!({
                     "delta_id": next.id,
+                    "parent_delta_id": parent.id,
                     "digest": digest,
                     "ops_count": next.ops.len(),
                     "ops_for_path": next.ops.iter().filter(|o| o.path == path).collect::<Vec<_>>()
-                }))
+                })
+            };
+            // Publication succeeded. Preserve its exact ID even if the watcher is unavailable.
+            if submit {
+                result["submission"] = team::submit(store, &dref, next.id.as_str());
             }
+            Ok(result)
         }
         "vepo_compose" => {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Compose<'a> {
+                #[serde(borrow)]
+                deltas: Vec<&'a str>,
+                as_ref: Option<&'a str>,
+            }
+            let Compose { deltas, as_ref } =
+                Compose::deserialize(args).map_err(|e| e.to_string())?;
+            if deltas.is_empty() || deltas.iter().any(|name| name.trim().is_empty()) {
+                return Err("expected nonempty Delta names or IDs".into());
+            }
+            if args.get("as_ref").is_some_and(Value::is_null) {
+                return Err("expected a Delta name".into());
+            }
+            if let Some(name) = as_ref {
+                validate_output_name(name)?;
+            }
+
             let store = ensure_writable_store(repo_root, store)?;
-            let arr = args["deltas"].as_array().ok_or("missing `deltas`")?;
-            let refs = arr
-                .iter()
-                .map(|v| {
-                    v.as_str()
-                        .filter(|r| !r.is_empty())
-                        .ok_or("each Delta must be a nonempty name or ID")
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            let as_ref = args["as_ref"].as_str();
-            let composed = vepo_direct::compose_resolved(repo_root, store, &refs, as_ref, "mcp")
-                .map_err(|e| e.to_string())?;
+            // Protect inputs and merged bytes from GC until the exclusive name claim.
+            // Do not resolve names again, even if a writer moves them during composition.
+            let _publication = store.acquire_pub_lock().map_err(|e| e.to_string())?;
+            let inputs = store.pin_inputs(&deltas).map_err(|e| e.to_string())?;
+            for (name, input) in deltas.iter().zip(&inputs) {
+                check_pinned_id(name, &input.id.0)?;
+            }
+            let composed =
+                vepo_direct::compose_pinned(repo_root, store, &inputs, &deltas, None, "mcp")
+                    .map_err(|e| e.to_string())?;
+            let pinned: Vec<_> = inputs.iter().map(|d| &d.id).collect();
+            let mut status = if composed.has_conflicts() {
+                "conflicts"
+            } else {
+                "clean"
+            };
+            if let Some(name) = as_ref {
+                match store.create_ref(name, &composed.id) {
+                    Ok(()) => {}
+                    Err(vepo_core::StoreError::RefExists(_)) => status = "ref_exists",
+                    Err(e) => return Err(e.to_string()),
+                }
+            }
             Ok(json!({
                 "delta_id": composed.id.0,
+                "pinned_delta_ids": pinned,
                 "base_oid": composed.base.git_oid,
-                "as_ref": as_ref,
+                "as_ref": as_ref.filter(|_| status != "ref_exists"),
+                "status": status,
                 "clean": !composed.has_conflicts(),
                 "ops_count": composed.ops.len(),
                 "conflicts": composed.conflicts
             }))
         }
+        "vepo_team_submit" => team::retry(ensure_writable_store(repo_root, store)?, args),
+        "vepo_team_status" => team::status(ensure_writable_store(repo_root, store)?, args),
         "vepo_live" => live::run(
             repo_root,
             store.as_ref().ok_or("missing Vepo store")?,
@@ -1538,41 +1670,6 @@ fn dispatch_tool<'a>(
                 readonly_paths,
                 &vepo_core::VepoConfig::load(repo_root),
             )
-        }
-        "vepo_check" => {
-            let cfg = vepo_core::VepoConfig::load(repo_root);
-            let extra: Vec<String> = args["args"]
-                .as_array()
-                .map(|a| {
-                    a.iter()
-                        .filter_map(|v| v.as_str().map(str::to_string))
-                        .collect()
-                })
-                .unwrap_or_default();
-            let cmd = cfg.check_argv(&extra).ok_or_else(|| {
-                "no `check_cmd` configured: add e.g. `check_cmd = \"scripts/check.sh\"` to vepo.toml"
-                    .to_string()
-            })?;
-            let dref = resolve_writable_delta(repo_root, args)?;
-            let store = ensure_writable_store(repo_root, store)?;
-            let started = std::time::Instant::now();
-            // Verification only: never lift the check command's source writes into the Delta.
-            let mut out = run_in_delta_slot(
-                repo_root,
-                op_id,
-                store,
-                &dref,
-                &cmd,
-                RunIntent::Diagnostic,
-                Vec::new(),
-                &cfg,
-            )?;
-            let wall_ms = started.elapsed().as_millis() as u64;
-            let exit_code = out["exec"]["exit_code"].as_i64().unwrap_or(-1);
-            out["exit_code"] = json!(exit_code);
-            out["wall_ms"] = json!(wall_ms);
-            out["passed"] = json!(exit_code == 0);
-            Ok(out)
         }
         "vepo_export" => {
             let dref = resolve_writable_delta(repo_root, args)?;
@@ -1760,69 +1857,8 @@ fn dispatch_tool<'a>(
                 "remaining_conflicts": resolved.conflicts.len()
             }))
         }
-        "vepo_verify" => {
-            let store = ensure_writable_store(repo_root, store)?;
-            let arr = args["deltas"].as_array().ok_or("missing `deltas`")?;
-            let refs = arr
-                .iter()
-                .map(|v| v.as_str().ok_or("invalid Delta input"))
-                .collect::<Result<Vec<_>, _>>()?;
-            let cmd_arr = args["command"].as_array().ok_or("missing `command`")?;
-            let cmd: Vec<String> = cmd_arr
-                .iter()
-                .map(|v| {
-                    v.as_str()
-                        .map(str::to_string)
-                        .ok_or("invalid command argument")
-                })
-                .collect::<Result<_, _>>()?;
-            if cmd.is_empty() {
-                return Err("`command` cannot be empty".into());
-            }
-            let (pinned, composed, _pins) =
-                vepo_direct::compose_retained(repo_root, store, &refs, "mcp-verify")
-                    .map_err(|e| e.to_string())?;
-            if composed.has_conflicts() {
-                return Ok(json!({
-                    "verified": false,
-                    "pinned_delta_ids": pinned,
-                    "publication_eligible": false,
-                    "reason": "conflicts",
-                    "delta_id": composed.id.0,
-                    "conflicts": composed.conflicts
-                }));
-            }
-            let cfg = vepo_core::VepoConfig::load(repo_root);
-            let opts = MountOpts {
-                readonly_paths: cfg.readonly_paths.clone(),
-                env_templates: cfg.env.clone(),
-                services: cfg.services.clone(),
-                sync_files: cfg.sync_files.clone(),
-                setup_cmd: cfg.setup_cmd.clone(),
-                parent_op_id: Some(op_id.to_string()),
-                ..Default::default()
-            };
-            require_private_backend(&cfg.backend).map_err(|e| e.to_string())?;
-            let outcome = run_private_checkout(
-                store,
-                repo_root,
-                &composed,
-                PrivateUse::Diagnostic,
-                &cmd[0],
-                &cmd[1..],
-                &opts,
-            )
-            .map_err(|e| e.to_string())?;
-            Ok(json!({
-                "verified": outcome.exec.exit_code == 0,
-                "pinned_delta_ids": pinned,
-                "runner_mutated_inputs": outcome.inputs_changed,
-                "publication_eligible": false,
-                "delta_id": composed.id.0,
-                "exit_code": outcome.exec.exit_code,
-                "stdout": outcome.exec.stdout,
-                "stderr": outcome.exec.stderr
-            }))
+        "vepo_verify" | "vepo_check" => {
+            verify::run(repo_root, ensure_writable_store(repo_root, store)?, call)
         }
         "vepo_rm" => {
             let dref = resolve_writable_delta(repo_root, args)?;
@@ -2167,6 +2203,7 @@ fn get_or_load_cached<'a, 'b>(
 
     match vepo_git::read_target::resolve_read_target(repo_root, store, dref) {
         Ok(vepo_git::read_target::ResolvedReadTarget::Delta(d)) => {
+            check_pinned_id(dref, &d.id.0)?;
             if cache.as_ref().is_some_and(|c| c.delta_id == d.id.0) {
                 return Ok(cache.as_mut().unwrap());
             }
@@ -2330,7 +2367,7 @@ fn handle_rpc_request<'a>(
                 };
             };
             let args = match params.get("arguments") {
-                None | Some(Value::Null) => &Value::Null,
+                None | Some(Value::Null) => &json!({}),
                 Some(v @ Value::Object(_)) => v,
                 Some(_) => {
                     return JsonRpcResp {
@@ -2348,7 +2385,14 @@ fn handle_rpc_request<'a>(
             let t0 = std::time::Instant::now();
             let tool_kind = vepo_core::events::McpToolKind::from_tool_name(name);
             // Diagnostic arguments and errors may contain private commands or draft tokens.
-            let trace = name != "vepo_live"
+            let trace = !matches!(
+                name,
+                "vepo_live"
+                    | "vepo_verify"
+                    | "vepo_check"
+                    | "vepo_team_submit"
+                    | "vepo_team_status"
+            ) && args.get("submit") != Some(&Value::Bool(true))
                 && !(name == "vepo_run"
                     && ["virtual", "installation", "draft_token"]
                         .iter()
@@ -2375,9 +2419,9 @@ fn handle_rpc_request<'a>(
                         vepo_core::events::Outcome::Ok,
                         duration_us,
                     );
-                    let text = match val {
-                        Value::String(s) => s,
-                        other => serde_json::to_string(&other).unwrap_or_default(),
+                    let text = match &val {
+                        Value::String(s) => s.clone(),
+                        other => serde_json::to_string(other).unwrap_or_default(),
                     };
                     if trace {
                         vepo_core::trace::record_mcp(
@@ -2390,12 +2434,15 @@ fn handle_rpc_request<'a>(
                             duration_us,
                         );
                     }
+                    // Keep text for existing clients. MCP structured results must be objects.
+                    let mut result = json!({"content": [{"type": "text", "text": text}]});
+                    if val.is_object() {
+                        result["structuredContent"] = val;
+                    }
                     JsonRpcResp {
                         jsonrpc: "2.0",
                         id,
-                        result: Some(json!({
-                            "content": [{ "type": "text", "text": text }]
-                        })),
+                        result: Some(result),
                         error: None,
                     }
                 }
@@ -2418,11 +2465,19 @@ fn handle_rpc_request<'a>(
                             duration_us,
                         );
                     }
+                    let code = match msg.split_once(':') {
+                        Some((
+                            code @ ("STALE_READ" | "TARGET_REQUIRED" | "IMMUTABLE_TARGET"),
+                            _,
+                        )) => code,
+                        _ => "TOOL_ERROR",
+                    };
                     JsonRpcResp {
                         jsonrpc: "2.0",
                         id,
                         result: Some(json!({
                             "isError": true,
+                            "structuredContent": {"code": code, "message": msg},
                             "content": [{ "type": "text", "text": msg }]
                         })),
                         error: None,
@@ -2532,6 +2587,8 @@ mod tests {
                 && t["inputSchema"]["properties"]["virtual"]["type"] == "boolean"));
         let second = list(json!({"cursor":first["nextCursor"]})).result.unwrap();
         assert_eq!(second["tools"][0]["name"], "vepo_live");
+        assert_eq!(second["tools"][1]["name"], "vepo_team_submit");
+        assert_eq!(second["tools"][2]["name"], "vepo_team_status");
         assert!(second.get("nextCursor").is_none());
         assert!(list(json!({"cursor":"invalid"})).error.is_some());
     }
@@ -2813,6 +2870,25 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
         let ok = call(json!({"delta": "d1"})).unwrap();
         assert_eq!(ok["exit_code"], 0);
         assert_eq!(ok["passed"], true);
+        assert_eq!(ok["status"], "passed");
+        assert_eq!(ok["build_inputs"]["delta_id"], ok["delta_id"]);
+        assert_eq!(
+            ok["build_inputs"]["projected_digest"]
+                .as_str()
+                .unwrap()
+                .len(),
+            64
+        );
+        let pinned = call(json!({"delta": ok["delta_id"]})).unwrap();
+        // VEPO_DELTA carries the requested label into the command.
+        assert_eq!(ok["build_inputs"]["delta_name"], "d1");
+        assert_eq!(pinned["build_inputs"]["delta_name"], ok["delta_id"]);
+        assert_ne!(pinned["build_id"], ok["build_id"]);
+        assert_eq!(
+            call(json!({"delta":"d1"})).unwrap()["build_id"],
+            ok["build_id"]
+        );
+        assert!(call(json!({"delta": "d1", "args": [false]})).is_err());
         assert!(ok["wall_ms"].as_u64().is_some());
         assert!(
             ok["exec"]["stdout"].as_str().unwrap().contains("checked"),
@@ -2833,6 +2909,34 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
         let failed = call(json!({"delta": "d1"})).unwrap();
         assert_eq!(failed["exit_code"], 3);
         assert_eq!(failed["passed"], false);
+        assert_eq!(failed["status"], "failed");
+        assert_ne!(failed["build_id"], ok["build_id"]);
+
+        // Changing a synced file changes the projected inputs even with identical
+        // command, config, source and server.
+        std::fs::write(
+            dir.join("vepo.toml"),
+            "check_cmd = 'test -f local.txt'\nsync_files = ['local.txt']\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("local.txt"), "one").unwrap();
+        let first = call(json!({"delta":"d1"})).unwrap();
+        std::fs::write(dir.join("local.txt"), "two").unwrap();
+        let second = call(json!({"delta":"d1"})).unwrap();
+        assert_eq!(first["status"], "passed", "{first}");
+        assert_eq!(second["status"], "passed", "{second}");
+        assert_ne!(first["build_id"], second["build_id"]);
+        assert_eq!(first["delta_id"], second["delta_id"]);
+
+        std::fs::write(
+            dir.join("vepo.toml"),
+            "check_cmd = 'echo changed > app.txt'\n",
+        )
+        .unwrap();
+        let mutated = call(json!({"delta":"d1"})).unwrap();
+        assert_eq!(mutated["status"], "mutated");
+        assert_eq!(mutated["exit_code"], 0);
+        assert_eq!(mutated["passed"], false);
 
         // Source writes made by the check command are not lifted into the Delta.
         let d = store.as_ref().unwrap().resolve("d1").unwrap();

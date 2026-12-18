@@ -455,7 +455,7 @@ def run_benchmarks(
                 req_id += 1
                 m_read_lines.append(ms)
             for _ in range(10):
-                _, ms = mcp_call(proc, req_id, "vepo_compose", {"deltas": ["a1", "a2"], "as": "mc"})
+                _, ms = mcp_call(proc, req_id, "vepo_compose", {"deltas": ["a1", "a2"]})
                 req_id += 1
                 m_comp.append(ms)
             metrics["mcp_read_ms"] = statistics.median(m_read)
