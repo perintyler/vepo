@@ -255,6 +255,38 @@ mod tests {
                 .unwrap(),
             expected
         );
+
+        // Ordinary composition also admits siblings sharing an edited
+        // ancestor. Neither child should reorder inherited declarations.
+        let sibling = |path| {
+            VirtualView::edit_file(
+                &store,
+                root,
+                &a,
+                None,
+                path,
+                Some(b"child"),
+                None,
+                "test",
+                "child",
+            )
+            .unwrap()
+        };
+        let left = sibling("left.txt");
+        let right = sibling("right.txt");
+        for pair in [[&left, &right], [&right, &left]] {
+            let ids = pair.map(|d| d.id.as_str());
+            let (_, joined, _pins) =
+                vepo_direct::compose_retained(root, &store, &ids, "test").unwrap();
+            assert!(joined.conflicts.is_empty());
+            assert_eq!(
+                VirtualView::for_delta(root, &joined, store.cas())
+                    .leaf("a.py")
+                    .unwrap(),
+                expected
+            );
+        }
+
         for ids in [[a.id.0.clone(), b.clone()], [b, a.id.0]] {
             let (id, _pins) = prepare(root, &store, &ids).unwrap();
             let admitted = store.get_delta(&HashId(id)).unwrap();

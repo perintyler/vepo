@@ -72,10 +72,14 @@ impl Tools {
     pub(super) fn hashes(&self) -> Result<[String; 2]> {
         let hash = |p: &Path| -> Result<String> {
             let mut hasher = blake3::Hasher::new();
-            std::io::copy(&mut fs::File::open(p)?, &mut hasher)?;
+            hasher.update_reader(open_regular(p)?)?;
             Ok(hasher.finalize().to_string())
         };
-        Ok([hash(&self.node)?, hash(&self.pnpm)?])
+        // Keep both checks byte-based, even across consecutive warm attempts.
+        // Share the Rayon pool with other jobs and stream from each descriptor
+        // instead of mapping executables that can be replaced or truncated.
+        let (node, pnpm) = rayon::join(|| hash(&self.node), || hash(&self.pnpm));
+        Ok([node?, pnpm?])
     }
 }
 
@@ -224,7 +228,8 @@ fn open_regular(path: &Path) -> Result<fs::File> {
         .with_context(|| format!("cannot open {}, run prepare-pnpm", path.display()))?;
     ensure!(
         file.metadata()?.is_file(),
-        "expected regular package image file"
+        "expected regular file: {}",
+        path.display()
     );
     Ok(file)
 }
@@ -395,6 +400,38 @@ pub(super) fn load(cache: &Path, id: &str, files: &Files, tools: &Tools) -> Resu
 mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
+
+    #[test]
+    fn tool_hashes_match_record_order_and_recheck_both_files() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let tools = Tools {
+            node: dir.path().join("node"),
+            pnpm: dir.path().join("pnpm"),
+        };
+        let mut bytes = vec![b'X'; 1024 * 1024 + 1];
+        fs::write(&tools.node, &bytes)?;
+        fs::write(&tools.pnpm, b"old")?;
+        let expected = |node: &[u8], pnpm: &[u8]| {
+            [
+                blake3::hash(node).to_string(),
+                blake3::hash(pnpm).to_string(),
+            ]
+        };
+        assert_eq!(tools.hashes()?, expected(&bytes, b"old"));
+        *bytes.last_mut().unwrap() = b'Y';
+        fs::write(&tools.node, &bytes)?;
+        assert_eq!(tools.hashes()?, expected(&bytes, b"old"));
+        fs::write(&tools.pnpm, b"new")?;
+        assert_eq!(tools.hashes()?, expected(&bytes, b"new"));
+
+        // Paths were canonicalized on selection. Fail closed on substitution.
+        fs::remove_file(&tools.node)?;
+        assert!(tools.hashes().is_err());
+        symlink(&tools.pnpm, &tools.node)?;
+        assert!(tools.hashes().is_err());
+        Ok(())
+    }
+
     #[test]
     fn package_identity_covers_bytes_mode_peer_placement_and_link_targets() {
         let dir = tempfile::tempdir().unwrap();
