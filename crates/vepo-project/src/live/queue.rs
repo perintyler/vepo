@@ -118,6 +118,7 @@ mod tests {
             inputs: inputs.chars().map(|c| c.to_string().repeat(64)).collect(),
             argv: vec!["/usr/bin/true".into()],
             installation: None,
+            sdk_build: false,
             readonly_paths: Vec::new(),
         }
     }
@@ -217,6 +218,26 @@ mod tests {
         assert!(!q.complete(first.id, false).unwrap().stale);
         q.complete(second.id, true).unwrap();
         assert!(!q.success());
+    }
+
+    #[test]
+    fn virtual_source_sdk_policy_supersedes_an_active_plain_check() {
+        let mut plain = check("unit", "a");
+        plain.installation = Some("b".repeat(64));
+        let mut sdk = plain.clone();
+        sdk.sdk_build = true;
+        let mut q = Queue::default();
+        q.admit(snapshot(1, vec![plain.clone()])).unwrap();
+        let active = q.start().unwrap();
+        let removed = q.admit(snapshot(2, vec![sdk.clone()])).unwrap();
+        assert_eq!(removed.len(), 1);
+        assert!(q.complete(active.id, true).unwrap().stale);
+        assert_eq!(q.start().unwrap().check, sdk);
+
+        plain.key = "build".into();
+        let batch = snapshot(3, vec![plain, sdk]);
+        batch.validate().unwrap();
+        assert!(crate::live::validate_artifact(&batch).is_err());
     }
 
     #[test]

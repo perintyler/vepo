@@ -147,6 +147,35 @@ fn virtual_source_rejects_incompatible_options() {
 }
 
 #[test]
+fn virtual_source_sdk_never_falls_back_or_starts_a_malformed_job() {
+    let f = Fixture::new();
+    let mut args = f.request("saved");
+    args.as_object_mut().unwrap().remove("virtual");
+    args["sdk_build"] = json!("true");
+    f.reject_mcp(args.clone(), "sdk_build must be a boolean");
+    args["sdk_build"] = json!(true);
+    f.reject_mcp(args.clone(), "frozen installation");
+    args["installation"] = json!("wrong");
+    f.reject_mcp(args.clone(), "invalid installation ID");
+    f.reject_cli(
+        "saved",
+        &["--no-capture", "--sdk-build", "--installation", "wrong"],
+        "invalid installation ID",
+    );
+
+    args["installation"] = json!("a".repeat(64));
+    args["capture"] = json!(true);
+    f.reject_mcp(args.clone(), "--no-capture");
+    args["capture"] = json!(false);
+    args["draft_token"] = json!("draft");
+    f.reject_mcp(args.clone(), "saved revisions");
+    args.as_object_mut().unwrap().remove("draft_token");
+    args["command"] = json!(["echo", "bad\0argument"]);
+    f.reject_mcp(args, "invalid command");
+    assert!(!f.0.path().join(".vepo/sdk-builds").exists());
+}
+
+#[test]
 fn virtual_source_never_downgrades_installation() {
     let f = Fixture::new();
     for explicit in [false, true] {

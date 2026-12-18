@@ -623,6 +623,7 @@ fn tool_definitions() -> Vec<Value> {
                     "readonly_paths": { "type": "array", "items": { "type": "string" } },
                     "capture": { "type": "boolean" },
                     "virtual": { "type": "boolean", "description":"Linux FUSE diagnostic. Requires capture false. Source only unless installation is supplied." },
+                    "sdk_build": { "type": "boolean", "description":"Build and reuse read-only sdk/dist for a trusted deterministic Barry SDK. Requires installation, a saved revision and capture false." },
                     "installation": { "type": "string", "description":"Frozen pnpm installation ID. Requires capture false. Linux FUSE only." },
                     "draft_token": { "type": "string", "description":"Exact token when delta names a draft. Requires virtual true or installation." }
                 },
@@ -1587,12 +1588,19 @@ fn dispatch_tool<'a>(
                 .get("installation")
                 .map(|id| id.as_str().ok_or("invalid installation ID"))
                 .transpose()?;
-            let diagnostic = virtual_run || installation.is_some();
+            let sdk_build = args
+                .get("sdk_build")
+                .map(|v| v.as_bool().ok_or("sdk_build must be a boolean"))
+                .transpose()?
+                .unwrap_or(false);
+            // A missing installation must fail on the virtual path. Never
+            // reinterpret an SDK request as a native command with capture.
+            let diagnostic = virtual_run || installation.is_some() || sdk_build;
             let dref = if diagnostic {
                 for field in args.as_object().ok_or("missing arguments")?.keys() {
                     match field.as_str() {
-                        "virtual" | "installation" | "delta" | "draft_token" | "command"
-                        | "capture" | "readonly_paths" => {}
+                        "virtual" | "installation" | "sdk_build" | "delta" | "draft_token"
+                        | "command" | "capture" | "readonly_paths" => {}
                         _ => return Err(format!("unknown virtual run option: {field}")),
                     }
                 }
@@ -1652,8 +1660,14 @@ fn dispatch_tool<'a>(
                     capture,
                     readonly: readonly_paths,
                 };
-                let result = vepo_project::diagnostic::run(repo_root, store, request)
-                    .map_err(|e| format!("{e:#}"))?;
+                let result = vepo_project::diagnostic::run_configured(
+                    repo_root,
+                    store,
+                    request,
+                    &vepo_core::VepoConfig::load(repo_root),
+                    sdk_build,
+                )
+                .map_err(|e| format!("{e:#}"))?;
                 return serde_json::to_value(result).map_err(|e| e.to_string());
             }
             run_in_delta_slot(
@@ -2394,7 +2408,7 @@ fn handle_rpc_request<'a>(
                     | "vepo_team_status"
             ) && args.get("submit") != Some(&Value::Bool(true))
                 && !(name == "vepo_run"
-                    && ["virtual", "installation", "draft_token"]
+                    && ["virtual", "installation", "draft_token", "sdk_build"]
                         .iter()
                         .any(|field| args.get(*field).is_some()));
             let res = dispatch_tool(
@@ -2584,7 +2598,8 @@ mod tests {
             .unwrap()
             .iter()
             .any(|t| t["name"] == "vepo_run"
-                && t["inputSchema"]["properties"]["virtual"]["type"] == "boolean"));
+                && t["inputSchema"]["properties"]["virtual"]["type"] == "boolean"
+                && t["inputSchema"]["properties"]["sdk_build"]["type"] == "boolean"));
         let second = list(json!({"cursor":first["nextCursor"]})).result.unwrap();
         assert_eq!(second["tools"][0]["name"], "vepo_live");
         assert_eq!(second["tools"][1]["name"], "vepo_team_submit");

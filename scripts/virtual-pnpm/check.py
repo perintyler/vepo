@@ -164,6 +164,35 @@ if (value === 'broken') process.exit(17);
         return fields["producer"], fields["build"]
 
     shared = sdk("sdk", "absent", "false")
+    # Reuse the CLI producer through the two other virtual entry points.
+    # Each call must execute the selected source on a fresh private mount.
+    def mcp(name, arguments):
+        request = dict(jsonrpc="2.0", id=1, method="tools/call",
+                       params=dict(name=name, arguments=arguments))
+        reply = json.loads(call(binary, "mcp", data=json.dumps(request) + "\n"))["result"]
+        assert not reply.get("isError"), reply
+        return reply["structuredContent"]
+
+    head = json.loads(call(binary, "read", "sdk", script, "--json"))["delta_id"]
+    command = ["sh", "-ec", "cat sdk/dist/value; ! touch sdk/dist/leak"]
+    options = dict(installation=installation, sdk_build=True)
+    diagnostic = mcp("vepo_run", dict(**options, delta=head, command=command, capture=False))
+    job = dict(**options, key="sdk", inputs=[head], argv=command)
+    live = mcp("vepo_live", dict(snapshot=dict(generation=1, checks=[job])))
+    assert live["passed"], live
+    finished, = (e for e in live["events"] if e["event"] == "finished")
+    assert not finished["stale"] and finished["integrated"] == head
+    attempts = set()
+    for result in (diagnostic, finished["diagnostic"]):
+        assert result["delta_id"] == head and result["installation"] == installation
+        assert result["exec"]["stdout"] == "absent" and result["exec"]["exit_code"] == 0
+        receipt = result["receipt"]
+        assert receipt["retired"] and receipt["build_reused"]
+        artifact = receipt["artifact"]
+        assert (artifact["producer"], artifact["digest"]) == shared
+        attempts.add(receipt["attempt"])
+    assert len(attempts) == 2 and not list(registry.iterdir())
+    print("CLI, MCP and live consumed the same SDK", flush=True)
     call(binary, "fork", "sdk", "consumer")
     call(binary, "edit", "consumer", "client/src/new.ts", "--stdin", data="export {}")
     assert sdk("consumer", "absent", "true") == shared
