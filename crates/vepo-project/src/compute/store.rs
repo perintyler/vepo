@@ -1,0 +1,1106 @@
+//! SQLite WAL multi-variant action cache + content-addressed artifact CAS.
+
+use super::spec::normalize_output_path;
+use super::ComputeError;
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+use std::fs::{self, File, OpenOptions};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tempfile::TempDir;
+use vepo_core::validate_rel_path;
+use walkdir::WalkDir;
+
+const ARTIFACT_DOMAIN: &[u8] = b"vepo.compute.artifact.v2";
+const DEFAULT_UNREFERENCED_GRACE_SECS: u64 = 60;
+const SQLITE_INIT_TIMEOUT: Duration = Duration::from_secs(5);
+const SQLITE_INIT_BACKOFF: Duration = Duration::from_millis(10);
+
+static CORRUPT_NONCE: AtomicU64 = AtomicU64::new(1);
+
+/// Shared cross-process lock guard held for the duration of an active compute batch
+/// so concurrent `prune` calls wait for active computations before deleting artifacts.
+pub struct StoreActivityGuard {
+    _file: File,
+}
+
+/// One cached action execution record stored in `.vepo/compute/cache.db`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActionRecord {
+    pub compute_key: String,
+    pub recipe_digest: String,
+    pub input_digest: String,
+    pub observed_json: Option<String>,
+    pub artifact_digest: Option<String>,
+    pub exit_code: i32,
+    pub stdout: String,
+    pub stderr: String,
+    pub duration_ms: u64,
+    pub cpu_ms: u64,
+    pub producer_delta: String,
+    pub created_at: u64,
+    pub last_used_at: u64,
+    pub hit_count: u64,
+}
+
+/// Summary statistics for the compute action cache and artifact CAS.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CacheStats {
+    pub action_count: u64,
+    pub total_hits: u64,
+    pub artifact_count: u64,
+    pub artifact_bytes: u64,
+    pub db_bytes: u64,
+}
+
+/// One file, symlink, or directory entry inside a content-addressed artifact bundle.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArtifactEntry {
+    pub rel_path: String,
+    /// `"file"`, `"symlink"`, or `"dir"`
+    pub kind: String,
+    pub executable: bool,
+    pub blake3: String,
+    pub size: u64,
+    pub link_target: Option<String>,
+}
+
+/// Integrity manifest written atomically to `.vepo/compute/artifacts/<digest>/manifest.json`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArtifactManifest {
+    pub digest: String,
+    #[serde(default)]
+    pub output_roots: Vec<String>,
+    pub entries: Vec<ArtifactEntry>,
+}
+
+/// Reject any relative path whose intermediate ancestor directories under `root`
+/// contain a symlink (preventing symlink-traversal escapes on read or write).
+pub(crate) fn ensure_no_symlink_ancestors(root: &Path, rel: &str) -> Result<(), ComputeError> {
+    let parts: Vec<&str> = rel.split('/').filter(|s| !s.is_empty()).collect();
+    if parts.len() <= 1 {
+        return Ok(());
+    }
+    let mut cur = root.to_path_buf();
+    for comp in &parts[..parts.len() - 1] {
+        cur.push(comp);
+        match fs::symlink_metadata(&cur) {
+            Ok(meta) => {
+                if meta.file_type().is_symlink() {
+                    return Err(ComputeError::Execution(format!(
+                        "symlink ancestor escape rejected at {rel:?} (ancestor {})",
+                        cur.display()
+                    )));
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
+            Err(e) => return Err(ComputeError::Io(e)),
+        }
+    }
+    Ok(())
+}
+
+/// Content-addressed artifact store under `.vepo/compute/artifacts/`.
+#[derive(Debug, Clone)]
+pub struct ArtifactCas {
+    artifacts_dir: PathBuf,
+    tmp_dir: PathBuf,
+}
+
+impl ArtifactCas {
+    pub fn open(compute_root: &Path) -> Result<Self, ComputeError> {
+        let artifacts_dir = compute_root.join("artifacts");
+        let tmp_dir = artifacts_dir.join(".tmp");
+        fs::create_dir_all(&tmp_dir)?;
+        Ok(Self {
+            artifacts_dir,
+            tmp_dir,
+        })
+    }
+
+    pub fn artifacts_dir(&self) -> &Path {
+        &self.artifacts_dir
+    }
+
+    pub fn artifact_dir(&self, digest: &str) -> PathBuf {
+        self.artifacts_dir.join(digest)
+    }
+
+    pub fn has_artifact(&self, digest: &str) -> bool {
+        self.artifact_dir(digest).join("manifest.json").is_file()
+    }
+
+    fn acquire_digest_lock(&self, digest: &str) -> Result<File, ComputeError> {
+        fs::create_dir_all(&self.artifacts_dir)?;
+        let lock_path = self.artifacts_dir.join(format!(".lock-{digest}"));
+        let file = OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .truncate(false)
+            .open(&lock_path)?;
+        file.lock()?;
+        Ok(file)
+    }
+
+    fn quarantine_corrupt_artifact_unlocked(&self, digest: &str) -> Result<(), ComputeError> {
+        let target_dir = self.artifact_dir(digest);
+        if fs::symlink_metadata(&target_dir).is_err() {
+            return Ok(());
+        }
+        let nonce = CORRUPT_NONCE.fetch_add(1, Ordering::Relaxed);
+        let quarantine = self
+            .artifacts_dir
+            .join(format!(".corrupt-{digest}-{}-{nonce}", std::process::id()));
+        let _ = make_writable(&target_dir);
+        match fs::rename(&target_dir, &quarantine) {
+            Ok(()) => {
+                let _ = remove_dir_all_writable(&quarantine);
+            }
+            Err(_) => {
+                let _ = remove_dir_all_writable(&target_dir);
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn quarantine_if_corrupt(&self, digest: &str) -> Result<(), ComputeError> {
+        let _lock = self.acquire_digest_lock(digest)?;
+        if fs::symlink_metadata(self.artifact_dir(digest)).is_ok()
+            && self.verify_artifact(digest).is_err()
+        {
+            self.quarantine_corrupt_artifact_unlocked(digest)?;
+        }
+        Ok(())
+    }
+
+    /// Capture declared output paths from `workspace_root` into an immutable CAS directory
+    /// via atomic staging tempdir -> manifest + `sync_all` -> rename.
+    pub fn publish_outputs(
+        &self,
+        workspace_root: &Path,
+        output_paths: &[String],
+    ) -> Result<Option<String>, ComputeError> {
+        if output_paths.is_empty() {
+            return Ok(None);
+        }
+
+        // Normalize and validate all declared output roots in sorted order.
+        let mut output_roots: Vec<String> = Vec::with_capacity(output_paths.len());
+        for raw in output_paths {
+            let norm = normalize_output_path(raw)?;
+            validate_rel_path(&norm)?;
+            ensure_no_symlink_ancestors(workspace_root, &norm)?;
+            output_roots.push(norm);
+        }
+        output_roots.sort();
+        output_roots.dedup();
+
+        // Collect all directories, files, and symlinks under each declared output root.
+        let mut rel_paths: Vec<String> = Vec::new();
+        for norm in &output_roots {
+            let full = workspace_root.join(norm);
+            let Ok(meta) = fs::symlink_metadata(&full) else {
+                continue;
+            };
+            if meta.file_type().is_dir() {
+                for entry in WalkDir::new(&full).follow_links(false) {
+                    let entry = entry
+                        .map_err(|e| ComputeError::Io(std::io::Error::other(e.to_string())))?;
+                    let ft = entry.file_type();
+                    if ft.is_dir() || ft.is_file() || ft.is_symlink() {
+                        let rel = entry
+                            .path()
+                            .strip_prefix(workspace_root)
+                            .map_err(|e| ComputeError::Execution(e.to_string()))?;
+                        let rel_str = rel.to_string_lossy().replace('\\', "/");
+                        validate_rel_path(&rel_str)?;
+                        ensure_no_symlink_ancestors(workspace_root, &rel_str)?;
+                        rel_paths.push(rel_str);
+                    }
+                }
+            } else if meta.file_type().is_file() || meta.file_type().is_symlink() {
+                rel_paths.push(norm.clone());
+            }
+        }
+
+        rel_paths.sort();
+        rel_paths.dedup();
+
+        // Stage into a tempdir inside `.vepo/compute/artifacts/.tmp/` (same filesystem for atomic rename).
+        fs::create_dir_all(&self.tmp_dir)?;
+        let stage = TempDir::new_in(&self.tmp_dir)?;
+        let stage_files = stage.path().join("files");
+        fs::create_dir_all(&stage_files)?;
+
+        let mut entries: Vec<ArtifactEntry> = Vec::with_capacity(rel_paths.len());
+        for rel in &rel_paths {
+            ensure_no_symlink_ancestors(workspace_root, rel)?;
+            let src = workspace_root.join(rel);
+            let dst = stage_files.join(rel);
+            let meta = fs::symlink_metadata(&src)?;
+            if meta.file_type().is_dir() {
+                fs::create_dir_all(&dst)?;
+                entries.push(ArtifactEntry {
+                    rel_path: rel.clone(),
+                    kind: "dir".into(),
+                    executable: false,
+                    blake3: String::new(),
+                    size: 0,
+                    link_target: None,
+                });
+            } else if meta.file_type().is_symlink() {
+                if let Some(parent) = dst.parent() {
+                    fs::create_dir_all(parent)?;
+                }
+                let target = fs::read_link(&src)?;
+                let target_str = target.to_string_lossy().to_string();
+                let hash = blake3::hash(target_str.as_bytes()).to_hex().to_string();
+                create_symlink(&target, &dst)?;
+                entries.push(ArtifactEntry {
+                    rel_path: rel.clone(),
+                    kind: "symlink".into(),
+                    executable: false,
+                    blake3: hash,
+                    size: target_str.len() as u64,
+                    link_target: Some(target_str),
+                });
+            } else {
+                if let Some(parent) = dst.parent() {
+                    fs::create_dir_all(parent)?;
+                }
+                let executable = is_executable_meta(&meta);
+                let (hash, size) = copy_and_hash_file(&src, &dst, executable)?;
+                entries.push(ArtifactEntry {
+                    rel_path: rel.clone(),
+                    kind: "file".into(),
+                    executable,
+                    blake3: hash,
+                    size,
+                    link_target: None,
+                });
+            }
+        }
+
+        let digest = compute_manifest_digest(&output_roots, &entries);
+        let manifest = ArtifactManifest {
+            digest: digest.clone(),
+            output_roots,
+            entries,
+        };
+
+        let _digest_lock = self.acquire_digest_lock(&digest)?;
+        let target_dir = self.artifact_dir(&digest);
+        if fs::symlink_metadata(&target_dir).is_ok() {
+            if self.verify_artifact(&digest).is_ok() {
+                return Ok(Some(digest));
+            }
+            self.quarantine_corrupt_artifact_unlocked(&digest)?;
+        }
+
+        let manifest_path = stage.path().join("manifest.json");
+        let manifest_bytes = serde_json::to_vec_pretty(&manifest)?;
+        {
+            let mut f = File::create(&manifest_path)?;
+            f.write_all(&manifest_bytes)?;
+            f.sync_all()?;
+        }
+
+        let stage_path = stage.keep();
+        match fs::rename(&stage_path, &target_dir) {
+            Ok(()) => Ok(Some(digest)),
+            Err(e) => {
+                let _ = remove_dir_all_writable(&stage_path);
+                if self.verify_artifact(&digest).is_ok() {
+                    Ok(Some(digest))
+                } else {
+                    Err(ComputeError::Io(e))
+                }
+            }
+        }
+    }
+
+    /// Verify manifest integrity, path safety, and every file/symlink/dir in the CAS bundle.
+    pub fn verify_artifact(&self, digest: &str) -> Result<ArtifactManifest, ComputeError> {
+        let dir = self.artifact_dir(digest);
+        let manifest_path = dir.join("manifest.json");
+        let raw = fs::read(&manifest_path).map_err(|e| {
+            ComputeError::ArtifactIntegrity(format!("missing artifact manifest for {digest}: {e}"))
+        })?;
+        let manifest: ArtifactManifest = serde_json::from_slice(&raw)?;
+        let expected_digest = compute_manifest_digest(&manifest.output_roots, &manifest.entries);
+        if manifest.digest != digest || expected_digest != digest {
+            return Err(ComputeError::ArtifactIntegrity(format!(
+                "artifact manifest digest mismatch: expected {digest}, got {expected_digest}"
+            )));
+        }
+
+        for root in &manifest.output_roots {
+            validate_rel_path(root).map_err(|e| {
+                ComputeError::ArtifactIntegrity(format!(
+                    "invalid artifact output root {root:?} in {digest}: {e}"
+                ))
+            })?;
+        }
+
+        let files_root = dir.join("files");
+        for entry in &manifest.entries {
+            validate_rel_path(&entry.rel_path).map_err(|e| {
+                ComputeError::ArtifactIntegrity(format!(
+                    "invalid artifact entry path {:?} in {digest}: {e}",
+                    entry.rel_path
+                ))
+            })?;
+            ensure_no_symlink_ancestors(&files_root, &entry.rel_path)?;
+
+            let path = files_root.join(&entry.rel_path);
+            let meta = fs::symlink_metadata(&path).map_err(|e| {
+                ComputeError::ArtifactIntegrity(format!(
+                    "missing artifact file {} in {digest}: {e}",
+                    entry.rel_path
+                ))
+            })?;
+            match entry.kind.as_str() {
+                "dir" => {
+                    if !meta.file_type().is_dir() {
+                        return Err(ComputeError::ArtifactIntegrity(format!(
+                            "expected directory for {} in {digest}",
+                            entry.rel_path
+                        )));
+                    }
+                }
+                "symlink" => {
+                    if !meta.file_type().is_symlink() {
+                        return Err(ComputeError::ArtifactIntegrity(format!(
+                            "expected symlink for {} in {digest}",
+                            entry.rel_path
+                        )));
+                    }
+                    let target = fs::read_link(&path)?;
+                    let target_str = target.to_string_lossy();
+                    if entry.link_target.as_deref() != Some(target_str.as_ref()) {
+                        return Err(ComputeError::ArtifactIntegrity(format!(
+                            "symlink target mismatch for {} in {digest}",
+                            entry.rel_path
+                        )));
+                    }
+                    let actual = blake3::hash(target_str.as_bytes()).to_hex().to_string();
+                    if actual != entry.blake3 {
+                        return Err(ComputeError::ArtifactIntegrity(format!(
+                            "symlink hash mismatch for {} in {digest}",
+                            entry.rel_path
+                        )));
+                    }
+                }
+                "file" => {
+                    if !meta.file_type().is_file() {
+                        return Err(ComputeError::ArtifactIntegrity(format!(
+                            "expected regular file for {} in {digest}",
+                            entry.rel_path
+                        )));
+                    }
+                    let actual = hash_file(&path)?;
+                    if actual != entry.blake3 {
+                        return Err(ComputeError::ArtifactIntegrity(format!(
+                            "file hash mismatch for {} in {digest}",
+                            entry.rel_path
+                        )));
+                    }
+                }
+                other => {
+                    return Err(ComputeError::ArtifactIntegrity(format!(
+                        "unknown artifact entry kind {other:?} for {} in {digest}",
+                        entry.rel_path
+                    )));
+                }
+            }
+        }
+
+        Ok(manifest)
+    }
+
+    /// Verify and materialize a cached artifact into `dest_workspace` using APFS `clonefile`
+    /// with `fs::copy` fallback (NEVER hardlink, so job mutations/chmod cannot corrupt CAS).
+    pub fn materialize_artifact(
+        &self,
+        digest: &str,
+        dest_workspace: &Path,
+        make_readonly: bool,
+    ) -> Result<Vec<String>, ComputeError> {
+        let manifest = self.verify_artifact(digest)?;
+        let files_root = self.artifact_dir(digest).join("files");
+
+        // First remove any existing file/symlink/directory at each declared output root so
+        // deleted files under an output root are never resurrected from the base tree.
+        for root in &manifest.output_roots {
+            validate_rel_path(root)?;
+            ensure_no_symlink_ancestors(dest_workspace, root)?;
+            let dst = dest_workspace.join(root);
+            if let Ok(meta) = fs::symlink_metadata(&dst) {
+                let _ = make_writable(&dst);
+                if meta.file_type().is_dir() {
+                    remove_dir_all_writable(&dst)?;
+                } else {
+                    fs::remove_file(&dst)?;
+                }
+            }
+        }
+
+        let mut materialized = Vec::with_capacity(manifest.entries.len());
+
+        // Recreate all declared directories (including empty directories).
+        for entry in manifest.entries.iter().filter(|e| e.kind == "dir") {
+            ensure_no_symlink_ancestors(dest_workspace, &entry.rel_path)?;
+            let dst = dest_workspace.join(&entry.rel_path);
+            if let Ok(meta) = fs::symlink_metadata(&dst) {
+                if !meta.file_type().is_dir() {
+                    let _ = make_writable(&dst);
+                    fs::remove_file(&dst)?;
+                }
+            }
+            fs::create_dir_all(&dst)?;
+            materialized.push(entry.rel_path.clone());
+        }
+
+        // Restore all files and symlinks.
+        for entry in manifest.entries.iter().filter(|e| e.kind != "dir") {
+            ensure_no_symlink_ancestors(dest_workspace, &entry.rel_path)?;
+            let src = files_root.join(&entry.rel_path);
+            let dst = dest_workspace.join(&entry.rel_path);
+            if let Some(parent) = dst.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            if let Ok(meta) = fs::symlink_metadata(&dst) {
+                let _ = make_writable(&dst);
+                if meta.file_type().is_dir() {
+                    remove_dir_all_writable(&dst)?;
+                } else {
+                    fs::remove_file(&dst)?;
+                }
+            }
+            if entry.kind == "symlink" {
+                let target = fs::read_link(&src)?;
+                let target_str = target.to_string_lossy();
+                if entry.link_target.as_deref() != Some(target_str.as_ref()) {
+                    return Err(ComputeError::ArtifactIntegrity(format!(
+                        "symlink target mismatch during materialization for {} in {digest}",
+                        entry.rel_path
+                    )));
+                }
+                create_symlink(&target, &dst)?;
+            } else {
+                clone_or_copy_file(&src, &dst)?;
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let base_mode = if entry.executable { 0o755 } else { 0o644 };
+                    let mode = if make_readonly {
+                        base_mode & !0o222
+                    } else {
+                        base_mode
+                    };
+                    fs::set_permissions(&dst, fs::Permissions::from_mode(mode))?;
+                }
+            }
+            materialized.push(entry.rel_path.clone());
+        }
+
+        Ok(materialized)
+    }
+}
+
+/// SQLite WAL action cache + Artifact CAS coordinator under `.vepo/compute/`.
+pub struct ComputeStore {
+    compute_root: PathBuf,
+    db_path: PathBuf,
+    conn: Mutex<Connection>,
+    cas: ArtifactCas,
+}
+
+impl ComputeStore {
+    pub fn open(repo_root: &Path) -> Result<Self, ComputeError> {
+        let compute_root = repo_root.join(".vepo").join("compute");
+        fs::create_dir_all(&compute_root)?;
+        let cas = ArtifactCas::open(&compute_root)?;
+        let db_path = compute_root.join("cache.db");
+
+        // Serialize cold SQLite WAL + schema initialization across threads and processes.
+        let init_lock_path = compute_root.join("cache.init.lock");
+        let init_lock = OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .truncate(false)
+            .open(&init_lock_path)?;
+        init_lock.lock()?;
+
+        let deadline = Instant::now() + SQLITE_INIT_TIMEOUT;
+        let conn = loop {
+            let attempt = (|| -> Result<Connection, rusqlite::Error> {
+                let conn = Connection::open(&db_path)?;
+                // Set busy_timeout BEFORE journal_mode=WAL to prevent SQLITE_BUSY on concurrent access.
+                conn.execute_batch(
+                    "
+                    PRAGMA busy_timeout = 5000;
+                    PRAGMA journal_mode = WAL;
+                    PRAGMA synchronous = NORMAL;
+                    CREATE TABLE IF NOT EXISTS actions (
+                        compute_key TEXT PRIMARY KEY,
+                        recipe_digest TEXT NOT NULL,
+                        input_digest TEXT NOT NULL,
+                        observed_json TEXT,
+                        artifact_digest TEXT,
+                        exit_code INTEGER NOT NULL,
+                        stdout TEXT NOT NULL,
+                        stderr TEXT NOT NULL,
+                        duration_ms INTEGER NOT NULL,
+                        cpu_ms INTEGER NOT NULL DEFAULT 0,
+                        producer_delta TEXT NOT NULL,
+                        created_at INTEGER NOT NULL,
+                        last_used_at INTEGER NOT NULL,
+                        hit_count INTEGER NOT NULL DEFAULT 0
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_actions_recipe
+                        ON actions(recipe_digest, last_used_at DESC);
+                    CREATE INDEX IF NOT EXISTS idx_actions_last_used
+                        ON actions(last_used_at ASC);
+                    ",
+                )?;
+                Ok(conn)
+            })();
+            match attempt {
+                Ok(conn) => break conn,
+                Err(e) if is_sqlite_busy(&e) && Instant::now() < deadline => {
+                    std::thread::sleep(SQLITE_INIT_BACKOFF);
+                }
+                Err(e) => return Err(ComputeError::Sql(e)),
+            }
+        };
+        drop(init_lock);
+
+        Ok(Self {
+            compute_root,
+            db_path,
+            conn: Mutex::new(conn),
+            cas,
+        })
+    }
+
+    pub fn compute_root(&self) -> &Path {
+        &self.compute_root
+    }
+
+    pub fn cas(&self) -> &ArtifactCas {
+        &self.cas
+    }
+
+    /// Acquire a shared cross-process activity lock held by active compute batches so
+    /// concurrent `prune` calls wait until active batches finish before evicting artifacts.
+    pub fn acquire_activity_guard(&self) -> Result<StoreActivityGuard, ComputeError> {
+        let lock_path = self.compute_root.join("prune.lock");
+        let file = OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .truncate(false)
+            .open(&lock_path)?;
+        file.lock_shared()?;
+        Ok(StoreActivityGuard { _file: file })
+    }
+
+    /// Look up a cached action by `compute_key`, updating `hit_count` and `last_used_at` on hit.
+    ///
+    /// If the row references an artifact that is missing or corrupt in CAS, the stale row is
+    /// evicted, any corrupt bundle is quarantined, and `Ok(None)` is returned so callers heal.
+    pub fn lookup(&self, compute_key: &str) -> Result<Option<ActionRecord>, ComputeError> {
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        let record: Option<ActionRecord> = conn
+            .query_row(
+                "SELECT compute_key, recipe_digest, input_digest, observed_json, artifact_digest,
+                        exit_code, stdout, stderr, duration_ms, cpu_ms, producer_delta,
+                        created_at, last_used_at, hit_count
+                 FROM actions WHERE compute_key = ?1",
+                params![compute_key],
+                row_to_action_record,
+            )
+            .optional()?;
+
+        let Some(mut rec) = record else {
+            return Ok(None);
+        };
+
+        if rec.exit_code != 0 {
+            let _ = conn.execute(
+                "DELETE FROM actions WHERE compute_key = ?1",
+                params![compute_key],
+            );
+            return Ok(None);
+        }
+
+        if let Some(ref digest) = rec.artifact_digest {
+            if self.cas.verify_artifact(digest).is_err() {
+                let _ = conn.execute(
+                    "DELETE FROM actions WHERE compute_key = ?1",
+                    params![compute_key],
+                );
+                let _ = self.cas.quarantine_if_corrupt(digest);
+                return Ok(None);
+            }
+        }
+
+        let now = unix_now_secs();
+        conn.execute(
+            "UPDATE actions SET hit_count = hit_count + 1, last_used_at = ?1 WHERE compute_key = ?2",
+            params![now as i64, compute_key],
+        )?;
+        rec.hit_count = rec.hit_count.saturating_add(1);
+        rec.last_used_at = now;
+        Ok(Some(rec))
+    }
+
+    /// Fetch recent cached action records sharing the same `recipe_digest`
+    /// (for multi-variant inspection and observed-input trace matching).
+    pub fn lookup_by_recipe(
+        &self,
+        recipe_digest: &str,
+        limit: usize,
+    ) -> Result<Vec<ActionRecord>, ComputeError> {
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        let mut stmt = conn.prepare(
+            "SELECT compute_key, recipe_digest, input_digest, observed_json, artifact_digest,
+                    exit_code, stdout, stderr, duration_ms, cpu_ms, producer_delta,
+                    created_at, last_used_at, hit_count
+             FROM actions
+             WHERE recipe_digest = ?1 AND exit_code = 0
+             ORDER BY last_used_at DESC
+             LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![recipe_digest, limit as i64], row_to_action_record)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    /// Insert a successful action record into the SQLite WAL cache.
+    ///
+    /// **Soundness invariant**: failed executions (`exit_code != 0`) are NEVER cached.
+    pub fn insert(&self, record: &ActionRecord) -> Result<(), ComputeError> {
+        if record.exit_code != 0 {
+            return Ok(());
+        }
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        conn.execute(
+            "INSERT OR REPLACE INTO actions (
+                compute_key, recipe_digest, input_digest, observed_json, artifact_digest,
+                exit_code, stdout, stderr, duration_ms, cpu_ms, producer_delta,
+                created_at, last_used_at, hit_count
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+            params![
+                record.compute_key,
+                record.recipe_digest,
+                record.input_digest,
+                record.observed_json,
+                record.artifact_digest,
+                record.exit_code,
+                record.stdout,
+                record.stderr,
+                record.duration_ms as i64,
+                record.cpu_ms as i64,
+                record.producer_delta,
+                record.created_at as i64,
+                record.last_used_at as i64,
+                record.hit_count as i64,
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Return aggregate statistics for the action cache and artifact CAS.
+    pub fn stats(&self) -> Result<CacheStats, ComputeError> {
+        let (action_count, total_hits): (i64, i64) = {
+            let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+            conn.query_row(
+                "SELECT COUNT(*), COALESCE(SUM(hit_count), 0) FROM actions",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?
+        };
+
+        let mut artifact_count = 0u64;
+        let mut artifact_bytes = 0u64;
+        if let Ok(rd) = fs::read_dir(self.cas.artifacts_dir()) {
+            for entry in rd.flatten() {
+                let name = entry.file_name();
+                if name.to_string_lossy().starts_with('.') {
+                    continue;
+                }
+                if entry.path().is_dir() {
+                    artifact_count += 1;
+                    artifact_bytes += dir_size_bytes(&entry.path());
+                }
+            }
+        }
+
+        let db_bytes = fs::metadata(&self.db_path).map(|m| m.len()).unwrap_or(0);
+
+        Ok(CacheStats {
+            action_count: action_count.max(0) as u64,
+            total_hits: total_hits.max(0) as u64,
+            artifact_count,
+            artifact_bytes,
+            db_bytes,
+        })
+    }
+
+    /// Prune unreferenced artifact blobs (older than the 60s grace window to avoid TOCTOU
+    /// with in-flight publishers), then LRU-evict oldest action rows and their newly-unreferenced
+    /// artifact blobs until total artifact size <= `max_bytes`.
+    pub fn prune(&self, max_bytes: u64) -> Result<u64, ComputeError> {
+        self.prune_with_grace(max_bytes, DEFAULT_UNREFERENCED_GRACE_SECS)
+    }
+
+    /// Same as `prune`, with an explicit grace window (in seconds) for unreferenced artifact dirs.
+    pub fn prune_with_grace(
+        &self,
+        max_bytes: u64,
+        unreferenced_grace_secs: u64,
+    ) -> Result<u64, ComputeError> {
+        // Acquire exclusive prune lock BEFORE the SQLite mutex so lock ordering matches
+        // active compute batches (`prune.lock` -> `self.conn`) and active batches finish first.
+        let lock_path = self.compute_root.join("prune.lock");
+        let _prune_lock = OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .truncate(false)
+            .open(&lock_path)?;
+        _prune_lock.lock()?;
+
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+
+        let mut referenced: HashSet<String> = HashSet::new();
+        {
+            let mut stmt = conn.prepare(
+                "SELECT DISTINCT artifact_digest FROM actions WHERE artifact_digest IS NOT NULL",
+            )?;
+            let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+            for r in rows {
+                referenced.insert(r?);
+            }
+        }
+
+        let now = SystemTime::now();
+        let mut reclaimed = 0u64;
+        let mut artifact_sizes: Vec<(String, u64)> = Vec::new();
+        let mut total_bytes = 0u64;
+
+        if let Ok(rd) = fs::read_dir(self.cas.artifacts_dir()) {
+            for entry in rd.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                if name.starts_with('.') {
+                    continue;
+                }
+                let path = entry.path();
+                if !path.is_dir() {
+                    continue;
+                }
+                let sz = dir_size_bytes(&path);
+                if !referenced.contains(&name) {
+                    let age_secs = fs::metadata(&path)
+                        .and_then(|m| m.modified())
+                        .ok()
+                        .and_then(|mt| now.duration_since(mt).ok())
+                        .map(|d| d.as_secs())
+                        .unwrap_or(0);
+                    if age_secs >= unreferenced_grace_secs && remove_dir_all_writable(&path).is_ok()
+                    {
+                        reclaimed += sz;
+                    }
+                } else {
+                    total_bytes += sz;
+                    artifact_sizes.push((name, sz));
+                }
+            }
+        }
+
+        if total_bytes <= max_bytes {
+            return Ok(reclaimed);
+        }
+
+        let lru_rows: Vec<(String, Option<String>)> = {
+            let mut stmt = conn.prepare(
+                "SELECT compute_key, artifact_digest FROM actions
+                 ORDER BY last_used_at ASC, created_at ASC",
+            )?;
+            let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            let mut out = Vec::new();
+            for r in rows {
+                out.push(r?);
+            }
+            out
+        };
+
+        let size_map: std::collections::HashMap<String, u64> = artifact_sizes.into_iter().collect();
+
+        for (key, maybe_digest) in lru_rows {
+            if total_bytes <= max_bytes {
+                break;
+            }
+            conn.execute("DELETE FROM actions WHERE compute_key = ?1", params![key])?;
+            if let Some(digest) = maybe_digest {
+                let still_ref: i64 = conn.query_row(
+                    "SELECT COUNT(*) FROM actions WHERE artifact_digest = ?1",
+                    params![digest],
+                    |row| row.get(0),
+                )?;
+                if still_ref == 0 {
+                    let dir = self.cas.artifact_dir(&digest);
+                    if dir.is_dir() {
+                        let sz = size_map
+                            .get(&digest)
+                            .copied()
+                            .unwrap_or_else(|| dir_size_bytes(&dir));
+                        if remove_dir_all_writable(&dir).is_ok() {
+                            reclaimed += sz;
+                            total_bytes = total_bytes.saturating_sub(sz);
+                        }
+                    }
+                }
+            }
+        }
+
+        Ok(reclaimed)
+    }
+}
+
+fn is_sqlite_busy(err: &rusqlite::Error) -> bool {
+    matches!(
+        err,
+        rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error {
+                code: rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked,
+                ..
+            },
+            _,
+        )
+    )
+}
+
+fn row_to_action_record(row: &rusqlite::Row<'_>) -> rusqlite::Result<ActionRecord> {
+    Ok(ActionRecord {
+        compute_key: row.get(0)?,
+        recipe_digest: row.get(1)?,
+        input_digest: row.get(2)?,
+        observed_json: row.get(3)?,
+        artifact_digest: row.get(4)?,
+        exit_code: row.get(5)?,
+        stdout: row.get(6)?,
+        stderr: row.get(7)?,
+        duration_ms: row.get::<_, i64>(8)?.max(0) as u64,
+        cpu_ms: row.get::<_, i64>(9)?.max(0) as u64,
+        producer_delta: row.get(10)?,
+        created_at: row.get::<_, i64>(11)?.max(0) as u64,
+        last_used_at: row.get::<_, i64>(12)?.max(0) as u64,
+        hit_count: row.get::<_, i64>(13)?.max(0) as u64,
+    })
+}
+
+pub(crate) fn unix_now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn compute_manifest_digest(output_roots: &[String], entries: &[ArtifactEntry]) -> String {
+    let mut h = blake3::Hasher::new();
+    h.update(&(ARTIFACT_DOMAIN.len() as u64).to_le_bytes());
+    h.update(ARTIFACT_DOMAIN);
+    h.update(&(output_roots.len() as u64).to_le_bytes());
+    for root in output_roots {
+        h.update(&(root.len() as u64).to_le_bytes());
+        h.update(root.as_bytes());
+    }
+    h.update(&(entries.len() as u64).to_le_bytes());
+    for e in entries {
+        h.update(&(e.rel_path.len() as u64).to_le_bytes());
+        h.update(e.rel_path.as_bytes());
+        h.update(&(e.kind.len() as u64).to_le_bytes());
+        h.update(e.kind.as_bytes());
+        h.update(&[u8::from(e.executable)]);
+        h.update(&(e.blake3.len() as u64).to_le_bytes());
+        h.update(e.blake3.as_bytes());
+        match &e.link_target {
+            Some(target) => {
+                h.update(&[1]);
+                h.update(&(target.len() as u64).to_le_bytes());
+                h.update(target.as_bytes());
+            }
+            None => {
+                h.update(&[0]);
+            }
+        }
+    }
+    h.finalize().to_hex().to_string()
+}
+
+fn hash_file(path: &Path) -> Result<String, ComputeError> {
+    let mut f = File::open(path)?;
+    let mut h = blake3::Hasher::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = f.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+    }
+    Ok(h.finalize().to_hex().to_string())
+}
+
+fn copy_and_hash_file(
+    src: &Path,
+    dst: &Path,
+    executable: bool,
+) -> Result<(String, u64), ComputeError> {
+    let mut r = File::open(src)?;
+    let mut w = File::create(dst)?;
+    let mut h = blake3::Hasher::new();
+    let mut buf = [0u8; 64 * 1024];
+    let mut total = 0u64;
+    loop {
+        let n = r.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+        w.write_all(&buf[..n])?;
+        total += n as u64;
+    }
+    w.sync_all()?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = if executable { 0o755 } else { 0o644 };
+        fs::set_permissions(dst, fs::Permissions::from_mode(mode))?;
+    }
+    Ok((h.finalize().to_hex().to_string(), total))
+}
+
+fn is_executable_meta(meta: &fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        meta.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = meta;
+        false
+    }
+}
+
+pub(crate) fn create_symlink(target: &Path, link_path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(target, link_path)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (target, link_path);
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "symlinks unsupported on this platform",
+        ))
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn apfs_clonefile(src: &Path, dst: &Path) -> std::io::Result<()> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    extern "C" {
+        fn clonefile(src: *const libc::c_char, dst: *const libc::c_char, flags: u32)
+            -> libc::c_int;
+    }
+    let c_src = CString::new(src.as_os_str().as_bytes())
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;
+    let c_dst = CString::new(dst.as_os_str().as_bytes())
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;
+    let rc = unsafe { clonefile(c_src.as_ptr(), c_dst.as_ptr(), 0) };
+    if rc == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn apfs_clonefile(src: &Path, dst: &Path) -> std::io::Result<()> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        format!(
+            "clonefile unavailable for {} -> {}",
+            src.display(),
+            dst.display()
+        ),
+    ))
+}
+
+/// Materialize an immutable CAS file via APFS CoW `clonefile`, falling back directly
+/// to `fs::copy` (never `hard_link`, so job writes or chmod cannot mutate CAS blobs).
+fn clone_or_copy_file(src: &Path, dst: &Path) -> std::io::Result<()> {
+    if apfs_clonefile(src, dst).is_ok() {
+        return Ok(());
+    }
+    fs::copy(src, dst)?;
+    Ok(())
+}
+
+fn dir_size_bytes(dir: &Path) -> u64 {
+    WalkDir::new(dir)
+        .follow_links(false)
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e.metadata().ok())
+        .filter(|m| m.is_file())
+        .map(|m| m.len())
+        .sum()
+}
+
+pub(crate) fn make_writable(path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Ok(meta) = fs::symlink_metadata(path) {
+            if !meta.file_type().is_symlink() {
+                let mode = meta.permissions().mode();
+                let desired = if meta.is_dir() {
+                    mode | 0o700
+                } else {
+                    mode | 0o600
+                };
+                if desired != mode {
+                    let _ = fs::set_permissions(path, fs::Permissions::from_mode(desired));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn remove_dir_all_writable(dir: &Path) -> std::io::Result<()> {
+    if !dir.exists() {
+        return Ok(());
+    }
+    for entry in WalkDir::new(dir).follow_links(false).into_iter().flatten() {
+        let _ = make_writable(entry.path());
+    }
+    fs::remove_dir_all(dir)
+}

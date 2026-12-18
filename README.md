@@ -34,7 +34,7 @@ A Delta stores the working version of a file. Matching staged changes can be sav
 
 **Warm builds.** A native lease keeps source, dependencies and mutable Cargo and Go caches for its lifetime. `vepo slot env`, `vepo slot create --json` and leased CLI and MCP commands use those directories. A Rust Slot also links an available `target` path to its private cache. Use the Slot environment for external tools. Releasing it drops those caches. Expect a cold build on return. Keep frequently used tasks open.
 
-One-shot builds outside a lease retain their own cache and artifact policy, including Cargo seeding when enabled. Do not use those outputs as verification evidence. The primary workspace, explicit alternative backends and older live sessions have separate lifetimes.
+Native `vepo run --no-capture` builds use the acquired Slot's warm Cargo target and build directories, even when launched from another Slot with Cargo paths already exported. Concurrent builds get separate directories. One-shot builds retain their own cache and artifact policy, including Cargo seeding when enabled. For verification, use `vepo check`, which runs with disposable Cargo directories. The primary workspace, explicit alternative backends and older live sessions have separate lifetimes.
 
 When two lines of work edit the same file, `vepo queue` composes changes per declaration and tests each combination in a fresh directory. It reports which candidates passed.
 

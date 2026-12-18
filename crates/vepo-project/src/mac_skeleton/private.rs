@@ -70,10 +70,11 @@ pub fn run_private_checkout(
             "GOCACHE",
             "CCACHE_DIR",
             "GRADLE_USER_HOME",
-            "PYTHONPYCACHEPREFIX",
         ] {
             env.insert(key.into(), job.root.join(key).display().to_string());
         }
+        env.insert("PYTHONDONTWRITEBYTECODE".into(), "1".into());
+        env.insert("PYTHONPYCACHEPREFIX".into(), String::new());
     }
     let outcome = crate::run_in_virtual_checkout(
         &job, store, repo, delta, name, program, args, &env, &opts, false,
@@ -127,37 +128,402 @@ pub(crate) fn destination(root: &Path, rel: &str) -> Result<PathBuf> {
     Ok(root.join(rel))
 }
 
+const BASE_CACHE_VERSION: u32 = 1;
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct BaseCacheManifest {
+    version: u32,
+    oid: String,
+    objects_dir: String,
+    submodules: Vec<String>,
+    entries: BTreeMap<String, Entry>,
+}
+
+fn base_cache_root(repo_hash: &str) -> PathBuf {
+    crate::cache_prune::vepo_cache_home()
+        .join("private-bases")
+        .join(repo_hash)
+}
+
+fn try_load_base_manifest(
+    cache_dir: &Path,
+    oid: &str,
+    objects_dir: &str,
+) -> Option<BaseCacheManifest> {
+    let raw = fs::read(cache_dir.join("manifest.json")).ok()?;
+    let manifest: BaseCacheManifest = serde_json::from_slice(&raw).ok()?;
+    if manifest.version != BASE_CACHE_VERSION
+        || manifest.oid != oid
+        || manifest.objects_dir != objects_dir
+    {
+        return None;
+    }
+    let git_dir = cache_dir.join("tree/.git");
+    if !git_dir.join("index").is_file() {
+        return None;
+    }
+    let head = fs::read_to_string(git_dir.join("HEAD")).ok()?;
+    if head != format!("{oid}\n") {
+        return None;
+    }
+    let alternates = fs::read_to_string(git_dir.join("objects/info/alternates")).ok()?;
+    if alternates != format!("{objects_dir}\n") {
+        return None;
+    }
+    Some(manifest)
+}
+
+#[cfg(target_os = "macos")]
+fn clonefile_nofollow(src: &Path, dst: &Path) -> std::io::Result<()> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    const CLONE_NOFOLLOW: u32 = 0x0001;
+    extern "C" {
+        fn clonefile(src: *const libc::c_char, dst: *const libc::c_char, flags: u32)
+            -> libc::c_int;
+    }
+    let c_src = CString::new(src.as_os_str().as_bytes())
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;
+    let c_dst = CString::new(dst.as_os_str().as_bytes())
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;
+    let rc = unsafe { clonefile(c_src.as_ptr(), c_dst.as_ptr(), CLONE_NOFOLLOW) };
+    if rc == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn clonefile_nofollow(_src: &Path, _dst: &Path) -> std::io::Result<()> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "APFS clonefile is macOS only",
+    ))
+}
+
+fn remove_path_any(path: &Path) -> std::io::Result<()> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_dir() => remove_dir_all_one_fs(path),
+        Ok(_) => fs::remove_file(path),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    }
+}
+
+fn cleanup_root_except_markers(root: &Path) {
+    if let Ok(rd) = fs::read_dir(root) {
+        for entry in rd.flatten() {
+            let name = entry.file_name();
+            if name.to_str().is_some_and(vepo_core::is_slot_marker_path) {
+                continue;
+            }
+            let _ = remove_path_any(&entry.path());
+        }
+    }
+}
+
+fn clone_git_dir_cow(src_git: &Path, dst_git: &Path) -> std::io::Result<()> {
+    for entry in WalkDir::new(src_git).follow_root_links(false) {
+        let entry = entry.map_err(std::io::Error::from)?;
+        let rel = entry
+            .path()
+            .strip_prefix(src_git)
+            .expect("walk rooted at src_git");
+        let dst = if rel.as_os_str().is_empty() {
+            dst_git.to_path_buf()
+        } else {
+            dst_git.join(rel)
+        };
+        if entry.file_type().is_dir() {
+            fs::create_dir_all(&dst)?;
+        } else {
+            clonefile_nofollow(entry.path(), &dst)?;
+        }
+    }
+    Ok(())
+}
+
 impl Job<'_> {
+    fn configure_lease_git_author(&self, root: &Path) -> Result<()> {
+        if self.purpose != Use::Lease {
+            return Ok(());
+        }
+        // Keep local authorship without importing host worktree paths,
+        // filters, hooks or index settings into the private repository.
+        for key in ["user.name", "user.email"] {
+            let value = crate::slot_head::git_command()
+                .current_dir(&self.native.repo_root)
+                .args(["config", "--local", "--get", key])
+                .output()?;
+            if value.status.success() {
+                let text = std::str::from_utf8(&value.stdout)
+                    .map_err(|_| ProjectError::Backend(format!("non-UTF-8 Git {key}")))?;
+                git(
+                    root,
+                    &["config", "--local", key, text.trim_end_matches('\n')],
+                )?;
+            } else if value.status.code() != Some(1) {
+                return Err(ProjectError::Backend(format!("cannot read Git {key}")));
+            }
+        }
+        Ok(())
+    }
+
+    fn record_intent_added(&self, root: &Path, added: BTreeSet<String>) -> Result<()> {
+        for batch in added
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .chunks(128)
+        {
+            let mut args = vec!["add", "--intent-to-add", "--force", "--"];
+            args.extend_from_slice(batch);
+            git(root, &args)?;
+        }
+        if !added.is_empty() && self.purpose == Use::Lease {
+            fs::write(
+                root.join(".vepo-slot-intent-added"),
+                added.into_iter().collect::<Vec<_>>().join("\n"),
+            )?;
+        }
+        Ok(())
+    }
+
+    fn load_or_build_base_cache(
+        &self,
+        repo: &gix::Repository,
+        base: &Base<'_>,
+        oid: &str,
+    ) -> Result<Option<(PathBuf, BaseCacheManifest)>> {
+        let objects_dir = repo
+            .common_dir()
+            .join("objects")
+            .canonicalize()?
+            .display()
+            .to_string();
+        let repo_cache = base_cache_root(&self.native.repo_hash);
+        let cache_dir = repo_cache.join(oid);
+        if let Some(manifest) = try_load_base_manifest(&cache_dir, oid, &objects_dir) {
+            return Ok(Some((cache_dir, manifest)));
+        }
+
+        fs::create_dir_all(&repo_cache)?;
+        let staging = tempfile::Builder::new()
+            .prefix(&format!(".tmp-{oid}-"))
+            .tempdir_in(&repo_cache)?;
+        let tree = staging.path().join("tree");
+        fs::create_dir(&tree)?;
+        crate::git_lower::init_detached_git(
+            &tree.join(".git"),
+            &repo.common_dir().join("objects"),
+            oid,
+        )?;
+        git(&tree, &["read-tree", "HEAD"])?;
+        let listed = git(&tree, &["ls-tree", "-r", "-z", oid])?;
+
+        let mut submodules = Vec::new();
+        let mut paths = Vec::new();
+        for raw in listed.split(|b| *b == 0).filter(|s| !s.is_empty()) {
+            let row = std::str::from_utf8(raw)
+                .map_err(|_| ProjectError::Backend("non-UTF-8 Git path".into()))?;
+            let (metadata, name) = row
+                .split_once('\t')
+                .ok_or_else(|| ProjectError::Backend("invalid Git tree record".into()))?;
+            if metadata.starts_with("160000 ") {
+                submodules.push(name.to_owned());
+                continue;
+            }
+            paths.push(name.to_owned());
+        }
+
+        let mut entries = BTreeMap::new();
+        for path in paths {
+            let leaf = base.project(&path, &[])?;
+            if !matches!(leaf, Leaf::Absent) {
+                crate::reconcile::native::create(&leaf, &destination(&tree, &path)?, false)?;
+            }
+            entries.insert(path, leaf.entry());
+        }
+
+        let manifest = BaseCacheManifest {
+            version: BASE_CACHE_VERSION,
+            oid: oid.to_owned(),
+            objects_dir: objects_dir.clone(),
+            submodules,
+            entries,
+        };
+        let manifest_bytes = serde_json::to_vec(&manifest)
+            .map_err(|e| ProjectError::Backend(format!("base cache manifest serialize: {e}")))?;
+        fs::write(staging.path().join("manifest.json"), manifest_bytes)?;
+
+        let staging_path = staging.keep();
+        match fs::rename(&staging_path, &cache_dir) {
+            Ok(()) => Ok(Some((cache_dir, manifest))),
+            Err(_) => {
+                if let Some(existing) = try_load_base_manifest(&cache_dir, oid, &objects_dir) {
+                    let _ = remove_dir_all_one_fs(&staging_path);
+                    return Ok(Some((cache_dir, existing)));
+                }
+                if fs::symlink_metadata(&cache_dir).is_ok() {
+                    let nonce = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_nanos())
+                        .unwrap_or(0);
+                    let stale_dir =
+                        repo_cache.join(format!(".stale-{}-{nonce}", std::process::id()));
+                    if fs::rename(&cache_dir, &stale_dir).is_ok() {
+                        let _ = remove_path_any(&stale_dir);
+                    }
+                    if fs::rename(&staging_path, &cache_dir).is_ok() {
+                        return Ok(Some((cache_dir, manifest)));
+                    }
+                }
+                let _ = remove_dir_all_one_fs(&staging_path);
+                if let Some(existing) = try_load_base_manifest(&cache_dir, oid, &objects_dir) {
+                    Ok(Some((cache_dir, existing)))
+                } else {
+                    Ok(None)
+                }
+            }
+        }
+    }
+
+    fn project_from_base_cache(
+        &self,
+        root: &Path,
+        repo: &gix::Repository,
+        base: &Base<'_>,
+        opts: &MountOpts,
+    ) -> Result<Option<BTreeMap<String, Entry>>> {
+        if !cfg!(target_os = "macos") || copy_gate().is_some() {
+            return Ok(None);
+        }
+        let oid = &self.delta.base.git_oid;
+        let Some((cache_dir, manifest)) = self
+            .load_or_build_base_cache(repo, base, oid)
+            .ok()
+            .flatten()
+        else {
+            return Ok(None);
+        };
+
+        for name in &manifest.submodules {
+            if self.purpose == Use::Diagnostic
+                || self
+                    .delta
+                    .ops
+                    .iter()
+                    .any(|op| Path::new(&op.path).starts_with(name))
+            {
+                return Err(ProjectError::Backend(format!(
+                    "PRIVATE_EXECUTION_UNAVAILABLE: unresolved submodule {name}"
+                )));
+            }
+        }
+
+        let progress = crate::StartupProgress::new(opts.startup_progress_path.clone());
+        progress.phase("project-source");
+
+        let cache_tree = cache_dir.join("tree");
+        if clone_git_dir_cow(&cache_tree.join(".git"), &root.join(".git")).is_err() {
+            cleanup_root_except_markers(root);
+            return Ok(None);
+        }
+
+        let mut delta_ops: BTreeMap<String, Vec<vepo_core::DeltaOp>> = BTreeMap::new();
+        for op in &self.delta.ops {
+            delta_ops
+                .entry(op.path.clone())
+                .or_default()
+                .push(op.clone());
+        }
+
+        let mut surviving = Vec::with_capacity(manifest.entries.len());
+        let mut parent_dirs: BTreeSet<&Path> = BTreeSet::new();
+        for path in manifest.entries.keys() {
+            if delta_ops.contains_key(path) {
+                continue;
+            }
+            if let Some(parent) = Path::new(path).parent() {
+                if !parent.as_os_str().is_empty() {
+                    parent_dirs.insert(parent);
+                }
+            }
+            surviving.push(path.as_str());
+        }
+
+        for dir in parent_dirs {
+            if fs::create_dir_all(root.join(dir)).is_err() {
+                cleanup_root_except_markers(root);
+                return Ok(None);
+            }
+        }
+        for name in &manifest.submodules {
+            fs::create_dir(destination(root, name)?)?;
+        }
+
+        let freshen = self.purpose == Use::Build;
+        let clone_res: std::io::Result<()> = surviving.par_iter().try_for_each(|rel| {
+            let dst = root.join(rel);
+            clonefile_nofollow(&cache_tree.join(rel), &dst)?;
+            // clonefile preserves the base cache's old mtime. After a Delta
+            // build, Cargo could otherwise reuse that Delta's binary for
+            // unchanged base files restored into the same warm target.
+            if freshen && dst.symlink_metadata()?.is_file() {
+                fs::File::open(&dst)?.set_modified(std::time::SystemTime::now())?;
+            }
+            Ok(())
+        });
+        if clone_res.is_err() {
+            cleanup_root_except_markers(root);
+            return Ok(None);
+        }
+
+        self.configure_lease_git_author(root)?;
+
+        let mut expected = manifest.entries;
+        let mut added = BTreeSet::new();
+        for (path, ops) in delta_ops {
+            let was_in_base = expected.contains_key(&path);
+            let leaf = base.project(&path, &ops)?;
+            if !matches!(leaf, Leaf::Absent) {
+                crate::reconcile::native::create(&leaf, &destination(root, &path)?, false)?;
+                if !was_in_base {
+                    added.insert(path.clone());
+                }
+            }
+            expected.insert(path, leaf.entry());
+        }
+        self.record_intent_added(root, added)?;
+        Ok(Some(expected))
+    }
+
     fn project(&self, root: &Path, opts: &MountOpts) -> Result<BTreeMap<String, Entry>> {
         let oid = &self.delta.base.git_oid;
         let repo = gix::open_opts(&self.native.repo_root, gix::open::Options::isolated())
             .map_err(|e| ProjectError::Backend(e.to_string()))?;
         let base = Base::open(&repo, oid, self.store.cas())?;
+        if let Some(expected) = self.project_from_base_cache(root, &repo, &base, opts)? {
+            return Ok(expected);
+        }
+        self.project_uncached(root, &repo, &base, opts)
+    }
+
+    fn project_uncached(
+        &self,
+        root: &Path,
+        repo: &gix::Repository,
+        base: &Base<'_>,
+        opts: &MountOpts,
+    ) -> Result<BTreeMap<String, Entry>> {
+        let oid = &self.delta.base.git_oid;
         crate::git_lower::init_detached_git(
             &root.join(".git"),
             &repo.common_dir().join("objects"),
             oid,
         )?;
-        if self.purpose == Use::Lease {
-            // Keep local authorship without importing host worktree paths,
-            // filters, hooks or index settings into the private repository.
-            for key in ["user.name", "user.email"] {
-                let value = crate::slot_head::git_command()
-                    .current_dir(&self.native.repo_root)
-                    .args(["config", "--local", "--get", key])
-                    .output()?;
-                if value.status.success() {
-                    let text = std::str::from_utf8(&value.stdout)
-                        .map_err(|_| ProjectError::Backend(format!("non-UTF-8 Git {key}")))?;
-                    git(
-                        root,
-                        &["config", "--local", key, text.trim_end_matches('\n')],
-                    )?;
-                } else if value.status.code() != Some(1) {
-                    return Err(ProjectError::Backend(format!("cannot read Git {key}")));
-                }
-            }
-        }
+        self.configure_lease_git_author(root)?;
         git(root, &["read-tree", "HEAD"])?;
         // Enumerate the commit, independent of index stat or sparse-checkout state.
         let listed = git(root, &["ls-tree", "-r", "-z", oid])?;
@@ -212,22 +578,7 @@ impl Job<'_> {
             }
             expected.insert(path, leaf.entry());
         }
-        for batch in added
-            .iter()
-            .map(String::as_str)
-            .collect::<Vec<_>>()
-            .chunks(128)
-        {
-            let mut args = vec!["add", "--intent-to-add", "--force", "--"];
-            args.extend_from_slice(batch);
-            git(root, &args)?;
-        }
-        if !added.is_empty() && self.purpose == Use::Lease {
-            fs::write(
-                root.join(".vepo-slot-intent-added"),
-                added.into_iter().collect::<Vec<_>>().join("\n"),
-            )?;
-        }
+        self.record_intent_added(root, added)?;
         Ok(expected)
     }
 
@@ -328,7 +679,18 @@ impl Job<'_> {
         // pnpm projection as a substitute for an owned dependency directory.
         deps.writable_deps = true;
         deps.install_diverged_deps = opts.install_diverged_deps || !opts.writable_deps;
-        self.native.sync_slot_deps(root, view, &deps)?;
+        let target = match self.purpose {
+            Use::Build => crate::cargo_target::cargo_target_slot_dir(&self.native.repo_root, index),
+            Use::Diagnostic => self.root.join("CARGO_TARGET_DIR"),
+            Use::Lease => {
+                fs::create_dir(root.join(".git/vepo-cache"))?;
+                root.join(".git/vepo-cache/cargo")
+            }
+        };
+        with_dep_progress(deps.startup_progress_path.as_deref(), || {
+            self.native
+                .prepare_modules(root, view, &deps, None, Some(&target))
+        })?;
         Ok(())
     }
 }
@@ -382,7 +744,6 @@ impl MacWarmSkeletonProjector {
                     Instant::now(),
                 )?;
                 fs::write(root.join(".vepo-skeleton-ready"), &delta.base.git_oid)?;
-                fs::create_dir(root.join(".git/vepo-cache"))?;
                 Ok(checkout)
             })();
             if result.is_err() {
@@ -407,13 +768,16 @@ impl Job<'_> {
         opts: &MountOpts,
         start: Instant,
     ) -> Result<MountedCheckout> {
+        // A warm seed can contain another Delta's dep-info. Take the
+        // snapshot before writing this job's sources, never afterwards.
+        if self.purpose == Use::Build {
+            self.native.seed_cargo_target_dir(index);
+        }
         let mut expected = self.project(&root, opts)?;
         self.prepare(&root, view, opts, index, &mut expected)?;
         if self.purpose == Use::Lease {
             pool::verify(&root, &expected)?;
             expected.clear();
-        } else if self.purpose != Use::Diagnostic {
-            self.native.seed_cargo_target_dir(index);
         }
         Ok(MountedCheckout {
             mount_path: root,
@@ -488,12 +852,18 @@ impl Projector for Job<'_> {
         if self.purpose != Use::Diagnostic {
             return Ok(None);
         }
-        for (path, expected) in &checkout.pre_snapshot {
-            if working(&checkout.mount_path, path)? != *expected {
-                return Ok(Some(true));
+        let changed = std::sync::atomic::AtomicBool::new(false);
+        let entries: Vec<(&String, &Entry)> = checkout.pre_snapshot.iter().collect();
+        entries.into_par_iter().try_for_each(|(path, expected)| {
+            if changed.load(std::sync::atomic::Ordering::Relaxed) {
+                return Ok(());
             }
-        }
-        Ok(Some(false))
+            if working(&checkout.mount_path, path)? != *expected {
+                changed.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            Ok::<(), ProjectError>(())
+        })?;
+        Ok(Some(changed.load(std::sync::atomic::Ordering::Relaxed)))
     }
 
     fn capture_writes(&self, checkout: &MountedCheckout) -> Result<RawWriteSet> {
@@ -503,5 +873,378 @@ impl Projector for Job<'_> {
     fn unmount(&self, _: MountedCheckout) -> Result<()> {
         // The owning TempDir is closed by run_private_checkout on every path.
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::{symlink, PermissionsExt};
+
+    #[test]
+    fn private_cow_base_cache_preserves_modes_symlinks_deletes_and_isolation() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let repo = tmp.path().join("repo");
+        fs::create_dir_all(repo.join("dir")).unwrap();
+        fs::write(repo.join("keep.txt"), b"base-keep\n").unwrap();
+        fs::write(repo.join("edit.txt"), b"base-edit\n").unwrap();
+        fs::write(repo.join("delete.txt"), b"base-delete\n").unwrap();
+        fs::write(repo.join("dir/nested.txt"), b"base-nested\n").unwrap();
+        fs::write(repo.join("run.sh"), b"#!/bin/sh\necho ok\n").unwrap();
+        fs::set_permissions(repo.join("run.sh"), fs::Permissions::from_mode(0o755)).unwrap();
+        symlink("nonexistent-target", repo.join("dangling.lnk")).unwrap();
+
+        let run_git = |args: &[&str]| {
+            let out = crate::slot_head::git_command()
+                .current_dir(&repo)
+                .env("GIT_AUTHOR_NAME", "Test")
+                .env("GIT_AUTHOR_EMAIL", "test@example.com")
+                .env("GIT_COMMITTER_NAME", "Test")
+                .env("GIT_COMMITTER_EMAIL", "test@example.com")
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "git {:?} failed: {}",
+                args,
+                String::from_utf8_lossy(&out.stderr)
+            );
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        };
+        run_git(&["init", "-b", "main"]);
+        run_git(&["add", "."]);
+        run_git(&["commit", "-m", "init"]);
+        let head = run_git(&["rev-parse", "HEAD"]);
+
+        let store = VepoStore::init(&repo).unwrap();
+        let edited_blob = store.cas().put(b"delta-edit\n").unwrap();
+        let added_blob = store.cas().put(b"delta-added\n").unwrap();
+        let replaced_dir_blob = store.cas().put(b"dir-now-file\n").unwrap();
+
+        let put_op = |path: &str, blob: vepo_core::BlobId, executable: bool| vepo_core::DeltaOp {
+            path: path.to_string(),
+            tier: vepo_core::OpTier::Blob,
+            key: "file:*".to_string(),
+            op: vepo_core::OpKind::PutBlob {
+                blob,
+                executable,
+                base_hash: None,
+            },
+        };
+        let del_op = |path: &str| vepo_core::DeltaOp {
+            path: path.to_string(),
+            tier: vepo_core::OpTier::Blob,
+            key: "file:*".to_string(),
+            op: vepo_core::OpKind::DeleteFile,
+        };
+        let delta = Delta::new(
+            vec![],
+            vepo_core::BaseRef {
+                git_oid: head.clone(),
+                repo_root: repo.display().to_string(),
+            },
+            vec![
+                put_op("edit.txt", edited_blob, false),
+                del_op("delete.txt"),
+                del_op("dir/nested.txt"),
+                put_op("dir", replaced_dir_blob, false),
+                put_op("new/added.txt", added_blob, true),
+            ],
+            vec![],
+            vepo_core::Provenance::new("test", "private cow cache"),
+        );
+
+        let native = MacWarmSkeletonProjector::new(&repo, &head);
+        let opts = MountOpts::default();
+
+        // Run 1 (cold cache build) and Run 2 (warm CoW cache hit).
+        for round in 0..2 {
+            let job_dir = tempfile::Builder::new()
+                .prefix("vepo-test-job-")
+                .tempdir()
+                .unwrap();
+            let tree = job_dir.path().join("tree");
+            fs::create_dir(&tree).unwrap();
+            let job = Job {
+                native: &native,
+                delta: &delta,
+                store: &store,
+                root: job_dir.path(),
+                purpose: Use::Build,
+            };
+            let expected = job.project(&tree, &opts).unwrap();
+
+            assert_eq!(fs::read(tree.join("keep.txt")).unwrap(), b"base-keep\n");
+            assert_eq!(fs::read(tree.join("edit.txt")).unwrap(), b"delta-edit\n");
+            assert!(!tree.join("delete.txt").exists());
+            assert_eq!(fs::read(tree.join("dir")).unwrap(), b"dir-now-file\n");
+            assert_eq!(
+                fs::read(tree.join("new/added.txt")).unwrap(),
+                b"delta-added\n"
+            );
+            assert_ne!(
+                fs::symlink_metadata(tree.join("run.sh"))
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o111,
+                0,
+                "round {round}: run.sh must stay executable"
+            );
+            assert_ne!(
+                fs::symlink_metadata(tree.join("new/added.txt"))
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o111,
+                0,
+                "round {round}: new/added.txt must be executable"
+            );
+            assert_eq!(
+                fs::read_link(tree.join("dangling.lnk")).unwrap(),
+                PathBuf::from("nonexistent-target"),
+                "round {round}: dangling symlink must be preserved without following"
+            );
+            assert_eq!(expected.get("delete.txt"), Some(&Entry::Absent));
+            assert_eq!(expected.get("dir/nested.txt"), Some(&Entry::Absent));
+
+            // Mutating a cloned file in round 0 must NEVER affect the cache or round 1.
+            fs::write(tree.join("keep.txt"), b"mutated-in-job\n").unwrap();
+        }
+
+        // Clean up our test repo cache entry.
+        let _ = remove_dir_all_one_fs(&base_cache_root(&native.repo_hash));
+    }
+
+    #[test]
+    fn private_cow_base_cache_heals_stale_or_corrupt_cache_dir() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let repo = tmp.path().join("repo");
+        fs::create_dir_all(&repo).unwrap();
+        fs::write(repo.join("hello.txt"), b"hello-world\n").unwrap();
+
+        let run_git = |args: &[&str]| {
+            let out = crate::slot_head::git_command()
+                .current_dir(&repo)
+                .env("GIT_AUTHOR_NAME", "Test")
+                .env("GIT_AUTHOR_EMAIL", "test@example.com")
+                .env("GIT_COMMITTER_NAME", "Test")
+                .env("GIT_COMMITTER_EMAIL", "test@example.com")
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "git {:?} failed: {}",
+                args,
+                String::from_utf8_lossy(&out.stderr)
+            );
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        };
+        run_git(&["init", "-b", "main"]);
+        run_git(&["add", "."]);
+        run_git(&["commit", "-m", "init"]);
+        let head = run_git(&["rev-parse", "HEAD"]);
+
+        let store = VepoStore::init(&repo).unwrap();
+        let delta = Delta::new(
+            vec![],
+            vepo_core::BaseRef {
+                git_oid: head.clone(),
+                repo_root: repo.display().to_string(),
+            },
+            vec![],
+            vec![],
+            vepo_core::Provenance::new("test", "heal stale cache"),
+        );
+
+        let native = MacWarmSkeletonProjector::new(&repo, &head);
+        let cache_dir = base_cache_root(&native.repo_hash).join(&head);
+        fs::create_dir_all(cache_dir.join("tree")).unwrap();
+        fs::write(cache_dir.join("manifest.json"), b"{corrupt-json").unwrap();
+        fs::write(cache_dir.join("tree/bogus.txt"), b"stale\n").unwrap();
+
+        let job_dir = tempfile::Builder::new()
+            .prefix("vepo-test-heal-")
+            .tempdir()
+            .unwrap();
+        let tree = job_dir.path().join("tree");
+        fs::create_dir(&tree).unwrap();
+        let job = Job {
+            native: &native,
+            delta: &delta,
+            store: &store,
+            root: job_dir.path(),
+            purpose: Use::Build,
+        };
+        let expected = job.project(&tree, &MountOpts::default()).unwrap();
+
+        assert_eq!(fs::read(tree.join("hello.txt")).unwrap(), b"hello-world\n");
+        assert!(!tree.join("bogus.txt").exists());
+        assert!(expected.contains_key("hello.txt"));
+
+        #[cfg(target_os = "macos")]
+        {
+            let objects_dir = repo
+                .join(".git/objects")
+                .canonicalize()
+                .unwrap()
+                .display()
+                .to_string();
+            let healed = try_load_base_manifest(&cache_dir, &head, &objects_dir)
+                .expect("stale cache_dir must self-heal into a valid manifest");
+            assert_eq!(healed.oid, head);
+            assert!(!cache_dir.join("tree/bogus.txt").exists());
+        }
+
+        let _ = remove_dir_all_one_fs(&base_cache_root(&native.repo_hash));
+    }
+
+    #[test]
+    fn private_cow_base_cache_rejects_and_heals_corrupted_git_head() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let repo = tmp.path().join("repo");
+        fs::create_dir_all(&repo).unwrap();
+        fs::write(repo.join("hello.txt"), b"hello-world\n").unwrap();
+
+        let run_git = |args: &[&str]| {
+            let out = crate::slot_head::git_command()
+                .current_dir(&repo)
+                .env("GIT_AUTHOR_NAME", "Test")
+                .env("GIT_AUTHOR_EMAIL", "test@example.com")
+                .env("GIT_COMMITTER_NAME", "Test")
+                .env("GIT_COMMITTER_EMAIL", "test@example.com")
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "git {:?} failed: {}",
+                args,
+                String::from_utf8_lossy(&out.stderr)
+            );
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        };
+        run_git(&["init", "-b", "main"]);
+        run_git(&["add", "."]);
+        run_git(&["commit", "-m", "init"]);
+        let head = run_git(&["rev-parse", "HEAD"]);
+
+        let store = VepoStore::init(&repo).unwrap();
+        let delta = Delta::new(
+            vec![],
+            vepo_core::BaseRef {
+                git_oid: head.clone(),
+                repo_root: repo.display().to_string(),
+            },
+            vec![],
+            vec![],
+            vepo_core::Provenance::new("test", "heal corrupt git HEAD"),
+        );
+
+        let native = MacWarmSkeletonProjector::new(&repo, &head);
+        #[cfg(target_os = "macos")]
+        let cache_dir = base_cache_root(&native.repo_hash).join(&head);
+        let objects_dir = repo
+            .join(".git/objects")
+            .canonicalize()
+            .unwrap()
+            .display()
+            .to_string();
+
+        // Populate a valid base cache first.
+        let job_dir1 = tempfile::Builder::new()
+            .prefix("vepo-test-head1-")
+            .tempdir()
+            .unwrap();
+        let tree1 = job_dir1.path().join("tree");
+        fs::create_dir(&tree1).unwrap();
+        let job1 = Job {
+            native: &native,
+            delta: &delta,
+            store: &store,
+            root: job_dir1.path(),
+            purpose: Use::Build,
+        };
+        job1.project(&tree1, &MountOpts::default()).unwrap();
+
+        #[cfg(target_os = "macos")]
+        {
+            assert!(
+                try_load_base_manifest(&cache_dir, &head, &objects_dir).is_some(),
+                "fresh base cache must validate"
+            );
+
+            // Corrupt cached .git/HEAD and verify try_load_base_manifest rejects it.
+            fs::write(
+                cache_dir.join("tree/.git/HEAD"),
+                b"ref: refs/heads/corrupt\n",
+            )
+            .unwrap();
+            assert!(
+                try_load_base_manifest(&cache_dir, &head, &objects_dir).is_none(),
+                "corrupted .git/HEAD must be rejected"
+            );
+
+            // Also verify corrupted alternates is rejected.
+            fs::write(cache_dir.join("tree/.git/HEAD"), format!("{head}\n")).unwrap();
+            fs::write(
+                cache_dir.join("tree/.git/objects/info/alternates"),
+                b"/nonexistent/objects\n",
+            )
+            .unwrap();
+            assert!(
+                try_load_base_manifest(&cache_dir, &head, &objects_dir).is_none(),
+                "corrupted .git/objects/info/alternates must be rejected"
+            );
+
+            // Leave .git/HEAD corrupted for the next projection to self-heal.
+            fs::write(
+                cache_dir.join("tree/.git/HEAD"),
+                b"0000000000000000000000000000000000000000\n",
+            )
+            .unwrap();
+        }
+
+        let job_dir2 = tempfile::Builder::new()
+            .prefix("vepo-test-head2-")
+            .tempdir()
+            .unwrap();
+        let tree2 = job_dir2.path().join("tree");
+        fs::create_dir(&tree2).unwrap();
+        let job2 = Job {
+            native: &native,
+            delta: &delta,
+            store: &store,
+            root: job_dir2.path(),
+            purpose: Use::Build,
+        };
+        job2.project(&tree2, &MountOpts::default()).unwrap();
+
+        assert_eq!(
+            fs::read_to_string(tree2.join(".git/HEAD")).unwrap(),
+            format!("{head}\n")
+        );
+        assert_eq!(
+            fs::read_to_string(tree2.join(".git/objects/info/alternates")).unwrap(),
+            format!("{objects_dir}\n")
+        );
+        let resolved = String::from_utf8(git(&tree2, &["rev-parse", "HEAD"]).unwrap()).unwrap();
+        assert_eq!(resolved.trim(), head);
+
+        #[cfg(target_os = "macos")]
+        {
+            assert!(
+                try_load_base_manifest(&cache_dir, &head, &objects_dir).is_some(),
+                "corrupted base cache must be healed after projection"
+            );
+            assert_eq!(
+                fs::read_to_string(cache_dir.join("tree/.git/HEAD")).unwrap(),
+                format!("{head}\n")
+            );
+        }
+
+        let _ = remove_dir_all_one_fs(&base_cache_root(&native.repo_hash));
     }
 }

@@ -862,7 +862,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         let go = cache.join("go");
         fs::create_dir_all(&cargo)?;
         fs::create_dir_all(&go)?;
-        lease_env.insert("CARGO_TARGET_DIR".into(), cargo.display().to_string());
+        lease_env.extend(vepo_project::cargo_target::private_cargo_env(&cargo));
         lease_env.insert("GOCACHE".into(), go.display().to_string());
         lease_env.insert("COMPOSE_PROJECT_NAME".into(), compose_project.clone());
         let link = checkout.mount_path.join("target");

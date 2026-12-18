@@ -71,6 +71,22 @@ pub fn cargo_target_repo_dir(repo_root: &Path) -> PathBuf {
     cargo_target_base().join(repo_hash8(repo_root))
 }
 
+/// Keep final artifacts and split intermediates in the same private cache,
+/// including when Cargo reads build.build-dir from a configuration file.
+pub fn private_cargo_env(target: &Path) -> std::collections::BTreeMap<String, String> {
+    let mut env = std::collections::BTreeMap::new();
+    for key in ["CARGO_TARGET_DIR", "CARGO_BUILD_BUILD_DIR"] {
+        env.insert(key.into(), target.display().to_string());
+    }
+    if std::env::var_os("CARGO_BUILD_TARGET_DIR").is_some() {
+        env.insert(
+            "CARGO_BUILD_TARGET_DIR".into(),
+            target.display().to_string(),
+        );
+    }
+    env
+}
+
 /// How a new Slot target directory may be seeded (`VEPO_CARGO_TARGET_SEED`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SeedPolicy {
@@ -170,6 +186,23 @@ pub fn prepare_slot_cargo_target_dir(repo_root: &Path, slot_index: usize) -> Pat
 /// Best effort; returns the outcome for logging.
 pub fn seed_in_background(repo_root: &Path, slot_index: usize) -> SeedOutcome {
     let dst = cargo_target_slot_dir(repo_root, slot_index);
+    // A detached worker can start after a different job has projected its
+    // sources. Never publish newer dep-info into an occupied Slot.
+    let pool = crate::MacWarmSkeletonProjector::new(repo_root, "");
+    let path = pool.pool_path().join(format!("slot-{slot_index}.lock"));
+    let deadline = Instant::now() + FOREGROUND_BUDGET;
+    let _slot = loop {
+        if !dir_is_empty_or_missing(&dst) {
+            return SeedOutcome::AlreadyPopulated;
+        }
+        if let Some(lock) = SeedLock::acquire(&path) {
+            break lock;
+        }
+        if Instant::now() >= deadline {
+            return SeedOutcome::Skipped("Slot is busy".into());
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    };
     let repo_dir = cargo_target_repo_dir(repo_root);
     let candidates = seed_candidates(repo_root, &repo_dir, &dst);
     seed_target_dir_mode(

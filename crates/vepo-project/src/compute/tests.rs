@@ -1,0 +1,1668 @@
+use super::*;
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::Path;
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use tempfile::TempDir;
+use vepo_core::{BaseRef, DeltaOp, OpKind, OpTier, Provenance, VepoStore};
+
+fn git(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_AUTHOR_NAME", "Vepo Test")
+        .env("GIT_AUTHOR_EMAIL", "test@vepo.dev")
+        .env("GIT_COMMITTER_NAME", "Vepo Test")
+        .env("GIT_COMMITTER_EMAIL", "test@vepo.dev")
+        .output()
+        .expect("git command failed to spawn");
+    assert!(
+        out.status.success(),
+        "git {:?} failed: {}",
+        args,
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+fn init_git_repo(files: &[(&str, &str)]) -> (TempDir, VepoStore, String) {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    git(root, &["init", "-q"]);
+    for (rel, content) in files {
+        let p = root.join(rel);
+        if let Some(parent) = p.parent() {
+            fs::create_dir_all(parent).unwrap();
+        }
+        fs::write(&p, content).unwrap();
+    }
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "-m", "initial"]);
+    let head = git(root, &["rev-parse", "HEAD"]);
+    let store = VepoStore::init(root).unwrap();
+    (dir, store, head)
+}
+
+fn make_blob_op(store: &VepoStore, path: &str, content: &[u8], executable: bool) -> DeltaOp {
+    let blob = store.put_blob(content).unwrap();
+    DeltaOp {
+        path: path.to_string(),
+        tier: OpTier::Blob,
+        key: "file:*".to_string(),
+        op: OpKind::PutBlob {
+            blob,
+            executable,
+            base_hash: None,
+        },
+    }
+}
+
+fn make_delete_op(path: &str) -> DeltaOp {
+    DeltaOp {
+        path: path.to_string(),
+        tier: OpTier::Blob,
+        key: "file:*".to_string(),
+        op: OpKind::DeleteFile,
+    }
+}
+
+fn create_delta(
+    store: &VepoStore,
+    root: &Path,
+    name: &str,
+    base_oid: &str,
+    ops: Vec<DeltaOp>,
+) -> String {
+    let d = store
+        .create_delta(
+            Some(name),
+            vec![],
+            BaseRef {
+                repo_root: root.display().to_string(),
+                git_oid: base_oid.to_string(),
+            },
+            ops,
+            Provenance::new("test", name),
+        )
+        .unwrap();
+    d.id.0
+}
+
+fn basic_step(name: &str, cmd: &str) -> ComputeSpec {
+    ComputeSpec {
+        name: name.to_string(),
+        command: vec!["sh".into(), "-c".into(), cmd.into()],
+        inputs: InputSpec::FullTree,
+        outputs: vec![],
+        deps: vec![],
+        env: BTreeMap::new(),
+        readonly_paths: vec![],
+        toolchain: ToolchainSpec::default(),
+        cacheable: true,
+    }
+}
+
+#[test]
+fn plan_validation_rejects_invalid_dags_and_sorts_valid_dag() {
+    // Valid diamond DAG: a -> b, a -> c, b & c -> d
+    let json = r#"{
+        "steps": [
+            {"name": "d", "command": ["echo", "d"], "deps": ["b", "c"]},
+            {"name": "b", "command": ["echo", "b"], "deps": ["a"]},
+            {"name": "c", "command": ["echo", "c"], "deps": ["a"]},
+            {"name": "a", "command": ["echo", "a"], "outputs": ["dist/a.out"]}
+        ]
+    }"#;
+    let plan = ComputePlan::from_json_str(json).unwrap();
+    let order = plan.validate().unwrap();
+    let names: Vec<&str> = order.iter().map(|&i| plan.steps[i].name.as_str()).collect();
+    assert_eq!(names[0], "a");
+    assert_eq!(names[3], "d");
+
+    // Empty name
+    let mut bad = plan.clone();
+    bad.steps[0].name = "  ".into();
+    assert!(bad.validate().is_err());
+
+    // Duplicate name
+    let mut dup = plan.clone();
+    dup.steps[1].name = "a".into();
+    assert!(dup.validate().is_err());
+
+    // Unknown dep
+    let mut unk = plan.clone();
+    unk.steps[0].deps.push("ghost".into());
+    assert!(unk.validate().is_err());
+
+    // Cycle: a -> d -> b -> a
+    let mut cyc = plan.clone();
+    cyc.steps[3].deps.push("d".into());
+    assert!(cyc.validate().is_err());
+
+    // Invalid output path
+    let mut bad_out = plan.clone();
+    bad_out.steps[3].outputs = vec!["../escape".into()];
+    assert!(bad_out.validate().is_err());
+
+    let mut git_out = plan.clone();
+    git_out.steps[3].outputs = vec![".git/hooks".into()];
+    assert!(git_out.validate().is_err());
+}
+
+#[test]
+fn multi_variant_coexistence_does_not_thrash() {
+    let (dir, store, head) = init_git_repo(&[("src/val.txt", "base\n")]);
+    let root = dir.path();
+
+    create_delta(
+        &store,
+        root,
+        "variant-a",
+        &head,
+        vec![make_blob_op(&store, "src/val.txt", b"alpha\n", false)],
+    );
+    create_delta(
+        &store,
+        root,
+        "variant-b",
+        &head,
+        vec![make_blob_op(&store, "src/val.txt", b"beta\n", false)],
+    );
+
+    let mut step = basic_step(
+        "emit",
+        "mkdir -p out && cat src/val.txt > out/res.txt && cat out/res.txt",
+    );
+    step.outputs = vec!["out/res.txt".into()];
+    let plan = ComputePlan { steps: vec![step] };
+
+    let engine = ComputeEngine::open(root).unwrap();
+
+    // Cold run for A and B
+    let r_a1 = engine.run_plan(&store, "variant-a", &plan).unwrap();
+    assert_eq!(r_a1[0].status, StepStatus::Executed);
+    assert_eq!(r_a1[0].stdout.trim(), "alpha");
+
+    let r_b1 = engine.run_plan(&store, "variant-b", &plan).unwrap();
+    assert_eq!(r_b1[0].status, StepStatus::Executed);
+    assert_eq!(r_b1[0].stdout.trim(), "beta");
+
+    // Re-run A then B: BOTH must hit the cache (no thrashing!)
+    let r_a2 = engine.run_plan(&store, "variant-a", &plan).unwrap();
+    assert_eq!(r_a2[0].status, StepStatus::CacheHit);
+    assert_eq!(r_a2[0].stdout.trim(), "alpha");
+    assert_eq!(r_a2[0].artifact_digest, r_a1[0].artifact_digest);
+
+    let r_b2 = engine.run_plan(&store, "variant-b", &plan).unwrap();
+    assert_eq!(r_b2[0].status, StepStatus::CacheHit);
+    assert_eq!(r_b2[0].stdout.trim(), "beta");
+    assert_eq!(r_b2[0].artifact_digest, r_b1[0].artifact_digest);
+
+    let stats = engine.stats().unwrap();
+    assert_eq!(stats.action_count, 2);
+    assert_eq!(stats.total_hits, 2);
+}
+
+#[test]
+fn cross_rebase_divergent_base_cache_hit() {
+    let (dir, store, base1) = init_git_repo(&[
+        ("src/app.txt", "hello-v1\n"),
+        ("docs/readme.md", "docs-v1\n"),
+    ]);
+    let root = dir.path();
+
+    // Advance git HEAD to a different commit touching an unrelated file (simulating rebase/divergent base).
+    fs::write(root.join("docs/readme.md"), "docs-v2-unrelated\n").unwrap();
+    git(root, &["add", "docs/readme.md"]);
+    git(root, &["commit", "-q", "-m", "unrelated docs update"]);
+    let base2 = git(root, &["rev-parse", "HEAD"]);
+    assert_ne!(base1, base2);
+
+    // Delta 1 anchored at base1; Delta 2 anchored at base2 — identical `src/` contents!
+    create_delta(
+        &store,
+        root,
+        "d-base1",
+        &base1,
+        vec![make_blob_op(
+            &store,
+            "src/app.txt",
+            b"shared-content\n",
+            false,
+        )],
+    );
+    create_delta(
+        &store,
+        root,
+        "d-base2",
+        &base2,
+        vec![make_blob_op(
+            &store,
+            "src/app.txt",
+            b"shared-content\n",
+            false,
+        )],
+    );
+
+    let mut step = basic_step("check-src", "cat src/app.txt");
+    step.inputs = InputSpec::PathPrefixes(vec!["src".into()]);
+    let plan = ComputePlan { steps: vec![step] };
+
+    let engine = ComputeEngine::open(root).unwrap();
+
+    let r1 = engine.run_plan(&store, "d-base1", &plan).unwrap();
+    assert_eq!(r1[0].status, StepStatus::Executed);
+    assert_eq!(r1[0].stdout.trim(), "shared-content");
+
+    // Different base_oid, identical input content -> MUST be CacheHit!
+    let r2 = engine.run_plan(&store, "d-base2", &plan).unwrap();
+    assert_eq!(r2[0].status, StepStatus::CacheHit);
+    assert_eq!(r2[0].compute_key, r1[0].compute_key);
+    assert_eq!(r2[0].stdout.trim(), "shared-content");
+}
+
+#[test]
+fn early_cutoff_skips_downstream_when_upstream_artifact_unchanged() {
+    let (dir, store, head) = init_git_repo(&[
+        ("src/code.txt", "# initial comment\nVALUE=42\n"),
+        (
+            "tests/verify.sh",
+            "grep -q '^VALUE=42$' dist/compiled.txt && echo PASS\n",
+        ),
+    ]);
+    let root = dir.path();
+
+    // Delta 1: original source
+    create_delta(&store, root, "ec-1", &head, vec![]);
+    // Delta 2: comment-only change to src/code.txt
+    create_delta(
+        &store,
+        root,
+        "ec-2",
+        &head,
+        vec![make_blob_op(
+            &store,
+            "src/code.txt",
+            b"# updated comment only!\nVALUE=42\n",
+            false,
+        )],
+    );
+
+    // Step 1 ("build") strips comments from src/code.txt -> dist/compiled.txt
+    let mut build = basic_step(
+        "build",
+        "mkdir -p dist && grep -v '^#' src/code.txt > dist/compiled.txt",
+    );
+    build.inputs = InputSpec::PathPrefixes(vec!["src".into()]);
+    build.outputs = vec!["dist/compiled.txt".into()];
+
+    // Step 2 ("test") depends on "build" and only keys on `tests/` + upstream artifact digest!
+    let mut test_step = basic_step("test", "sh tests/verify.sh");
+    test_step.inputs = InputSpec::PathPrefixes(vec!["tests".into()]);
+    test_step.deps = vec!["build".into()];
+
+    let plan = ComputePlan {
+        steps: vec![build, test_step],
+    };
+
+    let engine = ComputeEngine::open(root).unwrap();
+
+    // Run on ec-1: both build and test execute.
+    let r1 = engine.run_plan(&store, "ec-1", &plan).unwrap();
+    assert_eq!(r1[0].step_name, "build");
+    assert_eq!(r1[0].status, StepStatus::Executed);
+    assert_eq!(r1[1].step_name, "test");
+    assert_eq!(r1[1].status, StepStatus::Executed);
+    assert_eq!(r1[1].stdout.trim(), "PASS");
+
+    // Run on ec-2 (comment-only change):
+    // - `build` MUST re-execute (input changed) and produce identical artifact_digest.
+    // - `test` MUST get EarlyCutoff (upstream rebuilt with identical output digest -> skipped!).
+    let r2 = engine.run_plan(&store, "ec-2", &plan).unwrap();
+    assert_eq!(r2[0].step_name, "build");
+    assert_eq!(r2[0].status, StepStatus::Executed);
+    assert_eq!(r2[0].artifact_digest, r1[0].artifact_digest);
+
+    assert_eq!(r2[1].step_name, "test");
+    assert_eq!(r2[1].status, StepStatus::EarlyCutoff);
+    assert_eq!(r2[1].compute_key, r1[1].compute_key);
+    assert_eq!(r2[1].stdout.trim(), "PASS");
+}
+
+#[test]
+fn singleflight_deduplicates_eight_concurrent_misses() {
+    let (dir, store, head) = init_git_repo(&[("src/input.txt", "shared\n")]);
+    let root = dir.path();
+
+    let mut delta_names = Vec::new();
+    for i in 0..8 {
+        let name = format!("sf-{i}");
+        // Each delta has a distinct ref name but identical `src/input.txt` content!
+        create_delta(&store, root, &name, &head, vec![]);
+        delta_names.push(name);
+    }
+
+    // Use a marker file outside the workspace? No — count executions via an atomic in a
+    // direct Singleflight test AND via run_batch with a sleep command so all 8 collide!
+    let mut step = basic_step(
+        "slow-check",
+        "sleep 0.15 && mkdir -p out && cat src/input.txt > out/a.txt && echo ok",
+    );
+    step.outputs = vec!["out/a.txt".into()];
+    let plan = ComputePlan { steps: vec![step] };
+
+    let engine = ComputeEngine::open(root).unwrap();
+    let batch = engine.run_batch(&store, &delta_names, &plan, 8).unwrap();
+
+    assert_eq!(batch.failed_count, 0);
+    assert_eq!(
+        batch.executed_count, 1,
+        "expected exactly 1 execution across 8 concurrent misses, got executed={}, coalesced={}, cache_hit={}",
+        batch.executed_count, batch.coalesced_count, batch.cache_hit_count
+    );
+    assert_eq!(
+        batch.coalesced_count + batch.cache_hit_count,
+        7,
+        "expected 7 coalesced/hit results"
+    );
+    // With 150ms sleep and 8 threads launched simultaneously, all 7 others should coalesce in-flight.
+    assert!(
+        batch.coalesced_count >= 5,
+        "expected majority of concurrent callers to coalesce in-flight, got {}",
+        batch.coalesced_count
+    );
+
+    // Also verify the raw Singleflight primitive directly with a barrier across 8 threads:
+    // strictly 1 leader, strictly 7 coalesced!
+    let sf_dir = TempDir::new().unwrap();
+    let sf = Arc::new(singleflight::Singleflight::<String>::new(sf_dir.path()));
+    let exec_counter = Arc::new(AtomicUsize::new(0));
+    let barrier = Arc::new(std::sync::Barrier::new(8));
+
+    let handles: Vec<_> = (0..8)
+        .map(|_| {
+            let sf = Arc::clone(&sf);
+            let exec_counter = Arc::clone(&exec_counter);
+            let barrier = Arc::clone(&barrier);
+            std::thread::spawn(move || {
+                barrier.wait();
+                sf.run(
+                    "same-key",
+                    || Ok(None),
+                    || {
+                        exec_counter.fetch_add(1, Ordering::SeqCst);
+                        std::thread::sleep(std::time::Duration::from_millis(80));
+                        Ok("result-42".to_string())
+                    },
+                )
+                .unwrap()
+            })
+        })
+        .collect();
+
+    let mut leaders = 0usize;
+    let mut coalesced = 0usize;
+    for h in handles {
+        let res = h.join().unwrap();
+        assert_eq!(res.value, "result-42");
+        if res.coalesced {
+            coalesced += 1;
+        } else {
+            leaders += 1;
+        }
+    }
+    assert_eq!(exec_counter.load(Ordering::SeqCst), 1);
+    assert_eq!(leaders, 1);
+    assert_eq!(coalesced, 7);
+}
+
+#[test]
+fn invalidation_soundness_across_all_mutation_kinds() {
+    let (dir, store, head) =
+        init_git_repo(&[("src/main.sh", "echo v1\n"), ("src/helper.txt", "helper\n")]);
+    let root = dir.path();
+
+    create_delta(&store, root, "base-d", &head, vec![]);
+    // 1. Content change
+    create_delta(
+        &store,
+        root,
+        "content-change",
+        &head,
+        vec![make_blob_op(&store, "src/main.sh", b"echo v2\n", false)],
+    );
+    // 2. File addition
+    create_delta(
+        &store,
+        root,
+        "file-add",
+        &head,
+        vec![make_blob_op(&store, "src/extra.txt", b"new\n", false)],
+    );
+    // 3. File deletion
+    create_delta(
+        &store,
+        root,
+        "file-del",
+        &head,
+        vec![make_delete_op("src/helper.txt")],
+    );
+    // 4. Executable mode flip (same bytes, executable = true)
+    create_delta(
+        &store,
+        root,
+        "mode-flip",
+        &head,
+        vec![make_blob_op(&store, "src/main.sh", b"echo v1\n", true)],
+    );
+
+    let engine = ComputeEngine::open(root).unwrap();
+
+    let base_plan = ComputePlan {
+        steps: vec![basic_step("run", "sh src/main.sh")],
+    };
+    let r_base = engine.run_plan(&store, "base-d", &base_plan).unwrap();
+    assert_eq!(r_base[0].status, StepStatus::Executed);
+
+    // Content change -> CacheMiss (Executed)
+    let r_content = engine
+        .run_plan(&store, "content-change", &base_plan)
+        .unwrap();
+    assert_eq!(r_content[0].status, StepStatus::Executed);
+    assert_ne!(r_content[0].compute_key, r_base[0].compute_key);
+
+    // File addition -> CacheMiss (Executed)
+    let r_add = engine.run_plan(&store, "file-add", &base_plan).unwrap();
+    assert_eq!(r_add[0].status, StepStatus::Executed);
+    assert_ne!(r_add[0].compute_key, r_base[0].compute_key);
+
+    // File deletion -> CacheMiss (Executed)
+    let r_del = engine.run_plan(&store, "file-del", &base_plan).unwrap();
+    assert_eq!(r_del[0].status, StepStatus::Executed);
+    assert_ne!(r_del[0].compute_key, r_base[0].compute_key);
+
+    // Executable mode flip -> CacheMiss (Executed)
+    let r_mode = engine.run_plan(&store, "mode-flip", &base_plan).unwrap();
+    assert_eq!(r_mode[0].status, StepStatus::Executed);
+    assert_ne!(r_mode[0].compute_key, r_base[0].compute_key);
+
+    // 5. Readonly policy change -> CacheMiss (Executed)
+    let mut ro_step = basic_step("run", "sh src/main.sh");
+    ro_step.readonly_paths = vec!["src/helper.txt".into()];
+    let ro_plan = ComputePlan {
+        steps: vec![ro_step],
+    };
+    let r_ro = engine.run_plan(&store, "base-d", &ro_plan).unwrap();
+    assert_eq!(r_ro[0].status, StepStatus::Executed);
+    assert_ne!(r_ro[0].compute_key, r_base[0].compute_key);
+
+    // 6. Command change -> CacheMiss (Executed)
+    let cmd_plan = ComputePlan {
+        steps: vec![basic_step("run", "sh src/main.sh && echo extra")],
+    };
+    let r_cmd = engine.run_plan(&store, "base-d", &cmd_plan).unwrap();
+    assert_eq!(r_cmd[0].status, StepStatus::Executed);
+    assert_ne!(r_cmd[0].compute_key, r_base[0].compute_key);
+}
+
+#[test]
+fn failed_producer_is_never_cached_and_skips_dependents() {
+    let (dir, store, head) = init_git_repo(&[("src/a.txt", "hello\n")]);
+    let root = dir.path();
+    create_delta(&store, root, "fail-d", &head, vec![]);
+
+    let mut fail_step = basic_step("failing", "mkdir -p out && echo bad > out/x.txt && exit 3");
+    fail_step.outputs = vec!["out/x.txt".into()];
+
+    let mut downstream = basic_step("after", "echo should-not-run");
+    downstream.deps = vec!["failing".into()];
+
+    let plan = ComputePlan {
+        steps: vec![fail_step, downstream],
+    };
+
+    let engine = ComputeEngine::open(root).unwrap();
+
+    // First run: fails with exit 3, downstream skipped.
+    let r1 = engine.run_plan(&store, "fail-d", &plan).unwrap();
+    assert_eq!(r1[0].status, StepStatus::Executed);
+    assert_eq!(r1[0].exit_code, 3);
+    assert!(r1[0].artifact_digest.is_none());
+    assert_eq!(r1[1].status, StepStatus::SkippedFailedDep);
+
+    // Second run: MUST execute again (NEVER cached!), and cache must remain empty.
+    let r2 = engine.run_plan(&store, "fail-d", &plan).unwrap();
+    assert_eq!(r2[0].status, StepStatus::Executed);
+    assert_eq!(r2[0].exit_code, 3);
+    assert_eq!(engine.stats().unwrap().action_count, 0);
+}
+
+#[test]
+fn prune_evicts_lru_artifacts_and_reclaims_space() {
+    let (dir, store, head) = init_git_repo(&[("src/in.txt", "v0\n")]);
+    let root = dir.path();
+
+    let mut step = basic_step(
+        "gen",
+        "mkdir -p out && dd if=/dev/zero of=out/blob.bin bs=1024 count=32 2>/dev/null && cat src/in.txt >> out/blob.bin",
+    );
+    step.outputs = vec!["out/blob.bin".into()];
+    let plan = ComputePlan { steps: vec![step] };
+    let engine = ComputeEngine::open(root).unwrap();
+
+    for i in 0..3 {
+        let name = format!("p-{i}");
+        create_delta(
+            &store,
+            root,
+            &name,
+            &head,
+            vec![make_blob_op(
+                &store,
+                "src/in.txt",
+                format!("payload-{i}\n").as_bytes(),
+                false,
+            )],
+        );
+        let r = engine.run_plan(&store, &name, &plan).unwrap();
+        assert_eq!(r[0].status, StepStatus::Executed);
+        assert!(r[0].artifact_digest.is_some());
+    }
+
+    let before = engine.stats().unwrap();
+    assert_eq!(before.action_count, 3);
+    assert_eq!(before.artifact_count, 3);
+    assert!(before.artifact_bytes >= 3 * 32 * 1024);
+
+    // Prune down to ~40 KB -> should keep at most 1 artifact and reclaim >= 64 KB.
+    let reclaimed = engine.prune(40 * 1024).unwrap();
+    assert!(
+        reclaimed >= 64 * 1024,
+        "expected >= 64KB reclaimed, got {reclaimed}"
+    );
+
+    let after = engine.stats().unwrap();
+    assert!(after.artifact_bytes <= 40 * 1024);
+    assert!(after.artifact_count <= 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn symlink_escape_rejected_in_publish_and_materialize() {
+    let dir = TempDir::new().unwrap();
+    let compute_root = dir.path().join("compute");
+    let cas = ArtifactCas::open(&compute_root).unwrap();
+
+    // Create an outside target directory and a workspace with a symlink ancestor `out -> outside`.
+    let outside = TempDir::new().unwrap();
+    fs::write(outside.path().join("secret.txt"), "top-secret").unwrap();
+
+    let ws_pub = TempDir::new().unwrap();
+    std::os::unix::fs::symlink(outside.path(), ws_pub.path().join("out")).unwrap();
+
+    // Publishing through a symlink ancestor MUST be rejected!
+    let pub_res = cas.publish_outputs(ws_pub.path(), &["out/secret.txt".into()]);
+    assert!(
+        pub_res.is_err(),
+        "expected symlink ancestor escape to be rejected during publish_outputs"
+    );
+
+    // Now publish a legitimate artifact `out/good.txt` and try materializing into a workspace
+    // where `out` is a symlink pointing outside!
+    let ws_legit = TempDir::new().unwrap();
+    fs::create_dir_all(ws_legit.path().join("out")).unwrap();
+    fs::write(ws_legit.path().join("out/good.txt"), "legit").unwrap();
+    let digest = cas
+        .publish_outputs(ws_legit.path(), &["out/good.txt".into()])
+        .unwrap()
+        .unwrap();
+
+    let ws_mat = TempDir::new().unwrap();
+    std::os::unix::fs::symlink(outside.path(), ws_mat.path().join("out")).unwrap();
+    let mat_res = cas.materialize_artifact(&digest, ws_mat.path(), true);
+    assert!(
+        mat_res.is_err(),
+        "expected symlink ancestor escape to be rejected during materialize_artifact"
+    );
+    assert!(
+        !outside.path().join("good.txt").exists(),
+        "materialize_artifact must not write through symlink outside workspace"
+    );
+}
+
+#[test]
+fn non_canonical_path_prefixes_rejected_and_dot_slash_normalized() {
+    let (dir, store, head) = init_git_repo(&[("src/a.txt", "hello\n"), ("docs/b.txt", "doc\n")]);
+    let root = dir.path();
+    create_delta(&store, root, "norm-d", &head, vec![]);
+
+    // Reject `..`, absolute `/src`, and `src//a`
+    for bad_prefix in ["../escape", "/abs/src", "src/../etc", "src//sub", "a\\b"] {
+        let mut s = basic_step("bad", "echo hi");
+        s.inputs = InputSpec::PathPrefixes(vec![bad_prefix.into()]);
+        let plan = ComputePlan { steps: vec![s] };
+        assert!(
+            plan.validate().is_err(),
+            "expected non-canonical prefix {bad_prefix:?} to be rejected"
+        );
+    }
+
+    // `./src` and `src/` must normalize identically to `src` and match `src/a.txt`!
+    let d = store.resolve("norm-d").unwrap();
+    let view = vepo_direct::VirtualView::for_delta(root, &d, store.cas());
+    let upstream = BTreeMap::new();
+
+    let dig_clean = compute_input_digest(
+        &view,
+        &InputSpec::PathPrefixes(vec!["src".into()]),
+        &upstream,
+        None,
+    )
+    .unwrap();
+    let dig_dot_slash = compute_input_digest(
+        &view,
+        &InputSpec::PathPrefixes(vec!["./src/".into()]),
+        &upstream,
+        None,
+    )
+    .unwrap();
+    assert_eq!(dig_clean, dig_dot_slash);
+
+    // Changing `src/a.txt` must change the `./src/` digest (proving it didn't silently match 0 files).
+    create_delta(
+        &store,
+        root,
+        "norm-d2",
+        &head,
+        vec![make_blob_op(&store, "src/a.txt", b"changed\n", false)],
+    );
+    let d2 = store.resolve("norm-d2").unwrap();
+    let view2 = vepo_direct::VirtualView::for_delta(root, &d2, store.cas());
+    let dig_changed = compute_input_digest(
+        &view2,
+        &InputSpec::PathPrefixes(vec!["./src/".into()]),
+        &upstream,
+        None,
+    )
+    .unwrap();
+    assert_ne!(dig_dot_slash, dig_changed);
+}
+
+#[test]
+fn invalid_globs_rejected_in_plan_validation() {
+    let mut bad_glob = basic_step("g", "echo hi");
+    bad_glob.inputs = InputSpec::Globs(vec!["src/[unclosed".into()]);
+    let plan = ComputePlan {
+        steps: vec![bad_glob],
+    };
+    assert!(plan.validate().is_err());
+
+    let mut bad_obs = basic_step("o", "echo hi");
+    bad_obs.inputs = InputSpec::Observed {
+        always_keyed: vec![],
+        ignored: vec!["[broken".into()],
+    };
+    let plan2 = ComputePlan {
+        steps: vec![bad_obs],
+    };
+    assert!(plan2.validate().is_err());
+}
+
+#[test]
+fn observed_without_trace_hashes_all_non_ignored_files() {
+    let (dir, store, head) = init_git_repo(&[
+        ("src/main.txt", "main-v1\n"),
+        ("src/other.txt", "other-v1\n"),
+        ("logs/debug.log", "log-v1\n"),
+    ]);
+    let root = dir.path();
+
+    create_delta(&store, root, "obs-base", &head, vec![]);
+    // Mutate a non-always_keyed, non-ignored file (`src/other.txt`)
+    create_delta(
+        &store,
+        root,
+        "obs-mut-other",
+        &head,
+        vec![make_blob_op(&store, "src/other.txt", b"other-v2\n", false)],
+    );
+    // Mutate an ignored file (`logs/debug.log`)
+    create_delta(
+        &store,
+        root,
+        "obs-mut-ignored",
+        &head,
+        vec![make_blob_op(&store, "logs/debug.log", b"log-v2\n", false)],
+    );
+
+    let spec = InputSpec::Observed {
+        always_keyed: vec!["src/main.txt".into()],
+        ignored: vec!["logs/**".into()],
+    };
+    let upstream = BTreeMap::new();
+
+    let d_base = store.resolve("obs-base").unwrap();
+    let d_other = store.resolve("obs-mut-other").unwrap();
+    let d_ign = store.resolve("obs-mut-ignored").unwrap();
+
+    let h_base = compute_input_digest(
+        &vepo_direct::VirtualView::for_delta(root, &d_base, store.cas()),
+        &spec,
+        &upstream,
+        None,
+    )
+    .unwrap();
+    let h_other = compute_input_digest(
+        &vepo_direct::VirtualView::for_delta(root, &d_other, store.cas()),
+        &spec,
+        &upstream,
+        None,
+    )
+    .unwrap();
+    let h_ign = compute_input_digest(
+        &vepo_direct::VirtualView::for_delta(root, &d_ign, store.cas()),
+        &spec,
+        &upstream,
+        None,
+    )
+    .unwrap();
+
+    // Without trace, `src/other.txt` MUST still be hashed (no false cache hit!).
+    assert_ne!(h_base, h_other);
+    // Ignored `logs/debug.log` change MUST NOT invalidate!
+    assert_eq!(h_base, h_ign);
+}
+
+#[test]
+fn merkle_ok_input_digest_matches_full_tree_digest_across_mutations() {
+    let (dir, store, head) = init_git_repo(&[
+        ("src/a.rs", "pub fn a() {}\n"),
+        ("src/sub/b.rs", "pub fn b() {}\n"),
+        ("src/sub/c.rs", "pub fn c() {}\n"),
+        ("docs/readme.md", "hello\n"),
+    ]);
+    let root = dir.path();
+
+    // Create deltas exercising: empty, modify, add nested, delete, mode flip, rename, symlink.
+    create_delta(&store, root, "m-empty", &head, vec![]);
+    create_delta(
+        &store,
+        root,
+        "m-edit-add-del",
+        &head,
+        vec![
+            make_blob_op(&store, "src/a.rs", b"pub fn a() { 1 }\n", true),
+            make_blob_op(&store, "src/new/d.rs", b"pub fn d() {}\n", false),
+            make_delete_op("src/sub/c.rs"),
+        ],
+    );
+    create_delta(
+        &store,
+        root,
+        "m-rename-and-link",
+        &head,
+        vec![
+            make_delete_op("src/sub/b.rs"),
+            DeltaOp {
+                path: "src/moved_b.rs".into(),
+                tier: OpTier::Blob,
+                key: "file:*".into(),
+                op: OpKind::RenameFile {
+                    from: "src/sub/b.rs".into(),
+                },
+            },
+            DeltaOp {
+                path: "src/link_a".into(),
+                tier: OpTier::Blob,
+                key: "file:*".into(),
+                op: OpKind::PutSymlink {
+                    target: "a.rs".into(),
+                },
+            },
+        ],
+    );
+
+    let merkle_cache = BaseMerkleCache::new();
+    let mut upstream = BTreeMap::new();
+    upstream.insert("dep-a".into(), "deadbeef".into());
+
+    let specs = [
+        InputSpec::FullTree,
+        InputSpec::PathPrefixes(vec!["src".into()]),
+        InputSpec::Globs(vec!["src/**/*.rs".into()]),
+        InputSpec::Observed {
+            always_keyed: vec!["src/a.rs".into()],
+            ignored: vec!["docs/**".into()],
+        },
+    ];
+
+    for spec in &specs {
+        for name in ["m-empty", "m-edit-add-del", "m-rename-and-link"] {
+            let delta = store.resolve(name).unwrap();
+            let view = vepo_direct::VirtualView::for_delta(root, &delta, store.cas());
+            let expected = compute_input_digest(&view, spec, &upstream, None).unwrap();
+            let actual = merkle_cache
+                .compute_input_digest(root, &delta, store.cas(), spec, &upstream)
+                .unwrap();
+            assert_eq!(
+                actual, expected,
+                "BaseMerkleCache diverged from full-tree hash for delta={name} spec={spec:?}"
+            );
+        }
+    }
+
+    // Verify base trees were actually memoized (1 entry per InputSpec for the shared base_oid).
+    assert_eq!(merkle_cache.len(), specs.len());
+}
+
+#[test]
+fn uncacheable_producer_passes_outputs_to_downstream_step() {
+    let (dir, store, head) = init_git_repo(&[("src/in.txt", "hello-uncacheable\n")]);
+    let root = dir.path();
+    create_delta(&store, root, "uncache-d", &head, vec![]);
+
+    let mut produce = basic_step("produce", "mkdir -p dist && cat src/in.txt > dist/out.txt");
+    produce.cacheable = false;
+    produce.outputs = vec!["dist/out.txt".into()];
+
+    let mut consume = basic_step("consume", "cat dist/out.txt");
+    consume.deps = vec!["produce".into()];
+
+    let plan = ComputePlan {
+        steps: vec![produce, consume],
+    };
+
+    let engine = ComputeEngine::open(root).unwrap();
+
+    // First run: both execute; uncacheable producer publishes artifact for consumer.
+    let r1 = engine.run_plan(&store, "uncache-d", &plan).unwrap();
+    assert_eq!(r1[0].step_name, "produce");
+    assert_eq!(r1[0].status, StepStatus::Executed);
+    assert_eq!(r1[0].exit_code, 0);
+    assert!(r1[0].artifact_digest.is_some());
+    assert_eq!(r1[1].step_name, "consume");
+    assert_eq!(r1[1].status, StepStatus::Executed);
+    assert_eq!(r1[1].exit_code, 0);
+    assert_eq!(r1[1].stdout.trim(), "hello-uncacheable");
+
+    // Second run: producer MUST still execute (never cached in SQLite), while consumer
+    // receives the same artifact digest and skips execution via cache/early-cutoff.
+    let r2 = engine.run_plan(&store, "uncache-d", &plan).unwrap();
+    assert_eq!(r2[0].status, StepStatus::Executed);
+    assert_eq!(r2[0].artifact_digest, r1[0].artifact_digest);
+    assert!(matches!(
+        r2[1].status,
+        StepStatus::CacheHit | StepStatus::EarlyCutoff
+    ));
+    assert_eq!(r2[1].stdout.trim(), "hello-uncacheable");
+
+    // Only the cacheable consumer step should be recorded in SQLite.
+    let stats = engine.stats().unwrap();
+    assert_eq!(stats.action_count, 1);
+}
+
+#[test]
+fn dir_to_file_replacement_in_delta_succeeds() {
+    let (dir, store, head) = init_git_repo(&[("pkg/sub.txt", "nested\n")]);
+    let root = dir.path();
+
+    // Replace directory `pkg/` with a regular file `pkg`.
+    create_delta(
+        &store,
+        root,
+        "dir-to-file",
+        &head,
+        vec![
+            make_delete_op("pkg/sub.txt"),
+            make_blob_op(&store, "pkg", b"now-a-file\n", false),
+        ],
+    );
+
+    let step = basic_step("read-pkg", "cat pkg");
+    let plan = ComputePlan { steps: vec![step] };
+    let engine = ComputeEngine::open(root).unwrap();
+
+    let res = engine.run_plan(&store, "dir-to-file", &plan).unwrap();
+    assert_eq!(res[0].exit_code, 0);
+    assert_eq!(res[0].stdout.trim(), "now-a-file");
+}
+
+#[test]
+fn corrupt_base_tree_directory_self_heals() {
+    let (dir, store, head) = init_git_repo(&[("src/hello.txt", "from-git\n")]);
+    let root = dir.path();
+    create_delta(&store, root, "heal-d", &head, vec![]);
+
+    let engine = ComputeEngine::open(root).unwrap();
+
+    // Simulate a corrupt/interrupted base extraction: directory exists without `<head>.ready`.
+    let corrupt_base = root.join(".vepo/compute/bases").join(&head);
+    let ready_marker = root
+        .join(".vepo/compute/bases")
+        .join(format!("{head}.ready"));
+    fs::create_dir_all(&corrupt_base).unwrap();
+    fs::write(corrupt_base.join("junk.txt"), "corrupt\n").unwrap();
+    assert!(!ready_marker.exists());
+
+    let step = basic_step("check-base", "test ! -e junk.txt && cat src/hello.txt");
+    let plan = ComputePlan { steps: vec![step] };
+
+    let res = engine.run_plan(&store, "heal-d", &plan).unwrap();
+    assert_eq!(res[0].exit_code, 0);
+    assert_eq!(res[0].stdout.trim(), "from-git");
+    assert!(ready_marker.is_file());
+}
+
+mod blind_review_key_exec_tests {
+    use super::*;
+    use crate::compute::key::resolve_toolchain_with_env;
+    use std::collections::HashMap;
+
+    #[test]
+    fn empty_path_prefixes_never_collides_with_root_dot_prefix() {
+        let (dir, store, head) =
+            init_git_repo(&[("src/a.txt", "alpha\n"), ("README.md", "hello\n")]);
+        let root = dir.path();
+        create_delta(&store, root, "pfx-d", &head, vec![]);
+        let delta = store.resolve("pfx-d").unwrap();
+
+        let empty_spec = InputSpec::PathPrefixes(vec![]);
+        let dot_spec = InputSpec::PathPrefixes(vec![".".into()]);
+
+        // Canonical selector bytes and keys must be strictly distinct.
+        assert_ne!(
+            empty_spec.canonical_selector_bytes(),
+            dot_spec.canonical_selector_bytes()
+        );
+        assert_ne!(empty_spec.canonical_key(), dot_spec.canonical_key());
+
+        // Recipe digests must include the encoded InputSpec selector.
+        let mut step_empty = basic_step("run", "echo ok");
+        step_empty.inputs = empty_spec.clone();
+        let mut step_dot = basic_step("run", "echo ok");
+        step_dot.inputs = dot_spec.clone();
+        let tc = BTreeMap::new();
+        assert_ne!(
+            recipe_digest(&step_empty, &tc).unwrap(),
+            recipe_digest(&step_dot, &tc).unwrap()
+        );
+
+        // Shared BaseMerkleCache must never alias PathPrefixes([]) with PathPrefixes(["."]).
+        let upstream = BTreeMap::new();
+        let cache = BaseMerkleCache::new();
+        let d_empty = cache
+            .compute_input_digest(root, &delta, store.cas(), &empty_spec, &upstream)
+            .unwrap();
+        let d_dot = cache
+            .compute_input_digest(root, &delta, store.cas(), &dot_spec, &upstream)
+            .unwrap();
+        assert_ne!(d_empty, d_dot);
+        assert_eq!(cache.len(), 2);
+
+        // Reverse order in a fresh cache must also stay distinct and match full-tree computation.
+        let cache_rev = BaseMerkleCache::new();
+        let d_dot_rev = cache_rev
+            .compute_input_digest(root, &delta, store.cas(), &dot_spec, &upstream)
+            .unwrap();
+        let d_empty_rev = cache_rev
+            .compute_input_digest(root, &delta, store.cas(), &empty_spec, &upstream)
+            .unwrap();
+        assert_eq!(d_empty, d_empty_rev);
+        assert_eq!(d_dot, d_dot_rev);
+
+        // End-to-end ComputeEngine must not falsely cache-hit between the two selectors.
+        let engine = ComputeEngine::open(root).unwrap();
+        let r_empty = engine
+            .run_plan(
+                &store,
+                "pfx-d",
+                &ComputePlan {
+                    steps: vec![step_empty],
+                },
+            )
+            .unwrap();
+        let r_dot = engine
+            .run_plan(
+                &store,
+                "pfx-d",
+                &ComputePlan {
+                    steps: vec![step_dot],
+                },
+            )
+            .unwrap();
+        assert_ne!(r_empty[0].compute_key, r_dot[0].compute_key);
+        assert_eq!(r_empty[0].status, StepStatus::Executed);
+        assert_eq!(r_dot[0].status, StepStatus::Executed);
+    }
+
+    #[test]
+    fn noncanonical_globs_like_dot_slash_are_rejected() {
+        let noncanonical = [
+            "",
+            ".",
+            "./src/**",
+            "/src/**",
+            "src/../other/**",
+            "../escape/**",
+            "src/./foo/**",
+            "src//foo/**",
+            "src\\foo/**",
+        ];
+
+        for pat in noncanonical {
+            let mut s_glob = basic_step("g", "echo hi");
+            s_glob.inputs = InputSpec::Globs(vec![pat.into()]);
+            assert!(
+                ComputePlan {
+                    steps: vec![s_glob]
+                }
+                .validate()
+                .is_err(),
+                "expected InputSpec::Globs({pat:?}) to be rejected"
+            );
+
+            let mut s_obs_ign = basic_step("oi", "echo hi");
+            s_obs_ign.inputs = InputSpec::Observed {
+                always_keyed: vec![],
+                ignored: vec![pat.into()],
+            };
+            assert!(
+                ComputePlan {
+                    steps: vec![s_obs_ign]
+                }
+                .validate()
+                .is_err(),
+                "expected InputSpec::Observed ignored={pat:?} to be rejected"
+            );
+
+            let mut s_obs_ak = basic_step("oa", "echo hi");
+            s_obs_ak.inputs = InputSpec::Observed {
+                always_keyed: vec![pat.into()],
+                ignored: vec![],
+            };
+            assert!(
+                ComputePlan {
+                    steps: vec![s_obs_ak]
+                }
+                .validate()
+                .is_err(),
+                "expected InputSpec::Observed always_keyed={pat:?} to be rejected"
+            );
+        }
+
+        // Canonical globs must remain valid.
+        let mut ok_glob = basic_step("ok-g", "echo hi");
+        ok_glob.inputs = InputSpec::Globs(vec!["src/**/*.rs".into()]);
+        assert!(ComputePlan {
+            steps: vec![ok_glob]
+        }
+        .validate()
+        .is_ok());
+
+        let mut ok_obs = basic_step("ok-o", "echo hi");
+        ok_obs.inputs = InputSpec::Observed {
+            always_keyed: vec!["Cargo.toml".into()],
+            ignored: vec!["target/**".into()],
+        };
+        assert!(ComputePlan {
+            steps: vec![ok_obs]
+        }
+        .validate()
+        .is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn toolchain_resolution_uses_step_env_path_not_host_path() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let (dir, store, head) = init_git_repo(&[("src/a.txt", "hello\n")]);
+        let root = dir.path();
+        create_delta(&store, root, "tc-env-d", &head, vec![]);
+
+        let tools_dir = TempDir::new().unwrap();
+        let bin_a = tools_dir.path().join("bin_a");
+        let bin_b = tools_dir.path().join("bin_b");
+        fs::create_dir_all(&bin_a).unwrap();
+        fs::create_dir_all(&bin_b).unwrap();
+
+        let tool_name = "vepo-blind-review-custom-tool";
+        let tool_a = bin_a.join(tool_name);
+        let tool_b = bin_b.join(tool_name);
+        fs::write(&tool_a, "#!/bin/sh\necho tool-from-a\n").unwrap();
+        fs::write(&tool_b, "#!/bin/sh\necho tool-from-b\n").unwrap();
+        fs::set_permissions(&tool_a, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::set_permissions(&tool_b, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let host_path = std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".into());
+
+        // Relative binary path containing `/` must resolve against `cwd` (repo_root).
+        let rel_dir = root.join("local_tools");
+        fs::create_dir_all(&rel_dir).unwrap();
+        let rel_tool = rel_dir.join("rel-tool");
+        fs::write(&rel_tool, "#!/bin/sh\necho rel\n").unwrap();
+        fs::set_permissions(&rel_tool, fs::Permissions::from_mode(0o755)).unwrap();
+        let mut batch_cache = HashMap::new();
+        let rel_spec = ToolchainSpec {
+            binaries: vec!["local_tools/rel-tool".into()],
+            installation_id: None,
+        };
+        let rel_hashes =
+            resolve_toolchain_with_env(&rel_spec, &BTreeMap::new(), root, &mut batch_cache)
+                .unwrap();
+        assert!(rel_hashes.contains_key("local_tools/rel-tool"));
+
+        // Step A uses bin_a on step.env["PATH"]; Step B uses bin_b on step.env["PATH"].
+        let mut step_a = basic_step("run-tool", tool_name);
+        step_a.toolchain.binaries = vec![tool_name.into()];
+        step_a
+            .env
+            .insert("PATH".into(), format!("{}:{host_path}", bin_a.display()));
+
+        let mut step_b = basic_step("run-tool", tool_name);
+        step_b.toolchain.binaries = vec![tool_name.into()];
+        step_b
+            .env
+            .insert("PATH".into(), format!("{}:{host_path}", bin_b.display()));
+
+        let engine = ComputeEngine::open(root).unwrap();
+        let r_a = engine
+            .run_plan(
+                &store,
+                "tc-env-d",
+                &ComputePlan {
+                    steps: vec![step_a],
+                },
+            )
+            .unwrap();
+        let r_b = engine
+            .run_plan(
+                &store,
+                "tc-env-d",
+                &ComputePlan {
+                    steps: vec![step_b],
+                },
+            )
+            .unwrap();
+
+        assert_eq!(r_a[0].exit_code, 0);
+        assert_eq!(r_a[0].stdout.trim(), "tool-from-a");
+        assert_eq!(r_b[0].exit_code, 0);
+        assert_eq!(r_b[0].stdout.trim(), "tool-from-b");
+        assert_ne!(r_a[0].recipe_digest, r_b[0].recipe_digest);
+        assert_ne!(r_a[0].compute_key, r_b[0].compute_key);
+        assert_eq!(r_b[0].status, StepStatus::Executed);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn toolchain_rehashes_same_length_same_mtime_binary_across_batches() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let (dir, store, head) = init_git_repo(&[("src/a.txt", "hello\n")]);
+        let root = dir.path();
+        create_delta(&store, root, "tc-mtime-d", &head, vec![]);
+
+        let tools_dir = TempDir::new().unwrap();
+        let tool_path = tools_dir.path().join("same-len-tool");
+        let bytes_v1 = b"#!/bin/sh\necho V111\n";
+        let bytes_v2 = b"#!/bin/sh\necho V222\n";
+        assert_eq!(bytes_v1.len(), bytes_v2.len());
+
+        fs::write(&tool_path, bytes_v1).unwrap();
+        fs::set_permissions(&tool_path, fs::Permissions::from_mode(0o755)).unwrap();
+        let orig_meta = fs::metadata(&tool_path).unwrap();
+        let orig_mtime = orig_meta.modified().unwrap();
+        let orig_len = orig_meta.len();
+
+        let mut step = basic_step("run-tool", &tool_path.display().to_string());
+        step.toolchain.binaries = vec![tool_path.display().to_string()];
+        let plan = ComputePlan { steps: vec![step] };
+
+        let engine = ComputeEngine::open(root).unwrap();
+        let r1 = engine.run_plan(&store, "tc-mtime-d", &plan).unwrap();
+        assert_eq!(r1[0].exit_code, 0);
+        assert_eq!(r1[0].status, StepStatus::Executed);
+        assert_eq!(r1[0].stdout.trim(), "V111");
+
+        // Replace binary in place with identical byte length and identical mtime.
+        fs::write(&tool_path, bytes_v2).unwrap();
+        fs::set_permissions(&tool_path, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&tool_path)
+            .unwrap()
+            .set_modified(orig_mtime)
+            .unwrap();
+        let new_meta = fs::metadata(&tool_path).unwrap();
+        assert_eq!(new_meta.len(), orig_len);
+        assert_eq!(new_meta.modified().unwrap(), orig_mtime);
+
+        // Next batch MUST rehash the binary instead of returning a stale cached hash.
+        let r2 = engine.run_plan(&store, "tc-mtime-d", &plan).unwrap();
+        assert_eq!(r2[0].exit_code, 0);
+        assert_eq!(r2[0].status, StepStatus::Executed);
+        assert_eq!(r2[0].stdout.trim(), "V222");
+        assert_ne!(r1[0].recipe_digest, r2[0].recipe_digest);
+        assert_ne!(r1[0].compute_key, r2[0].compute_key);
+    }
+
+    #[test]
+    fn deleting_last_file_prunes_empty_ancestor_dir_matching_git() {
+        let (dir, store, head) = init_git_repo(&[
+            ("nested/sub/only.txt", "gone\n"),
+            ("keep/stay.txt", "stay\n"),
+        ]);
+        let root = dir.path();
+
+        create_delta(
+            &store,
+            root,
+            "del-last-file",
+            &head,
+            vec![make_delete_op("nested/sub/only.txt")],
+        );
+
+        let step = basic_step(
+            "check-pruned",
+            "test ! -e nested/sub && test ! -e nested && test -d keep && echo pruned-ok",
+        );
+        let plan = ComputePlan { steps: vec![step] };
+
+        let engine = ComputeEngine::open(root).unwrap();
+        let res = engine.run_plan(&store, "del-last-file", &plan).unwrap();
+        assert_eq!(res[0].exit_code, 0, "stderr: {}", res[0].stderr);
+        assert_eq!(res[0].stdout.trim(), "pruned-ok");
+    }
+
+    #[test]
+    fn repo_file_named_vepo_base_ready_is_preserved() {
+        let (dir, store, head) = init_git_repo(&[
+            (".vepo-base-ready", "real-repo-file-content\n"),
+            ("src/a.txt", "ok\n"),
+        ]);
+        let root = dir.path();
+        create_delta(&store, root, "ready-file-d", &head, vec![]);
+
+        let step = basic_step("read-ready-file", "cat .vepo-base-ready");
+        let plan = ComputePlan { steps: vec![step] };
+
+        let engine = ComputeEngine::open(root).unwrap();
+        let res = engine.run_plan(&store, "ready-file-d", &plan).unwrap();
+        assert_eq!(res[0].exit_code, 0, "stderr: {}", res[0].stderr);
+        assert_eq!(res[0].stdout.trim(), "real-repo-file-content");
+
+        // Readiness marker must live outside base_dir as `<base_oid>.ready`.
+        let sibling_marker = root
+            .join(".vepo/compute/bases")
+            .join(format!("{head}.ready"));
+        assert!(sibling_marker.is_file());
+        let cached_repo_file = root
+            .join(".vepo/compute/bases")
+            .join(&head)
+            .join(".vepo-base-ready");
+        assert_eq!(
+            fs::read_to_string(cached_repo_file).unwrap(),
+            "real-repo-file-content\n"
+        );
+    }
+}
+
+mod blind_review_store_tests {
+    use super::*;
+    use std::sync::Barrier;
+    use std::time::Duration;
+
+    #[test]
+    fn artifact_restoration_replaces_output_root_and_does_not_resurrect_deleted_files() {
+        let (dir, store, head) =
+            init_git_repo(&[("dist/old.txt", "stale\n"), ("dist/keep.txt", "v1\n")]);
+        let root = dir.path();
+        create_delta(&store, root, "d-replace", &head, vec![]);
+
+        let mut producer = basic_step(
+            "producer",
+            "rm -f dist/old.txt && echo fresh > dist/new.txt",
+        );
+        producer.outputs = vec!["dist".into()];
+
+        let mut consumer = basic_step(
+            "consumer",
+            "test ! -e dist/old.txt && cat dist/keep.txt && cat dist/new.txt",
+        );
+        consumer.deps = vec!["producer".into()];
+
+        let plan = ComputePlan {
+            steps: vec![producer, consumer],
+        };
+        let engine = ComputeEngine::open(root).unwrap();
+        let reports = engine.run_plan(&store, "d-replace", &plan).unwrap();
+        assert_eq!(reports.len(), 2);
+        assert_eq!(
+            reports[0].exit_code, 0,
+            "producer stderr: {}",
+            reports[0].stderr
+        );
+        assert_eq!(
+            reports[1].exit_code, 0,
+            "consumer stderr: {}",
+            reports[1].stderr
+        );
+        assert_eq!(reports[1].stdout.trim(), "v1\nfresh");
+
+        // Also verify direct CAS restoration when the entire output root was deleted.
+        let cas = engine.store().cas();
+        let ws_src = TempDir::new().unwrap();
+        let digest = cas
+            .publish_outputs(ws_src.path(), &["dist".into()])
+            .unwrap()
+            .expect("empty output root still produces a manifest");
+
+        let ws_dst = TempDir::new().unwrap();
+        fs::create_dir_all(ws_dst.path().join("dist")).unwrap();
+        fs::write(ws_dst.path().join("dist/old.txt"), "should-be-removed\n").unwrap();
+
+        cas.materialize_artifact(&digest, ws_dst.path(), true)
+            .unwrap();
+        assert!(
+            !ws_dst.path().join("dist/old.txt").exists(),
+            "deleted output root must not resurrect tracked files"
+        );
+        assert!(!ws_dst.path().join("dist").exists());
+    }
+
+    #[test]
+    fn artifact_preserves_empty_directories() {
+        let (dir, store, head) = init_git_repo(&[("README.md", "hi\n")]);
+        let root = dir.path();
+        create_delta(&store, root, "d-empty-dir", &head, vec![]);
+
+        let mut producer = basic_step("producer", "mkdir -p out/empty out/nested/empty2");
+        producer.outputs = vec!["out".into()];
+
+        let mut consumer = basic_step(
+            "consumer",
+            "test -d out/empty && test -d out/nested/empty2 && echo preserved",
+        );
+        consumer.deps = vec!["producer".into()];
+
+        let plan = ComputePlan {
+            steps: vec![producer, consumer],
+        };
+        let engine = ComputeEngine::open(root).unwrap();
+        let reports = engine.run_plan(&store, "d-empty-dir", &plan).unwrap();
+        assert_eq!(reports.len(), 2);
+        assert_eq!(
+            reports[0].exit_code, 0,
+            "producer stderr: {}",
+            reports[0].stderr
+        );
+        assert_eq!(
+            reports[1].exit_code, 0,
+            "consumer stderr: {}",
+            reports[1].stderr
+        );
+        assert_eq!(reports[1].stdout.trim(), "preserved");
+
+        let digest = reports[0]
+            .artifact_digest
+            .as_ref()
+            .expect("artifact digest");
+        let manifest = engine.store().cas().verify_artifact(digest).unwrap();
+        assert!(
+            manifest
+                .entries
+                .iter()
+                .any(|e| e.kind == "dir" && e.rel_path == "out/empty"),
+            "manifest should record explicit empty dir entry"
+        );
+        assert!(
+            manifest
+                .entries
+                .iter()
+                .any(|e| e.kind == "dir" && e.rel_path == "out/nested/empty2"),
+            "manifest should record nested empty dir entry"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn tampered_manifest_link_target_is_rejected() {
+        let compute_tmp = TempDir::new().unwrap();
+        let cas = ArtifactCas::open(compute_tmp.path()).unwrap();
+
+        let ws_src = TempDir::new().unwrap();
+        fs::create_dir_all(ws_src.path().join("out")).unwrap();
+        std::os::unix::fs::symlink("target.txt", ws_src.path().join("out/link")).unwrap();
+
+        let digest = cas
+            .publish_outputs(ws_src.path(), &["out/link".into()])
+            .unwrap()
+            .expect("symlink artifact digest");
+        assert!(cas.verify_artifact(&digest).is_ok());
+
+        // Tamper link_target in manifest.json.
+        let manifest_path = cas.artifact_dir(&digest).join("manifest.json");
+        let original = fs::read_to_string(&manifest_path).unwrap();
+        let tampered = original.replace("\"target.txt\"", "\"/etc/passwd\"");
+        assert_ne!(original, tampered);
+        fs::write(&manifest_path, &tampered).unwrap();
+
+        assert!(
+            matches!(
+                cas.verify_artifact(&digest),
+                Err(ComputeError::ArtifactIntegrity(_))
+            ),
+            "tampered manifest link_target must fail verify_artifact"
+        );
+
+        let ws_dst = TempDir::new().unwrap();
+        assert!(
+            cas.materialize_artifact(&digest, ws_dst.path(), true)
+                .is_err(),
+            "tampered manifest link_target must fail materialize_artifact"
+        );
+        assert!(!ws_dst.path().join("out/link").exists());
+
+        // Restore original manifest, then tamper the stored CAS symlink itself.
+        fs::write(&manifest_path, &original).unwrap();
+        let cas_link = cas.artifact_dir(&digest).join("files/out/link");
+        fs::remove_file(&cas_link).unwrap();
+        std::os::unix::fs::symlink("/etc/shadow", &cas_link).unwrap();
+
+        assert!(
+            matches!(
+                cas.verify_artifact(&digest),
+                Err(ComputeError::ArtifactIntegrity(_))
+            ),
+            "tampered CAS symlink target must fail verify_artifact"
+        );
+        assert!(cas
+            .materialize_artifact(&digest, ws_dst.path(), true)
+            .is_err());
+        assert!(!ws_dst.path().join("out/link").exists());
+    }
+
+    #[test]
+    fn prune_zero_does_not_invalidate_active_batch() {
+        let (dir, store, head) = init_git_repo(&[("src/a.txt", "hello\n")]);
+        let root = dir.path().to_path_buf();
+        create_delta(&store, &root, "d-prune", &head, vec![]);
+
+        let mut producer = basic_step("producer", "echo hi > out");
+        producer.outputs = vec!["out".into()];
+
+        let slow = basic_step("slow", "sleep 0.3");
+
+        let mut consumer = basic_step("consumer", "cat out");
+        consumer.deps = vec!["producer".into(), "slow".into()];
+
+        let plan = ComputePlan {
+            steps: vec![producer, slow, consumer],
+        };
+        let engine = ComputeEngine::open(&root).unwrap();
+
+        // Spawn a concurrent pruner using a second ComputeStore while the batch is active.
+        let prune_root = root.clone();
+        let pruner = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            let store2 = ComputeStore::open(&prune_root).unwrap();
+            store2.prune(0)
+        });
+
+        let batch = engine
+            .run_batch(&store, &["d-prune".to_string()], &plan, 2)
+            .expect("active batch must succeed despite concurrent prune(0)");
+        let pruned = pruner
+            .join()
+            .unwrap()
+            .expect("prune(0) must succeed after batch finishes");
+
+        let reports = &batch.reports["d-prune"];
+        assert_eq!(reports.len(), 3);
+        for r in reports {
+            assert_eq!(r.exit_code, 0, "step {} failed: {}", r.step_name, r.stderr);
+        }
+        let consumer_rep = reports.iter().find(|r| r.step_name == "consumer").unwrap();
+        assert_eq!(consumer_rep.stdout.trim(), "hi");
+        assert!(
+            pruned > 0,
+            "prune(0) should reclaim artifacts once batch releases lock"
+        );
+    }
+
+    #[test]
+    fn corrupt_cas_bundle_is_quarantined_and_healed_on_republish() {
+        let (dir, store, head) = init_git_repo(&[("src/in.txt", "ok\n")]);
+        let root = dir.path();
+        create_delta(&store, root, "d-heal", &head, vec![]);
+
+        let mut build = basic_step("build", "echo valid-payload > out.txt");
+        build.outputs = vec!["out.txt".into()];
+        let plan = ComputePlan { steps: vec![build] };
+
+        let engine = ComputeEngine::open(root).unwrap();
+        let first = engine.run_plan(&store, "d-heal", &plan).unwrap();
+        assert_eq!(first[0].status, StepStatus::Executed);
+        let digest = first[0].artifact_digest.clone().expect("artifact digest");
+
+        let second = engine.run_plan(&store, "d-heal", &plan).unwrap();
+        assert_eq!(second[0].status, StepStatus::CacheHit);
+
+        // Corrupt the cached artifact payload on disk.
+        let artifact_file = engine
+            .store()
+            .cas()
+            .artifact_dir(&digest)
+            .join("files/out.txt");
+        fs::write(&artifact_file, "CORRUPTED\n").unwrap();
+        assert!(engine.store().cas().verify_artifact(&digest).is_err());
+
+        // Next run must miss, quarantine the corrupt bundle, re-execute, and heal CAS.
+        let healed = engine.run_plan(&store, "d-heal", &plan).unwrap();
+        assert_eq!(healed[0].status, StepStatus::Executed);
+        assert_eq!(healed[0].artifact_digest.as_deref(), Some(digest.as_str()));
+        assert!(engine.store().cas().verify_artifact(&digest).is_ok());
+        assert_eq!(
+            fs::read_to_string(&artifact_file).unwrap(),
+            "valid-payload\n"
+        );
+
+        // Subsequent run must hit the healed cache.
+        let after = engine.run_plan(&store, "d-heal", &plan).unwrap();
+        assert_eq!(after[0].status, StepStatus::CacheHit);
+
+        // Also test direct publish_outputs healing when target_dir is corrupt without lookup first.
+        fs::write(&artifact_file, "CORRUPTED-AGAIN\n").unwrap();
+        assert!(engine.store().cas().verify_artifact(&digest).is_err());
+        let ws = TempDir::new().unwrap();
+        fs::write(ws.path().join("out.txt"), "valid-payload\n").unwrap();
+        let republished = engine
+            .store()
+            .cas()
+            .publish_outputs(ws.path(), &["out.txt".into()])
+            .unwrap()
+            .expect("republished digest");
+        assert_eq!(republished, digest);
+        assert!(engine.store().cas().verify_artifact(&digest).is_ok());
+        assert_eq!(
+            fs::read_to_string(&artifact_file).unwrap(),
+            "valid-payload\n"
+        );
+    }
+
+    #[test]
+    fn eight_barrier_threads_opening_fresh_store_never_hit_database_busy() {
+        let dir = TempDir::new().unwrap();
+        let root = Arc::new(dir.path().to_path_buf());
+        let barrier = Arc::new(Barrier::new(8));
+
+        let mut handles = Vec::with_capacity(8);
+        for _ in 0..8 {
+            let r = Arc::clone(&root);
+            let b = Arc::clone(&barrier);
+            handles.push(std::thread::spawn(move || {
+                b.wait();
+                let store = ComputeStore::open(&r)?;
+                store.stats()
+            }));
+        }
+
+        for h in handles {
+            let stats = h
+                .join()
+                .expect("thread panicked")
+                .expect("cold concurrent ComputeStore::open must never fail with DatabaseBusy");
+            assert_eq!(stats.action_count, 0);
+        }
+    }
+}
+
+#[test]
+fn pinned_compute_keeps_original_delta_when_a_ref_moves() {
+    let (dir, store, head) = init_git_repo(&[("value", "fail\n")]);
+    let root = dir.path();
+    let original = create_delta(&store, root, "moving", &head, vec![]);
+    let batch = engine::PinnedBatch::resolve(&store, &["moving".into()]).unwrap();
+    create_delta(
+        &store,
+        root,
+        "passing",
+        &head,
+        vec![make_blob_op(&store, "value", b"pass\n", false)],
+    );
+    store
+        .set_ref("moving", &store.resolve("passing").unwrap().id)
+        .unwrap();
+
+    let plan = ComputePlan {
+        steps: vec![basic_step("check", "grep -q pass value")],
+    };
+    let engine = ComputeEngine::open(root).unwrap();
+    let report = engine.run_pinned(&batch, &plan, 2).unwrap();
+    let step = &report.reports["moving"][0];
+    assert_eq!(step.delta_id, original);
+    assert_ne!(step.exit_code, 0);
+    assert_eq!(
+        engine.run_plan(&store, "moving", &plan).unwrap()[0].exit_code,
+        0
+    );
+}
+
+#[test]
+fn compute_git_cannot_discover_enclosing_repository() {
+    let (dir, store, head) = init_git_repo(&[("value", "base\n")]);
+    let root = dir.path();
+    create_delta(&store, root, "candidate", &head, vec![]);
+    let mut step = basic_step("check", "git --version && ! git rev-parse --show-toplevel");
+    step.env
+        .insert("GIT_CEILING_DIRECTORIES".into(), String::new());
+    let plan = ComputePlan { steps: vec![step] };
+    let report = ComputeEngine::open(root)
+        .unwrap()
+        .run_plan(&store, "candidate", &plan)
+        .unwrap();
+    assert_eq!(report[0].exit_code, 0, "{report:?}");
+}

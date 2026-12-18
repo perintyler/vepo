@@ -5254,7 +5254,7 @@ fn python_same_second_slot_reuse_never_loads_stale_bytecode() {
                 "--",
                 py_bin,
                 "-c",
-                "import mypkg, sys; print(mypkg.WHO); print(sys.pycache_prefix or '')",
+                "import mypkg, os, sys; print(mypkg.WHO); print(os.environ.get('PYTHONDONTWRITEBYTECODE', '')); print(os.environ.get('PYTHONPYCACHEPREFIX', '')); print(sys.pycache_prefix or '')",
             ])
             .output()
             .unwrap();
@@ -5296,19 +5296,21 @@ fn python_same_second_slot_reuse_never_loads_stale_bytecode() {
             "from-b",
             "round {round} py-b stale import"
         );
-        let pref_a = lines_a.next().unwrap_or("");
-        let pref_b = lines_b.next().unwrap_or("");
-        assert!(
-            !pref_a.is_empty() && !pref_b.is_empty(),
-            "round {round}: expected non-empty per-run sys.pycache_prefix (a={pref_a:?}, b={pref_b:?})"
+        let dont_write_a = lines_a.next().unwrap_or("");
+        let dont_write_b = lines_b.next().unwrap_or("");
+        assert_eq!(
+            dont_write_a, "1",
+            "round {round}: expected PYTHONDONTWRITEBYTECODE=1 by default for py-a"
         );
-        assert_ne!(
-            pref_a, pref_b,
-            "round {round}: py-a and py-b must not share sys.pycache_prefix"
+        assert_eq!(
+            dont_write_b, "1",
+            "round {round}: expected PYTHONDONTWRITEBYTECODE=1 by default for py-b"
         );
+        let env_pref_a = lines_a.next().unwrap_or("");
+        let env_pref_b = lines_b.next().unwrap_or("");
         assert!(
-            !std::path::Path::new(pref_a).exists() && !std::path::Path::new(pref_b).exists(),
-            "round {round}: per-run pycache tempdirs must be cleaned up on exit"
+            env_pref_a.is_empty() && env_pref_b.is_empty(),
+            "round {round}: PYTHONPYCACHEPREFIX env must not be injected by default (a={env_pref_a:?}, b={env_pref_b:?})"
         );
     }
 
@@ -5320,7 +5322,17 @@ fn python_same_second_slot_reuse_never_loads_stale_bytecode() {
     assert_eq!(lines_c.next().unwrap_or(""), "from-b");
     assert_eq!(
         lines_c.next().unwrap_or(""),
+        "",
+        "PYTHONDONTWRITEBYTECODE must not be forced when PYTHONPYCACHEPREFIX is explicitly set"
+    );
+    assert_eq!(
+        lines_c.next().unwrap_or(""),
         custom_dir.path().to_string_lossy(),
-        "caller-set PYTHONPYCACHEPREFIX must be preserved"
+        "caller-set PYTHONPYCACHEPREFIX env must be preserved"
+    );
+    assert_eq!(
+        lines_c.next().unwrap_or(""),
+        custom_dir.path().to_string_lossy(),
+        "caller-set sys.pycache_prefix must be preserved"
     );
 }
