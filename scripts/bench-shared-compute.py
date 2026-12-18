@@ -2283,6 +2283,24 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         results_path.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
         summary_path.write_text(render_summary_markdown(results) + "\n", encoding="utf-8")
         print(f"\nWrote {results_path} and {summary_path}", flush=True)
+
+        failures: List[str] = []
+        if "scenario_2_competing_candidates" in results:
+            s2 = results["scenario_2_competing_candidates"]
+            for k_str, row in s2.get("by_k", {}).items():
+                corr = row.get("correctness")
+                if not corr or not corr.get("all_match", False):
+                    failures.append(f"Scenario 2 (K={k_str}) correctness check failed")
+        if "scenario_4_divergent_and_early_cutoff" in results:
+            s4 = results["scenario_4_divergent_and_early_cutoff"]
+            eq = s4.get("equivalence")
+            if not eq or not eq.get("all_verdicts_and_hashes_match", False):
+                failures.append("Scenario 4 equivalence check (all_verdicts_and_hashes_match) failed")
+
+        if failures:
+            for msg in failures:
+                print(f"ERROR: {msg}", file=sys.stderr)
+            return 1
         return 0
     finally:
         if args.keep_tmp:

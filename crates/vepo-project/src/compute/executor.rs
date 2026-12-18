@@ -8,6 +8,7 @@
 //!   child-spoofable) and `PYTHONDONTWRITEBYTECODE=1`.
 //! - Measures both wall time (`duration_ms`) and exact per-child CPU time (`cpu_ms` via `wait4`).
 
+use super::key::DEFAULT_COMPUTE_PATH;
 use super::spec::ComputeSpec;
 use super::store::{
     apfs_clonefile, create_symlink, ensure_no_symlink_ancestors, make_writable,
@@ -105,10 +106,14 @@ impl ComputeExecutor {
             std::process::id(),
             JOB_SEQ.fetch_add(1, Ordering::Relaxed)
         );
-        let job_dir = self.jobs_dir.join(&job_id);
+        let job_root = self.jobs_dir.join(&job_id);
+        fs::create_dir_all(&job_root)?;
         let _cleanup = TempJobDir {
-            path: job_dir.clone(),
+            path: job_root.clone(),
         };
+        let job_dir = job_root.join("ws");
+        fs::create_dir_all(job_root.join("home"))?;
+        fs::create_dir_all(job_root.join("tmp"))?;
 
         // 1. Clone immutable base tree (or copy working tree for UNBORN repos).
         if let Some(base_oid) = pinned_git_oid(view.base_oid()) {
@@ -118,23 +123,44 @@ impl ComputeExecutor {
             materialize_unborn_base(&self.repo_root, &job_dir)?;
         }
 
-        // 2. Overlay ONLY Delta's touched paths (creates, updates, renames, tombstones).
-        for rel in view.touched_paths() {
-            let rel = validate_rel_path(&rel)?;
+        // 2. Overlay ONLY Delta's touched paths in two passes so tombstones under a replaced
+        //    directory (e.g. `foo/bar.txt` -> Absent) are deleted BEFORE a replacement file
+        //    or symlink at `foo` is created.
+        let mut deletions: Vec<String> = Vec::new();
+        let mut creations: Vec<(String, Leaf)> = Vec::new();
+        for raw_rel in view.touched_paths() {
+            let rel = validate_rel_path(&raw_rel)?;
+            match view.leaf(&rel)? {
+                Leaf::Absent => deletions.push(rel),
+                leaf => creations.push((rel, leaf)),
+            }
+        }
+
+        // Pass 1: apply all Leaf::Absent tombstones deepest-first (reverse depth, then reverse lex).
+        deletions.sort_by(|a, b| {
+            let depth_a = a.bytes().filter(|&c| c == b'/').count();
+            let depth_b = b.bytes().filter(|&c| c == b'/').count();
+            depth_b.cmp(&depth_a).then_with(|| b.cmp(a))
+        });
+        for rel in deletions {
             ensure_no_symlink_ancestors(&job_dir, &rel)?;
             let dst = job_dir.join(&rel);
-            match view.leaf(&rel)? {
-                Leaf::Absent => {
-                    if let Ok(meta) = fs::symlink_metadata(&dst) {
-                        let _ = make_writable(&dst);
-                        if meta.is_dir() {
-                            let _ = remove_dir_all_writable(&dst);
-                        } else {
-                            let _ = fs::remove_file(&dst);
-                        }
-                        prune_empty_ancestors(&job_dir, dst.parent())?;
-                    }
+            if let Ok(meta) = fs::symlink_metadata(&dst) {
+                let _ = make_writable(&dst);
+                if meta.is_dir() {
+                    let _ = remove_dir_all_writable(&dst);
+                } else {
+                    let _ = fs::remove_file(&dst);
                 }
+                prune_empty_ancestors(&job_dir, dst.parent())?;
+            }
+        }
+
+        // Pass 2: apply all Leaf::File and Leaf::Link creations.
+        for (rel, leaf) in creations {
+            ensure_no_symlink_ancestors(&job_dir, &rel)?;
+            let dst = job_dir.join(&rel);
+            match leaf {
                 Leaf::File(bytes, executable) => {
                     if let Some(parent) = dst.parent() {
                         fs::create_dir_all(parent)?;
@@ -171,6 +197,7 @@ impl ComputeExecutor {
                     let target_path = bytes_to_path(&target)?;
                     create_symlink(&target_path, &dst)?;
                 }
+                Leaf::Absent => unreachable!("absent leaves handled in pass 1"),
             }
         }
 
@@ -295,22 +322,37 @@ impl ComputeExecutor {
         let program = &spec.command[0];
         let args = &spec.command[1..];
 
-        let mut env_map = spec.env.clone();
-        env_map
-            .entry("PYTHONDONTWRITEBYTECODE".to_string())
-            .or_insert_with(|| "1".to_string());
+        let job_parent = job_dir.parent().unwrap_or(job_dir);
+        let job_home = job_parent.join("home");
+        let job_tmp = job_parent.join("tmp");
+        fs::create_dir_all(&job_home)?;
+        fs::create_dir_all(&job_tmp)?;
+
+        let mut env_map: BTreeMap<String, String> = BTreeMap::new();
+        env_map.insert("PATH".to_string(), DEFAULT_COMPUTE_PATH.to_string());
+        env_map.insert("HOME".to_string(), job_home.to_string_lossy().into_owned());
+        env_map.insert("TMPDIR".to_string(), job_tmp.to_string_lossy().into_owned());
+        env_map.insert("LANG".to_string(), "C.UTF-8".to_string());
+        env_map.insert("LC_ALL".to_string(), "C".to_string());
+        env_map.insert("PYTHONDONTWRITEBYTECODE".to_string(), "1".to_string());
+        for (k, v) in &spec.env {
+            env_map.insert(k.clone(), v.clone());
+        }
 
         #[cfg(target_os = "macos")]
         {
             if macos_seatbelt_available() {
-                let profile = crate::build_macos_seatbelt_profile(
+                let mut profile = crate::build_macos_seatbelt_profile(
                     &self.repo_root,
                     job_dir,
                     &spec.readonly_paths,
                     false,
                 )?;
+                append_seatbelt_allow_dir(&mut profile, &job_home);
+                append_seatbelt_allow_dir(&mut profile, &job_tmp);
                 let mut cmd = Command::new("/usr/bin/sandbox-exec");
-                cmd.arg("-p")
+                cmd.env_clear()
+                    .arg("-p")
                     .arg(&profile)
                     .arg(program)
                     .args(args)
@@ -342,7 +384,10 @@ impl ComputeExecutor {
             }
             apply_readonly_chmod(job_dir, &spec.readonly_paths);
             let mut fb = Command::new(program);
-            fb.args(args).current_dir(job_dir).envs(&env_map);
+            fb.env_clear()
+                .args(args)
+                .current_dir(job_dir)
+                .envs(&env_map);
             spawn_and_measure(&mut fb)
         }
 
@@ -350,9 +395,32 @@ impl ComputeExecutor {
         {
             apply_readonly_chmod(job_dir, &spec.readonly_paths);
             let mut cmd = Command::new(program);
-            cmd.args(args).current_dir(job_dir).envs(&env_map);
+            cmd.env_clear()
+                .args(args)
+                .current_dir(job_dir)
+                .envs(&env_map);
             spawn_and_measure(&mut cmd)
         }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn append_seatbelt_allow_dir(profile: &mut String, dir: &Path) {
+    let escape = |p: &Path| {
+        p.to_string_lossy()
+            .replace('\\', "\\\\")
+            .replace('"', "\\\"")
+    };
+    let canon = fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    profile.push_str(&format!(
+        "(allow file-write* (subpath \"{}\"))\n",
+        escape(&canon)
+    ));
+    if canon != dir {
+        profile.push_str(&format!(
+            "(allow file-write* (subpath \"{}\"))\n",
+            escape(dir)
+        ));
     }
 }
 

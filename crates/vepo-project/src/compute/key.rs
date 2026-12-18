@@ -10,8 +10,8 @@
 //!   hashing the entire `Base ⊕ Δ` tree from scratch.
 
 use super::spec::{
-    compile_globset, normalize_input_prefix, normalize_output_path, ComputeSpec, InputSpec,
-    ToolchainSpec,
+    compile_globset, normalize_input_prefix, normalize_output_path, validate_path_env,
+    validate_toolchain_binary, ComputeSpec, InputSpec, ToolchainSpec,
 };
 use super::ComputeError;
 use globset::GlobSet;
@@ -24,6 +24,11 @@ use std::sync::{Arc, RwLock};
 use vepo_core::{CasStore, Delta, OpKind};
 use vepo_direct::source::Leaf;
 use vepo_direct::VirtualView;
+
+/// Deterministic baseline `PATH` used by `ComputeExecutor` and toolchain resolution
+/// whenever a step does not explicitly specify `PATH` in `spec.env`.
+pub const DEFAULT_COMPUTE_PATH: &str =
+    "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
 
 const RECIPE_DOMAIN: &[u8] = b"vepo.compute.recipe.v1";
 const INPUT_DOMAIN: &[u8] = b"vepo.compute.input.v2";
@@ -476,8 +481,13 @@ pub fn recipe_digest(
         feed_str(&mut h, out);
     }
 
-    h.update(&(spec.env.len() as u64).to_le_bytes());
+    let mut effective_env: BTreeMap<&str, &str> = BTreeMap::new();
+    effective_env.insert("PATH", DEFAULT_COMPUTE_PATH);
     for (k, v) in &spec.env {
+        effective_env.insert(k.as_str(), v.as_str());
+    }
+    h.update(&(effective_env.len() as u64).to_le_bytes());
+    for (k, v) in &effective_env {
         feed_str(&mut h, k);
         feed_str(&mut h, v);
     }
@@ -525,7 +535,10 @@ pub fn compute_key(recipe_digest: &str, input_digest: &str) -> String {
 }
 
 /// Resolve and BLAKE3-hash every binary listed in `spec.binaries` using the step's
-/// environment `PATH` (falling back to the host `PATH`) and `cwd` for relative paths.
+/// environment `PATH` (falling back to deterministic `DEFAULT_COMPUTE_PATH`).
+///
+/// Relative binary paths and relative `PATH` entries are rejected; repo-local tools
+/// must be declared in `inputs`.
 ///
 /// Deduplicates hashing strictly within `batch_cache` (fresh per `run_plan`/`run_batch`
 /// invocation) and never uses a process-wide `(mtime, len)` cache, so in-place binary
@@ -533,12 +546,16 @@ pub fn compute_key(recipe_digest: &str, input_digest: &str) -> String {
 pub fn resolve_toolchain_with_env(
     spec: &ToolchainSpec,
     env: &BTreeMap<String, String>,
-    cwd: &Path,
+    _cwd: &Path,
     batch_cache: &mut HashMap<PathBuf, String>,
 ) -> Result<BTreeMap<String, String>, ComputeError> {
+    if let Some(path_val) = env.get("PATH") {
+        validate_path_env(path_val)?;
+    }
     let mut result = BTreeMap::new();
     for bin in &spec.binaries {
-        let resolved = find_binary_with_env(bin, env, cwd)
+        validate_toolchain_binary(bin)?;
+        let resolved = find_binary_with_env(bin, env)
             .ok_or_else(|| ComputeError::ToolchainNotFound(bin.clone()))?;
         let canonical = fs::canonicalize(&resolved).unwrap_or(resolved);
         let digest = if let Some(cached) = batch_cache.get(&canonical) {
@@ -554,40 +571,34 @@ pub fn resolve_toolchain_with_env(
     Ok(result)
 }
 
-/// Resolve and BLAKE3-hash every binary listed in `spec.binaries` against the host `PATH`
-/// and current working directory without process-wide caching.
+/// Resolve and BLAKE3-hash every binary listed in `spec.binaries` against `DEFAULT_COMPUTE_PATH`
+/// without process-wide caching.
 pub fn resolve_toolchain(spec: &ToolchainSpec) -> Result<BTreeMap<String, String>, ComputeError> {
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let mut batch_cache = HashMap::new();
     resolve_toolchain_with_env(spec, &BTreeMap::new(), &cwd, &mut batch_cache)
 }
 
-fn find_binary_with_env(bin: &str, env: &BTreeMap<String, String>, cwd: &Path) -> Option<PathBuf> {
+fn find_binary_with_env(bin: &str, env: &BTreeMap<String, String>) -> Option<PathBuf> {
     let p = Path::new(bin);
     if bin.contains('/') || bin.contains('\\') {
-        let candidate = if p.is_absolute() {
-            p.to_path_buf()
-        } else {
-            cwd.join(p)
-        };
-        return is_executable_file(&candidate).then_some(candidate);
+        if !p.is_absolute() {
+            return None;
+        }
+        return is_executable_file(p).then(|| p.to_path_buf());
     }
     let path_var = env
         .get("PATH")
-        .map(std::ffi::OsString::from)
-        .or_else(|| std::env::var_os("PATH"))?;
+        .map(String::as_str)
+        .unwrap_or(DEFAULT_COMPUTE_PATH);
     if path_var.is_empty() {
         return None;
     }
-    for dir in std::env::split_paths(&path_var) {
-        let search_dir = if dir.as_os_str().is_empty() {
-            cwd.to_path_buf()
-        } else if dir.is_relative() {
-            cwd.join(&dir)
-        } else {
-            dir
-        };
-        let candidate = search_dir.join(bin);
+    for dir in std::env::split_paths(path_var) {
+        if dir.as_os_str().is_empty() || dir.is_relative() {
+            continue;
+        }
+        let candidate = dir.join(bin);
         if is_executable_file(&candidate) {
             return Some(candidate);
         }

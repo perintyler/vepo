@@ -644,8 +644,21 @@ fn token_mentions_python(token: &str) -> bool {
 }
 
 #[cfg(target_os = "macos")]
-fn command_or_repo_involves_python(repo_root: &Path, program: &str, args: &[String]) -> bool {
-    if repo_root.join("pyproject.toml").is_file()
+fn command_or_repo_involves_python(
+    repo_root: &Path,
+    program: &str,
+    args: &[String],
+    eff_env: &BTreeMap<String, String>,
+) -> bool {
+    let prog_base = Path::new(program)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or(program)
+        .to_ascii_lowercase();
+    if matches!(prog_base.as_str(), "sh" | "bash" | "zsh")
+        || eff_env.contains_key("PYTHONPATH")
+        || eff_env.contains_key("VIRTUAL_ENV")
+        || repo_root.join("pyproject.toml").is_file()
         || repo_root.join("setup.py").is_file()
         || repo_root.join("requirements.txt").is_file()
         || repo_root.join(".venv").is_dir()
@@ -827,7 +840,7 @@ pub fn run_in_virtual_checkout(
                 && std::env::var_os("PYTHONDONTWRITEBYTECODE").is_some_and(|v| !v.is_empty()));
         if dont_write_active
             && !has_pycache_prefix
-            && command_or_repo_involves_python(repo_root, program, args)
+            && command_or_repo_involves_python(repo_root, program, args, &eff_env)
         {
             purge_apple_python_slot_cache(&checkout.mount_path);
         }
@@ -1428,6 +1441,19 @@ pub fn build_macos_seatbelt_profile(
             escape_sbpl_path(&full_ro)
         ));
     }
+    let private_bases = cache_prune::vepo_cache_home().join("private-bases");
+    let canon_private_bases =
+        std::fs::canonicalize(&private_bases).unwrap_or_else(|_| private_bases.clone());
+    profile.push_str(&format!(
+        "(deny file-write* (subpath \"{}\"))\n",
+        escape_sbpl_path(&private_bases)
+    ));
+    if canon_private_bases != private_bases {
+        profile.push_str(&format!(
+            "(deny file-write* (subpath \"{}\"))\n",
+            escape_sbpl_path(&canon_private_bases)
+        ));
+    }
     if net_isolate {
         profile.push_str("(deny network*)\n(allow network* (local ip))\n");
     }
@@ -1875,29 +1901,63 @@ mod tests {
             "legitimate non-symlink Apple Python slot cache must be removed"
         );
 
-        // Case 4: Python detection predicate skips non-Python commands/repos.
+        // Case 4: Python detection predicate skips non-Python commands/repos,
+        // while still matching shells and Python env vars.
         let non_py_repo = tmp.path().join("rust-repo");
         fs::create_dir_all(&non_py_repo).unwrap();
+        let empty_env = BTreeMap::new();
         assert!(!command_or_repo_involves_python(
             &non_py_repo,
             "cargo",
-            &["test".to_string()]
+            &["test".to_string()],
+            &empty_env,
         ));
         assert!(command_or_repo_involves_python(
             &non_py_repo,
             "sh",
-            &["-c".to_string(), "pytest -q".to_string()]
+            &["-c".to_string(), "make test".to_string()],
+            &empty_env,
+        ));
+        assert!(command_or_repo_involves_python(
+            &non_py_repo,
+            "/bin/bash",
+            &["-c".to_string(), "echo ok".to_string()],
+            &empty_env,
+        ));
+        assert!(command_or_repo_involves_python(
+            &non_py_repo,
+            "zsh",
+            &["-c".to_string(), "echo ok".to_string()],
+            &empty_env,
+        ));
+        let mut py_env = BTreeMap::new();
+        py_env.insert("PYTHONPATH".to_string(), "/tmp/lib".to_string());
+        assert!(command_or_repo_involves_python(
+            &non_py_repo,
+            "cargo",
+            &["test".to_string()],
+            &py_env,
+        ));
+        let mut venv_env = BTreeMap::new();
+        venv_env.insert("VIRTUAL_ENV".to_string(), "/tmp/venv".to_string());
+        assert!(command_or_repo_involves_python(
+            &non_py_repo,
+            "cargo",
+            &["test".to_string()],
+            &venv_env,
         ));
         assert!(command_or_repo_involves_python(
             &non_py_repo,
             "uv",
-            &["run".to_string(), "test".to_string()]
+            &["run".to_string(), "test".to_string()],
+            &empty_env,
         ));
         fs::write(non_py_repo.join("pyproject.toml"), b"[project]\n").unwrap();
         assert!(command_or_repo_involves_python(
             &non_py_repo,
             "make",
-            &["test".to_string()]
+            &["test".to_string()],
+            &empty_env,
         ));
     }
 }
