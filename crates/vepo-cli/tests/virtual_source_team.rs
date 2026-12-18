@@ -142,6 +142,10 @@ fn virtual_source_team_fixed_build_and_approval() {
     r.submit("one", &one, true);
     let first = r.finished("a");
     assert_eq!(first["stdout"], "X1");
+    assert_eq!(first["base"], p["base"]);
+    assert_eq!(first.get("installation"), Some(&Value::Null));
+    assert!(first["command_digest"].is_string());
+    assert_eq!(first["retired"], true);
     let old = first["attempt"].as_str().unwrap();
     let mut edit = r
         .cmd(

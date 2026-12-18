@@ -8,11 +8,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs::{self, File},
     io::{Read, Write},
-    net::Shutdown,
-    os::unix::{
-        fs::PermissionsExt,
-        net::{UnixListener, UnixStream},
-    },
+    os::unix::{fs::PermissionsExt, net::UnixListener},
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -254,8 +250,16 @@ impl Session<'_> {
             self.results.insert(key.clone(), pins);
         }
         if let Some(d) = row.as_object_mut().unwrap().remove("diagnostic") {
-            row["attempt"] = d["receipt"]["attempt"].clone();
-            row["artifact"] = d["receipt"]["artifact"].clone();
+            for field in [
+                "attempt",
+                "artifact",
+                "base",
+                "installation",
+                "command_digest",
+                "retired",
+            ] {
+                row[field] = d["receipt"][field].clone();
+            }
             row["exit_code"] = d["exec"]["exit_code"].clone();
             for stream in ["stdout", "stderr"] {
                 if let Some(s) = d["exec"][stream].as_str() {
@@ -267,20 +271,6 @@ impl Session<'_> {
         self.feedback.insert(key, row);
         Ok(())
     }
-}
-
-fn send(socket: &Path, action: Action) -> Result<()> {
-    let mut client =
-        UnixStream::connect(socket).context("start vepo team watch on the same repository")?;
-    client.set_read_timeout(Some(Duration::from_secs(30)))?;
-    client.write_all(&serde_json::to_vec(&action)?)?;
-    client.shutdown(Shutdown::Write)?;
-    let response: Value = serde_json::from_reader(client)?;
-    if let Some(err) = response["error"].as_str() {
-        bail!("{err}")
-    }
-    println!("{}", response["ok"]);
-    Ok(())
 }
 
 fn serve(listener: &UnixListener, state: &mut Session<'_>) -> Result<Option<Snapshot>> {
@@ -321,7 +311,8 @@ pub fn run(root: &Path, action: Action) -> Result<()> {
     let store = VepoStore::open(root)?;
     let socket = store.vepo_dir().join("team.sock");
     let Action::Watch { plan, jobs } = action else {
-        return send(&socket, action);
+        println!("{}", live::team_request(&store, action)?);
+        return Ok(());
     };
     let mut data = Vec::new();
     File::open(plan)?.take(65537).read_to_end(&mut data)?;

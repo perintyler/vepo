@@ -342,6 +342,10 @@ pub struct RunOutcome {
     /// edit followed by a restore. None when the backend didn't observe it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inputs_changed: Option<bool>,
+    /// Digest of the projected diagnostic inputs, including rendered and synced
+    /// files. External dependencies and the process environment are unsealed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_digest: Option<String>,
 }
 
 /// Emit a single timing line to stderr when `VEPO_SLOT_TRACE=1`.
@@ -711,6 +715,15 @@ pub fn run_in_virtual_checkout(
         recorded_exit_class = vepo_core::events::ExitClass::from_exit_code(exec.exit_code);
 
         let inputs_changed = projector.inputs_changed(&checkout)?;
+        let input_digest = if inputs_changed.is_some() {
+            // Hash the original ordered manifest, never the tree left by the command.
+            let mut hash = blake3::Hasher::new();
+            serde_json::to_writer(&mut hash, &checkout.pre_snapshot)
+                .map_err(|e| ProjectError::Backend(e.to_string()))?;
+            Some(hash.finalize().to_hex().to_string())
+        } else {
+            None
+        };
         let mut source_files_lifted = Vec::new();
         let mut artifact_files_ignored = Vec::new();
         let mut cacheable_artifacts: Vec<(String, Vec<u8>)> = Vec::new();
@@ -995,6 +1008,7 @@ pub fn run_in_virtual_checkout(
             artifact_files_ignored,
             new_delta_id: new_delta_id.take(),
             inputs_changed,
+            input_digest,
         })
     })();
 
