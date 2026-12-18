@@ -595,27 +595,14 @@ pub fn run_in_virtual_checkout(
         );
     let inherited_target = std::env::var_os("CARGO_TARGET_DIR").is_some();
     let rust_repo = repo_root.join("Cargo.toml").is_file();
-    let cargo_dirs = ["CARGO_BUILD_TARGET_DIR", "CARGO_BUILD_BUILD_DIR"];
-    if private
-        && (rust_repo
-            || inherited_target
-            || cargo_dirs.iter().any(|key| std::env::var_os(key).is_some()))
-    {
+    if private {
+        // A nested manifest or Cargo config may redirect intermediates even
+        // when there is no manifest at the repository root.
         let target = eff_env
-            .entry("CARGO_TARGET_DIR".into())
-            .or_insert_with(|| {
-                cargo_target::cargo_target_slot_dir(repo_root, checkout.slot_index)
-                    .display()
-                    .to_string()
-            })
-            .clone();
-        // Redirect inherited overrides too, including split intermediates.
-        // Don't introduce aliases: tools unset CARGO_TARGET_DIR to opt out.
-        for key in cargo_dirs {
-            if std::env::var_os(key).is_some() {
-                eff_env.insert(key.into(), target.clone());
-            }
-        }
+            .get("CARGO_TARGET_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| cargo_target::cargo_target_slot_dir(repo_root, checkout.slot_index));
+        eff_env.extend(cargo_target::private_cargo_env(&target));
     } else if rust_repo && !eff_env.contains_key("CARGO_TARGET_DIR") && !inherited_target {
         let cargo_dir = cargo_target::prepare_slot_cargo_target_dir(repo_root, checkout.slot_index);
         eff_env.insert(

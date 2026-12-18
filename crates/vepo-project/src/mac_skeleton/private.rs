@@ -328,7 +328,18 @@ impl Job<'_> {
         // pnpm projection as a substitute for an owned dependency directory.
         deps.writable_deps = true;
         deps.install_diverged_deps = opts.install_diverged_deps || !opts.writable_deps;
-        self.native.sync_slot_deps(root, view, &deps)?;
+        let target = match self.purpose {
+            Use::Build => crate::cargo_target::cargo_target_slot_dir(&self.native.repo_root, index),
+            Use::Diagnostic => self.root.join("CARGO_TARGET_DIR"),
+            Use::Lease => {
+                fs::create_dir(root.join(".git/vepo-cache"))?;
+                root.join(".git/vepo-cache/cargo")
+            }
+        };
+        with_dep_progress(deps.startup_progress_path.as_deref(), || {
+            self.native
+                .prepare_modules(root, view, &deps, None, Some(&target))
+        })?;
         Ok(())
     }
 }
@@ -382,7 +393,6 @@ impl MacWarmSkeletonProjector {
                     Instant::now(),
                 )?;
                 fs::write(root.join(".vepo-skeleton-ready"), &delta.base.git_oid)?;
-                fs::create_dir(root.join(".git/vepo-cache"))?;
                 Ok(checkout)
             })();
             if result.is_err() {
