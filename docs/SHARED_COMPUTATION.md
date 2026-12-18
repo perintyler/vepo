@@ -18,7 +18,8 @@ Vepo's shared computation architecture generalizes PR #56's single-slot, pnpm/Ba
    - **Two-Level Singleflight Deduplication (`singleflight.rs`)**:
      - 64-shard in-process `Mutex` + `Condvar` (panic-safe `LeaderGuard`) plus per-key cross-process `flock(2)` lockfiles under `.vepo/compute/inflight/<key>.lock`, with a lock-free cache-hit fast path.
    - **Fast CoW Workspace Executor & Batch Scheduler (`executor.rs`, `engine.rs`)**:
-     - Materializes each immutable Git base tree once under `.vepo/compute/bases/<base_oid>/`, clones per-job workspaces via APFS `clonefile(2)`, overlays only the Delta's touched paths, mounts upstream artifacts read-only, runs under macOS Seatbelt (probed once via `OnceLock`, never spoofable by child output), and records exact wall and child CPU (`wait4`) timings.
+     - Materializes each immutable Git base tree once under `.vepo/compute/bases/<base_oid>/`, clones per-job workspaces via APFS `clonefile(2)`, overlays only the Delta's touched paths, projects upstream artifacts into the workspace, runs under macOS Seatbelt (probed once via `OnceLock`, never spoofable by child output), and records exact wall and child CPU (`wait4`) timings.
+     - On Linux, the compute executor uses file permissions to protect upstream artifacts. Run jobs as an unprivileged user. These permissions do not guarantee immutability for root or a process that can change them.
      - `ComputeEngine::run_batch` schedules topological levels across a bounded worker pool with common-subexpression elimination (CSE), singleflight coalescing, and transitive failure skipping.
 2. **PR #56 Generalization (`crates/vepo-project/src/vfs_engine/`, `crates/vepo-project/src/pnpm/build.rs`)**:
    - Generalized `Role::Producer` to accept configurable `always_keyed_prefixes` and `ignored_prefixes` (removing hardcoded `"sdk/"` and `"node_modules/"` checks from `vfs_engine.rs`).
