@@ -407,13 +407,16 @@ impl Job<'_> {
         opts: &MountOpts,
         start: Instant,
     ) -> Result<MountedCheckout> {
+        // A warm seed can contain another Delta's dep-info. Take the
+        // snapshot before writing this job's sources, never afterwards.
+        if self.purpose == Use::Build {
+            self.native.seed_cargo_target_dir(index);
+        }
         let mut expected = self.project(&root, opts)?;
         self.prepare(&root, view, opts, index, &mut expected)?;
         if self.purpose == Use::Lease {
             pool::verify(&root, &expected)?;
             expected.clear();
-        } else if self.purpose != Use::Diagnostic {
-            self.native.seed_cargo_target_dir(index);
         }
         Ok(MountedCheckout {
             mount_path: root,

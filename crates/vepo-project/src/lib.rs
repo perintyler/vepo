@@ -584,13 +584,39 @@ pub fn run_in_virtual_checkout(
     } else {
         None
     };
-    // For Rust repos, give every Slot its own persistent `CARGO_TARGET_DIR` outside the skeleton
-    // (`~/.cache/vepo/cargo-target/<repo_hash8>/slot-N`), seeded copy-on-write from the warmest
-    // existing target dir the first time, so a new Slot's first build is incremental.
-    if repo_root.join("Cargo.toml").is_file()
-        && !eff_env.contains_key("CARGO_TARGET_DIR")
-        && std::env::var_os("CARGO_TARGET_DIR").is_none()
+    // A nested private run inherits the *caller's* Cargo paths. Cargo's lock
+    // serializes builds, but an earlier checkout can look fresh against a
+    // later checkout's dep-info. Use the numbered lock held by this checkout.
+    // Diagnostics already supply a disposable target through extra_env.
+    let private = !capture_to_delta
+        && matches!(
+            projector.execution_site(),
+            execution::ExecutionSite::NativeDirectory
+        );
+    let inherited_target = std::env::var_os("CARGO_TARGET_DIR").is_some();
+    let rust_repo = repo_root.join("Cargo.toml").is_file();
+    let cargo_dirs = ["CARGO_BUILD_TARGET_DIR", "CARGO_BUILD_BUILD_DIR"];
+    if private
+        && (rust_repo
+            || inherited_target
+            || cargo_dirs.iter().any(|key| std::env::var_os(key).is_some()))
     {
+        let target = eff_env
+            .entry("CARGO_TARGET_DIR".into())
+            .or_insert_with(|| {
+                cargo_target::cargo_target_slot_dir(repo_root, checkout.slot_index)
+                    .display()
+                    .to_string()
+            })
+            .clone();
+        // Redirect inherited overrides too, including split intermediates.
+        // Don't introduce aliases: tools unset CARGO_TARGET_DIR to opt out.
+        for key in cargo_dirs {
+            if std::env::var_os(key).is_some() {
+                eff_env.insert(key.into(), target.clone());
+            }
+        }
+    } else if rust_repo && !eff_env.contains_key("CARGO_TARGET_DIR") && !inherited_target {
         let cargo_dir = cargo_target::prepare_slot_cargo_target_dir(repo_root, checkout.slot_index);
         eff_env.insert(
             "CARGO_TARGET_DIR".to_string(),

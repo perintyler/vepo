@@ -338,3 +338,78 @@ fn a_skipped_seed_is_not_retried_on_every_run() {
         "skipped seed left content"
     );
 }
+
+#[test]
+fn overlapping_private_builds_do_not_reuse_another_deltas_test_binary() {
+    let f = fixture();
+    let v = vepo_bin();
+    let inherited = f.home.join("parent-target");
+    // Simulate running two reviews from a shell inside the same leased Slot.
+    let start = |name: &str, script: &str| {
+        run_ok(&f.repo, &v, &["new", name], &f.home);
+        let source = format!("#[test] fn {name}() {{}}");
+        run_ok(
+            &f.repo,
+            &v,
+            &[
+                "edit",
+                name,
+                "src/lib.rs",
+                "--replace",
+                "pub fn f() -> u32 { 1 }",
+                "--with",
+                &source,
+            ],
+            &f.home,
+        );
+        Command::new(&v)
+            .current_dir(&f.repo)
+            .env("HOME", &f.home)
+            .env("CARGO_TARGET_DIR", &inherited)
+            .env("CARGO_BUILD_TARGET_DIR", &inherited)
+            .env("CARGO_BUILD_BUILD_DIR", &inherited)
+            .args(["run", "--no-capture", name, "--", "sh", "-ec", script])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap()
+    };
+    // Project A first, but compile B first. With a shared target, A's older
+    // source looks fresh against B's dep-info and Cargo runs B's test again.
+    let a = start(
+        "only_a",
+        r#"
+        echo "$CARGO_TARGET_DIR" > "$HOME/ready"
+        for i in $(seq 1 600); do
+            if test -f "$HOME/go"; then exec cargo test --offline --lib; fi
+            sleep 0.1
+        done
+        exit 1
+    "#,
+    );
+    wait_for("first checkout", || f.home.join("ready").exists());
+    let b = start(
+        "only_b",
+        r#"
+        echo "$CARGO_TARGET_DIR" > "$HOME/second"
+        exec cargo test --offline --lib
+    "#,
+    )
+    .wait_with_output()
+    .unwrap();
+    fs::write(f.home.join("go"), "").unwrap();
+    let a = a.wait_with_output().unwrap();
+    for (out, name) in [(b, "only_b"), (a, "only_a")] {
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success() && stdout.contains(&format!("test {name} ... ok")),
+            "expected {name}: {stdout}\n{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    assert_ne!(
+        fs::read(f.home.join("ready")).unwrap(),
+        fs::read(f.home.join("second")).unwrap()
+    );
+    assert!(!inherited.exists());
+}
