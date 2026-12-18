@@ -117,6 +117,14 @@ pub struct SwitchDeltaReport {
     pub preserved_upper_entries: usize,
 }
 
+/// The installation already validated its namespace. Move these indexes into
+/// the private attempt instead of rebuilding both from every package path.
+#[derive(Default)]
+pub(crate) struct PackageLayer {
+    pub files: BTreeMap<String, DeltaEntry>,
+    pub dirs: BTreeSet<String>,
+}
+
 #[derive(Debug, Clone)]
 pub(crate) enum DeltaEntry {
     Packed {
@@ -326,7 +334,7 @@ impl VfsEngine {
         view: &VirtualView<'_>,
         opts: &MountOpts,
         draft: vepo_core::store::drafts::Buffers,
-        packages: BTreeMap<String, DeltaEntry>,
+        packages: PackageLayer,
         input_times: BTreeMap<String, std::time::Duration>,
     ) -> Result<Self, VfsError> {
         let (mut engine, git, _) = Self::from_revision(view.repo_root(), "vepo", view, opts)?;
@@ -347,13 +355,36 @@ impl VfsEngine {
                 },
             );
         }
-        for (path, entry) in packages {
-            Self::record_delta_ancestors(&mut engine.delta_dirs, &path);
-            if engine.delta_files.insert(path, entry).is_some() {
-                return Err(VfsError::AlreadyExists);
-            }
-        }
+        engine.install_packages(packages)?;
         Ok(engine)
+    }
+
+    fn install_packages(&mut self, mut packages: PackageLayer) -> Result<(), VfsError> {
+        if packages.files.is_empty() {
+            return Ok(());
+        }
+        // Reject conflicting leaves and tombstones before merging. A deleted
+        // source leaf would otherwise mask a package directory during lookup.
+        if self
+            .delta_files
+            .keys()
+            .chain(&self.delta_deleted)
+            .any(|p| packages.files.contains_key(p) || packages.dirs.contains(p))
+            || self
+                .delta_dirs
+                .iter()
+                .any(|p| packages.files.contains_key(p))
+        {
+            return Err(VfsError::AlreadyExists);
+        }
+        // Insert only the smaller overlay.
+        if packages.files.len() > self.delta_files.len() {
+            std::mem::swap(&mut self.delta_files, &mut packages.files);
+            std::mem::swap(&mut self.delta_dirs, &mut packages.dirs);
+        }
+        self.delta_dirs.extend(packages.dirs);
+        self.delta_files.extend(packages.files);
+        Ok(())
     }
 
     pub(crate) fn readonly(&self) -> bool {
@@ -1681,6 +1712,71 @@ mod tests {
         .unwrap();
         let cas = CasStore::open(dir.path().join(".vepo/objects")).unwrap();
         (dir, cas)
+    }
+
+    #[test]
+    fn package_indexes_preserve_source_and_refuse_collisions_in_either_order() {
+        let (dir, cas) = setup_repo();
+        let ops = lift_file("app/main", None, Some(b"source"), false, &cas).unwrap();
+        let view = VirtualView::new(dir.path(), &ops, &cas);
+        let engine =
+            || VfsEngine::new(dir.path(), "test", "d", &view, None, false, vec![]).unwrap();
+        let file = || DeltaEntry::File {
+            bytes: Arc::new(b"package".to_vec()),
+            executable: false,
+        };
+        for extra in [false, true] {
+            let mut packages = PackageLayer::default();
+            packages.dirs.insert("deps".into());
+            if extra {
+                packages.files.insert("deps/b".into(), file());
+            }
+            let mut valid = engine();
+            packages.files.insert("deps/a".into(), file());
+            valid.install_packages(packages).unwrap();
+            for (parent, leaf, expected) in [("app", "main", "source"), ("deps", "a", "package")] {
+                let dir = valid.lookup(ROOT_INO, parent).unwrap();
+                let child = valid.lookup(dir.ino, leaf).unwrap();
+                assert_eq!(valid.read(child.ino, 0, 20).unwrap(), expected.as_bytes());
+            }
+
+            let deps = valid.lookup(ROOT_INO, "deps").unwrap();
+            valid.remove(deps.ino, "a").unwrap();
+            assert!(matches!(
+                valid.lookup(deps.ino, "a"),
+                Err(VfsError::NotFound)
+            ));
+
+            let mut collision = PackageLayer::default();
+            collision.files.insert("app/main".into(), file());
+            if extra {
+                collision.files.insert("b".into(), file());
+            }
+            assert!(matches!(
+                engine().install_packages(collision),
+                Err(VfsError::AlreadyExists)
+            ));
+        }
+        for path in ["deps", "deps/a"] {
+            let mut deleted = engine();
+            deleted.delta_deleted.insert(path.into());
+            let mut packages = PackageLayer::default();
+            packages.dirs.insert("deps".into());
+            packages.files.insert("deps/a".into(), file());
+            assert!(matches!(
+                deleted.install_packages(packages),
+                Err(VfsError::AlreadyExists)
+            ));
+        }
+        for path in ["app", "app/main/child"] {
+            let mut collision = PackageLayer::default();
+            collision.files.insert(path.into(), file());
+            VfsEngine::record_delta_ancestors(&mut collision.dirs, path);
+            assert!(matches!(
+                engine().install_packages(collision),
+                Err(VfsError::AlreadyExists)
+            ));
+        }
     }
 
     #[test]

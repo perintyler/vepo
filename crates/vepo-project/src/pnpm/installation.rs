@@ -3,7 +3,7 @@
 use super::inputs::{workspace_dirs, Files};
 use crate::vfs_engine::{
     image::{Image, ImageFile},
-    DeltaEntry,
+    DeltaEntry, PackageLayer,
 };
 use anyhow::{bail, ensure, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -78,8 +78,6 @@ impl Tools {
         Ok([hash(&self.node)?, hash(&self.pnpm)?])
     }
 }
-
-pub(super) type Layer = BTreeMap<String, DeltaEntry>;
 
 #[derive(Serialize, Deserialize)]
 enum Member {
@@ -161,7 +159,7 @@ fn snapshot(work: &Path, files: &Files, dest: &Path) -> Result<String> {
 /// Check the namespace we actually serve, both before publication and before
 /// admission. A valid digest alone does not establish a valid package layout.
 /// Accept direct links only. Never normalize through a symlink ancestor.
-fn validate_layout(entries: &Index, files: &Files) -> Result<()> {
+fn validate_layout<'a>(entries: &'a Index, files: &Files) -> Result<HashSet<&'a Path>> {
     use std::path::Component;
     let workspaces: HashSet<_> = workspace_dirs(files).collect();
     let mut leaves = HashSet::new();
@@ -213,7 +211,7 @@ fn validate_layout(entries: &Index, files: &Files) -> Result<()> {
             "dangling or unsupported package link {name}"
         );
     }
-    Ok(())
+    Ok(dirs)
 }
 
 fn open_regular(path: &Path) -> Result<fs::File> {
@@ -229,7 +227,7 @@ fn open_regular(path: &Path) -> Result<fs::File> {
     Ok(file)
 }
 
-fn open_image(dir: &Path, expected: &str, files: &Files) -> Result<(Layer, Arc<Image>)> {
+fn open_image(dir: &Path, expected: &str, files: &Files) -> Result<(PackageLayer, Arc<Image>)> {
     let mut index = Vec::new();
     open_regular(&dir.join("index.json"))?.read_to_end(&mut index)?;
     ensure!(
@@ -238,11 +236,22 @@ fn open_image(dir: &Path, expected: &str, files: &Files) -> Result<(Layer, Arc<I
     );
     let entries: Index = serde_json::from_slice(&index)?;
     drop(index);
-    validate_layout(&entries, files)?;
+    let dirs = validate_layout(&entries, files)?
+        .into_iter()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .map(|dir| {
+            dir.to_str()
+                .context("non-UTF8 package directory")
+                .map(str::to_owned)
+        })
+        .collect::<Result<_>>()?;
     let image = Image::new(open_regular(&dir.join("packages.bin"))?);
     let end = image.file.metadata()?.len();
     let mut input = BufReader::with_capacity(256 * 1024, &image.file);
-    let mut layer = Layer::new();
+    let mut layer = PackageLayer {
+        files: BTreeMap::new(),
+        dirs,
+    };
     let mut offset = 0;
     let mut bodies = HashMap::<blake3::Hash, Arc<ImageFile>>::new();
     for (path, entry) in entries {
@@ -277,7 +286,7 @@ fn open_image(dir: &Path, expected: &str, files: &Files) -> Result<(Layer, Arc<I
                 DeltaEntry::Packed { file, executable }
             }
         };
-        layer.insert(path, value);
+        layer.files.insert(path, value);
     }
     ensure!(
         offset == end && image.file.metadata()?.len() == end,
@@ -345,7 +354,7 @@ pub(super) fn prepare(
 }
 
 pub(super) struct Installation {
-    pub layer: Layer,
+    pub layer: PackageLayer,
     pub image: Arc<Image>,
     pub tool_hashes: [String; 2],
     pub input_times: BTreeMap<String, std::time::Duration>,
@@ -413,10 +422,17 @@ mod tests {
         let dest = tempfile::tempdir().unwrap();
         assert_eq!(snapshot(&work, &files, dest.path()).unwrap(), hash);
         let (frozen, _) = open_image(dest.path(), &hash, &files).unwrap();
+        assert_eq!(
+            frozen.dirs,
+            ["node_modules", "node_modules/pkg@1(peer@2)"]
+                .map(String::from)
+                .into()
+        );
         let bin = peer.join("bin");
         fs::write(&bin, b"bar").unwrap();
         assert_ne!(hash, snap().unwrap());
-        let DeltaEntry::Packed { file, .. } = &frozen["node_modules/pkg@1(peer@2)/bin"] else {
+        let DeltaEntry::Packed { file, .. } = &frozen.files["node_modules/pkg@1(peer@2)/bin"]
+        else {
             panic!()
         };
         assert_eq!(file.len, 3);
@@ -459,14 +475,14 @@ mod tests {
         let DeltaEntry::Packed {
             file: a,
             executable: true,
-        } = &layer["node_modules/run"]
+        } = &layer.files["node_modules/run"]
         else {
             panic!()
         };
         let DeltaEntry::Packed {
             file: b,
             executable: false,
-        } = &layer["node_modules/copy"]
+        } = &layer.files["node_modules/copy"]
         else {
             panic!()
         };
@@ -485,7 +501,10 @@ mod tests {
         let files = Files::from([("package.json".into(), vec![])]);
         let hash = snapshot(&work, &files, dir.path()).unwrap();
         fs::remove_dir_all(work).unwrap();
-        assert_eq!(open_image(dir.path(), &hash, &files).unwrap().0.len(), 3);
+        assert_eq!(
+            open_image(dir.path(), &hash, &files).unwrap().0.files.len(),
+            3
+        );
         let image = dir.path().join("packages.bin");
         for invalid in [
             b"installedfail".as_slice(),
