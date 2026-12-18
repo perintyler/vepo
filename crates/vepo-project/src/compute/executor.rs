@@ -331,8 +331,11 @@ impl ComputeExecutor {
         job_dir: &Path,
         spec: &ComputeSpec,
     ) -> Result<(i32, String, String, u64, u64), ComputeError> {
-        let program = &spec.command[0];
-        let args = &spec.command[1..];
+        let Some((program, args)) = spec.command.split_first() else {
+            return Err(ComputeError::InvalidPlan(
+                "step command cannot be empty".into(),
+            ));
+        };
 
         let job_parent = job_dir.parent().unwrap_or(job_dir);
         let job_home = job_parent.join("home");
@@ -580,6 +583,14 @@ fn extract_tree_recursive(
         let entry = entry_res.map_err(|e| ComputeError::Execution(e.to_string()))?;
         let name = std::str::from_utf8(entry.filename().as_ref())
             .map_err(|e| ComputeError::Execution(format!("non-UTF-8 git filename: {e}")))?;
+        if name.is_empty()
+            || matches!(name, "." | ".." | ".git" | ".vepo")
+            || name.contains(['/', '\\', '\0'])
+        {
+            return Err(ComputeError::Execution(format!(
+                "invalid git tree entry name {name:?}"
+            )));
+        }
         let child_path = dest.join(name);
         let mode = entry.mode();
         if mode.is_tree() {
