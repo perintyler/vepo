@@ -69,6 +69,10 @@ struct Fixture {
 }
 
 fn fixture() -> Fixture {
+    fixture_with_source("pub fn f() -> u32 { 1 }\n")
+}
+
+fn fixture_with_source(source: &str) -> Fixture {
     let tmp = TempDir::new().unwrap();
     // Deliberately not canonicalized: on macOS `/var/...` is a symlink to `/private/var/...`.
     let repo = tmp.path().join("repo");
@@ -80,7 +84,7 @@ fn fixture() -> Fixture {
         "[package]\nname = \"warmdemo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
     )
     .unwrap();
-    fs::write(repo.join("src/lib.rs"), "pub fn f() -> u32 { 1 }\n").unwrap();
+    fs::write(repo.join("src/lib.rs"), source).unwrap();
     fs::write(repo.join(".gitignore"), "target/\n").unwrap();
     let git = |args: &[&str]| {
         let out = Command::new("git")
@@ -343,6 +347,56 @@ fn a_skipped_seed_is_not_retried_on_every_run() {
     assert!(
         fs::read_dir(repo_dir.join(slot)).unwrap().next().is_none(),
         "skipped seed left content"
+    );
+}
+
+#[test]
+fn restoring_base_after_a_passing_delta_runs_the_base_tests() {
+    let f = fixture_with_source("#[test] fn only_base() { panic!() }\n");
+    let v = vepo_bin();
+    run_ok(&f.repo, &v, &["new", "passing"], &f.home);
+    run_ok(
+        &f.repo,
+        &v,
+        &[
+            "edit",
+            "passing",
+            "src/lib.rs",
+            "--replace",
+            "only_base() { panic!() }",
+            "--with",
+            "only_delta() {}",
+        ],
+        &f.home,
+    );
+    let test = |name: &str| {
+        run(
+            &f.repo,
+            &v,
+            &[
+                "run",
+                "--no-capture",
+                name,
+                "--",
+                "cargo",
+                "test",
+                "--offline",
+                "--lib",
+            ],
+            &f.home,
+        )
+    };
+    let pass = test("passing");
+    assert!(
+        pass.status.success()
+            && String::from_utf8_lossy(&pass.stdout).contains("test only_delta ... ok"),
+        "{pass:?}"
+    );
+    let fail = test("HEAD");
+    assert!(
+        fail.status.code() == Some(101)
+            && String::from_utf8_lossy(&fail.stdout).contains("test only_base ... FAILED"),
+        "{fail:?}"
     );
 }
 

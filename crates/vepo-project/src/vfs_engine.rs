@@ -673,19 +673,13 @@ impl VfsEngine {
 
     fn attr_for_path(&mut self, rel: &str) -> Result<VfsAttr, VfsError> {
         // Record failed lookups too. Directory enumeration visits each
-        // existing child here. The SDK and installed packages are always
-        // keyed in full, so avoid retaining their many individual paths.
-        if let artifact::Role::Producer(_, observed) = &mut self.artifact {
-            if !rel.is_empty() && !rel.starts_with("sdk/") && !rel.starts_with("node_modules/") {
-                observed.insert(rel.to_owned());
-            }
-        }
+        // existing child here. Always-keyed and ignored prefixes are skipped
+        // so we avoid retaining their many individual paths.
+        self.artifact.observe(rel);
         let mut attr = self.layer_attr(rel)?;
         // Deny writable opens (including shared mmap) at the kernel boundary.
         // Ancestors must stay writable so consumers can create sibling outputs.
-        if matches!(self.lower, Lower::Empty)
-            || matches!(&self.artifact, artifact::Role::Consumer(root) if Path::new(rel).starts_with(root))
-        {
+        if matches!(self.lower, Lower::Empty) || self.artifact.is_readonly_artifact(rel) {
             attr.mode &= !0o222;
         }
         // pnpm revalidates linked packages newer than the install. A new
@@ -997,10 +991,8 @@ impl VfsEngine {
         &mut self,
         dir_rel: &str,
     ) -> Result<Vec<(String, u64, VfsItemKind)>, VfsError> {
-        if let artifact::Role::Producer(_, roots) = &mut self.artifact {
-            if dir_rel.is_empty() {
-                roots.insert(String::new());
-            }
+        if dir_rel.is_empty() {
+            self.artifact.observe_root_dir();
         }
         let dir_attr = self.attr_for_path(dir_rel)?;
         if dir_attr.kind != VfsItemKind::Directory {

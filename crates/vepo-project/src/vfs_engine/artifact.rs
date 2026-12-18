@@ -5,13 +5,59 @@ use anyhow::{bail, ensure, Result};
 
 pub(super) enum Role {
     None,
-    Producer(String, BTreeSet<String>),
-    Consumer(String),
+    Producer {
+        destination: String,
+        observed: BTreeSet<String>,
+        always_keyed_prefixes: Vec<String>,
+        ignored_prefixes: Vec<String>,
+    },
+    Consumer(Vec<String>),
 }
 
 impl Role {
     pub(super) fn protects(&self, path: &str) -> bool {
-        matches!(self, Self::Consumer(root) if Path::new(root).starts_with(path) || Path::new(path).starts_with(root))
+        match self {
+            Self::Consumer(roots) => roots
+                .iter()
+                .any(|root| Path::new(root).starts_with(path) || Path::new(path).starts_with(root)),
+            _ => false,
+        }
+    }
+
+    pub(super) fn is_readonly_artifact(&self, path: &str) -> bool {
+        match self {
+            Self::Consumer(roots) => roots.iter().any(|root| Path::new(path).starts_with(root)),
+            _ => false,
+        }
+    }
+
+    pub(super) fn observe(&mut self, rel: &str) {
+        if let Self::Producer {
+            observed,
+            always_keyed_prefixes,
+            ignored_prefixes,
+            ..
+        } = self
+        {
+            if rel.is_empty() {
+                return;
+            }
+            let rel_path = Path::new(rel);
+            if always_keyed_prefixes
+                .iter()
+                .chain(ignored_prefixes.iter())
+                .any(|prefix| !prefix.is_empty() && rel_path.starts_with(prefix))
+            {
+                return;
+            }
+            observed.insert(rel.to_owned());
+        }
+    }
+
+    pub(super) fn observe_root_dir(&mut self) {
+        if let Self::Producer { observed, .. } = self {
+            observed.insert(String::new());
+        }
     }
 }
 
@@ -176,12 +222,8 @@ impl VfsEngine {
         Ok(())
     }
 
-    pub(crate) fn require_artifact_destination(&mut self, path: &str) -> Result<()> {
+    fn check_artifact_destination_available(&mut self, path: &str) -> Result<()> {
         validate(path)?;
-        ensure!(
-            matches!(self.artifact, Role::None) && self.upper.is_empty(),
-            "artifact setup requires a fresh attempt"
-        );
         self.check_artifact_parents(path)?;
         ensure!(
             self.existing(path)?.is_none()
@@ -191,22 +233,67 @@ impl VfsEngine {
                     .any(|p| Path::new(p).starts_with(path)),
             "artifact path collides with source or deletion: {path}"
         );
-        self.artifact = Role::Producer(path.to_owned(), BTreeSet::new());
+        Ok(())
+    }
+
+    pub(crate) fn require_artifact_destination(&mut self, path: &str) -> Result<()> {
+        self.require_artifact_destination_with(path, Vec::new(), vec!["node_modules/".to_owned()])
+    }
+
+    pub(crate) fn require_artifact_destination_with(
+        &mut self,
+        path: &str,
+        always_keyed_prefixes: Vec<String>,
+        ignored_prefixes: Vec<String>,
+    ) -> Result<()> {
+        ensure!(
+            matches!(self.artifact, Role::None) && self.upper.is_empty(),
+            "artifact setup requires a fresh attempt"
+        );
+        self.check_artifact_destination_available(path)?;
+        self.artifact = Role::Producer {
+            destination: path.to_owned(),
+            observed: BTreeSet::new(),
+            always_keyed_prefixes,
+            ignored_prefixes,
+        };
         Ok(())
     }
 
     pub(crate) fn install_artifact(&mut self, artifact: &Artifact) -> Result<()> {
-        self.require_artifact_destination(artifact.path())?;
+        ensure!(
+            matches!(self.artifact, Role::None | Role::Consumer(_)) && self.upper.is_empty(),
+            "artifact setup requires a fresh attempt"
+        );
+        if let Role::Consumer(roots) = &self.artifact {
+            ensure!(
+                !roots.iter().any(|root| {
+                    Path::new(root).starts_with(artifact.path())
+                        || Path::new(artifact.path()).starts_with(root)
+                }),
+                "artifact path collides with mounted artifact: {}",
+                artifact.path()
+            );
+        }
+        self.check_artifact_destination_available(artifact.path())?;
         self.delta_files
             .extend(artifact.files.iter().map(|(k, v)| (k.clone(), v.clone())));
         self.delta_dirs.extend(artifact.dirs.iter().cloned());
-        self.artifact = Role::Consumer(artifact.path.clone());
+        match &mut self.artifact {
+            Role::None => {
+                self.artifact = Role::Consumer(vec![artifact.path.clone()]);
+            }
+            Role::Consumer(roots) => {
+                roots.push(artifact.path.clone());
+            }
+            Role::Producer { .. } => unreachable!(),
+        }
         Ok(())
     }
 
     pub(crate) fn seal_artifact(&mut self, path: &str) -> Result<Artifact> {
         ensure!(
-            matches!(&self.artifact, Role::Producer(root, _) if root == path),
+            matches!(&self.artifact, Role::Producer { destination, .. } if destination == path),
             "undeclared artifact"
         );
         self.check_artifact_parents(path)?;
@@ -265,7 +352,7 @@ impl VfsEngine {
             }
         }
         ensure!(!files.is_empty(), "empty artifact");
-        let Role::Producer(_, observed) = &self.artifact else {
+        let Role::Producer { observed, .. } = &self.artifact else {
             unreachable!()
         };
         Ok(Artifact {
@@ -411,5 +498,151 @@ mod tests {
         assert!(p.seal_artifact("out").is_err());
         p.upper.insert("out/link".into(), UpperEntry::Whiteout);
         assert!(p.seal_artifact("out").is_err());
+    }
+
+    #[test]
+    fn multi_artifact_consumer_protects_all_roots_and_ancestors() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        fs::create_dir_all(tmp.path().join("core"))?;
+        fs::create_dir_all(tmp.path().join("sdk"))?;
+
+        let mut p1 = engine(tmp.path());
+        p1.require_artifact_destination("core/dist")?;
+        let core_ino = p1.lookup(ROOT_INO, "core")?.ino;
+        let core_dist = p1.mkdir(core_ino, "dist", 0o755)?.ino;
+        let core_js = p1.create_file(core_dist, "index.js", 0o644)?.ino;
+        p1.write(core_js, 0, b"export const core = 1;")?;
+        let core_artifact = p1.seal_artifact("core/dist")?;
+
+        let mut p2 = engine(tmp.path());
+        p2.require_artifact_destination("sdk/dist")?;
+        let sdk_ino = p2.lookup(ROOT_INO, "sdk")?.ino;
+        let sdk_dist = p2.mkdir(sdk_ino, "dist", 0o755)?.ino;
+        let sdk_bin = p2.create_file(sdk_dist, "cli.js", 0o755)?.ino;
+        p2.write(sdk_bin, 0, b"#!/usr/bin/env node\n")?;
+        let sdk_artifact = p2.seal_artifact("sdk/dist")?;
+
+        let mut c = engine(tmp.path());
+        c.install_artifact(&core_artifact)?;
+        c.install_artifact(&sdk_artifact)?;
+        // Duplicate or colliding mount must be rejected.
+        assert!(c.install_artifact(&core_artifact).is_err());
+
+        // Both mounted artifacts share bytes and expose readonly modes.
+        assert!(Arc::ptr_eq(
+            &p1.file_body("core/dist/index.js")?,
+            &c.file_body("core/dist/index.js")?
+        ));
+        assert!(Arc::ptr_eq(
+            &p2.file_body("sdk/dist/cli.js")?,
+            &c.file_body("sdk/dist/cli.js")?
+        ));
+
+        let c_core = c.lookup(ROOT_INO, "core")?.ino;
+        let c_core_dist = c.lookup(c_core, "dist")?.ino;
+        let c_core_js = c.lookup(c_core_dist, "index.js")?;
+        let c_sdk = c.lookup(ROOT_INO, "sdk")?.ino;
+        let c_sdk_dist = c.lookup(c_sdk, "dist")?.ino;
+        let c_sdk_bin = c.lookup(c_sdk_dist, "cli.js")?;
+
+        assert_eq!(c_core_js.mode, 0o444);
+        assert_eq!(c_sdk_bin.mode, 0o555);
+        assert_eq!(c.getattr(c_core_dist)?.mode, 0o555);
+        assert_eq!(c.getattr(c_sdk_dist)?.mode, 0o555);
+
+        // Cannot write, remove, or create inside either artifact root.
+        assert!(c.write(c_core_js.ino, 0, b"x").is_err());
+        assert!(c.remove(c_core_dist, "index.js").is_err());
+        assert!(c.create_file(c_core_dist, "extra.js", 0o644).is_err());
+        assert!(c.write(c_sdk_bin.ino, 0, b"x").is_err());
+        assert!(c.remove(c_sdk_dist, "cli.js").is_err());
+        assert!(c.create_file(c_sdk_dist, "extra.js", 0o644).is_err());
+
+        // Cannot rename or setattr ancestors of either mounted artifact.
+        assert!(c.rename(ROOT_INO, "core", ROOT_INO, "core_old").is_err());
+        assert!(c.rename(ROOT_INO, "sdk", ROOT_INO, "sdk_old").is_err());
+        assert!(c
+            .setattr(
+                c_core,
+                &SetAttrReq {
+                    mode: Some(0o700),
+                    ..Default::default()
+                }
+            )
+            .is_err());
+        assert!(c
+            .setattr(
+                c_sdk,
+                &SetAttrReq {
+                    mode: Some(0o700),
+                    ..Default::default()
+                }
+            )
+            .is_err());
+
+        // Sibling writes under ancestors remain allowed.
+        c.mkdir(c_core, "dist2", 0o755)?;
+        c.mkdir(c_sdk, "dist2", 0o755)?;
+        Ok(())
+    }
+
+    #[test]
+    fn producer_configurable_observation_prefixes() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        fs::create_dir_all(tmp.path().join("packages/core/src"))?;
+        fs::write(tmp.path().join("packages/core/src/lib.ts"), b"export {}\n")?;
+        fs::create_dir_all(tmp.path().join("shared"))?;
+        fs::write(tmp.path().join("shared/tsconfig.json"), b"{}\n")?;
+        fs::create_dir_all(tmp.path().join("vendor"))?;
+        fs::write(tmp.path().join("vendor/dep.js"), b"// dep\n")?;
+        fs::create_dir_all(tmp.path().join("node_modules/pkg"))?;
+        fs::write(tmp.path().join("node_modules/pkg/index.js"), b"// nm\n")?;
+
+        let mut p = engine(tmp.path());
+        p.require_artifact_destination_with(
+            "packages/core/dist",
+            vec!["packages/core".into()],
+            vec!["node_modules/".into(), "vendor/".into()],
+        )?;
+
+        // Trigger directory listing at root and lookups across all prefixes.
+        let _ = p.readdir(ROOT_INO, 0, 100)?;
+        let packages = p.lookup(ROOT_INO, "packages")?.ino;
+        let core = p.lookup(packages, "core")?.ino;
+        let core_src = p.lookup(core, "src")?.ino;
+        let _ = p.lookup(core_src, "lib.ts")?;
+        let shared = p.lookup(ROOT_INO, "shared")?.ino;
+        let _ = p.lookup(shared, "tsconfig.json")?;
+        let vendor = p.lookup(ROOT_INO, "vendor")?.ino;
+        let _ = p.lookup(vendor, "dep.js")?;
+        let nm = p.lookup(ROOT_INO, "node_modules")?.ino;
+        let nm_pkg = p.lookup(nm, "pkg")?.ino;
+        let _ = p.lookup(nm_pkg, "index.js")?;
+        // Negative lookup outside always-keyed/ignored prefixes must still be recorded.
+        assert!(p.lookup(shared, "missing.json").is_err());
+
+        let dist = p.mkdir(core, "dist", 0o755)?.ino;
+        let out = p.create_file(dist, "index.js", 0o644)?.ino;
+        p.write(out, 0, b"export {}\n")?;
+        let sealed = p.seal_artifact("packages/core/dist")?;
+
+        // Root listing, shared files, and negative lookups are recorded.
+        assert!(sealed.observed.contains(""));
+        assert!(sealed.observed.contains("shared/tsconfig.json"));
+        assert!(sealed.observed.contains("shared/missing.json"));
+        // Always-keyed and ignored prefixes are excluded from observed set.
+        assert!(!sealed
+            .observed
+            .iter()
+            .any(|path| Path::new(path).starts_with("packages/core")));
+        assert!(!sealed
+            .observed
+            .iter()
+            .any(|path| Path::new(path).starts_with("node_modules")));
+        assert!(!sealed
+            .observed
+            .iter()
+            .any(|path| Path::new(path).starts_with("vendor")));
+        Ok(())
     }
 }
