@@ -16,6 +16,8 @@ fn run(cwd: &Path, bin: impl AsRef<Path>, args: &[&str], home: &Path) -> Output 
         .current_dir(cwd)
         .env("HOME", home)
         .env_remove("CARGO_TARGET_DIR")
+        .env_remove("CARGO_BUILD_TARGET_DIR")
+        .env_remove("CARGO_BUILD_BUILD_DIR")
         .stdin(Stdio::null())
         .output()
         .unwrap_or_else(|e| panic!("failed to run {:?}: {e}", args))
@@ -97,6 +99,8 @@ fn fixture() -> Fixture {
         .args(["build", "--offline", "-q"])
         .current_dir(&repo)
         .env_remove("CARGO_TARGET_DIR")
+        .env_remove("CARGO_BUILD_TARGET_DIR")
+        .env_remove("CARGO_BUILD_BUILD_DIR")
         .output()
         .unwrap();
     assert!(b.status.success(), "{}", String::from_utf8_lossy(&b.stderr));
@@ -218,6 +222,8 @@ fn two_slots_build_concurrently_in_separate_dirs() {
                 .current_dir(d)
                 .env("HOME", &f.home)
                 .env_remove("CARGO_TARGET_DIR")
+                .env_remove("CARGO_BUILD_TARGET_DIR")
+                .env_remove("CARGO_BUILD_BUILD_DIR")
                 .spawn()
                 .unwrap()
         })
@@ -233,13 +239,14 @@ fn two_slots_build_concurrently_in_separate_dirs() {
     }
 }
 
-#[cfg(target_os = "linux")]
 fn run_env(cwd: &Path, args: &[&str], home: &Path, envs: &[(&str, &str)]) -> String {
     let out = Command::new(vepo_bin())
         .args(args)
         .current_dir(cwd)
         .env("HOME", home)
         .env_remove("CARGO_TARGET_DIR")
+        .env_remove("CARGO_BUILD_TARGET_DIR")
+        .env_remove("CARGO_BUILD_BUILD_DIR")
         .envs(envs.iter().copied())
         .stdin(Stdio::null())
         .output()
@@ -337,4 +344,146 @@ fn a_skipped_seed_is_not_retried_on_every_run() {
         fs::read_dir(repo_dir.join(slot)).unwrap().next().is_none(),
         "skipped seed left content"
     );
+}
+
+#[test]
+fn overlapping_private_builds_do_not_reuse_another_deltas_test_binary() {
+    check_overlapping_builds(false);
+}
+
+#[test]
+fn cargo_config_cannot_share_private_intermediates() {
+    check_overlapping_builds(true);
+}
+
+fn check_overlapping_builds(config: bool) {
+    let f = fixture();
+    let v = vepo_bin();
+    let inherited = f.home.join("parent-target");
+    if config {
+        fs::create_dir_all(f.home.join(".cargo")).unwrap();
+        fs::write(
+            f.home.join(".cargo/config.toml"),
+            format!("[build]\nbuild-dir = {inherited:?}\n"),
+        )
+        .unwrap();
+    }
+    // Simulate running two reviews from a shell inside the same leased Slot.
+    let start = |name: &str, script: &str| {
+        run_ok(&f.repo, &v, &["new", name], &f.home);
+        let source = format!("#[test] fn {name}() {{}}");
+        run_ok(
+            &f.repo,
+            &v,
+            &[
+                "edit",
+                name,
+                "src/lib.rs",
+                "--replace",
+                "pub fn f() -> u32 { 1 }",
+                "--with",
+                &source,
+            ],
+            &f.home,
+        );
+        let mut cmd = Command::new(&v);
+        for key in [
+            "CARGO_TARGET_DIR",
+            "CARGO_BUILD_TARGET_DIR",
+            "CARGO_BUILD_BUILD_DIR",
+        ] {
+            if config {
+                cmd.env_remove(key);
+            } else {
+                cmd.env(key, &inherited);
+            }
+        }
+        cmd.current_dir(&f.repo)
+            .env("HOME", &f.home)
+            .args(["run", "--no-capture", name, "--", "sh", "-ec", script])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap()
+    };
+    // Project A first, but compile B first. With a shared target, A's older
+    // source looks fresh against B's dep-info and Cargo runs B's test again.
+    let a = start(
+        "only_a",
+        r#"
+        echo "$CARGO_TARGET_DIR" > "$HOME/ready"
+        for i in $(seq 1 600); do
+            if test -f "$HOME/go"; then exec cargo test --offline --lib; fi
+            sleep 0.1
+        done
+        exit 1
+    "#,
+    );
+    wait_for("first checkout", || f.home.join("ready").exists());
+    let b = start(
+        "only_b",
+        r#"
+        echo "$CARGO_TARGET_DIR" > "$HOME/second"
+        exec cargo test --offline --lib
+    "#,
+    )
+    .wait_with_output()
+    .unwrap();
+    fs::write(f.home.join("go"), "").unwrap();
+    let a = a.wait_with_output().unwrap();
+    for (out, name) in [(b, "only_b"), (a, "only_a")] {
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success() && stdout.contains(&format!("test {name} ... ok")),
+            "expected {name}: {stdout}\n{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    assert_ne!(
+        fs::read(f.home.join("ready")).unwrap(),
+        fs::read(f.home.join("second")).unwrap()
+    );
+    assert!(!inherited.exists());
+}
+
+#[test]
+fn delayed_worker_cannot_seed_an_active_checkout() {
+    let f = fixture();
+    let bin = vepo_bin();
+    let args = [
+        "run",
+        "--no-capture",
+        "HEAD",
+        "--",
+        "sh",
+        "-ec",
+        r#"test ! -e "$CARGO_TARGET_DIR/debug/libwarmdemo.rlib"
+           VEPO_CARGO_TARGET_SEED=auto "$1" seed-target --repo "$2" --slot 0
+           test ! -e "$CARGO_TARGET_DIR/debug/libwarmdemo.rlib"
+           echo "$CARGO_TARGET_DIR""#,
+        "sh",
+        bin.to_str().unwrap(),
+        f.repo.to_str().unwrap(),
+    ];
+    let target = run_env(
+        &f.repo,
+        &args,
+        &f.home,
+        &[("VEPO_CARGO_TARGET_SEED", "off")],
+    );
+    let target = Path::new(target.trim());
+    assert!(target.ends_with("slot-0"));
+    run_ok(
+        &f.repo,
+        bin,
+        &[
+            "seed-target",
+            "--repo",
+            f.repo.to_str().unwrap(),
+            "--slot",
+            "0",
+        ],
+        &f.home,
+    );
+    assert!(target.join("debug/libwarmdemo.rlib").is_file());
 }

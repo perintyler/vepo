@@ -337,7 +337,18 @@ impl Job<'_> {
         // pnpm projection as a substitute for an owned dependency directory.
         deps.writable_deps = true;
         deps.install_diverged_deps = opts.install_diverged_deps || !opts.writable_deps;
-        self.native.sync_slot_deps(root, view, &deps)?;
+        let target = match self.purpose {
+            Use::Build => crate::cargo_target::cargo_target_slot_dir(&self.native.repo_root, index),
+            Use::Diagnostic => self.root.join("CARGO_TARGET_DIR"),
+            Use::Lease => {
+                fs::create_dir(root.join(".git/vepo-cache"))?;
+                root.join(".git/vepo-cache/cargo")
+            }
+        };
+        with_dep_progress(deps.startup_progress_path.as_deref(), || {
+            self.native
+                .prepare_modules(root, view, &deps, None, Some(&target))
+        })?;
         Ok(())
     }
 }
@@ -392,7 +403,6 @@ impl MacWarmSkeletonProjector {
                     Instant::now(),
                 )?;
                 fs::write(root.join(".vepo-skeleton-ready"), &delta.base.git_oid)?;
-                fs::create_dir(root.join(".git/vepo-cache"))?;
                 Ok(checkout)
             })();
             if result.is_err() {
@@ -417,13 +427,16 @@ impl Job<'_> {
         opts: &MountOpts,
         start: Instant,
     ) -> Result<MountedCheckout> {
+        // A warm seed can contain another Delta's dep-info. Take the
+        // snapshot before writing this job's sources, never afterwards.
+        if self.purpose == Use::Build {
+            self.native.seed_cargo_target_dir(index);
+        }
         let mut expected = self.project(&root, opts)?;
         self.prepare(&root, view, opts, index, &mut expected)?;
         if self.purpose == Use::Lease {
             pool::verify(&root, &expected)?;
             expected.clear();
-        } else if self.purpose != Use::Diagnostic {
-            self.native.seed_cargo_target_dir(index);
         }
         Ok(MountedCheckout {
             mount_path: root,

@@ -592,13 +592,26 @@ pub fn run_in_virtual_checkout(
     } else {
         None
     };
-    // For Rust repos, give every Slot its own persistent `CARGO_TARGET_DIR` outside the skeleton
-    // (`~/.cache/vepo/cargo-target/<repo_hash8>/slot-N`), seeded copy-on-write from the warmest
-    // existing target dir the first time, so a new Slot's first build is incremental.
-    if repo_root.join("Cargo.toml").is_file()
-        && !eff_env.contains_key("CARGO_TARGET_DIR")
-        && std::env::var_os("CARGO_TARGET_DIR").is_none()
-    {
+    // A nested private run inherits the *caller's* Cargo paths. Cargo's lock
+    // serializes builds, but an earlier checkout can look fresh against a
+    // later checkout's dep-info. Use the numbered lock held by this checkout.
+    // Diagnostics already supply a disposable target through extra_env.
+    let private = !capture_to_delta
+        && matches!(
+            projector.execution_site(),
+            execution::ExecutionSite::NativeDirectory
+        );
+    let inherited_target = std::env::var_os("CARGO_TARGET_DIR").is_some();
+    let rust_repo = repo_root.join("Cargo.toml").is_file();
+    if private {
+        // A nested manifest or Cargo config may redirect intermediates even
+        // when there is no manifest at the repository root.
+        let target = eff_env
+            .get("CARGO_TARGET_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| cargo_target::cargo_target_slot_dir(repo_root, checkout.slot_index));
+        eff_env.extend(cargo_target::private_cargo_env(&target));
+    } else if rust_repo && !eff_env.contains_key("CARGO_TARGET_DIR") && !inherited_target {
         let cargo_dir = cargo_target::prepare_slot_cargo_target_dir(repo_root, checkout.slot_index);
         eff_env.insert(
             "CARGO_TARGET_DIR".to_string(),

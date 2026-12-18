@@ -684,7 +684,7 @@ impl MacWarmSkeletonProjector {
         // Cover discovery, removal and copying as well as the package manager.
         // Dropping the sender wakes the reporter on every return path.
         with_dep_progress(opts.startup_progress_path.as_deref(), || {
-            self.prepare_modules(slot_dir, view, opts, None)
+            self.prepare_modules(slot_dir, view, opts, None, None)
         })
     }
 
@@ -696,7 +696,7 @@ impl MacWarmSkeletonProjector {
         host_nested_nm: Option<&BTreeSet<PathBuf>>,
     ) -> Result<(), ProjectError> {
         with_dep_progress(opts.startup_progress_path.as_deref(), || {
-            self.prepare_modules(slot_dir, view, opts, host_nested_nm)
+            self.prepare_modules(slot_dir, view, opts, host_nested_nm, None)
         })
     }
 
@@ -706,6 +706,7 @@ impl MacWarmSkeletonProjector {
         view: &VirtualView<'_>,
         opts: &MountOpts,
         pre_scanned_host_nm: Option<&BTreeSet<PathBuf>>,
+        cargo_target: Option<&Path>,
     ) -> Result<(), ProjectError> {
         let host_nm = self.repo_root.join("node_modules");
         let slot_nm = slot_dir.join("node_modules");
@@ -1004,6 +1005,9 @@ impl MacWarmSkeletonProjector {
             .env("pnpm_config_verify_deps_before_run", "false");
         for (key, value) in PRIVATE_INSTALL_ENV {
             install.env(key, value);
+        }
+        if let Some(target) = cargo_target {
+            install.envs(crate::cargo_target::private_cargo_env(target));
         }
         let out = install.output()?;
         if !out.status.success() {
