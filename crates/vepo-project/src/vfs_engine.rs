@@ -188,7 +188,7 @@ enum Lower {
 #[derive(Default)]
 pub(crate) struct PackageLayer {
     files: BTreeMap<String, DeltaEntry>,
-    children: BTreeMap<String, Vec<String>>,
+    children: std::sync::OnceLock<BTreeMap<String, Vec<String>>>,
     input_times: BTreeMap<String, std::time::Duration>,
 }
 
@@ -197,25 +197,33 @@ impl PackageLayer {
         files: BTreeMap<String, DeltaEntry>,
         input_times: BTreeMap<String, std::time::Duration>,
     ) -> Self {
-        let mut children = BTreeMap::<String, Vec<String>>::new();
-        for path in files.keys() {
-            let mut rel = path.as_str();
-            loop {
-                let (parent, name) = rel.rsplit_once('/').unwrap_or(("", rel));
-                let siblings = children.entry(parent.to_owned()).or_default();
-                siblings.push(name.to_owned());
-                // Only the first child needs to link this directory to its parent.
-                if parent.is_empty() || siblings.len() != 1 {
-                    break;
-                }
-                rel = parent;
-            }
-        }
         Self {
             files,
-            children,
+            children: Default::default(),
             input_times,
         }
+    }
+
+    // Authentication precedes action lookup. Batches made entirely of
+    // cache hits never mount a workspace or need a directory index.
+    fn children(&self) -> &BTreeMap<String, Vec<String>> {
+        self.children.get_or_init(|| {
+            let mut children = BTreeMap::<String, Vec<String>>::new();
+            for path in self.files.keys() {
+                let mut rel = path.as_str();
+                loop {
+                    let (parent, name) = rel.rsplit_once('/').unwrap_or(("", rel));
+                    let siblings = children.entry(parent.to_owned()).or_default();
+                    siblings.push(name.to_owned());
+                    // Only the first child needs to link this directory to its parent.
+                    if parent.is_empty() || siblings.len() != 1 {
+                        break;
+                    }
+                    rel = parent;
+                }
+            }
+            children
+        })
     }
 }
 
@@ -470,7 +478,7 @@ impl VfsEngine {
             return Err(VfsError::AlreadyExists);
         }
         if let Some(tree) = &self.source {
-            if packages.children.keys().any(|path| tree.is_file(path)) {
+            if packages.children().keys().any(|path| tree.is_file(path)) {
                 return Err(VfsError::AlreadyExists);
             }
         }
@@ -485,7 +493,7 @@ impl VfsEngine {
     }
 
     fn input_dir(&self, path: &str) -> bool {
-        self.delta_dirs.contains(path) || self.packages.children.contains_key(path)
+        self.delta_dirs.contains(path) || self.packages.children().contains_key(path)
     }
 
     pub(crate) fn readonly(&self) -> bool {
@@ -1155,7 +1163,7 @@ impl VfsEngine {
             }
         }
 
-        if let Some(children) = self.packages.children.get(dir_rel) {
+        if let Some(children) = self.packages.children().get(dir_rel) {
             names.extend(children.iter().cloned());
         }
 
@@ -1875,7 +1883,9 @@ mod tests {
             let client = engine.lookup(ROOT_INO, "client").unwrap().ino;
             (engine, client)
         };
+        assert!(packages.children.get().is_none());
         let (mut first, a) = mount();
+        assert!(packages.children.get().is_some());
         let (mut second, b) = mount();
         first.mkdir(a, "dist", 0o755).unwrap();
         assert_eq!(names(&mut first, a), ["dist", "node_modules"]);
