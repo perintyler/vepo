@@ -162,8 +162,8 @@ pub(super) fn run(repo: &Path, store: &VepoStore, call: ToolCall<'_>) -> Result<
         Err(e) => return finish("error", json!({"reason": e.to_string()})),
     };
 
-    // A deleted or newly ambiguous input is also stale. Refresh all names
-    // under one publication lock, never held during execution.
+    // A deleted or newly ambiguous input is also stale. Read a fresh snapshot
+    // of the entire selection while the publication guard protects against GC.
     let current = digest(vepo_core::VepoConfig::load(repo))? == config_digest && {
         let _guard = store.acquire_pub_lock().map_err(|e| e.to_string())?;
         store

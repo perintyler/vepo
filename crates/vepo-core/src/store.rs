@@ -1403,9 +1403,18 @@ impl VepoStore {
         Ok(current)
     }
 
-    /// Resolve each distinct spelling once, keeping order and multiplicity.
+    /// Resolve all inputs in one SQLite snapshot, preserving order and multiplicity.
     /// This alone does not protect against GC. See [Self::retain_inputs].
     pub fn pin_inputs(&self, names: &[&str]) -> Result<Vec<Delta>, StoreError> {
+        self.pin_input_iter(names.iter().copied())
+    }
+
+    fn pin_input_iter<'a>(
+        &self,
+        names: impl ExactSizeIterator<Item = &'a str>,
+    ) -> Result<Vec<Delta>, StoreError> {
+        // The shared publication lock excludes GC, but allows concurrent ref moves.
+        let snapshot = self.conn.unchecked_transaction()?;
         let mut inputs: Vec<Delta> = Vec::with_capacity(names.len());
         let mut seen = std::collections::HashMap::<&str, usize>::new();
         for name in names {
@@ -1418,6 +1427,7 @@ impl VepoStore {
             };
             inputs.push(input);
         }
+        snapshot.commit()?;
         Ok(inputs)
     }
 
@@ -2474,6 +2484,46 @@ mod tests {
             )
             .unwrap();
         assert_eq!(counts, (5, 2));
+    }
+
+    #[test]
+    fn pin_inputs_reads_one_snapshot_while_refs_move() {
+        let dir = TempDir::new().unwrap();
+        let reader = VepoStore::init(dir.path()).unwrap();
+        let writer = VepoStore::open(dir.path()).unwrap();
+        let create = |name| {
+            writer
+                .create_delta(
+                    Some(name),
+                    vec![],
+                    test_base(dir.path()),
+                    vec![],
+                    Provenance::new("t", name),
+                )
+                .unwrap()
+                .id
+        };
+        let a = create("left");
+        let b = create("right");
+        let c = create("replacement");
+
+        // The original verification selected (A, B). During the refresh the
+        // only real states are (A, C), (C, C), (C, B). Publish both moves
+        // after the first lookup without relying on thread scheduling.
+        writer.set_ref("right", &c).unwrap();
+        let names = ["left", "right"].into_iter().inspect(|name| {
+            if *name == "right" {
+                writer.set_ref("left", &c).unwrap();
+                writer.set_ref("right", &b).unwrap();
+            }
+        });
+        let snapshot = reader.pin_input_iter(names).unwrap();
+        assert_eq!(snapshot[0].id, a);
+        assert_eq!(snapshot[1].id, c);
+
+        let fresh = reader.pin_inputs(&["left", "right"]).unwrap();
+        assert_eq!(fresh[0].id, c);
+        assert_eq!(fresh[1].id, b);
     }
 
     #[test]
