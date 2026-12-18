@@ -4,7 +4,7 @@
 //! A switch is a reconciliation of one directory from "line P plus whatever the user changed on
 //! disk" to "line T". It runs in two phases so that a refusal never leaves anything half done:
 //!
-//! 1. **Plan** (no writes): read the outgoing line's unsaved work from disk (tracked edits,
+//! 1. **Plan** (no working tree writes): read the outgoing line's unsaved work from disk (tracked edits,
 //!    deletions and every untracked, non-ignored file), build the Delta it will be saved as, and
 //!    compute, for every path either line or either base can affect, what the directory holds now
 //!    and what the target view needs. Anything vepo cannot attribute to the outgoing line (for
@@ -251,7 +251,9 @@ fn primary_has_unsaved_work(
     }
     let view = VirtualView::for_delta(repo_root, &delta, store.cas());
     let head = git_head(&ws_dir)?;
-    let (ops, _) = collect_dirty_disk_ops(repo_root, &ws_dir, &delta, &view, &head, store, false)?;
+    let (ops, _) = collect_dirty_disk_ops(repo_root, &ws_dir, &delta, &view, &head, |bytes| {
+        Ok(vepo_core::HashId::from_bytes(bytes))
+    })?;
     Ok(!ops.is_empty())
 }
 
@@ -349,7 +351,7 @@ fn read_disk_entry(full: &Path) -> Result<DiskEntry> {
     if meta.file_type().is_symlink() {
         let target = fs::read_link(full)?;
         return Ok(DiskEntry::Symlink(
-            target.to_string_lossy().into_owned().into_bytes(),
+            target.as_os_str().as_encoded_bytes().to_vec(),
         ));
     }
     if meta.is_dir() {
@@ -369,7 +371,7 @@ fn read_disk_entry(full: &Path) -> Result<DiskEntry> {
 }
 
 /// Fingerprint of what a path holds, used to detect changes between planning and writing.
-/// A directory and a missing path are the same ("no file here"), as in [`Want::matches`].
+/// A directory and a missing path are the same ("no file here"), as in [`matches_leaf`].
 type Observed = BTreeMap<String, blake3::Hash>;
 
 fn fingerprint(d: &DiskEntry) -> blake3::Hash {
@@ -390,23 +392,14 @@ fn fingerprint(d: &DiskEntry) -> blake3::Hash {
     h.finalize()
 }
 
-/// What one path should hold in a line's view.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Want {
-    content: Option<(Vec<u8>, bool)>,
-    symlink: bool,
-}
+use vepo_direct::source::Leaf;
 
-impl Want {
-    fn matches(&self, disk: &DiskEntry) -> bool {
-        match (&self.content, disk) {
-            (None, DiskEntry::Missing | DiskEntry::Dir) => true,
-            (Some((b, e)), DiskEntry::File { bytes, exec }) => {
-                !self.symlink && b == bytes && e == exec
-            }
-            (Some((b, _)), DiskEntry::Symlink(t)) => b == t,
-            _ => false,
-        }
+fn matches_leaf(want: &Leaf, disk: &DiskEntry) -> bool {
+    match (want, disk) {
+        (Leaf::Absent, DiskEntry::Missing | DiskEntry::Dir) => true,
+        (Leaf::File(b, e), DiskEntry::File { bytes, exec }) => b == bytes && e == exec,
+        (Leaf::Link(b), DiskEntry::Symlink(t)) => b == t,
+        _ => false,
     }
 }
 
@@ -422,69 +415,16 @@ fn delta_paths(delta: &Delta) -> BTreeSet<String> {
     out
 }
 
-/// Git tree modes for `paths` at `oid` (only paths that exist in that tree are returned).
-fn tree_modes(
-    repo_root: &Path,
-    oid: &str,
-    paths: &BTreeSet<String>,
-) -> Result<BTreeMap<String, String>> {
-    let mut out = BTreeMap::new();
-    let list: Vec<&String> = paths.iter().collect();
-    for chunk in list.chunks(500) {
-        let mut cmd = Command::new("git");
-        cmd.arg("-C")
-            .arg(repo_root)
-            .args(["ls-tree", "-z", "--full-tree", oid, "--"]);
-        for p in chunk {
-            cmd.arg(p.as_str());
-        }
-        let o = cmd.output().context("git ls-tree")?;
-        if !o.status.success() {
-            bail!(
-                "git ls-tree {oid} failed: {}",
-                String::from_utf8_lossy(&o.stderr)
-            );
-        }
-        for rec in o.stdout.split(|b| *b == 0).filter(|r| !r.is_empty()) {
-            let s = String::from_utf8_lossy(rec);
-            if let Some((meta, path)) = s.split_once('\t') {
-                if let Some(mode) = meta.split(' ').next() {
-                    out.insert(path.to_string(), mode.to_string());
-                }
-            }
-        }
-    }
-    Ok(out)
-}
-
-/// What every path in `paths` should hold in `view` (whose base is `base_oid`).
-fn wants_for(
-    repo_root: &Path,
-    view: &VirtualView<'_>,
-    delta: &Delta,
-    base_oid: &str,
-    paths: &BTreeSet<String>,
-) -> Result<BTreeMap<String, Want>> {
-    let touched = delta_paths(delta);
-    let untouched: BTreeSet<String> = paths.difference(&touched).cloned().collect();
-    let modes = tree_modes(repo_root, base_oid, &untouched)?;
-    let mut out = BTreeMap::new();
-    for p in paths {
-        let mode = modes.get(p).map(String::as_str);
-        if mode == Some("160000") {
-            bail!("UNSUPPORTED: `{p}` is a Git submodule; `vepo switch` cannot project submodules (use a Slot: `vepo slot create <ref>`)");
-        }
-        let symlink = if touched.contains(p) {
-            view.symlink_target(p).is_some()
-        } else {
-            mode == Some("120000")
-        };
-        let content = view
-            .read_file(p)
-            .with_context(|| format!("reading `{p}` from the target view"))?;
-        out.insert(p.clone(), Want { content, symlink });
-    }
-    Ok(out)
+fn wants_for(view: &VirtualView<'_>, paths: &BTreeSet<String>) -> Result<BTreeMap<String, Leaf>> {
+    paths
+        .iter()
+        .map(|p| {
+            let leaf = view
+                .leaf(p)
+                .with_context(|| format!("reading `{p}` from the target view"))?;
+            Ok((p.clone(), leaf))
+        })
+        .collect()
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -537,7 +477,9 @@ fn git_dirty_paths(ws_dir: &Path) -> Result<BTreeSet<String>> {
     let mut set = BTreeSet::new();
     for entry in out.split(|b| *b == 0) {
         if entry.len() > 3 {
-            let p = String::from_utf8_lossy(&entry[3..]).to_string();
+            let p = std::str::from_utf8(&entry[3..])
+                .context("non-UTF-8 workspace path")?
+                .to_string();
             if !is_internal_path(&p) {
                 set.insert(p);
             }
@@ -562,10 +504,11 @@ fn git_diff_names(repo_root: &Path, a: &str, b: &str) -> Result<BTreeSet<String>
             b,
         ],
     )?;
-    Ok(out
-        .split(|b| *b == 0)
+    Ok(std::str::from_utf8(&out)
+        .context("non-UTF-8 Git diff path")?
+        .split('\0')
         .filter(|e| !e.is_empty())
-        .map(|e| String::from_utf8_lossy(e).to_string())
+        .map(str::to_owned)
         .collect())
 }
 
@@ -612,44 +555,31 @@ fn collect_dirty_disk_ops(
     prev_delta: &Delta,
     prev_view: &VirtualView<'_>,
     head: &str,
-    store: &VepoStore,
-    store_blobs: bool,
+    mut blob_for: impl FnMut(&[u8]) -> Result<vepo_core::HashId>,
 ) -> Result<(Vec<DeltaOp>, Observed)> {
     let mut dirty_paths = delta_paths(prev_delta);
     dirty_paths.extend(git_dirty_paths(ws_dir)?);
     dirty_paths.extend(git_diff_names(repo_root, head, &prev_delta.base.git_oid)?);
     dirty_paths.retain(|p| !is_internal_path(p));
 
-    let wants = wants_for(
-        repo_root,
-        prev_view,
-        prev_delta,
-        &prev_delta.base.git_oid,
-        &dirty_paths,
-    )?;
+    let wants = wants_for(prev_view, &dirty_paths)?;
     let mut ops = Vec::new();
     let mut observed = Observed::new();
     for (rel, want) in &wants {
         let disk = read_disk_entry(&ws_dir.join(rel))?;
         observed.insert(rel.clone(), fingerprint(&disk));
-        if want.matches(&disk) {
+        if matches_leaf(want, &disk) {
             continue;
         }
         let op = match disk {
-            DiskEntry::File { bytes, exec } => {
-                let blob = if store_blobs {
-                    store.put_blob(&bytes)?
-                } else {
-                    vepo_core::HashId::from_bytes(&bytes)
-                };
-                vepo_core::OpKind::PutBlob {
-                    blob,
-                    executable: exec,
-                    base_hash: None,
-                }
-            }
+            DiskEntry::File { bytes, exec } => vepo_core::OpKind::PutBlob {
+                blob: blob_for(&bytes)?,
+                executable: exec,
+                base_hash: None,
+            },
             DiskEntry::Symlink(t) => vepo_core::OpKind::PutSymlink {
-                target: String::from_utf8_lossy(&t).into_owned(),
+                target: String::from_utf8(t)
+                    .with_context(|| format!("non-UTF-8 symlink target at {rel}"))?,
             },
             DiskEntry::Missing | DiskEntry::Dir => vepo_core::OpKind::DeleteFile,
         };
@@ -714,14 +644,14 @@ fn plan_save(
 ) -> Result<SavePlan> {
     let disk_delta = captured_delta(prev_delta, disk_ops, message);
     match store.get_ref_id(save_target)? {
+        Some(_) if allow_create => bail!(
+            "REF_EXISTS: `{save_target}` already exists; saving the workspace into it would mix lines of work. Choose a new ref name"
+        ),
         Some(cur) if cur == prev_delta.id => Ok(SavePlan {
             ref_name: save_target.to_string(),
             delta: disk_delta,
             mode: SaveMode::Cas(cur),
         }),
-        Some(_) if allow_create => bail!(
-            "REF_EXISTS: `{save_target}` already exists; saving the workspace into it would mix lines of work. Choose a new ref name"
-        ),
         Some(cur) => {
             if !descends_from(store, &cur, &prev_delta.id)? {
                 bail!(
@@ -818,13 +748,8 @@ fn commit_save(store: &VepoStore, plan: &SavePlan) -> Result<()> {
                 })?;
         }
         SaveMode::Create => {
-            if store.get_ref_id(&plan.ref_name)?.is_some() {
-                bail!(
-                    "REF_EXISTS: `{}` was created during the switch; nothing on disk was changed, retry",
-                    plan.ref_name
-                );
-            }
-            store.put_delta_and_set_ref(&plan.delta, &plan.ref_name)?;
+            crate::test_publish_barrier("ref-create");
+            store.put_delta_and_create_ref(&plan.delta, &plan.ref_name)?;
         }
     }
     Ok(())
@@ -836,7 +761,7 @@ fn commit_save(store: &VepoStore, plan: &SavePlan) -> Result<()> {
 
 struct ProjectionPlan {
     /// Every path the projection may change, with what it must hold afterwards.
-    wants: BTreeMap<String, Want>,
+    wants: BTreeMap<String, Leaf>,
     /// What each of those paths held when it was saved or checked; apply refuses to touch a
     /// path that changed since (an editor writing during the switch).
     observed: Observed,
@@ -866,7 +791,7 @@ fn plan_projection(
     paths.extend(delta_paths(dest));
     paths.extend(git_diff_names(repo_root, head, &dest.base.git_oid)?);
     paths.retain(|p| !is_internal_path(p));
-    let wants = wants_for(repo_root, &dest_view, dest, &dest.base.git_oid, &paths)?;
+    let wants = wants_for(&dest_view, &paths)?;
 
     // Paths whose current content nobody accounts for must equal what the outgoing view says.
     let unknown: BTreeSet<String> = paths
@@ -875,7 +800,7 @@ fn plan_projection(
         .cloned()
         .collect();
     let prev_wants = match prev {
-        Some((d, v)) => wants_for(repo_root, v, d, &d.base.git_oid, &unknown)?,
+        Some((_, v)) => wants_for(v, &unknown)?,
         None => {
             let empty = Delta::new(
                 vec![],
@@ -888,15 +813,15 @@ fn plan_projection(
                 Provenance::new("vepo", "workspace head"),
             );
             let v = VirtualView::for_delta(repo_root, &empty, store.cas());
-            wants_for(repo_root, &v, &empty, head, &unknown)?
+            wants_for(&v, &unknown)?
         }
     };
     let mut unattributed = Vec::new();
     for p in &unknown {
         let disk = read_disk_entry(&ws_dir.join(p))?;
         observed.insert(p.clone(), fingerprint(&disk));
-        let current_ok = prev_wants.get(p).is_some_and(|w| w.matches(&disk));
-        let already_target = wants.get(p).is_some_and(|w| w.matches(&disk));
+        let current_ok = prev_wants.get(p).is_some_and(|w| matches_leaf(w, &disk));
+        let already_target = wants.get(p).is_some_and(|w| matches_leaf(w, &disk));
         if !current_ok && !already_target {
             unattributed.push(p.clone());
         }
@@ -906,11 +831,11 @@ fn plan_projection(
     // directory, can only be replaced if everything in the way is going to be removed.
     let removals: BTreeSet<&String> = wants
         .iter()
-        .filter(|(_, w)| w.content.is_none())
+        .filter(|(_, w)| matches!(w, Leaf::Absent))
         .map(|(p, _)| p)
         .collect();
     for (p, w) in &wants {
-        if w.content.is_none() {
+        if matches!(w, Leaf::Absent) {
             continue;
         }
         let full = ws_dir.join(p);
@@ -1016,7 +941,7 @@ fn write_file_monotonic(dst: &Path, bytes: &[u8], executable: bool) -> Result<bo
 #[cfg(unix)]
 fn write_symlink(dst: &Path, target: &[u8]) -> Result<bool> {
     if let Ok(cur) = fs::read_link(dst) {
-        if cur.to_string_lossy().as_bytes() == target {
+        if cur.as_os_str().as_encoded_bytes() == target {
             return Ok(false);
         }
     }
@@ -1026,7 +951,8 @@ fn write_symlink(dst: &Path, target: &[u8]) -> Result<bool> {
     if let Some(parent) = dst.parent() {
         fs::create_dir_all(parent)?;
     }
-    std::os::unix::fs::symlink(String::from_utf8_lossy(target).as_ref(), dst)?;
+    use std::os::unix::ffi::OsStrExt;
+    std::os::unix::fs::symlink(std::ffi::OsStr::from_bytes(target), dst)?;
     Ok(true)
 }
 
@@ -1091,7 +1017,7 @@ fn apply_projection(ws_dir: &Path, plan: &ProjectionPlan, base_oid: &str) -> Res
     };
     // Removals first, so a file can replace a directory and vice versa.
     for (rel, want) in &plan.wants {
-        if want.content.is_some() {
+        if !matches!(want, Leaf::Absent) {
             continue;
         }
         let full = ws_dir.join(rel);
@@ -1107,12 +1033,12 @@ fn apply_projection(ws_dir: &Path, plan: &ProjectionPlan, base_oid: &str) -> Res
         }
     }
     for (rel, want) in &plan.wants {
-        let Some((bytes, exec)) = &want.content else {
+        if matches!(want, Leaf::Absent) {
             continue;
         };
         let full = ws_dir.join(rel);
         let disk = read_disk_entry(&full)?;
-        if want.matches(&disk) {
+        if matches_leaf(want, &disk) {
             continue;
         }
         before_write(rel, &disk, changed)?;
@@ -1120,10 +1046,10 @@ fn apply_projection(ws_dir: &Path, plan: &ProjectionPlan, base_oid: &str) -> Res
             // Planning proved every file under it was removed above; only empty dirs can remain.
             remove_empty_dir_tree(&full)?;
         }
-        let wrote = if want.symlink {
-            write_symlink(&full, bytes)?
-        } else {
-            write_file_monotonic(&full, bytes, *exec)?
+        let wrote = match want {
+            Leaf::Link(bytes) => write_symlink(&full, bytes)?,
+            Leaf::File(bytes, exec) => write_file_monotonic(&full, bytes, *exec)?,
+            Leaf::Absent => unreachable!(),
         };
         if wrote {
             changed += 1;
@@ -1163,7 +1089,7 @@ fn verify_projection(
         .filter(|p| !plan.wants.contains_key(*p))
         .cloned()
         .collect();
-    let extra = wants_for(repo_root, &dest_view, dest, &dest.base.git_oid, &missing)?;
+    let extra = wants_for(&dest_view, &missing)?;
     for p in &check {
         let want = plan
             .wants
@@ -1171,7 +1097,7 @@ fn verify_projection(
             .or_else(|| extra.get(p))
             .expect("want computed");
         let disk = read_disk_entry(&ws_dir.join(p))?;
-        if !want.matches(&disk) {
+        if !matches_leaf(want, &disk) {
             problems.push(format!("`{p}` does not match the target view"));
         }
     }
@@ -1341,6 +1267,9 @@ fn transition(
 
     let mut known: Observed = Observed::new();
     let mut save_plan: Option<SavePlan> = None;
+    // The primary lock serializes workspace transitions, not GC. A newly
+    // staged blob has no durable root until commit_save publishes the ref.
+    let mut publication = None;
     let mut captured_ops = 0usize;
     if let (true, Some(head)) = (existed, head.as_deref()) {
         match (&prev_delta, &prev_view, &prev_ws) {
@@ -1353,7 +1282,14 @@ fn transition(
                     );
                 }
                 let (disk_ops, inspected) =
-                    collect_dirty_disk_ops(repo_root, &ws_dir, pd, pv, head, store, true)?;
+                    collect_dirty_disk_ops(repo_root, &ws_dir, pd, pv, head, |bytes| {
+                        if publication.is_none() {
+                            publication = Some(store.acquire_pub_lock()?);
+                        }
+                        let id = store.put_blob(bytes)?;
+                        crate::test_publish_barrier("workspace-blob");
+                        Ok(id)
+                    })?;
                 known = inspected;
                 captured_ops = disk_ops.len();
                 let save_target = save_target_override
@@ -1366,10 +1302,7 @@ fn transition(
                     .as_deref()
                     .is_some_and(|t| pw.bound_ref.as_deref() != Some(t));
                 // `recover --as <new>` creates its ref even when nothing on disk changed.
-                let must_create = match (save_target_override, &save_target) {
-                    (Some(_), Some(t)) => allow_create && store.get_ref_id(t)?.is_none(),
-                    _ => false,
-                };
+                let must_create = save_target_override.is_some() && allow_create;
                 match save_target {
                     Some(t) if !disk_ops.is_empty() || must_create => {
                         save_plan = Some(plan_save(
@@ -1483,6 +1416,17 @@ fn transition(
     } else {
         WorkerTier::Cold
     };
+    // A refused rescue must leave the original diagnostic available for the next attempt.
+    let journal_path = transition_journal_path(repo_root);
+    let previous_journal = if prev_ws.as_ref().is_some_and(needs_recovery) {
+        match fs::read(&journal_path) {
+            Ok(raw) => Some(raw),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e).context("reading the interrupted workspace transition"),
+        }
+    } else {
+        None
+    };
     let journal = serde_json::json!({
         "source": previous_ref.clone().or_else(|| previous_delta_id.clone()).unwrap_or_else(|| "(new workspace)".into()),
         "source_delta_id": previous_delta_id,
@@ -1493,7 +1437,7 @@ fn transition(
         "started_at": chrono::Utc::now().to_rfc3339(),
     });
     write_durably(
-        &transition_journal_path(repo_root),
+        &journal_path,
         serde_json::to_string_pretty(&journal)?.as_bytes(),
     )?;
     let mut transitional = match &prev_ws {
@@ -1513,31 +1457,46 @@ fn transition(
     transitional.owner_pid = None;
     store.upsert_workspace(&transitional)?;
 
-    // Save the outgoing work first; only then touch the directory.
-    if let Some(sp) = &save_plan {
-        if let Err(e) = commit_save(store, sp) {
-            // Nothing was saved or written: put the record back as it was.
-            match &prev_ws {
-                Some(w) => {
-                    let _ = store.upsert_workspace(w);
-                }
-                None => {
-                    let _ = store.remove_workspace(PRIMARY_WORKSPACE_ID);
-                }
+    // A refusal before either publication leaves the directory unchanged.
+    let restore_binding = || -> Result<()> {
+        match &prev_ws {
+            Some(w) => store.upsert_workspace(w)?,
+            None => {
+                store.remove_workspace(PRIMARY_WORKSPACE_ID)?;
             }
+        }
+        if let Some(raw) = &previous_journal {
+            write_durably(&journal_path, raw)?;
+        } else {
             clear_transition_journal(repo_root);
+        }
+        Ok(())
+    };
+
+    if let Some(sp) = &save_plan {
+        crate::test_publish_barrier("workspace-commit");
+        if let Err(e) = commit_save(store, sp) {
+            restore_binding()?;
             return Err(e);
         }
     }
-    let mut dest = dest;
+    // The outgoing ref now roots its blobs. Incoming projection and
+    // verification need not delay collection. Early returns drop it too.
+    drop(publication);
     if let Some(name) = &create_ref {
-        dest = store.create_delta(
-            Some(name),
-            vec![],
-            dest.base.clone(),
-            vec![],
-            Provenance::new("human", format!("vepo switch --create {name}")),
-        )?;
+        crate::test_publish_barrier("ref-create");
+        // Publish the exact destination recorded in the journal. Another
+        // creator can win after planning, even while we hold primary.lock.
+        if let Err(e) = store.put_delta_and_create_ref(&dest, name) {
+            if let Some(saved) = &save_plan {
+                return Err(e).context(format!(
+                    "outgoing work saved into `{}`, but could not create `{name}`. The workspace remains at {}. Run `vepo workspace recover {PRIMARY_WORKSPACE_ID} --as <new-ref>`",
+                    saved.ref_name, ws_dir.display()
+                ));
+            }
+            restore_binding()?;
+            return Err(e.into());
+        }
     }
 
     let plan = match plan {
@@ -1792,6 +1751,26 @@ fn seed_workspace_from_base(repo_root: &Path, ws_dir: &Path, base_oid: &str) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn source_view_workspace_distinguishes_links_from_equal_file_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("entry");
+        let target = b"target-\xff";
+        let link = Leaf::Link(target.to_vec());
+        let file = Leaf::File(target.to_vec(), false);
+        assert!(write_symlink(&p, target).unwrap());
+        let disk = read_disk_entry(&p).unwrap();
+        assert!(matches_leaf(&link, &disk));
+        assert!(!matches_leaf(&file, &disk));
+        assert!(!write_symlink(&p, target).unwrap());
+        fs::remove_file(&p).unwrap();
+        fs::write(&p, target).unwrap();
+        let disk = read_disk_entry(&p).unwrap();
+        assert!(matches_leaf(&file, &disk));
+        assert!(!matches_leaf(&link, &disk));
+    }
 
     fn git(dir: &Path, args: &[&str]) -> String {
         let o = Command::new("git")

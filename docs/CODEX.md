@@ -41,6 +41,8 @@ vepo land feat-auth --delete   # add --include-new to commit files the agent cre
 
 `vepo land` lists the files it will add, modify and delete. Files the agent created in the Slot were only picked up from disk, so `land` asks before committing them on a terminal and otherwise refuses with `NEW_FILES_UNCONFIRMED` until you pass `--include-new` (alias `--yes`). Files written with `vepo edit` or the MCP edit tools, or staged or committed with Git in the Slot, need no confirmation. `vepo slot remove` moves gitignored local files (for example `.env`) that the Delta does not hold to a `.recovery-<delta>-*` folder beside the Slot pool and prints it; `vepo gc` removes a repository's recovery folders older than 30 days, and those older than 7 days beyond the newest 20; it never removes one younger than 7 days.
 
+A private Slot also honors new ignore rules in its own directory at checkpoint time. These protect untracked local files. Files already in the Git base or Delta keep their edits even if a new rule matches them. Adding a path with `git add -N` alone does not count as confirmation. After a saved deletion, a new file with the same name needs its own confirmation. Ambiguous older staging records may also prompt.
+
 ## Opening a pull request from a Slot
 
 An agent in a Slot cannot commit or push, and does not need to. `vepo export` writes the Git branch objects on the host without a working tree, then pushes and opens the PR with the GitHub CLI:
@@ -74,8 +76,10 @@ vepo slot remove agent-a
 vepo slot remove agent-b
 
 vepo compose agent-a agent-b --as combined
-vepo queue --land --delete combined -- npm test
+vepo queue combined -- npm test
 ```
+
+This checks the combination and leaves the Delta in place. Automatic queue publication is unavailable because the check cannot establish which source tree ran.
 
 ## 3. Live Checkpointing via `.codex/hooks.json`
 

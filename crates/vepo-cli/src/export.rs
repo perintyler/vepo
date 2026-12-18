@@ -58,22 +58,29 @@ pub struct ExportOut {
     pub pr_error: Option<String>,
 }
 
-/// `untrusted`: the request came from a Slot process through the lease daemon.
-pub fn run_export(repo_root: &Path, req: &ExportReq, untrusted: bool) -> Result<ExportOut> {
+/// Never send a checkpoint request back to the daemon handling this export.
+/// Trust is determined by the caller, never by the serialized request.
+pub enum Origin {
+    Local,
+    Lease(Option<String>),
+}
+
+pub fn run_export(repo_root: &Path, req: &ExportReq, origin: Origin) -> Result<ExportOut> {
     let want_push = req.push || req.pr;
-    let store = VepoStore::open(repo_root)?;
-    let d = store.resolve(&req.target)?;
-    let branch = match req.branch.as_deref().filter(|b| !b.is_empty()) {
-        Some(b) => b.to_string(),
-        None if want_push => match publish::delta_ref_name(&store, &req.target, &d) {
-            Some(name) => publish::default_branch_name(&name),
-            None => bail!(
-                "delta `{}` has no name to derive a branch from; pass --branch",
-                req.target
-            ),
-        },
-        None => bail!("--branch is required unless --push or --pr is given"),
+    if !want_push && req.branch.as_deref().is_none_or(str::is_empty) {
+        bail!("--branch is required unless --push or --pr is given");
+    }
+    let (untrusted, expected) = match origin {
+        Origin::Lease(id) => (true, id),
+        Origin::Local => (
+            std::env::var_os("VEPO_LEASE_SOCK").is_some(),
+            vepo_project::lease_client::checkpoint_before_read(repo_root, &req.target)
+                .map_err(anyhow::Error::msg)?,
+        ),
     };
+    let store = VepoStore::open(repo_root)?;
+    let d = vepo_direct::literal::resolve(&store, &req.target, expected.as_deref())?;
+    let branch = publish::export_branch(&store, &req.target, &d, req.branch.as_deref())?;
     if d.has_conflicts() {
         bail!(
             "cannot export delta `{}` with {} unresolved conflict(s)",

@@ -32,6 +32,8 @@ This document records the release verification evidence for a specific `vepo` re
 
 ## Pass / Skip / Unavailable Matrix
 
+The signed FSKit results below describe the tested release. Current bidirectional editor mounts require native conditional replacement and a recoverable directory. Use [`vepo mount` with its default backend](INTERFACE_SPEC.md) for that workflow.
+
 | Verification Area | Scope / Exact Claim | Linux (`ubuntu-latest`) | macOS (`macos-15`) | Notes |
 |---|---|---|---|---|
 | Core workspace suite (`cargo test --workspace`) | Delta DAG, 3-tier lifter, composition, queue, slot lifecycle, `agent_contract`, `lifecycle_chaos` (incl. 24-delta soak + symlink reuse) | `PASS` | `PASS` | Run `#48931569324`: 168/168 passed, 0 clippy warnings |

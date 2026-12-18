@@ -98,8 +98,7 @@ impl Projector for PluginProjector {
         let mut applied_paths = Vec::new();
         let mut deleted_paths = Vec::new();
 
-        for path in view.touched_paths() {
-            let clean = validate_rel_path(&path)?;
+        for clean in crate::execution::transport_paths(view)? {
             match view.read_file(&clean)? {
                 Some((content, executable)) => {
                     files.push(PluginFile {

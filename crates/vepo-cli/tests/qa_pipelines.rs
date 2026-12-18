@@ -2098,15 +2098,10 @@ fn review_07_all_five_findings_regressions() {
     assert_eq!(rc_g4, 0);
     assert!(out_g4.contains("big.txt"), "out={out_g4}");
 
-    // --- Finding #4: All-failing `vepo queue --land` exits non-zero ---
+    // --- Finding #4: All-failing `vepo queue` exits non-zero ---
     assert_eq!(run_cmd(p, vepo_bin(), &["new", "qfail"], None).0, 0);
-    let (rc_qf, _, _) = run_cmd(
-        p,
-        vepo_bin(),
-        &["queue", "--land", "qfail", "--", "false"],
-        None,
-    );
-    assert_ne!(rc_qf, 0, "all-failing queue --land must exit non-zero");
+    let (rc_qf, _, _) = run_cmd(p, vepo_bin(), &["queue", "qfail", "--", "false"], None);
+    assert_ne!(rc_qf, 0, "all-failing queue must exit non-zero");
 }
 
 #[test]
@@ -2656,7 +2651,7 @@ fn doc_04_setup_help_and_help_all_inventory_match_dispatch() {
 }
 
 #[test]
-fn qa_queue_strict_partial_accept_and_clean_land() {
+fn qa_queue_strict_partial_accept_and_clean_batch() {
     let dir = TempDir::new().unwrap();
     let p = dir.path();
 
@@ -2669,7 +2664,7 @@ fn qa_queue_strict_partial_accept_and_clean_land() {
 
     assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
 
-    // 1. Partial accept under `--strict --land --json` exits 3, does NOT advance HEAD, and sets `"partial": true`.
+    // 1. Partial accept under `--strict --json` exits 3, does NOT advance HEAD, and sets `"partial": true`.
     assert_eq!(run_cmd(p, vepo_bin(), &["new", "good"], None).0, 0);
     assert_eq!(run_cmd(p, vepo_bin(), &["new", "bad"], None).0, 0);
     assert_eq!(
@@ -2702,7 +2697,6 @@ fn qa_queue_strict_partial_accept_and_clean_land() {
         &[
             "queue",
             "--strict",
-            "--land",
             "--json",
             "good",
             "bad",
@@ -2738,7 +2732,7 @@ fn qa_queue_strict_partial_accept_and_clean_land() {
         "HEAD must not advance when --strict refuses partial accept"
     );
 
-    // 2. Clean batch under `--strict --land` exits 0 and lands both deltas.
+    // 2. Clean batch under `--strict` exits 0 and reports both deltas.
     assert_eq!(run_cmd(p, vepo_bin(), &["new", "good1"], None).0, 0);
     assert_eq!(run_cmd(p, vepo_bin(), &["new", "good2"], None).0, 0);
     assert_eq!(
@@ -2768,7 +2762,7 @@ fn qa_queue_strict_partial_accept_and_clean_land() {
         &[
             "queue",
             "--strict",
-            "--land",
+            "--json",
             "good1",
             "good2",
             "--",
@@ -2783,16 +2777,11 @@ fn qa_queue_strict_partial_accept_and_clean_land() {
         "expected exit code 0 on strict clean batch; stdout:\n{out_clean}\nstderr:\n{err_clean}"
     );
 
-    let (_, head_after_land, _) = run_cmd(p, "git", &["rev-parse", "HEAD"], None);
-    assert_ne!(
-        head_after_land.trim(),
-        head_before.trim(),
-        "HEAD should advance after strict clean land"
+    let clean: serde_json::Value = serde_json::from_str(&out_clean).unwrap();
+    assert_eq!(clean["accepted"], serde_json::json!(["good1", "good2"]));
+    assert!(clean["landed_oid"].is_null());
+    assert_eq!(
+        run_cmd(p, "git", &["rev-parse", "HEAD"], None).1,
+        head_before
     );
-    let (rc_f1, f1, _) = run_cmd(p, "git", &["show", "HEAD:good1.txt"], None);
-    let (rc_f2, f2, _) = run_cmd(p, "git", &["show", "HEAD:good2.txt"], None);
-    assert_eq!(rc_f1, 0);
-    assert_eq!(rc_f2, 0);
-    assert_eq!(f1, "ok1\n");
-    assert_eq!(f2, "ok2\n");
 }

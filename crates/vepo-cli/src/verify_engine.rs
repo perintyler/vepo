@@ -2,7 +2,7 @@
 //! candidate comparison (`vepo compare`), structured test parsers, and bounded log storage.
 //! Implements §2.2, §3.5, and §6.3 of `docs/INTERFACE_SPEC.md`.
 
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
@@ -14,7 +14,7 @@ use vepo_core::{
     StandardVerdict, VepoConfig, VepoStore, VerdictRecord, WorkerTier, SCHEMA_VERSION,
 };
 use vepo_direct::VirtualView;
-use vepo_project::{run_in_virtual_checkout, MountOpts, Projector};
+use vepo_project::{run_private_checkout, MountOpts, PrivateUse};
 
 /// Persist command output to `<repo>/.vepo/logs/<log_id>.log` and return `(log_id, truncated_stdout, truncated_stderr, truncated)`.
 pub fn persist_bounded_log(
@@ -310,30 +310,30 @@ pub fn compute_ad_hoc_policy_digest(
 fn run_single_check(
     repo_root: &Path,
     store: &VepoStore,
-    projector: &dyn Projector,
     role: &str,
     removed_op: Option<String>,
     candidate: &Delta,
     command: &[String],
-    readonly_paths: &[String],
+    cfg: &VepoConfig,
 ) -> Result<(CounterfactualCheck, ParsedTestOutput, bool)> {
     let t0 = Instant::now();
     let opts = MountOpts {
-        readonly_paths: readonly_paths.to_vec(),
+        readonly_paths: cfg.readonly_paths.clone(),
+        setup_cmd: cfg.setup_cmd.clone(),
+        sync_files: cfg.sync_files.clone(),
+        env_templates: cfg.env.clone(),
+        services: cfg.services.clone(),
         stream_output: false,
         ..Default::default()
     };
-    let run_res = run_in_virtual_checkout(
-        projector,
+    let run_res = run_private_checkout(
         store,
         repo_root,
         candidate,
-        None,
+        PrivateUse::Diagnostic,
         &command[0],
         &command[1..],
-        &BTreeMap::new(),
         &opts,
-        false,
     )?;
     let elapsed_ms = t0.elapsed().as_millis() as u64;
     let stdout_str = &run_res.exec.stdout;
@@ -361,7 +361,7 @@ fn run_single_check(
         skipped_test_ids: parsed.skipped_test_ids.clone(),
         setup_or_compile_error: parsed.setup_or_compile_error,
         execution: Some(ExecutionMeta {
-            worker_tier: WorkerTier::Warm,
+            worker_tier: WorkerTier::Cold,
             previous_delta_id: None,
             changed_paths_count: candidate.ops.len(),
             reuse_reason: "private_verify_checkout".to_string(),
@@ -378,7 +378,13 @@ fn run_single_check(
         }),
         log_id,
     };
-    Ok((check, parsed, run_res.new_delta_id.is_some()))
+    Ok((
+        check,
+        parsed,
+        run_res
+            .inputs_changed
+            .context("missing private input observation")?,
+    ))
 }
 
 /// Execute `--mode counterfactual` verification on a pinned candidate Delta (§3.5 & §6.3).
@@ -386,8 +392,8 @@ fn run_single_check(
 pub fn run_counterfactual_verify(
     repo_root: &Path,
     store: &VepoStore,
+    pins: &vepo_core::store::ReadPins<'_>,
     cfg: &VepoConfig,
-    projector: &dyn Projector,
     candidate: &Delta,
     pinned_delta_ids: Vec<String>,
     policy_name: Option<String>,
@@ -487,28 +493,26 @@ pub fn run_counterfactual_verify(
         vec![],
         Provenance::new("vepo-verify", "counterfactual base_plus_test"),
     );
-    store.put_delta(&base_plus_test)?;
+    pins.put_candidate(&base_plus_test)?;
 
     let (base_check, base_parsed, base_mutated) = run_single_check(
         repo_root,
         store,
-        projector,
         "base_plus_test",
         None,
         &base_plus_test,
         command,
-        &cfg.readonly_paths,
+        cfg,
     )?;
 
     let (fix_check, fix_parsed, fix_mutated) = run_single_check(
         repo_root,
         store,
-        projector,
         "fix_plus_test",
         None,
         candidate,
         command,
-        &cfg.readonly_paths,
+        cfg,
     )?;
 
     let mut checks = vec![base_check.clone(), fix_check.clone()];
@@ -589,16 +593,15 @@ pub fn run_counterfactual_verify(
                 vec![],
                 Provenance::new("vepo-verify", format!("ablation without {target_op}")),
             );
-            store.put_delta(&ablated)?;
+            pins.put_candidate(&ablated)?;
             let (ab_check, _, ab_mut) = run_single_check(
                 repo_root,
                 store,
-                projector,
                 "ablation",
                 Some(target_op),
                 &ablated,
                 command,
-                &cfg.readonly_paths,
+                cfg,
             )?;
             runner_mutated_inputs |= ab_mut;
             if ab_check.exit_code == 0 {
@@ -669,8 +672,8 @@ pub fn run_counterfactual_verify(
 pub fn run_compare(
     repo_root: &Path,
     store: &VepoStore,
+    pins: &vepo_core::store::ReadPins<'_>,
     cfg: &VepoConfig,
-    projector: &dyn Projector,
     candidates: &[(Option<String>, Delta)],
     cross_test: bool,
     test_from: Option<(Option<String>, Delta)>,
@@ -680,6 +683,13 @@ pub fn run_compare(
         bail!("vepo compare requires at least one candidate");
     }
     let base_oid = candidates[0].1.base.git_oid.clone();
+    if candidates
+        .iter()
+        .chain(test_from.iter())
+        .any(|(_, d)| d.base.git_oid != base_oid || d.has_conflicts())
+    {
+        bail!("compare requires resolved candidates on one Git base");
+    }
     let cand_summaries: Vec<CompareCandidate> = candidates
         .iter()
         .map(|(r, d)| CompareCandidate {
@@ -691,16 +701,7 @@ pub fn run_compare(
     let mut matrix = Vec::new();
     if !cross_test {
         for (r, d) in candidates {
-            let (chk, _, _) = run_single_check(
-                repo_root,
-                store,
-                projector,
-                "compare",
-                None,
-                d,
-                command,
-                &cfg.readonly_paths,
-            )?;
+            let (chk, _, _) = run_single_check(repo_root, store, "compare", None, d, command, cfg)?;
             matrix.push(CompareCell {
                 test_source_delta_id: d.id.0.clone(),
                 test_source_ref: r.clone(),
@@ -765,16 +766,15 @@ pub fn run_compare(
                     vec![],
                     Provenance::new("vepo-compare", "cross_test"),
                 );
-                store.put_delta(&combined)?;
+                pins.put_candidate(&combined)?;
                 let (chk, _, _) = run_single_check(
                     repo_root,
                     store,
-                    projector,
                     "cross_test",
                     None,
                     &combined,
                     command,
-                    &cfg.readonly_paths,
+                    cfg,
                 )?;
                 matrix.push(CompareCell {
                     test_source_delta_id: td.id.0.clone(),
@@ -874,7 +874,7 @@ pub fn record_standard_verdict(
         log_id,
         created_at: chrono::Utc::now().to_rfc3339(),
         execution: Some(ExecutionMeta {
-            worker_tier: WorkerTier::Warm,
+            worker_tier: WorkerTier::Cold,
             previous_delta_id: None,
             changed_paths_count: candidate.ops.len(),
             reuse_reason: "private_verify_checkout".to_string(),

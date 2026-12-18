@@ -124,6 +124,17 @@ impl Fixture {
         self.leased.retain(|d| d != delta);
     }
 
+    fn lease_request(&self, delta: &str, request: Value) -> Value {
+        use std::io::{BufRead, BufReader};
+        use std::os::unix::net::UnixStream;
+        let sock = vepo_project::lease_client::lease_sock_path(&self.repo, delta);
+        let mut stream = UnixStream::connect(sock).unwrap();
+        writeln!(stream, "{request}").unwrap();
+        let mut line = String::new();
+        BufReader::new(stream).read_line(&mut line).unwrap();
+        serde_json::from_str(&line).unwrap()
+    }
+
     /// The Delta ID `name` currently points at. `vepo status` only reads the store.
     fn delta_id(&self, name: &str) -> String {
         let status: Value = serde_json::from_str(&self.vepo_ok(&["status", "--json"])).unwrap();
@@ -415,33 +426,12 @@ fn cli_no_capture_run_leaves_pending_lease_work_unaffected() {
 /// whichever client sends it.
 #[test]
 fn lease_daemon_checkpoint_request_with_capture_off_saves_nothing() {
-    use std::io::{BufRead, BufReader};
-    use std::os::unix::net::UnixStream;
-
     let mut f = Fixture::new(0);
     f.vepo_ok(&["new", "work"]);
     let slot = f.lease_start("work");
     let before = f.delta_id("work");
-    let sock = fs::read_dir(f.repo.join(".vepo/leases"))
-        .unwrap()
-        .flatten()
-        .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
-        .filter_map(|e| serde_json::from_str::<Value>(&fs::read_to_string(e.path()).ok()?).ok())
-        .find(|meta| meta["delta"] == "work")
-        .and_then(|meta| meta["sock_path"].as_str().map(PathBuf::from))
-        .expect("lease metadata with sock_path");
-    let request = |capture: bool| -> Value {
-        let mut stream = UnixStream::connect(&sock).unwrap();
-        writeln!(
-            stream,
-            "{}",
-            json!({ "op": "checkpoint", "capture": capture })
-        )
-        .unwrap();
-        let mut line = String::new();
-        BufReader::new(stream).read_line(&mut line).unwrap();
-        serde_json::from_str(line.trim()).unwrap()
-    };
+    let request =
+        |capture: bool| f.lease_request("work", json!({ "op": "checkpoint", "capture": capture }));
 
     fs::write(slot.join("src/unsaved.ts"), "export const unsaved = 1;\n").unwrap();
     let off = request(false);
@@ -459,6 +449,38 @@ fn lease_daemon_checkpoint_request_with_capture_off_saves_nothing() {
         Some("export const unsaved = 1;\n")
     );
     f.lease_end("work");
+}
+
+#[test]
+fn lease_capture_rejects_stale_owner_or_base_before_saving_new_pending_work() {
+    let mut f = Fixture::new(0);
+    f.vepo_ok(&["new", "work"]);
+    f.lease_start("work");
+    let sync = json!({"op":"sync_all","capture":true});
+    let old = f.lease_request("work", sync.clone());
+    f.lease_end("work");
+    let slot = f.lease_start("work");
+    let new = f.lease_request("work", sync);
+    assert_ne!(old["slot_session"], new["slot_session"]);
+    assert!(old["slot_session"].is_string() && new["slot_session"].is_string());
+    let before = f.delta_id("work");
+    fs::write(slot.join("pending"), "keep").unwrap();
+    for (session, base) in [
+        (&old["slot_session"], &new["base_oid"]),
+        (&new["slot_session"], &json!("stale")),
+    ] {
+        let response = f.lease_request(
+            "work",
+            json!({
+                "op":"checkpoint", "capture":true, "slot_session":session, "expected_base_oid":base,
+            }),
+        );
+        assert_eq!(response["ok"], false, "{response}");
+        assert_eq!(f.delta_id("work"), before);
+        assert_eq!(fs::read_to_string(slot.join("pending")).unwrap(), "keep");
+    }
+    f.lease_end("work");
+    assert_eq!(f.delta_file("work", "pending").as_deref(), Some("keep"));
 }
 
 /// Control: a leased run with capture on still runs in the leased Slot and saves its writes.
@@ -504,6 +526,97 @@ fn capture_on_leased_runs_still_save() {
 
     f.lease_end("work");
     assert_eq!(f.delta_id("work"), after_mcp);
+}
+
+#[test]
+fn lease_capture_preserves_nonzero_exit_and_saves_writes() {
+    let mut f = Fixture::new(0);
+    f.vepo_ok(&["new", "work"]);
+    f.lease_start("work");
+    let (rc, _, err) = f.vepo(&[
+        "run",
+        "work",
+        "--",
+        "sh",
+        "-c",
+        "echo cli >> edits; exit 17",
+    ]);
+    assert_eq!(rc, 17, "{err}");
+    assert_eq!(f.delta_file("work", "edits").as_deref(), Some("cli\n"));
+    let (failed, message) = f.mcp_tool(
+        "vepo_run",
+        json!({"delta":"work", "command":["sh","-c","echo mcp >> edits; exit 19"], "capture":true}),
+    );
+    assert!(!failed, "{message}");
+    let report: Value = serde_json::from_str(&message).unwrap();
+    assert_eq!(report["exec"]["exit_code"], 19, "{report}");
+    assert_eq!(report["new_delta_id"], f.delta_id("work"));
+    assert_eq!(f.delta_file("work", "edits").as_deref(), Some("cli\nmcp\n"));
+    f.lease_end("work");
+}
+
+/// No child before a complete sync. After the child even a nominally
+/// successful checkpoint from a different Slot cannot confirm the save.
+#[test]
+fn lease_capture_requires_the_same_slot_at_both_boundaries() {
+    use std::io::{BufRead, BufReader};
+    use std::os::unix::net::{UnixListener, UnixStream};
+    for client in [Client::Cli, Client::Mcp] {
+        for bad_sync in [true, false] {
+            let f = Fixture::new(0);
+            f.vepo_ok(&["new", "work"]);
+            let marker = f.skeleton_dir.join("ran");
+            let before = f.delta_id("work");
+            let mut reply = json!({
+                "ok":true, "slot_dir":f.skeleton_dir, "slot_index":0,
+                "delta_id":before, "base_oid":"a".repeat(40)
+            });
+            if bad_sync {
+                reply.as_object_mut().unwrap().remove("slot_index");
+            }
+            let sock = vepo_project::lease_client::lease_sock_path(&f.repo, "work");
+            let listener = UnixListener::bind(&sock).unwrap();
+            let owner = std::thread::spawn(move || {
+                for op in ["sync_all", "checkpoint"] {
+                    let (mut stream, _) = listener.accept().unwrap();
+                    let mut line = String::new();
+                    BufReader::new(&stream).read_line(&mut line).unwrap();
+                    let request: Value = serde_json::from_str(&line).unwrap();
+                    assert_eq!(request["op"], op);
+                    assert_eq!(request["capture"], true);
+                    writeln!(stream, "{reply}").unwrap();
+                    if bad_sync {
+                        break;
+                    }
+                    reply["slot_index"] = json!(1);
+                }
+            });
+            let script = "echo once >> ran";
+            let (failed, message) = match client {
+                Client::Cli => {
+                    let (rc, _, err) = f.vepo(&["run", "work", "--", "sh", "-c", script]);
+                    (rc != 0, err)
+                }
+                Client::Mcp => f.mcp_tool(
+                    "vepo_run",
+                    json!({"delta":"work","command":["sh","-c",script],"capture":true}),
+                ),
+            };
+            // Wake accept even if a regression skipped the request.
+            drop(UnixStream::connect(&sock));
+            fs::remove_file(sock).unwrap();
+            owner.join().unwrap();
+            let phase = if bad_sync { "sync_all" } else { "checkpoint" };
+            assert!(failed && message.contains(phase), "{message}");
+            if bad_sync {
+                assert!(!marker.exists());
+            } else {
+                assert_eq!(fs::read_to_string(marker).unwrap(), "once\n");
+                assert!(message.contains("exited 0"), "{message}");
+            }
+            assert_eq!(f.delta_id("work"), before, "unexpected fallback run");
+        }
+    }
 }
 
 /// Epoch seconds printed by a test script as `<key>=<secs>`.
@@ -841,4 +954,329 @@ fn slot_transition_mcp_refuses_fresh_slot_when_recovery_is_pending() {
         assert!(error && message.contains("transition"), "{message}");
     }
     assert_eq!(fs::read(path).unwrap(), b"interrupted");
+}
+
+#[test]
+fn admission_required_hook_never_yields_a_false_mcp_pass() {
+    let f = Fixture::new(0);
+    f.vepo_ok(&["new", "work"]);
+    fs::write(
+        f.repo.join("vepo.toml"),
+        "check_cmd = 'echo ran'\n[hooks]\non_mount = 'exit 42'\n",
+    )
+    .unwrap();
+    let (code, stdout, stderr) = f.vepo(&["check", "work"]);
+    assert_ne!(code, 0, "{stdout}");
+    assert!(stderr.contains("checkout hook failed"), "{stderr}");
+    let (failed, message) = f.mcp_tool("vepo_check", json!({"delta":"work"}));
+    assert!(failed && message.contains("hook"), "{message}");
+}
+
+#[test]
+fn admission_checks_backend_before_syncing_the_lease() {
+    let mut f = Fixture::new(0);
+    f.vepo_ok(&["new", "work"]);
+    let slot = f.lease_start("work");
+    let before = f.delta_id("work");
+    fs::write(slot.join("pending.txt"), "still pending").unwrap();
+    let marker = f.home.join("plugin");
+    fs::write(
+        f.repo.join("vepo.toml"),
+        format!("backend = \"plugin:touch {}\"\n", marker.display()),
+    )
+    .unwrap();
+    let (code, out, err) = f.vepo(&["run", "work", "--", "touch", "child"]);
+    assert_ne!(code, 0, "{out}");
+    assert!(err.contains("lease"), "{err}");
+    let (failed, message) = f.mcp_tool(
+        "vepo_run",
+        json!({"delta":"work", "command":["touch","child"]}),
+    );
+    assert!(failed && message.contains("backend"), "{message}");
+    assert!(!marker.exists() && !slot.join("child").exists());
+    assert_eq!(before, f.delta_id("work"), "unexpected checkpoint");
+    // Explicit local choice overrides configuration and can still use this owner.
+    f.vepo_ok(&[
+        "run",
+        "work",
+        "--backend",
+        "mac-skeleton",
+        "--",
+        "touch",
+        "local",
+    ]);
+    assert!(slot.join("local").exists());
+    assert!(!marker.exists());
+    f.lease_end("work");
+}
+
+#[test]
+fn admission_mcp_never_substitutes_a_local_command_for_a_plugin() {
+    let f = Fixture::new(0);
+    f.vepo_ok(&["new", "work"]);
+    let marker = f.home.join("plugin");
+    fs::write(
+        f.repo.join("vepo.toml"),
+        format!("backend = \"plugin:touch {}\"\n", marker.display()),
+    )
+    .unwrap();
+    let before = f.delta_id("work");
+    let (failed, message) = f.mcp_tool(
+        "vepo_run",
+        json!({"delta":"work", "command":["touch","child"]}),
+    );
+    assert!(failed && message.contains("backend"), "{message}");
+    assert!(!marker.exists());
+    assert_eq!(before, f.delta_id("work"));
+}
+
+#[test]
+fn admission_config_and_command_use_one_snapshot_across_checkpoint() {
+    use std::io::{BufRead, BufReader};
+    use std::os::unix::net::UnixListener;
+    for client in [Client::Cli, Client::Mcp] {
+        let f = Fixture::new(0);
+        f.vepo_ok(&["new", "work"]);
+        let cfg = f.repo.join("vepo.toml");
+        fs::write(&cfg, "check_cmd = 'echo original'\n").unwrap();
+        let sock = vepo_project::lease_client::lease_sock_path(&f.repo, "work");
+        let listener = UnixListener::bind(&sock).unwrap();
+        let owner = std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            let mut line = String::new();
+            BufReader::new(&s).read_line(&mut line).unwrap();
+            let request: Value = serde_json::from_str(&line).unwrap();
+            assert_eq!(request["op"], "checkpoint");
+            fs::write(cfg, "check_cmd = 'exit 41'\nbackend = 'remote'\n").unwrap();
+            fs::remove_file(sock).unwrap();
+            writeln!(s, "{}", json!({"ok":true})).unwrap();
+        });
+        match client {
+            Client::Cli => assert!(f.vepo_ok(&["check", "work"]).contains("original")),
+            Client::Mcp => {
+                let (err, msg) = f.mcp_tool("vepo_check", json!({"delta":"work"}));
+                assert!(!err && msg.contains("original"), "{msg}");
+            }
+        }
+        owner.join().unwrap();
+    }
+}
+
+#[test]
+fn admission_refuses_changed_links_before_external_transport() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let f = Fixture::new(0);
+    symlink("src/lib.ts", f.repo.join("link")).unwrap();
+    for args in [["add", "link"].as_slice(), &["commit", "-qm", "link"]] {
+        assert!(Command::new("git")
+            .args(args)
+            .current_dir(&f.repo)
+            .status()
+            .unwrap()
+            .success());
+    }
+    f.vepo_ok(&["new", "work"]);
+    // An unchanged link needs no staging and is accepted by a recording plugin.
+    f.vepo_ok(&[
+        "run",
+        "work",
+        "--no-capture",
+        "--backend",
+        "plugin:cat >/dev/null; echo '{\"exit_code\":0}'",
+        "--",
+        "true",
+    ]);
+    f.vepo_ok(&["mv", "work", "link", "moved"]);
+    // Supply only local stubs for every external transport, even on regression.
+    for name in ["ssh", "limactl", "tar", "plugin-stub"] {
+        let stub = f.home.join(name);
+        fs::write(&stub, "#!/bin/sh\ntouch \"$HOME/launched\"\nexit 1\n").unwrap();
+        fs::set_permissions(stub, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let path = std::env::join_paths(
+        std::iter::once(f.home.clone())
+            .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+    )
+    .unwrap();
+    for backend in [
+        &["plugin:plugin-stub"][..],
+        &["mac-vm", "--vm", "guest"],
+        &[
+            "remote",
+            "--remote-host",
+            "unused.invalid",
+            "--remote-repo",
+            "/repo",
+        ],
+    ] {
+        for capture in [true, false] {
+            let mut args = vec!["run", "work", "--backend"];
+            args.extend_from_slice(backend);
+            if !capture {
+                args.push("--no-capture");
+            }
+            args.extend(["--", "true"]);
+            let output = f.command(&args).env("PATH", &path).output().unwrap();
+            let err = String::from_utf8_lossy(&output.stderr);
+            assert!(
+                !output.status.success()
+                    && err.contains("changed symlink")
+                    && err.contains("moved"),
+                "{args:?} {err}"
+            );
+            assert!(!f.home.join("launched").exists());
+        }
+    }
+}
+
+#[test]
+fn admission_refuses_host_hooks_before_checkpoint_or_plugin_launch() {
+    let mut f = Fixture::new(0);
+    f.vepo_ok(&["new", "work"]);
+    let slot = f.lease_start("work");
+    let before = f.delta_id("work");
+    fs::write(slot.join("pending.txt"), "pending").unwrap();
+    let plugin = "plugin:touch plugin-started; cat >/dev/null; echo '{\"exit_code\":0}'";
+    for flag in ["--on-mount", "--on-teardown"] {
+        let (code, out, err) = f.vepo(&[
+            "run",
+            "work",
+            "--no-capture",
+            "--backend",
+            plugin,
+            flag,
+            "touch host-changed",
+            "--",
+            "touch",
+            "child",
+        ]);
+        assert!(
+            !f.repo.join("host-changed").exists(),
+            "hook wrote to repository"
+        );
+        assert!(!f.repo.join("plugin-started").exists());
+        assert!(!slot.join("child").exists());
+        assert_ne!(code, 0, "{out}");
+        assert!(err.contains("CHECKOUT_HOOK_UNAVAILABLE"), "{err}");
+        assert_eq!(before, f.delta_id("work"));
+    }
+    f.lease_end("work");
+}
+
+#[test]
+fn resolve_clients_keep_the_whole_side_and_only_move_named_refs() {
+    use vepo_core::{
+        Conflict, ConflictSide, Delta, DeltaOp, HashId, OpKind, OpTier, Provenance, VepoStore,
+    };
+    let f = Fixture::new(0);
+    fs::write(f.repo.join("cfg.json"), "{}\n").unwrap();
+    for args in [&["add", "cfg.json"][..], &["commit", "-qm", "config"]] {
+        assert!(Command::new("git")
+            .args(args)
+            .current_dir(&f.repo)
+            .status()
+            .unwrap()
+            .success());
+    }
+    f.vepo_ok(&["new", "cli"]);
+    let store = VepoStore::open(&f.repo).unwrap();
+    let initial = store.resolve("cli").unwrap();
+    let side = |owner: &str, key: &str| ConflictSide {
+        delta_id: HashId::from_bytes(owner.as_bytes()),
+        op: DeltaOp {
+            path: "cfg.json".into(),
+            tier: OpTier::Structural,
+            key: format!("key:/{key}"),
+            op: OpKind::SetKey {
+                key_path: format!("/{key}"),
+                value_json: "1".into(),
+                base_value_json: None,
+                after_key: None,
+            },
+        },
+    };
+    let group = side("one", "a");
+    let conflict = Conflict::new(
+        "cfg.json",
+        "file:*",
+        "file conflict",
+        vec![group.clone(), side("one", "b"), side("two", "c")],
+    );
+    let index = conflict
+        .sides
+        .iter()
+        .position(|s| s.delta_id == group.delta_id)
+        .unwrap();
+    let cid = conflict.id.short().to_owned();
+    let parent = Delta::new(
+        vec![initial.id],
+        initial.base,
+        vec![],
+        vec![conflict],
+        Provenance::new("fixture", "group"),
+    );
+    store.put_delta_and_set_ref(&parent, "cli").unwrap();
+    store.set_ref("mcp", &parent.id).unwrap();
+    f.vepo_ok(&["resolve", "cli", &cid, "--side", &index.to_string()]);
+    let (error, msg) = f.mcp_tool(
+        "vepo_resolve",
+        json!({"delta":"mcp","conflict_id":cid,"side":index}),
+    );
+    assert!(!error, "{msg}");
+    for name in ["cli", "mcp"] {
+        let resolved = store.resolve(name).unwrap();
+        assert!(resolved.conflicts.is_empty());
+        let contents = f.delta_file(name, "cfg.json").unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&contents).unwrap(),
+            json!({"a":1,"b":1}),
+            "{name}"
+        );
+    }
+    for target in [parent.id.as_str(), parent.id.short()] {
+        assert_ne!(f.vepo(&["resolve", target, &cid, "--drop"]).0, 0);
+        assert!(
+            f.mcp_tool(
+                "vepo_resolve",
+                json!({"delta":target, "conflict_id":cid,"drop":true})
+            )
+            .0
+        );
+        assert!(store.resolve_ref_delta(target).unwrap().is_none());
+    }
+}
+
+#[test]
+fn exports_include_live_edits_and_mcp_cannot_force_over_a_foreign_branch() {
+    let mut f = Fixture::new(0);
+    f.vepo_ok(&["new", "work"]);
+    let slot = f.lease_start("work");
+    for (branch, body) in [("from-mcp", "first"), ("from-cli", "second")] {
+        fs::write(slot.join("pending.txt"), body).unwrap();
+        if branch == "from-mcp" {
+            let (error, msg) = f.mcp_tool("vepo_export", json!({"delta":"work","branch":branch}));
+            assert!(!error, "{msg}");
+        } else {
+            f.vepo_ok(&["export", "work", "--branch", branch]);
+        }
+        let out = Command::new("git")
+            .current_dir(&f.repo)
+            .args(["show", &format!("{branch}:pending.txt")])
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        assert_eq!(out.stdout, body.as_bytes());
+    }
+    assert!(Command::new("git")
+        .current_dir(&f.repo)
+        .args(["branch", "foreign"])
+        .status()
+        .unwrap()
+        .success());
+    let (error, msg) = f.mcp_tool(
+        "vepo_export",
+        json!({"delta":"work","branch":"foreign","force":true}),
+    );
+    assert!(error && msg.contains("--force"), "{msg}");
+    f.lease_end("work");
 }

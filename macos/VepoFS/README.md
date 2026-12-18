@@ -23,8 +23,12 @@ vepo fskit status
 vepo run --backend mac-fskit <delta> -- ls -la
 ```
 
-## Live In-Place Delta Switching
-```bash
-vepo fskit ls
-vepo fskit switch <mount_id> <other-delta>
-```
+## Source and lifetime
+
+Explicit runs and opt-in lazy Slots use the same pinned Git commit, Delta and private
+writes. Host edits and host dependencies are unavailable inside this view. Use the
+default execution backend for projects requiring setup or dependency mounts.
+`vepo fskit ls` lists live mounts. To use a different Delta, finish the run or save
+and close the Slot, then open its replacement. The `vepo fskit switch` request
+remains available for legacy unpinned servers. Execution mounts reject it before
+looking up the requested Delta.

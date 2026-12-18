@@ -268,7 +268,7 @@ impl Outcome {
         match err {
             E::NotFound(_) => Self::NotFound,
             E::NotInitialized(_) => Self::NotInitialized,
-            E::ConcurrentUpdate { .. } => Self::ConcurrentUpdate,
+            E::ConcurrentUpdate { .. } | E::RefExists(_) => Self::ConcurrentUpdate,
             E::BaseMismatch { .. } => Self::BaseMismatch,
             E::InvalidPath(_) => Self::InvalidInput,
             E::Io(_) => Self::Io,

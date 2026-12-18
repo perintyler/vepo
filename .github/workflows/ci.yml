@@ -127,7 +127,7 @@ jobs:
       - name: Install test tools (infrastructure)
         run: |
           if [ "${{ runner.os }}" = "Linux" ]; then
-            .github/scripts/install-packages.sh rg:ripgrep mkfs.btrfs:btrfs-progs btrfs:btrfs-progs
+            .github/scripts/install-packages.sh rg:ripgrep mkfs.btrfs:btrfs-progs btrfs:btrfs-progs bwrap:bubblewrap fusermount3:fuse3
           else
             .github/scripts/install-packages.sh rg:ripgrep mergiraf:mergiraf
             mergiraf --version
@@ -160,6 +160,15 @@ jobs:
       - name: Doc tests
         if: ${{ !cancelled() }}
         run: cargo test --doc --workspace
+
+      - name: Check frozen pnpm builds through CLI and MCP
+        if: runner.os == 'Linux'
+        timeout-minutes: 10
+        run: |
+          cargo build --locked --bin vepo
+          export VEPO_PNPM_TOOLS="$RUNNER_TEMP/vepo-pnpm-tools"
+          bash scripts/virtual-pnpm/install-tools.sh "$VEPO_PNPM_TOOLS"
+          python3 scripts/virtual-pnpm/check.py target/debug/vepo
 
       - name: Mount btrfs loopback image (infrastructure)
         if: runner.os == 'Linux'

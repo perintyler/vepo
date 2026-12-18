@@ -5,7 +5,7 @@ use gix::ObjectId;
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
-use std::process::Command;
+use vepo_direct::source;
 
 #[derive(Clone, Copy)]
 struct Entry {
@@ -19,7 +19,7 @@ pub(crate) struct GitLower {
     root: ObjectId,
     trees: HashMap<ObjectId, HashMap<String, Entry>>,
     sizes: HashMap<ObjectId, u64>,
-    git_dir: tempfile::TempDir,
+    git_dir: Option<tempfile::TempDir>,
     index_ready: bool,
 }
 
@@ -30,45 +30,13 @@ fn io(e: impl std::fmt::Display) -> VfsError {
 impl GitLower {
     pub fn open(path: &Path, base: &str) -> Result<Self, VfsError> {
         let repo = gix::open_opts(path, gix::open::Options::isolated()).map_err(io)?;
-        let commit = ObjectId::from_hex(base.as_bytes()).map_err(io)?;
-        let root = repo
-            .find_commit(commit)
-            .map_err(io)?
-            .tree_id()
-            .map_err(io)?
-            .detach();
-
-        // Give stock Git a private, detached HEAD and index. Share only the
-        // object database via alternates. Don't inherit staged host changes.
-        let git_dir = tempfile::Builder::new()
-            .prefix("vepo-git-")
-            .tempdir_in(path.join(".vepo"))?;
-        let dir = git_dir.path();
-        fs::create_dir_all(dir.join("objects/info"))?;
-        fs::create_dir(dir.join("refs"))?;
-        fs::create_dir(dir.join("info"))?;
-        let mut exclude = String::new();
-        for m in vepo_core::SLOT_MARKER_FILES {
-            exclude.push('/');
-            exclude.push_str(m);
-            exclude.push('\n');
-        }
-        exclude.push_str("/.fseventsd/\n/.Spotlight-V100/\n/.Trashes/\n");
-        fs::write(dir.join("info/exclude"), exclude)?;
-        fs::write(dir.join("HEAD"), format!("{base}\n"))?;
-        fs::write(
-            dir.join("objects/info/alternates"),
-            format!(
-                "{}\n",
-                repo.common_dir().join("objects").canonicalize()?.display()
-            ),
-        )?;
+        let root = source::open_tree(&repo, base).map_err(io)?.id;
         Ok(Self {
             repo,
             root,
             trees: HashMap::new(),
             sizes: HashMap::new(),
-            git_dir,
+            git_dir: None,
             index_ready: false,
         })
     }
@@ -80,11 +48,11 @@ impl GitLower {
         if self.index_ready {
             return Ok(());
         }
-        let out = Command::new("git")
-            .current_dir(self.git_dir.path())
+        let git_dir = self.git_dir.as_ref().ok_or(VfsError::NotFound)?;
+        let out = crate::slot_head::git_command()
+            .current_dir(git_dir.path())
             .arg("--git-dir")
-            .arg(self.git_dir.path())
-            .env_remove("GIT_INDEX_FILE")
+            .arg(git_dir.path())
             .args(["read-tree", "HEAD"])
             .output()?;
         if !out.status.success() {
@@ -94,13 +62,25 @@ impl GitLower {
         Ok(())
     }
 
-    pub fn gitfile(&self) -> Vec<u8> {
-        format!("gitdir: {}\n", self.git_dir.path().display()).into_bytes()
+    pub fn attach_gitfile(&mut self, path: &Path, base: &str) -> Result<Vec<u8>, VfsError> {
+        // Give stock Git a private, detached HEAD and index. Share only the
+        // object database via alternates. Don't inherit staged host changes.
+        let git_dir = tempfile::Builder::new()
+            .prefix("vepo-git-")
+            .tempdir_in(path.join(".vepo"))?;
+        init_detached_git(
+            git_dir.path(),
+            &self.repo.common_dir().join("objects"),
+            base,
+        )?;
+        let data = format!("gitdir: {}\n", git_dir.path().display()).into_bytes();
+        self.git_dir = Some(git_dir);
+        Ok(data)
     }
 
     fn tree(&mut self, id: ObjectId) -> Result<&HashMap<String, Entry>, VfsError> {
         if let std::collections::hash_map::Entry::Vacant(slot) = self.trees.entry(id) {
-            let tree = self.repo.find_tree(id).map_err(io)?;
+            let tree = source::tree(&self.repo, id).map_err(io)?;
             let mut children = HashMap::new();
             for entry in tree.iter() {
                 let entry = entry.map_err(io)?;
@@ -173,6 +153,31 @@ impl GitLower {
 
     pub fn blob(&mut self, rel: &str) -> Result<Vec<u8>, VfsError> {
         let id = self.entry(rel)?.id;
-        Ok(self.repo.find_blob(id).map_err(io)?.take_data())
+        Ok(source::object(&self.repo, id)
+            .map_err(io)?
+            .try_into_blob()
+            .map_err(|_| io("expected Git blob"))?
+            .take_data())
     }
+}
+
+/// Stock Git sees a private detached HEAD. Only Git objects come from the host.
+pub(crate) fn init_detached_git(dir: &Path, objects: &Path, base: &str) -> std::io::Result<()> {
+    fs::create_dir_all(dir.join("objects/info"))?;
+    fs::create_dir(dir.join("refs"))?;
+    fs::create_dir(dir.join("info"))?;
+    let mut exclude = String::new();
+    for m in vepo_core::SLOT_MARKER_FILES {
+        exclude.push('/');
+        exclude.push_str(m);
+        exclude.push('\n');
+    }
+    exclude.push_str("/.fseventsd/\n/.Spotlight-V100/\n/.Trashes/\n");
+    fs::write(dir.join("info/exclude"), exclude)?;
+    fs::write(dir.join("HEAD"), format!("{base}\n"))?;
+    fs::write(
+        dir.join("objects/info/alternates"),
+        format!("{}\n", objects.canonicalize()?.display()),
+    )?;
+    Ok(())
 }

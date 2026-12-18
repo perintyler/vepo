@@ -1,3 +1,9 @@
+#[cfg(unix)]
+mod pool;
+#[cfg(unix)]
+pub(crate) mod private;
+use crate::reconcile::source::LeafEntry as _;
+use crate::reconcile::Entry;
 use crate::{
     ExecReport, MountOpts, MountedCheckout, ProjectError, Projector, RawWrite, RawWriteSet,
     SplitPlaneClassifier,
@@ -108,10 +114,10 @@ fn try_flock_shared(file: &File) -> bool {
 }
 
 /// Native macOS Virtual Checkout Projector with a **`flock`-leased Warm Skeleton Pool**:
-/// - Pool lives under `<repo>/.vepo/skeletons/<base_oid>/slot-{0,1,2,...}`
+/// - A repository pool contains numbered directories shared across Git bases.
 /// - Concurrent runs lease disjoint slots via `flock(LOCK_EX | LOCK_NB)`
-/// - Crash-dirty guard (`.vepo-slot-dirty`) forces clean rebuild if a prior run crashed
-/// - ALWAYS snapshots and reverts all command writes on unmount (even under `--no-capture` / `vepo verify`)
+/// - Dirty Slots are skipped until recovery
+/// - Leases supply their own capture observations. One-shot jobs snapshot source.
 /// - Strictly validates all paths before touching the filesystem
 /// - Enforces kernel-level host write safety via macOS Seatbelt (`sandbox-exec`)
 pub struct MacWarmSkeletonProjector {
@@ -658,6 +664,16 @@ impl MacWarmSkeletonProjector {
         (dists, nested_nm)
     }
 
+    /// Both CLI and MCP must select a directory when the Linux lower
+    /// cannot supply the package inputs or rewrite Python environment paths.
+    pub fn needs_private_install(repo: &Path, view: &VirtualView<'_>) -> bool {
+        crate::python_venv::VENV_DIR_NAMES
+            .iter()
+            .any(|name| repo.join(name).is_dir())
+            || Self::compute_dep_env_key_from_view(view)
+                != Self::compute_dep_inputs_key_from_host_files(repo)
+    }
+
     // Guarantee `slot_dir/node_modules` matches the Delta's declared dependency identity (`dep_env_key`).
     pub fn sync_slot_deps(
         &self,
@@ -907,7 +923,10 @@ impl MacWarmSkeletonProjector {
         let diverged_cache_ready =
             !need_workspace_install && self.dep_cache_dir(&delta_key).join("node_modules").is_dir();
         let delta_changed_dep_inputs = changed;
+        // A matching root key cannot supply the missing workspace install.
+        let needs_setup = missing_ws_nm && opts.setup_cmd.is_some() && opts.install_diverged_deps;
         if opts.writable_deps
+            && !needs_setup
             && (!opts.install_diverged_deps || diverged_cache_ready || !delta_changed_dep_inputs)
         {
             let cache_dir = self.dep_cache_dir(&delta_key);
@@ -958,7 +977,9 @@ impl MacWarmSkeletonProjector {
             .clone()
             .or_else(|| auto_install_cmd(slot_dir));
         let Some(cmd_str) = install_cmd else {
-            if delta_changed_dep_inputs && (slot_nm.is_dir() || need_workspace_install) {
+            if delta_changed_dep_inputs
+                && (slot_nm.is_dir() || host_nm.is_dir() || need_workspace_install)
+            {
                 return Err(ProjectError::Backend("Dependency inputs changed without a supported lockfile. Configure setup_cmd or use --writable-deps for a manual installation.".into()));
             }
             return Ok(());
@@ -1263,10 +1284,7 @@ impl MacWarmSkeletonProjector {
         total
     }
 
-    pub(crate) fn acquire_slot(
-        &self,
-        delta_touched: &std::collections::HashSet<String>,
-    ) -> Result<(usize, PathBuf, Arc<File>), ProjectError> {
+    fn prepare_pool(&self) -> Result<(), ProjectError> {
         fs::create_dir_all(&self.pool_root)?;
         let root_marker = self.pool_root.join(".vepo-repo-root");
         let needs_marker = fs::read(&root_marker)
@@ -1284,6 +1302,14 @@ impl MacWarmSkeletonProjector {
             let marker_bytes = marker_owned.as_bytes();
             let _ = fs::write(&root_marker, marker_bytes);
         }
+        Ok(())
+    }
+
+    pub(crate) fn acquire_slot(
+        &self,
+        delta_touched: &std::collections::HashSet<String>,
+    ) -> Result<(usize, PathBuf, Arc<File>), ProjectError> {
+        self.prepare_pool()?;
         // Pass 1 (base + intent-to-add affinity): prefer an unlocked warm slot at `self.base_oid`
         // whose `.vepo-slot-intent-added` set is a subset of `delta_touched` (avoiding redundant
         // `git update-index --force-remove` + `git add --intent-to-add` spawns across deltas).
@@ -1372,294 +1398,63 @@ impl MacWarmSkeletonProjector {
         ))
     }
 
-    /// Incrementally roll a clean warm slot from `prev_base` to `self.base_oid` via single-pass
-    /// in-process `gix` tree diff (zero `git diff` subprocesses, zero `lookup_entry_by_path`).
-    /// Returns `Ok(None)` to fall back to a full rebuild, or `Ok(Some(pending_index_child))`
-    /// where `pending_index_child` is an optional in-flight `PendingIndexChild` handle
-    /// that the caller MUST wait on before executing commands in the slot.
+    /// Reuse only a checked, idle Slot. Failure leaves its dirty marker
+    /// intact. There is no fallback to rebuilding over the old directory.
+    #[cfg(unix)]
     fn roll_forward_slot(
         &self,
         slot_dir: &Path,
         prev_base: &str,
-    ) -> Result<Option<Option<PendingIndexChild>>, ProjectError> {
+    ) -> Result<(pool::Entries, IndexStatSyncPlan), ProjectError> {
         let diff_start = Instant::now();
-        let Some(raw_diff) =
-            vepo_direct::diff_git_trees(&self.repo_root, prev_base, &self.base_oid)
-        else {
-            return Ok(None);
-        };
+        let changed = vepo_direct::diff_git_paths(&self.repo_root, prev_base, &self.base_oid)
+            .ok_or_else(|| ProjectError::Backend("cannot read Slot base diff".into()))?;
         crate::trace_slot_phase("tree_diff", diff_start);
-        // On macOS, when >250 files changed and the host repo's HEAD already matches `self.base_oid`,
-        // falling back to `ensure_slot_warm`'s O(1) APFS subtree `clonefile` from `repo_root`
-        // (~160-200ms) is 2-3x faster than writing hundreds/thousands of individual files (~385-550ms).
-        #[cfg(target_os = "macos")]
-        if raw_diff.len() > 250
-            && current_git_head_oid(&self.repo_root).as_deref() == Some(self.base_oid.as_str())
-        {
-            return Ok(None);
-        }
-        // Fall back to full cold rebuild only if the diff is massive (> 25,000 files).
-        if raw_diff.len() > 25_000 {
-            return Ok(None);
-        }
-        let mut changed: Vec<String> = Vec::with_capacity(raw_diff.len());
-        let mut entries: Vec<Option<vepo_direct::GitTreeEntry>> =
-            Vec::with_capacity(raw_diff.len());
-        for (rel, entry) in raw_diff {
-            if matches!(entry, Some(vepo_direct::GitTreeEntry::Submodule)) {
-                return Ok(None);
-            }
-            let Ok(clean) = validate_rel_path(&rel) else {
-                return Ok(None);
-            };
-            changed.push(clean);
-            entries.push(entry);
-        }
+        let slot_git = crate::slot_git_dir(slot_dir)
+            .ok_or_else(|| ProjectError::Backend("missing Slot gitdir".into()))?;
+        let source = crate::index_stat_sync::StatSource::load_trusted_slot(
+            &slot_git,
+            &slot_git.join("index"),
+            slot_dir,
+        );
+        let expected = pool::advance(
+            &self.repo_root,
+            slot_dir,
+            prev_base,
+            &self.base_oid,
+            &changed,
+            &Default::default(),
+        )?;
 
-        // Crash guard: mark slot dirty before mutating any file on disk.
-        let dirty = slot_dir.join(".vepo-slot-dirty");
-        fs::write(&dirty, b"rolling-forward")?;
-
-        // Overlap `.git/index` refresh with working-tree file writes:
-        // - For small diffs (`<= 32` paths), feed exact `(mode, blob_oid, path)` entries to
-        //   `git update-index --index-info` (~5-14ms instead of ~23-30ms for full `git read-tree`).
-        // - For larger diffs, spawn `git read-tree <base_oid>` concurrently so its latency hides
-        //   behind parallel working-tree writes.
-        let slot_git = crate::slot_git_dir(slot_dir).unwrap_or_else(|| slot_dir.join(".git"));
-        let mut used_update_index = false;
-        let mut prev_index = None;
-        let read_tree_child = if slot_git.is_dir() {
-            let head_matches_host =
-                current_git_head_oid(&self.repo_root).as_deref() == Some(self.base_oid.as_str());
-            let git_dirs = resolve_git_dirs(&self.repo_root);
-            let head_content = if head_matches_host {
-                git_dirs
-                    .as_ref()
-                    .and_then(|(hgd, _)| fs::read_to_string(hgd.join("HEAD")).ok())
-                    .unwrap_or_else(|| format!("{}\n", self.base_oid))
-            } else {
-                format!("{}\n", self.base_oid)
-            };
-            if let Some((_, common_git)) = git_dirs.as_ref() {
-                freeze_slot_git_head(&slot_git, common_git, &head_content, &self.base_oid);
-            } else {
-                let _ = fs::write(slot_git.join("HEAD"), &head_content);
-            }
-            if !changed.is_empty() && slot_git.join("index").is_file() {
-                let can_use_index_info = changed.len() <= 32
-                    && changed.iter().all(|p| {
-                        !p.contains('"')
-                            && !p.contains('\t')
-                            && !p.contains('\n')
-                            && !p.contains('\r')
-                    });
-                if can_use_index_info {
-                    use std::io::Write;
-                    let mut buf = String::with_capacity(changed.len() * 80);
-                    for (rel, entry) in changed.iter().zip(entries.iter()) {
-                        match entry {
-                            Some(vepo_direct::GitTreeEntry::File { bytes, executable }) => {
-                                let mode = if *executable { "100755" } else { "100644" };
-                                let oid = git_blob_sha1_hex(bytes);
-                                buf.push_str(mode);
-                                buf.push(' ');
-                                buf.push_str(&oid);
-                                buf.push('\t');
-                                buf.push_str(rel);
-                                buf.push('\n');
-                            }
-                            Some(vepo_direct::GitTreeEntry::Symlink { target }) => {
-                                let oid = git_blob_sha1_hex(target.as_bytes());
-                                buf.push_str("120000 ");
-                                buf.push_str(&oid);
-                                buf.push('\t');
-                                buf.push_str(rel);
-                                buf.push('\n');
-                            }
-                            None => {
-                                buf.push_str("0 0000000000000000000000000000000000000000\t");
-                                buf.push_str(rel);
-                                buf.push('\n');
-                            }
-                            Some(vepo_direct::GitTreeEntry::Submodule) => unreachable!(),
-                        }
-                    }
-                    let mut child = crate::slot_head::git_command()
-                        .arg("-C")
-                        .arg(slot_dir)
-                        .args(["update-index", "--index-info"])
-                        .stdin(std::process::Stdio::piped())
-                        .stdout(std::process::Stdio::null())
-                        .stderr(std::process::Stdio::null())
-                        .spawn()
-                        .ok();
-                    if let Some(ref mut ch) = child {
-                        if let Some(mut stdin) = ch.stdin.take() {
-                            let _ = stdin.write_all(buf.as_bytes());
-                        }
-                        used_update_index = true;
-                    }
-                    child
-                } else {
-                    prev_index = link_prev_slot_index(&slot_git);
-                    crate::slot_head::git_command()
-                        .arg("-C")
-                        .arg(slot_dir)
-                        .args(["read-tree", read_tree_target(&self.base_oid)])
-                        .stdout(std::process::Stdio::null())
-                        .stderr(std::process::Stdio::null())
-                        .spawn()
-                        .ok()
-                }
-            } else {
-                None
-            }
+        // Keep the index update synchronous. Small and large diffs use the
+        // same pinned tree and no child can outlive a failed mount.
+        let (host_git, common_git) = resolve_git_dirs(&self.repo_root)
+            .ok_or_else(|| ProjectError::Backend("missing host gitdir".into()))?;
+        let head = if current_git_head_oid(&self.repo_root).as_deref() == Some(&self.base_oid) {
+            fs::read_to_string(host_git.join("HEAD"))?
         } else {
-            None
+            format!("{}\n", self.base_oid)
         };
-
-        if slot_git.is_dir() && !changed.is_empty() && read_tree_child.is_none() {
+        freeze_slot_git_head(&slot_git, &common_git, &head, &self.base_oid);
+        if !slot_at_base(slot_dir, &self.base_oid)
+            || !crate::slot_head::git_command()
+                .arg("-C")
+                .arg(slot_dir)
+                .args(["read-tree", read_tree_target(&self.base_oid)])
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()?
+                .success()
+        {
             return Err(ProjectError::Backend(
-                "could not start Slot index update".into(),
+                "failed to update Slot index to new base".into(),
             ));
         }
-
-        // Pass A: Deletions first (handles file <-> directory swaps cleanly) + prune empty parent dirs.
-        for (rel, entry) in changed.iter().zip(entries.iter()) {
-            if entry.is_none() {
-                let dst = slot_dir.join(rel);
-                if let Ok(meta) = fs::symlink_metadata(&dst) {
-                    if meta.file_type().is_dir() {
-                        let _ = fs::remove_dir_all(&dst);
-                    } else {
-                        let _ = fs::remove_file(&dst);
-                    }
-                }
-                prune_empty_parents(slot_dir, &dst);
-            }
-        }
-
-        // Pass B: Additions & modifications.
-        // Group & create unique parent dirs up front so parallel writers never contend on `create_dir_all`.
-        let mut parent_dirs: BTreeSet<PathBuf> = BTreeSet::new();
-        for (rel, entry) in changed.iter().zip(entries.iter()) {
-            if entry.is_some() {
-                if let Some(p) = slot_dir.join(rel).parent() {
-                    parent_dirs.insert(p.to_path_buf());
-                }
-            }
-        }
-        for p in &parent_dirs {
-            fs::create_dir_all(p)?;
-        }
-        let bulk = changed.len() >= 64;
-        if bulk {
-            changed.par_iter().zip(entries.par_iter()).try_for_each(
-                |(rel, entry)| -> std::io::Result<()> {
-                    let Some(e) = entry else {
-                        return Ok(());
-                    };
-                    let dst = slot_dir.join(rel);
-                    match e {
-                        vepo_direct::GitTreeEntry::File { bytes, executable } => {
-                            if fs::write(&dst, bytes).is_err() {
-                                if let Ok(meta) = fs::symlink_metadata(&dst) {
-                                    if meta.file_type().is_dir() {
-                                        let _ = fs::remove_dir_all(&dst);
-                                    } else {
-                                        let _ = fs::remove_file(&dst);
-                                    }
-                                }
-                                fs::write(&dst, bytes)?;
-                            }
-                            #[cfg(unix)]
-                            if *executable {
-                                use std::os::unix::fs::PermissionsExt;
-                                let _ =
-                                    fs::set_permissions(&dst, fs::Permissions::from_mode(0o755));
-                            }
-                        }
-                        vepo_direct::GitTreeEntry::Symlink { target } => {
-                            if let Ok(meta) = fs::symlink_metadata(&dst) {
-                                if meta.file_type().is_dir() {
-                                    let _ = fs::remove_dir_all(&dst);
-                                } else {
-                                    let _ = fs::remove_file(&dst);
-                                }
-                            }
-                            #[cfg(unix)]
-                            std::os::unix::fs::symlink(target, &dst)?;
-                            #[cfg(not(unix))]
-                            fs::write(&dst, target.as_bytes())?;
-                        }
-                        vepo_direct::GitTreeEntry::Submodule => unreachable!(),
-                    }
-                    Ok(())
-                },
-            )?;
-        } else {
-            for (rel, entry) in changed.iter().zip(entries.iter()) {
-                let Some(e) = entry else {
-                    continue;
-                };
-                let dst = slot_dir.join(rel);
-                match e {
-                    vepo_direct::GitTreeEntry::File { bytes, executable } => {
-                        if let Ok(meta) = fs::symlink_metadata(&dst) {
-                            if meta.file_type().is_dir() {
-                                let _ = fs::remove_dir_all(&dst);
-                            } else if meta.file_type().is_symlink() {
-                                let _ = fs::remove_file(&dst);
-                            }
-                        }
-                        fs::write(&dst, bytes)?;
-                        #[cfg(unix)]
-                        {
-                            use std::os::unix::fs::PermissionsExt;
-                            let cur_exec = fs::metadata(&dst)
-                                .map(|m| m.permissions().mode() & 0o111 != 0)
-                                .unwrap_or(false);
-                            if cur_exec != *executable {
-                                let mode = if *executable { 0o755 } else { 0o644 };
-                                let _ = fs::set_permissions(&dst, fs::Permissions::from_mode(mode));
-                            }
-                        }
-                    }
-                    vepo_direct::GitTreeEntry::Symlink { target } => {
-                        if let Ok(meta) = fs::symlink_metadata(&dst) {
-                            if meta.file_type().is_dir() {
-                                let _ = fs::remove_dir_all(&dst);
-                            } else {
-                                let _ = fs::remove_file(&dst);
-                            }
-                        }
-                        #[cfg(unix)]
-                        std::os::unix::fs::symlink(target, &dst)?;
-                        #[cfg(not(unix))]
-                        fs::write(&dst, target.as_bytes())?;
-                    }
-                    vepo_direct::GitTreeEntry::Submodule => unreachable!(),
-                }
-            }
-        }
-
-        // Reconcile `.vepo-slot-applied`: remove any path updated by roll-forward.
-        let applied_file = slot_dir.join(".vepo-slot-applied");
-        if applied_file.is_file() {
-            let changed_set: std::collections::HashSet<&str> =
-                changed.iter().map(String::as_str).collect();
-            if let Ok(raw) = fs::read_to_string(&applied_file) {
-                let kept: Vec<&str> = raw
-                    .lines()
-                    .map(str::trim)
-                    .filter(|l| !l.is_empty() && !changed_set.contains(*l))
-                    .collect();
-                if kept.is_empty() {
-                    let _ = fs::remove_file(&applied_file);
-                } else {
-                    let _ = fs::write(&applied_file, kept.join("\n"));
-                }
-            }
+        crate::slot_head::check_slot_index(slot_dir)?;
+        // read-tree discarded all previous intent-to-add entries.
+        let intent = slot_dir.join(".vepo-slot-intent-added");
+        if intent.try_exists()? {
+            fs::remove_file(intent)?;
         }
 
         // Invalidate `*.tsbuildinfo` and JS dependency keys when manifests/TS sources changed.
@@ -1716,41 +1511,24 @@ impl MacWarmSkeletonProjector {
             slot_dir.join(".vepo-skeleton-ready"),
             self.base_oid.as_bytes(),
         )?;
-        // Note: if `read_tree_child` is still running, keep `.vepo-slot-dirty` until `mount()`
-        // finishes waiting on it (or clears it on `unmount()`), so a crash mid-index-update
-        // triggers a clean rebuild next time.
-        if read_tree_child.is_none() {
-            let _ = fs::remove_file(&dirty);
-        }
-        Ok(Some(read_tree_child.map(|child| PendingIndexChild {
-            child,
-            used_update_index,
-            prev_index,
-        })))
+        Ok((
+            expected,
+            IndexStatSyncPlan {
+                source,
+                exclude: Default::default(),
+            },
+        ))
     }
 
-    /// Ensure `slot_dir` is a clean Warm Skeleton at `self.base_oid`.
-    /// Returns `(is_cold_rebuild, elapsed_ms, pending_index_child, index_stat_sync)`:
-    /// - Warm hit (exact base match): `(false, 0, None, None)`
-    /// - Incremental roll-forward: `(false, ~5-15ms, pending_index_child, None)`
-    /// - Full cold rebuild: `(true, cold_ms, None, Some(plan))`
-    ///
-    /// `index_stat_sync` (and, for a roll-forward, `pending_index_child`) says how `mount()` may
-    /// refresh the Slot index stat cache once all of its own writes are done.
+    /// Return cold status, setup time, entries to recheck after setup and
+    /// optional index stat cache work.
     fn ensure_slot_warm(
         &self,
         slot_dir: &Path,
         progress: &crate::StartupProgress,
         allow_btrfs_snapshot: bool,
-    ) -> Result<
-        (
-            bool,
-            u128,
-            Option<PendingIndexChild>,
-            Option<IndexStatSyncPlan>,
-        ),
-        ProjectError,
-    > {
+        delta_touched: &std::collections::HashSet<String>,
+    ) -> Result<SlotSetup, ProjectError> {
         let marker = slot_dir.join(".vepo-skeleton-ready");
         let dirty = slot_dir.join(".vepo-slot-dirty");
         // A tool in the previous session may have moved Git HEAD (checkout, pull, reset). The
@@ -1768,6 +1546,21 @@ impl MacWarmSkeletonProjector {
             if let Ok(prev_raw) = fs::read_to_string(&marker) {
                 let prev = prev_raw.trim();
                 if prev == self.base_oid {
+                    #[cfg(unix)]
+                    let expected = if is_full_git_oid(prev) {
+                        fs::File::create_new(&dirty)?;
+                        pool::advance(&self.repo_root, slot_dir, prev, prev, &[], delta_touched)
+                            .map_err(|e| {
+                                ProjectError::Backend(format!(
+                                    "Cannot reuse Slot {}. Files kept for recovery. {e}",
+                                    slot_dir.display()
+                                ))
+                            })?
+                    } else {
+                        BTreeMap::new()
+                    };
+                    #[cfg(not(unix))]
+                    let expected = BTreeMap::new();
                     let slot_git =
                         crate::slot_git_dir(slot_dir).unwrap_or_else(|| slot_dir.join(".git"));
                     if slot_git
@@ -1793,18 +1586,34 @@ impl MacWarmSkeletonProjector {
                             .join(crate::index_stat_sync::STAT_TRUST_MARKER)
                             .is_file();
                     let plan = legacy_index.then(IndexStatSyncPlan::default);
-                    return Ok((false, 0, None, plan));
+                    return Ok(SlotSetup {
+                        is_cold_rebuild: false,
+                        cold_ms: 0,
+                        expected,
+                        index_stat_plan: plan,
+                    });
                 }
+                #[cfg(unix)]
                 if is_full_git_oid(prev) && is_full_git_oid(&self.base_oid) {
                     let t_rf = Instant::now();
-                    if let Some(pending) = self.roll_forward_slot(slot_dir, prev)? {
-                        let _ = crate::python_venv::ensure_slot_venvs_isolated_filtered(
-                            &self.repo_root,
-                            slot_dir,
-                            |name| self.has_tracked_under(Path::new(name)),
-                        );
-                        return Ok((false, t_rf.elapsed().as_millis(), pending, None));
-                    }
+                    fs::File::create_new(&dirty)?;
+                    let (expected, plan) = self.roll_forward_slot(slot_dir, prev).map_err(|e| {
+                        ProjectError::Backend(format!(
+                            "Cannot advance Slot {}. Files kept for recovery. {e}",
+                            slot_dir.display()
+                        ))
+                    })?;
+                    let _ = crate::python_venv::ensure_slot_venvs_isolated_filtered(
+                        &self.repo_root,
+                        slot_dir,
+                        |name| self.has_tracked_under(Path::new(name)),
+                    );
+                    return Ok(SlotSetup {
+                        is_cold_rebuild: false,
+                        cold_ms: t_rf.elapsed().as_millis(),
+                        expected,
+                        index_stat_plan: Some(plan),
+                    });
                 }
             }
         }
@@ -1826,7 +1635,12 @@ impl MacWarmSkeletonProjector {
                 btrfs_git.join(crate::index_stat_sync::STAT_TRUST_MARKER),
                 b"1\n",
             );
-            return Ok((true, t0.elapsed().as_millis(), None, None));
+            return Ok(SlotSetup {
+                is_cold_rebuild: true,
+                cold_ms: t0.elapsed().as_millis(),
+                expected: BTreeMap::new(),
+                index_stat_plan: None,
+            });
         }
         // Fast sibling slot cloning on macOS: if another idle slot (e.g. `slot-0`) is already warm
         // at the exact same `base_oid`, APFS `clonefile(2)` it into `slot_dir` in <15ms instead of
@@ -1851,7 +1665,8 @@ impl MacWarmSkeletonProjector {
                 if !try_flock_shared(&sib_lock) {
                     continue;
                 }
-                let sib_clean = slot_available(&sibling)
+                let sib_clean = !sibling.join(".vepo-slot-applied").try_exists()?
+                    && slot_available(&sibling)
                     && slot_at_base(&sibling, &self.base_oid)
                     && fs::read_to_string(sibling.join(".vepo-skeleton-ready"))
                         .map(|s| s.trim() == self.base_oid)
@@ -1913,7 +1728,12 @@ impl MacWarmSkeletonProjector {
                             source,
                             exclude: Default::default(),
                         };
-                        return Ok((false, t0.elapsed().as_millis(), None, Some(plan)));
+                        return Ok(SlotSetup {
+                            is_cold_rebuild: false,
+                            cold_ms: t0.elapsed().as_millis(),
+                            expected: BTreeMap::new(),
+                            index_stat_plan: Some(plan),
+                        });
                     }
                 }
                 drop(sib_lock);
@@ -2237,12 +2057,7 @@ impl MacWarmSkeletonProjector {
             // drive copy progress explicitly instead of through wall-clock delays. While it is
             // set, the host `git diff` is awaited before copying and `<gate>.copy-waiting` is
             // written, so a test can change host files after the diff but before the copy.
-            let test_copy_gate = (std::env::var("VEPO_TEST_HOOKS").as_deref() == Ok("1"))
-                .then(|| std::env::var_os("VEPO_TEST_COPY_GATE"))
-                .flatten()
-                .filter(|v| !v.is_empty())
-                .map(PathBuf::from)
-                .or_else(test_copy_gate_override);
+            let test_copy_gate = copy_gate();
             let mut early_diff: Option<Option<Vec<u8>>> = None;
             if let Some(gate) = &test_copy_gate {
                 early_diff = Some(h_diff.take().and_then(|h| h.join().ok().flatten()));
@@ -2262,14 +2077,7 @@ impl MacWarmSkeletonProjector {
                         if let Some(gate) = &test_copy_gate {
                             let ticket =
                                 gate_claimed.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-                            while fs::read_to_string(gate)
-                                .ok()
-                                .and_then(|v| v.trim().parse::<u64>().ok())
-                                .unwrap_or(0)
-                                < ticket
-                            {
-                                std::thread::sleep(std::time::Duration::from_millis(5));
-                            }
+                            wait_for_copy(gate, ticket);
                         }
                         let src = self.repo_root.join(rel);
                         let dst = slot_dir.join(rel);
@@ -2386,7 +2194,12 @@ impl MacWarmSkeletonProjector {
         })?;
 
         fs::write(&marker, self.base_oid.as_bytes())?;
-        Ok((true, t0.elapsed().as_millis(), None, plan))
+        Ok(SlotSetup {
+            is_cold_rebuild: true,
+            cold_ms: t0.elapsed().as_millis(),
+            expected: BTreeMap::new(),
+            index_stat_plan: plan,
+        })
     }
 
     fn hydrate_non_head_base_from_diff(
@@ -2496,163 +2309,132 @@ impl MacWarmSkeletonProjector {
         }
     }
 
-    fn snapshot_source_tree(slot_dir: &Path) -> BTreeMap<String, (u64, i128)> {
-        type SnapChunks = std::sync::Mutex<Vec<Vec<(String, (u64, i128))>>>;
-        fn walk_dir_par(dir: &Path, rel_prefix: &str, depth: usize, out: &SnapChunks) {
-            const SKIP: &[&str] = &[
-                ".git",
-                ".vepo",
-                "node_modules",
-                "target",
-                ".pnpm-store",
-                "venv",
-                ".venv",
-            ];
-            const MARKERS: &[&str] = vepo_core::SLOT_MARKER_FILES;
-            let Ok(rd) = fs::read_dir(dir) else {
-                return;
-            };
-            let mut local = Vec::new();
-            let mut subdirs: Vec<(PathBuf, String)> = Vec::new();
-            for entry in rd.flatten() {
-                let name = entry.file_name();
-                let ns = name.to_string_lossy();
-                if depth == 0 && MARKERS.contains(&ns.as_ref()) {
-                    continue;
-                }
-                let Ok(ft) = entry.file_type() else {
-                    continue;
-                };
-                if ft.is_dir() {
-                    if !SKIP.contains(&ns.as_ref()) {
-                        let sub_rel = if rel_prefix.is_empty() {
-                            ns.into_owned()
-                        } else {
-                            let mut s = String::with_capacity(rel_prefix.len() + 1 + ns.len());
-                            s.push_str(rel_prefix);
-                            s.push('/');
-                            s.push_str(&ns);
-                            s
-                        };
-                        subdirs.push((entry.path(), sub_rel));
-                    }
-                    continue;
-                }
-                if ft.is_file() {
-                    if let Ok(meta) = entry.metadata() {
-                        let mtime = meta
-                            .modified()
-                            .ok()
-                            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                            .map(|d| d.as_nanos() as i128)
-                            .unwrap_or(0);
-                        #[cfg(unix)]
-                        let exec_bit: i128 = {
-                            use std::os::unix::fs::PermissionsExt;
-                            if meta.permissions().mode() & 0o111 != 0 {
-                                1
-                            } else {
-                                0
-                            }
-                        };
-                        #[cfg(not(unix))]
-                        let exec_bit: i128 = 0;
-                        let rel = if rel_prefix.is_empty() {
-                            ns.into_owned()
-                        } else {
-                            let mut s = String::with_capacity(rel_prefix.len() + 1 + ns.len());
-                            s.push_str(rel_prefix);
-                            s.push('/');
-                            s.push_str(&ns);
-                            s
-                        };
-                        local.push((rel, (meta.len(), (mtime << 2) | (exec_bit << 1))));
-                    }
-                } else if ft.is_symlink() {
-                    let p = entry.path();
-                    if let Ok(target) = fs::read_link(&p) {
-                        let h = blake3::hash(target.to_string_lossy().as_bytes());
-                        let b = h.as_bytes();
-                        let sig = i128::from_le_bytes([
-                            b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10],
-                            b[11], b[12], b[13], b[14], 0,
-                        ]);
-                        let rel = if rel_prefix.is_empty() {
-                            ns.into_owned()
-                        } else {
-                            let mut s = String::with_capacity(rel_prefix.len() + 1 + ns.len());
-                            s.push_str(rel_prefix);
-                            s.push('/');
-                            s.push_str(&ns);
-                            s
-                        };
-                        local.push((rel, (u64::MAX, (sig << 2) | 1)));
-                    }
-                }
-            }
-            if !local.is_empty() {
-                if let Ok(mut g) = out.lock() {
-                    g.push(local);
-                }
-            }
-            if subdirs.len() > 1 && depth < 4 {
-                subdirs.par_iter().for_each(|(sub, sub_rel)| {
-                    walk_dir_par(sub, sub_rel, depth + 1, out);
-                });
-            } else {
-                for (sub, sub_rel) in &subdirs {
-                    walk_dir_par(sub, sub_rel, depth + 1, out);
-                }
-            }
-        }
+    // Metadata cannot distinguish a same-length edit with restored mtime.
+    // Use the same typed leaf comparisons as native lease reconciliation.
+    // An incomplete walk must never become a successful empty change list.
+    fn snapshot_source_tree(slot_dir: &Path) -> Result<BTreeMap<String, Entry>, ProjectError> {
+        Self::scan_tree(slot_dir, |_| false)
+    }
 
-        let collected = std::sync::Mutex::new(Vec::new());
-        walk_dir_par(slot_dir, "", 0, &collected);
-        let mut snap = BTreeMap::new();
-        if let Ok(chunks) = collected.into_inner() {
-            for chunk in chunks {
-                for (k, v) in chunk {
-                    snap.insert(k, v);
+    fn snapshot_with_tracked(
+        &self,
+        root: &Path,
+        applied: &[String],
+    ) -> Result<BTreeMap<String, Entry>, ProjectError> {
+        Self::scan_tree(root, |rel| {
+            applied.iter().any(|p| Path::new(p).starts_with(rel)) || self.has_tracked_under(rel)
+        })
+    }
+
+    fn scan_tree(
+        slot_dir: &Path,
+        include: impl Fn(&Path) -> bool,
+    ) -> Result<BTreeMap<String, Entry>, ProjectError> {
+        const SKIP: &[&str] = &["node_modules", "target", ".pnpm-store", "venv", ".venv"];
+        let walk = WalkDir::new(slot_dir)
+            .follow_root_links(false)
+            .into_iter()
+            .filter_entry(|entry| {
+                let name = entry.file_name().to_str().unwrap_or_default();
+                // A private Git directory may be referenced by a regular .git file.
+                entry.depth() == 0
+                    || !(name.eq_ignore_ascii_case(".git")
+                        || name.eq_ignore_ascii_case(".vepo")
+                        || entry.depth() == 1
+                            && vepo_core::is_slot_marker_path(&name.to_ascii_lowercase())
+                        || entry.file_type().is_dir()
+                            && SKIP.contains(&name)
+                            && !include(
+                                entry
+                                    .path()
+                                    .strip_prefix(slot_dir)
+                                    .expect("walk rooted at Slot"),
+                            ))
+            });
+        let mut paths = Vec::new();
+        for entry in walk {
+            let entry = entry.map_err(std::io::Error::from)?;
+            if entry.file_type().is_dir() {
+                continue;
+            }
+            let path = entry
+                .path()
+                .strip_prefix(slot_dir)
+                .expect("walk rooted at Slot");
+            let rel = path.to_str().ok_or_else(|| {
+                ProjectError::Backend(format!("cannot snapshot non-UTF-8 Slot path {path:?}"))
+            })?;
+            paths.push(rel.to_owned());
+        }
+        paths
+            .into_par_iter()
+            .map(|rel| {
+                #[cfg(unix)]
+                let entry = crate::reconcile::native::working(slot_dir, &rel)?;
+                #[cfg(not(unix))]
+                let entry = {
+                    let path = slot_dir.join(&rel);
+                    if fs::symlink_metadata(&path)?.is_symlink() {
+                        Entry::Symlink {
+                            target: blake3::hash(
+                                fs::read_link(path)?.as_os_str().as_encoded_bytes(),
+                            ),
+                        }
+                    } else {
+                        Entry::File {
+                            content: blake3::hash(&fs::read(path)?),
+                            executable: false,
+                        }
+                    }
+                };
+                if entry == Entry::Absent {
+                    return Err(ProjectError::ObservationChanged(rel));
                 }
+                Ok((rel, entry))
+            })
+            .collect()
+    }
+
+    fn changed_source(
+        &self,
+        checkout: &MountedCheckout,
+    ) -> Result<BTreeMap<String, Entry>, ProjectError> {
+        let mut post = self.snapshot_with_tracked(&checkout.mount_path, &checkout.applied_paths)?;
+        let mut changes = BTreeMap::new();
+        for (path, previous) in &checkout.pre_snapshot {
+            let current = post.remove(path).unwrap_or(Entry::Absent);
+            if current != *previous {
+                changes.insert(path.clone(), current);
             }
         }
-        snap
+        changes.extend(post);
+        Ok(changes)
     }
 
     /// Return the subset of `paths` that are tracked in the current base (`self.base_oid`).
     /// Used to guard `force_remove_index_entries` and `.vepo-slot-intent-added` so a stale
     /// intent-to-add entry that outlived a base change never removes a real tracked index entry.
-    fn base_tracked_paths(&self, paths: &[String]) -> BTreeSet<String> {
+    fn base_tracked_paths(&self, paths: &[String]) -> Result<BTreeSet<String>, ProjectError> {
+        use vepo_direct::source::{base_kind, Kind};
         let mut tracked = BTreeSet::new();
-        if paths.is_empty() {
-            return tracked;
-        }
-        if self.base_oid.len() == 40 {
-            if let Some(entries) =
-                vepo_direct::read_entries_from_git_oid(&self.repo_root, &self.base_oid, paths)
-            {
-                for (path, entry) in paths.iter().zip(entries) {
-                    if entry.is_some() {
-                        tracked.insert(path.clone());
-                    }
-                }
-                return tracked;
-            }
-        }
         for path in paths {
-            if vepo_direct::read_base_file(&self.repo_root, Some(&self.base_oid), path)
-                .ok()
-                .flatten()
-                .is_some()
-            {
+            if base_kind(&self.repo_root, Some(&self.base_oid), path)? != Kind::Absent {
                 tracked.insert(path.clone());
             }
         }
-        tracked
+        Ok(tracked)
     }
 }
 
 impl Projector for MacWarmSkeletonProjector {
+    fn execution_site(&self) -> crate::execution::ExecutionSite {
+        crate::execution::ExecutionSite::NativeDirectory
+    }
+
+    fn can_quarantine_capture(&self) -> bool {
+        cfg!(unix)
+    }
+
     fn mount(
         &self,
         view: &VirtualView<'_>,
@@ -2668,8 +2450,12 @@ impl Projector for MacWarmSkeletonProjector {
         let seed_start = Instant::now();
         let allow_btrfs_snapshot = crate::btrfs_snapshot::is_enabled()
             && crate::btrfs_snapshot::is_source_only_eligible(&self.repo_root, view, opts);
-        let (is_cold_rebuild, cold_ms, mut pending_index_child, mut index_stat_plan) =
-            self.ensure_slot_warm(&slot_dir, &progress, allow_btrfs_snapshot)?;
+        let SlotSetup {
+            is_cold_rebuild,
+            cold_ms,
+            mut expected,
+            mut index_stat_plan,
+        } = self.ensure_slot_warm(&slot_dir, &progress, allow_btrfs_snapshot, &delta_touched)?;
         crate::trace_slot_phase("skeleton", seed_start);
         let t0 = Instant::now();
 
@@ -2793,6 +2579,9 @@ impl Projector for MacWarmSkeletonProjector {
                     let Ok(clean_rel) = validate_rel_path(&rel_str) else {
                         continue;
                     };
+                    if expected.contains_key(&clean_rel) {
+                        continue;
+                    }
                     check_module_parents(&slot_dir, &clean_rel)?;
                     let dst = slot_dir.join(&clean_rel);
                     if dst.exists() || dst.symlink_metadata().is_ok() {
@@ -2817,76 +2606,89 @@ impl Projector for MacWarmSkeletonProjector {
             let rel = validate_rel_path(&raw_rel)?;
             check_module_parents(&slot_dir, &rel)?;
             let dst = slot_dir.join(&rel);
-            let mut exists_in_delta = false;
-            if let Some(sym_target) = view.projected_link(&rel)? {
-                exists_in_delta = true;
-                let unchanged = fs::read_link(&dst)
-                    .map(|cur| cur.as_os_str() == sym_target.as_os_str())
-                    .unwrap_or(false);
-                if !unchanged {
-                    if dst.exists() || dst.symlink_metadata().is_ok() {
-                        let _ = fs::remove_file(&dst);
-                    }
-                    if let Some(parent) = dst.parent() {
-                        fs::create_dir_all(parent)?;
-                    }
-                    #[cfg(unix)]
-                    std::os::unix::fs::symlink(&sym_target, &dst)?;
-                    #[cfg(not(unix))]
-                    fs::write(&dst, sym_target.as_os_str().as_encoded_bytes())?;
-                }
-            } else if let Some((bytes, executable)) = view.read_file(&rel)? {
-                exists_in_delta = true;
-                let bytes_unchanged = dst.symlink_metadata().is_ok_and(|m| m.is_file())
-                    && fs::read(&dst)
-                        .map(|existing| existing == bytes)
+            use vepo_direct::source::Leaf;
+            let desired = view.leaf(&rel)?;
+            let exists_in_delta = desired != Leaf::Absent;
+            match desired {
+                Leaf::Link(target) => {
+                    let sym_target = target.as_slice();
+                    let unchanged = fs::read_link(&dst)
+                        .map(|cur| cur.as_os_str().as_encoded_bytes() == sym_target)
                         .unwrap_or(false);
-                if !bytes_unchanged {
-                    let prev_mtime = fs::metadata(&dst).ok().and_then(|m| m.modified().ok());
-                    if dst.exists() || dst.symlink_metadata().is_ok() {
-                        let _ = fs::remove_file(&dst);
+                    if !unchanged {
+                        if dst.exists() || dst.symlink_metadata().is_ok() {
+                            let _ = fs::remove_file(&dst);
+                        }
+                        if let Some(parent) = dst.parent() {
+                            fs::create_dir_all(parent)?;
+                        }
+                        #[cfg(unix)]
+                        {
+                            use std::os::unix::ffi::OsStrExt;
+                            std::os::unix::fs::symlink(
+                                std::ffi::OsStr::from_bytes(sym_target),
+                                &dst,
+                            )?;
+                        }
+                        #[cfg(not(unix))]
+                        fs::write(&dst, sym_target)?;
                     }
-                    if let Some(parent) = dst.parent() {
-                        fs::create_dir_all(parent)?;
-                    }
-                    fs::write(&dst, &bytes)?;
-                    // Spec §3.3 & §9 #3: guarantee strictly monotonic mtime on changed/rewound files
-                    // so incremental compilers (cargo/tsc/make) always recompile affected targets.
-                    if let Some(prev) = prev_mtime {
-                        if let Ok(cur) = fs::metadata(&dst).and_then(|m| m.modified()) {
-                            if cur <= prev {
-                                if let Ok(f) = OpenOptions::new().write(true).open(&dst) {
-                                    let _ =
-                                        f.set_modified(prev + std::time::Duration::from_millis(1));
+                }
+                Leaf::File(bytes, executable) => {
+                    let bytes_unchanged = dst.symlink_metadata().is_ok_and(|m| m.is_file())
+                        && fs::read(&dst)
+                            .map(|existing| existing == bytes)
+                            .unwrap_or(false);
+                    if !bytes_unchanged {
+                        let prev_mtime = fs::metadata(&dst).ok().and_then(|m| m.modified().ok());
+                        if dst.exists() || dst.symlink_metadata().is_ok() {
+                            let _ = fs::remove_file(&dst);
+                        }
+                        if let Some(parent) = dst.parent() {
+                            fs::create_dir_all(parent)?;
+                        }
+                        fs::write(&dst, &bytes)?;
+                        // Spec §3.3 & §9 #3: guarantee strictly monotonic mtime on changed/rewound files
+                        // so incremental compilers (cargo/tsc/make) always recompile affected targets.
+                        if let Some(prev) = prev_mtime {
+                            if let Ok(cur) = fs::metadata(&dst).and_then(|m| m.modified()) {
+                                if cur <= prev {
+                                    if let Ok(f) = OpenOptions::new().write(true).open(&dst) {
+                                        let _ = f.set_modified(
+                                            prev + std::time::Duration::from_millis(1),
+                                        );
+                                    }
                                 }
                             }
                         }
                     }
-                }
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    let cur_exec = fs::metadata(&dst)
-                        .map(|m| m.permissions().mode() & 0o111 != 0)
-                        .unwrap_or(false);
-                    if cur_exec != executable {
-                        let mode = if executable { 0o755 } else { 0o644 };
-                        let _ = fs::set_permissions(&dst, fs::Permissions::from_mode(mode));
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::PermissionsExt;
+                        let cur_exec = fs::metadata(&dst)
+                            .map(|m| m.permissions().mode() & 0o111 != 0)
+                            .unwrap_or(false);
+                        if cur_exec != executable {
+                            let mode = if executable { 0o755 } else { 0o644 };
+                            let _ = fs::set_permissions(&dst, fs::Permissions::from_mode(mode));
+                        }
                     }
                 }
-            } else if dst.exists() || dst.symlink_metadata().is_ok() {
-                let _ = fs::remove_file(&dst);
-                prune_empty_parents(&slot_dir, &dst);
-            }
-            if exists_in_delta && use_git_base_for_new {
-                let in_base =
-                    vepo_direct::read_file_from_git_oid(&self.repo_root, &self.base_oid, &rel)
-                        .ok()
-                        .flatten()
-                        .is_some();
-                if !in_base {
-                    newly_added_paths.push(rel.clone());
+                Leaf::Absent => {
+                    if dst.symlink_metadata().is_ok() {
+                        let _ = fs::remove_file(&dst);
+                        prune_empty_parents(&slot_dir, &dst);
+                    }
                 }
+            }
+            if exists_in_delta
+                && use_git_base_for_new
+                && matches!(
+                    vepo_direct::source::base_kind(&self.repo_root, Some(&self.base_oid), &rel)?,
+                    vepo_direct::source::Kind::Absent | vepo_direct::source::Kind::Directory
+                )
+            {
+                newly_added_paths.push(rel.clone());
             }
             new_applied_set.insert(rel.clone());
             applied_paths.push(rel);
@@ -2919,7 +2721,7 @@ impl Projector for MacWarmSkeletonProjector {
             applied_paths.push(".env".to_string());
         }
 
-        // 3. Restore any paths from the PREVIOUS delta in this slot that are no longer touched.
+        // Invalidate outputs when a previous overlay has been retired.
         let stale_prev: Vec<String> = prev_applied.difference(&new_applied_set).cloned().collect();
         if !stale_prev.is_empty() {
             // Invalidate `*.tsbuildinfo` across delta swaps so `tsc --build` never skips emitting `dist/`.
@@ -2935,78 +2737,37 @@ impl Projector for MacWarmSkeletonProjector {
                     }
                 }
             }
-            let use_git_base = self.base_oid.len() == 40;
-            let clean_stale: Vec<String> = stale_prev
-                .iter()
-                .filter_map(|rel| validate_rel_path(rel).ok())
-                .collect();
-            let base_entries: Option<Vec<Option<vepo_direct::GitTreeEntry>>> =
-                if use_git_base && !clean_stale.is_empty() {
-                    vepo_direct::read_entries_from_git_oid(
-                        &self.repo_root,
-                        &self.base_oid,
-                        &clean_stale,
-                    )
-                } else {
-                    None
-                };
-            for (idx, clean_rel) in clean_stale.iter().enumerate() {
-                check_module_parents(&slot_dir, clean_rel)?;
-                let dst = slot_dir.join(clean_rel);
-                if fs::symlink_metadata(&dst).is_ok_and(|m| m.is_dir()) {
-                    let _ = fs::remove_dir_all(&dst);
-                } else {
-                    let _ = fs::remove_file(&dst);
-                }
-                if use_git_base {
-                    match base_entries
-                        .as_ref()
-                        .and_then(|v| v.get(idx))
-                        .and_then(|o| o.as_ref())
-                    {
-                        Some(vepo_direct::GitTreeEntry::File { bytes, executable }) => {
-                            if let Some(p) = dst.parent() {
-                                let _ = fs::create_dir_all(p);
-                            }
-                            let _ = fs::write(&dst, bytes);
-                            #[cfg(unix)]
-                            if *executable {
-                                use std::os::unix::fs::PermissionsExt;
-                                let _ =
-                                    fs::set_permissions(&dst, fs::Permissions::from_mode(0o755));
-                            }
+            // Git-backed native Slots already retired stale entries under
+            // the pool lock, before applying any new overlays.
+            if !is_full_git_oid(&self.base_oid) || cfg!(not(unix)) {
+                for raw in &stale_prev {
+                    let clean_rel = validate_rel_path(raw)?;
+                    check_module_parents(&slot_dir, &clean_rel)?;
+                    let dst = slot_dir.join(&clean_rel);
+                    if let Err(e) = fs::remove_file(&dst) {
+                        if e.kind() != std::io::ErrorKind::NotFound {
+                            return Err(e.into());
                         }
-                        #[cfg(unix)]
-                        Some(vepo_direct::GitTreeEntry::Symlink { target }) => {
-                            if let Some(p) = dst.parent() {
-                                let _ = fs::create_dir_all(p);
-                            }
-                            let _ = std::os::unix::fs::symlink(target, &dst);
-                        }
-                        _ => {}
                     }
-                } else {
-                    let src = self.repo_root.join(clean_rel);
+                    let src = self.repo_root.join(&clean_rel);
                     if let Ok(meta) = fs::symlink_metadata(&src) {
                         if let Some(p) = dst.parent() {
-                            let _ = fs::create_dir_all(p);
+                            fs::create_dir_all(p)?;
                         }
                         #[cfg(unix)]
-                        if meta.file_type().is_symlink() {
-                            if let Ok(target) = fs::read_link(&src) {
-                                let _ = std::os::unix::fs::symlink(target, &dst);
-                            }
+                        if meta.is_symlink() {
+                            std::os::unix::fs::symlink(fs::read_link(&src)?, &dst)?;
                             continue;
                         }
                         if meta.is_file() {
-                            let _ = apfs_clonefile(&src, &dst);
+                            apfs_clonefile(&src, &dst)?;
                         }
                     }
-                }
-                // A path the previous Delta added (absent from the base) is now gone: drop the
-                // directories it alone needed so the next line of work does not inherit them.
-                if fs::symlink_metadata(&dst).is_err() {
-                    prune_empty_parents(&slot_dir, &dst);
+                    // A path the previous Delta added (absent from the base) is now gone: drop the
+                    // directories it alone needed so the next line of work does not inherit them.
+                    if fs::symlink_metadata(&dst).is_err() {
+                        prune_empty_parents(&slot_dir, &dst);
+                    }
                 }
             }
         }
@@ -3022,60 +2783,14 @@ impl Projector for MacWarmSkeletonProjector {
         // Allow ephemeral writes inside the slot even under `--no-capture` / `vepo verify`
         // (needed by `pnpm` `_tmp_*`, `tsc` `.tsbuildinfo`, `cargo` `.cargo-lock`), while still
         // skipping lifting and reverting all slot writes cleanly on unmount.
-        let readonly_slot = opts.readonly_slot;
         let t_pre_snap = Instant::now();
-        let pre_snapshot = if readonly_slot || opts.skip_pre_snapshot {
+        let pre_snapshot = if opts.skip_pre_snapshot {
             BTreeMap::new()
         } else {
-            Self::snapshot_source_tree(&slot_dir)
+            self.snapshot_with_tracked(&slot_dir, &applied_paths)?
         };
         crate::trace_slot_phase("mount_pre_snapshot", t_pre_snap);
 
-        // Wait for any in-flight `git update-index` / `git read-tree` from `roll_forward_slot`
-        // BEFORE returning the checkout to `exec()`, so `slot_dir/.git/index` is guaranteed
-        // consistent while its latency stayed overlapped with `mount()` + `snapshot_source_tree`.
-        if let Some(pending) = pending_index_child.as_mut() {
-            let wait_start = Instant::now();
-            let ok = pending.child.wait().map(|s| s.success()).unwrap_or(false);
-            crate::trace_slot_phase("index_wait", wait_start);
-            // Only a `read-tree` that succeeded leaves an index at `self.base_oid` whose stat
-            // data (all zero) is worth refreshing.
-            let read_tree_ok = if !ok && pending.used_update_index {
-                crate::slot_head::git_command()
-                    .arg("-C")
-                    .arg(&slot_dir)
-                    .args(["read-tree", read_tree_target(&self.base_oid)])
-                    .stdout(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null())
-                    .status()
-                    .is_ok_and(|s| s.success())
-            } else {
-                ok && !pending.used_update_index
-            };
-            if !ok && !read_tree_ok {
-                if let Some(prev) = &pending.prev_index {
-                    let _ = fs::remove_file(prev);
-                }
-                return Err(ProjectError::Backend(
-                    "failed to update Slot index to new base".into(),
-                ));
-            }
-            if read_tree_ok {
-                // The pre-`read-tree` index vouches for Slot files left untouched since Git (or
-                // a verified sync) recorded their stat data.
-                let source = pending
-                    .prev_index
-                    .as_ref()
-                    .and_then(|prev| crate::index_stat_sync::StatSource::load(prev, &slot_dir));
-                index_stat_plan = Some(IndexStatSyncPlan {
-                    source,
-                    exclude: Default::default(),
-                });
-            }
-            if let Some(prev) = &pending.prev_index {
-                let _ = fs::remove_file(prev);
-            }
-        }
         // Refresh the index stat cache only for entries whose Slot file provably holds the
         // entry's blob. Every path this mount wrote from something other than the base blob
         // (Delta files, artifact overlays, sync files, the rendered `.env`, restored paths) is
@@ -3118,7 +2833,7 @@ impl Projector for MacWarmSkeletonProjector {
         let new_intent_set: BTreeSet<String> = newly_added_paths.iter().cloned().collect();
         let raw_stale_intent: Vec<String> =
             prev_intent.difference(&new_intent_set).cloned().collect();
-        let base_tracked_stale = self.base_tracked_paths(&raw_stale_intent);
+        let base_tracked_stale = self.base_tracked_paths(&raw_stale_intent)?;
         let stale_intent: Vec<String> = raw_stale_intent
             .into_iter()
             .filter(|p| !base_tracked_stale.contains(p))
@@ -3168,6 +2883,24 @@ impl Projector for MacWarmSkeletonProjector {
         }
         crate::trace_slot_phase("mount_intent_to_add", t_intent);
 
+        #[cfg(unix)]
+        if !expected.is_empty() {
+            // Only explicit sync files and the rendered environment may
+            // override source. Check Delta edits against the requested view.
+            for path in &sync_paths {
+                expected.remove(path);
+            }
+            if rendered_env.is_some() {
+                expected.remove(".env");
+            }
+            for (path, entry) in &mut expected {
+                if delta_touched.contains(path) {
+                    *entry = view.leaf(path)?.entry();
+                }
+            }
+            pool::verify(&slot_dir, &expected)?;
+        }
+
         Ok(MountedCheckout {
             mount_path: slot_dir,
             canonical_path: self.repo_root.clone(),
@@ -3184,7 +2917,7 @@ impl Projector for MacWarmSkeletonProjector {
                 vepo_core::events::RunWarmth::Warm
             },
             slot_index,
-            readonly_slot,
+            readonly_slot: false,
             slot_lock: Some(slot_lock),
             captured_changed_paths: std::sync::Arc::new(std::sync::Mutex::new(None)),
             stream_output: opts.stream_output,
@@ -3332,7 +3065,30 @@ impl Projector for MacWarmSkeletonProjector {
                 cmd.env(k, v);
             }
             let t_exec = Instant::now();
-            let out = crate::run_command_exec(&mut cmd, checkout.stream_output, checkout.pty)?;
+            let out = match crate::run_command_exec(&mut cmd, checkout.stream_output, checkout.pty)
+            {
+                Ok(out) => out,
+                Err(e)
+                    if readonly_paths.is_empty()
+                        && matches!(
+                            e.kind(),
+                            std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied
+                        ) =>
+                {
+                    return Ok(ExecReport {
+                        exit_code: if e.kind() == std::io::ErrorKind::NotFound {
+                            127
+                        } else {
+                            126
+                        },
+                        stdout: String::new(),
+                        stderr: format!("vepo: {program}: {e}\n"),
+                        duration_ms: t0.elapsed().as_millis(),
+                        duration_us: t_exec.elapsed().as_micros() as u64,
+                    })
+                }
+                Err(e) => return Err(e.into()),
+            };
             (out, t_exec.elapsed().as_micros() as u64)
         };
 
@@ -3357,93 +3113,64 @@ impl Projector for MacWarmSkeletonProjector {
     }
 
     fn capture_writes(&self, checkout: &MountedCheckout) -> Result<RawWriteSet, ProjectError> {
-        let post = Self::snapshot_source_tree(&checkout.mount_path);
-        // Lazily initialize the split-plane classifier so no-op runs never walk the repo for `.gitignore` files.
         let mut classifier: Option<SplitPlaneClassifier> = None;
         let mut writes = Vec::new();
         let mut ignored_artifacts = Vec::new();
-        let mut changed_paths = Vec::new();
-
-        for (rel, (len, mtime)) in &post {
-            let changed = match checkout.pre_snapshot.get(rel) {
-                None => true,
-                Some((old_len, old_mtime)) => old_len != len || old_mtime != mtime,
-            };
-            if changed {
-                changed_paths.push(rel.clone());
-                let clf = classifier
-                    .get_or_insert_with(|| SplitPlaneClassifier::for_repo(&self.repo_root));
-                // Classify BEFORE reading bytes for untracked files: skip `fs::read()` completely
-                // for non-cacheable build/runtime artifacts (e.g. 64 MiB `.pyc`) to keep RSS tiny,
-                // while ALWAYS capturing tracked files even if they live under an ignored directory.
-                if clf.is_artifact(rel, false) && !clf.is_cacheable_build_artifact(rel) {
-                    let is_tracked = checkout.applied_paths.iter().any(|p| p == rel)
-                        || vepo_direct::read_base_file(&self.repo_root, Some(&self.base_oid), rel)
-                            .ok()
-                            .flatten()
-                            .is_some();
-                    if !is_tracked {
-                        ignored_artifacts.push(rel.clone());
-                        continue;
+        let changes = self.changed_source(checkout)?;
+        for (raw_path, &entry) in &changes {
+            let path = raw_path.clone();
+            let clf =
+                classifier.get_or_insert_with(|| SplitPlaneClassifier::for_repo(&self.repo_root));
+            // Tracked paths take precedence over ignores, including deletions.
+            if clf.is_artifact(&path, false)
+                && !clf.is_cacheable_build_artifact(&path)
+                && !checkout.applied_paths.contains(&path)
+                && !self.has_tracked_under(Path::new(&path))
+            {
+                ignored_artifacts.push(path);
+                continue;
+            }
+            use crate::reconcile::source::Leaf;
+            #[cfg(unix)]
+            let leaf = crate::reconcile::native::read_captured(&checkout.mount_path, &path, entry)?;
+            #[cfg(not(unix))]
+            let leaf = {
+                let full = checkout.mount_path.join(&path);
+                let leaf = match entry {
+                    Entry::Absent => Leaf::Absent,
+                    Entry::Symlink { .. } => {
+                        Leaf::Link(fs::read_link(full)?.as_os_str().as_encoded_bytes().to_vec())
                     }
+                    Entry::File { .. } => Leaf::File(fs::read(full)?, false),
+                };
+                if leaf.entry() != entry {
+                    return Err(ProjectError::ObservationChanged(path));
                 }
-                let full = checkout.mount_path.join(rel);
-                let is_symlink = fs::symlink_metadata(&full)
-                    .map(|m| m.file_type().is_symlink())
-                    .unwrap_or(false);
-                if is_symlink {
-                    let target = fs::read_link(&full)?.to_string_lossy().to_string();
-                    writes.push(RawWrite {
-                        path: rel.clone(),
-                        content: None,
-                        executable: false,
-                        symlink_target: Some(target),
-                    });
-                } else {
-                    let bytes = fs::read(&full)?;
-                    #[cfg(unix)]
-                    let executable = {
-                        use std::os::unix::fs::PermissionsExt;
-                        fs::metadata(&full)
-                            .map(|m| m.permissions().mode() & 0o111 != 0)
-                            .unwrap_or(false)
-                    };
-                    #[cfg(not(unix))]
-                    let executable = false;
-
-                    writes.push(RawWrite {
-                        path: rel.clone(),
-                        content: Some(bytes),
-                        executable,
-                        symlink_target: None,
-                    });
+                leaf
+            };
+            let (content, executable, symlink_target) = match leaf {
+                Leaf::Absent => (None, false, None),
+                Leaf::Link(bytes) => {
+                    let text = String::from_utf8(bytes).map_err(|_| {
+                        ProjectError::Backend(format!("cannot capture non-UTF-8 link at {path}"))
+                    })?;
+                    (None, false, Some(text))
                 }
-            }
+                Leaf::File(bytes, executable) => (Some(bytes), executable, None),
+            };
+            writes.push(RawWrite {
+                path,
+                content,
+                executable,
+                symlink_target,
+            });
         }
 
-        for rel in checkout.pre_snapshot.keys() {
-            if !post.contains_key(rel) {
-                changed_paths.push(rel.clone());
-                let clf = classifier
-                    .get_or_insert_with(|| SplitPlaneClassifier::for_repo(&self.repo_root));
-                if clf.is_artifact(rel, false) && !clf.is_cacheable_build_artifact(rel) {
-                    ignored_artifacts.push(rel.clone());
-                    continue;
-                }
-                writes.push(RawWrite {
-                    path: rel.clone(),
-                    content: None,
-                    executable: false,
-                    symlink_target: None,
-                });
-            }
-        }
-
-        // Cache ALL changed/deleted paths (including ignored artifacts) so `unmount()` cleans
-        // everything without a redundant full-tree walk.
-        if let Ok(mut guard) = checkout.captured_changed_paths.lock() {
-            *guard = Some(changed_paths);
-        }
+        *checkout
+            .captured_changed_paths
+            .lock()
+            .map_err(|_| ProjectError::Backend("cannot record capture observation".into()))? =
+            Some(crate::ResetPlan::Observed(changes));
 
         Ok(RawWriteSet {
             writes,
@@ -3460,50 +3187,53 @@ impl Projector for MacWarmSkeletonProjector {
             crate::slot_head::check_slot_index(slot_dir)?;
         }
         crate::trace_slot_phase("unmount_index_check", t_idx_chk);
-        let applied_set: BTreeSet<String> = checkout.applied_paths.into_iter().collect();
         let mut to_restore: BTreeSet<String> = BTreeSet::new();
 
         let t_post_snap = Instant::now();
-        if !checkout.readonly_slot {
-            let cached = checkout
-                .captured_changed_paths
-                .lock()
-                .ok()
-                .and_then(|mut g| g.take());
-            if let Some(paths) = cached {
-                to_restore.extend(paths);
-            } else {
-                let post = Self::snapshot_source_tree(slot_dir);
-                for (rel, (len, mtime)) in &post {
-                    let changed = match checkout.pre_snapshot.get(rel) {
-                        None => true,
-                        Some((old_len, old_mtime)) => old_len != len || old_mtime != mtime,
-                    };
-                    if changed {
-                        to_restore.insert(rel.clone());
-                    }
+        let plan = checkout
+            .captured_changed_paths
+            .lock()
+            .map_err(|_| ProjectError::Backend("cannot read capture observation".into()))?
+            .take();
+        let mut restored = false;
+        match plan {
+            Some(crate::ResetPlan::Lease(paths)) => to_restore.extend(paths),
+            Some(crate::ResetPlan::Observed(observed)) => {
+                let now = self.changed_source(&checkout)?;
+                if now != observed {
+                    let path = now
+                        .keys()
+                        .chain(observed.keys())
+                        .find(|p| now.get(*p) != observed.get(*p))
+                        .expect("different maps");
+                    return Err(ProjectError::ObservationChanged(path.clone()));
                 }
-                for rel in checkout.pre_snapshot.keys() {
-                    if !post.contains_key(rel) {
-                        to_restore.insert(rel.clone());
-                    }
+                #[cfg(unix)]
+                if is_full_git_oid(&self.base_oid) && !now.is_empty() {
+                    pool::restore_captured(&self.repo_root, slot_dir, &self.base_oid, &now)?;
+                    restored = true;
                 }
+                to_restore.extend(now.into_keys());
             }
+            None => to_restore.extend(self.changed_source(&checkout)?.into_keys()),
         }
+        let applied_set: BTreeSet<String> = checkout.applied_paths.into_iter().collect();
         crate::trace_slot_phase("unmount_post_snapshot", t_post_snap);
         let t_restore = Instant::now();
 
         let use_git_base = !to_restore.is_empty() && self.base_oid.len() == 40;
-        let clean_restore: Vec<String> = to_restore
-            .iter()
-            .filter_map(|rel| validate_rel_path(rel).ok())
-            .collect();
-        let base_entries_opt: Option<Vec<Option<vepo_direct::GitTreeEntry>>> = if use_git_base
-            && !clean_restore.is_empty()
-        {
-            vepo_direct::read_entries_from_git_oid(&self.repo_root, &self.base_oid, &clean_restore)
+        let clean_restore: Vec<String> = if restored {
+            Vec::new()
         } else {
-            None
+            to_restore
+                .iter()
+                .map(|rel| validate_rel_path(rel))
+                .collect::<Result<_, _>>()?
+        };
+        let base_entries = if use_git_base && !clean_restore.is_empty() {
+            vepo_direct::source::read_leaves(&self.repo_root, &self.base_oid, &clean_restore)?
+        } else {
+            Vec::new()
         };
         let mut restore_errors: Vec<String> = Vec::new();
         for (idx, clean_rel) in clean_restore.iter().enumerate() {
@@ -3533,77 +3263,25 @@ impl Projector for MacWarmSkeletonProjector {
                 }
             }
             if use_git_base {
-                match base_entries_opt.as_ref().and_then(|v| v.get(idx)) {
-                    Some(Some(vepo_direct::GitTreeEntry::File { bytes, executable })) => {
-                        if let Some(p) = dst.parent() {
-                            if let Err(e) = fs::create_dir_all(p) {
-                                restore_errors
-                                    .push(format!("{clean_rel}: create parent dir failed: {e}"));
-                                continue;
-                            }
-                        }
-                        if let Err(e) = fs::write(&dst, bytes) {
-                            restore_errors.push(format!("{clean_rel}: write failed: {e}"));
+                let leaf = &base_entries[idx];
+                if !matches!(leaf, vepo_direct::source::Leaf::Absent) {
+                    if let Some(p) = dst.parent() {
+                        if let Err(e) = fs::create_dir_all(p) {
+                            restore_errors
+                                .push(format!("{clean_rel}: create parent dir failed: {e}"));
                             continue;
-                        }
-                        #[cfg(unix)]
-                        if *executable {
-                            use std::os::unix::fs::PermissionsExt;
-                            if let Err(e) =
-                                fs::set_permissions(&dst, fs::Permissions::from_mode(0o755))
-                            {
-                                restore_errors.push(format!("{clean_rel}: chmod failed: {e}"));
-                                continue;
-                            }
                         }
                     }
                     #[cfg(unix)]
-                    Some(Some(vepo_direct::GitTreeEntry::Symlink { target })) => {
-                        if let Some(p) = dst.parent() {
-                            if let Err(e) = fs::create_dir_all(p) {
-                                restore_errors
-                                    .push(format!("{clean_rel}: create parent dir failed: {e}"));
-                                continue;
-                            }
-                        }
-                        if let Err(e) = std::os::unix::fs::symlink(target, &dst) {
-                            restore_errors
-                                .push(format!("{clean_rel}: restore symlink failed: {e}"));
-                            continue;
-                        }
+                    if let Err(e) = crate::reconcile::native::create(leaf, &dst, false) {
+                        restore_errors.push(format!("{clean_rel}: restore failed: {e}"));
+                        continue;
                     }
-                    Some(Some(vepo_direct::GitTreeEntry::Submodule)) | Some(None) => {}
-                    None => {
-                        // Fallback if gix batch read returned None
-                        match vepo_direct::read_file_from_git_oid(
-                            &self.repo_root,
-                            &self.base_oid,
-                            clean_rel,
-                        ) {
-                            Ok(Some((bytes, exec))) => {
-                                if let Some(p) = dst.parent() {
-                                    let _ = fs::create_dir_all(p);
-                                }
-                                if let Err(e) = fs::write(&dst, &bytes) {
-                                    restore_errors.push(format!("{clean_rel}: write failed: {e}"));
-                                    continue;
-                                }
-                                #[cfg(unix)]
-                                if exec {
-                                    use std::os::unix::fs::PermissionsExt;
-                                    let _ = fs::set_permissions(
-                                        &dst,
-                                        fs::Permissions::from_mode(0o755),
-                                    );
-                                }
-                            }
-                            Ok(None) => {}
-                            Err(e) => {
-                                restore_errors
-                                    .push(format!("{clean_rel}: read base blob failed: {e}"));
-                                continue;
-                            }
-                        }
+                    #[cfg(not(unix))]
+                    if let vepo_direct::source::Leaf::File(bytes, _) = leaf {
+                        fs::write(&dst, bytes)?;
+                    } else {
+                        return Err(ProjectError::Backend("unsupported symlink restore".into()));
                     }
                 }
             } else {
@@ -3663,6 +3341,9 @@ impl Projector for MacWarmSkeletonProjector {
             .filter(|p| !to_restore.contains(*p))
             .map(String::as_str)
             .collect();
+        #[cfg(unix)]
+        pool::remember(slot_dir, &self.base_oid, &retained, &checkout.pre_snapshot)?;
+        #[cfg(not(unix))]
         if retained.is_empty() {
             let _ = fs::remove_file(slot_dir.join(".vepo-slot-applied"));
         } else {
@@ -3692,7 +3373,7 @@ impl Projector for MacWarmSkeletonProjector {
                     .filter(|l| !l.is_empty())
                     .map(str::to_string)
                     .collect();
-                let base_tracked = self.base_tracked_paths(&all_intent);
+                let base_tracked = self.base_tracked_paths(&all_intent)?;
                 let mut to_remove_intent: Vec<String> = Vec::new();
                 let mut retained_intent: Vec<String> = Vec::new();
                 for path in all_intent {
@@ -3719,106 +3400,11 @@ impl Projector for MacWarmSkeletonProjector {
             }
         }
 
-        // Slot is now provably clean -> clear dirty marker before releasing flock!
-        let _ = fs::remove_file(slot_dir.join(".vepo-slot-dirty"));
+        // Keep the lock until the clean transition has succeeded.
+        fs::remove_file(slot_dir.join(".vepo-slot-dirty"))?;
         crate::trace_slot_phase("unmount_restore", t_restore);
         drop(checkout.slot_lock);
         Ok(())
-    }
-
-    fn prewarm_slots(&self, count: usize) {
-        #[cfg(target_os = "macos")]
-        {
-            if count <= 1 {
-                return;
-            }
-            let target_count = count.min(16);
-            // Find an unlocked clean warm slot already at `self.base_oid` to serve as APFS clone source.
-            let mut src_slot: Option<(usize, PathBuf, File)> = None;
-            for idx in 0..8 {
-                let candidate = self.pool_root.join(format!("slot-{idx}"));
-                if !candidate.is_dir() {
-                    continue;
-                }
-                let lock_path = self.pool_root.join(format!("slot-{idx}.lock"));
-                let Ok(lock) = OpenOptions::new()
-                    .create(true)
-                    .read(true)
-                    .write(true)
-                    .truncate(false)
-                    .open(&lock_path)
-                else {
-                    continue;
-                };
-                if !try_flock_shared(&lock) {
-                    continue;
-                }
-                let is_clean = slot_available(&candidate)
-                    && slot_at_base(&candidate, &self.base_oid)
-                    && fs::read_to_string(candidate.join(".vepo-skeleton-ready"))
-                        .map(|s| s.trim() == self.base_oid)
-                        .unwrap_or(false);
-                if is_clean {
-                    src_slot = Some((idx, candidate, lock));
-                    break;
-                }
-            }
-            let Some((src_idx, src_dir, _src_lock)) = src_slot else {
-                return;
-            };
-            // Clone into up to `target_count` warm slots via O(1) APFS `clonefile(2)`.
-            let mut warm_count = 1usize;
-            for idx in 0..16 {
-                if warm_count >= target_count {
-                    break;
-                }
-                if idx == src_idx {
-                    continue;
-                }
-                let dst_dir = self.pool_root.join(format!("slot-{idx}"));
-                let lock_path = self.pool_root.join(format!("slot-{idx}.lock"));
-                let Ok(dst_lock) = OpenOptions::new()
-                    .create(true)
-                    .read(true)
-                    .write(true)
-                    .truncate(false)
-                    .open(&lock_path)
-                else {
-                    continue;
-                };
-                if !try_flock_exclusive(&dst_lock) {
-                    continue;
-                }
-                if !slot_available(&dst_dir) {
-                    continue;
-                }
-                let already_warm = fs::read_to_string(dst_dir.join(".vepo-skeleton-ready"))
-                    .map(|s| s.trim() == self.base_oid)
-                    .unwrap_or(false);
-                if already_warm {
-                    warm_count += 1;
-                    continue;
-                }
-                if dst_dir.exists() {
-                    let _ = fs::remove_dir_all(&dst_dir);
-                }
-                if apfs_clonefile(&src_dir, &dst_dir).is_ok() {
-                    let _ = fs::remove_file(dst_dir.join(".vepo-slot-cookie"));
-                    let _ = fs::remove_file(dst_dir.join(".vepo-slot-meta"));
-                    let _ = crate::python_venv::retarget_or_isolate_slot_venvs_filtered(
-                        &self.repo_root,
-                        &src_dir,
-                        &dst_dir,
-                        |name| self.has_tracked_under(Path::new(name)),
-                    );
-                    warm_count += 1;
-                }
-            }
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            let _ = count;
-        }
     }
 }
 
@@ -4013,87 +3599,6 @@ fn slot_at_base(dir: &Path, base: &str) -> bool {
 
 pub(crate) fn is_full_git_oid(s: &str) -> bool {
     s.len() == 40 && s.bytes().all(|b| b.is_ascii_hexdigit())
-}
-
-/// Compute the 40-hex Git blob SHA-1 OID for `data` (`"blob <len>\0" + data`) in pure Rust.
-fn git_blob_sha1_hex(data: &[u8]) -> String {
-    let header = format!("blob {}\0", data.len());
-    let total_len = (header.len() + data.len()) as u64;
-    let mut h0: u32 = 0x6745_2301;
-    let mut h1: u32 = 0xefcd_ab89;
-    let mut h2: u32 = 0x98ba_dcfe;
-    let mut h3: u32 = 0x1032_5476;
-    let mut h4: u32 = 0xc3d2_e1f0;
-
-    let mut block = [0u8; 64];
-    let mut blk_len = 0usize;
-
-    let process = |blk: &[u8; 64],
-                   h0: &mut u32,
-                   h1: &mut u32,
-                   h2: &mut u32,
-                   h3: &mut u32,
-                   h4: &mut u32| {
-        let mut w = [0u32; 80];
-        for i in 0..16 {
-            w[i] = u32::from_be_bytes([blk[i * 4], blk[i * 4 + 1], blk[i * 4 + 2], blk[i * 4 + 3]]);
-        }
-        for i in 16..80 {
-            w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
-        }
-        let (mut a, mut b, mut c, mut d, mut e) = (*h0, *h1, *h2, *h3, *h4);
-        for (i, &wi) in w.iter().enumerate() {
-            let (f, k) = match i {
-                0..=19 => ((b & c) | ((!b) & d), 0x5a82_7999u32),
-                20..=39 => (b ^ c ^ d, 0x6ed9_eba1u32),
-                40..=59 => ((b & c) | (b & d) | (c & d), 0x8f1b_bcdc_u32),
-                _ => (b ^ c ^ d, 0xca62_c1d6u32),
-            };
-            let temp = a
-                .rotate_left(5)
-                .wrapping_add(f)
-                .wrapping_add(e)
-                .wrapping_add(k)
-                .wrapping_add(wi);
-            e = d;
-            d = c;
-            c = b.rotate_left(30);
-            b = a;
-            a = temp;
-        }
-        *h0 = h0.wrapping_add(a);
-        *h1 = h1.wrapping_add(b);
-        *h2 = h2.wrapping_add(c);
-        *h3 = h3.wrapping_add(d);
-        *h4 = h4.wrapping_add(e);
-    };
-
-    for slice in [header.as_bytes(), data] {
-        let mut pos = 0;
-        while pos < slice.len() {
-            let take = (64 - blk_len).min(slice.len() - pos);
-            block[blk_len..blk_len + take].copy_from_slice(&slice[pos..pos + take]);
-            blk_len += take;
-            pos += take;
-            if blk_len == 64 {
-                process(&block, &mut h0, &mut h1, &mut h2, &mut h3, &mut h4);
-                blk_len = 0;
-            }
-        }
-    }
-
-    block[blk_len] = 0x80;
-    blk_len += 1;
-    if blk_len > 56 {
-        block[blk_len..64].fill(0);
-        process(&block, &mut h0, &mut h1, &mut h2, &mut h3, &mut h4);
-        blk_len = 0;
-    }
-    block[blk_len..56].fill(0);
-    block[56..64].copy_from_slice(&(total_len * 8).to_be_bytes());
-    process(&block, &mut h0, &mut h1, &mut h2, &mut h3, &mut h4);
-
-    format!("{h0:08x}{h1:08x}{h2:08x}{h3:08x}{h4:08x}")
 }
 
 /// O(1) default local secret/config file discovery when `opts.sync_files` is empty.
@@ -4437,32 +3942,11 @@ fn merge_env_content(existing: &str, overrides: &str) -> String {
     out
 }
 
-/// In-flight `git update-index` / `git read-tree` handle for overlapping `.git/index` refresh
-/// with `mount()` and `snapshot_source_tree()`.
-struct PendingIndexChild {
-    child: std::process::Child,
-    used_update_index: bool,
-    /// Hard link to the Slot index as it was before `git read-tree` replaced it, kept as a stat
-    /// source for the post-mount stat sync (only when that index is trusted).
-    prev_index: Option<PathBuf>,
-}
-
-/// Name of the hard link holding a Slot's pre-`read-tree` index (inside the Slot's `.git`).
-const PREV_INDEX_LINK: &str = "vepo-index-before-read-tree";
-
-/// Keep the Slot's current index (if its stat data is trusted) under [`PREV_INDEX_LINK`] so it
-/// can vouch for unchanged files after `git read-tree` zeroes every entry's stat data.
-fn link_prev_slot_index(slot_git: &Path) -> Option<PathBuf> {
-    let link = slot_git.join(PREV_INDEX_LINK);
-    let _ = fs::remove_file(&link);
-    if !slot_git
-        .join(crate::index_stat_sync::STAT_TRUST_MARKER)
-        .is_file()
-    {
-        return None;
-    }
-    fs::hard_link(slot_git.join("index"), &link).ok()?;
-    Some(link)
+struct SlotSetup {
+    is_cold_rebuild: bool,
+    cold_ms: u128,
+    expected: BTreeMap<String, Entry>,
+    index_stat_plan: Option<IndexStatSyncPlan>,
 }
 
 /// Stat-cache work `mount()` must do once every projection write is finished.
@@ -4492,6 +3976,26 @@ fn read_tree_target(base_oid: &str) -> &str {
         return "vepo-test-invalid-tree";
     }
     base_oid
+}
+
+fn copy_gate() -> Option<PathBuf> {
+    (std::env::var("VEPO_TEST_HOOKS").as_deref() == Ok("1"))
+        .then(|| std::env::var_os("VEPO_TEST_COPY_GATE"))
+        .flatten()
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(test_copy_gate_override)
+}
+
+fn wait_for_copy(gate: &Path, ticket: u64) {
+    while fs::read_to_string(gate)
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .unwrap_or(0)
+        < ticket
+    {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
 }
 
 fn test_copy_gate_override() -> Option<PathBuf> {
@@ -5840,6 +5344,39 @@ fn warn_if_warm_deps_stale(_repo_root: &Path, slot_dir: &Path) -> Option<String>
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    #[test]
+    fn native_snapshot_distinguishes_modes_links_and_incomplete_scans() {
+        use super::{Entry, MacWarmSkeletonProjector};
+        use std::fs;
+        use std::os::unix::fs::{symlink, PermissionsExt};
+
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let source = root.join("source");
+        let scan = || MacWarmSkeletonProjector::snapshot_source_tree(root);
+        fs::write(root.join(".git"), "gitdir: private").unwrap();
+        fs::write(&source, "missing").unwrap();
+        fs::set_permissions(&source, fs::Permissions::from_mode(0o644)).unwrap();
+        let original = scan().unwrap();
+        assert_eq!(original.len(), 1);
+        fs::set_permissions(&source, fs::Permissions::from_mode(0o755)).unwrap();
+        let changed = scan().unwrap();
+        assert_ne!(original["source"], changed["source"]);
+        fs::remove_file(&source).unwrap();
+        symlink("missing", &source).unwrap();
+        assert_eq!(
+            scan().unwrap()["source"],
+            Entry::Symlink {
+                target: blake3::hash(b"missing")
+            }
+        );
+        // A special file must not silently disappear from the observation.
+        let _socket = std::os::unix::net::UnixListener::bind(root.join("socket")).unwrap();
+        assert!(scan().is_err());
+        assert!(MacWarmSkeletonProjector::snapshot_source_tree(&root.join("absent")).is_err());
+    }
+
     #[test]
     fn prune_empty_parents_stops_at_non_empty_dir_and_slot_root() {
         let td = tempfile::tempdir().unwrap();
@@ -5900,39 +5437,6 @@ mod tests {
     }
 
     use super::*;
-
-    #[test]
-    fn git_blob_sha1_hex_matches_git_hash_object() {
-        // Known git hash-object outputs:
-        // printf '' | git hash-object --stdin
-        assert_eq!(
-            git_blob_sha1_hex(b""),
-            "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
-        );
-        // printf 'hello\n' | git hash-object --stdin
-        assert_eq!(
-            git_blob_sha1_hex(b"hello\n"),
-            "ce013625030ba8dba906f756967f9e9ca394464a"
-        );
-        // Multi-block input (>64 bytes)
-        let long = b"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n";
-        let out = Command::new("git")
-            .args(["hash-object", "--stdin"])
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .spawn()
-            .and_then(|mut ch| {
-                use std::io::Write;
-                ch.stdin.as_mut().unwrap().write_all(long)?;
-                ch.wait_with_output()
-            });
-        if let Ok(o) = out {
-            if o.status.success() {
-                let expected = String::from_utf8_lossy(&o.stdout).trim().to_string();
-                assert_eq!(git_blob_sha1_hex(long), expected);
-            }
-        }
-    }
 
     #[test]
     fn discover_default_sync_files_is_shallow_o1() {

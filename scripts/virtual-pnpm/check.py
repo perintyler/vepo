@@ -1,0 +1,165 @@
+"""Linux acceptance test. Use an isolated temporary repository and the actual CLI/MCP."""
+import contextlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+SOURCE = "producer/src/logging/index.ts"
+BUILD = """set -eu
+test "$PWD" = /work
+grep -q ' /work .* - fuse vepo-' /proc/self/mountinfo
+test ! -e .vepo
+test ! -e producer/dist
+test ! -e .private
+echo "$1" >.private
+pnpm --dir producer run build
+cd client
+node check.mjs "$1"
+EXPECTED="$1" pnpm run test --reporter=json --outputFile=/tmp/report.json || { cat /tmp/report.json; exit 1; }
+node -e 'const r=require("/tmp/report.json"); if (!r.success || r.numTotalTests!==1 || r.numPassedTests!==1) process.exit(1)'
+cd ..
+if [ "$2" = hold ]; then
+    touch .ready
+    for i in $(seq 1 2400); do test ! -e .release || break; sleep .05; done
+    test -e .release
+fi
+test "$(cat .private)" = "$1"
+cd client
+node check.mjs "$1"
+"""
+
+
+def check(binary, tools, lab):
+    root = lab / "repo"
+    shutil.copytree(Path(__file__).with_name("fixture"), root)
+    env = dict(HOME=str(lab), PATH="/usr/bin:/bin", VEPO_PNPM_TOOLS=str(tools),
+               GIT_CONFIG_NOSYSTEM="1", GIT_AUTHOR_NAME="fixture", GIT_COMMITTER_NAME="fixture",
+               GIT_AUTHOR_EMAIL="fixture@example.invalid", GIT_COMMITTER_EMAIL="fixture@example.invalid")
+
+    def call(*args, data=None, success=True):
+        result = subprocess.run(args, cwd=root, env=env, text=True, input=data,
+                                capture_output=True, timeout=150)
+        assert (result.returncode == 0) == success, (args, result.stdout, result.stderr)
+        return result.stdout if success else result.stdout + result.stderr
+
+    call("git", "init", "-q", "-b", "main")
+    call("git", "add", ".")
+    tree = call("git", "write-tree").strip()
+    base = call("git", "commit-tree", tree, "-m", "fixture").strip()
+    call("git", "update-ref", "refs/heads/main", base)
+    call(binary, "init")
+    for name in ("a", "b"):
+        call(binary, "new", name)
+    # pnpm can silently ignore one unknown selector when others match.
+    # A nested manifest is not evidence of membership in the workspace.
+    call(binary, "new", "outside")
+    call(binary, "edit", "outside", "extra/package.json", "--stdin",
+         data='{"name":"outside","version":"1.0.0"}')
+    error = call(binary, "prepare-pnpm", "outside", "--filter", "client",
+                 "--filter", "outside", success=False)
+    assert "unknown workspace package in filter: outside" in error, error
+    print("rejected non-member alongside valid filter", flush=True)
+
+    installation = call(binary, "prepare-pnpm", "a", "--filter", "client").strip()
+    registry = root / ".vepo/pnpm-runs"
+    original = (root / SOURCE).read_text()
+    assert '"host"' in original
+
+    def select(name, broken=False):
+        text = original.replace('"host"', json.dumps(name))
+        if broken:
+            text = text.replace('= "a";', '= 0;')
+        call(binary, "edit", name, SOURCE, "--stdin", data=text)
+        assert call(binary, "read", name, SOURCE) == text
+
+    def run(name, *command, success=True):
+        return call(binary, "run", name, "--no-capture", "--installation",
+                    installation, "--", *command, success=success)
+
+    @contextlib.contextmanager
+    def held(name):
+        # The marker is written after the build. Keep this mount alive while a
+        # second process edits, rebuilds and tests the same logical source path.
+        args = dict(delta=name, command=["sh", "-c", BUILD, "worker", name, "hold"],
+                    capture=False, installation=installation)
+        request = dict(jsonrpc="2.0", id=1, method="tools/call",
+                       params=dict(name="vepo_run", arguments=args))
+        with subprocess.Popen([binary, "mcp"], cwd=root, env=env, text=True,
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE) as proc:
+            try:
+                proc.stdin.write(json.dumps(request) + "\n")
+                proc.stdin.close()
+                proc.stdin = None
+                deadline = time.monotonic() + 90
+                while time.monotonic() < deadline:
+                    if proc.poll() is not None:
+                        raise AssertionError(proc.communicate())
+                    marker = next(registry.glob("vepo-*/root/.ready"), None)
+                    if marker:
+                        break
+                    time.sleep(.05)
+                else:
+                    raise TimeoutError("MCP command did not finish its private build")
+                try:
+                    yield
+                finally:
+                    (marker.parent / ".release").touch()
+                out, err = proc.communicate(timeout=60)
+                response = json.loads(out)["result"]
+                assert proc.returncode == 0 and not response.get("isError"), (response, err)
+                body = json.loads(response["content"][0]["text"])
+                assert body["base"] == base and body["installation"] == installation
+                assert body["exec"]["exit_code"] == 0, body
+                assert body["exec"]["stdout"].count("checked " + name) == 2
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait()
+
+    select("b")
+    for sibling in ("b", "a"):
+        with held(sibling):
+            if sibling == "b":
+                select("a", broken=True)
+                error = run("a", "sh", "-c", BUILD, "worker", "a", "free", success=False)
+                assert "TS2322" in error, error
+                select("a")
+            out = run("a", "sh", "-c", BUILD, "worker", "a", "free")
+            assert out.count("checked a") == 2
+            assert not (root / "producer/dist").exists()
+            assert not (root / "node_modules").exists()
+        assert not list(registry.iterdir())
+        print("independent builds passed", sibling, "and a", flush=True)
+
+    config = "pnpm-workspace.yaml"
+    call(binary, "edit", "a", config, "--stdin",
+         data=(root / config).read_text() + "overrides:\n  zod: 4.6.7\n")
+    message = run("a", "echo", "UNEXPECTED_CHILD", success=False)
+    assert "installation input changed" in message and "UNEXPECTED_CHILD" not in message
+    assert (root / SOURCE).read_text() == original
+    for name in ("a", "b"):
+        assert call(binary, "read", name, SOURCE) == original.replace('"host"', json.dumps(name))
+    call("git", "diff", "--exit-code")
+    assert not list(registry.iterdir())
+    print("PASS frozen pnpm virtual execution")
+
+
+if __name__ == "__main__":
+    if not __debug__ or len(sys.argv) != 2 or sys.platform != "linux":
+        raise SystemExit("Use python3 check.py /path/to/vepo on Linux with assertions enabled")
+    directory = Path(tempfile.mkdtemp(prefix="vepo-pnpm-test-"))
+    try:
+        check(Path(sys.argv[1]).resolve(strict=True),
+              Path(os.environ["VEPO_PNPM_TOOLS"]).resolve(strict=True), directory)
+    finally:
+        # Never recursively clean through a live or abandoned mount.
+        attempts = directory / "repo/.vepo/pnpm-runs"
+        if attempts.exists() and any(attempts.iterdir()):
+            raise RuntimeError(f"unretired attempt, preserved {directory}")
+        shutil.rmtree(directory)

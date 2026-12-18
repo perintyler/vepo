@@ -213,57 +213,34 @@ pub fn checkpoint_active_lease_at_sock(
     LeaseCheckpointOutcome::NoActiveLease
 }
 
-/// Where a run with capture off (`vepo run --no-capture`, MCP `vepo_run` with
-/// `capture: false`) executes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CaptureOffExecution {
-    /// In a Slot of its own, mounted from the Delta and never saved.
-    OwnSlot,
-}
-
-/// The one place that decides where a capture-off run of `target` executes. The CLI and the
-/// MCP server both call it before resolving the Delta.
-///
-/// Contract: nothing a capture-off command writes may ever become visible to a save. A lease
-/// saves whatever is in its Slot (autosave, checkpoint, sync, end) and cannot tell a command's
-/// writes from the user's edits, so such a command never executes in a leased Slot. The
-/// mechanism behind the contract is replaceable: add a variant here when a cheaper way to
-/// discard one command's writes exists.
-///
-/// Today the run gets its own Slot built from the Delta. For it to see the unsaved work in an
-/// active lease's Slot, that lease first saves its own pending work, which is the user's and
-/// would be saved anyway. If that save fails the run does not start, and the error is returned.
-pub fn plan_capture_off_run(repo_root: &Path, target: &str) -> Result<CaptureOffExecution, String> {
+/// Save pending owner edits before a separate reader selects its input.
+/// Placement belongs to execution::admit. The lease never runs a disposable
+/// command, since a later save would include that command's writes.
+pub fn checkpoint_before_read(repo_root: &Path, target: &str) -> Result<Option<String>, String> {
     match checkpoint_active_lease(repo_root, target, Duration::from_secs(30)) {
-        LeaseCheckpointOutcome::NoActiveLease | LeaseCheckpointOutcome::Ok { .. } => {
-            Ok(CaptureOffExecution::OwnSlot)
-        }
+        LeaseCheckpointOutcome::NoActiveLease => Ok(None),
+        LeaseCheckpointOutcome::Ok { delta_id } => Ok(delta_id),
         LeaseCheckpointOutcome::Failed(detail) => Err(format!(
-            "cannot run `{target}` with capture off: the active lease could not save its pending work ({detail})"
+            "the active lease could not save its pending work ({detail})"
         )),
         LeaseCheckpointOutcome::TimedOut => Err(format!(
-            "cannot run `{target}` with capture off: the active lease timed out saving its pending work"
+            "the active lease timed out saving pending work for `{target}`"
         )),
     }
 }
 
-/// Send one JSON request to the lease daemon for `(repo_root, target)` and return its reply.
+/// Send one JSON request to the lease daemon at `sock` and return its reply.
 /// `Ok(None)` means no daemon is listening.
 #[cfg(unix)]
 fn lease_request(
-    repo_root: &Path,
-    target: &str,
+    sock: &Path,
     req: &serde_json::Value,
     read_timeout: Duration,
 ) -> Result<Option<serde_json::Value>, String> {
     use std::io::{self, BufRead, BufReader, Write};
     use std::os::unix::net::UnixStream;
 
-    let sock = lease_sock_path(repo_root, target);
-    if !sock.exists() {
-        return Ok(None);
-    }
-    let mut stream = match UnixStream::connect(&sock) {
+    let mut stream = match UnixStream::connect(sock) {
         Ok(s) => s,
         Err(e)
             if matches!(
@@ -273,10 +250,12 @@ fn lease_request(
         {
             return Ok(None);
         }
-        Err(e) => return Err(format!("failed to connect to the Slot's lease: {e}")),
+        Err(e) => return Err(format!("lease socket connect failed: {e}")),
     };
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
-    let _ = stream.set_read_timeout(Some(read_timeout));
+    stream
+        .set_write_timeout(Some(Duration::from_secs(2)))
+        .and_then(|_| stream.set_read_timeout(Some(read_timeout)))
+        .map_err(|e| format!("cannot configure lease timeout: {e}"))?;
     let mut line = serde_json::to_string(req).map_err(|e| e.to_string())?;
     line.push('\n');
     stream
@@ -289,14 +268,23 @@ fn lease_request(
         Ok(_) => serde_json::from_str(resp.trim())
             .map(Some)
             .map_err(|_| "malformed reply from the Slot's lease".into()),
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+            ) =>
+        {
+            Err(format!(
+                "lease request timed out after {read_timeout:?}, the daemon may still be completing it"
+            ))
+        }
         Err(e) => Err(format!("no reply from the Slot's lease: {e}")),
     }
 }
 
 #[cfg(not(unix))]
 fn lease_request(
-    _repo_root: &Path,
-    _target: &str,
+    _sock: &Path,
     _req: &serde_json::Value,
     _read_timeout: Duration,
 ) -> Result<Option<serde_json::Value>, String> {
@@ -312,6 +300,154 @@ fn reply_ok(v: &serde_json::Value) -> Result<(), String> {
             .and_then(|e| e.as_str())
             .unwrap_or("the Slot's lease refused the request")
             .to_string())
+    }
+}
+
+pub const LEASE_SYNC_TIMEOUT_ENV: &str = "VEPO_LEASE_SYNC_TIMEOUT_SECS";
+
+/// Capture and explicit lease sync share a timeout. Capture-off checkpoint
+/// barriers keep their caller-selected deadlines.
+pub fn sync_timeout() -> Duration {
+    let secs = std::env::var(LEASE_SYNC_TIMEOUT_ENV)
+        .ok()
+        .and_then(|s| s.trim().parse().ok())
+        .filter(|s| *s > 0)
+        .unwrap_or(120);
+    Duration::from_secs(secs)
+}
+
+/// Both sync_all and checkpoint acknowledge the Slot they actually observed.
+/// A missing identity must never silently become Slot 0 or an empty revision.
+#[derive(Debug, Deserialize)]
+pub struct CaptureReply {
+    // Absent on legacy daemons. Paired replies must agree either way.
+    slot_session: Option<String>,
+    pub slot_dir: PathBuf,
+    pub slot_index: usize,
+    pub delta_id: String,
+    pub base_oid: String,
+    #[serde(default)]
+    pub compose_project: String,
+    #[serde(default)]
+    pub services: std::collections::BTreeMap<String, String>,
+    pub seatbelt_profile: Option<String>,
+    #[serde(default)]
+    pub lifted: usize,
+    #[serde(default)]
+    pub artifacts_ignored: usize,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum CaptureError {
+    #[error("lease sync_all failed for `{target}`: {detail}")]
+    Sync { target: String, detail: String },
+    #[error("lease checkpoint failed for `{target}` after command exited {exit_code}: {detail}")]
+    Checkpoint {
+        target: String,
+        exit_code: i32,
+        detail: String,
+    },
+}
+
+/// Reuse the socket and run ID for both requests. This does not reserve a
+/// daemon generation. The current protocol can only detect visible handoffs.
+#[derive(Debug)]
+pub struct Capture<'a> {
+    socket: PathBuf,
+    target: &'a str,
+    run_id: &'a str,
+    slot: CaptureReply,
+}
+
+fn capture_request(
+    socket: &Path,
+    run_id: &str,
+    checkpoint: Option<&CaptureReply>,
+) -> Result<Option<CaptureReply>, String> {
+    let mut req = serde_json::json!({"capture": true, "run_id": run_id});
+    if let Some(slot) = checkpoint {
+        req["op"] = "checkpoint".into();
+        req["expected_base_oid"] = slot.base_oid.as_str().into();
+        if let Some(session) = &slot.slot_session {
+            req["slot_session"] = session.as_str().into();
+        }
+    } else {
+        req["op"] = "sync_all".into();
+    }
+    if !vepo_core::events::events_enabled() {
+        req["events_off"] = true.into();
+    }
+    let Some(value) = lease_request(socket, &req, sync_timeout())? else {
+        return Ok(None);
+    };
+    decode_capture(value).map(Some)
+}
+
+fn decode_capture(value: serde_json::Value) -> Result<CaptureReply, String> {
+    reply_ok(&value)?;
+    let reply: CaptureReply =
+        serde_json::from_value(value).map_err(|e| format!("invalid lease response: {e}"))?;
+    if !reply.slot_dir.is_absolute()
+        || reply.slot_session.as_ref().is_some_and(String::is_empty)
+        || reply.delta_id.is_empty()
+        || reply.base_oid.is_empty()
+        || reply.slot_index.checked_mul(100).is_none()
+    {
+        return Err("invalid lease response: missing or invalid Slot identity".into());
+    }
+    Ok(reply)
+}
+
+/// Only definite absence before launch permits a fresh checkout. sync_all
+/// saves outstanding writes before applying a moved ref, unlike bare sync.
+pub fn begin_capture<'a>(
+    repo_root: &Path,
+    target: &'a str,
+    run_id: &'a str,
+) -> Result<Option<Capture<'a>>, CaptureError> {
+    let socket = lease_sock_path(repo_root, target);
+    let failed = |detail| CaptureError::Sync {
+        target: target.into(),
+        detail,
+    };
+    let Some(slot) = capture_request(&socket, run_id, None).map_err(failed)? else {
+        require_no_transition(repo_root, target).map_err(failed)?;
+        return Ok(None);
+    };
+    Ok(Some(Capture {
+        socket,
+        target,
+        run_id,
+        slot,
+    }))
+}
+
+impl Capture<'_> {
+    pub fn slot(&self) -> &CaptureReply {
+        &self.slot
+    }
+
+    /// The child already ran, including on nonzero exit. A failed or
+    /// unacknowledged save cannot authorize a second launch.
+    pub fn finish(self, exit_code: i32) -> Result<CaptureReply, CaptureError> {
+        let failed = |detail| CaptureError::Checkpoint {
+            target: self.target.into(),
+            exit_code,
+            detail,
+        };
+        let saved = capture_request(&self.socket, self.run_id, Some(&self.slot))
+            .map_err(failed)?
+            .ok_or_else(|| failed("lease disappeared before checkpoint".into()))?;
+        if saved.slot_index != self.slot.slot_index
+            || saved.slot_dir != self.slot.slot_dir
+            || saved.base_oid != self.slot.base_oid
+            || saved.slot_session != self.slot.slot_session
+        {
+            return Err(failed(
+                "lease acknowledged a different Slot, session or base".into(),
+            ));
+        }
+        Ok(saved)
     }
 }
 
@@ -347,7 +483,11 @@ pub fn slot_work(repo_root: &Path, target: &str) -> SlotWork {
             .unwrap_or_default()
             .to_string()
     };
-    match lease_request(repo_root, target, &req, Duration::from_secs(60)) {
+    match lease_request(
+        &lease_sock_path(repo_root, target),
+        &req,
+        Duration::from_secs(60),
+    ) {
         Ok(None) => SlotWork::NoSlot,
         Ok(Some(v)) => match reply_ok(&v) {
             Ok(()) => {
@@ -397,7 +537,11 @@ pub struct DropPrep {
 
 fn end_slot(repo_root: &Path, target: &str, prep: &mut DropPrep) -> Result<(), String> {
     let req = serde_json::json!({ "op": "end", "capture": true });
-    match lease_request(repo_root, target, &req, Duration::from_secs(300))? {
+    match lease_request(
+        &lease_sock_path(repo_root, target),
+        &req,
+        Duration::from_secs(300),
+    )? {
         None => Ok(()),
         Some(v) => {
             reply_ok(&v)?;
@@ -497,7 +641,7 @@ pub fn prepare_drop(
         n += 1;
         name = format!("recovered/{target}-{stamp}-{n}");
     }
-    store.fork(target, &name).map_err(|e| {
+    store.fork_with_force(target, &name, false).map_err(|e| {
         format!(
             "closed the Slot and saved its work into `{target}`, but could not keep it as `{name}` ({e}); `{target}` was not dropped"
         )
@@ -522,6 +666,122 @@ mod tests {
             "/tmp/vepo-lc-{label}-{}-{nanos}.sock",
             std::process::id()
         ))
+    }
+
+    fn capture_reply() -> serde_json::Value {
+        serde_json::json!({
+            "ok": true, "slot_dir": "/slot", "slot_index": 0,
+            "delta_id": "old", "base_oid": "base",
+            "services": {"CARGO_TARGET_DIR": "/cache"},
+        })
+    }
+
+    #[test]
+    fn capture_decoder_requires_explicit_identity_and_well_typed_fields() {
+        let reply = decode_capture(capture_reply()).unwrap();
+        assert_eq!(reply.slot_index, 0);
+        assert_eq!(reply.services["CARGO_TARGET_DIR"], "/cache");
+        for key in ["ok", "slot_dir", "slot_index", "delta_id", "base_oid"] {
+            let mut value = capture_reply();
+            value.as_object_mut().unwrap().remove(key);
+            assert!(decode_capture(value).is_err(), "{key}");
+        }
+        for (key, bad) in [
+            ("ok", serde_json::json!("true")),
+            ("slot_dir", serde_json::json!("relative")),
+            ("slot_index", serde_json::json!(usize::MAX)),
+            ("slot_session", serde_json::json!("")),
+            ("delta_id", serde_json::json!("")),
+            ("base_oid", serde_json::json!("")),
+            ("services", serde_json::json!({"VAR": false})),
+            ("lifted", serde_json::json!("0")),
+        ] {
+            let mut value = capture_reply();
+            value[key] = bad;
+            assert!(decode_capture(value).is_err(), "{key}");
+        }
+        let refused = serde_json::json!({"ok": false, "error": "unsaved work"});
+        assert_eq!(decode_capture(refused).unwrap_err(), "unsaved work");
+    }
+
+    #[test]
+    fn capture_absence_allows_fallback_only_before_launch_and_without_a_transition() {
+        let repo = tempfile::tempdir().unwrap();
+        let begin = || begin_capture(repo.path(), "draft", "run");
+        assert!(begin().unwrap().is_none());
+        let transition = transition_path(repo.path(), "draft");
+        std::fs::create_dir_all(transition.parent().unwrap()).unwrap();
+        std::fs::write(transition, b"interrupted").unwrap();
+        assert!(matches!(begin(), Err(CaptureError::Sync { .. })));
+
+        let active = Capture {
+            socket: lease_sock_path(repo.path(), "draft"),
+            target: "draft",
+            run_id: "run",
+            slot: decode_capture(capture_reply()).unwrap(),
+        };
+        assert!(matches!(
+            active.finish(0),
+            Err(CaptureError::Checkpoint { exit_code: 0, .. })
+        ));
+    }
+
+    #[test]
+    fn capture_pairs_requests_and_checks_the_acknowledged_slot_even_after_nonzero_exit() {
+        for key in [
+            "delta_id",
+            "slot_index",
+            "slot_dir",
+            "slot_session",
+            "base_oid",
+            "legacy",
+        ] {
+            let repo = tempfile::tempdir().unwrap();
+            let socket = lease_sock_path(repo.path(), "draft");
+            let listener = UnixListener::bind(&socket).unwrap();
+            let handle = thread::spawn(move || {
+                let mut reply = capture_reply();
+                if key != "legacy" {
+                    reply["slot_session"] = "session".into();
+                }
+                for op in ["sync_all", "checkpoint"] {
+                    let (mut stream, _) = listener.accept().unwrap();
+                    let mut line = String::new();
+                    BufReader::new(&stream).read_line(&mut line).unwrap();
+                    let req: serde_json::Value = serde_json::from_str(&line).unwrap();
+                    assert_eq!(req["op"], op);
+                    assert_eq!(req["capture"], true);
+                    assert_eq!(req["run_id"], "run");
+                    if op == "checkpoint" {
+                        assert_eq!(req["expected_base_oid"], "base");
+                        assert_eq!(req.get("slot_session"), reply.get("slot_session"));
+                        reply["lifted"] = 7.into();
+                        reply["artifacts_ignored"] = 2.into();
+                        let field = if key == "legacy" { "delta_id" } else { key };
+                        reply[field] = match key {
+                            "slot_index" => 1.into(),
+                            "slot_dir" => "/other".into(),
+                            _ => "new".into(),
+                        };
+                    }
+                    writeln!(stream, "{reply}").unwrap();
+                }
+            });
+            let active = begin_capture(repo.path(), "draft", "run").unwrap().unwrap();
+            let result = active.finish(23);
+            handle.join().unwrap();
+            std::fs::remove_file(socket).unwrap();
+            if matches!(key, "delta_id" | "legacy") {
+                let saved = result.unwrap();
+                assert_eq!(saved.delta_id, "new");
+                assert_eq!((saved.lifted, saved.artifacts_ignored), (7, 2));
+            } else {
+                assert!(matches!(
+                    result,
+                    Err(CaptureError::Checkpoint { exit_code: 23, .. })
+                ));
+            }
+        }
     }
 
     #[test]

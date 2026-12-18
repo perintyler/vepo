@@ -128,6 +128,14 @@ What this means for losing data:
 
 Run `vepo gc` to force everything to disk, for example before taking a machine offline.
 
+### 2.6 Git publication
+
+Export and landing share [one tree builder](crates/vepo-git/src/tree.rs). It projects each touched path to deletion or an exact Git entry with a mode and object ID. Ordinary append merges those entries against the destination tip and comparison base. Only regular files participate in text merges. An explicit, already integrated merge must account for changes relative to both parents.
+
+The builder removes old leaves before installing replacements, then compares the actual Git tree with the requested edits. Every changed leaf must have been requested. Every request missing from the diff must already be satisfied. This catches an editor implicitly discarding a file when adding its child, while allowing an explicit removal followed by that replacement. Failure can leave unreferenced Git objects. No candidate ref moves, and the original Delta remains readable. Strict landing still verifies the actual candidate independently.
+
+An export marker records whether the checked result came entirely from the Delta or incorporated a branch tip. Only the former can justify rebuilding a descendant from its base. A mixed result must preserve independent work. Older three-line markers still identify the prior export but cannot skip validation or authorize replacing the tip. The first append after upgrade can require explicit integration if both sides changed the same content.
+
 ## 3. `vepo-project`: Pluggable Virtual Checkouts
 
 A `Projector` trait materializes any `View(Base, Δ[])` into a runnable POSIX directory, executes a command with write isolation, and returns the exact post-run filesystem mutations:

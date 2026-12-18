@@ -53,8 +53,10 @@ When it runs in a Slot, the `vepo mcp` server sends the following in its `initia
 claude --worktree
 vepo status
 vepo compose claude-a claude-b --as combined
-vepo queue --land --delete combined -- npm test
+vepo queue combined -- npm test
 ```
+
+This checks the combination and leaves the Delta in place. Automatic queue publication is unavailable because the check cannot establish which source tree ran.
 
 ## Opening a pull request from a Slot
 

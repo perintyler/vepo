@@ -553,7 +553,16 @@ fn gc_reclaims_leftover_trash_in_slot_pool() {
     let trash_link = pool.join(".trash-999999-2");
     #[cfg(unix)]
     std::os::unix::fs::symlink(&outside, &trash_link).unwrap();
-    vepo_ok(&repo, &state, &["slot", "remove", "pool", "--drop"], false);
+    vepo_ok(&repo, &state, &["slot", "remove", "pool"], false);
+    assert!(!slot.exists());
+    vepo_ok(
+        &repo,
+        &state,
+        &["run", "--backend", "mac-skeleton", "pool", "--", "true"],
+        false,
+    );
+    vepo_ok(&repo, &state, &["drop", "pool"], false);
+    assert!(slot.is_dir());
 
     vepo_ok(&repo, &state, &["gc", "--dry-run"], false);
     assert!(trash.exists(), "--dry-run must not delete");

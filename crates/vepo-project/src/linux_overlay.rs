@@ -85,90 +85,68 @@ impl LinuxOverlayProjector {
                     }),
                 )
             });
-            // 1. Hydrate tracked paths that differ between host working tree and `self.base_oid`.
-            if let Ok(out) = diff_out {
-                if out.status.success() {
-                    let mut diff_paths: Vec<String> = Vec::new();
-                    for raw in out.stdout.split(|&b| b == 0) {
-                        if raw.is_empty() {
-                            continue;
-                        }
-                        let rel = String::from_utf8_lossy(raw);
-                        if let Ok(clean) = validate_rel_path(rel.as_ref()) {
-                            if !touched_set.contains(&clean) {
-                                diff_paths.push(clean);
-                            }
-                        }
+            // A failed enumeration is not evidence of a clean host. Reject
+            // unrepresentable names instead of mapping them to other files.
+            let paths = |out: std::process::Output,
+                         query: &str|
+             -> Result<Vec<String>, ProjectError> {
+                if !out.status.success() {
+                    return Err(ProjectError::Backend(format!(
+                        "git {query} failed: {}",
+                        String::from_utf8_lossy(&out.stderr)
+                    )));
+                }
+                std::str::from_utf8(&out.stdout)
+                    .map_err(|_| ProjectError::Backend(format!("non-UTF-8 path from git {query}")))?
+                    .split('\0')
+                    .filter(|p| {
+                        !p.is_empty()
+                            && *p != ".vepo"
+                            && !p.starts_with(".vepo/")
+                            && !touched_set.contains(*p)
+                    })
+                    .map(|p| Ok(validate_rel_path(p)?))
+                    .collect()
+            };
+            let diff_paths = paths(diff_out?, "diff")?;
+            let untracked = paths(untracked_out?, "ls-files")?;
+            if !diff_paths.is_empty() {
+                use vepo_direct::source::{read_leaves, Leaf};
+                let entries = read_leaves(&self.repo_root, &self.base_oid, &diff_paths)?;
+                for (rel, leaf) in diff_paths.into_iter().zip(entries) {
+                    if leaf == Leaf::Absent {
+                        base_whiteouts.push(rel);
+                        continue;
                     }
-                    if !diff_paths.is_empty() {
-                        let entries = vepo_direct::read_entries_from_git_oid(
-                            &self.repo_root,
-                            &self.base_oid,
-                            &diff_paths,
-                        )
-                        .unwrap_or_default();
-                        for (rel, entry) in diff_paths.iter().zip(entries) {
-                            match entry {
-                                Some(vepo_direct::GitTreeEntry::File { bytes, executable }) => {
-                                    let dst = base_lower.join(rel);
-                                    if let Some(parent) = dst.parent() {
-                                        fs::create_dir_all(parent)?;
-                                    }
-                                    fs::write(&dst, &bytes)?;
-                                    #[cfg(unix)]
-                                    {
-                                        use std::os::unix::fs::PermissionsExt;
-                                        let mode = if executable { 0o755 } else { 0o644 };
-                                        let _ = fs::set_permissions(
-                                            &dst,
-                                            fs::Permissions::from_mode(mode),
-                                        );
-                                    }
-                                    set_deterministic_mtime(&dst, &bytes);
-                                    created_any = true;
-                                }
-                                Some(vepo_direct::GitTreeEntry::Symlink { target }) => {
-                                    let dst = base_lower.join(rel);
-                                    if let Some(parent) = dst.parent() {
-                                        fs::create_dir_all(parent)?;
-                                    }
-                                    #[cfg(unix)]
-                                    std::os::unix::fs::symlink(&target, &dst)?;
-                                    #[cfg(not(unix))]
-                                    fs::write(&dst, target.as_bytes())?;
-                                    created_any = true;
-                                }
-                                Some(vepo_direct::GitTreeEntry::Submodule) => {}
-                                None => {
-                                    base_whiteouts.push(rel.clone());
-                                }
-                            }
-                        }
+                    let dst = base_lower.join(rel);
+                    if let Some(parent) = dst.parent() {
+                        fs::create_dir_all(parent)?;
                     }
+                    #[cfg(unix)]
+                    crate::reconcile::native::create(&leaf, &dst, false)?;
+                    #[cfg(not(unix))]
+                    if let Leaf::File(bytes, _) = &leaf {
+                        fs::write(&dst, bytes)?;
+                    } else {
+                        return Err(ProjectError::Backend("unsupported symlink restore".into()));
+                    }
+                    if let Leaf::File(bytes, _) = &leaf {
+                        set_deterministic_mtime(&dst, bytes);
+                    }
+                    created_any = true;
                 }
             }
 
-            // 1b. Hide undeclared untracked non-ignored host files via overlay whiteout [RB-3]
-            //     so untracked host source files never leak into verification slots.
-            if let Ok(out) = untracked_out {
-                if out.status.success() {
-                    for raw in out.stdout.split(|&b| b == 0) {
-                        if raw.is_empty() {
-                            continue;
-                        }
-                        let rel = String::from_utf8_lossy(raw);
-                        if let Ok(clean) = validate_rel_path(rel.as_ref()) {
-                            let is_sync = opts.sync_files.iter().any(|s| s == &clean);
-                            let is_dist = clean.starts_with("dist/")
-                                || clean.contains("/dist/")
-                                || clean.starts_with("build/")
-                                || clean.contains("/build/")
-                                || clean.ends_with(".tsbuildinfo");
-                            if !touched_set.contains(&clean) && !is_sync && !is_dist {
-                                base_whiteouts.push(clean);
-                            }
-                        }
-                    }
+            // Hide untracked host source, retaining the existing sync and build policy.
+            for clean in untracked {
+                let is_sync = opts.sync_files.iter().any(|s| s == &clean);
+                let is_dist = clean.starts_with("dist/")
+                    || clean.contains("/dist/")
+                    || clean.starts_with("build/")
+                    || clean.contains("/build/")
+                    || clean.ends_with(".tsbuildinfo");
+                if !is_sync && !is_dist {
+                    base_whiteouts.push(clean);
                 }
             }
 
@@ -520,6 +498,10 @@ fn set_deterministic_mtime(path: &Path, content: &[u8]) {
 }
 
 impl Projector for LinuxOverlayProjector {
+    fn execution_site(&self) -> crate::execution::ExecutionSite {
+        crate::execution::ExecutionSite::LinuxOverlay
+    }
+
     fn mount(
         &self,
         view: &VirtualView<'_>,
@@ -546,46 +528,45 @@ impl Projector for LinuxOverlayProjector {
             let rel = validate_rel_path(&raw_rel)?;
             touched_set.insert(rel.clone());
             let dst = upper.join(&rel);
-            if let Some(sym_target) = view.projected_link(&rel)? {
-                if let Some(parent) = dst.parent() {
-                    fs::create_dir_all(parent)?;
-                }
-                #[cfg(unix)]
-                std::os::unix::fs::symlink(&sym_target, &dst)?;
-                #[cfg(not(unix))]
-                fs::write(&dst, sym_target.as_os_str().as_encoded_bytes())?;
-                if use_git_base
-                    && vepo_direct::read_file_from_git_oid(&self.repo_root, &self.base_oid, &rel)
-                        .ok()
-                        .flatten()
-                        .is_none()
-                {
-                    intent_added_paths.push(rel.clone());
-                }
-                applied_paths.push(rel);
-            } else if let Some((bytes, executable)) = view.read_file(&rel)? {
-                if let Some(parent) = dst.parent() {
-                    fs::create_dir_all(parent)?;
-                }
-                fs::write(&dst, &bytes)?;
-                #[cfg(unix)]
-                if executable {
-                    use std::os::unix::fs::PermissionsExt;
-                    let _ = fs::set_permissions(&dst, fs::Permissions::from_mode(0o755));
-                }
-                set_deterministic_mtime(&dst, &bytes);
-                if use_git_base
-                    && vepo_direct::read_file_from_git_oid(&self.repo_root, &self.base_oid, &rel)
-                        .ok()
-                        .flatten()
-                        .is_none()
-                {
-                    intent_added_paths.push(rel.clone());
-                }
-                applied_paths.push(rel);
-            } else {
+            use vepo_direct::source::Leaf;
+            let leaf = view.leaf(&rel)?;
+            if leaf == Leaf::Absent {
                 deleted_paths.push(rel);
+                continue;
             }
+            if let Some(parent) = dst.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            match leaf {
+                Leaf::Link(target) => {
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::ffi::OsStrExt;
+                        std::os::unix::fs::symlink(std::ffi::OsStr::from_bytes(&target), &dst)?;
+                    }
+                    #[cfg(not(unix))]
+                    fs::write(&dst, target)?;
+                }
+                Leaf::File(bytes, executable) => {
+                    fs::write(&dst, &bytes)?;
+                    #[cfg(unix)]
+                    if executable {
+                        use std::os::unix::fs::PermissionsExt;
+                        fs::set_permissions(&dst, fs::Permissions::from_mode(0o755))?;
+                    }
+                    set_deterministic_mtime(&dst, &bytes);
+                }
+                Leaf::Absent => unreachable!(),
+            }
+            if use_git_base
+                && matches!(
+                    vepo_direct::source::base_kind(&self.repo_root, Some(&self.base_oid), &rel)?,
+                    vepo_direct::source::Kind::Absent | vepo_direct::source::Kind::Directory
+                )
+            {
+                intent_added_paths.push(rel.clone());
+            }
+            applied_paths.push(rel);
         }
 
         let (mut has_base_lower, base_whiteouts) =
@@ -1055,6 +1036,41 @@ mod tests {
             String::from_utf8_lossy(&out.stderr)
         );
         String::from_utf8_lossy(&out.stdout).trim().to_string()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn source_view_lower_preserves_opaque_links_and_refuses_failed_diff() {
+        use std::os::unix::ffi::OsStrExt;
+        let repo = TempDir::new().unwrap();
+        let lower = TempDir::new().unwrap();
+        let root = repo.path();
+        git(root, &["init"]);
+        git(root, &["config", "user.email", "t@e.com"]);
+        git(root, &["config", "user.name", "t"]);
+        let target = std::ffi::OsStr::from_bytes(b"target-\xff");
+        std::os::unix::fs::symlink(target, root.join("link")).unwrap();
+        git(root, &["add", "."]);
+        git(root, &["commit", "-m", "link"]);
+        fs::remove_file(root.join("link")).unwrap();
+        fs::write(root.join("link"), b"host").unwrap();
+        let opts = MountOpts::default();
+        let missing = LinuxOverlayProjector::new(root, "a".repeat(40), false, false);
+        assert!(missing
+            .populate_base_lower(lower.path(), &HashSet::new(), &opts)
+            .is_err());
+        assert_eq!(fs::read_dir(lower.path()).unwrap().count(), 0);
+        let proj =
+            LinuxOverlayProjector::new(root, git(root, &["rev-parse", "HEAD"]), false, false);
+        proj.populate_base_lower(lower.path(), &HashSet::new(), &opts)
+            .unwrap();
+        assert_eq!(
+            fs::read_link(lower.path().join("link"))
+                .unwrap()
+                .as_os_str(),
+            target
+        );
+        assert_eq!(fs::read(root.join("link")).unwrap(), b"host");
     }
 
     #[test]

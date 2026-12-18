@@ -1,4 +1,4 @@
-//! Unified assumption recording, line-offset-normalized replay, overlap advisories,
+//! Line-offset-normalized assumption replay, overlap advisories,
 //! integration review (`vepo diff --integration`), and historical ancestry queries (`vepo history-query`).
 //! Implements §3.4, §4.3, and §6.2 of `docs/INTERFACE_SPEC.md`.
 
@@ -6,8 +6,8 @@ use anyhow::Result;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use vepo_core::{
-    Advisories, AssumptionKind, AssumptionProvenance, AssumptionRecord, Completeness, Delta,
-    ObservedView, OverlapAdvisory, ReplayOutcome, StaleAssumptionAdvisory, VepoStore,
+    Advisories, AssumptionKind, Completeness, Delta, OverlapAdvisory, ReplayOutcome,
+    StaleAssumptionAdvisory, VepoStore,
 };
 use vepo_direct::{GrepOptions, VirtualView};
 
@@ -41,49 +41,6 @@ pub fn normalize_grep_hits_digest(hits: &[vepo_direct::GrepFileHit]) -> (String,
         (n, None) => format!("{n} matches"),
     };
     (digest, summary)
-}
-
-/// Record a complete, non-inverted, fixed-string 0-match grep assumption (unified §4.3 rule).
-#[allow(dead_code)]
-pub fn record_zero_match_grep_assumption(
-    store: &VepoStore,
-    bound_delta_id: &str,
-    provenance: AssumptionProvenance,
-    observed_view: ObservedView,
-    query: &str,
-    scope: Option<String>,
-    dirty_overlay_digest: Option<String>,
-) -> Result<AssumptionRecord> {
-    let mut options = BTreeMap::new();
-    options.insert("fixed".to_string(), serde_json::Value::Bool(true));
-    let mut id_h = blake3::Hasher::new();
-    id_h.update(b"vepo-assumption-v1\0");
-    id_h.update(bound_delta_id.as_bytes());
-    id_h.update(b"\0");
-    id_h.update(query.as_bytes());
-    id_h.update(b"\0");
-    if let Some(ref sc) = scope {
-        id_h.update(sc.as_bytes());
-    }
-    let assumption_id = format!("a_{}", &id_h.finalize().to_hex()[..16]);
-    let (result_digest, result_summary) = normalize_grep_hits_digest(&[]);
-    let rec = AssumptionRecord {
-        assumption_id,
-        kind: AssumptionKind::Grep,
-        provenance,
-        observed_view,
-        bound_delta_id: bound_delta_id.to_string(),
-        dirty_overlay_digest,
-        query: query.to_string(),
-        scope,
-        options,
-        completeness: Completeness::Complete,
-        result_digest,
-        result_summary,
-        created_at: chrono::Utc::now().to_rfc3339(),
-    };
-    store.put_assumption(&rec)?;
-    Ok(rec)
 }
 
 /// Compute `Advisories` (sibling overlaps + replayed stale assumptions) for `target_delta`.

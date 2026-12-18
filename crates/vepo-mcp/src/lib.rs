@@ -1,13 +1,21 @@
+mod live;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::io::{self, BufRead, Write};
 use std::path::Path;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 use vepo_core::{BaseRef, CasStore, Provenance, VepoStore};
 use vepo_direct::VirtualView;
 use vepo_git::{current_head, resolve_commit};
+use vepo_project::execution::{self, Route};
 use vepo_project::{
-    run_in_virtual_checkout, LinuxOverlayProjector, MacWarmSkeletonProjector, MountOpts, Projector,
+    require_private_backend, run_in_virtual_checkout, run_private_checkout, MountOpts, PrivateUse,
+    RunIntent,
 };
 
 #[derive(Debug, Deserialize)]
@@ -16,7 +24,7 @@ struct JsonRpcReq {
     jsonrpc: Option<String>,
     id: Option<Value>,
     method: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "live::unique_params")]
     params: Value,
 }
 
@@ -30,21 +38,113 @@ struct JsonRpcResp {
     error: Option<Value>,
 }
 
+// A response can fail on any worker while the main thread is reading stdin
+// or draining on EOF. Invalidate the connection and signal all active calls.
+#[derive(Default)]
+struct Connection {
+    closed: bool,
+    calls: Vec<(Value, Arc<AtomicBool>)>,
+}
+
+impl Connection {
+    fn register(&mut self, id: Value) -> Option<Arc<AtomicBool>> {
+        if self.closed {
+            return None;
+        }
+        self.calls.retain(|(_, flag)| Arc::strong_count(flag) > 1);
+        let flag = Arc::new(AtomicBool::new(false));
+        self.calls.push((id, flag.clone()));
+        Some(flag)
+    }
+
+    fn close(&mut self) {
+        self.closed = true;
+        for (_, flag) in self.calls.drain(..) {
+            flag.store(true, Ordering::Release);
+        }
+    }
+}
+
+fn respond(connection: &std::sync::Mutex<Connection>, response: &JsonRpcResp) -> io::Result<()> {
+    let mut out = io::stdout().lock();
+    let result = writeln!(out, "{}", serde_json::to_string(response)?).and_then(|()| out.flush());
+    if result.is_err() {
+        connection.lock().unwrap().close();
+    }
+    result
+}
+
+// Poll before each raw read, below the buffering layer. A partial frame
+// must not hide a disconnected output pipe from an active session.
+#[cfg(unix)]
+struct PolledInput<'a> {
+    file: std::fs::File,
+    connection: &'a std::sync::Mutex<Connection>,
+}
+
+#[cfg(unix)]
+impl io::Read for PolledInput<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        loop {
+            if self.connection.lock().unwrap().closed {
+                return Err(io::ErrorKind::BrokenPipe.into());
+            }
+            if vepo_project::live::poll_stdio(100)? {
+                return io::Read::read(&mut self.file, buf);
+            }
+        }
+    }
+}
+
+const MAX_FRAME: u64 = 16 * 1024 * 1024;
+
+fn read_frame(input: &mut impl BufRead) -> io::Result<Option<String>> {
+    let mut line = String::new();
+    let length = io::Read::take(input, MAX_FRAME + 1).read_line(&mut line)?;
+    if length as u64 > MAX_FRAME {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "MCP frame exceeds 16 MiB",
+        ));
+    }
+    Ok((length > 0).then_some(line))
+}
+
 pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
     vepo_project::slot_guidance::observe_process(
         vepo_project::slot_guidance::BypassSurface::Mcp,
         Some(repo_root),
         None,
     );
-    let stdin = io::stdin();
-    let stdout = std::sync::Arc::new(std::sync::Mutex::new(io::stdout()));
+    let connection = Arc::new(std::sync::Mutex::new(Connection::default()));
+    #[cfg(unix)]
+    let mut input = {
+        use std::os::fd::AsFd;
+        let file = io::stdin().as_fd().try_clone_to_owned()?.into();
+        io::BufReader::new(PolledInput {
+            file,
+            connection: &connection,
+        })
+    };
+    #[cfg(not(unix))]
+    let mut input = io::stdin().lock();
     let mut store = VepoStore::open(repo_root).ok();
     let cas = CasStore::open_readonly(repo_root.join(".vepo").join("objects"));
     let mut cached_view: Option<CachedView<'_>> = None;
     let mut in_flight: Vec<std::thread::JoinHandle<()>> = Vec::new();
-
-    for line in stdin.lock().lines() {
-        let line = line?;
+    let mut error = None;
+    loop {
+        let line = match read_frame(&mut input) {
+            Ok(Some(line)) => line,
+            Ok(None) => break,
+            Err(e) => {
+                error = Some(e);
+                break;
+            }
+        };
+        if connection.lock().unwrap().closed {
+            break;
+        }
         if line.trim().is_empty() {
             continue;
         }
@@ -57,9 +157,9 @@ pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
                     result: None,
                     error: Some(json!({ "code": -32700, "message": format!("Parse error: {e}") })),
                 };
-                if let Ok(mut out) = stdout.lock() {
-                    writeln!(out, "{}", serde_json::to_string(&err).unwrap())?;
-                    out.flush()?;
+                if let Err(e) = respond(&connection, &err) {
+                    error = Some(e);
+                    break;
                 }
                 continue;
             }
@@ -67,6 +167,13 @@ pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
 
         // Notifications (no id) require no response
         let Some(id) = req.id else {
+            if req.method == "notifications/cancelled" {
+                for (request_id, flag) in &connection.lock().unwrap().calls {
+                    if req.params.get("requestId") == Some(request_id) {
+                        flag.store(true, Ordering::Release);
+                    }
+                }
+            }
             continue;
         };
 
@@ -75,15 +182,18 @@ pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
         let is_long_running = req.method == "tools/call"
             && matches!(
                 req.params["name"].as_str(),
-                Some("vepo_run" | "vepo_verify" | "vepo_check")
+                Some("vepo_run" | "vepo_verify" | "vepo_check" | "vepo_live")
             );
         if is_long_running {
             in_flight.retain(|h| !h.is_finished());
+            let Some(flag) = connection.lock().unwrap().register(id.clone()) else {
+                break;
+            };
             let repo_bg = repo_root.to_path_buf();
-            let out_bg = std::sync::Arc::clone(&stdout);
+            let out_bg = connection.clone();
             let method = req.method;
             let params = req.params;
-            let handle = std::thread::spawn(move || {
+            let handle = std::thread::Builder::new().spawn(move || {
                 let mut bg_store = VepoStore::open(&repo_bg).ok();
                 let bg_cas = CasStore::open_readonly(repo_bg.join(".vepo").join("objects"));
                 let mut bg_view: Option<CachedView<'_>> = None;
@@ -92,16 +202,22 @@ pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
                     &mut bg_store,
                     &bg_cas,
                     &mut bg_view,
-                    id,
-                    &method,
-                    &params,
+                    RpcCall {
+                        id,
+                        method: &method,
+                        params: &params,
+                        cancellation: Some(&flag),
+                    },
                 );
-                if let Ok(mut out) = out_bg.lock() {
-                    let _ = writeln!(out, "{}", serde_json::to_string(&resp).unwrap());
-                    let _ = out.flush();
-                }
+                let _ = respond(&out_bg, &resp);
             });
-            in_flight.push(handle);
+            match handle {
+                Ok(h) => in_flight.push(h),
+                Err(e) => {
+                    error = Some(e);
+                    break;
+                }
+            }
             continue;
         }
 
@@ -110,28 +226,47 @@ pub fn serve_stdio(repo_root: &Path) -> io::Result<()> {
             &mut store,
             &cas,
             &mut cached_view,
-            id,
-            &req.method,
-            &req.params,
+            RpcCall {
+                id,
+                method: &req.method,
+                params: &req.params,
+                cancellation: None,
+            },
         );
 
-        if let Ok(mut out) = stdout.lock() {
-            writeln!(out, "{}", serde_json::to_string(&resp).unwrap())?;
-            out.flush()?;
+        if let Err(e) = respond(&connection, &resp) {
+            error = Some(e);
+            break;
         }
     }
 
-    // Drain all in-flight background MCP tool calls before exiting on stdin EOF.
-    for handle in in_flight {
-        let _ = handle.join();
+    #[cfg(unix)]
+    while error.is_none() && in_flight.iter().any(|h| !h.is_finished()) {
+        if let Err(e) = vepo_project::live::poll_stdio(0) {
+            error = Some(e);
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
     }
-
+    if error.is_some() {
+        connection.lock().unwrap().close();
+    }
+    // Drain on stdin EOF. On I/O failure workers first observe cancellation.
+    for pending in in_flight {
+        let _ = pending.join();
+    }
+    if let Some(e) = error {
+        return Err(e);
+    }
+    if connection.lock().unwrap().closed {
+        return Err(io::ErrorKind::BrokenPipe.into());
+    }
     Ok(())
 }
 
 /// Run `cmd` inside the active leased Slot for `target` and checkpoint its writes into the Delta.
 /// Only for runs with capture on: whatever a command writes in the leased Slot gets saved.
-/// `vepo_project::lease_client::plan_capture_off_run` places the others.
+/// `vepo_project::execution::admit` places the others.
 #[cfg(unix)]
 fn try_mcp_run_in_lease(
     repo_root: &Path,
@@ -140,82 +275,26 @@ fn try_mcp_run_in_lease(
     readonly_paths: &[String],
     parent_op_id: Option<&str>,
 ) -> Result<Option<Value>, String> {
-    use std::io::BufReader;
-    use std::os::unix::net::UnixStream;
-    let sock = vepo_project::lease_client::lease_sock_path(repo_root, target);
-    if !sock.exists() {
-        return Ok(None);
-    }
     let t_total = std::time::Instant::now();
     let run_op_id = vepo_core::events::new_op_id();
-    let events_off = !vepo_core::events::events_enabled();
-    // Ok(None): stale socket (NotFound / ConnectionRefused). Err: connect/IPC error or daemon refusal.
-    let request = |op: &str, cap: bool, run_id: Option<&str>| -> Result<Option<Value>, String> {
-        let mut s = match UnixStream::connect(&sock) {
-            Ok(s) => s,
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
-                ) =>
-            {
-                return Ok(None);
-            }
-            Err(e) => {
-                return Err(format!("lease socket connect failed for `{target}`: {e}"));
-            }
-        };
-        let mut payload = json!({ "op": op, "capture": cap });
-        if let Some(rid) = run_id {
-            payload["run_id"] = json!(rid);
-        }
-        if events_off {
-            payload["events_off"] = json!(true);
-        }
-        let line = serde_json::to_string(&payload).map_err(|e| e.to_string())?;
-        s.write_all(line.as_bytes()).map_err(|e| e.to_string())?;
-        s.write_all(b"\n").map_err(|e| e.to_string())?;
-        s.flush().map_err(|e| e.to_string())?;
-        let mut resp_line = String::new();
-        BufReader::new(s)
-            .read_line(&mut resp_line)
-            .map_err(|e| e.to_string())?;
-        let v: Value = serde_json::from_str(resp_line.trim()).map_err(|e| e.to_string())?;
-        if v["ok"].as_bool() == Some(true) {
-            Ok(Some(v))
-        } else {
-            Err(format!(
-                "lease error: {}",
-                v["error"].as_str().unwrap_or("unknown error")
-            ))
-        }
-    };
-    let send = |op: &str, cap: bool, run_id: Option<&str>| -> Option<Value> {
-        request(op, cap, run_id).ok().flatten()
-    };
     let t_sync = std::time::Instant::now();
-    // `sync_all` checkpoints pending Slot writes before applying a moved ref, so a retarget can
-    // never overwrite unsaved work (the bare `sync` op adopts the ref's content as is). A refusal
-    // goes back to the agent: running in a fresh mount instead would hide the Slot's state.
-    let Some(sync_v) = request("sync_all", true, Some(&run_op_id))? else {
+    let Some(capture) = vepo_project::lease_client::begin_capture(repo_root, target, &run_op_id)
+        .map_err(|e| e.to_string())?
+    else {
         return Ok(None);
     };
     let mount_us = t_sync.elapsed().as_micros() as u64;
     let mount_ms = (mount_us / 1000) as u128;
-    let slot_dir = sync_v["slot_dir"]
-        .as_str()
-        .ok_or("lease missing slot_dir")?;
-    let slot_index = sync_v["slot_index"].as_u64().unwrap_or(0);
-    let delta_id = sync_v["delta_id"].as_str().unwrap_or("");
-    let base_oid = sync_v["base_oid"].as_str().unwrap_or("");
-    let compose_project = sync_v["compose_project"].as_str().unwrap_or("");
+    let sync = capture.slot();
+    let slot_dir = &sync.slot_dir;
+    let slot_index = sync.slot_index;
 
     let mut c = {
         #[cfg(target_os = "macos")]
         {
             let profile = vepo_project::build_macos_seatbelt_profile(
                 repo_root,
-                Path::new(slot_dir),
+                slot_dir,
                 readonly_paths,
                 false,
             )
@@ -239,27 +318,22 @@ fn try_mcp_run_in_lease(
     };
     c.current_dir(slot_dir)
         .env("VEPO_DELTA", target)
-        .env("VEPO_DELTA_ID", delta_id)
-        .env("VEPO_BASE_OID", base_oid)
+        .env("VEPO_DELTA_ID", &sync.delta_id)
+        .env("VEPO_BASE_OID", &sync.base_oid)
         .env("VEPO_SLOT", slot_index.to_string())
         .env("VEPO_PORT_OFFSET", (slot_index * 100).to_string())
-        .env("COMPOSE_PROJECT_NAME", compose_project)
+        .env("COMPOSE_PROJECT_NAME", &sync.compose_project)
         .env("pnpm_config_verify_deps_before_run", "false");
-    if let Some(svcs) = sync_v["services"].as_object() {
-        for (k, v) in svcs {
-            if let Some(vs) = v.as_str() {
-                c.env(k, vs);
-            }
-        }
-    }
-    // Same per-Slot warm `CARGO_TARGET_DIR` as `vepo run` (an explicit one in our env wins).
-    if repo_root.join("Cargo.toml").is_file() && std::env::var_os("CARGO_TARGET_DIR").is_none() {
+    c.envs(&sync.services);
+    // Only legacy daemons need a cache fallback. Keep the live owner's
+    // explicit directory even if the MCP server inherited a different one.
+    if !sync.services.contains_key("CARGO_TARGET_DIR")
+        && repo_root.join("Cargo.toml").is_file()
+        && std::env::var_os("CARGO_TARGET_DIR").is_none()
+    {
         c.env(
             "CARGO_TARGET_DIR",
-            vepo_project::cargo_target::prepare_slot_cargo_target_dir(
-                repo_root,
-                slot_index as usize,
-            ),
+            vepo_project::cargo_target::prepare_slot_cargo_target_dir(repo_root, slot_index),
         );
     }
     let t_exec = std::time::Instant::now();
@@ -273,8 +347,7 @@ fn try_mcp_run_in_lease(
             .or_else(|| out.status.signal().map(|s| 128 + s))
             .unwrap_or(-1)
     };
-    let chk_res = send("checkpoint", true, Some(&run_op_id))
-        .ok_or_else(|| format!("lease checkpoint failed for `{target}`"));
+    let chk_res = capture.finish(exit_code);
     let total_us = t_total.elapsed().as_micros() as u64;
     vepo_core::events::record_run(
         Some(repo_root),
@@ -288,8 +361,7 @@ fn try_mcp_run_in_lease(
         true,
         vepo_core::events::ExitClass::from_exit_code(exit_code),
     );
-    let chk = chk_res?;
-    let new_did = chk["delta_id"].as_str().map(str::to_string);
+    let chk = chk_res.map_err(|e| e.to_string())?;
     Ok(Some(json!({
         "exec": {
             "exit_code": exit_code,
@@ -303,7 +375,9 @@ fn try_mcp_run_in_lease(
         "slot_index": slot_index,
         "source_files_lifted": [],
         "artifact_files_ignored": [],
-        "new_delta_id": new_did,
+        "new_delta_id": chk.delta_id,
+        "lifted": chk.lifted,
+        "artifacts_ignored": chk.artifacts_ignored,
     })))
 }
 
@@ -318,9 +392,47 @@ fn try_mcp_run_in_lease(
     Ok(None)
 }
 
-fn tool_definitions() -> Value {
-    json!([
-        {
+fn splice_schema() -> Value {
+    json!({"type":"array","minItems":1,"items":{
+        "type":"object","additionalProperties":false,
+        "required":["path","content"],
+        "description":"One original range. Byte offsets are zero-based and half-open. Lines are one-based and inclusive, including their line endings.",
+        "properties":{"path":{"type":"string"},"content":{"type":"string"},
+            "start_byte":{"type":"integer","minimum":0},"end_byte":{"type":"integer","minimum":0},
+            "start_line":{"type":"integer","minimum":1},"end_line":{"type":"integer","minimum":1}},
+        "oneOf":[{"required":["start_byte","end_byte"]},{"required":["start_line","end_line"]}]}})
+}
+
+fn tool_definitions() -> Vec<Value> {
+    vec![
+        json!({
+            "name":"vepo_syntax",
+            "description":"Compare file syntax using Tree-sitter without a checkout. Supply full saved Delta IDs and/or exact draft tokens. Results are ordered by deltas then drafts. This does not compile or verify a task.",
+            "inputSchema":{"type":"object","additionalProperties":false,"required":["paths"],
+                "anyOf":[{"required":["deltas"]},{"required":["drafts"]}],
+                "properties":{
+                    "paths":{"type":"array","minItems":1,"items":{"type":"string"}},
+                    "deltas":{"type":"array","minItems":1,"items":{"type":"string","pattern":"^[0-9a-f]{64}$"}},
+                    "drafts":{"type":"array","minItems":1,"items":{"type":"object","additionalProperties":false,
+                        "required":["name","token"],"properties":{"name":{"type":"string"},"token":{"type":"string","pattern":"^[0-9a-f]{64}$"}}}}
+                }}
+        }),
+        json!({
+            "name":"vepo_splice",
+            "description":"Apply non-overlapping edits to existing text files and commit one Delta. Use the exact delta_id from vepo_read. Every range addresses that same revision.",
+            "inputSchema":{"type":"object","required":["delta","expected_delta_id","edits"],
+                "properties":{"delta":{"type":"string"},"expected_delta_id":{"type":"string"},"edits":splice_schema()}}
+        }),
+        json!({
+            "name":"vepo_draft",
+            "description":"Private agent edits. start(name,from saved Delta), list(), read(name,path[,start_line,end_line]), edit(name,token,edits), undo(name,token), fork(name,token,child), publish(name,token,target new Delta ref), drop(name,token). Use heads[0].token from the latest response. Fork and publish checkpoint the draft and reset undo. Only published Deltas are visible to ordinary tools.",
+            "inputSchema":{"type":"object","required":["action"],"additionalProperties":false,
+                "properties":{"action":{"type":"string","enum":["list","start","read","edit","fork","publish","undo","drop"]},
+                    "name":{"type":"string"},"from":{"type":"string"},"path":{"type":"string"},"child":{"type":"string"},
+                    "target":{"type":"string"},"token":{"type":"string"},"edits":splice_schema(),
+                    "start_line":{"type":"integer","minimum":1},"end_line":{"type":"integer","minimum":1}}}
+        }),
+        json!({
             "name": "vepo_delta_create",
             "description": "Create a new named Delta anchored at HEAD or an explicit Git ref/SHA (or fork an existing Delta).",
             "inputSchema": {
@@ -333,13 +445,13 @@ fn tool_definitions() -> Value {
                 },
                 "required": ["name"]
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_delta_list",
             "description": "List named Deltas, base commits, edit counts and conflicts. When integrating parallel work, preview the intended same-base Deltas together with vepo_compose.",
             "inputSchema": { "type": "object", "properties": {} }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_read",
             "description": "Zero-checkout read of a file in Base ⊕ Delta (supports O(1) start_line/end_line slicing, single-symbol read, and compact symbol outline).",
             "inputSchema": {
@@ -354,8 +466,8 @@ fn tool_definitions() -> Value {
                 },
                 "required": ["path"]
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_grep",
             "description": "Fast VTR7 indexed regex/literal grep across Base ⊕ Delta. Supports ignore_case (-i), alternation (foo|bar), context_lines, files_only, glob, path_prefix, max_per_file, and def_only.",
             "inputSchema": {
@@ -377,8 +489,8 @@ fn tool_definitions() -> Value {
                 },
                 "required": ["pattern"]
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_find_files",
             "description": "Search indexed paths with delta changes. Warm queries scan the mmap VTR7 file table (zero git subprocess). Supports glob, case-insensitive query substring, and path_prefix.",
             "inputSchema": {
@@ -391,8 +503,8 @@ fn tool_definitions() -> Value {
                     "max_results": { "type": "integer", "description": "Max files to return (default: 100)" }
                 }
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_context",
             "description": "One-shot symbol dossier: returns symbol definition source, grouped src vs test call sites (excluding the definition), and related test files in a single call. Prefer this over separate find_symbol + read + grep calls.",
             "inputSchema": {
@@ -406,8 +518,8 @@ fn tool_definitions() -> Value {
                 },
                 "required": ["symbol"]
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_find_symbol",
             "description": "Fast O(1) repo-wide symbol definition lookup across Base ⊕ Delta (supports TS/JS/Vue/Rust/Python/Go/Ruby/Swift).",
             "inputSchema": {
@@ -419,8 +531,8 @@ fn tool_definitions() -> Value {
                 },
                 "required": ["query"]
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_symbols",
             "description": "Zero-checkout Tree-sitter symbol outline for a file in Base ⊕ Delta.",
             "inputSchema": {
@@ -431,10 +543,10 @@ fn tool_definitions() -> Value {
                 },
                 "required": ["path"]
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_edit",
-            "description": "Zero-checkout file edit on a Delta (automatically lifted into commutative Tier-1 semantic ops).",
+            "description": "Edit a Delta without checkout. Supply content or replace+with. Replacement matches are non-overlapping.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -450,10 +562,10 @@ fn tool_definitions() -> Value {
                 },
                 "required": ["path"]
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_batch_edit",
-            "description": "Atomically apply multiple file edits (replace+with or full content, with optional per-file expected_digest CAS) in a single Delta revision.",
+            "description": "Apply sequential edits atomically in one Delta revision. Each expected_digest checks the bytes after preceding edits. Use <missing> to require absence.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -478,8 +590,8 @@ fn tool_definitions() -> Value {
                 },
                 "required": ["edits"]
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_compose",
             "description": "Combine parallel Deltas before export or landing. Pass two or more names or IDs from vepo_delta_list with the same base_oid. Omit as_ref to preview without updating named Deltas. Inspect conflicts and test the clean result with vepo_verify before publishing.",
             "inputSchema": {
@@ -490,8 +602,8 @@ fn tool_definitions() -> Value {
                 },
                 "required": ["deltas"]
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_run",
             "description": "Run a command inside an isolated ephemeral Virtual Checkout of a Delta with Split-Plane Write-Back.",
             "inputSchema": {
@@ -500,12 +612,15 @@ fn tool_definitions() -> Value {
                     "delta": { "type": "string", "description": "Optional Delta ref/ID (defaults to VEPO_DELTA, VEPO_TASK, or active slot)" },
                     "command": { "type": "array", "items": { "type": "string" } },
                     "readonly_paths": { "type": "array", "items": { "type": "string" } },
-                    "capture": { "type": "boolean" }
+                    "capture": { "type": "boolean" },
+                    "virtual": { "type": "boolean", "description":"Linux FUSE diagnostic. Requires capture false. Source only unless installation is supplied." },
+                    "installation": { "type": "string", "description":"Frozen pnpm installation ID. Requires capture false. Linux FUSE only." },
+                    "draft_token": { "type": "string", "description":"Exact token when delta names a draft. Requires virtual true or installation." }
                 },
                 "required": ["command"]
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_check",
             "description": "Run the repo's configured `check_cmd` (vepo.toml) in an ephemeral Slot of a Delta without capturing writes into the Delta. Returns exit_code, passed, wall_ms and the command output (exec.stdout/stderr).",
             "inputSchema": {
@@ -515,8 +630,8 @@ fn tool_definitions() -> Value {
                     "args": { "type": "array", "items": { "type": "string" }, "description": "Optional extra arguments appended to `check_cmd`" }
                 }
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_export",
             "description": "Export a Delta to a Git branch without touching the working tree or committing in the Slot. For multiple lines of work, preview the intended inputs with vepo_compose first. To open a pull request without any Git write in the Slot, pass pr=true (implies push=true): the host writes the branch (default `vepo/<delta name>` when branch is omitted), pushes it to `remote`, and runs `gh pr create` (title/body default to the commit message; optional base, draft). Re-calling after more edits fast-forwards the branch and returns the existing PR URL. Returns {branch, commit_oid, pushed, remote, pr_url}; if the PR cannot be opened (gh missing, unauthenticated, non-GitHub remote) the branch is still pushed and the call returns an error saying so.",
             "inputSchema": {
@@ -538,13 +653,13 @@ fn tool_definitions() -> Value {
                 },
                 "required": []
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_status",
             "description": "Show Git HEAD, active Deltas, op/conflict counts, and each Delta's base relation to HEAD by Git ancestry (base_relation: same, behind, ahead, diverged, unrelated or unknown; behind_head is true only when the base is strictly behind HEAD).",
             "inputSchema": { "type": "object", "properties": {} }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_diff",
             "description": "Inspect lifted semantic ops and unified diff for a Delta (optionally scoped to paths).",
             "inputSchema": {
@@ -554,32 +669,32 @@ fn tool_definitions() -> Value {
                     "paths": { "type": "array", "items": { "type": "string" } }
                 }
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_conflicts",
             "description": "Inspect first-class structural conflicts on a Delta.",
             "inputSchema": {
                 "type": "object",
                 "properties": { "delta": { "type": "string", "description": "Optional Delta ref/ID (defaults to VEPO_DELTA, VEPO_TASK, or active slot)" } }
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_resolve",
-            "description": "Resolve a first-class conflict on a Delta by choosing `side` index or `drop: true`.",
+            "description": "Resolve a first-class conflict by choosing all operations of the Delta at `side` index or `drop: true`.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "delta": { "type": "string", "description": "Optional Delta ref/ID (defaults to VEPO_DELTA, VEPO_TASK, or active slot)" },
+                    "delta": { "type": "string", "description": "Existing named Delta (defaults to VEPO_DELTA, VEPO_TASK, or active slot)" },
                     "conflict_id": { "type": "string" },
-                    "side": { "type": "integer" },
+                    "side": { "type": "integer", "minimum": 0 },
                     "drop": { "type": "boolean" }
                 },
                 "required": ["conflict_id"]
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_verify",
-            "description": "Compose one or more Deltas, fail fast if conflicts exist, and run a verification command in an isolated Virtual Checkout.",
+            "description": "Compose Deltas and run a diagnostic check. The verified field describes command success only. Verified landing is unavailable.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -588,8 +703,8 @@ fn tool_definitions() -> Value {
                 },
                 "required": ["deltas", "command"]
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_rm",
             "description": "Mark a file deleted in a Delta without touching host disk.",
             "inputSchema": {
@@ -601,8 +716,8 @@ fn tool_definitions() -> Value {
                 },
                 "required": ["path"]
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_mv",
             "description": "Rename/move a file in a Delta (edits from other Deltas automatically follow the rename).",
             "inputSchema": {
@@ -615,8 +730,8 @@ fn tool_definitions() -> Value {
                 },
                 "required": ["from", "to"]
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_rewind",
             "description": "O(1) rewind a named Delta ref N steps back.",
             "inputSchema": {
@@ -626,8 +741,8 @@ fn tool_definitions() -> Value {
                     "steps": { "type": "integer" }
                 }
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_redo",
             "description": "Redo the last undone operation on a named Delta ref.",
             "inputSchema": {
@@ -636,8 +751,8 @@ fn tool_definitions() -> Value {
                     "delta": { "type": "string" }
                 }
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_drop",
             "description": "Delete a named Delta ref (explicit `delta` required; never inherited). An open Slot for the Delta is closed first; refused with DIRTY_WORKSPACE while that Slot holds unsaved changes unless force is true, which saves them as a new ref `recovered/<delta>-<unix time>` before dropping.",
             "inputSchema": {
@@ -648,8 +763,8 @@ fn tool_definitions() -> Value {
                 },
                 "required": ["delta"]
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_log",
             "description": "Show Delta ancestry or recently dropped dangling Deltas.",
             "inputSchema": {
@@ -660,8 +775,8 @@ fn tool_definitions() -> Value {
                     "all_dangling": { "type": "boolean" }
                 }
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_logs",
             "description": "Retrieve bounded persisted log chunks by `log_id`.",
             "inputSchema": {
@@ -674,8 +789,8 @@ fn tool_definitions() -> Value {
                 },
                 "required": ["log_id"]
             }
-        },
-        {
+        }),
+        json!({
             "name": "vepo_assumptions",
             "description": "List, drop, or acknowledge recorded assumptions.",
             "inputSchema": {
@@ -688,8 +803,9 @@ fn tool_definitions() -> Value {
                 },
                 "required": ["action"]
             }
-        }
-    ])
+        }),
+        live::definition(),
+    ]
 }
 
 fn maybe_open_existing_store<'s>(
@@ -716,72 +832,62 @@ fn ensure_writable_store<'s>(
 }
 
 /// Run `cmd` in a Slot of Delta `dref` (shared by `vepo_run` and `vepo_check`); returns the run outcome as JSON.
+#[allow(clippy::too_many_arguments)]
 fn run_in_delta_slot(
     repo_root: &Path,
     op_id: &str,
     store: &VepoStore,
     dref: &str,
     cmd: &[String],
-    capture: bool,
+    intent: RunIntent,
     readonly_paths: Vec<String>,
+    cfg: &vepo_core::VepoConfig,
 ) -> Result<Value, String> {
-    // A run with capture off never executes in an active leased Slot: its writes would
-    // stay there and be saved later. `plan_capture_off_run` decides where it executes.
-    if !capture {
-        match vepo_project::lease_client::plan_capture_off_run(repo_root, dref)? {
-            // Falls through to `run_in_virtual_checkout` below with capture disabled.
-            vepo_project::lease_client::CaptureOffExecution::OwnSlot => {}
-        }
+    let opts = MountOpts::for_run(cfg, dref, op_id, intent, readonly_paths);
+    // This client has never launched project hooks or external backends.
+    // Refuse before a checkpoint, sync or child rather than silently enabling
+    // commands or reporting a check that skipped a prerequisite.
+    if opts.on_mount_hook.is_some() || opts.on_teardown_hook.is_some() {
+        return Err("MCP does not support configured checkout hooks. Use the CLI.".into());
     }
-    let d = store.resolve(dref).map_err(|e| e.to_string())?;
+    let backend = cfg.backend.as_str();
+    if !opts.capture_writes {
+        require_private_backend(backend).map_err(|e| e.to_string())?;
+    } else if !(matches!(backend, "auto" | "mac-skeleton")
+        || cfg!(target_os = "linux") && backend == "linux-overlay")
+    {
+        return Err("MCP does not support this configured backend. Use the CLI.".into());
+    }
+    let route = execution::admit(repo_root, dref, backend, intent, &opts, false)?;
+    let (d, _pins) = store.retain_input(dref).map_err(|e| e.to_string())?;
     if d.has_conflicts() {
         return Err(format!(
                 "cannot run delta `{dref}` with {} unresolved conflict(s); inspect with `vepo_conflicts` and resolve with `vepo_resolve` first",
                 d.conflicts.len()
             ));
     }
-    let cfg = vepo_core::VepoConfig::load(repo_root);
-    let mut merged_readonly = cfg.readonly_paths.clone();
-    for p in readonly_paths {
-        if !merged_readonly.contains(&p) {
-            merged_readonly.push(p);
-        }
-    }
-    // Fast-path: execute inside active lease with merged vepo.toml + request readonly_paths [RB-6]
-    if capture {
+    if route == Route::TryLease {
         if let Some(leased_val) =
-            try_mcp_run_in_lease(repo_root, dref, cmd, &merged_readonly, Some(op_id))?
+            try_mcp_run_in_lease(repo_root, dref, cmd, &opts.readonly_paths, Some(op_id))?
         {
             return Ok(leased_val);
         }
     }
     vepo_project::lease_client::require_no_transition(repo_root, dref)?;
-    let opts = MountOpts {
-        readonly_paths: merged_readonly,
-        env_templates: cfg.env.clone(),
-        services: cfg.services.clone(),
-        sync_files: cfg.sync_files.clone(),
-        setup_cmd: cfg.setup_cmd.clone(),
-        delta_name: Some(dref.to_string()),
-        parent_op_id: Some(op_id.to_string()),
-        ..Default::default()
-    };
-
+    if route == Route::Private {
+        let purpose = if intent == RunIntent::Diagnostic {
+            PrivateUse::Diagnostic
+        } else {
+            PrivateUse::Build(Some(dref))
+        };
+        let outcome =
+            run_private_checkout(store, repo_root, &d, purpose, &cmd[0], &cmd[1..], &opts)
+                .map_err(|e| e.to_string())?;
+        return serde_json::to_value(outcome).map_err(|e| e.to_string());
+    }
     let dep_view = VirtualView::for_delta(repo_root, &d, store.cas());
-    let projector: Box<dyn Projector> = if cfg!(target_os = "linux")
-        && MacWarmSkeletonProjector::compute_dep_env_key_from_view(&dep_view)
-            == MacWarmSkeletonProjector::compute_dep_inputs_key_from_host_files(repo_root)
-    {
-        Box::new(LinuxOverlayProjector::new(
-            repo_root,
-            &d.base.git_oid,
-            false,
-            false,
-        ))
-    } else {
-        Box::new(MacWarmSkeletonProjector::new(repo_root, &d.base.git_oid))
-    };
-
+    let projector =
+        execution::local_projector(&dep_view, backend, false, false).map_err(|e| e.to_string())?;
     let outcome = run_in_virtual_checkout(
         projector.as_ref(),
         store,
@@ -792,23 +898,60 @@ fn run_in_delta_slot(
         &cmd[1..],
         &BTreeMap::new(),
         &opts,
-        capture,
+        opts.capture_writes,
     )
     .map_err(|e| e.to_string())?;
 
     serde_json::to_value(&outcome).map_err(|e| e.to_string())
 }
 
+struct ToolCall<'a> {
+    name: &'a str,
+    args: &'a Value,
+    op_id: &'a str,
+    cancellation: Option<&'a AtomicBool>,
+}
 fn dispatch_tool<'a>(
     repo_root: &Path,
     store: &mut Option<VepoStore>,
     cas: &'a CasStore,
     cached_view: &mut Option<CachedView<'a>>,
-    name: &str,
-    args: &Value,
-    op_id: &str,
+    call: ToolCall<'_>,
 ) -> Result<Value, String> {
+    let ToolCall {
+        name,
+        args,
+        op_id,
+        cancellation,
+    } = call;
     match name {
+        "vepo_syntax" => {
+            let request = serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
+            let report = vepo_project::syntax::run(repo_root, request)?;
+            serde_json::to_value(report).map_err(|e| e.to_string())
+        }
+        "vepo_draft" => {
+            let request = serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
+            let response =
+                vepo_direct::drafts::run(repo_root, request).map_err(|e| e.to_string())?;
+            serde_json::to_value(response).map_err(|e| e.to_string())
+        }
+        "vepo_splice" => {
+            let target = args["delta"].as_str().ok_or("missing delta")?;
+            let expected = args["expected_delta_id"]
+                .as_str()
+                .ok_or("missing expected_delta_id")?;
+            let edits = serde_json::from_value(args["edits"].clone()).map_err(|e| e.to_string())?;
+            let next = vepo_direct::drafts::splice(
+                ensure_writable_store(repo_root, store)?,
+                repo_root,
+                target,
+                expected,
+                edits,
+            )
+            .map_err(|e| e.to_string())?;
+            Ok(json!({"delta_id":next.id}))
+        }
         "vepo_delta_create" => {
             let store = ensure_writable_store(repo_root, store)?;
             let dname = args["name"].as_str().ok_or("missing `name`")?;
@@ -824,7 +967,9 @@ fn dispatch_tool<'a>(
                 ));
             }
             if let Some(from) = args["from"].as_str() {
-                let d = store.fork(from, dname).map_err(|e| e.to_string())?;
+                let d = store
+                    .fork_with_force(from, dname, force)
+                    .map_err(|e| e.to_string())?;
                 return Ok(json!({ "name": dname, "delta_id": d.id.0 }));
             }
             let base_oid = match args["base"].as_str() {
@@ -832,15 +977,15 @@ fn dispatch_tool<'a>(
                 None => current_head(repo_root).map_err(|e| e.to_string())?,
             };
             let d = store
-                .create_delta(
-                    Some(dname),
-                    vec![],
+                .create_root_delta(
+                    dname,
                     BaseRef {
                         repo_root: repo_root.display().to_string(),
                         git_oid: base_oid,
                     },
                     vec![],
                     Provenance::new("mcp", format!("create {dname}")),
+                    force,
                 )
                 .map_err(|e| e.to_string())?;
             Ok(json!({ "name": dname, "delta_id": d.id.0 }))
@@ -1203,204 +1348,73 @@ fn dispatch_tool<'a>(
             let syms = view.symbols(path).map_err(|e| e.to_string())?;
             Ok(json!({ "symbols": syms }))
         }
-        "vepo_edit" => {
+        "vepo_edit" | "vepo_batch_edit" => {
+            use vepo_direct::literal;
+
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Batch {
+                edits: Vec<literal::Edit>,
+            }
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Request<T> {
+                #[serde(rename = "delta")]
+                _delta: Option<String>,
+                expected_delta_id: Option<String>,
+                message: Option<String>,
+                #[serde(flatten)]
+                body: T,
+            }
+
+            // A null guard must not turn into an unconditional write.
+            if args.get("expected_delta_id").is_some_and(Value::is_null) {
+                return Err("expected_delta_id must be a string".into());
+            }
+            let batch = name == "vepo_batch_edit";
+            let (items, expected, message) = if batch {
+                let req = Request::<Batch>::deserialize(args).map_err(|e| e.to_string())?;
+                (req.body.edits, req.expected_delta_id, req.message)
+            } else {
+                let req = Request::<literal::Edit>::deserialize(args).map_err(|e| e.to_string())?;
+                (vec![req.body], req.expected_delta_id, req.message)
+            };
+
             let dref = resolve_writable_delta(repo_root, args)?;
             let store = ensure_writable_store(repo_root, store)?;
-            let path = args["path"].as_str().ok_or("missing `path`")?;
-            let msg = args["message"].as_str().unwrap_or("mcp edit");
-            let d = store.resolve(&dref).map_err(|e| e.to_string())?;
-            if let Some(exp_did) = args["expected_delta_id"].as_str() {
-                if d.id.0 != exp_did {
-                    return Err(format!(
-                        "STALE_READ: delta `{dref}` moved (expected delta_id {exp_did}, found {})",
-                        d.id.0
-                    ));
-                }
-            }
-            let needs_cur = args["expected_digest"].is_string() || args["replace"].is_string();
-            let cur_bytes_opt = if needs_cur {
-                let view = VirtualView::for_delta(repo_root, &d, store.cas());
-                view.read_file(path)
-                    .map_err(|e| e.to_string())?
-                    .map(|(b, _)| b)
-            } else {
-                None
-            };
-            if let Some(exp_dig) = args["expected_digest"].as_str() {
-                let actual_dig = cur_bytes_opt
-                    .as_ref()
-                    .map(|b| blake3::hash(b).to_hex().to_string())
-                    .unwrap_or_else(|| "<missing>".into());
-                if actual_dig != exp_dig {
-                    return Err(format!(
-                        "STALE_READ: file `{path}` on `{dref}` changed since read (expected digest {exp_dig}, found {actual_dig})"
-                    ));
-                }
-            }
-            let new_bytes: Vec<u8> = if let Some(needle) = args["replace"].as_str() {
-                let rep = args["with"].as_str().ok_or("`replace` requires `with`")?;
-                let all = args["all"].as_bool().unwrap_or(false);
-                let cur_bytes = cur_bytes_opt
-                    .ok_or_else(|| format!("file not found in delta `{dref}`: {path}"))?;
-                let cur_str = String::from_utf8(cur_bytes).map_err(|e| e.to_string())?;
-                let count = cur_str.matches(needle).count();
-                if count == 0 {
-                    return Err(format!("`replace` target text not found in {path}"));
-                }
-                if count > 1 && !all {
-                    return Err(format!(
-                        "`replace` matched {count} times in {path}; pass `all: true`"
-                    ));
-                }
-                if all {
-                    cur_str.replace(needle, rep).into_bytes()
-                } else {
-                    cur_str.replacen(needle, rep, 1).into_bytes()
-                }
-            } else {
-                args["content"]
-                    .as_str()
-                    .ok_or("missing `content` (or `replace`+`with`)")?
-                    .as_bytes()
-                    .to_vec()
-            };
-            let new_digest = blake3::hash(&new_bytes).to_hex().to_string();
-            let next = VirtualView::edit_file(
+            let parent =
+                literal::resolve(store, &dref, expected.as_deref()).map_err(|e| e.to_string())?;
+            let count = items.len();
+            let default = if batch { "mcp batch edit" } else { "mcp edit" };
+            let (next, files) = literal::apply(
                 store,
                 repo_root,
-                &d,
-                Some(&dref),
-                path,
-                Some(&new_bytes),
-                None,
-                "mcp",
-                msg,
+                &dref,
+                &parent,
+                items,
+                Provenance::new("mcp", message.as_deref().unwrap_or(default)),
             )
             .map_err(|e| e.to_string())?;
-            Ok(json!({
-                "delta_id": next.id.0,
-                "digest": new_digest,
-                "ops_count": next.ops.len(),
-                "ops_for_path": next.ops.iter().filter(|o| o.path == path).collect::<Vec<_>>()
-            }))
-        }
-        "vepo_batch_edit" => {
-            let dref = resolve_writable_delta(repo_root, args)?;
-            let store = ensure_writable_store(repo_root, store)?;
-            let edits = args["edits"].as_array().ok_or("missing `edits` array")?;
-            if edits.is_empty() {
-                return Err("`edits` array cannot be empty".into());
+
+            let mut digests = files
+                .into_iter()
+                .map(|(path, bytes)| (path, vepo_core::HashId::from_bytes(&bytes)));
+            if batch {
+                Ok(json!({
+                    "delta_id": next.id,
+                    "edits_applied": count,
+                    "ops_count": next.ops.len(),
+                    "digests": digests.collect::<BTreeMap<_, _>>()
+                }))
+            } else {
+                let (path, digest) = digests.next().expect("one published file");
+                Ok(json!({
+                    "delta_id": next.id,
+                    "digest": digest,
+                    "ops_count": next.ops.len(),
+                    "ops_for_path": next.ops.iter().filter(|o| o.path == path).collect::<Vec<_>>()
+                }))
             }
-            let msg = args["message"].as_str().unwrap_or("mcp batch edit");
-            let d = store.resolve(&dref).map_err(|e| e.to_string())?;
-            if let Some(exp_did) = args["expected_delta_id"].as_str() {
-                if d.id.0 != exp_did {
-                    return Err(format!(
-                        "STALE_READ: delta `{dref}` moved (expected delta_id {exp_did}, found {})",
-                        d.id.0
-                    ));
-                }
-            }
-            let view = VirtualView::for_delta(repo_root, &d, store.cas());
-            let mut cur_ops = d.ops.clone();
-            let mut file_cache: BTreeMap<String, Option<Vec<u8>>> = BTreeMap::new();
-            for item in edits {
-                let raw_p = item["path"]
-                    .as_str()
-                    .ok_or("each edit item requires a `path` string")?;
-                let clean_p = vepo_core::validate_rel_path(raw_p).map_err(|e| e.to_string())?;
-                let cur_bytes_opt = if let Some(cached) = file_cache.get(&clean_p) {
-                    cached.clone()
-                } else {
-                    view.read_file(&clean_p)
-                        .map_err(|e| e.to_string())?
-                        .map(|(b, _)| b)
-                };
-                if let Some(exp_dig) = item["expected_digest"].as_str() {
-                    let actual_dig = cur_bytes_opt
-                        .as_ref()
-                        .map(|b| blake3::hash(b).to_hex().to_string())
-                        .unwrap_or_else(|| "<missing>".into());
-                    if actual_dig != exp_dig {
-                        return Err(format!(
-                            "STALE_READ: file `{clean_p}` on `{dref}` changed since read (expected digest {exp_dig}, found {actual_dig})"
-                        ));
-                    }
-                }
-                let new_bytes: Vec<u8> = if let Some(needle) = item["replace"].as_str() {
-                    let rep = item["with"].as_str().ok_or_else(|| {
-                        format!("edit item for `{clean_p}` with `replace` requires `with`")
-                    })?;
-                    let all = item["all"].as_bool().unwrap_or(false);
-                    let cur_bytes = cur_bytes_opt
-                        .ok_or_else(|| format!("file not found in delta `{dref}`: {clean_p}"))?;
-                    let cur_str = String::from_utf8(cur_bytes).map_err(|e| e.to_string())?;
-                    let count = cur_str.matches(needle).count();
-                    if count == 0 {
-                        return Err(format!("`replace` target text not found in {clean_p}"));
-                    }
-                    if count > 1 && !all {
-                        return Err(format!(
-                            "`replace` matched {count} times in {clean_p}; pass `all: true`"
-                        ));
-                    }
-                    if all {
-                        cur_str.replace(needle, rep).into_bytes()
-                    } else {
-                        cur_str.replacen(needle, rep, 1).into_bytes()
-                    }
-                } else if let Some(c) = item["content"].as_str() {
-                    c.as_bytes().to_vec()
-                } else {
-                    return Err(format!(
-                        "edit item for `{clean_p}` must specify `replace`+`with` or `content`"
-                    ));
-                };
-                file_cache.insert(clean_p, Some(new_bytes));
-            }
-            let mut digests: BTreeMap<String, String> = BTreeMap::new();
-            // Hold the shared publication lock from the first lifted blob until the ref moves,
-            // so a concurrent `vepo gc` cannot sweep the blobs in between.
-            let _pub_guard = store.acquire_pub_lock().map_err(|e| e.to_string())?;
-            for (clean_p, new_opt) in file_cache {
-                if let Some(ref b) = new_opt {
-                    digests.insert(clean_p.clone(), blake3::hash(b).to_hex().to_string());
-                }
-                let base_entry =
-                    vepo_direct::read_base_file(repo_root, Some(&d.base.git_oid), &clean_p)
-                        .map_err(|e| e.to_string())?;
-                let (base_bytes, base_exec) = match base_entry {
-                    Some((b, e)) => (Some(b), e),
-                    None => (None, false),
-                };
-                let lifted = vepo_lift::lift_file(
-                    &clean_p,
-                    base_bytes.as_deref(),
-                    new_opt.as_deref(),
-                    base_exec,
-                    store.cas(),
-                )
-                .map_err(|e| e.to_string())?;
-                cur_ops.retain(|op| op.path != clean_p);
-                cur_ops.extend(lifted);
-            }
-            let next = vepo_core::Delta::new(
-                vec![d.id.clone()],
-                d.base.clone(),
-                cur_ops,
-                d.conflicts.clone(),
-                Provenance::new("mcp", msg),
-            );
-            store.put_delta(&next).map_err(|e| e.to_string())?;
-            store
-                .cas_ref(&dref, &d.id, &next.id)
-                .map_err(|e| e.to_string())?;
-            Ok(json!({
-                "delta_id": next.id.0,
-                "edits_applied": edits.len(),
-                "ops_count": next.ops.len(),
-                "digests": digests
-            }))
         }
         "vepo_compose" => {
             let store = ensure_writable_store(repo_root, store)?;
@@ -1425,34 +1439,104 @@ fn dispatch_tool<'a>(
                 "conflicts": composed.conflicts
             }))
         }
+        "vepo_live" => live::run(
+            repo_root,
+            store.as_ref().ok_or("missing Vepo store")?,
+            args,
+            cancellation,
+        ),
         "vepo_run" => {
-            let dref = resolve_writable_delta(repo_root, args)?;
-            let store = ensure_writable_store(repo_root, store)?;
+            let virtual_run = args
+                .get("virtual")
+                .map(|v| v.as_bool().ok_or("virtual must be a boolean"))
+                .transpose()?
+                .unwrap_or(false);
+            let installation = args
+                .get("installation")
+                .map(|id| id.as_str().ok_or("invalid installation ID"))
+                .transpose()?;
+            let diagnostic = virtual_run || installation.is_some();
+            let dref = if diagnostic {
+                for field in args.as_object().ok_or("missing arguments")?.keys() {
+                    match field.as_str() {
+                        "virtual" | "installation" | "delta" | "draft_token" | "command"
+                        | "capture" | "readonly_paths" => {}
+                        _ => return Err(format!("unknown virtual run option: {field}")),
+                    }
+                }
+                if let Some(value) = args.get("delta") {
+                    value
+                        .as_str()
+                        .filter(|s| !s.trim().is_empty())
+                        .ok_or("invalid delta")?
+                        .to_owned()
+                } else {
+                    resolve_writable_delta(repo_root, args)?
+                }
+            } else {
+                if args.get("draft_token").is_some() {
+                    return Err("draft_token requires installation or virtual true".into());
+                }
+                resolve_writable_delta(repo_root, args)?
+            };
+            let store = if diagnostic {
+                store.as_ref().ok_or("missing Vepo store")?
+            } else {
+                ensure_writable_store(repo_root, store)?
+            };
             let cmd_arr = args["command"].as_array().ok_or("missing `command`")?;
             let cmd: Vec<String> = cmd_arr
                 .iter()
-                .filter_map(|v| v.as_str().map(str::to_string))
-                .collect();
+                .map(|v| {
+                    v.as_str()
+                        .map(str::to_string)
+                        .ok_or("invalid command argument")
+                })
+                .collect::<Result<_, _>>()?;
             if cmd.is_empty() {
                 return Err("`command` cannot be empty".into());
             }
-            let capture = args["capture"].as_bool().unwrap_or(true);
-            let readonly_paths: Vec<String> = args["readonly_paths"]
-                .as_array()
-                .map(|a| {
-                    a.iter()
-                        .filter_map(|v| v.as_str().map(str::to_string))
-                        .collect()
-                })
+            let capture = args
+                .get("capture")
+                .map(|v| v.as_bool().ok_or("capture must be a boolean"))
+                .transpose()?
+                .unwrap_or(true);
+            let readonly_paths: Vec<String> = args
+                .get("readonly_paths")
+                .map(|v| serde_json::from_value(v.clone()))
+                .transpose()
+                .map_err(|e| format!("invalid readonly_paths: {e}"))?
                 .unwrap_or_default();
+            if diagnostic {
+                let request = vepo_project::diagnostic::Request {
+                    cancellation,
+                    target: &dref,
+                    draft_token: args
+                        .get("draft_token")
+                        .map(|s| s.as_str().ok_or("invalid draft token"))
+                        .transpose()?,
+                    installation,
+                    command: &cmd,
+                    capture,
+                    readonly: readonly_paths,
+                };
+                let result = vepo_project::diagnostic::run(repo_root, store, request)
+                    .map_err(|e| format!("{e:#}"))?;
+                return serde_json::to_value(result).map_err(|e| e.to_string());
+            }
             run_in_delta_slot(
                 repo_root,
                 op_id,
                 store,
                 &dref,
                 &cmd,
-                capture,
+                if capture {
+                    RunIntent::Capture
+                } else {
+                    RunIntent::Build
+                },
                 readonly_paths,
+                &vepo_core::VepoConfig::load(repo_root),
             )
         }
         "vepo_check" => {
@@ -1473,8 +1557,16 @@ fn dispatch_tool<'a>(
             let store = ensure_writable_store(repo_root, store)?;
             let started = std::time::Instant::now();
             // Verification only: never lift the check command's source writes into the Delta.
-            let mut out =
-                run_in_delta_slot(repo_root, op_id, store, &dref, &cmd, false, Vec::new())?;
+            let mut out = run_in_delta_slot(
+                repo_root,
+                op_id,
+                store,
+                &dref,
+                &cmd,
+                RunIntent::Diagnostic,
+                Vec::new(),
+                &cfg,
+            )?;
             let wall_ms = started.elapsed().as_millis() as u64;
             let exit_code = out["exec"]["exit_code"].as_i64().unwrap_or(-1);
             out["exit_code"] = json!(exit_code);
@@ -1493,28 +1585,21 @@ fn dispatch_tool<'a>(
             };
             let pr = args["pr"].as_bool().unwrap_or(false);
             let push = args["push"].as_bool().unwrap_or(false) || pr;
-            let branch = match str_arg("branch") {
-                Some(b) => b,
-                None if push => {
-                    let d0 = store.resolve(&dref).map_err(|e| e.to_string())?;
-                    match vepo_git::publish::delta_ref_name(store, &dref, &d0) {
-                        Some(n) => vepo_git::publish::default_branch_name(&n),
-                        None => {
-                            return Err(
-                                "delta has no name to derive a branch from; pass `branch`".into()
-                            )
-                        }
-                    }
-                }
-                None => return Err("missing `branch` (optional only with push or pr)".into()),
-            };
+            let requested = str_arg("branch");
+            if !push && requested.is_none() {
+                return Err("missing `branch` (optional only with push or pr)".into());
+            }
+            let expected = vepo_project::lease_client::checkpoint_before_read(repo_root, &dref)?;
+            let d = vepo_direct::literal::resolve(store, &dref, expected.as_deref())
+                .map_err(|e| e.to_string())?;
+            let branch = vepo_git::publish::export_branch(store, &dref, &d, requested.as_deref())
+                .map_err(|e| e.to_string())?;
             let title = str_arg("title");
             let msg = str_arg("message")
                 .or_else(|| title.clone())
                 .unwrap_or_else(|| "Export from vepo".to_string());
             let remote = str_arg("remote").unwrap_or_else(|| "origin".to_string());
             let merge_parent = str_arg("merge_parent");
-            let d = store.resolve(&dref).map_err(|e| e.to_string())?;
             if d.has_conflicts() {
                 return Err(format!(
                     "cannot export delta `{dref}` with {} unresolved conflict(s)",
@@ -1535,7 +1620,7 @@ fn dispatch_tool<'a>(
                     base: str_arg("base"),
                     draft: args["draft"].as_bool().unwrap_or(false),
                 }),
-                untrusted: false,
+                untrusted: true,
             };
             let o = vepo_git::publish::export_and_publish(repo_root, store, &d, &opts)
                 .map_err(|e| e.to_string())?;
@@ -1647,35 +1732,29 @@ fn dispatch_tool<'a>(
             let cid = args["conflict_id"]
                 .as_str()
                 .ok_or("missing `conflict_id`")?;
-            let drop_it = args["drop"].as_bool().unwrap_or(false);
-            let d = store.resolve(&dref).map_err(|e| e.to_string())?;
-            let conflict = d
-                .conflicts
-                .iter()
-                .find(|c| c.id.as_str() == cid || c.id.short() == cid)
-                .ok_or("conflict ID not found on delta")?;
-            let chosen_op = if drop_it {
-                None
-            } else if let Some(idx) = args["side"].as_u64() {
-                let s = conflict
-                    .sides
-                    .get(idx as usize)
-                    .ok_or("side index out of range")?;
-                Some(s.op.clone())
-            } else {
-                return Err("pass `side` index or `drop: true`".into());
-            };
-            let resolved = vepo_core::resolve_conflict(
-                &d,
+            let side = args
+                .get("side")
+                .map(|v| {
+                    v.as_u64()
+                        .and_then(|i| usize::try_from(i).ok())
+                        .ok_or("invalid side index")
+                })
+                .transpose()?;
+            let drop_it = args
+                .get("drop")
+                .map(|v| v.as_bool().ok_or("invalid drop flag"))
+                .transpose()?
+                .unwrap_or(false);
+            let resolved = vepo_direct::resolve_named_conflict(
+                store,
+                repo_root,
+                &dref,
                 cid,
-                chosen_op,
+                side,
+                drop_it,
                 Provenance::new("mcp", format!("resolve conflict {cid}")),
             )
-            .ok_or("failed to resolve conflict")?;
-            store.put_delta(&resolved).map_err(|e| e.to_string())?;
-            store
-                .set_ref(&dref, &resolved.id)
-                .map_err(|e| e.to_string())?;
+            .map_err(|e| e.to_string())?;
             Ok(json!({
                 "delta_id": resolved.id.0,
                 "remaining_conflicts": resolved.conflicts.len()
@@ -1684,21 +1763,30 @@ fn dispatch_tool<'a>(
         "vepo_verify" => {
             let store = ensure_writable_store(repo_root, store)?;
             let arr = args["deltas"].as_array().ok_or("missing `deltas`")?;
-            let refs: Vec<&str> = arr.iter().filter_map(|v| v.as_str()).collect();
+            let refs = arr
+                .iter()
+                .map(|v| v.as_str().ok_or("invalid Delta input"))
+                .collect::<Result<Vec<_>, _>>()?;
             let cmd_arr = args["command"].as_array().ok_or("missing `command`")?;
             let cmd: Vec<String> = cmd_arr
                 .iter()
-                .filter_map(|v| v.as_str().map(str::to_string))
-                .collect();
+                .map(|v| {
+                    v.as_str()
+                        .map(str::to_string)
+                        .ok_or("invalid command argument")
+                })
+                .collect::<Result<_, _>>()?;
             if cmd.is_empty() {
                 return Err("`command` cannot be empty".into());
             }
-            let composed =
-                vepo_direct::compose_resolved(repo_root, store, &refs, None, "mcp-verify")
+            let (pinned, composed, _pins) =
+                vepo_direct::compose_retained(repo_root, store, &refs, "mcp-verify")
                     .map_err(|e| e.to_string())?;
             if composed.has_conflicts() {
                 return Ok(json!({
                     "verified": false,
+                    "pinned_delta_ids": pinned,
+                    "publication_eligible": false,
                     "reason": "conflicts",
                     "delta_id": composed.id.0,
                     "conflicts": composed.conflicts
@@ -1714,38 +1802,22 @@ fn dispatch_tool<'a>(
                 parent_op_id: Some(op_id.to_string()),
                 ..Default::default()
             };
-            let dep_view = VirtualView::for_delta(repo_root, &composed, store.cas());
-            let projector: Box<dyn Projector> = if cfg!(target_os = "linux")
-                && MacWarmSkeletonProjector::compute_dep_env_key_from_view(&dep_view)
-                    == MacWarmSkeletonProjector::compute_dep_inputs_key_from_host_files(repo_root)
-            {
-                Box::new(LinuxOverlayProjector::new(
-                    repo_root,
-                    &composed.base.git_oid,
-                    false,
-                    false,
-                ))
-            } else {
-                Box::new(MacWarmSkeletonProjector::new(
-                    repo_root,
-                    &composed.base.git_oid,
-                ))
-            };
-            let outcome = run_in_virtual_checkout(
-                projector.as_ref(),
+            require_private_backend(&cfg.backend).map_err(|e| e.to_string())?;
+            let outcome = run_private_checkout(
                 store,
                 repo_root,
                 &composed,
-                None,
+                PrivateUse::Diagnostic,
                 &cmd[0],
                 &cmd[1..],
-                &BTreeMap::new(),
                 &opts,
-                false,
             )
             .map_err(|e| e.to_string())?;
             Ok(json!({
                 "verified": outcome.exec.exit_code == 0,
+                "pinned_delta_ids": pinned,
+                "runner_mutated_inputs": outcome.inputs_changed,
+                "publication_eligible": false,
                 "delta_id": composed.id.0,
                 "exit_code": outcome.exec.exit_code,
                 "stdout": outcome.exec.stdout,
@@ -2151,15 +2223,25 @@ fn get_or_load_view<'a, 'b>(
     Ok(&get_or_load_cached(repo_root, store, cas, cache, dref)?.view)
 }
 
+struct RpcCall<'a> {
+    id: Value,
+    method: &'a str,
+    params: &'a Value,
+    cancellation: Option<&'a AtomicBool>,
+}
 fn handle_rpc_request<'a>(
     repo_root: &Path,
     store: &mut Option<VepoStore>,
     cas: &'a CasStore,
     cached_view: &mut Option<CachedView<'a>>,
-    id: Value,
-    method: &str,
-    params: &Value,
+    call: RpcCall<'_>,
 ) -> JsonRpcResp {
+    let RpcCall {
+        id,
+        method,
+        params,
+        cancellation,
+    } = call;
     #[cfg(test)]
     {
         static TEST_DATA_DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
@@ -2201,12 +2283,36 @@ fn handle_rpc_request<'a>(
             result: Some(json!({})),
             error: None,
         },
-        "tools/list" => JsonRpcResp {
-            jsonrpc: "2.0",
-            id,
-            result: Some(json!({ "tools": tool_definitions() })),
-            error: None,
-        },
+        "tools/list" => {
+            // Preserve the original first page. Consumers follow nextCursor for new tools.
+            const PAGE: usize = 30;
+            let tools = tool_definitions();
+            let offset = match params.get("cursor") {
+                None => 0,
+                Some(cursor) => match cursor.as_str().and_then(|s| s.parse::<usize>().ok()) {
+                    Some(n) if n > 0 && n % PAGE == 0 && n < tools.len() => n,
+                    _ => {
+                        return JsonRpcResp {
+                            jsonrpc: "2.0",
+                            id,
+                            result: None,
+                            error: Some(json!({"code":-32602,"message":"invalid tools cursor"})),
+                        }
+                    }
+                },
+            };
+            let end = (offset + PAGE).min(tools.len());
+            let mut page = json!({"tools":&tools[offset..end]});
+            if end < tools.len() {
+                page["nextCursor"] = json!(end.to_string());
+            }
+            JsonRpcResp {
+                jsonrpc: "2.0",
+                id,
+                result: Some(page),
+                error: None,
+            }
+        }
         "tools/call" => {
             let Some(name) = params
                 .get("name")
@@ -2241,7 +2347,24 @@ fn handle_rpc_request<'a>(
             let op_id = vepo_core::events::new_op_id();
             let t0 = std::time::Instant::now();
             let tool_kind = vepo_core::events::McpToolKind::from_tool_name(name);
-            let res = dispatch_tool(repo_root, store, cas, cached_view, name, args, &op_id);
+            // Diagnostic arguments and errors may contain private commands or draft tokens.
+            let trace = name != "vepo_live"
+                && !(name == "vepo_run"
+                    && ["virtual", "installation", "draft_token"]
+                        .iter()
+                        .any(|field| args.get(*field).is_some()));
+            let res = dispatch_tool(
+                repo_root,
+                store,
+                cas,
+                cached_view,
+                ToolCall {
+                    name,
+                    args,
+                    op_id: &op_id,
+                    cancellation,
+                },
+            );
             let duration_us = t0.elapsed().as_micros() as u64;
             match res {
                 Ok(val) => {
@@ -2256,15 +2379,17 @@ fn handle_rpc_request<'a>(
                         Value::String(s) => s,
                         other => serde_json::to_string(&other).unwrap_or_default(),
                     };
-                    vepo_core::trace::record_mcp(
-                        Some(repo_root),
-                        name,
-                        args,
-                        true,
-                        Some(&text),
-                        None,
-                        duration_us,
-                    );
+                    if trace {
+                        vepo_core::trace::record_mcp(
+                            Some(repo_root),
+                            name,
+                            args,
+                            true,
+                            Some(&text),
+                            None,
+                            duration_us,
+                        );
+                    }
                     JsonRpcResp {
                         jsonrpc: "2.0",
                         id,
@@ -2282,15 +2407,17 @@ fn handle_rpc_request<'a>(
                         vepo_core::events::Outcome::from_error_message(&msg),
                         duration_us,
                     );
-                    vepo_core::trace::record_mcp(
-                        Some(repo_root),
-                        name,
-                        args,
-                        false,
-                        None,
-                        Some(&msg),
-                        duration_us,
-                    );
+                    if trace {
+                        vepo_core::trace::record_mcp(
+                            Some(repo_root),
+                            name,
+                            args,
+                            false,
+                            None,
+                            Some(&msg),
+                            duration_us,
+                        );
+                    }
                     JsonRpcResp {
                         jsonrpc: "2.0",
                         id,
@@ -2316,6 +2443,98 @@ fn handle_rpc_request<'a>(
 mod tests {
     use super::*;
     use std::process::Command;
+
+    fn handle_rpc_request<'a>(
+        repo_root: &Path,
+        store: &mut Option<VepoStore>,
+        cas: &'a CasStore,
+        cached_view: &mut Option<CachedView<'a>>,
+        id: Value,
+        method: &str,
+        params: &Value,
+    ) -> JsonRpcResp {
+        super::handle_rpc_request(
+            repo_root,
+            store,
+            cas,
+            cached_view,
+            RpcCall {
+                id,
+                method,
+                params,
+                cancellation: None,
+            },
+        )
+    }
+    fn dispatch_tool<'a>(
+        repo_root: &Path,
+        store: &mut Option<VepoStore>,
+        cas: &'a CasStore,
+        cached_view: &mut Option<CachedView<'a>>,
+        name: &str,
+        args: &Value,
+        op_id: &str,
+    ) -> Result<Value, String> {
+        super::dispatch_tool(
+            repo_root,
+            store,
+            cas,
+            cached_view,
+            ToolCall {
+                name,
+                args,
+                op_id,
+                cancellation: None,
+            },
+        )
+    }
+    #[test]
+    fn virtual_source_mcp_frame_bound() {
+        let mut frames = &b"{}\n{}"[..];
+        assert_eq!(read_frame(&mut frames).unwrap().unwrap(), "{}\n");
+        assert_eq!(read_frame(&mut frames).unwrap().unwrap(), "{}");
+        assert!(read_frame(&mut frames).unwrap().is_none());
+        assert_eq!(
+            read_frame(&mut io::BufReader::new(io::repeat(b' ')))
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
+
+    #[test]
+    fn virtual_source_mcp_connection_failure() {
+        let mut c = Connection::default();
+        let first = c.register(json!(1)).unwrap();
+        drop(c.register(json!(2)).unwrap());
+        let last = c.register(json!(3)).unwrap();
+        assert_eq!(c.calls.len(), 2);
+        c.close();
+        assert!(first.load(Ordering::Acquire));
+        assert!(last.load(Ordering::Acquire));
+        assert!(c.register(json!(4)).is_none());
+    }
+
+    #[test]
+    fn virtual_source_live_mcp_discovery() {
+        let root = Path::new(".");
+        let cas = CasStore::open_readonly(root.join(".vepo/objects"));
+        let list = |p: Value| {
+            handle_rpc_request(root, &mut None, &cas, &mut None, json!(1), "tools/list", &p)
+        };
+        let first = list(json!({})).result.unwrap();
+        assert_eq!(first["tools"].as_array().unwrap().len(), 30);
+        assert!(first["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["name"] == "vepo_run"
+                && t["inputSchema"]["properties"]["virtual"]["type"] == "boolean"));
+        let second = list(json!({"cursor":first["nextCursor"]})).result.unwrap();
+        assert_eq!(second["tools"][0]["name"], "vepo_live");
+        assert!(second.get("nextCursor").is_none());
+        assert!(list(json!({"cursor":"invalid"})).error.is_some());
+    }
 
     static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 

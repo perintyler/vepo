@@ -6,6 +6,7 @@
 //! A third state is never overwritten. The Git index is only observed.
 
 use super::{valid_path, Entry, Plan};
+use crate::reconcile::source::LeafEntry as _;
 use crate::{CaptureStamp, MountedCheckout, ProjectError};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -24,42 +25,25 @@ fn refuse(s: impl Into<String>) -> ProjectError {
     ProjectError::Backend(s.into())
 }
 
-#[derive(Debug)]
-pub enum Leaf {
-    Absent,
-    File(Vec<u8>, bool),
-    Link(Vec<u8>),
-}
+pub use super::source::{open_repo, Base, Leaf};
 
-impl Leaf {
-    pub fn entry(&self) -> Entry {
-        match self {
-            Leaf::Absent => Entry::Absent,
-            Leaf::File(bytes, executable) => Entry::File {
-                content: blake3::hash(bytes),
-                executable: *executable,
-            },
-            Leaf::Link(target) => Entry::Symlink {
-                target: blake3::hash(target),
-            },
-        }
-    }
-
-    fn stage(&self, path: &Path) -> Result<()> {
-        match self {
-            Leaf::Absent => (),
-            Leaf::File(bytes, executable) => {
-                let mut f = OpenOptions::new().write(true).create_new(true).open(path)?;
-                f.write_all(bytes)?;
-                if *executable {
-                    f.set_permissions(fs::Permissions::from_mode(0o755))?;
-                }
+/// Exclusive creation. Disposable jobs need no durable journal entry.
+pub(crate) fn create(leaf: &Leaf, path: &Path, durable: bool) -> Result<()> {
+    match leaf {
+        Leaf::Absent => (),
+        Leaf::File(bytes, executable) => {
+            let mut f = OpenOptions::new().write(true).create_new(true).open(path)?;
+            f.write_all(bytes)?;
+            if *executable {
+                f.set_permissions(fs::Permissions::from_mode(0o755))?;
+            }
+            if durable {
                 f.sync_all()?;
             }
-            Leaf::Link(target) => symlink(OsStr::from_bytes(target), path)?,
         }
-        Ok(())
+        Leaf::Link(target) => symlink(OsStr::from_bytes(target), path)?,
     }
+    Ok(())
 }
 
 fn name(s: &str) -> Result<CString> {
@@ -122,6 +106,10 @@ fn parent(slot: &Path, path: &str, create: bool) -> Result<Option<(File, CString
 }
 
 fn observe(dir: &File, leaf: &CStr) -> Result<Entry> {
+    observe_hint(dir, leaf)?.ok_or_else(|| refuse("refusing Slot directory replacement"))
+}
+
+fn observe_hint(dir: &File, leaf: &CStr) -> Result<Option<Entry>> {
     let mut stat = std::mem::MaybeUninit::<libc::stat>::uninit();
     // SAFETY: the stat buffer is initialized by fstatat on success.
     if unsafe {
@@ -135,7 +123,7 @@ fn observe(dir: &File, leaf: &CStr) -> Result<Entry> {
     {
         let err = io::Error::last_os_error();
         return if err.kind() == io::ErrorKind::NotFound {
-            Ok(Entry::Absent)
+            Ok(Some(Entry::Absent))
         } else {
             Err(err.into())
         };
@@ -151,42 +139,84 @@ fn observe(dir: &File, leaf: &CStr) -> Result<Entry> {
             }
             let mut hash = blake3::Hasher::new();
             io::copy(&mut f, &mut hash)?;
-            Ok(Entry::File {
+            Ok(Some(Entry::File {
                 content: hash.finalize(),
                 executable: meta.mode() & 0o111 != 0,
-            })
+            }))
         }
-        libc::S_IFLNK => {
-            let mut bytes = [0u8; 8192];
-            // SAFETY: bytes is writable for the full supplied length.
-            let n = unsafe {
-                libc::readlinkat(
-                    dir.as_raw_fd(),
-                    leaf.as_ptr(),
-                    bytes.as_mut_ptr().cast(),
-                    bytes.len(),
-                )
-            };
-            if n < 0 {
-                return Err(io::Error::last_os_error().into());
-            }
-            if n as usize == bytes.len() {
-                return Err(refuse("truncated symlink target"));
-            }
-            Ok(Entry::Symlink {
-                target: blake3::hash(&bytes[..n as usize]),
-            })
-        }
+        libc::S_IFLNK => Ok(Some(Entry::Symlink {
+            target: blake3::hash(&link_bytes(dir, leaf)?),
+        })),
+        libc::S_IFDIR => Ok(None),
         _ => Err(refuse(
             "unsupported Slot leaf type, refusing directory or special file replacement",
         )),
     }
 }
 
+fn link_bytes(dir: &File, leaf: &CStr) -> Result<Vec<u8>> {
+    let mut bytes = [0u8; 8192];
+    // SAFETY: bytes is writable for the full supplied length.
+    let n = unsafe {
+        libc::readlinkat(
+            dir.as_raw_fd(),
+            leaf.as_ptr(),
+            bytes.as_mut_ptr().cast(),
+            bytes.len(),
+        )
+    };
+    if n < 0 {
+        return Err(io::Error::last_os_error().into());
+    }
+    if n as usize == bytes.len() {
+        return Err(refuse("truncated symlink target"));
+    }
+    Ok(bytes[..n as usize].to_vec())
+}
+
+/// Reopen without following replaced parents or blocking on a substituted
+/// FIFO. Only lift bytes and executable mode that match the observation.
+pub fn read_captured(slot: &Path, path: &str, expected: Entry) -> Result<Leaf> {
+    let changed = || ProjectError::ObservationChanged(path.to_owned());
+    if expected == Entry::Absent {
+        return if working(slot, path)? == Entry::Absent {
+            Ok(Leaf::Absent)
+        } else {
+            Err(changed())
+        };
+    }
+    let (dir, name) = parent(slot, path, false)?.ok_or_else(changed)?;
+    let leaf = if matches!(expected, Entry::Symlink { .. }) {
+        Leaf::Link(link_bytes(&dir, &name)?)
+    } else {
+        let mut file = at(&dir, &name, libc::O_NONBLOCK)?;
+        let meta = file.metadata()?;
+        if !meta.is_file() {
+            return Err(changed());
+        }
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)?;
+        Leaf::File(bytes, meta.mode() & 0o111 != 0)
+    };
+    if leaf.entry() != expected {
+        return Err(changed());
+    }
+    Ok(leaf)
+}
+
 pub fn working(slot: &Path, path: &str) -> Result<Entry> {
     match parent(slot, path, false)? {
         Some((dir, leaf)) => observe(&dir, &leaf),
         None => Ok(Entry::Absent),
+    }
+}
+
+/// A recursive watcher also reports existing directories. Only those hints
+/// return None. Never treat an unreadable file or a symlink as a directory.
+pub fn watch_entry(slot: &Path, path: &str) -> Result<Option<Entry>> {
+    match parent(slot, path, false)? {
+        Some((dir, leaf)) => observe_hint(&dir, &leaf),
+        None => Ok(Some(Entry::Absent)),
     }
 }
 
@@ -230,86 +260,34 @@ fn exchange(src: &File, from: &CStr, dst: &File, to: &CStr, swap: bool) -> io::R
     Ok(())
 }
 
-/// An authoritative Git base, including file type. A missing object or
-/// unreadable tree must never masquerade as a deletion.
-pub struct Base<'a> {
-    tree: gix::Tree<'a>,
-    cas: &'a vepo_core::CasStore,
-}
-
-impl<'a> Base<'a> {
-    pub fn open(
-        repo: &'a gix::Repository,
-        oid: &str,
-        cas: &'a vepo_core::CasStore,
-    ) -> Result<Self> {
-        let tree = gix::ObjectId::from_hex(oid.as_bytes())
-            .ok()
-            .and_then(|oid| repo.find_object(oid).ok())
-            .and_then(|object| object.try_into_commit().ok())
-            .and_then(|commit| commit.tree().ok())
-            .ok_or_else(|| refuse("unable to open base tree for Slot sync"))?;
-        Ok(Self { tree, cas })
+/// An idle Slot has no live lease to resume. The caller keeps it dirty
+/// until setup succeeds. Preserve any displaced racing write in scratch.
+pub(crate) fn replace_idle(slot: &Path, path: &str, old: Entry, target: &Leaf) -> Result<()> {
+    let tmp = tempfile::Builder::new()
+        .prefix("roll-")
+        .tempdir_in(slot_scratch(slot)?)?;
+    let stage = directory(tmp.path())?;
+    let key = name("leaf")?;
+    create(target, &tmp.path().join("leaf"), false)?;
+    let (dir, leaf) = parent(slot, path, true)?.ok_or_else(|| refuse("missing Slot parent"))?;
+    if observe(&dir, &leaf)? != old {
+        return Err(refuse(format!("Slot entry changed: {path}")));
     }
-
-    pub fn project(&self, path: &str, ops: &[vepo_core::DeltaOp]) -> Result<Leaf> {
-        use vepo_core::OpKind;
-        let mut source = path;
-        let mut edits = Vec::new();
-        for op in ops {
-            if let OpKind::RenameFile { from } = &op.op {
-                source = from;
-            } else {
-                edits.push(op.clone());
-            }
-        }
-        if !valid_path(source) || !valid_path(path) {
-            return Err(refuse(format!("invalid Slot source path {path:?}")));
-        }
-        let base = self
-            .tree
-            .lookup_entry_by_path(source)
-            .map_err(|e| refuse(e.to_string()))?;
-        let (bytes, exec, link) = if let Some(entry) = base {
-            let mode = entry.mode();
-            if !mode.is_blob() && !mode.is_link() {
-                return Err(refuse(format!("unsupported Git entry {path}")));
-            }
-            let blob = entry.object().map_err(|e| refuse(e.to_string()))?;
-            (
-                Some(blob.data.to_vec()),
-                mode.is_executable(),
-                mode.is_link(),
-            )
-        } else {
-            (None, false, false)
-        };
-        if link && edits.is_empty() {
-            return Ok(Leaf::Link(bytes.unwrap()));
-        }
-        let link_op = edits
-            .iter()
-            .any(|op| matches!(op.op, OpKind::PutSymlink { .. }));
-        if (link_op && edits.len() != 1)
-            || (link
-                && !matches!(
-                    edits[0].op,
-                    OpKind::DeleteFile | OpKind::PutBlob { .. } | OpKind::PutSymlink { .. }
-                ))
-        {
-            return Err(refuse(format!("ambiguous symlink edit at {path}")));
-        }
-        Ok(
-            match vepo_lift::project_file(path, bytes.as_deref(), exec, &edits, self.cas)? {
-                None => Leaf::Absent,
-                Some((bytes, _)) if link_op => Leaf::Link(bytes),
-                Some((bytes, exec)) => Leaf::File(bytes, exec),
-            },
-        )
+    if matches!(target, Leaf::Absent) {
+        exchange(&dir, &leaf, &stage, &key, false)?;
+    } else {
+        exchange(&stage, &key, &dir, &leaf, old != Entry::Absent)?;
     }
+    if !matches!(observe(&stage, &key), Ok(entry) if entry == old) {
+        let saved = tmp.keep();
+        return Err(refuse(format!(
+            "unexpected displaced entry at {path}, preserved in {}",
+            saved.display()
+        )));
+    }
+    tmp.close()?;
+    Ok(())
 }
-
-pub use gix::open as open_repo;
 
 /// Exclude Vepo's intent-to-add records. A staged deletion, rename, unmerged
 /// entry, or staged change hidden by an unstaged reversal still counts.
@@ -615,9 +593,11 @@ impl Intent {
             if target.entry() != replacement.target {
                 return Err(refuse("inconsistent transition target"));
             }
-            target.stage(
+            create(
+                target,
                 &tmp.path()
                     .join(blake3::hash(path.as_bytes()).to_hex().as_str()),
+                true,
             )?;
             changes.insert(path.to_owned(), (replacement.expected, replacement.target));
         }
@@ -832,10 +812,26 @@ impl Intent {
     }
 }
 
+/// A live mount stores the transition beside the checkout it identifies.
+/// Even an unreadable or invalid journal blocks relocation and cleanup.
+pub fn mount_transition_pending(slot: &Path) -> bool {
+    let scratch = slot.join(".vepo-slot-exchange");
+    match scratch.symlink_metadata() {
+        Ok(meta) if meta.is_dir() => scratch
+            .join("mount.transition")
+            .symlink_metadata()
+            .map_or_else(|e| e.kind() != io::ErrorKind::NotFound, |_| true),
+        Ok(_) => true,
+        Err(e) => e.kind() != io::ErrorKind::NotFound,
+    }
+}
+
 /// A daemon can die after journaling and release flock. Until recovery,
-/// protect dirty Slots in that repository from cache reclamation. Missing
-/// source repositories have no replayable journal and remain collectible.
+/// protect dirty Slots in that repository from cache reclamation.
 pub(crate) fn recovery_pending(slot: &Path) -> bool {
+    if mount_transition_pending(slot) {
+        return true;
+    }
     if !slot.join(".vepo-slot-dirty").try_exists().unwrap_or(true) {
         return false;
     }
@@ -876,6 +872,13 @@ mod tests {
         assert!(crate::is_skeleton_pool_busy(&slot));
         fs::remove_file(leases.join("x.transition")).unwrap();
         assert!(!crate::is_skeleton_pool_busy(&slot));
+        let mount = slot_scratch(&slot).unwrap().join("mount.transition");
+        fs::write(&mount, b"interrupted").unwrap();
+        assert!(crate::is_skeleton_pool_busy(&slot));
+        fs::remove_file(&mount).unwrap();
+        assert!(!crate::is_skeleton_pool_busy(&slot));
+        symlink("missing", &mount).unwrap();
+        assert!(crate::is_skeleton_pool_busy(&slot));
     }
 
     #[test]
@@ -916,6 +919,22 @@ mod tests {
                 aliased
             );
         }
+    }
+
+    #[test]
+    fn directory_hints_never_hide_links_or_errors() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        fs::create_dir(root.join("dir")).unwrap();
+        symlink("dir", root.join("alias")).unwrap();
+        assert_eq!(watch_entry(root, "dir").unwrap(), None);
+        assert!(working(root, "dir").is_err());
+        assert_eq!(watch_entry(root, "missing").unwrap(), Some(Entry::Absent));
+        assert_eq!(
+            watch_entry(root, "alias").unwrap(),
+            Some(Leaf::Link(b"dir".to_vec()).entry())
+        );
+        assert!(watch_entry(root, "alias/child").is_err());
     }
 
     #[test]

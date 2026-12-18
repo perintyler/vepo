@@ -16,12 +16,70 @@
 //! data) and the rule "never remove a user file without a recovery copy" for every write path.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use crate::SplitPlaneClassifier;
+
+/// Evaluate current Slot rules in one Git query, including nested rules
+/// created after open. This only excludes *untracked* candidates from capture.
+/// It never makes a file disposable or overrides Git/Delta source ownership.
+pub fn slot_ignored_paths(
+    root: &Path,
+    candidates: &BTreeSet<String>,
+) -> std::io::Result<BTreeSet<String>> {
+    use std::io::{self, Seek};
+    if candidates.is_empty() {
+        return Ok(BTreeSet::new());
+    }
+    // A file avoids filling either pipe for large batches. Prefixing "./"
+    // prevents leading colons from being interpreted as pathspec magic.
+    let mut input = tempfile::tempfile()?;
+    for path in candidates {
+        if vepo_core::validate_rel_path(path).is_ok() {
+            write!(input, "./{path}\0")?;
+        }
+    }
+    input.rewind()?;
+    let out = crate::slot_head::git_command()
+        .current_dir(root)
+        .args([
+            "--git-dir=.git",
+            "--work-tree=.",
+            "check-ignore",
+            "--no-index",
+            "--stdin",
+            "-z",
+        ])
+        .env_remove("GIT_LITERAL_PATHSPECS")
+        .stdin(input)
+        .output()?;
+    if !matches!(out.status.code(), Some(0 | 1)) {
+        return Err(io::Error::other(format!(
+            "cannot check Slot ignore rules: {}",
+            String::from_utf8_lossy(&out.stderr)
+        )));
+    }
+    let names = std::str::from_utf8(&out.stdout)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    names
+        .split_terminator('\0')
+        .map(|name| {
+            name.strip_prefix("./")
+                .filter(|p| candidates.contains(*p))
+                .map(str::to_owned)
+                .ok_or_else(|| io::Error::other("unexpected Git check-ignore response"))
+        })
+        .collect()
+}
+
+/// The lease watcher skips these potentially enormous output directories.
+/// This exclusion applies to new files only. Git and Delta ownership win.
+pub fn unwatched_output(path: &str) -> bool {
+    matches!(path.split('/').next(), Some("node_modules" | "target"))
+}
 
 /// Dependency directories vepo itself installs or clones into Slots (`writable_deps`). Their
 /// contents are disposable even when the repository does not ignore them.
@@ -199,6 +257,9 @@ impl<'a> DisposableRule<'a> {
     /// apply inside such a directory when the base tracks files there; only the repository's own
     /// ignore rules do. So a new `build/ci/new.sh` beside a tracked `build/ci/run.sh` is saved.
     pub fn skips_untracked_artifact(&self, rel: &str) -> bool {
+        if unwatched_output(rel) {
+            return true;
+        }
         if !self.classifier.is_artifact(rel, false) {
             return false;
         }

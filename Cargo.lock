@@ -2276,6 +2276,7 @@ name = "vepo-lift"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "memchr",
  "serde",
  "serde_json",
  "similar",
@@ -2314,6 +2315,7 @@ dependencies = [
 name = "vepo-project"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "blake3",
  "fuser",
  "gix",

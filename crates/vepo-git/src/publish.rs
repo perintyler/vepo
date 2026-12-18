@@ -1,11 +1,11 @@
 //! Export a Delta to a Git branch, push it, and open a pull request.
 //!
 //! Everything here runs on the host with plain `git`/`gh` subprocesses whose working directory is
-//! the real repository root. Commits are built by [`crate::export_to_branch_with_parents`]; this
+//! the real repository root. Commits are built by the shared Git tree builder; this
 //! module only decides how to call it (fast-forward follow-ups instead of refusals when the branch
 //! already holds an earlier export), pushes, and opens or finds the pull request.
 
-use crate::{export_to_branch_with_parents, read_export_marker, run_git, GitError};
+use crate::{export_marker, export_with_prior, run_git, GitError, Source};
 use std::ffi::OsString;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -100,6 +100,25 @@ pub fn delta_ref_name(store: &VepoStore, target: &str, delta: &Delta) -> Option<
         .map(|(n, _)| n)
 }
 
+/// Derive the destination from the same selected input that will be exported.
+pub fn export_branch(
+    store: &VepoStore,
+    target: &str,
+    delta: &Delta,
+    explicit: Option<&str>,
+) -> Result<String, GitError> {
+    if let Some(name) = explicit.filter(|s| !s.is_empty()) {
+        return Ok(name.to_owned());
+    }
+    delta_ref_name(store, target, delta)
+        .map(|name| default_branch_name(&name))
+        .ok_or_else(|| {
+            GitError::GitCmd(format!(
+                "delta `{target}` has no name to derive a branch from; pass --branch"
+            ))
+        })
+}
+
 /// Split an export commit message into a PR title (first line) and body (the rest, without the
 /// trailing `Vepo-*` trailers).
 pub fn split_commit_message(message: &str) -> (String, String) {
@@ -118,9 +137,9 @@ pub fn split_commit_message(message: &str) -> (String, String) {
 
 /// Export `delta` to `opts.branch` and optionally push it and open a pull request.
 ///
-/// When pushing without `--force`, an existing branch is extended with a fast-forward follow-up
-/// commit (the `--append` semantics) so re-running after more edits never needs a force-push. If
-/// the branch already contains this exact Delta revision nothing new is written.
+/// An append without a merge parent can reuse a checked export when its
+/// commit, base and Delta ID still match. Legacy markers require validation.
+/// The push uses the checked commit, even if the local branch subsequently moves.
 pub fn export_and_publish(
     repo_root: &Path,
     store: &VepoStore,
@@ -139,9 +158,9 @@ pub fn export_and_publish(
         validate_remote(repo_root, opts.remote)?;
     }
 
-    let marker = read_export_marker(repo_root, branch);
-    let tip = run_git(repo_root, &["rev-parse", "--verify", &ref_name], &[]).ok();
-    let vepo_owned = matches!((&tip, &marker), (Some(t), Some((c, _, _))) if c == t);
+    let marker = export_marker(repo_root, branch);
+    let tip = run_git(repo_root, &["rev-parse", "--verify", &ref_name]).ok();
+    let vepo_owned = matches!((&tip, &marker), (Some(t), Some(m)) if &m.commit == t);
 
     if opts.untrusted {
         if checked_out_branch(repo_root).as_deref() == Some(branch) {
@@ -168,34 +187,27 @@ pub fn export_and_publish(
                 .is_ancestor(&HashId(prev.to_string()), &delta.id)
                 .unwrap_or(false)
     };
-    let prev_in_lineage = vepo_owned
-        && marker
-            .as_ref()
-            .and_then(|(_, _, prev)| prev.as_deref())
-            .is_some_and(lineage);
+    // Bind the ancestry check to this exact marker, even if another export
+    // updates the branch and replaces its marker during publication.
+    let prior = marker.filter(|m| m.delta.as_deref().is_some_and(lineage));
     // Pushing extends a branch vepo itself created (fast-forward follow-up). An ordinary existing
     // branch is never extended implicitly: that needs an explicit `--append` or `--force`.
-    let append = opts.append || (want_push && !opts.force && prev_in_lineage);
+    let append = opts.append || (want_push && !opts.force && vepo_owned && prior.is_some());
     let unchanged = append
         && opts.merge_parent.is_none()
-        && match (&tip, &marker) {
-            (Some(tip), Some((commit, base, Some(did)))) => {
-                commit == tip && *base == delta.base.git_oid && *did == delta.id.0
-            }
-            _ => false,
-        };
+        && vepo_owned
+        && prior.as_ref().is_some_and(|m| {
+            m.source != Source::Legacy
+                && m.base == delta.base.git_oid
+                && m.delta.as_deref() == Some(&delta.id.0)
+        });
 
     let commit = if unchanged {
         tip.clone().unwrap_or_default()
     } else {
         let view = VirtualView::for_delta(repo_root, delta, store.cas());
-        let is_descendant_of_prev = append
-            && marker
-                .as_ref()
-                .and_then(|(_, _, prev)| prev.as_deref())
-                .is_some_and(lineage);
         let extra: Vec<String> = opts.merge_parent.iter().map(|s| s.to_string()).collect();
-        export_to_branch_with_parents(
+        export_with_prior(
             repo_root,
             &view,
             &delta.base.git_oid,
@@ -204,7 +216,7 @@ pub fn export_and_publish(
             opts.force,
             append,
             Some(&delta.id.0),
-            is_descendant_of_prev,
+            prior,
             &extra,
         )?
     };
@@ -219,7 +231,14 @@ pub fn export_and_publish(
         return Ok(out);
     }
 
-    push_branch(repo_root, opts.remote, branch, opts.force && !append).map_err(|e| {
+    push_commit(
+        repo_root,
+        opts.remote,
+        branch,
+        &commit,
+        opts.force && !append,
+    )
+    .map_err(|e| {
         GitError::GitCmd(format!(
             "exported `{branch}` ({}) but `git push {} {branch}` failed: {e}",
             &commit[..commit.len().min(12)],
@@ -348,14 +367,14 @@ fn host_git(repo_root: &Path) -> Command {
 }
 
 fn checked_out_branch(repo_root: &Path) -> Option<String> {
-    let head = run_git(repo_root, &["symbolic-ref", "-q", "HEAD"], &[]).ok()?;
+    let head = run_git(repo_root, &["symbolic-ref", "-q", "HEAD"]).ok()?;
     head.strip_prefix("refs/heads/").map(str::to_string)
 }
 
 /// The remote's default branch: the cached `refs/remotes/<remote>/HEAD`, else `ls-remote --symref`.
 fn remote_default_branch(repo_root: &Path, remote: &str) -> Option<String> {
     let cached = format!("refs/remotes/{remote}/HEAD");
-    if let Ok(r) = run_git(repo_root, &["symbolic-ref", "-q", &cached], &[]) {
+    if let Ok(r) = run_git(repo_root, &["symbolic-ref", "-q", &cached]) {
         if let Some(b) = r.strip_prefix(&format!("refs/remotes/{remote}/")) {
             return Some(b.to_string());
         }
@@ -373,7 +392,7 @@ fn remote_default_branch(repo_root: &Path, remote: &str) -> Option<String> {
 /// Only a remote that `git remote` lists for the host repository may be pushed to: never a URL,
 /// a path (which could carry hooks) or something git would parse as an option.
 fn validate_remote(repo_root: &Path, remote: &str) -> Result<(), GitError> {
-    let listed = run_git(repo_root, &["remote"], &[])?;
+    let listed = run_git(repo_root, &["remote"])?;
     let names: Vec<&str> = listed
         .lines()
         .map(str::trim)
@@ -392,14 +411,20 @@ fn validate_remote(repo_root: &Path, remote: &str) -> Result<(), GitError> {
     Ok(())
 }
 
-fn push_branch(repo_root: &Path, remote: &str, branch: &str, force: bool) -> Result<(), String> {
+fn push_commit(
+    repo_root: &Path,
+    remote: &str,
+    branch: &str,
+    commit: &str,
+    force: bool,
+) -> Result<(), String> {
     let mut cmd = host_git(repo_root);
     cmd.arg("push");
     if force {
         // The user asked to overwrite the remote branch (e.g. after the divergence error below).
         cmd.arg("--force");
     }
-    let refspec = format!("refs/heads/{branch}:refs/heads/{branch}");
+    let refspec = format!("{commit}:refs/heads/{branch}");
     cmd.arg("--").arg(remote).arg(&refspec);
     let out = run_captured(cmd, timeout_for(120), "git push")
         .map_err(|e| format!("cannot run git push: {e}"))?;

@@ -19,12 +19,12 @@ public struct VepoSuperblock: Codable, Sendable {
         guard data.prefix(8) == magic else {
             throw POSIXError(.EINVAL)
         }
-        let ver = data.subdata(in: 8..<12).withUnsafeBytes { $0.load(as: UInt32.self).littleEndian }
+        let ver = data.subdata(in: 8..<12).withUnsafeBytes { $0.loadUnaligned(as: UInt32.self).littleEndian }
         guard ver == version else {
             throw POSIXError(.ENOTSUP)
         }
         let payloadLen = Int(
-            data.subdata(in: 12..<16).withUnsafeBytes { $0.load(as: UInt32.self).littleEndian }
+            data.subdata(in: 12..<16).withUnsafeBytes { $0.loadUnaligned(as: UInt32.self).littleEndian }
         )
         guard 16 + payloadLen <= data.count else {
             throw POSIXError(.EINVAL)

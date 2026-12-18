@@ -1,16 +1,17 @@
 use anyhow::{bail, Context, Result};
 use notify::{Event, RecursiveMode, Watcher};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use vepo_core::{validate_rel_path, Delta, DeltaOp, Provenance, VepoConfig, VepoStore};
 use vepo_direct::VirtualView;
+#[cfg(unix)]
+use vepo_project::reconcile::source::LeafEntry as _;
 use vepo_project::{
-    MacFSKitProjector, MacWarmSkeletonProjector, MountOpts, Projector, ServiceLease,
-    SplitPlaneClassifier,
+    MacWarmSkeletonProjector, MountOpts, Projector, ServiceLease, SplitPlaneClassifier,
 };
 
 fn safe_mount_name(target: &str) -> String {
@@ -36,32 +37,190 @@ pub(crate) fn group_ops(ops: &[DeltaOp]) -> BTreeMap<String, Vec<DeltaOp>> {
 
 fn should_skip_watch_path(rel: &str) -> bool {
     rel.is_empty()
-        || vepo_core::is_slot_marker_path(rel)
+        || vepo_core::is_slot_marker_path(rel.split('/').next().unwrap_or_default())
         || rel.starts_with(".git/")
         || rel == ".git"
         || rel.starts_with(".vepo/")
         || rel == ".vepo"
-        || rel.starts_with("node_modules/")
-        || rel == "node_modules"
-        || rel.starts_with("target/")
-        || rel == "target"
 }
 
-fn is_executable(path: &Path) -> bool {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::metadata(path)
-            .map(|m| m.permissions().mode() & 0o111 != 0)
-            .unwrap_or(false)
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = path;
-        false
+#[cfg(unix)]
+use vepo_project::{
+    mac_skeleton::SlotOverlays,
+    reconcile::{
+        self,
+        native::{self, Base, Leaf},
+        Index, Ownership, PathState,
+    },
+    slot_head::git_command,
+    MountedCheckout,
+};
+
+#[cfg(unix)]
+type Ops = BTreeMap<String, Vec<DeltaOp>>;
+
+#[cfg(unix)]
+fn project(base: &Base<'_>, ops: &Ops, path: &str) -> Result<Leaf> {
+    Ok(base.project(path, ops.get(path).map_or(&[], Vec::as_slice))?)
+}
+
+#[cfg(unix)]
+struct MountSync<'a> {
+    repo_root: &'a Path,
+    store: &'a VepoStore,
+    checkout: &'a MountedCheckout,
+    overlays: SlotOverlays,
+}
+
+#[cfg(unix)]
+impl MountSync<'_> {
+    /// Only advance the installed revision once all affected paths have
+    /// passed the same preflight and guarded replacements as a leased Slot.
+    fn apply(
+        &self,
+        target: &str,
+        cur: &Delta,
+        installed: &Ops,
+        latest: &Delta,
+        touched: &mut BTreeSet<String>,
+    ) -> Result<Ops> {
+        let root = &self.checkout.mount_path;
+        let incoming = group_ops(&latest.ops);
+        let base_changed = cur.base.git_oid != latest.base.git_oid;
+        let mut paths: BTreeSet<_> = installed
+            .keys()
+            .chain(incoming.keys())
+            .filter(|p| base_changed || installed.get(*p) != incoming.get(*p))
+            .cloned()
+            .collect();
+        let stamp = vepo_project::CaptureStamp::begin(self.checkout, &cur.base.git_oid)
+            .map_err(|_| anyhow::anyhow!("Slot HEAD moved before live update"))?;
+        let staged = native::staged(root)?;
+        if base_changed {
+            if !staged.is_empty() {
+                bail!("staged changes block switching the mount base");
+            }
+            let diff = git_command()
+                .current_dir(self.repo_root)
+                .args([
+                    "diff",
+                    "--no-ext-diff",
+                    "--no-renames",
+                    "--name-only",
+                    "-z",
+                    &cur.base.git_oid,
+                    &latest.base.git_oid,
+                    "--",
+                ])
+                .output()?;
+            if !diff.status.success() {
+                bail!("cannot enumerate changed mount base paths");
+            }
+            for raw in diff.stdout.split(|b| *b == 0).filter(|r| !r.is_empty()) {
+                paths.insert(std::str::from_utf8(raw)?.to_owned());
+            }
+        }
+
+        let repo = native::open_repo(self.repo_root)?;
+        let old = Base::open(&repo, &cur.base.git_oid, self.store.cas())?;
+        let new = Base::open(&repo, &latest.base.git_oid, self.store.cas())?;
+        let mut states = BTreeMap::new();
+        let mut targets = BTreeMap::new();
+        native::check_names(root, paths.iter(), &staged)?;
+        for path in paths {
+            let before = project(&old, installed, &path)?;
+            let after = project(&new, &incoming, &path)?;
+            states.insert(
+                path.clone(),
+                PathState {
+                    previous: Some(before.entry()),
+                    target: Some(after.entry()),
+                    working: Some(native::working(root, &path)?),
+                    index: if native::overlaps_index(&staged, &path) {
+                        Index::Staged
+                    } else {
+                        Index::Clean
+                    },
+                    ownership: if self.overlays.matches(&path) || should_skip_watch_path(&path) {
+                        Ownership::Protected
+                    } else {
+                        Ownership::Managed
+                    },
+                },
+            );
+            targets.insert(path, after);
+        }
+        let plan = reconcile::plan(&states, |p| Some(p.to_owned())).map_err(|e| {
+            anyhow::anyhow!("cannot update live mount at {}: {:?}", e.path, e.reason)
+        })?;
+        let journal = native::slot_scratch(root)?.join("mount.transition");
+        let intent = if plan.updates.is_empty() {
+            None
+        } else {
+            Some(native::Intent::prepare(
+                &journal,
+                self.checkout,
+                target,
+                &cur.id,
+                &self.overlays,
+                latest,
+                &plan,
+                &targets,
+            )?)
+        };
+        stamp
+            .verify(self.checkout, &cur.base.git_oid)
+            .map_err(|_| anyhow::anyhow!("Slot index or HEAD moved during live update"))?;
+        if base_changed {
+            for args in [
+                vec!["read-tree", "--reset", &latest.base.git_oid],
+                vec![
+                    "update-ref",
+                    "--no-deref",
+                    "HEAD",
+                    &latest.base.git_oid,
+                    &cur.base.git_oid,
+                ],
+            ] {
+                if !git_command()
+                    .current_dir(root)
+                    .args(["--git-dir=.git", "--work-tree=."])
+                    .args(args)
+                    .status()?
+                    .success()
+                {
+                    bail!("cannot update Slot Git base");
+                }
+            }
+        }
+        if let Some(intent) = intent {
+            intent.apply(self.checkout, target, latest)?;
+            intent.finish(&journal)?;
+        }
+        for (path, leaf) in targets {
+            if native::working(root, &path)? != leaf.entry() {
+                bail!("live mount changed while applying {path}");
+            }
+            touched.insert(path);
+        }
+        Ok(incoming)
     }
 }
 
+#[cfg(not(unix))]
+pub fn cmd_mount(_: &Path, _: &str, _: Option<PathBuf>, _: u64, _: &str) -> Result<()> {
+    bail!("live mount requires native Unix file updates")
+}
+
+fn require_live_backend(backend: &str) -> Result<()> {
+    match backend {
+        "mac-fskit" => bail!("live mount cannot preserve unsaved writes or conditionally replace files on mac-fskit. Use --backend auto"),
+        "auto" | "mac-skeleton" => Ok(()),
+        other => bail!("unknown mount backend `{other}` (expected auto or mac-skeleton)"),
+    }
+}
+
+#[cfg(unix)]
 /// Pin a bidirectional live mount for `target` so VS Code, Cursor, Zed, JetBrains, or Neovim
 /// can edit a Delta at native filesystem speed while agents concurrently run `vepo edit`/`run`.
 pub fn cmd_mount(
@@ -71,18 +230,11 @@ pub fn cmd_mount(
     poll_ms: u64,
     backend: &str,
 ) -> Result<()> {
+    require_live_backend(backend)?;
     let store = VepoStore::open(repo_root)?;
     let cfg = VepoConfig::load(repo_root);
     let mut cur = store.resolve(target)?;
-    let projector: Box<dyn Projector> = match backend {
-        "mac-fskit" => Box::new(MacFSKitProjector::new(repo_root)),
-        "auto" | "mac-skeleton" => {
-            Box::new(MacWarmSkeletonProjector::new(repo_root, &cur.base.git_oid))
-        }
-        other => {
-            bail!("unknown mount backend `{other}` (expected auto, mac-skeleton, or mac-fskit)")
-        }
-    };
+    let projector = MacWarmSkeletonProjector::new(repo_root, &cur.base.git_oid);
     let view = VirtualView::for_delta(repo_root, &cur, store.cas());
     let mut opts = MountOpts {
         capture_writes: true,
@@ -94,14 +246,25 @@ pub fn cmd_mount(
         ..Default::default()
     };
     opts.artifact_overlay_dir = vepo_project::find_artifact_cache_dir(&store, &cur);
-    let checkout = projector.mount(&view, &opts)?;
-    let _services = ServiceLease::start(repo_root, checkout.slot_index, &cfg.services)?;
-
     let mounts_dir = store.vepo_dir().join("mounts");
     fs::create_dir_all(&mounts_dir)?;
     let safe_name = safe_mount_name(target);
     let link_path = custom_path.unwrap_or_else(|| mounts_dir.join(&safe_name));
     let pid_file = mounts_dir.join(format!("{safe_name}.pid"));
+    // Serialize startup through teardown. A second mount must not remove an
+    // existing owner's markers while another caller waits for its result.
+    let owner = fs::File::options()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(mounts_dir.join(format!("{safe_name}.owner")))?;
+    owner
+        .try_lock()
+        .context("mount already starting, active or closing")?;
+    ensure_mount_available(&pid_file)?;
+    let checkout = projector.mount(&view, &opts)?;
+    let _services = ServiceLease::start(repo_root, checkout.slot_index, &cfg.services)?;
     let stop_file = mounts_dir.join(format!("{safe_name}.stop"));
     let switch_file = mounts_dir.join(format!("{safe_name}.switch"));
     let _ = fs::remove_file(mounts_dir.join(format!("{safe_name}.recovery")));
@@ -146,7 +309,13 @@ pub fn cmd_mount(
     let classifier = SplitPlaneClassifier::for_repo(repo_root);
     let mut active_target = target.to_string();
     let mut cur_ops_by_path = group_ops(&cur.ops);
-    let mut last_written_hash: HashMap<String, Option<[u8; 32]>> = HashMap::new();
+    let sync = MountSync {
+        repo_root,
+        store: &store,
+        checkout: &checkout,
+        overlays: projector.protected_sync_paths(&cfg.sync_files, &checkout.applied_paths),
+    };
+    let mut touched = BTreeSet::new();
     let poll_dur = Duration::from_millis(poll_ms);
 
     let loop_res: Result<()> = (|| {
@@ -154,42 +323,56 @@ pub fn cmd_mount(
         let mut held_while_head_moved: BTreeSet<String> = BTreeSet::new();
         let mut head_warned = false;
         loop {
-            if stop_file.exists() {
-                break;
-            }
-            // Wait for either an FSEvents/inotify write OR the Delta-poll timeout.
-            let mut dirty_disk_paths: BTreeSet<String> = BTreeSet::new();
-            let first = rx.recv_timeout(poll_dur);
-            let mut collect_event = |ev: Event| {
+            let mut dirty_disk_paths = BTreeSet::new();
+            let mut rescan = false;
+            // Tracked leaves remain source even inside a build directory.
+            // Skip unrelated events there before opening dependency links.
+            let skip = |rel: &str| {
+                should_skip_watch_path(rel)
+                    || sync.overlays.matches(rel)
+                    || matches!(rel.split('/').next(), Some("node_modules" | "target"))
+                        && !checkout.pre_snapshot.contains_key(rel)
+                        && !cur_ops_by_path.contains_key(rel)
+                        && !touched.contains(rel)
+            };
+            let mut collect_event = |ev: notify::Result<Event>| -> Result<()> {
+                let ev = ev?;
+                rescan |= ev.need_rescan();
+                if ev.kind.is_access() {
+                    return Ok(());
+                }
                 for p in ev.paths {
-                    let rel_opt = p
+                    if let Ok(rel) = p
                         .strip_prefix(&canonical_mount)
                         .or_else(|_| p.strip_prefix(&checkout.mount_path))
-                        .ok();
-                    if let Some(rel_p) = rel_opt {
-                        let rel = rel_p.to_string_lossy().replace('\\', "/");
-                        if !should_skip_watch_path(&rel) {
-                            dirty_disk_paths.insert(rel);
+                    {
+                        let rel = rel.to_str().context("non-UTF-8 live mount path")?;
+                        if !skip(rel) {
+                            dirty_disk_paths.insert(rel.to_owned());
                         }
                     }
                 }
+                Ok(())
             };
-            if let Ok(Ok(ev)) = first {
-                collect_event(ev);
-                // Small coalesce window (15ms) so editor atomic-save (temp + rename) settles cleanly.
-                let coalesce_end = Instant::now() + Duration::from_millis(15);
-                while Instant::now() < coalesce_end {
-                    match rx.try_recv() {
-                        Ok(Ok(ev2)) => collect_event(ev2),
-                        _ => break,
+            if !stop_file.try_exists()? {
+                match rx.recv_timeout(poll_dur) {
+                    Ok(ev) => {
+                        collect_event(ev)?;
+                        let until = Instant::now() + Duration::from_millis(15);
+                        while Instant::now() < until {
+                            let Ok(ev) = rx.try_recv() else { break };
+                            collect_event(ev)?;
+                        }
                     }
+                    Err(mpsc::RecvTimeoutError::Disconnected) => {
+                        bail!("live mount watcher disconnected")
+                    }
+                    Err(mpsc::RecvTimeoutError::Timeout) => (),
                 }
             }
-
-            if stop_file.exists() {
-                break;
-            }
-
+            let stopping = stop_file.try_exists()?;
+            let switching = !stopping && switch_file.try_exists()?;
+            let mut pending_sync = false;
             let stamp = match vepo_project::CaptureStamp::begin(&checkout, &cur.base.git_oid) {
                 Ok(stamp) => {
                     if head_warned && store.get_ref_id(&active_target)?.as_ref() != Some(&cur.id) {
@@ -200,6 +383,9 @@ pub fn cmd_mount(
                     stamp
                 }
                 Err(moved) => {
+                    if stopping {
+                        bail!("Stopped with unsaved Slot changes");
+                    }
                     if !head_warned {
                         eprintln!(
                             "vepo: {} Edits are held until HEAD is back.",
@@ -213,6 +399,16 @@ pub fn cmd_mount(
                 }
             };
 
+            // Watcher events are hints. At ownership boundaries compare an
+            // authoritative inventory even when no event has been delivered.
+            // Include paths changed since mount that now match the opening
+            // snapshot; those reversions are absent from capture_writes.
+            if stopping || switching || rescan {
+                let raw = projector.capture_writes(&checkout)?;
+                dirty_disk_paths.extend(raw.writes.into_iter().map(|w| w.path));
+                dirty_disk_paths.extend(touched.iter().cloned());
+            }
+
             // --- Phase A: Disk -> Delta (auto-lift human editor saves) ---
             // Note: Do NOT silently advance `cur = latest` here without syncing Phase B first,
             // or a delayed inotify/FSEvents event would swallow external agent edits before Phase B writes them!
@@ -223,66 +419,50 @@ pub fn cmd_mount(
                 let mut pub_guard = None;
                 let mut next_ops = cur.ops.clone();
                 let mut lifted_paths = Vec::new();
-                let mut pending_hashes = HashMap::new();
-
+                let repo = native::open_repo(repo_root)?;
+                let base = Base::open(&repo, &cur.base.git_oid, store.cas())?;
                 for rel in &dirty_disk_paths {
-                    let Ok(clean) = validate_rel_path(rel) else {
-                        continue;
-                    };
-                    if classifier.is_artifact(&clean, false) {
+                    if skip(rel) {
                         continue;
                     }
-                    let full = checkout.mount_path.join(&clean);
-                    if full.is_dir() {
-                        continue;
-                    }
-                    let (disk_bytes, exec) = if full.is_file() {
-                        match fs::read(&full) {
-                            Ok(b) => (Some(b), is_executable(&full)),
-                            Err(_) => continue,
+                    let clean = validate_rel_path(rel)?;
+                    let Some(observed) = native::watch_entry(&checkout.mount_path, &clean)? else {
+                        if cur_ops_by_path.contains_key(&clean)
+                            || checkout.pre_snapshot.contains_key(&clean)
+                        {
+                            bail!("directory replaced a managed file at {clean}");
                         }
-                    } else {
-                        (None, false)
+                        continue;
                     };
-                    let cur_hash = disk_bytes.as_ref().map(|b| *blake3::hash(b).as_bytes());
-                    if last_written_hash.get(&clean) == Some(&cur_hash) {
+                    let original = base.project(&clean, &[])?;
+                    if classifier.is_artifact(&clean, false)
+                        && original == Leaf::Absent
+                        && !cur_ops_by_path.contains_key(&clean)
+                    {
                         continue;
                     }
-
-                    let base_entry =
-                        vepo_direct::read_base_file(repo_root, Some(&cur.base.git_oid), &clean)?;
-                    let base_bytes = base_entry.map(|(b, _)| b);
-
-                    // Skip no-op touches where disk content already matches projected Delta content.
-                    let cur_view = VirtualView::for_delta(repo_root, &cur, store.cas());
-                    let existing_bytes = cur_view.read_file(&clean).ok().flatten().map(|(b, _)| b);
-                    if existing_bytes == disk_bytes {
-                        pending_hashes.insert(clean, cur_hash);
+                    if project(&base, &cur_ops_by_path, &clean)?.entry() == observed {
                         continue;
                     }
 
                     if pub_guard.is_none() {
                         pub_guard = Some(store.acquire_pub_lock()?);
                     }
-                    let lifted = vepo_lift::lift_file(
-                        &clean,
-                        base_bytes.as_deref(),
-                        disk_bytes.as_deref(),
-                        exec,
-                        store.cas(),
-                    )?;
+                    let disk = native::read_captured(&checkout.mount_path, &clean, observed)?;
+                    let lifted = disk.lift_from(&clean, &original, &store)?;
+                    if base.project(&clean, &lifted)?.entry() != observed {
+                        bail!("cannot exactly represent live edit at {clean}");
+                    }
                     next_ops.retain(|op| op.path != clean);
                     next_ops.extend(lifted);
-                    pending_hashes.insert(clean.clone(), cur_hash);
                     lifted_paths.push(clean);
                 }
-
                 if stamp.verify(&checkout, &cur.base.git_oid).is_err() {
                     held_while_head_moved.append(&mut dirty_disk_paths);
                     head_warned = true;
                     continue;
                 }
-                last_written_hash.extend(pending_hashes);
+
                 if !lifted_paths.is_empty() {
                     crate::test_publish_barrier("mount");
                     let lifted_set: BTreeSet<String> = lifted_paths.iter().cloned().collect();
@@ -293,6 +473,7 @@ pub fn cmd_mount(
                         .collect();
                     let mut published = false;
                     let mut attempt_cur = cur.clone();
+                    let installed = group_ops(&next_ops);
                     let mut attempt_ops = next_ops;
                     for _ in 0..4 {
                         let next_delta = Delta::new(
@@ -305,6 +486,9 @@ pub fn cmd_mount(
                                 format!("live edit: {}", lifted_paths.join(", ")),
                             ),
                         );
+                        // A writer that won the race can add a child of a
+                        // lifted leaf without changing that exact path.
+                        vepo_direct::validate_namespace(repo_root, &next_delta)?;
                         match store.put_delta_and_cas_ref(
                             &next_delta,
                             &active_target,
@@ -316,7 +500,9 @@ pub fn cmd_mount(
                                     lifted_paths.len(),
                                     next_delta.id.short()
                                 );
-                                cur_ops_by_path = group_ops(&next_delta.ops);
+                                touched.extend(lifted_paths.iter().cloned());
+                                pending_sync = attempt_cur.id != cur.id;
+                                cur_ops_by_path = installed;
                                 cur = next_delta;
                                 published = true;
                                 break;
@@ -357,154 +543,56 @@ pub fn cmd_mount(
                 drop(pub_guard);
             }
 
-            if vepo_project::check_checkout_head(&checkout, &cur.base.git_oid).is_err() {
-                continue;
-            }
-            if switch_file.exists() {
-                if let Ok(raw_next) = fs::read_to_string(&switch_file) {
-                    let next_name = raw_next.trim().to_string();
-                    let _ = fs::remove_file(&switch_file);
-                    if !next_name.is_empty()
-                        && store.get_ref_id(&next_name).ok().flatten().is_some()
-                    {
-                        eprintln!(
-                            "[vepo mount] switching `{active_target}` -> `{next_name}` in-place"
-                        );
-                        active_target = next_name;
-                    }
-                } else {
-                    let _ = fs::remove_file(&switch_file);
-                }
+            if stopping {
+                break;
             }
 
-            // --- Phase B: Delta -> Disk (incremental sync of external agent edits & switches) ---
-            let latest_id = match store.get_ref_id(&active_target) {
-                Ok(Some(id)) => id,
-                _ => continue,
+            // Phase B: the ref winner after a disjoint retry is not necessarily
+            // installed. Compare against what was actually present on disk.
+            let mut request = if switching {
+                Some(
+                    fs::OpenOptions::new()
+                        .read(true)
+                        .append(true)
+                        .open(&switch_file)?,
+                )
+            } else {
+                None
             };
-            if latest_id != cur.id {
-                if let Ok(latest) = store.get_delta(&latest_id) {
-                    let t_sync = Instant::now();
-                    let latest_view = VirtualView::for_delta(repo_root, &latest, store.cas());
-                    let new_ops_by_path = group_ops(&latest.ops);
-                    let base_changed = latest.base.git_oid != cur.base.git_oid;
-
-                    let mut to_sync: BTreeSet<String> = BTreeSet::new();
-                    let mut to_revert: BTreeSet<String> = BTreeSet::new();
-
-                    if base_changed {
-                        // Move only the Slot-owned Git metadata. Phase B applies
-                        // the new base and Delta contents to the worktree below.
-                        if vepo_project::slot_git_dir(&checkout.mount_path).is_some() {
-                            for args in [
-                                vec!["read-tree", "--reset", &latest.base.git_oid],
-                                vec!["update-ref", "--no-deref", "HEAD", &latest.base.git_oid],
-                            ] {
-                                let status = std::process::Command::new("git")
-                                    .arg("-C")
-                                    .arg(&checkout.mount_path)
-                                    .args(args)
-                                    .status()?;
-                                if !status.success() {
-                                    bail!("Could not update Slot Git base");
-                                }
-                            }
-                        }
-                        if let Ok(out) = std::process::Command::new("git")
-                            .arg("-C")
-                            .arg(repo_root)
-                            .args([
-                                "diff",
-                                "--name-only",
-                                &cur.base.git_oid,
-                                &latest.base.git_oid,
-                            ])
-                            .output()
-                        {
-                            if out.status.success() {
-                                for line in String::from_utf8_lossy(&out.stdout).lines() {
-                                    let p = line.trim();
-                                    if !p.is_empty() {
-                                        to_sync.insert(p.to_string());
-                                    }
-                                }
-                            }
-                        }
-                        for p in cur_ops_by_path.keys() {
-                            if !new_ops_by_path.contains_key(p) {
-                                to_revert.insert(p.clone());
-                            }
-                        }
-                        for p in new_ops_by_path.keys() {
-                            to_sync.insert(p.clone());
-                        }
-                    } else {
-                        for (p, old_ops) in &cur_ops_by_path {
-                            match new_ops_by_path.get(p) {
-                                None => {
-                                    to_revert.insert(p.clone());
-                                }
-                                Some(new_ops) if new_ops != old_ops => {
-                                    to_sync.insert(p.clone());
-                                }
-                                Some(_) => {}
-                            }
-                        }
-                        for p in new_ops_by_path.keys() {
-                            if !cur_ops_by_path.contains_key(p) {
-                                to_sync.insert(p.clone());
-                            }
-                        }
-                    }
-
-                    for old_p in &to_revert {
-                        if let Ok(clean) = validate_rel_path(old_p) {
-                            let dst = checkout.mount_path.join(&clean);
-                            let _ = fs::remove_file(&dst);
-                            if let Ok(Some((base_b, _))) = vepo_direct::read_base_file(
-                                repo_root,
-                                Some(&latest.base.git_oid),
-                                &clean,
-                            ) {
-                                if let Some(parent) = dst.parent() {
-                                    let _ = fs::create_dir_all(parent);
-                                }
-                                let _ = fs::write(&dst, &base_b);
-                                last_written_hash
-                                    .insert(clean, Some(*blake3::hash(&base_b).as_bytes()));
-                            } else {
-                                last_written_hash.insert(clean, None);
-                            }
-                        }
-                    }
-
-                    for rel in &to_sync {
-                        if let Ok(clean) = validate_rel_path(rel) {
-                            let dst = checkout.mount_path.join(&clean);
-                            if let Ok(Some((bytes, _))) = latest_view.read_file(&clean) {
-                                if let Some(parent) = dst.parent() {
-                                    let _ = fs::create_dir_all(parent);
-                                }
-                                let _ = fs::write(&dst, &bytes);
-                                last_written_hash
-                                    .insert(clean, Some(*blake3::hash(&bytes).as_bytes()));
-                            } else {
-                                let _ = fs::remove_file(&dst);
-                                last_written_hash.insert(clean, None);
-                            }
-                        }
-                    }
-
-                    let synced = to_sync.len() + to_revert.len();
-                    eprintln!(
-                        "[vepo mount] synced `{active_target}` -> {} ({} file(s)) in {}ms",
-                        latest.id.short(),
-                        synced,
-                        t_sync.elapsed().as_millis()
-                    );
-                    cur = latest;
-                    cur_ops_by_path = new_ops_by_path;
+            let mut body = String::new();
+            let (destination, expected) = match request.as_mut() {
+                Some(file) => {
+                    file.read_to_string(&mut body)?;
+                    let (name, revision) = body
+                        .trim_end()
+                        .split_once('\n')
+                        .context("invalid live mount switch request")?;
+                    (name, Some(revision))
                 }
+                None => (active_target.as_str(), None),
+            };
+            let latest_id = store
+                .get_ref_id(destination)?
+                .context("live mount target disappeared")?;
+            if expected.is_some_and(|id| id != latest_id.0) {
+                bail!("requested Delta changed before mount switch");
+            }
+            if latest_id != cur.id || pending_sync {
+                let latest = store.get_delta(&latest_id)?;
+                cur_ops_by_path =
+                    sync.apply(destination, &cur, &cur_ops_by_path, &latest, &mut touched)?;
+                cur = latest;
+                eprintln!("[vepo mount] synced `{destination}` -> {}", cur.id.short());
+            }
+            if let Some(mut receipt) = request {
+                if store.get_ref_id(destination)?.as_ref() != Some(&cur.id) {
+                    bail!("requested Delta changed during mount switch");
+                }
+                vepo_project::check_checkout_head(&checkout, &cur.base.git_oid)
+                    .map_err(|_| anyhow::anyhow!("Slot HEAD moved during mount switch"))?;
+                active_target = destination.to_owned();
+                receipt.write_all(b"applied\n")?;
+                fs::remove_file(&switch_file)?;
             }
         }
         if !held_while_head_moved.is_empty()
@@ -517,20 +605,51 @@ pub fn cmd_mount(
 
     drop(watcher);
     let _ = fs::remove_file(&link_path);
-    let _ = fs::remove_file(&stop_file);
     let _ = fs::remove_file(&switch_file);
-    if let Err(error) = &loop_res {
-        if checkout.slot_lock.is_some() {
-            let saved = vepo_project::slot_head::preserve_slot(&checkout)?;
-            let message = format!("{error}. Unsaved files preserved at {}", saved.display());
-            let _ = fs::write(mounts_dir.join(format!("{safe_name}.recovery")), &message);
-            let _ = fs::remove_file(&pid_file);
-            bail!("{message}");
-        }
+    let slot = checkout.mount_path.clone();
+    let result = match loop_res {
+        Ok(()) => projector
+            .unmount(checkout)
+            .with_context(|| format!("could not release Slot at {}", slot.display())),
+        // The journal binds the original directory and its exchange stage.
+        // Moving either would make the preserved pair impossible to verify.
+        Err(error) if native::mount_transition_pending(&slot) => Err(anyhow::anyhow!(
+            "{error}. Interrupted mount transition retained at {}",
+            slot.display()
+        )),
+        Err(error) => match vepo_project::slot_head::preserve_slot(&checkout) {
+            Ok(saved) => Err(anyhow::anyhow!(
+                "{error}. Unsaved files preserved at {}",
+                saved.display()
+            )),
+            Err(e) => Err(anyhow::anyhow!(
+                "{error}. Could not move Slot at {} to recovery: {e}",
+                slot.display()
+            )),
+        },
+    };
+    // Removing the pid acknowledges completion. If the error cannot be
+    // recorded, leave the markers intact so callers cannot infer success.
+    if let Err(error) = &result {
+        fs::write(
+            mounts_dir.join(format!("{safe_name}.recovery")),
+            format!("{error:#}"),
+        )
+        .with_context(|| format!("could not record recovery error: {error:#}"))?;
     }
-    let _ = fs::remove_file(&pid_file);
-    projector.unmount(checkout)?;
-    loop_res
+    let _ = fs::remove_file(&stop_file);
+    fs::remove_file(&pid_file)?;
+    result
+}
+
+fn ensure_mount_available(pid_file: &Path) -> Result<()> {
+    if pid_file.try_exists()? {
+        bail!(
+            "mount active or interrupted. Inspect {} and any unsaved work before restarting",
+            pid_file.display()
+        );
+    }
+    Ok(())
 }
 
 /// Spawn `vepo mount <target>` as a detached background daemon and return once the mount symlink is live.
@@ -541,6 +660,7 @@ pub fn cmd_mount_daemon(
     poll_ms: u64,
     backend: &str,
 ) -> Result<()> {
+    require_live_backend(backend)?;
     let store = VepoStore::open(repo_root)?;
     let _ = store.resolve(target)?;
     let mounts_dir = store.vepo_dir().join("mounts");
@@ -551,7 +671,7 @@ pub fn cmd_mount_daemon(
         .unwrap_or_else(|| mounts_dir.join(&safe_name));
     let pid_file = mounts_dir.join(format!("{safe_name}.pid"));
     let log_file = mounts_dir.join(format!("{safe_name}.log"));
-    let _ = fs::remove_file(&pid_file);
+    ensure_mount_available(&pid_file)?;
 
     let exe = std::env::current_exe()?;
     let mut cmd = std::process::Command::new(exe);
@@ -577,7 +697,9 @@ pub fn cmd_mount_daemon(
         .context("failed to spawn background mount daemon")?;
     let deadline = Instant::now() + Duration::from_secs(10);
     while Instant::now() < deadline {
-        if pid_file.exists() && link_path.exists() {
+        if fs::read_to_string(&pid_file).is_ok_and(|s| s.trim() == child.id().to_string())
+            && link_path.exists()
+        {
             println!(
                 "Mounted `{target}` in background at {} (pid={}, log={})",
                 link_path.display(),
@@ -614,21 +736,37 @@ pub fn cmd_mount_switch(repo_root: &Path, mount_name: &str, new_target: &str) ->
         bail!("no active mount found for `{mount_name}`");
     }
 
-    // The daemon polls for existence. Publish the complete request atomically
-    // so it cannot read an empty file and acknowledge a switch it never made.
-    let pending = switch_file.with_extension(format!("switch.{}.tmp", std::process::id()));
-    fs::write(&pending, format!("{new_target}\n"))?;
-    // A hard link provides create-if-absent semantics for racing callers.
-    let published = fs::hard_link(&pending, &switch_file);
+    // The open descriptor identifies this request even if a later caller
+    // reuses the switch pathname. Cleanup on failure never writes a receipt.
+    let pending =
+        switch_file.with_extension(format!("switch.{}.tmp", vepo_core::events::new_op_id()));
+    let mut request = fs::OpenOptions::new()
+        .create_new(true)
+        .read(true)
+        .write(true)
+        .open(&pending)?;
+    let published = (|| -> std::io::Result<()> {
+        writeln!(request, "{new_target}\n{}", next_delta.id.0)?;
+        fs::hard_link(&pending, &switch_file)
+    })();
     let _ = fs::remove_file(&pending);
     published.context("could not publish mount switch request")?;
     let deadline = Instant::now() + Duration::from_secs(5);
-    while switch_file.exists() && Instant::now() < deadline {
+    let mut receipt = String::new();
+    loop {
+        // The daemon appends to the same inode only after verified application.
+        let pending = switch_file.try_exists()?;
+        request.read_to_string(&mut receipt)?;
+        if receipt == "applied\n" {
+            break;
+        }
+        if !pending || !pid_file.try_exists()? {
+            bail!("mount switch failed before applying `{new_target}`");
+        }
+        if Instant::now() >= deadline {
+            bail!("timed out waiting for mount `{mount_name}` to switch to `{new_target}`; outcome unknown");
+        }
         std::thread::sleep(Duration::from_millis(25));
-    }
-    if switch_file.exists() {
-        let _ = fs::remove_file(&switch_file);
-        bail!("timed out waiting for mount `{mount_name}` to switch to `{new_target}`");
     }
     println!(
         "Switched mount `{mount_name}` in-place -> `{new_target}` ({})",
@@ -640,34 +778,64 @@ pub fn cmd_mount_switch(repo_root: &Path, mount_name: &str, new_target: &str) ->
 /// Signal a running `vepo mount <target>` process to cleanly unmount and release its slot.
 pub fn cmd_unmount(repo_root: &Path, target: &str) -> Result<()> {
     let store = VepoStore::open(repo_root)?;
-    let mounts_dir = store.vepo_dir().join("mounts");
+    stop_mount(
+        &store.vepo_dir().join("mounts"),
+        target,
+        Duration::from_secs(5),
+    )?;
+    println!("Unmounted `{target}`.");
+    Ok(())
+}
+
+fn stop_mount(mounts_dir: &Path, target: &str, timeout: Duration) -> Result<()> {
     let safe_name = safe_mount_name(target);
     let pid_file = mounts_dir.join(format!("{safe_name}.pid"));
     let stop_file = mounts_dir.join(format!("{safe_name}.stop"));
-    let link_path = mounts_dir.join(&safe_name);
-
-    if !pid_file.exists() && !link_path.exists() {
+    if !pid_file.try_exists()? {
         bail!("no active mount found for `{target}`");
     }
 
-    fs::create_dir_all(&mounts_dir)?;
     fs::write(&stop_file, b"stop\n")?;
 
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while pid_file.exists() && Instant::now() < deadline {
+    let deadline = Instant::now() + timeout;
+    while pid_file.try_exists()? {
+        if Instant::now() >= deadline {
+            bail!(
+                "timed out waiting for mount `{target}` to stop. Stop request left in place at {}",
+                stop_file.display()
+            );
+        }
         std::thread::sleep(Duration::from_millis(25));
     }
-
-    if pid_file.exists() {
-        // Stale pid file from a dead process — clean up markers.
-        let _ = fs::remove_file(&pid_file);
-        let _ = fs::remove_file(&stop_file);
-        let _ = fs::remove_file(&link_path);
+    match fs::read_to_string(mounts_dir.join(format!("{safe_name}.recovery"))) {
+        Ok(message) => bail!("{message}"),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.into()),
     }
+}
 
-    if let Ok(message) = fs::read_to_string(mounts_dir.join(format!("{safe_name}.recovery"))) {
-        bail!("{message}");
+#[test]
+fn mount_stop_timeout_cannot_retire_an_owner() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let pid = root.join("work.pid");
+    fs::write(&pid, "123").unwrap();
+    fs::write(root.join("work"), "mount").unwrap();
+    let err = stop_mount(root, "work", Duration::ZERO).unwrap_err();
+    assert!(err.to_string().contains("timed out"));
+    assert_eq!(fs::read_to_string(&pid).unwrap(), "123");
+    assert_eq!(fs::read_to_string(root.join("work")).unwrap(), "mount");
+    assert!(root.join("work.stop").exists());
+    assert!(ensure_mount_available(&pid).is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn mount_refuses_fskit_before_opening_a_store_or_starting_a_daemon() {
+    let dir = tempfile::tempdir().unwrap();
+    for mount in [cmd_mount, cmd_mount_daemon] {
+        let err = mount(dir.path(), "work", None, 150, "mac-fskit").unwrap_err();
+        assert!(err.to_string().contains("Use --backend auto"), "{err}");
     }
-    println!("Unmounted `{target}`.");
-    Ok(())
+    assert!(fs::read_dir(dir.path()).unwrap().next().is_none());
 }

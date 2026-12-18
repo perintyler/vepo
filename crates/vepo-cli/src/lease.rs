@@ -1,3 +1,8 @@
+#[cfg(unix)]
+mod fresh;
+#[cfg(unix)]
+mod owner;
+
 use anyhow::{bail, Context, Result};
 #[cfg(not(target_os = "linux"))]
 use notify::{Event, EventKind, RecursiveMode, Watcher};
@@ -12,12 +17,14 @@ use std::time::{Duration, Instant};
 use vepo_core::{
     validate_rel_path, Delta, DeltaId, DeltaOp, Provenance, StoreError, VepoConfig, VepoStore,
 };
-use vepo_direct::VirtualView;
+use vepo_direct::{source::Leaf, VirtualView};
 use vepo_project::cache_prune::PruneOptions;
+#[cfg(unix)]
+use vepo_project::reconcile::source::LeafEntry as _;
 #[cfg(unix)]
 use vepo_project::reconcile::{
     self,
-    native::{self, Intent, Leaf},
+    native::{self, Intent},
     Entry, Index, Ownership, PathState,
 };
 use vepo_project::{
@@ -33,6 +40,8 @@ pub struct LeaseMeta {
     pub slot_dir: String,
     pub sock_path: String,
     pub pid: u32,
+    #[serde(default)]
+    task_locked: bool,
     pub compose_project: String,
     pub services: BTreeMap<String, String>,
 }
@@ -56,6 +65,12 @@ struct LeaseReq {
     run_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     events_off: Option<bool>,
+    /// Leased commands echo the owner and base observed at sync_all. Older
+    /// clients and standalone checkpoints have no preceding execution.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    slot_session: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    expected_base_oid: Option<String>,
 }
 
 fn classify_lease_error(err: &anyhow::Error) -> vepo_core::events::Outcome {
@@ -77,6 +92,8 @@ fn req_events_off() -> Option<bool> {
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct LeaseResp {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    retired: Option<bool>,
     pub ok: bool,
     #[serde(default)]
     pub error: Option<String>,
@@ -88,6 +105,8 @@ pub struct LeaseResp {
     pub slot_index: usize,
     #[serde(default)]
     pub slot_dir: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    slot_session: Option<String>,
     #[serde(default)]
     pub compose_project: Option<String>,
     #[serde(default)]
@@ -127,9 +146,9 @@ pub struct LeaseResp {
 
 /// Provenance key: commits made with Git inside a Slot (JSON [`SlotCommitRecord`]).
 pub(crate) const SLOT_COMMITS_KEY: &str = "slot_commits";
-/// Provenance key: newline-separated new files (absent at base) that Git in the Slot tracks
-/// because the user staged or committed them, i.e. files the user added explicitly.
-pub(crate) const GIT_ADDED_KEY: &str = "git_added";
+/// JSON array of exact paths. Legacy LF-separated records are ambiguous
+/// for valid file names and cannot establish consent.
+pub(crate) const GIT_ADDED_KEY: &str = "git_added_v2";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct SlotCommit {
@@ -162,21 +181,13 @@ fn git_out(dir: &Path, args: &[&str]) -> Option<Vec<u8>> {
 }
 
 /// What Git in the Slot says about the user's own Git use since the Delta's base: the commits
-/// made there (oldest first) and the new files staged or committed there. vepo's own
-/// intent-to-add entries (`.vepo-slot-intent-added`) do not count as the user adding a file.
+/// made there (oldest first) and additions in the current index relative to the base.
 fn read_slot_git_record(slot_dir: &Path, base_oid: &str) -> (Vec<SlotCommit>, Vec<String>) {
     if !slot_dir.join(".git").exists() {
         return (Vec::new(), Vec::new());
     }
     let head = vepo_project::slot_head::slot_head_oid(slot_dir).unwrap_or_default();
     let mut commits = Vec::new();
-    let mut added: BTreeSet<String> = BTreeSet::new();
-    let split_z = |raw: Vec<u8>| -> Vec<String> {
-        raw.split(|b| *b == 0)
-            .filter(|s| !s.is_empty())
-            .map(|s| String::from_utf8_lossy(s).into_owned())
-            .collect()
-    };
     if !head.is_empty() && head != base_oid {
         let range = format!("{base_oid}..{head}");
         if let Some(raw) = git_out(
@@ -195,56 +206,30 @@ fn read_slot_git_record(slot_dir: &Path, base_oid: &str) -> (Vec<SlotCommit>, Ve
                 }
             }
         }
-        if let Some(raw) = git_out(
-            slot_dir,
-            &[
-                "diff",
-                "--name-only",
-                "-z",
-                "--no-renames",
-                "--diff-filter=A",
-                base_oid,
-                &head,
-            ],
-        ) {
-            added.extend(split_z(raw));
-        }
     }
-    let vepo_intents: BTreeSet<String> =
-        fs::read_to_string(slot_dir.join(".vepo-slot-intent-added"))
-            .map(|s| {
-                s.lines()
-                    .map(str::trim)
-                    .filter(|l| !l.is_empty())
-                    .map(str::to_string)
-                    .collect()
-            })
-            .unwrap_or_default();
-    let staged_against = if head.is_empty() {
-        base_oid
-    } else {
-        head.as_str()
-    };
-    if let Some(raw) = git_out(
+    // Compare the index directly with the pinned base. This includes private
+    // commits, omits intent-to-add placeholders, and recognizes a later full
+    // add of the same path. Unavailable evidence never waives confirmation.
+    let added = git_out(
         slot_dir,
         &[
             "diff",
             "--cached",
+            "--ita-invisible-in-index",
             "--name-only",
             "-z",
             "--no-renames",
             "--diff-filter=A",
-            staged_against,
+            base_oid,
         ],
-    ) {
-        added.extend(
-            split_z(raw)
-                .into_iter()
-                .filter(|p| !vepo_intents.contains(p)),
-        );
-    }
-    added.retain(|p| !should_skip_watch_path(p));
-    (commits, added.into_iter().collect())
+    )
+    .unwrap_or_default()
+    .split(|b| *b == 0)
+    .filter_map(|raw| std::str::from_utf8(raw).ok())
+    .filter(|p| !p.is_empty() && !should_skip_watch_path(p))
+    .map(str::to_owned)
+    .collect();
+    (commits, added)
 }
 
 /// Combine commit messages into one: a single commit's message unchanged; for several, the
@@ -412,50 +397,10 @@ fn installed(previous: Entry, working: Entry, check_mode: bool) -> Entry {
     previous
 }
 
-// Used by local-file recovery and rescan only. Incoming writes must
-// observe entries through the stricter reconciliation path.
-fn slot_path_matches_view(
-    dst: &Path,
-    view: &VirtualView<'_>,
-    rel: &str,
-    check_exec_bit: bool,
-) -> bool {
-    let Ok(expected) = view.read_file(rel) else {
-        return false;
-    };
-    let Ok(link) = view.projected_link(rel) else {
-        return false;
-    };
-    match fs::symlink_metadata(dst) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => expected.is_none() && link.is_none(),
-        Err(_) => false,
-        Ok(m) if m.file_type().is_symlink() => {
-            matches!((fs::read_link(dst),link), (Ok(have),Some(want)) if have.as_os_str() == want.as_os_str())
-        }
-        Ok(_) if link.is_some() => false,
-        Ok(m) if m.is_file() => match (fs::read(dst), expected) {
-            (Ok(bytes), Some((want, exec))) => {
-                #[cfg(unix)]
-                if check_exec_bit {
-                    use std::os::unix::fs::PermissionsExt;
-                    if (m.permissions().mode() & 0o111 != 0) != exec {
-                        return false;
-                    }
-                }
-                #[cfg(not(unix))]
-                let _ = (exec, check_exec_bit);
-                bytes == want
-            }
-            (Ok(_), None) => false,
-            (Err(_), _) => false,
-        },
-        Ok(_) => expected.is_none(),
-    }
-}
-
 /// Fail-closed check that a staged Slot path is actually represented in `view` (the captured
 /// Delta) with the exact same bytes/mode/symlink target or deletion as on disk. Returns `false`
 /// for skipped/ignored files absent from the Delta, directories/gitlinks, and read errors.
+#[cfg(unix)]
 fn staged_path_captured_in_view(
     slot_dir: &Path,
     view: &VirtualView<'_>,
@@ -466,48 +411,12 @@ fn staged_path_captured_in_view(
     let Ok(clean) = validate_rel_path(rel) else {
         return false;
     };
-    if should_skip_watch_path(&clean) || sync_files.iter().any(|s| s == &clean) {
+    if reserved_path(&clean) || sync_files.iter().any(|s| s == &clean) {
         return false;
     }
-    let Ok(expected) = view.read_file(&clean) else {
-        return false;
-    };
-    let full = slot_dir.join(&clean);
-    match fs::symlink_metadata(&full) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            expected.is_none() && view.symlink_target(&clean).is_none()
-        }
-        Err(_) => false,
-        Ok(m) if m.file_type().is_symlink() => {
-            let Ok(on_disk) = fs::read_link(&full) else {
-                return false;
-            };
-            let on_disk = on_disk.to_string_lossy();
-            match view.symlink_target(&clean) {
-                Some(t) => t == on_disk,
-                None => expected.is_some_and(|(want, _)| want == on_disk.as_bytes()),
-            }
-        }
-        Ok(m) if m.is_file() => {
-            if view.symlink_target(&clean).is_some() {
-                return false;
-            }
-            let (Ok(bytes), Some((want, exec))) = (fs::read(&full), expected) else {
-                return false;
-            };
-            #[cfg(unix)]
-            if check_exec_bit {
-                use std::os::unix::fs::PermissionsExt;
-                if (m.permissions().mode() & 0o111 != 0) != exec {
-                    return false;
-                }
-            }
-            #[cfg(not(unix))]
-            let _ = (exec, check_exec_bit);
-            bytes == want
-        }
-        // Directories, gitlinks, or special files are never captured into a Delta.
-        Ok(_) => false,
+    match (view.leaf(&clean), native::working(slot_dir, &clean)) {
+        (Ok(saved), Ok(working)) => installed(saved.entry(), working, check_exec_bit) == working,
+        _ => false,
     }
 }
 
@@ -519,16 +428,16 @@ fn now_unix_secs() -> u64 {
 }
 
 pub(crate) fn should_skip_watch_path(rel: &str) -> bool {
+    reserved_path(rel) || vepo_project::local_files::unwatched_output(rel)
+}
+
+fn reserved_path(rel: &str) -> bool {
     rel.is_empty()
         || vepo_core::is_slot_marker_path(rel)
         || rel.starts_with(".git/")
         || rel == ".git"
         || rel.starts_with(".vepo/")
         || rel == ".vepo"
-        || rel.starts_with("node_modules/")
-        || rel == "node_modules"
-        || rel.starts_with("target/")
-        || rel == "target"
 }
 
 fn group_ops(ops: &[DeltaOp]) -> BTreeMap<String, Vec<DeltaOp>> {
@@ -539,27 +448,25 @@ fn group_ops(ops: &[DeltaOp]) -> BTreeMap<String, Vec<DeltaOp>> {
     m
 }
 
-fn is_executable(path: &Path) -> bool {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::metadata(path)
-            .map(|m| m.permissions().mode() & 0o111 != 0)
-            .unwrap_or(false)
+/// A touched path remains owned by the Delta, including a saved deletion.
+/// Establish the base before consulting any untracked-file exclusions. A
+/// missing object must fail both status and save, even for an ignored name.
+#[cfg(unix)]
+fn save_base(
+    view: &VirtualView<'_>,
+    path: &str,
+    delta_owned: bool,
+    ignore_untracked: impl FnOnce() -> bool,
+) -> Result<Option<Leaf>> {
+    let base = vepo_direct::source::read_base(view.repo_root(), view.base_oid(), path)?;
+    if base == Leaf::Absent && !delta_owned && ignore_untracked() {
+        return Ok(None);
     }
-    #[cfg(not(unix))]
-    {
-        let _ = path;
-        false
-    }
+    Ok(Some(base))
 }
 
 pub fn lease_sock_path(repo_root: &Path, target: &str) -> PathBuf {
-    // Keep Unix domain socket path well under macOS's 104-byte SUN_LEN limit regardless of repo depth.
-    let canon = fs::canonicalize(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
-    let key = format!("{}\0{}", canon.to_string_lossy(), target);
-    let h = &blake3::hash(key.as_bytes()).to_hex().to_string()[..16];
-    PathBuf::from(format!("/tmp/vepo-l-{h}.sock"))
+    vepo_project::lease_client::lease_sock_path(repo_root, target)
 }
 
 pub fn lease_meta_path(repo_root: &Path, target: &str) -> PathBuf {
@@ -571,21 +478,12 @@ pub fn lease_meta_path(repo_root: &Path, target: &str) -> PathBuf {
 }
 
 const LEASE_FAST_READ_TIMEOUT_SECS: u64 = 30;
-const LEASE_SYNC_READ_TIMEOUT_SECS: u64 = 120;
-const LEASE_SYNC_TIMEOUT_ENV: &str = "VEPO_LEASE_SYNC_TIMEOUT_SECS";
+#[cfg(test)]
+use vepo_project::lease_client::LEASE_SYNC_TIMEOUT_ENV;
 
 fn lease_read_timeout(op: &str) -> Duration {
     match op {
-        "sync_all" | "checkpoint" | "end" => {
-            if let Ok(raw) = std::env::var(LEASE_SYNC_TIMEOUT_ENV) {
-                if let Ok(secs) = raw.trim().parse::<u64>() {
-                    if secs > 0 {
-                        return Duration::from_secs(secs);
-                    }
-                }
-            }
-            Duration::from_secs(LEASE_SYNC_READ_TIMEOUT_SECS)
-        }
+        "sync_all" | "checkpoint" | "end" => vepo_project::lease_client::sync_timeout(),
         _ => Duration::from_secs(LEASE_FAST_READ_TIMEOUT_SECS),
     }
 }
@@ -746,52 +644,14 @@ pub fn start_lease_meta(repo_root: &Path, target: &str) -> Result<(LeaseMeta, bo
 }
 
 fn start_lease_meta_inner(repo_root: &Path, target: &str) -> Result<(LeaseMeta, bool)> {
-    let sock = lease_sock_path(repo_root, target);
-    if sock.exists()
-        && send_lease_req(
-            &sock,
-            &LeaseReq {
-                op: "ping".into(),
-                ..Default::default()
-            },
-        )
-        .is_ok()
-    {
-        let meta = fs::read_to_string(lease_meta_path(repo_root, target))
-            .ok()
-            .and_then(|raw| serde_json::from_str::<LeaseMeta>(&raw).ok());
-        if let Some(meta) = meta {
-            if vepo_project::lease_client::transition_path(repo_root, target).try_exists()? {
-                send_lease_req(
-                    &sock,
-                    &LeaseReq {
-                        op: "resume".into(),
-                        ..Default::default()
-                    },
-                )?;
-            }
-            return Ok((meta, true));
-        }
-        // A daemon answers on this repo path + name, but this repository has no record of it:
-        // the repository was deleted and re-created at the same path while the old lease kept
-        // running. Retire the orphan (capturing into its own store if it still can) and start
-        // a fresh lease instead of failing.
-        for capture in [true, false] {
-            let req = LeaseReq {
-                op: "end".into(),
-                capture,
-                events_off: req_events_off(),
-                ..Default::default()
-            };
-            if send_lease_req(&sock, &req).is_ok() {
-                break;
-            }
-        }
-        let _ = fs::remove_file(&sock);
+    #[cfg(unix)]
+    if let Some(meta) = owner::active(repo_root, target)? {
+        return Ok((meta, true));
     }
     let exe = std::env::current_exe().context("cannot resolve current vepo binary")?;
-    let err_log_path = lease_meta_path(repo_root, target).with_extension("stderr.log");
     let progress_path = lease_progress_path_for_attempt(repo_root, target);
+    let err_log_path = progress_path.with_extension("stderr.log");
+    let _log_guard = ProgressFileGuard(err_log_path.clone());
     if let Some(parent) = err_log_path.parent() {
         let _ = fs::create_dir_all(parent);
     }
@@ -815,22 +675,18 @@ fn start_lease_meta_inner(repo_root: &Path, target: &str) -> Result<(LeaseMeta, 
     let mut last_progress = started;
     let mut last_progress_marker = String::new();
     while last_progress.elapsed() < stall_timeout {
-        if sock.exists()
-            && send_lease_req(
-                &sock,
-                &LeaseReq {
-                    op: "ping".into(),
-                    ..Default::default()
-                },
-            )
-            .is_ok()
-        {
-            let _ = fs::remove_file(&progress_path);
-            let meta_raw = fs::read_to_string(lease_meta_path(repo_root, target))?;
-            let meta: LeaseMeta = serde_json::from_str(&meta_raw)?;
-            return Ok((meta, false));
+        let status = child.try_wait()?;
+        #[cfg(unix)]
+        if let Some(meta) = owner::active(repo_root, target)? {
+            // Do not acknowledge a different owner while our child is
+            // still free to start after that owner exits.
+            if meta.pid == child.id() || status.is_some() {
+                let _ = fs::remove_file(&progress_path);
+                let joined = meta.pid != child.id();
+                return Ok((meta, joined));
+            }
         }
-        if let Ok(Some(status)) = child.try_wait() {
+        if let Some(status) = status {
             let _ = fs::remove_file(&progress_path);
             let err = fs::read_to_string(&err_log_path).unwrap_or_default();
             bail!("lease daemon exited early ({status}): {}", err.trim());
@@ -897,12 +753,12 @@ pub fn cmd_lease_start(repo_root: &Path, target: &str, foreground: bool) -> Resu
 #[cfg(unix)]
 fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     use std::os::unix::io::AsRawFd;
-    use std::os::unix::net::UnixListener;
 
     let daemon_start = Instant::now();
     let store = VepoStore::open(repo_root)?;
     let leases_dir = store.vepo_dir().join("leases");
-    let _ = fs::create_dir_all(&leases_dir);
+    fs::create_dir_all(&leases_dir)?;
+    let mut owner = owner::Owner::acquire(repo_root, target)?;
     let progress_path = std::env::var_os(LEASE_PROGRESS_PATH_ENV)
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
@@ -923,7 +779,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     let mut cur = store.resolve(target)?;
     let projector = MacWarmSkeletonProjector::new(repo_root, &cur.base.git_oid);
     let view = VirtualView::for_delta(repo_root, &cur, store.cas());
-    let mut opts = MountOpts {
+    let opts = MountOpts {
         env_templates: cfg.env.clone(),
         capture_writes: true,
         // Leased slots run external agents directly in `$SLOT` without Seatbelt, so give each
@@ -940,7 +796,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         startup_progress_path: Some(progress_path.clone()),
         ..Default::default()
     };
-    opts.artifact_overlay_dir = vepo_project::find_artifact_cache_dir(&store, &cur);
+
     progress.phase("mount");
     let project_start = Instant::now();
     let transition = vepo_project::lease_client::transition_path(repo_root, target);
@@ -966,9 +822,16 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             slot
         }
         (_, Some(slot)) => slot.checkout.clone(),
-        _ => projector.mount(&view, &opts)?,
+        _ => projector.mount_fresh_lease(&store, &cur, &view, &opts)?,
     };
     vepo_project::trace_slot_phase("projection", project_start);
+    let private = if lazy.is_none()
+        && (recovery.is_none() || checkout.mount_path.join(".git/vepo-cache").try_exists()?)
+    {
+        Some(fresh::Root::open(&checkout.mount_path)?)
+    } else {
+        None
+    };
     progress.phase("services");
     let service_lease = ServiceLease::start(repo_root, checkout.slot_index, &cfg.services)?;
     progress.phase("watch");
@@ -989,7 +852,24 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     let cached_seatbelt_profile: Option<String> = None;
 
     let repo_hash8 = vepo_project::cargo_target::repo_hash8(repo_root);
-    let compose_project = format!("vepo-{repo_hash8}-slot-{}", checkout.slot_index);
+    let mut compose_project = format!("vepo-{repo_hash8}-slot-{}", checkout.slot_index);
+    let mut lease_env = service_lease.env().clone();
+    if private.is_some() {
+        let nonce = vepo_core::events::new_op_id();
+        compose_project.push_str(&format!("-{nonce}"));
+        let cache = checkout.mount_path.join(".git/vepo-cache");
+        let cargo = cache.join("cargo");
+        let go = cache.join("go");
+        fs::create_dir_all(&cargo)?;
+        fs::create_dir_all(&go)?;
+        lease_env.insert("CARGO_TARGET_DIR".into(), cargo.display().to_string());
+        lease_env.insert("GOCACHE".into(), go.display().to_string());
+        lease_env.insert("COMPOSE_PROJECT_NAME".into(), compose_project.clone());
+        let link = checkout.mount_path.join("target");
+        if link.symlink_metadata().is_err() {
+            vepo_project::cargo_target::link_slot_target_dir(&checkout.mount_path, &cargo);
+        }
+    }
 
     let canonical_mount =
         fs::canonicalize(&checkout.mount_path).unwrap_or_else(|_| checkout.mount_path.clone());
@@ -1113,7 +993,6 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     vepo_project::trace_slot_phase("watcher", watch_start);
 
     let sock_path = lease_sock_path(repo_root, target);
-    let meta_path = lease_meta_path(repo_root, target);
 
     let meta = LeaseMeta {
         delta: target.to_string(),
@@ -1123,13 +1002,14 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         slot_dir: checkout.mount_path.display().to_string(),
         sock_path: sock_path.display().to_string(),
         pid: std::process::id(),
+        task_locked: true,
         compose_project: compose_project.clone(),
-        services: service_lease.env().clone(),
+        services: lease_env.clone(),
     };
     progress.phase("bind");
-    fs::write(&meta_path, serde_json::to_string_pretty(&meta)?)?;
-    let _ = fs::remove_file(&sock_path);
-    let listener = UnixListener::bind(&sock_path)?;
+    crate::test_publish_barrier("lease-bind");
+    let listener = owner.bind(repo_root, &meta)?;
+    crate::test_publish_barrier("lease-bound");
     drop(progress_guard);
     vepo_project::lease_client::write_slot_meta(
         &checkout.mount_path,
@@ -1142,7 +1022,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     )?;
     // An agent shell started directly in the Slot has no `CARGO_TARGET_DIR`: make the Slot's own
     // `target/` resolve to its warm, seeded cache dir (ignored by capture and `git status`).
-    if repo_root.join("Cargo.toml").is_file() {
+    if private.is_none() && repo_root.join("Cargo.toml").is_file() {
         let cargo_dir = vepo_project::cargo_target::prepare_slot_cargo_target_dir(
             repo_root,
             checkout.slot_index,
@@ -1193,11 +1073,68 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             )
         })
     };
+    // Both owners expose Git, including the lazy Slot's gitfile. Read
+    // current nested rules in the Slot in addition to the host exclusions.
+    // Only a pre-upgrade recovery can lack both owners.
+    let slot_ignores = |paths: &BTreeSet<String>| {
+        if private.is_some() || lazy.is_some() {
+            vepo_project::local_files::slot_ignored_paths(&checkout.mount_path, paths)
+        } else {
+            Ok(BTreeSet::new())
+        }
+    };
+    let ignored_local = |path: &str, ignored: &BTreeSet<String>| {
+        // A scan or virtual mutation can include watcher exclusions.
+        // Only untracked files here are artifacts.
+        ignored.contains(path) || get_rule().skips_untracked_artifact(path)
+    };
     let overlays = recovery
         .as_ref()
         .map(|intent| intent.overlays.clone())
         .unwrap_or_else(|| projector.protected_sync_paths(&opts.sync_files, &view.touched_paths()));
     let is_overlay = |path: &str| overlays.matches(path);
+    // Candidate discovery differs between a watcher and a virtual mount.
+    // Once observed, status and checkpoint compare exactly the same leaves,
+    // including executable bits even where Git's index ignores mode changes.
+    let visit_changes = |cur: &Delta,
+                         ops: &BTreeMap<String, Vec<DeltaOp>>,
+                         paths: &BTreeSet<String>,
+                         visit: &mut dyn FnMut(&str, &Leaf, Entry, Entry) -> Result<()>|
+     -> Result<usize> {
+        let ignored = slot_ignores(paths)?;
+        let view = VirtualView::for_delta(repo_root, cur, store.cas());
+        let mut skipped = 0;
+        for path in paths {
+            if reserved_path(path) || is_overlay(path) {
+                skipped += 1;
+                continue;
+            }
+            if validate_rel_path(path)? != *path {
+                bail!("unrepresentable Slot path {path:?}");
+            }
+            let delta_owned = ops.contains_key(path);
+            let Some(base) = save_base(&view, path, delta_owned, || ignored_local(path, &ignored))?
+            else {
+                skipped += 1;
+                continue;
+            };
+            let previous = if delta_owned {
+                view.leaf(path)?.entry()
+            } else {
+                base.entry()
+            };
+            let working = native::watch_entry(&checkout.mount_path, path)
+                .with_context(|| format!("cannot inspect Slot path {path}"))?;
+            match working {
+                None if previous != Entry::Absent => {
+                    bail!("Slot file replaced by a directory at {path}")
+                }
+                Some(entry) if entry != previous => visit(path, &base, previous, entry)?,
+                _ => {}
+            }
+        }
+        Ok(skipped)
+    };
     let mut cur_ops_by_path = group_ops(&cur.ops);
     let mut last_committed_id = cur.id.clone();
     if let Some(intent) = recovery {
@@ -1316,6 +1253,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                         slot_dir: root.clone(),
                     };
 
+                    let ignored_paths = slot_ignores(&rewritten)?;
                     for p in rewritten {
                         let before = base.project(
                             &p,
@@ -1335,11 +1273,11 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                             .with_context(|| format!("cannot inspect Slot path {p}"))?;
                         let mut previous = installed(before.entry(), disk, check_mode);
                         let desired = after.entry();
-                        let overlay = should_skip_watch_path(&p) || is_overlay(&p);
+                        let overlay = reserved_path(&p) || is_overlay(&p);
                         let ignored = matches!(before, Leaf::Absent)
                             && !cur_ops_by_path.contains_key(&p)
                             && disk != Entry::Absent
-                            && get_rule().skips_untracked_artifact(&p);
+                            && ignored_local(&p, &ignored_paths);
                         if overlay || ignored {
                             if overlay {
                                 unsaved.excluded.push(p.clone());
@@ -1486,44 +1424,8 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             }
         }
     };
-    // Git use inside the Slot (commit messages, explicitly added files), recorded in the
-    // provenance of each save. Recomputed only when the Slot's Git index or HEAD changed.
+    // Index metadata cannot attest which files the user staged.
     let slot_session = format!("{}-{}", std::process::id(), now_unix_secs());
-    type GitKey = (Option<std::time::SystemTime>, Option<u64>, String);
-    type GitRecord = (Vec<SlotCommit>, Vec<String>);
-    let git_record_cache: std::cell::RefCell<Option<(GitKey, GitRecord)>> =
-        std::cell::RefCell::new(None);
-    let slot_git_record = |base_oid: &str| -> (Vec<SlotCommit>, Vec<String>) {
-        let slot_dir = &checkout.mount_path;
-        if checkout.upper_dir.is_some() {
-            return (Vec::new(), Vec::new());
-        }
-        // `.git` may be a directory or a gitdir file.
-        let Some(git_dir) = vepo_project::slot_head::slot_git_dir(slot_dir).filter(|d| d.is_dir())
-        else {
-            return (Vec::new(), Vec::new());
-        };
-        let key: GitKey = (
-            fs::metadata(git_dir.join("index"))
-                .and_then(|m| m.modified())
-                .ok(),
-            fs::metadata(git_dir.join("logs/HEAD"))
-                .ok()
-                .map(|m| m.len()),
-            format!(
-                "{}:{base_oid}",
-                vepo_project::slot_head::slot_head_oid(slot_dir).unwrap_or_default()
-            ),
-        );
-        if let Some((k, v)) = git_record_cache.borrow().as_ref() {
-            if *k == key {
-                return v.clone();
-            }
-        }
-        let v = read_slot_git_record(slot_dir, base_oid);
-        *git_record_cache.borrow_mut() = Some((key, v.clone()));
-        v
-    };
     let do_checkpoint = |cur: &mut Delta,
                          cur_ops_by_path: &mut BTreeMap<String, Vec<DeltaOp>>,
                          last_committed_id: &mut DeltaId,
@@ -1554,21 +1456,26 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 return Err(e);
             }
         };
-        // Watchman-style cookie-file barrier: guarantees all preceding FSEvents/inotify
-        // events have been delivered in ~1-3ms on fast hosts, while safely falling back
-        // to a full rescan if a busy VM delays FSEvents past 50ms.
+        // A cookie is a watcher hint only. Never probe Git under the journal lock.
+        let use_git = lazy.is_none()
+            && checkout.pre_snapshot.is_empty()
+            && slot_has_git_index(&checkout.mount_path);
         let (dirty, rescan, seen_rescan_gen) = if let Some(slot) = &lazy {
-            let paths = slot
-                .changed_paths()
-                .into_iter()
-                .filter(|p| !should_skip_watch_path(p))
-                .collect();
-            (paths, false, 0)
+            // The engine reports actual mutations, including tracked files under
+            // target/. Only the tracked/ignored decision below may discard them.
+            (slot.changed_paths()?.into_iter().collect(), false, 0)
         } else {
             let cookie_arrived = flush_watcher();
             let mut j = journal.lock().unwrap();
             let d = std::mem::take(&mut j.dirty_paths);
-            let r = j.needs_rescan || j.watcher_registering || j.watcher_dead || !cookie_arrived;
+            // As in status, merge Git evidence with native watcher hints.
+            // A healthy watcher still misses tracked files under target/ and
+            // files made eligible by editing only an ignore rule.
+            let r = (private.is_some() && use_git)
+                || j.needs_rescan
+                || j.watcher_registering
+                || j.watcher_dead
+                || !cookie_arrived;
             let gen = j.rescan_gen;
             (d, r, gen)
         };
@@ -1581,71 +1488,29 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             BTreeMap::new();
         let run_result: Result<(usize, usize, String)> = (|| {
             if rescan {
-                let mut discovered: Vec<String> = Vec::new();
-                if checkout.pre_snapshot.is_empty() && slot_has_git_index(&checkout.mount_path) {
-                    if let Some(git_dirty) = scan_slot_dirty_paths_git(&checkout.mount_path) {
-                        for p in git_dirty {
-                            discovered.push(p.clone());
-                            candidate_paths.insert(p);
-                        }
-                        // Git status compares with HEAD, which may itself carry
-                        // Slot commits the watcher missed. Include deletions too.
-                        let dir = &checkout.mount_path;
-                        if vepo_project::slot_head::slot_head_oid(dir).as_deref()
-                            != Some(&cur.base.git_oid)
-                        {
-                            let names = git_out(
-                                dir,
-                                &[
-                                    "diff",
-                                    "--name-only",
-                                    "--no-renames",
-                                    "-z",
-                                    &cur.base.git_oid,
-                                    "HEAD",
-                                    "--",
-                                ],
-                            )
-                            .context("failed to enumerate committed Slot changes")?;
-                            for name in names.split(|b| *b == 0).filter(|n| !n.is_empty()) {
-                                let path = std::str::from_utf8(name)?.to_owned();
-                                discovered.push(path.clone());
-                                candidate_paths.insert(path);
-                            }
-                        }
-                        for p in cur_ops_by_path.keys() {
-                            discovered.push(p.clone());
-                            candidate_paths.insert(p.clone());
-                        }
-                    } else {
+                let scanned = if use_git {
+                    git_save_candidates(&checkout.mount_path, cur, cur_ops_by_path)?
+                } else {
+                    None
+                };
+                let discovered = if let Some(paths) = scanned {
+                    paths
+                } else {
+                    if use_git {
                         if let Ok(mut j) = journal.lock() {
                             j.had_incomplete_scan = true;
                         }
-                        let raw = projector.capture_writes(&checkout)?;
-                        for w in raw.writes {
-                            discovered.push(w.path.clone());
-                            candidate_paths.insert(w.path);
-                        }
-                        for a in raw.ignored_artifacts {
-                            discovered.push(a.clone());
-                            candidate_paths.insert(a);
-                        }
                     }
-                } else {
                     let raw = projector.capture_writes(&checkout)?;
-                    for w in raw.writes {
-                        discovered.push(w.path.clone());
-                        candidate_paths.insert(w.path);
-                    }
-                    for a in raw.ignored_artifacts {
-                        discovered.push(a.clone());
-                        candidate_paths.insert(a);
-                    }
-                }
+                    raw.writes
+                        .into_iter()
+                        .map(|w| w.path)
+                        .chain(raw.ignored_artifacts)
+                        .collect()
+                };
+                candidate_paths.extend(discovered.iter().cloned());
                 if let Ok(mut j) = journal.lock() {
-                    for p in &discovered {
-                        j.all_touched_paths.insert(p.clone());
-                    }
+                    j.all_touched_paths.extend(discovered);
                     if j.rescan_gen == seen_rescan_gen && !j.watcher_registering && !j.watcher_dead
                     {
                         j.needs_rescan = false;
@@ -1656,7 +1521,11 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             // Record the user's own Git use in the Slot (commit messages for `land`, files they
             // staged or committed so `land` knows they were added on purpose). A change here is
             // saved even when no file changed (a commit of already-saved edits).
-            let (slot_commits, git_added) = slot_git_record(&cur.base.git_oid);
+            let (slot_commits, git_added) = if checkout.upper_dir.is_some() {
+                (Vec::new(), Vec::new())
+            } else {
+                read_slot_git_record(&checkout.mount_path, &cur.base.git_oid)
+            };
             let mut record_extra: BTreeMap<String, String> = BTreeMap::new();
             let commit_message = combine_commit_messages(&slot_commits);
             if !slot_commits.is_empty() {
@@ -1669,7 +1538,10 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 }
             }
             if !git_added.is_empty() {
-                record_extra.insert(GIT_ADDED_KEY.to_string(), git_added.join("\n"));
+                record_extra.insert(
+                    GIT_ADDED_KEY.to_string(),
+                    serde_json::to_string(&git_added)?,
+                );
             }
             let record_changed = record_extra
                 .iter()
@@ -1694,158 +1566,33 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             // CAS blobs before the referencing Delta is committed to SQLite.
             let _pub_guard = store.acquire_pub_lock()?;
             let mut lifted_ops_by_path: BTreeMap<String, Vec<DeltaOp>> = BTreeMap::new();
-            let mut ignored_count = 0usize;
-
-            for rel in &candidate_paths {
-                let Ok(clean) = validate_rel_path(rel) else {
-                    continue;
-                };
-                if is_overlay(&clean) {
-                    ignored_count += 1;
-                    continue;
-                }
-                let base_entry =
-                    vepo_direct::read_base_file(repo_root, Some(&cur.base.git_oid), &clean)?;
-                let is_tracked = base_entry.is_some() || cur.ops.iter().any(|o| o.path == clean);
-                if !is_tracked && get_rule().skips_untracked_artifact(&clean) {
-                    ignored_count += 1;
-                    continue;
-                }
-                let full = checkout.mount_path.join(&clean);
-                let sym_meta = match fs::symlink_metadata(&full) {
-                    Ok(meta) => Some(meta),
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-                    Err(e) => {
-                        return Err(e).with_context(|| format!("cannot inspect Slot path {clean}"))
+            let ignored_count = visit_changes(
+                cur,
+                cur_ops_by_path,
+                &candidate_paths,
+                &mut |path, base, previous, working| {
+                    // Reopen only changed files and verify the observed fingerprint
+                    // before publishing bytes. Never follow a substituted parent.
+                    let disk = native::read_captured(&checkout.mount_path, path, working)?;
+                    let lifted = disk.lift_from(path, base, &store)?;
+                    match (previous, working) {
+                        (Entry::Absent, _) => save_added = save_added.saturating_add(1),
+                        (_, Entry::Absent) => save_deleted = save_deleted.saturating_add(1),
+                        _ => save_modified = save_modified.saturating_add(1),
                     }
-                };
-                if sym_meta
-                    .as_ref()
-                    .is_some_and(|m| !m.is_file() && !m.is_dir() && !m.is_symlink())
-                {
-                    bail!("unsupported Slot entry at {clean}");
-                }
-                if sym_meta.as_ref().is_some_and(|m| m.file_type().is_dir()) {
-                    continue;
-                }
-                let cur_view = VirtualView::for_delta(repo_root, cur, store.cas());
-                if sym_meta
-                    .as_ref()
-                    .is_some_and(|m| m.file_type().is_symlink())
-                {
-                    let link = fs::read_link(&full)?;
-                    if cur_view
-                        .projected_link(&clean)?
-                        .as_ref()
-                        .is_some_and(|expected| expected.as_os_str() == link.as_os_str())
-                    {
-                        continue;
-                    }
-                    let target_str = link.into_os_string().into_string().map_err(|_| anyhow::anyhow!(
-                        "cannot save non-UTF-8 symlink at {clean}. The original link remains in the Slot."
-                    ))?;
-                    let existed_before = cur_ops_by_path
-                        .get(&clean)
-                        .map(|ops| {
-                            !ops.iter()
-                                .any(|o| matches!(o.op, vepo_core::OpKind::DeleteFile))
-                        })
-                        .unwrap_or_else(|| base_entry.is_some());
-                    if existed_before {
-                        save_modified = save_modified.saturating_add(1);
-                    } else {
-                        save_added = save_added.saturating_add(1);
-                    }
-                    let sym_ops = vec![DeltaOp {
-                        path: clean.clone(),
-                        tier: vepo_core::OpTier::Blob,
-                        key: "file:*".to_string(),
-                        op: vepo_core::OpKind::PutSymlink { target: target_str },
-                    }];
-                    if base_entry.is_some() {
-                        let prev_ops = cur_ops_by_path
-                            .get(&clean)
-                            .map(Vec::as_slice)
-                            .unwrap_or(&[]);
+                    if base != &Leaf::Absent && working != Entry::Absent {
+                        let prev_ops = cur_ops_by_path.get(path).map(Vec::as_slice).unwrap_or(&[]);
                         vepo_core::events::accumulate_lifted_tiers(
                             &mut save_tiers,
-                            &clean,
-                            &sym_ops,
+                            path,
+                            &lifted,
                             prev_ops,
                         );
                     }
-                    lifted_ops_by_path.insert(clean.clone(), sym_ops);
-                    continue;
-                }
-                let disk_entry = if sym_meta.as_ref().is_some_and(|m| m.file_type().is_file()) {
-                    Some((fs::read(&full)?, is_executable(&full)))
-                } else {
-                    None
-                };
-                let cur_entry = cur_view.read_file(&clean)?;
-                if disk_entry == cur_entry && cur_view.projected_link(&clean)?.is_none() {
-                    continue;
-                }
-                let existed_before =
-                    cur_entry.is_some() || cur_view.symlink_target(&clean).is_some();
-                let exists_after = disk_entry.is_some();
-                let had_base = base_entry.is_some();
-                let (base_bytes, base_exec) = match base_entry {
-                    Some((b, e)) => (Some(b), e),
-                    None => (None, false),
-                };
-                let (disk_bytes, disk_exec) = match disk_entry {
-                    Some((b, e)) => (Some(b), e),
-                    None => (None, false),
-                };
-                // A regular file replacing a base symlink needs an explicit
-                // type-changing op even if its bytes spell the old target.
-                let base_link = had_base
-                    && disk_bytes.is_some()
-                    && vepo_direct::git_link_bytes(repo_root, &cur.base.git_oid, &clean)?.is_some();
-                let lifted = if let Some(bytes) = disk_bytes.as_ref().filter(|_| base_link) {
-                    vec![DeltaOp {
-                        path: clean.clone(),
-                        tier: vepo_core::OpTier::Blob,
-                        key: "file:*".into(),
-                        op: vepo_core::OpKind::PutBlob {
-                            blob: store.cas().put(bytes)?,
-                            executable: disk_exec,
-                            base_hash: base_bytes
-                                .as_deref()
-                                .map(|b| vepo_core::HashId::from_bytes(b).0),
-                        },
-                    }]
-                } else {
-                    vepo_lift::lift_file_with_mode(
-                        &clean,
-                        base_bytes.as_deref(),
-                        disk_bytes.as_deref(),
-                        base_exec,
-                        disk_exec,
-                        store.cas(),
-                    )?
-                };
-                match (existed_before, exists_after) {
-                    (false, true) => save_added = save_added.saturating_add(1),
-                    (true, true) => save_modified = save_modified.saturating_add(1),
-                    (true, false) => save_deleted = save_deleted.saturating_add(1),
-                    (false, false) => {}
-                }
-                if had_base && exists_after {
-                    let prev_ops = cur_ops_by_path
-                        .get(&clean)
-                        .map(Vec::as_slice)
-                        .unwrap_or(&[]);
-                    vepo_core::events::accumulate_lifted_tiers(
-                        &mut save_tiers,
-                        &clean,
-                        &lifted,
-                        prev_ops,
-                    );
-                }
-                lifted_ops_by_path.insert(clean.clone(), lifted);
-            }
+                    lifted_ops_by_path.insert(path.to_owned(), lifted);
+                    Ok(())
+                },
+            )?;
 
             stamp
                 .verify(&checkout, &cur.base.git_oid)
@@ -2048,9 +1795,9 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     let mut last_warmed_head = vepo_git::current_head(repo_root).ok();
     let listener_fd = listener.as_raw_fd();
     let mut final_end_reply: Option<(std::os::unix::net::UnixStream, LeaseResp)> = None;
-    let mut end_captured = false;
     let mut end_preserved: Option<vepo_project::local_files::Preserved> = None;
     // The reset list computed when `end` moved local files out; unmount uses exactly this list.
+    let mut terminal_files = fresh::Files::new();
     let mut end_reset_paths: Option<Option<Vec<String>>> = None;
     vepo_project::trace_slot_phase("daemon_ready", daemon_start);
 
@@ -2061,7 +1808,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                           last_autosave_unix: &mut Option<u64>,
                           last_autosave_error: &mut Option<String>,
                           autosave_paused_missing_ref: &mut bool| {
-        if *autosave_paused_missing_ref {
+        if *autosave_paused_missing_ref || !owner.current() {
             return;
         }
         let Some(interval) = autosave_interval else {
@@ -2109,7 +1856,8 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     };
 
     loop {
-        if let Some(interval) = autosave_interval {
+        // A disabled checkpoint timer must not disable orphan detection.
+        let poll_timeout_ms = autosave_interval.map_or(1000, |interval| {
             let is_dirty = !autosave_paused_missing_ref
                 && (lazy.is_some()
                     || journal
@@ -2121,79 +1869,77 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                                 || j.watcher_dead
                         })
                         .unwrap_or(false));
-            let poll_timeout_ms = if is_dirty {
+            if is_dirty {
                 interval
                     .saturating_sub(last_checkpoint.elapsed())
                     .as_millis()
                     .min(1000) as libc::c_int
             } else {
                 1000
-            };
-            let mut pfd = libc::pollfd {
-                fd: listener_fd,
-                events: libc::POLLIN,
-                revents: 0,
-            };
-            // SAFETY: `pfd` points to a valid `libc::pollfd` for the open `listener_fd`.
-            let poll_rc = unsafe { libc::poll(&mut pfd, 1, poll_timeout_ms) };
-            if poll_rc == 0 {
-                if !repo_root.exists()
-                    || !store.vepo_dir().exists()
-                    || !checkout.mount_path.exists()
-                    || !sock_path.exists()
-                {
-                    break;
-                }
-                maybe_autosave(
-                    &mut cur,
-                    &mut cur_ops_by_path,
-                    &mut last_committed_id,
-                    &mut last_checkpoint,
-                    &mut last_autosave_unix,
-                    &mut last_autosave_error,
-                    &mut autosave_paused_missing_ref,
-                );
-                if prewarm && last_head_check.elapsed() >= Duration::from_secs(5) {
-                    last_head_check = Instant::now();
-                    if let Ok(head_oid) = vepo_git::current_head(repo_root) {
-                        if last_warmed_head.as_deref() != Some(head_oid.as_str()) {
-                            last_warmed_head = Some(head_oid.clone());
-                            let bg_repo = repo_root.to_path_buf();
-                            let _ = std::thread::Builder::new()
-                                .name("vepo-head-index-refresh".to_string())
-                                .spawn(move || {
-                                    if let Ok(st) = VepoStore::open(&bg_repo) {
-                                        let ro_delta = Delta::new(
-                                            vec![],
-                                            vepo_core::BaseRef {
-                                                repo_root: bg_repo.display().to_string(),
-                                                git_oid: head_oid,
-                                            },
-                                            vec![],
-                                            vec![],
-                                            vepo_core::Provenance::new(
-                                                "lease-prewarm",
-                                                "background HEAD index refresh",
-                                            ),
-                                        );
-                                        let v =
-                                            VirtualView::for_delta(&bg_repo, &ro_delta, st.cas());
-                                        let _ = v.ensure_trigram_index();
-                                    }
-                                });
-                        }
-                    }
-                }
-                continue;
-            } else if poll_rc < 0 {
-                let err = std::io::Error::last_os_error();
-                if err.kind() == std::io::ErrorKind::Interrupted {
-                    continue;
-                }
-                break;
-            } else if (pfd.revents & libc::POLLNVAL) != 0 {
+            }
+        });
+        let mut pfd = libc::pollfd {
+            fd: listener_fd,
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: `pfd` points to a valid `libc::pollfd` for the open `listener_fd`.
+        let poll_rc = unsafe { libc::poll(&mut pfd, 1, poll_timeout_ms) };
+        if poll_rc == 0 {
+            if !owner.same_repo(repo_root) || !checkout.mount_path.exists() || !owner.current() {
                 break;
             }
+            maybe_autosave(
+                &mut cur,
+                &mut cur_ops_by_path,
+                &mut last_committed_id,
+                &mut last_checkpoint,
+                &mut last_autosave_unix,
+                &mut last_autosave_error,
+                &mut autosave_paused_missing_ref,
+            );
+            if autosave_interval.is_some()
+                && prewarm
+                && last_head_check.elapsed() >= Duration::from_secs(5)
+            {
+                last_head_check = Instant::now();
+                if let Ok(head_oid) = vepo_git::current_head(repo_root) {
+                    if last_warmed_head.as_deref() != Some(head_oid.as_str()) {
+                        last_warmed_head = Some(head_oid.clone());
+                        let bg_repo = repo_root.to_path_buf();
+                        let _ = std::thread::Builder::new()
+                            .name("vepo-head-index-refresh".to_string())
+                            .spawn(move || {
+                                if let Ok(st) = VepoStore::open(&bg_repo) {
+                                    let ro_delta = Delta::new(
+                                        vec![],
+                                        vepo_core::BaseRef {
+                                            repo_root: bg_repo.display().to_string(),
+                                            git_oid: head_oid,
+                                        },
+                                        vec![],
+                                        vec![],
+                                        vepo_core::Provenance::new(
+                                            "lease-prewarm",
+                                            "background HEAD index refresh",
+                                        ),
+                                    );
+                                    let v = VirtualView::for_delta(&bg_repo, &ro_delta, st.cas());
+                                    let _ = v.ensure_trigram_index();
+                                }
+                            });
+                    }
+                }
+            }
+            continue;
+        } else if poll_rc < 0 {
+            let err = std::io::Error::last_os_error();
+            if err.kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            break;
+        } else if (pfd.revents & libc::POLLNVAL) != 0 {
+            break;
         }
 
         let Ok((mut stream, _)) = listener.accept() else {
@@ -2252,6 +1998,49 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             }
         };
 
+        // A new repository at the same pathname cannot safely receive a
+        // checkpoint or reset from this process. Keep the dirty checkout.
+        if !owner.same_repo(repo_root) {
+            drop(listener);
+            drop(owner);
+            if req.op == "ping" {
+                let reply = LeaseResp {
+                    ok: true,
+                    retired: Some(true),
+                    ..Default::default()
+                };
+                writeln!(stream, "{}", serde_json::to_string(&reply)?)?;
+            }
+            bail!(
+                "repository changed. Slot retained at {}",
+                checkout.mount_path.display()
+            );
+        }
+        if !owner.current() {
+            bail!(
+                "lease registration lost. Slot retained at {}",
+                checkout.mount_path.display()
+            );
+        }
+        // A new daemon can reuse both the socket and numbered directory.
+        // Refuse before inspecting or publishing the new owner's pending work.
+        if req.op == "checkpoint"
+            && (req
+                .slot_session
+                .as_ref()
+                .is_some_and(|s| s != &slot_session)
+                || req
+                    .expected_base_oid
+                    .as_ref()
+                    .is_some_and(|b| b != &cur.base.git_oid))
+        {
+            let reply = LeaseResp {
+                error: Some("lease owner or base changed since sync_all".into()),
+                ..Default::default()
+            };
+            let _ = writeln!(stream, "{}", serde_json::to_string(&reply)?);
+            continue;
+        }
         let mut should_exit = false;
         let resp = match req.op.as_str() {
             "resume" => match resume(&mut cur, &mut cur_ops_by_path, &mut last_committed_id) {
@@ -2273,7 +2062,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 slot_index: checkout.slot_index,
                 slot_dir: Some(checkout.mount_path.display().to_string()),
                 compose_project: Some(compose_project.clone()),
-                services: service_lease.env().clone(),
+                services: lease_env.clone(),
                 lifted: 0,
                 artifacts_ignored: 0,
                 seatbelt_profile: cached_seatbelt_profile.clone(),
@@ -2296,7 +2085,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     slot_index: checkout.slot_index,
                     slot_dir: Some(checkout.mount_path.display().to_string()),
                     compose_project: Some(compose_project.clone()),
-                    services: service_lease.env().clone(),
+                    services: lease_env.clone(),
                     lifted: 0,
                     artifacts_ignored: 0,
                     seatbelt_profile: cached_seatbelt_profile.clone(),
@@ -2352,11 +2141,17 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                                 req.run_id.as_deref(),
                                 req.events_off.unwrap_or(false),
                             )
-                            .map(|_| ())
+                            .map(|(_, _, id)| Some(id))
                         } else {
-                            Ok(())
+                            Ok(None)
                         };
-                        match pre.and_then(|()| crate::export::run_export(repo_root, &ereq, true)) {
+                        match pre.and_then(|id| {
+                            crate::export::run_export(
+                                repo_root,
+                                &ereq,
+                                crate::export::Origin::Lease(id),
+                            )
+                        }) {
                             Ok(out) => LeaseResp {
                                 ok: true,
                                 slot_index: checkout.slot_index,
@@ -2419,7 +2214,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 slot_index: checkout.slot_index,
                 slot_dir: Some(checkout.mount_path.display().to_string()),
                 compose_project: Some(compose_project.clone()),
-                services: service_lease.env().clone(),
+                services: lease_env.clone(),
                 sandbox_off,
                 last_autosave_unix,
                 last_autosave_error: last_autosave_error.clone(),
@@ -2441,10 +2236,11 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                         error: None,
                         delta_id: Some(delta_id),
                         base_oid: Some(cur.base.git_oid.clone()),
+                        slot_session: Some(slot_session.clone()),
                         slot_index: checkout.slot_index,
                         slot_dir: Some(checkout.mount_path.display().to_string()),
                         compose_project: Some(compose_project.clone()),
-                        services: service_lease.env().clone(),
+                        services: lease_env.clone(),
                         lifted,
                         artifacts_ignored: ignored,
                         seatbelt_profile: None,
@@ -2533,10 +2329,11 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                         error: None,
                         delta_id: Some(last_committed_id.0.clone()),
                         base_oid: Some(cur.base.git_oid.clone()),
+                        slot_session: Some(slot_session.clone()),
                         slot_index: checkout.slot_index,
                         slot_dir: Some(checkout.mount_path.display().to_string()),
                         compose_project: Some(compose_project.clone()),
-                        services: service_lease.env().clone(),
+                        services: lease_env.clone(),
                         lifted: lifted_total,
                         artifacts_ignored: ignored_total,
                         seatbelt_profile: None,
@@ -2576,8 +2373,31 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                     }
                     Ok(None)
                 };
+                let mut local_candidates = Vec::new();
                 let cp_res = (|| -> Result<_> {
                     check_index()?;
+                    if let Some(root) = &private {
+                        resume(&mut cur, &mut cur_ops_by_path, &mut last_committed_id)?;
+                        terminal_files = root.inventory(&checkout.mount_path, get_rule())?;
+                        if req.capture {
+                            let changed = fresh::changes(
+                                &checkout.mount_path,
+                                repo_root,
+                                &store,
+                                &cur,
+                                &terminal_files,
+                            )?;
+                            journal.lock().unwrap().dirty_paths.extend(changed);
+                        } else {
+                            local_candidates.extend(terminal_files.keys().cloned());
+                        }
+                    }
+                    if let Some(slot) = &lazy {
+                        // A mutable virtual mount also loses ignored local files
+                        // on release. Use its mutation inventory, never a walk
+                        // of the entire virtual source tree.
+                        local_candidates = slot.changed_paths()?;
+                    }
                     if !req.capture {
                         resume(&mut cur, &mut cur_ops_by_path, &mut last_committed_id)?;
                         return Ok((0, 0, last_committed_id.0.clone()));
@@ -2623,14 +2443,43 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                             }
                         }
                     }
+                    if private.is_some() {
+                        let remaining = fresh::changes(
+                            &checkout.mount_path,
+                            repo_root,
+                            &store,
+                            &cur,
+                            &terminal_files,
+                        )?;
+                        let ignored_paths = slot_ignores(&remaining)?;
+                        let view = VirtualView::for_delta(repo_root, &cur, store.cas());
+                        for path in remaining {
+                            if !is_overlay(&path)
+                                && save_base(
+                                    &view,
+                                    &path,
+                                    cur_ops_by_path.contains_key(&path),
+                                    || ignored_local(&path, &ignored_paths),
+                                )?
+                                .is_some()
+                            {
+                                bail!("Slot capture incomplete at {path}. Inspect working files and retry");
+                            }
+                            local_candidates.push(path);
+                        }
+                    }
                     Ok(captured)
                 })();
                 // Before closing, move the Slot's local files the Delta does not hold to a
                 // recovery folder. If any cannot be moved, refuse and keep the lease (metadata,
                 // socket, Slot) running, so the Slot stays findable and `slot remove` can retry.
                 let preserve = match &cp_res {
-                    Ok(_) if lazy.is_none() => {
-                        let paths = reset_paths(&journal, req.capture, &checkout, &cur_ops_by_path);
+                    Ok(_) => {
+                        let paths = if private.is_some() || lazy.is_some() {
+                            Some(local_candidates)
+                        } else {
+                            reset_paths(&journal, req.capture, &checkout, &cur_ops_by_path)
+                        };
                         let (p, errors) = preserve_local_files_before_reset(
                             repo_root,
                             target,
@@ -2653,7 +2502,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                             ))
                         }
                     }
-                    _ => Ok((None, None)),
+                    Err(_) => Ok((None, None)),
                 };
                 let cp_res = match (cp_res, preserve) {
                     (Ok(v), Ok((p, paths))) => {
@@ -2693,7 +2542,6 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 };
                 match cp_res {
                     Ok((lifted, ignored, delta_id)) => {
-                        end_captured = req.capture;
                         should_exit = true;
                         LeaseResp {
                             ok: true,
@@ -2703,7 +2551,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                             slot_index: checkout.slot_index,
                             slot_dir: Some(checkout.mount_path.display().to_string()),
                             compose_project: Some(compose_project.clone()),
-                            services: service_lease.env().clone(),
+                            services: lease_env.clone(),
                             lifted,
                             artifacts_ignored: ignored,
                             seatbelt_profile: None,
@@ -2719,7 +2567,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                         slot_index: checkout.slot_index,
                         slot_dir: Some(checkout.mount_path.display().to_string()),
                         compose_project: Some(compose_project.clone()),
-                        services: service_lease.env().clone(),
+                        services: lease_env.clone(),
                         lifted: 0,
                         artifacts_ignored: 0,
                         seatbelt_profile: None,
@@ -2778,101 +2626,63 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             // `git status` can vouch for the list, it answers ok:false rather than a list that
             // may be incomplete.
             "unsaved" => {
-                let candidates: Option<BTreeSet<String>> = if let Some(slot) = &lazy {
-                    Some(
-                        slot.changed_paths()
-                            .into_iter()
-                            .filter(|p| !should_skip_watch_path(p))
-                            .collect(),
-                    )
-                } else {
-                    let cookie_arrived = flush_watcher();
-                    let (snapshot, rescan) = journal
-                        .lock()
-                        .map(|j| {
-                            (
-                                j.dirty_paths.clone(),
-                                j.needs_rescan
-                                    || j.watcher_registering
-                                    || j.watcher_dead
-                                    || !cookie_arrived,
-                            )
-                        })
-                        .unwrap_or((BTreeSet::new(), true));
-                    let git_dirty = if slot_has_git_index(&checkout.mount_path) {
-                        scan_slot_dirty_paths_git(&checkout.mount_path)
+                let unsaved = (|| -> Result<Vec<String>> {
+                    let candidates = if let Some(slot) = &lazy {
+                        slot.changed_paths()?.into_iter().collect()
                     } else {
-                        None
-                    };
-                    match git_dirty {
-                        Some(git_dirty) => {
-                            let mut all = snapshot;
+                        let cookie_arrived = flush_watcher();
+                        let (snapshot, rescan) = journal
+                            .lock()
+                            .map(|j| {
+                                (
+                                    j.dirty_paths.clone(),
+                                    j.needs_rescan
+                                        || j.watcher_registering
+                                        || j.watcher_dead
+                                        || !cookie_arrived,
+                                )
+                            })
+                            .unwrap_or((BTreeSet::new(), true));
+                        let git_dirty = if slot_has_git_index(&checkout.mount_path) {
+                            git_save_candidates(&checkout.mount_path, &cur, &cur_ops_by_path)?
+                        } else {
+                            None
+                        };
+                        if rescan && git_dirty.is_none() {
+                            bail!("the file watcher needs a rescan and `git status` is unavailable in the Slot");
+                        }
+                        let mut all = snapshot;
+                        if let Some(git_dirty) = git_dirty {
                             all.extend(git_dirty);
+                        } else {
                             all.extend(cur_ops_by_path.keys().cloned());
-                            Some(all)
                         }
-                        None if !rescan => {
-                            let mut all = snapshot;
-                            all.extend(cur_ops_by_path.keys().cloned());
-                            Some(all)
-                        }
-                        None => None,
-                    }
-                };
-                match candidates {
-                    None => LeaseResp {
+                        all
+                    };
+                    let mut unsaved = Vec::new();
+                    visit_changes(&cur, &cur_ops_by_path, &candidates, &mut |path, _, _, _| {
+                        unsaved.push(path.to_owned());
+                        Ok(())
+                    })?;
+                    Ok(unsaved)
+                })();
+                match unsaved {
+                    Err(err) => LeaseResp {
                         ok: false,
-                        error: Some(
-                            "unsaved Slot changes unknown: the file watcher needs a rescan and `git status` is unavailable in the Slot"
-                                .to_string(),
-                        ),
+                        error: Some(format!("unsaved Slot changes unknown: {err}")),
                         slot_index: checkout.slot_index,
                         slot_dir: Some(checkout.mount_path.display().to_string()),
                         ..Default::default()
                     },
-                    Some(candidates) => {
-                        let view = VirtualView::for_delta(repo_root, &cur, store.cas());
-                        let check_exec_bit = git_respects_file_mode(&checkout.mount_path);
-                        let mut unsaved = Vec::new();
-                        for rel in candidates {
-                            let Ok(clean) = validate_rel_path(&rel) else {
-                                continue;
-                            };
-                            if should_skip_watch_path(&clean)
-                                || is_overlay(&clean)
-                            {
-                                continue;
-                            }
-                            let full = checkout.mount_path.join(&clean);
-                            if fs::symlink_metadata(&full).is_ok_and(|m| m.file_type().is_dir()) {
-                                continue;
-                            }
-                            // A base read error counts the path as tracked, so a changed file is
-                            // never dismissed as an ignored artifact.
-                            let is_tracked = cur_ops_by_path.contains_key(&clean)
-                                || vepo_direct::read_base_file(
-                                    repo_root,
-                                    Some(&cur.base.git_oid),
-                                    &clean,
-                                )
-                                .map_or(true, |e| e.is_some());
-                            if !is_tracked && get_rule().skips_untracked_artifact(&clean) {
-                                continue;
-                            }
-                            if !slot_path_matches_view(&full, &view, &clean, check_exec_bit) {
-                                unsaved.push(clean);
-                            }
-                        }
-                        LeaseResp {
-                            ok: true,
-                            delta_id: Some(last_committed_id.0.clone()),
-                            base_oid: Some(cur.base.git_oid.clone()),
-                            slot_index: checkout.slot_index,
-                            slot_dir: Some(checkout.mount_path.display().to_string()),
-                            unsaved_paths: Some(unsaved),
-                            ..Default::default()
-                        }
-                    }
+                    Ok(unsaved) => LeaseResp {
+                        ok: true,
+                        delta_id: Some(last_committed_id.0.clone()),
+                        base_oid: Some(cur.base.git_oid.clone()),
+                        slot_index: checkout.slot_index,
+                        slot_dir: Some(checkout.mount_path.display().to_string()),
+                        unsaved_paths: Some(unsaved),
+                        ..Default::default()
+                    },
                 }
             }
             other => LeaseResp {
@@ -2909,6 +2719,12 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     }
 
     drop(watcher_guard);
+    if final_end_reply.is_none() {
+        bail!(
+            "lease interrupted. Slot retained at {}",
+            checkout.mount_path.display()
+        );
+    }
     // A reset or even a preservation move could separate an exchanged pair.
     if transition.try_exists()? {
         bail!("unfinished transition retained at {}", transition.display());
@@ -2916,71 +2732,60 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     let _ = fs::remove_file(checkout.mount_path.join(".vepo-slot-cookie"));
     let _ = fs::remove_dir(checkout.mount_path.join(".vepo-slot-exchange"));
     vepo_project::lease_client::remove_slot_meta(&checkout.mount_path);
-    // Pass exact touched paths to unmount, or fall back to a `git status` dirty scan when
-    // `skip_pre_snapshot` left `checkout.pre_snapshot` empty so unmount never treats every
-    // file in the slot as changed.
-    let unmount_paths = match end_reset_paths.take() {
-        Some(paths) if final_end_reply.is_some() => paths,
-        _ => reset_paths(&journal, end_captured, &checkout, &cur_ops_by_path),
-    };
-    if let Ok(mut guard) = checkout.captured_changed_paths.lock() {
-        *guard = unmount_paths.clone();
-    }
-    // A Slot closed by `end` moved its local files out before replying (see the `end` arm), so
-    // a failure there kept the lease running. Any other exit (the repository or Slot directory
-    // disappeared) does it here; if a file cannot be moved, the Slot is not reset.
-    let preserved = if final_end_reply.is_some() {
-        end_preserved.take()
-    } else if lazy.is_none() {
-        let (p, errors) = preserve_local_files_before_reset(
-            repo_root,
-            target,
-            &checkout,
-            unmount_paths.as_deref(),
-            &cur,
-            &store,
-            &is_overlay,
-            get_rule(),
-        );
-        if !errors.is_empty() {
-            let _ = fs::remove_file(&sock_path);
-            let _ = fs::remove_file(&meta_path);
-            // `.vepo-slot-dirty` stays, so neither the pool nor `vepo gc` reuses this Slot.
-            bail!(
-                "could not move local file(s) out of the Slot before resetting it ({}); the Slot was left as it is at {}",
-                errors.join("; "),
-                checkout.mount_path.display()
-            );
-        }
-        p
-    } else {
-        None
-    };
-    if let (Some((_, resp)), Some(p)) = (final_end_reply.as_mut(), preserved.as_ref()) {
+    // Only a successful explicit end reaches reset. It already moved
+    // local files while the user could still receive and act on a refusal.
+    if let (Some((_, resp)), Some(p)) = (final_end_reply.as_mut(), end_preserved.as_ref()) {
         resp.preserved_dir = Some(p.dir.display().to_string());
         resp.preserved_paths = p.paths.clone();
+        for path in &p.paths {
+            terminal_files.remove(path);
+        }
     }
-    let _ = fs::remove_file(&sock_path);
-    let _ = fs::remove_file(&meta_path);
+    crate::test_publish_barrier("lease-close");
+    drop(listener);
     drop(service_lease);
     let slot_index = checkout.slot_index;
     // The slot's cargo target was in use until now: record that for the cache pruner.
     let slot_target = vepo_project::cache_prune::cargo_target_slot_dir(repo_root, slot_index);
-    if slot_target.is_dir() {
+    if private.is_none() && slot_target.is_dir() {
         vepo_project::cache_prune::touch_last_used(&slot_target);
     }
     let unmount = if let Some(slot) = lazy {
         drop(checkout);
         drop(slot);
         Ok(())
+    } else if let Some(root) = private {
+        let result = root
+            .retire(&checkout.mount_path, get_rule(), &terminal_files)
+            .map_err(|e| {
+                vepo_project::ProjectError::Backend(format!(
+                    "release at {}: {e}",
+                    checkout.mount_path.display()
+                ))
+            });
+        drop(checkout);
+        result
     } else {
+        // Only a pre-upgrade journal can reach the old pool reset.
+        if let Ok(mut guard) = checkout.captured_changed_paths.lock() {
+            *guard = end_reset_paths
+                .flatten()
+                .map(vepo_project::ResetPlan::Lease);
+        }
         projector.unmount(checkout)
     };
+    drop(owner);
     if let Err(e) = unmount {
         if let Some((mut stream, _payload)) = final_end_reply {
             let err_resp = LeaseResp {
                 ok: false,
-                error: Some(format!("unmount failed: {e}")),
+                error: Some(format!(
+                    "unmount failed: {e}{}",
+                    end_preserved
+                        .as_ref()
+                        .map(|p| format!(". Local files moved to {}", p.dir.display()))
+                        .unwrap_or_default()
+                )),
                 slot_index,
                 ..Default::default()
             };
@@ -3097,36 +2902,29 @@ fn preserve_local_files_before_reset(
     };
     let cur_view = VirtualView::for_delta(repo_root, cur, store.cas());
     let mut observation_errors = Vec::new();
-    let files = rule.user_files_to_keep(&checkout.mount_path, paths, &mut |rel| {
-        if should_skip_watch_path(rel) {
-            return false;
+    let needs_copy = |rel: &str| -> Result<bool> {
+        if vepo_core::is_slot_marker_path(rel) {
+            return Ok(false);
         }
-        // Overlays never enter the Delta. An edited overlay needs a recovery
-        // copy even if the same path also exists in the Git base.
+        // Overlays never enter the Delta, even over a tracked path.
         if is_overlay(rel) {
-            return match (
-                native::working(&checkout.mount_path, rel),
-                native::working(repo_root, rel),
-            ) {
-                (Ok(a), Ok(b)) => a != b,
-                (Err(e), _) | (_, Err(e)) => {
-                    observation_errors.push(format!("cannot inspect overlay {rel}: {e}"));
-                    false
-                }
-            };
+            return Ok(
+                native::working(&checkout.mount_path, rel)? != native::working(repo_root, rel)?
+            );
         }
-        // Tracked at base: the reset restores it, and its edits were saved (or the caller asked
-        // to discard them with `--no-capture`).
-        if matches!(
-            vepo_direct::read_base_file(repo_root, Some(&cur.base.git_oid), rel),
-            Ok(Some(_))
-        ) {
-            return false;
+        // Tracked edits were saved or explicitly discarded (--no-capture).
+        if vepo_direct::source::read_base(repo_root, cur_view.base_oid(), rel)? != Leaf::Absent {
+            return Ok(false);
         }
-        let dst = checkout.mount_path.join(rel);
-        // Saved in the Delta with these exact bytes: nothing is lost.
-        !(matches!(cur_view.read_file(rel), Ok(Some(_)))
-            && slot_path_matches_view(&dst, &cur_view, rel, false))
+        // A watcher exclusion does not make the file disposable. Preserve
+        // ignored local files unless the saved Delta already represents them.
+        Ok(cur_view.leaf(rel)?.entry() != native::working(&checkout.mount_path, rel)?)
+    };
+    let files = rule.user_files_to_keep(&checkout.mount_path, paths, &mut |rel| {
+        needs_copy(rel).unwrap_or_else(|e| {
+            observation_errors.push(format!("cannot inspect local file {rel}: {e}"));
+            false
+        })
     });
     if !observation_errors.is_empty() {
         return (None, observation_errors);
@@ -3176,6 +2974,40 @@ fn resolve_unmount_changed_paths(
     None
 }
 
+/// Status compares against the Slot's HEAD, which may itself carry local
+/// commits. Account for those, plus Delta-owned paths (including deletions),
+/// in both read-only status and a checkpoint rescan.
+#[cfg(unix)]
+fn git_save_candidates(
+    dir: &Path,
+    cur: &Delta,
+    ops: &BTreeMap<String, Vec<DeltaOp>>,
+) -> Result<Option<Vec<String>>> {
+    let Some(mut paths) = scan_slot_dirty_paths_git(dir) else {
+        return Ok(None);
+    };
+    if vepo_project::slot_head::slot_head_oid(dir).as_deref() != Some(&cur.base.git_oid) {
+        let names = git_out(
+            dir,
+            &[
+                "diff",
+                "--name-only",
+                "--no-renames",
+                "-z",
+                &cur.base.git_oid,
+                "HEAD",
+                "--",
+            ],
+        )
+        .context("failed to enumerate committed Slot changes")?;
+        for name in names.split(|b| *b == 0).filter(|n| !n.is_empty()) {
+            paths.push(std::str::from_utf8(name)?.to_owned());
+        }
+    }
+    paths.extend(ops.keys().cloned());
+    Ok(Some(paths))
+}
+
 /// Fast fallback dirty-path discovery for leased slots when FSEvents overflows and
 /// `skip_pre_snapshot` was enabled.
 #[cfg(unix)]
@@ -3199,14 +3031,14 @@ fn scan_slot_dirty_paths_git(slot_dir: &Path) -> Option<Vec<String>> {
         let xy = &rec[0..2];
         let path_bytes = &rec[3..];
         let rel = String::from_utf8_lossy(path_bytes).to_string();
-        if !should_skip_watch_path(&rel) {
+        if !reserved_path(&rel) && (xy != b"??" || !should_skip_watch_path(&rel)) {
             paths.push(rel);
         }
         // Renames/copies emit a second NUL-terminated source path entry.
         if xy[0] == b'R' || xy[0] == b'C' || xy[1] == b'R' || xy[1] == b'C' {
             if let Some(orig) = it.next() {
                 let orig_rel = String::from_utf8_lossy(orig).to_string();
-                if !should_skip_watch_path(&orig_rel) {
+                if !reserved_path(&orig_rel) {
                     paths.push(orig_rel);
                 }
             }
@@ -3352,17 +3184,23 @@ pub fn report_preserved(delta: &str, resp: &LeaseResp) {
 /// End an active lease and return its final response.
 pub fn end_lease_resp(
     repo_root: &Path,
-    target: &str,
+    meta: &LeaseMeta,
     capture: bool,
     discard_staged: bool,
     parent_op_id: Option<&str>,
 ) -> Result<LeaseResp> {
-    let sock = lease_sock_path(repo_root, target);
-    // A daemon started before an upgrade may not implement the release guard.
-    // Protect its index before asking it to end, even for an explicit discard.
-    if sock.exists() {
-        let meta: LeaseMeta =
-            serde_json::from_slice(&fs::read(lease_meta_path(repo_root, target))?)?;
+    let req = LeaseReq {
+        op: "end".into(),
+        capture,
+        discard_staged,
+        run_id: parent_op_id.map(str::to_string),
+        events_off: req_events_off(),
+        ..Default::default()
+    };
+    #[cfg(unix)]
+    {
+        // Older daemons lack the release guard. Check their actual Slot,
+        // then pin the end request to the process described by this record.
         let dir = Path::new(&meta.slot_dir);
         if dir
             .file_name()
@@ -3370,18 +3208,10 @@ pub fn end_lease_resp(
         {
             vepo_project::slot_head::check_slot_index_for_release(dir, capture, discard_staged)?;
         }
+        send_lease_req_on(owner::checked_stream(repo_root, &meta.delta, meta)?, &req)
     }
-    send_lease_req(
-        &sock,
-        &LeaseReq {
-            op: "end".into(),
-            capture,
-            discard_staged,
-            run_id: parent_op_id.map(str::to_string),
-            events_off: req_events_off(),
-            ..Default::default()
-        },
-    )
+    #[cfg(not(unix))]
+    send_lease_req(&lease_sock_path(repo_root, &meta.delta), &req)
 }
 
 /// Return all currently alive lease metadata records for `repo_root`.
@@ -3398,14 +3228,16 @@ pub fn list_active_leases(repo_root: &Path) -> Result<Vec<LeaseMeta>> {
         }
         if let Ok(raw) = fs::read_to_string(&p) {
             if let Ok(meta) = serde_json::from_str::<LeaseMeta>(&raw) {
-                let alive = send_lease_req(
-                    Path::new(&meta.sock_path),
-                    &LeaseReq {
-                        op: "ping".into(),
-                        ..Default::default()
-                    },
-                )
-                .is_ok();
+                #[cfg(unix)]
+                let alive = p == lease_meta_path(repo_root, &meta.delta)
+                    && owner::ping(repo_root, &meta.delta)
+                        .ok()
+                        .flatten()
+                        .is_some_and(|(pid, reply)| {
+                            owner::matches(repo_root, &meta.delta, &meta, pid, &reply)
+                        });
+                #[cfg(not(unix))]
+                let alive = false;
                 if alive {
                     out.push(meta);
                 }
@@ -3449,7 +3281,6 @@ pub struct SlotReport {
 /// unreachable with unknown unsaved state, never as "nothing unsaved".
 #[cfg(unix)]
 pub fn slot_reports(repo_root: &Path) -> Vec<SlotReport> {
-    use std::os::unix::net::UnixStream;
     let dir = repo_root.join(".vepo").join("leases");
     let Ok(entries) = fs::read_dir(&dir) else {
         return Vec::new();
@@ -3466,7 +3297,7 @@ pub fn slot_reports(repo_root: &Path) -> Vec<SlotReport> {
         else {
             continue;
         };
-        let Ok(stream) = UnixStream::connect(&meta.sock_path) else {
+        let Ok(stream) = owner::checked_stream(repo_root, &meta.delta, &meta) else {
             // A leftover record whose Slot directory is gone holds nothing to report.
             if Path::new(&meta.slot_dir).is_dir() {
                 out.push(SlotReport {
@@ -3529,7 +3360,11 @@ pub fn cmd_lease_end(
     discard_staged: bool,
     parent_op_id: Option<&str>,
 ) -> Result<()> {
-    let resp = end_lease_resp(repo_root, target, !no_capture, discard_staged, parent_op_id)?;
+    let meta: LeaseMeta = serde_json::from_slice(&fs::read(lease_meta_path(repo_root, target))?)?;
+    if meta.delta != target {
+        bail!("lease registration mismatch for `{target}`");
+    }
+    let resp = end_lease_resp(repo_root, &meta, !no_capture, discard_staged, parent_op_id)?;
     if !resp.ok {
         bail!(
             "lease error: {}",
@@ -3562,7 +3397,7 @@ pub fn cmd_lease_ls(repo_root: &Path) -> Result<()> {
 /// Fast-path execution inside an active leased slot (`vepo run` auto-reuses an active lease).
 /// Returns `Ok(Some(exit_code))` if an active lease handled the command, or `Ok(None)` if no lease is active.
 /// The command's writes are checkpointed into the Delta, so this is only for runs with capture on;
-/// `vepo_project::lease_client::plan_capture_off_run` places the others.
+/// `vepo_project::execution::admit` places the others.
 #[allow(clippy::too_many_arguments)]
 pub fn try_run_in_lease(
     repo_root: &Path,
@@ -3573,39 +3408,20 @@ pub fn try_run_in_lease(
     manifest_path: Option<&Path>,
     parent_op_id: Option<&str>,
 ) -> Result<Option<i32>> {
-    let sock = lease_sock_path(repo_root, target);
-    if !sock.exists() {
-        return Ok(None);
-    }
     let t_total = Instant::now();
     let run_op_id = vepo_core::events::new_op_id();
     let t_sync = Instant::now();
-    // `sync_all` saves pending Slot writes before applying a moved ref (bare `sync` would
-    // overwrite them), and refuses rather than lose them.
-    let sync_resp = match send_lease_req(
-        &sock,
-        &LeaseReq {
-            op: "sync_all".into(),
-            capture: true,
-            run_id: parent_op_id.map(str::to_string),
-            events_off: req_events_off(),
-            ..Default::default()
-        },
-    ) {
-        Ok(r) => r,
-        // Only a stale socket should fall back to a fresh projection.
-        // A live daemon can refuse sync to protect unsaved work.
-        Err(e) if is_lease_socket_unusable(&e) => return Ok(None),
-        Err(e) => return Err(e),
+    let Some(capture) = vepo_project::lease_client::begin_capture(repo_root, target, &run_op_id)?
+    else {
+        return Ok(None);
     };
+    let sync_resp = capture.slot();
     let mount_us = t_sync.elapsed().as_micros() as u64;
     let mount_ms = (mount_us / 1000) as u128;
-    let slot_dir = PathBuf::from(sync_resp.slot_dir.context("lease missing slot_dir")?);
-    let delta_id = sync_resp.delta_id.unwrap_or_default();
-    let base_oid = sync_resp.base_oid.unwrap_or_default();
-    let compose_project = sync_resp.compose_project.unwrap_or_default();
-    let port_offset = sync_resp.slot_index * 100;
-    let disable_sandbox = no_sandbox || sync_resp.sandbox_off;
+    let slot_dir = &sync_resp.slot_dir;
+    let slot_index = sync_resp.slot_index;
+    let port_offset = slot_index * 100;
+    let disable_sandbox = no_sandbox;
 
     let mut cmd = {
         #[cfg(target_os = "macos")]
@@ -3615,17 +3431,13 @@ pub fn try_run_in_lease(
                 c.args(&command[1..]);
                 c
             } else {
-                let profile = match sync_resp.seatbelt_profile {
-                    Some(p) => p,
-                    None => {
-                        let cfg = VepoConfig::load(repo_root);
-                        vepo_project::build_macos_seatbelt_profile(
-                            repo_root,
-                            &slot_dir,
-                            &cfg.readonly_paths,
-                            false,
-                        )?
-                    }
+                // An older lease may have mounted before the current policy
+                // was loaded. Always enforce paths in this command's snapshot.
+                let profile = match sync_resp.seatbelt_profile.as_ref() {
+                    Some(p) if _readonly.is_empty() => p.clone(),
+                    _ => vepo_project::build_macos_seatbelt_profile(
+                        repo_root, slot_dir, _readonly, false,
+                    )?,
                 };
                 let mut c = Command::new(&command[0]);
                 c.args(&command[1..]);
@@ -3635,9 +3447,7 @@ pub fn try_run_in_lease(
         }
         #[cfg(target_os = "linux")]
         {
-            let mut paths = VepoConfig::load(repo_root).readonly_paths;
-            paths.extend_from_slice(_readonly);
-            vepo_project::linux_overlay::directory_command(&command[0], &command[1..], &paths)?
+            vepo_project::linux_overlay::directory_command(&command[0], &command[1..], _readonly)?
         }
         #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         {
@@ -3648,14 +3458,14 @@ pub fn try_run_in_lease(
         }
     };
 
-    cmd.current_dir(&slot_dir)
+    cmd.current_dir(slot_dir)
         .env("VEPO_LEASE", "1")
         .env("VEPO_DELTA", target)
-        .env("VEPO_DELTA_ID", &delta_id)
-        .env("VEPO_BASE_OID", &base_oid)
-        .env("VEPO_SLOT", sync_resp.slot_index.to_string())
+        .env("VEPO_DELTA_ID", &sync_resp.delta_id)
+        .env("VEPO_BASE_OID", &sync_resp.base_oid)
+        .env("VEPO_SLOT", slot_index.to_string())
         .env("VEPO_PORT_OFFSET", port_offset.to_string())
-        .env("COMPOSE_PROJECT_NAME", &compose_project)
+        .env("COMPOSE_PROJECT_NAME", &sync_resp.compose_project)
         .env("pnpm_config_verify_deps_before_run", "false");
     if !disable_sandbox {
         cmd.env("VEPO_IN_SANDBOX", "1");
@@ -3667,12 +3477,12 @@ pub fn try_run_in_lease(
         let mf = serde_json::json!({
             "repo_root": repo_root.display().to_string(),
             "delta_name": target,
-            "delta_id": delta_id,
-            "base_oid": base_oid,
+            "delta_id": sync_resp.delta_id,
+            "base_oid": sync_resp.base_oid,
             "slot_index": sync_resp.slot_index,
             "mount_path": slot_dir.display().to_string(),
             "port_offset": port_offset,
-            "compose_project": compose_project,
+            "compose_project": sync_resp.compose_project,
             "services": sync_resp.services,
             "leased": true,
         });
@@ -3702,17 +3512,7 @@ pub fn try_run_in_lease(
     #[cfg(not(unix))]
     let exit_code = status.code().unwrap_or(-1);
 
-    let cp_res = send_lease_req(
-        &sock,
-        &LeaseReq {
-            op: "checkpoint".into(),
-            capture: true,
-            run_id: Some(run_op_id.clone()),
-            events_off: req_events_off(),
-            ..Default::default()
-        },
-    )
-    .map(|cp| (cp.lifted, cp.artifacts_ignored));
+    let cp_res = capture.finish(exit_code);
     let total_us = t_total.elapsed().as_micros() as u64;
     vepo_core::events::record_run(
         Some(repo_root),
@@ -3726,11 +3526,11 @@ pub fn try_run_in_lease(
         true,
         vepo_core::events::ExitClass::from_exit_code(exit_code),
     );
-    let (lifted, ignored) = cp_res?;
+    let cp = cp_res?;
 
     eprintln!(
         "[vepo] lease=slot-{} mount={}ms exec={}ms exit={} lifted={} artifacts_ignored={}",
-        sync_resp.slot_index, mount_ms, exec_ms, exit_code, lifted, ignored
+        slot_index, mount_ms, exec_ms, exit_code, cp.lifted, cp.artifacts_ignored
     );
     Ok(Some(exit_code))
 }
@@ -4247,6 +4047,46 @@ mod tests {
         assert_eq!(installed(before, after, false), after);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn lease_save_policy_requires_a_readable_pin_even_for_ignored_paths() {
+        let fixture = tempfile::tempdir().unwrap();
+        let store = VepoStore::init(fixture.path()).unwrap();
+        let view =
+            VirtualView::new_with_base(fixture.path(), Some("f".repeat(40)), &[], store.cas());
+        for delta_owned in [false, true] {
+            assert!(save_base(&view, "ignored", delta_owned, || true).is_err());
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn source_view_staged_link_is_not_a_file_with_identical_bytes() {
+        let fixture = tempfile::tempdir().unwrap();
+        let store = VepoStore::init(fixture.path()).unwrap();
+        let slot = tempfile::tempdir().unwrap();
+        let view = VirtualView::new(fixture.path(), &[], store.cas());
+        let path = "entry";
+        fs::write(fixture.path().join(path), b"target").unwrap();
+        std::os::unix::fs::symlink("target", slot.path().join(path)).unwrap();
+        assert!(!staged_path_captured_in_view(
+            slot.path(),
+            &view,
+            path,
+            &[],
+            true
+        ));
+        fs::remove_file(fixture.path().join(path)).unwrap();
+        std::os::unix::fs::symlink("target", fixture.path().join(path)).unwrap();
+        assert!(staged_path_captured_in_view(
+            slot.path(),
+            &view,
+            path,
+            &[],
+            true
+        ));
+    }
+
     static SYNC_TIMEOUT_ENV_LOCK: Mutex<()> = Mutex::new(());
 
     struct EnvGuard {
@@ -4395,5 +4235,22 @@ mod tests {
         assert_eq!(commits.len(), 1);
         assert_eq!(commits[0].message, "Add b");
         assert_eq!(added, vec!["b.txt".to_string()]);
+
+        fs::write(slot.join(" extra "), "").unwrap();
+        git(&["add", "-N", "--", " extra "]);
+        assert_eq!(read_slot_git_record(&slot, &base).1, ["b.txt"]);
+        fs::write(slot.join(".vepo-slot-intent-added"), " extra \n").unwrap();
+        git(&["add", "--", " extra "]);
+        assert_eq!(read_slot_git_record(&slot, &base).1, [" extra ", "b.txt"]);
+
+        // Virtual leases expose the same gitfile shape. Their nested
+        // in-Slot rules must work without an OS mount in this fixture.
+        fs::create_dir(slot.join("nested")).unwrap();
+        fs::write(slot.join("nested/.gitignore"), "private\n").unwrap();
+        let paths = BTreeSet::from(["nested/private".to_owned(), "nested/shared".to_owned()]);
+        assert_eq!(
+            vepo_project::local_files::slot_ignored_paths(&slot, &paths).unwrap(),
+            BTreeSet::from(["nested/private".to_owned()])
+        );
     }
 }

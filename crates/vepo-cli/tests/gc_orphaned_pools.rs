@@ -96,6 +96,15 @@ fn create_and_release_slot(
         "pool .vepo-repo-root must match canonical repo root"
     );
     vepo_ok(home, skel_dir, repo, &["slot", "remove", delta]);
+    assert!(!slot_path.exists());
+    // Exercise the legacy gitfile + alternates layout through a native capture job.
+    vepo_ok(
+        home,
+        skel_dir,
+        repo,
+        &["run", "--backend", "mac-skeleton", delta, "--", "true"],
+    );
+    assert!(slot_path.join(".git").is_file());
     (pool_path, slot_path)
 }
 

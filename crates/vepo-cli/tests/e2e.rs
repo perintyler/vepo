@@ -4,11 +4,24 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use tempfile::TempDir;
 
-/// A `vepo serve` child that is stopped with SIGTERM (so it cleans up its server process group)
-/// and reaped, also when a test assertion fails.
-struct ServeGuard(std::process::Child, bool);
+/// Reap a fixture child even on panic. Give servers SIGTERM first so they can
+/// clean up their own process groups.
+struct ChildGuard(std::process::Child, bool);
 
-impl ServeGuard {
+impl ChildGuard {
+    fn expect_success(&mut self) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+        loop {
+            if let Some(status) = self.0.try_wait().unwrap() {
+                self.1 = true;
+                assert!(status.success(), "child failed with {status}");
+                return;
+            }
+            assert!(std::time::Instant::now() < deadline, "child did not exit");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+
     fn stop(&mut self) {
         if self.1 {
             return;
@@ -27,7 +40,7 @@ impl ServeGuard {
     }
 }
 
-impl Drop for ServeGuard {
+impl Drop for ChildGuard {
     fn drop(&mut self) {
         self.stop();
     }
@@ -219,7 +232,11 @@ fn cli_mcp_stdio_roundtrip() {
         "{}",
         lines[0]
     );
-    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 27);
+    let tools = lines[1]["result"]["tools"].as_array().unwrap();
+    assert_eq!(tools.len(), 30);
+    for name in ["vepo_draft", "vepo_splice", "vepo_syntax"] {
+        assert!(tools.iter().any(|tool| tool["name"] == name));
+    }
     assert!(lines[2]["result"]["content"][0]["text"]
         .as_str()
         .unwrap()
@@ -904,6 +921,60 @@ fn new_with_explicit_base_ref_and_multi_base_isolation() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn live_mount_stop_with_pending_events_saves_the_last_edit() {
+    use std::time::{Duration, Instant};
+    let tmp = setup_repo();
+    let repo = tmp.path();
+    let mounts = repo.join(".vepo/mounts");
+    let wait_for = |path: &Path| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !path.exists() {
+            assert!(Instant::now() < deadline, "waiting for {}", path.display());
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    assert_eq!(run_cmd(repo, vepo_bin(), &["init"], None).0, 0);
+    assert_eq!(run_cmd(repo, vepo_bin(), &["new", "work"], None).0, 0);
+    let child = Command::new(vepo_bin())
+        .current_dir(repo)
+        .args(["mount", "work", "--poll-ms", "40"])
+        .spawn()
+        .unwrap();
+    let mut mount = ChildGuard(child, false);
+    wait_for(&mounts.join("work.pid"));
+    // Hold only this fixture's child until both the write and stop request
+    // are visible. No watcher callback can publish the edit in between.
+    let pid = mount.0.id() as libc::pid_t;
+    let mut status = 0;
+    unsafe {
+        assert_eq!(libc::kill(pid, libc::SIGSTOP), 0);
+        assert_eq!(libc::waitpid(pid, &mut status, libc::WUNTRACED), pid);
+        assert!(libc::WIFSTOPPED(status));
+    }
+    let path = mounts.join("work/src/lib.ts");
+    let mtime = path.metadata().unwrap().modified().unwrap();
+    let original = fs::read_to_string(&path).unwrap();
+    let text = original.replace("a + b", "a - b");
+    assert_ne!(text, original);
+    fs::write(&path, &text).unwrap();
+    fs::File::open(&path).unwrap().set_modified(mtime).unwrap();
+    let stop = Command::new(vepo_bin())
+        .current_dir(repo)
+        .args(["unmount", "work"])
+        .spawn()
+        .unwrap();
+    let mut unmount = ChildGuard(stop, false);
+    wait_for(&mounts.join("work.stop"));
+    assert_eq!(unsafe { libc::kill(pid, libc::SIGCONT) }, 0);
+    unmount.expect_success();
+    mount.expect_success();
+    let (rc, saved, err) = run_cmd(repo, vepo_bin(), &["read", "work", "src/lib.ts"], None);
+    assert_eq!(rc, 0, "{err}");
+    assert_eq!(saved, text);
+}
+
 #[test]
 fn bidirectional_live_mount_and_unmount() {
     let tmp = setup_repo();
@@ -931,6 +1002,16 @@ fn bidirectional_live_mount_and_unmount() {
     );
 
     // 1. Disk -> Delta (simulate human Cmd+S in VS Code)
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        fs::set_permissions(
+            mount_link.join("src/obsolete.ts"),
+            fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
+        symlink("obsolete.ts", mount_link.join("src/alias")).unwrap();
+    }
     fs::write(
         mount_link.join("src/lib.ts"),
         "export function calc(a: number, b: number): number {\n  return a + b + 99;\n}\n",
@@ -996,6 +1077,18 @@ fn bidirectional_live_mount_and_unmount() {
         !mount_link.exists(),
         "mount symlink should be removed after unmount"
     );
+    #[cfg(unix)]
+    {
+        let (rc, _, err) = run_cmd(p, vepo_bin(), &["export", "feat", "-b", "saved"], None);
+        assert_eq!(rc, 0, "{err}");
+        let mode = |path| run_cmd(p, "git", &["ls-tree", "saved", path], None).1;
+        assert!(mode("src/obsolete.ts").starts_with("100755 "));
+        assert!(mode("src/alias").starts_with("120000 "));
+        assert_eq!(
+            run_cmd(p, "git", &["show", "saved:src/alias"], None).1,
+            "obsolete.ts"
+        );
+    }
 }
 
 #[test]
@@ -1044,6 +1137,17 @@ fn check_mount_switch(change_base: bool) {
         0
     );
 
+    #[cfg(unix)]
+    {
+        let script = "chmod +x src/obsolete.ts && ln -s obsolete.ts src/alias";
+        let (rc, _, err) = run_cmd(
+            p,
+            vepo_bin(),
+            &["run", "beta", "--", "sh", "-c", script],
+            None,
+        );
+        assert_eq!(rc, 0, "{err}");
+    }
     // Launch mount in background (`--daemon`) and confirm it returns once ready.
     let (rc, out, err) = run_cmd(
         p,
@@ -1111,8 +1215,19 @@ fn check_mount_switch(change_base: bool) {
         "alpha should remain untouched after switching mount to beta"
     );
 
+    #[cfg(unix)]
+    let typed = (
+        fs::metadata(mount_link.join("src/obsolete.ts")),
+        fs::read_link(mount_link.join("src/alias")),
+    );
     let (rc_unm, out_unm, err_unm) = run_cmd(p, vepo_bin(), &["unmount", "alpha"], None);
     assert_eq!(rc_unm, 0, "unmount failed: {out_unm} {err_unm}");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_ne!(typed.0.unwrap().permissions().mode() & 0o111, 0);
+        assert_eq!(typed.1.unwrap(), Path::new("obsolete.ts"));
+    }
 }
 
 #[test]
@@ -2996,7 +3111,7 @@ fn phase3a_streaming_apply_try_and_cross_slot_dep_identity_acceptance() {
         let port_b = free_port();
 
         // Round 1: `feat` gets slot-0 (v2), `sibling` gets slot-1 (v1)
-        let mut srv_feat = ServeGuard(
+        let mut srv_feat = ChildGuard(
             Command::new(vepo_bin())
                 .current_dir(p)
                 .args([
@@ -3018,7 +3133,7 @@ fn phase3a_streaming_apply_try_and_cross_slot_dep_identity_acceptance() {
         );
         assert_eq!(wait_http(port_a, "2.0.0"), "2.0.0", "feat should load v2");
 
-        let mut srv_sib = ServeGuard(
+        let mut srv_sib = ChildGuard(
             Command::new(vepo_bin())
                 .current_dir(p)
                 .args([
@@ -3051,7 +3166,7 @@ fn phase3a_streaming_apply_try_and_cross_slot_dep_identity_acceptance() {
         // Round 2: Start `sibling` FIRST (lands in slot-0 where feat ran v2!) and `feat` SECOND (slot-1)!
         let port_a2 = free_port();
         let port_b2 = free_port();
-        let mut srv_sib2 = ServeGuard(
+        let mut srv_sib2 = ChildGuard(
             Command::new(vepo_bin())
                 .current_dir(p)
                 .args([
@@ -3077,7 +3192,7 @@ fn phase3a_streaming_apply_try_and_cross_slot_dep_identity_acceptance() {
             "sibling in slot-0 was contaminated by feat's v2!"
         );
 
-        let mut srv_feat2 = ServeGuard(
+        let mut srv_feat2 = ChildGuard(
             Command::new(vepo_bin())
                 .current_dir(p)
                 .args([
@@ -3299,6 +3414,7 @@ fn phase3b_mcp_read_digest_cas_verify_resolve_and_posix_grep_exit() {
     );
     assert!(!err10);
     assert_eq!(r10["verified"], true);
+    assert_eq!(r10["publication_eligible"], false);
 
     let (err11, r11) = call(11, "vepo_diff", serde_json::json!({ "delta": "merged" }));
     assert!(!err11);
@@ -3466,8 +3582,8 @@ fn phase4_per_specifier_imports_conflict_radar_and_flagship_land_queue() {
     );
 
     // 3. Flagship Milestone: two agents fork shared work, Alice reverts flag, Bob adds file,
-    //    third agent `incompat` passes solo but fails when combined with Alice; `vepo queue --land`
-    //    bisects out `incompat` and lands the exact verified Alice+Bob tree!
+    //    the third agent passes solo but fails when combined with Alice. The diagnostic
+    //    queue should identify Alice and Bob as compatible without publishing.
     assert_eq!(run_cmd(p, vepo_bin(), &["new", "shared-parent"], None).0, 0);
     assert_eq!(
         run_cmd(
@@ -3541,8 +3657,6 @@ fn phase4_per_specifier_imports_conflict_radar_and_flagship_land_queue() {
             "q-incompat",
             "--verify",
             verify_cmd,
-            "--land",
-            "--delete",
             "--json",
         ],
         None,
@@ -3553,9 +3667,22 @@ fn phase4_per_specifier_imports_conflict_radar_and_flagship_land_queue() {
     assert_eq!(q_json["solo_failed"], serde_json::json!([]));
     assert_eq!(q_json["incompatible"].as_array().unwrap().len(), 1);
     assert_eq!(q_json["incompatible"][0]["delta"], "q-incompat");
-    assert!(q_json["landed_oid"].is_string());
+    assert!(q_json["landed_oid"].is_null());
+    assert!(!p.join("alice.txt").exists());
+    assert!(!p.join("bob.txt").exists());
 
-    // Exact verified tree landed on main: flag=off (Alice's revert preserved!), alice.txt + bob.txt present, incompat.txt absent!
+    // Independently exercise composition and ordinary land on the selected pair.
+    assert_eq!(
+        run_cmd(
+            p,
+            vepo_bin(),
+            &["compose", "q-alice", "q-bob", "--as", "selected"],
+            None
+        )
+        .0,
+        0
+    );
+    assert_eq!(run_cmd(p, vepo_bin(), &["land", "selected"], None).0, 0);
     assert_eq!(fs::read_to_string(p.join("flag.txt")).unwrap(), "off\n");
     assert!(p.join("alice.txt").is_file());
     assert!(p.join("bob.txt").is_file());
@@ -4186,9 +4313,7 @@ fn grep_rejects_newline_patterns_instead_of_reporting_no_matches() {
 }
 
 #[test]
-fn grep_reads_clean_worktree_files_but_never_dirty_ones() {
-    // Exercise the working-tree read path on a small repo.
-    std::env::set_var("VEPO_WORKTREE_READ_MIN_FILES", "1");
+fn grep_reads_pinned_files_despite_dirty_host() {
     let tmp = setup_repo();
     let p = tmp.path();
     for i in 0..40 {
@@ -4201,9 +4326,6 @@ fn grep_reads_clean_worktree_files_but_never_dirty_ones() {
     fs::write(p.join("src/hit.ts"), "export const needle = 1;\n").unwrap();
     run_cmd(p, "git", &["add", "."], None);
     run_cmd(p, "git", &["commit", "-qm", "files"], None);
-    // Let the index timestamp move past the files' mtimes so stat data is not racy.
-    std::thread::sleep(std::time::Duration::from_millis(1100));
-    run_cmd(p, "git", &["status", "--porcelain"], None);
     assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
     assert_eq!(run_cmd(p, vepo_bin(), &["new", "g"], None).0, 0);
 
@@ -4441,6 +4563,135 @@ fn check_diverged_lockfile(lazy: bool, lock: &str) {
     assert!(p.join("node_modules/dep-a").exists());
 }
 
+#[cfg(unix)]
+#[test]
+fn private_lease_save_policy() {
+    lease_save_policy(false);
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+#[ignore = "needs enabled VepoFS extension or /dev/fuse and fusermount3"]
+fn virtual_lease_save_policy() {
+    lease_save_policy(true);
+}
+
+#[cfg(unix)]
+fn lease_save_policy(lazy: bool) {
+    let tmp = setup_repo();
+    let repo = tmp.path();
+    let pool = TempDir::new().unwrap();
+    let v = |args: &[&str]| {
+        let output = Command::new(vepo_bin())
+            .current_dir(repo)
+            .env("VEPO_LAZY_SLOT", if lazy { "1" } else { "0" })
+            .env("VEPO_LEASE_AUTOSAVE_SECS", "0")
+            .env("VEPO_SKELETON_DIR", pool.path())
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    let status = || serde_json::from_str::<serde_json::Value>(&v(&["status", "--json"])).unwrap();
+    fs::create_dir_all(repo.join("target")).unwrap();
+    fs::write(repo.join("target/tracked"), "base").unwrap();
+    assert_eq!(
+        run_cmd(repo, "git", &["add", "-f", "target/tracked"], None).0,
+        0
+    );
+    assert_eq!(
+        run_cmd(repo, "git", &["commit", "-qm", "track fixture"], None).0,
+        0
+    );
+    v(&["init"]);
+    v(&["new", "policy"]);
+    let slot = std::path::PathBuf::from(v(&["slot", "create", "policy"]));
+    let used_virtual = slot.join(".git").is_file();
+    let recovery_root = slot.parent().unwrap().parent().unwrap();
+    fs::write(slot.join("src/delta.ts"), "first").unwrap();
+    v(&["lease", "checkpoint", "policy"]);
+
+    // The new rule matches itself, two local files, two base files and a
+    // previously checkpointed addition. Only the latter three are source.
+    fs::write(slot.join("src/.gitignore"), "*\n").unwrap();
+    fs::write(slot.join("src/local.txt"), "keep local").unwrap();
+    fs::write(slot.join("src/promoted.txt"), "save later").unwrap();
+    fs::write(slot.join("src/lib.ts"), "modified").unwrap();
+    fs::write(slot.join("src/delta.ts"), "second").unwrap();
+    fs::remove_file(slot.join("src/obsolete.ts")).unwrap();
+    fs::write(slot.join("target/tracked"), "changed").unwrap();
+    let before = status();
+    v(&["lease", "checkpoint", "policy"]);
+    let after = status();
+    // A rule alone can make a previously excluded file saveable.
+    fs::write(slot.join("src/.gitignore"), "*\n!promoted.txt\n").unwrap();
+    let promoted = status();
+    v(&["lease", "checkpoint", "policy"]);
+    let saved = status();
+    v(&["slot", "remove", "policy"]);
+    let reopened = std::path::PathBuf::from(v(&["slot", "create", "policy"]));
+    let modified = fs::read_to_string(reopened.join("src/lib.ts"));
+    let delta = fs::read_to_string(reopened.join("src/delta.ts"));
+    let included = fs::read_to_string(reopened.join("src/promoted.txt"));
+    let tracked = fs::read_to_string(reopened.join("target/tracked"));
+    let absent = ["src/local.txt", "src/.gitignore", "src/obsolete.ts"]
+        .iter()
+        .all(|p| !reopened.join(p).exists());
+    v(&["slot", "remove", "policy"]);
+
+    assert_eq!(used_virtual, lazy, "unexpected Slot backend");
+    assert_eq!(
+        before["active_slots"][0]["unsaved_paths"],
+        serde_json::json!([
+            "src/delta.ts",
+            "src/lib.ts",
+            "src/obsolete.ts",
+            "target/tracked"
+        ]),
+        "{before}"
+    );
+    assert_eq!(
+        after["active_slots"][0]["unsaved_paths"],
+        serde_json::json!([]),
+        "{after}"
+    );
+    assert_eq!(
+        promoted["active_slots"][0]["unsaved_paths"],
+        serde_json::json!(["src/promoted.txt"]),
+        "{promoted}"
+    );
+    assert_eq!(
+        saved["active_slots"][0]["unsaved_paths"],
+        serde_json::json!([]),
+        "{saved}"
+    );
+    assert_eq!(included.unwrap(), "save later");
+    assert_eq!(tracked.unwrap(), "changed");
+    assert_eq!(modified.unwrap(), "modified");
+    assert_eq!(delta.unwrap(), "second");
+    assert!(absent);
+    let recovery = fs::read_dir(recovery_root)
+        .unwrap()
+        .flatten()
+        .find(|item| {
+            item.file_name()
+                .to_string_lossy()
+                .starts_with(".recovery-policy-")
+        })
+        .expect("ignored local files must be recoverable")
+        .path();
+    assert_eq!(
+        fs::read(recovery.join("src/local.txt")).unwrap(),
+        b"keep local"
+    );
+    assert!(recovery.join("src/.gitignore").is_file());
+}
+
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 #[ignore = "needs enabled VepoFS extension or /dev/fuse and fusermount3"]
@@ -4465,6 +4716,12 @@ fn lazy_slot_pins_untouched_trees_and_checkpoints_writes() {
         String::from_utf8(output.stdout).unwrap().trim().to_owned()
     };
     fs::create_dir_all(repo.join("outside/deep")).unwrap();
+    fs::create_dir_all(repo.join("target")).unwrap();
+    fs::write(repo.join("target/tracked.txt"), "initial").unwrap();
+    assert_eq!(
+        run_cmd(repo, "git", &["add", "-f", "target/tracked.txt"], None).0,
+        0
+    );
     let file = repo.join("outside/deep/tool");
     fs::write(&file, "#!/bin/sh\necho pinned\n").unwrap();
     fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
@@ -4522,6 +4779,8 @@ fn lazy_slot_pins_untouched_trees_and_checkpoints_writes() {
         Path::new("deep/tool")
     );
     assert_eq!(run_cmd(&slot, "./outside/link", &[], None).1, "pinned\n");
+    fs::write(slot.join("target/tracked.txt"), "changed").unwrap();
+    fs::write(slot.join("target/generated"), "ignore me").unwrap();
     fs::write(slot.join("outside/new"), "local\n").unwrap();
     v(&["lease", "checkpoint", "lazy"]);
     assert_eq!(v(&["read", "lazy", "outside/new"]), "local");
@@ -4536,6 +4795,11 @@ fn lazy_slot_pins_untouched_trees_and_checkpoints_writes() {
     let reopened = std::path::PathBuf::from(v(&["slot", "create", "lazy"]));
     assert!(!reopened.join("outside/deep/tool").exists());
     assert!(!reopened.join("outside/new").exists());
+    assert_eq!(
+        fs::read(reopened.join("target/tracked.txt")).unwrap(),
+        b"changed"
+    );
+    assert!(!reopened.join("target/generated").exists());
     v(&["slot", "remove", "lazy"]);
 }
 
@@ -4895,15 +5159,10 @@ fn v1_interface_switch_verify_logs_and_land_require_verified() {
     ]);
     assert_eq!(rc, 0, "edit failed: {err}");
 
-    // `vepo land --require-verified` MUST fail before verification (POLICY_REQUIRED or VERIFY_FAILED)
-    let (rc, _, _) = v(&[
-        "land",
-        "fix-v1",
-        "--require-verified",
-        "--verify-cmd",
-        "true",
-    ]);
-    assert_eq!(rc, 6, "unverified land must exit 6 (VERIFY_FAILED)");
+    // Without a fresh command a diagnostic cannot authorize publication.
+    let (rc, _, err) = v(&["land", "fix-v1", "--require-verified"]);
+    assert_eq!(rc, 6);
+    assert!(err.contains("VERIFIED_LAND_UNAVAILABLE"));
 
     // Run `vepo verify fix-v1 --json -- true` and retrieve persisted log via `vepo logs`
     let (rc, vout, verr) = v(&["verify", "fix-v1", "--json", "--", "true"]);
@@ -4914,16 +5173,14 @@ fn v1_interface_switch_verify_logs_and_land_require_verified() {
     assert_eq!(rc, 0);
     assert!(lout.contains(log_id));
 
-    // Now `vepo land fix-v1 --require-verified --verify-cmd true` succeeds via triple-pinned CAS
-    let (rc, lout, lerr) = v(&[
-        "land",
-        "fix-v1",
-        "--require-verified",
-        "--verify-cmd",
-        "true",
-        "--json",
-    ]);
-    assert_eq!(rc, 0, "verified land failed: {lout} {lerr}");
+    // A passing diagnostic cannot establish what actually ran.
+    let (rc, lout, lerr) = v(&["land", "fix-v1", "--require-verified", "--json"]);
+    assert_eq!(rc, 6, "unexpected verified publication: {lout} {lerr}");
+    assert!(lerr.contains("VERIFIED_LAND_UNAVAILABLE"));
+    // Exercise the explicit HEAD guard separately from diagnostic verification.
+    let (_, head, _) = run_cmd(p, "git", &["rev-parse", "HEAD"], None);
+    let (rc, lout, lerr) = v(&["land", "fix-v1", "--expected-head", head.trim(), "--json"]);
+    assert_eq!(rc, 0, "pinned land failed: {lout} {lerr}");
     let landed: serde_json::Value = serde_json::from_str(&lout).unwrap();
     assert!(landed["commit_oid"].as_str().is_some());
 }

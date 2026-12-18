@@ -1,5 +1,5 @@
 #![cfg(unix)]
-//! Saves made through `vepo open` and `vepo mount` racing `vepo gc` and other writers.
+//! Saves made through editors, mounts and the primary workspace racing `vepo gc` and other writers.
 //!
 //! The gc tests stop the publisher between lifting a save and publishing its Delta with
 //! `VEPO_TEST_PUBLISH_BARRIER` (honoured by debug builds only), run `vepo gc` there, and then
@@ -12,6 +12,26 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
+
+#[cfg(debug_assertions)]
+#[path = "publication_race/workspace.rs"]
+mod workspace_publication;
+
+#[cfg(debug_assertions)]
+#[path = "publication_race/create.rs"]
+mod ref_creation;
+
+#[cfg(debug_assertions)]
+#[path = "publication_race/land.rs"]
+mod land_cleanup;
+
+#[cfg(debug_assertions)]
+#[path = "publication_race/owner.rs"]
+mod lease_owner;
+
+#[cfg(debug_assertions)]
+#[path = "publication_race/mount.rs"]
+mod mount;
 
 struct Fixture {
     _tmp: TempDir,
@@ -171,13 +191,91 @@ impl Fixture {
         let finished_early =
             wait_until(Duration::from_secs(3), || gc.try_wait().unwrap().is_some());
         fs::write(self.ctl.join(format!("{site}.release")), b"").unwrap();
+        if !wait_until(Duration::from_secs(30), || gc.try_wait().unwrap().is_some()) {
+            let _ = gc.kill();
+            let _ = gc.wait();
+            panic!("gc still blocked after releasing {site}");
+        }
         let out = gc.wait_with_output().unwrap();
+        eprintln!("{site}: GC finished before release={finished_early}, {out:?}");
         assert!(
             out.status.success(),
             "vepo gc failed: {}",
             String::from_utf8_lossy(&out.stderr)
         );
         finished_early
+    }
+}
+
+#[cfg(debug_assertions)]
+impl Fixture {
+    fn pause_writer(&self, args: &[&str], site: &str) -> Child {
+        for other in [
+            "workspace-blob",
+            "workspace-commit",
+            "ref-create",
+            "land-delete",
+        ] {
+            if other != site {
+                fs::write(self.ctl.join(format!("{other}.release")), b"").unwrap();
+            } else {
+                // A retry in the same fixture must wait for its own release.
+                for suffix in ["reached", "release"] {
+                    let path = self.ctl.join(format!("{site}.{suffix}"));
+                    if path.exists() {
+                        fs::remove_file(path).unwrap();
+                    }
+                }
+            }
+        }
+        let mut writer = self
+            .vepo()
+            .args(args)
+            .env("VEPO_TEST_PUBLISH_BARRIER", &self.ctl)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let reached = self.ctl.join(format!("{site}.reached"));
+        if !wait_until(Duration::from_secs(30), || {
+            reached.exists() || writer.try_wait().unwrap().is_some()
+        }) || !reached.exists()
+        {
+            let _ = writer.kill();
+            panic!("missing {site}: {:?}", writer.wait_with_output());
+        }
+        writer
+    }
+
+    fn finish_writer(&self, mut writer: Child) -> Output {
+        if !wait_until(Duration::from_secs(30), || {
+            writer.try_wait().unwrap().is_some()
+        }) {
+            let _ = writer.kill();
+            let _ = writer.wait();
+            panic!("writer did not finish");
+        }
+        let out = writer.wait_with_output().unwrap();
+        eprintln!("writer: {out:?}");
+        out
+    }
+
+    fn resume_writer(&self, child: Child, site: &str) -> Output {
+        fs::write(self.ctl.join(format!("{site}.release")), b"").unwrap();
+        self.finish_writer(child)
+    }
+
+    fn store(&self) -> vepo_core::VepoStore {
+        vepo_core::VepoStore::open_readonly(&self.repo).unwrap()
+    }
+
+    fn history_ids(&self, name: &str) -> Vec<i64> {
+        self.store()
+            .list_op_log(100, Some(name))
+            .unwrap()
+            .into_iter()
+            .map(|op| op.id)
+            .collect()
     }
 }
 
@@ -481,4 +579,44 @@ fn open_does_not_publish_partially_written_truncated_file() {
             "vepo open published a truncated 0-byte file in Delta {id}; stderr:\n{stderr}"
         );
     }
+}
+
+#[cfg(all(debug_assertions, any(target_os = "macos", target_os = "linux")))]
+#[path = "publication_race/verified.rs"]
+mod strict_publication;
+
+#[test]
+#[cfg(debug_assertions)]
+fn queue_keeps_selected_bytes_across_unrelated_replacement_and_gc() {
+    let f = Fixture::new();
+    f.edit("selected.txt", "original\n");
+    let id = f.store().resolve("work").unwrap().id;
+    let site = "queue-selected";
+    let queue = f.pause_writer(
+        &[
+            "queue",
+            "work",
+            "--json",
+            "--",
+            "grep",
+            "-qx",
+            "original",
+            "selected.txt",
+        ],
+        site,
+    );
+    vepo_core::VepoStore::open(&f.repo)
+        .unwrap()
+        .delete_ref("work")
+        .unwrap();
+    f.ok(&["new", "work"]);
+    f.edit("selected.txt", "replacement\n");
+    f.ok(&["gc"]);
+    let output = f.resume_writer(queue, site);
+    assert!(output.status.success(), "{output:?}");
+    let verdict: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(verdict["accepted"], serde_json::json!(["work"]));
+    assert_eq!(f.read("selected.txt").unwrap().trim(), "replacement");
+    f.ok(&["gc"]);
+    assert!(f.store().get_delta(&id).is_err());
 }

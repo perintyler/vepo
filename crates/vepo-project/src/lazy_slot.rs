@@ -9,6 +9,31 @@ use crate::{MacWarmSkeletonProjector, MountOpts, MountedCheckout, ProjectError};
 use std::sync::{Arc, Mutex};
 use vepo_direct::VirtualView;
 
+// Only native directories support installs, environment and artifact seeding.
+// Explicit execution must refuse the same cases that a lazy lease falls back for.
+pub(crate) fn supports_source_only(
+    root: &std::path::Path,
+    view: &VirtualView<'_>,
+    opts: &MountOpts,
+) -> bool {
+    !(opts.net_isolate
+        || opts.setup_cmd.is_some()
+        || !opts.services.is_empty()
+        || !opts.sync_files.is_empty()
+        || !opts.env_templates.is_empty()
+        || opts.artifact_overlay_dir.is_some()
+        || !crate::mac_skeleton::discover_default_sync_files(root).is_empty()
+        || ["node_modules", ".venv", "venv", "Cargo.toml", ".gitmodules"]
+            .iter()
+            .any(|p| root.join(p).exists())
+        || MacWarmSkeletonProjector::compute_dep_inputs_key_from_host_files(root).is_some()
+        || MacWarmSkeletonProjector::compute_dep_env_key_from_view(view).is_some()
+        || view
+            .touched_paths()
+            .iter()
+            .any(|p| p.ends_with("package.json")))
+}
+
 pub struct LazySlot {
     pub checkout: MountedCheckout,
     #[cfg(target_os = "macos")]
@@ -30,33 +55,17 @@ impl LazySlot {
         }
         MacWarmSkeletonProjector::check_external_deps(view)?;
         let root = skeleton.repo_root();
-        let Some(base) = view.base_oid().filter(|s| s.len() == 40) else {
-            return Ok(None);
-        };
-        // Explicit conservative admission. Only the native path handles
-        // installs, workspace packages, environment and artifact seeding.
-        if opts.setup_cmd.is_some()
-            || !opts.services.is_empty()
-            || !opts.sync_files.is_empty()
-            || !opts.env_templates.is_empty()
-            || opts.artifact_overlay_dir.is_some()
-            || !crate::mac_skeleton::discover_default_sync_files(root).is_empty()
-            || ["node_modules", ".venv", "venv", "Cargo.toml", ".gitmodules"]
-                .iter()
-                .any(|p| root.join(p).exists())
-            || MacWarmSkeletonProjector::compute_dep_inputs_key_from_host_files(root).is_some()
-            || MacWarmSkeletonProjector::compute_dep_env_key_from_view(view).is_some()
-            || view
-                .touched_paths()
-                .iter()
-                .any(|p| p.ends_with("package.json"))
+        if !view
+            .base_oid()
+            .is_some_and(crate::mac_skeleton::is_full_git_oid)
+            || !supports_source_only(root, view, opts)
         {
             return Ok(None);
         }
         let (index, _, lock) = skeleton.acquire_slot(&Default::default())?;
         #[cfg(target_os = "macos")]
         {
-            let projector = MacFSKitProjector::for_lease(root, base);
+            let projector = MacFSKitProjector::for_lease(root);
             let mut checkout = projector.mount(view, opts)?;
             checkout.slot_lock = Some(lock);
             checkout.slot_index = index;
@@ -68,28 +77,15 @@ impl LazySlot {
         #[cfg(target_os = "linux")]
         {
             let start = std::time::Instant::now();
-            let delta = opts.delta_name.as_deref().unwrap_or("delta");
-            let mut engine = VfsEngine::new(root, "vepo", delta, view, None, false, vec![])
+            let engine = VfsEngine::for_execution(root, "vepo", view, opts)
                 .map_err(|e| ProjectError::Backend(e.to_string()))?;
-            engine
-                .pin_git(base)
-                .map_err(|e| ProjectError::Backend(e.to_string()))?;
+            let readonly_slot = engine.readonly();
             let engine = Arc::new(Mutex::new(engine));
             let mount_path = skeleton
                 .pool_path()
                 .join(format!("lazy-{index}-{}", std::process::id()));
             std::fs::create_dir(&mount_path)?;
-            let session = fuser::spawn_mount2(
-                crate::linux_fuse::Fuse(engine.clone()),
-                &mount_path,
-                &[
-                    fuser::MountOption::FSName("vepo".into()),
-                    fuser::MountOption::DefaultPermissions,
-                    fuser::MountOption::NoSuid,
-                    fuser::MountOption::NoDev,
-                ],
-            )
-            .map_err(|err| {
+            let session = mount_engine(engine.clone(), &mount_path, "vepo").map_err(|err| {
                 let _ = std::fs::remove_dir(&mount_path);
                 ProjectError::Backend(format!("mounting lazy Slot with FUSE: {err}"))
             })?;
@@ -105,7 +101,7 @@ impl LazySlot {
                 mount_ms: start.elapsed().as_millis(),
                 warmth: vepo_core::events::RunWarmth::Unknown,
                 slot_index: index,
-                readonly_slot: false,
+                readonly_slot,
                 slot_lock: Some(lock),
                 captured_changed_paths: Default::default(),
                 stream_output: false,
@@ -122,9 +118,9 @@ impl LazySlot {
         }
     }
 
-    pub fn changed_paths(&self) -> Vec<String> {
+    pub fn changed_paths(&self) -> Result<Vec<String>, ProjectError> {
         #[cfg(target_os = "linux")]
-        return self.engine.lock().unwrap().changed_paths();
+        return VfsEngine::observe(&self.engine, VfsEngine::changed_paths);
         #[cfg(target_os = "macos")]
         self.projector.changed_paths(&self.checkout.mount_path)
     }
@@ -140,4 +136,22 @@ impl Drop for LazySlot {
             let _ = std::fs::remove_dir(&self.checkout.mount_path);
         }
     }
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn mount_engine(
+    engine: Arc<Mutex<VfsEngine>>,
+    mount_path: &std::path::Path,
+    name: &str,
+) -> std::io::Result<fuser::BackgroundSession> {
+    fuser::spawn_mount2(
+        crate::linux_fuse::Fuse(engine),
+        mount_path,
+        &[
+            fuser::MountOption::FSName(name.into()),
+            fuser::MountOption::DefaultPermissions,
+            fuser::MountOption::NoSuid,
+            fuser::MountOption::NoDev,
+        ],
+    )
 }

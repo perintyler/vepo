@@ -1,0 +1,326 @@
+use super::*;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::{fs, process::Command};
+use vepo_core::store::drafts::{Buffer, Document};
+use vepo_core::{BaseRef, DeltaOp, OpKind, OpTier, Provenance};
+
+fn git(root: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .args(args)
+        .current_dir(root)
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap())
+        .env("HOME", root)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_AUTHOR_NAME", "Test")
+        .env("GIT_AUTHOR_EMAIL", "v@example.invalid")
+        .env("GIT_COMMITTER_NAME", "Test")
+        .env("GIT_COMMITTER_EMAIL", "v@example.invalid")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{:?}", out.stderr);
+    String::from_utf8(out.stdout).unwrap().trim().into()
+}
+
+fn fixture(root: &Path) -> (VepoStore, BaseRef) {
+    git(root, &["init", "-qb", "main"]);
+    fs::create_dir(root.join("src")).unwrap();
+    fs::write(root.join("src/lib.rs"), "fn old() {}\n").unwrap();
+    git(root, &["add", "."]);
+    git(root, &["commit", "-qm", "base"]);
+    let oid = git(root, &["rev-parse", "HEAD"]);
+    (
+        VepoStore::init(root).unwrap(),
+        BaseRef {
+            repo_root: root.display().to_string(),
+            git_oid: oid,
+        },
+    )
+}
+
+#[test]
+fn bound_files_survive_both_collectors_and_ref_replacement() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let (store, base) = fixture(root);
+    let data = b"fn change() {}\n";
+    let blob = store.put_blob(data).unwrap();
+    let delta = store
+        .create_root_delta(
+            "d",
+            base.clone(),
+            vec![DeltaOp {
+                path: "add.rs".into(),
+                key: "file:*".into(),
+                tier: OpTier::Blob,
+                op: OpKind::PutBlob {
+                    blob: blob.clone(),
+                    executable: true,
+                    base_hash: None,
+                },
+            }],
+            Provenance::new("test", "d"),
+            false,
+        )
+        .unwrap();
+    let input = {
+        let _guard = store.acquire_pub_lock().unwrap();
+        bind(
+            root,
+            &store,
+            &gix::open(root).unwrap(),
+            &[
+                ("src/lib.rs".into(), LangKind::Rust),
+                ("add.rs".into(), LangKind::Rust),
+            ],
+            &Target::Saved(delta.id.0.clone()),
+        )
+        .unwrap()
+    };
+    fs::write(root.join("src/lib.rs"), "invalid {").unwrap();
+    store
+        .create_root_delta("d", base, vec![], Provenance::new("test", "next"), true)
+        .unwrap();
+    store.gc_prune_unreferenced(false).unwrap();
+    assert!(store.get_delta(&delta.id).is_err());
+    assert!(store.cas().get(&blob).is_err());
+    git(root, &["update-ref", "-d", "refs/heads/main"]);
+    git(root, &["reflog", "expire", "--expire=now", "--all"]);
+    git(root, &["prune", "--expire=now"]);
+    assert!(gix::open(root)
+        .unwrap()
+        .find_commit(gix::ObjectId::from_hex(delta.base.git_oid.as_bytes()).unwrap())
+        .is_err());
+    let Outcome::Clean(out) = input.check(&syntax_issue) else {
+        panic!("stale read")
+    };
+    assert_eq!(out.files[0].digest, HashId::from_bytes(b"fn old() {}\n").0);
+    assert_eq!(out.files[1].digest, blob.0);
+    assert!(out.files[1].executable);
+}
+
+#[test]
+fn corrupted_git_blob_cannot_be_substituted_or_read_from_the_host() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let (store, base) = fixture(root);
+    let delta = store
+        .create_root_delta("d", base, vec![], Provenance::new("test", "d"), false)
+        .unwrap();
+    let check = || {
+        run(
+            root,
+            Request {
+                deltas: vec![delta.id.0.clone()],
+                drafts: vec![],
+                paths: vec!["src/lib.rs".into()],
+            },
+        )
+        .unwrap()
+        .results
+        .remove(0)
+    };
+    assert!(matches!(check(), Outcome::Clean(_)));
+    let loose = |id: &str| root.join(".git/objects").join(&id[..2]).join(&id[2..]);
+    let file = loose(&git(root, &["rev-parse", "HEAD:src/lib.rs"]));
+    fs::write(root.join("other"), "fn new() {}\n").unwrap();
+    let other = loose(&git(root, &["hash-object", "-w", "other"]));
+    fs::remove_file(&file).unwrap();
+    fs::copy(other, &file).unwrap();
+    let Outcome::Unavailable { error, .. } = check() else {
+        panic!("accepted bad object")
+    };
+    assert!(error.contains("integrity failure"), "{error}");
+    fs::remove_file(file).unwrap();
+    assert!(matches!(check(), Outcome::Unavailable { .. }));
+}
+
+fn frozen(src: &str, executable: bool) -> FrozenText {
+    Document::flat(Buffer {
+        data: src.as_bytes().to_vec(),
+        executable,
+    })
+    .unwrap()
+    .freeze()
+    .unwrap()
+}
+
+fn file(path: &str, src: &str, executable: bool) -> File {
+    File::new(
+        path.into(),
+        LangKind::from_path(path).unwrap(),
+        frozen(src, executable),
+    )
+}
+
+#[test]
+fn repeated_variants_parse_only_distinct_sources_per_request() {
+    // Eight bound inputs, each with one unique and twelve shared sources.
+    let batch = || {
+        (0..8).map(|i| Input {
+            delta_id: format!("{i:064x}"),
+            draft: (i >= 4).then(|| Draft {
+                name: format!("draft{i}"),
+                token: format!("{:064x}", i + 8),
+            }),
+            files: (0..13)
+                .map(|j| {
+                    let src = match j {
+                        0 => format!("fn variant_{i}() {{}}"),
+                        1 => "fn broken() {".into(),
+                        _ => format!("fn shared_{j}() {{}}"),
+                    };
+                    file(&format!("f{j}.rs"), &src, i % 2 == 0)
+                })
+                .collect(),
+        })
+    };
+    let calls = AtomicUsize::new(0);
+    let counted = |language, text: &FrozenText| {
+        calls.fetch_add(1, Relaxed);
+        syntax_issue(language, text)
+    };
+    let expected: Vec<_> = batch().map(|input| input.check(&counted)).collect();
+    assert_eq!(calls.swap(0, Relaxed), 104);
+    for _ in 0..2 {
+        let results = check_batch(batch().map(Ok).collect(), counted).unwrap();
+        assert_eq!(calls.swap(0, Relaxed), 20);
+        assert_eq!(
+            serde_json::to_vec(&results).unwrap(),
+            serde_json::to_vec(&expected).unwrap()
+        );
+    }
+}
+
+#[test]
+fn exact_match_compares_past_draft_block_boundaries() {
+    use vepo_core::store::drafts::{Change, Updates};
+    let tmp = tempfile::tempdir().unwrap();
+    let (store, base) = fixture(tmp.path());
+    let delta = store
+        .create_root_delta("d", base, vec![], Provenance::new("test", "d"), false)
+        .unwrap();
+    let store = VepoStore::open_drafts(tmp.path()).unwrap();
+    let head = store.start_draft("draft", &delta.id).unwrap();
+    let prefix = format!("// {}\n", "λ".repeat(40_000));
+    let src = format!("{prefix}fn old() {{}}\n");
+    let pending = Document::flat(Buffer {
+        data: b"fn old() {}\n".to_vec(),
+        executable: false,
+    })
+    .unwrap()
+    .edit(&[(0, 0, prefix)])
+    .unwrap();
+    let updates = Updates::from([("src/lib.rs".into(), pending)]);
+    store
+        .change_draft("draft", &head.token, Change::Edit(&updates))
+        .unwrap();
+    let reader = store.draft_reader("draft").unwrap();
+    let split = reader
+        .file("src/lib.rs")
+        .unwrap()
+        .unwrap()
+        .freeze()
+        .unwrap();
+    assert!(split.chunk_at(0).len() < src.len());
+    assert!(same_bytes(&frozen(&src, false), &split));
+    assert!(!same_bytes(&split, &frozen(src.trim_end(), false)));
+    assert!(!same_bytes(
+        &split,
+        &frozen(&src.replace("old", "new"), false)
+    ));
+}
+
+#[test]
+fn sharing_requires_matching_grammar_and_exact_bytes() {
+    let src = "const n: number = 3;";
+    let mut different = frozen("const n: = ;", false);
+    different.digest = frozen(src, false).digest; // Simulate a digest collision.
+    let input = Input {
+        delta_id: "a".repeat(64),
+        draft: None,
+        files: vec![
+            file("a.ts", src, false),
+            file("b.ts", src, true),
+            file("a.js", src, false),
+            File::new("c.ts".into(), LangKind::TypeScript, different),
+        ],
+    };
+    let calls = AtomicUsize::new(0);
+    let results = check_batch(vec![Ok(input)], |language, text| {
+        calls.fetch_add(1, Relaxed);
+        syntax_issue(language, text)
+    })
+    .unwrap();
+    assert_eq!(calls.load(Relaxed), 3);
+    let Outcome::ParseError(result) = &results[0] else {
+        panic!("missing issues")
+    };
+    assert!(result.files[0].issue.is_none());
+    assert!(result.files[1].issue.is_none());
+    assert_eq!(result.files[1].path, "b.ts");
+    assert!(result.files[1].executable);
+    assert!(result.files[2].issue.is_some());
+    assert!(result.files[3].issue.is_some());
+}
+
+#[test]
+fn shared_parser_failure_preserves_each_first_error_and_skips_later_paths() {
+    let input = |path| {
+        Ok(Input {
+            delta_id: "a".repeat(64),
+            draft: None,
+            files: vec![
+                file(path, "fn first() {}", false),
+                file("later.rs", "fn later() {}", false),
+            ],
+        })
+    };
+    let calls = AtomicUsize::new(0);
+    let results = check_batch(vec![input("a.rs"), input("b.rs")], |_, _| {
+        calls.fetch_add(1, Relaxed);
+        Err("parser failed")
+    })
+    .unwrap();
+    assert_eq!(calls.load(Relaxed), 1);
+    for (result, path) in results.iter().zip(["a.rs", "b.rs"]) {
+        let Outcome::Unavailable { error, .. } = result else {
+            panic!("missing failure")
+        };
+        assert_eq!(error, &format!("{path}: parser failed"));
+    }
+}
+
+#[test]
+fn syntax_windows_agree_with_whole_file_parsing_in_every_grammar() {
+    use vepo_lift::ts_lift::has_valid_syntax;
+    for (path, good, bad) in [
+        ("a.ts", "const n: number = 1;", "const n: = ;"),
+        ("a.tsx", "const item = <div/>;", "const item = <div;"),
+        ("a.js", "const a = 1;", "const a = ;"),
+        ("a.rs", "fn main() {}", "fn main() { let a = 1 }"),
+        ("a.py", "x = 1\n", "x = )\n"),
+        (
+            "a.go",
+            "package main\nfunc main() {}\n",
+            "package main\nfunc (\n",
+        ),
+        ("a.rb", "x = 1\n", "x = )\n"),
+        ("a.swift", "let n = 1\n", "let n = )\n"),
+    ] {
+        let lang = LangKind::from_path(path).unwrap();
+        for (src, valid) in [(bad, false), (good, true)] {
+            let doc = frozen(src, false);
+            assert_eq!(
+                has_valid_syntax(lang, src.as_bytes()),
+                valid,
+                "{path}: {src}"
+            );
+            assert_eq!(
+                syntax_issue(lang, &doc).unwrap().is_none(),
+                valid,
+                "{path}: {src}"
+            );
+        }
+    }
+}

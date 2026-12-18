@@ -1,9 +1,10 @@
+pub mod drafts;
 use crate::algebra::compose_deltas_with_lca;
 use crate::cas::{CasError, CasStore};
 use crate::types::{
     validate_rel_path, BaseRef, BlobId, Delta, DeltaId, DeltaOp, HashId, PathError, Provenance,
 };
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -25,6 +26,8 @@ pub enum StoreError {
     NotFound(String),
     #[error("vepo not initialized at {0} (run `vepo init`)")]
     NotInitialized(String),
+    #[error("REF_EXISTS: delta ref `{0}` already exists")]
+    RefExists(String),
     #[error("ref `{name}` changed concurrently (expected {expected}, found {actual})")]
     ConcurrentUpdate {
         name: String,
@@ -98,6 +101,51 @@ pub struct OpLogEntry {
     pub new_delta_id: Option<String>,
 }
 
+/// A coordinator owns the roots until all its workers have joined. The file
+/// lock is independent of gc.lock so a child can itself run GC. After a crash
+/// the kernel releases the lock and the next collection reaps the roots.
+#[must_use]
+pub struct ReadPins<'a> {
+    store: &'a VepoStore,
+    group: String,
+    _owner: fs::File,
+}
+
+impl ReadPins<'_> {
+    /// Keep a derived candidate available for the rest of this operation.
+    pub fn put_candidate(&self, delta: &Delta) -> Result<(), StoreError> {
+        let _publication = self.store.acquire_pub_lock()?;
+        self.store.put_delta(delta)?;
+        self.keep(delta)
+    }
+
+    /// Call under the publication lock, before exposing a new candidate to workers.
+    pub fn keep(&self, delta: &Delta) -> Result<(), StoreError> {
+        self.store.pin_gc_root(
+            &format!("{}:{}", self.group, delta.id.as_str()),
+            delta.id.as_str(),
+            &self.group,
+        )
+    }
+}
+
+impl Drop for ReadPins<'_> {
+    fn drop(&mut self) {
+        // On failure leave both registration and marker for the next collection.
+        if self
+            .store
+            .conn
+            .execute(
+                "DELETE FROM pinned_gc_roots WHERE reason = ?1 AND pin_id = reason || ':' || delta_id",
+                [&self.group],
+            )
+            .is_ok()
+        {
+            let _ = fs::remove_file(self.store.root.join(&self.group));
+        }
+    }
+}
+
 /// RAII guard for the repo-wide advisory publication / GC lock (`<repo>/.vepo/gc.lock`).
 ///
 /// Publication paths hold a shared lock (`LOCK_SH`); GC holds an exclusive lock (`LOCK_EX`),
@@ -160,6 +208,14 @@ impl Drop for GcGuard {
             libc::flock(self.file.as_raw_fd(), libc::LOCK_UN);
         }
     }
+}
+
+/// Checked only inside the transaction that publishes the ref and its history.
+#[derive(Clone, Copy)]
+enum RefCondition<'a> {
+    Absent,
+    Matches(&'a DeltaId),
+    Any,
 }
 
 /// Persistent SQLite WAL + BLAKE3 CAS Delta Store living under `<repo>/.vepo/`.
@@ -445,200 +501,40 @@ impl VepoStore {
         Ok(self.cas.get(id)?)
     }
 
-    /// Persist a Delta node into the DAG atomically inside a transaction (validating all paths).
     pub fn put_delta(&self, delta: &Delta) -> Result<DeltaId, StoreError> {
-        let _pub_guard = self.acquire_pub_lock()?;
-        for op in &delta.ops {
-            validate_rel_path(&op.path)?;
-            if let crate::types::OpKind::RenameFile { from } = &op.op {
-                validate_rel_path(from)?;
-            }
-        }
-        let base_json = serde_json::to_string(&delta.base)?;
-        let full_ops_json = serde_json::to_string(&delta.ops)?;
-        let ops_json = self
-            .try_encode_incremental_ops(delta, &full_ops_json)
-            .unwrap_or(full_ops_json);
-        let conflicts_json = serde_json::to_string(&delta.conflicts)?;
-        let ops_val = encode_json_col(ops_json);
-        let conflicts_val = encode_json_col(conflicts_json);
-        let prov_json = serde_json::to_string(&delta.provenance)?;
-        let created_at = delta.provenance.created_at.to_rfc3339();
-
-        self.conn.execute_batch("BEGIN IMMEDIATE")?;
-        let res = (|| -> Result<(), StoreError> {
-            self.conn.execute(
-                "INSERT OR IGNORE INTO deltas (id, base_json, ops_json, conflicts_json, prov_json, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![
-                    delta.id.as_str(),
-                    base_json,
-                    ops_val,
-                    conflicts_val,
-                    prov_json,
-                    created_at
-                ],
-            )?;
-
-            for (ord, parent) in delta.parents.iter().enumerate() {
-                self.conn.execute(
-                    "INSERT OR IGNORE INTO delta_parents (delta_id, parent_id, ord) VALUES (?1, ?2, ?3)",
-                    params![delta.id.as_str(), parent.as_str(), ord as i64],
-                )?;
-            }
-            Ok(())
-        })();
-
-        match res {
-            Ok(()) => {
-                self.conn.execute_batch("COMMIT")?;
-                Ok(delta.id.clone())
-            }
-            Err(e) => {
-                let _ = self.conn.execute_batch("ROLLBACK");
-                Err(e)
-            }
-        }
+        self.persist_delta(delta, None)
     }
 
-    /// Persist a Delta and atomically compare-and-swap `ref_name` in ONE SQLite transaction.
+    /// Store the Delta and claim a previously absent name, or roll back both.
+    pub fn put_delta_and_create_ref(
+        &self,
+        delta: &Delta,
+        name: &str,
+    ) -> Result<DeltaId, StoreError> {
+        self.persist_delta(delta, Some((name, RefCondition::Absent)))
+    }
+
     pub fn put_delta_and_cas_ref(
         &self,
         delta: &Delta,
         ref_name: &str,
         expected_old: &DeltaId,
     ) -> Result<DeltaId, StoreError> {
-        let _pub_guard = self.acquire_pub_lock()?;
-        for op in &delta.ops {
-            validate_rel_path(&op.path)?;
-            if let crate::types::OpKind::RenameFile { from } = &op.op {
-                validate_rel_path(from)?;
-            }
-        }
-        let base_json = serde_json::to_string(&delta.base)?;
-        let full_ops_json = serde_json::to_string(&delta.ops)?;
-        let ops_json = self
-            .try_encode_incremental_ops(delta, &full_ops_json)
-            .unwrap_or(full_ops_json);
-        let conflicts_json = serde_json::to_string(&delta.conflicts)?;
-        let ops_val = encode_json_col(ops_json);
-        let conflicts_val = encode_json_col(conflicts_json);
-        let prov_json = serde_json::to_string(&delta.provenance)?;
-        let created_at = delta.provenance.created_at.to_rfc3339();
-        let now = chrono::Utc::now().to_rfc3339();
-
-        self.conn.execute_batch("BEGIN IMMEDIATE")?;
-        let res: Result<(), StoreError> = (|| {
-            self.conn.execute(
-                "INSERT OR IGNORE INTO deltas (id, base_json, ops_json, conflicts_json, prov_json, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![
-                    delta.id.as_str(),
-                    base_json,
-                    ops_val,
-                    conflicts_val,
-                    prov_json,
-                    created_at
-                ],
-            )?;
-            for (ord, parent) in delta.parents.iter().enumerate() {
-                self.conn.execute(
-                    "INSERT OR IGNORE INTO delta_parents (delta_id, parent_id, ord) VALUES (?1, ?2, ?3)",
-                    params![delta.id.as_str(), parent.as_str(), ord as i64],
-                )?;
-            }
-            let updated = self.conn.execute(
-                "UPDATE refs SET delta_id = ?1, updated_at = ?2 WHERE name = ?3 AND delta_id = ?4",
-                params![delta.id.as_str(), now, ref_name, expected_old.as_str()],
-            )?;
-            if updated == 0 {
-                let actual = self
-                    .conn
-                    .query_row(
-                        "SELECT delta_id FROM refs WHERE name = ?1",
-                        params![ref_name],
-                        |r| r.get::<_, String>(0),
-                    )
-                    .unwrap_or_else(|_| "<missing>".into());
-                return Err(StoreError::ConcurrentUpdate {
-                    name: ref_name.to_string(),
-                    expected: expected_old.0.clone(),
-                    actual,
-                });
-            }
-            self.conn.execute(
-                "INSERT INTO op_log (timestamp, action, ref_name, old_delta_id, new_delta_id)
-                 VALUES (?1, 'update', ?2, ?3, ?4)",
-                params![now, ref_name, expected_old.as_str(), delta.id.as_str()],
-            )?;
-            Ok(())
-        })();
-        match res {
-            Ok(()) => {
-                self.conn.execute_batch("COMMIT")?;
-                Ok(delta.id.clone())
-            }
-            Err(e) => {
-                let _ = self.conn.execute_batch("ROLLBACK");
-                Err(e)
-            }
-        }
+        self.persist_delta(delta, Some((ref_name, RefCondition::Matches(expected_old))))
     }
 
-    /// Compare-and-swap ref update: only advances `name` if it currently points to `expected_old`.
-    pub fn cas_ref(
-        &self,
-        name: &str,
-        expected_old: &DeltaId,
-        new_id: &DeltaId,
-    ) -> Result<(), StoreError> {
-        let now = chrono::Utc::now().to_rfc3339();
-        self.conn.execute_batch("BEGIN IMMEDIATE")?;
-        let res: Result<(), StoreError> = (|| {
-            let updated = self.conn.execute(
-                "UPDATE refs SET delta_id = ?1, updated_at = ?2 WHERE name = ?3 AND delta_id = ?4",
-                params![new_id.as_str(), now, name, expected_old.as_str()],
-            )?;
-            if updated == 0 {
-                let actual = self
-                    .conn
-                    .query_row(
-                        "SELECT delta_id FROM refs WHERE name = ?1",
-                        params![name],
-                        |r| r.get::<_, String>(0),
-                    )
-                    .optional()?
-                    .unwrap_or_else(|| "<missing>".to_string());
-                return Err(StoreError::ConcurrentUpdate {
-                    name: name.to_string(),
-                    expected: expected_old.short().to_string(),
-                    actual: actual[..actual.len().min(12)].to_string(),
-                });
-            }
-            self.conn.execute(
-                "INSERT INTO op_log (timestamp, action, ref_name, old_delta_id, new_delta_id)
-                 VALUES (?1, 'update', ?2, ?3, ?4)",
-                params![now, name, expected_old.as_str(), new_id.as_str()],
-            )?;
-            Ok(())
-        })();
-        match res {
-            Ok(()) => {
-                self.conn.execute_batch("COMMIT")?;
-                Ok(())
-            }
-            Err(e) => {
-                let _ = self.conn.execute_batch("ROLLBACK");
-                Err(e)
-            }
-        }
-    }
-
-    /// Persist a Delta and bind/update `ref_name` in a single SQLite transaction.
     pub fn put_delta_and_set_ref(
         &self,
         delta: &Delta,
         ref_name: &str,
+    ) -> Result<DeltaId, StoreError> {
+        self.persist_delta(delta, Some((ref_name, RefCondition::Any)))
+    }
+
+    fn persist_delta(
+        &self,
+        delta: &Delta,
+        binding: Option<(&str, RefCondition<'_>)>,
     ) -> Result<DeltaId, StoreError> {
         let _pub_guard = self.acquire_pub_lock()?;
         for op in &delta.ops {
@@ -657,62 +553,159 @@ impl VepoStore {
         let conflicts_val = encode_json_col(conflicts_json);
         let prov_json = serde_json::to_string(&delta.provenance)?;
         let created_at = delta.provenance.created_at.to_rfc3339();
-        let now = chrono::Utc::now().to_rfc3339();
 
-        self.conn.execute_batch("BEGIN IMMEDIATE")?;
-        let res: Result<(), StoreError> = (|| {
-            self.conn.execute(
-                "INSERT OR IGNORE INTO deltas (id, base_json, ops_json, conflicts_json, prov_json, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![
-                    delta.id.as_str(),
-                    base_json,
-                    ops_val,
-                    conflicts_val,
-                    prov_json,
-                    created_at
-                ],
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        tx.execute(
+            "INSERT OR IGNORE INTO deltas (id, base_json, ops_json, conflicts_json, prov_json, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                delta.id.as_str(),
+                base_json,
+                ops_val,
+                conflicts_val,
+                prov_json,
+                created_at
+            ],
+        )?;
+
+        for (ord, parent) in delta.parents.iter().enumerate() {
+            tx.execute(
+                "INSERT OR IGNORE INTO delta_parents (delta_id, parent_id, ord) VALUES (?1, ?2, ?3)",
+                params![delta.id.as_str(), parent.as_str(), ord as i64],
             )?;
-            for (ord, parent) in delta.parents.iter().enumerate() {
-                self.conn.execute(
-                    "INSERT OR IGNORE INTO delta_parents (delta_id, parent_id, ord) VALUES (?1, ?2, ?3)",
-                    params![delta.id.as_str(), parent.as_str(), ord as i64],
-                )?;
-            }
-            let old_id: Option<String> = self
-                .conn
-                .query_row(
-                    "SELECT delta_id FROM refs WHERE name = ?1",
-                    params![ref_name],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            self.conn.execute(
-                "INSERT INTO refs (name, delta_id, updated_at) VALUES (?1, ?2, ?3)
-                 ON CONFLICT(name) DO UPDATE SET delta_id = excluded.delta_id, updated_at = excluded.updated_at",
-                params![ref_name, delta.id.as_str(), now],
-            )?;
-            let action = if old_id.is_some() { "set" } else { "create" };
-            self.conn.execute(
-                "INSERT INTO op_log (timestamp, action, ref_name, old_delta_id, new_delta_id)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![now, action, ref_name, old_id, delta.id.as_str()],
-            )?;
-            Ok(())
-        })();
-        match res {
-            Ok(()) => {
-                self.conn.execute_batch("COMMIT")?;
-                Ok(delta.id.clone())
-            }
-            Err(e) => {
-                let _ = self.conn.execute_batch("ROLLBACK");
-                Err(e)
-            }
         }
+        if let Some((name, condition)) = binding {
+            Self::write_ref(&tx, name, &delta.id, condition)?;
+        }
+        tx.commit()?;
+        Ok(delta.id.clone())
     }
 
-    /// Create and optionally bind a named ref to a new Delta (single transaction when named).
+    /// BEGIN IMMEDIATE serializes writers before the read. A failed condition
+    /// or history insert rolls back the caller's Delta and parent rows too.
+    fn write_ref(
+        tx: &Transaction<'_>,
+        name: &str,
+        new_id: &DeltaId,
+        condition: RefCondition<'_>,
+    ) -> Result<(), StoreError> {
+        let old: Option<String> = tx
+            .query_row("SELECT delta_id FROM refs WHERE name = ?1", [name], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        let action = match condition {
+            RefCondition::Absent if old.is_some() => {
+                return Err(StoreError::RefExists(name.into()))
+            }
+            RefCondition::Matches(expected) => {
+                if old.as_deref() != Some(expected.as_str()) {
+                    return Err(StoreError::ConcurrentUpdate {
+                        name: name.into(),
+                        expected: expected.0.clone(),
+                        actual: old.unwrap_or_else(|| "<missing>".into()),
+                    });
+                }
+                "update"
+            }
+            RefCondition::Any if old.is_some() => "set",
+            _ => "create",
+        };
+        let now = chrono::Utc::now().to_rfc3339();
+        let count = if old.is_some() {
+            tx.execute(
+                "UPDATE refs SET delta_id = ?2, updated_at = ?3 WHERE name = ?1",
+                params![name, new_id.as_str(), now],
+            )?
+        } else {
+            tx.execute(
+                "INSERT INTO refs (name, delta_id, updated_at) VALUES (?1, ?2, ?3)",
+                params![name, new_id.as_str(), now],
+            )?
+        };
+        if count != 1 {
+            return Err(rusqlite::Error::StatementChangedRows(count).into());
+        }
+        let count = tx.execute(
+            "INSERT INTO op_log (timestamp, action, ref_name, old_delta_id, new_delta_id)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![now, action, name, old, new_id.as_str()],
+        )?;
+        if count != 1 {
+            return Err(rusqlite::Error::StatementChangedRows(count).into());
+        }
+        Ok(())
+    }
+
+    fn bind_ref(
+        &self,
+        name: &str,
+        id: &DeltaId,
+        condition: RefCondition<'_>,
+    ) -> Result<(), StoreError> {
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        Self::write_ref(&tx, name, id, condition)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Serialize the final external publication against local ref changes.
+    /// The callback must not request a second write transaction on this store.
+    pub fn while_ref_matches<T>(
+        &self,
+        name: &str,
+        id: &DeltaId,
+        publish: impl FnOnce() -> T,
+    ) -> Result<T, StoreError> {
+        let _guard = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let current = self.get_ref_id(name)?;
+        if current.as_ref() != Some(id) {
+            return Err(StoreError::ConcurrentUpdate {
+                name: name.into(),
+                expected: id.0.clone(),
+                actual: current.map_or_else(|| "<missing>".into(), |v| v.0),
+            });
+        }
+        Ok(publish())
+    }
+
+    pub fn cas_ref(
+        &self,
+        name: &str,
+        expected_old: &DeltaId,
+        new_id: &DeltaId,
+    ) -> Result<(), StoreError> {
+        self.bind_ref(name, new_id, RefCondition::Matches(expected_old))
+    }
+
+    pub fn set_ref(&self, name: &str, delta_id: &DeltaId) -> Result<(), StoreError> {
+        self.bind_ref(name, delta_id, RefCondition::Any)
+    }
+
+    /// Bind an existing immutable ID without ever replacing another writer.
+    pub fn create_ref(&self, name: &str, delta_id: &DeltaId) -> Result<(), StoreError> {
+        self.bind_ref(name, delta_id, RefCondition::Absent)
+    }
+
+    /// User-facing creation is exclusive unless the caller explicitly forces replacement.
+    pub fn create_root_delta(
+        &self,
+        name: &str,
+        base: BaseRef,
+        ops: Vec<DeltaOp>,
+        provenance: Provenance,
+        force: bool,
+    ) -> Result<Delta, StoreError> {
+        let delta = Delta::new(vec![], base, ops, vec![], provenance);
+        if force {
+            self.put_delta_and_set_ref(&delta, name)?;
+        } else {
+            self.put_delta_and_create_ref(&delta, name)?;
+        }
+        Ok(delta)
+    }
+
+    /// Persist a Delta, unconditionally replacing the named ref if supplied.
     pub fn create_delta(
         &self,
         name: Option<&str>,
@@ -731,50 +724,25 @@ impl VepoStore {
         Ok(delta)
     }
 
-    /// O(1) fork: create a new named ref pointing to the exact same Delta (or a new child node).
+    /// Legacy unconditional binding. Callers that require a new name use fork_with_force.
     pub fn fork(&self, from_ref_or_id: &str, new_name: &str) -> Result<Delta, StoreError> {
-        let _pub_guard = self.acquire_pub_lock()?;
-        let existing = self.resolve(from_ref_or_id)?;
-        self.set_ref(new_name, &existing.id)?;
-        Ok(existing)
+        self.fork_with_force(from_ref_or_id, new_name, true)
     }
 
-    /// Bind or update a named ref (e.g. "agent-a", "compose-ab") to a DeltaId.
-    pub fn set_ref(&self, name: &str, delta_id: &DeltaId) -> Result<(), StoreError> {
-        let now = chrono::Utc::now().to_rfc3339();
-        self.conn.execute_batch("BEGIN IMMEDIATE")?;
-        let res: Result<(), StoreError> = (|| {
-            let old_id: Option<String> = self
-                .conn
-                .query_row(
-                    "SELECT delta_id FROM refs WHERE name = ?1",
-                    params![name],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            self.conn.execute(
-                "INSERT INTO refs (name, delta_id, updated_at) VALUES (?1, ?2, ?3)
-                 ON CONFLICT(name) DO UPDATE SET delta_id = excluded.delta_id, updated_at = excluded.updated_at",
-                params![name, delta_id.as_str(), now],
-            )?;
-            let action = if old_id.is_some() { "set" } else { "create" };
-            self.conn.execute(
-                "INSERT INTO op_log (timestamp, action, ref_name, old_delta_id, new_delta_id)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![now, action, name, old_id, delta_id.as_str()],
-            )?;
-            Ok(())
-        })();
-        match res {
-            Ok(()) => {
-                self.conn.execute_batch("COMMIT")?;
-                Ok(())
-            }
-            Err(e) => {
-                let _ = self.conn.execute_batch("ROLLBACK");
-                Err(e)
-            }
+    pub fn fork_with_force(
+        &self,
+        from_ref_or_id: &str,
+        new_name: &str,
+        force: bool,
+    ) -> Result<Delta, StoreError> {
+        let _pub_guard = self.acquire_pub_lock()?;
+        let existing = self.resolve(from_ref_or_id)?;
+        if force {
+            self.set_ref(new_name, &existing.id)?;
+        } else {
+            self.create_ref(new_name, &existing.id)?;
         }
+        Ok(existing)
     }
 
     pub fn delete_ref(&self, name: &str) -> Result<bool, StoreError> {
@@ -1355,17 +1323,145 @@ impl VepoStore {
         Ok(false)
     }
 
-    /// Compose `N` Deltas (by ref or ID) into a new persistent Delta node, optionally naming it.
+    /// Persist the low-level algebra result. Callers publishing user edits
+    /// should use vepo_direct::compose_resolved for projection and path checks.
     pub fn compose(
         &self,
         refs_or_ids: &[&str],
         output_ref: Option<&str>,
         author: &str,
     ) -> Result<Delta, StoreError> {
-        let mut resolved = Vec::with_capacity(refs_or_ids.len());
-        for r in refs_or_ids {
-            resolved.push(self.resolve(r)?);
+        let _publication = self.acquire_pub_lock()?;
+        let inputs = self.pin_inputs(refs_or_ids)?;
+        self.compose_pinned(&inputs, output_ref, author, refs_or_ids)
+    }
+
+    pub fn retain_input(&self, name: &str) -> Result<(Delta, ReadPins<'_>), StoreError> {
+        let (mut inputs, pins) = self.retain_inputs(&[name])?;
+        Ok((inputs.pop().expect("one input"), pins))
+    }
+
+    /// Resolve and retain in one publication window. Only the operation's own
+    /// lock survives into command execution.
+    pub fn retain_inputs(&self, names: &[&str]) -> Result<(Vec<Delta>, ReadPins<'_>), StoreError> {
+        let _publication = self.acquire_pub_lock()?;
+        let inputs = self.pin_inputs(names)?;
+        let group = format!("gc-read-{}", crate::events::new_op_id());
+        let owner = fs::File::create_new(self.root.join(&group))?;
+        owner.lock()?;
+        let pins = ReadPins {
+            store: self,
+            group,
+            _owner: owner,
+        };
+        for d in &inputs {
+            pins.keep(d)?;
         }
+        Ok((inputs, pins))
+    }
+
+    /// Atomically classify the completed diagnostic against its original
+    /// selection. History only, never a verification or a GC root. Store no
+    /// command, output bytes, or draft capability in the bounded journal.
+    pub fn record_diagnostic(
+        &self,
+        target: &str,
+        expected: &DeltaId,
+        draft_token: Option<&str>,
+        metadata: &impl Serialize,
+    ) -> Result<bool, StoreError> {
+        let data = serde_json::to_string(metadata)?;
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let current = if let Some(token) = draft_token {
+            tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM draft_heads WHERE name=?1 AND token=?2 AND base=?3)",
+                params![target, token, expected.as_str()],
+                |row| row.get::<_, bool>(0),
+            )?
+        } else {
+            match self.resolve(target) {
+                Ok(delta) => delta.id == *expected,
+                Err(StoreError::NotFound(_)) => false,
+                Err(e) => return Err(e),
+            }
+        };
+        tx.execute_batch(
+            "CREATE TABLE IF NOT EXISTS virtual_diagnostics(
+            id INTEGER PRIMARY KEY, recorded_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            delta_id TEXT NOT NULL, current_at_exit INTEGER NOT NULL, metadata TEXT NOT NULL
+        )",
+        )?;
+        tx.execute(
+            "INSERT INTO virtual_diagnostics(delta_id,current_at_exit,metadata) VALUES(?1,?2,?3)",
+            params![expected.as_str(), current, data],
+        )?;
+        tx.execute(
+            "DELETE FROM virtual_diagnostics WHERE id <= last_insert_rowid()-256",
+            [],
+        )?;
+        tx.commit()?;
+        Ok(current)
+    }
+
+    /// Resolve each distinct spelling once, keeping order and multiplicity.
+    /// This alone does not protect against GC. See [Self::retain_inputs].
+    pub fn pin_inputs(&self, names: &[&str]) -> Result<Vec<Delta>, StoreError> {
+        let mut inputs: Vec<Delta> = Vec::with_capacity(names.len());
+        let mut seen = std::collections::HashMap::<&str, usize>::new();
+        for name in names {
+            let input = match seen.get(name) {
+                Some(&index) => inputs[index].clone(),
+                None => {
+                    seen.insert(name, inputs.len());
+                    self.resolve(name)?
+                }
+            };
+            inputs.push(input);
+        }
+        Ok(inputs)
+    }
+
+    /// Low-level algebra only, like [Self::compose]. Labels are used only
+    /// for provenance. Never resolve an ID as a mutable ref.
+    pub fn compose_pinned(
+        &self,
+        resolved: &[Delta],
+        output_ref: Option<&str>,
+        author: &str,
+        labels: &[&str],
+    ) -> Result<Delta, StoreError> {
+        self.compose_checked(resolved, output_ref, author, labels, Ok)
+    }
+
+    /// Repair and validate the candidate before any ref or history update.
+    /// A fast-forward reuses the input node unless the check replaces it.
+    pub fn compose_checked<E: From<StoreError>>(
+        &self,
+        resolved: &[Delta],
+        output_ref: Option<&str>,
+        author: &str,
+        labels: &[&str],
+        check: impl FnOnce(Delta) -> Result<Delta, E>,
+    ) -> Result<Delta, E> {
+        let delta = check(self.plan_composition(resolved, author, labels)?)?;
+        if resolved.iter().any(|d| d.id == delta.id) {
+            if let Some(name) = output_ref {
+                self.set_ref(name, &delta.id)?;
+            }
+        } else if let Some(name) = output_ref {
+            self.put_delta_and_set_ref(&delta, name)?;
+        } else {
+            self.put_delta(&delta)?;
+        }
+        Ok(delta)
+    }
+
+    fn plan_composition(
+        &self,
+        resolved: &[Delta],
+        author: &str,
+        labels: &[&str],
+    ) -> Result<Delta, StoreError> {
         if resolved.is_empty() {
             return Err(StoreError::NotFound("no deltas to compose".into()));
         }
@@ -1401,11 +1497,7 @@ impl VepoStore {
             }
         }
         if minimal.len() == 1 {
-            let winner = minimal.remove(0);
-            if let Some(name) = output_ref {
-                self.set_ref(name, &winner.id)?;
-            }
-            return Ok(winner);
+            return Ok(minimal.remove(0));
         }
         let minimal_ids: Vec<DeltaId> = minimal.iter().map(|d| d.id.clone()).collect();
         let lca = match self.find_lca_id(&minimal_ids)? {
@@ -1416,20 +1508,14 @@ impl VepoStore {
         let composed = compose_deltas_with_lca(&delta_refs, lca.as_ref());
         let parents: Vec<DeltaId> = resolved.iter().map(|d| d.id.clone()).collect();
         let base = resolved[0].base.clone();
-        let msg = format!("compose({})", refs_or_ids.join(" + "));
-        let new_delta = Delta::new(
+        let msg = format!("compose({})", labels.join(" + "));
+        Ok(Delta::new(
             parents,
             base,
             composed.ops,
             composed.conflicts,
             Provenance::new(author, msg),
-        );
-        if let Some(name) = output_ref {
-            self.put_delta_and_set_ref(&new_delta, name)?;
-        } else {
-            self.put_delta(&new_delta)?;
-        }
-        Ok(new_delta)
+        ))
     }
 
     /// Find the Lowest Common Ancestor (LCA) of `ids` in the SQLite `delta_parents` DAG
@@ -1540,6 +1626,7 @@ impl VepoStore {
         );
 
         self.conn.execute_batch("BEGIN IMMEDIATE")?;
+        let mut stale_markers = Vec::new();
         let tx_res: Result<(usize, HashSet<HashId>), StoreError> = (|| {
             let mut reachable: HashSet<String> = HashSet::new();
             let mut queue: VecDeque<String> = VecDeque::new();
@@ -1554,6 +1641,13 @@ impl VepoStore {
                 let mut stmt = self.conn.prepare("SELECT delta_id FROM refs")?;
                 for row in stmt.query_map([], |r| r.get::<_, String>(0))? {
                     push_root(row?);
+                }
+                // Draft bases and their ancestors survive ref deletion and process exit.
+                if self.conn.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='draft_heads')", [], |row| row.get::<_,bool>(0))? {
+                    let mut stmt = self.conn.prepare("SELECT base FROM draft_heads")?;
+                    for row in stmt.query_map([], |row| row.get::<_, String>(0))? {
+                        push_root(row?);
+                    }
                 }
                 // 2. Every workspace binding (§9 #6). An `idle_clean` workspace still shows its
                 //    Delta (a detached User Primary Workspace may have no ref), and its unsaved
@@ -1610,12 +1704,55 @@ impl VepoStore {
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
                     Err(e) => return Err(e.into()),
                 }
-                // 3. In-flight pinned GC roots (run/verify/compare/compose/queue)
-                if let Ok(mut stmt) = self.conn.prepare("SELECT delta_id FROM pinned_gc_roots") {
-                    if let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(0)) {
-                        for id in rows.flatten() {
-                            push_root(id);
+                // New readers cannot register while we hold the exclusive GC lock.
+                // Reap only our own unlocked markers, never infer death from PID or age.
+                let mut stale = HashSet::new();
+                for entry in fs::read_dir(&self.root)? {
+                    let entry = entry?;
+                    let name = entry.file_name();
+                    let Some(group) = name.to_str().filter(|name| {
+                        name.strip_prefix("gc-read-").is_some_and(|id| {
+                            id.len() == 16 && id.bytes().all(|b| b.is_ascii_hexdigit())
+                        })
+                    }) else {
+                        continue;
+                    };
+                    if !entry.file_type()?.is_file() {
+                        continue;
+                    }
+                    let marker = match fs::File::options()
+                        .read(true)
+                        .write(true)
+                        .open(entry.path())
+                    {
+                        Ok(file) => file,
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                        Err(e) => return Err(e.into()),
+                    };
+                    match marker.try_lock() {
+                        Ok(()) => {
+                            stale.insert(group.to_owned());
+                            if !dry_run {
+                                self.conn.execute(
+                                    "DELETE FROM pinned_gc_roots WHERE reason = ?1 AND pin_id = reason || ':' || delta_id",
+                                    [group],
+                                )?;
+                                stale_markers.push(entry.path());
+                            }
                         }
+                        Err(fs::TryLockError::WouldBlock) => (),
+                        Err(fs::TryLockError::Error(e)) => return Err(e.into()),
+                    }
+                }
+                let mut stmt = self
+                    .conn
+                    .prepare("SELECT delta_id, CASE WHEN pin_id = reason || ':' || delta_id THEN reason ELSE '' END FROM pinned_gc_roots")?;
+                for row in
+                    stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+                {
+                    let (id, group) = row?;
+                    if !stale.contains(&group) {
+                        push_root(id);
                     }
                 }
                 // 4. Retained verdicts and their constituent candidates
@@ -1762,6 +1899,9 @@ impl VepoStore {
         let (deltas_pruned, referenced_blobs) = match tx_res {
             Ok(v) => {
                 self.conn.execute_batch("COMMIT")?;
+                for marker in stale_markers {
+                    let _ = fs::remove_file(marker);
+                }
                 v
             }
             Err(e) => {
@@ -2041,11 +2181,14 @@ impl VepoStore {
     ) -> Result<(), StoreError> {
         let now = chrono::Utc::now().to_rfc3339();
         let pid = std::process::id() as i64;
-        self.conn.execute(
+        let changed = self.conn.execute(
             "INSERT OR REPLACE INTO pinned_gc_roots (pin_id, delta_id, owner_pid, reason, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5)",
             params![pin_id, delta_id, pid, reason, now],
         )?;
+        if changed != 1 {
+            return Err(std::io::Error::other("GC root registration failed").into());
+        }
         Ok(())
     }
 
@@ -2125,6 +2268,70 @@ mod tests {
             repo_root: dir.display().to_string(),
             git_oid: "0123456789abcdef".to_string(),
         }
+    }
+
+    #[test]
+    fn ref_creation_rolls_back_delta_parents_and_history_on_refusal() {
+        let dir = TempDir::new().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+        let first = store
+            .create_root_delta(
+                "line",
+                test_base(dir.path()),
+                vec![],
+                Provenance::new("t", "initial"),
+                false,
+            )
+            .unwrap();
+        let next = Delta::new(
+            vec![first.id.clone()],
+            first.base.clone(),
+            vec![],
+            vec![],
+            Provenance::new("t", "loser"),
+        );
+        assert!(matches!(
+            store.put_delta_and_create_ref(&next, "line"),
+            Err(StoreError::RefExists(_))
+        ));
+        assert!(matches!(
+            store.create_ref("line", &first.id),
+            Err(StoreError::RefExists(_))
+        ));
+        assert!(matches!(
+            store.put_delta_and_cas_ref(&next, "line", &next.id),
+            Err(StoreError::ConcurrentUpdate { .. })
+        ));
+        let check = || {
+            let reader = VepoStore::open_readonly(dir.path()).unwrap();
+            assert_eq!(reader.resolve("line").unwrap().id, first.id);
+            assert!(matches!(
+                reader.get_delta(&next.id),
+                Err(StoreError::NotFound(_))
+            ));
+            let parents: i64 = reader
+                .conn
+                .query_row(
+                    "SELECT COUNT(*) FROM delta_parents WHERE delta_id=?1",
+                    [next.id.as_str()],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(parents, 0);
+            assert_eq!(reader.list_op_log(10, Some("line")).unwrap().len(), 1);
+        };
+        check();
+        store.conn.execute_batch("CREATE TRIGGER refuse_history BEFORE INSERT ON op_log BEGIN SELECT RAISE(ABORT,'fixture refusal'); END;").unwrap();
+        assert!(store.put_delta_and_set_ref(&next, "line").is_err());
+        check();
+        store
+            .conn
+            .execute_batch("DROP TRIGGER refuse_history")
+            .unwrap();
+        store
+            .put_delta_and_cas_ref(&next, "line", &first.id)
+            .unwrap();
+        assert_eq!(store.resolve("line").unwrap().id, next.id);
     }
 
     #[test]
@@ -2220,6 +2427,176 @@ mod tests {
         assert_eq!(pruned, 0);
         assert!(store.get_delta(&bound.id).is_ok());
         assert!(store.cas().contains(&blob));
+    }
+
+    #[test]
+    fn diagnostic_receipts_cannot_follow_a_reassigned_name_or_draft() {
+        let dir = TempDir::new().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+        let selected = store
+            .create_delta(
+                Some("selected"),
+                vec![],
+                test_base(dir.path()),
+                vec![],
+                Provenance::new("t", "before"),
+            )
+            .unwrap();
+        let other = store
+            .create_delta(
+                None,
+                vec![],
+                test_base(dir.path()),
+                vec![],
+                Provenance::new("t", "after"),
+            )
+            .unwrap();
+        let drafts = VepoStore::open_drafts(dir.path()).unwrap();
+        let head = drafts.start_draft("draft", &selected.id).unwrap();
+        let record = |name, token| {
+            store
+                .record_diagnostic(name, &selected.id, token, &"metadata")
+                .unwrap()
+        };
+        assert!(record("selected", None));
+        assert!(record("draft", Some(&head.token)));
+        assert!(!record("draft", Some("obsolete")));
+        store.set_ref("selected", &other.id).unwrap();
+        assert!(!record("selected", None));
+        store.delete_ref("selected").unwrap();
+        assert!(!record("selected", None));
+        let counts: (u32, u32) = store
+            .conn
+            .query_row(
+                "SELECT count(*),sum(current_at_exit) FROM virtual_diagnostics",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(counts, (5, 2));
+    }
+
+    #[test]
+    fn read_pins_survive_ref_loss_without_blocking_another_collector() {
+        let dir = TempDir::new().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+        let collector = VepoStore::open(dir.path()).unwrap();
+        let blob = store.put_blob(b"original").unwrap();
+        let op = DeltaOp {
+            path: "selected".into(),
+            tier: OpTier::Blob,
+            key: "file:*".into(),
+            op: OpKind::PutBlob {
+                blob: blob.clone(),
+                executable: true,
+                base_hash: None,
+            },
+        };
+        let delta = store
+            .create_delta(
+                Some("job"),
+                vec![],
+                test_base(dir.path()),
+                vec![op],
+                Provenance::new("t", "input"),
+            )
+            .unwrap();
+        let (inputs, pins) = store.retain_inputs(&["job", "job"]).unwrap();
+        assert_eq!(inputs.len(), 2);
+        let candidate = store
+            .create_delta(
+                None,
+                vec![],
+                test_base(dir.path()),
+                vec![],
+                Provenance::new("t", "candidate"),
+            )
+            .unwrap();
+        pins.keep(&candidate).unwrap();
+        collector.delete_ref("job").unwrap();
+        let orphan = collector.put_blob(b"unrelated").unwrap();
+        collector.gc_prune_unreferenced(false).unwrap();
+        assert!(store.get_blob(&orphan).is_err());
+        assert_eq!(store.get_delta(&delta.id).unwrap().id, delta.id);
+        assert_eq!(store.get_blob(&blob).unwrap(), b"original");
+        assert!(store.get_delta(&candidate.id).is_ok());
+        drop(pins);
+        collector.gc_prune_unreferenced(false).unwrap();
+        assert!(store.get_delta(&delta.id).is_err());
+        assert!(store.get_delta(&candidate.id).is_err());
+        assert!(store.get_blob(&blob).is_err());
+    }
+
+    #[test]
+    fn read_pins_reaped_after_owner_exit() {
+        const CHILD: &str = "VEPO_TEST_PIN_CHILD";
+        if let Some(path) = std::env::var_os(CHILD) {
+            let store = VepoStore::open(PathBuf::from(path)).unwrap();
+            let _held = store.retain_inputs(&["job"]).unwrap();
+            // Exit without running destructors.
+            std::process::exit(42);
+        }
+        let dir = TempDir::new().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+        let d = store
+            .create_delta(
+                Some("job"),
+                vec![],
+                test_base(dir.path()),
+                vec![],
+                Provenance::new("t", "input"),
+            )
+            .unwrap();
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "store::tests::read_pins_reaped_after_owner_exit"])
+            .env(CHILD, dir.path())
+            .status()
+            .unwrap();
+        assert_eq!(status.code(), Some(42));
+        store.delete_ref("job").unwrap();
+        let count = || {
+            store
+                .conn
+                .query_row("SELECT COUNT(*) FROM pinned_gc_roots", [], |row| {
+                    row.get::<_, i64>(0)
+                })
+                .unwrap()
+        };
+        assert_eq!(store.gc_prune_unreferenced(true).unwrap().0, 1);
+        assert_eq!(count(), 1);
+        assert!(store.get_delta(&d.id).is_ok());
+        assert_eq!(store.gc_prune_unreferenced(false).unwrap().0, 1);
+        assert_eq!(count(), 0);
+    }
+
+    #[test]
+    fn read_pins_reject_silently_ignored_registration() {
+        let dir = TempDir::new().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+        store
+            .create_delta(
+                Some("job"),
+                vec![],
+                test_base(dir.path()),
+                vec![],
+                Provenance::new("t", "input"),
+            )
+            .unwrap();
+        store.conn.execute_batch("CREATE TRIGGER refuse_pin BEFORE INSERT ON pinned_gc_roots BEGIN SELECT RAISE(IGNORE); END;").unwrap();
+        assert!(store.retain_input("job").is_err());
+    }
+
+    #[test]
+    fn read_pins_unreadable_stops_sweep() {
+        let dir = TempDir::new().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+        let blob = store.put_blob(b"must survive").unwrap();
+        store
+            .conn
+            .execute_batch("DROP TABLE pinned_gc_roots")
+            .unwrap();
+        assert!(store.gc_prune_unreferenced(false).is_err());
+        assert!(store.get_blob(&blob).is_ok());
     }
 
     #[test]

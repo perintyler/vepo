@@ -122,6 +122,14 @@ fn old_pool_index_is_neither_reused_nor_erased() {
     let repo = Repo::new();
     let a = PathBuf::from(repo.slot(&["create", "alpha"]));
     repo.slot(&["remove", "alpha"]);
+    // Only a capture job creates the old idle pool layout now.
+    assert!(!a.exists());
+    repo.run(
+        env!("CARGO_BIN_EXE_vepo"),
+        &repo.root,
+        &["run", "--backend", "mac-skeleton", "alpha", "--", "true"],
+    );
+    assert!(a.join(".git").is_file());
     // A previous version left staged changes behind even when disk bytes matched HEAD.
     fs::write(a.join("tracked"), "only in index\n").unwrap();
     repo.git(&a, &["add", "tracked"]);
@@ -198,6 +206,14 @@ fn index_legacy_pool_preserves_staged_bytes_on_mount_and_gc() {
     let repo = Repo::new();
     let a = PathBuf::from(repo.slot(&["create", "alpha"]));
     repo.slot(&["remove", "alpha"]);
+    // Only a capture job creates the old idle pool layout now.
+    assert!(!a.exists());
+    repo.run(
+        env!("CARGO_BIN_EXE_vepo"),
+        &repo.root,
+        &["run", "--backend", "mac-skeleton", "alpha", "--", "true"],
+    );
+    assert!(a.join(".git").is_file());
     let legacy = a.parent().unwrap().join("0123456789ab");
     fs::create_dir(&legacy).unwrap();
     let old = legacy.join("slot-0");
@@ -227,8 +243,9 @@ fn index_release_keeps_committed_delta_addition() {
     repo.git(&a, &["add", "new"]);
     repo.git(&a, &["commit", "-qm", "new file"]);
     repo.slot(&["remove", "alpha"]);
-    assert_eq!(repo.git(&a, &["diff", "--cached", "--name-only"]), "");
+    assert!(!a.exists());
     let a = PathBuf::from(repo.slot(&["create", "alpha"]));
+    assert_eq!(repo.git(&a, &["diff", "--cached", "--name-only"]), "");
     assert_eq!(fs::read_to_string(a.join("new")).unwrap(), "committed");
     repo.slot(&["remove", "alpha"]);
 }
@@ -238,6 +255,14 @@ fn index_private_directory_without_checkout_stays_recoverable() {
     let repo = Repo::new();
     let slot = PathBuf::from(repo.slot(&["create", "alpha"]));
     repo.slot(&["remove", "alpha"]);
+    // Only a capture job creates the old idle pool layout now.
+    assert!(!slot.exists());
+    repo.run(
+        env!("CARGO_BIN_EXE_vepo"),
+        &repo.root,
+        &["run", "--backend", "mac-skeleton", "alpha", "--", "true"],
+    );
+    assert!(slot.join(".git").is_file());
     let pool = slot.parent().unwrap();
     let moved = repo.home.path().join("saved");
     fs::rename(&slot, &moved).unwrap();
@@ -384,4 +409,141 @@ fn force_staged_ignored_file_refuses_before_moving_or_unstaging() {
     );
     assert_eq!(repo.git(&beta, &["status", "--porcelain"]), "");
     repo.slot(&["remove", "beta"]);
+}
+
+#[test]
+fn fresh_owner_rotation_with_live_peer_and_late_descriptor() {
+    use std::io::Write;
+    let repo = Repo::new();
+    fs::write(
+        repo.root.join("vepo.toml"),
+        r#"
+sync_files = [".env"]
+[services.fixture]
+mode = "ephemeral-cmd"
+cmd = "echo $$ > {dir}/ready && exec sleep 90"
+env_var = "FIXTURE_DIR"
+env_template = "{dir}"
+"#,
+    )
+    .unwrap();
+    fs::write(repo.root.join(".env"), "host").unwrap();
+    let open = |name: &str| {
+        let json: serde_json::Value =
+            serde_json::from_str(&repo.slot(&["create", name, "--json"])).unwrap();
+        let get = |k: &str| PathBuf::from(json["env"][k].as_str().unwrap());
+        let svc = get("FIXTURE_DIR");
+        for _ in 0..100 {
+            if svc.join("ready").exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(svc.join("ready").is_file());
+        (
+            PathBuf::from(json["path"].as_str().unwrap()),
+            get("CARGO_TARGET_DIR"),
+            get("GOCACHE"),
+            svc,
+        )
+    };
+    let (a, cargo, go, first) = open("alpha");
+    let (peer, _, _, peer_svc) = open("peer");
+    fs::write(peer.join("tracked"), "peer").unwrap();
+    fs::create_dir_all(a.join("node_modules/tool")).unwrap();
+    fs::write(a.join("node_modules/tool/run"), "echo alpha").unwrap();
+    assert_eq!(repo.run("sh", &a, &["node_modules/tool/run"]), "alpha");
+    for cache in [&cargo, &go] {
+        fs::create_dir_all(cache).unwrap();
+        fs::write(cache.join("private"), "alpha").unwrap();
+    }
+    fs::write(a.join(".env"), "private").unwrap();
+    fs::write(a.join("tracked"), "stage").unwrap();
+    repo.git(&a, &["add", "tracked"]);
+    fs::write(a.join("tracked"), "alpha").unwrap();
+    repo.refused(&a, &[]);
+    assert_eq!(repo.git(&a, &["show", ":tracked"]), "stage");
+    assert_eq!(PathBuf::from(repo.slot(&["path", "alpha"])), a);
+    assert!(cargo.join("private").is_file() && first.join("ready").is_file());
+    repo.git(&a, &["restore", "--staged", "tracked"]);
+    let mut fd = fs::OpenOptions::new()
+        .write(true)
+        .open(a.join("tracked"))
+        .unwrap();
+    repo.slot(&["remove", "alpha"]);
+    let (b, bc, bg, second) = open("beta");
+    fd.write_all(b"late!").unwrap();
+    let actual = fs::read_to_string(b.join("tracked")).unwrap();
+    let leaked = bc.join("private").exists()
+        || bg.join("private").exists()
+        || b.join("node_modules/tool/run").exists();
+    assert_eq!(fs::read_to_string(b.join(".env")).unwrap(), "host");
+    assert!(!first.exists());
+    assert_ne!(first, second);
+    repo.slot(&["remove", "beta", "--no-capture"]);
+    let (back, _, _, _) = open("alpha");
+    assert_eq!(fs::read_to_string(back.join("tracked")).unwrap(), "alpha");
+    assert_eq!(fs::read_to_string(peer.join("tracked")).unwrap(), "peer");
+    assert!(peer_svc.join("ready").exists());
+    repo.slot(&["remove", "peer"]);
+    repo.slot(&["remove", "alpha"]);
+    assert_eq!(actual, "base\n");
+    assert!(!leaked, "a mutable cache or package survived handoff");
+}
+
+#[test]
+fn fresh_owner_refuses_to_destroy_a_stash() {
+    let repo = Repo::new();
+    let a = PathBuf::from(repo.slot(&["create", "alpha"]));
+    fs::write(a.join("tracked"), "private").unwrap();
+    repo.git(&a, &["stash", "push", "-q"]);
+    repo.refused(&a, &[]);
+    assert_eq!(repo.git(&a, &["show", "stash:tracked"]), "private");
+    repo.git(&a, &["stash", "pop", "-q"]);
+    repo.slot(&["remove", "alpha"]);
+}
+
+#[test]
+fn fresh_owner_executes_the_package_for_its_lock() {
+    let repo = Repo::new();
+    fs::write(repo.root.join("package.json"), "{}").unwrap();
+    fs::write(repo.root.join("package-lock.json"), "echo base").unwrap();
+    fs::write(
+        repo.root.join("vepo.toml"),
+        "setup_cmd = 'mkdir -p node_modules/tool && cp package-lock.json node_modules/tool/run'\n",
+    )
+    .unwrap();
+    repo.git(
+        &repo.root,
+        &["add", "package.json", "package-lock.json", "vepo.toml"],
+    );
+    repo.git(&repo.root, &["commit", "-qm", "package"]);
+    fs::create_dir_all(repo.root.join("node_modules/tool")).unwrap();
+    fs::write(repo.root.join("node_modules/tool/run"), "echo base").unwrap();
+    let v = env!("CARGO_BIN_EXE_vepo");
+    repo.run(v, &repo.root, &["new", "alpha"]);
+    repo.run(
+        v,
+        &repo.root,
+        &[
+            "edit",
+            "alpha",
+            "package-lock.json",
+            "--replace",
+            "echo base",
+            "--with",
+            "echo alpha",
+        ],
+    );
+    for (name, value) in [("alpha", "alpha"), ("beta", "base"), ("alpha", "alpha")] {
+        let slot = PathBuf::from(repo.slot(&["create", name]));
+        let got = repo.run("sh", &slot, &["node_modules/tool/run"]);
+        fs::write(slot.join("node_modules/tool/run"), "echo changed").unwrap();
+        repo.slot(&["remove", name]);
+        assert_eq!(got, value);
+        assert_eq!(
+            repo.run("sh", &repo.root, &["node_modules/tool/run"]),
+            "base"
+        );
+    }
 }

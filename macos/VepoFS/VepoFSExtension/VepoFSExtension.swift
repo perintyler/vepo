@@ -51,7 +51,7 @@ final class VepoFileSystem: FSUnaryFileSystem, FSUnaryFileSystemOperations {
                 try blockDev.read(into: rawBuf, startingAt: 0, length: VepoSuperblock.imageSize)
             }
             let sb = try VepoSuperblock.decode(from: buf)
-            let client = try VepoSocketClient(socketPath: sb.socket_path, authToken: sb.auth_token)
+            let client = try VepoSocketClient(superblock: sb)
             let volume = VepoVolume(superblock: sb, client: client)
             containerStatus = .ready
             replyHandler(volume, nil)

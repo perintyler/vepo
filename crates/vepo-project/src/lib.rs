@@ -1,6 +1,8 @@
 pub mod btrfs_snapshot;
 pub mod cache_prune;
 pub mod cargo_target;
+pub mod diagnostic;
+pub mod execution;
 mod git_lower;
 mod index_stat_sync;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -9,10 +11,14 @@ pub mod lease_client;
 #[cfg(target_os = "linux")]
 mod linux_fuse;
 pub mod linux_overlay;
+pub mod live;
 pub mod local_files;
 pub mod mac_fskit;
 pub mod mac_skeleton;
+#[cfg(unix)]
+pub use mac_skeleton::private::{run_private_checkout, PrivateUse};
 pub mod mac_vm;
+pub mod pnpm;
 pub mod python_venv;
 pub mod reconcile;
 pub mod remote_overlay;
@@ -35,6 +41,7 @@ pub use remote_overlay::RemoteOverlayProjector;
 pub use slot_head::{check_checkout_head, check_slot_head, slot_git_dir, CaptureStamp, HeadMoved};
 pub use split_plane::{should_skip_watch_path, SplitPlaneClassifier};
 
+use crate::reconcile::source::LeafEntry as _;
 pub use plugin::PluginProjector;
 use serde::{Deserialize, Serialize};
 pub use services::{prepare_port_offset_overrides, ServiceLease};
@@ -42,8 +49,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 use vepo_core::{Delta, DeltaOp, PathError, Provenance, ServiceConfig, StoreError, VepoStore};
-use vepo_direct::{read_base_file, DirectError, VirtualView};
-use vepo_lift::{lift_file_with_mode, LiftError};
+use vepo_direct::{DirectError, VirtualView};
+use vepo_lift::LiftError;
 
 #[derive(Debug, Error)]
 pub enum ProjectError {
@@ -61,18 +68,42 @@ pub enum ProjectError {
     Backend(String),
     #[error("{0}")]
     SlotHeadMoved(String),
+    #[error("source changed during observation: {0}")]
+    ObservationChanged(String),
+    #[error("CAPTURE_FAILED ({status}). {cause}\n{recovery}")]
+    CaptureFailed {
+        status: String,
+        recovery: String,
+        cause: Box<ProjectError>,
+    },
 }
 
 /// Map a typed `ProjectError` directly to a privacy-safe `Outcome` without substring matching.
 pub fn outcome_from_project_error(err: &ProjectError) -> vepo_core::events::Outcome {
     use vepo_core::events::Outcome;
     match err {
+        ProjectError::CaptureFailed { cause, .. } => outcome_from_project_error(cause),
         ProjectError::SlotHeadMoved(_) => Outcome::HeadMoved,
         ProjectError::Store(e) => Outcome::from_store_error(e),
         ProjectError::InvalidPath(_) => Outcome::InvalidInput,
-        ProjectError::Io(_) => Outcome::Io,
+        ProjectError::Io(_) | ProjectError::ObservationChanged(_) => Outcome::Io,
         ProjectError::Direct(_) | ProjectError::Lift(_) => Outcome::Store,
         ProjectError::Backend(_) => Outcome::Lease,
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum RunIntent {
+    Capture,
+    Build,
+    Diagnostic,
+}
+
+/// A private directory must be the actual directory in which the child runs.
+pub fn require_private_backend(backend: &str) -> Result<(), ProjectError> {
+    match backend {
+        "auto" | "mac-skeleton" => Ok(()),
+        _ => Err(ProjectError::Backend(format!("PRIVATE_EXECUTION_UNAVAILABLE: backend {backend} cannot validate a private native source tree"))),
     }
 }
 
@@ -88,7 +119,7 @@ pub struct MountOpts {
     pub on_mount_hook: Option<String>,
     /// Optional shell hook run before unmount.
     pub on_teardown_hook: Option<String>,
-    /// Whether post-run writes will be captured (when false, warm skeleton uses Seatbelt read-only lock).
+    /// Whether source writes should be saved. This does not imply write protection.
     pub capture_writes: bool,
     /// Optional per-Delta cached build artifacts directory to overlay onto the checkout (e.g. `dist/`).
     pub artifact_overlay_dir: Option<PathBuf>,
@@ -117,7 +148,7 @@ pub struct MountOpts {
     pub pty: bool,
     /// Block outbound network access (allow localhost only) inside macOS Seatbelt / Linux netns.
     pub net_isolate: bool,
-    /// When true, skip pre/post `snapshot_source_tree` in `mount`/`unmount` (for read-only verification such as `vepo queue`).
+    /// Request read-only operation on a backend that can enforce it.
     pub readonly_slot: bool,
     /// When true, skip OS sandboxing (macOS Seatbelt `sandbox-exec`) for this execution.
     pub no_sandbox: bool,
@@ -233,13 +264,21 @@ impl StartupProgress {
     }
 }
 
+/// A live lease supplies its own reset list. A one-shot observation
+/// must be repeated before cleanup, including absence and file type.
+#[derive(Debug, Clone)]
+pub enum ResetPlan {
+    Lease(Vec<String>),
+    Observed(BTreeMap<String, reconcile::Entry>),
+}
+
 #[derive(Debug, Clone)]
 pub struct MountedCheckout {
     pub mount_path: PathBuf,
     pub canonical_path: PathBuf,
     pub applied_paths: Vec<String>,
     pub deleted_paths: Vec<String>,
-    pub pre_snapshot: BTreeMap<String, (u64, i128)>,
+    pub pre_snapshot: BTreeMap<String, reconcile::Entry>,
     pub upper_dir: Option<PathBuf>,
     pub work_dir: Option<PathBuf>,
     /// Cold slot preparation time (skeleton build) in ms; 0 when slot was already warm.
@@ -249,13 +288,11 @@ pub struct MountedCheckout {
     pub warmth: vepo_core::events::RunWarmth,
     /// Slot index in the Warm Skeleton pool (used to inject `VEPO_SLOT` and `VEPO_PORT_OFFSET`).
     pub slot_index: usize,
-    /// When true, the slot is kernel-locked read-only (Seatbelt) during `exec`, eliminating full-tree snapshotting.
+    /// Backend-specific read-only state. Native directory jobs always need cleanup.
     pub readonly_slot: bool,
     /// Optional exclusive OS file lock (`flock`) held for the lifetime of a Warm Skeleton slot.
     pub slot_lock: Option<std::sync::Arc<std::fs::File>>,
-    /// Cached changed/deleted paths discovered during `capture_writes`, reused by `unmount`
-    /// to avoid a redundant full-tree walk on the normal path.
-    pub captured_changed_paths: std::sync::Arc<std::sync::Mutex<Option<Vec<String>>>>,
+    pub captured_changed_paths: std::sync::Arc<std::sync::Mutex<Option<ResetPlan>>>,
     /// Whether `exec()` should tee child stdout/stderr live to the terminal.
     pub stream_output: bool,
     /// Whether `exec()` should run under a real PTY / inherited TTY.
@@ -301,6 +338,10 @@ pub struct RunOutcome {
     pub source_files_lifted: Vec<String>,
     pub artifact_files_ignored: Vec<String>,
     pub new_delta_id: Option<String>,
+    /// Net change to projected inputs at command exit. Cannot exclude an
+    /// edit followed by a restore. None when the backend didn't observe it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inputs_changed: Option<bool>,
 }
 
 /// Emit a single timing line to stderr when `VEPO_SLOT_TRACE=1`.
@@ -315,6 +356,16 @@ pub fn trace_slot_phase(name: &str, start: std::time::Instant) {
 }
 
 pub trait Projector {
+    fn execution_site(&self) -> execution::ExecutionSite {
+        execution::ExecutionSite::External
+    }
+
+    /// This backend can keep a failed one-shot capture at its original
+    /// path by leaving the dirty Slot out of circulation.
+    fn can_quarantine_capture(&self) -> bool {
+        false
+    }
+
     fn mount(
         &self,
         view: &VirtualView<'_>,
@@ -330,9 +381,9 @@ pub trait Projector {
     ) -> Result<ExecReport, ProjectError>;
     fn capture_writes(&self, checkout: &MountedCheckout) -> Result<RawWriteSet, ProjectError>;
     fn unmount(&self, checkout: MountedCheckout) -> Result<(), ProjectError>;
-    /// Optional hint to pre-warm `count` slots (e.g., O(1) APFS sibling clones before parallel
-    /// verification waves) so worker threads don't contend on cold builds.
-    fn prewarm_slots(&self, _count: usize) {}
+    fn inputs_changed(&self, _checkout: &MountedCheckout) -> Result<Option<bool>, ProjectError> {
+        Ok(None)
+    }
 }
 
 /// Copy a file using zero-copy APFS `clonefile(2)` on macOS (sharing physical extents so
@@ -403,7 +454,7 @@ pub fn find_artifact_cache_dir(store: &VepoStore, delta: &Delta) -> Option<PathB
 ///    - Source Plane writes -> automatically lifted via Tree-sitter / Tier-2 hunks into a new child `Delta`
 ///    - Cacheable Build Artifacts (`dist/`, `build/`, `*.tsbuildinfo`) -> persisted in `.vepo/artifacts/<delta_id>/`
 ///    - Ephemeral runtime junk -> discarded
-/// 6. Guarantees `unmount()` runs even on errors
+/// 6. Releases the checkout or retains a failed native capture for recovery.
 #[allow(clippy::too_many_arguments)]
 pub fn run_in_virtual_checkout(
     projector: &dyn Projector,
@@ -430,7 +481,19 @@ pub fn run_in_virtual_checkout(
     let view = VirtualView::for_delta(repo_root, delta, store.cas());
     let mut mount_opts = opts.clone();
     mount_opts.capture_writes = capture_to_delta;
-    if mount_opts.artifact_overlay_dir.is_none() {
+    // Validate the actual projector too. Library callers may bypass admission.
+    projector
+        .execution_site()
+        .validate(&mount_opts, capture_to_delta)
+        .map_err(ProjectError::Backend)?;
+    let native_capture = capture_to_delta && projector.can_quarantine_capture();
+    if native_capture {
+        // Only live leases can replace the baseline with their journal.
+        mount_opts.skip_pre_snapshot = false;
+    }
+    if mount_opts.artifact_overlay_dir.is_none()
+        && (capture_to_delta || ref_to_update.is_some() || opts.keep_artifacts)
+    {
         mount_opts.artifact_overlay_dir = find_artifact_cache_dir(store, delta);
     }
     let t_mount = std::time::Instant::now();
@@ -567,7 +630,9 @@ pub fn run_in_virtual_checkout(
     let mut recorded_exec_us: u64 = 0;
     let mut recorded_exit_class = vepo_core::events::ExitClass::Error;
 
-    // Guarantee `unmount()` ALWAYS executes even if exec, capture_writes, or lifting returns an error!
+    let mut new_delta_id = None;
+    let mut child_exit = None;
+    let mut started = false;
     let body_res: Result<RunOutcome, ProjectError> = (|| {
         // Start declarative per-slot ephemeral services (0-overhead fast path when empty).
         let _service_lease = ServiceLease::start(repo_root, checkout.slot_index, &opts.services)?;
@@ -610,26 +675,46 @@ pub fn run_in_virtual_checkout(
                 .entry("VEPO_MANIFEST".to_string())
                 .or_insert_with(|| manifest_path.display().to_string());
         }
-        if let Some(hook) = &opts.on_mount_hook {
-            let _ = std::process::Command::new("sh")
+        let run_hook = |hook: &str| -> Result<(), ProjectError> {
+            let mut command = std::process::Command::new("sh");
+            command
                 .args(["-c", hook])
                 .env("VEPO_MOUNT_PATH", &checkout.mount_path)
-                .env("VEPO_SLOT", checkout.slot_index.to_string())
-                .status();
+                .env("VEPO_SLOT", checkout.slot_index.to_string());
+            if !capture_to_delta {
+                // Relative hook writes must stay in the disposable checkout.
+                let status = command
+                    .current_dir(&checkout.mount_path)
+                    .envs(&eff_env)
+                    .status()?;
+                if !status.success() {
+                    return Err(ProjectError::Backend(format!(
+                        "checkout hook failed: {status}"
+                    )));
+                }
+            } else {
+                let _ = command.status();
+            }
+            Ok(())
+        };
+        started = true;
+        if let Some(hook) = &opts.on_mount_hook {
+            run_hook(hook)?;
         }
 
         trace_slot_phase("run_env_setup", t_env_setup);
         let t_exec = std::time::Instant::now();
         let exec = projector.exec(&checkout, program, args, &eff_env, &opts.readonly_paths)?;
         trace_slot_phase("run_exec_total", t_exec);
+        child_exit = Some(exec.exit_code);
         recorded_exec_us = exec.duration_us;
         recorded_exit_class = vepo_core::events::ExitClass::from_exit_code(exec.exit_code);
 
+        let inputs_changed = projector.inputs_changed(&checkout)?;
         let mut source_files_lifted = Vec::new();
         let mut artifact_files_ignored = Vec::new();
         let mut cacheable_artifacts: Vec<(String, Vec<u8>)> = Vec::new();
         let mut deleted_cacheable_artifacts: Vec<String> = Vec::new();
-        let mut new_delta_id = None;
 
         // Under `--no-capture`, still persist cacheable build artifacts (`dist/`, `*.tsbuildinfo`)
         // for named Deltas while lifting 0 source files (`lifted=0`), so iterative test runs
@@ -648,20 +733,22 @@ pub fn run_in_virtual_checkout(
             let save_res: Result<(), ProjectError> = (|| {
                 let refused = |moved: HeadMoved| {
                     let name = delta_label.as_deref().unwrap_or(&delta.id.0);
-                    ProjectError::SlotHeadMoved(format!(
-                        "{} The command's file changes were discarded. Run it again without moving HEAD.",
-                        moved.message(&checkout.mount_path, name)
-                    ))
+                    ProjectError::SlotHeadMoved(moved.message(&checkout.mount_path, name))
                 };
                 let stamp = capture_to_delta
                     .then(|| CaptureStamp::begin(&checkout, &delta.base.git_oid))
                     .transpose()
                     .map_err(&refused)?;
+                let native_git =
+                    native_capture && mac_skeleton::is_full_git_oid(&delta.base.git_oid);
+                if native_git {
+                    slot_head::check_slot_index(&checkout.mount_path)?;
+                }
                 let t_cap = std::time::Instant::now();
                 let raw_writes = projector.capture_writes(&checkout)?;
                 trace_slot_phase("run_capture_writes", t_cap);
                 let t_lift = std::time::Instant::now();
-                if let Some(stamp) = stamp {
+                if let Some(stamp) = &stamp {
                     stamp
                         .verify(&checkout, &delta.base.git_oid)
                         .map_err(refused)?;
@@ -671,6 +758,8 @@ pub fn run_in_virtual_checkout(
                     return Ok(());
                 }
                 let classifier = SplitPlaneClassifier::for_repo(repo_root);
+                let rule =
+                    local_files::DisposableRule::new(&classifier, repo_root, &delta.base.git_oid);
                 // Hold a shared GC publication lock across `lift_file` (`cas.put`) through
                 // `put_delta_and_set_ref` so a concurrent `vepo gc` cannot sweep newly written
                 // CAS blobs before the referencing Delta is committed to SQLite.
@@ -685,15 +774,39 @@ pub fn run_in_virtual_checkout(
                     delta_path_exists.insert(op.path.as_str(), exists);
                 }
 
+                // Resolve tracked status and link identity from the pinned tree.
+                // Never classify a failed Git read as an untracked artifact.
+                use reconcile::source::{self, Leaf};
+                let repo = if native_git {
+                    Some(
+                        source::open_repo(repo_root)
+                            .map_err(|e| ProjectError::Backend(e.to_string()))?,
+                    )
+                } else {
+                    None
+                };
+                let tree = repo
+                    .as_ref()
+                    .map(|r| source::open_tree(r, &delta.base.git_oid))
+                    .transpose()?;
+                let mut expected = BTreeMap::new();
                 for w in raw_writes.writes {
                     if opts.sync_files.iter().any(|s| s == &w.path) {
                         artifact_files_ignored.push(w.path);
                         continue;
                     }
-                    let base_entry = read_base_file(repo_root, Some(&delta.base.git_oid), &w.path)?;
-                    let is_tracked =
-                        base_entry.is_some() || delta_path_exists.contains_key(w.path.as_str());
-                    if !is_tracked && classifier.is_artifact(&w.path, false) {
+                    let original = if let Some(tree) = &tree {
+                        source::read_leaf(tree, &w.path)?
+                    } else {
+                        vepo_direct::source::read_base(
+                            repo_root,
+                            Some(&delta.base.git_oid),
+                            &w.path,
+                        )?
+                    };
+                    let had_base = original != Leaf::Absent;
+                    let is_tracked = had_base || delta_path_exists.contains_key(w.path.as_str());
+                    if !is_tracked && rule.skips_untracked_artifact(&w.path) {
                         if classifier.is_cacheable_build_artifact(&w.path) {
                             if let Some(bytes) = w.content {
                                 cacheable_artifacts.push((w.path.clone(), bytes));
@@ -710,30 +823,17 @@ pub fn run_in_virtual_checkout(
                     let existed_before = delta_path_exists
                         .get(w.path.as_str())
                         .copied()
-                        .unwrap_or_else(|| base_entry.is_some());
-                    let exists_after = w.content.is_some() || w.symlink_target.is_some();
-                    let had_base = base_entry.is_some();
-                    let lifted = if let Some(sym_target) = w.symlink_target {
-                        vec![DeltaOp {
-                            path: w.path.clone(),
-                            tier: vepo_core::OpTier::Blob,
-                            key: "file:*".to_string(),
-                            op: vepo_core::OpKind::PutSymlink { target: sym_target },
-                        }]
-                    } else {
-                        let (base_bytes, base_exec) = match base_entry {
-                            Some((b, e)) => (Some(b), e),
-                            None => (None, false),
-                        };
-                        lift_file_with_mode(
-                            &w.path,
-                            base_bytes.as_deref(),
-                            w.content.as_deref(),
-                            base_exec,
-                            w.executable,
-                            store.cas(),
-                        )?
+                        .unwrap_or(had_base);
+                    let disk = match (w.symlink_target, w.content) {
+                        (Some(target), _) => Leaf::Link(target.into_bytes()),
+                        (None, Some(bytes)) => Leaf::File(bytes, w.executable),
+                        (None, None) => Leaf::Absent,
                     };
+                    let exists_after = disk != Leaf::Absent;
+                    if native_git {
+                        expected.insert(w.path.clone(), disk.entry());
+                    }
+                    let lifted = disk.lift_from(&w.path, &original, store)?;
                     match (existed_before, exists_after) {
                         (false, true) => save_added = save_added.saturating_add(1),
                         (true, true) => save_modified = save_modified.saturating_add(1),
@@ -762,6 +862,32 @@ pub fn run_in_virtual_checkout(
                         Provenance::new("vepo-run", format!("exec: {program} {}", args.join(" "))),
                     );
                     store.put_delta(&next_delta)?;
+                    if let Some(repo) = &repo {
+                        let saved = store.get_delta(&next_delta.id)?;
+                        if saved.base != delta.base || saved.ops != next_delta.ops {
+                            return Err(ProjectError::Backend(
+                                "stored Delta differs from capture".into(),
+                            ));
+                        }
+                        let base = source::Base::open(repo, &saved.base.git_oid, store.cas())?;
+                        let mut by_path: BTreeMap<String, Vec<DeltaOp>> = BTreeMap::new();
+                        for op in saved.ops {
+                            by_path.entry(op.path.clone()).or_default().push(op);
+                        }
+                        for (path, entry) in expected {
+                            let ops = by_path.get(&path).map(Vec::as_slice).unwrap_or_default();
+                            if base.project(&path, ops)?.entry() != entry {
+                                return Err(ProjectError::Backend(format!(
+                                    "saved Delta does not reproduce {path}"
+                                )));
+                            }
+                        }
+                        if let Some(stamp) = &stamp {
+                            stamp
+                                .verify(&checkout, &delta.base.git_oid)
+                                .map_err(refused)?;
+                        }
+                    }
                     if let Some(r) = ref_to_update {
                         store.cas_ref(r, &delta.id, &next_delta.id)?;
                     }
@@ -853,15 +979,12 @@ pub fn run_in_virtual_checkout(
         }
 
         if let Some(hook) = &opts.on_teardown_hook {
-            let _ = std::process::Command::new("sh")
-                .args(["-c", hook])
-                .env("VEPO_MOUNT_PATH", &checkout.mount_path)
-                .env("VEPO_SLOT", checkout.slot_index.to_string())
-                .status();
-            // A teardown hook may write additional files; force a fresh scan at unmount.
-            if let Ok(mut g) = checkout.captured_changed_paths.lock() {
-                *g = None;
+            run_hook(hook)?;
+            if native_capture && mac_skeleton::is_full_git_oid(&delta.base.git_oid) {
+                slot_head::check_slot_index(&checkout.mount_path)?;
             }
+            // A native unmount compares its new scan with the capture,
+            // so hook writes cannot silently become part of the reset list.
         }
 
         Ok(RunOutcome {
@@ -870,12 +993,37 @@ pub fn run_in_virtual_checkout(
             mount_ms,
             source_files_lifted,
             artifact_files_ignored,
-            new_delta_id,
+            new_delta_id: new_delta_id.take(),
+            inputs_changed,
         })
     })();
 
     let t_unmount = std::time::Instant::now();
-    let unmount_res = projector.unmount(checkout);
+    // Keep the lock through quarantine, even if unmount consumed the checkout.
+    let result = if native_capture && started {
+        let _lock = checkout.slot_lock.clone();
+        let root = checkout.mount_path.clone();
+        match body_res {
+            Err(e) => Err(capture_failure(
+                &root,
+                child_exit,
+                new_delta_id.as_deref(),
+                e,
+            )),
+            Ok(out) => match projector.unmount(checkout) {
+                Ok(()) => Ok(out),
+                Err(e) => Err(capture_failure(
+                    &root,
+                    child_exit,
+                    out.new_delta_id.as_deref(),
+                    e,
+                )),
+            },
+        }
+    } else {
+        let unmount = projector.unmount(checkout);
+        body_res.and_then(|out| unmount.map(|_| out))
+    };
     trace_slot_phase("run_unmount_total", t_unmount);
     if let Some(p) = auto_manifest_to_clean {
         let _ = std::fs::remove_file(p);
@@ -893,9 +1041,42 @@ pub fn run_in_virtual_checkout(
         capture_to_delta,
         recorded_exit_class,
     );
-    let outcome = body_res?;
-    unmount_res?;
-    Ok(outcome)
+    result
+}
+
+fn capture_failure(
+    root: &Path,
+    exit: Option<i32>,
+    saved: Option<&str>,
+    cause: ProjectError,
+) -> ProjectError {
+    let child = exit.map_or_else(
+        || "child exit unknown".into(),
+        |code| format!("child exit {code}"),
+    );
+    let status = match saved {
+        Some(id) => format!("{child}, saved Delta {id}, cleanup failed"),
+        None => format!("{child}, no new Delta confirmed"),
+    };
+    // Leave the directory and its private index together. A failed save
+    // must never call the destructive reset path. The dirty marker was
+    // written before the child started and independently blocks reuse.
+    let marker = root.join(".vepo-slot-quarantined");
+    let recovery = match std::fs::File::create_new(&marker).and_then(|f| f.sync_all()) {
+        Ok(()) => format!(
+            "Slot held for recovery at {}. Inspect the working files and Git index before retrying.",
+            root.display()
+        ),
+        Err(e) => format!(
+            "Could not mark Slot for recovery ({e}). Inspect {} immediately.",
+            root.display()
+        ),
+    };
+    ProjectError::CaptureFailed {
+        status,
+        recovery,
+        cause: Box::new(cause),
+    }
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
@@ -1237,6 +1418,7 @@ mod tests {
 
     #[test]
     fn mac_warm_skeleton_runs_isolated_and_lifts_source_writes_only() {
+        // This fixture has no Git repository. Never ask for an invented pinned base.
         let dir = TempDir::new().unwrap();
         let root = dir.path();
         fs::create_dir_all(root.join("src")).unwrap();
@@ -1254,14 +1436,14 @@ mod tests {
                 vec![],
                 BaseRef {
                     repo_root: root.display().to_string(),
-                    git_oid: "111122223333".into(),
+                    git_oid: "UNBORN".into(),
                 },
                 vec![],
                 Provenance::new("agent-a", "init"),
             )
             .unwrap();
 
-        let projector = MacWarmSkeletonProjector::new(root, "111122223333");
+        let projector = MacWarmSkeletonProjector::new(root, "UNBORN");
 
         // Run a command that writes BOTH a source file (src/lib.ts) AND an ignored artifact (dist/out.js)
         let outcome = run_in_virtual_checkout(
@@ -1318,7 +1500,7 @@ mod tests {
                     vec![],
                     BaseRef {
                         repo_root: root.display().to_string(),
-                        git_oid: "cafebabe0000".into(),
+                        git_oid: "UNBORN".into(),
                     },
                     vec![],
                     Provenance::new(&name, "init"),
@@ -1335,7 +1517,7 @@ mod tests {
                 let root_c = root.clone();
                 std::thread::spawn(move || {
                     let s = VepoStore::open(&root_c).unwrap();
-                    let proj = MacWarmSkeletonProjector::new(&root_c, "cafebabe0000");
+                    let proj = MacWarmSkeletonProjector::new(&root_c, "UNBORN");
                     let cmd = if i == 0 {
                         // Worker 0 deletes `src/delete_me.ts`!
                         "sleep 0.05 && rm src/delete_me.ts && echo worker-0-ok".to_string()
@@ -1384,3 +1566,4 @@ mod tests {
 pub mod plugin;
 
 pub mod services;
+pub mod syntax;

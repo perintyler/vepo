@@ -1,5 +1,31 @@
+use memchr::memmem::Finder;
 use similar::{DiffTag, TextDiff};
 use vepo_core::{DeltaOp, OpKind, OpTier};
+
+#[derive(Clone, Copy)]
+pub(super) enum AnchorPolicy {
+    /// Preserve `str::matches` semantics for operations already saved on this base.
+    Historical,
+    /// New anchors and replay onto changed bytes require exactly one possible start.
+    UniqueStart,
+}
+
+fn unique_offset(base: &str, needle: &str, policy: AnchorPolicy) -> Option<usize> {
+    if needle.is_empty() {
+        return None;
+    }
+    let bytes = base.as_bytes();
+    let finder = Finder::new(needle.as_bytes());
+    let first = finder.find(bytes)?;
+    // The suffix can begin inside a UTF-8 character. Searching bytes is safe
+    // because a nonempty UTF-8 needle can only match at a character boundary.
+    let next = first
+        + match policy {
+            AnchorPolicy::Historical => needle.len(),
+            AnchorPolicy::UniqueStart => 1,
+        };
+    finder.find(&bytes[next..]).is_none().then_some(first)
+}
 
 /// Lift differences between two UTF-8 text files (Markdown, TOML, YAML, SQL, CSS, shell, etc.)
 /// into Tier-2 content-addressed anchored hunks (`OpKind::ReplaceAnchor`).
@@ -68,31 +94,23 @@ pub fn lift_hunks(path: &str, base: &[u8], edited: &[u8]) -> Option<Vec<DeltaOp>
             .map(|op| op.old_range().end)
             .unwrap_or(change_end);
 
-        // Verify the combined context+target appears uniquely in `base_str` so projection is unambiguous.
-        // If 2 lines of context are non-unique (e.g., EOF ending in `    }\n}\n`), dynamically expand
-        // context up to 16 extra lines until unique.
+        // Expand context by up to 16 lines on either side before falling back.
         let mut needle = format!("{anchor_before}{target}{anchor_after}");
         let mut expanded = 0usize;
-        while (needle.is_empty() || base_str.matches(&needle).count() != 1) && expanded < 16 {
-            let mut grew = false;
+        while unique_offset(base_str, &needle, AnchorPolicy::UniqueStart).is_none() {
+            if expanded == 16 || (ctx_before_start == 0 && ctx_after_end == base_lines.len()) {
+                return None;
+            }
             if ctx_before_start > 0 {
                 ctx_before_start -= 1;
                 anchor_before.insert_str(0, base_lines[ctx_before_start]);
-                grew = true;
             }
             if ctx_after_end < base_lines.len() {
                 anchor_after.push_str(base_lines[ctx_after_end]);
                 ctx_after_end += 1;
-                grew = true;
-            }
-            if !grew {
-                break;
             }
             expanded += 1;
             needle = format!("{anchor_before}{target}{anchor_after}");
-        }
-        if needle.is_empty() || base_str.matches(&needle).count() != 1 {
-            return None;
         }
 
         ops.push(DeltaOp {
@@ -115,9 +133,17 @@ pub fn lift_hunks(path: &str, base: &[u8], edited: &[u8]) -> Option<Vec<DeltaOp>
     }
 }
 
-/// Project Tier-2 `ReplaceAnchor` ops onto `base` bytes.
-/// Fails closed (`None`) if any anchor is missing, ambiguous, or overlaps another hunk.
+/// Reconstruct Tier-2 operations on their original base. Older Deltas may
+/// rely on ignoring a second occurrence overlapping the first.
 pub fn project_hunks(base: &[u8], ops: &[DeltaOp]) -> Option<Vec<u8>> {
+    project_with_policy(base, ops, AnchorPolicy::Historical)
+}
+
+pub(super) fn project_with_policy(
+    base: &[u8],
+    ops: &[DeltaOp],
+    policy: AnchorPolicy,
+) -> Option<Vec<u8>> {
     let base_str = std::str::from_utf8(base).ok()?;
     let mut edits: Vec<(usize, usize, String)> = Vec::new();
 
@@ -133,10 +159,7 @@ pub fn project_hunks(base: &[u8], ops: &[DeltaOp]) -> Option<Vec<u8>> {
         };
 
         let needle = format!("{anchor_before}{target}{anchor_after}");
-        if needle.is_empty() || base_str.matches(&needle).count() != 1 {
-            return None;
-        }
-        let pos = base_str.find(&needle)?;
+        let pos = unique_offset(base_str, &needle, policy)?;
         // Splice ONLY the `target` sub-span (leaving `anchor_before` and `anchor_after` untouched so adjacent hunks don't collide!)
         let start = pos + anchor_before.len();
         let end = start + target.len();
@@ -158,4 +181,102 @@ pub fn project_hunks(base: &[u8], ops: &[DeltaOp]) -> Option<Vec<u8>> {
         out.splice(s..e, rep.into_bytes());
     }
     Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn anchor(before: &str, target: &str, after: &str, replacement: &str) -> DeltaOp {
+        DeltaOp {
+            path: "f.txt".into(),
+            tier: OpTier::Anchored,
+            key: "hunk:0..1".into(),
+            op: OpKind::ReplaceAnchor {
+                anchor_before: before.into(),
+                target: target.into(),
+                anchor_after: after.into(),
+                replacement: replacement.into(),
+            },
+        }
+    }
+
+    #[test]
+    fn publication_anchor_historical_self_overlap_still_reads() {
+        // An old lift of the first line had only two lines of trailing context.
+        let old = [anchor("", "same\n", "same\nsame\n", "changed\n")];
+        let base = b"same\nsame\nsame\nsame\n";
+        assert_eq!(
+            project_hunks(base, &old).unwrap(),
+            b"changed\nsame\nsame\nsame\n"
+        );
+        assert!(
+            project_with_policy(&b"same\n".repeat(5), &old, AnchorPolicy::UniqueStart).is_none()
+        );
+        assert!(project_hunks(&b"same\n".repeat(6), &old).is_none());
+    }
+
+    #[test]
+    fn publication_anchor_lift_expands_until_unique_or_falls_back() {
+        let base = b"same\nsame\nsame\nsame\n";
+        let edited = b"changed\nsame\nsame\nsame\n";
+        let ops = lift_hunks("f.txt", base, edited).unwrap();
+        assert_eq!(project_hunks(base, &ops).unwrap(), edited);
+        assert_eq!(
+            project_with_policy(base, &ops, AnchorPolicy::UniqueStart).unwrap(),
+            edited
+        );
+        assert!(
+            project_with_policy(&b"same\n".repeat(5), &ops, AnchorPolicy::UniqueStart).is_none()
+        );
+
+        let repeated = b"same\n".repeat(50);
+        let mut changed = repeated.clone();
+        changed[0] = b'S';
+        assert!(lift_hunks("f.txt", &repeated, &changed).is_none());
+    }
+
+    #[test]
+    fn publication_anchor_position_matches_byte_windows_and_legacy_search() {
+        for base in ["", "aaaaa", "αλαλα", "λλλ", "ababa", "ababaaba", "🦀λ\r\n"] {
+            for needle in ["", "a", "aaa", "αλα", "λλ", "aba", "λ", "🦀", "\r\n"] {
+                let legacy = if !needle.is_empty() && base.matches(needle).count() == 1 {
+                    base.find(needle)
+                } else {
+                    None
+                };
+                let strict = if needle.is_empty() {
+                    None
+                } else {
+                    let mut positions = base
+                        .as_bytes()
+                        .windows(needle.len())
+                        .enumerate()
+                        .filter_map(|(i, bytes)| (bytes == needle.as_bytes()).then_some(i));
+                    positions.next().filter(|_| positions.next().is_none())
+                };
+                assert_eq!(
+                    unique_offset(base, needle, AnchorPolicy::Historical),
+                    legacy
+                );
+                assert_eq!(
+                    unique_offset(base, needle, AnchorPolicy::UniqueStart),
+                    strict
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn publication_anchor_adjacent_targets_can_share_context() {
+        let adjacent = [anchor("", "a", "b", "🦀"), anchor("a", "b", "c", "")];
+        let overlap = [anchor("", "ab", "", "x"), anchor("", "bc", "", "y")];
+        for policy in [AnchorPolicy::Historical, AnchorPolicy::UniqueStart] {
+            assert_eq!(
+                project_with_policy(b"abc", &adjacent, policy).unwrap(),
+                "🦀c".as_bytes()
+            );
+            assert!(project_with_policy(b"abc", &overlap, policy).is_none());
+        }
+    }
 }
