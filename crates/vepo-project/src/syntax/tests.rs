@@ -107,18 +107,21 @@ fn corrupted_git_blob_cannot_be_substituted_or_read_from_the_host() {
     let delta = store
         .create_root_delta("d", base, vec![], Provenance::new("test", "d"), false)
         .unwrap();
-    let check = || {
-        run(
-            root,
-            Request {
-                deltas: vec![delta.id.0.clone()],
-                drafts: vec![],
-                paths: vec!["src/lib.rs".into()],
-            },
-        )
-        .unwrap()
-        .results
-        .remove(0)
+    let mut session = Session::default();
+    let mut check = || {
+        session
+            .run(
+                root,
+                Request {
+                    deltas: vec![delta.id.0.clone()],
+                    drafts: vec![],
+                    paths: vec!["src/lib.rs".into()],
+                },
+            )
+            .unwrap()
+            .0
+            .results
+            .remove(0)
     };
     assert!(matches!(check(), Outcome::Clean(_)));
     let loose = |id: &str| root.join(".git/objects").join(&id[..2]).join(&id[2..]);
@@ -183,7 +186,7 @@ fn repeated_variants_parse_only_distinct_sources_per_request() {
     let expected: Vec<_> = batch().map(|input| input.check(&counted)).collect();
     assert_eq!(calls.swap(0, Relaxed), 104);
     for _ in 0..2 {
-        let results = check_batch(batch().map(Ok).collect(), counted).unwrap();
+        let results = check_batch(batch().map(Ok).collect(), None, counted).unwrap();
         assert_eq!(calls.swap(0, Relaxed), 20);
         assert_eq!(
             serde_json::to_vec(&results).unwrap(),
@@ -247,7 +250,7 @@ fn sharing_requires_matching_grammar_and_exact_bytes() {
         ],
     };
     let calls = AtomicUsize::new(0);
-    let results = check_batch(vec![Ok(input)], |language, text| {
+    let results = check_batch(vec![Ok(input)], None, |language, text| {
         calls.fetch_add(1, Relaxed);
         syntax_issue(language, text)
     })
@@ -277,7 +280,7 @@ fn shared_parser_failure_preserves_each_first_error_and_skips_later_paths() {
         })
     };
     let calls = AtomicUsize::new(0);
-    let results = check_batch(vec![input("a.rs"), input("b.rs")], |_, _| {
+    let results = check_batch(vec![input("a.rs"), input("b.rs")], None, |_, _| {
         calls.fetch_add(1, Relaxed);
         Err("parser failed")
     })
@@ -322,5 +325,120 @@ fn syntax_windows_agree_with_whole_file_parsing_in_every_grammar() {
                 "{path}: {src}"
             );
         }
+    }
+}
+
+#[test]
+fn session_reuses_only_complete_results_with_matching_bytes_and_language() {
+    let mut session = Session::default();
+    let calls = AtomicUsize::new(0);
+    let mut check = |path: &str, text: FrozenText, fail: bool| {
+        let input = Input {
+            delta_id: "a".repeat(64),
+            draft: None,
+            files: vec![File::new(
+                path.into(),
+                LangKind::from_path(path).unwrap(),
+                text,
+            )],
+        };
+        check_batch(vec![Ok(input)], Some(&mut session), |lang, text| {
+            calls.fetch_add(1, Relaxed);
+            if fail {
+                Err("transient")
+            } else {
+                syntax_issue(lang, text)
+            }
+        })
+        .unwrap()
+        .remove(0)
+    };
+    let src = "const n: number = 3;";
+    assert!(matches!(
+        check("a.ts", frozen(src, false), true),
+        Outcome::Unavailable { .. }
+    ));
+    assert!(matches!(
+        check("a.ts", frozen(src, false), false),
+        Outcome::Clean(_)
+    ));
+    let Outcome::Clean(result) = check("b.ts", frozen(src, true), true) else {
+        panic!("expected a retained diagnostic");
+    };
+    assert_eq!(result.files[0].path, "b.ts");
+    assert!(result.files[0].executable);
+    assert_eq!(calls.load(Relaxed), 2);
+    assert!(matches!(
+        check("a.js", frozen(src, false), false),
+        Outcome::ParseError(_)
+    ));
+    assert!(matches!(
+        check("b.js", frozen(src, false), true),
+        Outcome::ParseError(_)
+    ));
+    let mut changed = frozen("const n: = ;", false);
+    changed.digest = frozen(src, false).digest;
+    assert!(matches!(
+        check("a.ts", changed, false),
+        Outcome::ParseError(_)
+    ));
+    assert_eq!(calls.load(Relaxed), 4);
+}
+
+#[test]
+fn session_evicts_oldest_and_does_not_grow_on_hits() {
+    let mut session = Session::default();
+    for _ in 0..2 {
+        let input = Input {
+            delta_id: "a".repeat(64),
+            draft: None,
+            files: (0..=MAX_ENTRIES)
+                .map(|i| file("x.rs", &format!("{i:04}"), false))
+                .collect(),
+        };
+        check_batch(vec![Ok(input)], Some(&mut session), |_, _| Ok(None)).unwrap();
+        assert_eq!(session.entries.len(), MAX_ENTRIES);
+        assert_eq!(session.bytes, 4 * MAX_ENTRIES);
+    }
+    assert_eq!(session.entries.front().unwrap().bytes.as_ref(), b"0002");
+}
+
+#[test]
+fn sessions_allocate_workers_only_on_the_first_multi_input_miss() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let (store, base) = fixture(root);
+    let delta = store
+        .create_root_delta("d", base, vec![], Provenance::new("test", "d"), false)
+        .unwrap();
+    let request = |width| Request {
+        deltas: vec![delta.id.0.clone(); width],
+        drafts: vec![],
+        paths: vec!["src/lib.rs".into()],
+    };
+    let mut session = Session::default();
+    let (_, calls) = session.run(root, request(1)).unwrap();
+    assert_eq!((calls, session.pools_created()), (1, 0));
+    let (_, calls) = session.run(root, request(2)).unwrap();
+    assert_eq!((calls, session.pools_created()), (0, 0));
+    assert!(session.pool.is_none());
+    let mut session = Session::default();
+    for (width, created) in [(2, 1), (0, 0), (3, 0), (1, 0), (2, 0)] {
+        let result = session.run(root, request(width));
+        assert_eq!(session.pools_created(), created);
+        if width == 0 {
+            assert!(result.is_err());
+            continue;
+        }
+        let (report, calls) = result.unwrap();
+        assert_eq!(calls, 1);
+        // Simulate complete eviction to exercise the workers again.
+        session.entries.clear();
+        session.bytes = 0;
+        assert_eq!(report.results.len(), width);
+        assert!(report
+            .results
+            .iter()
+            .all(|r| matches!(r, Outcome::Clean(_))));
     }
 }

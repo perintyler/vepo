@@ -3,8 +3,9 @@
 use crate::ProjectError;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use vepo_core::store::drafts::FrozenText;
 use vepo_core::{HashId, VepoStore};
@@ -221,18 +222,125 @@ impl Input {
     }
 }
 
+// Retain compact copies, never a draft's backing blocks. The entry
+// limit also bounds metadata for very small and empty files.
+const MAX_ENTRIES: usize = 256;
+const MAX_BYTES: usize = 16 * 1024 * 1024;
+
+struct Cached {
+    language: LangKind,
+    digest: blake3::Hash,
+    bytes: Box<[u8]>,
+    issue: Option<SyntaxIssue>,
+}
+
+impl Cached {
+    fn matches(&self, parse: &Parse) -> bool {
+        if self.language != parse.language || self.digest != parse.text.digest {
+            return false;
+        }
+        let mut offset = 0;
+        loop {
+            let chunk = parse.text.chunk_at(offset);
+            if chunk.is_empty() {
+                return offset == self.bytes.len();
+            }
+            if !self.bytes[offset..].starts_with(chunk) {
+                return false;
+            }
+            offset += chunk.len();
+        }
+    }
+}
+
+/// Reuses only completed parser diagnostics. Each request must still
+/// authenticate all its sources, including previously checked revisions.
+#[derive(Default)]
+pub struct Session {
+    entries: VecDeque<Cached>,
+    bytes: usize,
+    pool: Option<rayon::ThreadPool>,
+    created_pool: bool,
+}
+
+impl Session {
+    /// Number of worker pools created by the most recent request.
+    pub fn pools_created(&self) -> usize {
+        usize::from(self.created_pool)
+    }
+
+    /// Returns the ordinary report and the number of actual parser calls.
+    pub fn run(&mut self, root: &Path, request: Request) -> Result<(Report, usize), String> {
+        self.created_pool = false;
+        let calls = AtomicUsize::new(0);
+        let results = check_batch(bind_request(root, request)?, Some(self), |lang, text| {
+            calls.fetch_add(1, Ordering::Relaxed);
+            syntax_issue(lang, text)
+        })?;
+        Ok((
+            Report {
+                tool: "tree-sitter",
+                results,
+            },
+            calls.into_inner(),
+        ))
+    }
+
+    fn remember(&mut self, parse: &Parse) {
+        // Never retain parser failures or paths skipped after a failure.
+        let Some(Ok(issue)) = parse.result.get() else {
+            return;
+        };
+        if !parse.text.chunk_at(MAX_BYTES).is_empty() {
+            return;
+        }
+        let mut bytes = Vec::new();
+        loop {
+            let chunk = parse.text.chunk_at(bytes.len());
+            if chunk.is_empty() {
+                break;
+            }
+            bytes.extend_from_slice(chunk);
+        }
+        while self.entries.len() >= MAX_ENTRIES || self.bytes + bytes.len() > MAX_BYTES {
+            self.bytes -= self.entries.pop_front().unwrap().bytes.len();
+        }
+        self.bytes += bytes.len();
+        self.entries.push_back(Cached {
+            language: parse.language,
+            digest: parse.text.digest,
+            bytes: bytes.into_boxed_slice(),
+            issue: issue.clone(),
+        });
+    }
+}
+
 fn check_batch(
     mut inputs: Vec<Result<Input, Outcome>>,
+    mut session: Option<&mut Session>,
     parser: impl Fn(LangKind, &FrozenText) -> ParseResult + Sync,
 ) -> Result<Vec<Outcome>, String> {
     // Bind every input independently before sharing. Missing objects,
     // stale drafts and other acquisition errors never acquire a cache hit.
     let mut shared = HashMap::new();
+    let mut misses = Vec::new();
     for input in inputs.iter_mut().flatten() {
         for file in &mut input.files {
             let parse = &mut file.parse;
             let key = (std::mem::discriminant(&parse.language), parse.text.digest);
-            let candidate = shared.entry(key).or_insert_with(|| Arc::clone(parse));
+            let candidate = shared.entry(key).or_insert_with(|| {
+                if let Some(cache) = session.as_deref() {
+                    if let Some(hit) = cache.entries.iter().find(|entry| entry.matches(parse)) {
+                        parse
+                            .result
+                            .set(Ok(hit.issue.clone()))
+                            .expect("freshly bound parse");
+                    } else {
+                        misses.push(Arc::clone(parse));
+                    }
+                }
+                Arc::clone(parse)
+            });
             if !Arc::ptr_eq(candidate, parse) && same_bytes(&candidate.text, &parse.text) {
                 *parse = Arc::clone(candidate);
             }
@@ -241,19 +349,49 @@ fn check_batch(
     drop(shared);
     // Two workers at most. Each parse is lazy so a parser failure still
     // short-circuits subsequent paths in that variant, in request order.
-    let pool = rayon::ThreadPoolBuilder::new()
-        .num_threads(inputs.len().min(2))
-        .build()
-        .map_err(|e| e.to_string())?;
-    Ok(pool.install(|| {
-        inputs
-            .into_par_iter()
-            .map(|input| input.map_or_else(|e| e, |input| input.check(&parser)))
-            .collect()
-    }))
+    let check =
+        |input: Result<Input, Outcome>| input.map_or_else(|e| e, |input| input.check(&parser));
+    // An all-hit session request needs no worker handoff.
+    let results = if inputs.len() <= 1 || (session.is_some() && misses.is_empty()) {
+        inputs.into_iter().map(check).collect()
+    } else {
+        let build = || {
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(2)
+                .build()
+                .map_err(|e| e.to_string())
+        };
+        let parallel = || inputs.into_par_iter().map(check).collect();
+        if let Some(cache) = session.as_deref_mut() {
+            let pool = match &mut cache.pool {
+                Some(pool) => pool,
+                slot @ None => {
+                    let pool = slot.insert(build()?);
+                    cache.created_pool = true;
+                    pool
+                }
+            };
+            pool.install(parallel)
+        } else {
+            build()?.install(parallel)
+        }
+    };
+    if let Some(cache) = session {
+        for parse in misses {
+            cache.remember(&parse);
+        }
+    }
+    Ok(results)
 }
 
 pub fn run(root: &Path, request: Request) -> Result<Report, String> {
+    Ok(Report {
+        tool: "tree-sitter",
+        results: check_batch(bind_request(root, request)?, None, syntax_issue)?,
+    })
+}
+
+fn bind_request(root: &Path, request: Request) -> Result<Vec<Result<Input, Outcome>>, String> {
     if request.paths.is_empty() || (request.deltas.is_empty() && request.drafts.is_empty()) {
         return Err("supply a saved Delta ID or guarded draft and at least one path".into());
     }
@@ -306,10 +444,7 @@ pub fn run(root: &Path, request: Request) -> Result<Report, String> {
             })
             .collect::<Vec<_>>()
     };
-    Ok(Report {
-        tool: "tree-sitter",
-        results: check_batch(inputs, syntax_issue)?,
-    })
+    Ok(inputs)
 }
 
 #[cfg(test)]

@@ -45,6 +45,8 @@ pub struct StepReport {
     pub artifact_digest: Option<String>,
 }
 
+type StepObserver<'a> = dyn Fn(&str, &StepReport) -> Result<(), ComputeError> + Sync + 'a;
+
 /// Aggregate report across all Deltas and steps in a `run_batch` invocation.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BatchReport {
@@ -226,7 +228,7 @@ impl ComputeEngine {
     ) -> Result<Vec<StepReport>, ComputeError> {
         super::check_cancelled(cancel)?;
         let inputs = PinnedBatch::resolve(vepo_store, &[delta_id.to_string()])?;
-        let batch = self.run_pinned_inner(&inputs, plan, 1, cancel)?;
+        let batch = self.run_pinned_inner(&inputs, plan, 1, cancel, None)?;
         Ok(batch.reports.into_values().next().unwrap_or_default())
     }
 
@@ -251,7 +253,25 @@ impl ComputeEngine {
         plan: &ComputePlan,
         jobs: usize,
     ) -> Result<BatchReport, ComputeError> {
-        self.run_pinned_inner(batch, plan, jobs, None)
+        self.run_pinned_inner(batch, plan, jobs, None, None)
+    }
+
+    /// Observe each completed step, including hits, failures and skipped steps,
+    /// before waiting for the rest of its level. The first argument is the
+    /// requested label. Use the report's pinned `delta_id` for attribution.
+    ///
+    /// Workers may call the observer concurrently, without holding the results
+    /// lock. Keep it short and avoid pruning the active cache. An observer
+    /// error fails the batch. In-flight steps can still report, so only a
+    /// successful return establishes that the stream is complete.
+    pub fn run_pinned_observed(
+        &self,
+        batch: &PinnedBatch<'_>,
+        plan: &ComputePlan,
+        jobs: usize,
+        observe: impl Fn(&str, &StepReport) -> Result<(), ComputeError> + Sync,
+    ) -> Result<BatchReport, ComputeError> {
+        self.run_pinned_inner(batch, plan, jobs, None, Some(&observe))
     }
 
     fn run_pinned_inner(
@@ -260,6 +280,7 @@ impl ComputeEngine {
         plan: &ComputePlan,
         jobs: usize,
         cancel: Option<&AtomicBool>,
+        observe: Option<&StepObserver<'_>>,
     ) -> Result<BatchReport, ComputeError> {
         let _activity = self.store.activity_guard(cancel)?;
         // Virtual mounts independently authenticate every lazily opened file.
@@ -372,17 +393,7 @@ impl ComputeEngine {
                         let step = &plan.steps[s_idx];
                         let r_digest = &recipe_digests[s_idx];
 
-                        let dep_reports: HashMap<String, StepReport> = {
-                            let guard = delta_states[d_idx]
-                                .lock()
-                                .unwrap_or_else(|e| e.into_inner());
-                            step.deps
-                                .iter()
-                                .filter_map(|dep| guard.get(dep).map(|r| (dep.clone(), r.clone())))
-                                .collect()
-                        };
-
-                        match self.run_single_step(
+                        let result = self.run_single_step(
                             cancel,
                             verification,
                             vepo_cas,
@@ -393,9 +404,15 @@ impl ComputeEngine {
                             delta,
                             step,
                             r_digest,
-                            &dep_reports,
+                            &delta_states[d_idx],
                             &step_cacheable,
-                        ) {
+                        );
+                        match result.and_then(|report| {
+                            if let Some(observe) = observe {
+                                observe(&deltas[d_idx].0, &report)?;
+                            }
+                            Ok(report)
+                        }) {
                             Ok(report) => {
                                 let mut guard = delta_states[d_idx]
                                     .lock()
@@ -430,10 +447,8 @@ impl ComputeEngine {
         let mut early_cutoff_count = 0usize;
         let mut failed_count = 0usize;
 
-        for (d_idx, (delta_label, _)) in deltas.iter().enumerate() {
-            let mut map = delta_states[d_idx]
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
+        for ((delta_label, _), state) in deltas.iter().zip(delta_states) {
+            let mut map = state.into_inner().unwrap_or_else(|e| e.into_inner());
             let mut ordered = Vec::with_capacity(topo_order.len());
             for &s_idx in &topo_order {
                 let name = &plan.steps[s_idx].name;
@@ -478,14 +493,20 @@ impl ComputeEngine {
         delta: &Delta,
         spec: &ComputeSpec,
         r_digest: &str,
-        dep_reports: &HashMap<String, StepReport>,
+        state: &Mutex<HashMap<String, StepReport>>,
         step_cacheable: &HashMap<&str, bool>,
     ) -> Result<StepReport, ComputeError> {
         super::check_cancelled(cancel)?;
         let mut upstream_artifacts: BTreeMap<String, String> = BTreeMap::new();
         let mut eligible_early_cutoff = false;
-        for dep in &spec.deps {
-            if let Some(dep_rep) = dep_reports.get(dep) {
+        // Borrow completed reports only long enough to collect dependency
+        // metadata. Never clone logs per edge or hold the lock during I/O.
+        if !spec.deps.is_empty() {
+            let dep_reports = state.lock().unwrap_or_else(|e| e.into_inner());
+            for dep in &spec.deps {
+                let Some(dep_rep) = dep_reports.get(dep) else {
+                    continue;
+                };
                 if dep_rep.exit_code != 0 {
                     return Ok(StepReport {
                         delta_id: delta.id.0.clone(),

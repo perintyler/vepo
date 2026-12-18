@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use vepo_core::VepoStore;
 use vepo_project::compute::engine::PinnedBatch;
 use vepo_project::compute::{
-    BatchReport, CacheStats, ComputeEngine, ComputePlan, StepReport, StepStatus,
+    BatchReport, CacheStats, ComputeEngine, ComputeError, ComputePlan, StepReport, StepStatus,
 };
 
 #[derive(Debug, Args)]
@@ -57,6 +57,11 @@ pub enum ComputeSubcommand {
         /// Emit structured JSON output
         #[arg(long)]
         json: bool,
+        /// Flush one JSON line per finished step, then a complete batch.
+        /// Check batch.failed_count even on exit 0. A missing complete
+        /// event means the stream is incomplete.
+        #[arg(long, conflicts_with = "json")]
+        jsonl: bool,
     },
     /// Show action cache and content-addressed artifact statistics
     Stats {
@@ -91,7 +96,8 @@ pub fn run(repo_root: &Path, args: ComputeArgs) -> Result<i32> {
             virtual_run,
             jobs,
             json,
-        } => run_batch(repo_root, &deltas, &plan, jobs, json, virtual_run),
+            jsonl,
+        } => run_batch(repo_root, &deltas, &plan, jobs, json, jsonl, virtual_run),
         ComputeSubcommand::Stats { json } => run_stats(repo_root, json),
         ComputeSubcommand::Prune { max_mb, json } => run_prune(repo_root, max_mb, json),
     }
@@ -108,9 +114,9 @@ fn load_plan(repo_root: &Path, plan_path: &Path) -> Result<ComputePlan> {
             plan_path.to_path_buf()
         }
     };
-    let raw = fs::read_to_string(&resolved)
+    let plan_json = fs::read_to_string(&resolved)
         .with_context(|| format!("failed to read compute plan `{}`", resolved.display()))?;
-    let plan = ComputePlan::from_json_str(&raw)
+    let plan = ComputePlan::from_json_str(&plan_json)
         .with_context(|| format!("failed to parse compute plan `{}`", resolved.display()))?;
     Ok(plan)
 }
@@ -221,12 +227,39 @@ fn print_virtual(_: &[StepReport]) -> Result<()> {
     anyhow::bail!("virtual compute requires Linux FUSE")
 }
 
+#[derive(serde::Serialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+enum BatchEvent<'a> {
+    Step {
+        label: &'a str,
+        report: &'a StepReport,
+    },
+    Complete {
+        batch: &'a BatchReport,
+    },
+}
+
+impl BatchEvent<'_> {
+    fn emit(&self) -> Result<(), ComputeError> {
+        use std::io::{self, Write};
+
+        // Workers may finish concurrently. Keep each line intact, including
+        // escaped action output, and propagate a closed pipe to the engine.
+        let mut out = io::stdout().lock();
+        serde_json::to_writer(&mut out, self)?;
+        writeln!(out)?;
+        out.flush()?;
+        Ok(())
+    }
+}
+
 fn run_batch(
     repo_root: &Path,
     deltas: &[String],
     plan_path: &Path,
     jobs: Option<usize>,
     json: bool,
+    jsonl: bool,
     virtual_run: bool,
 ) -> Result<i32> {
     let store = VepoStore::open(repo_root)?;
@@ -242,6 +275,14 @@ fn run_batch(
                 .unwrap_or(4)
         })
         .max(1);
+
+    if jsonl {
+        let batch = engine.run_pinned_observed(&inputs, &plan, worker_jobs, |label, report| {
+            BatchEvent::Step { label, report }.emit()
+        })?;
+        BatchEvent::Complete { batch: &batch }.emit()?;
+        return Ok(0);
+    }
 
     let report = engine.run_pinned(&inputs, &plan, worker_jobs)?;
 

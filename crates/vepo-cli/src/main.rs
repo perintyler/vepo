@@ -412,8 +412,13 @@ enum Cmd {
         /// Exact draft token returned by vepo draft. Repeat to compare drafts.
         #[arg(long = "draft", value_name = "NAME=TOKEN")]
         drafts: Vec<vepo_project::syntax::Draft>,
+        /// Read one JSON request (paths, deltas and/or drafts) per stdin line.
+        /// Flush a report with parse and worker pool counts or an error per line. Inspect each
+        /// response for diagnostics. EOF ends the session successfully.
+        #[arg(long, conflicts_with_all = ["deltas", "drafts", "paths", "json"])]
+        stream: bool,
         /// Repository-relative UTF-8 source files to parse
-        #[arg(required = true)]
+        #[arg(required_unless_present = "stream")]
         paths: Vec<String>,
         #[arg(long)]
         json: bool,
@@ -1670,6 +1675,64 @@ fn main() -> Result<()> {
             Err(e)
         }
     }
+}
+
+/// One response per line. Input errors are local to a request. Transport
+/// failures end the session, and EOF after clean transport returns success.
+fn stream_syntax(root: &Path) -> Result<()> {
+    use std::io::{self, BufRead, Write};
+    use vepo_project::syntax::{Report, Session};
+
+    #[derive(serde::Serialize)]
+    #[serde(untagged)]
+    enum Response {
+        Checked {
+            report: Report,
+            parses: usize,
+            pools_created: usize,
+        },
+        Invalid {
+            error: String,
+        },
+    }
+
+    fn decode(line: &[u8]) -> std::result::Result<vepo_project::syntax::Request, String> {
+        // Serde also accepts structs as positional arrays. Decode the original
+        // bytes to reject duplicate fields. Only drafts need a second look.
+        if !line.trim_ascii_start().starts_with(b"{") {
+            return Err("expected a request object".into());
+        }
+        let request: vepo_project::syntax::Request =
+            serde_json::from_slice(line).map_err(|error| error.to_string())?;
+        if !request.drafts.is_empty() {
+            let value: serde_json::Value =
+                serde_json::from_slice(line).map_err(|error| error.to_string())?;
+            if value["drafts"]
+                .as_array()
+                .is_some_and(|entries| entries.iter().any(|entry| !entry.is_object()))
+            {
+                return Err("expected object entries in drafts".into());
+            }
+        }
+        Ok(request)
+    }
+
+    let mut session = Session::default();
+    let mut output = io::stdout().lock();
+    for line in io::stdin().lock().split(b'\n') {
+        let response = match decode(&line?).and_then(|request| session.run(root, request)) {
+            Ok((report, parses)) => Response::Checked {
+                report,
+                parses,
+                pools_created: session.pools_created(),
+            },
+            Err(error) => Response::Invalid { error },
+        };
+        serde_json::to_writer(&mut output, &response)?;
+        writeln!(output)?;
+        output.flush()?;
+    }
+    Ok(())
 }
 
 fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
@@ -3176,7 +3239,8 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 d.ops.len()
             );
         }
-        Cmd::Syntax { deltas, drafts, paths, json } => {
+        Cmd::Syntax { stream: true, .. } => return stream_syntax(&repo_root),
+        Cmd::Syntax { deltas, drafts, paths, json, .. } => {
             use vepo_project::syntax::{self, Outcome, Request};
             let report = syntax::run(&repo_root, Request { deltas, drafts, paths })
                 .map_err(|error| {
@@ -3439,14 +3503,14 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 )?
             } else {
                 let items = if let Some(batch_src) = batch {
-                    let raw = if batch_src == "-" {
+                    let batch_json = if batch_src == "-" {
                         let mut buf = String::new();
                         std::io::stdin().read_to_string(&mut buf)?;
                         buf
                     } else {
                         fs::read_to_string(batch_src)?
                     };
-                    let items: Vec<literal::Edit> = serde_json::from_str(&raw)
+                    let items: Vec<literal::Edit> = serde_json::from_str(&batch_json)
                         .context("`--batch` expects a JSON array of edit objects")?;
                     summary = format!("{} batch edit(s), ", items.len());
                     items
@@ -4292,8 +4356,8 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     for entry in rd.flatten() {
                         let p = entry.path();
                         if p.extension().and_then(|e| e.to_str()) == Some("json") {
-                            if let Ok(raw) = fs::read(&p) {
-                                if let Ok(rec) = serde_json::from_slice::<FskitMountRecord>(&raw) {
+                            if let Ok(record_json) = fs::read(&p) {
+                                if let Ok(rec) = serde_json::from_slice::<FskitMountRecord>(&record_json) {
                                     println!(
                                         "{}  delta={}  mount={}  dev={}",
                                         rec.mount_id,
@@ -4452,8 +4516,8 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 if !out.status.success() {
                     bail!("pass `--from <main-repo>` or run `vepo hydrate` inside a linked Git worktree");
                 }
-                let raw = String::from_utf8_lossy(&out.stdout).trim().to_string();
-                let common = PathBuf::from(&raw);
+                let common_dir = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                let common = PathBuf::from(&common_dir);
                 let abs_common = if common.is_absolute() {
                     common
                 } else {

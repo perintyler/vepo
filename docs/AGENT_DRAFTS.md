@@ -64,6 +64,20 @@ For a single literal edit, pass the full ID from `vepo read --json` as `--expect
 
 A new edit or composition cannot keep a file or link and a child of that path at the same time. Remove the displaced entries explicitly before replacing a file with a directory or a directory with a file. Older invalid revisions remain available for inspection and repair.
 
+## Check successive edits in one process
+
+Start `vepo syntax --stream` in the repository and write one JSON object per line to stdin. Flush each line. Read its response before sending the next request. The example checks the same saved revision twice. Substitute a full lowercase Delta ID.
+
+```sh
+id=$(vepo read doc-base README.md --json | jq -r .delta_id)
+request=$(jq -cn --arg id "$id" '{deltas:[$id],paths:["crates/vepo-core/src/lib.rs"]}')
+printf '%s\n' "$request" "$request" | vepo syntax --stream
+```
+
+Use the same fields as `vepo_syntax`. Supply `paths` and at least one target in `deltas` or `drafts`. Each draft is an object with `name` and `token`. The response contains the ordinary syntax JSON in `report`, the actual number of parser calls in `parses` and the number of new worker pools in `pools_created`. For a single small valid file the counts should be 1 and 0 on the first request, then 0 and 0. Inspect each result's ID, draft token if present, and status. Invalid requests return an object containing `error` and leave the session usable. EOF ends the process successfully even if earlier lines had errors. A missing response means the request is unresolved.
+
+Every request reads and validates the selected inputs again. Reuse requires matching language, digest and exact bytes. Paths, mode bits, tokens and IDs come from the current request. A syntax issue is reusable. Acquisition and parser failures are retried. The session keeps up to 256 diagnostics and 16 MiB of source copies in insertion order, in memory until eviction or exit. These limits exclude current request memory. Single-target requests and fully cached batches run inline. Other batches share a private pool of two workers. Use a separate session for each trust boundary.
+
 ## Coordinates and conflicts
 
 * Supply an array of objects containing `path`, `content` and exactly one pair of coordinates. Every range refers to **the same input revision**. Multiple changes to one file need disjoint ranges with distinct starts. The existing batch replacement API still applies its items in order.
