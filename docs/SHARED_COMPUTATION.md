@@ -9,7 +9,7 @@ Vepo's shared computation architecture generalizes PR #56's single-slot, pnpm/Ba
 1. **Generalized Computation Engine (`crates/vepo-project/src/compute/`)**:
    - **Declarative DAG Plans (`spec.rs`)**: `ComputeSpec` and `ComputePlan` express multi-stage build and verification DAGs (`inputs`, `outputs`, `deps`, `env`, `readonly_paths`, `toolchain`, `cacheable`), validated with Kahn's topological sort, strict glob compilation, and canonical path-prefix checks.
    - **Base-OID-Independent Content Keying & Merkle Subtree Hashing (`key.rs`)**:
-     - `recipe_digest` binds command, outputs, env, `readonly_paths`, platform, and binary toolchain hashes under `vepo.compute.recipe.v1` — independent of `base_oid`.
+     - `recipe_digest` binds command, outputs, the declared environment and default PATH, `readonly_paths`, platform, and binary toolchain hashes under `vepo.compute.recipe.v2` — independent of `base_oid`. The executor clears inherited variables, applies declared overrides and limits Git discovery to the job.
      - `BaseMerkleCache` memoizes canonical directory Merkle tries per `(base_oid, InputSpec)` and folds each candidate Delta's `k` matching touched paths in `O(k * depth + modified_dir_fanout)` via CoW `Arc<MerkleNode>` updates (re-hashing each modified directory's sorted sibling entries along the path to the root), producing digests bit-for-bit identical to full-tree hashing while remaining base-OID-independent (cache hits survive rebases onto unrelated commits).
      - Upstream `artifact_digest` values fold directly into downstream `input_digest`s, enabling **early cutoff**: if an upstream build re-runs (e.g., after a comment-only edit) and emits identical output bytes, downstream consumers skip execution.
    - **Content-Addressed Artifact CAS & SQLite WAL Multi-Variant Action Cache (`store.rs`)**:
@@ -18,14 +18,15 @@ Vepo's shared computation architecture generalizes PR #56's single-slot, pnpm/Ba
    - **Two-Level Singleflight Deduplication (`singleflight.rs`)**:
      - 64-shard in-process `Mutex` + `Condvar` (panic-safe `LeaderGuard`) plus per-key cross-process `flock(2)` lockfiles under `.vepo/compute/inflight/<key>.lock`, with a lock-free cache-hit fast path.
    - **Fast CoW Workspace Executor & Batch Scheduler (`executor.rs`, `engine.rs`)**:
-     - Materializes each immutable Git base tree once under `.vepo/compute/bases/<base_oid>/`, clones per-job workspaces via APFS `clonefile(2)`, overlays only the Delta's touched paths, mounts upstream artifacts read-only, runs under macOS Seatbelt (probed once via `OnceLock`, never spoofable by child output), and records exact wall and child CPU (`wait4`) timings.
+     - Materializes each immutable Git base tree once under `.vepo/compute/bases/<base_oid>/`, clones per-job workspaces via APFS `clonefile(2)`, overlays only the Delta's touched paths, projects upstream artifacts into the workspace, runs under macOS Seatbelt (probed once via `OnceLock`, never spoofable by child output), and records exact wall and child CPU (`wait4`) timings.
+     - On Linux, the compute executor uses file permissions to protect upstream artifacts. Run jobs as an unprivileged user. These permissions do not guarantee immutability for root or a process that can change them.
      - `ComputeEngine::run_batch` schedules topological levels across a bounded worker pool with common-subexpression elimination (CSE), singleflight coalescing, and transitive failure skipping.
 2. **PR #56 Generalization (`crates/vepo-project/src/vfs_engine/`, `crates/vepo-project/src/pnpm/build.rs`)**:
    - Generalized `Role::Producer` to accept configurable `always_keyed_prefixes` and `ignored_prefixes` (removing hardcoded `"sdk/"` and `"node_modules/"` checks from `vfs_engine.rs`).
    - Generalized `Role::Consumer` to support multiple simultaneous non-overlapping read-only mounted artifacts (`Consumer(Vec<String>)`) protecting all mounted roots and ancestors.
    - Upgraded `pnpm/build.rs` from a single rolling `.vepo/sdk-builds/<installation_id>` file + global lock to a multi-variant CAS (`blobs/`, `records/`, `traces/`) with lock-free cache-hit reads, per-variant inflight locks, and automatic migration from legacy single-slot cache files.
-3. **Parallel `vepo compare` & Sound `vepo verify` Caching (`crates/vepo-cli/src/verify_engine.rs`)**:
-   - Parallelized `vepo compare` and `vepo verify --mode counterfactual` with content-addressed `(candidate.id, tree_content_digest, command, config)` cell deduplication and bounded worker threads.
+3. **Deduplication in `vepo compare` and `vepo verify` (`crates/vepo-cli/src/verify_engine.rs`)**:
+   - `vepo compare` and `vepo verify --mode counterfactual` deduplicate checks by candidate ID, tree content, command and configuration. Each invocation runs its unique commands serially because commands can compete for exclusive resources such as a local port. Compute batches still run in parallel.
    - Implemented and unit-tested `lookup_cached_verdict` (backed by `VepoStore::find_valid_verdict`) as a helper in `verify_engine.rs` with full `vepo.toml` (`setup_cmd`, `readonly_paths`, `sync_files`, `services`) environment binding and strict non-canonical path handling (not yet wired into default `vepo verify` to preserve fresh-run semantics).
 4. **CLI Interface (`crates/vepo-cli/src/compute_cmd.rs`)**:
    - Added `vepo compute run`, `vepo compute batch`, `vepo compute stats`, and `vepo compute prune` (human and `--json` output).

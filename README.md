@@ -34,7 +34,7 @@ A Delta stores the working version of a file. Matching staged changes can be sav
 
 **Warm builds.** A native lease keeps source, dependencies and mutable Cargo and Go caches for its lifetime. `vepo slot env`, `vepo slot create --json` and leased CLI and MCP commands use those directories. A Rust Slot also links an available `target` path to its private cache. Use the Slot environment for external tools. Releasing it drops those caches. Expect a cold build on return. Keep frequently used tasks open.
 
-One-shot builds outside a lease retain their own cache and artifact policy, including Cargo seeding when enabled. Do not use those outputs as verification evidence. The primary workspace, explicit alternative backends and older live sessions have separate lifetimes.
+Native `vepo run --no-capture` builds use the acquired Slot's warm Cargo target and build directories, even when launched from another Slot with Cargo paths already exported. Concurrent builds get separate directories. One-shot builds retain their own cache and artifact policy, including Cargo seeding when enabled. For verification, use `vepo check`, which runs with disposable Cargo directories. The primary workspace, explicit alternative backends and older live sessions have separate lifetimes.
 
 When two lines of work edit the same file, `vepo queue` composes changes per declaration and tests each combination in a fresh directory. It reports which candidates passed.
 
@@ -186,7 +186,9 @@ $ vepo check fix-auth -- my_test        # extra args are appended to check_cmd
 
 **What stays warm?** Live Slots and ordinary capture-enabled runs retain their existing behavior. With the native backend, `run --no-capture` gets fresh source but named builds can still hand generated output to later builds. Tracked paths win over cached artifacts. Use `run --no-capture` for a build that intentionally consumes prior output.
 
-**What runs privately?** `check`, `verify`, `compare` and queue checks use pinned Git and Delta contents, a private Git index and separate build directories. They do not import prior Delta artifacts. Vepo compares projected files, link targets and executable bits to the directory after setup. This costs a full materialization and can cause cold builds. Configure `sync_files` for local inputs a check needs. Private checks require `auto` or `mac-skeleton` and refuse unresolved submodules. A passing command is still diagnostic. Private source directories do not isolate external services, every environment variable or mutations that are undone during the check.
+**Which changes work together?** Run `vepo experiment A B C -- sh check.sh` to explore dependencies and repairs. [Compare passing implementations and replay a disagreement as a regression](docs/EXPERIMENT.md).
+
+**What runs privately?** `check`, `verify`, `compare`, `experiment` and queue checks use pinned Git and Delta contents, a private Git index and separate build directories. They do not import prior Delta artifacts. Vepo compares projected files, link targets and executable bits to the directory after setup. This costs a full materialization and can cause cold builds. Configure `sync_files` for local inputs a check needs. Private checks require `auto` or `mac-skeleton` and refuse unresolved submodules. A passing command is still diagnostic. Private source directories do not isolate external services, every environment variable or mutations that are undone during the check.
 
 `check_cmd` is read from the host checkout's `vepo.toml`, not the Delta's, so a Delta cannot change what the check runs; a Delta that adds or edits `check_cmd` takes effect once it lands.
 

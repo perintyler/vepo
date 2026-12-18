@@ -72,10 +72,14 @@ impl Tools {
     pub(super) fn hashes(&self) -> Result<[String; 2]> {
         let hash = |p: &Path| -> Result<String> {
             let mut hasher = blake3::Hasher::new();
-            std::io::copy(&mut fs::File::open(p)?, &mut hasher)?;
+            hasher.update_reader(open_regular(p)?)?;
             Ok(hasher.finalize().to_string())
         };
-        Ok([hash(&self.node)?, hash(&self.pnpm)?])
+        // Keep both checks byte-based, even across consecutive warm attempts.
+        // Share the Rayon pool with other jobs and stream from each descriptor
+        // instead of mapping executables that can be replaced or truncated.
+        let (node, pnpm) = rayon::join(|| hash(&self.node), || hash(&self.pnpm));
+        Ok([node?, pnpm?])
     }
 }
 
@@ -216,7 +220,7 @@ fn validate_layout(entries: &Index, files: &Files) -> Result<()> {
     Ok(())
 }
 
-fn open_regular(path: &Path) -> Result<fs::File> {
+pub(super) fn open_regular(path: &Path) -> Result<fs::File> {
     let file = fs::File::options()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -224,7 +228,8 @@ fn open_regular(path: &Path) -> Result<fs::File> {
         .with_context(|| format!("cannot open {}, run prepare-pnpm", path.display()))?;
     ensure!(
         file.metadata()?.is_file(),
-        "expected regular package image file"
+        "expected regular file: {}",
+        path.display()
     );
     Ok(file)
 }
@@ -339,18 +344,30 @@ pub(super) fn prepare(
             return Err(err.into());
         }
         // Another preparation may have won. Never accept a corrupt winner.
-        load(cache, &id, files, tools)?;
+        load(cache, &id, files, tools, false)?;
     }
     Ok(id)
+}
+
+pub(super) enum Verified {
+    Live([String; 2]),
+    #[cfg(target_os = "linux")]
+    Pinned(super::pinned::PinnedTools),
 }
 
 pub(super) struct Installation {
     pub layer: Layer,
     pub image: Arc<Image>,
-    pub tool_hashes: [String; 2],
+    pub verified: Verified,
     pub input_times: BTreeMap<String, std::time::Duration>,
 }
-pub(super) fn load(cache: &Path, id: &str, files: &Files, tools: &Tools) -> Result<Installation> {
+pub(super) fn load(
+    cache: &Path,
+    id: &str,
+    files: &Files,
+    tools: &Tools,
+    pin: bool,
+) -> Result<Installation> {
     ensure!(
         id.len() == 64 && id.bytes().all(|c| c.is_ascii_hexdigit()),
         "invalid installation ID"
@@ -378,15 +395,28 @@ pub(super) fn load(cache: &Path, id: &str, files: &Files, tools: &Tools) -> Resu
             bail!("installation input changed: {path}. Run prepare-pnpm");
         }
     }
-    ensure!(
-        record.tools == tools.hashes()?,
-        "node or pnpm changed, run prepare-pnpm"
-    );
-    let (layer, image) = open_image(&dir, &record.packages, files)?;
+    let packages = || open_image(&dir, &record.packages, files);
+    let (verified, image) = if pin {
+        #[cfg(target_os = "linux")]
+        {
+            let pinned = super::pinned::acquire(tools, &record.tools)?;
+            (Verified::Pinned(pinned), packages())
+        }
+        #[cfg(not(target_os = "linux"))]
+        bail!("pinned pnpm tools require Linux FUSE")
+    } else {
+        let (hashes, image) = rayon::join(|| tools.hashes(), packages);
+        ensure!(
+            record.tools == hashes?,
+            "node or pnpm changed, run prepare-pnpm"
+        );
+        (Verified::Live(record.tools), image)
+    };
+    let (layer, image) = image?;
     Ok(Installation {
         layer,
         image,
-        tool_hashes: record.tools,
+        verified,
         input_times: record.input_times,
     })
 }
@@ -395,6 +425,38 @@ pub(super) fn load(cache: &Path, id: &str, files: &Files, tools: &Tools) -> Resu
 mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
+
+    #[test]
+    fn tool_hashes_match_record_order_and_recheck_both_files() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let tools = Tools {
+            node: dir.path().join("node"),
+            pnpm: dir.path().join("pnpm"),
+        };
+        let mut bytes = vec![b'X'; 1024 * 1024 + 1];
+        fs::write(&tools.node, &bytes)?;
+        fs::write(&tools.pnpm, b"old")?;
+        let expected = |node: &[u8], pnpm: &[u8]| {
+            [
+                blake3::hash(node).to_string(),
+                blake3::hash(pnpm).to_string(),
+            ]
+        };
+        assert_eq!(tools.hashes()?, expected(&bytes, b"old"));
+        *bytes.last_mut().unwrap() = b'Y';
+        fs::write(&tools.node, &bytes)?;
+        assert_eq!(tools.hashes()?, expected(&bytes, b"old"));
+        fs::write(&tools.pnpm, b"new")?;
+        assert_eq!(tools.hashes()?, expected(&bytes, b"new"));
+
+        // Paths were canonicalized on selection. Fail closed on substitution.
+        fs::remove_file(&tools.node)?;
+        assert!(tools.hashes().is_err());
+        symlink(&tools.pnpm, &tools.node)?;
+        assert!(tools.hashes().is_err());
+        Ok(())
+    }
+
     #[test]
     fn package_identity_covers_bytes_mode_peer_placement_and_link_targets() {
         let dir = tempfile::tempdir().unwrap();

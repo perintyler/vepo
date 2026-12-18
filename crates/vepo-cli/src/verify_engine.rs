@@ -6,8 +6,6 @@ use anyhow::{bail, Context, Result};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Mutex;
 use std::time::Instant;
 use vepo_core::{
     Advisories, CasStore, CompareCandidate, CompareCell, CompareResult, CounterfactualCheck,
@@ -308,6 +306,18 @@ pub fn compute_ad_hoc_policy_digest(
     p.policy_digest()
 }
 
+pub(crate) fn diagnostic_opts(cfg: &VepoConfig) -> MountOpts {
+    MountOpts {
+        readonly_paths: cfg.readonly_paths.clone(),
+        setup_cmd: cfg.setup_cmd.clone(),
+        sync_files: cfg.sync_files.clone(),
+        env_templates: cfg.env.clone(),
+        services: cfg.services.clone(),
+        stream_output: false,
+        ..Default::default()
+    }
+}
+
 /// Compute a deterministic content-addressed digest of `Base(git_oid) ⊕ candidate`.
 ///
 /// Two deltas with different `DeltaId`s (e.g. different provenance or algebraically equivalent
@@ -470,14 +480,6 @@ pub fn check_cell_key(
     h.finalize().to_hex().to_string()
 }
 
-/// Bounded worker concurrency for parallel verification (`min(unique_jobs, available_parallelism.min(4))`).
-fn default_verify_concurrency(unique_jobs: usize) -> usize {
-    let avail = std::thread::available_parallelism()
-        .map(|n| n.get())
-        .unwrap_or(1);
-    unique_jobs.min(avail.min(4)).max(1)
-}
-
 #[derive(Debug, Clone)]
 struct SingleCheckOutcome {
     check: CounterfactualCheck,
@@ -494,85 +496,16 @@ pub struct CompareStats {
     pub conflict_cells: usize,
 }
 
-/// Execute a set of unique check jobs in parallel with bounded worker threads and in-process
-/// singleflight deduplication on `cell_key`.
-fn execute_unique_checks<W, Init, Run>(
+/// Arbitrary check commands can share exclusive resources (ports, databases, locks).
+/// Run one at a time so contention cannot change a verdict. Reuse identical cells.
+fn execute_unique_checks(
     jobs: &[(String, &Delta)],
-    concurrency: usize,
-    init_worker: Init,
-    runner: Run,
-) -> Result<BTreeMap<String, SingleCheckOutcome>>
-where
-    Init: Fn() -> Result<W> + Sync,
-    Run: Fn(&W, &str, &Delta) -> Result<SingleCheckOutcome> + Sync,
-{
-    let mut unique: Vec<(&str, &Delta)> = Vec::new();
-    let mut seen: BTreeSet<&str> = BTreeSet::new();
-    for (key, delta) in jobs {
-        if seen.insert(key.as_str()) {
-            unique.push((key.as_str(), *delta));
-        }
-    }
-    if unique.is_empty() {
-        return Ok(BTreeMap::new());
-    }
-
-    let workers = concurrency.min(unique.len()).max(1);
-    if workers <= 1 {
-        let state = init_worker()?;
-        let mut out = BTreeMap::new();
-        for (key, delta) in unique {
-            let res = runner(&state, key, delta)?;
-            out.insert(key.to_string(), res);
-        }
-        return Ok(out);
-    }
-
-    let next_idx = AtomicUsize::new(0);
-    let slots: Vec<Mutex<Option<Result<SingleCheckOutcome>>>> =
-        (0..unique.len()).map(|_| Mutex::new(None)).collect();
-    let init_err: Mutex<Option<anyhow::Error>> = Mutex::new(None);
-
-    std::thread::scope(|s| {
-        for _ in 0..workers {
-            s.spawn(|| {
-                let state = match init_worker() {
-                    Ok(st) => st,
-                    Err(e) => {
-                        let mut guard = init_err.lock().unwrap();
-                        if guard.is_none() {
-                            *guard = Some(e);
-                        }
-                        return;
-                    }
-                };
-                loop {
-                    let idx = next_idx.fetch_add(1, Ordering::Relaxed);
-                    if idx >= unique.len() {
-                        break;
-                    }
-                    let (key, delta) = unique[idx];
-                    let res = runner(&state, key, delta);
-                    *slots[idx].lock().unwrap() = Some(res);
-                }
-            });
-        }
-    });
-
+    mut runner: impl FnMut(&str, &Delta) -> Result<SingleCheckOutcome>,
+) -> Result<BTreeMap<String, SingleCheckOutcome>> {
     let mut out = BTreeMap::new();
-    for (idx, (key, _)) in unique.into_iter().enumerate() {
-        let slot = slots[idx].lock().unwrap().take();
-        match slot {
-            Some(Ok(outcome)) => {
-                out.insert(key.to_string(), outcome);
-            }
-            Some(Err(e)) => return Err(e),
-            None => {
-                if let Some(e) = init_err.lock().unwrap().take() {
-                    return Err(e);
-                }
-                bail!("parallel verification worker exited without producing a result for `{key}`");
-            }
+    for (key, delta) in jobs {
+        if !out.contains_key(key) {
+            out.insert(key.clone(), runner(key, delta)?);
         }
     }
     Ok(out)
@@ -590,15 +523,7 @@ fn run_single_check(
     cfg: &VepoConfig,
 ) -> Result<(CounterfactualCheck, ParsedTestOutput, bool)> {
     let t0 = Instant::now();
-    let opts = MountOpts {
-        readonly_paths: cfg.readonly_paths.clone(),
-        setup_cmd: cfg.setup_cmd.clone(),
-        sync_files: cfg.sync_files.clone(),
-        env_templates: cfg.env.clone(),
-        services: cfg.services.clone(),
-        stream_output: false,
-        ..Default::default()
-    };
+    let opts = diagnostic_opts(cfg);
     let run_res = run_private_checkout(
         store,
         repo_root,
@@ -712,8 +637,7 @@ pub fn lookup_cached_verdict(
 
 /// Execute `--mode counterfactual` verification on a pinned candidate Delta (§3.5 & §6.3).
 ///
-/// Runs independent `base_plus_test` and `fix_plus_test` checks concurrently, and runs any
-/// requested ablation checks in parallel with in-process singleflight deduplication on
+/// Deduplicates primary and ablation checks on
 /// `(tree_content_digest, command, env)`.
 #[allow(clippy::too_many_arguments)]
 pub fn run_counterfactual_verify(
@@ -822,34 +746,29 @@ pub fn run_counterfactual_verify(
     );
     pins.put_candidate(&base_plus_test)?;
 
-    // Execute `base_plus_test` and `fix_plus_test` concurrently with singleflight deduplication.
+    // Execute `base_plus_test` and `fix_plus_test` once per distinct cell.
     let base_key = check_cell_key(repo_root, &base_plus_test, store.cas(), command, cfg);
     let fix_key = check_cell_key(repo_root, candidate, store.cas(), command, cfg);
     let primary_jobs = vec![
         (base_key.clone(), &base_plus_test),
         (fix_key.clone(), candidate),
     ];
-    let mut check_cache = execute_unique_checks(
-        &primary_jobs,
-        default_verify_concurrency(primary_jobs.len()),
-        || Ok(VepoStore::open(repo_root)?),
-        |worker_store, _key, delta| {
-            let (check, parsed, inputs_changed) = run_single_check(
-                repo_root,
-                worker_store,
-                "counterfactual",
-                None,
-                delta,
-                command,
-                cfg,
-            )?;
-            Ok(SingleCheckOutcome {
-                check,
-                parsed,
-                inputs_changed,
-            })
-        },
-    )?;
+    let mut check_cache = execute_unique_checks(&primary_jobs, |_key, delta| {
+        let (check, parsed, inputs_changed) = run_single_check(
+            repo_root,
+            store,
+            "counterfactual",
+            None,
+            delta,
+            command,
+            cfg,
+        )?;
+        Ok(SingleCheckOutcome {
+            check,
+            parsed,
+            inputs_changed,
+        })
+    })?;
 
     let base_out = check_cache
         .get(&base_key)
@@ -926,7 +845,7 @@ pub fn run_counterfactual_verify(
     };
 
     // Optional ablation checks (only when requested or --ablate-all with >=2 impl ops).
-    // Executed concurrently with in-process singleflight deduplication against both
+    // Deduplicated against both
     // `base_plus_test`/`fix_plus_test` and sibling ablations.
     if verdict == CounterfactualVerdict::ReproducedAndFixed {
         let targets_to_ablate: Vec<String> = if !ablate_ops.is_empty() {
@@ -970,27 +889,15 @@ pub fn run_counterfactual_verify(
                 .collect();
 
             if !pending_jobs.is_empty() {
-                let new_outcomes = execute_unique_checks(
-                    &pending_jobs,
-                    default_verify_concurrency(pending_jobs.len()),
-                    || Ok(VepoStore::open(repo_root)?),
-                    |worker_store, _key, delta| {
-                        let (check, parsed, inputs_changed) = run_single_check(
-                            repo_root,
-                            worker_store,
-                            "ablation",
-                            None,
-                            delta,
-                            command,
-                            cfg,
-                        )?;
-                        Ok(SingleCheckOutcome {
-                            check,
-                            parsed,
-                            inputs_changed,
-                        })
-                    },
-                )?;
+                let new_outcomes = execute_unique_checks(&pending_jobs, |_key, delta| {
+                    let (check, parsed, inputs_changed) =
+                        run_single_check(repo_root, store, "ablation", None, delta, command, cfg)?;
+                    Ok(SingleCheckOutcome {
+                        check,
+                        parsed,
+                        inputs_changed,
+                    })
+                })?;
                 check_cache.extend(new_outcomes);
             }
 
@@ -1080,7 +987,7 @@ enum PlannedCompareCell {
 
 /// Evaluate competing candidates (`vepo compare [--cross-test] [--test-from]`),
 /// deduplicating identical `(tree_content_digest, command, env)` cells and executing
-/// unique cells in parallel with bounded worker threads.
+/// unique cells serially.
 #[allow(clippy::too_many_arguments)]
 pub fn run_compare(
     repo_root: &Path,
@@ -1127,11 +1034,9 @@ pub fn run_compare_with_stats(
         cross_test,
         test_from,
         command,
-        None,
-        || Ok(VepoStore::open(repo_root)?),
-        |worker_store, _key, delta| {
+        |_key, delta| {
             let (check, parsed, inputs_changed) =
-                run_single_check(repo_root, worker_store, role, None, delta, command, cfg)?;
+                run_single_check(repo_root, store, role, None, delta, command, cfg)?;
             Ok(SingleCheckOutcome {
                 check,
                 parsed,
@@ -1142,7 +1047,7 @@ pub fn run_compare_with_stats(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn run_compare_with_runner<W, Init, Run>(
+fn run_compare_with_runner<Run>(
     repo_root: &Path,
     store: &VepoStore,
     pins: &vepo_core::store::ReadPins<'_>,
@@ -1151,13 +1056,10 @@ fn run_compare_with_runner<W, Init, Run>(
     cross_test: bool,
     test_from: Option<(Option<String>, Delta)>,
     command: &[String],
-    concurrency_override: Option<usize>,
-    init_worker: Init,
     runner: Run,
 ) -> Result<(CompareResult, CompareStats)>
 where
-    Init: Fn() -> Result<W> + Sync,
-    Run: Fn(&W, &str, &Delta) -> Result<SingleCheckOutcome> + Sync,
+    Run: FnMut(&str, &Delta) -> Result<SingleCheckOutcome>,
 {
     if candidates.is_empty() {
         bail!("vepo compare requires at least one candidate");
@@ -1271,9 +1173,7 @@ where
 
     let job_refs: Vec<(String, &Delta)> =
         unique_deltas.iter().map(|(k, d)| (k.clone(), d)).collect();
-    let concurrency =
-        concurrency_override.unwrap_or_else(|| default_verify_concurrency(job_refs.len()));
-    let outcomes = execute_unique_checks(&job_refs, concurrency, init_worker, runner)?;
+    let outcomes = execute_unique_checks(&job_refs, runner)?;
 
     let total_cells = planned.len();
     let executed_cells = unique_deltas.len();
@@ -1427,7 +1327,7 @@ pub fn record_standard_verdict(
 mod tests {
     use super::*;
     use std::process::Command;
-    use std::sync::Barrier;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use tempfile::TempDir;
     use vepo_core::{BaseRef, OpKind, OpTier};
 
@@ -1713,9 +1613,7 @@ mod tests {
             false,
             None,
             &cmd,
-            Some(2),
-            || Ok(()),
-            |_, key, delta| {
+            |key, delta| {
                 let n = calls.fetch_add(1, Ordering::SeqCst);
                 Ok(mock_outcome(delta, &format!("{n}_{}", &key[..8]), 0))
             },
@@ -1779,9 +1677,7 @@ mod tests {
             true,
             None,
             &cmd,
-            Some(3),
-            || Ok(()),
-            |_, key, delta| {
+            |key, delta| {
                 let n = calls.fetch_add(1, Ordering::SeqCst);
                 Ok(mock_outcome(delta, &format!("{n}_{}", &key[..8]), 0))
             },
@@ -1843,9 +1739,7 @@ mod tests {
             false,
             None,
             &cmd,
-            Some(3),
-            || Ok(()),
-            |_, key, delta| {
+            |key, delta| {
                 let n = calls.fetch_add(1, Ordering::SeqCst);
                 let exit_code = if delta.provenance.message == "c2" {
                     1
@@ -1872,7 +1766,7 @@ mod tests {
     }
 
     #[test]
-    fn parallel_unique_checks_execute_concurrently() {
+    fn unique_checks_share_an_exclusive_resource_serially() {
         let repo = TestRepo::new();
         let d1 = repo.make_delta(
             "d1",
@@ -1883,19 +1777,16 @@ mod tests {
             vec![repo.put_blob_op("src/lib.rs", b"pub fn val() -> i32 { 22 }\n", false)],
         );
         let jobs = vec![("k1".to_string(), &d1), ("k2".to_string(), &d2)];
-        // A 2-party barrier only completes if both jobs genuinely run concurrently.
-        let barrier = Barrier::new(2);
-        let outcomes = execute_unique_checks(
-            &jobs,
-            2,
-            || Ok(()),
-            |_, key, delta| {
-                barrier.wait();
-                Ok(mock_outcome(delta, key, 0))
-            },
-        )
+        let lock = std::fs::File::create(repo.root.join("shared.lock")).unwrap();
+        let mut order = Vec::new();
+        let outcomes = execute_unique_checks(&jobs, |key, delta| {
+            lock.try_lock().unwrap();
+            order.push(key.to_owned());
+            lock.unlock()?;
+            Ok(mock_outcome(delta, key, 0))
+        })
         .unwrap();
-
+        assert_eq!(order, ["k1", "k2"]);
         assert_eq!(outcomes.len(), 2);
         assert_eq!(outcomes["k1"].check.log_id, "log_k1");
         assert_eq!(outcomes["k2"].check.log_id, "log_k2");

@@ -68,6 +68,40 @@ struct FlightOutcome {
     artifact_digest: Option<String>,
 }
 
+/// Resolve all labels in one snapshot and keep their objects live through execution.
+pub struct PinnedBatch<'a> {
+    store: &'a VepoStore,
+    _pins: vepo_core::store::ReadPins<'a>,
+    deltas: Vec<(String, Delta)>,
+}
+
+impl<'a> PinnedBatch<'a> {
+    pub fn resolve(store: &'a VepoStore, labels: &[String]) -> Result<Self, ComputeError> {
+        let mut seen = HashSet::new();
+        let names: Vec<_> = labels
+            .iter()
+            .map(String::as_str)
+            .filter(|name| seen.insert(*name))
+            .collect();
+        let (inputs, pins) = store.retain_inputs(&names)?;
+        let mut deltas = Vec::with_capacity(inputs.len());
+        for (label, delta) in names.into_iter().zip(inputs) {
+            if !delta.conflicts.is_empty() {
+                return Err(ComputeError::InvalidPlan(format!(
+                    "delta `{label}` ({}) has unresolved conflicts",
+                    delta.id.short()
+                )));
+            }
+            deltas.push((label.to_owned(), delta));
+        }
+        Ok(Self {
+            store,
+            _pins: pins,
+            deltas,
+        })
+    }
+}
+
 /// Generalized Shared Computation Engine (Architecture A + O(k) Merkle Subtree Hashing).
 pub struct ComputeEngine {
     repo_root: PathBuf,
@@ -131,6 +165,16 @@ impl ComputeEngine {
         plan: &ComputePlan,
         jobs: usize,
     ) -> Result<BatchReport, ComputeError> {
+        let batch = PinnedBatch::resolve(vepo_store, delta_ids)?;
+        self.run_pinned(&batch, plan, jobs)
+    }
+
+    pub fn run_pinned(
+        &self,
+        batch: &PinnedBatch<'_>,
+        plan: &ComputePlan,
+        jobs: usize,
+    ) -> Result<BatchReport, ComputeError> {
         let _activity = self.store.acquire_activity_guard()?;
         let t0 = Instant::now();
         let topo_order = plan.validate()?;
@@ -158,17 +202,8 @@ impl ComputeEngine {
             recipe_digests[idx] = recipe_digest(step, &tc_hashes)?;
         }
 
-        // Resolve unique Deltas up front (preserving first-seen order so reports and counters
-        // remain strictly 1-to-1 even if callers pass duplicate delta_ids).
-        let vepo_cas = vepo_store.cas();
-        let mut seen_labels: HashSet<&str> = HashSet::with_capacity(delta_ids.len());
-        let mut deltas: Vec<(String, Delta)> = Vec::with_capacity(delta_ids.len());
-        for id in delta_ids {
-            if seen_labels.insert(id.as_str()) {
-                let d = vepo_store.resolve(id)?;
-                deltas.push((id.clone(), d));
-            }
-        }
+        let vepo_cas = batch.store.cas();
+        let deltas = &batch.deltas;
 
         // Per-delta completed step reports keyed by step name.
         let delta_states: Vec<Mutex<HashMap<String, StepReport>>> = (0..deltas.len())
@@ -216,7 +251,7 @@ impl ComputeEngine {
                             break;
                         }
                         let (d_idx, s_idx) = tasks[idx];
-                        let (ref delta_label, ref delta) = deltas[d_idx];
+                        let delta = &deltas[d_idx].1;
                         let step = &plan.steps[s_idx];
                         let r_digest = &recipe_digests[s_idx];
 
@@ -232,7 +267,6 @@ impl ComputeEngine {
 
                         match self.run_single_step(
                             vepo_cas,
-                            delta_label,
                             delta,
                             step,
                             r_digest,
@@ -313,7 +347,6 @@ impl ComputeEngine {
     fn run_single_step(
         &self,
         vepo_cas: &CasStore,
-        delta_label: &str,
         delta: &Delta,
         spec: &ComputeSpec,
         r_digest: &str,
@@ -326,7 +359,7 @@ impl ComputeEngine {
             if let Some(dep_rep) = dep_reports.get(dep) {
                 if dep_rep.exit_code != 0 {
                     return Ok(StepReport {
-                        delta_id: delta_label.to_string(),
+                        delta_id: delta.id.0.clone(),
                         step_name: spec.name.clone(),
                         compute_key: String::new(),
                         recipe_digest: r_digest.to_string(),
@@ -375,7 +408,7 @@ impl ComputeEngine {
                         StepStatus::CacheHit
                     };
                     return Ok(StepReport {
-                        delta_id: delta_label.to_string(),
+                        delta_id: delta.id.0.clone(),
                         step_name: spec.name.clone(),
                         compute_key: hit.compute_key,
                         recipe_digest: hit.recipe_digest,
@@ -407,7 +440,7 @@ impl ComputeEngine {
                 self.executor
                     .execute_step(&view, spec, &upstream_artifacts, self.store.cas())?;
             return Ok(StepReport {
-                delta_id: delta_label.to_string(),
+                delta_id: delta.id.0.clone(),
                 step_name: spec.name.clone(),
                 compute_key: c_key,
                 recipe_digest: r_digest.to_string(),
@@ -430,7 +463,7 @@ impl ComputeEngine {
                 StepStatus::CacheHit
             };
             return Ok(StepReport {
-                delta_id: delta_label.to_string(),
+                delta_id: delta.id.0.clone(),
                 step_name: spec.name.clone(),
                 compute_key: c_key,
                 recipe_digest: r_digest.to_string(),
@@ -508,7 +541,7 @@ impl ComputeEngine {
         };
 
         Ok(StepReport {
-            delta_id: delta_label.to_string(),
+            delta_id: delta.id.0.clone(),
             step_name: spec.name.clone(),
             compute_key: c_key,
             recipe_digest: r_digest.to_string(),

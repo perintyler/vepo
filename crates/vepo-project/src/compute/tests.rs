@@ -1922,6 +1922,53 @@ mod blind_review_store_tests {
     }
 }
 
+#[test]
+fn pinned_compute_keeps_original_delta_when_a_ref_moves() {
+    let (dir, store, head) = init_git_repo(&[("value", "fail\n")]);
+    let root = dir.path();
+    let original = create_delta(&store, root, "moving", &head, vec![]);
+    let batch = engine::PinnedBatch::resolve(&store, &["moving".into()]).unwrap();
+    create_delta(
+        &store,
+        root,
+        "passing",
+        &head,
+        vec![make_blob_op(&store, "value", b"pass\n", false)],
+    );
+    store
+        .set_ref("moving", &store.resolve("passing").unwrap().id)
+        .unwrap();
+
+    let plan = ComputePlan {
+        steps: vec![basic_step("check", "grep -q pass value")],
+    };
+    let engine = ComputeEngine::open(root).unwrap();
+    let report = engine.run_pinned(&batch, &plan, 2).unwrap();
+    let step = &report.reports["moving"][0];
+    assert_eq!(step.delta_id, original);
+    assert_ne!(step.exit_code, 0);
+    assert_eq!(
+        engine.run_plan(&store, "moving", &plan).unwrap()[0].exit_code,
+        0
+    );
+}
+
+#[test]
+fn compute_git_cannot_discover_enclosing_repository() {
+    let (dir, store, head) = init_git_repo(&[("value", "base\n")]);
+    let root = dir.path();
+    create_delta(&store, root, "candidate", &head, vec![]);
+    let mut step = basic_step("check", "git --version && ! git rev-parse --show-toplevel");
+    step.env
+        .insert("GIT_CEILING_DIRECTORIES".into(), String::new());
+    let plan = ComputePlan { steps: vec![step] };
+    let report = ComputeEngine::open(root)
+        .unwrap()
+        .run_plan(&store, "candidate", &plan)
+        .unwrap();
+    assert_eq!(report[0].exit_code, 0, "{report:?}");
+}
+
 #[cfg(unix)]
 #[test]
 fn remove_dir_all_writable_never_follows_root_or_dangling_symlinks() {

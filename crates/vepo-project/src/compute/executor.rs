@@ -353,6 +353,15 @@ impl ComputeExecutor {
         for (k, v) in &spec.env {
             env_map.insert(k.clone(), v.clone());
         }
+        // Stop Git discovery before it reaches the enclosing repository.
+        let ceiling = std::env::join_paths([job_parent.canonicalize()?])
+            .map_err(|e| ComputeError::Execution(format!("invalid Git ceiling: {e}")))?;
+        env_map.insert(
+            "GIT_CEILING_DIRECTORIES".into(),
+            ceiling
+                .into_string()
+                .map_err(|_| ComputeError::Execution("non-UTF-8 Git ceiling".into()))?,
+        );
 
         #[cfg(target_os = "macos")]
         {
@@ -554,9 +563,11 @@ fn pinned_git_oid(base_oid: Option<&str>) -> Option<&str> {
 
 /// Extract a Git commit's tree into `dest` using in-process `gix` (zero subprocesses).
 fn extract_git_tree_gix(repo_root: &Path, base_oid: &str, dest: &Path) -> Result<(), ComputeError> {
-    let repo = gix::open_opts(repo_root, gix::open::Options::isolated())
-        .or_else(|_| gix::open(repo_root))
-        .map_err(|e| ComputeError::Execution(format!("failed to open git repo: {e}")))?;
+    let repo = match gix::open_opts(repo_root, gix::open::Options::isolated()) {
+        Ok(repo) => repo,
+        Err(_) => gix::open(repo_root)
+            .map_err(|e| ComputeError::Execution(format!("failed to open git repo: {e}")))?,
+    };
     let tree = source::open_tree(&repo, base_oid)?;
     extract_tree_recursive(&repo, tree.id, dest)
 }

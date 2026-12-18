@@ -424,7 +424,9 @@ pub(crate) fn run_cached_build(
     store: &VepoStore,
     request: Request<'_>,
     spec: BuildSpec,
+    cfg: &VepoConfig,
 ) -> Result<Diagnostic> {
+    super::validate_command(request.command)?;
     let id = request
         .installation
         .context("SDK builds require a frozen installation")?;
@@ -437,13 +439,12 @@ pub(crate) fn run_cached_build(
         !crate::lease_client::lease_sock_path(root, request.target).try_exists()?,
         "active lease on SDK target"
     );
-    let cfg = VepoConfig::load(root);
     let selected = select(root, store, request.target, None)?;
     let expected = selected.delta.id.as_str();
     let view = VirtualView::for_delta(root, &selected.delta, store.cas());
     let base = view.base_oid().context("build needs a pinned Git base")?;
     let opts = crate::MountOpts::for_run(
-        &cfg,
+        cfg,
         expected,
         "virtual",
         crate::RunIntent::Diagnostic,
@@ -471,7 +472,13 @@ pub(crate) fn run_cached_build(
             &spec.always_keyed_prefixes,
         )
     };
-    let cache = BuildCache::new(store.vepo_dir().join("sdk-builds").join(id));
+    // Pinned tool mounts have distinct metadata and mount semantics.
+    let namespace = if super::pin_requested()? {
+        "sdk-builds-pinned"
+    } else {
+        "sdk-builds"
+    };
+    let cache = BuildCache::new(store.vepo_dir().join(namespace).join(id));
 
     // Lock-free cache-hit read path: never blocks on unrelated builds.
     let (producer, artifact, reused) = if let Some((producer, artifact)) =
@@ -496,7 +503,7 @@ pub(crate) fn run_cached_build(
                     readonly: request.readonly.clone(),
                     ..request
                 },
-                &cfg,
+                cfg,
                 |id| id.map(str::to_owned),
                 Transfer::ProduceWith {
                     path: &spec.destination,
@@ -531,7 +538,7 @@ pub(crate) fn run_cached_build(
         root,
         store,
         request,
-        &cfg,
+        cfg,
         |id| id.map(str::to_owned),
         Transfer::Consume {
             artifact: &artifact,
@@ -544,6 +551,15 @@ pub(crate) fn run_cached_build(
 
 /// Build and cache `sdk/dist` for the frozen installation, then run the consumer command.
 pub fn run_sdk(root: &Path, store: &VepoStore, request: Request<'_>) -> Result<Diagnostic> {
+    run_sdk_configured(root, store, request, &VepoConfig::load(root))
+}
+
+pub(crate) fn run_sdk_configured(
+    root: &Path,
+    store: &VepoStore,
+    request: Request<'_>,
+    cfg: &VepoConfig,
+) -> Result<Diagnostic> {
     run_cached_build(
         root,
         store,
@@ -553,6 +569,7 @@ pub fn run_sdk(root: &Path, store: &VepoStore, request: Request<'_>) -> Result<D
             destination: DEST.into(),
             always_keyed_prefixes: vec!["sdk".into()],
         },
+        cfg,
     )
 }
 

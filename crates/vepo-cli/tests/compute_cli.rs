@@ -207,3 +207,34 @@ fn compute_run_batch_stats_and_prune_end_to_end() {
         "stderr={err}"
     );
 }
+
+#[test]
+fn compute_cache_uses_declared_environment() {
+    let dir = setup_repo();
+    let plan = serde_json::json!({
+        "steps": [{"name": "check", "command": ["sh", "-c", "test \"$MODE\" = good"]}]
+    });
+    let run = |mode: &str| {
+        let mut plan = plan.clone();
+        plan["steps"][0]["env"] = serde_json::json!({"MODE":mode});
+        fs::write(dir.path().join("plan.json"), plan.to_string()).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_vepo"))
+            .current_dir(dir.path())
+            .args(["compute", "run", "cand-ok", "--plan", "plan.json", "--json"])
+            .env_remove("VEPO_DELTA")
+            .env_remove("VEPO_TASK")
+            .env("MODE", "good")
+            .output()
+            .unwrap();
+        let reports: Vec<Value> =
+            serde_json::from_slice(&output.stdout).unwrap_or_else(|_| panic!("{output:?}"));
+        (output.status.success(), reports[0].clone())
+    };
+    let (ok, good) = run("good");
+    assert!(ok);
+    let (ok, bad) = run("bad");
+    assert!(!ok);
+    assert_eq!(bad["status"], "Executed");
+    assert_ne!(good["recipe_digest"], bad["recipe_digest"]);
+    assert_eq!(run("good").1["status"], "CacheHit");
+}

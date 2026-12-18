@@ -684,7 +684,7 @@ impl MacWarmSkeletonProjector {
         // Cover discovery, removal and copying as well as the package manager.
         // Dropping the sender wakes the reporter on every return path.
         with_dep_progress(opts.startup_progress_path.as_deref(), || {
-            self.prepare_modules(slot_dir, view, opts, None)
+            self.prepare_modules(slot_dir, view, opts, None, None)
         })
     }
 
@@ -696,7 +696,7 @@ impl MacWarmSkeletonProjector {
         host_nested_nm: Option<&BTreeSet<PathBuf>>,
     ) -> Result<(), ProjectError> {
         with_dep_progress(opts.startup_progress_path.as_deref(), || {
-            self.prepare_modules(slot_dir, view, opts, host_nested_nm)
+            self.prepare_modules(slot_dir, view, opts, host_nested_nm, None)
         })
     }
 
@@ -706,6 +706,7 @@ impl MacWarmSkeletonProjector {
         view: &VirtualView<'_>,
         opts: &MountOpts,
         pre_scanned_host_nm: Option<&BTreeSet<PathBuf>>,
+        cargo_target: Option<&Path>,
     ) -> Result<(), ProjectError> {
         let host_nm = self.repo_root.join("node_modules");
         let slot_nm = slot_dir.join("node_modules");
@@ -1004,6 +1005,9 @@ impl MacWarmSkeletonProjector {
             .env("pnpm_config_verify_deps_before_run", "false");
         for (key, value) in PRIVATE_INSTALL_ENV {
             install.env(key, value);
+        }
+        if let Some(target) = cargo_target {
+            install.envs(crate::cargo_target::private_cargo_env(target));
         }
         let out = install.output()?;
         if !out.status.success() {
@@ -4645,20 +4649,18 @@ fn check_module_parents(slot: &Path, rel: &str) -> Result<(), ProjectError> {
 const EPHEMERAL_MODULE_DIRS: &[&str] = &[".vite", ".vite-temp", ".cache"];
 /// Per-package fingerprint of a Slot's private copy, kept inside that copy.
 const WRITABLE_MANIFEST: &str = ".vepo-writable-manifest";
-const WRITABLE_MANIFEST_VERSION: &str = "vepo-writable-modules v2";
+const WRITABLE_MANIFEST_VERSION: &str = "vepo-writable-modules v3";
 
 /// Seed `dst` with a private copy of `src` (a host or cached `node_modules`),
 /// retaining pnpm's relative links inside that copy. Never populate an old
 /// projection in place: it may contain host links. A symlinked virtual store
 /// gets its own copy as well.
 ///
-/// The copy is reused across assignments: `dst` keeps a per-package
-/// fingerprint (inode, size, mtime and ctime of every entry) taken when it was
-/// seeded, and the identity of each source package entry (one `lstat`, plus
-/// the target of a link). Only packages whose fingerprint or source identity
-/// changed, or that either side added or removed, are seeded again. A new
-/// installation on the host, or anything that cannot be verified, leads to a
-/// full seed.
+/// Reuse a package only when both source and private copy still match their
+/// respective fingerprints. Links can be rewritten when seeded, so these two
+/// fingerprints need not be equal. Requires a quiescent installation and an
+/// exclusive Slot during refresh. The manifest is a local cache, not a seal
+/// against malicious writers.
 fn replace_writable_modules(
     host: &Path,
     slot: &Path,
@@ -4706,14 +4708,14 @@ fn replace_writable_modules(
         units
             .par_iter()
             .try_for_each(|unit| seed.relink(&dst.join(unit)))?;
-        let (prints, fine) = seed.fingerprints(&units)?;
+        let prints = seed.fingerprints(&units)?;
         // The record must describe what was copied: a host install that ran
         // during the copy leaves no record, so the next open copies again.
         if seed.source_stamp() == stamp
             && seed.source_ids().ok().as_ref() == Some(&sources)
             && units.iter().eq(sources.keys())
         {
-            seed.write_manifest(prints, &sources, fine, &stamp)?;
+            seed.write_manifest(prints, &sources, &stamp)?;
         } else {
             seed.forget_manifest()?;
         }
@@ -4742,14 +4744,35 @@ fn clone_tree_par(src: &Path, dst: &Path, split: usize) -> std::io::Result<()> {
     }
 }
 
-/// Merkle hash of the metadata of `path` and everything below it, walking
-/// directories in parallel (one package can hold most of the files). Also
-/// reports whether any ctime had a sub-second part.
+/// Only open regular files. Do not follow a replacement link or block on a
+/// replacement FIFO between the directory walk and the open.
 #[cfg(unix)]
-fn tree_fingerprint(path: &Path, meta: &fs::Metadata) -> std::io::Result<(blake3::Hash, bool)> {
+fn open_package_file(path: &Path, meta: &fs::Metadata) -> std::io::Result<fs::File> {
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    if !meta.is_file() {
+        return Err(std::io::Error::other(format!(
+            "unsupported package entry: {}",
+            path.display()
+        )));
+    }
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)?;
+    let opened = file.metadata()?;
+    if !opened.is_file() || (opened.dev(), opened.ino()) != (meta.dev(), meta.ino()) {
+        return Err(std::io::Error::other("package file changed during open"));
+    }
+    Ok(file)
+}
+
+/// Even subsecond ctime can repeat across writes. Stream the bytes as well as
+/// hashing metadata, preserving the parallel directory walk and bounded buffers.
+#[cfg(unix)]
+fn tree_fingerprint(path: &Path, meta: &fs::Metadata) -> std::io::Result<blake3::Hash> {
     use std::os::unix::fs::MetadataExt;
     let mut hash = blake3::Hasher::new();
-    let mut fine_ctime = meta.ctime_nsec() != 0;
+    hash.update(&meta.dev().to_le_bytes());
     for v in [
         meta.mode() as i64,
         meta.ino() as i64,
@@ -4774,14 +4797,24 @@ fn tree_fingerprint(path: &Path, meta: &fs::Metadata) -> std::io::Result<(blake3
                 tree_fingerprint(&child, &fs::symlink_metadata(&child)?)
             })
             .collect::<std::io::Result<Vec<_>>>()?;
-        for (name, (print, fine)) in children.iter().zip(prints) {
+        for (name, print) in children.iter().zip(prints) {
             hash.update(name.as_encoded_bytes());
             hash.update(b"\0");
             hash.update(print.as_bytes());
-            fine_ctime |= fine;
         }
+    } else if meta.is_symlink() {
+        hash.update(fs::read_link(path)?.as_os_str().as_encoded_bytes());
+    } else {
+        hash.update_reader(open_package_file(path, meta)?)?;
     }
-    Ok((hash.finalize(), fine_ctime))
+    Ok(hash.finalize())
+}
+
+#[cfg(unix)]
+fn package_id(path: &Path) -> std::io::Result<String> {
+    Ok(tree_fingerprint(path, &fs::symlink_metadata(path)?)?
+        .to_hex()
+        .to_string())
 }
 
 /// Packages are the unit of reuse: entries of `.pnpm` (read from `store` when
@@ -4966,33 +4999,15 @@ impl<'a> WritableSeed<'a> {
         list_module_units(self.dst, None)
     }
 
-    /// Identity of every source package entry: about one `lstat` per
-    /// package. Catches what the install metadata does not, such as a
-    /// re-pointed link inside a scope directory or a hoisted package
-    /// replaced in place.
+    /// Host installs can edit a nested file without touching the package
+    /// directory, lockfile or other install metadata.
     #[cfg(unix)]
     fn source_ids(&self) -> std::io::Result<BTreeMap<String, String>> {
-        use std::os::unix::fs::MetadataExt;
         list_module_units(&self.source_root, self.canonical_store.as_deref())?
             .into_par_iter()
             .map(|unit| {
-                let path = self.unit_source(&unit);
-                let m = fs::symlink_metadata(&path)?;
-                let mut id = format!(
-                    "{}:{}:{}:{}:{}.{}:{}.{}",
-                    m.mode(),
-                    m.dev(),
-                    m.ino(),
-                    m.size(),
-                    m.mtime(),
-                    m.mtime_nsec(),
-                    m.ctime(),
-                    m.ctime_nsec()
-                );
-                if m.file_type().is_symlink() {
-                    id.push_str(&fs::read_link(&path)?.to_string_lossy());
-                }
-                Ok((unit, blake3::hash(id.as_bytes()).to_hex()[..32].to_owned()))
+                let id = package_id(&self.unit_source(&unit))?;
+                Ok((unit, id))
             })
             .collect()
     }
@@ -5005,23 +5020,12 @@ impl<'a> WritableSeed<'a> {
         }
     }
 
-    /// Hash the metadata of every entry of one unit. Any write to a file
-    /// changes its ctime; replacing it changes its inode.
     #[cfg(unix)]
-    fn fingerprint(&self, unit: &str) -> std::io::Result<(String, bool)> {
-        let path = self.dst.join(unit);
-        let (hash, fine_ctime) = tree_fingerprint(&path, &fs::symlink_metadata(&path)?)?;
-        Ok((hash.to_hex()[..32].to_owned(), fine_ctime))
-    }
-
-    #[cfg(unix)]
-    fn fingerprints(&self, units: &[String]) -> std::io::Result<(BTreeMap<String, String>, bool)> {
-        let all: Vec<_> = units
+    fn fingerprints(&self, units: &[String]) -> std::io::Result<BTreeMap<String, String>> {
+        units
             .par_iter()
-            .map(|u| self.fingerprint(u).map(|(h, fine)| (u.clone(), h, fine)))
-            .collect::<Result<_, _>>()?;
-        let fine = all.iter().any(|(_, _, fine)| *fine);
-        Ok((all.into_iter().map(|(u, h, _)| (u, h)).collect(), fine))
+            .map(|u| Ok((u.clone(), package_id(&self.dst.join(u))?)))
+            .collect()
     }
 
     #[cfg(unix)]
@@ -5029,18 +5033,12 @@ impl<'a> WritableSeed<'a> {
         &self,
         prints: BTreeMap<String, String>,
         sources: &BTreeMap<String, String>,
-        fine: bool,
         stamp: &str,
     ) -> std::io::Result<()> {
         let path = self.dst.join(WRITABLE_MANIFEST);
         let Some(identity) = self.dst_identity() else {
             return Ok(());
         };
-        if !fine && !prints.is_empty() {
-            // Whole-second timestamps cannot reveal a same-size write made
-            // in the second the copy was taken. Seed again next time.
-            return self.forget_manifest();
-        }
         let mut text = format!("{WRITABLE_MANIFEST_VERSION}\n{stamp}\n{identity}\n");
         for (unit, hash) in prints {
             let Some(source) = sources.get(&unit) else {
@@ -5048,19 +5046,26 @@ impl<'a> WritableSeed<'a> {
             };
             text.push_str(&format!("{unit}\t{hash}\t{source}\n"));
         }
-        let tmp = self.dst.join(format!("{WRITABLE_MANIFEST}.tmp"));
-        fs::write(&tmp, text)?;
-        fs::rename(tmp, path)
+        use std::io::Write;
+        let mut tmp = tempfile::NamedTempFile::new_in(self.dst)?;
+        tmp.write_all(text.as_bytes())?;
+        tmp.persist(path)?;
+        Ok(())
     }
 
     /// The recorded fingerprints, if they describe this copy of this source.
     #[cfg(unix)]
     fn read_manifest(&self) -> Option<BTreeMap<String, (String, String)>> {
-        let text = fs::read_to_string(self.dst.join(WRITABLE_MANIFEST)).ok()?;
+        use std::io::Read;
+        let identity = self.dst_identity()?;
+        let path = self.dst.join(WRITABLE_MANIFEST);
+        let mut file = open_package_file(&path, &fs::symlink_metadata(&path).ok()?).ok()?;
+        let mut text = String::new();
+        file.read_to_string(&mut text).ok()?;
         let mut lines = text.lines();
         if lines.next()? != WRITABLE_MANIFEST_VERSION
             || lines.next()? != self.source_stamp()
-            || lines.next()? != self.dst_identity()?
+            || lines.next()? != identity
         {
             return None;
         }
@@ -5081,10 +5086,9 @@ impl<'a> WritableSeed<'a> {
         let stamp = self.source_stamp();
         let sources = self.source_ids()?;
         let current_units = self.units()?;
-        let (mut current, fine) = self.fingerprints(&current_units)?;
+        let mut current = self.fingerprints(&current_units)?;
         let stale: BTreeSet<String> = current
             .keys()
-            .chain(recorded.keys())
             .chain(sources.keys())
             .filter(|unit| {
                 let Some((hash, source)) = recorded.get(*unit) else {
@@ -5097,9 +5101,12 @@ impl<'a> WritableSeed<'a> {
         if stale.is_empty() {
             return Ok(());
         }
+        // Only remove paths enumerated in the private copy, never names
+        // supplied by the manifest or through a linked package container.
         for unit in &stale {
-            remove_dir_all_par(&self.dst.join(unit))?;
-            current.remove(unit);
+            if current.remove(unit).is_some() {
+                remove_dir_all_par(&self.dst.join(unit))?;
+            }
         }
         let reseeded: Vec<_> = stale
             .par_iter()
@@ -5107,11 +5114,14 @@ impl<'a> WritableSeed<'a> {
             .map(|unit| {
                 let target = self.dst.join(unit);
                 if let Some(parent) = target.parent() {
+                    if parent.is_symlink() {
+                        return Err(std::io::Error::other("linked package container"));
+                    }
                     fs::create_dir_all(parent)?;
                 }
                 clone_tree_par(&self.unit_source(unit), &target, 0)?;
                 self.relink(&target)?;
-                Ok((unit.clone(), self.fingerprint(unit)?.0))
+                Ok((unit.clone(), package_id(&target)?))
             })
             .collect::<std::io::Result<_>>()?;
         current.extend(reseeded);
@@ -5121,7 +5131,7 @@ impl<'a> WritableSeed<'a> {
         if self.source_stamp() != stamp || self.source_ids()? != sources {
             return self.forget_manifest();
         }
-        self.write_manifest(current, &sources, fine, &stamp)
+        self.write_manifest(current, &sources, &stamp)
     }
 }
 
@@ -6805,6 +6815,49 @@ mod tests {
         fs::write(modules.join(".modules.yaml"), "layout").unwrap();
         fs::create_dir_all(modules.join(".cache/tool")).unwrap();
         fs::write(modules.join(".cache/tool/big"), "host cache").unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn writable_fingerprint_detects_changed_bytes_with_identical_metadata() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("file");
+        fs::write(&path, "before").unwrap();
+        let meta = fs::symlink_metadata(&path).unwrap();
+        let before = tree_fingerprint(&path, &meta).unwrap();
+        // Simulate the same timestamp tick deterministically on every filesystem.
+        same_size_same_mtime_edit(&path, "edited");
+        assert_ne!(tree_fingerprint(&path, &meta).unwrap(), before);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn writable_fingerprint_hashes_links_without_opening_targets_and_rejects_special_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("socket");
+        let _socket = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let link = tmp.path().join("link");
+        std::os::unix::fs::symlink(&path, &link).unwrap();
+        assert!(package_id(&link).is_ok());
+        assert!(package_id(&path).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn writable_reuse_detects_nested_host_edits_without_an_install() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        let slot = tmp.path().join("slot");
+        pnpm_like_host(&repo);
+        let src = repo.join("node_modules");
+        let dst = slot.join("node_modules");
+        let index = ".pnpm/a@1/node_modules/a/index.js";
+        replace_writable_modules(&repo, &slot, &src, &dst).unwrap();
+        let other = ino(&dst.join("plain/index.js"));
+        same_size_same_mtime_edit(&src.join(index), "host z");
+        replace_writable_modules(&repo, &slot, &src, &dst).unwrap();
+        assert_eq!(fs::read_to_string(dst.join(index)).unwrap(), "host z");
+        assert_eq!(ino(&dst.join("plain/index.js")), other);
     }
 
     #[cfg(unix)]

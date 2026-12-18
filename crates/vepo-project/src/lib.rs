@@ -347,6 +347,10 @@ pub struct RunOutcome {
     /// files. External dependencies and the process environment are unsealed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_digest: Option<String>,
+    /// Synced and rendered files, port overrides and service bindings,
+    /// excluding the source edits under test. Internal diagnostic evidence.
+    #[serde(skip)]
+    pub auxiliary_digest: Option<String>,
 }
 
 /// Emit a single timing line to stderr when `VEPO_SLOT_TRACE=1`.
@@ -386,6 +390,9 @@ pub trait Projector {
     ) -> Result<ExecReport, ProjectError>;
     fn capture_writes(&self, checkout: &MountedCheckout) -> Result<RawWriteSet, ProjectError>;
     fn unmount(&self, checkout: MountedCheckout) -> Result<(), ProjectError>;
+    fn auxiliary_files(&self) -> Option<&BTreeMap<String, reconcile::Entry>> {
+        None
+    }
     fn inputs_changed(&self, _checkout: &MountedCheckout) -> Result<Option<bool>, ProjectError> {
         Ok(None)
     }
@@ -787,8 +794,9 @@ pub fn run_in_virtual_checkout(
     eff_env
         .entry("COMPOSE_PROJECT_NAME".to_string())
         .or_insert_with(|| compose_project.clone());
-    for (k, v) in prepare_port_offset_overrides(repo_root, checkout.slot_index) {
-        eff_env.entry(k).or_insert(v);
+    let port_overrides = prepare_port_offset_overrides(repo_root, checkout.slot_index);
+    for (k, v) in &port_overrides {
+        eff_env.entry(k.clone()).or_insert_with(|| v.clone());
     }
     // Prevent `pnpm` from attempting to rewrite `.bin` shims due to relocated slot path.
     eff_env
@@ -845,13 +853,26 @@ pub fn run_in_virtual_checkout(
             purge_apple_python_slot_cache(&checkout.mount_path);
         }
     }
-    // For Rust repos, give every Slot its own persistent `CARGO_TARGET_DIR` outside the skeleton
-    // (`~/.cache/vepo/cargo-target/<repo_hash8>/slot-N`), seeded copy-on-write from the warmest
-    // existing target dir the first time, so a new Slot's first build is incremental.
-    if repo_root.join("Cargo.toml").is_file()
-        && !eff_env.contains_key("CARGO_TARGET_DIR")
-        && std::env::var_os("CARGO_TARGET_DIR").is_none()
-    {
+    // A nested private run inherits the *caller's* Cargo paths. Cargo's lock
+    // serializes builds, but an earlier checkout can look fresh against a
+    // later checkout's dep-info. Use the numbered lock held by this checkout.
+    // Diagnostics already supply a disposable target through extra_env.
+    let private = !capture_to_delta
+        && matches!(
+            projector.execution_site(),
+            execution::ExecutionSite::NativeDirectory
+        );
+    let inherited_target = std::env::var_os("CARGO_TARGET_DIR").is_some();
+    let rust_repo = repo_root.join("Cargo.toml").is_file();
+    if private {
+        // A nested manifest or Cargo config may redirect intermediates even
+        // when there is no manifest at the repository root.
+        let target = eff_env
+            .get("CARGO_TARGET_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| cargo_target::cargo_target_slot_dir(repo_root, checkout.slot_index));
+        eff_env.extend(cargo_target::private_cargo_env(&target));
+    } else if rust_repo && !eff_env.contains_key("CARGO_TARGET_DIR") && !inherited_target {
         let cargo_dir = cargo_target::prepare_slot_cargo_target_dir(repo_root, checkout.slot_index);
         eff_env.insert(
             "CARGO_TARGET_DIR".to_string(),
@@ -975,6 +996,14 @@ pub fn run_in_virtual_checkout(
         recorded_exec_us = exec.duration_us;
         recorded_exit_class = vepo_core::events::ExitClass::from_exit_code(exec.exit_code);
 
+        let auxiliary_digest = if let Some(files) = projector.auxiliary_files() {
+            let mut hash = blake3::Hasher::new();
+            serde_json::to_writer(&mut hash, &(files, &port_overrides, _service_lease.env()))
+                .map_err(|e| ProjectError::Backend(e.to_string()))?;
+            Some(hash.finalize().to_hex().to_string())
+        } else {
+            None
+        };
         let inputs_changed = projector.inputs_changed(&checkout)?;
         let input_digest = if inputs_changed.is_some() {
             // Hash the original ordered manifest, never the tree left by the command.
@@ -1270,6 +1299,7 @@ pub fn run_in_virtual_checkout(
             new_delta_id: new_delta_id.take(),
             inputs_changed,
             input_digest,
+            auxiliary_digest,
         })
     })();
 

@@ -1,11 +1,11 @@
 //! CLI wiring for `vepo compute` (shared content-addressed computation engine).
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result};
 use clap::{Args, Subcommand};
-use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use vepo_core::{DeltaId, VepoStore};
+use vepo_core::VepoStore;
+use vepo_project::compute::engine::PinnedBatch;
 use vepo_project::compute::{
     BatchReport, CacheStats, ComputeEngine, ComputePlan, StepReport, StepStatus,
 };
@@ -102,22 +102,6 @@ fn load_plan(repo_root: &Path, plan_path: &Path) -> Result<ComputePlan> {
     Ok(plan)
 }
 
-fn validate_immutable_delta(store: &VepoStore, target: &str) -> Result<DeltaId> {
-    let delta = store.resolve(target).with_context(|| {
-        format!(
-            "failed to resolve immutable delta `{target}` (drafts are not supported; pass a saved Delta ref or ID)"
-        )
-    })?;
-    if !delta.conflicts.is_empty() {
-        bail!(
-            "delta `{target}` ({}) has {} unresolved conflict(s); resolve conflicts before running compute",
-            delta.id.short(),
-            delta.conflicts.len()
-        );
-    }
-    Ok(delta.id)
-}
-
 fn run_single(
     repo_root: &Path,
     delta: &str,
@@ -126,17 +110,17 @@ fn run_single(
     json: bool,
 ) -> Result<i32> {
     let store = VepoStore::open(repo_root)?;
-    let delta_id = validate_immutable_delta(&store, delta)?;
+    let inputs = PinnedBatch::resolve(&store, &[delta.to_owned()])
+        .with_context(|| format!("failed to resolve immutable delta `{delta}`"))?;
     let plan = load_plan(repo_root, plan_path)?;
     let engine = ComputeEngine::open(repo_root)?;
 
-    let worker_jobs = jobs.max(1);
-    let reports = if worker_jobs == 1 {
-        engine.run_plan(&store, &delta_id.0, &plan)?
-    } else {
-        let batch = engine.run_batch(&store, &[delta_id.0], &plan, worker_jobs)?;
-        batch.reports.into_values().next().unwrap_or_default()
-    };
+    let batch = engine.run_pinned(&inputs, &plan, jobs)?;
+    let reports = batch
+        .reports
+        .into_values()
+        .next()
+        .context("missing compute report")?;
 
     if json {
         println!("{}", serde_json::to_string_pretty(&reports)?);
@@ -165,13 +149,8 @@ fn run_batch(
     json: bool,
 ) -> Result<i32> {
     let store = VepoStore::open(repo_root)?;
-    let mut resolved_targets: Vec<(String, String)> = Vec::with_capacity(deltas.len());
-    let mut resolved_ids: Vec<String> = Vec::with_capacity(deltas.len());
-    for delta in deltas {
-        let delta_id = validate_immutable_delta(&store, delta)?;
-        resolved_targets.push((delta.clone(), delta_id.0.clone()));
-        resolved_ids.push(delta_id.0);
-    }
+    let inputs =
+        PinnedBatch::resolve(&store, deltas).context("failed to resolve immutable deltas")?;
     let plan = load_plan(repo_root, plan_path)?;
     let engine = ComputeEngine::open(repo_root)?;
 
@@ -183,14 +162,7 @@ fn run_batch(
         })
         .max(1);
 
-    let mut report = engine.run_batch(&store, &resolved_ids, &plan, worker_jobs)?;
-    let mut remapped_reports: BTreeMap<String, Vec<StepReport>> = BTreeMap::new();
-    for (label, delta_id) in &resolved_targets {
-        if let Some(steps) = report.reports.get(delta_id) {
-            remapped_reports.insert(label.clone(), steps.clone());
-        }
-    }
-    report.reports = remapped_reports;
+    let report = engine.run_pinned(&inputs, &plan, worker_jobs)?;
 
     if json {
         println!("{}", serde_json::to_string_pretty(&report)?);

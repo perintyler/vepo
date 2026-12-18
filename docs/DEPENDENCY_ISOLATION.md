@@ -94,6 +94,8 @@ vepo run task --installation "$installation" --no-capture --sdk-build -- \
   pnpm --dir engine/agent-gateway run test src/bag-egress-installation.test.ts
 ~~~
 
+MCP `vepo_run` accepts `sdk_build: true` alongside `installation` and `capture: false` on a saved revision. Each `vepo live` or `vepo_live` check can opt in with the same `sdk_build` and `installation` fields. A change in SDK policy supersedes the previous check. Explicit artifact batches already select their producer and reject this option. All these runs produce diagnostics only.
+
 The CLI flag requests a trusted deterministic `node sdk/scripts/build.mjs` producer with one output directory, `sdk/dist`. Vepo mounts it read-only in each consumer. Other writes stay private. The producer and each consumer run in separate disposable FUSE mounts. An existing output path, a draft, a stale named revision or a changed installation input prevents a successful diagnostic. Prepare again for manifest, workspace or lockfile changes. The gateway check covers that package. Barry's repository-wide build, review, preflight and release requirements still apply.
 
 The stderr receipt gives the selected Delta, base, installation, attempt, command time in microseconds, exit status, producer Delta, build digest and reuse decision. An exact ID remains pinned. Check the current head before counting a result for a moving task. The command time excludes the SDK build and mount setup. A failed producer stops execution before the consumer.
@@ -147,3 +149,11 @@ rmdir "$tmp"
 The [live test](../scripts/virtual-pnpm/live.py) checks producer and consumer compatibility, a deliberate break and repair, runtime and declaration identity and private outputs. Check the logs for the exact input IDs, the expected consumer failure in generation 2, a successful repair in generation 3, a stale generation 1 result, one uninterrupted independent task and the rejected installation.
 
 The [one-shot test](../scripts/virtual-pnpm/check.py) holds an MCP build open while the CLI repairs a type error and builds the conflicting revision. It checks runtime values, resolved declaration paths and types, Vitest results and private outputs. It repeats the build against the same revision in two simultaneous attempts. A failed retirement preserves the temporary repository for diagnosis.
+
+### Optional Linux session tool pin
+
+Set `VEPO_PIN_PNPM_TOOLS=1` when starting a trusted long-lived Vepo MCP or live process. The first frozen installation check authenticates executable Node and pnpm bytes against the installation record and retains a single immutable pair in memory. Each attempt binds those bytes read-only at /tools through its own FUSE volume outside /work. A successful diagnostic receipt includes `tools_pinned: true`. Pinned SDK builds use a separate cache. Preparation always checks the live tools.
+
+The pair is limited to 256 MiB per executable plus per-attempt filesystem overhead. The process keeps executing the original bytes even after an in-place change or permission revocation. Paths must still resolve. A different resolved path or expected digest requires a new process. Restart the process to pick up upgrades or revoke access. Run with the variable unset or zero for ordinary live-path validation. A one-shot CLI process cannot share its pin with another process.
+
+This option covers these two binaries only. Use trusted stable host libraries, configuration, package store and system programs. Diagnostics remain unsuitable as publication evidence. The opt-in requires executable FUSE mounts and bubblewrap. A failed pin or mount fails the attempt.

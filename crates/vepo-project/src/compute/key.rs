@@ -30,7 +30,7 @@ use vepo_direct::VirtualView;
 pub const DEFAULT_COMPUTE_PATH: &str =
     "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
 
-const RECIPE_DOMAIN: &[u8] = b"vepo.compute.recipe.v1";
+const RECIPE_DOMAIN: &[u8] = b"vepo.compute.recipe.v2";
 const INPUT_DOMAIN: &[u8] = b"vepo.compute.input.v2";
 const INPUT_OBSERVED_DOMAIN: &[u8] = b"vepo.compute.input.observed.v1";
 const KEY_DOMAIN: &[u8] = b"vepo.compute.key.v1";

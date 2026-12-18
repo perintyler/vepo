@@ -171,6 +171,14 @@ fn current_uid_gid() -> (u32, u32) {
     }
 }
 
+// A tool volume has no lower filesystem. In particular, failed lookups
+// must not pass through to the server's current directory.
+enum Lower {
+    Empty,
+    Host,
+    Git(Box<crate::git_lower::GitLower>),
+}
+
 /// Pure-Rust three-tier copy-on-write Virtual Filesystem engine backing macOS 15.4+ FSKit
 /// (and reusable by Linux FUSE or in-process tests).
 ///
@@ -180,7 +188,7 @@ fn current_uid_gid() -> (u32, u32) {
 /// 3. A pinned Git tree for every execution. Only standalone, unpinned
 ///    engines created with `new` read files from the host.
 pub struct VfsEngine {
-    git: Option<crate::git_lower::GitLower>,
+    lower: Lower,
     repo_root: PathBuf,
     volume_name: String,
     delta_id: String,
@@ -218,6 +226,19 @@ impl VfsEngine {
     ) -> Result<Self, VfsError> {
         let repo_root = fs::canonicalize(repo_root.as_ref())
             .unwrap_or_else(|_| repo_root.as_ref().to_path_buf());
+        let mut engine = Self::empty(repo_root, volume_name, delta_id, readonly, readonly_paths);
+        engine.lower = Lower::Host;
+        engine.load_delta_layer(view, virtual_env_file)?;
+        Ok(engine)
+    }
+
+    fn empty(
+        repo_root: PathBuf,
+        volume_name: impl Into<String>,
+        delta_id: impl Into<String>,
+        readonly: bool,
+        readonly_paths: Vec<String>,
+    ) -> Self {
         let (uid, gid) = current_uid_gid();
         let mount_time = now_timespec();
 
@@ -226,8 +247,8 @@ impl VfsEngine {
         path_to_ino.insert(String::new(), ROOT_INO);
         ino_to_path.insert(ROOT_INO, String::new());
 
-        let mut engine = Self {
-            git: None,
+        Self {
+            lower: Lower::Empty,
             repo_root,
             volume_name: volume_name.into(),
             delta_id: delta_id.into(),
@@ -252,9 +273,23 @@ impl VfsEngine {
             upper: BTreeMap::new(),
             detached: HashMap::new(),
             git_leaves: BTreeSet::new(),
-        };
-        engine.load_delta_layer(view, virtual_env_file)?;
-        Ok(engine)
+        }
+    }
+
+    /// Share the authenticated executable bytes without a source checkout.
+    #[cfg(any(target_os = "linux", test))]
+    pub(crate) fn for_tools(node: Arc<Vec<u8>>, pnpm: Arc<Vec<u8>>) -> Self {
+        let mut engine = Self::empty(PathBuf::new(), "vepo-tools", "", true, Vec::new());
+        for (name, bytes) in [("node", node), ("pnpm", pnpm)] {
+            engine.delta_files.insert(
+                name.into(),
+                DeltaEntry::File {
+                    bytes,
+                    executable: true,
+                },
+            );
+        }
+        engine
     }
 
     /// Single entry point for execution adapters. Source identity and access
@@ -274,7 +309,7 @@ impl VfsEngine {
                 executable: false,
             },
         );
-        engine.git = Some(git);
+        engine.lower = Lower::Git(Box::new(git));
         Ok(engine)
     }
 
@@ -330,7 +365,7 @@ impl VfsEngine {
         input_times: BTreeMap<String, std::time::Duration>,
     ) -> Result<Self, VfsError> {
         let (mut engine, git, _) = Self::from_revision(view.repo_root(), "vepo", view, opts)?;
-        engine.git = Some(git);
+        engine.lower = Lower::Git(Box::new(git));
         engine.readonly = false;
         engine.input_times = input_times;
         for (path, buf) in draft {
@@ -361,7 +396,7 @@ impl VfsEngine {
     }
 
     pub(crate) fn pinned(&self) -> bool {
-        self.git.is_some()
+        !matches!(self.lower, Lower::Host)
     }
 
     /// Copy the observation under the engine lock. Any later Git query may
@@ -621,12 +656,11 @@ impl VfsEngine {
         false
     }
 
-    fn host_path(&self, rel: &str) -> PathBuf {
-        if rel.is_empty() {
-            self.repo_root.clone()
-        } else {
-            self.repo_root.join(rel)
+    fn host_path(&self, rel: &str) -> Result<PathBuf, VfsError> {
+        if self.pinned() {
+            return Err(VfsError::NotFound);
         }
+        Ok(self.repo_root.join(rel))
     }
 
     fn existing(&mut self, path: &str) -> Result<Option<VfsAttr>, VfsError> {
@@ -645,7 +679,7 @@ impl VfsEngine {
         let mut attr = self.layer_attr(rel)?;
         // Deny writable opens (including shared mmap) at the kernel boundary.
         // Ancestors must stay writable so consumers can create sibling outputs.
-        if self.artifact.is_readonly_artifact(rel) {
+        if matches!(self.lower, Lower::Empty) || self.artifact.is_readonly_artifact(rel) {
             attr.mode &= !0o222;
         }
         // pnpm revalidates linked packages newer than the install. A new
@@ -818,7 +852,7 @@ impl VfsEngine {
             });
         }
 
-        if let Some(git) = &mut self.git {
+        if let Lower::Git(git) = &mut self.lower {
             let (kind, mode, size) = git.stat(rel)?;
             if kind != VfsItemKind::Directory {
                 self.git_leaves.insert(rel.to_owned());
@@ -843,7 +877,7 @@ impl VfsEngine {
         }
 
         // 3. Fall through to host repo (zero-copy read-only passthrough)
-        let host = self.host_path(rel);
+        let host = self.host_path(rel)?;
         let meta = fs::symlink_metadata(&host).map_err(|e| {
             if e.kind() == std::io::ErrorKind::NotFound {
                 VfsError::NotFound
@@ -968,10 +1002,10 @@ impl VfsEngine {
         let mut names: BTreeSet<String> = BTreeSet::new();
 
         // 1. Host repo directory entries (only if dir is not whiteouted)
-        if let Some(git) = &mut self.git {
+        if let Lower::Git(git) = &mut self.lower {
             names.extend(git.children(dir_rel)?);
-        } else if !self.is_whiteouted(dir_rel) {
-            let host = self.host_path(dir_rel);
+        } else if !self.pinned() && !self.is_whiteouted(dir_rel) {
+            let host = self.host_path(dir_rel)?;
             if let Ok(rd) = fs::read_dir(&host) {
                 for entry in rd.flatten() {
                     if let Some(name) = entry.file_name().to_str() {
@@ -1038,7 +1072,7 @@ impl VfsEngine {
             match self.attr_for_path(&child_rel) {
                 Ok(attr) => out.push((name, attr.ino, attr.kind)),
                 Err(VfsError::NotFound) => {}
-                Err(e) if self.git.is_some() => return Err(e),
+                Err(e) if self.pinned() => return Err(e),
                 Err(_) => {}
             }
         }
@@ -1090,14 +1124,11 @@ impl VfsEngine {
             return Err(VfsError::IsADirectory);
         }
 
-        if self.git.is_some()
-            || self.upper.contains_key(&rel)
-            || self.delta_files.contains_key(&rel)
-        {
+        if self.pinned() || self.upper.contains_key(&rel) || self.delta_files.contains_key(&rel) {
             return Ok(slice_bytes(&self.file_body(&rel)?, offset, len));
         }
         // Direct range read from host file (zero full-file copy for large files)
-        let host = self.host_path(&rel);
+        let host = self.host_path(&rel)?;
         let mut f = fs::File::open(&host)?;
         f.seek(SeekFrom::Start(offset))?;
         let mut buf = vec![0u8; len];
@@ -1120,7 +1151,7 @@ impl VfsEngine {
             return Ok(Arc::clone(bytes));
         }
         if rel == ".git" {
-            if let Some(git) = &mut self.git {
+            if let Lower::Git(git) = &mut self.lower {
                 git.ensure_index()?;
             }
         }
@@ -1129,10 +1160,10 @@ impl VfsEngine {
             Some(DeltaEntry::Packed { file, .. }) => return Ok(file.bytes()?),
             _ => {}
         }
-        if let Some(git) = &mut self.git {
+        if let Lower::Git(git) = &mut self.lower {
             return git.blob(rel).map(Arc::new);
         }
-        Ok(Arc::new(fs::read(self.host_path(rel))?))
+        Ok(Arc::new(fs::read(self.host_path(rel)?)?))
     }
 
     fn ensure_upper_file(&mut self, rel: &str) -> Result<(), VfsError> {
@@ -1289,18 +1320,18 @@ impl VfsEngine {
         if let Some(DeltaEntry::Symlink { target }) = self.delta_files.get(&rel) {
             return Ok(target.clone());
         }
-        if let Some(git) = &mut self.git {
+        if let Lower::Git(git) = &mut self.lower {
             return String::from_utf8(git.blob(&rel)?)
                 .map_err(|e| VfsError::Io(std::io::Error::other(e)));
         }
-        let target = fs::read_link(self.host_path(&rel))?;
+        let target = fs::read_link(self.host_path(&rel)?)?;
         Ok(target.to_string_lossy().to_string())
     }
 
     fn needs_whiteout(&self, rel: &str) -> bool {
         // A lease can have checkpointed an upper-only file. Its later
         // deletion must remain visible to the next checkpoint.
-        if self.git.is_some() {
+        if self.pinned() {
             return true;
         }
         if self.delta_files.contains_key(rel) || self.delta_dirs.contains(rel) {
@@ -1309,7 +1340,8 @@ impl VfsEngine {
         if self.delta_deleted.contains(rel) {
             return false;
         }
-        fs::symlink_metadata(self.host_path(rel)).is_ok()
+        self.host_path(rel)
+            .is_ok_and(|path| fs::symlink_metadata(path).is_ok())
     }
 
     fn unbind(&mut self, path: &str) {
@@ -1661,6 +1693,43 @@ mod tests {
     use super::*;
     use vepo_core::CasStore;
     use vepo_lift::lift_file;
+
+    #[test]
+    fn tool_volume_shares_only_pinned_executables() {
+        let node = Arc::new(b"node bytes".to_vec());
+        let pnpm = Arc::new(b"pnpm bytes".to_vec());
+        let mut engine = VfsEngine::for_tools(node.clone(), pnpm.clone());
+        assert!(engine.pinned() && engine.readonly());
+        let (entries, eof) = engine.readdir(ROOT_INO, 0, 0).unwrap();
+        assert!(eof);
+        assert_eq!(
+            entries.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(),
+            ["node", "pnpm"]
+        );
+        assert!(matches!(
+            engine.lookup(ROOT_INO, "Cargo.toml"),
+            Err(VfsError::NotFound)
+        ));
+        for (name, bytes) in [("node", node), ("pnpm", pnpm)] {
+            let attr = engine.lookup(ROOT_INO, name).unwrap();
+            assert_eq!(attr.mode, 0o555);
+            assert_eq!(attr.size, bytes.len() as u64);
+            assert!(Arc::ptr_eq(&engine.file_body(name).unwrap(), &bytes));
+            assert_eq!(engine.read(attr.ino, 1, 3).unwrap(), bytes[1..4]);
+            assert!(matches!(
+                engine.write(attr.ino, 0, b"X"),
+                Err(VfsError::PermissionDenied)
+            ));
+            assert!(matches!(
+                engine.remove(ROOT_INO, name),
+                Err(VfsError::PermissionDenied)
+            ));
+        }
+        assert!(matches!(
+            engine.create_file(ROOT_INO, "extra", 0o755),
+            Err(VfsError::PermissionDenied)
+        ));
+    }
 
     fn setup_repo() -> (tempfile::TempDir, CasStore) {
         let dir = tempfile::tempdir().unwrap();

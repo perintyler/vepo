@@ -20,6 +20,9 @@ struct Job<'a> {
     store: &'a VepoStore,
     root: &'a Path,
     purpose: Use,
+    // One mount per private job. Keep only the entries installed outside
+    // Git + Delta so comparisons can distinguish code from local inputs.
+    auxiliary: std::sync::OnceLock<BTreeMap<String, Entry>>,
 }
 
 /// A diagnostic has no artifact input or output. Ordinary capture-off builds
@@ -49,6 +52,7 @@ pub fn run_private_checkout(
         delta,
         store,
         root: root.path(),
+        auxiliary: Default::default(),
         purpose: match purpose {
             PrivateUse::Diagnostic => Use::Diagnostic,
             PrivateUse::Build(_) => Use::Build,
@@ -628,9 +632,18 @@ impl Job<'_> {
             fs::create_dir(destination(root, name)?)?;
         }
 
-        let clone_res: std::io::Result<()> = surviving
-            .par_iter()
-            .try_for_each(|rel| clonefile_nofollow(&cache_tree.join(rel), &root.join(rel)));
+        let freshen = self.purpose == Use::Build;
+        let clone_res: std::io::Result<()> = surviving.par_iter().try_for_each(|rel| {
+            let dst = root.join(rel);
+            clonefile_nofollow(&cache_tree.join(rel), &dst)?;
+            // clonefile preserves the base cache's old mtime. After a Delta
+            // build, Cargo could otherwise reuse that Delta's binary for
+            // unchanged base files restored into the same warm target.
+            if freshen && dst.symlink_metadata()?.is_file() {
+                fs::File::open(&dst)?.set_modified(std::time::SystemTime::now())?;
+            }
+            Ok(())
+        });
         if clone_res.is_err() {
             cleanup_root_except_markers(root);
             return Ok(None);
@@ -807,6 +820,7 @@ impl Job<'_> {
         });
         let env_free = !source(".env");
         crate::python_venv::isolate_slot_venvs_filtered(&self.native.repo_root, root, source)?;
+        let mut auxiliary = BTreeMap::new();
         for (path, from) in extras {
             let dst = destination(root, &path)?;
             let bytes = fs::read(from)?;
@@ -815,27 +829,42 @@ impl Job<'_> {
             }
             let leaf = Leaf::File(bytes, false);
             crate::reconcile::native::create(&leaf, &dst, false)?;
-            expected.insert(path, leaf.entry());
+            auxiliary.insert(path, leaf.entry());
         }
         if let Some(rendered) = rendered.filter(|_| env_free) {
             let path = root.join(".env");
-            let merged = if expected.contains_key(".env") {
+            let merged = if auxiliary.contains_key(".env") {
                 merge_env_content(&fs::read_to_string(&path)?, &rendered)
             } else {
                 rendered
             };
             fs::write(path, &merged)?;
-            expected.insert(
+            auxiliary.insert(
                 ".env".into(),
                 Leaf::File(merged.into_bytes(), false).entry(),
             );
         }
+        if self.purpose == Use::Diagnostic {
+            let _ = self.auxiliary.set(auxiliary.clone());
+        }
+        expected.extend(auxiliary);
         let mut deps = opts.clone();
         // Even a diagnostic child can write packages. Never use a host-linked
         // pnpm projection as a substitute for an owned dependency directory.
         deps.writable_deps = true;
         deps.install_diverged_deps = opts.install_diverged_deps || !opts.writable_deps;
-        self.native.sync_slot_deps(root, view, &deps)?;
+        let target = match self.purpose {
+            Use::Build => crate::cargo_target::cargo_target_slot_dir(&self.native.repo_root, index),
+            Use::Diagnostic => self.root.join("CARGO_TARGET_DIR"),
+            Use::Lease => {
+                fs::create_dir(root.join(".git/vepo-cache"))?;
+                root.join(".git/vepo-cache/cargo")
+            }
+        };
+        with_dep_progress(deps.startup_progress_path.as_deref(), || {
+            self.native
+                .prepare_modules(root, view, &deps, None, Some(&target))
+        })?;
         Ok(())
     }
 }
@@ -876,6 +905,7 @@ impl MacWarmSkeletonProjector {
                 store,
                 delta,
                 root: &root,
+                auxiliary: Default::default(),
                 purpose: Use::Lease,
             };
             let result = (|| {
@@ -889,7 +919,6 @@ impl MacWarmSkeletonProjector {
                     Instant::now(),
                 )?;
                 fs::write(root.join(".vepo-skeleton-ready"), &delta.base.git_oid)?;
-                fs::create_dir(root.join(".git/vepo-cache"))?;
                 Ok(checkout)
             })();
             if result.is_err() {
@@ -914,13 +943,16 @@ impl Job<'_> {
         opts: &MountOpts,
         start: Instant,
     ) -> Result<MountedCheckout> {
+        // A warm seed can contain another Delta's dep-info. Take the
+        // snapshot before writing this job's sources, never afterwards.
+        if self.purpose == Use::Build {
+            self.native.seed_cargo_target_dir(index);
+        }
         let mut expected = self.project(&root, opts)?;
         self.prepare(&root, view, opts, index, &mut expected)?;
         if self.purpose == Use::Lease {
             pool::verify(&root, &expected)?;
             expected.clear();
-        } else if self.purpose != Use::Diagnostic {
-            self.native.seed_cargo_target_dir(index);
         }
         Ok(MountedCheckout {
             mount_path: root,
@@ -989,6 +1021,10 @@ impl Projector for Job<'_> {
             }
         }
         self.native.exec(checkout, program, args, env, readonly)
+    }
+
+    fn auxiliary_files(&self) -> Option<&BTreeMap<String, Entry>> {
+        self.auxiliary.get()
     }
 
     fn inputs_changed(&self, checkout: &MountedCheckout) -> Result<Option<bool>> {
@@ -1115,6 +1151,7 @@ mod tests {
                 store: &store,
                 root: job_dir.path(),
                 purpose: Use::Build,
+                auxiliary: Default::default(),
             };
             let expected = job.project(&tree, &opts).unwrap();
 
@@ -1220,6 +1257,7 @@ mod tests {
             store: &store,
             root: job_dir.path(),
             purpose: Use::Build,
+            auxiliary: Default::default(),
         };
         let expected = job.project(&tree, &MountOpts::default()).unwrap();
 
@@ -1287,6 +1325,7 @@ mod tests {
         );
 
         let native = MacWarmSkeletonProjector::new(&repo, &head);
+        #[cfg(target_os = "macos")]
         let cache_dir = base_cache_root(&native.repo_hash).join(&head);
         let objects_dir = repo
             .join(".git/objects")
@@ -1308,6 +1347,7 @@ mod tests {
             store: &store,
             root: job_dir1.path(),
             purpose: Use::Build,
+            auxiliary: Default::default(),
         };
         job1.project(&tree1, &MountOpts::default()).unwrap();
 
@@ -1361,6 +1401,7 @@ mod tests {
             store: &store,
             root: job_dir2.path(),
             purpose: Use::Build,
+            auxiliary: Default::default(),
         };
         job2.project(&tree2, &MountOpts::default()).unwrap();
 
@@ -1433,14 +1474,6 @@ mod tests {
         );
 
         let native = MacWarmSkeletonProjector::new(&repo, &head);
-        let cache_dir = base_cache_root(&native.repo_hash).join(&head);
-        let objects_dir = repo
-            .join(".git/objects")
-            .canonicalize()
-            .unwrap()
-            .display()
-            .to_string();
-
         // 1. Seatbelt profile MUST deny file-write* to private-bases.
         let job_dir1 = tempfile::Builder::new()
             .prefix("vepo-test-sec1-")
@@ -1465,11 +1498,20 @@ mod tests {
             store: &store,
             root: job_dir1.path(),
             purpose: Use::Build,
+            auxiliary: Default::default(),
         };
         job1.project(&tree1, &MountOpts::default()).unwrap();
 
         #[cfg(target_os = "macos")]
         {
+            let cache_dir = base_cache_root(&native.repo_hash).join(&head);
+            let objects_dir = repo
+                .join(".git/objects")
+                .canonicalize()
+                .unwrap()
+                .display()
+                .to_string();
+
             assert!(
                 try_load_base_manifest(&cache_dir, &head, &objects_dir).is_some(),
                 "fresh base cache must validate"
@@ -1511,6 +1553,7 @@ mod tests {
                 store: &store,
                 root: job_dir2.path(),
                 purpose: Use::Build,
+                auxiliary: Default::default(),
             };
             job2.project(&tree2, &MountOpts::default()).unwrap();
             assert!(
@@ -1556,6 +1599,7 @@ mod tests {
                 store: &store,
                 root: job_dir3.path(),
                 purpose: Use::Build,
+                auxiliary: Default::default(),
             };
             job3.project(&tree3, &MountOpts::default()).unwrap();
             assert!(
