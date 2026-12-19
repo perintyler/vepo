@@ -415,6 +415,10 @@ if [ "$IS_RESUME" -eq 1 ]; then
   echo "[vepo] Resuming task $TASK in $SLOT. Set VEPO_TASK to select another Delta." >&2
 fi
 echo "[vepo] workspace ready: delta='$TASK' base=$BASE_DESC slot=$SLOT" >&2
+VEPO_PATH="$(command -v "$VEPO")"
+VEPO_VERSION="$("$VEPO" --version 2>/dev/null || printf unknown)"
+SLOT_BASE="$(git -C "$SLOT" rev-parse HEAD 2>/dev/null || printf unknown)"
+printf '[vepo] cli=%s build=%s repo=%s base_oid=%s\n' "$VEPO_PATH" "$VEPO_VERSION" "$REPO_ROOT" "$SLOT_BASE" >&2
 HOST_DIRTY="$(git -C "$REPO_ROOT" status --porcelain --untracked-files=no 2>/dev/null | wc -l | tr -d ' ')"
 if [ "${HOST_DIRTY:-0}" -gt 0 ]; then
   echo "[vepo] note: host checkout has $HOST_DIRTY uncommitted tracked file(s); slot starts clean at $BASE_DESC" >&2
