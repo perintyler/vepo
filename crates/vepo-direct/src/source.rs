@@ -1,7 +1,7 @@
 //! One typed projection of a path at a pinned revision. Ownership of a live
 //! directory, its index and the lifetime of retained input bytes belong to callers.
 use crate::{edit::invalid as refuse, open_cached_gix_repo, DirectError};
-use std::{fs, path::Path};
+use std::{collections::HashMap, fs, path::Path};
 use vepo_core::{validate_rel_path, DeltaOp, OpKind};
 
 type Result<T> = std::result::Result<T, DirectError>;
@@ -163,30 +163,92 @@ pub fn open_tree<'a>(repo: &'a gix::Repository, oid: &str) -> Result<gix::Tree<'
     )
 }
 
+const DESCENDANT_TREE_LIMIT: usize = 128;
+const DESCENDANT_TREE_BYTES: usize = 4 * 1024 * 1024;
+
+/// Authenticated root and bounded descendant trees for a single pinned input.
+pub(crate) struct PinnedTree<'repo> {
+    root: gix::Tree<'repo>,
+    descendants: DescendantTrees<'repo>,
+}
+
+impl<'repo> PinnedTree<'repo> {
+    pub(crate) fn new(root: gix::Tree<'repo>) -> Self {
+        Self {
+            root,
+            descendants: DescendantTrees::default(),
+        }
+    }
+
+    pub(crate) fn read_leaf(&mut self, path: &str) -> Result<Leaf> {
+        read_leaf_from(&self.root, path, Some(&mut self.descendants))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn cached_descendants(&self) -> usize {
+        self.descendants.trees.len()
+    }
+}
+
+#[derive(Default)]
+struct DescendantTrees<'repo> {
+    trees: HashMap<gix::ObjectId, gix::Tree<'repo>>,
+    bytes: usize,
+}
+
+type TreeEntry = (gix::objs::tree::EntryMode, gix::ObjectId);
+
+fn entry(tree: &gix::Tree<'_>, name: &str) -> Result<Option<TreeEntry>> {
+    tree.lookup_entry([name])
+        .map(|entry| entry.map(|entry| (entry.mode(), entry.object_id())))
+        .map_err(|e| refuse(e.to_string()))
+}
+
+impl<'repo> DescendantTrees<'repo> {
+    fn entry(
+        &mut self,
+        repo: &'repo gix::Repository,
+        id: gix::ObjectId,
+        name: &str,
+    ) -> Result<Option<TreeEntry>> {
+        if let Some(cached) = self.trees.get(&id) {
+            return entry(cached, name);
+        }
+        let tree = tree(repo, id)?;
+        let found = entry(&tree, name)?;
+        let bytes = tree.data.capacity();
+        if self.trees.len() < DESCENDANT_TREE_LIMIT && bytes <= DESCENDANT_TREE_BYTES - self.bytes {
+            self.bytes += bytes;
+            self.trees.insert(id, tree);
+        }
+        Ok(found)
+    }
+}
+
 // Walk the exact components. Verify tree edges even for metadata-only reads.
 // A prefix leaf means no child in this base. The namespace check separately
 // requires deleting that leaf before introducing a child.
-fn lookup<T>(
-    root: &gix::Tree<'_>,
+fn lookup<'repo, T>(
+    root: &gix::Tree<'repo>,
     path: &str,
+    mut descendants: Option<&mut DescendantTrees<'repo>>,
     select: impl FnOnce(&gix::Repository, Kind, Option<gix::ObjectId>) -> Result<T>,
 ) -> Result<T> {
     if !valid_path(path) {
         return Err(refuse(format!("invalid source path {path:?}")));
     }
-    let mut dir = root;
-    let mut child;
+    let mut descendant = None;
     let mut remaining = path;
     loop {
         let (name, tail) = remaining.split_once('/').unwrap_or((remaining, ""));
-        let Some(e) = dir
-            .lookup_entry([name])
-            .map_err(|e| refuse(e.to_string()))?
-        else {
+        let found = match (descendant, descendants.as_deref_mut()) {
+            (None, _) => entry(root, name)?,
+            (Some(id), Some(cache)) => cache.entry(root.repo, id, name)?,
+            (Some(id), None) => entry(&tree(root.repo, id)?, name)?,
+        };
+        let Some((mode, id)) = found else {
             return select(root.repo, Kind::Absent, None);
         };
-        let mode = e.mode();
-        let id = e.object_id();
         if tail.is_empty() {
             let kind = if mode.is_tree() {
                 Kind::Directory
@@ -213,7 +275,7 @@ fn lookup<T>(
             {
                 if let Ok(sub) = gix::open_opts(candidate, gix::open::Options::isolated()) {
                     if let Ok(subtree) = open_tree(&sub, &id.to_string()) {
-                        return lookup(&subtree, tail, select);
+                        return lookup(&subtree, tail, None, select);
                     }
                 }
             }
@@ -222,20 +284,27 @@ fn lookup<T>(
         if !mode.is_tree() {
             return select(root.repo, Kind::Absent, None);
         }
-        child = tree(root.repo, id)?;
-        dir = &child;
+        descendant = Some(id);
         remaining = tail;
     }
 }
 
 pub fn kind_at(tree: &gix::Tree<'_>, path: &str) -> Result<Kind> {
-    lookup(tree, path, |_, kind, _| Ok(kind))
+    lookup(tree, path, None, |_, kind, _| Ok(kind))
 }
 
 /// A directory has no leaf bytes. Callers constructing source trees must
 /// validate the complete namespace before displacing any directory.
 pub fn read_leaf(root: &gix::Tree<'_>, path: &str) -> Result<Leaf> {
-    lookup(root, path, |repo, kind, id| {
+    read_leaf_from(root, path, None)
+}
+
+fn read_leaf_from<'repo>(
+    root: &gix::Tree<'repo>,
+    path: &str,
+    descendants: Option<&mut DescendantTrees<'repo>>,
+) -> Result<Leaf> {
+    lookup(root, path, descendants, |repo, kind, id| {
         let bytes = || {
             let blob = object(repo, id.ok_or_else(|| refuse("missing Git blob ID"))?)?
                 .try_into_blob()
@@ -290,10 +359,15 @@ pub(crate) fn pinned(oid: Option<&str>) -> Option<&str> {
     oid.filter(|s| !matches!(*s, "" | "0000" | "UNBORN"))
 }
 
-pub(crate) fn repo(root: &Path) -> Result<gix::Repository> {
+pub(crate) fn require_repo(root: &Path) -> Result<()> {
     if !root.join(".git").exists() {
         return Err(refuse("missing repository for pinned Git base"));
     }
+    Ok(())
+}
+
+pub(crate) fn repo(root: &Path) -> Result<gix::Repository> {
+    require_repo(root)?;
     open_cached_gix_repo(root).ok_or_else(|| refuse("cannot open Git repository"))
 }
 

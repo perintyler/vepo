@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use vepo_core::store::drafts::FrozenText;
 use vepo_core::{HashId, VepoStore};
-use vepo_direct::{drafts::document, VirtualView};
+use vepo_direct::{drafts::document, PinnedRepo};
 use vepo_lift::ts_lift::{syntax_issue, LangKind, SyntaxIssue};
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -140,9 +140,8 @@ enum Target {
 }
 
 fn bind(
-    root: &Path,
     store: &VepoStore,
-    repo: &gix::Repository,
+    repo: &PinnedRepo<'_>,
     paths: &[(String, LangKind)],
     target: &Target,
 ) -> Result<Input, ProjectError> {
@@ -163,9 +162,7 @@ fn bind(
     if delta.has_conflicts() {
         return Err(refuse("unresolved conflicts"));
     }
-    vepo_direct::source::open_tree(repo, &delta.base.git_oid)?;
-    vepo_direct::validate_namespace(root, &delta)?;
-    let view = VirtualView::for_delta(root, &delta, store.cas());
+    let mut view = repo.view(&delta, store.cas())?;
     let mut files = Vec::with_capacity(paths.len());
     for (path, lang) in paths {
         let doc = document(path, reader.as_ref(), || view.leaf(path))?;
@@ -422,15 +419,14 @@ fn bind_request(root: &Path, request: Request) -> Result<Vec<Result<Input, Outco
     let inputs = {
         let store = VepoStore::open_readonly(root.join(".vepo")).map_err(|e| e.to_string())?;
         let _guard = store.acquire_pub_lock().map_err(|e| e.to_string())?;
-        let repo =
-            gix::open_opts(root, gix::open::Options::isolated()).map_err(|e| e.to_string())?;
+        let repo = PinnedRepo::open(root).map_err(|e| e.to_string())?;
         request
             .deltas
             .into_iter()
             .map(Target::Saved)
             .chain(request.drafts.into_iter().map(Target::Draft))
             .map(|target| {
-                bind(root, &store, &repo, &paths, &target).map_err(|e| {
+                bind(&store, &repo, &paths, &target).map_err(|e| {
                     let (delta_id, draft) = match target {
                         Target::Saved(id) => (Some(id), None),
                         Target::Draft(d) => (None, Some(d)),

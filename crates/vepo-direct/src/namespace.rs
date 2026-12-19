@@ -11,6 +11,15 @@ fn collision(parent: &str, child: &str) -> DirectError {
 
 /// Reject an effective Git + Delta tree containing overlapping leaves.
 pub fn validate(root: &Path, delta: &Delta) -> Result<(), DirectError> {
+    validate_from(root, delta, None)
+}
+
+// Only PinnedRepo may supply the already authenticated root for this Delta.
+pub(super) fn validate_from(
+    root: &Path,
+    delta: &Delta,
+    verified_tree: Option<&gix::Tree<'_>>,
+) -> Result<(), DirectError> {
     // Semantic edits, blobs, links and rename destinations all require a
     // leaf. A rename source is removed by its explicit DeleteFile operation.
     let mut leaves = BTreeSet::new();
@@ -44,18 +53,26 @@ pub fn validate(root: &Path, delta: &Delta) -> Result<(), DirectError> {
 
     // Walk only directories containing requested leaves or being replaced
     // by one. In the latter case every descendant must have been deleted.
-    let oid = &delta.base.git_oid;
-    let git = source::pinned(Some(oid))
-        .map(|_| source::repo(root))
-        .transpose()?;
-    let first = git
-        .as_ref()
-        .map(|repo| source::open_tree(repo, oid).map(|tree| tree.id))
-        .transpose()?;
+    let repo;
+    let tree;
+    let base = if let Some(tree) = verified_tree {
+        source::require_repo(root)?;
+        Some(tree)
+    } else {
+        let oid = &delta.base.git_oid;
+        repo = source::pinned(Some(oid))
+            .map(|_| source::repo(root))
+            .transpose()?;
+        tree = repo
+            .as_ref()
+            .map(|repo| source::open_tree(repo, oid))
+            .transpose()?;
+        tree.as_ref()
+    };
     if leaves.is_empty() {
         return Ok(());
     }
-    let mut todo = vec![(String::new(), first, None::<&str>)];
+    let mut todo = vec![(String::new(), None, None::<&str>)];
     while let Some((dir, tree, displaced)) = todo.pop() {
         let mut visit =
             |name: &[u8], directory: bool, id: Option<gix::ObjectId>| -> Result<(), DirectError> {
@@ -84,9 +101,15 @@ pub fn validate(root: &Path, delta: &Delta) -> Result<(), DirectError> {
                 }
                 Ok(())
             };
-        if let (Some(repo), Some(tree)) = (&git, tree) {
-            let tree = source::tree(repo, tree)
-                .map_err(|_| invalid(format!("cannot read Git tree at {dir:?}")))?;
+        if let Some(base) = base {
+            let child;
+            let tree = if let Some(id) = tree {
+                child = source::tree(base.repo, id)
+                    .map_err(|_| invalid(format!("cannot read Git tree at {dir:?}")))?;
+                &child
+            } else {
+                base
+            };
             for entry in tree.iter() {
                 let entry = entry.map_err(|_| invalid("invalid Git tree entry"))?;
                 visit(
