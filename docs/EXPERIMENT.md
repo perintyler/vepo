@@ -155,13 +155,16 @@ minimal sets against full enumeration, and exercises reuse and selection.
 * Read `diagnosis.minimal_failures` with `diagnosis.complete`,
   `unresolved_count` and `pruned_count`. Each certificate needs a
   failing observation and passing observations for every strict subset.
+  An inconclusive mask still counts as pruned if a strict subset fails.
   A budget can expire before all minimal failures are known.
 * When the base passes and the complete set fails, up to 32 alternatives
   run with the same worker limit. Each passing alternative must pass again
   in a fresh private checkout with matching input digests. These checks
   are additional to the subset budget. `race.recommended_id` selects
   the first verified alternative in the supplied preference order, or
-  null. This establishes repeatability for the supplied command only.
+  null. If a repair check contradicts the passing base or failing full set
+  on identical inputs, the report withholds a recommendation. A selected
+  repair establishes repeatability for the supplied command only.
   For named-test evidence use `vepo review` with the chosen ID.
 * The original fixed plan remains the default. Differential probes are
   available on that path. Search, exact masks and resumption use checks
@@ -186,7 +189,7 @@ report. The `planner` object counts rounds and executed and reused subset
 checks. Repair screens and replays always run afresh. Each conclusive
 row is checksummed with its logs and the run identity. The identity
 includes the ordered Delta names and revisions, repository, base,
-command, build, configuration, environment, resolved check executable
+command, build, configuration, environment, absolute executable candidates
 and context. It may invalidate after harmless environment changes.
 Mutable setup commands, synchronized files and services are unsupported
 for reuse. Missing logs or changed identity cause an error. Use only

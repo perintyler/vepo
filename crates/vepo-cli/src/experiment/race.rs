@@ -1,6 +1,7 @@
 use super::runner;
 use anyhow::Result;
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use vepo_core::{Delta, VepoConfig, VepoStore};
@@ -11,7 +12,8 @@ pub(super) fn run(
     command: &[String],
     candidates: &[Delta],
     jobs: usize,
-    observed: &[Value],
+    raw_observed: &[Value],
+    observed: &mut [Value],
 ) -> Result<Value> {
     let next = AtomicUsize::new(0);
     let worker = || -> Result<Vec<(usize, Value)>> {
@@ -53,21 +55,7 @@ pub(super) fn run(
     })?;
     all.sort_unstable_by_key(|(i, _)| *i);
     let mut rows: Vec<Value> = all.into_iter().map(|(_, row)| row).collect();
-    invalidate_inconsistent(&mut rows);
-    for row in &mut rows {
-        if row["verified"] == true
-            && observed.iter().any(|prior| {
-                let check = &prior["check"];
-                matches!(check["outcome"].as_str(), Some("pass" | "fail"))
-                    && (row["check"]["auxiliary_digest"] != check["auxiliary_digest"]
-                        || (check["outcome"] == "fail"
-                            && matches_digest_pair(check, &row["check"])))
-            })
-        {
-            row["verified"] = json!(false);
-            row["reason"] = json!("incompatible or contradictory diagnostic evidence");
-        }
-    }
+    reconcile(&mut rows, raw_observed, observed);
     let recommended_id = rows
         .iter()
         .find(|r| r["verified"] == true)
@@ -75,56 +63,69 @@ pub(super) fn run(
     Ok(json!({"rows":rows,"recommended_id":recommended_id}))
 }
 
-fn matches_digest_pair(check: &Value, replay: &Value) -> bool {
-    let Some(source) = check["input_digest"].as_str() else {
-        return false;
-    };
-    let Some(auxiliary) = check["auxiliary_digest"].as_str() else {
-        return false;
-    };
-    !source.is_empty()
-        && !auxiliary.is_empty()
-        && replay["input_digest"].as_str() == Some(source)
-        && replay["auxiliary_digest"].as_str() == Some(auxiliary)
+fn digest_pair(check: &Value) -> Option<(&str, &str)> {
+    let source = check["input_digest"].as_str()?;
+    let auxiliary = check["auxiliary_digest"].as_str()?;
+    (!source.is_empty() && !auxiliary.is_empty()).then_some((source, auxiliary))
 }
 
-fn invalidate_inconsistent(rows: &mut [Value]) {
-    // Candidate checks with identical complete inputs must agree. Replay observations
-    // are also compared when present; a disagreement invalidates the whole group.
-    let mut groups: std::collections::BTreeMap<(String, String), Vec<usize>> =
-        std::collections::BTreeMap::new();
-    for (i, row) in rows.iter().enumerate() {
-        let check = &row["check"];
-        if let (Some(source), Some(auxiliary)) = (
-            check["input_digest"].as_str(),
-            check["auxiliary_digest"].as_str(),
-        ) {
-            if !source.is_empty() && !auxiliary.is_empty() {
-                groups
-                    .entry((source.to_owned(), auxiliary.to_owned()))
-                    .or_default()
-                    .push(i);
+fn matches_digest_pair(check: &Value, replay: &Value) -> bool {
+    digest_pair(check).is_some_and(|pair| digest_pair(replay) == Some(pair))
+}
+
+fn outcome(check: &Value) -> Option<bool> {
+    match check["outcome"].as_str() {
+        Some("pass") => Some(true),
+        Some("fail") => Some(false),
+        _ => None,
+    }
+}
+
+fn reconcile(rows: &mut [Value], raw_observed: &[Value], observed: &mut [Value]) {
+    // The screen and replay can use different auxiliary inputs. Attribute
+    // each conclusive result to the pair it actually checked.
+    let appearances = raw_observed
+        .iter()
+        .map(|row| &row["check"])
+        .chain(rows.iter().flat_map(|row| [&row["check"], &row["replay"]]));
+    let mut outcomes = BTreeMap::new();
+    for check in appearances {
+        if let (Some((source, aux)), Some(passed)) = (digest_pair(check), outcome(check)) {
+            let by_context = outcomes
+                .entry(source.to_owned())
+                .or_insert_with(BTreeMap::new);
+            let verdict = by_context.entry(aux.to_owned()).or_insert(Some(passed));
+            if *verdict != Some(passed) {
+                *verdict = None;
             }
         }
     }
-    for indices in groups.into_values() {
-        let outcomes: std::collections::BTreeSet<(String, Option<String>)> = indices
-            .iter()
-            .map(|&i| {
-                (
-                    rows[i]["check"]["outcome"]
-                        .as_str()
-                        .unwrap_or("")
-                        .to_owned(),
-                    rows[i]["replay"]["outcome"].as_str().map(str::to_owned),
-                )
+    let contradicts = |check: &Value| {
+        outcome(check).is_some()
+            && digest_pair(check).is_some_and(|(source, aux)| {
+                outcomes.get(source).and_then(|contexts| contexts.get(aux)) == Some(&None)
             })
-            .collect();
-        if outcomes.len() > 1 {
-            for i in indices {
-                rows[i]["verified"] = json!(false);
-                rows[i]["check"]["reason"] = json!("inconsistent outcomes on identical inputs");
-            }
+    };
+    let reason = "inconsistent observations on identical inputs";
+    for row in observed {
+        if contradicts(&row["check"]) {
+            row["check"]["outcome"] = json!("inconclusive");
+            row["check"]["reason"] = json!(reason);
+        }
+    }
+    for row in rows {
+        if contradicts(&row["check"]) || contradicts(&row["replay"]) {
+            row["verified"] = json!(false);
+            row["reason"] = json!(reason);
+        } else if row["verified"] == true
+            && raw_observed.iter().any(|prior| {
+                let check = &prior["check"];
+                outcome(check).is_some()
+                    && row["check"]["auxiliary_digest"] != check["auxiliary_digest"]
+            })
+        {
+            row["verified"] = json!(false);
+            row["reason"] = json!("incompatible diagnostic evidence");
         }
     }
 }
@@ -152,15 +153,22 @@ mod tests {
     }
 
     #[test]
-    fn identical_inputs_with_conflicting_results_are_withheld() {
-        let mut rows = vec![
-            json!({"check":{"input_digest":"s","auxiliary_digest":"a","outcome":"pass"},"replay":{"outcome":"pass"},"verified":true}),
-            json!({"check":{"input_digest":"s","auxiliary_digest":"a","outcome":"fail"},"replay":{"outcome":"skipped"},"verified":false}),
+    fn replay_conflict_applies_to_its_own_inputs_and_the_diagnostic_rows() {
+        let passes = json!({"input_digest":"s","auxiliary_digest":"a","outcome":"pass"});
+        let mut rows = [
+            json!({"check":passes,"replay":passes,"verified":true}),
+            json!({
+                "check":{"input_digest":"s","auxiliary_digest":"b","outcome":"pass"},
+                "replay":{"input_digest":"s","auxiliary_digest":"a","outcome":"fail"},
+                "verified":false
+            }),
         ];
-        invalidate_inconsistent(&mut rows);
+        let mut observed = [json!({"mask":0,"check":passes})];
+        reconcile(&mut rows, &observed.clone(), &mut observed);
         assert!(rows.iter().all(|r| r["verified"] == false));
         assert!(rows
             .iter()
-            .all(|r| r["check"]["reason"] == "inconsistent outcomes on identical inputs"));
+            .all(|r| r["reason"] == "inconsistent observations on identical inputs"));
+        assert_eq!(observed[0]["check"]["outcome"], "inconclusive");
     }
 }

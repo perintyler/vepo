@@ -3,7 +3,8 @@ use serde_json::Value;
 use std::collections::BTreeSet;
 use std::env;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::io::ErrorKind;
+use std::path::Path;
 use vepo_core::VepoConfig;
 
 fn hash_parts(parts: &[&[u8]]) -> String {
@@ -15,16 +16,61 @@ fn hash_parts(parts: &[&[u8]]) -> String {
     h.finalize().to_hex().to_string()
 }
 
-fn executable_path(program: &str) -> Option<PathBuf> {
+fn executable_inputs(program: &str) -> Result<Vec<u8>> {
     let path = Path::new(program);
-    if path.components().count() > 1 || path.is_absolute() {
-        return path.is_file().then(|| path.to_path_buf());
-    }
-    env::var_os("PATH").and_then(|paths| {
-        env::split_paths(&paths)
+    let paths = if path.is_absolute() {
+        vec![path.to_path_buf()]
+    } else if program.contains('/') {
+        // Relative paths are resolved within the immutable projected tree.
+        vec![]
+    } else {
+        let path = env::var_os("PATH").unwrap_or_else(|| "/usr/bin:/bin".into());
+        env::split_paths(&path)
+            .filter(|dir| dir.is_absolute())
             .map(|dir| dir.join(program))
-            .find(|candidate| candidate.is_file())
-    })
+            .collect()
+    };
+    let mut inputs = Vec::new();
+    // A launch can skip an earlier PATH entry because of permission or format
+    // errors. Fingerprint all absolute candidates without guessing which runs.
+    for path in paths {
+        let metadata = match fs::metadata(&path) {
+            Ok(metadata) if metadata.is_file() => metadata,
+            Ok(_) => continue,
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    ErrorKind::NotFound | ErrorKind::NotADirectory | ErrorKind::PermissionDenied
+                ) =>
+            {
+                continue;
+            }
+            Err(error) => {
+                return Err(error)
+                    .with_context(|| format!("inspect check executable {}", path.display()))
+            }
+        };
+        #[cfg(unix)]
+        let (mode, uid, gid) = {
+            use std::os::unix::fs::MetadataExt;
+            (metadata.mode(), metadata.uid(), metadata.gid())
+        };
+        #[cfg(not(unix))]
+        let (mode, uid, gid) = (0, 0, 0);
+        let digest = if cfg!(unix) && mode & 0o111 == 0 {
+            None
+        } else {
+            Some(hash_file(&path)?)
+        };
+        inputs.push((
+            path.into_os_string().into_encoded_bytes(),
+            mode,
+            uid,
+            gid,
+            digest,
+        ));
+    }
+    Ok(serde_json::to_vec(&inputs)?)
 }
 
 fn hash_file(path: &Path) -> Result<String> {
@@ -59,12 +105,7 @@ pub(super) fn identity(
     let build = env::current_exe().context("resolve current build binary")?;
     let build_digest = hash_file(&build)?;
 
-    let oracle = command
-        .first()
-        .and_then(|program| executable_path(program))
-        .map(|path| hash_file(&path))
-        .transpose()?
-        .unwrap_or_else(|| "unresolved".to_owned());
+    let oracle = executable_inputs(&command[0])?;
 
     // Hash the complete environment in stable order; values (including secrets) are
     // never serialized into the report or error messages.
@@ -82,7 +123,7 @@ pub(super) fn identity(
         &encoded,
         &config,
         build_digest.as_bytes(),
-        oracle.as_bytes(),
+        &oracle,
         &environment,
         context.as_bytes(),
     ]))
@@ -192,6 +233,7 @@ pub(super) fn load(root: &Path, path: &Path, identity: &str, space: u64) -> Resu
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::path::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn fixture() -> (PathBuf, PathBuf) {

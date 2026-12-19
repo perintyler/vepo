@@ -209,3 +209,161 @@ fn resume_rejects_context_drift_and_search_preserves_unknown_rows() {
     let out = repo.raw(&drift);
     assert!(!out.status.success(), "context drift was accepted: {out:?}");
 }
+
+#[test]
+fn contradictory_inputs_stay_inconclusive_across_search_rounds() {
+    let repo = Repo::new();
+    for (name, message) in [("copy1", "first copy"), ("copy2", "second copy")] {
+        repo.vepo(&["new", name]);
+        repo.vepo(&[
+            "edit",
+            name,
+            "left",
+            "--replace",
+            "base",
+            "--with",
+            "A",
+            "-m",
+            message,
+        ]);
+    }
+    let marker = repo.0.path().join("observed");
+    let report = repo.run(&[
+        "experiment",
+        "a",
+        "copy1",
+        "copy2",
+        "b",
+        "--search",
+        "--jobs",
+        "1",
+        "--budget",
+        "6",
+        "--",
+        "sh",
+        "-c",
+        r#"if [ "$(cat left)" != A ]; then exit 0; fi
+           if [ "$(cat right)" = B ] || [ -e "$1" ]; then exit 1; fi
+           touch "$1""#,
+        "check",
+        marker.to_str().unwrap(),
+    ]);
+
+    for mask in [1, 2, 4] {
+        let check = &row(&report, mask)["check"];
+        assert_eq!(
+            check["input_digest"],
+            row(&report, 1)["check"]["input_digest"]
+        );
+        assert_eq!(check["outcome"], "inconclusive", "{report}");
+        assert_eq!(
+            check["reason"],
+            "inconsistent observations on identical inputs"
+        );
+    }
+    assert_eq!(
+        report["diagnosis"]["minimal_failures"],
+        serde_json::json!([])
+    );
+}
+
+#[test]
+fn repair_contradicting_the_full_check_withholds_all_recommendations() {
+    let repo = Repo::new();
+    repo.vepo(&["new", "equivalent"]);
+    for (file, change) in [("left", "A"), ("right", "B")] {
+        repo.vepo(&[
+            "edit",
+            "equivalent",
+            file,
+            "--replace",
+            "base",
+            "--with",
+            change,
+        ]);
+    }
+    let marker = repo.0.path().join("observed");
+    let report = repo.run(&[
+        "experiment",
+        "a",
+        "b",
+        "--search",
+        "--jobs",
+        "1",
+        "--repair",
+        "equivalent",
+        "--repair",
+        "fix1",
+        "--",
+        "sh",
+        "-c",
+        r#"if [ "$(cat left)" = A ] && [ "$(cat right)" = B ] && [ ! -e "$1" ]; then
+               touch "$1" || exit 2
+               exit 1
+           fi"#,
+        "check",
+        marker.to_str().unwrap(),
+    ]);
+
+    let full = &row(&report, 3)["check"];
+    let repairs = &report["race"]["rows"];
+    assert_eq!(full["input_digest"], repairs[0]["check"]["input_digest"]);
+    assert_eq!(full["outcome"], "inconclusive", "{report}");
+    assert_eq!(repairs[0]["verified"], false);
+    assert_eq!(repairs[1]["verified"], true);
+    assert!(report["race"]["recommended_id"].is_null(), "{report}");
+    assert_eq!(
+        report["diagnosis"]["minimal_failures"],
+        serde_json::json!([])
+    );
+}
+
+#[test]
+fn resume_checks_executable_candidates_after_an_unexecutable_path_entry() {
+    let repo = Repo::new();
+    let first = repo.0.path().join("first");
+    let second = repo.0.path().join("second");
+    fs::create_dir(&first).unwrap();
+    fs::create_dir(&second).unwrap();
+    let attempted = first.join("fixture-oracle");
+    let executed = second.join("fixture-oracle");
+    fs::write(&attempted, "#!/bin/sh\nexit 1\n").unwrap();
+    fs::set_permissions(&attempted, fs::Permissions::from_mode(0o644)).unwrap();
+    fs::write(&executed, "#!/bin/sh\nexit 0\n").unwrap();
+    fs::set_permissions(&executed, fs::Permissions::from_mode(0o755)).unwrap();
+    let paths = std::env::var_os("PATH").unwrap();
+    let path = std::env::join_paths(
+        [first, second]
+            .into_iter()
+            .chain(std::env::split_paths(&paths)),
+    )
+    .unwrap();
+    let experiment = |args: &[&str]| {
+        repo.command(env!("CARGO_BIN_EXE_vepo"))
+            .env("PATH", &path)
+            .args(["experiment", "a", "--masks", "0", "--context", "fixture"])
+            .args(args)
+            .args(["--", "fixture-oracle"])
+            .output()
+            .unwrap()
+    };
+    let output = experiment(&[]);
+    assert!(output.status.success(), "{output:?}");
+    let initial: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(row(&initial, 0)["check"]["outcome"], "pass", "{initial}");
+    let prior = repo.0.path().join("prior.json");
+    fs::write(&prior, output.stdout).unwrap();
+    let resume = &["--resume", prior.to_str().unwrap()];
+    assert!(experiment(resume).status.success());
+
+    fs::write(&executed, "#!/bin/sh\nexit 1\n").unwrap();
+    let output = experiment(resume);
+    assert!(!output.status.success(), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("stale resume identity"));
+
+    fs::write(&executed, "#!/bin/sh\nexit 0\n").unwrap();
+    fs::set_permissions(&attempted, fs::Permissions::from_mode(0o755)).unwrap();
+    let output = experiment(resume);
+    assert!(!output.status.success(), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("stale resume identity"));
+}

@@ -144,6 +144,9 @@ pub fn run(root: &Path, args: Args) -> Result<()> {
     }
     ensure!(rows.len() <= budget, "prior observations exceed budget");
     let reused = rows.len();
+    // Reconciliation demotes contradictory checks in place. Keep the raw batch
+    // results so subsequent observations cannot revive those contradictions.
+    let mut raw_rows = rows.clone();
     let mut probes = Vec::new();
     let mut jobs = 0;
     let mut rounds = 0;
@@ -256,7 +259,8 @@ pub fn run(root: &Path, args: Args) -> Result<()> {
         results.sort_unstable_by_key(|r| r.0);
         let mut batch: Vec<_> = results.into_iter().map(|(_, row)| row).collect();
         probes.extend(batch.split_off(masks.len()));
-        rows.extend(batch);
+        raw_rows.extend(batch);
+        rows.clone_from(&raw_rows);
         consistency::reconcile(&mut rows, &mut probes);
         observations = observe(&rows);
         if !args.search {
@@ -267,11 +271,36 @@ pub fn run(root: &Path, args: Args) -> Result<()> {
         rows.sort_by_key(|row| fixed.iter().position(|m| Some(*m) == row["mask"].as_u64()));
         observations = observe(&rows);
     }
+    let race = if repairs.is_empty() {
+        None
+    } else if repair_gate(space - 1, &observations) {
+        let mut race = race::run(
+            root,
+            &cfg,
+            &args.command,
+            repairs,
+            args.jobs.into(),
+            &raw_rows,
+            &mut rows,
+        )?;
+        observations = observe(&rows);
+        if !repair_gate(space - 1, &observations) {
+            race["recommended_id"] = Value::Null;
+            race["reason"] = json!("repair evidence contradicted the base or full-set check");
+        }
+        Some(race)
+    } else {
+        Some(
+            json!({"rows":[],"recommended_id":null,"reason":"requires passing base and failing full set"}),
+        )
+    };
     if let Some(key) = &key {
         for row in &mut rows {
             row["reused"] = json!(row["reused"] == true);
             if matches!(row["check"]["outcome"].as_str(), Some("pass" | "fail")) {
                 row["seal"] = json!(resume::seal(root, key, row)?);
+            } else {
+                row.as_object_mut().expect("experiment row").remove("seal");
             }
         }
     }
@@ -295,15 +324,9 @@ pub fn run(root: &Path, args: Args) -> Result<()> {
     }
     if args.search {
         report["diagnosis"] = search::diagnosis(n, &observations);
-        if !repairs.is_empty() {
-            report["race"] = if observations.contains(&(0, Some(true)))
-                && observations.contains(&(space - 1, Some(false)))
-            {
-                race::run(root, &cfg, &args.command, repairs, args.jobs.into(), &rows)?
-            } else {
-                json!({"rows":[],"recommended_id":null,"reason":"requires passing base and failing full set"})
-            };
-        }
+    }
+    if let Some(race) = race {
+        report["race"] = race;
     }
     ensure!(
         key == fingerprint()?,
@@ -326,4 +349,8 @@ fn observe(rows: &[Value]) -> Vec<(u64, Option<bool>)> {
             )
         })
         .collect()
+}
+
+fn repair_gate(full: u64, observations: &[(u64, Option<bool>)]) -> bool {
+    observations.contains(&(0, Some(true))) && observations.contains(&(full, Some(false)))
 }

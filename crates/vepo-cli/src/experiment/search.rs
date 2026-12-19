@@ -105,11 +105,10 @@ pub(super) fn diagnosis(n: usize, observed: &[(u64, Option<bool>)]) -> Value {
     let mut pruned_count = 0usize;
     let mut unresolved_count = 0usize;
     for mask in 0..=full {
-        if known.contains_key(&mask) {
-            if known[&mask].is_none() {
-                unresolved_count += 1;
-            }
-        } else if is_pruned(mask, observed) {
+        if known.get(&mask).is_some_and(Option::is_some) {
+            continue;
+        }
+        if is_pruned(mask, observed) {
             pruned_count += 1;
         } else {
             unresolved_count += 1;
@@ -149,6 +148,23 @@ mod tests {
         assert_eq!(result["pruned_count"], 3);
         assert_eq!(result["unresolved_count"], 3);
         assert_eq!(result["complete"], false);
+    }
+
+    #[test]
+    fn unknown_supersets_of_failures_do_not_prevent_complete_minimality() {
+        let report = diagnosis(
+            2,
+            &[
+                (0, Some(true)),
+                (1, Some(false)),
+                (2, Some(true)),
+                (3, None),
+            ],
+        );
+        assert_eq!(report["minimal_failures"], json!([1]));
+        assert_eq!(report["complete"], true);
+        assert_eq!(report["unresolved_count"], 0);
+        assert_eq!(report["pruned_count"], 1);
     }
 
     #[test]
@@ -203,6 +219,7 @@ mod tests {
                 .collect();
             assert_eq!(report["minimal_failures"], json!(expected));
             let covered = report["unresolved_count"].as_u64().unwrap()
+                + report["pruned_count"].as_u64().unwrap()
                 + rows.iter().filter(|(_, o)| o.is_some()).count() as u64;
             assert_eq!(covered, 4);
         }
