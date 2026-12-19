@@ -288,7 +288,7 @@ for arg in "$@"; do
   fi
   case "$arg" in
     --) break ;;
-    -c|--config|-m|--model|-p|--profile|-s|--sandbox|-a|--ask-for-approval|--enable|--disable|--add-dir|--local-provider)
+    -c|--config|-m|--model|-p|--profile|-s|--sandbox|-a|--ask-for-approval|--enable|--disable|--add-dir|--local-provider|-i|--image|-o|--output-last-message|--output-schema|--thread-source|--remote|--remote-auth-token-env|--env)
       SKIP_NEXT=1 ;;
     -*) ;;
     *)
@@ -2197,6 +2197,50 @@ esac
             headless_stderr.contains("[vepo] Resuming task my-delta"),
             "{headless_stderr}"
         );
+
+        for args in [
+            &["-i", "screenshot.png", "implement this design"][..],
+            &[
+                "--image",
+                "screenshot.png",
+                "-i",
+                "second.png",
+                "implement this design",
+            ],
+            &["--image=screenshot.png", "implement this design"],
+            &[
+                "-m",
+                "test-model",
+                "-p",
+                "test-profile",
+                "exec",
+                "--output-schema",
+                "schema.json",
+                "implement this design",
+            ],
+        ] {
+            let out = Command::new(&shim)
+                .args(args)
+                .current_dir(&repo)
+                .env("VEPO_REAL_CODEX", &real_codex)
+                .env("VEPO_BIN", &fake_vepo)
+                .env("VEPO_CODEX_AUTO_TRUST", "0")
+                .env("VEPO_TASK", "argument-test")
+                .output()
+                .unwrap();
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            assert!(out.status.success(), "{args:?}: {stderr}");
+            assert!(
+                stderr.contains("workspace ready: delta='argument-test'"),
+                "{args:?}: {stderr}"
+            );
+            assert!(
+                stdout.contains(&format!("-C {} ", slot_dir.display())),
+                "{args:?}: {stdout}"
+            );
+            assert!(stdout.contains(&args.join(" ")), "{args:?}: {stdout}");
+        }
 
         // 3. Failing `vepo slot env` emits a visible warning instead of swallowing stderr.
         let out3 = Command::new(&shim)
