@@ -226,12 +226,15 @@ fn compute_coverage(rows: &[EvidenceRow]) -> Coverage {
             continue;
         }
         if row.reuse_source != "unknown" {
-            cov.executed_cells += 1;
             cov.materializations += 1;
+        }
+        let launched = row.reuse_source != "unknown" && row.status != "missing_tool";
+        if launched {
+            cov.executed_cells += 1;
         } else {
             cov.skipped_cells += 1;
         }
-        if row.reuse_source == "clean_replay" {
+        if launched && row.reuse_source == "clean_replay" {
             cov.clean_cache_replays += 1;
         }
         match row.status.as_str() {

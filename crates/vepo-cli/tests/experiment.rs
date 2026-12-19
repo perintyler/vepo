@@ -234,3 +234,20 @@ fn review_rejects_wrong_test_and_replays_pinned_repairs() {
     assert_eq!(replay["rows"][1]["status"], "false_pass_detected");
     assert_eq!(replay["repairs"][0]["verified_on_clean_replay"], true);
 }
+
+#[test]
+fn review_missing_oracle_is_materialized_but_not_executed() {
+    let repo = Repo::new();
+    let output = repo.vepo(&["review", "alpha", "--json", "--", "./missing-oracle"]);
+    let report: Value = serde_json::from_str(&output).unwrap();
+    let coverage = &report["coverage"];
+    assert_eq!(coverage["requested_cells"], 2);
+    assert_eq!(coverage["materializations"], 2);
+    assert_eq!(coverage["executed_cells"], 0);
+    assert_eq!(coverage["skipped_cells"], 2);
+    assert_eq!(coverage["inconclusive_cells"], 2);
+    assert_eq!(report["approval_eligible"], false);
+    for row in report["rows"].as_array().unwrap() {
+        assert_eq!(row["status"], "missing_tool");
+    }
+}
