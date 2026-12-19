@@ -24,6 +24,8 @@ Start a fresh Codex session from a disposable opted-in repository. Omit `-C` so 
 
 If `codex exec` reports that interactive approval is unavailable, use an invocation-specific approval for the read used by the fixture. Add `-c 'mcp_servers.vepo.tools.vepo_read.approval_mode="approve"'` to that smoke command. This keeps the approval scoped to one read-only tool.
 
+Codex 0.177.1 matches shell and unified command execution as `Bash`. If the existing Vepo `PostToolUse` matcher is `apply_patch|shell`, add `Bash` as in the example below and review the updated hook in Codex. A `SessionEnd` checkpoint can succeed even when the per-tool matcher misses shell calls. Compare trace timestamps around the MCP read to verify both checkpoints.
+
 Record what the check actually ran. This repository's `vepo check` can run formatting only when no Rust crate changed. On macOS, a check running inside Seatbelt may also fail to launch a second Seatbelt sandbox. If you need to verify those cases, run the same revision's targeted tests from a shell outside the outer sandbox on a suitable host, with the tests' own isolation enabled. Keep both results in the release evidence.
 
 ## Staying in the Slot
@@ -102,7 +104,7 @@ Copy [`examples/codex/hooks.json`](../examples/codex/hooks.json) to `.codex/hook
   "hooks": {
     "PostToolUse": [
       {
-        "matcher": "apply_patch|shell",
+        "matcher": "apply_patch|shell|Bash",
         "hooks": [
           {
             "type": "command",
