@@ -120,15 +120,24 @@ class RunnerTest(unittest.TestCase):
         source = self.root / "source"
         source.mkdir()
         subprocess.run(["git", "init", "-q", str(source)], check=True)
-        subprocess.run(["git", "-C", str(source), "config", "user.email", "test@example.invalid"], check=True)
-        subprocess.run(["git", "-C", str(source), "config", "user.name", "Test"], check=True)
+        subprocess.run(
+            ["git", "-C", str(source), "config", "user.email", "test@example.invalid"],
+            check=True,
+        )
+        subprocess.run(
+            ["git", "-C", str(source), "config", "user.name", "Test"], check=True
+        )
         (source / "example").write_text("base\n")
         subprocess.run(["git", "-C", str(source), "add", "example"], check=True)
         subprocess.run(["git", "-C", str(source), "commit", "-qm", "base"], check=True)
-        base = subprocess.check_output(["git", "-C", str(source), "rev-parse", "HEAD"], text=True).strip()
+        base = subprocess.check_output(
+            ["git", "-C", str(source), "rev-parse", "HEAD"], text=True
+        ).strip()
         (source / "example").write_text("head\n")
         subprocess.run(["git", "-C", str(source), "commit", "-qam", "head"], check=True)
-        head = subprocess.check_output(["git", "-C", str(source), "rev-parse", "HEAD"], text=True).strip()
+        head = subprocess.check_output(
+            ["git", "-C", str(source), "rev-parse", "HEAD"], text=True
+        ).strip()
         binary = self.root / "fake-vepo"
         binary.write_text("#!/bin/sh\nexit 0\n")
         binary.chmod(0o700)
@@ -152,6 +161,66 @@ class RunnerTest(unittest.TestCase):
             snapshot.cmd(repo, e, "git", "cat-file", "-t", "cbf4767")
         with self.assertRaises(RuntimeError):
             snapshot.cmd(repo, e, "vepo", "--version")
+
+    def test_workspace_resolves_delta_without_regular_files(self):
+        for case in ("empty", "symlink-only"):
+            with self.subTest(case=case):
+                source = self.root / case
+                source.mkdir()
+                subprocess.run(["git", "init", "-q", str(source)], check=True)
+                subprocess.run(
+                    [
+                        "git",
+                        "-C",
+                        str(source),
+                        "config",
+                        "user.email",
+                        "test@example.invalid",
+                    ],
+                    check=True,
+                )
+                subprocess.run(
+                    ["git", "-C", str(source), "config", "user.name", "Test"],
+                    check=True,
+                )
+                (source / "example").write_text("base\n")
+                subprocess.run(["git", "-C", str(source), "add", "example"], check=True)
+                subprocess.run(
+                    ["git", "-C", str(source), "commit", "-qm", "base"], check=True
+                )
+                base = subprocess.check_output(
+                    ["git", "-C", str(source), "rev-parse", "HEAD"], text=True
+                ).strip()
+                (source / "example").unlink()
+                if case == "symlink-only":
+                    (source / "link").symlink_to("missing-target")
+                    subprocess.run(
+                        ["git", "-C", str(source), "add", "link"], check=True
+                    )
+                subprocess.run(["git", "-C", str(source), "add", "-u"], check=True)
+                subprocess.run(
+                    ["git", "-C", str(source), "commit", "-qm", case], check=True
+                )
+                head = subprocess.check_output(
+                    ["git", "-C", str(source), "rev-parse", "HEAD"], text=True
+                ).strip()
+                binary = self.root / ("fake-vepo-" + case)
+                binary.write_text(f"""#!{sys.executable}
+import json, subprocess, sys
+args = sys.argv[1:]
+if args[:2] == ["status", "--json"]:
+    print(json.dumps({{"deltas": [{{"name": "candidate", "id": "candidate-id"}}]}}))
+elif args[0] == "run" and "--no-capture" in args:
+    command = args[args.index("--") + 1:]
+    raise SystemExit(subprocess.call(command))
+""")
+                binary.chmod(0o700)
+                seed = self.root / ("seed-" + case)
+                pins = snapshot.prepare(source, base, head, seed)
+                _, _, delta = snapshot.workspace(
+                    seed, self.root / ("workspace-" + case), pins, binary, "C"
+                )
+                self.assertEqual(delta, "candidate-id")
 
     def test_fake_codex_adapter(self):
         repo = self.root / "repo"

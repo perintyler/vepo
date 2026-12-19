@@ -152,5 +152,9 @@ def run(binary, baseline, report):
                 tests=tests,
                 exit=code,
                 replay=replay,
+                approval_eligible=None if baseline else v["approval_eligible"],
+                executable_sha256=v["tool_identity"]["executable_sha256"]
+                if not baseline
+                else None,
             ),
         )

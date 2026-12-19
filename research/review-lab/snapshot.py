@@ -123,15 +123,8 @@ def workspace(seed, root, pins, binary, arm):
     # Apply the exact Git delta, including modes and deletions, inside Vepo.
     patch = seed / "change.diff"
     v("run", "candidate", "--", "git", "apply", "--binary", str(patch))
-    paths = cmd(
-        repo, e, "git", "ls-tree", "-r", "-z", "--name-only", pins["head"]
-    ).split(b"\0")
-    file = next(
-        p.decode()
-        for p in paths
-        if p and (repo / p.decode()).is_file() and not (repo / p.decode()).is_symlink()
-    )
-    delta = json.loads(v("read", "candidate", file, "--json"))["delta_id"]
+    status = json.loads(v("status", "--json"))
+    delta = next(row["id"] for row in status["deltas"] if row["name"] == "candidate")
     # Compare all regular files, executable bits and symlinks in a fresh projection.
     actual = v(
         "run",

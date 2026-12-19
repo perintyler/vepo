@@ -31,6 +31,15 @@ def replay(bundle, out, workers=1):
     start = time.monotonic()
     plan = json.loads((bundle / "plan.json").read_text())
     probe = bundle / "probe.py"
+    pinned = plan.get("decision_components", {})
+    if set(pinned) != {
+        "policy.py",
+        "verify.py",
+        "transport.py",
+        "analyze.py",
+        "audit.py",
+    } or any(sha(HERE / name) != digest for name, digest in pinned.items()):
+        raise ValueError("decision component drift")
     if sha(HERE / "worker.py") != plan["worker"] or sha(probe) != plan["oracle"]:
         raise ValueError("worker or oracle drift")
     for role, meta in plan["sources"].items():

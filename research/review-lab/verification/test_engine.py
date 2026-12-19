@@ -1,8 +1,9 @@
 import subprocess, tempfile, unittest, copy
 from pathlib import Path
-from policy import reduce_rows, suite_status, request, key
+from policy import valid_pr67, reduce_rows, suite_status, request, key
 from benchmark import controls, frozen
-from verify import batch
+from verify import batch, replay
+from analyze import analyze
 from transport import execute
 from worker import fingerprint
 
@@ -115,7 +116,20 @@ class Engine(unittest.TestCase):
                         inventory=["t"],
                         commands=[dict(argv=a, exit=0, stdout=output) for a in argv],
                         suite=dict(output=output, exit=0, sha_after="test"),
-                        probes=[dict(name="probe", ok=role != "head")],
+                        probes=[
+                            dict(
+                                name="probe",
+                                ok=role != "head",
+                                evidence=dict(
+                                    actual="failed" if role == "head" else "passed",
+                                    expected="passed",
+                                    tests=["t"],
+                                    exit=101 if role == "head" else 0,
+                                    replay=["failed"] if role == "head" else ["passed"],
+                                    approval_eligible=role != "head",
+                                ),
+                            )
+                        ],
                     )
                 )
         self.assertEqual(reduce_rows(plan, rows)["accepted"], ["narrow"])
@@ -138,9 +152,88 @@ class Engine(unittest.TestCase):
             row[field] = value
             self.assertFalse(reduce_rows(plan, changed)["accepted"], field)
         changed = copy.deepcopy(rows)
+        next(r for r in changed if r["role"] == "narrow")["probes"][0]["evidence"] = {}
+        self.assertFalse(
+            reduce_rows(plan, changed)["accepted"], "deleted structured evidence"
+        )
+        changed = copy.deepcopy(rows)
         next(r for r in changed if r["role"] == "narrow")["commands"][3]["argv"][6] = (
             "wrong"
         )
         self.assertFalse(reduce_rows(plan, changed)["accepted"])
         self.assertFalse(reduce_rows(plan, rows[:-1])["accepted"])
         self.assertFalse(reduce_rows(plan, rows + rows[:1])["accepted"])
+
+    def test_decision_component_drift(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bundle = root / "bundle"
+            bundle.mkdir()
+            plan = {
+                "decision_components": {
+                    name: "stale"
+                    for name in (
+                        "policy.py",
+                        "verify.py",
+                        "transport.py",
+                        "analyze.py",
+                        "audit.py",
+                    )
+                }
+            }
+            (bundle / "plan.json").write_text(__import__("json").dumps(plan))
+            with self.assertRaisesRegex(ValueError, "decision component drift"):
+                replay(bundle, root / "run")
+            with self.assertRaisesRegex(ValueError, "decision component drift"):
+                analyze(bundle, root / "run")
+
+    def test_pr67_evidence(self):
+        pin, base = "a" * 64, "b" * 40
+        cargo = ["--", "cargo", "test", "--offline", "--lib"]
+        evidence = dict(
+            pin=pin,
+            base=base,
+            tests=["fixture_check"],
+            exit=0,
+            expected="passed",
+            actual="passed",
+            replay=None,
+            approval_eligible=None,
+            command=["vepo", "verify", "--json", pin, *cargo],
+        )
+        probe = dict(name="quiet", ok=True, evidence=evidence)
+        self.assertTrue(valid_pr67(probe, "base", "bin"))
+        evidence.update(
+            executable_sha256="bin",
+            approval_eligible=True,
+            replay=["passed"],
+            command=[
+                "vepo",
+                "review",
+                pin,
+                "--base",
+                base,
+                "--json",
+                "--expect-test",
+                "fixture_check",
+                "--replay-clean",
+                *cargo,
+            ],
+        )
+        self.assertTrue(valid_pr67(probe, "head", "bin"))
+        for field, bad in [
+            ("pin", "d" * 64),
+            ("approval_eligible", False),
+            ("actual", "failed"),
+            ("exit", 101),
+            ("expected", "failed"),
+            ("replay", []),
+            ("tests", ["other"]),
+            ("executable_sha256", "other"),
+        ]:
+            self.assertFalse(
+                valid_pr67(
+                    dict(probe, evidence={**evidence, field: bad}), "head", "bin"
+                ),
+                field,
+            )

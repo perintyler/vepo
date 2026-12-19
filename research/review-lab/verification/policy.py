@@ -50,6 +50,61 @@ def suite_status(output, exit_code, expected):
     )
 
 
+def valid_pr67(probe, role, binary):
+    """Derive the behavioral outcome again from the observed command and result."""
+    e = probe["evidence"]
+    expected = {"quiet": "passed", "diagnostic": "passed", "deleted": "failed"}[
+        probe["name"]
+    ]
+    if (
+        e["expected"] != expected
+        or e["tests"] != ["fixture_check"]
+        or type(e["exit"]) is not int
+        or e["exit"] != (101 if expected == "failed" else 0)
+        or not re.fullmatch("[a-f0-9]{64}", e["pin"])
+        or not re.fullmatch("[a-f0-9]{40}", e["base"])
+    ):
+        return False
+    argv = e["command"]
+    cargo = ["cargo", "test", "--offline", "--lib"]
+    if probe["name"] != "quiet":
+        cargo += ["--", "--show-output"]
+    if role == "base":
+        return (
+            argv[1:] == ["verify", "--json", e["pin"], "--", *cargo]
+            and e["actual"] == expected
+            and e["replay"] is None
+            and e["approval_eligible"] is None
+            and probe["ok"]
+        )
+    if (
+        argv[1:]
+        != [
+            "review",
+            e["pin"],
+            "--base",
+            e["base"],
+            "--json",
+            "--expect-test",
+            "fixture_check",
+            "--replay-clean",
+            "--",
+            *cargo,
+        ]
+        or e["executable_sha256"] != binary
+        or type(e["approval_eligible"]) is not bool
+    ):
+        return False
+    if e["actual"] == "inconclusive":
+        return not probe["ok"] and not e["approval_eligible"] and e["replay"] == []
+    return (
+        probe["ok"]
+        and e["actual"] == expected
+        and e["replay"] == [expected]
+        and e["approval_eligible"] == (expected == "passed")
+    )
+
+
 def assess(row, plan, role):
     if (
         row.get("error")
@@ -110,7 +165,18 @@ def assess(row, plan, role):
             return "suite_" + status
     if [p["name"] for p in row["probes"]] != plan["expected"] or not plan["expected"]:
         return "inconclusive"
-    if any(type(p["ok"]) is not bool for p in row["probes"]):
+    if any(
+        type(p.get("ok")) is not bool
+        or not isinstance(p.get("evidence"), dict)
+        or not p["evidence"]
+        for p in row["probes"]
+    ):
+        return "inconclusive"
+    profile = plan.get("evidence_profile", "generic")
+    if profile == "pr67":
+        if not all(valid_pr67(p, role, row["binary"]) for p in row["probes"]):
+            return "inconclusive"
+    elif profile != "generic":
         return "inconclusive"
     return "passed" if all(p["ok"] for p in row["probes"]) else "regression"
 

@@ -85,8 +85,19 @@ def prepare(config, out, source, tool):
             image=image,
             sources=sources,
             worker=sha(HERE / "worker.py"),
+            decision_components={
+                name: sha(HERE / name)
+                for name in (
+                    "policy.py",
+                    "verify.py",
+                    "transport.py",
+                    "analyze.py",
+                    "audit.py",
+                )
+            },
             oracle=sha(out / "probe.py"),
             repetitions=2,
+            evidence_profile=cfg.get("evidence_profile", "generic"),
             prepare_ms=round((time.monotonic() - start) * 1000, 2),
             **{k: cfg[k] for k in ["package", "bin", "expected", "required"]},
         )

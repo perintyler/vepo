@@ -26,7 +26,12 @@ def key(d):
 def audit(bundle, run, native, original, coordinator=None):
     plan = read(bundle / "plan.json")
     cfg = read(HERE / "pr67.json")
+    assert plan["evidence_profile"] == "pr67"
     assert plan["worker"] == digest((HERE / "worker.py").read_bytes())
+    assert plan["decision_components"] == {
+        name: digest((HERE / name).read_bytes())
+        for name in ("policy.py", "verify.py", "transport.py", "analyze.py", "audit.py")
+    }
     assert (
         plan["oracle"]
         == digest((HERE / "pr67.py").read_bytes())
@@ -152,15 +157,23 @@ def audit(bundle, run, native, original, coordinator=None):
             commands[-1]["exit"] == row["suite"]["exit"] == (101 if role == "B1" else 0)
         )
         assert [p["name"] for p in row["probes"]] == ["quiet", "diagnostic", "deleted"]
-        for p, status in zip(row["probes"], expected[role], strict=True):
+        for index, (p, status) in enumerate(
+            zip(row["probes"], expected[role], strict=True)
+        ):
             e = p["evidence"]
             assert (
                 e["actual"] == status
+                and e["expected"] == ["passed", "passed", "failed"][index]
                 and e["tests"] == ["fixture_check"]
                 and e["exit"] == (101 if p["name"] == "deleted" else 0)
+                and p["ok"] == (status == e["expected"])
             )
-            if role != "base":
+            if role == "base":
+                assert e["replay"] is None and e["approval_eligible"] is None
+            else:
                 assert e["replay"] == ([] if status == "inconclusive" else [status])
+                assert e["approval_eligible"] is (status == "passed")
+                assert e["executable_sha256"] == row["binary"]
         timings[role + str(i)] = [row["startup_ms"], row["wall_ms"]]
     assert seen == {(r, i) for r in expected for i in range(2)}
     summary = read(run / "summary.json")

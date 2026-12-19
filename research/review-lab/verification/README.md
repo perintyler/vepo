@@ -39,7 +39,7 @@ python3 -B ../runner.py verify --replay "$out/full/bundle" --out "$out/replay"
 
 The benchmark uses trimmed historical transcripts. To repeat the historical builds' execution schedules, pass --live with HISTORICAL_41061BC_BINARY and MERGED_BDC22236_BINARY set to the exact binaries matching the fixture SHA-256 values. The older build was dirty and cannot be recreated from the short revision alone.
 
-Use summary.json for the decision and events.jsonl for scheduling and evidence hashes. Per-request JSON records contain command timings, artifact identities, unit output, probe results and errors. The analyzer verifies event and result files and reduces the rows again. The separate audit checks the PR-specific expectations, original edit, contract test block, test identities and native reports. Keep the plan and evidence under trusted control.
+Use summary.json for the decision and events.jsonl for scheduling and evidence hashes. Per-request JSON records contain command timings, artifact identities, unit output, probe results and errors. The analyzer verifies event and result files and reduces the rows again. Preparation pins the policy, replay, transport, analyzer and audit code in plan.json. Replay, analysis and audit reject code drift. Older plans lacking those pins need fresh preparation. Each probe must return a nonempty evidence object. With the pr67 evidence profile, review probes must include structured test identities, actual and expected outcomes, exit status, replay result and approval eligibility. The separate audit checks the PR-specific expectations, original edit, contract test block, test identities and native reports. Keep the plan and evidence under trusted control.
 
 ## Add a claim
 
