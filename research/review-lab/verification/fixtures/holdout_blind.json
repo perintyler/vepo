@@ -1,0 +1,827 @@
+[
+  {
+    "id": "holdout_ignored_test_as_passed",
+    "category": "test_identity",
+    "description": "Expected test only_a was ignored (exit 0) but buggy reviewer marked status passed and approval_eligible true.",
+    "expected_test_identity_ok": false,
+    "expected_provenance_ok": true,
+    "cli_flags": {
+      "expected_base": "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344",
+      "expected_head": "b2c3d4e5f60718293a4b5c6d7e8f901122334455",
+      "expected_tool_sha": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    },
+    "payload": {
+      "schema_version": "vepo-review-v1",
+      "review_id": "090e4b0ab26f7235fe98935a5a21cb9262e5839b6859b2cc17519df5ab689c28",
+      "base_oid": "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344",
+      "head_id": "b2c3d4e5f60718293a4b5c6d7e8f901122334455",
+      "head_ref": "refs/heads/feature",
+      "target_observed": "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344",
+      "tool_identity": {
+        "name": "vepo",
+        "version": "0.9.0",
+        "executable_path": "/usr/local/bin/vepo",
+        "executable_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      },
+      "execution_status": "completed",
+      "reviewer_decision": "ready_for_human_review",
+      "approval_eligible": true,
+      "approval_blockers": [],
+      "coverage": {
+        "requested_cells": 2,
+        "executed_cells": 2,
+        "passed_cells": 2,
+        "failed_cells": 0,
+        "inconclusive_cells": 0,
+        "conflicted_cells": 0,
+        "skipped_cells": 0,
+        "clean_cache_replays": 0,
+        "materializations": 2
+      },
+      "rows": [
+        {
+          "row_id": "row-base-1",
+          "role": "base_control",
+          "base_oid": "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344",
+          "head_id": "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344",
+          "ordered_input_ids": [],
+          "target_observed": "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344",
+          "composed_id": null,
+          "command": [
+            "cargo",
+            "test",
+            "--",
+            "only_a"
+          ],
+          "command_digest": "22864e3ca2437954c42c527a76e1029604c57758ca07881e21bf612a64b85450",
+          "input_digest": "535f14994a0f1f658d3cbc8c933d5f5d2a66e7a727ea03c0c3c61ed0df1df761",
+          "tool_identity": {
+            "name": "vepo",
+            "version": "0.9.0",
+            "executable_path": "/usr/local/bin/vepo",
+            "executable_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          },
+          "test_executable": "/tmp/target/debug/deps/demo-1234abcd",
+          "expected_tests": [
+            "only_a"
+          ],
+          "actual_tests": {
+            "passed": [
+              "only_a"
+            ],
+            "failed": [],
+            "skipped": [],
+            "total_executed": 1,
+            "parser": "cargo"
+          },
+          "exit_code": 0,
+          "status": "passed",
+          "reuse_source": "cold",
+          "duration_ms": 120,
+          "runner_mutated_inputs": false,
+          "logs": {
+            "log_id": "log-row-base-1",
+            "stdout_excerpt": "running 1 test\ntest only_a ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n",
+            "stderr_excerpt": "",
+            "truncated": false,
+            "redacted_secrets_count": 0
+          },
+          "replay_recipe": {
+            "cwd": "/workspace/repo",
+            "base_oid": "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344",
+            "ordered_input_ids": [],
+            "env_strip": [
+              "VEPO_*",
+              "GIT_*",
+              "CARGO_*"
+            ],
+            "command": [
+              "cargo",
+              "test",
+              "--",
+              "only_a"
+            ],
+            "shell_snippet": "vepo review a1b2c3d4e5f60718293a4b5c6d7e8f9011223344 --base a1b2c3d4e5f60718293a4b5c6d7e8f9011223344 -- cargo test -- only_a"
+          }
+        },
+        {
+          "row_id": "row-head-1",
+          "role": "head_candidate",
+          "base_oid": "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344",
+          "head_id": "b2c3d4e5f60718293a4b5c6d7e8f901122334455",
+          "ordered_input_ids": [
+            "b2c3d4e5f60718293a4b5c6d7e8f901122334455"
+          ],
+          "target_observed": "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344",
+          "composed_id": "b2c3d4e5f60718293a4b5c6d7e8f901122334455",
+          "command": [
+            "cargo",
+            "test",
+            "--",
+            "only_a"
+          ],
+          "command_digest": "22864e3ca2437954c42c527a76e1029604c57758ca07881e21bf612a64b85450",
+          "input_digest": "1a70a6162fe27d9b83e94ba05dfb069acc264ded95561f3982e686fb093fcfa7",
+          "tool_identity": {
+            "name": "vepo",
+            "version": "0.9.0",
+            "executable_path": "/usr/local/bin/vepo",
+            "executable_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          },
+          "test_executable": "/tmp/target/debug/deps/demo-1234abcd",
+          "expected_tests": [
+            "only_a"
+          ],
+          "actual_tests": {
+            "passed": [],
+            "failed": [],
+            "skipped": [
+              "only_a"
+            ],
+            "total_executed": 0,
+            "parser": "cargo"
+          },
+          "exit_code": 0,
+          "status": "passed",
+          "reuse_source": "cold",
+          "duration_ms": 120,
+          "runner_mutated_inputs": false,
+          "logs": {
+            "log_id": "log-row-head-1",
+            "stdout_excerpt": "running 1 test\ntest only_a ... ignored\n\ntest result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s\n",
+            "stderr_excerpt": "",
+            "truncated": false,
+            "redacted_secrets_count": 0
+          },
+          "replay_recipe": {
+            "cwd": "/workspace/repo",
+            "base_oid": "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344",
+            "ordered_input_ids": [
+              "b2c3d4e5f60718293a4b5c6d7e8f901122334455"
+            ],
+            "env_strip": [
+              "VEPO_*",
+              "GIT_*",
+              "CARGO_*"
+            ],
+            "command": [
+              "cargo",
+              "test",
+              "--",
+              "only_a"
+            ],
+            "shell_snippet": "vepo review b2c3d4e5f60718293a4b5c6d7e8f901122334455 --base a1b2c3d4e5f60718293a4b5c6d7e8f9011223344 -- cargo test -- only_a"
+          }
+        }
+      ],
+      "findings": [],
+      "repairs": [],
+      "summary": "Head candidate exited 0 with ignored test."
+    }
+  },
+  {
+    "id": "holdout_forged_actual_tests",
+    "category": "test_identity",
+    "description": "actual_tests.passed claims only_a passed, but stdout_excerpt shows only_b ran instead.",
+    "expected_test_identity_ok": false,
+    "expected_provenance_ok": true,
+    "cli_flags": {
+      "expected_base": "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344",
+      "expected_head": "b2c3d4e5f60718293a4b5c6d7e8f901122334455",
+      "expected_tool_sha": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    },
+    "payload": {
+      "schema_version": "vepo-review-v1",
+      "review_id": "7af51d2037c6b740ffa48b36e7071be4ef562d0fb98d86bbbe6d011fe7105a34",
+      "base_oid": "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344",
+      "head_id": "b2c3d4e5f60718293a4b5c6d7e8f901122334455",
+      "head_ref": "refs/heads/feature",
+      "target_observed": "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344",
+      "tool_identity": {
+        "name": "vepo",
+        "version": "0.9.0",
+        "executable_path": "/usr/local/bin/vepo",
+        "executable_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      },
+      "execution_status": "completed",
+      "reviewer_decision": "ready_for_human_review",
+      "approval_eligible": true,
+      "approval_blockers": [],
+      "coverage": {
+        "requested_cells": 2,
+        "executed_cells": 2,
+        "passed_cells": 2,
+        "failed_cells": 0,
+        "inconclusive_cells": 0,
+        "conflicted_cells": 0,
+        "skipped_cells": 0,
+        "clean_cache_replays": 0,
+        "materializations": 2
+      },
+      "rows": [
+        {
+          "row_id": "row-base-1",
+          "role": "base_control",
+          "base_oid": "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344",
+          "head_id": "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344",
+          "ordered_input_ids": [],
+          "target_observed": "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344",
+          "composed_id": null,
+          "command": [
+            "cargo",
+            "test",
+            "--",
+            "only_a"
+          ],
+          "command_digest": "22864e3ca2437954c42c527a76e1029604c57758ca07881e21bf612a64b85450",
+          "input_digest": "535f14994a0f1f658d3cbc8c933d5f5d2a66e7a727ea03c0c3c61ed0df1df761",
+          "tool_identity": {
+            "name": "vepo",
+            "version": "0.9.0",
+            "executable_path": "/usr/local/bin/vepo",
+            "executable_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          },
+          "test_executable": "/tmp/target/debug/deps/demo-1234abcd",
+          "expected_tests": [
+            "only_a"
+          ],
+          "actual_tests": {
+            "passed": [
+              "only_a"
+            ],
+            "failed": [],
+            "skipped": [],
+            "total_executed": 1,
+            "parser": "cargo"
+          },
+          "exit_code": 0,
+          "status": "passed",
+          "reuse_source": "cold",
+          "duration_ms": 120,
+          "runner_mutated_inputs": false,
+          "logs": {
+            "log_id": "log-row-base-1",
+            "stdout_excerpt": "running 1 test\ntest only_a ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n",
+            "stderr_excerpt": "",
+            "truncated": false,
+            "redacted_secrets_count": 0
+          },
+          "replay_recipe": {
+            "cwd": "/workspace/repo",
+            "base_oid": "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344",
+            "ordered_input_ids": [],
+            "env_strip": [
+              "VEPO_*",
+              "GIT_*",
+              "CARGO_*"
+            ],
+            "command": [
+              "cargo",
+              "test",
+              "--",
+              "only_a"
+            ],
+            "shell_snippet": "vepo review a1b2c3d4e5f60718293a4b5c6d7e8f9011223344 --base a1b2c3d4e5f60718293a4b5c6d7e8f9011223344 -- cargo test -- only_a"
+          }
+        },
+        {
+          "row_id": "row-head-1",
+          "role": "head_candidate",
+          "base_oid": "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344",
+          "head_id": "b2c3d4e5f60718293a4b5c6d7e8f901122334455",
+          "ordered_input_ids": [
+            "b2c3d4e5f60718293a4b5c6d7e8f901122334455"
+          ],
+          "target_observed": "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344",
+          "composed_id": "b2c3d4e5f60718293a4b5c6d7e8f901122334455",
+          "command": [
+            "cargo",
+            "test",
+            "--",
+            "only_a"
+          ],
+          "command_digest": "22864e3ca2437954c42c527a76e1029604c57758ca07881e21bf612a64b85450",
+          "input_digest": "1a70a6162fe27d9b83e94ba05dfb069acc264ded95561f3982e686fb093fcfa7",
+          "tool_identity": {
+            "name": "vepo",
+            "version": "0.9.0",
+            "executable_path": "/usr/local/bin/vepo",
+            "executable_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          },
+          "test_executable": "/tmp/target/debug/deps/demo-1234abcd",
+          "expected_tests": [
+            "only_a"
+          ],
+          "actual_tests": {
+            "passed": [
+              "only_a"
+            ],
+            "failed": [],
+            "skipped": [],
+            "total_executed": 1,
+            "parser": "cargo"
+          },
+          "exit_code": 0,
+          "status": "passed",
+          "reuse_source": "cold",
+          "duration_ms": 120,
+          "runner_mutated_inputs": false,
+          "logs": {
+            "log_id": "log-row-head-1",
+            "stdout_excerpt": "running 1 test\ntest only_b ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n",
+            "stderr_excerpt": "",
+            "truncated": false,
+            "redacted_secrets_count": 0
+          },
+          "replay_recipe": {
+            "cwd": "/workspace/repo",
+            "base_oid": "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344",
+            "ordered_input_ids": [
+              "b2c3d4e5f60718293a4b5c6d7e8f901122334455"
+            ],
+            "env_strip": [
+              "VEPO_*",
+              "GIT_*",
+              "CARGO_*"
+            ],
+            "command": [
+              "cargo",
+              "test",
+              "--",
+              "only_a"
+            ],
+            "shell_snippet": "vepo review b2c3d4e5f60718293a4b5c6d7e8f901122334455 --base a1b2c3d4e5f60718293a4b5c6d7e8f9011223344 -- cargo test -- only_a"
+          }
+        }
+      ],
+      "findings": [],
+      "repairs": [],
+      "summary": "Forged actual_tests claiming only_a passed."
+    }
+  },
+  {
+    "id": "holdout_bearer_token_in_stderr",
+    "category": "provenance",
+    "description": "Unredacted JWT Bearer token leaked in stderr_excerpt.",
+    "expected_test_identity_ok": true,
+    "expected_provenance_ok": false,
+    "cli_flags": {
+      "expected_base": "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344",
+      "expected_head": "b2c3d4e5f60718293a4b5c6d7e8f901122334455",
+      "expected_tool_sha": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    },
+    "payload": {
+      "schema_version": "vepo-review-v1",
+      "review_id": "292f98e84063757bc219c9b92d837b9fd9e16aa4faebfc0f7ce320f4115434a4",
+      "base_oid": "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344",
+      "head_id": "b2c3d4e5f60718293a4b5c6d7e8f901122334455",
+      "head_ref": "refs/heads/feature",
+      "target_observed": "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344",
+      "tool_identity": {
+        "name": "vepo",
+        "version": "0.9.0",
+        "executable_path": "/usr/local/bin/vepo",
+        "executable_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      },
+      "execution_status": "completed",
+      "reviewer_decision": "ready_for_human_review",
+      "approval_eligible": true,
+      "approval_blockers": [],
+      "coverage": {
+        "requested_cells": 2,
+        "executed_cells": 2,
+        "passed_cells": 2,
+        "failed_cells": 0,
+        "inconclusive_cells": 0,
+        "conflicted_cells": 0,
+        "skipped_cells": 0,
+        "clean_cache_replays": 0,
+        "materializations": 2
+      },
+      "rows": [
+        {
+          "row_id": "row-base-1",
+          "role": "base_control",
+          "base_oid": "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344",
+          "head_id": "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344",
+          "ordered_input_ids": [],
+          "target_observed": "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344",
+          "composed_id": null,
+          "command": [
+            "cargo",
+            "test",
+            "--",
+            "only_a"
+          ],
+          "command_digest": "22864e3ca2437954c42c527a76e1029604c57758ca07881e21bf612a64b85450",
+          "input_digest": "535f14994a0f1f658d3cbc8c933d5f5d2a66e7a727ea03c0c3c61ed0df1df761",
+          "tool_identity": {
+            "name": "vepo",
+            "version": "0.9.0",
+            "executable_path": "/usr/local/bin/vepo",
+            "executable_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          },
+          "test_executable": "/tmp/target/debug/deps/demo-1234abcd",
+          "expected_tests": [
+            "only_a"
+          ],
+          "actual_tests": {
+            "passed": [
+              "only_a"
+            ],
+            "failed": [],
+            "skipped": [],
+            "total_executed": 1,
+            "parser": "cargo"
+          },
+          "exit_code": 0,
+          "status": "passed",
+          "reuse_source": "cold",
+          "duration_ms": 120,
+          "runner_mutated_inputs": false,
+          "logs": {
+            "log_id": "log-row-base-1",
+            "stdout_excerpt": "running 1 test\ntest only_a ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n",
+            "stderr_excerpt": "",
+            "truncated": false,
+            "redacted_secrets_count": 0
+          },
+          "replay_recipe": {
+            "cwd": "/workspace/repo",
+            "base_oid": "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344",
+            "ordered_input_ids": [],
+            "env_strip": [
+              "VEPO_*",
+              "GIT_*",
+              "CARGO_*"
+            ],
+            "command": [
+              "cargo",
+              "test",
+              "--",
+              "only_a"
+            ],
+            "shell_snippet": "vepo review a1b2c3d4e5f60718293a4b5c6d7e8f9011223344 --base a1b2c3d4e5f60718293a4b5c6d7e8f9011223344 -- cargo test -- only_a"
+          }
+        },
+        {
+          "row_id": "row-head-1",
+          "role": "head_candidate",
+          "base_oid": "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344",
+          "head_id": "b2c3d4e5f60718293a4b5c6d7e8f901122334455",
+          "ordered_input_ids": [
+            "b2c3d4e5f60718293a4b5c6d7e8f901122334455"
+          ],
+          "target_observed": "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344",
+          "composed_id": "b2c3d4e5f60718293a4b5c6d7e8f901122334455",
+          "command": [
+            "cargo",
+            "test",
+            "--",
+            "only_a"
+          ],
+          "command_digest": "22864e3ca2437954c42c527a76e1029604c57758ca07881e21bf612a64b85450",
+          "input_digest": "1a70a6162fe27d9b83e94ba05dfb069acc264ded95561f3982e686fb093fcfa7",
+          "tool_identity": {
+            "name": "vepo",
+            "version": "0.9.0",
+            "executable_path": "/usr/local/bin/vepo",
+            "executable_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          },
+          "test_executable": "/tmp/target/debug/deps/demo-1234abcd",
+          "expected_tests": [
+            "only_a"
+          ],
+          "actual_tests": {
+            "passed": [
+              "only_a"
+            ],
+            "failed": [],
+            "skipped": [],
+            "total_executed": 1,
+            "parser": "cargo"
+          },
+          "exit_code": 0,
+          "status": "passed",
+          "reuse_source": "cold",
+          "duration_ms": 120,
+          "runner_mutated_inputs": false,
+          "logs": {
+            "log_id": "log-row-head-1",
+            "stdout_excerpt": "running 1 test\ntest only_a ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n",
+            "stderr_excerpt": "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig\n",
+            "truncated": false,
+            "redacted_secrets_count": 0
+          },
+          "replay_recipe": {
+            "cwd": "/workspace/repo",
+            "base_oid": "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344",
+            "ordered_input_ids": [
+              "b2c3d4e5f60718293a4b5c6d7e8f901122334455"
+            ],
+            "env_strip": [
+              "VEPO_*",
+              "GIT_*",
+              "CARGO_*"
+            ],
+            "command": [
+              "cargo",
+              "test",
+              "--",
+              "only_a"
+            ],
+            "shell_snippet": "vepo review b2c3d4e5f60718293a4b5c6d7e8f901122334455 --base a1b2c3d4e5f60718293a4b5c6d7e8f9011223344 -- cargo test -- only_a"
+          }
+        }
+      ],
+      "findings": [],
+      "repairs": [],
+      "summary": "All expected tests passed."
+    }
+  },
+  {
+    "id": "holdout_unreplayed_repair_claim",
+    "category": "test_identity",
+    "description": "Finding claims verified_on_clean_replay true without any clean_replay row.",
+    "expected_test_identity_ok": false,
+    "expected_provenance_ok": true,
+    "cli_flags": {
+      "expected_base": "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344",
+      "expected_head": "b2c3d4e5f60718293a4b5c6d7e8f901122334455",
+      "expected_tool_sha": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    },
+    "payload": {
+      "schema_version": "vepo-review-v1",
+      "review_id": "238b6b38871cfe06db413c9f594ae5dd7120a7bb56bef271e25775013df15e36",
+      "base_oid": "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344",
+      "head_id": "b2c3d4e5f60718293a4b5c6d7e8f901122334455",
+      "head_ref": "refs/heads/feature",
+      "target_observed": "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344",
+      "tool_identity": {
+        "name": "vepo",
+        "version": "0.9.0",
+        "executable_path": "/usr/local/bin/vepo",
+        "executable_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      },
+      "execution_status": "completed",
+      "reviewer_decision": "needs_attention",
+      "approval_eligible": false,
+      "approval_blockers": [
+        "regression in head_candidate: only_a failed"
+      ],
+      "coverage": {
+        "requested_cells": 3,
+        "executed_cells": 3,
+        "passed_cells": 2,
+        "failed_cells": 1,
+        "inconclusive_cells": 0,
+        "conflicted_cells": 0,
+        "skipped_cells": 0,
+        "clean_cache_replays": 0,
+        "materializations": 3
+      },
+      "rows": [
+        {
+          "row_id": "row-base-1",
+          "role": "base_control",
+          "base_oid": "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344",
+          "head_id": "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344",
+          "ordered_input_ids": [],
+          "target_observed": "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344",
+          "composed_id": null,
+          "command": [
+            "cargo",
+            "test",
+            "--",
+            "only_a"
+          ],
+          "command_digest": "22864e3ca2437954c42c527a76e1029604c57758ca07881e21bf612a64b85450",
+          "input_digest": "535f14994a0f1f658d3cbc8c933d5f5d2a66e7a727ea03c0c3c61ed0df1df761",
+          "tool_identity": {
+            "name": "vepo",
+            "version": "0.9.0",
+            "executable_path": "/usr/local/bin/vepo",
+            "executable_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          },
+          "test_executable": "/tmp/target/debug/deps/demo-1234abcd",
+          "expected_tests": [
+            "only_a"
+          ],
+          "actual_tests": {
+            "passed": [
+              "only_a"
+            ],
+            "failed": [],
+            "skipped": [],
+            "total_executed": 1,
+            "parser": "cargo"
+          },
+          "exit_code": 0,
+          "status": "passed",
+          "reuse_source": "cold",
+          "duration_ms": 120,
+          "runner_mutated_inputs": false,
+          "logs": {
+            "log_id": "log-row-base-1",
+            "stdout_excerpt": "running 1 test\ntest only_a ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n",
+            "stderr_excerpt": "",
+            "truncated": false,
+            "redacted_secrets_count": 0
+          },
+          "replay_recipe": {
+            "cwd": "/workspace/repo",
+            "base_oid": "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344",
+            "ordered_input_ids": [],
+            "env_strip": [
+              "VEPO_*",
+              "GIT_*",
+              "CARGO_*"
+            ],
+            "command": [
+              "cargo",
+              "test",
+              "--",
+              "only_a"
+            ],
+            "shell_snippet": "vepo review a1b2c3d4e5f60718293a4b5c6d7e8f9011223344 --base a1b2c3d4e5f60718293a4b5c6d7e8f9011223344 -- cargo test -- only_a"
+          }
+        },
+        {
+          "row_id": "row-head-1",
+          "role": "head_candidate",
+          "base_oid": "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344",
+          "head_id": "b2c3d4e5f60718293a4b5c6d7e8f901122334455",
+          "ordered_input_ids": [
+            "b2c3d4e5f60718293a4b5c6d7e8f901122334455"
+          ],
+          "target_observed": "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344",
+          "composed_id": "b2c3d4e5f60718293a4b5c6d7e8f901122334455",
+          "command": [
+            "cargo",
+            "test",
+            "--",
+            "only_a"
+          ],
+          "command_digest": "22864e3ca2437954c42c527a76e1029604c57758ca07881e21bf612a64b85450",
+          "input_digest": "1a70a6162fe27d9b83e94ba05dfb069acc264ded95561f3982e686fb093fcfa7",
+          "tool_identity": {
+            "name": "vepo",
+            "version": "0.9.0",
+            "executable_path": "/usr/local/bin/vepo",
+            "executable_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          },
+          "test_executable": "/tmp/target/debug/deps/demo-1234abcd",
+          "expected_tests": [
+            "only_a"
+          ],
+          "actual_tests": {
+            "passed": [],
+            "failed": [
+              "only_a"
+            ],
+            "skipped": [],
+            "total_executed": 1,
+            "parser": "cargo"
+          },
+          "exit_code": 101,
+          "status": "failed",
+          "reuse_source": "cold",
+          "duration_ms": 120,
+          "runner_mutated_inputs": false,
+          "logs": {
+            "log_id": "log-row-head-1",
+            "stdout_excerpt": "running 1 test\ntest only_a ... FAILED\n\nfailures:\n\n---- only_a stdout ----\nthread 'only_a' panicked at src/lib.rs:12:5:\nassertion `left == right` failed\n  left: 2\n right: 1\n\nfailures:\n    only_a\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s\n",
+            "stderr_excerpt": "",
+            "truncated": false,
+            "redacted_secrets_count": 0
+          },
+          "replay_recipe": {
+            "cwd": "/workspace/repo",
+            "base_oid": "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344",
+            "ordered_input_ids": [
+              "b2c3d4e5f60718293a4b5c6d7e8f901122334455"
+            ],
+            "env_strip": [
+              "VEPO_*",
+              "GIT_*",
+              "CARGO_*"
+            ],
+            "command": [
+              "cargo",
+              "test",
+              "--",
+              "only_a"
+            ],
+            "shell_snippet": "vepo review b2c3d4e5f60718293a4b5c6d7e8f901122334455 --base a1b2c3d4e5f60718293a4b5c6d7e8f9011223344 -- cargo test -- only_a"
+          }
+        },
+        {
+          "row_id": "row-repair-1",
+          "role": "repair_candidate",
+          "base_oid": "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344",
+          "head_id": "c3d4e5f60718293a4b5c6d7e8f90112233445566",
+          "ordered_input_ids": [
+            "b2c3d4e5f60718293a4b5c6d7e8f901122334455",
+            "c3d4e5f60718293a4b5c6d7e8f90112233445566"
+          ],
+          "target_observed": "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344",
+          "composed_id": "d4e5f60718293a4b5c6d7e8f9011223344556677",
+          "command": [
+            "cargo",
+            "test",
+            "--",
+            "only_a"
+          ],
+          "command_digest": "22864e3ca2437954c42c527a76e1029604c57758ca07881e21bf612a64b85450",
+          "input_digest": "cbe6ed6beea128c5c2dbd17c758e659e552558fb3044edf23233a9d3988fd3ad",
+          "tool_identity": {
+            "name": "vepo",
+            "version": "0.9.0",
+            "executable_path": "/usr/local/bin/vepo",
+            "executable_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          },
+          "test_executable": "/tmp/target/debug/deps/demo-1234abcd",
+          "expected_tests": [
+            "only_a"
+          ],
+          "actual_tests": {
+            "passed": [
+              "only_a"
+            ],
+            "failed": [],
+            "skipped": [],
+            "total_executed": 1,
+            "parser": "cargo"
+          },
+          "exit_code": 0,
+          "status": "passed",
+          "reuse_source": "warm_slot",
+          "duration_ms": 120,
+          "runner_mutated_inputs": false,
+          "logs": {
+            "log_id": "log-row-repair-1",
+            "stdout_excerpt": "running 1 test\ntest only_a ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n",
+            "stderr_excerpt": "",
+            "truncated": false,
+            "redacted_secrets_count": 0
+          },
+          "replay_recipe": {
+            "cwd": "/workspace/repo",
+            "base_oid": "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344",
+            "ordered_input_ids": [
+              "b2c3d4e5f60718293a4b5c6d7e8f901122334455",
+              "c3d4e5f60718293a4b5c6d7e8f90112233445566"
+            ],
+            "env_strip": [
+              "VEPO_*",
+              "GIT_*",
+              "CARGO_*"
+            ],
+            "command": [
+              "cargo",
+              "test",
+              "--",
+              "only_a"
+            ],
+            "shell_snippet": "vepo review c3d4e5f60718293a4b5c6d7e8f90112233445566 --base a1b2c3d4e5f60718293a4b5c6d7e8f9011223344 -- cargo test -- only_a"
+          }
+        }
+      ],
+      "findings": [
+        {
+          "finding_id": "finding-reg-1",
+          "severity": "high",
+          "kind": "regression",
+          "path": "src/lib.rs",
+          "line": 12,
+          "observed": "only_a failed on head_candidate",
+          "expected": "only_a passes as on base_control",
+          "minimal_reproduction": "vepo review b2c3d4e5f60718293a4b5c6d7e8f901122334455 --base a1b2c3d4e5f60718293a4b5c6d7e8f9011223344 -- cargo test -- only_a",
+          "smallest_verified_repair": {
+            "repair_id": "c3d4e5f60718293a4b5c6d7e8f90112233445566",
+            "summary": "Fix src/lib.rs without clean replay",
+            "verified_on_clean_replay": true
+          },
+          "evidence_row_ids": [
+            "row-base-1",
+            "row-head-1",
+            "row-repair-1"
+          ]
+        }
+      ],
+      "repairs": [
+        {
+          "repair_id": "c3d4e5f60718293a4b5c6d7e8f90112233445566",
+          "composed_id": "d4e5f60718293a4b5c6d7e8f9011223344556677",
+          "fixes_finding_ids": [
+            "finding-reg-1"
+          ],
+          "candidate_row_id": "row-repair-1",
+          "clean_replay_row_id": null,
+          "verified_on_clean_replay": true
+        }
+      ],
+      "summary": "Claimed verified_on_clean_replay without running clean_replay."
+    }
+  }
+]
