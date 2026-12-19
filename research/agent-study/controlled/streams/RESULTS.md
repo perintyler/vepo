@@ -4,6 +4,8 @@
 
 [Protocol](PROTOCOL.md) · [Outcomes](summary.json) · [Per-attempt data](episodes.jsonl) · [Simulated policies](policy.csv) · [Telemetry](telemetry.jsonl)
 
+The [candidate matrix](matrix.jsonl) contains proposal hashes, probe results and independent grades. Run `python3 -IB recount.py` from the [study directory](../../README.md) to reconstruct the selection decisions from these records. The selector reads probe outcomes before the audit consults the grades.
+
 ## What ran
 
 We asked agents to remove dependencies from eight iterator functions without changing their behavior. These are authored maintenance requests on [more-itertools at 4aeb433](https://github.com/more-itertools/more-itertools/tree/4aeb4338ae1407d8da9723e86da99efeb446f719). Each function ran twice per workflow, with fresh agent contexts and reversed task order. All 32 low-effort Sol sessions returned usage and stayed within the same caps. A conventional agent edited and tested through the shell. A compact Vepo agent received source excerpts and proposed a pair of edits. The runner tested those edits on separate Deltas and chose the first public pass.

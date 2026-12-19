@@ -9,8 +9,14 @@ def read(p):return json.loads(p.read_text())
 def equal(paths):return len({p.read_bytes() for p in paths})==1
 def digest(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 def ratio(u,v):return u/v if v and u is not None else None
+def load_trials(records,lab,name):
+  for row in csv.DictReader((lab/'trials.csv').open()):
+   key=(name,row['task'],row['arm'])
+   assert key not in records
+   records[key]=dict(ok=int(row['verified']=='True'),cost=float(row['usd']) if row['usd'] else None,wall=float(row['seconds']),uncached=float(row['uncached']) if row['uncached'] else None,checks=int(row['checks']),held=row['held']=='True',public=row['public']=='True',grading=float(row['grade_s']),exposures=int(row['prior_notes']),first=float(row['time_to_artifact_s']) if row['time_to_artifact_s'] else None)
+
 def prepare():
- records={};ids=set();verified=0
+ records={};ids=set()
  for name in panels:
   lab=D/name
   assert len(read(lab/'summary.json')['arms'])==4
@@ -23,11 +29,7 @@ def prepare():
     assert tid not in ids;ids.add(tid)
     assert equal([(D/p/('runs/1' if arm=='A' else 'focused/runs')/task/arm/'prompt') for p in panels]) if arm!='M' else True
     if arm in 'VM':assert read(path/'settings.json')['cli']==str(lab/'bin/vepo')
-  for row in csv.DictReader((lab/'trials.csv').open()):
-   key=(name,row['task'],row['arm'])
-   assert key not in records
-   records[key]=dict(ok=int(row['verified']=='True'),cost=float(row['usd']) if row['usd'] else None,wall=float(row['seconds']),uncached=float(row['uncached']) if row['uncached'] else None,checks=int(row['checks']),held=row['held']=='True',public=row['public']=='True',grading=float(row['grade_s']),exposures=int(row['prior_notes']),first=float(row['time_to_artifact_s']) if row['time_to_artifact_s'] else None)
-   verified+=records[key]['ok']
+  load_trials(records,lab,name)
  assert len(ids)==len(records)==48
  assert digest(D/'replication/bin/vepo')==digest(D/'bin/vepo-reviewed')
  return records

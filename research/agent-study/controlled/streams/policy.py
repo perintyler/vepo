@@ -2,7 +2,7 @@
 import sys,math,itertools,collections
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-from measure import S,read,write,sha,ORDER,NAMES,folder,check_pins
+from probes import NAMES
 PAIRS=list(itertools.combinations(NAMES,2))
 def eligible(r):
  u=r['usage']
@@ -37,6 +37,7 @@ def test():
  assert abs(choose(rows,[],0)['votes']['0']-15/28)<1e-10
  assert pick({'0':rows['0']},[c])=='none'
 def evaluate(rep):
+ from measure import S,read,sha,ORDER,folder
  bank={};out={}
  for t in ORDER:
   f=S/'matrix'/rep/t/'receipt.json';r=read(f);v=read(folder(rep,t)/'result.json')
@@ -51,6 +52,7 @@ def evaluate(rep):
   out[t]['exposure']=[choose(bank[t],prior,k) for k in range(len(ORDER))]
  return out
 if __name__=='__main__':
+ from measure import S,read,write,sha,check_pins
  test();check_pins()
  out={rep:evaluate(rep) for rep in ['1','2']}
  dest=S/'prior_choices.json'

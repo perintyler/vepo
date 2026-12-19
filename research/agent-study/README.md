@@ -4,6 +4,10 @@ Can a coding agent solve more real tasks per dollar by testing isolated alternat
 
 The [benchmark](controlled/RESULTS.md) reached 2.30 times the independently verified solutions per model dollar of a conventional shell agent across two runs of six issues. Both workflows solved the same ten of twelve attempts. The advantage over an equally compact Git controller on metered pairs was just 1.03 times. The [iterator follow-up](controlled/streams/RESULTS.md) reached 1.74 times conventional efficiency with one fewer correct result. Neither experiment establishes a general twofold gain or a benefit from accumulated history.
 
+## Next goal
+
+[Can earlier evidence improve a new patch?](NEXT.md) Test dependency selection on unseen callers under equal budgets. Keep a durable record of each attempted revision even when live feedback skips intermediate saves.
+
 ## Where to start
 
 * [Subset search and repair trials](RESULTS.md) and [native planner measurements](native-planner/RESULTS.md) document the early prototypes. The top-level scripts preserve their original algorithms and local workflow. The native implementation is tracked in [#70](https://github.com/perintyler/vepo/pull/70).
@@ -17,6 +21,7 @@ From this directory, run the following with Python 3.11 or later. No model, netw
 
 ```sh
 python3 -IB verify.py
+python3 -IB recount.py
 python3 -IB independent.py
 ```
 
