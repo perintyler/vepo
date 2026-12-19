@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import replay_trace
 
@@ -245,6 +246,66 @@ class ReplayTraceTests(unittest.TestCase):
             )
             self.assertEqual(res_hang["mismatched"], 1)
             self.assertIn("init_timeout", res_hang["mismatches"][0]["reason"])
+
+
+class TraceTimingTests(unittest.TestCase):
+    def test_legacy_conversion_boundaries(self):
+        values = [-0.0005, 0.00099, 10**16, {"value": 1}, " NaN ", True]
+        rows = [json.dumps({"mode": "native", "args": [], "ms": ms}) for ms in values]
+        records, malformed = self.parse(rows)
+        self.assertEqual(malformed, 2)
+        self.assertEqual(
+            [(r["_line"], r["duration_us"]) for r in records],
+            [(2, 0), (3, 10**19), (4, 0), (6, 1000)],
+        )
+
+    def test_legacy_timing_and_physical_line_numbers(self):
+        def legacy(**fields):
+            return json.dumps({"mode": "native", "args": [], **fields})
+
+        rows = [
+            legacy(),
+            "",
+            legacy(ms=None),
+            legacy(ms="unconvertible"),
+            legacy(ms="1.2349"),
+            legacy(ms=-1),
+            legacy(ms="-1"),
+            legacy(ms=float("nan")),
+            legacy(ms="inf"),
+            legacy(ms="-Infinity"),
+            legacy(ms="1e309"),
+            legacy(ms=10**400),
+            legacy(ms=1e308),
+            json.dumps({"surface": "rg_shim", "mode": "modern", "args": [], "ms": -1, "duration_us": 42}),
+        ]
+        records, malformed = self.parse(rows)
+        self.assertEqual(malformed, 8)
+        self.assertEqual([(r["_line"], r["duration_us"]) for r in records],
+                         [(1, 0), (3, 0), (4, 0), (5, 1234), (14, 42)])
+        self.assertEqual(records[-1]["ms"], -1)
+
+    def test_json_decoder_limits_count_as_malformed(self):
+        # The decoder's actual nesting and digit limits vary by interpreter.
+        decode = json.loads
+
+        def limited_decode(line):
+            if line == "deep":
+                raise RecursionError("nesting limit")
+            if line == "long":
+                raise ValueError("digit limit")
+            return decode(line)
+
+        with patch.object(json, "loads", side_effect=limited_decode):
+            records, malformed = self.parse(["long", "deep", '{"surface":"modern"}'])
+        self.assertEqual(malformed, 2)
+        self.assertEqual(records, [{"surface": "modern", "_line": 3}])
+
+    def parse(self, rows):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "trace.jsonl"
+            path.write_text("\n".join(rows) + "\n")
+            return replay_trace.parse_trace_file_with_stats(path)
 
 
 if __name__ == "__main__":

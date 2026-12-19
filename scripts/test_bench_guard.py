@@ -11,6 +11,8 @@ import tempfile
 import textwrap
 import time
 import unittest
+from decimal import Decimal
+from enum import IntEnum
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -325,6 +327,76 @@ class RenderTest(unittest.TestCase):
             meta.update(tier="proof", binary={"revision": "abc1234", "dirty": False})
             res.write_text(json.dumps({"meta": meta, "results": []}))
             self.assertEqual(subprocess.run(cmd, capture_output=True, text=True).returncode, 0)
+
+
+class BenchGuardTests(unittest.TestCase):
+    def test_bad_harness_load_does_not_hide_busy_start(self):
+        reasons = bench_guard.judge({"loadavg": [2.25]}, {"loadavg": [0]}, 4, -1, 0.5)
+        self.assertEqual(len(reasons), 2)
+        self.assertIn("load 2.25 at start is above 2.0 (0.5 x 4 cores)", reasons)
+
+    def test_end_limit_arithmetic_error_is_reported(self):
+        low = {"loadavg": [0]}
+        # Mixing a float and an integer too large to convert raises OverflowError.
+        self.assertEqual(bench_guard.judge(low, None, 1, 10**400, 0.5), [])
+        reasons = bench_guard.judge(low, low, 1, 10**400, 0.5)
+        self.assertEqual(len(reasons), 1)
+        self.assertIn("end", reasons[0])
+
+    def test_overflow_and_missing_load_are_both_reported(self):
+        self.assertEqual(len(bench_guard.judge({}, None, 4, 0, 1e308)), 2)
+
+    def test_supplied_snapshots_require_a_valid_first_load(self):
+        valid = {"loadavg": [0]}
+        invalid = [
+            {}, {"loadavg": None}, {"loadavg": []}, {"loadavg": "0"}, {"loadavg": {0: 0}},
+            {"loadavg": ["0"]}, {"loadavg": [False]}, {"loadavg": [-1]},
+            {"loadavg": [float("nan")]}, {"loadavg": [float("inf")]},
+        ]
+        self.assertEqual(len(bench_guard.judge(None, None, 4, 1, 0.5)), 1)
+        for snapshot in invalid:
+            with self.subTest(snapshot=snapshot):
+                self.assertIn("at start", bench_guard.judge(snapshot, valid, 4, 1, 0.5)[0])
+                self.assertIn("at end", bench_guard.judge(valid, snapshot, 4, 1, 0.5)[0])
+        self.assertEqual(len(bench_guard.judge({}, {}, 4, 1, 0.5)), 2)
+        self.assertEqual(bench_guard.judge(valid, None, 4, 1, 0.5), [])
+
+    def test_thresholds_and_reasons(self):
+        self.assertEqual(bench_guard.judge({"loadavg": (2, None)}, {"loadavg": [3, False]}, 4, 1, 0.5), [])
+        self.assertEqual(
+            bench_guard.judge({"loadavg": [2.01]}, {"loadavg": [3.01]}, 4, 1, 0.5),
+            ["load 2.01 at start is above 2.0 (0.5 x 4 cores)",
+             "load 3.01 at end is above 3.0 (0.5 x 4 cores + 1 for the harness itself)"],
+        )
+
+    def test_invalid_parameters_and_overflowed_limits(self):
+        low = {"loadavg": [0]}
+        for args in (
+            (False, 1, 0.5), (0, 1, 0.5), (4.0, 1, 0.5),
+            (4, float("nan"), 0.5), (4, False, 0.5), (4, -1, 0.5),
+            (4, 1, float("inf")), (4, 1, True), (4, 1, -0.5), (4, 1, "0.5"),
+        ):
+            with self.subTest(args=args):
+                self.assertTrue(bench_guard.judge(low, None, *args))
+        self.assertIn("at start", bench_guard.judge(low, None, 4, 0, 1e308)[0])
+        self.assertIn("at end", bench_guard.judge(low, low, 1, 1e308, 1e308)[0])
+
+    def test_integer_subclasses_are_valid_core_counts(self):
+        class Cores(IntEnum):
+            FOUR = 4
+
+        self.assertEqual(bench_guard.judge({"loadavg": [1]}, None, Cores.FOUR, 1, 0.5), [])
+
+    def test_decimal_load_and_limit(self):
+        above = {"loadavg": [Decimal("3")]}
+        self.assertEqual(bench_guard.judge(above, None, 4, 1, Decimal("0.5")),
+                         ["load 3.00 at start is above 2.0 (0.5 x 4 cores)"])
+        self.assertTrue(bench_guard.judge({"loadavg": [Decimal("NaN")]}, None, 4, 1, 0.5))
+
+    def test_only_compute_requested_limits(self):
+        quiet = {"loadavg": [0]}
+        self.assertEqual(bench_guard.judge(quiet, None, 1, 1e308, 1e308), [])
+        self.assertTrue(bench_guard.judge({"loadavg": [10**401]}, None, 1, 0, 10**400))
 
 
 if __name__ == "__main__":

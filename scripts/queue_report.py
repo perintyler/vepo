@@ -1,6 +1,7 @@
 """Validate a complete queue trial ledger and render reproducible Markdown tables."""
 
 import json
+import math
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -27,13 +28,34 @@ TITLES = {
 }
 
 
+def _finite_number(value):
+    return type(value) is int or (type(value) is float and math.isfinite(value))
+
+
 def validate(row):
+    required = {"case", "selected", "runs", "ok", "total", "checks", "select_s", "wall_s", "labels", "method"}
+    if not isinstance(row, dict) or not required.issubset(row):
+        raise ValueError("incomplete observation")
+    if not isinstance(row["case"], str) or row["case"] not in CASES:
+        raise ValueError("unknown case")
+    if not isinstance(row["runs"], (list, tuple)):
+        raise ValueError("invalid runs")
     labels = CASES[row["case"]]
     chosen = row["selected"]
     runs = row["runs"]
     quorum = 3 if row["case"] == "flake4" else 1
+    if "trial" in row or quorum == 3:
+        trial = row.get("trial")
+        if type(trial) is not int or trial < 0:
+            raise ValueError("invalid trial")
+    if type(row["ok"]) is not bool:
+        raise ValueError("invalid final verdict")
     if (
-        row["labels"] != labels
+        type(row["total"]) is not int
+        or type(row["checks"]) is not int
+        or not _finite_number(row["select_s"])
+        or not _finite_number(row["wall_s"])
+        or row["labels"] != labels
         or row["total"] != len(runs)
         or not runs
         or row["checks"] != len(runs) - quorum
@@ -44,8 +66,12 @@ def validate(row):
     ):
         raise ValueError("invalid charges or timing")
     if any(
-        r["set"] != "".join(k for k in labels if k in r["set"])
-        or type(r["pass"]) is not bool
+        not isinstance(r, dict)
+        or not isinstance(r.get("set"), str)
+        or r["set"] != "".join(k for k in labels if k in r["set"])
+        or type(r.get("pass")) is not bool
+        or ("injected" in r and type(r["injected"]) is not bool)
+        or not _finite_number(r.get("seconds"))
         or r["seconds"] < 0
         for r in runs
     ):
@@ -58,7 +84,7 @@ def validate(row):
         chosen != labels
         or any(
             r["set"] != labels
-            or r["injected"] != ((i + row["trial"]) % 5 == 0)
+            or r.get("injected") != ((i + row["trial"]) % 5 == 0)
             or r["injected"] == r["pass"]
             for i, r in enumerate(runs)
         )
@@ -68,18 +94,24 @@ def validate(row):
         raise ValueError("no successful pre-audit observation")
     if (sum(r["pass"] for r in runs[-quorum:]) > quorum // 2) != row["ok"]:
         raise ValueError("incorrect final verdict")
-    if row["method"] == "queue" and chosen != row["accepted"]:
+    if row["method"] == "queue" and ("accepted" not in row or chosen != row["accepted"]):
         raise ValueError("queue result changed")
 
 
 def load(run_dir):
     load_record = json.loads((run_dir / "load.json").read_text())
-    if load_record.get("noisy") is not False:
+    if not isinstance(load_record, dict) or load_record.get("noisy") is not False:
         raise ValueError("missing clean load record")
     data = defaultdict(dict)
     for line in (run_dir / "runs.jsonl").read_text().splitlines():
         r = json.loads(line)
+        if not isinstance(r, dict) or "trial" not in r:
+            raise ValueError("missing trial")
         validate(r)
+        if r["method"] not in METHODS:
+            raise ValueError("unknown ledger method")
+        if r["method"] in ("queue", "rescue") and not {"accepted", "strict_exit"}.issubset(r):
+            raise ValueError("missing queue metadata")
         key = r["case"], r["method"]
         if r["trial"] in data[key]:
             raise ValueError("duplicate observation")

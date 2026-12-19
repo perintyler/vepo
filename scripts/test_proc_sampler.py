@@ -222,5 +222,61 @@ class LiveTest(unittest.TestCase):
         self.assertGreater(mem.peak_kb, 60 * 1024)
 
 
+def proc(parent, cpu=0, rss=10):
+    return Proc(parent, rss, cpu, "")
+
+
+class TreeTrackerTests(unittest.TestCase):
+    def test_previous_child_becomes_an_ancestor(self):
+        tracker = ps.TreeTracker(1)
+        tracker.observe({1: proc(0), 2: proc(1, 1)}, 0)
+        tracker.observe({1: proc(2), 2: proc(0, 7, 80), 3: proc(1, 2, 20)}, 1)
+        self.assertEqual(tracker.peak_rss_kb, 20)
+        self.assertEqual(tracker.detached_cpu_s(), 0)
+
+    def test_daemon_returns_to_tree_after_unchanged_first_sample(self):
+        daemon = proc(0, 8)
+        tracker = ps.TreeTracker(1, match=lambda pid, p: pid == 2, baseline={2: daemon})
+        tracker.observe({1: proc(0), 2: daemon}, 0)
+        self.assertEqual(tracker.detached_cpu_s(), 0)
+        tracker.observe({1: proc(0), 2: proc(0, 10)}, 1)
+        tracker.observe({1: proc(0), 2: proc(1, 14)}, 2)
+        self.assertEqual(tracker.detached_cpu_s(), 2)
+        self.assertEqual(tracker.quiet_at(2), 2)
+
+    def test_exact_cpu_limit_is_quiet(self):
+        tracker = ps.TreeTracker(1, match=lambda pid, p: pid == 2)
+        tracker.observe({2: proc(0, 0)}, 0)
+        tracker.observe({2: proc(0, 0.125)}, 0.5)
+        self.assertEqual(tracker.quiet_at(0, window=0.5, fraction=0.25), 0)
+
+    def test_cycles_exclude_root_and_ancestors(self):
+        tracker = ps.TreeTracker(1, match=lambda pid, process: pid in (1, 2))
+        tracker.observe({1: proc(2, 100, 100), 2: proc(1, 100, 100), 3: proc(1), 4: proc(3)}, 0)
+        self.assertEqual(tracker.seen, {3, 4})
+        self.assertEqual(tracker.peak_rss_kb, 20)
+        tracker.observe({1: proc(1, 100, 100), 3: proc(1), 4: proc(3)}, 1)
+        self.assertEqual(tracker.seen, {3, 4})
+        self.assertEqual(tracker.peak_rss_kb, 20)
+        self.assertEqual(tracker.detached_cpu_s(), 0)
+
+    def test_cycle_cannot_claim_an_ancestors_other_children(self):
+        tracker = ps.TreeTracker(1)
+        tracker.observe({1: proc(2), 2: proc(1), 3: proc(1), 4: proc(2)}, 0)
+        self.assertEqual(tracker.seen, {3})
+        tracker.observe({1: proc(2), 2: proc(0), 3: proc(1), 4: proc(2, 30)}, 1)
+        self.assertEqual(tracker.detached_cpu_s(), 0)
+
+    def test_detached_charges_survive_counter_drops(self):
+        tracker = ps.TreeTracker(1, baseline={2: proc(1, 10), 3: proc(1, 10)})
+        tracker.observe({1: proc(0), 2: proc(1, 11), 3: proc(1, 11)}, 0)
+        tracker.observe({1: proc(0), 2: proc(0, 12), 3: proc(0, 1)}, 1)
+        tracker.observe({1: proc(0), 3: proc(0, 2)}, 2)
+        tracker.observe({1: proc(0), 2: proc(0, 1), 3: proc(0, 2)}, 3)
+        tracker.observe({1: proc(0), 2: proc(0, 0), 3: proc(0, 2)}, 4)
+        tracker.observe({1: proc(0), 2: proc(0, 2), 3: proc(0, 3)}, 5)
+        self.assertEqual([sample[1] for sample in tracker.history], [0, 3, 4, 5, 5, 8])
+
+
 if __name__ == "__main__":
     unittest.main()

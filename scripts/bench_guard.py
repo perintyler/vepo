@@ -22,8 +22,9 @@ Every timing harness in `scripts/` runs through this module:
    is also appended to `~/.cache/vepo-bench/runs.jsonl`.
 3. **Noisy flag.** A run is `noisy` if the 1-minute load average was above half the
    cores when it started, or above half the cores plus the harness's own parallelism when
-   it ended. `render_bench.py` refuses noisy results, so they can't reach docs/ or the
-   README.
+   it ended. A run is also noisy when a supplied snapshot has no usable one-minute
+   load reading or when the threshold cannot be computed. `render_bench.py` refuses
+   noisy results, so they can't reach docs/ or the README.
 
 Environment:
   VEPO_BENCH_LOCK=wait|refuse   what to do when the lock is held (default: wait)
@@ -40,6 +41,7 @@ from __future__ import annotations
 
 import fcntl
 import json
+import math
 import os
 import re
 import shutil
@@ -47,6 +49,9 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Mapping
+from decimal import Decimal
+from numbers import Rational, Real
 from pathlib import Path
 from typing import Callable
 
@@ -133,17 +138,68 @@ def snapshot(disk_paths: list[Path]) -> dict:
     return snap
 
 
+def _valid_load(value) -> bool:
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, Decimal):
+        return value.is_finite() and value >= 0
+    if isinstance(value, Rational):
+        return value >= 0
+    return isinstance(value, Real) and math.isfinite(value) and value >= 0
+
+
+def _format_load(value, spec: str) -> str:
+    try:
+        return format(value, spec)
+    except (ArithmeticError, TypeError, ValueError):
+        # Python can reject float formatting for large integers and fractions.
+        if isinstance(value, int):
+            return format(Decimal(value), spec)
+        return str(value)
+
+
 def judge(start: dict, end: dict | None, cpus: int, own_load: float, fraction: float) -> list[str]:
     """Reasons this run is noisy; empty means quiet."""
     reasons = []
-    limit = cpus * fraction
-    if start.get("loadavg") and start["loadavg"][0] > limit:
-        reasons.append(f"load {start['loadavg'][0]:.2f} at start is above {limit:.1f} ({fraction:g} x {cpus} cores)")
-    if end and end.get("loadavg") and end["loadavg"][0] > limit + own_load:
-        reasons.append(
-            f"load {end['loadavg'][0]:.2f} at end is above {limit + own_load:.1f} "
-            f"({fraction:g} x {cpus} cores + {own_load:g} for the harness itself)"
-        )
+    valid_cpus = isinstance(cpus, int) and not isinstance(cpus, bool) and cpus > 0
+    valid_fraction = _valid_load(fraction)
+    valid_own_load = _valid_load(own_load)
+    if not valid_cpus:
+        reasons.append("invalid CPU count (expected a positive integer)")
+    if not valid_fraction:
+        reasons.append("invalid load fraction (expected a finite nonnegative number)")
+    if not valid_own_load:
+        reasons.append("invalid harness load (expected a finite nonnegative number)")
+
+    limits = {}
+    if valid_cpus and valid_fraction:
+        try:
+            limits["start"] = cpus * fraction
+        except (ArithmeticError, TypeError):
+            limits["start"] = math.inf
+        if end is not None and valid_own_load:
+            try:
+                limits["end"] = limits["start"] + own_load
+            except (ArithmeticError, TypeError):
+                limits["end"] = math.inf
+
+    for when, snapshot in (("start", start), ("end", end)):
+        if when == "end" and snapshot is None:
+            continue
+        limit = limits.get(when)
+        if limit is not None and not _valid_load(limit):
+            reasons.append(f"cannot compute a finite load limit at {when}")
+            limit = None
+        loads = snapshot.get("loadavg") if isinstance(snapshot, Mapping) else None
+        if not isinstance(loads, (list, tuple)) or not loads or not _valid_load(loads[0]):
+            reasons.append(f"invalid one-minute load at {when} (expected a finite nonnegative loadavg entry)")
+            continue
+        load = loads[0]
+        if limit is not None and load > limit:
+            details = f"{_format_load(fraction, 'g')} x {_format_load(cpus, '')} cores"
+            if when == "end":
+                details += f" + {_format_load(own_load, 'g')} for the harness itself"
+            reasons.append(f"load {_format_load(load, '.2f')} at {when} is above {_format_load(limit, '.1f')} ({details})")
     return reasons
 
 

@@ -128,7 +128,8 @@ def snapshot() -> dict[int, Proc]:
     return procs
 
 
-def descendants(procs: dict[int, Proc], root: int) -> set[int]:
+def descendants(procs: dict[int, Proc], root: int, *, blocked: set[int] | None = None) -> set[int]:
+    """Walk children without crossing excluded parents in a cyclic snapshot."""
     kids: dict[int, list[int]] = {}
     for pid, p in procs.items():
         kids.setdefault(p.ppid, []).append(pid)
@@ -136,7 +137,7 @@ def descendants(procs: dict[int, Proc], root: int) -> set[int]:
     todo = [root]
     while todo:
         for kid in kids.get(todo.pop(), ()):
-            if kid not in out:
+            if kid not in out and (blocked is None or kid not in blocked):
                 out.add(kid)
                 todo.append(kid)
     return out
@@ -170,22 +171,26 @@ class TreeTracker:
         self.seen: set[int] = set()  # every pid tracked so far
         self.first_cpu: dict[int, float] = {}
         self.last_cpu: dict[int, float] = {}
+        self._prior_cpu: dict[int, float] = {}
         self.peak_rss_kb = 0
         self.samples = 0
         # (time, CPU seconds used by detached processes so far, live detached count, their RSS)
         self.history: list[tuple[float, float, int, int]] = []
 
     def detached_cpu_s(self) -> float:
-        return sum(self.last_cpu[pid] - self.first_cpu[pid] for pid in self.last_cpu)
+        return sum(
+            self._prior_cpu.get(pid, 0.0) + (cpu - self.first_cpu[pid])
+            for pid, cpu in self.last_cpu.items()
+        )
 
     def observe(self, procs: dict[int, Proc], now: float) -> None:
-        tree = descendants(procs, self.root)
-        skip = ancestors(procs, self.root)
+        skip = ancestors(procs, self.root) | {self.root}
+        tree = descendants(procs, self.root, blocked=skip)
         detached: set[int] = set()
         for pid, p in procs.items():
             if pid not in skip and pid not in tree and pid not in detached and (pid in self.seen or self.match(pid, p)):
                 detached.add(pid)
-                detached |= descendants(procs, pid) - tree - skip  # a daemon's own helpers
+                detached |= descendants(procs, pid, blocked=skip) - tree  # a daemon's own helpers
         self.seen |= tree | detached
         total = sum(procs[pid].rss_kb for pid in tree)
         detached_rss = live = 0
@@ -197,8 +202,15 @@ class TreeTracker:
             if pid not in self.first_cpu:
                 # A process that was already running when the window opened is charged
                 # only for what it uses from then on.
-                self.first_cpu[pid] = self.baseline[pid].cpu_s if pid in self.baseline else 0.0
-            self.last_cpu[pid] = max(p.cpu_s, self.first_cpu[pid])
+                baseline = self.baseline.get(pid)
+                self.first_cpu[pid] = baseline.cpu_s if baseline and baseline.cpu_s <= p.cpu_s else 0.0
+            elif p.cpu_s < self.last_cpu[pid]:
+                # A lower counter reveals a reset. Reuse with a higher counter
+                # cannot be distinguished from continued work on this snapshot.
+                previous_charge = self.last_cpu[pid] - self.first_cpu[pid]
+                self._prior_cpu[pid] = self._prior_cpu.get(pid, 0.0) + previous_charge
+                self.first_cpu[pid] = 0.0
+            self.last_cpu[pid] = p.cpu_s
         self.peak_rss_kb = max(self.peak_rss_kb, total)
         self.samples += 1
         self.history.append((now, self.detached_cpu_s(), live, detached_rss))
