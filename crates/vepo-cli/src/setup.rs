@@ -267,23 +267,55 @@ fi
 
 for arg in "$@"; do
   case "$arg" in
+    --) break ;;
     -h|--help|-V|--version|-C|--cd|--cd=*|-C=*)
       exec "$REAL_CODEX" "$@"
       ;;
   esac
 done
 
-# Allowlist: wrap interactive TUI, `exec`/`e`/`review`, `resume`, flags, or freeform prompts containing whitespace.
+# Find the command even when model/profile flags precede resume.
+COMMAND=""
+POSITION=0
 IS_RESUME=0
-case "${1:-}" in
-  resume)
-    IS_RESUME=1
-    ;;
-  ""|exec|e|review|-*|*[[:space:]]*)
-    ;;
-  *)
-    exec "$REAL_CODEX" "$@"
-    ;;
+RESUME_ARG=2
+SKIP_NEXT=0
+for arg in "$@"; do
+  POSITION=$((POSITION + 1))
+  if [ "$SKIP_NEXT" -eq 1 ]; then
+    SKIP_NEXT=0
+    continue
+  fi
+  case "$arg" in
+    --) break ;;
+    -c|--config|-m|--model|-p|--profile|-s|--sandbox|-a|--ask-for-approval|--enable|--disable|--add-dir|--local-provider)
+      SKIP_NEXT=1 ;;
+    -*) ;;
+    *)
+      if [ -z "$COMMAND" ]; then
+        COMMAND="$arg"
+        case "$COMMAND" in
+          resume)
+            IS_RESUME=1
+            RESUME_ARG=$((POSITION + 1))
+            break
+            ;;
+          exec|e) ;;
+          *) break ;;
+        esac
+      else
+        if [ "$arg" = resume ]; then
+          IS_RESUME=1
+          RESUME_ARG=$((POSITION + 1))
+        fi
+        break
+      fi
+      ;;
+  esac
+done
+case "$COMMAND" in
+  ""|exec|e|review|resume|*[[:space:]]*) ;;
+  *) exec "$REAL_CODEX" "$@" ;;
 esac
 
 VEPO="${VEPO_BIN:-vepo}"
@@ -295,7 +327,7 @@ if [ "$IS_RESUME" -eq 1 ]; then
   HAS_EXPLICIT_RESUME_ID=0
   SKIP_NEXT=0
   AFTER_DD=0
-  for arg in "${@:2}"; do
+  for arg in "${@:$RESUME_ARG}"; do
     if [ "$SKIP_NEXT" -eq 1 ]; then
       SKIP_NEXT=0
       continue
@@ -308,10 +340,13 @@ if [ "$IS_RESUME" -eq 1 ]; then
       --)
         AFTER_DD=1
         ;;
-      -c|--config|-m|--model|-p|--profile)
+      -c|--config|-m|--model|-p|--profile|-s|--sandbox|-a|--ask-for-approval|--enable|--disable|--add-dir|--local-provider|-i|--image|-o|--output-last-message|--output-schema)
         SKIP_NEXT=1
         ;;
-      --last|-l|--all|-*)
+      --last|-l)
+        break
+        ;;
+      --all|-*)
         ;;
       *)
         HAS_EXPLICIT_RESUME_ID=1
@@ -328,12 +363,58 @@ if [ "$IS_RESUME" -eq 1 ]; then
     LAST_TASK="$(cat "$REPO_ROOT/.vepo/codex-last-task" 2>/dev/null || true)"
   fi
   TASK="${VEPO_TASK:-$LAST_TASK}"
-  if [ -z "$TASK" ] || ! "$VEPO" -C "$REPO_ROOT" diff "$TASK" --ops-only >/dev/null 2>&1; then
+  if [ -z "$TASK" ]; then
     exec "$REAL_CODEX" "$@"
   fi
 else
   TASK="${VEPO_TASK:-codex-$(date +%Y%m%d-%H%M%S)-$$}"
 fi
+# Explicit CLI overrides are evaluated after injected settings by Codex.
+EXPECT_CONFIG=0
+for arg in "$@"; do
+  config=""
+  if [ "$EXPECT_CONFIG" -eq 1 ]; then
+    config="$arg"
+    EXPECT_CONFIG=0
+  else
+    case "$arg" in
+      --) break ;;
+      -c|--config) EXPECT_CONFIG=1 ;;
+      --config=*) config="${arg#--config=}" ;;
+      -c?*) config="${arg#-c}"; config="${config#=}" ;;
+    esac
+  fi
+  [ -n "$config" ] || continue
+  key="$(printf '%s' "${config%%=*}" | tr -d '[:space:]"\047')"
+  case "$key" in
+    allow_login_shell|shell_environment_policy|shell_environment_policy.*|mcp_servers|mcp_servers.vepo|mcp_servers.vepo.command|mcp_servers.vepo.args|mcp_servers.vepo.url|mcp_servers.vepo.enabled)
+      echo "[vepo] The wrapped launch pins $key. Use VEPO_BIN to select Vepo or VEPO_NO_SHIM=1 for a custom Codex configuration." >&2
+      exit 2
+      ;;
+  esac
+done
+
+# Copy once before acquiring the Slot so a default upgrade cannot change this launch.
+VEPO_SOURCE="$(command -v "$VEPO")"
+PIN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/vepo-codex-pin.XXXXXX")"
+cleanup_pin() {
+  rm -f "$PIN_DIR/vepo"
+  rmdir "$PIN_DIR"
+}
+trap cleanup_pin EXIT
+PIN_DIR="$(cd "$PIN_DIR" && pwd -P)"
+VEPO="$PIN_DIR/vepo"
+cp -c "$VEPO_SOURCE" "$VEPO" 2>/dev/null || cp "$VEPO_SOURCE" "$VEPO"
+chmod 500 "$VEPO"
+if [ "$IS_RESUME" -eq 1 ] && ! "$VEPO" -C "$REPO_ROOT" diff "$TASK" --ops-only >/dev/null 2>&1; then
+  cleanup_pin
+  trap - EXIT
+  exec "$REAL_CODEX" "$@"
+fi
+export VEPO_BIN="$VEPO"
+export PATH="$PIN_DIR:$PATH"
+VEPO_TOML="$(printf '%s' "$VEPO" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
+PIN_ARGS=(-c "mcp_servers.vepo.command=\"$VEPO_TOML\"" -c 'mcp_servers.vepo.args=["mcp"]' -c 'allow_login_shell=false')
 HEAD_FULL="$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null || true)"
 HEAD_SHORT="$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || true)"
 if [ -n "${VEPO_BASE:-}" ]; then
@@ -362,11 +443,12 @@ cleanup() {
     rm_rc=$?
     [ -n "$rm_out" ] && echo "$rm_out" >&2
     echo "[vepo] WARNING: failed to capture/remove slot for delta '$TASK'; workspace preserved at '$SLOT'" >&2
-    echo "[vepo] inspect or resolve edits there, then run: $VEPO slot remove '$TASK'" >&2
+    echo "[vepo] inspect or resolve edits there, then run: vepo slot remove '$TASK'" >&2
   fi
   if [ -n "${VEPO_SHIM_LOG:-}" ]; then
     printf '%s repo=%s task=%s rc=%s rm_rc=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$REPO_ROOT" "$TASK" "$rc" "$rm_rc" >> "$VEPO_SHIM_LOG" 2>/dev/null || true
   fi
+  cleanup_pin || true
   if [ "$rm_rc" -ne 0 ] && [ "$rc" -eq 0 ]; then
     exit 1
   fi
@@ -419,6 +501,7 @@ VEPO_PATH="$(command -v "$VEPO")"
 VEPO_VERSION="$("$VEPO" --version 2>/dev/null || printf unknown)"
 SLOT_BASE="$(git -C "$SLOT" rev-parse HEAD 2>/dev/null || printf unknown)"
 printf '[vepo] cli=%s build=%s repo=%s base_oid=%s\n' "$VEPO_PATH" "$VEPO_VERSION" "$REPO_ROOT" "$SLOT_BASE" >&2
+printf '[vepo] pin_source=%s mcp_command=%s\n' "$VEPO_SOURCE" "$VEPO" >&2
 HOST_DIRTY="$(git -C "$REPO_ROOT" status --porcelain --untracked-files=no 2>/dev/null | wc -l | tr -d ' ')"
 if [ "${HOST_DIRTY:-0}" -gt 0 ]; then
   echo "[vepo] note: host checkout has $HOST_DIRTY uncommitted tracked file(s); slot starts clean at $BASE_DESC" >&2
@@ -458,18 +541,10 @@ SLOT_TOML="$(printf '%s' "$SLOT" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
 TASK_TOML="$(printf '%s' "$TASK" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
 DEV_INSTR='developer_instructions="@@VEPO_SLOT_GUIDANCE@@"'
 
-if [ "$IS_RESUME" -eq 1 ]; then
-  if [ "$HAS_DEV_INSTR" -eq 0 ] && [ "${VEPO_CODEX_NO_MCP_HINT:-0}" != "1" ]; then
-    "$REAL_CODEX" -c "$DEV_INSTR" "$@"
-  else
-    "$REAL_CODEX" "$@"
-  fi
+if [ "$HAS_DEV_INSTR" -eq 0 ] && [ "${VEPO_CODEX_NO_MCP_HINT:-0}" != "1" ]; then
+  "$REAL_CODEX" -C "$SLOT" "${PIN_ARGS[@]}" -c "$DEV_INSTR" "$@"
 else
-  if [ "$HAS_DEV_INSTR" -eq 0 ] && [ "${VEPO_CODEX_NO_MCP_HINT:-0}" != "1" ]; then
-    "$REAL_CODEX" -C "$SLOT" -c "$DEV_INSTR" "$@"
-  else
-    "$REAL_CODEX" -C "$SLOT" "$@"
-  fi
+  "$REAL_CODEX" -C "$SLOT" "${PIN_ARGS[@]}" "$@"
 fi
 "#;
 
@@ -1978,7 +2053,11 @@ mod tests {
         assert!(syn.success(), "codex shim failed bash -n");
 
         let real_codex = tmp.path().join("real-codex");
-        fs::write(&real_codex, "#!/usr/bin/env bash\necho REAL_CODEX \"$@\"\n").unwrap();
+        fs::write(
+            &real_codex,
+            "#!/usr/bin/env bash\necho REAL_CODEX \"$@\"\necho ACTIVE_VEPO \"$(command -v vepo)\"\necho VEPO_BIN \"$VEPO_BIN\"\n",
+        )
+        .unwrap();
         fs::set_permissions(&real_codex, fs::Permissions::from_mode(0o755)).unwrap();
 
         let fake_vepo = tmp.path().join("fake-vepo");
@@ -2029,6 +2108,18 @@ esac
             "stderr was: {err1}"
         );
 
+        let conflicting = Command::new(&shim)
+            .args(["exec", "-c", "mcp_servers.'vepo'.command=evil", "hi"])
+            .current_dir(&repo)
+            .env("VEPO_REAL_CODEX", &real_codex)
+            .env("VEPO_BIN", &fake_vepo)
+            .env("VEPO_CODEX_AUTO_TRUST", "0")
+            .output()
+            .unwrap();
+        assert_eq!(conflicting.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&conflicting.stderr)
+            .contains("The wrapped launch pins mcp_servers.vepo.command"));
+
         // 2. Resume with --last and codex-last-task prints resuming notice + saved base vs HEAD.
         fs::write(repo.join(".vepo/codex-last-task"), "my-delta\n").unwrap();
         let out2 = Command::new(&shim)
@@ -2053,6 +2144,26 @@ esac
             )),
             "stderr was: {err2}"
         );
+        let stdout = String::from_utf8_lossy(&out2.stdout);
+        let pinned = stdout
+            .lines()
+            .find_map(|line| line.strip_prefix("ACTIVE_VEPO "))
+            .expect("the Codex child can resolve the pinned CLI");
+        assert_ne!(Path::new(pinned), fake_vepo);
+        assert!(stdout.contains(&format!("VEPO_BIN {pinned}")), "{stdout}");
+        assert!(
+            stdout.contains(&format!("mcp_servers.vepo.command=\"{pinned}\"")),
+            "{stdout}"
+        );
+        assert!(stdout.contains("allow_login_shell=false"), "{stdout}");
+        assert!(
+            stdout.contains(&format!("-C {} ", slot_dir.display())),
+            "{stdout}"
+        );
+        assert!(
+            !Path::new(pinned).exists(),
+            "session copy should be removed"
+        );
         let expected_base = format!("Saved base {short_base} · current HEAD {short_head}");
         assert!(
             err2.contains(&format!("base={expected_base}")),
@@ -2061,6 +2172,30 @@ esac
         assert!(
             err2.contains(&format!("slot starts clean at {expected_base}")),
             "host-dirty warning missing saved base: {err2}"
+        );
+
+        let headless = Command::new(&shim)
+            .args([
+                "-p",
+                "vepo-headless",
+                "exec",
+                "resume",
+                "-s",
+                "workspace-write",
+                "--last",
+            ])
+            .current_dir(&repo)
+            .env("VEPO_REAL_CODEX", &real_codex)
+            .env("VEPO_BIN", &fake_vepo)
+            .env("VEPO_CODEX_AUTO_TRUST", "0")
+            .env_remove("VEPO_TASK")
+            .output()
+            .unwrap();
+        let headless_stderr = String::from_utf8_lossy(&headless.stderr);
+        assert!(headless.status.success(), "{headless_stderr}");
+        assert!(
+            headless_stderr.contains("[vepo] Resuming task my-delta"),
+            "{headless_stderr}"
         );
 
         // 3. Failing `vepo slot env` emits a visible warning instead of swallowing stderr.
