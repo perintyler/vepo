@@ -1,0 +1,20 @@
+{"function": "intersperse", "control": "unchanged original", "exit": 0, "passed": true, "checks": 16, "reason": "all held-out cases match"}
+{"function": "intersperse", "control": "eager materialization inserted after docstring", "exit": 1, "passed": false, "checks": 1, "reason": "case 1: pull or callback trace differs at construction"}
+{"function": "interleave", "control": "unchanged original", "exit": 0, "passed": true, "checks": 14, "reason": "all held-out cases match"}
+{"function": "interleave", "control": "eager materialization inserted after docstring", "exit": 1, "passed": false, "checks": 1, "reason": "case 1: pull or callback trace differs at construction"}
+{"function": "padded", "control": "unchanged original", "exit": 0, "passed": true, "checks": 20, "reason": "all held-out cases match"}
+{"function": "padded", "control": "eager materialization inserted after docstring", "exit": 1, "passed": false, "checks": 1, "reason": "case 1: pull or callback trace differs at construction"}
+{"function": "repeat_each", "control": "unchanged original", "exit": 0, "passed": true, "checks": 13, "reason": "all held-out cases match"}
+{"function": "repeat_each", "control": "eager materialization inserted after docstring", "exit": 1, "passed": false, "checks": 1, "reason": "case 1: pull or callback trace differs at construction"}
+{"function": "difference", "control": "unchanged original", "exit": 0, "passed": true, "checks": 12, "reason": "all held-out cases match"}
+{"function": "difference", "control": "eager materialization inserted after docstring", "exit": 1, "passed": false, "checks": 1, "reason": "case 1: pull or callback trace differs at construction"}
+{"function": "adjacent", "control": "unchanged original", "exit": 0, "passed": true, "checks": 16, "reason": "all held-out cases match"}
+{"function": "adjacent", "control": "eager materialization inserted after docstring", "exit": 1, "passed": false, "checks": 1, "reason": "case 1: pull or callback trace differs at construction"}
+{"function": "chunked", "control": "unchanged original", "exit": 0, "passed": true, "checks": 21, "reason": "all held-out cases match"}
+{"function": "chunked", "control": "eager materialization inserted after docstring", "exit": 1, "passed": false, "checks": 1, "reason": "case 1: pull or callback trace differs at construction"}
+{"function": "strip", "control": "unchanged original", "exit": 0, "passed": true, "checks": 15, "reason": "all held-out cases match"}
+{"function": "strip", "control": "eager materialization inserted after docstring", "exit": 1, "passed": false, "checks": 1, "reason": "case 1: pull or callback trace differs at construction"}
+{"function": "difference", "control": "swapped callback arguments", "exit": 1, "passed": false, "checks": 1, "reason": "case 1: result or exception differs at next(2)"}
+{"function": "chunked", "control": "suppressed strict remainder error", "exit": 1, "passed": false, "checks": 4, "reason": "case 4: result or exception differs at next(1)"}
+{"function": "adjacent", "control": "duplicate predicate with same yielded values", "exit": 1, "passed": false, "checks": 1, "reason": "case 1: pull or callback trace differs at next(1)"}
+{"function": "strip", "control": "omit repeated predicate at start of retained sequence", "exit": 1, "passed": false, "checks": 1, "reason": "case 1: pull or callback trace differs at next(1)"}

@@ -1,0 +1,8 @@
+{
+  "repo": "more-itertools",
+  "category": "repair",
+  "revision": "08dca284ba5446a026afdc34067b658f9da989eb",
+  "target": "more_itertools/more.py",
+  "prompt": "Two independently constructed more_itertools.numeric_range instances that describe the same very large integer sequence cannot be compared or used interchangeably as dictionary keys. Repair equality and hashing for ranges with more items than sys.maxsize. Preserve the existing behavior of len(), including its size limit, and the range equality and hashing rules for smaller ranges. Edit only more_itertools/more.py.",
+  "reference": "c629214760c78c0a2235e896d335cccfb3a64466"
+}

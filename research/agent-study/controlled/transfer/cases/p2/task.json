@@ -1,0 +1,8 @@
+{
+  "repo": "vepo",
+  "category": "repair",
+  "revision": "c0e268f33f91f880a023790ddc95dbbd9b9593ef",
+  "target": "scripts/git_workflow_bench.py",
+  "prompt": "On a checkout Git considers clean, jj can report an apparent modification where Git converted line endings. These pre-existing differences should not invalidate the measured status and diff results from jj_lane, but the validators must continue catching real missing or unexpected edits. The lane notes should identify the exclusion when it applies. In scenario_everyday_record, jj must commit only the benchmark's intended edits when the clean checkout already shows modifications, and keep the existing commit behavior when it does not. Document the restriction in the affected record result's note. Keep the other tool lanes unchanged. Edit only scripts/git_workflow_bench.py.",
+  "reference": "ffcae77ef4ba91953fd0b8dd6fac97305e53c325"
+}

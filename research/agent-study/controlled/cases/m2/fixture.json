@@ -1,0 +1,21 @@
+{
+  "blobs": {
+    "LICENSE": "09f1c8c9e941af3e584d59641ea9b87d83c0cb0fd007eb5ef391a7e2643c1a46",
+    "more_itertools/__init__.py": "19cb2d318e8d45eb7d56136a55f1452c9469d21597571c31d752aa8232a2c07b",
+    "more_itertools/more.py": "1bdc5f323ea18906436a42268b942d5b4d15ac8b3ff17c1211a59fb192fa068e",
+    "more_itertools/recipes.py": "ea9ac19767d3949d72bd0fc24f51aff33f24a693201b5d8e595a0d58ef8f4b1c"
+  },
+  "directory": true,
+  "gold": {
+    "more_itertools/more.py": {
+      "sha256": "28b9260b18a162369b35d7cff1522e60c72d2763fcb363afd2371104480f4024",
+      "edits": [
+        [
+          4281,
+          4282,
+          "    for element in map(key, iterable) if key is not None else iterable:\n"
+        ]
+      ]
+    }
+  }
+}

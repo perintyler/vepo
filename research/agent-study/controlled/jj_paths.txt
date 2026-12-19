@@ -1,0 +1,3 @@
+plain ['src/example.py', 'file with spaces.txt'] ['M file with spaces.txt', 'M src/example.py'] ['M another fixture', 'M test data/cr-lf.txt'] True
+file ['file:src/example.py', 'file:file with spaces.txt'] ['M file with spaces.txt', 'M src/example.py'] ['M another fixture', 'M test data/cr-lf.txt'] True
+root-file ['root-file:"src/example.py"', 'root-file:"file with spaces.txt"'] ['M file with spaces.txt', 'M src/example.py'] ['M another fixture', 'M test data/cr-lf.txt'] True

@@ -1,0 +1,110 @@
+{
+  "arms": {
+    "A": {
+      "verified": 5,
+      "n": 6,
+      "missing": 0,
+      "usd": 0.2086205,
+      "rate": 23.966963936909366,
+      "uncached": 4.544215214032536,
+      "hourly": 90.67969869239168,
+      "elapsed": 198.50088012599736,
+      "median_s": 30.19830487499712,
+      "grade_s": 2.2434824160009157,
+      "checks": 9,
+      "repeats": 0,
+      "exposures": 0,
+      "failed_s": 64.43767625000328,
+      "false_green": 1
+    },
+    "G": {
+      "verified": 5,
+      "n": 6,
+      "missing": 1,
+      "usd": 0.0785184,
+      "rate": null,
+      "uncached": null,
+      "hourly": 45.51477582218069,
+      "elapsed": 395.4759674160159,
+      "median_s": 23.109884124511154,
+      "grade_s": 2.393241707031848,
+      "checks": 5,
+      "repeats": 0,
+      "exposures": 0,
+      "failed_s": 300.543628000014,
+      "false_green": 0
+    },
+    "V": {
+      "verified": 5,
+      "n": 6,
+      "missing": 0,
+      "usd": 0.0906228,
+      "rate": 55.173753183525555,
+      "uncached": 22.380376885546752,
+      "hourly": 155.3438314713323,
+      "elapsed": 115.87199716598843,
+      "median_s": 17.06903764550225,
+      "grade_s": 2.3931453749828506,
+      "checks": 6,
+      "repeats": 0,
+      "exposures": 0,
+      "failed_s": 12.441482750000432,
+      "false_green": 1
+    },
+    "M": {
+      "verified": 5,
+      "n": 6,
+      "missing": 0,
+      "usd": 0.08254399999999999,
+      "rate": 60.57375460360536,
+      "uncached": 21.885286084459697,
+      "hourly": 155.2396498493027,
+      "elapsed": 115.94975908199558,
+      "median_s": 18.179972083002212,
+      "grade_s": 2.562219207029557,
+      "checks": 7,
+      "repeats": 0,
+      "exposures": 6,
+      "failed_s": 17.0979510830075,
+      "false_green": 1
+    }
+  },
+  "comparisons": {
+    "V/A": {
+      "rate": 2.3020751952047385,
+      "interval": [
+        1.7442957569904254,
+        3.3315126204934202
+      ],
+      "delta": 0
+    },
+    "G/A": {
+      "rate": null,
+      "interval": null,
+      "delta": 0
+    },
+    "V/G": {
+      "rate": null,
+      "interval": null,
+      "delta": 0
+    },
+    "M/V": {
+      "rate": 1.0978726497383215,
+      "interval": [
+        1.0325210871602624,
+        1.1750709356499809
+      ],
+      "delta": 0
+    },
+    "M/A": {
+      "rate": 2.52738539445629,
+      "interval": [
+        1.8964841992501338,
+        3.5441170439632548
+      ],
+      "delta": 0
+    }
+  },
+  "agent_sessions": 24,
+  "operations": 99
+}

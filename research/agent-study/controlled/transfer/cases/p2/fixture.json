@@ -1,0 +1,43 @@
+{
+  "blobs": {
+    "scripts/git_workflow_bench.py": "6489e6a99d91fea8306787cbe1f75344b6e7856bd304d2c8c80e01f872205462"
+  },
+  "directory": false,
+  "gold": {
+    "scripts/git_workflow_bench.py": {
+      "sha256": "22e6cc93d71b3fc4aa2a9d1635eb7c488679235ff6aca4712211170412b2e1cd",
+      "edits": [
+        [
+          1562,
+          1562,
+          "def jj_phantom_paths(root: Path, env: dict) -> set[str]:\n    \"\"\"Paths jj reports as modified in a checkout Git considers clean. jj does not apply Git's\n    end-of-line attributes, so a file Git checked out with converted line endings looks edited\n    to it. They are left out of the path comparison and named in the row's note.\"\"\"\n    return _jj_status_paths(sh([\"jj\", \"status\"], root, env).stdout)\n\n\n"
+        ],
+        [
+          1564,
+          1564,
+          "    phantom = jj_phantom_paths(root, env)\n    if phantom:\n        extra = f\"; ignores {len(phantom)} path(s) jj shows as modified in a clean checkout (Git end-of-line attributes)\"\n        notes = {state: text + extra for state, text in notes.items()}\n"
+        ],
+        [
+          1575,
+          1577,
+          "        check_status=lambda out, want: _same_paths(_jj_status_paths(out) - phantom, want),\n        check_diff=lambda out, want: _same_paths(_jj_diff_paths(out) - phantom, want),\n"
+        ],
+        [
+          1885,
+          1886,
+          "        # Where jj sees phantom changes in a clean checkout, commit only the edited paths.\n        phantom = jj_phantom_paths(j, E.env)\n        only = paths if phantom else []\n"
+        ],
+        [
+          1896,
+          1897,
+          "                Step(\"commit\", [\"jj\", \"commit\", \"-m\", \"record\", *only], j, E.env),\n"
+        ],
+        [
+          1900,
+          1901,
+          "            note=\"write the files, `jj commit` (snapshot and commit; no staging step)\"\n            + (f\"; commits only the edited paths, because jj shows {len(phantom)} other path(s) as modified in a clean checkout\" if phantom else \"\"),\n"
+        ]
+      ]
+    }
+  }
+}

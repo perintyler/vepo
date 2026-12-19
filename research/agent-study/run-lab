@@ -1,0 +1,28 @@
+#!/bin/bash
+set -euo pipefail
+source "$(dirname "$0")/env.sh"
+if [[ "${1:-}" == --replay ]]; then
+  exec python3 -B "$LAB/replay.py" "${2:?Supply the recorded run ID}"
+fi
+# Run in the inherited Vepo repo context. Only named lab Deltas are written.
+python3 -B "$LAB/independent.py"
+python3 -B - "$LAB" <<'PY'
+import sys,uuid,subprocess as sp
+sys.path.insert(0,sys.argv[1])
+import setup as s
+s.init(s.lab/'runs'/('sl-'+uuid.uuid4().hex[:8]))
+s.out.mkdir()
+print(s.out,flush=True)
+s.setup()
+# Separate subprocesses keep the fixture store and working directory isolated.
+import concurrent.futures as cf
+with cf.ThreadPoolExecutor(1) as pool:
+ gate=pool.submit(s.check)
+ for script in ['search','synthetic','live','extra','staged','sweep','cache_trial']:
+  sp.run([sys.executable,'-B',str(s.lab/(script+'.py')),s.out.name],check=True)
+ gate.result()
+sp.run([sys.executable,'-B',str(s.lab/'suite.py'),s.out.name],check=True)
+sp.run([sys.executable,'-B',str(s.lab/'retry.py'),s.out.name],check=True)
+result=sp.run([sys.executable,'-B',str(s.lab/'report.py'),s.out.name],check=False)
+sys.exit(result.returncode)
+PY
