@@ -1,0 +1,13 @@
+jj 0.48.0
+status
+Working copy changes:
+M another fixture
+M test data/cr-lf.txt
+M unicode-β.txt
+Working copy  (@) : oxrzyqww 2eeb2f43 (no description set)
+Parent commit (@-): vzuysnwp 2c44b184 (no description set)
+diff --summary
+M another fixture
+M test data/cr-lf.txt
+M unicode-β.txt
+

@@ -1,0 +1,107 @@
+{
+  "v1": {
+    "repo": "vepo",
+    "revision": "42318d482a8b7ee84cf692790fc8acc4b0ce3127",
+    "files": {
+      "scripts/bench_guard.py": "15c598e44facb1c91d2c66238f929f79ebf71dd869822df2576dcd89117c1e98",
+      "scripts/render_bench.py": "307b060de0e53e14f88d4d9ed8f38215ba3391ea90b73489a88af8b115450cbc"
+    }
+  },
+  "m1": {
+    "repo": "more-itertools",
+    "revision": "1ea82a711c69f590054987b5cb194157f8ce8ac4",
+    "files": {
+      "LICENSE": "09f1c8c9e941af3e584d59641ea9b87d83c0cb0fd007eb5ef391a7e2643c1a46",
+      "more_itertools/__init__.py": "19cb2d318e8d45eb7d56136a55f1452c9469d21597571c31d752aa8232a2c07b",
+      "more_itertools/more.py": "bc51d6f1c05613084fb566a8310771ab946864f0bb4815d26d4c6bb8d44bf9ff",
+      "more_itertools/recipes.py": "ea9ac19767d3949d72bd0fc24f51aff33f24a693201b5d8e595a0d58ef8f4b1c"
+    }
+  },
+  "v2": {
+    "repo": "vepo",
+    "revision": "2826c56338485620186e1b3cccb9419781e1536d",
+    "files": {
+      "scripts/bench_guard.py": "15c598e44facb1c91d2c66238f929f79ebf71dd869822df2576dcd89117c1e98",
+      "scripts/render_bench.py": "491c4c79747ec8a206c998cf7d92ef2ab2b719179fd10e8d0557afaaed0c1f41"
+    }
+  },
+  "v3": {
+    "repo": "vepo",
+    "revision": "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "files": {
+      "scripts/bench_guard.py": "15c598e44facb1c91d2c66238f929f79ebf71dd869822df2576dcd89117c1e98",
+      "scripts/render_bench.py": "654c52b4c2321e6c533771d939a5c37cb4a8dc38fd459b7dd5117fc729ceecd2"
+    }
+  },
+  "m2": {
+    "repo": "more-itertools",
+    "revision": "81c21a8db1c922260cd673841257fb9b112c1318",
+    "files": {
+      "LICENSE": "09f1c8c9e941af3e584d59641ea9b87d83c0cb0fd007eb5ef391a7e2643c1a46",
+      "more_itertools/__init__.py": "19cb2d318e8d45eb7d56136a55f1452c9469d21597571c31d752aa8232a2c07b",
+      "more_itertools/more.py": "1bdc5f323ea18906436a42268b942d5b4d15ac8b3ff17c1211a59fb192fa068e",
+      "more_itertools/recipes.py": "ea9ac19767d3949d72bd0fc24f51aff33f24a693201b5d8e595a0d58ef8f4b1c"
+    }
+  },
+  "m3": {
+    "repo": "more-itertools",
+    "revision": "a54fa18cd4c8be04382216eb026ec686fda69e3d",
+    "files": {
+      "LICENSE": "09f1c8c9e941af3e584d59641ea9b87d83c0cb0fd007eb5ef391a7e2643c1a46",
+      "more_itertools/__init__.py": "e7988a22d707340f59eb4cc01a4a534994fdcfb8420c01f768b42fd5e9caeccc",
+      "more_itertools/more.py": "0acba014d6fe56fd54f4a535a8e5531cb16093d03aa3c2620af76af6d243ec98",
+      "more_itertools/recipes.py": "1be60fb3d676b25aa7a4f404abe7389ce8aab30d510e06aebb2d57e1a535092f"
+    }
+  },
+  "p3": {
+    "repo": "vepo",
+    "revision": "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "files": {
+      "scripts/proc_sampler.py": "f72589b3b58e1040293afc0e099567c29f9e9117de7a98be7e8cd09e677d5a07"
+    }
+  },
+  "p2": {
+    "repo": "vepo",
+    "revision": "c0e268f33f91f880a023790ddc95dbbd9b9593ef",
+    "files": {
+      "scripts/git_workflow_bench.py": "6489e6a99d91fea8306787cbe1f75344b6e7856bd304d2c8c80e01f872205462"
+    }
+  },
+  "i1": {
+    "repo": "more-itertools",
+    "revision": "4aeb4338ae1407d8da9723e86da99efeb446f719",
+    "files": {
+      "LICENSE": "09f1c8c9e941af3e584d59641ea9b87d83c0cb0fd007eb5ef391a7e2643c1a46",
+      "more_itertools/__init__.py": "e7988a22d707340f59eb4cc01a4a534994fdcfb8420c01f768b42fd5e9caeccc",
+      "more_itertools/more.py": "1bdc5f323ea18906436a42268b942d5b4d15ac8b3ff17c1211a59fb192fa068e",
+      "more_itertools/recipes.py": "468ab191bbb5fd62e8603d741e6983acdfa9d697d0ff9252b0c56ffdd24ca9bc"
+    }
+  },
+  "p1": {
+    "repo": "vepo",
+    "revision": "3d441352e6103e2284ebdc73e1d038890a7c7715",
+    "files": {
+      "scripts/check-select.py": "13852b6de83aa07d90ccea896de08bdba7d0f999e041a9e0c9bbf03935ffde71"
+    }
+  },
+  "i3": {
+    "repo": "more-itertools",
+    "revision": "4aeb4338ae1407d8da9723e86da99efeb446f719",
+    "files": {
+      "LICENSE": "09f1c8c9e941af3e584d59641ea9b87d83c0cb0fd007eb5ef391a7e2643c1a46",
+      "more_itertools/__init__.py": "e7988a22d707340f59eb4cc01a4a534994fdcfb8420c01f768b42fd5e9caeccc",
+      "more_itertools/more.py": "1bdc5f323ea18906436a42268b942d5b4d15ac8b3ff17c1211a59fb192fa068e",
+      "more_itertools/recipes.py": "468ab191bbb5fd62e8603d741e6983acdfa9d697d0ff9252b0c56ffdd24ca9bc"
+    }
+  },
+  "i2": {
+    "repo": "more-itertools",
+    "revision": "08dca284ba5446a026afdc34067b658f9da989eb",
+    "files": {
+      "LICENSE": "09f1c8c9e941af3e584d59641ea9b87d83c0cb0fd007eb5ef391a7e2643c1a46",
+      "more_itertools/__init__.py": "e7988a22d707340f59eb4cc01a4a534994fdcfb8420c01f768b42fd5e9caeccc",
+      "more_itertools/more.py": "6b1a199256e5cf49795bb2c451215422b4f69a28f166230544d8c97862f8f48b",
+      "more_itertools/recipes.py": "468ab191bbb5fd62e8603d741e6983acdfa9d697d0ff9252b0c56ffdd24ca9bc"
+    }
+  }
+}

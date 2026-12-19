@@ -1,0 +1,22 @@
+--- a/scripts/proc_sampler.py
++++ b/scripts/proc_sampler.py
+@@ -131 +131 @@
+-def descendants(procs: dict[int, Proc], root: int) -> set[int]:
++def _children(procs: dict[int, Proc]) -> dict[int, list[int]]:
+@@ -134,0 +135,4 @@
++    return kids
++
++
++def _walk_children(kids: dict[int, list[int]], root: int) -> set[int]:
+@@ -142,0 +147,4 @@
++
++
++def descendants(procs: dict[int, Proc], root: int) -> set[int]:
++    return _walk_children(_children(procs), root)
+@@ -182 +190,2 @@
+-        tree = descendants(procs, self.root)
++        kids = _children(procs)
++        tree = _walk_children(kids, self.root)
+@@ -188 +197 @@
+-                detached |= descendants(procs, pid) - tree - skip  # a daemon's own helpers
++                detached |= _walk_children(kids, pid) - tree - skip  # a daemon's own helpers

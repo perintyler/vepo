@@ -1,0 +1,190 @@
+{
+  "seal": "76b040abb4d97b95364b36778a01da713a4574781d4f4a21d548e5489d62d512",
+  "sessions": [
+    {
+      "rep": 1,
+      "arm": "short",
+      "public": true,
+      "verified": false,
+      "usd": 0.023772400000000003,
+      "usage": {
+        "input_tokens": 14372,
+        "cached_input_tokens": 11264,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 1643,
+        "reasoning_output_tokens": 998
+      },
+      "wall_s": 37.74325929200859,
+      "prompt_hash": "ef36e03bb66a01b2acbe900d96a27d9f5c767bc12a3a025ff616640e43479010",
+      "grade": {
+        "passed": false,
+        "checks": 11,
+        "reason": "case 11: result or exception differs at construction",
+        "artifact": "e792bd18ec910bfbb7d97e54e31efa322f39967e935636ff6c5141897f2d4256",
+        "grade_s": 0.07679958301014267
+      }
+    },
+    {
+      "rep": 1,
+      "arm": "wide",
+      "public": true,
+      "verified": true,
+      "usd": 0.0177528,
+      "usage": {
+        "input_tokens": 15841,
+        "cached_input_tokens": 13568,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 1185,
+        "reasoning_output_tokens": 621
+      },
+      "wall_s": 28.78726441701292,
+      "prompt_hash": "e6fd0934865c9ea2cdaf0b1539b78a17da38776ed32e1170de57c5c83c3be693",
+      "grade": {
+        "passed": true,
+        "checks": 16,
+        "reason": "all held-out cases match",
+        "artifact": "1f09dad99b89ea41ead409008c983ee59f3772d163c9e7f6ddf8d062e6cec12f",
+        "grade_s": 0.0854627919907216
+      }
+    },
+    {
+      "rep": 2,
+      "arm": "short",
+      "public": true,
+      "verified": false,
+      "usd": 0.019834400000000002,
+      "usage": {
+        "input_tokens": 14368,
+        "cached_input_tokens": 11264,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 1250,
+        "reasoning_output_tokens": 569
+      },
+      "wall_s": 29.468189790990436,
+      "prompt_hash": "ef36e03bb66a01b2acbe900d96a27d9f5c767bc12a3a025ff616640e43479010",
+      "grade": {
+        "passed": false,
+        "checks": 11,
+        "reason": "case 11: result or exception differs at construction",
+        "artifact": "9df3b01e5114fb0d0954530783043b023cc2dd24f75f2652b8c7ff50cbfe2e2f",
+        "grade_s": 0.07469916599802673
+      }
+    },
+    {
+      "rep": 2,
+      "arm": "wide",
+      "public": true,
+      "verified": true,
+      "usd": 0.016342799999999998,
+      "usage": {
+        "input_tokens": 15841,
+        "cached_input_tokens": 13568,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 1044,
+        "reasoning_output_tokens": 445
+      },
+      "wall_s": 26.13018891599495,
+      "prompt_hash": "e6fd0934865c9ea2cdaf0b1539b78a17da38776ed32e1170de57c5c83c3be693",
+      "grade": {
+        "passed": true,
+        "checks": 16,
+        "reason": "all held-out cases match",
+        "artifact": "eb7a062186f8640dc0547885e0c587fbdbf322907ffc0e2a44e098e7ba4e1fc7",
+        "grade_s": 0.09761404199525714
+      }
+    },
+    {
+      "rep": 3,
+      "arm": "short",
+      "public": true,
+      "verified": false,
+      "usd": 0.0178244,
+      "usage": {
+        "input_tokens": 14368,
+        "cached_input_tokens": 11264,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 1049,
+        "reasoning_output_tokens": 474
+      },
+      "wall_s": 26.212397875002353,
+      "prompt_hash": "ef36e03bb66a01b2acbe900d96a27d9f5c767bc12a3a025ff616640e43479010",
+      "grade": {
+        "passed": false,
+        "checks": 11,
+        "reason": "case 11: result or exception differs at construction",
+        "artifact": "5a0bf1f27244390bc3649c44732b4f8dbcedea2efb6d87949c0c7116f1a9107a",
+        "grade_s": 0.07806166599038988
+      }
+    },
+    {
+      "rep": 3,
+      "arm": "wide",
+      "public": true,
+      "verified": true,
+      "usd": 0.0232364,
+      "usage": {
+        "input_tokens": 15839,
+        "cached_input_tokens": 11264,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 1296,
+        "reasoning_output_tokens": 711
+      },
+      "wall_s": 30.620101917011198,
+      "prompt_hash": "e6fd0934865c9ea2cdaf0b1539b78a17da38776ed32e1170de57c5c83c3be693",
+      "grade": {
+        "passed": true,
+        "checks": 16,
+        "reason": "all held-out cases match",
+        "artifact": "93094fdfdbdc05342c07e6202f391aa1753d5db1b191589d6e5b70ae8e0466b6",
+        "grade_s": 0.07561612501740456
+      }
+    },
+    {
+      "rep": 4,
+      "arm": "short",
+      "public": true,
+      "verified": false,
+      "usd": 0.0222784,
+      "usage": {
+        "input_tokens": 14370,
+        "cached_input_tokens": 11264,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 1494,
+        "reasoning_output_tokens": 783
+      },
+      "wall_s": 34.686767250008415,
+      "prompt_hash": "ef36e03bb66a01b2acbe900d96a27d9f5c767bc12a3a025ff616640e43479010",
+      "grade": {
+        "passed": false,
+        "checks": 11,
+        "reason": "case 11: result or exception differs at construction",
+        "artifact": "8f0ff5dc65d9d28671a99bf7f19307603d2f740c5612ed1ef881e76c09f35d43",
+        "grade_s": 0.08499583401135169
+      }
+    },
+    {
+      "rep": 4,
+      "arm": "wide",
+      "public": true,
+      "verified": true,
+      "usd": 0.024472400000000002,
+      "usage": {
+        "input_tokens": 14797,
+        "cached_input_tokens": 11264,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 1628,
+        "reasoning_output_tokens": 873
+      },
+      "wall_s": 38.061458875017706,
+      "prompt_hash": "e6fd0934865c9ea2cdaf0b1539b78a17da38776ed32e1170de57c5c83c3be693",
+      "grade": {
+        "passed": true,
+        "checks": 16,
+        "reason": "all held-out cases match",
+        "artifact": "0ffaed3791288abf8f04af49fa4f6d2367aebc6e86ff89faf1a1d90ab4270a96",
+        "grade_s": 0.09582874999614432
+      }
+    }
+  ],
+  "commands": 96
+}

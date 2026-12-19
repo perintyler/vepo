@@ -1,0 +1,10 @@
+--- a/more_itertools/more.py
++++ b/more_itertools/more.py
+@@ -2379,2 +2379,2 @@
+-        len_self = len(self)
+-        if len_self != len(other):
++        len_self = self._len
++        if len_self != other._len:
+@@ -2414 +2414 @@
+-        len_self = len(self)
++        len_self = self._len

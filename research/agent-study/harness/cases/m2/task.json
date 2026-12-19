@@ -1,0 +1,8 @@
+{
+  "repo": "more-itertools",
+  "category": "repair",
+  "revision": "81c21a8db1c922260cd673841257fb9b112c1318",
+  "target": "more_itertools/more.py",
+  "prompt": "all_unique can report that keyed values are unique even when applying the supplied callable makes two keys equal. Fix the handling of supplied key callables while preserving the behavior for omitted keys, unhashable values, and lazy iterables. Edit only more_itertools/more.py. Run python3 -IB check.py to check your change.",
+  "reference": "71e070b35d8c136484e91189719c2a4eccd36fc3"
+}

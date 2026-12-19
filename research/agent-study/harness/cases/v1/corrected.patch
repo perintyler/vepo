@@ -1,0 +1,10 @@
+--- a/scripts/render_bench.py
++++ b/scripts/render_bench.py
+@@ -105,3 +105,4 @@
+-    elif not meta.get("load"):
+-        # Files from before the load record still name the load average at the start; apply
+-        # the same rule the record uses (above half the cores is noisy).
++    elif "load" not in meta:
++        # Files from before the load record have no `load` key but still name the load average
++        # at the start; apply the same rule the record uses (above half the cores is noisy). A
++        # current run always writes the key, `null` when it ran without a guard session.

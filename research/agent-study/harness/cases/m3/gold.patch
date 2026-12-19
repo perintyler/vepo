@@ -1,0 +1,5 @@
+--- a/more_itertools/more.py
++++ b/more_itertools/more.py
+@@ -2602 +2602 @@
+-    if window_size is None:
++    if window_size in (None, 1):

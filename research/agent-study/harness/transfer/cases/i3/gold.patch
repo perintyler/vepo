@@ -1,0 +1,9 @@
+--- a/more_itertools/more.py
++++ b/more_itertools/more.py
+@@ -1313,4 +1313,2 @@
+-    for xs in zip_longest(*iterables, fillvalue=_marker):
+-        for x in xs:
+-            if x is not _marker:
+-                yield x
++    i = flatten(zip_longest(*iterables, fillvalue=_marker))
++    return filter(partial(is_not, _marker), i)

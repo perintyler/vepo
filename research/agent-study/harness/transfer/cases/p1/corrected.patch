@@ -1,0 +1,11 @@
+--- a/scripts/check-select.py
++++ b/scripts/check-select.py
+@@ -28,0 +29,2 @@
++# Scripts that vepo-cli's integration tests execute or read.
++SCRIPTS_RUN_BY_CLI_TESTS = {"scripts/vepo-wt", "scripts/vepo-codex"}
+@@ -46 +48,4 @@
+-    # anything else (docs, markdown, other scripts): no Rust effect, formatting only
++    elif path in SCRIPTS_RUN_BY_CLI_TESTS and "vepo-cli" in pkgs:
++        direct.add("vepo-cli")
++        reasons.append(f"{path} -> vepo-cli (its tests run this script)")
++    # anything else (docs, markdown): no Rust effect, formatting only

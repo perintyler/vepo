@@ -1,0 +1,1226 @@
+{
+  "transfer": {
+    "arms": {
+      "A": {
+        "n": 6,
+        "verified": 5,
+        "missing": 0,
+        "reported_usd": 0.2086205,
+        "per_dollar": 23.966963936909366,
+        "per_hour": 90.67969869239168,
+        "wall_s": 198.50088012599736,
+        "median_s": 30.19830487499712,
+        "median_to_correct_artifact": 22.3550763130188,
+        "checks": 9,
+        "observations_received": 0,
+        "rejected_public_passes": 1,
+        "unsolved_s": 64.43767625000328,
+        "grader_s": 2.2434824160009157
+      },
+      "G": {
+        "n": 6,
+        "verified": 5,
+        "missing": 1,
+        "reported_usd": 0.0785184,
+        "per_dollar": null,
+        "per_hour": 45.51477582218069,
+        "wall_s": 395.4759674160159,
+        "median_s": 23.109884124511154,
+        "median_to_correct_artifact": 15.578301906585693,
+        "checks": 5,
+        "observations_received": 0,
+        "rejected_public_passes": 0,
+        "unsolved_s": 300.543628000014,
+        "grader_s": 2.393241707031848
+      },
+      "V": {
+        "n": 6,
+        "verified": 5,
+        "missing": 0,
+        "reported_usd": 0.0906228,
+        "per_dollar": 55.173753183525555,
+        "per_hour": 155.3438314713323,
+        "wall_s": 115.87199716598843,
+        "median_s": 17.06903764550225,
+        "median_to_correct_artifact": 21.689903020858765,
+        "checks": 6,
+        "observations_received": 0,
+        "rejected_public_passes": 1,
+        "unsolved_s": 12.441482750000432,
+        "grader_s": 2.3931453749828506
+      },
+      "M": {
+        "n": 6,
+        "verified": 5,
+        "missing": 0,
+        "reported_usd": 0.08254399999999999,
+        "per_dollar": 60.57375460360536,
+        "per_hour": 155.2396498493027,
+        "wall_s": 115.94975908199558,
+        "median_s": 18.179972083002212,
+        "median_to_correct_artifact": 19.256351232528687,
+        "checks": 7,
+        "observations_received": 6,
+        "rejected_public_passes": 1,
+        "unsolved_s": 17.0979510830075,
+        "grader_s": 2.562219207029557
+      }
+    },
+    "relative": {
+      "V/A": {
+        "matched": 6,
+        "relative_per_dollar": 2.3020751952047385,
+        "uncached": 4.925025737433419,
+        "per_agent_hour": 1.713104848289115,
+        "resampling_interval": [
+          1.7286820204315234,
+          3.379445723563254
+        ],
+        "leave_one_out": {
+          "p1": 2.4970436332235124,
+          "i1": 2.348094912218023,
+          "p2": 2.3347264325867494,
+          "i2": 2.3510744799547583,
+          "p3": 2.4204242483479126,
+          "i3": 1.8981804314665505
+        },
+        "exposure_order": {
+          "1": 1.6876102353524776,
+          "2": 2.1276653862078483,
+          "3": 3.193486432865433
+        }
+      },
+      "M/A": {
+        "matched": 6,
+        "relative_per_dollar": 2.52738539445629,
+        "uncached": 4.816076055746201,
+        "per_agent_hour": 1.7119559514187912,
+        "resampling_interval": [
+          1.884071609465002,
+          3.6075208296146166
+        ],
+        "leave_one_out": {
+          "p1": 2.7803022879819705,
+          "i1": 2.5262798163647586,
+          "p2": 2.568829621186117,
+          "i2": 2.6249189438238036,
+          "p3": 2.590231451350472,
+          "i3": 2.111662066191743
+        },
+        "exposure_order": {
+          "1": 1.8924140115578354,
+          "2": 2.2420254990122768,
+          "3": 3.620588036327353
+        }
+      },
+      "G/A": {
+        "matched": 5,
+        "relative_per_dollar": 1.9525257773973996,
+        "uncached": 4.37842278203724,
+        "per_agent_hour": 1.4121974102894193,
+        "resampling_interval": [
+          1.788092483025129,
+          2.077536730945822
+        ],
+        "leave_one_out": {
+          "p1": 2.023741378426194,
+          "i1": 1.9535994764397908,
+          "p2": 1.9286111525828606,
+          "i2": 1.9469457831325296,
+          "p3": 1.9080892391709072,
+          "i3": 1.9525257773973996
+        },
+        "exposure_order": {
+          "1": 1.7877218718981722,
+          "2": 1.9971095301839534,
+          "3": 2.1562037774490843
+        }
+      },
+      "V/G": {
+        "matched": 5,
+        "relative_per_dollar": 0.9721666435547456,
+        "uncached": 0.9883009284316584,
+        "per_agent_hour": 0.9178368680851069,
+        "resampling_interval": [
+          0.8748867854161858,
+          1.0674241661958097
+        ],
+        "leave_one_out": {
+          "p1": 0.9925812814150282,
+          "i1": 0.9654776265150209,
+          "p2": 0.9223100437883835,
+          "i2": 0.9671405266837566,
+          "p3": 1.0101554663991974,
+          "i3": 0.9721666435547456
+        },
+        "exposure_order": {
+          "1": 0.94400044094141,
+          "2": 1.0653724064958368,
+          "3": 0.8292291725634493
+        }
+      },
+      "M/V": {
+        "matched": 6,
+        "relative_per_dollar": 1.0978726497383215,
+        "uncached": 0.9778783528258281,
+        "per_agent_hour": 0.9993293481881912,
+        "resampling_interval": [
+          1.026217483179908,
+          1.1754943016167507
+        ],
+        "leave_one_out": {
+          "p1": 1.1134376071726029,
+          "i1": 1.0758848814924695,
+          "p2": 1.1002700724726853,
+          "i2": 1.1164763031557874,
+          "p3": 1.0701559667147043,
+          "i3": 1.1124664606094665
+        },
+        "exposure_order": {
+          "1": 1.1213572730924934,
+          "2": 1.053749106201447,
+          "3": 1.133741480491806
+        }
+      },
+      "M/G": {
+        "matched": 5,
+        "relative_per_dollar": 1.0815027850779326,
+        "uncached": 0.9852756534642165,
+        "per_agent_hour": 0.960350056692678,
+        "resampling_interval": [
+          0.9700765605564218,
+          1.199761341108994
+        ],
+        "leave_one_out": {
+          "p1": 1.126944109339671,
+          "i1": 1.0514397242535516,
+          "p2": 1.034072838991555,
+          "i2": 1.09972374409561,
+          "p3": 1.0944705938287453,
+          "i3": 1.0815027850779326
+        },
+        "exposure_order": {
+          "1": 1.058561760252171,
+          "2": 1.1226352211166726,
+          "3": 1.025793650793651
+        }
+      }
+    },
+    "by_category": {
+      "diagnosis": {
+        "A": {
+          "n": 2,
+          "verified": 2,
+          "missing": 0,
+          "reported_usd": 0.0489893,
+          "per_dollar": 40.82524143027151,
+          "per_hour": 151.9881905014381,
+          "wall_s": 47.37210158398375,
+          "median_s": 23.686050791991875,
+          "median_to_correct_artifact": 18.629759311676025,
+          "checks": 2,
+          "observations_received": 0,
+          "rejected_public_passes": 0,
+          "unsolved_s": 0,
+          "grader_s": 0.8562134169915225
+        },
+        "G": {
+          "n": 2,
+          "verified": 2,
+          "missing": 0,
+          "reported_usd": 0.027403200000000003,
+          "per_dollar": 72.9841770304198,
+          "per_hour": 173.94992783352532,
+          "wall_s": 41.391221541009145,
+          "median_s": 20.695610770504572,
+          "median_to_correct_artifact": 20.689366340637207,
+          "checks": 2,
+          "observations_received": 0,
+          "rejected_public_passes": 0,
+          "unsolved_s": 0,
+          "grader_s": 0.7208521660068072
+        },
+        "V": {
+          "n": 2,
+          "verified": 2,
+          "missing": 0,
+          "reported_usd": 0.0290288,
+          "per_dollar": 68.89709529846222,
+          "per_hour": 185.38568929206284,
+          "wall_s": 38.837949290988036,
+          "median_s": 19.418974645494018,
+          "median_to_correct_artifact": 19.41321563720703,
+          "checks": 2,
+          "observations_received": 0,
+          "rejected_public_passes": 0,
+          "unsolved_s": 0,
+          "grader_s": 0.7497090009856038
+        },
+        "M": {
+          "n": 2,
+          "verified": 2,
+          "missing": 0,
+          "reported_usd": 0.0258872,
+          "per_dollar": 77.25825890787725,
+          "per_hour": 173.60567041194065,
+          "wall_s": 41.47329970798455,
+          "median_s": 20.736649853992276,
+          "median_to_correct_artifact": 20.72654640674591,
+          "checks": 2,
+          "observations_received": 0,
+          "rejected_public_passes": 0,
+          "unsolved_s": 0,
+          "grader_s": 0.7694928330020048
+        }
+      },
+      "repair": {
+        "A": {
+          "n": 2,
+          "verified": 2,
+          "missing": 0,
+          "reported_usd": 0.0739985,
+          "per_dollar": 27.027574883274664,
+          "per_hour": 133.9959696640131,
+          "wall_s": 53.73295941701508,
+          "median_s": 26.86647970850754,
+          "median_to_correct_artifact": 21.473409414291382,
+          "checks": 2,
+          "observations_received": 0,
+          "rejected_public_passes": 0,
+          "unsolved_s": 0,
+          "grader_s": 0.23577970801852643
+        },
+        "G": {
+          "n": 2,
+          "verified": 2,
+          "missing": 0,
+          "reported_usd": 0.037052800000000004,
+          "per_dollar": 53.97702737714828,
+          "per_hour": 189.7610615231858,
+          "wall_s": 37.942452166986186,
+          "median_s": 18.971226083493093,
+          "median_to_correct_artifact": 18.963740468025208,
+          "checks": 2,
+          "observations_received": 0,
+          "rejected_public_passes": 0,
+          "unsolved_s": 0,
+          "grader_s": 0.2165525830059778
+        },
+        "V": {
+          "n": 2,
+          "verified": 2,
+          "missing": 0,
+          "reported_usd": 0.034779199999999996,
+          "per_dollar": 57.50563555228413,
+          "per_hour": 167.84792525455538,
+          "wall_s": 42.8959725839959,
+          "median_s": 21.44798629199795,
+          "median_to_correct_artifact": 21.441406846046448,
+          "checks": 2,
+          "observations_received": 0,
+          "rejected_public_passes": 0,
+          "unsolved_s": 0,
+          "grader_s": 0.22102108300896361
+        },
+        "M": {
+          "n": 2,
+          "verified": 2,
+          "missing": 0,
+          "reported_usd": 0.0330052,
+          "per_dollar": 60.596512064765555,
+          "per_hour": 188.89449784978237,
+          "wall_s": 38.116515208006604,
+          "median_s": 19.058257604003302,
+          "median_to_correct_artifact": 19.05070447921753,
+          "checks": 2,
+          "observations_received": 2,
+          "rejected_public_passes": 0,
+          "unsolved_s": 0,
+          "grader_s": 0.2531189580040518
+        }
+      },
+      "optimization": {
+        "A": {
+          "n": 2,
+          "verified": 1,
+          "missing": 0,
+          "reported_usd": 0.0856327,
+          "per_dollar": 11.677781968803972,
+          "per_hour": 36.96257223710735,
+          "wall_s": 97.39581912499852,
+          "median_s": 48.69790956249926,
+          "median_to_correct_artifact": 25.37024211883545,
+          "checks": 5,
+          "observations_received": 0,
+          "rejected_public_passes": 1,
+          "unsolved_s": 64.43767625000328,
+          "grader_s": 1.1514892909908667
+        },
+        "G": {
+          "n": 2,
+          "verified": 1,
+          "missing": 1,
+          "reported_usd": 0.0140624,
+          "per_dollar": null,
+          "per_hour": 11.387277411622915,
+          "wall_s": 316.1422937080206,
+          "median_s": 158.0711468540103,
+          "median_to_correct_artifact": 15.578301906585693,
+          "checks": 1,
+          "observations_received": 0,
+          "rejected_public_passes": 0,
+          "unsolved_s": 300.543628000014,
+          "grader_s": 1.4558369580190629
+        },
+        "V": {
+          "n": 2,
+          "verified": 1,
+          "missing": 0,
+          "reported_usd": 0.0268148,
+          "per_dollar": 37.29283828333607,
+          "per_hour": 105.45409983756795,
+          "wall_s": 34.1380752910045,
+          "median_s": 17.06903764550225,
+          "median_to_correct_artifact": 21.689903020858765,
+          "checks": 2,
+          "observations_received": 0,
+          "rejected_public_passes": 1,
+          "unsolved_s": 12.441482750000432,
+          "grader_s": 1.4224152909882832
+        },
+        "M": {
+          "n": 2,
+          "verified": 1,
+          "missing": 0,
+          "reported_usd": 0.0236516,
+          "per_dollar": 42.28043768709094,
+          "per_hour": 99.0100530287916,
+          "wall_s": 36.359944166004425,
+          "median_s": 18.179972083002212,
+          "median_to_correct_artifact": 19.256351232528687,
+          "checks": 3,
+          "observations_received": 4,
+          "rejected_public_passes": 1,
+          "unsolved_s": 17.0979510830075,
+          "grader_s": 1.5396074160235003
+        }
+      }
+    }
+  },
+  "replication": {
+    "arms": {
+      "A": {
+        "n": 6,
+        "verified": 5,
+        "missing": 0,
+        "reported_usd": 0.1952322,
+        "per_dollar": 25.610529410619765,
+        "per_hour": 94.4378735634968,
+        "wall_s": 190.6014962090121,
+        "median_s": 31.173505208498682,
+        "median_to_correct_artifact": 20.87608790397644,
+        "checks": 11,
+        "observations_received": 0,
+        "rejected_public_passes": 1,
+        "unsolved_s": 46.717894875007914,
+        "grader_s": 2.6563380830339156
+      },
+      "G": {
+        "n": 6,
+        "verified": 5,
+        "missing": 0,
+        "reported_usd": 0.0927704,
+        "per_dollar": 53.896501470296556,
+        "per_hour": 162.21373821602927,
+        "wall_s": 110.96470741601661,
+        "median_s": 19.478317125016474,
+        "median_to_correct_artifact": 20.921349048614502,
+        "checks": 7,
+        "observations_received": 0,
+        "rejected_public_passes": 1,
+        "unsolved_s": 18.028818875027355,
+        "grader_s": 2.9121814169629943
+      },
+      "V": {
+        "n": 6,
+        "verified": 5,
+        "missing": 0,
+        "reported_usd": 0.0850668,
+        "per_dollar": 58.77733733959665,
+        "per_hour": 173.84284337141543,
+        "wall_s": 103.54179470904637,
+        "median_s": 15.401858229000936,
+        "median_to_correct_artifact": 14.345627069473267,
+        "checks": 6,
+        "observations_received": 0,
+        "rejected_public_passes": 1,
+        "unsolved_s": 16.452299333002884,
+        "grader_s": 2.0949772080639377
+      },
+      "M": {
+        "n": 6,
+        "verified": 4,
+        "missing": 0,
+        "reported_usd": 0.09489120000000001,
+        "per_dollar": 42.15354005429376,
+        "per_hour": 115.15511783403991,
+        "wall_s": 125.04871924800682,
+        "median_s": 16.59124702049303,
+        "median_to_correct_artifact": 10.968340039253235,
+        "checks": 7,
+        "observations_received": 6,
+        "rejected_public_passes": 2,
+        "unsolved_s": 60.05533820798155,
+        "grader_s": 2.08217891692766
+      }
+    },
+    "relative": {
+      "V/A": {
+        "matched": 6,
+        "relative_per_dollar": 2.29504577579032,
+        "uncached": 5.582904146813921,
+        "per_agent_hour": 1.8408170028789292,
+        "resampling_interval": [
+          1.8243596903522468,
+          2.939521474445603
+        ],
+        "leave_one_out": {
+          "p1": 2.494618051454086,
+          "i1": 2.3422711915470527,
+          "p2": 2.29394715727093,
+          "i2": 2.33418847506736,
+          "p3": 2.2507636107319478,
+          "i3": 2.07472931833223
+        },
+        "exposure_order": {
+          "1": 1.688150466197143,
+          "2": 2.2130019334606583,
+          "3": 3.1533715751347424
+        }
+      },
+      "M/A": {
+        "matched": 6,
+        "relative_per_dollar": 1.6459456725175778,
+        "uncached": 4.1929810045851,
+        "per_agent_hour": 1.2193743197385056,
+        "resampling_interval": [
+          0.7761786102625172,
+          2.7016019913198877
+        ],
+        "leave_one_out": {
+          "p1": 1.7069302402646738,
+          "i1": 1.5524456573417265,
+          "p2": 2.1537144026526365,
+          "i2": 1.5023646548557543,
+          "p3": 1.5192331413438593,
+          "i3": 1.4880977471447694
+        },
+        "exposure_order": {
+          "1": 1.5077001922660658,
+          "2": 1.0035566117425658,
+          "3": 2.7921525902283335
+        }
+      },
+      "G/A": {
+        "matched": 6,
+        "relative_per_dollar": 2.1044665108698464,
+        "uncached": 5.498951080567863,
+        "per_agent_hour": 1.7176767338684549,
+        "resampling_interval": [
+          1.645996117545769,
+          2.596575070181982
+        ],
+        "leave_one_out": {
+          "p1": 2.3150383666758017,
+          "i1": 2.126670574443142,
+          "p2": 1.9599905533063429,
+          "i2": 2.161609411525561,
+          "p3": 2.116674558080808,
+          "i3": 1.9558996755677562
+        },
+        "exposure_order": {
+          "1": 1.5441726872016899,
+          "2": 2.294141551172056,
+          "3": 2.478262646073384
+        }
+      },
+      "V/G": {
+        "matched": 6,
+        "relative_per_dollar": 1.0905594191858634,
+        "uncached": 1.0152671054926694,
+        "per_agent_hour": 1.0716900139487509,
+        "resampling_interval": [
+          0.9581410206530508,
+          1.2234384993102283
+        ],
+        "leave_one_out": {
+          "p1": 1.0775709324576532,
+          "i1": 1.1013794142331446,
+          "p2": 1.1703868436514806,
+          "i2": 1.0798382273049043,
+          "p3": 1.0633489225536488,
+          "i3": 1.0607544672402383
+        },
+        "exposure_order": {
+          "1": 1.0932394285877223,
+          "2": 0.9646318172172315,
+          "3": 1.2724121796093792
+        }
+      },
+      "M/V": {
+        "matched": 6,
+        "relative_per_dollar": 0.7171733522181192,
+        "uncached": 0.751039404281725,
+        "per_agent_hour": 0.6624093094704558,
+        "resampling_interval": [
+          0.32905969382977546,
+          1.020346838624025
+        ],
+        "leave_one_out": {
+          "p1": 0.6842451249279313,
+          "i1": 0.6627950097940399,
+          "p2": 0.9388683587702492,
+          "i2": 0.6436346811336215,
+          "p3": 0.6749856511363294,
+          "i3": 0.7172491052186875
+        },
+        "exposure_order": {
+          "1": 0.8931077071953347,
+          "2": 0.4534820311581108,
+          "3": 0.8854499140682544
+        }
+      },
+      "M/G": {
+        "matched": 6,
+        "relative_per_dollar": 0.7821201544505708,
+        "uncached": 0.7625056020960458,
+        "per_agent_hour": 0.7098974421061752,
+        "resampling_interval": [
+          0.32231398559119867,
+          1.198978810314016
+        ],
+        "leave_one_out": {
+          "p1": 0.7373226572981945,
+          "i1": 0.7299887796436111,
+          "p2": 1.0988391750253579,
+          "i2": 0.6950213331072873,
+          "p3": 0.7177452648749888,
+          "i3": 0.7608251924847863
+        },
+        "exposure_order": {
+          "1": 0.9763805594815185,
+          "2": 0.4374431957914096,
+          "3": 1.126657255094525
+        }
+      }
+    },
+    "by_category": {
+      "diagnosis": {
+        "A": {
+          "n": 2,
+          "verified": 2,
+          "missing": 0,
+          "reported_usd": 0.0473641,
+          "per_dollar": 42.22607417854451,
+          "per_hour": 168.10262300902892,
+          "wall_s": 42.830979500024114,
+          "median_s": 21.415489750012057,
+          "median_to_correct_artifact": 16.35925567150116,
+          "checks": 2,
+          "observations_received": 0,
+          "rejected_public_passes": 0,
+          "unsolved_s": 0,
+          "grader_s": 0.6469632490188815
+        },
+        "G": {
+          "n": 2,
+          "verified": 2,
+          "missing": 0,
+          "reported_usd": 0.030672800000000004,
+          "per_dollar": 65.20435043426096,
+          "per_hour": 170.8214428752718,
+          "wall_s": 42.149275165982544,
+          "median_s": 21.074637582991272,
+          "median_to_correct_artifact": 21.068712949752808,
+          "checks": 2,
+          "observations_received": 0,
+          "rejected_public_passes": 0,
+          "unsolved_s": 0,
+          "grader_s": 0.7362787919701077
+        },
+        "V": {
+          "n": 2,
+          "verified": 2,
+          "missing": 0,
+          "reported_usd": 0.0280568,
+          "per_dollar": 71.28396681018505,
+          "per_hour": 198.84513758793094,
+          "wall_s": 36.209082542016404,
+          "median_s": 18.104541271008202,
+          "median_to_correct_artifact": 18.099323511123657,
+          "checks": 2,
+          "observations_received": 0,
+          "rejected_public_passes": 0,
+          "unsolved_s": 0,
+          "grader_s": 0.6940910000121221
+        },
+        "M": {
+          "n": 2,
+          "verified": 2,
+          "missing": 0,
+          "reported_usd": 0.0314148,
+          "per_dollar": 63.66426015763271,
+          "per_hour": 165.39847466232675,
+          "wall_s": 43.531235791015206,
+          "median_s": 21.765617895507603,
+          "median_to_correct_artifact": 21.75315010547638,
+          "checks": 2,
+          "observations_received": 0,
+          "rejected_public_passes": 0,
+          "unsolved_s": 0,
+          "grader_s": 0.6506123339931946
+        }
+      },
+      "repair": {
+        "A": {
+          "n": 2,
+          "verified": 2,
+          "missing": 0,
+          "reported_usd": 0.0750845,
+          "per_dollar": 26.63665603420147,
+          "per_hour": 111.49329250948547,
+          "wall_s": 64.57787583398749,
+          "median_s": 32.288937916993746,
+          "median_to_correct_artifact": 26.774112939834595,
+          "checks": 3,
+          "observations_received": 0,
+          "rejected_public_passes": 0,
+          "unsolved_s": 0,
+          "grader_s": 0.24587020900798962
+        },
+        "G": {
+          "n": 2,
+          "verified": 2,
+          "missing": 0,
+          "reported_usd": 0.0327288,
+          "per_dollar": 61.10825939233946,
+          "per_hour": 241.13495794437978,
+          "wall_s": 29.858798000001116,
+          "median_s": 14.929399000000558,
+          "median_to_correct_artifact": 14.92249619960785,
+          "checks": 2,
+          "observations_received": 0,
+          "rejected_public_passes": 0,
+          "unsolved_s": 0,
+          "grader_s": 0.23947604198474437
+        },
+        "V": {
+          "n": 2,
+          "verified": 2,
+          "missing": 0,
+          "reported_usd": 0.0339288,
+          "per_dollar": 58.946971304614365,
+          "per_hour": 197.10369420916024,
+          "wall_s": 36.528995709028095,
+          "median_s": 18.264497854514048,
+          "median_to_correct_artifact": 18.258973121643066,
+          "checks": 2,
+          "observations_received": 0,
+          "rejected_public_passes": 0,
+          "unsolved_s": 0,
+          "grader_s": 0.21623375001945533
+        },
+        "M": {
+          "n": 2,
+          "verified": 1,
+          "missing": 0,
+          "reported_usd": 0.037409200000000004,
+          "per_dollar": 26.731392277835397,
+          "per_hour": 74.48020664731754,
+          "wall_s": 48.334989416005556,
+          "median_s": 24.167494708002778,
+          "median_to_correct_artifact": 7.103318929672241,
+          "checks": 2,
+          "observations_received": 2,
+          "rejected_public_passes": 1,
+          "unsolved_s": 41.22403312500683,
+          "grader_s": 0.2425649159704335
+        }
+      },
+      "optimization": {
+        "A": {
+          "n": 2,
+          "verified": 1,
+          "missing": 0,
+          "reported_usd": 0.0727836,
+          "per_dollar": 13.73935886655785,
+          "per_hour": 43.27305831544776,
+          "wall_s": 83.1926408750005,
+          "median_s": 41.59632043750025,
+          "median_to_correct_artifact": 30.20225691795349,
+          "checks": 6,
+          "observations_received": 0,
+          "rejected_public_passes": 1,
+          "unsolved_s": 46.717894875007914,
+          "grader_s": 1.7635046250070445
+        },
+        "G": {
+          "n": 2,
+          "verified": 1,
+          "missing": 0,
+          "reported_usd": 0.0293688,
+          "per_dollar": 34.04973985998747,
+          "per_hour": 92.41044739374412,
+          "wall_s": 38.95663425003295,
+          "median_s": 19.478317125016474,
+          "median_to_correct_artifact": 20.921349048614502,
+          "checks": 3,
+          "observations_received": 0,
+          "rejected_public_passes": 1,
+          "unsolved_s": 18.028818875027355,
+          "grader_s": 1.9364265830081422
+        },
+        "V": {
+          "n": 2,
+          "verified": 1,
+          "missing": 0,
+          "reported_usd": 0.023081199999999996,
+          "per_dollar": 43.32530371037902,
+          "per_hour": 116.86901497448464,
+          "wall_s": 30.803716458001873,
+          "median_s": 15.401858229000936,
+          "median_to_correct_artifact": 14.345627069473267,
+          "checks": 2,
+          "observations_received": 0,
+          "rejected_public_passes": 1,
+          "unsolved_s": 16.452299333002884,
+          "grader_s": 1.1846524580323603
+        },
+        "M": {
+          "n": 2,
+          "verified": 1,
+          "missing": 0,
+          "reported_usd": 0.0260672,
+          "per_dollar": 38.36238644733612,
+          "per_hour": 108.49094090255494,
+          "wall_s": 33.18249404098606,
+          "median_s": 16.59124702049303,
+          "median_to_correct_artifact": 14.344660997390747,
+          "checks": 3,
+          "observations_received": 4,
+          "rejected_public_passes": 1,
+          "unsolved_s": 18.831305082974723,
+          "grader_s": 1.1890016669640318
+        }
+      }
+    }
+  },
+  "combined": {
+    "arms": {
+      "A": {
+        "n": 12,
+        "verified": 10,
+        "missing": 0,
+        "reported_usd": 0.4038527,
+        "per_dollar": 24.761503389726006,
+        "per_hour": 92.520637728012,
+        "wall_s": 389.10237633500947,
+        "median_s": 30.19830487499712,
+        "median_to_correct_artifact": 21.61558210849762,
+        "checks": 20,
+        "observations_received": 0,
+        "rejected_public_passes": 2,
+        "unsolved_s": 111.15557112501119,
+        "grader_s": 4.899820499034831
+      },
+      "G": {
+        "n": 12,
+        "verified": 10,
+        "missing": 1,
+        "reported_usd": 0.17128880000000002,
+        "per_dollar": null,
+        "per_hour": 71.08433778929755,
+        "wall_s": 506.4406748320325,
+        "median_s": 19.478317125016474,
+        "median_to_correct_artifact": 18.249825477600098,
+        "checks": 12,
+        "observations_received": 0,
+        "rejected_public_passes": 1,
+        "unsolved_s": 318.57244687504135,
+        "grader_s": 5.305423123994842
+      },
+      "V": {
+        "n": 12,
+        "verified": 10,
+        "missing": 0,
+        "reported_usd": 0.1756896,
+        "per_dollar": 56.91856547001075,
+        "per_hour": 164.0735511307488,
+        "wall_s": 219.4137918750348,
+        "median_s": 15.401858229000936,
+        "median_to_correct_artifact": 18.017765045166016,
+        "checks": 12,
+        "observations_received": 0,
+        "rejected_public_passes": 2,
+        "unsolved_s": 28.893782083003316,
+        "grader_s": 4.488122583046788
+      },
+      "M": {
+        "n": 12,
+        "verified": 9,
+        "missing": 0,
+        "reported_usd": 0.1774352,
+        "per_dollar": 50.72274272523153,
+        "per_hour": 134.44068288113525,
+        "wall_s": 240.9984783300024,
+        "median_s": 17.964628082991112,
+        "median_to_correct_artifact": 14.344660997390747,
+        "checks": 14,
+        "observations_received": 12,
+        "rejected_public_passes": 3,
+        "unsolved_s": 77.15328929098905,
+        "grader_s": 4.644398123957217
+      }
+    },
+    "relative": {
+      "V/A": {
+        "matched": 12,
+        "relative_per_dollar": 2.298671634519061,
+        "uncached": 5.249823235070163,
+        "per_agent_hour": 1.7733724621860565,
+        "resampling_interval": [
+          1.7936752819568025,
+          3.1737680031552675
+        ],
+        "leave_one_out": {
+          "p1": 2.495874000005696,
+          "i1": 2.3452803771122213,
+          "p2": 2.315057775637939,
+          "i2": 2.3429448736103478,
+          "p3": 2.336857325504178,
+          "i3": 1.9835090879779727
+        },
+        "exposure_order": {
+          "1": 1.687875751503006,
+          "2": 2.1698055539384056,
+          "3": 3.1749298540965216
+        }
+      },
+      "M/A": {
+        "matched": 12,
+        "relative_per_dollar": 2.048451660099011,
+        "uncached": 4.527278294102319,
+        "per_agent_hour": 1.453088588476421,
+        "resampling_interval": [
+          1.4898757687511037,
+          2.9745793121683133
+        ],
+        "leave_one_out": {
+          "p1": 2.19798683267646,
+          "i1": 1.9978935206279775,
+          "p2": 2.3521571875290253,
+          "i2": 1.9991721145175831,
+          "p3": 2.0017657839011624,
+          "i3": 1.778885505993589
+        },
+        "exposure_order": {
+          "1": 1.6815015182716138,
+          "2": 1.5879173862164557,
+          "3": 3.186245444379189
+        }
+      },
+      "G/A": {
+        "matched": 11,
+        "relative_per_dollar": 2.0348172209741673,
+        "uncached": 4.981312821710405,
+        "per_agent_hour": 1.5768302900909719,
+        "resampling_interval": [
+          1.7274824882688398,
+          2.3651226023659064
+        ],
+        "leave_one_out": {
+          "p1": 2.1807705035248515,
+          "i1": 2.0486400214592275,
+          "p2": 1.9468218414210086,
+          "i2": 2.063384144660675,
+          "p3": 2.020975456978532,
+          "i3": 1.9542299682840616
+        },
+        "exposure_order": {
+          "1": 1.659091535229699,
+          "2": 2.1364227819367856,
+          "3": 2.373984600932049
+        }
+      },
+      "V/G": {
+        "matched": 11,
+        "relative_per_dollar": 1.0328981169030087,
+        "uncached": 1.0026292298161492,
+        "per_agent_hour": 0.9948048011950901,
+        "resampling_interval": [
+          0.9993767783148533,
+          1.1012512423566274
+        ],
+        "leave_one_out": {
+          "p1": 1.036657008263754,
+          "i1": 1.0356533672624635,
+          "p2": 1.0516761387035662,
+          "i2": 1.0251758409137797,
+          "p3": 1.0382646123283945,
+          "i3": 1.0149824330652446
+        },
+        "exposure_order": {
+          "1": 1.017349384082851,
+          "2": 1.0156255457879722,
+          "3": 1.0847061409204888
+        }
+      },
+      "M/V": {
+        "matched": 12,
+        "relative_per_dollar": 0.8911458380298837,
+        "uncached": 0.862367758186398,
+        "per_agent_hour": 0.8193927781449714,
+        "resampling_interval": [
+          0.6590609268607863,
+          1.0696478930466475
+        ],
+        "leave_one_out": {
+          "p1": 0.8806481547832317,
+          "i1": 0.8518783255620864,
+          "p2": 1.01602526394006,
+          "i2": 0.853273219116321,
+          "p3": 0.8566059048852204,
+          "i3": 0.8968375878766551
+        },
+        "exposure_order": {
+          "1": 0.9962235175037522,
+          "2": 0.7318247403940104,
+          "3": 1.0035640441844935
+        }
+      },
+      "M/G": {
+        "matched": 11,
+        "relative_per_dollar": 0.9203994927531043,
+        "uncached": 0.870944778459409,
+        "per_agent_hour": 0.8276324510142652,
+        "resampling_interval": [
+          0.6644109027386779,
+          1.1405217038792568
+        ],
+        "leave_one_out": {
+          "p1": 0.9139839453363702,
+          "i1": 0.8811715096882944,
+          "p2": 1.0706966353942702,
+          "i2": 0.8737644270602517,
+          "p3": 0.8885783844581367,
+          "i3": 0.9102743970074126
+        },
+        "exposure_order": {
+          "1": 1.0135073819412936,
+          "2": 0.7432599013838078,
+          "3": 1.091894609814964
+        }
+      }
+    },
+    "by_category": {
+      "diagnosis": {
+        "A": {
+          "n": 4,
+          "verified": 4,
+          "missing": 0,
+          "reported_usd": 0.0963534,
+          "per_dollar": 41.5138438290709,
+          "per_hour": 159.63977978300989,
+          "wall_s": 90.20308108400786,
+          "median_s": 22.902949562994763,
+          "median_to_correct_artifact": 17.890265107154846,
+          "checks": 4,
+          "observations_received": 0,
+          "rejected_public_passes": 0,
+          "unsolved_s": 0,
+          "grader_s": 1.503176666010404
+        },
+        "G": {
+          "n": 4,
+          "verified": 4,
+          "missing": 0,
+          "reported_usd": 0.058076,
+          "per_dollar": 68.87526689165921,
+          "per_hour": 172.37149128411673,
+          "wall_s": 83.54049670699169,
+          "median_s": 20.695610770504572,
+          "median_to_correct_artifact": 20.689366340637207,
+          "checks": 4,
+          "observations_received": 0,
+          "rejected_public_passes": 0,
+          "unsolved_s": 0,
+          "grader_s": 1.457130957976915
+        },
+        "V": {
+          "n": 4,
+          "verified": 4,
+          "missing": 0,
+          "reported_usd": 0.0570856,
+          "per_dollar": 70.07021035077148,
+          "per_hour": 191.87967396289642,
+          "wall_s": 75.04703183300444,
+          "median_s": 18.860346875007963,
+          "median_to_correct_artifact": 18.855677604675293,
+          "checks": 4,
+          "observations_received": 0,
+          "rejected_public_passes": 0,
+          "unsolved_s": 0,
+          "grader_s": 1.4438000009977259
+        },
+        "M": {
+          "n": 4,
+          "verified": 4,
+          "missing": 0,
+          "reported_usd": 0.057302,
+          "per_dollar": 69.80559142787338,
+          "per_hour": 169.4027255777363,
+          "wall_s": 85.00453549899976,
+          "median_s": 20.736649853992276,
+          "median_to_correct_artifact": 20.72654640674591,
+          "checks": 4,
+          "observations_received": 0,
+          "rejected_public_passes": 0,
+          "unsolved_s": 0,
+          "grader_s": 1.4201051669951994
+        }
+      },
+      "repair": {
+        "A": {
+          "n": 4,
+          "verified": 4,
+          "missing": 0,
+          "reported_usd": 0.149083,
+          "per_dollar": 26.830691628153446,
+          "per_hour": 121.71328153883499,
+          "wall_s": 118.31083525100257,
+          "median_s": 28.321726562993717,
+          "median_to_correct_artifact": 22.561012029647827,
+          "checks": 5,
+          "observations_received": 0,
+          "rejected_public_passes": 0,
+          "unsolved_s": 0,
+          "grader_s": 0.48164991702651605
+        },
+        "G": {
+          "n": 4,
+          "verified": 4,
+          "missing": 0,
+          "reported_usd": 0.0697816,
+          "per_dollar": 57.32170084950761,
+          "per_hour": 212.38546434666506,
+          "wall_s": 67.8012501669873,
+          "median_s": 14.929399000000558,
+          "median_to_correct_artifact": 14.92249619960785,
+          "checks": 4,
+          "observations_received": 0,
+          "rejected_public_passes": 0,
+          "unsolved_s": 0,
+          "grader_s": 0.45602862499072216
+        },
+        "V": {
+          "n": 4,
+          "verified": 4,
+          "missing": 0,
+          "reported_usd": 0.068708,
+          "per_dollar": 58.21738371077603,
+          "per_hour": 181.30318852471953,
+          "wall_s": 79.424968293024,
+          "median_s": 18.264497854514048,
+          "median_to_correct_artifact": 18.258973121643066,
+          "checks": 4,
+          "observations_received": 0,
+          "rejected_public_passes": 0,
+          "unsolved_s": 0,
+          "grader_s": 0.43725483302841894
+        },
+        "M": {
+          "n": 4,
+          "verified": 3,
+          "missing": 0,
+          "reported_usd": 0.0704144,
+          "per_dollar": 42.60492172055716,
+          "per_hour": 124.9255296014856,
+          "wall_s": 86.45150462401216,
+          "median_s": 19.5618266245001,
+          "median_to_correct_artifact": 7.103318929672241,
+          "checks": 4,
+          "observations_received": 4,
+          "rejected_public_passes": 1,
+          "unsolved_s": 41.22403312500683,
+          "grader_s": 0.4956838739744853
+        }
+      },
+      "optimization": {
+        "A": {
+          "n": 4,
+          "verified": 2,
+          "missing": 0,
+          "reported_usd": 0.1584163,
+          "per_dollar": 12.624963466511968,
+          "per_hour": 39.86965723058959,
+          "wall_s": 180.58845999999903,
+          "median_s": 41.59632043750025,
+          "median_to_correct_artifact": 27.78624951839447,
+          "checks": 11,
+          "observations_received": 0,
+          "rejected_public_passes": 2,
+          "unsolved_s": 111.15557112501119,
+          "grader_s": 2.9149939159979112
+        },
+        "G": {
+          "n": 4,
+          "verified": 2,
+          "missing": 1,
+          "reported_usd": 0.0434312,
+          "per_dollar": null,
+          "per_hour": 20.27603981065949,
+          "wall_s": 355.09892795805354,
+          "median_s": 19.478317125016474,
+          "median_to_correct_artifact": 18.249825477600098,
+          "checks": 4,
+          "observations_received": 0,
+          "rejected_public_passes": 1,
+          "unsolved_s": 318.57244687504135,
+          "grader_s": 3.392263541027205
+        },
+        "V": {
+          "n": 4,
+          "verified": 2,
+          "missing": 0,
+          "reported_usd": 0.049895999999999996,
+          "per_dollar": 40.083373416706756,
+          "per_hour": 110.86851480518571,
+          "wall_s": 64.94179174900637,
+          "median_s": 15.401858229000936,
+          "median_to_correct_artifact": 18.017765045166016,
+          "checks": 4,
+          "observations_received": 0,
+          "rejected_public_passes": 2,
+          "unsolved_s": 28.893782083003316,
+          "grader_s": 2.6070677490206435
+        },
+        "M": {
+          "n": 4,
+          "verified": 2,
+          "missing": 0,
+          "reported_usd": 0.049718799999999994,
+          "per_dollar": 40.226232330627454,
+          "per_hour": 103.53390225648212,
+          "wall_s": 69.54243820699048,
+          "median_s": 17.964628082991112,
+          "median_to_correct_artifact": 16.800506114959717,
+          "checks": 6,
+          "observations_received": 8,
+          "rejected_public_passes": 2,
+          "unsolved_s": 35.929256165982224,
+          "grader_s": 2.728609082987532
+        }
+      }
+    }
+  }
+}

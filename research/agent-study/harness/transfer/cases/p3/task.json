@@ -1,0 +1,8 @@
+{
+  "repo": "vepo",
+  "category": "optimization",
+  "revision": "d6036f206787580a4b0f6d8548b43e1579589ecf",
+  "target": "scripts/proc_sampler.py",
+  "prompt": "Vepo's process sampler uses TreeTracker.observe(procs, now) to track a benchmark's process tree and detached helpers. Snapshot processing becomes expensive on systems with many independently detached processes. Speed up observe on large process tables while preserving its process attribution, accumulated CPU time, peak RSS, history, and quiet detection across successive snapshots. Keep the public API and the observable behavior of the matching callback. Change only scripts/proc_sampler.py.",
+  "reference": "d6036f206787580a4b0f6d8548b43e1579589ecf:scripts/proc_sampler.py; gold contains the local reference optimization"
+}

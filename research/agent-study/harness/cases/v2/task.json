@@ -1,0 +1,8 @@
+{
+  "repo": "vepo",
+  "category": "repair",
+  "revision": "2826c56338485620186e1b3cccb9419781e1536d",
+  "target": "scripts/render_bench.py",
+  "prompt": "A benchmark report can publish rows from ineligible input when several result files describe the same repository. Make publishability depend on every input file regardless of argument order, including files without fixture entries. A refused render should exit 2, name each offending input, and produce no report. Draft mode should still render the combined results with its warning banner and the compare-tier note when applicable. Preserve output for eligible inputs, including legacy files without tier metadata. Edit only scripts/render_bench.py and run python3 -IB check.py.",
+  "reference": "be89db46dcef929938eb4ccd6de2ac7b13731872"
+}

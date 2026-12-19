@@ -1,0 +1,31 @@
+--- a/scripts/render_bench.py
++++ b/scripts/render_bench.py
+@@ -66,0 +67,18 @@
++
++
++def refusals(paths: list[str]) -> tuple[list[str], bool]:
++    """(why these files can't be published, whether any is a compare-tier run). Looks at
++    the metadata of every file: rows from all of them end up in the same tables, so one
++    quiet proof run must not vouch for another file about the same repository."""
++    reasons, compare = [], False
++    for p in paths:
++        meta = json.loads(Path(p).read_text())["meta"]
++        repos = ", ".join(meta.get("fixtures", {})) or "no fixture"
++        if why := bench_guard.refuse_noisy(meta, repos):
++            reasons.append(f"{why} [{p}]")
++        # Results that predate tiers carry no tier and were all full runs.
++        tier = meta.get("tier", "proof")
++        if tier != "proof":
++            reasons.append(f"{repos}: {tier}-tier run, not proof [{p}]")
++        compare = compare or tier == "compare"
++    return reasons, compare
+@@ -244,5 +262 @@
+-    noisy = [why for repo, (meta, _) in metas.items() if (why := bench_guard.refuse_noisy(meta, repo))]
+-    # Published tables come from proof-tier runs only. Results that predate tiers carry no
+-    # tier and were all full runs.
+-    noisy += [f"{repo}: {meta['tier']}-tier run, not proof" for repo, (meta, _) in metas.items()
+-              if meta.get("tier", "proof") != "proof"]
++    noisy, any_compare = refusals(a.results)
+@@ -258 +272 @@
+-        if any(meta.get("tier") == "compare" for meta, _ in metas.values()):
++        if any_compare:

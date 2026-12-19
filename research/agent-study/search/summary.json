@@ -1,0 +1,692 @@
+{
+  "observations": 796,
+  "run": "sl-4d503a38",
+  "tool": "e81b3f268005a5af985f8700970ab9fb2f302cb1ab4d07f1cae233eef8745ddc",
+  "base": "d6036f206787580a4b0f6d8548b43e1579589ecf",
+  "oracle_hashes": {
+    "synthetic.py": "7645230b89ba87723b9d57174a77eae719a430db972443393852c190f6d516f9",
+    "extra.py": "710ae14df5ed695167680ad0b4d0f2353eca62893711b3f2fe9db8509d50b0cf",
+    "capacity.py": "0d3be09b71504a289b79d5f3159622ff66593294b48556259348af7d4d41bec0",
+    "shapes.py": "3de54f462ff1847b38a040563b3d338207c1813bbc1b27c06fb6064002dd2956",
+    "cache_trial.py": "9fac0ce2eb285bab202f4ef85679425aa992b7fb4b0983c6bebf77eaa8ec6a0b",
+    "suite.py": "6e6a105a3ca2b5b14c6e157db3646ea8311f2a2fcba2bab4a30fd25d578352c8",
+    "reduce.py": "0d4c8dd332afea5e14350bb4424067a7209b17f78cdcd763b068237a089bfb0e",
+    "multi.py": "81bbcf8c9124d6dec2bf03a99e88b8b4e021798f997bbabe3fe0d8bc23bc580e",
+    "independent.py": "5fafc80c960d0870fff56177fe5ef3bd0cc4caed5ae450b3154cd14ba02f20ce",
+    "live_probe.py": "022b8408e17651e1fb6f33213ef938f8eee84da36bd97830c1bcb237b546d40d",
+    "summarize.py": "eafa96f9704de383fbebcf92eb3ca961a08d03eafbad87661d9e3d1c9c69c3ca",
+    "retry.py": "6c8e2465456dd9d7a551c2e3749c4df68ee23a62c7bbb5492ec890e85e9c9f8a",
+    "setup.py": "0f39af28b6d452d1c0ecc575275a3fe803156d46e5b3635d81854aa15bf0b61e",
+    "replay.py": "d14d1dd30c7c4c2517a33fbd65467873d340f1175c4c1387dbcc307b4c694dc1",
+    "probe.py": "3887f8fb96829f76f15b862e6c60540673be062a726d3a55a69615f995bdbb84",
+    "cache_probe.py": "f163e1d979be18f8818bc8cf534bf52223b520d751106f64b37cfcd25d106749",
+    "live.py": "f19f214629197256bcfd66941470927d09ae6b0295e9d85d9c495910bd07177a",
+    "search.py": "5b565fdc0123a527a910fde1c814f981e32529a7ac6b9ef28072ab64123ea496",
+    "sweep.py": "d5c3ddb807328436834ed08f879ebf75632e6d44fea6dcd27cce85615740e22b",
+    "evidence.py": "1145dfeb18380b59ab281d8fd2412a0545ea7f9d5939259aa8e13d2ba917fbd4",
+    "staged.py": "7753ef53620b2aa0eb93b57059d3a67ff7d9656819e07ed43c6336740d41e3d8",
+    "report.py": "c566f5c2b551d8f5d6ad52a7fbff98c8cb17a8a4c1a50e4a551b81f3a3581d96",
+    "smoke.py": "b074068c5ec35e4b278ef3ba30fbf45e225d0c7aa54ed5d3781f2f62a9998d22",
+    "held.rs": "6c8495485977521dcead2f3d2c3da59f4e9156c4a82449bda6cf048e21df5082"
+  },
+  "rustc": "rustc 1.93.1 (01f6ddf75 2026-02-11)",
+  "python": "3.14.7 (main, Aug  5 2026, 10:29:49) [Clang 17.0.0 (clang-1700.6.4.2)]",
+  "cache": "fresh per probe except explicit per-run cache trial, host caches uncontrolled",
+  "gate": [
+    101,
+    267.25881966602174,
+    "nd: NotFound, message: \"No such file or directory\" }\n\n\nfailures:\n    capture_on_leased_runs_still_save\n    lease_capture_preserves_nonzero_exit_and_saves_writes\n    lease_capture_requires_the_same_slot_at_both_boundaries\n\ntest result: FAILED. 20 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.07s\n\n\n== check summary ==\n  fmt: 1.7s\n  clippy: 102.7s\n  test: 158.5s (FAILED, exit 101)\ncheck FAILED (exit 101) after 263.8s total\n"
+  ],
+  "validation": 1010,
+  "roots": {
+    "real": {
+      "certified": [
+        2
+      ],
+      "passing_subsets": {
+        "2": [
+          0
+        ]
+      },
+      "blocked": {},
+      "untested": [],
+      "unknown": [],
+      "base": "pass"
+    },
+    "control": {
+      "certified": [
+        3
+      ],
+      "passing_subsets": {
+        "3": [
+          0,
+          1,
+          2
+        ]
+      },
+      "blocked": {},
+      "untested": [],
+      "unknown": [],
+      "base": "pass"
+    },
+    "multi": {
+      "certified": [
+        3,
+        4,
+        8
+      ],
+      "passing_subsets": {
+        "3": [
+          0,
+          1,
+          2
+        ],
+        "4": [
+          0
+        ],
+        "8": [
+          0
+        ]
+      },
+      "blocked": {},
+      "untested": [],
+      "unknown": [],
+      "base": "pass"
+    }
+  },
+  "live": {
+    "linear": {
+      "first": 0.6864,
+      "wall": 0.6864,
+      "at7": [
+        8
+      ],
+      "total": 7
+    },
+    "guided": {
+      "first": 0.4314,
+      "wall": 0.9321,
+      "at7": [
+        4,
+        8
+      ],
+      "total": 10
+    }
+  },
+  "batches": {
+    "all": {
+      "seconds": 1.1722,
+      "calls": 32,
+      "duplicates": 0,
+      "unresolved": []
+    },
+    "flat": {
+      "seconds": 0.6987,
+      "calls": 15,
+      "duplicates": 0,
+      "unresolved": [
+        17,
+        18
+      ]
+    },
+    "staged": {
+      "seconds": 0.6148,
+      "calls": 15,
+      "duplicates": 4,
+      "unresolved": []
+    }
+  },
+  "sweep": {
+    "pair": {
+      "all": {
+        "seconds": 1.242,
+        "calls": 32
+      },
+      "staged": {
+        "seconds": 1.4452,
+        "calls": 39
+      }
+    },
+    "one": {
+      "all": {
+        "seconds": 1.3311,
+        "calls": 32
+      },
+      "staged": {
+        "seconds": 0.954,
+        "calls": 23
+      }
+    },
+    "two": {
+      "all": {
+        "seconds": 1.3993,
+        "calls": 32
+      },
+      "staged": {
+        "seconds": 0.7986,
+        "calls": 15
+      }
+    },
+    "three": {
+      "all": {
+        "seconds": 1.5829,
+        "calls": 32
+      },
+      "staged": {
+        "seconds": 0.4703,
+        "calls": 11
+      }
+    }
+  },
+  "races": {
+    "real": {
+      "1": {
+        "first": 5.5603,
+        "wall": 7.8647,
+        "worker_seconds": 7.8618,
+        "wins": 2,
+        "trials": 2,
+        "screen_pass": 8,
+        "rejected_after_screen": 4,
+        "verified": 4
+      },
+      "2": {
+        "first": 4.8099,
+        "wall": 5.2822,
+        "worker_seconds": 10.0916,
+        "wins": 2,
+        "trials": 2,
+        "screen_pass": 8,
+        "rejected_after_screen": 4,
+        "verified": 4
+      }
+    },
+    "control": {
+      "1": {
+        "first": 0.3059,
+        "wall": 0.6583,
+        "worker_seconds": 0.6563,
+        "wins": 2,
+        "trials": 2,
+        "screen_pass": 4,
+        "rejected_after_screen": 2,
+        "verified": 2
+      },
+      "2": {
+        "first": 0.3443,
+        "wall": 0.4585,
+        "worker_seconds": 0.8054,
+        "wins": 2,
+        "trials": 2,
+        "screen_pass": 4,
+        "rejected_after_screen": 2,
+        "verified": 2
+      }
+    }
+  },
+  "review": [
+    {
+      "repair_ref": "c421e518c51132546fb56a38c10f65f0d89cdc7f2186609e05c588cfd9470065",
+      "repair_id": "c421e518c51132546fb56a38c10f65f0d89cdc7f2186609e05c588cfd9470065",
+      "status": "passed",
+      "verified_on_clean_replay": true,
+      "diff_lines": 8,
+      "row_ids": [
+        "row_04_repair_candidate",
+        "row_05_clean_replay"
+      ]
+    },
+    {
+      "repair_ref": "814f78d91297f015ceb6494a178759a89243ada1ab10667d5786d58f74b79328",
+      "repair_id": "814f78d91297f015ceb6494a178759a89243ada1ab10667d5786d58f74b79328",
+      "status": "failed",
+      "verified_on_clean_replay": false,
+      "diff_lines": 1,
+      "row_ids": [
+        "row_06_repair_candidate",
+        "row_07_clean_replay"
+      ]
+    }
+  ],
+  "peak_child_rss_bytes": 770932736,
+  "commands": 287,
+  "trace_events": {
+    "fixture-trace.jsonl": 167,
+    "trace.jsonl": 5240
+  },
+  "phase_seconds_summed": {
+    "setup": 1.066,
+    "real-discovery": 2.2045,
+    "evidence": 0.0277,
+    "real-screen": 15.2114,
+    "real-full": 13.9974,
+    "real-replay": 6.6636,
+    "compare": 1.5449,
+    "verify": 1.3675,
+    "fixture": 0.4191,
+    "control-discovery": 0.1806,
+    "collision": 0.0306,
+    "control-screen": 1.6513,
+    "control-full": 0.8023,
+    "control-replay": 0.443,
+    "joint": 0.1136,
+    "multi-discovery": 1.6574,
+    "review": 9.9782,
+    "plan": 3.1854,
+    "history": 1.7913,
+    "native-budget": 1.2828,
+    "blocked": 0.129,
+    "batch-flat": 1.3949,
+    "batch-staged": 1.2263,
+    "batch-all": 2.3427,
+    "sweep": 18.4261,
+    "gate": 267.2588,
+    "prime": 3.2433,
+    "cache0-screen": 6.3493,
+    "cache0-full": 5.3546,
+    "cache0-replay": 2.4727,
+    "cache1-screen": 3.7932,
+    "cache1-full": 2.9598,
+    "cache1-replay": 2.1291,
+    "cache2-screen": 2.5361,
+    "cache2-full": 2.4437,
+    "cache2-replay": 2.0423,
+    "cache3-screen": 4.2798,
+    "cache3-full": 4.3683,
+    "cache3-replay": 1.9563,
+    "suite": 246.6248,
+    "retry": 80.2477
+  },
+  "probe_times": [
+    {
+      "id": "57e36c479d",
+      "build": 0.16981283298810013,
+      "test": 0.3315912499965634,
+      "source": "c28991dd92da4b02541ae6c7bb34dae536de884841c8fdbeac57136572f9e14b"
+    },
+    {
+      "id": "f1be01ab84",
+      "build": 0.1769159589894116,
+      "test": 0.12139945800299756,
+      "source": "c28991dd92da4b02541ae6c7bb34dae536de884841c8fdbeac57136572f9e14b"
+    },
+    {
+      "id": "06b303571c",
+      "build": 0.21550970801035874,
+      "test": 0.30904295900836587,
+      "source": "0d9a445ae519df11cb6936605de88766abc705ce91cd67af41db146c5efd558e"
+    },
+    {
+      "id": "86817dd937",
+      "build": 0.22851687500951812,
+      "test": 0.12216112497844733,
+      "source": "0d9a445ae519df11cb6936605de88766abc705ce91cd67af41db146c5efd558e"
+    },
+    {
+      "id": "c54b39d194",
+      "build": 0.28644591697957367,
+      "test": 0.2427178749931045,
+      "source": "b5dc978d6f62c40be1ac45e689f2d9799969e29b0e18affd111b2d3e143d9df5"
+    },
+    {
+      "id": "9d0d38ecbc",
+      "build": 0.20352383301360533,
+      "test": 0.11904874999891035,
+      "source": "b5dc978d6f62c40be1ac45e689f2d9799969e29b0e18affd111b2d3e143d9df5"
+    },
+    {
+      "id": "26a261296b",
+      "build": 0.20173645799513906,
+      "test": 0.11696941702393815,
+      "source": "b5dc978d6f62c40be1ac45e689f2d9799969e29b0e18affd111b2d3e143d9df5"
+    },
+    {
+      "id": "01dc5c06eb",
+      "build": 0.2143789590045344,
+      "test": 0.11638624998158775,
+      "source": "098e5013e6f8eed965928791c293de70dc4692da68e135d2cdf8dc50b5a39c34"
+    },
+    {
+      "id": "da0944f607",
+      "build": 0.20480091698118486,
+      "test": 0.11418554099509493,
+      "source": "098e5013e6f8eed965928791c293de70dc4692da68e135d2cdf8dc50b5a39c34"
+    },
+    {
+      "id": "d744c28331",
+      "build": 0.2064449589815922,
+      "test": 0.1168334579851944,
+      "source": "098e5013e6f8eed965928791c293de70dc4692da68e135d2cdf8dc50b5a39c34"
+    },
+    {
+      "id": "371f84ab75",
+      "build": 0.2462800839857664,
+      "test": 0.12838620800175704,
+      "source": "c28991dd92da4b02541ae6c7bb34dae536de884841c8fdbeac57136572f9e14b"
+    },
+    {
+      "id": "e63d4c4a63",
+      "build": 0.257179084001109,
+      "test": 0.11534983300953172,
+      "source": "0d9a445ae519df11cb6936605de88766abc705ce91cd67af41db146c5efd558e"
+    },
+    {
+      "id": "69fbcaf452",
+      "build": 0.24832166600390337,
+      "test": 0.21098125001299195,
+      "source": "c28991dd92da4b02541ae6c7bb34dae536de884841c8fdbeac57136572f9e14b"
+    },
+    {
+      "id": "f15b3eeafa",
+      "build": 0.21949545800453052,
+      "test": 0.12433300001430325,
+      "source": "0d9a445ae519df11cb6936605de88766abc705ce91cd67af41db146c5efd558e"
+    },
+    {
+      "id": "7216e8c44b",
+      "build": 0.22969354200176895,
+      "test": 0.1688785000005737,
+      "source": "b5dc978d6f62c40be1ac45e689f2d9799969e29b0e18affd111b2d3e143d9df5"
+    },
+    {
+      "id": "5163b50361",
+      "build": 0.21920654198038392,
+      "test": 0.11700970897800289,
+      "source": "098e5013e6f8eed965928791c293de70dc4692da68e135d2cdf8dc50b5a39c34"
+    },
+    {
+      "id": "ae566e1763",
+      "build": 0.20576308300951496,
+      "test": 0.16178670802037232,
+      "source": "b5dc978d6f62c40be1ac45e689f2d9799969e29b0e18affd111b2d3e143d9df5"
+    },
+    {
+      "id": "996ab71bc6",
+      "build": 0.20789250000962056,
+      "test": 0.11588962501264177,
+      "source": "098e5013e6f8eed965928791c293de70dc4692da68e135d2cdf8dc50b5a39c34"
+    },
+    {
+      "id": "297666100e",
+      "build": 0.24839387502288446,
+      "test": 0.11207699999795295,
+      "source": "b5dc978d6f62c40be1ac45e689f2d9799969e29b0e18affd111b2d3e143d9df5"
+    },
+    {
+      "id": "fdc425866e",
+      "build": 0.18794712499948218,
+      "test": 0.11347920898697339,
+      "source": "098e5013e6f8eed965928791c293de70dc4692da68e135d2cdf8dc50b5a39c34"
+    },
+    {
+      "id": "dabe157430",
+      "build": 0.2791217080084607,
+      "test": 0.12242816700018011,
+      "source": "0d9a445ae519df11cb6936605de88766abc705ce91cd67af41db146c5efd558e"
+    },
+    {
+      "id": "3b87fb0ca3",
+      "build": 0.2920914169808384,
+      "test": 0.21109962501213886,
+      "source": "c28991dd92da4b02541ae6c7bb34dae536de884841c8fdbeac57136572f9e14b"
+    },
+    {
+      "id": "9b7d160412",
+      "build": 0.3126739580184221,
+      "test": 0.13261279099970125,
+      "source": "0d9a445ae519df11cb6936605de88766abc705ce91cd67af41db146c5efd558e"
+    },
+    {
+      "id": "9dff167796",
+      "build": 0.2624157080135774,
+      "test": 0.12276720799854957,
+      "source": "c28991dd92da4b02541ae6c7bb34dae536de884841c8fdbeac57136572f9e14b"
+    },
+    {
+      "id": "8c9f657c17",
+      "build": 0.2742550830007531,
+      "test": 0.13791891699656844,
+      "source": "b5dc978d6f62c40be1ac45e689f2d9799969e29b0e18affd111b2d3e143d9df5"
+    },
+    {
+      "id": "36e0a6edf7",
+      "build": 0.27660795900737867,
+      "test": 0.1855012500018347,
+      "source": "098e5013e6f8eed965928791c293de70dc4692da68e135d2cdf8dc50b5a39c34"
+    },
+    {
+      "id": "c444a63a78",
+      "build": 0.3457833330030553,
+      "test": 0.14744541700929403,
+      "source": "b5dc978d6f62c40be1ac45e689f2d9799969e29b0e18affd111b2d3e143d9df5"
+    },
+    {
+      "id": "56b550980f",
+      "build": 0.3573755830002483,
+      "test": 0.12733908399241045,
+      "source": "098e5013e6f8eed965928791c293de70dc4692da68e135d2cdf8dc50b5a39c34"
+    },
+    {
+      "id": "79e2fa178a",
+      "build": 0.281535083980998,
+      "test": 0.12935062500764616,
+      "source": "b5dc978d6f62c40be1ac45e689f2d9799969e29b0e18affd111b2d3e143d9df5"
+    },
+    {
+      "id": "2ed3357648",
+      "build": 0.3194129590119701,
+      "test": 0.13259204098721966,
+      "source": "098e5013e6f8eed965928791c293de70dc4692da68e135d2cdf8dc50b5a39c34"
+    },
+    {
+      "id": "15e32dd677",
+      "build": 0.2166159579937812,
+      "test": 0.12605866699595936,
+      "source": "c28991dd92da4b02541ae6c7bb34dae536de884841c8fdbeac57136572f9e14b"
+    },
+    {
+      "id": "958ce7ea80",
+      "build": 0.2218038339924533,
+      "test": 0.11480816698167473,
+      "source": "c28991dd92da4b02541ae6c7bb34dae536de884841c8fdbeac57136572f9e14b"
+    },
+    {
+      "id": "eed5a76f1a",
+      "build": 0.22847883397480473,
+      "test": 0.11240791599266231,
+      "source": "0d9a445ae519df11cb6936605de88766abc705ce91cd67af41db146c5efd558e"
+    },
+    {
+      "id": "259cf78afd",
+      "build": 0.1702255830168724,
+      "test": 0.11896358299418353,
+      "source": "0d9a445ae519df11cb6936605de88766abc705ce91cd67af41db146c5efd558e"
+    },
+    {
+      "id": "330884d1ba",
+      "build": 0.1697427500039339,
+      "test": 0.11685058299917728,
+      "source": "b5dc978d6f62c40be1ac45e689f2d9799969e29b0e18affd111b2d3e143d9df5"
+    },
+    {
+      "id": "cafdab0789",
+      "build": 0.19262358301784843,
+      "test": 0.11635362502420321,
+      "source": "b5dc978d6f62c40be1ac45e689f2d9799969e29b0e18affd111b2d3e143d9df5"
+    },
+    {
+      "id": "2db95e55c1",
+      "build": 0.18733412498841062,
+      "test": 0.11347554199164733,
+      "source": "b5dc978d6f62c40be1ac45e689f2d9799969e29b0e18affd111b2d3e143d9df5"
+    },
+    {
+      "id": "1086a814f3",
+      "build": 0.207002208015183,
+      "test": 0.13286862501990981,
+      "source": "098e5013e6f8eed965928791c293de70dc4692da68e135d2cdf8dc50b5a39c34"
+    },
+    {
+      "id": "b8e62d8ed5",
+      "build": 0.2088965000002645,
+      "test": 0.12071400001877919,
+      "source": "098e5013e6f8eed965928791c293de70dc4692da68e135d2cdf8dc50b5a39c34"
+    },
+    {
+      "id": "8785ef9557",
+      "build": 0.18855495800380595,
+      "test": 0.11718066601315513,
+      "source": "098e5013e6f8eed965928791c293de70dc4692da68e135d2cdf8dc50b5a39c34"
+    },
+    {
+      "id": "8f84dd4843",
+      "build": 0.3291580420045648,
+      "test": 0.15727308398345485,
+      "source": "64458cc9a572bbf75ce56251ec7be2e9e2cc2b54f208e8989d2c871537041743"
+    }
+  ],
+  "cache_trial": {
+    "prime": 3.2502804580144584,
+    "cold": {
+      "first": 5.9637,
+      "wall": 6.4518
+    },
+    "warm": {
+      "first": 3.9377,
+      "wall": 4.0265
+    }
+  },
+  "gate_tests": [
+    "test experiment::runner::tests::observation_is_exact_or_absent ... ok",
+    "test experiment::edges::tests::sparse_search_does_not_enumerate_the_power_set ... ok",
+    "test experiment::plan::tests::prioritizes_singletons_and_ablations_then_small_subsets ... ok",
+    "test experiment::edges::tests::finds_alternative_repairs_and_only_observed_dependencies ... ok",
+    "test experiment::edges::tests::missing_and_inconclusive_intermediates_leave_minimality_unknown ... ok",
+    "test lease::tests::lease_read_timeout_uses_longer_default_for_sync_ops_and_env_override ... ok",
+    "test experiment::consistency::tests::differing_auxiliary_inputs_invalidate_comparisons_even_when_sources_differ ... ok",
+    "test experiment::consistency::tests::contradicting_evidence_is_withheld_without_losing_logs ... ok",
+    "test experiment::probe::tests::promote_only_complete_observations_from_passing_candidates ... ok",
+    "test lease::tests::lease_req_omits_optional_metrics_fields_and_is_ignored_by_old_daemon ... ok",
+    "test lease::tests::unsaved_refusal_advice_matches_what_a_checkpoint_can_save ... ok",
+    "test lease::tests::watcher_ignores_every_slot_marker_vepo_writes ... ok",
+    "test experiment::probe::tests::invalid_cases_cannot_silently_disable_regressions ... ok",
+    "test mount::mount_refuses_fskit_before_opening_a_store_or_starting_a_daemon ... ok",
+    "test lease::tests::watcher_dead_forces_rescan_and_blocks_unchecked_unmount_fast_path ... ok",
+    "test lease::tests::lease_save_policy_requires_a_readable_pin_even_for_ignored_paths ... ok",
+    "test live::virtual_source_is_opt_in_and_leaves_child_flags_alone ... ok",
+    "test review::contract::tests::checks_cargo_summary_totals_across_suites ... ok",
+    "test mount::mount_stop_timeout_cannot_retire_an_owner ... ok",
+    "test lease::tests::source_view_staged_link_is_not_a_file_with_identical_bytes ... ok",
+    "test review::contract::tests::missing_file_diagnostic_depends_on_observed_tests ... ok",
+    "test review::contract::tests::detects_false_pass_when_wrong_test_runs ... ok",
+    "test review::contract::tests::zero_exit_cannot_mask_failures_or_ignored_tests ... ok",
+    "test review::contract::tests::recognizes_pytest_outcomes_and_redacts_test_metadata ... ok",
+    "test rg_shim::tests::multi_pattern_fixed_strings_clears_fixed_flag_and_escapes_regex ... ok",
+    "test review::contract::tests::redacts_quoted_assignments_and_unterminated_keys_before_truncation ... ok",
+    "test serve_proc::tests::dead_owner_and_matching_or_absent_leader_is_killed ... ok",
+    "test serve_proc::tests::empty_recorded_leader_marker_is_never_killed ... ok",
+    "test serve_proc::tests::group_gone_is_gone ... ok",
+    "test serve_proc::tests::leader_mismatch_or_unknown_is_not_killed ... ok",
+    "test serve_proc::tests::live_owner_is_never_killed ... ok",
+    "test serve_proc::tests::own_pid_as_owner_is_not_live ... ok",
+    "test rg_shim::tests::parses_common_agent_rg_flags_and_rejects_unsupported ... ok",
+    "test serve_proc::tests::record_roundtrip ... ok",
+    "test review::contract::tests::redacts_tokens_and_secrets ... ok",
+    "test experiment::plan::tests::spends_budget_once_per_subset_and_stops_at_exhaustion ... ok",
+    "test setup::tests::cursor_setup_rejects_malformed_worktrees_without_touching_files ... ok",
+    "test setup::tests::cursor_setup_preserves_custom_hydrate_command_across_installs_and_uninstall ... ok",
+    "test rg_shim::tests::resolve_slot_prefers_cwd_slot_meta_over_stale_env_slot ... ok",
+    "test setup::tests::vepo_codex_script_uses_same_guidance ... ok",
+    "test setup::tests::zed_setup_preserves_jsonc_tasks_and_rejects_invalid_json ... ok",
+    "test stats::tests::build_filter_matches_current_bare_dirty_and_clean_selectors ... ok",
+    "test stats::tests::failures_deduplicate_two_hop_save_run_command_and_exclude_child_exit ... ok",
+    "test stats::tests::parse_since_handles_units_and_rejects_bad_input ... ok",
+    "test stats::tests::percentiles_match_hand_computed_values ... ok",
+    "test setup::tests::codex_shim_carries_slot_guidance_and_stays_valid_shell ... ok",
+    "test setup::tests::shim_escapes_quotes_and_backslashes_in_slot_and_task ... ok",
+    "test review::contract::tests::quotes_shell_arguments_losslessly ... ok",
+    "test setup::tests::vscode_uninstall_preserves_custom_hydrate_hook_lines ... ok",
+    "test lease::tests::registration_rescan_is_settled_by_git_scan_but_other_rescans_stay_pending ... ok",
+    "test lease::tests::slot_path_matches_view_and_git_filemode_agree ... ok",
+    "test verify_engine::tests::compare_deduplicates_identical_cells_and_executes_once ... ok",
+    "test workspace_mgr::tests::source_view_workspace_distinguishes_links_from_equal_file_bytes ... ok",
+    "test verify_engine::tests::compare_never_collides_different_trees ... ok",
+    "test verify_engine::tests::compare_cross_test_deduplicates_identical_composed_trees ... ok",
+    "test verify_engine::tests::unique_checks_share_an_exclusive_resource_serially ... ok",
+    "test verify_engine::tests::tree_content_digest_deduplicates_identical_trees_and_separates_differences ... ok",
+    "test verify_engine::tests::lookup_cached_verdict_uses_find_valid_verdict_soundly ... ok",
+    "test lease::tests::slot_git_record_and_index_follow_a_gitdir_file ... ok",
+    "test workspace_mgr::tests::legacy_record_with_owner_pid_is_not_saved_into_its_line ... ok",
+    "test setup::tests::codex_shim_resume_env_diagnostics_and_base_banner ... ok",
+    "test lease::tests::sync_all_timeout_explains_daemon_may_still_complete_and_socket_stays_usable ... ok",
+    "test claude_hooks_and_non_head_base_contract ... ok",
+    "test codex_shim_zero_knowledge_agent_contract ... ok",
+    "test cached_main_motion_is_advisory_in_cli_and_mcp ... ok",
+    "test btrfs_snapshot_tree_oid_keyed_not_commit_oid ... ok",
+    "test btrfs_snapshot_dependency_project_takes_existing_path ... ok",
+    "test btrfs_snapshot_nested_dependency_and_base_only_manifests_excluded ... ok",
+    "test btrfs_snapshot_falls_through_without_seed ... ok",
+    "test gc_reclaims_leftover_trash_in_slot_pool ... ok",
+    "test reused_slot_drops_empty_dirs_left_by_previous_delta ... ok",
+    "test slot_intent_marker_is_never_captured_or_reverted ... ok",
+    "test dep_envs_are_pruned_under_vepo_dep_cache_dir ... ok",
+    "test auto_prune_runs_once_per_day_and_can_be_disabled ... ok",
+    "test gc_all_reports_when_another_prune_holds_the_lock ... ok",
+    "test gc_prunes_old_cache_entries_by_policy_and_respects_dry_run ... ok",
+    "test gc_never_deletes_unknown_dirs_in_slot_pool_or_cache_roots ... ok",
+    "test macos_slot_pool_lives_under_noindex_and_preserves_busy_legacy_pool ... ok",
+    "test admission_required_hook_never_yields_a_false_mcp_pass ... ok",
+    "test admission_refuses_changed_links_before_external_transport ... ok",
+    "test admission_mcp_never_substitutes_a_local_command_for_a_plugin ... ok",
+    "test capture_off_run_fails_when_pending_lease_work_cannot_be_saved ... ok",
+    "test admission_refuses_host_hooks_before_checkpoint_or_plugin_launch ... ok",
+    "test admission_checks_backend_before_syncing_the_lease ... ok",
+    "test capture_on_leased_runs_still_save ... FAILED",
+    "test admission_config_and_command_use_one_snapshot_across_checkpoint ... ok",
+    "test cli_no_capture_run_leaves_pending_lease_work_unaffected ... ok",
+    "test lease_capture_preserves_nonzero_exit_and_saves_writes ... FAILED",
+    "test exports_include_live_edits_and_mcp_cannot_force_over_a_foreign_branch ... ok",
+    "test lease_capture_requires_the_same_slot_at_both_boundaries ... FAILED",
+    "test lease_daemon_checkpoint_request_with_capture_off_saves_nothing ... ok",
+    "test lease_capture_rejects_stale_owner_or_base_before_saving_new_pending_work ... ok",
+    "test resolve_clients_keep_the_whole_side_and_only_move_named_refs ... ok",
+    "test slot_transition_mcp_refuses_fresh_slot_when_recovery_is_pending ... ok",
+    "test mcp_capture_off_run_leaves_pending_lease_work_unaffected ... ok",
+    "test cli_no_capture_run_with_active_lease_is_never_published ... ok",
+    "test check_with_active_lease_never_leaves_writes_in_slot_or_delta ... ok",
+    "test mcp_capture_off_run_with_active_lease_is_never_published ... ok",
+    "test concurrent_capture_on_and_capture_off_runs_stay_separate ... ok",
+    "test cli_long_capture_off_run_is_never_autosaved ... ok",
+    "test mcp_long_capture_off_run_is_never_autosaved ... ok"
+  ],
+  "suite": {
+    "rc": 101,
+    "passed": 493,
+    "failures": [
+      "test cli_mcp_stdio_roundtrip ... FAILED",
+      "test slot_bypass_event_recorded_once_per_surface_without_paths ... FAILED",
+      "test review_3ce2b2f_release_blockers_and_wave_b_regressions ... FAILED"
+    ]
+  },
+  "retry": {
+    "rc": 0,
+    "passed": 83,
+    "unresolved": []
+  },
+  "agent_effort": {
+    "model": "gpt-6-luna",
+    "reasoning": "low",
+    "tasks": [
+      "independent exhaustive oracle",
+      "held-out Rust assertions"
+    ],
+    "tokens": null,
+    "cost": null
+  },
+  "fallback": [
+    "Git history and fixture plumbing",
+    "Python controller and certificate reduction",
+    "Standalone rustc probe with plain-text inputs",
+    "Outer sandbox disabled for separate offline Cargo suite"
+  ]
+}

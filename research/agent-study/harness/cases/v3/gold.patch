@@ -1,0 +1,27 @@
+--- a/scripts/render_bench.py
++++ b/scripts/render_bench.py
+@@ -415,0 +416,10 @@
++    by_repo: dict[str, dict[str, dict[str, dict]]] = {}
++    setup_by_repo: dict[str, list[dict]] = {}
++    for row in rows:
++        repo = row["repo"]
++        if repo not in metas:
++            continue
++        if row["tool"] == "(setup)":
++            setup_by_repo.setdefault(repo, []).append(row)
++        else:
++            by_repo.setdefault(repo, {}).setdefault(row["scenario"], {})[row["tool"]] = row
+@@ -418,4 +428 @@
+-        mine = [r for r in rows if r["repo"] == repo and r["tool"] != "(setup)"]
+-        by: dict[str, dict[str, dict]] = {}
+-        for r in mine:
+-            by.setdefault(r["scenario"], {})[r["tool"]] = r
++        by = by_repo.get(repo, {})
+@@ -444,4 +451,3 @@
+-        for r in rows:
+-            if r["repo"] == repo and r["tool"] == "(setup)":
+-                why = " ".join((r.get("failures") or ["?"])[0].split())
+-                out.append(f"\n`{r['scenario']}` did not run: {why[:300]}")
++        for r in setup_by_repo.get(repo, ()):
++            why = " ".join((r.get("failures") or ["?"])[0].split())
++            out.append(f"\n`{r['scenario']}` did not run: {why[:300]}")

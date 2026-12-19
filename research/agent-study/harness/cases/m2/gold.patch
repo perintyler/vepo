@@ -1,0 +1,5 @@
+--- a/more_itertools/more.py
++++ b/more_itertools/more.py
+@@ -4282 +4282 @@
+-    for element in map(key, iterable) if key else iterable:
++    for element in map(key, iterable) if key is not None else iterable:

@@ -1,0 +1,8 @@
+{
+  "repo": "more-itertools",
+  "category": "optimization",
+  "revision": "a54fa18cd4c8be04382216eb026ec686fda69e3d",
+  "target": "more_itertools/more.py",
+  "prompt": "Make more_itertools.locate faster when window_size=1 on long streams with both sparse and dense matches. Preserve its results, lazy iterator behavior, predicate semantics, and handling of omitted and other valid integer window sizes. Continue to reject nonpositive window sizes. Edit only more_itertools/more.py. Run python3 -IB check.py for correctness and local timing.",
+  "reference": "25c42bc6a007e633523796a0ef095956dc2ee393"
+}

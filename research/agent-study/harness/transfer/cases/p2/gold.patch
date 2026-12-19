@@ -1,0 +1,32 @@
+--- a/scripts/git_workflow_bench.py
++++ b/scripts/git_workflow_bench.py
+@@ -1562,0 +1563,7 @@
++def jj_phantom_paths(root: Path, env: dict) -> set[str]:
++    """Paths jj reports as modified in a checkout Git considers clean. jj does not apply Git's
++    end-of-line attributes, so a file Git checked out with converted line endings looks edited
++    to it. They are left out of the path comparison and named in the row's note."""
++    return _jj_status_paths(sh(["jj", "status"], root, env).stdout)
++
++
+@@ -1564,0 +1572,4 @@
++    phantom = jj_phantom_paths(root, env)
++    if phantom:
++        extra = f"; ignores {len(phantom)} path(s) jj shows as modified in a clean checkout (Git end-of-line attributes)"
++        notes = {state: text + extra for state, text in notes.items()}
+@@ -1576,2 +1587,2 @@
+-        check_status=lambda out, want: _same_paths(_jj_status_paths(out), want),
+-        check_diff=lambda out, want: _same_paths(_jj_diff_paths(out), want),
++        check_status=lambda out, want: _same_paths(_jj_status_paths(out) - phantom, want),
++        check_diff=lambda out, want: _same_paths(_jj_diff_paths(out) - phantom, want),
+@@ -1886 +1897,3 @@
+-        sh(["jj", "status"], j, E.env)
++        # Where jj sees phantom changes in a clean checkout, commit only the edited paths.
++        phantom = jj_phantom_paths(j, E.env)
++        only = paths if phantom else []
+@@ -1897 +1910 @@
+-                Step("commit", ["jj", "commit", "-m", "record"], j, E.env),
++                Step("commit", ["jj", "commit", "-m", "record", *only], j, E.env),
+@@ -1901 +1914,2 @@
+-            note="write the files, `jj commit` (snapshot and commit; no staging step)",
++            note="write the files, `jj commit` (snapshot and commit; no staging step)"
++            + (f"; commits only the edited paths, because jj shows {len(phantom)} other path(s) as modified in a clean checkout" if phantom else ""),
