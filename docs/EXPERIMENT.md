@@ -126,3 +126,69 @@ with appropriate time and output limits. The budget bounds attempts, not
 elapsed time or log size. Reports and logs may include sensitive output.
 
 See [measurements and parallel development notes](EXPERIMENT_BENCH.md).
+
+## Isolate an interaction and screen alternative repairs
+
+Suppose A and B each pass, but together they fail. A failing pair has no
+passing superset in a two-change experiment, so the ordinary dependency
+and repair lists may both be empty. Use the experimental search mode to
+answer a different question. Which failing sets have only passing strict
+subsets?
+
+```sh
+vepo experiment A B --search --repair fix1 --repair fix2 --jobs 2 -- sh check.sh
+python3 scripts/experiment-search-demo.py --vepo target/debug/vepo
+```
+
+Each repair is a separate, complete alternative Delta on the same base.
+Create them yourself or have agents fork the composed change and edit each
+fork. Include preservation tests in the check so simply deleting the
+feature cannot win. The demo builds disposable fixtures, checks the
+minimal sets against full enumeration, and exercises reuse and selection.
+
+* Search accepts up to 16 input changes. It requires a passing base, then
+  prioritizes the full set and smaller subsets in bounded batches.
+  Mask 0 denotes the base. Mask 3 selects the first two changes.
+* A known failing subset rules out its strict supersets as **minimal**
+  failures. Their actual outcomes remain unknown. A later change can
+  mask a failure. An inconclusive check or conflict never proves a pass.
+* Read `diagnosis.minimal_failures` with `diagnosis.complete`,
+  `unresolved_count` and `pruned_count`. Each certificate needs a
+  failing observation and passing observations for every strict subset.
+  A budget can expire before all minimal failures are known.
+* When the base passes and the complete set fails, up to 32 alternatives
+  run with the same worker limit. Each passing alternative must pass again
+  in a fresh private checkout with matching input digests. These checks
+  are additional to the subset budget. `race.recommended_id` selects
+  the first verified alternative in the supplied preference order, or
+  null. This establishes repeatability for the supplied command only.
+  For named-test evidence use `vepo review` with the chosen ID.
+* The original fixed plan remains the default. Differential probes are
+  available on that path. Search, exact masks and resumption use checks
+  only.
+
+### Resume a trusted local experiment
+
+```sh
+vepo experiment A B --masks 0,3 --context "$CONTEXT" -- sh check.sh > first.json
+vepo experiment A B --search --context "$CONTEXT" --resume first.json -- sh check.sh > next.json
+```
+
+Set CONTEXT to a nonempty fingerprint of external inputs you control,
+including dependencies, toolchains, interpreter scripts outside the tree
+and mutable state. Only use this with deterministic checks. Omit resume
+and rerun when uncertain. Save JSON outside the source tree. Keep the
+local Vepo logs. Older reports without a resume key cannot seed a search.
+
+The budget counts distinct observations including reused rows. Explicit
+masks request exactly those subsets. Search can continue from a partial
+report. The `planner` object counts rounds and executed and reused subset
+checks. Repair screens and replays always run afresh. Each conclusive
+row is checksummed with its logs and the run identity. The identity
+includes the ordered Delta names and revisions, repository, base,
+command, build, configuration, environment, resolved check executable
+and context. It may invalidate after harmless environment changes.
+Mutable setup commands, synchronized files and services are unsupported
+for reuse. Missing logs or changed identity cause an error. Use only
+reports you trust. Checksums detect accidental changes and do not
+authenticate the writer.
