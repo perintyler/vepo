@@ -39,7 +39,8 @@ fn responses_arrive_before_eof_and_recover_after_errors() {
     run("git", &["config", "user.name", "Fixture"]);
     run("git", &["config", "user.email", "fixture@example.invalid"]);
     std::fs::write(dir.path().join("lib.rs"), "fn ready() {}\n").unwrap();
-    run("git", &["add", "lib.rs"]);
+    std::fs::write(dir.path().join("other.rs"), "fn other() {}\n").unwrap();
+    run("git", &["add", "lib.rs", "other.rs"]);
     run("git", &["commit", "-qm", "fixture"]);
     run(vepo, &["init"]);
     run(vepo, &["new", "base"]);
@@ -82,6 +83,48 @@ fn responses_arrive_before_eof_and_recover_after_errors() {
     let first = ask(&request(&clean));
     assert_eq!(first["report"], expected);
     assert_eq!(first["parses"], 1);
+    // A different file advances the guard without changing the cached source.
+    let start: Value =
+        serde_json::from_slice(&run(vepo, &["draft", "start", "idea", "--from", &clean])).unwrap();
+    let old = start["heads"][0]["token"].as_str().unwrap();
+    let draft = |token: &str| json!({"name":"idea", "token":token});
+    let query = |token: &str| json!({"drafts":[draft(token)], "paths":["other.rs"]}).to_string();
+    let warm = ask(&query(old));
+    assert_eq!(warm["parses"], 1);
+    let mut checked = warm["report"]["results"][0].clone();
+    assert_eq!(checked["status"], "clean");
+    assert_eq!(checked["delta_id"], clean);
+    assert_eq!(checked["draft"], draft(old));
+
+    std::fs::write(
+        dir.path().join("edit.json"),
+        json!([{"path":"lib.rs","start_byte":0,"end_byte":0,"content":"// updated\n"}]).to_string(),
+    )
+    .unwrap();
+    let edit: Value = serde_json::from_slice(&run(
+        vepo,
+        &[
+            "draft",
+            "edit",
+            "idea",
+            "--token",
+            old,
+            "--edits",
+            "edit.json",
+        ],
+    ))
+    .unwrap();
+    let current = edit["heads"][0]["token"].as_str().unwrap();
+    assert_ne!(old, current);
+    let stale = ask(&query(old));
+    assert_eq!(stale["parses"], 0);
+    assert_eq!(stale["report"]["results"][0]["status"], "unavailable");
+    assert_eq!(stale["report"]["results"][0]["draft"], draft(old));
+    let rebound = ask(&query(current));
+    assert_eq!(rebound["parses"], 0);
+    checked["draft"] = draft(current);
+    assert_eq!(rebound["report"]["results"], json!([checked]));
+
     for invalid in [
         "{",
         &request("base"),
