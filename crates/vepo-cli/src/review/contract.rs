@@ -286,14 +286,14 @@ pub fn detect_test_executable(stdout: &str, stderr: &str) -> Option<String> {
     })
 }
 
-pub fn is_setup_or_compile_error(stdout: &str, stderr: &str) -> bool {
+pub fn is_setup_or_compile_error(stdout: &str, stderr: &str, observed_tests: bool) -> bool {
     let combined = format!("{stdout}\n{stderr}");
     combined.contains("error[E")
         || combined.contains("could not compile")
         || combined.contains("ModuleNotFoundError:")
         || combined.contains("ImportError:")
         || combined.contains("SyntaxError:")
-        || combined.contains("No such file or directory")
+        || (!observed_tests && combined.contains("No such file or directory"))
         || combined.contains("command not found")
 }
 
@@ -347,7 +347,9 @@ pub fn classify_row_status(
     if missing_tool {
         return "missing_tool".to_string();
     }
-    if runner_mutated_inputs || is_setup_or_compile_error(stdout, stderr) {
+    if runner_mutated_inputs
+        || is_setup_or_compile_error(stdout, stderr, actual_tests.total_executed > 0)
+    {
         return "inconclusive".into();
     }
     if exit_code != 0 {
@@ -457,6 +459,33 @@ mod tests {
                 .unwrap();
             assert!(out.status.success());
             assert_eq!(out.stdout, arg.as_bytes());
+        }
+    }
+
+    #[test]
+    fn missing_file_diagnostic_depends_on_observed_tests() {
+        for (code, output, expected) in [
+            (0, "test needed ... ok", "passed"),
+            (101, "test needed ... FAILED", "failed"),
+            (101, "", "inconclusive"),
+        ] {
+            let diagnostic = "No such file or directory (os error 2)";
+            let actual = parse_actual_tests(&[], output, diagnostic);
+            assert_eq!(
+                classify_row_status(
+                    code,
+                    "base",
+                    "base",
+                    false,
+                    false,
+                    false,
+                    &["needed".into()],
+                    &actual,
+                    output,
+                    diagnostic
+                ),
+                expected
+            );
         }
     }
 
