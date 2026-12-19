@@ -1,0 +1,118 @@
+{
+  "schema": "vepo.syntax.stream.trace.v1",
+  "source_refs": {
+    "ci66-watch": "1b9711a9a5ea4e3bb3d10b47e5f094c3e56680cce396491c661a1b7cfeec8342",
+    "ci66-plan": "28bcf73434e4f7433ba1e0e26dec6d288581217fa572c4f6b4d83d1c3e2f742b",
+    "ci66-handoff": "860e307da56c3e9f06402c36ccc5bee463686de76e5795ec09e93e6a1f482ca8",
+    "ci66-docs": "b1ae23b6f652e385dd740b181c6129af19a7f67ea43f5db826b50362f2cf7391",
+    "ci66-virtual": "1aa2deb5abcdc5454f4171590f5cfe51779fedc5f263b2b02e88de671348d190",
+    "ci66-restart": "014d838e7c02b8023c2c15b0f5064d9eb7265d7b6a910ab081312ba88fbf31b0",
+    "ci66-g4": "c3d31ed52850b909e6007b859e224b1bf3aee1057df10df041dd47ee521f7226",
+    "ci66-safe": "77bcac46f2ed2704e4f0cea70e892d2da746d05902c27b40c24b80db6e8004b9",
+    "ci66-isolation-011156": "44efe0a0e9b324689ccc3d93c08eca5cd72f30995d46e459aa718ace38493ad5"
+  },
+  "shared_untouched_path": "crates/vepo-core/src/lib.rs",
+  "requests": [
+    {
+      "label": "width-1-watch",
+      "deltas": [
+        "1b9711a9a5ea4e3bb3d10b47e5f094c3e56680cce396491c661a1b7cfeec8342"
+      ],
+      "paths": [
+        "crates/vepo-mcp/src/flow.rs",
+        "crates/vepo-core/src/lib.rs"
+      ]
+    },
+    {
+      "label": "width-2-plan-handoff",
+      "deltas": [
+        "28bcf73434e4f7433ba1e0e26dec6d288581217fa572c4f6b4d83d1c3e2f742b",
+        "860e307da56c3e9f06402c36ccc5bee463686de76e5795ec09e93e6a1f482ca8"
+      ],
+      "paths": [
+        "crates/vepo-mcp/src/flow/identity.rs",
+        "crates/vepo-mcp/src/flow/plan.rs",
+        "crates/vepo-core/src/store/drafts.rs",
+        "crates/vepo-core/src/lib.rs"
+      ]
+    },
+    {
+      "label": "width-4-docs-virtual-restart-g4",
+      "deltas": [
+        "b1ae23b6f652e385dd740b181c6129af19a7f67ea43f5db826b50362f2cf7391",
+        "1aa2deb5abcdc5454f4171590f5cfe51779fedc5f263b2b02e88de671348d190",
+        "014d838e7c02b8023c2c15b0f5064d9eb7265d7b6a910ab081312ba88fbf31b0",
+        "c3d31ed52850b909e6007b859e224b1bf3aee1057df10df041dd47ee521f7226"
+      ],
+      "paths": [
+        "crates/vepo-mcp/src/flow.rs",
+        "crates/vepo-mcp/src/flow/identity.rs",
+        "crates/vepo-mcp/src/flow/plan.rs",
+        "crates/vepo-cli/src/drafts.rs",
+        "crates/vepo-core/src/store/drafts.rs",
+        "crates/vepo-direct/src/drafts.rs",
+        "crates/vepo-mcp/src/lib.rs",
+        "crates/vepo-core/src/lib.rs"
+      ]
+    },
+    {
+      "label": "width-8-all-active-except-isolation",
+      "deltas": [
+        "1b9711a9a5ea4e3bb3d10b47e5f094c3e56680cce396491c661a1b7cfeec8342",
+        "28bcf73434e4f7433ba1e0e26dec6d288581217fa572c4f6b4d83d1c3e2f742b",
+        "860e307da56c3e9f06402c36ccc5bee463686de76e5795ec09e93e6a1f482ca8",
+        "b1ae23b6f652e385dd740b181c6129af19a7f67ea43f5db826b50362f2cf7391",
+        "1aa2deb5abcdc5454f4171590f5cfe51779fedc5f263b2b02e88de671348d190",
+        "014d838e7c02b8023c2c15b0f5064d9eb7265d7b6a910ab081312ba88fbf31b0",
+        "c3d31ed52850b909e6007b859e224b1bf3aee1057df10df041dd47ee521f7226",
+        "77bcac46f2ed2704e4f0cea70e892d2da746d05902c27b40c24b80db6e8004b9"
+      ],
+      "paths": [
+        "crates/vepo-mcp/src/flow.rs",
+        "crates/vepo-mcp/src/shared.rs",
+        "crates/vepo-mcp/src/flow/identity.rs",
+        "crates/vepo-mcp/src/flow/plan.rs",
+        "crates/vepo-cli/src/drafts.rs",
+        "crates/vepo-core/src/store/drafts.rs",
+        "crates/vepo-direct/src/drafts.rs",
+        "crates/vepo-mcp/src/lib.rs",
+        "crates/vepo-core/src/lib.rs"
+      ]
+    },
+    {
+      "label": "width-9-with-isolation",
+      "deltas": [
+        "1b9711a9a5ea4e3bb3d10b47e5f094c3e56680cce396491c661a1b7cfeec8342",
+        "28bcf73434e4f7433ba1e0e26dec6d288581217fa572c4f6b4d83d1c3e2f742b",
+        "860e307da56c3e9f06402c36ccc5bee463686de76e5795ec09e93e6a1f482ca8",
+        "b1ae23b6f652e385dd740b181c6129af19a7f67ea43f5db826b50362f2cf7391",
+        "1aa2deb5abcdc5454f4171590f5cfe51779fedc5f263b2b02e88de671348d190",
+        "014d838e7c02b8023c2c15b0f5064d9eb7265d7b6a910ab081312ba88fbf31b0",
+        "c3d31ed52850b909e6007b859e224b1bf3aee1057df10df041dd47ee521f7226",
+        "77bcac46f2ed2704e4f0cea70e892d2da746d05902c27b40c24b80db6e8004b9",
+        "44efe0a0e9b324689ccc3d93c08eca5cd72f30995d46e459aa718ace38493ad5"
+      ],
+      "paths": [
+        "crates/vepo-core/src/lib.rs"
+      ]
+    },
+    {
+      "label": "no-overlap-control-virtual",
+      "deltas": [
+        "1aa2deb5abcdc5454f4171590f5cfe51779fedc5f263b2b02e88de671348d190"
+      ],
+      "paths": [
+        "examples/integration/virtual_watch.py"
+      ]
+    },
+    {
+      "label": "no-overlap-control-restart",
+      "deltas": [
+        "014d838e7c02b8023c2c15b0f5064d9eb7265d7b6a910ab081312ba88fbf31b0"
+      ],
+      "paths": [
+        "examples/integration/watch.py"
+      ]
+    }
+  ]
+}
