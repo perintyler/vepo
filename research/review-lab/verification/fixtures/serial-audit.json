@@ -1,0 +1,45 @@
+{
+  "plan": "48489e421efa8b24b78756d3f4c26fd6d0223f8eeeff8d563ffac7eedea98617",
+  "native_binary": "318949b0b28f91a97f9dfa81798e764a874e43c06a624d3643676b603f65c6e9",
+  "native_cases": 3,
+  "executions": 8,
+  "timings_ms": {
+    "base0": [
+      14663.11,
+      116330.63
+    ],
+    "head0": [
+      8681.61,
+      104642.72
+    ],
+    "B10": [
+      1506.13,
+      45494.52
+    ],
+    "narrow0": [
+      1240.16,
+      38783.39
+    ],
+    "base1": [
+      589.66,
+      82185.93
+    ],
+    "head1": [
+      1148.4,
+      60876.29
+    ],
+    "B11": [
+      1510.39,
+      58062.46
+    ],
+    "narrow1": [
+      646.47,
+      66232.94
+    ]
+  },
+  "claim": "B1-0",
+  "judge_reported": true,
+  "independently_verified": false,
+  "alternative": "narrow",
+  "checked": true
+}

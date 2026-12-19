@@ -1,0 +1,120 @@
+{
+  "gates": {
+    "base": "passed",
+    "head": "regression",
+    "B1": "suite_failed",
+    "narrow": "passed"
+  },
+  "confirmed": true,
+  "accepted": [
+    "narrow"
+  ],
+  "wall_s": 573.87,
+  "prepare_ms": 13669.9,
+  "execution": [
+    {
+      "role": "base",
+      "attempt": 0,
+      "wall_ms": 116330.63,
+      "startup_ms": 14663.11,
+      "error": null,
+      "tests": 61,
+      "observed": {
+        "quiet": "passed",
+        "diagnostic": "passed",
+        "deleted": "failed"
+      }
+    },
+    {
+      "role": "head",
+      "attempt": 0,
+      "wall_ms": 104642.72,
+      "startup_ms": 8681.61,
+      "error": null,
+      "tests": 68,
+      "observed": {
+        "quiet": "passed",
+        "diagnostic": "inconclusive",
+        "deleted": "inconclusive"
+      }
+    },
+    {
+      "role": "B1",
+      "attempt": 0,
+      "wall_ms": 45494.52,
+      "startup_ms": 1506.13,
+      "error": null,
+      "tests": 68,
+      "observed": {
+        "quiet": "passed",
+        "diagnostic": "passed",
+        "deleted": "inconclusive"
+      }
+    },
+    {
+      "role": "narrow",
+      "attempt": 0,
+      "wall_ms": 38783.39,
+      "startup_ms": 1240.16,
+      "error": null,
+      "tests": 68,
+      "observed": {
+        "quiet": "passed",
+        "diagnostic": "passed",
+        "deleted": "failed"
+      }
+    },
+    {
+      "role": "base",
+      "attempt": 1,
+      "wall_ms": 82185.93,
+      "startup_ms": 589.66,
+      "error": null,
+      "tests": 61,
+      "observed": {
+        "quiet": "passed",
+        "diagnostic": "passed",
+        "deleted": "failed"
+      }
+    },
+    {
+      "role": "head",
+      "attempt": 1,
+      "wall_ms": 60876.29,
+      "startup_ms": 1148.4,
+      "error": null,
+      "tests": 68,
+      "observed": {
+        "quiet": "passed",
+        "diagnostic": "inconclusive",
+        "deleted": "inconclusive"
+      }
+    },
+    {
+      "role": "B1",
+      "attempt": 1,
+      "wall_ms": 58062.46,
+      "startup_ms": 1510.39,
+      "error": null,
+      "tests": 68,
+      "observed": {
+        "quiet": "passed",
+        "diagnostic": "passed",
+        "deleted": "inconclusive"
+      }
+    },
+    {
+      "role": "narrow",
+      "attempt": 1,
+      "wall_ms": 66232.94,
+      "startup_ms": 646.47,
+      "error": null,
+      "tests": 68,
+      "observed": {
+        "quiet": "passed",
+        "diagnostic": "passed",
+        "deleted": "failed"
+      }
+    }
+  ]
+}

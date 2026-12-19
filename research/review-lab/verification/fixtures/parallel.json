@@ -1,0 +1,114 @@
+{
+  "gates": {
+    "base": "passed",
+    "head": "regression",
+    "B1": "suite_failed",
+    "narrow": "disagreement"
+  },
+  "confirmed": true,
+  "accepted": [],
+  "wall_s": 256.03,
+  "prepare_ms": 5609.01,
+  "execution": [
+    {
+      "role": "base",
+      "attempt": 0,
+      "wall_ms": 32237.05,
+      "startup_ms": 1030.77,
+      "error": null,
+      "tests": 61,
+      "observed": {
+        "quiet": "passed",
+        "diagnostic": "passed",
+        "deleted": "failed"
+      }
+    },
+    {
+      "role": "head",
+      "attempt": 0,
+      "wall_ms": 39737.22,
+      "startup_ms": 982.06,
+      "error": null,
+      "tests": 68,
+      "observed": {
+        "quiet": "passed",
+        "diagnostic": "inconclusive",
+        "deleted": "inconclusive"
+      }
+    },
+    {
+      "role": "narrow",
+      "attempt": 0,
+      "wall_ms": 13839.75,
+      "startup_ms": 819.99,
+      "error": "build failed (SIGKILL)",
+      "tests": 0,
+      "observed": {}
+    },
+    {
+      "role": "B1",
+      "attempt": 0,
+      "wall_ms": 38348.6,
+      "startup_ms": 557.13,
+      "error": null,
+      "tests": 68,
+      "observed": {
+        "quiet": "passed",
+        "diagnostic": "passed",
+        "deleted": "inconclusive"
+      }
+    },
+    {
+      "role": "base",
+      "attempt": 1,
+      "wall_ms": 73574.8,
+      "startup_ms": 1067.67,
+      "error": null,
+      "tests": 61,
+      "observed": {
+        "quiet": "passed",
+        "diagnostic": "passed",
+        "deleted": "failed"
+      }
+    },
+    {
+      "role": "head",
+      "attempt": 1,
+      "wall_ms": 83808.3,
+      "startup_ms": 1416.21,
+      "error": null,
+      "tests": 68,
+      "observed": {
+        "quiet": "passed",
+        "diagnostic": "inconclusive",
+        "deleted": "inconclusive"
+      }
+    },
+    {
+      "role": "B1",
+      "attempt": 1,
+      "wall_ms": 104065.42,
+      "startup_ms": 1900.14,
+      "error": null,
+      "tests": 68,
+      "observed": {
+        "quiet": "passed",
+        "diagnostic": "passed",
+        "deleted": "inconclusive"
+      }
+    },
+    {
+      "role": "narrow",
+      "attempt": 1,
+      "wall_ms": 101270.5,
+      "startup_ms": 1811.01,
+      "error": null,
+      "tests": 68,
+      "observed": {
+        "quiet": "passed",
+        "diagnostic": "passed",
+        "deleted": "failed"
+      }
+    }
+  ]
+}

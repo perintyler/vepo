@@ -1,0 +1,13 @@
+--- a/crates/vepo-cli/src/review/contract.rs
++++ b/crates/vepo-cli/src/review/contract.rs
+@@ -347,7 +347,9 @@
+     if missing_tool {
+         return "missing_tool".to_string();
+     }
+-    if runner_mutated_inputs || is_setup_or_compile_error(stdout, stderr) {
++    if runner_mutated_inputs
++        || (exit_code != 0 && is_setup_or_compile_error(stdout, stderr))
++    {
+         return "inconclusive".into();
+     }
+     if exit_code != 0 {

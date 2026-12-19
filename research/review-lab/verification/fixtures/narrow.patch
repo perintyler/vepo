@@ -1,0 +1,28 @@
+--- a/crates/vepo-cli/src/review/contract.rs
++++ b/crates/vepo-cli/src/review/contract.rs
+@@ -286,14 +286,14 @@
+     })
+ }
+ 
+-pub fn is_setup_or_compile_error(stdout: &str, stderr: &str) -> bool {
++pub fn is_setup_or_compile_error(stdout: &str, stderr: &str, observed_tests: bool) -> bool {
+     let combined = format!("{stdout}\n{stderr}");
+     combined.contains("error[E")
+         || combined.contains("could not compile")
+         || combined.contains("ModuleNotFoundError:")
+         || combined.contains("ImportError:")
+         || combined.contains("SyntaxError:")
+-        || combined.contains("No such file or directory")
++        || (!observed_tests && combined.contains("No such file or directory"))
+         || combined.contains("command not found")
+ }
+ 
+@@ -347,7 +347,7 @@
+     if missing_tool {
+         return "missing_tool".to_string();
+     }
+-    if runner_mutated_inputs || is_setup_or_compile_error(stdout, stderr) {
++    if runner_mutated_inputs || is_setup_or_compile_error(stdout, stderr, actual_tests.total_executed > 0) {
+         return "inconclusive".into();
+     }
+     if exit_code != 0 {
