@@ -367,3 +367,41 @@ fn resume_checks_executable_candidates_after_an_unexecutable_path_entry() {
     assert!(!output.status.success(), "{output:?}");
     assert!(String::from_utf8_lossy(&output.stderr).contains("stale resume identity"));
 }
+
+#[test]
+fn resumable_experiments_require_slot_independent_env_templates() {
+    let repo = Repo::new();
+    let config = repo.0.path().join("repo/vepo.toml");
+    let command = ["experiment", "a", "--masks", "0", "--context", "fixture"];
+    for value in ["{{slot}}", "{{port_offset}}", "{{3000 + slot}}"] {
+        fs::write(
+            &config,
+            format!("backend = \"mac-skeleton\"\n[env]\nMODE = \"{value}\"\n"),
+        )
+        .unwrap();
+        let args = [command.as_slice(), &["--", "cat", ".env"]].concat();
+        let out = repo.raw(&args);
+        assert!(!out.status.success(), "{out:?}");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("slot-dependent [env] templates"));
+    }
+    let ordinary = repo.run(&["experiment", "a", "--masks", "0", "--", "cat", ".env"]);
+    assert_eq!(row(&ordinary, 0)["check"]["outcome"], "pass");
+    assert!(ordinary["resume_key"].is_null());
+
+    fs::write(
+        config,
+        "backend = \"mac-skeleton\"\n[env]\nMODE = \"{{delta}}\"\n",
+    )
+    .unwrap();
+    let args = [command.as_slice(), &["--", "cat", ".env"]].concat();
+    let first = repo.run(&args);
+    assert_eq!(row(&first, 0)["check"]["stdout"], "MODE=delta\n");
+    let prior = repo.0.path().join("static-env.json");
+    fs::write(&prior, serde_json::to_vec(&first).unwrap()).unwrap();
+    let args = [
+        command.as_slice(),
+        &["--resume", prior.to_str().unwrap(), "--", "cat", ".env"],
+    ]
+    .concat();
+    assert_eq!(row(&repo.run(&args), 0)["reused"], true);
+}

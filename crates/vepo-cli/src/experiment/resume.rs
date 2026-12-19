@@ -81,6 +81,18 @@ fn hash_file(path: &Path) -> Result<String> {
     Ok(h.finalize().to_hex().to_string())
 }
 
+fn uses_slot(template: &str) -> bool {
+    template.contains("{{slot}}")
+        || template.contains("{{port_offset}}")
+        || template.split("{{").skip(1).any(|part| {
+            part.split_once("}}")
+                .and_then(|(expression, _)| expression.split_once('+'))
+                .is_some_and(|(number, variable)| {
+                    variable.trim() == "slot" && number.trim().parse::<usize>().is_ok()
+                })
+        })
+}
+
 /// Build a privacy-safe cache key. Context must pin caller-controlled external inputs
 /// such as toolchains, services, and any oracle dependencies that cannot be discovered.
 pub(super) fn identity(
@@ -98,6 +110,11 @@ pub(super) fn identity(
     ensure!(
         cfg.sync_files.is_empty() && cfg.services.is_empty() && cfg.setup_cmd.is_none(),
         "resume does not support mutable setup, synced files or services"
+    );
+    // The private checkout chooses its slot after the cache lookup.
+    ensure!(
+        !cfg.env.values().any(|template| uses_slot(template)),
+        "resume does not support slot-dependent [env] templates"
     );
     let config = serde_json::to_vec(cfg)?;
     let sources = serde_json::to_vec(sources)?;

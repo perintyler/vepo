@@ -191,7 +191,7 @@ row is checksummed with its logs and the run identity. The identity
 includes the ordered Delta names and revisions, repository, base,
 command, build, configuration, environment, absolute executable candidates
 and context. It may invalidate after harmless environment changes.
-Mutable setup commands, synchronized files and services are unsupported
-for reuse. Missing logs or changed identity cause an error. Use only
+Mutable setup commands, synchronized files, services and slot-dependent
+`[env]` templates are unsupported for reuse. Missing logs or changed identity cause an error. Use only
 reports you trust. Checksums detect accidental changes and do not
 authenticate the writer.
