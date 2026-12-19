@@ -160,6 +160,74 @@ assert.equal(fs.readFileSync("scratch", "utf8"), "latest");
         assert not list(registry.iterdir())
         print("independent builds passed", sibling, "and a", flush=True)
 
+    # Two private writable views share the authenticated dependency index.
+    # Leave action caching off so both readers must exercise the mount.
+    ids = {json.loads(call(binary, "read", name, SOURCE, "--json"))["delta_id"]: name
+           for name in ("a", "b")}
+    assert len(ids) == 2
+    plan = lab / "plan.json"
+    plan.write_text(json.dumps({"steps": [{
+        "name": "inspect", "inputs": "FullTree", "cacheable": False,
+        "toolchain": {"installation_id": installation},
+        "command": ["node", "-e", """
+const fs = require("fs");
+const assert = require("node:assert/strict");
+assert(fs.readdirSync("producer").includes("node_modules"));
+assert(fs.readdirSync("producer/node_modules").includes("zod"));
+assert(require("./producer/node_modules/zod").z.string().parse("ok") === "ok");
+assert.throws(() => fs.writeFileSync("producer/node_modules/leak", "x"));
+fs.writeFileSync(".private", fs.readFileSync(process.argv[1]), { flag: "wx" });
+fs.writeFileSync(".ready", "");
+const wait = new Int32Array(new SharedArrayBuffer(4));
+for (let i = 0; i < 300 && !fs.existsSync(".release"); i++) {
+    Atomics.wait(wait, 0, 0, 50);
+}
+assert(fs.existsSync(".release"), "timed out waiting for the other mount");
+process.stdout.write(fs.readFileSync(".private"));
+""", SOURCE],
+    }]}))
+    # Each worker waits after writing the same path. Require both views to
+    # expose their own bytes before allowing either worker to finish.
+    mounts = root / ".vepo/compute/mounts"
+    command = [binary, "compute", "batch", *ids, "--plan", plan,
+               "--virtual", "--jobs", "2", "--jsonl"]
+    with subprocess.Popen(command, cwd=root, env=env, text=True,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+        try:
+            deadline = time.monotonic() + 45
+            while proc.poll() is None and time.monotonic() < deadline:
+                views = [p.parent for p in mounts.glob("vepo-*/root/.ready")]
+                if len(views) == 2:
+                    assert {(view / ".private").read_text() for view in views} == {
+                        original.replace('"host"', json.dumps(name)) for name in ids.values()
+                    }
+                    for view in views:
+                        (view / ".release").touch()
+                    break
+                time.sleep(.05)
+            else:
+                stream, err = proc.communicate(timeout=10)
+                raise AssertionError(("two private compute mounts were never ready together",
+                                      stream, err))
+            stream, err = proc.communicate(timeout=60)
+            assert proc.returncode == 0, (stream, err)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+    left, right, end = map(json.loads, stream.splitlines())
+    assert end["type"] == "complete"
+    batch = end["batch"]
+    assert batch["failed_count"] == 0 and batch["executed_count"] == 2, batch
+    assert {left["label"], right["label"]} == set(batch["reports"]) == set(ids)
+    for event in (left, right):
+        key, report = event["label"], event["report"]
+        assert event["type"] == "step" and batch["reports"][key] == [report]
+        assert report["delta_id"] == key and report["exit_code"] == 0
+        assert report["stdout"] == original.replace('"host"', json.dumps(ids[key]))
+    assert not list(mounts.iterdir())
+    print("concurrent compute readers and private writes passed", flush=True)
+
     # Pin a private copy, then change both backing files between calls on the
     # same server. Compare the complete sandbox-visible bytes to a normal run.
     copies = lab / "pin-tools"
@@ -339,7 +407,8 @@ if __name__ == "__main__":
               Path(os.environ["VEPO_PNPM_TOOLS"]).resolve(strict=True), directory)
     finally:
         # Never recursively clean through a live or abandoned mount.
-        attempts = directory / "repo/.vepo/pnpm-runs"
-        if attempts.exists() and any(attempts.iterdir()):
-            raise RuntimeError(f"unretired attempt, preserved {directory}")
+        for registry in ("pnpm-runs", "compute/mounts"):
+            attempts = directory / "repo/.vepo" / registry
+            if attempts.exists() and any(attempts.iterdir()):
+                raise RuntimeError(f"unretired attempt, preserved {directory}")
         shutil.rmtree(directory)

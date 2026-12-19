@@ -1,24 +1,20 @@
 //! Frozen compute inputs. Validate the installation against the *whole*
 //! revision before action lookup, even when a step sees only a source subset.
-use super::{
-    inputs,
-    installation::{self, Layer},
-    pinned::PinnedTools,
-    Tools, Verified,
+use super::{inputs, installation, pinned::PinnedTools, Tools, Verified};
+use crate::{
+    compute::ComputeError,
+    vfs_engine::{image::Image, PackageLayer},
 };
-use crate::{compute::ComputeError, vfs_engine::image::Image};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
     sync::{Arc, Mutex},
-    time::Duration,
 };
 use vepo_core::{store::drafts::Buffers, CasStore, Delta};
 use vepo_direct::VirtualView;
 
 struct Frozen {
-    layer: Layer,
-    times: BTreeMap<String, Duration>,
+    packages: Arc<PackageLayer>,
     image: Arc<Image>,
     tools: PinnedTools,
 }
@@ -58,8 +54,7 @@ impl Installations {
                 anyhow::bail!("virtual compute requires pinned pnpm tools")
             };
             Ok(Frozen {
-                layer: installed.layer,
-                times: installed.input_times,
+                packages: Arc::new(PackageLayer::new(installed.layer, installed.input_times)),
                 image: installed.image,
                 tools,
             })
@@ -113,13 +108,11 @@ impl Dependencies {
         self.0.as_ref().map(|f| &f.tools)
     }
 
-    // Clone only paths and references to authenticated, lazy image ranges.
-    pub(crate) fn layer(&self) -> Layer {
-        self.0.as_ref().map(|f| f.layer.clone()).unwrap_or_default()
-    }
-
-    pub(crate) fn times(&self) -> BTreeMap<String, Duration> {
-        self.0.as_ref().map(|f| f.times.clone()).unwrap_or_default()
+    pub(crate) fn packages(&self) -> Arc<PackageLayer> {
+        self.0
+            .as_ref()
+            .map(|f| Arc::clone(&f.packages))
+            .unwrap_or_default()
     }
 
     pub(crate) fn check(&self) -> Result<(), ComputeError> {
@@ -154,8 +147,7 @@ mod tests {
         let open = |_: &inputs::Files| {
             opens.fetch_add(1, Ordering::Relaxed);
             Ok(Frozen {
-                layer: Layer::new(),
-                times: BTreeMap::new(),
+                packages: Arc::default(),
                 image: Image::new(tempfile::tempfile()?),
                 tools: PinnedTools {
                     node: Arc::default(),
@@ -173,7 +165,9 @@ mod tests {
         assert!(pins
             .pin("install", "c", || Ok(inputs::Files::new()), open)
             .is_err());
-        pins.pin("install", "c", select, open)?;
+        let a = pins.pin("install", "a", select, open)?.packages();
+        let c = pins.pin("install", "c", select, open)?.packages();
+        assert!(Arc::ptr_eq(&a, &c));
         assert_eq!(selections.load(Ordering::Relaxed), 3);
         assert_eq!(opens.load(Ordering::Relaxed), 1);
         Ok(())

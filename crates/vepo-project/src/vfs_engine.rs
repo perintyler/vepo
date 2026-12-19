@@ -183,6 +183,50 @@ enum Lower {
     Git(Box<crate::git_lower::GitLower>),
 }
 
+/// One immutable directory index per authenticated installation. No inode
+/// numbers, writable data or artifact overlays cross action boundaries.
+#[derive(Default)]
+pub(crate) struct PackageLayer {
+    files: BTreeMap<String, DeltaEntry>,
+    children: std::sync::OnceLock<BTreeMap<String, Vec<String>>>,
+    input_times: BTreeMap<String, std::time::Duration>,
+}
+
+impl PackageLayer {
+    pub(crate) fn new(
+        files: BTreeMap<String, DeltaEntry>,
+        input_times: BTreeMap<String, std::time::Duration>,
+    ) -> Self {
+        Self {
+            files,
+            children: Default::default(),
+            input_times,
+        }
+    }
+
+    // Authentication precedes action lookup. Batches made entirely of
+    // cache hits never mount a workspace or need a directory index.
+    fn children(&self) -> &BTreeMap<String, Vec<String>> {
+        self.children.get_or_init(|| {
+            let mut children = BTreeMap::<String, Vec<String>>::new();
+            for path in self.files.keys() {
+                let mut rel = path.as_str();
+                loop {
+                    let (parent, name) = rel.rsplit_once('/').unwrap_or(("", rel));
+                    let siblings = children.entry(parent.to_owned()).or_default();
+                    siblings.push(name.to_owned());
+                    // Only the first child needs to link this directory to its parent.
+                    if parent.is_empty() || siblings.len() != 1 {
+                        break;
+                    }
+                    rel = parent;
+                }
+            }
+            children
+        })
+    }
+}
+
 /// Pure-Rust three-tier copy-on-write Virtual Filesystem engine backing macOS 15.4+ FSKit
 /// (and reusable by Linux FUSE or in-process tests).
 ///
@@ -196,7 +240,7 @@ pub struct VfsEngine {
     // For compute actions this is the exact tree hashed by the scheduler.
     source: Option<Arc<crate::compute::MerkleNode>>,
     source_failed: Arc<AtomicBool>,
-    frozen_packages: bool,
+    packages: Arc<PackageLayer>,
     repo_root: PathBuf,
     volume_name: String,
     delta_id: String,
@@ -207,7 +251,6 @@ pub struct VfsEngine {
     uid: u32,
     gid: u32,
     mount_time: (i64, u32),
-    input_times: BTreeMap<String, std::time::Duration>,
     next_ino: u64,
     path_to_ino: HashMap<String, u64>,
     ino_to_path: HashMap<u64, String>,
@@ -259,7 +302,7 @@ impl VfsEngine {
             lower: Lower::Empty,
             source: None,
             source_failed: Arc::default(),
-            frozen_packages: false,
+            packages: Arc::default(),
             repo_root,
             volume_name: volume_name.into(),
             delta_id: delta_id.into(),
@@ -274,7 +317,6 @@ impl VfsEngine {
             uid,
             gid,
             mount_time,
-            input_times: BTreeMap::new(),
             next_ino: ROOT_INO + 1,
             path_to_ino,
             ino_to_path,
@@ -381,8 +423,7 @@ impl VfsEngine {
         view: &VirtualView<'_>,
         opts: &MountOpts,
         source: Arc<crate::compute::MerkleNode>,
-        packages: BTreeMap<String, DeltaEntry>,
-        input_times: BTreeMap<String, std::time::Duration>,
+        packages: Arc<PackageLayer>,
     ) -> Result<Self, VfsError> {
         if opts.virtual_env_file.is_some() {
             return Err(VfsError::InvalidArgument(
@@ -394,7 +435,7 @@ impl VfsEngine {
         engine.lower = Lower::Git(Box::new(git));
         engine.readonly = false;
         engine.mount_time = (0, 0);
-        engine.install_packages(packages, input_times)?;
+        engine.install_packages(packages)?;
         Ok(engine)
     }
 
@@ -424,36 +465,35 @@ impl VfsEngine {
                 },
             );
         }
-        engine.install_packages(packages, input_times)?;
+        engine.install_packages(Arc::new(PackageLayer::new(packages, input_times)))?;
         Ok(engine)
     }
 
-    fn install_packages(
-        &mut self,
-        packages: BTreeMap<String, DeltaEntry>,
-        input_times: BTreeMap<String, std::time::Duration>,
-    ) -> Result<(), VfsError> {
-        self.input_times = input_times;
-        self.frozen_packages = self.source.is_some() && !packages.is_empty();
-        for (path, entry) in packages {
-            Self::record_delta_ancestors(&mut self.delta_dirs, &path);
-            if self
-                .source
-                .as_ref()
-                .is_some_and(|tree| tree.contains(&path))
-                || self.delta_files.insert(path, entry).is_some()
-            {
-                return Err(VfsError::AlreadyExists);
-            }
+    fn install_packages(&mut self, packages: Arc<PackageLayer>) -> Result<(), VfsError> {
+        // Recheck collisions for each view, even when the installation is shared.
+        if packages.files.keys().any(|path| {
+            self.delta_files.contains_key(path)
+                || self.source.as_ref().is_some_and(|tree| tree.contains(path))
+        }) {
+            return Err(VfsError::AlreadyExists);
         }
-        // A package directory must not hide a selected file or symlink.
-        // Check unique ancestors, not every component of every package leaf.
         if let Some(tree) = &self.source {
-            if self.delta_dirs.iter().any(|path| tree.is_file(path)) {
+            if packages.children().keys().any(|path| tree.is_file(path)) {
                 return Err(VfsError::AlreadyExists);
             }
         }
+        self.packages = packages;
         Ok(())
+    }
+
+    fn input_file(&self, path: &str) -> Option<&DeltaEntry> {
+        self.delta_files
+            .get(path)
+            .or_else(|| self.packages.files.get(path))
+    }
+
+    fn input_dir(&self, path: &str) -> bool {
+        self.delta_dirs.contains(path) || self.packages.children().contains_key(path)
     }
 
     pub(crate) fn readonly(&self) -> bool {
@@ -638,7 +678,9 @@ impl VfsEngine {
     // Protect missing children too. Creating a new workspace node_modules
     // directory could shadow a dependency from the frozen root installation.
     fn frozen_package_path(&self, rel: &str) -> bool {
-        self.frozen_packages && rel.split('/').any(|part| part == "node_modules")
+        self.source.is_some()
+            && !self.packages.files.is_empty()
+            && rel.split('/').any(|part| part == "node_modules")
     }
 
     fn check_writable(&self, rel: &str) -> Result<(), VfsError> {
@@ -646,9 +688,7 @@ impl VfsEngine {
             || self.artifact.protects(rel)
             || self.frozen_package_path(rel)
             || self.source.as_ref().is_some_and(|tree| {
-                tree.contains(rel)
-                    || self.delta_files.contains_key(rel)
-                    || self.delta_dirs.contains(rel)
+                tree.contains(rel) || self.input_file(rel).is_some() || self.input_dir(rel)
             })
         {
             return Err(VfsError::PermissionDenied);
@@ -783,7 +823,7 @@ impl VfsEngine {
         // pnpm revalidates linked packages newer than the install. A new
         // mount does not change a verified input. Upper writes own their time.
         if !self.upper.contains_key(rel) {
-            if let Some(t) = self.input_times.get(rel) {
+            if let Some(t) = self.packages.input_times.get(rel) {
                 attr.mtime_sec = t.as_secs() as i64;
                 attr.mtime_nsec = t.subsec_nanos();
             }
@@ -895,7 +935,7 @@ impl VfsEngine {
         }
 
         // 2. Check delta layer
-        if let Some(entry) = self.delta_files.get(rel) {
+        if let Some(entry) = self.input_file(rel) {
             let (kind, size, mode) = match entry {
                 DeltaEntry::File { bytes, executable } => (
                     VfsItemKind::File,
@@ -931,7 +971,7 @@ impl VfsEngine {
             return Err(VfsError::NotFound);
         }
 
-        if self.delta_dirs.contains(rel) || self.has_upper_ancestor_dir(rel) {
+        if self.input_dir(rel) || self.has_upper_ancestor_dir(rel) {
             return Ok(VfsAttr {
                 ino,
                 parent_ino,
@@ -1123,6 +1163,10 @@ impl VfsEngine {
             }
         }
 
+        if let Some(children) = self.packages.children().get(dir_rel) {
+            names.extend(children.iter().cloned());
+        }
+
         // 2. Delta files & dirs direct children
         let prefix = if dir_rel.is_empty() {
             String::new()
@@ -1229,7 +1273,7 @@ impl VfsEngine {
             return Err(VfsError::IsADirectory);
         }
 
-        if self.pinned() || self.upper.contains_key(&rel) || self.delta_files.contains_key(&rel) {
+        if self.pinned() || self.upper.contains_key(&rel) || self.input_file(&rel).is_some() {
             return Ok(slice_bytes(&self.file_body(&rel)?, offset, len));
         }
         // Direct range read from host file (zero full-file copy for large files)
@@ -1260,7 +1304,7 @@ impl VfsEngine {
                 git.ensure_index()?;
             }
         }
-        match self.delta_files.get(rel) {
+        match self.input_file(rel) {
             Some(DeltaEntry::File { bytes, .. }) => return Ok(Arc::clone(bytes)),
             Some(DeltaEntry::Packed { file, .. }) => return Ok(file.bytes()?),
             _ => {}
@@ -1427,7 +1471,7 @@ impl VfsEngine {
         if let Some(UpperEntry::Symlink { target, .. }) = self.upper.get(&rel) {
             return Ok(target.clone());
         }
-        if let Some(DeltaEntry::Symlink { target }) = self.delta_files.get(&rel) {
+        if let Some(DeltaEntry::Symlink { target }) = self.input_file(&rel) {
             return Ok(target.clone());
         }
         if let Lower::Git(git) = &mut self.lower {
@@ -1450,7 +1494,7 @@ impl VfsEngine {
         if self.pinned() {
             return true;
         }
-        if self.delta_files.contains_key(rel) || self.delta_dirs.contains(rel) {
+        if self.input_file(rel).is_some() || self.input_dir(rel) {
             return true;
         }
         if self.delta_deleted.contains(rel) {
@@ -1675,7 +1719,7 @@ impl VfsEngine {
     }
 
     fn tracked(&self, path: &str) -> bool {
-        self.delta_files.contains_key(path) || self.git_leaves.contains(path)
+        self.input_file(path).is_some() || self.git_leaves.contains(path)
     }
 
     fn internal(path: &str) -> bool {
@@ -1809,6 +1853,52 @@ mod tests {
     use super::*;
     use vepo_core::CasStore;
     use vepo_lift::lift_file;
+
+    #[test]
+    fn shared_package_listings_keep_outputs_local_to_each_engine() {
+        fn names(engine: &mut VfsEngine, ino: u64) -> Vec<String> {
+            let (entries, eof) = engine.readdir(ino, 0, 0).unwrap();
+            assert!(eof);
+            entries.into_iter().map(|entry| entry.name).collect()
+        }
+
+        let files = ["pkg/index.js", "pkg/lib.js", "other/main.js"]
+            .into_iter()
+            .map(|path| {
+                (
+                    format!("client/node_modules/{path}"),
+                    DeltaEntry::File {
+                        bytes: Arc::new(path.as_bytes().to_vec()),
+                        executable: false,
+                    },
+                )
+            })
+            .collect();
+        let packages = Arc::new(PackageLayer::new(files, BTreeMap::new()));
+        let mount = || {
+            let mut engine = VfsEngine::empty(PathBuf::new(), "test", "saved", false, vec![]);
+            engine.source = Some(crate::compute::MerkleNode::empty());
+            engine.install_packages(Arc::clone(&packages)).unwrap();
+            assert_eq!(names(&mut engine, ROOT_INO), ["client"]);
+            let client = engine.lookup(ROOT_INO, "client").unwrap().ino;
+            (engine, client)
+        };
+        assert!(packages.children.get().is_none());
+        let (mut first, a) = mount();
+        assert!(packages.children.get().is_some());
+        let (mut second, b) = mount();
+        first.mkdir(a, "dist", 0o755).unwrap();
+        assert_eq!(names(&mut first, a), ["dist", "node_modules"]);
+        assert_eq!(names(&mut second, b), ["node_modules"]);
+        assert!(matches!(second.lookup(b, "dist"), Err(VfsError::NotFound)));
+
+        for (engine, client) in [(&mut first, a), (&mut second, b)] {
+            let modules = engine.lookup(client, "node_modules").unwrap().ino;
+            assert_eq!(names(engine, modules), ["other", "pkg"]);
+            let pkg = engine.lookup(modules, "pkg").unwrap().ino;
+            assert_eq!(names(engine, pkg), ["index.js", "lib.js"]);
+        }
+    }
 
     #[test]
     fn tool_volume_shares_only_pinned_executables() {

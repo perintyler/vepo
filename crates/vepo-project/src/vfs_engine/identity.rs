@@ -246,7 +246,9 @@ fn virtual_frozen_packages_deny_new_children_and_allow_sibling_outputs() {
             )
         })
         .collect();
-    engine.install_packages(layer, BTreeMap::new()).unwrap();
+    engine
+        .install_packages(Arc::new(PackageLayer::new(layer, BTreeMap::new())))
+        .unwrap();
     let client = engine.lookup(ROOT_INO, "client").unwrap();
     assert_ne!(client.mode & 0o200, 0);
     let scratch = engine

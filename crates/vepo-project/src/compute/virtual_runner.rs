@@ -63,8 +63,8 @@ impl VirtualRunner {
             capture_writes: true,
             ..Default::default()
         };
-        let mut engine = VfsEngine::for_compute(view, &opts, source, deps.layer(), deps.times())
-            .map_err(failure)?;
+        let mut engine =
+            VfsEngine::for_compute(view, &opts, source, deps.packages()).map_err(failure)?;
         let mut guards = vec![engine.source_guard()];
         for digest in upstream_artifacts.values() {
             guards.push(

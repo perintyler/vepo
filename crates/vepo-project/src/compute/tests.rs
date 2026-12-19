@@ -157,19 +157,15 @@ fn virtual_source_uses_the_keyed_tree_for_lookup_listing_and_delta_edits() {
             &view,
             &crate::MountOpts::default(),
             tree.clone(),
-            collision,
-            BTreeMap::new(),
+            Arc::new(crate::vfs_engine::PackageLayer::new(
+                collision,
+                BTreeMap::new()
+            )),
         ),
         Err(VfsError::AlreadyExists)
     ));
-    let mut fs = VfsEngine::for_compute(
-        &view,
-        &crate::MountOpts::default(),
-        tree,
-        BTreeMap::new(),
-        BTreeMap::new(),
-    )
-    .unwrap();
+    let mut fs =
+        VfsEngine::for_compute(&view, &crate::MountOpts::default(), tree, Arc::default()).unwrap();
     let list = |fs: &mut VfsEngine, ino| {
         fs.readdir(ino, 0, 0)
             .unwrap()
@@ -208,17 +204,83 @@ fn virtual_source_uses_the_keyed_tree_for_lookup_listing_and_delta_edits() {
     // Force a keyed path missing from the pinned revision. Even if a tool
     // treats the failed lookup as optional, the runner must reject its result.
     let missing = MerkleNode::from_leaves([("missing".to_string(), [0; 32])]);
-    let mut broken = VfsEngine::for_compute(
-        &view,
-        &crate::MountOpts::default(),
-        missing,
-        BTreeMap::new(),
-        BTreeMap::new(),
-    )
-    .unwrap();
+    let mut broken =
+        VfsEngine::for_compute(&view, &crate::MountOpts::default(), missing, Arc::default())
+            .unwrap();
     let failed = broken.source_guard();
     assert!(broken.lookup(ROOT_INO, "missing").is_err());
     assert!(failed.load(Ordering::Acquire));
+}
+
+#[test]
+fn virtual_package_index_shares_only_readonly_inputs() {
+    use crate::vfs_engine::{DeltaEntry, PackageLayer, VfsEngine, VfsError, ROOT_INO};
+    let (dir, store, head) = init_git_repo(&[("client/package.json", "{}")]);
+    let root = dir.path();
+    create_delta(&store, root, "d", &head, vec![]);
+    let delta = store.resolve("d").unwrap();
+    let view = vepo_direct::VirtualView::for_delta(root, &delta, store.cas());
+    let tree = BaseMerkleCache::new()
+        .input_tree(root, &delta, store.cas(), &InputSpec::FullTree)
+        .unwrap();
+    let packages = Arc::new(PackageLayer::new(
+        BTreeMap::from([
+            (
+                "client/node_modules/bin".into(),
+                DeltaEntry::File {
+                    bytes: Arc::new(b"tool".to_vec()),
+                    executable: true,
+                },
+            ),
+            (
+                "client/node_modules/link".into(),
+                DeltaEntry::Symlink {
+                    target: "bin".into(),
+                },
+            ),
+        ]),
+        BTreeMap::from([(
+            "client/package.json".into(),
+            std::time::Duration::from_secs(9),
+        )]),
+    ));
+    let open =
+        |tree| VfsEngine::for_compute(&view, &crate::MountOpts::default(), tree, packages.clone());
+    let mut first = open(tree.clone()).unwrap();
+    let mut second = open(tree).unwrap();
+    assert_eq!(Arc::strong_count(&packages), 3);
+    let private = first.create_file(ROOT_INO, "scratch", 0o644).unwrap();
+    first.write(private.ino, 0, b"private").unwrap();
+    assert!(matches!(
+        second.lookup(ROOT_INO, "scratch"),
+        Err(VfsError::NotFound)
+    ));
+    for fs in [&mut first, &mut second] {
+        let client = fs.lookup(ROOT_INO, "client").unwrap().ino;
+        assert_eq!(fs.lookup(client, "package.json").unwrap().mtime_sec, 9);
+        let modules = fs.lookup(client, "node_modules").unwrap().ino;
+        let names: Vec<_> = fs
+            .readdir(modules, 0, 0)
+            .unwrap()
+            .0
+            .into_iter()
+            .map(|entry| entry.name)
+            .collect();
+        assert_eq!(names, ["bin", "link"]);
+        let bin = fs.lookup(modules, "bin").unwrap();
+        assert_ne!(bin.mode & 0o111, 0);
+        assert_eq!(fs.read(bin.ino, 0, 100).unwrap(), b"tool");
+        assert!(matches!(
+            fs.write(bin.ino, 0, b"changed"),
+            Err(VfsError::PermissionDenied)
+        ));
+        let link = fs.lookup(modules, "link").unwrap();
+        assert_eq!(fs.readlink(link.ino).unwrap(), "bin");
+    }
+    drop((first, second));
+    assert_eq!(Arc::strong_count(&packages), 1);
+    let collision = MerkleNode::from_leaves([("client/node_modules/bin".into(), [0; 32])]);
+    assert!(matches!(open(collision), Err(VfsError::AlreadyExists)));
 }
 
 fn basic_step(name: &str, cmd: &str) -> ComputeSpec {
@@ -668,6 +730,84 @@ fn failed_producer_is_never_cached_and_skips_dependents() {
     assert_eq!(r2[0].status, StepStatus::Executed);
     assert_eq!(r2[0].exit_code, 3);
     assert_eq!(engine.stats().unwrap().action_count, 0);
+}
+
+#[cfg(unix)]
+fn check_interrupted_output(virtual_mode: bool) {
+    let (dir, store, head) = init_git_repo(&[("state", "broken\n")]);
+    let root = dir.path();
+    let broken = create_delta(&store, root, "broken", &head, vec![]);
+    let repaired = create_delta(
+        &store,
+        root,
+        "repaired",
+        &head,
+        vec![make_blob_op(&store, "state", b"fixed\n", false)],
+    );
+    let (engine, work) = if virtual_mode {
+        (ComputeEngine::open_virtual(root).unwrap(), "mounts")
+    } else {
+        (ComputeEngine::open(root).unwrap(), "jobs")
+    };
+    // Kill the producer with its output still open, without racing an
+    // external signal against the write. Confirm the write was reached.
+    let mut produce = basic_step(
+        "produce",
+        r#"set -e
+        read state < state
+        exec 3>result
+        printf part >&3
+        printf started
+        if [ "$state" = broken ]; then kill -KILL $$; fi
+        printf ' two' >&3"#,
+    );
+    produce.command[0] = "/bin/sh".into();
+    produce.outputs = vec!["result".into()];
+    let mut consume = basic_step("consume", "cat result");
+    consume.command[0] = "/bin/sh".into();
+    consume.deps = vec!["produce".into()];
+    let plan = ComputePlan {
+        steps: vec![produce, consume],
+    };
+    let check_failure = || {
+        let steps = engine.run_plan(&store, &broken, &plan).unwrap();
+        assert_eq!(steps[0].delta_id, broken);
+        assert_eq!(steps[0].status, StepStatus::Executed);
+        assert_eq!(steps[0].stdout, "started");
+        assert_ne!(steps[0].exit_code, 0);
+        assert!(steps[0].artifact_digest.is_none());
+        assert_eq!(steps[1].status, StepStatus::SkippedFailedDep);
+        let jobs = engine.store().compute_root().join(work);
+        assert!(fs::read_dir(jobs).unwrap().next().is_none());
+    };
+    check_failure();
+    assert_eq!(engine.stats().unwrap().action_count, 0);
+    let cas = engine.store().cas();
+    assert!(!fs::read_dir(cas.artifacts_dir()).unwrap().any(|e| e
+        .unwrap()
+        .path()
+        .join("manifest.json")
+        .exists()));
+
+    let steps = engine.run_plan(&store, &repaired, &plan).unwrap();
+    assert!(steps[0].artifact_digest.is_some());
+    assert_eq!(steps[1].delta_id, repaired);
+    assert_eq!(steps[1].exit_code, 0);
+    assert_eq!(steps[1].stdout, "part two");
+    check_failure();
+}
+
+#[cfg(unix)]
+#[test]
+fn killed_producer_never_publishes_partial_output() {
+    check_interrupted_output(false);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires Linux FUSE, bubblewrap and user namespaces"]
+fn virtual_killed_producer_never_publishes_partial_output() {
+    check_interrupted_output(true);
 }
 
 #[test]
@@ -2073,6 +2213,51 @@ mod blind_review_store_tests {
             "cache.db must remain intact after prune_with_grace(0, 0)"
         );
     }
+}
+
+#[test]
+fn observer_error_stops_dependents_and_retry_reuses_completed_artifact() {
+    let (dir, store, head) = init_git_repo(&[("value", "original\n")]);
+    let root = dir.path();
+    let id = create_delta(&store, root, "candidate", &head, vec![]);
+    let batch = engine::PinnedBatch::resolve(&store, &["candidate".into()]).unwrap();
+    let engine = ComputeEngine::open(root).unwrap();
+    let mut build = basic_step("build", "mkdir dist && cp value dist/result");
+    build.outputs.push("dist".into());
+    let mut check = basic_step("check", "cat dist/result");
+    check.deps.push("build".into());
+    let plan = ComputePlan {
+        steps: vec![build, check],
+    };
+
+    let err = engine
+        .run_pinned_observed(&batch, &plan, 1, |label, report| {
+            assert_eq!(label, "candidate");
+            assert_eq!(report.delta_id, id);
+            assert_eq!(report.step_name, "build");
+            assert_eq!(report.status, StepStatus::Executed);
+            assert!(report.artifact_digest.is_some());
+            Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe).into())
+        })
+        .unwrap_err();
+    assert!(matches!(err, ComputeError::Io(e) if e.kind() == std::io::ErrorKind::BrokenPipe));
+
+    // The sink failed after publication. Only the dependent should still
+    // need execution, and both steps must be delivered to the new sink.
+    let observed = std::sync::Mutex::new(Vec::new());
+    let retry = engine
+        .run_pinned_observed(&batch, &plan, 1, |_, report| {
+            observed.lock().unwrap().push(report.clone());
+            Ok(())
+        })
+        .unwrap();
+    let reports = &retry.reports["candidate"];
+    assert_eq!(&observed.into_inner().unwrap(), reports);
+    assert_eq!(reports.len(), 2);
+    assert_eq!(reports[0].status, StepStatus::CacheHit);
+    assert_eq!(reports[1].status, StepStatus::Executed);
+    assert_eq!(reports[1].stdout, "original\n");
+    assert_eq!(retry.failed_count, 0);
 }
 
 #[test]

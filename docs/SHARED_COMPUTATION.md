@@ -10,6 +10,16 @@ vepo compute run left --plan plan.json --virtual
 vepo run left --virtual --no-capture --plan plan.json
 ```
 
+### Receive step results during a batch
+
+```sh
+vepo compute batch "$LEFT" "$RIGHT" --plan plan.json --virtual --jobs 2 --jsonl
+```
+
+Choose either `--jsonl` for incremental delivery or `--json` for one aggregate. Both work with physical and virtual compute. Each flushed line with `type` equal to `step` contains the input `label` and the ordinary step `report`. Match `report.delta_id` against the saved revision you submitted, including when the label is a moving ref. Check `step_name`, `status` and `exit_code`. A skipped dependent has its own report. Concurrent steps can arrive in any order within a dependency level. Drain stdout promptly since slow readers can stall workers.
+
+A final line with `type` equal to `complete` contains `batch`, the same aggregate structure returned by `--json`, including all step output again. Require this line, successful process exit, the expected IDs and steps, and zero failures before accepting the batch. Step failures can still yield exit zero. On a transport or engine error, earlier steps may have completed and populated the action cache. Treat a truncated stream as incomplete.
+
 Here is a minimal plan for a repository with tracked files `lib/value` and `client/expected`. Keep the plan outside the source view. Check each step's exit code in batch JSON, since the CLI can return success for a complete report containing failed actions.
 
 ```json
