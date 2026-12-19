@@ -74,10 +74,8 @@ run_step() {
 
 # --- changed paths ---------------------------------------------------------------------------
 BASE=""
-CHANGED=""
 ALL="${CHECK_ALL:-}"
 if [ -n "${CHECK_CHANGED_FILES:-}" ]; then
-  CHANGED="$CHECK_CHANGED_FILES"
   BASE="(CHECK_CHANGED_FILES)"
 elif [ -z "$ALL" ]; then
   if [ -n "${CHECK_BASE:-}" ]; then
@@ -95,34 +93,23 @@ elif [ -z "$ALL" ]; then
   if [ -z "$BASE" ] || ! git rev-parse --verify --quiet "$BASE^{commit}" >/dev/null 2>&1; then
     echo "check: cannot determine a base revision (set CHECK_BASE=<rev>); checking all crates"
     ALL=1
-  else
-    # Working tree vs base covers commits since base plus staged and unstaged edits.
-    CHANGED="$(
-      {
-        git -c core.quotepath=off diff --name-only --no-renames "$BASE"
-        git -c core.quotepath=off ls-files --others --exclude-standard
-      } | sort -u
-    )"
   fi
 fi
 if [ -n "$ALL" ]; then
   echo "check: whole workspace (CHECK_ALL or no base revision)"
-else
-  echo "check: base $BASE, $(printf '%s\n' "$CHANGED" | grep -c . || true) changed path(s)"
 fi
 
 # --- select crates -----------------------------------------------------------------------------
-META="$(cargo metadata --format-version 1 --no-deps)"
-SELECTION="$(CHECK_ALL_FLAG="$ALL" CHANGED_PATHS="$CHANGED" META_JSON="$META" ROOT_DIR="$ROOT" \
-  python3 "$ROOT/scripts/check-select.py")"
+SELECTION="$(CHECK_ALL_FLAG="$ALL" python3 "$ROOT/scripts/check-select.py" "$BASE")"
 
 CLIPPY_CRATES=""
 TEST_CRATES=""
 while IFS= read -r line; do
   case "$line" in
+    COUNT=*) echo "check: base $BASE, ${line#COUNT=} changed path(s)" ;;
     CLIPPY=*) CLIPPY_CRATES="${line#CLIPPY=}" ;;
     TEST=*) TEST_CRATES="${line#TEST=}" ;;
-    WHY=*) echo "check: ${line#WHY=}" ;;
+    WHY=*) printf 'check: %s\n' "${line#WHY=}" ;;
   esac
 done <<<"$SELECTION"
 echo "check: clippy crates: ${CLIPPY_CRATES:-(none)}"
