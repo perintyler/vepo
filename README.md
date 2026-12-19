@@ -192,7 +192,9 @@ $ vepo check fix-auth -- my_test        # extra args are appended to check_cmd
 
 **Which changes work together?** Run `vepo experiment A B C -- sh check.sh` to explore dependencies and repairs. [Compare passing implementations and replay a disagreement as a regression](docs/EXPERIMENT.md).
 
-**What runs privately?** `check`, `verify`, `compare`, `experiment` and queue checks use pinned Git and Delta contents, a private Git index and separate build directories. They do not import prior Delta artifacts. Vepo compares projected files, link targets and executable bits to the directory after setup. This costs a full materialization and can cause cold builds. Configure `sync_files` for local inputs a check needs. Private checks require `auto` or `mac-skeleton` and refuse unresolved submodules. A passing command is still diagnostic. Private source directories do not isolate external services, every environment variable or mutations that are undone during the check.
+**Did the right test run?** [Review a Delta and replay the evidence](docs/REVIEW.md) with `vepo review A --expect-test test_add --replay-clean -- cargo test --lib`.
+
+**What runs privately?** `check`, `verify`, `compare`, `review`, `experiment` and queue checks use pinned Git and Delta contents, a private Git index and separate build directories. They do not import prior Delta artifacts. Vepo compares projected files, link targets and executable bits to the directory after setup. This costs a full materialization and can cause cold builds. Configure `sync_files` for local inputs a check needs. Private checks require `auto` or `mac-skeleton` and refuse unresolved submodules. A passing command is still diagnostic. Private source directories do not isolate external services, every environment variable or mutations that are undone during the check.
 
 `check_cmd` is read from the host checkout's `vepo.toml`, not the Delta's, so a Delta cannot change what the check runs; a Delta that adds or edits `check_cmd` takes effect once it lands.
 

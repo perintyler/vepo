@@ -20,6 +20,12 @@ workspace = true
 [dependencies.notify]
 workspace = true
 
+[dependencies.regex]
+workspace = true
+
+[dependencies.sha2]
+version = "0.10"
+
 [dependencies.serde_json]
 workspace = true
 

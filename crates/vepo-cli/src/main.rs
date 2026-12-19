@@ -231,6 +231,7 @@ enum OpCmd {
 mod drafts;
 mod experiment;
 mod live;
+mod review;
 mod team;
 
 #[derive(Subcommand)]
@@ -851,6 +852,8 @@ enum Cmd {
     },
     /// Explore check dependencies, repairs and differential probes (diagnostic JSON).
     Experiment(experiment::Args),
+    /// Review a proposed change with independent falsification, provenance, and clean replay
+    Review(review::Args),
     /// Compare competing candidate Deltas (optionally cross-testing each other's tests) (§3.5)
     Compare {
         #[arg(required = true)]
@@ -1497,6 +1500,7 @@ fn command_kind_for(cmd: &Cmd) -> Option<vepo_core::events::CommandKind> {
         | Cmd::Switch { .. }
         | Cmd::Workspace { .. }
         | Cmd::Experiment(_)
+        | Cmd::Review(_)
         | Cmd::Compare { .. }
         | Cmd::Assumptions { .. }
         | Cmd::Logs { .. }
@@ -5502,6 +5506,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             }
         }
         Cmd::Experiment(args) => experiment::run(&repo_root, args)?,
+        Cmd::Review(args) => review::run(&repo_root, args)?,
         Cmd::Compare {
             deltas,
             cross_test,
