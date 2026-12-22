@@ -49,10 +49,14 @@ pub struct Report {
 #[derive(Debug, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum Outcome {
+    /// Without `files` the entire input could not be opened. With `files`
+    /// only the listed paths failed, and `error` names each of them.
     Unavailable {
         delta_id: Option<String>,
         draft: Option<Draft>,
         error: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        files: Option<Vec<Entry>>,
     },
     Clean(Checked),
     ParseError(Checked),
@@ -63,6 +67,14 @@ pub struct Checked {
     pub delta_id: String,
     pub draft: Option<Draft>,
     pub files: Vec<Diagnostic>,
+}
+
+/// One requested path of a partly unavailable input, in request order.
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub enum Entry {
+    Checked(Diagnostic),
+    Unavailable { path: String, error: String },
 }
 
 #[derive(Debug, Serialize)]
@@ -79,7 +91,14 @@ pub struct Diagnostic {
 struct Input {
     delta_id: String,
     draft: Option<Draft>,
-    files: Vec<File>,
+    files: Vec<Result<File, Lost>>,
+}
+
+// A path whose own source could not be acquired. It has no bytes, so it
+// can neither share a parse nor reach the session cache.
+struct Lost {
+    path: String,
+    error: String,
 }
 
 struct File {
@@ -166,14 +185,23 @@ fn bind(
     vepo_direct::source::open_tree(repo, &delta.base.git_oid)?;
     vepo_direct::validate_namespace(root, &delta)?;
     let view = VirtualView::for_delta(root, &delta, store.cas());
-    let mut files = Vec::with_capacity(paths.len());
-    for (path, lang) in paths {
+    // From here on a failure concerns one path. Its siblings stay readable.
+    let read = |path: &String, lang: LangKind| -> Result<File, ProjectError> {
         let doc = document(path, reader.as_ref(), || view.leaf(path))?;
         if doc.size() > u32::MAX as usize {
             return Err(refuse("file exceeds Tree-sitter byte range"));
         }
-        files.push(File::new(path.clone(), *lang, doc.freeze()?));
-    }
+        Ok(File::new(path.clone(), lang, doc.freeze()?))
+    };
+    let files = paths
+        .iter()
+        .map(|(path, lang)| {
+            read(path, *lang).map_err(|e| Lost {
+                path: path.clone(),
+                error: e.to_string(),
+            })
+        })
+        .collect();
     Ok(Input {
         delta_id: id.0,
         draft: draft.cloned(),
@@ -183,36 +211,59 @@ fn bind(
 
 impl Input {
     fn check(self, parser: &impl Fn(LangKind, &FrozenText) -> ParseResult) -> Outcome {
-        let mut files = Vec::with_capacity(self.files.len());
-        for File {
-            path,
-            executable,
-            parse,
-        } in self.files
-        {
-            let language = parse.language;
-            let issue = match parse.result.get_or_init(|| parser(language, &parse.text)) {
-                Ok(issue) => issue,
-                Err(message) => {
-                    return Outcome::Unavailable {
-                        delta_id: Some(self.delta_id),
-                        draft: self.draft,
-                        error: format!("{path}: {message}"),
-                    }
+        let mut entries = Vec::with_capacity(self.files.len());
+        for file in self.files {
+            let lost = |path, error| Entry::Unavailable { path, error };
+            let File {
+                path,
+                executable,
+                parse,
+            } = match file {
+                Ok(file) => file,
+                Err(Lost { path, error }) => {
+                    entries.push(lost(path, error));
+                    continue;
                 }
             };
-            files.push(Diagnostic {
-                path,
-                language: format!("{language:?}"),
-                digest: parse.text.digest.to_hex().to_string(),
-                executable,
-                issue: issue.clone(),
-            });
+            let language = parse.language;
+            entries.push(
+                match parse.result.get_or_init(|| parser(language, &parse.text)) {
+                    Ok(issue) => Entry::Checked(Diagnostic {
+                        path,
+                        language: format!("{language:?}"),
+                        digest: parse.text.digest.to_hex().to_string(),
+                        executable,
+                        issue: issue.clone(),
+                    }),
+                    Err(message) => lost(path, (*message).into()),
+                },
+            );
+        }
+        let errors: Vec<_> = entries
+            .iter()
+            .filter_map(|entry| match entry {
+                Entry::Unavailable { path, error } => Some(format!("{path}: {error}")),
+                Entry::Checked(_) => None,
+            })
+            .collect();
+        if !errors.is_empty() {
+            return Outcome::Unavailable {
+                delta_id: Some(self.delta_id),
+                draft: self.draft,
+                error: errors.join("; "),
+                files: Some(entries),
+            };
         }
         let result = Checked {
             delta_id: self.delta_id,
             draft: self.draft,
-            files,
+            files: entries
+                .into_iter()
+                .filter_map(|entry| match entry {
+                    Entry::Checked(file) => Some(file),
+                    Entry::Unavailable { .. } => None,
+                })
+                .collect(),
         };
         if result.files.iter().any(|f| f.issue.is_some()) {
             Outcome::ParseError(result)
@@ -287,7 +338,7 @@ impl Session {
     }
 
     fn remember(&mut self, parse: &Parse) {
-        // Never retain parser failures or paths skipped after a failure.
+        // Never retain parser failures. Unread paths have no parse at all.
         let Some(Ok(issue)) = parse.result.get() else {
             return;
         };
@@ -321,11 +372,12 @@ fn check_batch(
     parser: impl Fn(LangKind, &FrozenText) -> ParseResult + Sync,
 ) -> Result<Vec<Outcome>, String> {
     // Bind every input independently before sharing. Missing objects,
-    // stale drafts and other acquisition errors never acquire a cache hit.
+    // stale drafts and other acquisition errors never acquire a cache hit,
+    // whether they cost an entire input or one of its paths.
     let mut shared = HashMap::new();
     let mut misses = Vec::new();
     for input in inputs.iter_mut().flatten() {
-        for file in &mut input.files {
+        for file in input.files.iter_mut().flatten() {
             let parse = &mut file.parse;
             let key = (std::mem::discriminant(&parse.language), parse.text.digest);
             let candidate = shared.entry(key).or_insert_with(|| {
@@ -347,8 +399,8 @@ fn check_batch(
         }
     }
     drop(shared);
-    // Two workers at most. Each parse is lazy so a parser failure still
-    // short-circuits subsequent paths in that variant, in request order.
+    // Two workers at most. Each parse is lazy and shared, so a parser
+    // failure costs only the paths with those bytes.
     let check =
         |input: Result<Input, Outcome>| input.map_or_else(|e| e, |input| input.check(&parser));
     // An all-hit session request needs no worker handoff.
@@ -439,6 +491,7 @@ fn bind_request(root: &Path, request: Request) -> Result<Vec<Result<Input, Outco
                         delta_id,
                         draft,
                         error: e.to_string(),
+                        files: None,
                     }
                 })
             })

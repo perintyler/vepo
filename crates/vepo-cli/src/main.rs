@@ -3245,7 +3245,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
         }
         Cmd::Syntax { stream: true, .. } => return stream_syntax(&repo_root),
         Cmd::Syntax { deltas, drafts, paths, json, .. } => {
-            use vepo_project::syntax::{self, Outcome, Request};
+            use vepo_project::syntax::{self, Entry, Outcome, Request};
             let report = syntax::run(&repo_root, Request { deltas, drafts, paths })
                 .map_err(|error| {
                     eprintln!("vepo syntax: {error}");
@@ -3254,14 +3254,31 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             }
+            let show = |label: &str, file: &syntax::Diagnostic| {
+                let path = &file.path;
+                if let Some(issue) = &file.issue {
+                    println!("{label} {path}:{}:{}: Tree-sitter: {}", issue.line, issue.byte_column, issue.message);
+                } else {
+                    println!("{label} {path}: Tree-sitter parse clean");
+                }
+            };
             let mut code = 0;
             for item in &report.results {
                 let checked = match item {
-                    Outcome::Unavailable { delta_id, draft, error } => {
+                    Outcome::Unavailable { delta_id, draft, error, files } => {
                         code = 2;
                         if !json {
                             let label = draft.as_ref().map(|d| d.name.as_str()).or(delta_id.as_deref()).unwrap_or("input");
-                            println!("{label} unavailable: {error}");
+                            match files {
+                                None => println!("{label} unavailable: {error}"),
+                                // Only some paths failed. Keep every other diagnostic.
+                                Some(files) => for file in files {
+                                    match file {
+                                        Entry::Checked(file) => show(label, file),
+                                        Entry::Unavailable { path, error } => println!("{label} {path}: unavailable: {error}"),
+                                    }
+                                },
+                            }
                         }
                         continue;
                     }
@@ -3274,12 +3291,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 if !json {
                     let label = checked.draft.as_ref().map(|d| d.name.as_str()).unwrap_or(&checked.delta_id);
                     for file in &checked.files {
-                        let path = &file.path;
-                        if let Some(issue) = &file.issue {
-                            println!("{label} {path}:{}:{}: Tree-sitter: {}", issue.line, issue.byte_column, issue.message);
-                        } else {
-                            println!("{label} {path}: Tree-sitter parse clean");
-                        }
+                        show(label, file);
                     }
                 }
             }
