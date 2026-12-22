@@ -470,7 +470,16 @@ fn spawn_and_measure(cmd: &mut Command) -> Result<(i32, String, String, u64, u64
         .stderr(Stdio::piped());
 
     let t0 = Instant::now();
-    let mut child = cmd.spawn().map_err(|e| {
+    let spawned = {
+        // Where std cannot create a pipe with close-on-exec set atomically
+        // (macOS has no `pipe2`), a step spawned by another worker in that
+        // window inherits this step's output pipes. The drain below would then
+        // wait for that unrelated step to exit. Spawn one step at a time.
+        static SPAWN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _one_at_a_time = SPAWN.lock().unwrap_or_else(|e| e.into_inner());
+        cmd.spawn()
+    };
+    let mut child = spawned.map_err(|e| {
         ComputeError::Execution(format!("failed to spawn {:?}: {e}", cmd.get_program()))
     })?;
 
@@ -809,3 +818,36 @@ fn flock_unlock(file: &File) {
 
 #[cfg(not(unix))]
 fn flock_unlock(_file: &File) {}
+
+#[cfg(all(test, unix))]
+mod spawn_fd_tests {
+    use super::*;
+
+    /// A step must not inherit the output pipes of a step spawned concurrently
+    /// by another worker. Otherwise the short step's report is held until the
+    /// long step exits. Nothing else in this test binary may create a pipe or
+    /// spawn while this runs, so it is ignored by default:
+    /// `cargo test -p vepo-project --lib peer_pipes -- --ignored`
+    #[test]
+    #[ignore = "needs a process with no other spawning threads"]
+    fn concurrent_steps_do_not_inherit_peer_pipes() {
+        let fds = || {
+            let mut cmd = Command::new("/bin/ls");
+            cmd.arg("/dev/fd");
+            let (code, stdout, _, _, _) = spawn_and_measure(&mut cmd).unwrap();
+            assert_eq!(code, 0);
+            stdout
+        };
+        let expected = fds();
+        let leaks: usize = std::thread::scope(|s| {
+            let workers: Vec<_> = (0..8)
+                .map(|_| s.spawn(|| (0..150).filter(|_| fds() != expected).count()))
+                .collect();
+            workers.into_iter().map(|w| w.join().unwrap()).sum()
+        });
+        assert_eq!(
+            leaks, 0,
+            "of 1200 concurrent spawns (expected {expected:?})"
+        );
+    }
+}
