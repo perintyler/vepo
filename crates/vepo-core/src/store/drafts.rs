@@ -516,6 +516,36 @@ mod tests {
     }
 
     #[test]
+    fn draft_edits_missing_block_names_draft_path_and_hash() {
+        let (_dir, store, head) = fixture();
+        let input = format!("first\n{}{}", "b".repeat(65530), "c".repeat(1024));
+        let doc = Document::flat(Buffer {
+            data: input.into_bytes(),
+            executable: false,
+        })
+        .unwrap();
+        save(&store, &head, doc.edit(&[(0, 1, "F".into())]).unwrap());
+        let id = HashId::from_bytes(&[b'c'; 1024]);
+        assert_eq!(
+            store
+                .conn
+                .execute("DELETE FROM draft_blocks WHERE hash=?1", [id.as_str()])
+                .unwrap(),
+            1
+        );
+        let reader = store.draft_reader("task").unwrap();
+        let doc = reader.file("a").unwrap().unwrap();
+        let (lo, hi) = doc.line_span(1, 1).unwrap();
+        assert_eq!(doc.range(lo, hi).unwrap(), b"First\n");
+        let expected = format!(
+            "I/O error: missing draft block {} at a in draft task",
+            id.as_str()
+        );
+        assert_eq!(doc.range(65536, 65537).unwrap_err().to_string(), expected);
+        assert_eq!(doc.freeze().err().unwrap().to_string(), expected);
+    }
+
+    #[test]
     fn draft_edits_fragmented_unicode_matches_flat_oracle() {
         let (_dir, store, head) = fixture();
         let mut oracle = "abé\r\n".repeat(12000);
