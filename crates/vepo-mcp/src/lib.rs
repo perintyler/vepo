@@ -394,6 +394,32 @@ fn serve_connection(
     Ok(())
 }
 
+#[cfg(target_os = "macos")]
+const NESTED_SEATBELT_WARNING: &str = "[vepo sandbox] WARNING: outer kernel sandbox blocked nested sandbox-exec; running inside slot without inner Seatbelt";
+
+/// Whether this process already runs inside a kernel sandbox that refuses a second Seatbelt
+/// profile (macOS does not nest `sandbox-exec`; `vepo check` is one such outer sandbox).
+///
+/// Probed once with a benign `/usr/bin/true`, never from the user command's own output, so a
+/// command cannot print the nested-sandbox diagnostic to get itself re-run unsandboxed. The
+/// answer cannot change for a live process: a kernel sandbox is never lifted.
+#[cfg(target_os = "macos")]
+fn macos_nested_seatbelt_blocked() -> bool {
+    static BLOCKED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *BLOCKED.get_or_init(|| {
+        std::process::Command::new("sandbox-exec")
+            .args(["-p", "(version 1)(allow default)", "/usr/bin/true"])
+            .stdin(std::process::Stdio::null())
+            .output()
+            .map(|o| {
+                o.status.code() == Some(71)
+                    && String::from_utf8_lossy(&o.stderr)
+                        .contains("sandbox_apply: Operation not permitted")
+            })
+            .unwrap_or(false)
+    })
+}
+
 /// Run `cmd` inside the active leased Slot for `target` and checkpoint its writes into the Delta.
 /// Only for runs with capture on: whatever a command writes in the leased Slot gets saved.
 /// `vepo_project::execution::admit` places the others.
@@ -419,6 +445,9 @@ fn try_mcp_run_in_lease(
     let slot_dir = &sync.slot_dir;
     let slot_index = sync.slot_index;
 
+    // Set when the command ran without the inner Seatbelt profile; shown to the MCP client.
+    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+    let mut sandbox_warning: Option<&'static str> = None;
     let mut c = {
         #[cfg(target_os = "macos")]
         {
@@ -429,9 +458,20 @@ fn try_mcp_run_in_lease(
                 false,
             )
             .map_err(|e| e.to_string())?;
-            let mut sc = std::process::Command::new("sandbox-exec");
-            sc.arg("-p").arg(profile).arg(&cmd[0]).args(&cmd[1..]);
-            sc
+            if macos_nested_seatbelt_blocked() {
+                // Same degradation as CLI `vepo run` and `vepo serve`: an outer kernel sandbox
+                // (for example `vepo check`) forbids applying a second profile, so run in the
+                // leased Slot without one and say so.
+                eprintln!("{NESTED_SEATBELT_WARNING}");
+                sandbox_warning = Some(NESTED_SEATBELT_WARNING);
+                let mut sc = std::process::Command::new(&cmd[0]);
+                sc.args(&cmd[1..]);
+                sc
+            } else {
+                let mut sc = std::process::Command::new("sandbox-exec");
+                sc.arg("-p").arg(profile).arg(&cmd[0]).args(&cmd[1..]);
+                sc
+            }
         }
         #[cfg(target_os = "linux")]
         {
@@ -492,11 +532,15 @@ fn try_mcp_run_in_lease(
         vepo_core::events::ExitClass::from_exit_code(exit_code),
     );
     let chk = chk_res.map_err(|e| e.to_string())?;
+    let mut stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+    if let Some(warning) = sandbox_warning {
+        stderr = format!("{warning}\n{stderr}");
+    }
     Ok(Some(json!({
         "exec": {
             "exit_code": exit_code,
             "stdout": String::from_utf8_lossy(&out.stdout),
-            "stderr": String::from_utf8_lossy(&out.stderr),
+            "stderr": stderr,
             "duration_ms": exec_ms,
         },
         "cold_ms": 0,
@@ -1215,7 +1259,7 @@ fn dispatch_tool<'a>(
             let dref = resolve_default_delta(repo_root, args);
             let path = args["path"].as_str().ok_or("missing `path`")?;
             let store_opt = maybe_open_existing_store(repo_root, store);
-            let cv = get_or_load_cached(repo_root, store_opt, cas, cached_view, &dref)?;
+            let cv = get_or_load_cached(repo_root, store_opt, cas, cached_view, &dref, op_id)?;
             if args["outline"].as_bool().unwrap_or(false) {
                 let syms = cv.view.read_outline(path).map_err(|e| e.to_string())?;
                 return Ok(json!({
@@ -1353,7 +1397,7 @@ fn dispatch_tool<'a>(
                 paths.push(pref.to_string());
             }
             let store_opt = maybe_open_existing_store(repo_root, store);
-            let view = get_or_load_view(repo_root, store_opt, cas, cached_view, &dref)?;
+            let view = get_or_load_view(repo_root, store_opt, cas, cached_view, &dref, op_id)?;
             if args["def_only"].as_bool().unwrap_or(false) {
                 let mut hits = view.find_symbols(pat, &paths).map_err(|e| e.to_string())?;
                 if max > 0 && hits.len() > max {
@@ -1411,7 +1455,7 @@ fn dispatch_tool<'a>(
             let path_prefix = args["path_prefix"].as_str();
             let max_results = args["max_results"].as_u64().unwrap_or(100) as usize;
             let store_opt = maybe_open_existing_store(repo_root, store);
-            let view = get_or_load_view(repo_root, store_opt, cas, cached_view, &dref)?;
+            let view = get_or_load_view(repo_root, store_opt, cas, cached_view, &dref, op_id)?;
             let res = view
                 .find_files(glob, query, path_prefix, max_results)
                 .map_err(|e| e.to_string())?;
@@ -1442,7 +1486,7 @@ fn dispatch_tool<'a>(
             let max_refs = args["max_refs"].as_u64().unwrap_or(30) as usize;
 
             let store_opt = maybe_open_existing_store(repo_root, store);
-            let view = get_or_load_view(repo_root, store_opt, cas, cached_view, &dref)?;
+            let view = get_or_load_view(repo_root, store_opt, cas, cached_view, &dref, op_id)?;
             let defs = view
                 .find_symbols(sym, &path_filter)
                 .map_err(|e| e.to_string())?;
@@ -1526,7 +1570,7 @@ fn dispatch_tool<'a>(
                 })
                 .unwrap_or_default();
             let store_opt = maybe_open_existing_store(repo_root, store);
-            let view = get_or_load_view(repo_root, store_opt, cas, cached_view, &dref)?;
+            let view = get_or_load_view(repo_root, store_opt, cas, cached_view, &dref, op_id)?;
             let hits = view
                 .find_symbols(query, &paths)
                 .map_err(|e| e.to_string())?;
@@ -1536,7 +1580,7 @@ fn dispatch_tool<'a>(
             let dref = resolve_default_delta(repo_root, args);
             let path = args["path"].as_str().ok_or("missing `path`")?;
             let store_opt = maybe_open_existing_store(repo_root, store);
-            let view = get_or_load_view(repo_root, store_opt, cas, cached_view, &dref)?;
+            let view = get_or_load_view(repo_root, store_opt, cas, cached_view, &dref, op_id)?;
             let syms = view.symbols(path).map_err(|e| e.to_string())?;
             Ok(json!({ "symbols": syms }))
         }
@@ -2357,16 +2401,18 @@ fn get_or_load_cached<'a, 'b>(
     cas: &'a CasStore,
     cache: &'b mut Option<CachedView<'a>>,
     dref: &str,
+    op_id: &str,
 ) -> Result<&'b mut CachedView<'a>, String> {
     let is_born_git_head =
         dref == "HEAD" && matches!(current_head(repo_root), Ok(ref oid) if oid != "UNBORN");
 
     // Sync any dirty shell edits from an active leased slot before resolving non-Git-HEAD targets.
     if !is_born_git_head {
-        match vepo_project::lease_client::checkpoint_active_lease(
+        match vepo_project::lease_client::checkpoint_active_lease_with_parent(
             repo_root,
             dref,
             std::time::Duration::from_millis(2000),
+            Some(op_id),
         ) {
             vepo_project::lease_client::LeaseCheckpointOutcome::NoActiveLease
             | vepo_project::lease_client::LeaseCheckpointOutcome::Ok { .. } => {}
@@ -2377,7 +2423,7 @@ fn get_or_load_cached<'a, 'b>(
             }
             vepo_project::lease_client::LeaseCheckpointOutcome::TimedOut => {
                 return Err(
-                    "Live checkpoint failed. Inspect the slot or retry before relying on these results. (timed out)"
+                    "Live checkpoint timed out. The lease may still save pending edits. Check the ref and Slot state. If the lease responds, sync the owning Slot and verify the saved revision before retrying."
                         .to_string(),
                 );
             }
@@ -2439,8 +2485,9 @@ fn get_or_load_view<'a, 'b>(
     cas: &'a CasStore,
     cache: &'b mut Option<CachedView<'a>>,
     dref: &str,
+    op_id: &str,
 ) -> Result<&'b VirtualView<'a>, String> {
-    Ok(&get_or_load_cached(repo_root, store, cas, cache, dref)?.view)
+    Ok(&get_or_load_cached(repo_root, store, cas, cache, dref, op_id)?.view)
 }
 
 struct RpcCall<'a> {
@@ -3555,7 +3602,30 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
     #[cfg(unix)]
     #[test]
     fn mcp_read_fails_explicitly_when_live_lease_checkpoint_fails() {
-        use std::io::{BufRead, BufReader, Write};
+        let text =
+            named_read_checkpoint_error(Some(b"{\"ok\":false,\"error\":\"slot dirty lock\"}\n"));
+        assert!(
+            text.contains("Live checkpoint failed. Inspect the slot or retry before relying on these results."),
+            "unexpected error text: {text}"
+        );
+        assert!(text.contains("slot dirty lock"), "missing detail: {text}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn mcp_read_timeout_explains_that_the_checkpoint_can_still_save() {
+        let text = named_read_checkpoint_error(None);
+        assert!(text.contains("Live checkpoint timed out"), "{text}");
+        assert!(
+            text.contains("lease may still save pending edits"),
+            "{text}"
+        );
+        assert!(text.contains("sync the owning Slot"), "{text}");
+    }
+
+    #[cfg(unix)]
+    fn named_read_checkpoint_error(reply: Option<&'static [u8]>) -> String {
+        use std::io::{BufRead, BufReader, Read, Write};
         use std::os::unix::net::UnixListener;
 
         let dir = std::env::temp_dir().join(format!(
@@ -3621,9 +3691,15 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
             let (mut stream, _) = listener.accept().unwrap();
             let mut line = String::new();
             let _ = BufReader::new(&stream).read_line(&mut line);
-            stream
-                .write_all(b"{\"ok\":false,\"error\":\"slot dirty lock\"}\n")
-                .unwrap();
+            if let Some(reply) = reply {
+                stream.write_all(reply).unwrap();
+            } else {
+                // Hold the request until the caller's checkpoint timeout closes the connection.
+                stream
+                    .set_read_timeout(Some(std::time::Duration::from_secs(6)))
+                    .unwrap();
+                assert_eq!(stream.read(&mut [0]).unwrap(), 0);
+            }
         });
 
         let mut store = Some(store);
@@ -3647,12 +3723,7 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
 
         let res = resp.result.unwrap();
         assert_eq!(res["isError"], true);
-        let text = res["content"][0]["text"].as_str().unwrap();
-        assert!(
-            text.contains("Live checkpoint failed. Inspect the slot or retry before relying on these results."),
-            "unexpected error text: {text}"
-        );
-        assert!(text.contains("slot dirty lock"), "missing detail: {text}");
+        res["content"][0]["text"].as_str().unwrap().to_owned()
     }
 
     #[test]

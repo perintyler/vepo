@@ -22,6 +22,7 @@ fn run_cmd(
         .args(args)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    common::clear_slot_environment(&mut cmd);
     if std::env::var_os("VEPO_CACHE_DIR").is_none() {
         let test_cache = std::env::temp_dir().join(format!("vepo-qa-cache-{}", std::process::id()));
         cmd.env("VEPO_CACHE_DIR", test_cache);

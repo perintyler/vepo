@@ -4629,6 +4629,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                         serde_json::to_string_pretty(&serde_json::json!({
                             "delta": meta.delta,
                             "delta_id": meta.delta_id,
+                            "projected_delta_id": meta.projected_delta_id,
                             "base_oid": meta.base_oid,
                             "slot_index": meta.slot_index,
                             "path": meta.slot_dir,
@@ -4650,6 +4651,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 from_hook,
                 json,
             } => {
+                let implicit_hook = from_hook && target.is_none();
                 let raw_target = resolve_slot_arg_or_hook(target, from_hook)?;
                 let Some(raw_target) = raw_target else {
                     return Ok(());
@@ -4657,9 +4659,22 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 let effective_repo = find_repo_root_from_slot_path(Path::new(&raw_target))
                     .or_else(|| find_repo_root_from_slot_path(&repo_root))
                     .unwrap_or_else(|| repo_root.clone());
+                let unavailable = || {
+                    if from_hook {
+                        return Ok(());
+                    }
+                    #[cfg(unix)]
+                    if let Some(path) = lease::unreachable_slot_path(&effective_repo, &raw_target) {
+                        bail!(
+                            "no active slot found for `{raw_target}`. The previous Slot at {} may contain unsaved edits. Inspect and copy out any edits before creating a replacement.",
+                            path.display()
+                        );
+                    }
+                    bail!("no active slot found for `{raw_target}`");
+                };
                 let (delta_name, slot_dir, resp) =
-                    if !raw_target.contains('/') && !raw_target.starts_with('.') {
-                        match lease::sync_lease_resp(&effective_repo, &raw_target, Some(op_id)) {
+                    if !implicit_hook && !raw_target.contains('/') && !raw_target.starts_with('.') {
+                        match lease::sync_lease_resp(&effective_repo, &raw_target, Some(op_id), None) {
                             Ok(r) => {
                                 let sdir = r.slot_dir.clone().unwrap_or_default();
                                 (raw_target.clone(), sdir, r)
@@ -4669,23 +4684,24 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                             Err(e) if !lease::is_lease_socket_unusable(&e) => return Err(e),
                             Err(_) => {
                             let Some(meta) = lease::resolve_slot_target(&effective_repo, &raw_target)? else {
-                                if from_hook {
-                                    return Ok(());
-                                }
-                                bail!("no active slot found for `{raw_target}`");
+                                return unavailable();
                             };
-                            let r = lease::sync_lease_resp(&effective_repo, &meta.delta, Some(op_id))?;
+                            let r = lease::sync_lease_resp(
+                                &effective_repo, &meta.delta, Some(op_id), meta.slot_session.as_deref(),
+                            )?;
                             (meta.delta, meta.slot_dir, r)
                             }
                         }
                     } else {
                         let Some(meta) = lease::resolve_slot_target(&effective_repo, &raw_target)? else {
-                            if from_hook {
-                                return Ok(());
-                            }
-                            bail!("no active slot found for `{raw_target}`");
+                            return unavailable();
                         };
-                        let r = lease::sync_lease_resp(&effective_repo, &meta.delta, Some(op_id))?;
+                        if implicit_hook && hook_slot_was_reassigned(&meta) {
+                            return Ok(());
+                        }
+                        let r = lease::sync_lease_resp(
+                                &effective_repo, &meta.delta, Some(op_id), meta.slot_session.as_deref(),
+                            )?;
                         (meta.delta, meta.slot_dir, r)
                     };
                 if json {
@@ -4716,6 +4732,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 drop_empty,
                 json,
             } => {
+                let implicit_hook = from_hook && target.is_none();
                 let raw_target = resolve_slot_arg_or_hook(target, from_hook)?;
                 let Some(raw_target) = raw_target else {
                     return Ok(());
@@ -4729,6 +4746,9 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     }
                     bail!("no active slot found for `{raw_target}`");
                 };
+                if implicit_hook && hook_slot_was_reassigned(&meta) {
+                    return Ok(());
+                }
                 let resp = lease::end_lease_resp(
                     &effective_repo,
                     &meta,
@@ -4816,6 +4836,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                             serde_json::json!({
                                 "delta": m.delta,
                                 "delta_id": m.delta_id,
+                                "projected_delta_id": m.projected_delta_id,
                                 "base_oid": m.base_oid,
                                 "slot_index": m.slot_index,
                                 "path": m.slot_dir,
@@ -6908,6 +6929,37 @@ fn find_repo_root_from_slot_path(path: &Path) -> Option<PathBuf> {
     None
 }
 
+/// A delayed hook can point at the same physical checkout after its lease changes.
+fn hook_slot_was_reassigned(meta: &lease::LeaseMeta) -> bool {
+    let slot = std::env::var_os("VEPO_SLOT_DIR").filter(|s| !s.is_empty());
+    let socket = std::env::var_os("VEPO_LEASE_SOCK").filter(|s| !s.is_empty());
+    let same_path = |left: &Path, right: &Path| {
+        left == right
+            || fs::canonicalize(left)
+                .and_then(|left| fs::canonicalize(right).map(|right| left == right))
+                .unwrap_or(false)
+    };
+    let same_slot = slot
+        .as_deref()
+        .is_some_and(|slot| same_path(Path::new(slot), Path::new(&meta.slot_dir)));
+    let same_socket = socket
+        .as_deref()
+        .is_some_and(|socket| same_path(Path::new(socket), Path::new(&meta.sock_path)));
+    if same_slot && socket.is_some() && !same_socket {
+        return true;
+    }
+    if !same_slot && !same_socket {
+        return false;
+    }
+    let inherited_session = std::env::var("VEPO_SLOT_SESSION")
+        .ok()
+        .filter(|s| !s.is_empty());
+    inherited_session
+        .as_deref()
+        .zip(meta.slot_session.as_deref())
+        .is_some_and(|(previous, current)| previous != current)
+}
+
 /// Resolve a slot target either from an explicit CLI argument or from Codex/Claude hook JSON on stdin.
 /// Returns `Ok(None)` when `--from-hook` is set and stdin contains no recognized path.
 fn resolve_slot_arg_or_hook(target: Option<String>, from_hook: bool) -> Result<Option<String>> {
@@ -7530,6 +7582,9 @@ fn build_slot_env(effective_repo: &Path, meta: &lease::LeaseMeta) -> BTreeMap<St
     }
     for (k, v) in &meta.services {
         env_map.insert(k.clone(), v.clone());
+    }
+    if let Some(session) = &meta.slot_session {
+        env_map.insert("VEPO_SLOT_SESSION".to_string(), session.clone());
     }
     env_map
 }

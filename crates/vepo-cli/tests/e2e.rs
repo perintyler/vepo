@@ -64,6 +64,7 @@ fn run_cmd(
         .args(args)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    common::clear_slot_environment(&mut cmd);
     if stdin_data.is_some() {
         cmd.stdin(Stdio::piped());
     }

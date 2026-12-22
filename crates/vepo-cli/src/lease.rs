@@ -35,15 +35,40 @@ use vepo_project::{
 pub struct LeaseMeta {
     pub delta: String,
     pub delta_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projected_delta_id: Option<String>,
     pub base_oid: String,
     pub slot_index: usize,
     pub slot_dir: String,
     pub sock_path: String,
     pub pid: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slot_session: Option<String>,
     #[serde(default)]
     task_locked: bool,
     pub compose_project: String,
     pub services: BTreeMap<String, String>,
+}
+
+#[cfg(unix)]
+impl LeaseMeta {
+    fn update_revision(&mut self, reply: LeaseResp) {
+        // Registration identifies the owner. Only the live reply tracks
+        // checkpoint progress and whether that revision reached the Slot.
+        if let (Some(delta_id), Some(base_oid)) = (reply.delta_id, reply.base_oid) {
+            self.delta_id = delta_id;
+            self.base_oid = base_oid;
+        }
+        self.projected_delta_id = reply.projected_delta_id;
+    }
+}
+
+#[cfg(unix)]
+fn projected_delta_id(cur: &Delta, last_committed: &DeltaId, transition: &Path) -> Option<String> {
+    // Capture can publish merged changes before the Slot sees them.
+    // A pending transition can also leave a partially applied tree.
+    (cur.id == *last_committed && transition.try_exists().ok() == Some(false))
+        .then(|| cur.id.0.clone())
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -99,6 +124,8 @@ pub struct LeaseResp {
     pub error: Option<String>,
     #[serde(default)]
     pub delta_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projected_delta_id: Option<String>,
     #[serde(default)]
     pub base_oid: Option<String>,
     #[serde(default)]
@@ -659,16 +686,21 @@ fn start_lease_meta_inner(repo_root: &Path, target: &str) -> Result<(LeaseMeta, 
     let stderr_stdio = fs::File::create(&err_log_path)
         .map(Stdio::from)
         .unwrap_or_else(|_| Stdio::null());
-    let mut child = Command::new(exe)
-        .arg("-C")
+    let mut cmd = Command::new(exe);
+    cmd.arg("-C")
         .arg(repo_root)
         .args(["lease", "start", target, "--foreground"])
         .env(LEASE_PROGRESS_PATH_ENV, &progress_path)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(stderr_stdio)
-        .spawn()
-        .context("failed to spawn lease daemon")?;
+        .stderr(stderr_stdio);
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // A background lease outlives group-directed signals to its launcher.
+        cmd.process_group(0);
+    }
+    let mut child = cmd.spawn().context("failed to spawn lease daemon")?;
 
     let started = Instant::now();
     let stall_timeout = lease_start_stall_timeout();
@@ -993,15 +1025,18 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     vepo_project::trace_slot_phase("watcher", watch_start);
 
     let sock_path = lease_sock_path(repo_root, target);
+    let slot_session = format!("{}-{}", std::process::id(), now_unix_secs());
 
     let meta = LeaseMeta {
         delta: target.to_string(),
         delta_id: cur.id.0.clone(),
+        projected_delta_id: None,
         base_oid: cur.base.git_oid.clone(),
         slot_index: checkout.slot_index,
         slot_dir: checkout.mount_path.display().to_string(),
         sock_path: sock_path.display().to_string(),
         pid: std::process::id(),
+        slot_session: Some(slot_session.clone()),
         task_locked: true,
         compose_project: compose_project.clone(),
         services: lease_env.clone(),
@@ -1425,7 +1460,6 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         }
     };
     // Index metadata cannot attest which files the user staged.
-    let slot_session = format!("{}-{}", std::process::id(), now_unix_secs());
     let do_checkpoint = |cur: &mut Delta,
                          cur_ops_by_path: &mut BTreeMap<String, Vec<DeltaOp>>,
                          last_committed_id: &mut DeltaId,
@@ -2024,18 +2058,25 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         }
         // A new daemon can reuse both the socket and numbered directory.
         // Refuse before inspecting or publishing the new owner's pending work.
-        if req.op == "checkpoint"
-            && (req
-                .slot_session
-                .as_ref()
-                .is_some_and(|s| s != &slot_session)
+        let session_changed = req
+            .slot_session
+            .as_ref()
+            .is_some_and(|s| s != &slot_session);
+        let stale_checkpoint = req.op == "checkpoint"
+            && (session_changed
                 || req
                     .expected_base_oid
                     .as_ref()
-                    .is_some_and(|b| b != &cur.base.git_oid))
-        {
+                    .is_some_and(|b| b != &cur.base.git_oid));
+        let stale_owner = matches!(req.op.as_str(), "sync_all" | "end") && session_changed;
+        if stale_checkpoint || stale_owner {
+            let error = if stale_checkpoint {
+                "lease owner or base changed since sync_all"
+            } else {
+                "lease owner changed since resolving Slot"
+            };
             let reply = LeaseResp {
-                error: Some("lease owner or base changed since sync_all".into()),
+                error: Some(error.into()),
                 ..Default::default()
             };
             let _ = writeln!(stream, "{}", serde_json::to_string(&reply)?);
@@ -2046,6 +2087,9 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             "resume" => match resume(&mut cur, &mut cur_ops_by_path, &mut last_committed_id) {
                 Ok(()) => LeaseResp {
                     ok: true,
+                    delta_id: Some(last_committed_id.0.clone()),
+                    projected_delta_id: projected_delta_id(&cur, &last_committed_id, &transition),
+                    base_oid: Some(cur.base.git_oid.clone()),
                     ..Default::default()
                 },
                 Err(e) => LeaseResp {
@@ -2058,6 +2102,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 ok: true,
                 error: None,
                 delta_id: Some(last_committed_id.0.clone()),
+                projected_delta_id: projected_delta_id(&cur, &last_committed_id, &transition),
                 base_oid: Some(cur.base.git_oid.clone()),
                 slot_index: checkout.slot_index,
                 slot_dir: Some(checkout.mount_path.display().to_string()),
@@ -3139,6 +3184,7 @@ pub fn sync_lease_resp(
     repo_root: &Path,
     target: &str,
     parent_op_id: Option<&str>,
+    slot_session: Option<&str>,
 ) -> Result<LeaseResp> {
     // No fallback to `checkpoint` + bare `sync`: a refusal from `sync_all` (unsaved Slot writes,
     // overlapping edits) protects the user's files, and bare `sync` would overwrite them anyway.
@@ -3150,6 +3196,7 @@ pub fn sync_lease_resp(
             capture: true,
             run_id: parent_op_id.map(str::to_string),
             events_off: req_events_off(),
+            slot_session: slot_session.map(str::to_string),
             ..Default::default()
         },
     )
@@ -3166,6 +3213,30 @@ pub fn is_lease_socket_unusable(e: &anyhow::Error) -> bool {
             )
         })
     })
+}
+
+/// Locate the checkout left by a stopped lease while its registration still
+/// agrees with the marker in the checkout. A numbered Slot can be reclaimed.
+#[cfg(unix)]
+pub fn unreachable_slot_path(repo_root: &Path, target: &str) -> Option<PathBuf> {
+    let registration = fs::read(lease_meta_path(repo_root, target)).ok()?;
+    let meta: LeaseMeta = serde_json::from_slice(&registration).ok()?;
+    let sock = lease_sock_path(repo_root, target);
+    if meta.delta != target || Path::new(&meta.sock_path) != sock {
+        return None;
+    }
+    let slot = fs::canonicalize(&meta.slot_dir).ok()?;
+    let marker = fs::read(slot.join(vepo_project::lease_client::SLOT_META_FILE)).ok()?;
+    let marker: vepo_project::lease_client::SlotMeta = serde_json::from_slice(&marker).ok()?;
+    if marker.delta != target
+        || marker.sock_path != meta.sock_path
+        || fs::canonicalize(&marker.repo_root).ok()? != fs::canonicalize(repo_root).ok()?
+        || fs::canonicalize(&marker.slot_dir).ok()? != slot
+        || owner::ping(repo_root, target).ok()?.is_some()
+    {
+        return None;
+    }
+    Some(slot)
 }
 
 /// Tell the user where a closing Slot's local files went (stderr).
@@ -3195,6 +3266,7 @@ pub fn end_lease_resp(
         discard_staged,
         run_id: parent_op_id.map(str::to_string),
         events_off: req_events_off(),
+        slot_session: meta.slot_session.clone(),
         ..Default::default()
     };
     #[cfg(unix)]
@@ -3220,27 +3292,29 @@ pub fn list_active_leases(repo_root: &Path) -> Result<Vec<LeaseMeta>> {
     if !dir.is_dir() {
         return Ok(Vec::new());
     }
-    let mut out = Vec::new();
+    let mut out: Vec<LeaseMeta> = Vec::new();
     for entry in fs::read_dir(&dir)?.flatten() {
         let p = entry.path();
         if p.extension().and_then(|s| s.to_str()) != Some("json") {
             continue;
         }
-        if let Ok(raw) = fs::read_to_string(&p) {
-            if let Ok(meta) = serde_json::from_str::<LeaseMeta>(&raw) {
-                #[cfg(unix)]
-                let alive = p == lease_meta_path(repo_root, &meta.delta)
-                    && owner::ping(repo_root, &meta.delta)
-                        .ok()
-                        .flatten()
-                        .is_some_and(|(pid, reply)| {
-                            owner::matches(repo_root, &meta.delta, &meta, pid, &reply)
-                        });
-                #[cfg(not(unix))]
-                let alive = false;
-                if alive {
-                    out.push(meta);
-                }
+        #[cfg(unix)]
+        {
+            let Some(mut meta) = fs::read_to_string(&p)
+                .ok()
+                .and_then(|raw| serde_json::from_str::<LeaseMeta>(&raw).ok())
+            else {
+                continue;
+            };
+            if p != lease_meta_path(repo_root, &meta.delta) {
+                continue;
+            }
+            let Ok(Some((pid, reply))) = owner::ping(repo_root, &meta.delta) else {
+                continue;
+            };
+            if owner::matches(repo_root, &meta.delta, &meta, pid, &reply) {
+                meta.update_revision(reply);
+                out.push(meta);
             }
         }
     }

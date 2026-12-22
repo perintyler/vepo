@@ -29,6 +29,7 @@ fn run_vepo(
         .args(args)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    common::clear_slot_environment(&mut cmd);
     for (k, v) in extra_env {
         cmd.env(k, v);
     }
@@ -1089,6 +1090,85 @@ fn vepo_stats_writes_nothing_and_reports_summary_json_and_compare() {
 
     // Verify `vepo stats` wrote nothing to the events file
     assert_eq!(fs::read(&ev_file).unwrap(), before_bytes);
+}
+
+#[test]
+fn named_mcp_read_attributes_its_checkpoint_to_the_tool_operation() {
+    let repo = setup_git_repo();
+    let data = TempDir::new().unwrap();
+    let (rc, stdout, stderr) = run_vepo(
+        repo.path(),
+        data.path(),
+        &["slot", "create", "read-capture", "--json"],
+        &[("VEPO_LEASE_AUTOSAVE_SECS", "0")],
+        None,
+    );
+    assert_eq!(rc, 0, "{stderr}");
+    let created: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    let slot = Path::new(created["path"].as_str().unwrap());
+    let previous = created["delta_id"].as_str().unwrap();
+    fs::write(slot.join("read-fixture.txt"), "pending\n").unwrap();
+
+    let read = |target: &str| {
+        let request = serde_json::json!({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {
+                "name": "vepo_read",
+                "arguments": {"delta": target, "path": "read-fixture.txt"}
+            }
+        });
+        let (rc, stdout, stderr) = run_vepo(
+            repo.path(),
+            data.path(),
+            &["mcp"],
+            &[],
+            Some(&format!("{request}\n")),
+        );
+        assert_eq!(rc, 0, "{stderr}");
+        let reply: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+        assert!(reply["result"]["structuredContent"].is_object(), "{reply}");
+        reply["result"]["structuredContent"].clone()
+    };
+
+    assert_eq!(read(previous)["exists"], false);
+    assert!(!read_all_events(data.path())
+        .iter()
+        .any(|e| matches!(e.kind, EventKind::Save { .. })));
+    let saved = read("read-capture");
+    assert_ne!(saved["delta_id"], previous);
+    assert_eq!(saved["content"], "pending\n");
+    let events = read_all_events(data.path());
+
+    let (rc, _, stderr) = run_vepo(
+        repo.path(),
+        data.path(),
+        &["slot", "remove", "read-capture"],
+        &[],
+        None,
+    );
+    assert_eq!(rc, 0, "{stderr}");
+    let saves: Vec<_> = events
+        .iter()
+        .filter(|e| {
+            matches!(
+                e.kind,
+                EventKind::Save {
+                    origin: SaveOrigin::LeaseCheckpoint,
+                    ..
+                }
+            )
+        })
+        .collect();
+    assert_eq!(saves.len(), 1);
+    let read_event = events
+        .iter()
+        .rev()
+        .find(|e| matches!(e.kind, EventKind::McpTool { .. }))
+        .unwrap();
+    assert_eq!(
+        saves[0].parent_op_id.as_deref(),
+        Some(read_event.op_id.as_str())
+    );
 }
 
 #[test]

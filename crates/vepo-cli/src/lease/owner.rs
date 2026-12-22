@@ -236,18 +236,20 @@ pub(super) fn active(root: &Path, target: &str) -> Result<Option<LeaseMeta>> {
     }
     let raw = fs::read(lease_meta_path(root, target))
         .context("live lease has no readable registration")?;
-    let meta: LeaseMeta = serde_json::from_slice(&raw)?;
+    let mut meta: LeaseMeta = serde_json::from_slice(&raw)?;
     if !matches(root, target, &meta, pid, &reply) {
         bail!("lease metadata does not match the responding daemon for `{target}`");
     }
+    meta.update_revision(reply);
     if vepo_project::lease_client::transition_path(root, target).try_exists()? {
-        send_lease_req_on(
+        let reply = send_lease_req_on(
             checked_stream(root, target, &meta)?,
             &LeaseReq {
                 op: "resume".into(),
                 ..Default::default()
             },
         )?;
+        meta.update_revision(reply);
     }
     Ok(Some(meta))
 }

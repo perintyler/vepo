@@ -34,18 +34,63 @@ fn run(cwd: &Path, bin: &str, args: &[&str], stdin: Option<&str>) -> i32 {
     c.wait().unwrap().code().unwrap_or(-1)
 }
 
+/// `(state, command name)` of `pid` from the kernel's `kinfo_proc`, or `None` when it is gone.
+///
+/// `ps` is setuid on macOS and a Seatbelt sandbox refuses to execute setuid programs, so under
+/// `vepo check` these tests ask the kernel directly. libproc cannot describe a zombie, sysctl can.
+#[cfg(target_os = "macos")]
+fn kinfo(pid: i32) -> Option<(u8, String)> {
+    // 64-bit `struct kinfo_proc` (frozen ABI): its size, `kp_proc.p_stat`, `kp_proc.p_comm`.
+    const SIZE: usize = 648;
+    const P_STAT: usize = 36;
+    const P_COMM: std::ops::Range<usize> = 243..260;
+    let mut mib = [libc::CTL_KERN, libc::KERN_PROC, libc::KERN_PROC_PID, pid];
+    let mut buf = [0u8; SIZE];
+    let mut len = SIZE;
+    let rc = unsafe {
+        libc::sysctl(
+            mib.as_mut_ptr(),
+            mib.len() as libc::c_uint,
+            buf.as_mut_ptr().cast(),
+            &mut len,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    assert_eq!(
+        rc,
+        0,
+        "sysctl kern.proc.pid.{pid}: {}",
+        std::io::Error::last_os_error()
+    );
+    if len == 0 {
+        return None;
+    }
+    assert_eq!(len, SIZE, "unexpected kinfo_proc size");
+    let comm = &buf[P_COMM];
+    let comm = &comm[..comm.iter().position(|b| *b == 0).unwrap_or(comm.len())];
+    Some((buf[P_STAT], String::from_utf8_lossy(comm).into_owned()))
+}
+
 /// True if `pid` exists and is not a zombie.
 fn alive(pid: i32) -> bool {
     if unsafe { libc::kill(pid, 0) } != 0 {
         return false;
     }
-    let out = Command::new("ps")
-        .args(["-o", "stat=", "-p", &pid.to_string()])
-        .output()
-        .unwrap();
-    let stat = String::from_utf8_lossy(&out.stdout);
-    let stat = stat.trim();
-    !stat.is_empty() && !stat.starts_with('Z')
+    #[cfg(target_os = "macos")]
+    {
+        kinfo(pid).is_some_and(|(stat, _)| u32::from(stat) != libc::SZOMB)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let out = Command::new("ps")
+            .args(["-o", "stat=", "-p", &pid.to_string()])
+            .output()
+            .unwrap();
+        let stat = String::from_utf8_lossy(&out.stdout);
+        let stat = stat.trim();
+        !stat.is_empty() && !stat.starts_with('Z')
+    }
 }
 
 fn wait_until(what: &str, timeout: Duration, mut f: impl FnMut() -> bool) {
@@ -387,6 +432,30 @@ fn non_utf8_argument_is_a_usage_error_not_a_panic() {
 
 /// Zombie `vepo` children of `parent` (the watchdogs). Other children, such as the detached
 /// `rm -rf` of the slot code, are not what this checks.
+#[cfg(target_os = "macos")]
+fn zombie_children(parent: u32) -> Vec<String> {
+    let mut pids = [0 as libc::pid_t; 4096];
+    let n = unsafe {
+        libc::proc_listchildpids(
+            parent as libc::pid_t,
+            pids.as_mut_ptr().cast(),
+            std::mem::size_of_val(&pids) as libc::c_int,
+        )
+    };
+    assert!(
+        n >= 0,
+        "proc_listchildpids: {}",
+        std::io::Error::last_os_error()
+    );
+    pids[..n as usize]
+        .iter()
+        .filter_map(|pid| kinfo(*pid).map(|(stat, comm)| (pid, stat, comm)))
+        .filter(|(_, stat, comm)| u32::from(*stat) == libc::SZOMB && comm.contains("vepo"))
+        .map(|(pid, _, comm)| format!("{pid} {parent} Z {comm}"))
+        .collect()
+}
+
+#[cfg(not(target_os = "macos"))]
 fn zombie_children(parent: u32) -> Vec<String> {
     let out = Command::new("ps")
         .args(["-A", "-o", "pid=,ppid=,stat=,comm="])
