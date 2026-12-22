@@ -512,6 +512,127 @@ fn a04_capture_overlap_retains_slot_and_allows_retry() {
 }
 
 #[test]
+fn background_lease_has_its_own_process_group() {
+    let tmp = TempDir::new().unwrap();
+    let repo = tmp.path();
+    fs::write(repo.join("tracked.txt"), "saved\n").unwrap();
+    init_git_repo(repo);
+    let vepo = vepo_bin();
+    let result: serde_json::Value = serde_json::from_str(&run_ok_env(
+        repo,
+        &vepo,
+        &["slot", "create", "fixture", "--json"],
+        &[("VEPO_LEASE_AUTOSAVE_SECS", "0")],
+    ))
+    .unwrap();
+    let _guard = SlotGuard::new(repo.to_path_buf(), "fixture");
+    let pid = libc::pid_t::try_from(result["pid"].as_u64().unwrap()).unwrap();
+    assert!(pid > 0);
+    // SAFETY: getpgid queries the process from this fixture's own lease receipt.
+    assert_eq!(unsafe { libc::getpgid(pid) }, pid);
+    let slot = Path::new(result["path"].as_str().unwrap());
+    fs::write(slot.join("tracked.txt"), "pending\n").unwrap();
+    let synced: serde_json::Value =
+        serde_json::from_str(&run_ok(repo, &vepo, &["slot", "sync", "fixture", "--json"])).unwrap();
+    let saved = synced["delta_id"].as_str().unwrap();
+    assert_ne!(saved, result["delta_id"].as_str().unwrap());
+    assert_eq!(
+        run_ok(repo, &vepo, &["read", saved, "tracked.txt"]),
+        "pending\n"
+    );
+}
+
+#[test]
+fn slot_create_and_list_distinguish_checkpoint_from_projection() {
+    let tmp = TempDir::new().unwrap();
+    let repo = tmp.path();
+    fs::write(repo.join("tracked.txt"), "initial\n").unwrap();
+    fs::write(repo.join("outside.txt"), "old outside\n").unwrap();
+    init_git_repo(repo);
+    let vepo = vepo_bin();
+    run_ok(repo, &vepo, &["init"]);
+
+    let create = || -> serde_json::Value {
+        serde_json::from_str(&run_ok_env(
+            repo,
+            &vepo,
+            &["slot", "create", "work", "--json"],
+            &[("VEPO_LEASE_AUTOSAVE_SECS", "0")],
+        ))
+        .unwrap()
+    };
+    let list = || -> serde_json::Value {
+        let listed: Vec<serde_json::Value> =
+            serde_json::from_str(&run_ok(repo, &vepo, &["slot", "ls", "--json"])).unwrap();
+        listed
+            .into_iter()
+            .find(|slot| slot["delta"] == "work")
+            .unwrap()
+    };
+
+    let initial = create();
+    let _guard = SlotGuard::new(repo.to_path_buf(), "work");
+    assert_eq!(initial["projected_delta_id"], initial["delta_id"]);
+    let slot = Path::new(initial["path"].as_str().unwrap());
+
+    run_ok(
+        repo,
+        &vepo,
+        &[
+            "edit",
+            "work",
+            "outside.txt",
+            "--replace",
+            "old outside",
+            "--with",
+            "new outside",
+        ],
+    );
+    fs::write(slot.join("tracked.txt"), "checkpointed\n").unwrap();
+    run_ok(repo, &vepo, &["lease", "checkpoint", "work"]);
+    let saved: serde_json::Value = serde_json::from_str(&run_ok(
+        repo,
+        &vepo,
+        &["read", "work", "tracked.txt", "--json"],
+    ))
+    .unwrap();
+    assert_eq!(saved["content"], "checkpointed\n");
+    assert_ne!(saved["delta_id"], initial["delta_id"]);
+
+    let reused = create();
+    assert_eq!(reused["reused"], true);
+    for report in [reused, list()] {
+        assert_eq!(report["pid"], initial["pid"]);
+        assert_eq!(report["delta_id"], saved["delta_id"]);
+        assert!(report.get("projected_delta_id").unwrap().is_null());
+    }
+    assert_eq!(
+        fs::read_to_string(slot.join("outside.txt")).unwrap(),
+        "old outside\n"
+    );
+
+    run_ok(repo, &vepo, &["slot", "sync", "work"]);
+    assert_eq!(
+        fs::read_to_string(slot.join("outside.txt")).unwrap(),
+        "new outside\n"
+    );
+    for report in [create(), list()] {
+        assert_eq!(report["delta_id"], saved["delta_id"]);
+        assert_eq!(report["projected_delta_id"], saved["delta_id"]);
+    }
+
+    // An unreadable pending transition must not advertise a projected revision
+    // or allow a reuse request to silently proceed.
+    let transition = vepo_project::lease_client::transition_path(repo, "work");
+    fs::write(&transition, "incomplete transition").unwrap();
+    assert!(list().get("projected_delta_id").unwrap().is_null());
+    let reopen = run_cmd(repo, &vepo, &["slot", "create", "work", "--json"], &[]);
+    assert!(!reopen.status.success());
+    fs::remove_file(transition).unwrap();
+    assert_eq!(list()["projected_delta_id"], saved["delta_id"]);
+}
+
+#[test]
 fn chaos_sigkill_lease_daemon_recovers_cleanly() {
     let tmp = TempDir::new().unwrap();
     let repo = tmp.path().join("repo");
@@ -627,6 +748,257 @@ fn chaos_sigkill_lease_daemon_recovers_cleanly() {
         git_status.trim().is_empty(),
         "new slot kill-qa-2 should be clean without dirty contamination, got:\n{git_status}"
     );
+}
+
+#[test]
+fn explicit_sync_identifies_an_unreachable_slot_before_replacement() {
+    for target in ["work", "team/work"] {
+        assert_unreachable_slot_hint(target);
+    }
+}
+
+fn assert_unreachable_slot_hint(target: &str) {
+    let tmp = TempDir::new().unwrap();
+    let repo = tmp.path();
+    fs::write(repo.join("tracked.txt"), "saved\n").unwrap();
+    init_git_repo(repo);
+    let vepo = vepo_bin();
+    let created: serde_json::Value = serde_json::from_str(&run_ok_env(
+        repo,
+        &vepo,
+        &["slot", "create", target, "--json"],
+        &[("VEPO_LEASE_AUTOSAVE_SECS", "0")],
+    ))
+    .unwrap();
+    let slot = fs::canonicalize(created["path"].as_str().unwrap()).unwrap();
+    let pid = libc::pid_t::try_from(created["pid"].as_u64().unwrap()).unwrap();
+    fs::write(slot.join("tracked.txt"), "unsaved\n").unwrap();
+    // This PID belongs to the private fixture lease returned by create.
+    assert_eq!(unsafe { libc::kill(pid, libc::SIGKILL) }, 0);
+    let socket = created["env"]["VEPO_LEASE_SOCK"].as_str().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        match UnixStream::connect(socket) {
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::ConnectionRefused | std::io::ErrorKind::NotFound
+                ) =>
+            {
+                break
+            }
+            Err(e) => panic!("checking stopped lease: {e}"),
+            Ok(_) => {
+                assert!(
+                    Instant::now() < deadline,
+                    "killed lease still accepts connections"
+                );
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+    }
+
+    let hint = run_cmd(repo, &vepo, &["slot", "sync", target], &[]);
+    assert!(!hint.status.success());
+    let stderr = String::from_utf8_lossy(&hint.stderr);
+    assert!(stderr.contains(slot.to_str().unwrap()), "{stderr}");
+    assert!(stderr.contains("before creating a replacement"), "{stderr}");
+    assert_eq!(
+        fs::read_to_string(slot.join("tracked.txt")).unwrap(),
+        "unsaved\n"
+    );
+    assert_eq!(
+        run_ok(repo, &vepo, &["read", target, "tracked.txt"]),
+        "saved\n"
+    );
+
+    let marker_path = slot.join(vepo_project::lease_client::SLOT_META_FILE);
+    let mut marker: serde_json::Value =
+        serde_json::from_slice(&fs::read(&marker_path).unwrap()).unwrap();
+    marker["delta"] = serde_json::json!("replacement");
+    fs::write(&marker_path, serde_json::to_vec(&marker).unwrap()).unwrap();
+    for target in [target, "unknown"] {
+        let response = run_cmd(repo, &vepo, &["slot", "sync", target], &[]);
+        assert!(!response.status.success());
+        let stderr = String::from_utf8_lossy(&response.stderr);
+        assert!(stderr.contains("no active slot found"), "{stderr}");
+        assert!(!stderr.contains(slot.to_str().unwrap()), "{stderr}");
+    }
+}
+
+#[test]
+fn hooks_ignore_a_checkout_reassigned_to_another_lease() {
+    for retired_name in ["retired", "owner"] {
+        assert_reassigned_checkout_hooks(retired_name);
+    }
+}
+
+fn assert_reassigned_checkout_hooks(retired_name: &str) {
+    let tmp = TempDir::new().unwrap();
+    let repo = tmp.path();
+    fs::write(repo.join("tracked.txt"), "base\n").unwrap();
+    init_git_repo(repo);
+    let vepo = vepo_bin();
+    let create = |name: &str| -> serde_json::Value {
+        serde_json::from_str(&run_ok_env(
+            repo,
+            &vepo,
+            &["slot", "create", name, "--json"],
+            &[("VEPO_LEASE_AUTOSAVE_SECS", "0")],
+        ))
+        .unwrap()
+    };
+    let retired = create(retired_name);
+    run_ok(repo, &vepo, &["slot", "remove", retired_name]);
+    let owner = create("owner");
+    let _guard = SlotGuard::new(repo.to_path_buf(), "owner");
+    assert_eq!(retired["path"], owner["path"]);
+    let same_socket = retired["env"]["VEPO_LEASE_SOCK"] == owner["env"]["VEPO_LEASE_SOCK"];
+    assert_eq!(same_socket, retired_name == "owner");
+    let retired_session = retired["env"]["VEPO_SLOT_SESSION"].as_str().unwrap();
+    assert_ne!(
+        retired_session,
+        owner["env"]["VEPO_SLOT_SESSION"].as_str().unwrap()
+    );
+    let slot = Path::new(owner["path"].as_str().unwrap());
+    let owner_head = || {
+        let receipt: serde_json::Value = serde_json::from_str(&run_ok(
+            repo,
+            &vepo,
+            &["op", "log", "--ref", "owner", "-l", "1", "--json"],
+        ))
+        .unwrap();
+        receipt[0]["new_delta_id"].as_str().unwrap().to_owned()
+    };
+    let hook = |command: &str,
+                binding_target: &str,
+                bindings: Option<&serde_json::Value>|
+     -> Output {
+        let mut cmd = Command::new(&vepo);
+        cmd.current_dir(slot)
+            .args(["slot", command, "--from-hook"])
+            .env_remove("VEPO_SLOT_DIR")
+            .env_remove("VEPO_LEASE_SOCK")
+            .env_remove("VEPO_SLOT_SESSION")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        if let Some(bindings) = bindings {
+            for (key, value) in bindings["env"].as_object().unwrap() {
+                cmd.env(key, value.as_str().unwrap());
+            }
+        }
+        let mut child = cmd.spawn().unwrap();
+        let payload = if command == "remove" {
+            serde_json::json!({"worktree_path": binding_target, "hook_event_name": "WorktreeRemove"})
+        } else {
+            serde_json::json!({"cwd": binding_target, "hook_event_name": "SessionEnd"})
+        };
+        serde_json::to_writer(child.stdin.take().unwrap(), &payload).unwrap();
+        child.wait_with_output().unwrap()
+    };
+
+    let before = owner_head();
+    let slot_target = slot.to_str().unwrap();
+    let file = slot.join("tracked.txt");
+    fs::write(&file, "pending owner edit\n").unwrap();
+    let without_binding = |lease: &serde_json::Value, key: &str| {
+        let mut partial = lease.clone();
+        partial["env"].as_object_mut().unwrap().remove(key).unwrap();
+        partial
+    };
+    let retired_without_socket = without_binding(&retired, "VEPO_LEASE_SOCK");
+    let retired_without_slot = without_binding(&retired, "VEPO_SLOT_DIR");
+    let mut retired_bindings = vec![&retired, &retired_without_socket];
+    // The old socket identifies this checkout only when reopening the same Delta.
+    if same_socket {
+        retired_bindings.push(&retired_without_slot);
+    }
+    for bindings in retired_bindings {
+        for binding_target in [slot_target, "owner"] {
+            for command in ["sync", "remove"] {
+                let ignored = hook(command, binding_target, Some(bindings));
+                assert!(ignored.status.success(), "{ignored:?}");
+                assert!(ignored.stdout.is_empty() && ignored.stderr.is_empty());
+                assert_eq!(owner_head(), before);
+                assert_eq!(fs::read_to_string(&file).unwrap(), "pending owner edit\n");
+                assert_eq!(
+                    run_ok(repo, &vepo, &["slot", "path", "owner"]).trim(),
+                    slot_target
+                );
+            }
+        }
+    }
+
+    // A request already addressed to the reused socket still needs an owner check.
+    for command in ["sync_all", "end"] {
+        let mut stream =
+            UnixStream::connect(owner["env"]["VEPO_LEASE_SOCK"].as_str().unwrap()).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        writeln!(
+            stream,
+            "{}",
+            serde_json::json!({
+                "op": command, "capture": true, "slot_session": retired_session
+            })
+        )
+        .unwrap();
+        let mut line = String::new();
+        BufReader::new(stream).read_line(&mut line).unwrap();
+        let reply: serde_json::Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(reply["ok"], false);
+        assert_eq!(reply["error"], "lease owner changed since resolving Slot");
+        assert_eq!(owner_head(), before);
+        assert_eq!(fs::read_to_string(&file).unwrap(), "pending owner edit\n");
+    }
+
+    let alias = repo.join("owner-socket-alias");
+    symlink(owner["env"]["VEPO_LEASE_SOCK"].as_str().unwrap(), &alias).unwrap();
+    let mut aliased_owner = owner.clone();
+    aliased_owner["env"]["VEPO_LEASE_SOCK"] = serde_json::json!(alias);
+
+    let owner_without_socket = without_binding(&owner, "VEPO_LEASE_SOCK");
+    let owner_without_slot = without_binding(&owner, "VEPO_SLOT_DIR");
+    let mut previous = before;
+    for (bindings, contents) in [
+        (Some(&owner), "pending owner edit\n"),
+        (Some(&aliased_owner), "same lease through an alias\n"),
+        (
+            Some(&owner_without_socket),
+            "current lease identified by directory\n",
+        ),
+        (
+            Some(&owner_without_slot),
+            "current lease identified by socket\n",
+        ),
+        (None, "environment-free edit\n"),
+    ] {
+        fs::write(&file, contents).unwrap();
+        let saved = hook("sync", slot_target, bindings);
+        assert!(saved.status.success(), "{saved:?}");
+        let after = owner_head();
+        assert_ne!(after, previous);
+        assert_eq!(
+            run_ok(repo, &vepo, &["read", &after, "tracked.txt"]),
+            contents
+        );
+        previous = after;
+    }
+
+    fs::write(&file, "release captures this edit\n").unwrap();
+    let released = hook("remove", slot_target, None);
+    assert!(released.status.success(), "{released:?}");
+    let after = owner_head();
+    assert_ne!(after, previous);
+    assert_eq!(
+        run_ok(repo, &vepo, &["read", &after, "tracked.txt"]),
+        "release captures this edit\n"
+    );
+    assert!(!run_cmd(repo, &vepo, &["slot", "path", "owner"], &[])
+        .status
+        .success());
 }
 
 #[test]

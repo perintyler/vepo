@@ -14,6 +14,8 @@
 #   CHECK_ALL=1              check the whole workspace regardless of what changed
 #   CHECK_DRY_RUN=1          print the commands that would run, run nothing
 #   CHECK_CHANGED_FILES=...  newline-separated changed paths; skips git (used by the tests)
+# Cargo test children use scratch metrics. The EXIT trap attempts cleanup after
+# Cargo returns. A child that outlives Cargo or an abrupt kill may leave scratch data.
 #
 # Changed paths: everything that differs from the base (committed, staged, unstaged) plus
 # untracked files. Mapping (see scripts/check-select.py):
@@ -31,6 +33,7 @@ cd "$ROOT"
 
 DRY="${CHECK_DRY_RUN:-}"
 SUMMARY=""
+TEST_DATA_DIR=""
 
 now() { python3 -c 'import time; print(time.time())'; }
 elapsed() { awk -v a="$1" -v b="$2" 'BEGIN { printf "%.1f", b - a }'; }
@@ -39,6 +42,9 @@ START="$(now)"
 
 print_summary() {
   local rc=$?
+  if [ -n "$TEST_DATA_DIR" ] && ! rm -rf -- "$TEST_DATA_DIR"; then
+    printf 'Could not remove test metrics directory %s\n' "$TEST_DATA_DIR" >&2
+  fi
   local end
   end="$(now)"
   echo
@@ -138,6 +144,12 @@ if [ -n "$CLIPPY_CRATES" ]; then
 fi
 
 if [ -n "$TEST_CRATES" ]; then
+  if [ -z "$DRY" ]; then
+    # Test fixtures can spawn their own Vepo binaries. Keep their events out
+    # of the caller's live session or host metrics.
+    TEST_DATA_DIR="$(mktemp -d "${TMPDIR:-/tmp}/vepo-check-events.XXXXXXXX")"
+    export VEPO_DATA_DIR="$TEST_DATA_DIR"
+  fi
   TEST_ARGS=()
   for c in $TEST_CRATES; do TEST_ARGS+=(-p "$c"); done
   if [ "$#" -gt 0 ]; then

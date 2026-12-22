@@ -131,6 +131,7 @@ How `--from-hook` works:
 - Reads Codex's hook JSON (`{"cwd": "/path/to/slot-0", ...}`) from stdin.
 - Automatically locates the owning repository via the `.vepo-repo-root` marker in the slot's cache tree (no `-C <repo>` needed).
 - If `cwd` is **not** a `vepo` slot (for example, a normal non-vepo Codex session), it exits `0` quietly.
+- An implicit sync or release hook checks the resolved lease before writing and exits quietly if its inherited Slot directory now belongs to a different lease socket. When `VEPO_SLOT_SESSION` is present, a matching inherited directory or socket also identifies hooks from a prior lease of the same Delta. Hooks without an identifiable Slot binding still resolve the current Slot by path.
 
 ## 4. `vepo slot` Command Reference
 
@@ -141,6 +142,8 @@ How `--from-hook` works:
 | `vepo slot remove [<name\|path>] [--from-hook] [--no-capture] [--drop] [--json]` | Final-capture edits into the Delta and release the warm slot (accepts Delta name or slot path) |
 | `vepo slot path <name>` | Print the active slot directory path for `<name>` |
 | `vepo slot ls [--json]` | List all active warm slots |
+
+In the JSON from `vepo slot create` and `vepo slot ls`, `delta_id` is the last revision the lease acknowledged and `base_oid` identifies its Git base. `projected_delta_id` reports that saved revision when the lease confirms it is the Slot's baseline. A merged checkpoint awaiting projection, a pending transition or an older daemon yields `null`. Unsaved disk edits can still coexist with a projected baseline. Use `vepo slot sync` to reconcile the Slot before a handoff.
 
 *(Note: The exact same `vepo slot create` / `vepo slot remove --from-hook` contract also works as a Claude Code `WorktreeCreate` / `WorktreeRemove` hook.)*
 
