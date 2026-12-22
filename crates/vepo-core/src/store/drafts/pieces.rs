@@ -226,7 +226,14 @@ impl<'a> Document<'a> {
                 .prepare_cached(
                     "SELECT data FROM draft_blocks WHERE name=?1 AND path=?2 AND hash=?3",
                 )?
-                .query_row(params![head.name, path, p.hash], |r| r.get(0))?;
+                .query_row(params![head.name, path, p.hash], |r| r.get(0))
+                .map_err(|e| match e {
+                    rusqlite::Error::QueryReturnedNoRows => invalid(format!(
+                        "missing draft block {} at {path} in draft {}",
+                        p.hash, head.name
+                    )),
+                    e => e.into(),
+                })?;
             if data.len() > BLOCK || HashId::from_bytes(&data).as_str() != p.hash {
                 return Err(invalid(format!("draft block integrity failure at {path}")));
             }
