@@ -394,6 +394,32 @@ fn serve_connection(
     Ok(())
 }
 
+#[cfg(target_os = "macos")]
+const NESTED_SEATBELT_WARNING: &str = "[vepo sandbox] WARNING: outer kernel sandbox blocked nested sandbox-exec; running inside slot without inner Seatbelt";
+
+/// Whether this process already runs inside a kernel sandbox that refuses a second Seatbelt
+/// profile (macOS does not nest `sandbox-exec`; `vepo check` is one such outer sandbox).
+///
+/// Probed once with a benign `/usr/bin/true`, never from the user command's own output, so a
+/// command cannot print the nested-sandbox diagnostic to get itself re-run unsandboxed. The
+/// answer cannot change for a live process: a kernel sandbox is never lifted.
+#[cfg(target_os = "macos")]
+fn macos_nested_seatbelt_blocked() -> bool {
+    static BLOCKED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *BLOCKED.get_or_init(|| {
+        std::process::Command::new("sandbox-exec")
+            .args(["-p", "(version 1)(allow default)", "/usr/bin/true"])
+            .stdin(std::process::Stdio::null())
+            .output()
+            .map(|o| {
+                o.status.code() == Some(71)
+                    && String::from_utf8_lossy(&o.stderr)
+                        .contains("sandbox_apply: Operation not permitted")
+            })
+            .unwrap_or(false)
+    })
+}
+
 /// Run `cmd` inside the active leased Slot for `target` and checkpoint its writes into the Delta.
 /// Only for runs with capture on: whatever a command writes in the leased Slot gets saved.
 /// `vepo_project::execution::admit` places the others.
@@ -419,6 +445,9 @@ fn try_mcp_run_in_lease(
     let slot_dir = &sync.slot_dir;
     let slot_index = sync.slot_index;
 
+    // Set when the command ran without the inner Seatbelt profile; shown to the MCP client.
+    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+    let mut sandbox_warning: Option<&'static str> = None;
     let mut c = {
         #[cfg(target_os = "macos")]
         {
@@ -429,9 +458,20 @@ fn try_mcp_run_in_lease(
                 false,
             )
             .map_err(|e| e.to_string())?;
-            let mut sc = std::process::Command::new("sandbox-exec");
-            sc.arg("-p").arg(profile).arg(&cmd[0]).args(&cmd[1..]);
-            sc
+            if macos_nested_seatbelt_blocked() {
+                // Same degradation as CLI `vepo run` and `vepo serve`: an outer kernel sandbox
+                // (for example `vepo check`) forbids applying a second profile, so run in the
+                // leased Slot without one and say so.
+                eprintln!("{NESTED_SEATBELT_WARNING}");
+                sandbox_warning = Some(NESTED_SEATBELT_WARNING);
+                let mut sc = std::process::Command::new(&cmd[0]);
+                sc.args(&cmd[1..]);
+                sc
+            } else {
+                let mut sc = std::process::Command::new("sandbox-exec");
+                sc.arg("-p").arg(profile).arg(&cmd[0]).args(&cmd[1..]);
+                sc
+            }
         }
         #[cfg(target_os = "linux")]
         {
@@ -492,11 +532,15 @@ fn try_mcp_run_in_lease(
         vepo_core::events::ExitClass::from_exit_code(exit_code),
     );
     let chk = chk_res.map_err(|e| e.to_string())?;
+    let mut stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+    if let Some(warning) = sandbox_warning {
+        stderr = format!("{warning}\n{stderr}");
+    }
     Ok(Some(json!({
         "exec": {
             "exit_code": exit_code,
             "stdout": String::from_utf8_lossy(&out.stdout),
-            "stderr": String::from_utf8_lossy(&out.stderr),
+            "stderr": stderr,
             "duration_ms": exec_ms,
         },
         "cold_ms": 0,

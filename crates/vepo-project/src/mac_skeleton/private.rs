@@ -158,9 +158,20 @@ struct BaseCacheManifest {
 }
 
 fn base_cache_root(repo_hash: &str) -> PathBuf {
+    #[cfg(test)]
+    if let Some(home) = TEST_BASE_CACHE_HOME.with(|home| home.borrow().clone()) {
+        return home.join(repo_hash);
+    }
     crate::cache_prune::vepo_cache_home()
         .join("private-bases")
         .join(repo_hash)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Stands in for `~/.cache/vepo/private-bases` on the current test thread.
+    static TEST_BASE_CACHE_HOME: std::cell::RefCell<Option<PathBuf>> =
+        const { std::cell::RefCell::new(None) };
 }
 
 const ALLOWED_GIT_DIRS: &[&str] = &[
@@ -1081,8 +1092,32 @@ mod tests {
     use super::*;
     use std::os::unix::fs::{symlink, PermissionsExt};
 
+    /// A private base cache for one test. The machine-wide `~/.cache/vepo/private-bases` is
+    /// shared with real runs, and every Seatbelt profile vepo builds denies writes to it, so
+    /// a test that populated it could not run inside a sandboxed command such as `vepo check`.
+    struct TestBaseCache(tempfile::TempDir);
+
+    impl TestBaseCache {
+        fn new() -> Self {
+            let dir = tempfile::Builder::new()
+                .prefix("vepo-test-private-bases-")
+                .tempdir()
+                .unwrap();
+            TEST_BASE_CACHE_HOME.with(|home| *home.borrow_mut() = Some(dir.path().to_path_buf()));
+            Self(dir)
+        }
+    }
+
+    impl Drop for TestBaseCache {
+        fn drop(&mut self) {
+            TEST_BASE_CACHE_HOME.with(|home| *home.borrow_mut() = None);
+            let _ = remove_dir_all_one_fs(self.0.path());
+        }
+    }
+
     #[test]
     fn private_cow_base_cache_preserves_modes_symlinks_deletes_and_isolation() {
+        let _base_cache = TestBaseCache::new();
         let tmp = tempfile::TempDir::new().unwrap();
         let repo = tmp.path().join("repo");
         fs::create_dir_all(repo.join("dir")).unwrap();
@@ -1220,6 +1255,7 @@ mod tests {
 
     #[test]
     fn private_cow_base_cache_heals_stale_or_corrupt_cache_dir() {
+        let _base_cache = TestBaseCache::new();
         let tmp = tempfile::TempDir::new().unwrap();
         let repo = tmp.path().join("repo");
         fs::create_dir_all(&repo).unwrap();
@@ -1305,6 +1341,7 @@ mod tests {
 
     #[test]
     fn private_cow_base_cache_rejects_and_heals_corrupted_git_head() {
+        let _base_cache = TestBaseCache::new();
         let tmp = tempfile::TempDir::new().unwrap();
         let repo = tmp.path().join("repo");
         fs::create_dir_all(&repo).unwrap();
@@ -1454,6 +1491,7 @@ mod tests {
 
     #[test]
     fn private_base_cache_blocks_seatbelt_writes_git_config_injection_and_manifest_traversal() {
+        let _base_cache = TestBaseCache::new();
         let tmp = tempfile::TempDir::new().unwrap();
         let repo = tmp.path().join("repo");
         fs::create_dir_all(&repo).unwrap();
