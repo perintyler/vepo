@@ -586,7 +586,7 @@ fn tool_definitions() -> Vec<Value> {
     vec![
         json!({
             "name":"vepo_syntax",
-            "description":"Compare file syntax using Tree-sitter without a checkout. Supply full saved Delta IDs and/or exact draft tokens. Results are ordered by deltas then drafts. This does not compile or verify a task.",
+            "description":"Compare file syntax using Tree-sitter without a checkout. Supply full saved Delta IDs and/or exact draft tokens. Results are ordered by deltas then drafts. An unavailable result that lists files failed only for the entries carrying an error; the others keep their diagnostics. This does not compile or verify a task.",
             "inputSchema":{"type":"object","additionalProperties":false,"required":["paths"],
                 "anyOf":[{"required":["deltas"]},{"required":["drafts"]}],
                 "properties":{

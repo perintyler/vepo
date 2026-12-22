@@ -48,11 +48,24 @@ Results list saved IDs in order, then drafts in order. For a draft, `delta_id` i
 |---|---|---|
 | `clean` | 0 | Tree-sitter parsed all requested files without syntax errors. |
 | `parse_error` | 1 | At least one file needed error recovery. |
-| `unavailable` | 2 | Vepo could not check this entire input. Inspect its error. A stale token requires a new observation. |
+| `unavailable` | 2 | Vepo could not check this input, or at least one of its files. Inspect its error. A stale token requires a new observation. |
+
+An `unavailable` result without `files` concerns the entire input: an unknown Delta, a stale or missing draft, unresolved conflicts or a base that cannot be opened. When only some paths could not be read or parsed, the result is still `unavailable` and exits 2, but it also carries `files` with one entry per requested path in request order. A readable path has its ordinary entry, including any issue. A failed path has only `path` and `error`. The result's `error` names every failed path.
+
+```json
+{"status": "unavailable", "delta_id": "<id>", "draft": null,
+ "error": "src/gone.rs: direct view error: I/O error: missing file src/gone.rs",
+ "files": [
+  {"path": "src/lib.rs", "language": "Rust", "digest": "<blake3>", "executable": false,
+   "issue": {"line": 3, "byte_column": 1, "message": "unexpected syntax"}},
+  {"path": "src/gone.rs", "error": "direct view error: I/O error: missing file src/gone.rs"}]}
+```
+
+Without `--json` each failed path prints as `<input> <path>: unavailable: <error>` beside the other files' lines.
 
 A parse error reflects the bundled grammar. For example, the current Rust grammar can report an error for the valid expression `&raw` when `raw` is a variable name. Confirm unexpected findings with the project compiler. A rejected request or setup failure exits 2 with an error instead of a report.
 
-Only canonical repository-relative paths to UTF-8 regular files without NUL are supported. The bundled grammars cover Rust, Python, Go, Ruby, Swift, JavaScript (including JSX), TypeScript and TSX. Vepo reads the logical Git and Delta bytes plus any requested draft edits. It does not apply checkout filters, follow symlinks, read live files, load project configuration or discover dependencies. Missing inputs and conflicts produce `unavailable`. Each input is acquired independently. A later change or deletion cannot change bytes already acquired.
+Only canonical repository-relative paths to UTF-8 regular files without NUL are supported. The bundled grammars cover Rust, Python, Go, Ruby, Swift, JavaScript (including JSX), TypeScript and TSX. Vepo reads the logical Git and Delta bytes plus any requested draft edits. It does not apply checkout filters, follow symlinks, read live files, load project configuration or discover dependencies. Missing inputs and conflicts produce `unavailable`. Each input is acquired independently, and so is each path within it. A missing file, symlink or lost object never hides the diagnostics of its siblings. A later change or deletion cannot change bytes already acquired.
 
 No Slot opens and no draft is published. The batch holds the selected files in memory and checks up to two alternatives concurrently. Within one request, files with identical bytes and the same grammar share a parse. Each result keeps its own path, executable bit, Delta ID and draft identity. To benefit from reuse, pass related alternatives together. Separate requests do their own work.
 
@@ -74,9 +87,9 @@ request=$(jq -cn --arg id "$id" '{deltas:[$id],paths:["crates/vepo-core/src/lib.
 printf '%s\n' "$request" "$request" | vepo syntax --stream
 ```
 
-Use the same fields as `vepo_syntax`. Supply `paths` and at least one target in `deltas` or `drafts`. Each draft is an object with `name` and `token`. The response contains the ordinary syntax JSON in `report`, the actual number of parser calls in `parses` and the number of new worker pools in `pools_created`. For a single small valid file the counts should be 1 and 0 on the first request, then 0 and 0. Inspect each result's ID, draft token if present, and status. Invalid requests return an object containing `error` and leave the session usable. EOF ends the process successfully even if earlier lines had errors. A missing response means the request is unresolved.
+Use the same fields as `vepo_syntax`. Supply `paths` and at least one target in `deltas` or `drafts`. Each draft is an object with `name` and `token`. The response contains the ordinary syntax JSON in `report`, the actual number of parser calls in `parses` and the number of new worker pools in `pools_created`. For a single small valid file the counts should be 1 and 0 on the first request, then 0 and 0. Inspect each result's ID, draft token if present, and status. An `unavailable` result may still list `files`, as described above. Invalid requests return an object containing `error` and leave the session usable. EOF ends the process successfully even if earlier lines had errors. A missing response means the request is unresolved.
 
-Every request reads and validates the selected inputs again. Reuse requires matching language, digest and exact bytes. Paths, mode bits, tokens and IDs come from the current request. A syntax issue is reusable. Acquisition and parser failures are retried. The session keeps up to 256 diagnostics and 16 MiB of source copies in insertion order, in memory until eviction or exit. These limits exclude current request memory. Single-target requests and fully cached batches run inline. Other batches share a private pool of two workers. Use a separate session for each trust boundary.
+Every request reads and validates the selected inputs again. Reuse requires matching language, digest and exact bytes. Paths, mode bits, tokens and IDs come from the current request. A syntax issue is reusable. Acquisition and parser failures are retried, per file. The session keeps up to 256 diagnostics and 16 MiB of source copies in insertion order, in memory until eviction or exit. These limits exclude current request memory. Single-target requests and fully cached batches run inline. Other batches share a private pool of two workers. Use a separate session for each trust boundary.
 
 ## Coordinates and conflicts
 

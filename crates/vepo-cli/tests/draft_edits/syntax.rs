@@ -142,6 +142,46 @@ fn syntax_unavailable_is_distinct_from_parse_failure() {
             true
         )
     );
+    // A path missing from one input costs that path alone, in any position.
+    for paths in [["broken.rs", "absent.rs"], ["absent.rs", "broken.rs"]] {
+        let run = |json: &[&str]| {
+            let mut c = Command::new(env!("CARGO_BIN_EXE_vepo"));
+            c.env_clear()
+                .env("HOME", r.0.path())
+                .env("PATH", std::env::var_os("PATH").unwrap())
+                .current_dir(r.0.path())
+                .args(["syntax", "--delta", &bad])
+                .args(paths)
+                .args(json);
+            let out = c.output().unwrap();
+            assert_eq!(out.status.code(), Some(2), "{out:?}");
+            String::from_utf8(out.stdout).unwrap()
+        };
+        let partial: Value = serde_json::from_str(&run(&["--json"])).unwrap();
+        assert_eq!(
+            partial,
+            r.call("vepo_syntax", json!({"paths":paths,"deltas":[bad]}), true)
+        );
+        let row = &partial["results"][0];
+        assert_eq!(row["status"], "unavailable");
+        assert_eq!(row["delta_id"], bad);
+        let at = |path| paths.iter().position(|p| *p == path).unwrap();
+        assert_eq!(row["files"][at("broken.rs")], res["results"][0]["files"][0]);
+        let lost = json!({"path":"absent.rs","error":"direct view error: I/O error: missing file absent.rs"});
+        assert_eq!(row["files"][at("absent.rs")], lost, "{row}");
+        assert_eq!(
+            row["error"],
+            "absent.rs: direct view error: I/O error: missing file absent.rs"
+        );
+        let text = run(&[]);
+        let lines: Vec<_> = text.lines().collect();
+        assert_eq!(lines.len(), 2, "{text}");
+        assert!(lines[at("broken.rs")].contains(" broken.rs:1:"), "{text}");
+        assert_eq!(
+            lines[at("absent.rs")],
+            format!("{bad} absent.rs: unavailable: direct view error: I/O error: missing file absent.rs")
+        );
+    }
     for args in [
         json!({"deltas":["base"],"paths":["broken.rs"]}),
         json!({"deltas":[bad],"paths":["../broken.rs"]}),
