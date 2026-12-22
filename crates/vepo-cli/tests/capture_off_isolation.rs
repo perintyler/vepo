@@ -157,14 +157,18 @@ impl Fixture {
 
     /// Call one MCP tool over `vepo mcp` stdio and return `(is_error, text)`.
     fn mcp_tool(&self, name: &str, arguments: Value) -> (bool, String) {
+        self.mcp_tool_from(self.command(&["mcp"]), name, arguments)
+    }
+
+    /// `mcp_tool` against the given `vepo mcp` server command.
+    fn mcp_tool_from(&self, mut server: Command, name: &str, arguments: Value) -> (bool, String) {
         let request = json!({
             "jsonrpc": "2.0",
             "id": 1,
             "method": "tools/call",
             "params": { "name": name, "arguments": arguments },
         });
-        let mut child = self
-            .command(&["mcp"])
+        let mut child = server
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -552,6 +556,91 @@ fn lease_capture_preserves_nonzero_exit_and_saves_writes() {
     assert_eq!(report["exec"]["exit_code"], 19, "{report}");
     assert_eq!(report["new_delta_id"], f.delta_id("work"));
     assert_eq!(f.delta_file("work", "edits").as_deref(), Some("cli\nmcp\n"));
+    f.lease_end("work");
+}
+
+/// macOS refuses a second Seatbelt profile inside an already sandboxed process, which is how
+/// these tests run under `vepo check`.
+#[cfg(target_os = "macos")]
+fn inside_outer_seatbelt() -> bool {
+    let probe = Command::new("/usr/bin/sandbox-exec")
+        .args(["-p", OUTER_SEATBELT_PROFILE, "/usr/bin/true"])
+        .output()
+        .unwrap();
+    !probe.status.success()
+        && String::from_utf8_lossy(&probe.stderr).contains("sandbox_apply: Operation not permitted")
+}
+
+#[cfg(target_os = "macos")]
+const OUTER_SEATBELT_PROFILE: &str = "(version 1)(allow default)";
+#[cfg(target_os = "macos")]
+const NESTED_SEATBELT_WARNING: &str = "outer kernel sandbox blocked nested sandbox-exec";
+
+/// A captured MCP run in a leased Slot applies the Seatbelt policy. When an outer sandbox
+/// forbids that, it runs the command anyway and reports the missing policy, as CLI runs do.
+#[cfg(target_os = "macos")]
+#[test]
+fn mcp_leased_capture_run_enforces_seatbelt_and_warns_when_it_cannot_nest() {
+    let mut f = Fixture::new(0);
+    f.vepo_ok(&["new", "work"]);
+    f.lease_start("work");
+    let run = |server: Command, script: &str| -> Value {
+        let (failed, message) = f.mcp_tool_from(
+            server,
+            "vepo_run",
+            json!({"delta":"work", "command":["sh","-c",script], "capture":true,
+                   "readonly_paths":["src/"]}),
+        );
+        assert!(!failed, "{message}");
+        let report: Value = serde_json::from_str(&message).unwrap();
+        assert_eq!(report["leased"], true, "expected the lease path: {report}");
+        report
+    };
+    let warned = |report: &Value| {
+        report["exec"]["stderr"]
+            .as_str()
+            .unwrap()
+            .contains(NESTED_SEATBELT_WARNING)
+    };
+
+    let nested = inside_outer_seatbelt();
+    if nested {
+        eprintln!("skipped: nested sandbox; the inner Seatbelt policy cannot be enforced here");
+    } else {
+        let report = run(f.command(&["mcp"]), "echo denied >> src/lib.ts");
+        assert_ne!(report["exec"]["exit_code"], 0, "{report}");
+        assert!(!warned(&report), "{report}");
+        assert_eq!(
+            f.delta_file("work", "src/lib.ts").as_deref(),
+            Some(ORIGINAL_LIB),
+            "read-only path was written"
+        );
+    }
+
+    // The server under an outer sandbox: itself when already nested, a wrapper otherwise.
+    let server = if nested {
+        f.command(&["mcp"])
+    } else {
+        let inner = f.command(&["mcp"]);
+        let mut outer = Command::new("/usr/bin/sandbox-exec");
+        outer
+            .args(["-p", OUTER_SEATBELT_PROFILE])
+            .arg(inner.get_program())
+            .args(inner.get_args())
+            .current_dir(inner.get_current_dir().unwrap());
+        for (key, value) in inner.get_envs() {
+            match value {
+                Some(value) => outer.env(key, value),
+                None => outer.env_remove(key),
+            };
+        }
+        outer
+    };
+    let report = run(server, "echo nested >> edits; exit 23");
+    assert_eq!(report["exec"]["exit_code"], 23, "{report}");
+    assert!(warned(&report), "{report}");
+    assert_eq!(f.delta_file("work", "edits").as_deref(), Some("nested\n"));
+    assert_eq!(report["new_delta_id"], f.delta_id("work"));
     f.lease_end("work");
 }
 

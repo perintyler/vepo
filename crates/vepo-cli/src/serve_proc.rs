@@ -181,6 +181,12 @@ fn proc_marker(pid: i32) -> Marker {
         if !pid_exists(pid) {
             return Marker::Absent;
         }
+        // `ps` is setuid on macOS and cannot be executed inside a Seatbelt sandbox, where every
+        // lookup would otherwise be `Unknown` and no stale group would ever be killed.
+        #[cfg(target_os = "macos")]
+        if let Some(marker) = macos_lstart(pid) {
+            return marker.map_or(Marker::Absent, Marker::Known);
+        }
         // Pin locale and time zone so the text is the same in every run.
         match Command::new("ps")
             .args(["-o", "lstart=", "-p", &pid.to_string()])
@@ -204,6 +210,60 @@ fn proc_marker(pid: i32) -> Marker {
             _ => Marker::Unknown,
         }
     }
+}
+
+/// Start time of `pid` read from the kernel, as the text `LC_ALL=C TZ=UTC ps -o lstart=` prints,
+/// so records written through either lookup compare equal. `Some(None)` when the pid is gone,
+/// `None` when the lookup itself failed.
+#[cfg(target_os = "macos")]
+fn macos_lstart(pid: i32) -> Option<Option<String>> {
+    // 64-bit `struct kinfo_proc` (frozen ABI). It begins with `kp_proc.p_starttime`.
+    const SIZE: usize = 648;
+    let mut mib = [libc::CTL_KERN, libc::KERN_PROC, libc::KERN_PROC_PID, pid];
+    // u64 storage keeps the leading `timeval` aligned.
+    let mut buf = [0u64; SIZE / 8];
+    let mut len = SIZE;
+    // SAFETY: `buf` is `len` writable bytes and `mib` names a fixed-size read-only query.
+    let rc = unsafe {
+        libc::sysctl(
+            mib.as_mut_ptr(),
+            mib.len() as libc::c_uint,
+            buf.as_mut_ptr().cast(),
+            &mut len,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if rc != 0 {
+        return None;
+    }
+    if len == 0 {
+        return Some(None);
+    }
+    if len != SIZE {
+        return None;
+    }
+    let secs = buf[0] as libc::time_t;
+    let mut text = [0u8; 64];
+    // SAFETY: `tm` is plain data filled by `gmtime_r`; `strftime` writes at most `text.len()`.
+    let written = unsafe {
+        let mut tm: libc::tm = std::mem::zeroed();
+        if libc::gmtime_r(&secs, &mut tm).is_null() {
+            return None;
+        }
+        libc::strftime(
+            text.as_mut_ptr().cast(),
+            text.len(),
+            c"%a %b %e %H:%M:%S %Y".as_ptr(),
+            &tm,
+        )
+    };
+    if secs == 0 || written == 0 {
+        return None;
+    }
+    Some(Some(
+        String::from_utf8_lossy(&text[..written]).trim().to_string(),
+    ))
 }
 
 /// Directory holding the per-owner records for `target` (a delta name) in the repo's store.
@@ -600,6 +660,29 @@ mod tests {
             stale_verdict(&r, ME, true, true, &known("o"), &known("l")),
             Verdict::Kill
         );
+    }
+
+    /// The kernel lookup must print what `ps` prints, or records written by one would never
+    /// match the other.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_kernel_start_time_matches_ps_lstart() {
+        let me = std::process::id() as i32;
+        let kernel = macos_lstart(me).flatten().expect("own start time");
+        assert_eq!(proc_marker(me), Marker::Known(kernel.clone()));
+        assert_eq!(macos_lstart(i32::MAX), Some(None));
+        match Command::new("ps")
+            .args(["-o", "lstart=", "-p", &me.to_string()])
+            .env("LC_ALL", "C")
+            .env("TZ", "UTC")
+            .output()
+        {
+            Ok(out) if out.status.success() => {
+                assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), kernel)
+            }
+            // A Seatbelt sandbox (such as `vepo check`) refuses to execute setuid `ps`.
+            other => eprintln!("skipped: cannot run ps to compare with ({other:?})"),
+        }
     }
 
     #[test]

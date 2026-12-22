@@ -12,6 +12,28 @@ fn vepo_bin() -> &'static str {
     env!("CARGO_BIN_EXE_vepo")
 }
 
+/// macOS refuses a second Seatbelt profile inside an already sandboxed process (as under
+/// `vepo check`); `vepo run --readonly` then warns and runs without the inner policy.
+fn nested_seatbelt() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        static NESTED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *NESTED.get_or_init(|| {
+            let probe = Command::new("/usr/bin/sandbox-exec")
+                .args(["-p", "(version 1)(allow default)", "/usr/bin/true"])
+                .output()
+                .unwrap();
+            !probe.status.success()
+                && String::from_utf8_lossy(&probe.stderr)
+                    .contains("sandbox_apply: Operation not permitted")
+        })
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
+}
+
 fn run_cmd(
     cwd: &Path,
     bin: &str,
@@ -294,7 +316,9 @@ fn chaos_seeded_multi_agent_invariants() {
                     .0,
                     0
                 );
-                if std::env::var("VEPO_IN_SANDBOX").is_err() {
+                if std::env::var("VEPO_IN_SANDBOX").is_ok() || nested_seatbelt() {
+                    eprintln!("skipped: nested sandbox; --readonly cannot be enforced here");
+                } else {
                     assert_ne!(
                         run_cmd(
                             p,
