@@ -3128,11 +3128,17 @@ pub fn compose_pinned(
     // Repair can stage new blobs. Protect them from GC through validation
     // and the store's final publication, including the output ref update.
     let _guard = store.acquire_pub_lock()?;
-    store.compose_checked(input_deltas, as_ref, actor, labels, |composed| {
-        let delta = repair_composition(repo_root, store, input_deltas, composed)?;
-        namespace::validate(repo_root, &delta)?;
-        Ok(delta)
-    })
+    store.compose_checked_with_base(
+        input_deltas,
+        as_ref,
+        actor,
+        labels,
+        |composed, comparison| {
+            let delta = repair_composition(repo_root, store, input_deltas, composed, comparison)?;
+            namespace::validate(repo_root, &delta)?;
+            Ok(delta)
+        },
+    )
 }
 
 fn repair_composition(
@@ -3140,7 +3146,12 @@ fn repair_composition(
     store: &VepoStore,
     input_deltas: &[Delta],
     composed: Delta,
+    comparison: &dyn Fn() -> Option<vepo_core::DeltaId>,
 ) -> Result<Delta, DirectError> {
+    // Defer the original-list comparison until a path needs text repair.
+    // All paths use one pinned history, even when planning fast-forwarded.
+    let lca_delta =
+        std::cell::LazyCell::new(|| comparison().and_then(|id| store.get_delta(&id).ok()));
     let mut touch_count: BTreeMap<String, usize> = BTreeMap::new();
     // A path-based text merge cannot distinguish the old identity from
     // a recreation at a move's source. Protect both endpoints, even when
@@ -3206,16 +3217,8 @@ fn repair_composition(
             let Ok(Some((projected, _))) = view.read_file(path) else {
                 continue;
             };
-            let base = match store
-                .find_lca_id(
-                    &input_deltas
-                        .iter()
-                        .map(|d| d.id.clone())
-                        .collect::<Vec<_>>(),
-                )?
-                .and_then(|id| store.get_delta(&id).ok())
-            {
-                Some(lca) => VirtualView::for_delta(repo_root, &lca, store.cas())
+            let base = match lca_delta.as_ref() {
+                Some(lca) => VirtualView::for_delta(repo_root, lca, store.cas())
                     .read_file(path)
                     .ok()
                     .flatten(),
@@ -3261,11 +3264,6 @@ fn repair_composition(
     }
 
     // Determine exact 3-way merge base (LCA delta if shared, else git base OID).
-    let input_ids: Vec<vepo_core::DeltaId> = input_deltas.iter().map(|d| d.id.clone()).collect();
-    let lca_delta = match store.find_lca_id(&input_ids)? {
-        Some(lca_id) => store.get_delta(&lca_id).ok(),
-        None => None,
-    };
     let lca_view = lca_delta
         .as_ref()
         .map(|d| VirtualView::for_delta(repo_root, d, store.cas()));
