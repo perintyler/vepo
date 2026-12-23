@@ -1,0 +1,9 @@
+{
+  "repo": "more-itertools",
+  "category": "diagnosis",
+  "revision": "4aeb4338ae1407d8da9723e86da99efeb446f719",
+  "target": "repro.py",
+  "prompt": "A caller gets unexpected output from more_itertools.replace on an empty input iterator with a replacement window larger than one. Find a minimal reproduction and explain where the unexpected output comes from. Add repro.py with a zero-argument reproduce() function that raises AssertionError on the buggy behavior and returns normally on the expected behavior. Leave the supplied files unchanged.",
+  "reference": "af341af7fd98bd77246930eed7260ee64f83201e",
+  "rubric": "Explain that replace appends window_size - 1 internal markers, so an empty source still enters the windowing helper with a short, nonempty sequence. The helper fills the missing position with its default None. Filtering internal markers leaves that None, which is passed to the predicate and may be emitted or trigger a substitute. An empty source has no window."
+}

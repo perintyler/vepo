@@ -1,0 +1,8 @@
+{
+  "repo": "more-itertools",
+  "category": "optimization",
+  "revision": "4aeb4338ae1407d8da9723e86da99efeb446f719",
+  "target": "more_itertools/more.py",
+  "prompt": "Speed up more_itertools.interleave_longest for large collections of finite and unevenly sized iterables. Preserve its round-robin order, handling of exhausted and empty inputs, and streaming behavior on generators and unbounded inputs. Edit only more_itertools/more.py.",
+  "reference": "bafe069b729fc6456a603bd3a87483e50c36c852"
+}

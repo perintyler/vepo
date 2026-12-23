@@ -1,0 +1,44 @@
+{
+  "sources": {
+    "cases/m1/public/LICENSE": "09f1c8c9e941af3e584d59641ea9b87d83c0cb0fd007eb5ef391a7e2643c1a46",
+    "cases/m1/public/more_itertools/__init__.py": "19cb2d318e8d45eb7d56136a55f1452c9469d21597571c31d752aa8232a2c07b",
+    "cases/m1/public/more_itertools/more.py": "bc51d6f1c05613084fb566a8310771ab946864f0bb4815d26d4c6bb8d44bf9ff",
+    "cases/m1/public/more_itertools/recipes.py": "ea9ac19767d3949d72bd0fc24f51aff33f24a693201b5d8e595a0d58ef8f4b1c",
+    "cases/m2/public/LICENSE": "09f1c8c9e941af3e584d59641ea9b87d83c0cb0fd007eb5ef391a7e2643c1a46",
+    "cases/m2/public/more_itertools/__init__.py": "19cb2d318e8d45eb7d56136a55f1452c9469d21597571c31d752aa8232a2c07b",
+    "cases/m2/public/more_itertools/more.py": "1bdc5f323ea18906436a42268b942d5b4d15ac8b3ff17c1211a59fb192fa068e",
+    "cases/m2/public/more_itertools/recipes.py": "ea9ac19767d3949d72bd0fc24f51aff33f24a693201b5d8e595a0d58ef8f4b1c",
+    "cases/m3/public/LICENSE": "09f1c8c9e941af3e584d59641ea9b87d83c0cb0fd007eb5ef391a7e2643c1a46",
+    "cases/m3/public/more_itertools/__init__.py": "e7988a22d707340f59eb4cc01a4a534994fdcfb8420c01f768b42fd5e9caeccc",
+    "cases/m3/public/more_itertools/more.py": "0acba014d6fe56fd54f4a535a8e5531cb16093d03aa3c2620af76af6d243ec98",
+    "cases/m3/public/more_itertools/recipes.py": "1be60fb3d676b25aa7a4f404abe7389ce8aab30d510e06aebb2d57e1a535092f",
+    "cases/v1/public/scripts/bench_guard.py": "15c598e44facb1c91d2c66238f929f79ebf71dd869822df2576dcd89117c1e98",
+    "cases/v1/public/scripts/render_bench.py": "307b060de0e53e14f88d4d9ed8f38215ba3391ea90b73489a88af8b115450cbc",
+    "cases/v2/public/scripts/bench_guard.py": "15c598e44facb1c91d2c66238f929f79ebf71dd869822df2576dcd89117c1e98",
+    "cases/v2/public/scripts/render_bench.py": "491c4c79747ec8a206c998cf7d92ef2ab2b719179fd10e8d0557afaaed0c1f41",
+    "cases/v3/public/scripts/bench_guard.py": "15c598e44facb1c91d2c66238f929f79ebf71dd869822df2576dcd89117c1e98",
+    "cases/v3/public/scripts/render_bench.py": "654c52b4c2321e6c533771d939a5c37cb4a8dc38fd459b7dd5117fc729ceecd2"
+  },
+  "threads": 36,
+  "operations": {
+    "init": 24,
+    "new": 63,
+    "edit": 63,
+    "read": 63,
+    "experiment": 41
+  },
+  "issues": [
+    [
+      "runs/1/m1/B",
+      "turn.failed"
+    ],
+    [
+      "runs/2/m1/B",
+      "turn.failed"
+    ],
+    [
+      "runs/2/m1/C",
+      "turn.failed"
+    ]
+  ]
+}

@@ -1,3 +1,4 @@
+mod ancestry;
 pub mod drafts;
 use crate::algebra::compose_deltas_with_lca;
 use crate::cas::{CasError, CasStore};
@@ -1453,7 +1454,55 @@ impl VepoStore {
         labels: &[&str],
         check: impl FnOnce(Delta) -> Result<Delta, E>,
     ) -> Result<Delta, E> {
-        let delta = check(self.plan_composition(resolved, author, labels)?)?;
+        self.compose_checked_with_base(resolved, output_ref, author, labels, |delta, _| {
+            check(delta)
+        })
+    }
+
+    /// As [Self::compose_checked], supplying a lazy comparison ID for repair
+    /// over the original occurrences. It may differ from the planner's base.
+    pub fn compose_checked_with_base<E: From<StoreError>>(
+        &self,
+        resolved: &[Delta],
+        output_ref: Option<&str>,
+        author: &str,
+        labels: &[&str],
+        check: impl FnOnce(Delta, &dyn Fn() -> Option<DeltaId>) -> Result<Delta, E>,
+    ) -> Result<Delta, E> {
+        if resolved.is_empty() {
+            return Err(StoreError::NotFound("no deltas to compose".into()).into());
+        }
+        let expected_base = &resolved[0].base.git_oid;
+        for other in &resolved[1..] {
+            if &other.base.git_oid != expected_base {
+                return Err(StoreError::BaseMismatch {
+                    left: expected_base.clone(),
+                    right: other.base.git_oid.clone(),
+                }
+                .into());
+            }
+        }
+        let ancestry = self.ancestry(resolved.iter().map(|d| &d.id))?;
+        let heads: Vec<_> = ancestry.maximal().map(|(i, _)| &resolved[i]).collect();
+        let planned = if heads.len() > 1 {
+            ancestry.planner_base()
+        } else {
+            None
+        };
+        let candidate = if heads.len() == 1 {
+            heads[0].clone()
+        } else {
+            let lca = planned.as_ref().map(|id| self.get_delta(id)).transpose()?;
+            let composed = compose_deltas_with_lca(&heads, lca.as_ref());
+            Delta::new(
+                resolved.iter().map(|d| d.id.clone()).collect(),
+                resolved[0].base.clone(),
+                composed.ops,
+                composed.conflicts,
+                Provenance::new(author, format!("compose({})", labels.join(" + "))),
+            )
+        };
+        let delta = check(candidate, &|| ancestry.repair_base(planned.as_ref()))?;
         if resolved.iter().any(|d| d.id == delta.id) {
             if let Some(name) = output_ref {
                 self.set_ref(name, &delta.id)?;
@@ -1464,127 +1513,6 @@ impl VepoStore {
             self.put_delta(&delta)?;
         }
         Ok(delta)
-    }
-
-    fn plan_composition(
-        &self,
-        resolved: &[Delta],
-        author: &str,
-        labels: &[&str],
-    ) -> Result<Delta, StoreError> {
-        if resolved.is_empty() {
-            return Err(StoreError::NotFound("no deltas to compose".into()));
-        }
-        let expected_base = &resolved[0].base.git_oid;
-        for other in &resolved[1..] {
-            if &other.base.git_oid != expected_base {
-                return Err(StoreError::BaseMismatch {
-                    left: expected_base.clone(),
-                    right: other.base.git_oid.clone(),
-                });
-            }
-        }
-        // Fast-forward stacked ancestry: drop any input that is already an ancestor of another input.
-        let mut minimal: Vec<Delta> = Vec::with_capacity(resolved.len());
-        for (i, d) in resolved.iter().enumerate() {
-            let mut subsumed = false;
-            for (j, other) in resolved.iter().enumerate() {
-                if i == j {
-                    continue;
-                }
-                if d.id == other.id {
-                    if j < i {
-                        subsumed = true;
-                        break;
-                    }
-                } else if self.is_ancestor(&d.id, &other.id)? {
-                    subsumed = true;
-                    break;
-                }
-            }
-            if !subsumed {
-                minimal.push(d.clone());
-            }
-        }
-        if minimal.len() == 1 {
-            return Ok(minimal.remove(0));
-        }
-        let minimal_ids: Vec<DeltaId> = minimal.iter().map(|d| d.id.clone()).collect();
-        let lca = match self.find_lca_id(&minimal_ids)? {
-            Some(lca_id) => Some(self.get_delta(&lca_id)?),
-            None => None,
-        };
-        let delta_refs: Vec<&Delta> = minimal.iter().collect();
-        let composed = compose_deltas_with_lca(&delta_refs, lca.as_ref());
-        let parents: Vec<DeltaId> = resolved.iter().map(|d| d.id.clone()).collect();
-        let base = resolved[0].base.clone();
-        let msg = format!("compose({})", labels.join(" + "));
-        Ok(Delta::new(
-            parents,
-            base,
-            composed.ops,
-            composed.conflicts,
-            Provenance::new(author, msg),
-        ))
-    }
-
-    /// Find the Lowest Common Ancestor (LCA) of `ids` in the SQLite `delta_parents` DAG
-    /// without deserializing any intermediate Delta JSON payloads.
-    pub fn find_lca_id(&self, ids: &[DeltaId]) -> Result<Option<DeltaId>, StoreError> {
-        if ids.len() < 2 {
-            return Ok(None);
-        }
-        // O(V + E) BFS per input with a visited set avoids exponential route enumeration
-        // on repeated fork-and-join diamond DAGs.
-        let mut stmt = self
-            .conn
-            .prepare("SELECT parent_id FROM delta_parents WHERE delta_id = ?1")?;
-        let mut maps: Vec<std::collections::HashMap<String, usize>> = Vec::with_capacity(ids.len());
-        for id in ids {
-            let mut dist: std::collections::HashMap<String, usize> =
-                std::collections::HashMap::new();
-            let mut queue = std::collections::VecDeque::new();
-            dist.insert(id.0.clone(), 0);
-            queue.push_back((id.0.clone(), 0usize));
-            while let Some((cur, d)) = queue.pop_front() {
-                let rows = stmt.query_map(params![cur.as_str()], |r| r.get::<_, String>(0))?;
-                for row in rows {
-                    let parent = row?;
-                    if let std::collections::hash_map::Entry::Vacant(e) = dist.entry(parent.clone())
-                    {
-                        e.insert(d + 1);
-                        queue.push_back((parent, d + 1));
-                    }
-                }
-            }
-            maps.push(dist);
-        }
-
-        let mut best: Option<(usize, String)> = None;
-        for (cand, d0) in &maps[0] {
-            let mut total = *d0;
-            let mut all_have = true;
-            for m in &maps[1..] {
-                if let Some(dk) = m.get(cand) {
-                    total += *dk;
-                } else {
-                    all_have = false;
-                    break;
-                }
-            }
-            if all_have {
-                let replace = match &best {
-                    None => true,
-                    Some((best_d, best_id)) => {
-                        total < *best_d || (total == *best_d && cand < best_id)
-                    }
-                };
-                if replace {
-                    best = Some((total, cand.clone()));
-                }
-            }
-        }
-        Ok(best.map(|(_, id)| HashId(id)))
     }
 
     // Fast O(1) ref-ID lookup without loading or deserializing the Delta JSON payload.

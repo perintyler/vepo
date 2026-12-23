@@ -104,8 +104,18 @@ pub fn checkpoint_active_lease(
     target: &str,
     read_timeout: Duration,
 ) -> LeaseCheckpointOutcome {
+    checkpoint_active_lease_with_parent(repo_root, target, read_timeout, None)
+}
+
+/// Checkpoint pending writes and attribute a resulting save to the caller's operation.
+pub fn checkpoint_active_lease_with_parent(
+    repo_root: &Path,
+    target: &str,
+    read_timeout: Duration,
+    parent_op_id: Option<&str>,
+) -> LeaseCheckpointOutcome {
     let sock = lease_sock_path(repo_root, target);
-    let result = checkpoint_active_lease_at_sock(&sock, read_timeout);
+    let result = checkpoint_at_sock(&sock, read_timeout, parent_op_id);
     if result == LeaseCheckpointOutcome::NoActiveLease {
         if let Err(detail) = require_no_transition(repo_root, target) {
             return LeaseCheckpointOutcome::Failed(detail);
@@ -115,10 +125,18 @@ pub fn checkpoint_active_lease(
 }
 
 /// Request a live lease daemon listening at `sock` to checkpoint any pending writes.
-#[cfg(unix)]
 pub fn checkpoint_active_lease_at_sock(
     sock: &Path,
     read_timeout: Duration,
+) -> LeaseCheckpointOutcome {
+    checkpoint_at_sock(sock, read_timeout, None)
+}
+
+#[cfg(unix)]
+fn checkpoint_at_sock(
+    sock: &Path,
+    read_timeout: Duration,
+    parent_op_id: Option<&str>,
 ) -> LeaseCheckpointOutcome {
     use std::io::{self, BufRead, BufReader, Write};
     use std::os::unix::net::UnixStream;
@@ -147,12 +165,17 @@ pub fn checkpoint_active_lease_at_sock(
     let _ = stream.set_write_timeout(Some(Duration::from_millis(200)));
     let _ = stream.set_read_timeout(Some(read_timeout));
 
-    let payload: &[u8] = if vepo_core::events::events_enabled() {
-        b"{\"op\":\"checkpoint\",\"capture\":true}\n"
-    } else {
-        b"{\"op\":\"checkpoint\",\"capture\":true,\"events_off\":true}\n"
-    };
-    if let Err(e) = stream.write_all(payload).and_then(|()| stream.flush()) {
+    let mut request = serde_json::json!({"op": "checkpoint", "capture": true});
+    if !vepo_core::events::events_enabled() {
+        request["events_off"] = true.into();
+    } else if let Some(id) = parent_op_id {
+        request["run_id"] = id.into();
+    }
+    let payload = format!("{request}\n");
+    if let Err(e) = stream
+        .write_all(payload.as_bytes())
+        .and_then(|()| stream.flush())
+    {
         if matches!(
             e.kind(),
             io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
@@ -206,9 +229,10 @@ pub fn checkpoint_active_lease_at_sock(
 }
 
 #[cfg(not(unix))]
-pub fn checkpoint_active_lease_at_sock(
+fn checkpoint_at_sock(
     _sock: &Path,
     _read_timeout: Duration,
+    _parent_op_id: Option<&str>,
 ) -> LeaseCheckpointOutcome {
     LeaseCheckpointOutcome::NoActiveLease
 }

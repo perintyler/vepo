@@ -1,0 +1,21 @@
+{
+  "blobs": {
+    "LICENSE": "09f1c8c9e941af3e584d59641ea9b87d83c0cb0fd007eb5ef391a7e2643c1a46",
+    "more_itertools/__init__.py": "e7988a22d707340f59eb4cc01a4a534994fdcfb8420c01f768b42fd5e9caeccc",
+    "more_itertools/more.py": "1bdc5f323ea18906436a42268b942d5b4d15ac8b3ff17c1211a59fb192fa068e",
+    "more_itertools/recipes.py": "468ab191bbb5fd62e8603d741e6983acdfa9d697d0ff9252b0c56ffdd24ca9bc"
+  },
+  "directory": true,
+  "gold": {
+    "more_itertools/more.py": {
+      "sha256": "4cd06ebee86ff365a77c3edffd5ff4486b3f59d0615bb5f7418a0205eca7fc4e",
+      "edits": [
+        [
+          1312,
+          1316,
+          "    i = flatten(zip_longest(*iterables, fillvalue=_marker))\n    return filter(partial(is_not, _marker), i)\n"
+        ]
+      ]
+    }
+  }
+}

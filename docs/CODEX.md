@@ -14,6 +14,20 @@ vepo doctor
 
 When launching `codex` in an opted-in repository, look for the `[vepo] workspace ready` banner. Inside any leased slot, `rg` and `vepo mcp` auto-discover the active slot via `.vepo-slot-meta` without extra environment setup. Pass `-C <dir>` or set `VEPO_NO_SHIM=1` to bypass the shim for a single invocation.
 
+## Verify a Vepo upgrade
+
+Record the full source revision, executable SHA-256, and `vepo --version` output for the candidate. Stage the candidate at a separate path and keep a copy of the previous executable before replacing the default. Leave experimental builds at explicit paths so an experiment can record and select its own executable.
+
+Check `command -v vepo` and `vepo --version` in the launch shell. The terminal shim uses `VEPO_BIN` when set and otherwise looks up `vepo` on `PATH`. When the shim creates or resumes a Slot, it snapshots that executable for the lifetime of the launch. The Slot commands, bare `vepo` calls from shell tools and hooks, and the Vepo MCP command use the copy. The shim disables Codex login shells for that launch so a login profile cannot put another Vepo executable ahead of it. The shell still inherits the environment of the launching process. A resumed terminal launch selects the current executable again. Existing processes keep their copies until they exit.
+
+Start a fresh terminal Codex session from a disposable opted-in repository. Omit `-C` so the shim creates a Slot and prints the source and pinned MCP command. Inside it, record `command -v vepo` and `vepo --version`, make a small disk edit, and use `vepo_read` to confirm the edit reached that Delta. Check the Vepo trace for the MCP build and repository, and check the hook trace for the same build. Run the fixture's configured check and verify the host file still contains the original bytes. On macOS, compare the server's executable inode from `lsof -a -p <mcp-pid> -d txt` with `stat -f %i <pinned-executable>` to distinguish the running server from a path shown in configuration.
+
+If `codex exec` reports that interactive approval is unavailable, use an invocation-specific approval for the read used by the fixture. Add `-c 'mcp_servers.vepo.tools.vepo_read.approval_mode="approve"'` to that smoke command. This keeps the approval scoped to one read-only tool.
+
+Codex 0.177.1 matches shell and unified command execution as `Bash`. If the existing Vepo `PostToolUse` matcher is `apply_patch|shell`, add `Bash` as in the example below and review the updated hook in Codex. A `SessionEnd` checkpoint can succeed even when the per-tool matcher misses shell calls. Compare trace timestamps around the MCP read to verify both checkpoints.
+
+Record what the check actually ran. This repository's `vepo check` can run formatting only when no Rust crate changed. On macOS, a check running inside Seatbelt may also fail to launch a second Seatbelt sandbox. If you need to verify those cases, run the same revision's targeted tests from a shell outside the outer sandbox on a suitable host, with the tests' own isolation enabled. Keep both results in the release evidence.
+
 ## Staying in the Slot
 
 The shim, `scripts/vepo-codex` and the `vepo mcp` server when it runs in a Slot (`initialize` `instructions`, which Claude Code and other MCP clients show to the model) all give the agent the same guidance, defined once in `crates/vepo-project/src/slot_guidance.rs`:
@@ -90,7 +104,7 @@ Copy [`examples/codex/hooks.json`](../examples/codex/hooks.json) to `.codex/hook
   "hooks": {
     "PostToolUse": [
       {
-        "matcher": "apply_patch|shell",
+        "matcher": "apply_patch|shell|Bash",
         "hooks": [
           {
             "type": "command",
@@ -117,6 +131,7 @@ How `--from-hook` works:
 - Reads Codex's hook JSON (`{"cwd": "/path/to/slot-0", ...}`) from stdin.
 - Automatically locates the owning repository via the `.vepo-repo-root` marker in the slot's cache tree (no `-C <repo>` needed).
 - If `cwd` is **not** a `vepo` slot (for example, a normal non-vepo Codex session), it exits `0` quietly.
+- An implicit sync or release hook checks the resolved lease before writing and exits quietly if its inherited Slot directory now belongs to a different lease socket. When `VEPO_SLOT_SESSION` is present, a matching inherited directory or socket also identifies hooks from a prior lease of the same Delta. Hooks without an identifiable Slot binding still resolve the current Slot by path.
 
 ## 4. `vepo slot` Command Reference
 
@@ -127,6 +142,8 @@ How `--from-hook` works:
 | `vepo slot remove [<name\|path>] [--from-hook] [--no-capture] [--drop] [--json]` | Final-capture edits into the Delta and release the warm slot (accepts Delta name or slot path) |
 | `vepo slot path <name>` | Print the active slot directory path for `<name>` |
 | `vepo slot ls [--json]` | List all active warm slots |
+
+In the JSON from `vepo slot create` and `vepo slot ls`, `delta_id` is the last revision the lease acknowledged and `base_oid` identifies its Git base. `projected_delta_id` reports that saved revision when the lease confirms it is the Slot's baseline. A merged checkpoint awaiting projection, a pending transition or an older daemon yields `null`. Unsaved disk edits can still coexist with a projected baseline. Use `vepo slot sync` to reconcile the Slot before a handoff.
 
 *(Note: The exact same `vepo slot create` / `vepo slot remove --from-hook` contract also works as a Claude Code `WorktreeCreate` / `WorktreeRemove` hook.)*
 

@@ -1,0 +1,34 @@
+i3 V in <module>
+    else:print(t,a,code['main']())
+                   ~~~~~~~~~~~~^^
+  File "transfer/cases/i3/held.py", line 101, in main
+    check_correctness(original, candidate)
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+  File "transfer/cases/i3/held.py", line 54, in check_correctness
+    assert observe(candidate) == observe(original)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+
+p2 G ile "transfer/cases/p2/held.py", line 104, in grade
+    argv, note, other = record_command(module, root, [])
+                        ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "transfer/cases/p2/held.py", line 90, in record_command
+    assert ["jj", "status"] in seen, "record did not inspect the clean checkout"
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: record did not inspect the clean checkout
+
+p2 V Search-Lab/controlled/transfer/failure_details.py", line 17, in <module>
+    if 'grade' in code:print(t,a,code['grade'](root))
+                                 ~~~~~~~~~~~~~^^^^^^
+  File "transfer/cases/p2/held.py", line 108, in grade
+    assert [item for item in argv[4:] if item != "--"] == ["src/example.py", "file with spaces.txt"]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+
+p2 M Search-Lab/controlled/transfer/failure_details.py", line 17, in <module>
+    if 'grade' in code:print(t,a,code['grade'](root))
+                                 ~~~~~~~~~~~~~^^^^^^
+  File "transfer/cases/p2/held.py", line 108, in grade
+    assert [item for item in argv[4:] if item != "--"] == ["src/example.py", "file with spaces.txt"]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError

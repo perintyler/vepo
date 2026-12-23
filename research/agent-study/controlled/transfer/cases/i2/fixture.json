@@ -1,0 +1,26 @@
+{
+  "blobs": {
+    "LICENSE": "09f1c8c9e941af3e584d59641ea9b87d83c0cb0fd007eb5ef391a7e2643c1a46",
+    "more_itertools/__init__.py": "e7988a22d707340f59eb4cc01a4a534994fdcfb8420c01f768b42fd5e9caeccc",
+    "more_itertools/more.py": "6b1a199256e5cf49795bb2c451215422b4f69a28f166230544d8c97862f8f48b",
+    "more_itertools/recipes.py": "468ab191bbb5fd62e8603d741e6983acdfa9d697d0ff9252b0c56ffdd24ca9bc"
+  },
+  "directory": true,
+  "gold": {
+    "more_itertools/more.py": {
+      "sha256": "b97c08047ea55c9d7bfb4a044085f3d8cabfa4718ab7dcbe0fb983f8d1e1ac8d",
+      "edits": [
+        [
+          2378,
+          2380,
+          "        len_self = self._len\n        if len_self != other._len:\n"
+        ],
+        [
+          2413,
+          2414,
+          "        len_self = self._len\n"
+        ]
+      ]
+    }
+  }
+}

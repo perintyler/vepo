@@ -1,0 +1,16 @@
+{
+  "sessions": 99,
+  "metered": 95,
+  "usd_reported": 2.2120951,
+  "public_passes": 95,
+  "distinct_artifacts": 77,
+  "independently_verified": 87,
+  "vepo_commands": 536,
+  "operations": {
+    "init": 58,
+    "new": 133,
+    "read": 171,
+    "edit": 99,
+    "experiment": 75
+  }
+}

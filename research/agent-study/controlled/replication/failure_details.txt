@@ -1,0 +1,7 @@
+p2 G /controlled/replication/failure_details.py", line 17, in <module>
+    if 'grade' in code:print(t,a,code['grade'](root))
+                                 ~~~~~~~~~~~~~^^^^^^
+  File "replication/cases/p2/held.py", line 112, in grade
+    assert sorted(item for item in args if item != "--") == ["file with spaces.txt", "src/example.py"]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError

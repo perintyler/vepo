@@ -1,0 +1,8 @@
+{
+  "repo": "vepo",
+  "category": "optimization",
+  "revision": "d6036f206787580a4b0f6d8548b43e1579589ecf",
+  "target": "scripts/render_bench.py",
+  "prompt": "The benchmark renderer's pivot output gets slow as result sets span more repositories. Improve pivot(metas, rows) on large inputs while preserving its Markdown byte for byte for all input distributions and preserving the rest of the renderer. Edit only scripts/render_bench.py. Run python3 -IB check.py for the development correctness check and timing.",
+  "reference": "d6036f2:scripts/render_bench.py; gold contains the local reference optimization"
+}

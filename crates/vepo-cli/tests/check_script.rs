@@ -1,6 +1,9 @@
 //! Crate selection of `scripts/check.sh` (dry-run mode: prints the commands, runs no cargo step).
+#[cfg(unix)]
 use std::fs;
-use std::path::{Path, PathBuf};
+#[cfg(unix)]
+use std::path::Path;
+use std::path::PathBuf;
 use std::process::Command;
 
 fn repo_root() -> PathBuf {
@@ -121,6 +124,84 @@ fn script_run_by_cli_tests_selects_vepo_cli() {
     assert!(out.contains("scripts/vepo-wt -> vepo-cli"), "{out}");
 }
 
+#[cfg(unix)]
+#[test]
+fn test_children_use_a_private_metrics_directory() {
+    check_test_metrics_cleanup(false);
+}
+
+#[cfg(unix)]
+#[test]
+fn test_metrics_cleanup_failure_preserves_test_exit() {
+    check_test_metrics_cleanup(true);
+}
+
+#[cfg(unix)]
+fn check_test_metrics_cleanup(cleanup_fails: bool) {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    let fixture = tempfile::tempdir().unwrap();
+    let bin = fixture.path().join("bin");
+    let original = fixture.path().join("original");
+    let record = fixture.path().join("test-data-path");
+    fs::create_dir(&bin).unwrap();
+    fs::create_dir(&original).unwrap();
+    let cargo = bin.join("cargo");
+    fs::write(
+        &cargo,
+        r#"#!/bin/sh
+case "$1" in
+    metadata) exec "$REAL_CARGO" "$@" ;;
+    test)
+        printf '%s\n' "$VEPO_DATA_DIR" > "$TEST_DATA_PATH"
+        touch "$VEPO_DATA_DIR/test-event" || exit 97
+        exit 23 ;;
+esac
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&cargo, fs::Permissions::from_mode(0o755)).unwrap();
+    if cleanup_fails {
+        let rm = bin.join("rm");
+        fs::write(&rm, "#!/bin/sh\nexit 24\n").unwrap();
+        fs::set_permissions(&rm, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let paths = std::env::join_paths(
+        std::iter::once(bin).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+    )
+    .unwrap();
+    let out = Command::new("bash")
+        .arg(repo_root().join("scripts/check.sh"))
+        .env("PATH", paths)
+        .env("REAL_CARGO", env!("CARGO"))
+        .env("CHECK_CHANGED_FILES", "crates/vepo-cli/src/main.rs")
+        .env("TEST_DATA_PATH", &record)
+        .env("TMPDIR", fixture.path())
+        .env("VEPO_DATA_DIR", &original)
+        .env_remove("CHECK_DRY_RUN")
+        .env_remove("CHECK_ALL")
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(23),
+        "{}\n{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr),
+    );
+    let private = PathBuf::from(fs::read_to_string(record).unwrap().trim());
+    assert_ne!(private, original);
+    assert!(!original.join("test-event").exists());
+    assert_eq!(private.exists(), cleanup_fails);
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr).contains("Could not remove test metrics directory"),
+        cleanup_fails
+    );
+    assert!(String::from_utf8_lossy(&out.stdout).contains("check FAILED (exit 23)"));
+}
+
+#[cfg(unix)]
 fn fixture_command(root: &Path, program: &str) -> Command {
     let mut command = Command::new(program);
     command.current_dir(root);
@@ -135,6 +216,7 @@ fn fixture_command(root: &Path, program: &str) -> Command {
     command
 }
 
+#[cfg(unix)]
 fn run_fixture_command(command: &mut Command) -> String {
     let out = command.output().unwrap();
     let stdout = String::from_utf8_lossy(&out.stdout);

@@ -149,12 +149,12 @@ fn frozen(src: &str, executable: bool) -> FrozenText {
     .unwrap()
 }
 
-fn file(path: &str, src: &str, executable: bool) -> File {
-    File::new(
+fn file(path: &str, src: &str, executable: bool) -> Result<File, Lost> {
+    Ok(File::new(
         path.into(),
         LangKind::from_path(path).unwrap(),
         frozen(src, executable),
-    )
+    ))
 }
 
 #[test]
@@ -247,7 +247,7 @@ fn sharing_requires_matching_grammar_and_exact_bytes() {
             file("a.ts", src, false),
             file("b.ts", src, true),
             file("a.js", src, false),
-            File::new("c.ts".into(), LangKind::TypeScript, different),
+            Ok(File::new("c.ts".into(), LangKind::TypeScript, different)),
         ],
     };
     let calls = AtomicUsize::new(0);
@@ -269,30 +269,134 @@ fn sharing_requires_matching_grammar_and_exact_bytes() {
 }
 
 #[test]
-fn shared_parser_failure_preserves_each_first_error_and_skips_later_paths() {
+fn parser_failure_is_shared_by_bytes_and_local_to_its_paths() {
     let input = |path| {
         Ok(Input {
             delta_id: "a".repeat(64),
             draft: None,
             files: vec![
                 file(path, "fn first() {}", false),
-                file("later.rs", "fn later() {}", false),
+                file("later.rs", "fn later() {", false),
+                Err(Lost {
+                    path: "gone.rs".into(),
+                    error: "missing file gone.rs".into(),
+                }),
             ],
         })
     };
     let calls = AtomicUsize::new(0);
-    let results = check_batch(vec![input("a.rs"), input("b.rs")], None, |_, _| {
+    let results = check_batch(vec![input("a.rs"), input("b.rs")], None, |lang, text| {
         calls.fetch_add(1, Relaxed);
-        Err("parser failed")
+        if text.chunk_at(0).starts_with(b"fn first") {
+            Err("parser failed")
+        } else {
+            syntax_issue(lang, text)
+        }
     })
     .unwrap();
-    assert_eq!(calls.load(Relaxed), 1);
+    assert_eq!(calls.load(Relaxed), 2);
     for (result, path) in results.iter().zip(["a.rs", "b.rs"]) {
-        let Outcome::Unavailable { error, .. } = result else {
-            panic!("missing failure")
-        };
-        assert_eq!(error, &format!("{path}: parser failed"));
+        assert_eq!(
+            serde_json::to_value(result).unwrap(),
+            serde_json::json!({
+                "status": "unavailable",
+                "delta_id": "a".repeat(64),
+                "draft": null,
+                "error": format!("{path}: parser failed; gone.rs: missing file gone.rs"),
+                "files": [
+                    {"path": path, "error": "parser failed"},
+                    {"path": "later.rs", "language": "Rust", "executable": false,
+                     "digest": blake3::hash(b"fn later() {").to_hex().as_str(),
+                     "issue": {"line": 1, "byte_column": 1, "message": "unexpected syntax"}},
+                    {"path": "gone.rs", "error": "missing file gone.rs"},
+                ],
+            })
+        );
     }
+}
+
+// Issue #79: one withheld Git blob must cost one path, never its siblings.
+#[test]
+fn withheld_blob_costs_only_its_own_path_in_either_order() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let (store, base) = fixture(root);
+    fs::write(root.join("src/bad.rs"), "fn bad() {\n").unwrap();
+    git(root, &["add", "."]);
+    git(root, &["commit", "-qm", "bad"]);
+    let base = BaseRef {
+        git_oid: git(root, &["rev-parse", "HEAD"]),
+        ..base
+    };
+    let delta = store
+        .create_root_delta("d", base, vec![], Provenance::new("test", "d"), false)
+        .unwrap();
+    let request = |paths: &[&str]| Request {
+        deltas: vec![delta.id.0.clone(), "0".repeat(64)],
+        drafts: vec![],
+        paths: paths.iter().map(|p| p.to_string()).collect(),
+    };
+    let json = |report: Report| serde_json::to_value(report).unwrap();
+    let forward = ["src/lib.rs", "src/bad.rs"];
+    let reverse = ["src/bad.rs", "src/lib.rs"];
+    let healthy = json(run(root, request(&forward)).unwrap());
+    let row = &healthy["results"][0];
+    assert_eq!(row["status"], "parse_error");
+    assert!(row.get("error").is_none());
+    assert!(row["files"][0]["issue"].is_null());
+    let bad = row["files"][1].clone();
+    assert_eq!(bad["issue"]["message"], "unexpected syntax", "{bad}");
+    // An unknown Delta still concerns its entire input and names no file.
+    let unknown = healthy["results"][1].as_object().unwrap();
+    assert_eq!(unknown["status"], "unavailable");
+    assert_eq!(unknown["delta_id"], "0".repeat(64));
+    assert_eq!(unknown.len(), 4, "{unknown:?}");
+    assert!(!unknown.contains_key("files"));
+
+    let mut session = Session::default();
+    let (warm, calls) = session.run(root, request(&forward)).unwrap();
+    assert_eq!((json(warm), calls), (healthy.clone(), 2));
+    let oid = git(root, &["rev-parse", "HEAD:src/lib.rs"]);
+    let object = root.join(".git/objects").join(&oid[..2]).join(&oid[2..]);
+    let held = root.join("held");
+    fs::rename(&object, &held).unwrap();
+    let mut lost = Vec::new();
+    for paths in [forward, reverse] {
+        let cold = json(run(root, request(&paths)).unwrap());
+        // The surviving diagnostic is a cache hit. The loss never is.
+        for _ in 0..2 {
+            let (warm, calls) = session.run(root, request(&paths)).unwrap();
+            assert_eq!((json(warm), calls), (cold.clone(), 0));
+        }
+        let row = cold["results"][0].as_object().unwrap();
+        assert_eq!(row["status"], "unavailable");
+        assert_eq!(row["delta_id"], delta.id.0);
+        let error = row["error"].as_str().unwrap();
+        assert!(error.starts_with("src/lib.rs: "), "{error}");
+        assert!(!error.contains("src/bad.rs"), "{error}");
+        let files = row["files"].as_array().unwrap();
+        assert_eq!(files.len(), 2);
+        let at = |path: &str| paths.iter().position(|p| *p == path).unwrap();
+        assert_eq!(files[at("src/bad.rs")], bad);
+        let gone = files[at("src/lib.rs")].as_object().unwrap();
+        assert_eq!(gone["path"], "src/lib.rs");
+        assert_eq!(
+            error,
+            format!("src/lib.rs: {}", gone["error"].as_str().unwrap())
+        );
+        assert_eq!(gone.len(), 2, "{gone:?}");
+        assert_eq!(cold["results"][1], healthy["results"][1]);
+        lost.push(gone.clone());
+    }
+    assert_eq!(lost[0], lost[1]);
+    // A request for only the lost path names it too.
+    let alone = json(run(root, request(&["src/lib.rs"])).unwrap());
+    assert_eq!(alone["results"][0]["files"], serde_json::json!([lost[0]]));
+
+    fs::rename(&held, &object).unwrap();
+    assert_eq!(json(run(root, request(&forward)).unwrap()), healthy);
+    let (warm, calls) = session.run(root, request(&forward)).unwrap();
+    assert_eq!((json(warm), calls), (healthy, 0));
 }
 
 #[test]
@@ -337,11 +441,11 @@ fn session_reuses_only_complete_results_with_matching_bytes_and_language() {
         let input = Input {
             delta_id: "a".repeat(64),
             draft: None,
-            files: vec![File::new(
+            files: vec![Ok(File::new(
                 path.into(),
                 LangKind::from_path(path).unwrap(),
                 text,
-            )],
+            ))],
         };
         check_batch(vec![Ok(input)], Some(&mut session), |lang, text| {
             calls.fetch_add(1, Relaxed);

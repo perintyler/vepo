@@ -1,0 +1,169 @@
+{
+  "arms": {
+    "A": {
+      "eligible": 16,
+      "public": 16,
+      "verified": 15,
+      "wall_s": 519.7269061259867,
+      "attempts": 19,
+      "repeat_checks": 0,
+      "nonfinal_ms": 291.0,
+      "nonverified_ms": 386.8,
+      "metered": 16,
+      "reported_usd": 0.4749824,
+      "median_to_verified": 25.218915224075317
+    },
+    "V": {
+      "eligible": 16,
+      "public": 16,
+      "verified": 14,
+      "wall_s": 358.82870504201856,
+      "attempts": 32,
+      "repeat_checks": 0,
+      "nonfinal_ms": 1906,
+      "nonverified_ms": 2103,
+      "metered": 16,
+      "reported_usd": 0.2552428,
+      "median_to_verified": 20.359482407569885
+    }
+  },
+  "comparisons": {
+    "verified_per_dollar": 1.7368439253395853,
+    "verified_per_second": 1.3518384647091857
+  },
+  "pool": {
+    "proposals": 32,
+    "public_pass": 31,
+    "correct": 28,
+    "flagged": 1,
+    "unknown": 0,
+    "possible": 14,
+    "git_trial_s": 4.0294,
+    "vepo_trial_s": 8.778599999999999,
+    "matrix_s": 12.749700791988289,
+    "grade_s": 3.73691120694275
+  },
+  "selectors": {
+    "B": {
+      "correct": 14,
+      "wrong": 2,
+      "abstain": 0,
+      "rescued": 0,
+      "lost": 0,
+      "switched": 0,
+      "profiles": 0
+    },
+    "all": {
+      "correct": 14,
+      "wrong": 2,
+      "abstain": 0,
+      "rescued": 0,
+      "lost": 0,
+      "switched": 1,
+      "profiles": 248
+    },
+    "0": {
+      "correct": 13.999999999999998,
+      "wrong": 1.9999999999999993,
+      "abstain": 0.0,
+      "rescued": 0.0,
+      "lost": 0.0,
+      "switched": 0.9999999999999997,
+      "profiles": 62,
+      "profiles_detecting_current_error": 1.7499999999999996,
+      "previously_successful_profiles": 0.0,
+      "profile_shift": 3.552713678800501e-15
+    },
+    "1": {
+      "correct": 13.999999999999945,
+      "wrong": 1.9999999999999911,
+      "abstain": 0.0,
+      "rescued": 0.0,
+      "lost": 0.0,
+      "switched": 0.9999999999999956,
+      "profiles": 62,
+      "profiles_detecting_current_error": 1.750000000000001,
+      "previously_successful_profiles": 1.9999999999999996,
+      "profile_shift": 0.2500000000000097
+    },
+    "2": {
+      "correct": 13.999999999999849,
+      "wrong": 1.9999999999999694,
+      "abstain": 0.0,
+      "rescued": 0.0,
+      "lost": 0.0,
+      "switched": 0.9999999999999847,
+      "profiles": 62,
+      "profiles_detecting_current_error": 1.7500000000000016,
+      "previously_successful_profiles": 3.999999999999999,
+      "profile_shift": 0.5000000000000149
+    },
+    "3": {
+      "correct": 14.000000000000073,
+      "wrong": 2.0000000000000204,
+      "abstain": 0.0,
+      "rescued": 0.0,
+      "lost": 0.0,
+      "switched": 1.0000000000000102,
+      "profiles": 62,
+      "profiles_detecting_current_error": 1.7500000000000093,
+      "previously_successful_profiles": 5.999999999999999,
+      "profile_shift": 0.7500000000000617
+    },
+    "4": {
+      "correct": 14.000000000000048,
+      "wrong": 2.0000000000000204,
+      "abstain": 0.0,
+      "rescued": 0.0,
+      "lost": 0.0,
+      "switched": 1.0000000000000102,
+      "profiles": 62,
+      "profiles_detecting_current_error": 1.7500000000000093,
+      "previously_successful_profiles": 7.999999999999998,
+      "profile_shift": 1.0000000000000568
+    },
+    "5": {
+      "correct": 13.999999999999918,
+      "wrong": 1.9999999999999694,
+      "abstain": 0.0,
+      "rescued": 0.0,
+      "lost": 0.0,
+      "switched": 0.9999999999999847,
+      "profiles": 62,
+      "profiles_detecting_current_error": 1.7500000000000016,
+      "previously_successful_profiles": 10.0,
+      "profile_shift": 1.2500000000000155
+    },
+    "6": {
+      "correct": 13.999999999999972,
+      "wrong": 1.9999999999999911,
+      "abstain": 0.0,
+      "rescued": 0.0,
+      "lost": 0.0,
+      "switched": 0.9999999999999956,
+      "profiles": 62,
+      "profiles_detecting_current_error": 1.750000000000001,
+      "previously_successful_profiles": 11.999999999999998,
+      "profile_shift": 1.5000000000000082
+    },
+    "7": {
+      "correct": 13.999999999999998,
+      "wrong": 1.9999999999999993,
+      "abstain": 0.0,
+      "rescued": 0.0,
+      "lost": 0.0,
+      "switched": 0.9999999999999997,
+      "profiles": 62,
+      "profiles_detecting_current_error": 1.7499999999999996,
+      "previously_successful_profiles": 14.0,
+      "profile_shift": 1.7500000000000018
+    }
+  },
+  "commands": {
+    "agent": 192,
+    "probes": 125
+  },
+  "command_status": {
+    "ok": 317
+  }
+}
