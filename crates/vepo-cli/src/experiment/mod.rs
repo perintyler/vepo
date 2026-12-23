@@ -294,12 +294,44 @@ pub fn run(root: &Path, args: Args) -> Result<()> {
             json!({"rows":[],"recommended_id":null,"reason":"requires passing base and failing full set"}),
         )
     };
-    if let Some(key) = &key {
+    // The checks are done. A failure from here on costs only the ability to
+    // resume from this report, never the results themselves.
+    let mut resume_error = None;
+    if let Some(identity) = &key {
         for row in &mut rows {
             row["reused"] = json!(row["reused"] == true);
-            if matches!(row["check"]["outcome"].as_str(), Some("pass" | "fail")) {
-                row["seal"] = json!(resume::seal(root, key, row)?);
-            } else {
+            row.as_object_mut().expect("experiment row").remove("seal");
+            if resume_error.is_none()
+                && matches!(row["check"]["outcome"].as_str(), Some("pass" | "fail"))
+            {
+                match resume::seal(root, &identity.key, row) {
+                    Ok(seal) => row["seal"] = json!(seal),
+                    Err(error) => {
+                        resume_error = Some(format!("cannot seal mask {}: {error:#}", row["mask"]));
+                    }
+                }
+            }
+        }
+        match fingerprint() {
+            Ok(Some(now)) if now.key == identity.key => {}
+            Ok(Some(now)) => {
+                let detail = identity
+                    .diagnostics
+                    .as_ref()
+                    .and_then(|before| resume::difference(before, now.diagnostics.as_ref()))
+                    .map_or(String::new(), |detail| format!(": {detail}"));
+                resume_error.get_or_insert(format!(
+                    "experiment identity changed during execution{detail}"
+                ));
+            }
+            Ok(None) => unreachable!("identity exists whenever a context is given"),
+            Err(error) => {
+                resume_error
+                    .get_or_insert(format!("cannot recompute experiment identity: {error:#}"));
+            }
+        }
+        if resume_error.is_some() {
+            for row in &mut rows {
                 row.as_object_mut().expect("experiment row").remove("seal");
             }
         }
@@ -319,8 +351,19 @@ pub fn run(root: &Path, args: Args) -> Result<()> {
     if args.search || !args.masks.is_empty() || key.is_some() {
         report["planner"] = json!({"rounds":rounds,"executed":rows.len()-reused,"reused":reused});
     }
-    if let Some(identity) = &key {
-        report["resume_key"] = json!(identity);
+    match (&key, &resume_error) {
+        (Some(identity), None) => {
+            report["resume_key"] = json!(identity.key);
+            if let Some(diagnostics) = &identity.diagnostics {
+                report["resume_identity"] = diagnostics.clone();
+            }
+        }
+        // No key and no seals: `--resume` refuses this report on three counts.
+        (Some(_), Some(error)) => {
+            report["resumable"] = json!(false);
+            report["resume_error"] = json!(error);
+        }
+        (None, _) => {}
     }
     if args.search {
         report["diagnosis"] = search::diagnosis(n, &observations);
@@ -328,11 +371,14 @@ pub fn run(root: &Path, args: Args) -> Result<()> {
     if let Some(race) = race {
         report["race"] = race;
     }
-    ensure!(
-        key == fingerprint()?,
-        "experiment identity changed during execution"
-    );
     println!("{}", serde_json::to_string_pretty(&report)?);
+    if let Some(error) = resume_error {
+        eprintln!(
+            "warning: this report cannot seed --resume: {error}. The results above were \
+             still computed and reported. If the identity changed, rows may have observed \
+             different inputs; run again for a resumable report."
+        );
+    }
     Ok(())
 }
 

@@ -1,5 +1,5 @@
-use anyhow::{ensure, Context, Result};
-use serde_json::Value;
+use anyhow::{bail, ensure, Context, Result};
+use serde_json::{json, Map, Value};
 use std::collections::BTreeSet;
 use std::env;
 use std::fs;
@@ -7,13 +7,178 @@ use std::io::ErrorKind;
 use std::path::Path;
 use vepo_core::VepoConfig;
 
-fn hash_parts(parts: &[&[u8]]) -> String {
-    let mut h = blake3::Hasher::new();
+/// Version of the identity recipe, carried as the `vN:` prefix of `resume_key`.
+/// Bump it whenever the hashed inputs change. Version 1 keys were bare hex and
+/// hashed every environment variable.
+const KEY_VERSION: u32 = 2;
+
+/// Variables left out of the identity entirely. Checks inherit the caller's
+/// environment unchanged (apart from the private scratch and cache overrides),
+/// so a name belongs here only when it is rewritten by every shell on its own
+/// and its inherited value carries nothing a deterministic check could use.
+/// Anything that selects tools, locale, terminal behaviour or output width
+/// (`PATH`, `HOME`, `TMPDIR`, `LANG`, `LC_*`, `TERM`, `PWD`, `COLUMNS`, `LINES`,
+/// ...) and every unknown name stays in.
+const IGNORED_ENV: &[&str] = &[
+    // Path or last argument of the command the invoking shell ran last. Every
+    // shell overwrites it at startup and after each command.
+    "_",
+    // Nesting depth of the invoking shell. It differs between a terminal, a
+    // script and an agent harness, and a child shell recomputes its own.
+    "SHLVL",
+    // The invoking shell's previous directory. Checks start in a private
+    // directory whose path is new on every run, so it never relates to it.
+    "OLDPWD",
+];
+
+/// Variables whose value is an opaque per-session handle. Only whether each is
+/// set enters the identity, so a check that asks "am I inside tmux, screen, an
+/// SSH session or a terminal window?" still invalidates a report when the
+/// answer changes, while a new tab, pane or connection does not.
+const PRESENCE_ONLY_ENV: &[&str] = &[
+    // Random identifier of the Terminal.app or iTerm2 tab.
+    "TERM_SESSION_ID",
+    "ITERM_SESSION_ID",
+    // X11 window number of the terminal emulator.
+    "WINDOWID",
+    // Pane number within tmux. `TMUX` itself (server socket) stays in full.
+    "TMUX_PANE",
+    // GNU screen session name (`pid.tty.host`).
+    "STY",
+    // Pseudo-terminal device and client address and port of an SSH login.
+    "SSH_TTY",
+    "SSH_CLIENT",
+    "SSH_CONNECTION",
+    // launchd label of the application that started the shell on macOS.
+    "XPC_SERVICE_NAME",
+];
+
+/// Most names listed per category when an environment mismatch is explained.
+const MAX_NAMES: usize = 16;
+
+fn framed(mut h: blake3::Hasher, parts: &[&[u8]]) -> String {
     for part in parts {
         h.update(&(part.len() as u64).to_le_bytes());
         h.update(part);
     }
     h.finalize().to_hex().to_string()
+}
+
+fn hash_parts(parts: &[&[u8]]) -> String {
+    framed(blake3::Hasher::new(), parts)
+}
+
+/// The cache key plus optional keyed digests that explain a mismatch.
+#[derive(Debug)]
+pub(super) struct Identity {
+    /// Decides reuse. Nothing else does.
+    pub(super) key: String,
+    /// Advisory `resume_identity` report object. `None` when no local secret is
+    /// available; mismatches are then reported without detail.
+    pub(super) diagnostics: Option<Value>,
+}
+
+/// Load or create the store-local secret that keys diagnostic digests. Without
+/// it a report would let a reader confirm guesses of low-entropy values. Any
+/// failure only costs the detail in mismatch messages.
+fn diagnostic_secret(root: &Path) -> Option<[u8; 32]> {
+    let dir = root.join(".vepo");
+    let path = dir.join("experiment-resume.key");
+    let read = || <[u8; 32]>::try_from(fs::read(&path).ok()?).ok();
+    if let Some(secret) = read() {
+        return Some(secret);
+    }
+    let mut secret = [0u8; 32];
+    #[cfg(unix)]
+    {
+        use std::io::{Read, Write};
+        fs::File::open("/dev/urandom")
+            .ok()?
+            .read_exact(&mut secret)
+            .ok()?;
+        // Publish without replacing so concurrent runs agree on one secret.
+        let mut temp = tempfile::NamedTempFile::new_in(&dir).ok()?;
+        temp.write_all(&secret).ok()?;
+        if temp.persist_noclobber(&path).is_ok() {
+            return Some(secret);
+        }
+    }
+    read()
+}
+
+fn diagnostic_digest(secret: &[u8; 32], parts: &[&[u8]]) -> String {
+    let mut all: Vec<&[u8]> = vec![b"vepo-experiment-resume-diagnostic-v1"];
+    all.extend_from_slice(parts);
+    framed(blake3::Hasher::new_keyed(secret), &all)[..16].to_string()
+}
+
+fn listed(label: &str, names: &[&String]) -> Option<String> {
+    if names.is_empty() {
+        return None;
+    }
+    // Names can come from an edited report. Bound and escape them.
+    let shown: Vec<String> = names
+        .iter()
+        .take(MAX_NAMES)
+        .map(|name| name.chars().take(64).flat_map(char::escape_debug).collect())
+        .collect();
+    let more = match names.len().saturating_sub(MAX_NAMES) {
+        0 => String::new(),
+        n => format!(" and {n} more"),
+    };
+    Some(format!("{label}: {}{more}", shown.join(", ")))
+}
+
+fn environment_difference(old: &Value, new: &Value) -> Option<String> {
+    let (old, new) = (old.as_object()?, new.as_object()?);
+    let changed: Vec<_> = new
+        .iter()
+        .filter(|(name, digest)| old.get(*name).is_some_and(|prior| prior != *digest))
+        .map(|(name, _)| name)
+        .collect();
+    let added: Vec<_> = new.keys().filter(|name| !old.contains_key(*name)).collect();
+    let removed: Vec<_> = old.keys().filter(|name| !new.contains_key(*name)).collect();
+    let parts: Vec<_> = [
+        listed("changed", &changed),
+        listed("added", &added),
+        listed("removed", &removed),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    (!parts.is_empty()).then(|| parts.join("; "))
+}
+
+/// Name the identity components that differ between two `resume_identity`
+/// objects, and the environment variables by name only. Returns `None` when
+/// the recorded digests are absent or were keyed by another store.
+pub(super) fn difference(old: &Value, new: Option<&Value>) -> Option<String> {
+    let new = new?;
+    if !old["key_id"].is_string() || old["key_id"] != new["key_id"] {
+        return None;
+    }
+    let (before, after) = (
+        old["components"].as_object()?,
+        new["components"].as_object()?,
+    );
+    let mut parts = Vec::new();
+    for (name, digest) in after {
+        if before.get(name) == Some(digest) {
+            continue;
+        }
+        let detail = (name == "environment")
+            .then(|| environment_difference(&old["environment"], &new["environment"]))
+            .flatten();
+        parts.push(match detail {
+            Some(detail) => format!("{name} ({detail})"),
+            None => name.clone(),
+        });
+    }
+    Some(if parts.is_empty() {
+        "recorded component digests match this run, so the report was modified".into()
+    } else {
+        format!("differs in {}", parts.join(", "))
+    })
 }
 
 fn executable_inputs(program: &str) -> Result<Vec<u8>> {
@@ -102,7 +267,7 @@ pub(super) fn identity(
     sources: &Value,
     command: &[String],
     context: &str,
-) -> Result<String> {
+) -> Result<Identity> {
     ensure!(
         !context.trim().is_empty(),
         "resume context must be nonempty"
@@ -124,26 +289,63 @@ pub(super) fn identity(
 
     let oracle = executable_inputs(&command[0])?;
 
-    // Hash the complete environment in stable order; values (including secrets) are
-    // never serialized into the report or error messages.
-    let mut vars: Vec<_> = env::vars_os()
-        .map(|(k, v)| (k.into_encoded_bytes(), v.into_encoded_bytes()))
-        .collect();
+    // Hash the environment in stable order. Values (including secrets) are never
+    // serialized into the report or error messages.
+    let mut vars = Vec::new();
+    let mut present = Vec::new();
+    for (name, value) in env::vars_os() {
+        match name.to_str() {
+            Some(known) if IGNORED_ENV.contains(&known) => {}
+            Some(known) if PRESENCE_ONLY_ENV.contains(&known) => {
+                present.push(name.into_encoded_bytes());
+            }
+            _ => vars.push((name.into_encoded_bytes(), value.into_encoded_bytes())),
+        }
+    }
     vars.sort();
-    let environment = serde_json::to_vec(&vars)?;
-    let root = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
-    Ok(hash_parts(&[
-        b"vepo-experiment-resume-v1",
-        root.as_os_str().as_encoded_bytes(),
-        base.as_bytes(),
-        &sources,
-        &encoded,
-        &config,
-        build_digest.as_bytes(),
-        &oracle,
-        &environment,
-        context.as_bytes(),
-    ]))
+    present.sort();
+    let environment = serde_json::to_vec(&(&vars, &present))?;
+    let canonical = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let components: [(&str, &[u8]); 9] = [
+        ("repository", canonical.as_os_str().as_encoded_bytes()),
+        ("base", base.as_bytes()),
+        ("deltas", &sources),
+        ("command", &encoded),
+        ("config", &config),
+        ("build", build_digest.as_bytes()),
+        ("executables", &oracle),
+        ("environment", &environment),
+        ("context", context.as_bytes()),
+    ];
+    let mut parts: Vec<&[u8]> = vec![b"vepo-experiment-resume-v2"];
+    parts.extend(components.iter().map(|(_, bytes)| *bytes));
+    let key = format!("v{KEY_VERSION}:{}", hash_parts(&parts));
+
+    let diagnostics = diagnostic_secret(root).map(|secret| {
+        let digest = |parts: &[&[u8]]| Value::String(diagnostic_digest(&secret, parts));
+        let components: Map<String, Value> = components
+            .iter()
+            .map(|(name, bytes)| ((*name).to_owned(), digest(&[name.as_bytes(), bytes])))
+            .collect();
+        let mut variables: Map<String, Value> = vars
+            .iter()
+            .map(|(name, value)| {
+                (
+                    String::from_utf8_lossy(name).into_owned(),
+                    digest(&[b"variable", name, value]),
+                )
+            })
+            .collect();
+        for name in &present {
+            variables.insert(String::from_utf8_lossy(name).into_owned(), json!("set"));
+        }
+        json!({
+            "key_id": digest(&[b"key-id"]),
+            "components": components,
+            "environment": variables,
+        })
+    });
+    Ok(Identity { key, diagnostics })
 }
 
 fn log_bytes(root: &Path, id: &str) -> Result<[Vec<u8>; 3]> {
@@ -202,14 +404,44 @@ pub(super) fn seal(root: &Path, identity: &str, row: &Value) -> Result<String> {
 }
 
 /// Load only sealed, conclusive rows with complete local logs.
-pub(super) fn load(root: &Path, path: &Path, identity: &str, space: u64) -> Result<Vec<Value>> {
+pub(super) fn load(
+    root: &Path,
+    path: &Path,
+    identity: &Identity,
+    space: u64,
+) -> Result<Vec<Value>> {
     let report: Value =
         serde_json::from_slice(&fs::read(path).context("read prior experiment report")?)
             .context("parse prior experiment report")?;
     ensure!(
-        report["resume_key"].as_str() == Some(identity),
-        "stale resume identity"
+        report["resumable"] != false,
+        "prior report is marked non-resumable; run again without --resume"
     );
+    let prior = report["resume_key"]
+        .as_str()
+        .context("prior report has no resume key; run again without --resume")?;
+    if prior != identity.key {
+        let version = prior
+            .strip_prefix('v')
+            .and_then(|rest| rest.split_once(':'))
+            .map_or(Some(1), |(version, _)| version.parse::<u32>().ok());
+        if version != Some(KEY_VERSION) {
+            let (version, age) = match version {
+                Some(v) if v < KEY_VERSION => (format!("v{v}"), "an older"),
+                Some(v) => (format!("v{v}"), "a newer"),
+                None => ("an unknown version".into(), "a different"),
+            };
+            bail!(
+                "prior report was produced by {age} vepo (resume identity {version}, \
+                 this build uses v{KEY_VERSION}); run again without --resume"
+            );
+        }
+        match difference(&report["resume_identity"], identity.diagnostics.as_ref()) {
+            Some(detail) => bail!("stale resume identity: {detail}"),
+            None => bail!("stale resume identity"),
+        }
+    }
+    let identity = identity.key.as_str();
     let rows = report["rows"]
         .as_array()
         .context("prior report rows must be an array")?;
@@ -287,17 +519,101 @@ mod tests {
         fs::write(logs.join(format!("{id}.stderr")), b"").unwrap();
         fs::write(logs.join(format!("{id}.combined")), b"ok").unwrap();
         let mut row = json!({"mask":1,"check":{"outcome":"pass","input_digest":"in","auxiliary_digest":"aux","log_id":id}});
-        row["seal"] = json!(seal(&dir, "key", &row).unwrap());
-        fs::write(&report_path, serde_json::to_vec(&json!({"resume_key":"key","rows":[row, {"mask":2,"check":{"outcome":"inconclusive"}}]})).unwrap()).unwrap();
-        let loaded = load(&dir, &report_path, "key", 4).unwrap();
+        row["seal"] = json!(seal(&dir, "v2:key", &row).unwrap());
+        let report = json!({"resume_key":"v2:key","rows":[row, {"mask":2,"check":{"outcome":"inconclusive"}}]});
+        fs::write(&report_path, serde_json::to_vec(&report).unwrap()).unwrap();
+        let identity = |key: &str| Identity {
+            key: key.into(),
+            diagnostics: None,
+        };
+        let loaded = load(&dir, &report_path, &identity("v2:key"), 4).unwrap();
         assert_eq!(loaded.len(), 1);
         assert_eq!(loaded[0]["reused"], true);
-        assert_eq!(
-            load(&dir, &report_path, "stale", 2)
+        let error = |report: &Value, key: &str| {
+            fs::write(&report_path, serde_json::to_vec(report).unwrap()).unwrap();
+            load(&dir, &report_path, &identity(key), 4)
                 .unwrap_err()
-                .to_string(),
-            "stale resume identity"
-        );
+                .to_string()
+        };
+        // Reports without recorded digests fail closed with the generic message.
+        assert_eq!(error(&report, "v2:stale"), "stale resume identity");
+
+        let mut old = report.clone();
+        old["resume_key"] = json!("0123abcd");
+        assert!(error(&old, "v2:key").contains("an older vepo (resume identity v1"));
+        // An old key is refused even if it somehow equals the digest part.
+        old["resume_key"] = json!("key");
+        assert!(error(&old, "v2:key").contains("an older vepo"));
+        old["resume_key"] = json!("v3:key");
+        assert!(error(&old, "v2:key").contains("a newer vepo (resume identity v3"));
+
+        let mut marked = report.clone();
+        marked["resumable"] = json!(false);
+        assert!(error(&marked, "v2:key").contains("marked non-resumable"));
+        marked.as_object_mut().unwrap().remove("resume_key");
+        assert!(error(&marked, "v2:key").contains("marked non-resumable"));
+        marked.as_object_mut().unwrap().remove("resumable");
+        assert!(error(&marked, "v2:key").contains("no resume key"));
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn difference_names_components_and_variables_without_values() {
+        let secret = [7u8; 32];
+        let digest = |value: &str| diagnostic_digest(&secret, &[b"variable", value.as_bytes()]);
+        let old = json!({
+            "key_id": "id",
+            "components": {"build": "b", "context": "c1", "environment": "e1"},
+            "environment": {"KEPT": digest("same"), "TOKEN": digest("hunter2"), "GONE": digest("x"), "STY": "set"},
+        });
+        let new = json!({
+            "key_id": "id",
+            "components": {"build": "b", "context": "c2", "environment": "e2"},
+            "environment": {"KEPT": digest("same"), "TOKEN": digest("hunter3"), "FRESH": digest("y")},
+        });
+        assert_eq!(
+            difference(&old, Some(&new)).unwrap(),
+            "differs in context, environment (changed: TOKEN; added: FRESH; removed: GONE, STY)"
+        );
+        assert!(difference(&old, Some(&old))
+            .unwrap()
+            .contains("was modified"));
+        // Digests keyed by another store, or absent, explain nothing.
+        let mut foreign = new.clone();
+        foreign["key_id"] = json!("other");
+        assert_eq!(difference(&old, Some(&foreign)), None);
+        assert_eq!(difference(&Value::Null, Some(&new)), None);
+        assert_eq!(difference(&old, None), None);
+        // Names from an edited report are escaped and bounded.
+        let mut many = serde_json::Map::new();
+        for i in 0..40 {
+            many.insert(format!("V{i:02}\u{1b}[31m"), json!("d"));
+        }
+        let hostile = json!({"key_id":"id","components":{"environment":"e0"},"environment":many});
+        let text = difference(&hostile, Some(&new)).unwrap();
+        assert!(
+            !text.contains('\u{1b}') && text.contains("and 24 more"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn identity_ignores_only_the_documented_session_variables() {
+        // Guard the list itself: widening it must be a deliberate, reviewed edit.
+        assert_eq!(IGNORED_ENV, ["_", "SHLVL", "OLDPWD"]);
+        assert_eq!(
+            PRESENCE_ONLY_ENV,
+            [
+                "TERM_SESSION_ID",
+                "ITERM_SESSION_ID",
+                "WINDOWID",
+                "TMUX_PANE",
+                "STY",
+                "SSH_TTY",
+                "SSH_CLIENT",
+                "SSH_CONNECTION",
+                "XPC_SERVICE_NAME"
+            ]
+        );
     }
 }

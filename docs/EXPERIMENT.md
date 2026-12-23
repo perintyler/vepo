@@ -181,17 +181,102 @@ Set CONTEXT to a nonempty fingerprint of external inputs you control,
 including dependencies, toolchains, interpreter scripts outside the tree
 and mutable state. Only use this with deterministic checks. Omit resume
 and rerun when uncertain. Save JSON outside the source tree. Keep the
-local Vepo logs. Older reports without a resume key cannot seed a search.
+local Vepo logs. Reports without a resume key, and reports written by
+another `vepo` build, cannot seed a run.
 
 The budget counts distinct observations including reused rows. Explicit
 masks request exactly those subsets. Search can continue from a partial
 report. The `planner` object counts rounds and executed and reused subset
 checks. Repair screens and replays always run afresh. Each conclusive
-row is checksummed with its logs and the run identity. The identity
-includes the ordered Delta names and revisions, repository, base,
-command, build, configuration, environment, absolute executable candidates
-and context. It may invalidate after harmless environment changes.
-Mutable setup commands, synchronized files, services and slot-dependent
-`[env]` templates are unsupported for reuse. Missing logs or changed identity cause an error. Use only
-reports you trust. Checksums detect accidental changes and do not
-authenticate the writer.
+row is checksummed with its logs and the run identity. Inconclusive rows
+are never reused. They run again. Mutable setup commands, synchronized
+files, services and slot-dependent `[env]` templates are unsupported for
+reuse. Use only reports you trust. Checksums detect accidental changes
+and do not authenticate the writer.
+
+#### What the identity covers
+
+`resume_key` is `v2:` followed by a digest of nine components. The names
+below are the ones used in messages and in `resume_identity.components`.
+
+| Component | Input |
+| --- | --- |
+| `repository` | Canonical path of the repository |
+| `base` | Git base commit |
+| `deltas` | Ordered Delta names and revision IDs |
+| `command` | The check command and its arguments |
+| `config` | The whole parsed `vepo.toml` |
+| `build` | Digest of the running `vepo` binary |
+| `executables` | Every absolute `PATH` candidate for the command's program |
+| `environment` | The process environment, with the exceptions below |
+| `context` | The `--context` string |
+
+Checks inherit the environment of `vepo experiment` unchanged, apart from
+the private scratch and cache directories Vepo sets for each check. Every
+variable is therefore part of the identity by name and value, except for
+two short fixed lists of variables that describe the shell session rather
+than the work.
+
+Ignored entirely:
+
+| Variable | Why it cannot affect a check |
+| --- | --- |
+| `_` | The last command or argument of the invoking shell. Every shell overwrites it. |
+| `SHLVL` | Nesting depth of the invoking shell. A child shell recomputes its own. |
+| `OLDPWD` | The invoking shell's previous directory. Checks start in a new private directory on every run. |
+
+Only whether the variable is set counts, not its value:
+
+| Variable | Value that is ignored |
+| --- | --- |
+| `TERM_SESSION_ID`, `ITERM_SESSION_ID` | Random identifier of the terminal tab |
+| `WINDOWID` | X11 window number of the terminal |
+| `TMUX_PANE` | Pane number within tmux |
+| `STY` | GNU screen session name |
+| `SSH_TTY`, `SSH_CLIENT`, `SSH_CONNECTION` | Terminal device, client address and port of the SSH login |
+| `XPC_SERVICE_NAME` | macOS launchd label of the application that started the shell |
+
+A new tab, pane or SSH connection therefore keeps a report usable. Moving
+between a local shell and SSH, or into or out of tmux or screen, does not.
+Everything else stays in, including `PATH`, `HOME`, `PWD`, `TMPDIR`,
+`TERM`, `TMUX`, `LANG`, `LC_*`, `COLUMNS`, `LINES`, proxy settings, tool
+variables such as `CARGO_*` and any variable Vepo does not know. If a check
+reads one of the listed session variables, do not use resume.
+
+#### When a report is refused
+
+A refused resume runs nothing and prints no report. The message names the
+cause.
+
+| Message | Cause |
+| --- | --- |
+| `stale resume identity: differs in <components>` | The listed components changed. For `environment`, the variables that were changed, added or removed are listed by name. Values are never printed. |
+| `stale resume identity` | The key differs and the report carries no usable `resume_identity` to explain it. |
+| `prior report was produced by an older vepo (resume identity v1, ...)` | The report predates the current key version. Reports from another build can never be reused, because the build is part of the identity. Run again without `--resume`. |
+| `prior report is marked non-resumable` | The run that wrote it lost its resume capability (see below). |
+| `prior report has no resume key` | The report was written without `--context`. |
+| `corrupt prior row seal` | A conclusive row or one of its logs differs from what was sealed. |
+| `missing stdout log`, `missing stderr log`, `missing combined log`, `inconsistent local log` | A local log of a conclusive row is absent or was changed. |
+
+`resume_identity` exists only to explain a mismatch. It holds a short
+digest for each component and for each environment variable, keyed with a
+random secret stored in `.vepo/experiment-resume.key`. The report contains
+variable names but no values, and the digests cannot be tested against
+guessed values without that file. Vepo never accepts a report because of
+these digests. Only an equal `resume_key` and valid row seals allow reuse.
+A report copied to another store, or stripped of `resume_identity`, still
+resumes when the key matches and otherwise fails with the short message.
+
+#### When resume capability is lost after the checks
+
+After the checks finish, Vepo seals each conclusive row with its logs and
+computes the identity a second time. If a log has vanished, or the
+identity has changed during the run (for example the `vepo` binary or the
+check executable was rebuilt), the results are still printed. The report
+then has `"resumable": false` and a `resume_error`, and it carries no
+`resume_key`, `resume_identity` or row seals. A warning on standard error
+states the reason. The exit status stays zero, as for any completed
+exploration, so read `resumable` or standard error to detect this. Such a
+report is refused by `--resume`. When the identity changed, rows may have
+observed different inputs, so treat the conclusions with care and run
+again.
