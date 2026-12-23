@@ -1,0 +1,8 @@
+{
+  "repo": "more-itertools",
+  "category": "diagnosis",
+  "revision": "1ea82a711c69f590054987b5cb194157f8ce8ac4",
+  "target": "repro.py",
+  "prompt": "A bucket caller supplies a validator that rejects a key, but sometimes bucket still reports the key present or yields its items. Identify a case that triggers this behavior and explain the cause in your final answer. Add repro.py with reproduce() taking no arguments. The function should assert the expected bucket behavior, raising AssertionError on this revision and completing normally when the behavior is correct. Leave the supplied files unchanged. Run python3 -IB check.py to check your reproducer.",
+  "reference": "67fcf640477c78605580f5ee703a54c73c1e7a8a"
+}

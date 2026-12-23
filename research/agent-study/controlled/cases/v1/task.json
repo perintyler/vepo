@@ -1,0 +1,8 @@
+{
+  "repo": "vepo",
+  "category": "diagnosis",
+  "revision": "42318d482a8b7ee84cf692790fc8acc4b0ce3127",
+  "target": "repro.py",
+  "prompt": "The renderer sometimes rejects a recent proof result that was collected without a guard session. Diagnose the metadata handling. Add repro.py with a no-argument reproduce() that raises AssertionError for the incorrect behavior and returns normally when the behavior is corrected. Use a deterministic fixture with no dependency on the live machine load. Keep the renderer unchanged and explain the cause in your final answer. Run python3 -IB check.py to check the reproduction.",
+  "reference": "6ed1f025a1fca2df10f227493861c718306470d3"
+}

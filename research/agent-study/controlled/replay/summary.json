@@ -1,0 +1,642 @@
+{
+  "submissions": 95,
+  "unique": 77,
+  "passed": 77,
+  "binary": "700f312a88d554ca643a1485354e87668bfcc10c2c7ac64a77ca116be246950b",
+  "rows": [
+    {
+      "task": "m1",
+      "sha": "4446f8f1a202eaa8bcabbaca9b54de89c6c0295be35a7d1e48baaa67b8793914",
+      "verdict": "pass",
+      "runs": [
+        "runs/1/m1/A"
+      ]
+    },
+    {
+      "task": "m1",
+      "sha": "d5b6d6d6e78d1649cfc2699884e854a47755c6842c8bdc723fb55b9dcc873e2d",
+      "verdict": "pass",
+      "runs": [
+        "runs/1/m1/C"
+      ]
+    },
+    {
+      "task": "m1",
+      "sha": "d640b131294825ca4d0a127b83f993ee78a74961d7e465a22a963c53fdf131db",
+      "verdict": "pass",
+      "runs": [
+        "runs/2/m1/A"
+      ]
+    },
+    {
+      "task": "m2",
+      "sha": "fa4435c948cefa469b9456b0236782e5bf8452f8e891cb4dccf24c8af6efce76",
+      "verdict": "pass",
+      "runs": [
+        "runs/1/m2/A",
+        "runs/2/m2/A",
+        "runs/2/m2/B"
+      ]
+    },
+    {
+      "task": "m2",
+      "sha": "28b9260b18a162369b35d7cff1522e60c72d2763fcb363afd2371104480f4024",
+      "verdict": "pass",
+      "runs": [
+        "runs/1/m2/B",
+        "runs/1/m2/C",
+        "runs/2/m2/C",
+        "focused/runs/m2/G",
+        "focused/runs/m2/M",
+        "focused/runs/m2/V"
+      ]
+    },
+    {
+      "task": "m3",
+      "sha": "16ef597093bb5182e78d24ef1c14a15e4a8f3729025cac68c716eab21e8d8aa6",
+      "verdict": "pass",
+      "runs": [
+        "runs/1/m3/A"
+      ]
+    },
+    {
+      "task": "m3",
+      "sha": "c3d518ec44cf44cf995458e79d93629356848cdeef7873d75033ef1d32b0a45b",
+      "verdict": "pass",
+      "runs": [
+        "runs/1/m3/B"
+      ]
+    },
+    {
+      "task": "m3",
+      "sha": "d67e4833a70604f6a4fcfe0442c6a077c7b4a65fd10847480dbb0cc583203429",
+      "verdict": "pass",
+      "runs": [
+        "runs/1/m3/C"
+      ]
+    },
+    {
+      "task": "m3",
+      "sha": "38a12810e072d355383c0ddf20bf8d94c0df28258c9cb9aab84b63e89b219957",
+      "verdict": "pass",
+      "runs": [
+        "runs/2/m3/A"
+      ]
+    },
+    {
+      "task": "m3",
+      "sha": "4b44e093ccda241b33fedb0571be331a9d1010d1669911f15259ec667daf8665",
+      "verdict": "pass",
+      "runs": [
+        "runs/2/m3/B"
+      ]
+    },
+    {
+      "task": "m3",
+      "sha": "4b47868ee784c0704cd5dc048547b2e3eb30020a24320ba80810af2704780ef6",
+      "verdict": "pass",
+      "runs": [
+        "runs/2/m3/C"
+      ]
+    },
+    {
+      "task": "m3",
+      "sha": "4cea4f470f50f89dd50bc446b8bd9f4d371046b9049274143c4a49e3043f279a",
+      "verdict": "pass",
+      "runs": [
+        "focused/runs/m3/G"
+      ]
+    },
+    {
+      "task": "m3",
+      "sha": "8c5797fabce534ed7f6eae5d39cd815bc0c75f2eaa0942e590114dc057c279f5",
+      "verdict": "pass",
+      "runs": [
+        "focused/runs/m3/M"
+      ]
+    },
+    {
+      "task": "m3",
+      "sha": "928c8357b4e335cf37873a135a08313f155d3a8b81f0c42332ce124071411f0e",
+      "verdict": "pass",
+      "runs": [
+        "focused/runs/m3/V"
+      ]
+    },
+    {
+      "task": "v1",
+      "sha": "106c54482b1d61e121e47f37a6865ed279c63fc06ba134f2402219f14b83c7ca",
+      "verdict": "pass",
+      "runs": [
+        "runs/1/v1/A"
+      ]
+    },
+    {
+      "task": "v1",
+      "sha": "3ce5b2ae45b847c032e00d204cd0df66dd4e470d8fc2b4fe03b143477312955a",
+      "verdict": "pass",
+      "runs": [
+        "runs/1/v1/B"
+      ]
+    },
+    {
+      "task": "v1",
+      "sha": "ef58e1dee940b0dbfa2a6634e930de06944df11b6b9b7a75d2069d774c7829ed",
+      "verdict": "pass",
+      "runs": [
+        "runs/1/v1/C"
+      ]
+    },
+    {
+      "task": "v1",
+      "sha": "e14a1d21c757906aac0724876782ed7513dc2761a822411eea510fce962b9d71",
+      "verdict": "pass",
+      "runs": [
+        "runs/2/v1/A"
+      ]
+    },
+    {
+      "task": "v1",
+      "sha": "44a8baaef6c30ba283ad7cbd2af8bbb77089eaf787160c1930f9ab760781d26b",
+      "verdict": "pass",
+      "runs": [
+        "runs/2/v1/B"
+      ]
+    },
+    {
+      "task": "v1",
+      "sha": "9d5d358c490c70abadd040531db44b77885db4ccd845d47b6685248c84d73866",
+      "verdict": "pass",
+      "runs": [
+        "runs/2/v1/C"
+      ]
+    },
+    {
+      "task": "v1",
+      "sha": "6e3770d64031c1a93754886fcf01493b96fb95f27c916769fc4f43deddf00931",
+      "verdict": "pass",
+      "runs": [
+        "focused/runs/v1/G"
+      ]
+    },
+    {
+      "task": "v1",
+      "sha": "b10eab8720985e61d1c5425cb1fc1a85ad620b4941eca1829d621311eccfa91e",
+      "verdict": "pass",
+      "runs": [
+        "focused/runs/v1/M"
+      ]
+    },
+    {
+      "task": "v1",
+      "sha": "89cd2531ef7da27fd6dcda677fa9a10685a3de19e3684b9f1b31fac2f4bccf1c",
+      "verdict": "pass",
+      "runs": [
+        "focused/runs/v1/V"
+      ]
+    },
+    {
+      "task": "v2",
+      "sha": "abf834bde628e4723c904783430558b3ebf3f71b7ae3458708379a4b7ce00e16",
+      "verdict": "pass",
+      "runs": [
+        "runs/1/v2/A",
+        "runs/2/v2/B"
+      ]
+    },
+    {
+      "task": "v2",
+      "sha": "1dd6e0dd16aec2cfa44c9ac83b58dffeb77c4986928368126d554639d89f39f0",
+      "verdict": "pass",
+      "runs": [
+        "runs/1/v2/B"
+      ]
+    },
+    {
+      "task": "v2",
+      "sha": "cef86b6762660d774c729bb520a7bf62cac028bd4bb0cf3b9ddd05589e8b763d",
+      "verdict": "pass",
+      "runs": [
+        "runs/1/v2/C"
+      ]
+    },
+    {
+      "task": "v2",
+      "sha": "48e7ee970737a0f5d7af86a070c413e2f47d8a321d9fb031e7defd42a623aa87",
+      "verdict": "pass",
+      "runs": [
+        "runs/2/v2/A"
+      ]
+    },
+    {
+      "task": "v2",
+      "sha": "66653fd09a07fad190a24b3e91d1f532505e037b1ee0d18de7441367565ee278",
+      "verdict": "pass",
+      "runs": [
+        "runs/2/v2/C"
+      ]
+    },
+    {
+      "task": "v2",
+      "sha": "6afce01e5c0726242cc8e80c6f127169a206cb906a3cf6100a9faae7109ef614",
+      "verdict": "pass",
+      "runs": [
+        "focused/runs/v2/G",
+        "focused/runs/v2/M",
+        "focused/runs/v2/V"
+      ]
+    },
+    {
+      "task": "v3",
+      "sha": "da6988cb682f169ba22d8338baa743d69682b5fae0f62a31126c94ef6b8d061f",
+      "verdict": "pass",
+      "runs": [
+        "runs/1/v3/A"
+      ]
+    },
+    {
+      "task": "v3",
+      "sha": "2c2e467ee4bb5cc3d768e9637a33814e33de80dbb4fb70250bc3a16015348442",
+      "verdict": "pass",
+      "runs": [
+        "runs/1/v3/B"
+      ]
+    },
+    {
+      "task": "v3",
+      "sha": "56d90fff80f1592ed7f67d44cfed80932c6776cad0248fdce65d0299902cd872",
+      "verdict": "pass",
+      "runs": [
+        "runs/1/v3/C"
+      ]
+    },
+    {
+      "task": "v3",
+      "sha": "1a4eb0f8e337421c806e2549c63a3a64e1b7ef80e0e00b173a566680a7450243",
+      "verdict": "pass",
+      "runs": [
+        "runs/2/v3/A"
+      ]
+    },
+    {
+      "task": "v3",
+      "sha": "a0f79d06fd32dd04e3bf739a45970bb51fb8142350f37707142ac31a96e61d40",
+      "verdict": "pass",
+      "runs": [
+        "runs/2/v3/B"
+      ]
+    },
+    {
+      "task": "v3",
+      "sha": "73c7225ec3c7aa6bc702083f82b851b885868a77c41f855d2e9ebc7816c200bb",
+      "verdict": "pass",
+      "runs": [
+        "runs/2/v3/C"
+      ]
+    },
+    {
+      "task": "v3",
+      "sha": "d4dd9a55f44adacea03256d2cd4a94aa2a1d2b972248f6d60b71008d04714a83",
+      "verdict": "pass",
+      "runs": [
+        "focused/runs/v3/G"
+      ]
+    },
+    {
+      "task": "v3",
+      "sha": "cf7ad0994875b80c561dc732bef6aaed9e1307f1f7c221a73183c2c9220531bd",
+      "verdict": "pass",
+      "runs": [
+        "focused/runs/v3/M"
+      ]
+    },
+    {
+      "task": "v3",
+      "sha": "2986a9c38c2aad96448d1dd9c4290dbb111132e60dea131a43bcb6b78cb1c39f",
+      "verdict": "pass",
+      "runs": [
+        "focused/runs/v3/V"
+      ]
+    },
+    {
+      "task": "i1",
+      "sha": "0a8badf9a8ee718f1c45f42f79b400e7141de9db4ea2e36ddb0b22da9d94997b",
+      "verdict": "pass",
+      "runs": [
+        "transfer/runs/1/i1/A"
+      ]
+    },
+    {
+      "task": "i1",
+      "sha": "723f258113034052a4505937ddf064325060fee31ad6efbd78c8964854760139",
+      "verdict": "pass",
+      "runs": [
+        "transfer/focused/runs/i1/G"
+      ]
+    },
+    {
+      "task": "i1",
+      "sha": "29fc7361fe72d89f451665895fed8f2951750a6a70395880d66961c38a426692",
+      "verdict": "pass",
+      "runs": [
+        "transfer/focused/runs/i1/M",
+        "replication/focused/runs/i1/G",
+        "replication/focused/runs/i1/M"
+      ]
+    },
+    {
+      "task": "i1",
+      "sha": "85365edcfa7188db3c995c38aa5ffa9d7555ae00c7308a6b8439f0c4911b7513",
+      "verdict": "pass",
+      "runs": [
+        "transfer/focused/runs/i1/V"
+      ]
+    },
+    {
+      "task": "i1",
+      "sha": "bac04a44cb4d52345deb9dc9ab9bc6d3a60aab96f19db2685c244fba19f90519",
+      "verdict": "pass",
+      "runs": [
+        "replication/runs/1/i1/A"
+      ]
+    },
+    {
+      "task": "i1",
+      "sha": "70cf00dc5b6aa9668a05fab63dff82ea4e20c9e61f75276a55812e4373f16e0c",
+      "verdict": "pass",
+      "runs": [
+        "replication/focused/runs/i1/V"
+      ]
+    },
+    {
+      "task": "i2",
+      "sha": "b97c08047ea55c9d7bfb4a044085f3d8cabfa4718ab7dcbe0fb983f8d1e1ac8d",
+      "verdict": "pass",
+      "runs": [
+        "transfer/runs/1/i2/A",
+        "transfer/focused/runs/i2/G",
+        "transfer/focused/runs/i2/M",
+        "transfer/focused/runs/i2/V",
+        "replication/focused/runs/i2/G",
+        "replication/focused/runs/i2/M",
+        "replication/focused/runs/i2/V"
+      ]
+    },
+    {
+      "task": "i2",
+      "sha": "2ef344d23905b31e8b40d04116d575c76e6a8f6c4bfca1c8bd1218ec86e756cc",
+      "verdict": "pass",
+      "runs": [
+        "replication/runs/1/i2/A"
+      ]
+    },
+    {
+      "task": "i3",
+      "sha": "e58f3a7cab4d2e88b3ad12a3a779cf146d5c01346a0f14c137db8c516d004ce4",
+      "verdict": "pass",
+      "runs": [
+        "transfer/runs/1/i3/A"
+      ]
+    },
+    {
+      "task": "i3",
+      "sha": "58e049d797b14205fd6636aab795ef2e761b7733bcb04e38e4f1b847b0f0da6c",
+      "verdict": "pass",
+      "runs": [
+        "transfer/focused/runs/i3/M"
+      ]
+    },
+    {
+      "task": "i3",
+      "sha": "83652934058abed3c97906479725b130e8e41919cd320d5b5531dbcd16361b0e",
+      "verdict": "pass",
+      "runs": [
+        "transfer/focused/runs/i3/V"
+      ]
+    },
+    {
+      "task": "i3",
+      "sha": "f4d20e23981a6fd5b86e53821da26fcac2786bd48fd8d0dbb309684ff804fa26",
+      "verdict": "pass",
+      "runs": [
+        "replication/runs/1/i3/A"
+      ]
+    },
+    {
+      "task": "i3",
+      "sha": "e6a79a850ccf13ae636f5a6324bb635086674bb86926bf41f5aacdccd474c7db",
+      "verdict": "pass",
+      "runs": [
+        "replication/focused/runs/i3/G"
+      ]
+    },
+    {
+      "task": "i3",
+      "sha": "b4727615517a833b79d90a7dcf370aac6f9bfc663960895c3ba7bb70be2aad48",
+      "verdict": "pass",
+      "runs": [
+        "replication/focused/runs/i3/M"
+      ]
+    },
+    {
+      "task": "i3",
+      "sha": "ef6417d833c30b02eded9e4be44655ab79b447dcda5d96be52d90a8ce6cb507e",
+      "verdict": "pass",
+      "runs": [
+        "replication/focused/runs/i3/V"
+      ]
+    },
+    {
+      "task": "p1",
+      "sha": "0ebd28c5e6830f73f6f4e2e37b3685a5db7a4d743212835eb4faa46ea7db3c1f",
+      "verdict": "pass",
+      "runs": [
+        "transfer/runs/1/p1/A"
+      ]
+    },
+    {
+      "task": "p1",
+      "sha": "631777cf98361c37f85071a3ba200fc498a19453634eb592890e730d858c0661",
+      "verdict": "pass",
+      "runs": [
+        "transfer/focused/runs/p1/G"
+      ]
+    },
+    {
+      "task": "p1",
+      "sha": "2100b3510ce1c58277bad801a9627aad84679b2e01d43ff213fc6ec94a445339",
+      "verdict": "pass",
+      "runs": [
+        "transfer/focused/runs/p1/M"
+      ]
+    },
+    {
+      "task": "p1",
+      "sha": "368f5091d86f283e8fa72db408197ab9f776f427682cf6066d7d78f2356e1246",
+      "verdict": "pass",
+      "runs": [
+        "transfer/focused/runs/p1/V"
+      ]
+    },
+    {
+      "task": "p1",
+      "sha": "46427bdd499250b76265ce27cda7692e6878ea0faea839e0f0081a7f37712f7c",
+      "verdict": "pass",
+      "runs": [
+        "replication/runs/1/p1/A"
+      ]
+    },
+    {
+      "task": "p1",
+      "sha": "98eded9f9f9a992d4f55e39a33cd1a1b2836cf11fde0cdb40fd050be0891423f",
+      "verdict": "pass",
+      "runs": [
+        "replication/focused/runs/p1/G"
+      ]
+    },
+    {
+      "task": "p1",
+      "sha": "4f43ce721b74922ddb6771cc9209b288772623c644fbfcd97cf40b7a7161185a",
+      "verdict": "pass",
+      "runs": [
+        "replication/focused/runs/p1/M"
+      ]
+    },
+    {
+      "task": "p1",
+      "sha": "ba0d403e06dc6ab210de8b27ad302c38c052bf224b5f689c22afcc14901208a7",
+      "verdict": "pass",
+      "runs": [
+        "replication/focused/runs/p1/V"
+      ]
+    },
+    {
+      "task": "p2",
+      "sha": "796fe3ea884cb90692a1b6ffba408d696713e8af63d47d934b307e4aad1efceb",
+      "verdict": "pass",
+      "runs": [
+        "transfer/runs/1/p2/A"
+      ]
+    },
+    {
+      "task": "p2",
+      "sha": "6d2689d3e039ecce8a501bd0addb0bfc4e52ba8fc8b18b9c32a9aa79b62020de",
+      "verdict": "pass",
+      "runs": [
+        "transfer/focused/runs/p2/G"
+      ]
+    },
+    {
+      "task": "p2",
+      "sha": "2a8fdba55a77da96736f1042309f1cbf055b84e4cb5b1101d3d79f6cdb436494",
+      "verdict": "pass",
+      "runs": [
+        "transfer/focused/runs/p2/M"
+      ]
+    },
+    {
+      "task": "p2",
+      "sha": "b48ba8b3389106c533a678fa48e8c742638695ba2f96d16f60061b492b3227d5",
+      "verdict": "pass",
+      "runs": [
+        "transfer/focused/runs/p2/V"
+      ]
+    },
+    {
+      "task": "p2",
+      "sha": "2d8f9611f0403e3e8c685bb89bab5cfc0e94ec3e3d3d5aeb74bd7e080abb86f8",
+      "verdict": "pass",
+      "runs": [
+        "replication/runs/1/p2/A"
+      ]
+    },
+    {
+      "task": "p2",
+      "sha": "95e6ca682c65c7cd951082e9aa92ee1d51f9a4b5df75933303807b7a946c57ad",
+      "verdict": "pass",
+      "runs": [
+        "replication/focused/runs/p2/G"
+      ]
+    },
+    {
+      "task": "p2",
+      "sha": "8e88031bf313ac8446c00ec73830c01bde42f51b6429b1540c7137ed4a7d603e",
+      "verdict": "pass",
+      "runs": [
+        "replication/focused/runs/p2/M"
+      ]
+    },
+    {
+      "task": "p2",
+      "sha": "b7920395678643d44b87286cfe9d988a1a9842622d8e1fe8a3e9e89a045c366a",
+      "verdict": "pass",
+      "runs": [
+        "replication/focused/runs/p2/V"
+      ]
+    },
+    {
+      "task": "p3",
+      "sha": "85096e43f3f22e3eff27f53b980c0fbd6be3bae97c21835596de3f50866bfb56",
+      "verdict": "pass",
+      "runs": [
+        "transfer/runs/1/p3/A"
+      ]
+    },
+    {
+      "task": "p3",
+      "sha": "7032ac389798608fb5e19dc0ec5c4392cc19be14a8f28fd29d2dff3e7f24087e",
+      "verdict": "pass",
+      "runs": [
+        "transfer/focused/runs/p3/G"
+      ]
+    },
+    {
+      "task": "p3",
+      "sha": "635d110456e971ace85bee49a868b4c491678eca3eb506cd17f0b6430220d84a",
+      "verdict": "pass",
+      "runs": [
+        "transfer/focused/runs/p3/M"
+      ]
+    },
+    {
+      "task": "p3",
+      "sha": "c8bc2b9ea597e1032752dd166d1d95d31dd49e1f305c1c273a712915a873790c",
+      "verdict": "pass",
+      "runs": [
+        "transfer/focused/runs/p3/V"
+      ]
+    },
+    {
+      "task": "p3",
+      "sha": "48ecb38972870775b3f512bd425e5a11e19f3f693a1c7fe9a216ec0a674b30f6",
+      "verdict": "pass",
+      "runs": [
+        "replication/runs/1/p3/A"
+      ]
+    },
+    {
+      "task": "p3",
+      "sha": "c11a3589700ea5cceb5e21807dfb5749d79e8ec3de4ce9223a358bc9baab39de",
+      "verdict": "pass",
+      "runs": [
+        "replication/focused/runs/p3/G"
+      ]
+    },
+    {
+      "task": "p3",
+      "sha": "a3922d69ece065458f58374272f5958f6863fec46a6b548a63759456041dbf3f",
+      "verdict": "pass",
+      "runs": [
+        "replication/focused/runs/p3/M"
+      ]
+    },
+    {
+      "task": "p3",
+      "sha": "e51268dc6227b8351dbbaa3fe92c317629310e211789bcce3fb4bfc3e3f28ab2",
+      "verdict": "pass",
+      "runs": [
+        "replication/focused/runs/p3/V"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "blobs": {
+    "scripts/bench_guard.py": "15c598e44facb1c91d2c66238f929f79ebf71dd869822df2576dcd89117c1e98",
+    "scripts/render_bench.py": "307b060de0e53e14f88d4d9ed8f38215ba3391ea90b73489a88af8b115450cbc"
+  },
+  "directory": false,
+  "gold": {
+    "repro.py": {
+      "sha256": "3645d6fce0e04416c4512095eef22d03c1d273f4fef484b6b38524db22de3e59",
+      "edits": [
+        [
+          0,
+          0,
+          "import json\nfrom pathlib import Path\nimport subprocess\nimport sys\nimport tempfile\n\n\ndef reproduce():\n    renderer = Path(__file__).resolve().parent / \"scripts/render_bench.py\"\n    meta = {\n        \"tier\": \"proof\",\n        \"load\": None,\n        \"binary\": {\"revision\": \"0123456\", \"dirty\": False},\n        \"machine\": {\"cpus\": 4, \"loadavg_start\": [2.5, 1.0, 1.0]},\n    }\n    with tempfile.TemporaryDirectory() as temporary:\n        result = Path(temporary) / \"current.json\"\n        result.write_text(json.dumps({\"meta\": meta, \"results\": []}))\n        rendered = subprocess.run(\n            [sys.executable, \"-B\", str(renderer), str(result)],\n            capture_output=True, text=True, check=False,\n        )\n    assert rendered.returncode == 0, rendered.stderr\n"
+        ]
+      ]
+    }
+  }
+}

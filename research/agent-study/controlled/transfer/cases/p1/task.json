@@ -1,0 +1,8 @@
+{
+  "repo": "vepo",
+  "category": "diagnosis",
+  "revision": "3d441352e6103e2284ebdc73e1d038890a7c7715",
+  "target": "repro.py",
+  "prompt": "Vepo's crate selector can report that it only needs to check formatting after a change to scripts/vepo-wt, even though vepo-cli's integration tests execute that wrapper. The selector reads CHANGED_PATHS, META_JSON and ROOT_DIR, then prints CLIPPY and TEST selections. For a workspace containing vepo-cli, changing only that wrapper should lint vepo-cli and test it and its workspace dependents. Add repro.py with a no-argument reproduce() that raises AssertionError on the incorrect behavior and returns normally when the selector behaves correctly. Leave the selector unchanged and explain the cause in your final answer.",
+  "reference": "75a4fedd6b7b8d31a5eb9ff4852381246fed2b9a"
+}

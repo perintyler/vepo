@@ -1,0 +1,29 @@
+{
+  "blobs": {
+    "scripts/bench_guard.py": "15c598e44facb1c91d2c66238f929f79ebf71dd869822df2576dcd89117c1e98",
+    "scripts/render_bench.py": "491c4c79747ec8a206c998cf7d92ef2ab2b719179fd10e8d0557afaaed0c1f41"
+  },
+  "directory": false,
+  "gold": {
+    "scripts/render_bench.py": {
+      "sha256": "08c8b9f80e4aecaf67a9e32490127a7786bca4d922773a3ba11059e2c6e64b0c",
+      "edits": [
+        [
+          66,
+          66,
+          "\n\ndef refusals(paths: list[str]) -> tuple[list[str], bool]:\n    \"\"\"(why these files can't be published, whether any is a compare-tier run). Looks at\n    the metadata of every file: rows from all of them end up in the same tables, so one\n    quiet proof run must not vouch for another file about the same repository.\"\"\"\n    reasons, compare = [], False\n    for p in paths:\n        meta = json.loads(Path(p).read_text())[\"meta\"]\n        repos = \", \".join(meta.get(\"fixtures\", {})) or \"no fixture\"\n        if why := bench_guard.refuse_noisy(meta, repos):\n            reasons.append(f\"{why} [{p}]\")\n        # Results that predate tiers carry no tier and were all full runs.\n        tier = meta.get(\"tier\", \"proof\")\n        if tier != \"proof\":\n            reasons.append(f\"{repos}: {tier}-tier run, not proof [{p}]\")\n        compare = compare or tier == \"compare\"\n    return reasons, compare\n"
+        ],
+        [
+          243,
+          248,
+          "    noisy, any_compare = refusals(a.results)\n"
+        ],
+        [
+          257,
+          258,
+          "        if any_compare:\n"
+        ]
+      ]
+    }
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "blobs": {
+    "scripts/proc_sampler.py": "f72589b3b58e1040293afc0e099567c29f9e9117de7a98be7e8cd09e677d5a07"
+  },
+  "directory": false,
+  "gold": {
+    "scripts/proc_sampler.py": {
+      "sha256": "7c350f103391da254cd8a6bd0c2104077e26ab892ea03057b59e3173c7c18699",
+      "edits": [
+        [
+          130,
+          131,
+          "def _children(procs: dict[int, Proc]) -> dict[int, list[int]]:\n"
+        ],
+        [
+          134,
+          134,
+          "    return kids\n\n\ndef _walk_children(kids: dict[int, list[int]], root: int) -> set[int]:\n"
+        ],
+        [
+          142,
+          142,
+          "\n\ndef descendants(procs: dict[int, Proc], root: int) -> set[int]:\n    return _walk_children(_children(procs), root)\n"
+        ],
+        [
+          181,
+          182,
+          "        kids = _children(procs)\n        tree = _walk_children(kids, self.root)\n"
+        ],
+        [
+          187,
+          188,
+          "                detached |= _walk_children(kids, pid) - tree - skip  # a daemon's own helpers\n"
+        ]
+      ]
+    }
+  }
+}

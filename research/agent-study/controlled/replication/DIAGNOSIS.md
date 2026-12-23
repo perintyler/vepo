@@ -1,0 +1,1 @@
+The four i1 explanations identify the marker and None padding that survives marker removal. Each p1 explanation identifies the missing link between the wrapper and the CLI crate and its impact on selection. All eight submissions met the explanation rubric and were required to pass a differential check.

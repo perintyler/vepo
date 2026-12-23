@@ -1,0 +1,29 @@
+{
+  "blobs": {
+    "scripts/bench_guard.py": "15c598e44facb1c91d2c66238f929f79ebf71dd869822df2576dcd89117c1e98",
+    "scripts/render_bench.py": "654c52b4c2321e6c533771d939a5c37cb4a8dc38fd459b7dd5117fc729ceecd2"
+  },
+  "directory": false,
+  "gold": {
+    "scripts/render_bench.py": {
+      "sha256": "76883c81c7e2b8a6d0f3fa2abf18d3c4fd907c07c905d620bf5ba2906d12e392",
+      "edits": [
+        [
+          415,
+          415,
+          "    by_repo: dict[str, dict[str, dict[str, dict]]] = {}\n    setup_by_repo: dict[str, list[dict]] = {}\n    for row in rows:\n        repo = row[\"repo\"]\n        if repo not in metas:\n            continue\n        if row[\"tool\"] == \"(setup)\":\n            setup_by_repo.setdefault(repo, []).append(row)\n        else:\n            by_repo.setdefault(repo, {}).setdefault(row[\"scenario\"], {})[row[\"tool\"]] = row\n"
+        ],
+        [
+          417,
+          421,
+          "        by = by_repo.get(repo, {})\n"
+        ],
+        [
+          443,
+          447,
+          "        for r in setup_by_repo.get(repo, ()):\n            why = \" \".join((r.get(\"failures\") or [\"?\"])[0].split())\n            out.append(f\"\\n`{r['scenario']}` did not run: {why[:300]}\")\n"
+        ]
+      ]
+    }
+  }
+}
