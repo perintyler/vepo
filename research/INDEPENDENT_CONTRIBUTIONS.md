@@ -24,6 +24,8 @@ python3 -B research/repository-space/pilot.py --vepo "$(command -v vepo)" \
 
 For differential validation, run `python3 -B research/productivity/oracle.py /path/to/control /path/to/candidate`. Both builds see the same immutable IDs and draft mutations in a private fixture. This tests observable behavior, including errors and recovery, across 35 requests.
 
+The stream and the archived projection evidence were recorded at `d6036f20`, where one unreadable path made its whole input unavailable. Later builds report such an input per path, with a `files` array that keeps its readable siblings. The oracle accepts either shape and still passes all 35 requests. It checks the failed paths of a partly unavailable input against the summary error, not the diagnostics of the siblings. `productivity/projections/replay.py` also accepts either shape, but `evidence.json` was not regenerated. Its fixed eleven-path control and error strings describe the older whole-input behavior.
+
 ## Engineering implication
 
 A safe place to share work in syntax checking is inside one authenticated input. A cached result for a previous input cannot establish the next input's availability. Each input needs its own Delta, draft token, repository, namespace, mode and path checks. Once the pinned root has been authenticated, several leaf reads can reuse it and their common directory prefixes. Reauthenticate file contents, isolate submodule discovery and discard retained trees at the end of that input.

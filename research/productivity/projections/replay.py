@@ -1,5 +1,12 @@
 #!/usr/bin/env python3
-"""Replay the fixed six-author projection forecast in a disposable Vepo store."""
+"""Replay the fixed six-author projection forecast in a disposable Vepo store.
+
+`evidence.json` was recorded at d6036f20, when one unreadable path made its
+whole input unavailable without a `files` array. Later builds keep readable
+siblings and list every requested path of such an input. This replay accepts
+both shapes, but the counts and error strings of multi-path unavailable
+requests (the fixed eleven-path control) differ from the archived evidence.
+"""
 
 import argparse
 from collections import Counter
@@ -124,7 +131,8 @@ def syntax(base, queries):
     return reports, {
         'requests': len(queries),
         'requested_file_occurrences': sum(len(paths) for _, paths in queries),
-        'available_file_diagnostics': sum(len(report.get('files', [])) for report in reports),
+        'available_file_diagnostics': sum('error' not in file for report in reports
+                                          for file in report.get('files', [])),
         'unavailable_reports': sum(report['status'] == 'unavailable' for report in reports),
         'parses': sum(answer['parses'] for answer in answers),
         'parser_pool_creations': sum(answer['pools_created'] for answer in answers),

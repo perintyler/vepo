@@ -5,6 +5,11 @@
 
 The only fixture writer is the control CLI. Both observers see the same saved
 IDs and live mutations. Requires Python 3.10+, Git, and a local POSIX filesystem.
+
+The stream was written against d6036f20, where an unreadable path made its whole
+input unavailable. Builds with per-file availability add a `files` array to
+such a row. Both shapes are accepted. For the newer one only the failed paths
+are checked against the summary error, not the bytes of readable siblings.
 """
 
 import argparse
@@ -279,8 +284,16 @@ class Outcome:
         require(row["delta_id"] == self.delta_id, f"wrong saved ID binding: {row}")
         require(row["draft"] == self.draft, f"wrong draft token binding: {row}")
         if self.unavailable is not None:
-            require(row["status"] == "unavailable" and "files" not in row, f"input failed open: {row}")
+            require(row["status"] == "unavailable", f"input failed open: {row}")
             require(self.unavailable.casefold() in row["error"].casefold(), f"wrong unavailable reason: {row}")
+            # An input that opened reports each requested path. Only the
+            # paths that could not be read carry an error, and the summary
+            # names every one of them. Readable siblings are not asserted here.
+            if "files" in row:
+                lost = [f"{file['path']}: {file['error']}" for file in row["files"] if "error" in file]
+                require(lost and row["error"] == "; ".join(lost), f"inconsistent path failures: {row}")
+                require(all("error" in file or FULL_ID.fullmatch(file["digest"]) for file in row["files"]),
+                        f"bad sibling diagnostic: {row}")
             return
         status = "parse_error" if any(file.line is not None for file in self.files) else "clean"
         require(row["status"] == status and "error" not in row, f"wrong result category: {row}")
