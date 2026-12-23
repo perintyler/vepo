@@ -591,8 +591,10 @@ fn btrfs_snapshot_live_correctness_suite() {
         .map(PathBuf::from)
         .filter(|p| vepo_project::btrfs_snapshot::is_btrfs(p))
         .or_else(|| {
+            // `is_btrfs` answers for the nearest existing ancestor, so on a
+            // btrfs root a missing `/work` would otherwise be chosen.
             let p = PathBuf::from("/work");
-            vepo_project::btrfs_snapshot::is_btrfs(&p).then_some(p)
+            (p.is_dir() && vepo_project::btrfs_snapshot::is_btrfs(&p)).then_some(p)
         });
     let Some(btrfs_base) = btrfs_base else {
         eprintln!("skipping btrfs_snapshot_live_correctness_suite: no btrfs filesystem found");
