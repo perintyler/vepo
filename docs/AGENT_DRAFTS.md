@@ -52,6 +52,8 @@ Results list saved IDs in order, then drafts in order. For a draft, `delta_id` i
 
 An `unavailable` result without `files` concerns the entire input: an unknown Delta, a stale or missing draft, unresolved conflicts or a base that cannot be opened. When only some paths could not be read or parsed, the result is still `unavailable` and exits 2, but it also carries `files` with one entry per requested path in request order. A readable path has its ordinary entry, including any issue. A failed path has only `path` and `error`. The result's `error` names every failed path.
 
+The path-conflict check is one of the whole-input cases, by design. Before reading any file, Vepo walks the Git tree of every directory the Delta writes into, to confirm no file and directory overlap. If one of those tree objects cannot be read, the check cannot finish and every path in that Delta is `unavailable` without `files`, including paths in other directories. The error names the directory, as in `cannot read Git tree at "src/gen/"`. This only arises when the Git object store is damaged; repair it (`git fsck`, refetch) and repeat the request. A Delta with no writes under the damaged directory loses only the paths that pass through it.
+
 ```json
 {"status": "unavailable", "delta_id": "<id>", "draft": null,
  "error": "src/gone.rs: direct view error: I/O error: missing file src/gone.rs",
