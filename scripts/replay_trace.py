@@ -30,6 +30,7 @@ from __future__ import annotations
 import argparse
 import difflib
 import json
+import math
 import os
 import selectors
 import shutil
@@ -139,7 +140,7 @@ def parse_trace_file_with_stats(path: Path) -> tuple[list[dict[str, Any]], int]:
                 continue
             try:
                 obj = json.loads(s)
-            except json.JSONDecodeError:
+            except (ValueError, RecursionError):
                 malformed += 1
                 continue
             if not isinstance(obj, dict):
@@ -151,13 +152,20 @@ def parse_trace_file_with_stats(path: Path) -> tuple[list[dict[str, Any]], int]:
                     ms_val = float(obj.get("ms", 0.0))
                 except (TypeError, ValueError):
                     ms_val = 0.0
+                except OverflowError:
+                    malformed += 1
+                    continue
+                duration_us = ms_val * 1000
+                if ms_val < 0 or not math.isfinite(duration_us):
+                    malformed += 1
+                    continue
                 obj = {
                     "schema": 0,
                     "surface": "rg_shim",
                     "args": obj.get("args", []),
                     "mode": obj.get("mode", "unknown"),
                     "reason": obj.get("reason", "unknown"),
-                    "duration_us": int(ms_val * 1000),
+                    "duration_us": int(duration_us),
                     "env": {},
                     "_line": line_no,
                 }

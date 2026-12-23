@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::{fs, process::Command};
 use vepo_core::store::drafts::{Buffer, Document};
 use vepo_core::{BaseRef, DeltaOp, OpKind, OpTier, Provenance};
+use vepo_direct::VirtualView;
 
 fn git(root: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
@@ -65,10 +66,10 @@ fn bound_files_survive_both_collectors_and_ref_replacement() {
         .unwrap();
     let input = {
         let _guard = store.acquire_pub_lock().unwrap();
+        let repo = PinnedRepo::open(root).unwrap();
         bind(
-            root,
             &store,
-            &gix::open(root).unwrap(),
+            &repo,
             &[
                 ("src/lib.rs".into(), LangKind::Rust),
                 ("add.rs".into(), LangKind::Rust),
@@ -505,6 +506,105 @@ fn session_evicts_oldest_and_does_not_grow_on_hits() {
         assert_eq!(session.bytes, 4 * MAX_ENTRIES);
     }
     assert_eq!(session.entries.front().unwrap().bytes.as_ref(), b"0002");
+}
+
+#[test]
+fn each_input_requires_its_own_commit_even_with_identical_trees() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let (store, base) = fixture(root);
+    let original = store
+        .create_root_delta(
+            "original",
+            base.clone(),
+            vec![],
+            Provenance::new("test", "original"),
+            false,
+        )
+        .unwrap();
+    let text = b"fn overlaid() {}\n";
+    let edited = VirtualView::edit_file(
+        &store,
+        root,
+        &original,
+        None,
+        "src/lib.rs",
+        Some(text),
+        Some(true),
+        "test",
+        "edit",
+    )
+    .unwrap();
+    git(
+        root,
+        &[
+            "commit",
+            "--allow-empty",
+            "-qm",
+            "same tree, different commit",
+        ],
+    );
+    let other = store
+        .create_root_delta(
+            "other",
+            BaseRef {
+                git_oid: git(root, &["rev-parse", "HEAD"]),
+                ..base.clone()
+            },
+            vec![],
+            Provenance::new("test", "other"),
+            false,
+        )
+        .unwrap();
+    // The explicit repository still owns the store and namespace.
+    fs::create_dir(root.join("elsewhere")).unwrap();
+    git(root, &["config", "core.worktree", "../elsewhere"]);
+    let mut session = Session::default();
+    let request = || Request {
+        deltas: vec![
+            original.id.0.clone(),
+            edited.id.0.clone(),
+            other.id.0.clone(),
+            edited.id.0.clone(),
+        ],
+        drafts: vec![],
+        paths: vec!["src/lib.rs".into(), "src/lib.rs".into()],
+    };
+
+    let (report, calls) = session.run(root, request()).unwrap();
+    assert_eq!(calls, 2);
+    assert_eq!(report.results.len(), 4);
+    for (row, overlaid) in report.results.iter().zip([false, true, false, true]) {
+        let Outcome::Clean(row) = row else {
+            panic!("expected clean result: {row:?}");
+        };
+        assert_eq!(row.files.len(), 2);
+        let expected = if overlaid {
+            text.as_slice()
+        } else {
+            b"fn old() {}\n"
+        };
+        for file in &row.files {
+            assert_eq!(file.digest, HashId::from_bytes(expected).0);
+            assert_eq!(file.executable, overlaid);
+        }
+    }
+
+    let oid = base.git_oid;
+    fs::remove_file(root.join(".git/objects").join(&oid[..2]).join(&oid[2..])).unwrap();
+    let (report, calls) = session.run(root, request()).unwrap();
+    assert_eq!(calls, 0);
+    assert_eq!(report.results.len(), 4);
+    for (row, available) in report.results.iter().zip([false, false, true, false]) {
+        if available {
+            assert!(matches!(row, Outcome::Clean(_)));
+        } else {
+            let Outcome::Unavailable { error, .. } = row else {
+                panic!("expected missing pinned commit: {row:?}");
+            };
+            assert!(error.contains("missing Git object"), "{error}");
+        }
+    }
 }
 
 #[test]

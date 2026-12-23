@@ -1,5 +1,6 @@
 """Tests of the queue benchmark's selection, isolation and accounting rules."""
 
+import copy
 import json
 import tempfile
 import unittest
@@ -49,15 +50,19 @@ class Search(unittest.TestCase):
             spec = Path(d) / "trial.json"
             spec.write_text(json.dumps({"case": "flake4", "labels": "abcd", "round": 0}))
             with (
+                patch.object(verifier, "time") as clock,
                 patch.object(verifier, "identify", return_value="abcd"),
                 patch.object(
                     verifier, "execute", side_effect=lambda _, inject: (not inject, "example")
                 ),
             ):
+                # Give the ledger both zero and fractional durations on every platform.
+                clock.monotonic.side_effect = [0, 0, 1, 1.25, 2, 2, 3, 3.25, 4, 4, 5, 5.25]
                 self.assertEqual(verifier.main(spec), 0)
                 self.assertEqual(verifier.main(spec), 0)
             events = [json.loads(r) for r in spec.with_suffix(".jsonl").read_text().splitlines()]
             self.assertEqual([e["pass"] for e in events], [False, True, True, True, True, False])
+            self.assertEqual([e["seconds"] for e in events], [0, 0.25] * 3)
             record = {
                 "case": "flake4",
                 "method": "bisect",
@@ -128,6 +133,142 @@ class Search(unittest.TestCase):
                 (root / "load.json").write_text(json.dumps({"noisy": noisy}))
                 with self.assertRaises(ValueError):
                     report.load(root)
+
+
+def clean_row():
+    labels = report.CASES["clean4"]
+    return {
+        "case": "clean4",
+        "selected": labels,
+        "labels": labels,
+        "method": "queue",
+        "accepted": labels,
+        "checks": 1,
+        "total": 2,
+        "select_s": 1,
+        "wall_s": 2,
+        "ok": True,
+        "runs": [{"set": labels, "pass": True, "seconds": 1} for _ in range(2)],
+    }
+
+
+class QueueReportTests(unittest.TestCase):
+    def test_wall_time_must_exceed_selection_time(self):
+        row = clean_row()
+        row["wall_s"] = row["select_s"]
+        with self.assertRaises(ValueError):
+            report.validate(row)
+
+    def test_audit_cannot_supply_the_only_success(self):
+        row = clean_row()
+        row["runs"][0]["pass"] = False
+        with self.assertRaises(ValueError):
+            report.validate(row)
+
+    def test_flake_schedule_shifts_with_trial_and_requires_complete_batches(self):
+        labels = report.CASES["flake4"]
+        row = dict(clean_row(), case="flake4", selected=labels, labels=labels,
+                   accepted=labels, trial=1, checks=3, total=6)
+        row["runs"] = [
+            {"set": labels, "pass": i != 4, "injected": i == 4, "seconds": 1}
+            for i in range(6)
+        ]
+        report.validate(row)
+        # The next observation is on schedule but cannot complete a batch of three.
+        row["runs"].append(dict(row["runs"][-1]))
+        row.update(checks=4, total=7)
+        with self.assertRaises(ValueError):
+            report.validate(row)
+
+    def test_legacy_row_and_large_json_integers(self):
+        row = clean_row()
+        report.validate(row)
+        row.update(select_s=10**500, wall_s=10**500 + 1)
+        row["runs"][0]["seconds"] = 10**500
+        report.validate(row)
+
+    def test_timing_fields_require_finite_numbers(self):
+        for key in ("select_s", "wall_s", "seconds"):
+            for value in (True, "1", None, float("nan"), float("inf"), float("-inf")):
+                with self.subTest(key=key, value=value):
+                    row = clean_row()
+                    target = row["runs"][0] if key == "seconds" else row
+                    target[key] = value
+                    with self.assertRaises(ValueError):
+                        report.validate(row)
+
+    def test_missing_required_fields(self):
+        for key in clean_row():
+            with self.subTest(key=key):
+                row = clean_row()
+                del row[key]
+                with self.assertRaises(ValueError):
+                    report.validate(row)
+        for key in ("set", "pass", "seconds"):
+            with self.subTest(key=key):
+                row = clean_row()
+                del row["runs"][0][key]
+                with self.assertRaises(ValueError):
+                    report.validate(row)
+
+    def test_invalid_runs(self):
+        for runs in (None, 2, [None, None], [{"set": 0}, {}]):
+            with self.subTest(runs=runs), self.assertRaises(ValueError):
+                report.validate(dict(clean_row(), runs=runs))
+
+    def test_typed_fields(self):
+        for key, value in (
+            ("checks", True), ("checks", 1.0), ("total", 2.0), ("ok", 1),
+            ("trial", -1), ("trial", True), ("trial", 0.0),
+        ):
+            with self.subTest(key=key, value=value):
+                row = clean_row()
+                row[key] = value
+                with self.assertRaises(ValueError):
+                    report.validate(row)
+        row = clean_row()
+        row["runs"][0]["injected"] = 0
+        with self.assertRaises(ValueError):
+            report.validate(row)
+
+    def test_flake_requires_injected_and_trial(self):
+        labels = report.CASES["flake4"]
+        row = clean_row()
+        row.update(case="flake4", selected=labels, labels=labels, accepted=labels, trial=0, checks=3, total=6)
+        row["runs"] = [
+            {"set": labels, "pass": i % 5 != 0, "injected": i % 5 == 0, "seconds": 1}
+            for i in range(6)
+        ]
+        report.validate(row)
+        for key in ("trial", "injected"):
+            with self.subTest(key=key):
+                malformed = copy.deepcopy(row)
+                del (malformed if key == "trial" else malformed["runs"][0])[key]
+                with self.assertRaises(ValueError):
+                    report.validate(malformed)
+
+    def test_load_requires_queue_metadata(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            (path / "load.json").write_text(json.dumps({"noisy": False}))
+            for method, missing in (("queue", "strict_exit"), ("rescue", "strict_exit"),
+                                    ("rescue", "accepted"), ([], None)):
+                row = dict(clean_row(), trial=0, method=method, strict_exit=0)
+                if missing:
+                    del row[missing]
+                (path / "runs.jsonl").write_text(json.dumps(row))
+                with self.subTest(method=method, missing=missing):
+                    with self.assertRaisesRegex(ValueError, "metadata" if missing else "method"):
+                        report.load(path)
+
+    def test_load_requires_trial_on_every_row(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            (path / "load.json").write_text(json.dumps({"noisy": False}))
+            for item in (clean_row(), None, 5, False, [], "trial"):
+                (path / "runs.jsonl").write_text(json.dumps(item) + "\n")
+                with self.subTest(item=item), self.assertRaisesRegex(ValueError, "trial"):
+                    report.load(path)
 
 
 if __name__ == "__main__":

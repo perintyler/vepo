@@ -1,0 +1,123 @@
+{
+  "git_base": "49adf075958f4e7a79cc91139903160ffa93a967",
+  "checks": {
+    "operation_summary_and_source_equivalence_is_not_compose_congruence": {
+      "ancestor": "32f28c4f77ba98e6428f284330e10851d0f83759d27826d4dab4bd4213b06638",
+      "a": "d20cebed83db024126580194589005e27b95b22d55f0c15ac478cb338064dda7",
+      "a_copy": "7d9c5c3456031175fe004878bfcf500408591d2918b56df279eea8e2eb099f15",
+      "b": "a3dddb4d8b73f71b805c139e798f48fb8399371941abbdc2aa91dff39f2cc20b",
+      "ab": "06b7fd8e18217d31c1b6832c2c2d95ba1587c1c2eb4df4ec9bd4ed5344cdaf29",
+      "a_copy_b": "4e256f2f4a2ccab2dd335e97bf203ba7f4e1c9484e6705de954d33d559852305",
+      "ab_value": "root",
+      "a_copy_b_value": "inherited"
+    },
+    "permutation_preserves_source_but_not_revision_here": {
+      "ab": "06b7fd8e18217d31c1b6832c2c2d95ba1587c1c2eb4df4ec9bd4ed5344cdaf29",
+      "ba": "24a87430a3cc2cda3b731455d1451f10ccc1f7a71b6f640a7d07f7bdf446ea7a"
+    },
+    "all_clean_n_way_flattening_fails": {
+      "a": "d20cebed83db024126580194589005e27b95b22d55f0c15ac478cb338064dda7",
+      "b": "a3dddb4d8b73f71b805c139e798f48fb8399371941abbdc2aa91dff39f2cc20b",
+      "c": "06d6e30a0af12b778933608fe9d2383fcff532b30d12ad43d7c932e17b2b599a",
+      "ab": "06b7fd8e18217d31c1b6832c2c2d95ba1587c1c2eb4df4ec9bd4ed5344cdaf29",
+      "bc": "c1a008db41aaaac65d89655cbbc7e8af948a94d9b5df623dd6cf9facf5ebcbb0",
+      "left": "c3643c83bc76efc6aa37ae8eae12d7671b28d3f31358c10f4fd0a3c751d329f1",
+      "right": "c76906154ced705f58573aa8494e381f5f8d37c5e34317bcfa48db1a06560411",
+      "flat": "cae32ba57d96a22e8eef9822c16a9f0eb40840dcdc2d0d59473a1bdad75b5fc4",
+      "empty_input": "8676f48a22314dd36c62bd848b06449f938f041e23d33c3ea0d92a579f40bbdb",
+      "flat_with_empty": "0e7acf514c96d2b3ada769778e69f93f79b7f63befd867d6eac572216860be24",
+      "differing_path": "ancestry.txt",
+      "left_and_right_value": "root",
+      "flat_value": "inherited"
+    },
+    "identical_id_and_simple_chain_fast_forward": {
+      "root": "b4794266aacc4528c92912bb33e051957e73fabb9bd1079f20ad8f25087957bc",
+      "ancestor": "32f28c4f77ba98e6428f284330e10851d0f83759d27826d4dab4bd4213b06638",
+      "a": "d20cebed83db024126580194589005e27b95b22d55f0c15ac478cb338064dda7"
+    },
+    "ref_undo_and_revision_guard": {
+      "original": "d20cebed83db024126580194589005e27b95b22d55f0c15ac478cb338064dda7",
+      "newer": "5c8e9604af26d76cbdce3930fc36e247fcc23560ee25a6f9c6edfab835bb7405",
+      "undone_op": 24,
+      "undo_transition": 25,
+      "redo_result": "Nothing to redo for `history`."
+    },
+    "binary_associativity_fails_with_all_compositions_clean": {
+      "h": "8ae1e818b48c0e9bf63de208cd280ae63b6dce961435d5cbab5917382f4f8aad",
+      "m": "82977efd918fa3a38034e7b7e93886cda4d4cf03d3cbfaed1586f84f23cf26d4",
+      "k": "f05704cd2dbc04486cf75694321d1695a81167f146b02285561025249f7ead4a",
+      "a": "c9df52e06eae49460ff0a232ae2e9aa1819963bcd290490e24b0e25698082952",
+      "b": "68270cae883b1c2f91f87337162925b38048c397af8d84a921beb09c10e53bfe",
+      "c": "af1ac86a721fce5aefc64be5428d76ec80a2dcaf7355598c2b12fc44e1bd34aa",
+      "ab": "cc40d85cc58efa9d8cd9fa6662fceb101e8fbc068a204ddfead5837777bc4ae4",
+      "bc": "759cf0189137020adffdb8fcf769bdd681074edd54266ad60c76c8deee668442",
+      "left": "7d71f684420cd1bf5fbf71eb89e21993f45144d1c06cb9cc7f7d161df04a81d7",
+      "right": "884045af2bdac9f9957355e4c056c1327301306fdc473ea3d41c80d050a5aba1",
+      "pairwise_ancestor_distance_sums": {
+        "h": 3,
+        "m": 4,
+        "k": 7
+      },
+      "left_value": "two",
+      "right_value": "root"
+    },
+    "distinct_literal_paths_can_refuse_before_ref_publication": {
+      "parent": "bdd1e2fd4f984c6934bedbee0d5236a24d58106d4ee0d70e128ca72b754e2b58",
+      "child": "4f17077dc41865688053a9d333ac4c16107014bcf169665c0cd8cebaceedb9ba",
+      "error": "Error: I/O error: path conflict: \"fresh\" is a file or link and cannot contain \"fresh/nested\"\n\nCaused by:\n    path conflict: \"fresh\" is a file or link and cannot contain \"fresh/nested\""
+    },
+    "move_routes_external_edits_and_keeps_local_recreation_separate": {
+      "rename": "5fe4e22f0986342ef82dfd928aeb7feb3290a6e11c22e725b23a79f0efb3f9a3",
+      "outside": "d6accbc387e6ba58287da3244997c0ca781091288bf7df2fbfdff53682fbabed",
+      "routed": "fe0a52439aeff91da81a7d5dfa83dfc8fbb9e86a5133fffdb9392fe3c038974b",
+      "recreation": "57bd845ca8bc8342257934d797c7ac05335e1ae42d79f00a9ab4be3e267a7f1b",
+      "combined": "a5c68c514f5e5934ab3344b56d9d70812e3bd432573dd979787d32148199032e",
+      "recreated_exec": false,
+      "routed_exec": true
+    },
+    "byte_mode_reads_can_hide_link_kind_that_grep_and_export_distinguish": {
+      "original": "57d134f7bc92d77d56baa327685a1443016247d205940f0d85b111e9582f4642",
+      "regular": "287b5653513f5eecb8cc0816ad8361c1b73c21a34fcb6df927e4a3462a894aa9",
+      "export": "ca10c74ec3999fbb3a822bf318527240fa414fca",
+      "base_tree_entry": "120000 blob 24fd12a2085f0afe3bb862aeeb164e0e0fc9217d\tlink",
+      "export_tree_entry": "100644 blob 24fd12a2085f0afe3bb862aeeb164e0e0fc9217d\tlink",
+      "before_grep": [
+        "    raw.txt:1: tool.sh"
+      ],
+      "after_grep": [
+        "[\u0394] link:1: tool.sh",
+        "    raw.txt:1: tool.sh"
+      ]
+    },
+    "pin_modes_and_explicit_rebase": {
+      "old_base": "49adf075958f4e7a79cc91139903160ffa93a967",
+      "new_base": "96306cb436d38c1d213a02087216fb54a71bf628",
+      "old_edit": "d6accbc387e6ba58287da3244997c0ca781091288bf7df2fbfdff53682fbabed",
+      "rebased": "41ec4fe4c474a49d66a9ef40e895cf7de69d4629f7e9326ceb0b7957868be7b1",
+      "old_exec": true,
+      "new_exec": false
+    },
+    "conflict_is_separate_data_and_resolution_is_contextual": {
+      "a": "a3ffc4820cf37eeb2089148d985ddc9c7e3bdfd28d13ee8d71953654501bc667",
+      "b": "cea1909d7013a1f53c4dba20411f903abc9e22884f1fb090cde94223fbfeea54",
+      "conflicted": "1388ba10e3b55883b334822c6493439a7c811e876bd419ddf6f7f248f1054169",
+      "conflict_id": "0e488920be828efa613429a1d9b65a3e22aa6ca38213476f0d310c9fd3459daf",
+      "conflict_key": "import:local:helper",
+      "dropped": "cea187273c7ef1b00d0ab002651625a494f38bbfc601eccdeead8071d153bdf9",
+      "chosen": "f68b9438ba469e08aa3b2cdc879905fb0b15c857b297915de5e6d6044531effd"
+    },
+    "distinct_declaration_body_replacements_commute_here": {
+      "a": "a12f458ee4d2456d4ba513b1e21371c149df1fd0e4e857d253668304965e9cd3",
+      "b": "65781a0a65fdf6352e838dbbf7fcc404ccadbda1092f92672cd04a50724c97aa",
+      "ab": "2a56863eed145b44c57ccea12f510afed89df93751728d9e5f35b85c35c85770",
+      "ba": "d47ecee04777dc216a92db24714062583cc861bba2138ca4fba2adfde2f047e1"
+    },
+    "clean_disjoint_source_composition_does_not_imply_runtime_compatibility": {
+      "producer": "cad9cb6c9d9f05f9174b48e61e31ba37f00d6b041ecdb2d04fac51fd94715fc3",
+      "consumer": "b7e7bbed4be9b32b533564f7d6d279e07f0d4d78a0b61c590071cca4ee0bb93d",
+      "combined": "08624abb75c0d523385aab9c209ceb0cabfde7167851bbae7a16e7ec1a973479",
+      "individual_output": "7",
+      "combined_error": "KeyError: 'new'"
+    }
+  }
+}

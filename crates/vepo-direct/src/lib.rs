@@ -2840,6 +2840,53 @@ pub fn read_base_file(
     Ok(source::read_base(repo_root, base_oid, &path)?.into_file())
 }
 
+/// Bind the requested repository path and its isolated Git handle together.
+/// Git's configured work directory need not be the requested path.
+pub struct PinnedRepo<'a> {
+    root: &'a Path,
+    repo: gix::Repository,
+}
+
+/// A single Delta's checked namespace and authenticated Git root.
+pub struct PinnedView<'a> {
+    view: VirtualView<'a>,
+    tree: source::PinnedTree<'a>,
+}
+
+impl<'a> PinnedRepo<'a> {
+    pub fn open(root: &'a Path) -> Result<Self, Box<gix::open::Error>> {
+        let repo = gix::open_opts(root, gix::open::Options::isolated())?;
+        Ok(Self { root, repo })
+    }
+
+    /// Authenticate each input independently even when alternatives share a pin.
+    pub fn view<'b>(
+        &'b self,
+        delta: &Delta,
+        cas: &'b CasStore,
+    ) -> Result<PinnedView<'b>, DirectError> {
+        let tree = source::open_tree(&self.repo, &delta.base.git_oid)?;
+        namespace::validate_from(self.root, delta, Some(&tree))?;
+        Ok(PinnedView {
+            view: VirtualView::for_delta(self.root, delta, cas),
+            tree: source::PinnedTree::new(tree),
+        })
+    }
+}
+
+impl PinnedView<'_> {
+    /// Project through the same authenticated root, including rename sources.
+    pub fn leaf(&mut self, rel_path: &str) -> Result<source::Leaf, DirectError> {
+        let path = validate_rel_path(rel_path)?;
+        source::project_from(
+            &path,
+            self.view.operations(&path),
+            self.view.cas,
+            |source| self.tree.read_leaf(source),
+        )
+    }
+}
+
 /// Zero-checkout virtual view over `Base(git_oid) ⊕ Δ`.
 /// Reads, greps, globs, and symbol-queries run directly in memory without touching or reading
 /// uncommitted local edits in the host working tree.
@@ -4850,6 +4897,124 @@ mod tests {
         git_cmd(dir, &["init", "-b", "main"]);
         git_cmd(dir, &["config", "user.name", "Vepo Test"]);
         git_cmd(dir, &["config", "user.email", "test@vepo.dev"]);
+    }
+
+    #[test]
+    fn pinned_leaves_reuse_descendants_only_within_one_input() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        init_git_repo(root);
+        fs::create_dir_all(root.join("src/nested")).unwrap();
+        let first = "src/nested/first.rs";
+        let second = "src/nested/second.rs";
+        fs::write(root.join(first), b"fn first() {}").unwrap();
+        fs::write(root.join(second), b"fn second() {}").unwrap();
+        git_cmd(root, &["add", "."]);
+        git_cmd(root, &["update-index", "--chmod=+x", second]);
+        git_cmd(root, &["commit", "-m", "nested files"]);
+        let store = VepoStore::init(root).unwrap();
+        let delta = store
+            .create_delta(
+                None,
+                vec![],
+                BaseRef {
+                    repo_root: root.display().to_string(),
+                    git_oid: git_cmd(root, &["rev-parse", "HEAD"]),
+                },
+                vec![],
+                Provenance::new("test", "nested files"),
+            )
+            .unwrap();
+
+        let repo = PinnedRepo::open(root).unwrap();
+        let mut view = repo.view(&delta, store.cas()).unwrap();
+        assert_eq!(view.tree.cached_descendants(), 0);
+        assert_eq!(
+            view.leaf(first).unwrap(),
+            source::Leaf::File(b"fn first() {}".to_vec(), false)
+        );
+        assert_eq!(view.tree.cached_descendants(), 2);
+        assert_eq!(
+            view.leaf(second).unwrap(),
+            source::Leaf::File(b"fn second() {}".to_vec(), true)
+        );
+        assert_eq!(
+            view.leaf("src/nested/missing.rs").unwrap(),
+            source::Leaf::Absent
+        );
+        assert_eq!(view.tree.cached_descendants(), 2);
+        let fresh = repo.view(&delta, store.cas()).unwrap();
+        assert_eq!(fresh.tree.cached_descendants(), 0);
+
+        let oid = git_cmd(root, &["rev-parse", &format!("HEAD:{first}")]);
+        let (prefix, suffix) = oid.split_at(2);
+        fs::remove_file(root.join(".git/objects").join(prefix).join(suffix)).unwrap();
+        assert!(view
+            .leaf(first)
+            .unwrap_err()
+            .to_string()
+            .contains("missing Git object"));
+    }
+
+    #[test]
+    fn descendant_admission_ignores_other_views_on_the_same_repo() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        init_git_repo(root);
+        fs::create_dir_all(root.join("src/nested")).unwrap();
+        let small = "src/nested/small.rs";
+        fs::write(root.join(small), b"fn small() {}").unwrap();
+        // Larger than the whole descendant budget, so its decode buffer is too.
+        fs::write(root.join("large.bin"), vec![b'x'; 5 * 1024 * 1024]).unwrap();
+        git_cmd(root, &["add", "."]);
+        git_cmd(root, &["commit", "-m", "large sibling"]);
+        let store = VepoStore::init(root).unwrap();
+        let delta = store
+            .create_delta(
+                None,
+                vec![],
+                BaseRef {
+                    repo_root: root.display().to_string(),
+                    git_oid: git_cmd(root, &["rev-parse", "HEAD"]),
+                },
+                vec![],
+                Provenance::new("test", "large sibling"),
+            )
+            .unwrap();
+        let size =
+            |rev: &str| -> usize { git_cmd(root, &["cat-file", "-s", rev]).parse().unwrap() };
+        let expected = (2, size("HEAD:src") + size("HEAD:src/nested"));
+        let leaf = source::Leaf::File(b"fn small() {}".to_vec(), false);
+
+        let quiet = PinnedRepo::open(root).unwrap();
+        let mut alone = quiet.view(&delta, store.cas()).unwrap();
+        assert_eq!(alone.leaf(small).unwrap(), leaf);
+        let alone = (alone.tree.cached_descendants(), alone.tree.cached_bytes());
+        assert_eq!(alone, expected);
+
+        // Another input reads the large blob first, through the same handle.
+        let shared = PinnedRepo::open(root).unwrap();
+        let mut other = shared.view(&delta, store.cas()).unwrap();
+        let mut view = shared.view(&delta, store.cas()).unwrap();
+        assert!(matches!(
+            other.leaf("large.bin").unwrap(),
+            source::Leaf::File(bytes, false) if bytes.len() == 5 * 1024 * 1024
+        ));
+        assert_eq!(
+            (other.tree.cached_descendants(), other.tree.cached_bytes()),
+            (0, 0)
+        );
+        assert_eq!(view.leaf(small).unwrap(), leaf);
+        assert_eq!(
+            (view.tree.cached_descendants(), view.tree.cached_bytes()),
+            alone
+        );
+        // The same input's own earlier large read changes nothing either.
+        assert_eq!(other.leaf(small).unwrap(), leaf);
+        assert_eq!(
+            (other.tree.cached_descendants(), other.tree.cached_bytes()),
+            alone
+        );
     }
 
     fn move_fixture(old: &[u8]) -> (TempDir, VepoStore, Delta) {

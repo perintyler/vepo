@@ -1,0 +1,3338 @@
+{
+  "binary": {
+    "sha256": "0b71cf9abaa2d0dea863d96c516d82ea679f6bc2b49ac43b7f97e9d6b1cab5fb",
+    "version": "vepo 0.1.0 (5a6883f, dirty)"
+  },
+  "check_selection": {
+    "revision": "99929dca204de1cf28e90fdeda774a6c6777e47754751baff6c46d9bcc19d217",
+    "selections": {
+      "ci66-docs": {
+        "clippy": [],
+        "fmt": true,
+        "test": []
+      },
+      "ci66-handoff": {
+        "clippy": [
+          "vepo-cli",
+          "vepo-core",
+          "vepo-direct",
+          "vepo-mcp"
+        ],
+        "fmt": true,
+        "test": [
+          "vepo-cli",
+          "vepo-core",
+          "vepo-direct",
+          "vepo-git",
+          "vepo-lift",
+          "vepo-mcp",
+          "vepo-project"
+        ]
+      },
+      "ci66-plan": {
+        "clippy": [
+          "vepo-mcp"
+        ],
+        "fmt": true,
+        "test": [
+          "vepo-cli",
+          "vepo-mcp"
+        ]
+      },
+      "ci66-restart": {
+        "clippy": [],
+        "fmt": true,
+        "test": []
+      },
+      "ci66-virtual": {
+        "clippy": [],
+        "fmt": true,
+        "test": []
+      },
+      "ci66-watch": {
+        "clippy": [
+          "vepo-mcp"
+        ],
+        "fmt": true,
+        "test": [
+          "vepo-cli",
+          "vepo-mcp"
+        ]
+      }
+    },
+    "workspace_dependency_edges": [
+      [
+        "vepo-cli",
+        "vepo-core"
+      ],
+      [
+        "vepo-cli",
+        "vepo-direct"
+      ],
+      [
+        "vepo-cli",
+        "vepo-git"
+      ],
+      [
+        "vepo-cli",
+        "vepo-lift"
+      ],
+      [
+        "vepo-cli",
+        "vepo-mcp"
+      ],
+      [
+        "vepo-cli",
+        "vepo-project"
+      ],
+      [
+        "vepo-direct",
+        "vepo-core"
+      ],
+      [
+        "vepo-direct",
+        "vepo-lift"
+      ],
+      [
+        "vepo-git",
+        "vepo-core"
+      ],
+      [
+        "vepo-git",
+        "vepo-direct"
+      ],
+      [
+        "vepo-lift",
+        "vepo-core"
+      ],
+      [
+        "vepo-mcp",
+        "vepo-core"
+      ],
+      [
+        "vepo-mcp",
+        "vepo-direct"
+      ],
+      [
+        "vepo-mcp",
+        "vepo-git"
+      ],
+      [
+        "vepo-mcp",
+        "vepo-lift"
+      ],
+      [
+        "vepo-mcp",
+        "vepo-project"
+      ],
+      [
+        "vepo-project",
+        "vepo-core"
+      ],
+      [
+        "vepo-project",
+        "vepo-direct"
+      ],
+      [
+        "vepo-project",
+        "vepo-lift"
+      ]
+    ]
+  },
+  "collaboration": {
+    "assignments": [
+      {
+        "actor": "/root/independence_lab",
+        "assigner": "/root",
+        "ref": "three.psur2dmR-independence"
+      }
+    ],
+    "messages": [
+      {
+        "recipient": "/root/algebra_lab",
+        "sender": "/root/independence_lab",
+        "subject": "Request structural dependency evidence"
+      },
+      {
+        "recipient": "/root/space_lab",
+        "sender": "/root/independence_lab",
+        "subject": "Request scoped verification receipts"
+      },
+      {
+        "recipient": "/root/independence_lab",
+        "sender": "/root/algebra_lab",
+        "subject": "Share ancestry and disjoint-edit runtime witnesses"
+      },
+      {
+        "recipient": "/root/independence_lab",
+        "sender": "/root/space_lab",
+        "subject": "Share scope table pilot and missing-dimension counterexample"
+      },
+      {
+        "recipient": "/root/algebra_lab",
+        "sender": "/root/independence_lab",
+        "subject": "Share ci66 path and test scope density"
+      }
+    ]
+  },
+  "heads": {
+    "ci66-docs": {
+      "base_oid": "cbf4767e8b8402f18a547b2fde29ab2224f0f315",
+      "conflicts": 0,
+      "id": "b1ae23b6f652e385dd740b181c6129af19a7f67ea43f5db826b50362f2cf7391",
+      "landed": false,
+      "ops": 6
+    },
+    "ci66-g4": {
+      "base_oid": "cb194d61fda3c3485fbdfb024e86185e4f77ee8b",
+      "conflicts": 0,
+      "id": "c3d31ed52850b909e6007b859e224b1bf3aee1057df10df041dd47ee521f7226",
+      "landed": false,
+      "ops": 53
+    },
+    "ci66-handoff": {
+      "base_oid": "cbf4767e8b8402f18a547b2fde29ab2224f0f315",
+      "conflicts": 0,
+      "id": "860e307da56c3e9f06402c36ccc5bee463686de76e5795ec09e93e6a1f482ca8",
+      "landed": false,
+      "ops": 17
+    },
+    "ci66-isolation-011156": {
+      "base_oid": "cb194d61fda3c3485fbdfb024e86185e4f77ee8b",
+      "conflicts": 0,
+      "id": "44efe0a0e9b324689ccc3d93c08eca5cd72f30995d46e459aa718ace38493ad5",
+      "landed": false,
+      "ops": 69
+    },
+    "ci66-plan": {
+      "base_oid": "cbf4767e8b8402f18a547b2fde29ab2224f0f315",
+      "conflicts": 0,
+      "id": "28bcf73434e4f7433ba1e0e26dec6d288581217fa572c4f6b4d83d1c3e2f742b",
+      "landed": false,
+      "ops": 4
+    },
+    "ci66-restart": {
+      "base_oid": "cbf4767e8b8402f18a547b2fde29ab2224f0f315",
+      "conflicts": 0,
+      "id": "014d838e7c02b8023c2c15b0f5064d9eb7265d7b6a910ab081312ba88fbf31b0",
+      "landed": false,
+      "ops": 1
+    },
+    "ci66-safe": {
+      "base_oid": "cb194d61fda3c3485fbdfb024e86185e4f77ee8b",
+      "conflicts": 0,
+      "id": "77bcac46f2ed2704e4f0cea70e892d2da746d05902c27b40c24b80db6e8004b9",
+      "landed": false,
+      "ops": 56
+    },
+    "ci66-virtual": {
+      "base_oid": "cbf4767e8b8402f18a547b2fde29ab2224f0f315",
+      "conflicts": 0,
+      "id": "1aa2deb5abcdc5454f4171590f5cfe51779fedc5f263b2b02e88de671348d190",
+      "landed": false,
+      "ops": 1
+    },
+    "ci66-watch": {
+      "base_oid": "cbf4767e8b8402f18a547b2fde29ab2224f0f315",
+      "conflicts": 0,
+      "id": "1b9711a9a5ea4e3bb3d10b47e5f094c3e56680cce396491c661a1b7cfeec8342",
+      "landed": false,
+      "ops": 24
+    },
+    "three.psur2dmR-algebra": {
+      "base_oid": "cb194d61fda3c3485fbdfb024e86185e4f77ee8b",
+      "conflicts": 0,
+      "id": "77bcac46f2ed2704e4f0cea70e892d2da746d05902c27b40c24b80db6e8004b9",
+      "landed": false,
+      "ops": 56
+    },
+    "three.psur2dmR-independence": {
+      "base_oid": "cb194d61fda3c3485fbdfb024e86185e4f77ee8b",
+      "conflicts": 0,
+      "id": "fc07049b02e419a41d68ed84e08293936c37f9a6dea76f08e4be91a9729a7d44",
+      "landed": false,
+      "ops": 57
+    },
+    "three.psur2dmR-space": {
+      "base_oid": "cb194d61fda3c3485fbdfb024e86185e4f77ee8b",
+      "conflicts": 0,
+      "id": "2aa4cc7cd1bd67dc4f03392855b34908630cb5daf5c29d840c25a808dbb85a50",
+      "landed": false,
+      "ops": 60
+    }
+  },
+  "histories": {
+    "ci66-docs": {
+      "events": [
+        {
+          "action": "update",
+          "id": 2191,
+          "new_delta_id": "b1ae23b6f652e385dd740b181c6129af19a7f67ea43f5db826b50362f2cf7391",
+          "old_delta_id": "feffc4c01df57f60f7f492fe8011edee2d595a9aa4a37d41c1cdcd62a2485bb3",
+          "ref_name": "ci66-docs",
+          "timestamp": "2026-12-19T00:44:34.108262+00:00"
+        },
+        {
+          "action": "update",
+          "id": 2189,
+          "new_delta_id": "feffc4c01df57f60f7f492fe8011edee2d595a9aa4a37d41c1cdcd62a2485bb3",
+          "old_delta_id": "8acbfb3ebe0d9f1b91e5942cd68289a5b5f137945569d78a0a54c3df70748290",
+          "ref_name": "ci66-docs",
+          "timestamp": "2026-12-19T00:44:33.999815+00:00"
+        },
+        {
+          "action": "update",
+          "id": 2171,
+          "new_delta_id": "8acbfb3ebe0d9f1b91e5942cd68289a5b5f137945569d78a0a54c3df70748290",
+          "old_delta_id": "d6a97dc2a53475b3985c119ccbe2eabadd140c2e5d5ff311909add03e2fb83f9",
+          "ref_name": "ci66-docs",
+          "timestamp": "2026-12-19T00:39:49.333602+00:00"
+        },
+        {
+          "action": "create",
+          "id": 2155,
+          "new_delta_id": "d6a97dc2a53475b3985c119ccbe2eabadd140c2e5d5ff311909add03e2fb83f9",
+          "old_delta_id": null,
+          "ref_name": "ci66-docs",
+          "timestamp": "2026-12-19T00:37:52.745011+00:00"
+        }
+      ],
+      "starts_with_creation": true
+    },
+    "ci66-g4": {
+      "events": [
+        {
+          "action": "update",
+          "id": 2199,
+          "new_delta_id": "c3d31ed52850b909e6007b859e224b1bf3aee1057df10df041dd47ee521f7226",
+          "old_delta_id": "99929dca204de1cf28e90fdeda774a6c6777e47754751baff6c46d9bcc19d217",
+          "ref_name": "ci66-g4",
+          "timestamp": "2026-12-19T00:45:15.288715+00:00"
+        },
+        {
+          "action": "create",
+          "id": 2198,
+          "new_delta_id": "99929dca204de1cf28e90fdeda774a6c6777e47754751baff6c46d9bcc19d217",
+          "old_delta_id": null,
+          "ref_name": "ci66-g4",
+          "timestamp": "2026-12-19T00:45:14.773331+00:00"
+        }
+      ],
+      "starts_with_creation": true
+    },
+    "ci66-handoff": {
+      "events": [
+        {
+          "action": "update",
+          "id": 2197,
+          "new_delta_id": "860e307da56c3e9f06402c36ccc5bee463686de76e5795ec09e93e6a1f482ca8",
+          "old_delta_id": "ce11b3ef14fab9478ff7577559e7a30b945280793ec6bbe345858f69b19367d2",
+          "ref_name": "ci66-handoff",
+          "timestamp": "2026-12-19T00:45:14.119404+00:00"
+        },
+        {
+          "action": "update",
+          "id": 2188,
+          "new_delta_id": "ce11b3ef14fab9478ff7577559e7a30b945280793ec6bbe345858f69b19367d2",
+          "old_delta_id": "5f71f0b579317f52d3ded25f615d76ab14a021ee05591cfc7ee3145b3b66923d",
+          "ref_name": "ci66-handoff",
+          "timestamp": "2026-12-19T00:44:06.551861+00:00"
+        },
+        {
+          "action": "update",
+          "id": 2185,
+          "new_delta_id": "5f71f0b579317f52d3ded25f615d76ab14a021ee05591cfc7ee3145b3b66923d",
+          "old_delta_id": "23dd3a4bdb06a2b838d8a36dfdf963ac226604c748b1b677911979cd9f491c90",
+          "ref_name": "ci66-handoff",
+          "timestamp": "2026-12-19T00:43:49.064768+00:00"
+        },
+        {
+          "action": "update",
+          "id": 2184,
+          "new_delta_id": "23dd3a4bdb06a2b838d8a36dfdf963ac226604c748b1b677911979cd9f491c90",
+          "old_delta_id": "ef1b77dd6c8e3e9aaab9275bcd5df29a03e367652f1f53bd016eca4ecddb5b51",
+          "ref_name": "ci66-handoff",
+          "timestamp": "2026-12-19T00:43:28.743247+00:00"
+        },
+        {
+          "action": "update",
+          "id": 2175,
+          "new_delta_id": "ef1b77dd6c8e3e9aaab9275bcd5df29a03e367652f1f53bd016eca4ecddb5b51",
+          "old_delta_id": "4fdd83d1d6373694d9d826e6b11442a2351219b07847aacb4237f81815d30162",
+          "ref_name": "ci66-handoff",
+          "timestamp": "2026-12-19T00:40:53.888201+00:00"
+        },
+        {
+          "action": "update",
+          "id": 2174,
+          "new_delta_id": "4fdd83d1d6373694d9d826e6b11442a2351219b07847aacb4237f81815d30162",
+          "old_delta_id": "9905d9b78408913dbddb03941d82a84cc1c670726e681fa131cfb97664dc6a43",
+          "ref_name": "ci66-handoff",
+          "timestamp": "2026-12-19T00:40:53.807636+00:00"
+        },
+        {
+          "action": "update",
+          "id": 2173,
+          "new_delta_id": "9905d9b78408913dbddb03941d82a84cc1c670726e681fa131cfb97664dc6a43",
+          "old_delta_id": "5504cc0671416c12dc9328d5e1465dbaf0659777f5c79f8758232e809e95022b",
+          "ref_name": "ci66-handoff",
+          "timestamp": "2026-12-19T00:40:53.498421+00:00"
+        },
+        {
+          "action": "update",
+          "id": 2172,
+          "new_delta_id": "5504cc0671416c12dc9328d5e1465dbaf0659777f5c79f8758232e809e95022b",
+          "old_delta_id": "d6a97dc2a53475b3985c119ccbe2eabadd140c2e5d5ff311909add03e2fb83f9",
+          "ref_name": "ci66-handoff",
+          "timestamp": "2026-12-19T00:40:53.381888+00:00"
+        },
+        {
+          "action": "create",
+          "id": 2157,
+          "new_delta_id": "d6a97dc2a53475b3985c119ccbe2eabadd140c2e5d5ff311909add03e2fb83f9",
+          "old_delta_id": null,
+          "ref_name": "ci66-handoff",
+          "timestamp": "2026-12-19T00:37:52.785998+00:00"
+        }
+      ],
+      "starts_with_creation": true
+    },
+    "ci66-isolation-011156": {
+      "events": [
+        {
+          "action": "update",
+          "id": 2229,
+          "new_delta_id": "44efe0a0e9b324689ccc3d93c08eca5cd72f30995d46e459aa718ace38493ad5",
+          "old_delta_id": "8e88bccfd82f728e97285603e7c51e431d98da7e5539edf278faffc96f248cc0",
+          "ref_name": "ci66-isolation-011156",
+          "timestamp": "2026-12-19T01:18:17.611055+00:00"
+        },
+        {
+          "action": "update",
+          "id": 2228,
+          "new_delta_id": "8e88bccfd82f728e97285603e7c51e431d98da7e5539edf278faffc96f248cc0",
+          "old_delta_id": "f705e0957318eaf2acc313b6435cc25c89a77e2a44d0e946bb17e6df3c6d2d86",
+          "ref_name": "ci66-isolation-011156",
+          "timestamp": "2026-12-19T01:18:17.473804+00:00"
+        },
+        {
+          "action": "update",
+          "id": 2227,
+          "new_delta_id": "f705e0957318eaf2acc313b6435cc25c89a77e2a44d0e946bb17e6df3c6d2d86",
+          "old_delta_id": "68c7e0674d958ac2eae08cff0ad216b3b84b62a42fd54d0d0e0e23ce0b58529a",
+          "ref_name": "ci66-isolation-011156",
+          "timestamp": "2026-12-19T01:18:17.368566+00:00"
+        },
+        {
+          "action": "update",
+          "id": 2226,
+          "new_delta_id": "68c7e0674d958ac2eae08cff0ad216b3b84b62a42fd54d0d0e0e23ce0b58529a",
+          "old_delta_id": "1d95bcb0604b20c9defe578fdbd33b1a1376fa759a4db67fdd98ad0ca90a38e0",
+          "ref_name": "ci66-isolation-011156",
+          "timestamp": "2026-12-19T01:16:07.478631+00:00"
+        },
+        {
+          "action": "update",
+          "id": 2225,
+          "new_delta_id": "1d95bcb0604b20c9defe578fdbd33b1a1376fa759a4db67fdd98ad0ca90a38e0",
+          "old_delta_id": "fa4ad803861e646169ed4e01cd1277a571c63afe7d25b73a763dbd75ed184390",
+          "ref_name": "ci66-isolation-011156",
+          "timestamp": "2026-12-19T01:16:07.262635+00:00"
+        },
+        {
+          "action": "update",
+          "id": 2224,
+          "new_delta_id": "fa4ad803861e646169ed4e01cd1277a571c63afe7d25b73a763dbd75ed184390",
+          "old_delta_id": "aaa4ec1bdc5d7d003a2a86339f62cdd6f6b76c0d389350ef54d2c26c29cf5072",
+          "ref_name": "ci66-isolation-011156",
+          "timestamp": "2026-12-19T01:16:07.056278+00:00"
+        },
+        {
+          "action": "update",
+          "id": 2223,
+          "new_delta_id": "aaa4ec1bdc5d7d003a2a86339f62cdd6f6b76c0d389350ef54d2c26c29cf5072",
+          "old_delta_id": "adf9ad246e691b57bd9dbe88fc48ed5b3083d30bd18a607bbd10f4e5389fae5e",
+          "ref_name": "ci66-isolation-011156",
+          "timestamp": "2026-12-19T01:16:06.894140+00:00"
+        },
+        {
+          "action": "update",
+          "id": 2222,
+          "new_delta_id": "adf9ad246e691b57bd9dbe88fc48ed5b3083d30bd18a607bbd10f4e5389fae5e",
+          "old_delta_id": "77bcac46f2ed2704e4f0cea70e892d2da746d05902c27b40c24b80db6e8004b9",
+          "ref_name": "ci66-isolation-011156",
+          "timestamp": "2026-12-19T01:16:06.417258+00:00"
+        },
+        {
+          "action": "create",
+          "id": 2218,
+          "new_delta_id": "77bcac46f2ed2704e4f0cea70e892d2da746d05902c27b40c24b80db6e8004b9",
+          "old_delta_id": null,
+          "ref_name": "ci66-isolation-011156",
+          "timestamp": "2026-12-19T01:11:56.124485+00:00"
+        }
+      ],
+      "starts_with_creation": true
+    },
+    "ci66-plan": {
+      "events": [
+        {
+          "action": "update",
+          "id": 2168,
+          "new_delta_id": "28bcf73434e4f7433ba1e0e26dec6d288581217fa572c4f6b4d83d1c3e2f742b",
+          "old_delta_id": "6b58b6e4ad27dff2b096e2910d8a39e408701ba7fc177d967f2c9c8d2dc57e03",
+          "ref_name": "ci66-plan",
+          "timestamp": "2026-12-19T00:39:23.683621+00:00"
+        },
+        {
+          "action": "update",
+          "id": 2167,
+          "new_delta_id": "6b58b6e4ad27dff2b096e2910d8a39e408701ba7fc177d967f2c9c8d2dc57e03",
+          "old_delta_id": "1edd76de4674a47d297f21084cced6555eb685b1e7ab8c7805cfa068bd4ab7a4",
+          "ref_name": "ci66-plan",
+          "timestamp": "2026-12-19T00:39:15.871591+00:00"
+        },
+        {
+          "action": "update",
+          "id": 2164,
+          "new_delta_id": "1edd76de4674a47d297f21084cced6555eb685b1e7ab8c7805cfa068bd4ab7a4",
+          "old_delta_id": "edbcdb3723b4dca5fbd2bc4971c1e66f044663f084ba61061a3aa5432efb15b8",
+          "ref_name": "ci66-plan",
+          "timestamp": "2026-12-19T00:38:56.296589+00:00"
+        },
+        {
+          "action": "update",
+          "id": 2163,
+          "new_delta_id": "edbcdb3723b4dca5fbd2bc4971c1e66f044663f084ba61061a3aa5432efb15b8",
+          "old_delta_id": "4e983c7715f49b9e24c13ad486bbf2702a3dc9a6263313de088af94a78360555",
+          "ref_name": "ci66-plan",
+          "timestamp": "2026-12-19T00:38:48.127031+00:00"
+        },
+        {
+          "action": "update",
+          "id": 2162,
+          "new_delta_id": "4e983c7715f49b9e24c13ad486bbf2702a3dc9a6263313de088af94a78360555",
+          "old_delta_id": "4320ef73afecdcd34f998bc40aa3e11bccd1e30fa6ed84ee65f928eae6a45730",
+          "ref_name": "ci66-plan",
+          "timestamp": "2026-12-19T00:38:38.830542+00:00"
+        },
+        {
+          "action": "update",
+          "id": 2161,
+          "new_delta_id": "4320ef73afecdcd34f998bc40aa3e11bccd1e30fa6ed84ee65f928eae6a45730",
+          "old_delta_id": "d6a97dc2a53475b3985c119ccbe2eabadd140c2e5d5ff311909add03e2fb83f9",
+          "ref_name": "ci66-plan",
+          "timestamp": "2026-12-19T00:38:24.974747+00:00"
+        },
+        {
+          "action": "create",
+          "id": 2153,
+          "new_delta_id": "d6a97dc2a53475b3985c119ccbe2eabadd140c2e5d5ff311909add03e2fb83f9",
+          "old_delta_id": null,
+          "ref_name": "ci66-plan",
+          "timestamp": "2026-12-19T00:37:52.706311+00:00"
+        }
+      ],
+      "starts_with_creation": true
+    },
+    "ci66-restart": {
+      "events": [
+        {
+          "action": "update",
+          "id": 2190,
+          "new_delta_id": "014d838e7c02b8023c2c15b0f5064d9eb7265d7b6a910ab081312ba88fbf31b0",
+          "old_delta_id": "66c75575653589d0f7ba71d684c099f3b67b4809547aeea3f263daa4d541da9c",
+          "ref_name": "ci66-restart",
+          "timestamp": "2026-12-19T00:44:34.053693+00:00"
+        },
+        {
+          "action": "update",
+          "id": 2186,
+          "new_delta_id": "66c75575653589d0f7ba71d684c099f3b67b4809547aeea3f263daa4d541da9c",
+          "old_delta_id": "877e421f0fe8b3e6eea27da7b11164b04e00de3aeb6f6981280be8a0dc0bf5ca",
+          "ref_name": "ci66-restart",
+          "timestamp": "2026-12-19T00:43:52.426192+00:00"
+        },
+        {
+          "action": "update",
+          "id": 2165,
+          "new_delta_id": "877e421f0fe8b3e6eea27da7b11164b04e00de3aeb6f6981280be8a0dc0bf5ca",
+          "old_delta_id": "d6a97dc2a53475b3985c119ccbe2eabadd140c2e5d5ff311909add03e2fb83f9",
+          "ref_name": "ci66-restart",
+          "timestamp": "2026-12-19T00:39:02.367940+00:00"
+        },
+        {
+          "action": "create",
+          "id": 2154,
+          "new_delta_id": "d6a97dc2a53475b3985c119ccbe2eabadd140c2e5d5ff311909add03e2fb83f9",
+          "old_delta_id": null,
+          "ref_name": "ci66-restart",
+          "timestamp": "2026-12-19T00:37:52.725707+00:00"
+        }
+      ],
+      "starts_with_creation": true
+    },
+    "ci66-safe": {
+      "events": [
+        {
+          "action": "update",
+          "id": 2212,
+          "new_delta_id": "77bcac46f2ed2704e4f0cea70e892d2da746d05902c27b40c24b80db6e8004b9",
+          "old_delta_id": "49cebe0a647fef5b7adc5e686b7424664028c86f0d04c74e9a23ce377140dd5a",
+          "ref_name": "ci66-safe",
+          "timestamp": "2026-12-19T00:48:22.415866+00:00"
+        },
+        {
+          "action": "update",
+          "id": 2211,
+          "new_delta_id": "49cebe0a647fef5b7adc5e686b7424664028c86f0d04c74e9a23ce377140dd5a",
+          "old_delta_id": "cfe6648c266980e2f5c310bd137639eb42af03561a8acd7e0c7cccb829ff7d1a",
+          "ref_name": "ci66-safe",
+          "timestamp": "2026-12-19T00:48:22.184572+00:00"
+        },
+        {
+          "action": "update",
+          "id": 2209,
+          "new_delta_id": "cfe6648c266980e2f5c310bd137639eb42af03561a8acd7e0c7cccb829ff7d1a",
+          "old_delta_id": "5b24b1a438a87ffea2acdddf790d6515590ab49190018025b722dadfd1f9e695",
+          "ref_name": "ci66-safe",
+          "timestamp": "2026-12-19T00:48:21.221187+00:00"
+        },
+        {
+          "action": "update",
+          "id": 2208,
+          "new_delta_id": "5b24b1a438a87ffea2acdddf790d6515590ab49190018025b722dadfd1f9e695",
+          "old_delta_id": "c3d31ed52850b909e6007b859e224b1bf3aee1057df10df041dd47ee521f7226",
+          "ref_name": "ci66-safe",
+          "timestamp": "2026-12-19T00:48:18.858863+00:00"
+        },
+        {
+          "action": "create",
+          "id": 2207,
+          "new_delta_id": "c3d31ed52850b909e6007b859e224b1bf3aee1057df10df041dd47ee521f7226",
+          "old_delta_id": null,
+          "ref_name": "ci66-safe",
+          "timestamp": "2026-12-19T00:48:17.516483+00:00"
+        }
+      ],
+      "starts_with_creation": true
+    },
+    "ci66-virtual": {
+      "events": [
+        {
+          "action": "update",
+          "id": 2179,
+          "new_delta_id": "1aa2deb5abcdc5454f4171590f5cfe51779fedc5f263b2b02e88de671348d190",
+          "old_delta_id": "37f5ed6fa0017f6dadb4b938c9f4ad803c3b34ecf689f7ed8def584cad3dc36e",
+          "ref_name": "ci66-virtual",
+          "timestamp": "2026-12-19T00:41:56.083945+00:00"
+        },
+        {
+          "action": "update",
+          "id": 2176,
+          "new_delta_id": "37f5ed6fa0017f6dadb4b938c9f4ad803c3b34ecf689f7ed8def584cad3dc36e",
+          "old_delta_id": "d6a97dc2a53475b3985c119ccbe2eabadd140c2e5d5ff311909add03e2fb83f9",
+          "ref_name": "ci66-virtual",
+          "timestamp": "2026-12-19T00:41:04.528990+00:00"
+        },
+        {
+          "action": "create",
+          "id": 2158,
+          "new_delta_id": "d6a97dc2a53475b3985c119ccbe2eabadd140c2e5d5ff311909add03e2fb83f9",
+          "old_delta_id": null,
+          "ref_name": "ci66-virtual",
+          "timestamp": "2026-12-19T00:37:52.804080+00:00"
+        }
+      ],
+      "starts_with_creation": true
+    },
+    "ci66-watch": {
+      "events": [
+        {
+          "action": "update",
+          "id": 2183,
+          "new_delta_id": "1b9711a9a5ea4e3bb3d10b47e5f094c3e56680cce396491c661a1b7cfeec8342",
+          "old_delta_id": "a66fba099ade700753a47a999e225e49d79aa0157e9a45bbc41168af822fbc75",
+          "ref_name": "ci66-watch",
+          "timestamp": "2026-12-19T00:43:25.157656+00:00"
+        },
+        {
+          "action": "update",
+          "id": 2178,
+          "new_delta_id": "a66fba099ade700753a47a999e225e49d79aa0157e9a45bbc41168af822fbc75",
+          "old_delta_id": "256381d842e36607e041d0241d78ddad644c0eb1552d6db621f94af443f298e8",
+          "ref_name": "ci66-watch",
+          "timestamp": "2026-12-19T00:41:55.993055+00:00"
+        },
+        {
+          "action": "update",
+          "id": 2177,
+          "new_delta_id": "256381d842e36607e041d0241d78ddad644c0eb1552d6db621f94af443f298e8",
+          "old_delta_id": "e997c0758a0a2dd6edd0ed51265459acf84ca4c37c3826d1940e6ddaa17cccd5",
+          "ref_name": "ci66-watch",
+          "timestamp": "2026-12-19T00:41:55.892416+00:00"
+        },
+        {
+          "action": "update",
+          "id": 2166,
+          "new_delta_id": "e997c0758a0a2dd6edd0ed51265459acf84ca4c37c3826d1940e6ddaa17cccd5",
+          "old_delta_id": "d6a97dc2a53475b3985c119ccbe2eabadd140c2e5d5ff311909add03e2fb83f9",
+          "ref_name": "ci66-watch",
+          "timestamp": "2026-12-19T00:39:11.214020+00:00"
+        },
+        {
+          "action": "create",
+          "id": 2156,
+          "new_delta_id": "d6a97dc2a53475b3985c119ccbe2eabadd140c2e5d5ff311909add03e2fb83f9",
+          "old_delta_id": null,
+          "ref_name": "ci66-watch",
+          "timestamp": "2026-12-19T00:37:52.763556+00:00"
+        }
+      ],
+      "starts_with_creation": true
+    },
+    "three.psur2dmR-algebra": {
+      "events": [
+        {
+          "action": "create",
+          "id": 2245,
+          "new_delta_id": "77bcac46f2ed2704e4f0cea70e892d2da746d05902c27b40c24b80db6e8004b9",
+          "old_delta_id": null,
+          "ref_name": "three.psur2dmR-algebra",
+          "timestamp": "2026-12-19T01:33:20.044699+00:00"
+        }
+      ],
+      "starts_with_creation": true
+    },
+    "three.psur2dmR-independence": {
+      "events": [
+        {
+          "action": "update",
+          "id": 2264,
+          "new_delta_id": "fc07049b02e419a41d68ed84e08293936c37f9a6dea76f08e4be91a9729a7d44",
+          "old_delta_id": "77bcac46f2ed2704e4f0cea70e892d2da746d05902c27b40c24b80db6e8004b9",
+          "ref_name": "three.psur2dmR-independence",
+          "timestamp": "2026-12-19T01:40:23.116012+00:00"
+        },
+        {
+          "action": "create",
+          "id": 2244,
+          "new_delta_id": "77bcac46f2ed2704e4f0cea70e892d2da746d05902c27b40c24b80db6e8004b9",
+          "old_delta_id": null,
+          "ref_name": "three.psur2dmR-independence",
+          "timestamp": "2026-12-19T01:33:20.023433+00:00"
+        }
+      ],
+      "starts_with_creation": true
+    },
+    "three.psur2dmR-space": {
+      "events": [
+        {
+          "action": "update",
+          "id": 2271,
+          "new_delta_id": "2aa4cc7cd1bd67dc4f03392855b34908630cb5daf5c29d840c25a808dbb85a50",
+          "old_delta_id": "6c3caff1022aead1067cc73d81d79902616ca4b6a5eaf13e5e41aa4d374de20a",
+          "ref_name": "three.psur2dmR-space",
+          "timestamp": "2026-12-19T01:43:20.500293+00:00"
+        },
+        {
+          "action": "update",
+          "id": 2269,
+          "new_delta_id": "6c3caff1022aead1067cc73d81d79902616ca4b6a5eaf13e5e41aa4d374de20a",
+          "old_delta_id": "77bcac46f2ed2704e4f0cea70e892d2da746d05902c27b40c24b80db6e8004b9",
+          "ref_name": "three.psur2dmR-space",
+          "timestamp": "2026-12-19T01:41:38.391626+00:00"
+        },
+        {
+          "action": "create",
+          "id": 2246,
+          "new_delta_id": "77bcac46f2ed2704e4f0cea70e892d2da746d05902c27b40c24b80db6e8004b9",
+          "old_delta_id": null,
+          "ref_name": "three.psur2dmR-space",
+          "timestamp": "2026-12-19T01:33:20.063288+00:00"
+        }
+      ],
+      "starts_with_creation": true
+    }
+  },
+  "inferred_contracts": [
+    {
+      "consumer": "ci66-watch",
+      "matches": [
+        {
+          "line": 234,
+          "text": "let current = if self.plan.watch_ms.is_some() {"
+        }
+      ],
+      "path": "crates/vepo-mcp/src/flow.rs",
+      "revision": "1b9711a9a5ea4e3bb3d10b47e5f094c3e56680cce396491c661a1b7cfeec8342",
+      "supplier": "ci66-plan"
+    },
+    {
+      "consumer": "ci66-docs",
+      "matches": [
+        {
+          "line": 39,
+          "text": "\"watch_ms\": 1000"
+        },
+        {
+          "line": 59,
+          "text": "\"watch_ms\": 1000,"
+        }
+      ],
+      "path": "examples/integration/README.md",
+      "revision": "b1ae23b6f652e385dd740b181c6129af19a7f67ea43f5db826b50362f2cf7391",
+      "supplier": "ci66-watch"
+    },
+    {
+      "consumer": "ci66-docs",
+      "matches": [
+        {
+          "line": 60,
+          "text": "\"virtual_compute\": {"
+        }
+      ],
+      "path": "examples/integration/README.md",
+      "revision": "b1ae23b6f652e385dd740b181c6129af19a7f67ea43f5db826b50362f2cf7391",
+      "supplier": "ci66-plan"
+    },
+    {
+      "consumer": "ci66-restart",
+      "matches": [
+        {
+          "line": 76,
+          "text": "groups=[[name] for name in names], target_ref=target_ref, watch_ms=WATCH_MS,"
+        }
+      ],
+      "path": "examples/integration/watch.py",
+      "revision": "014d838e7c02b8023c2c15b0f5064d9eb7265d7b6a910ab081312ba88fbf31b0",
+      "supplier": "ci66-watch"
+    },
+    {
+      "consumer": "ci66-restart",
+      "matches": [
+        {
+          "line": 76,
+          "text": "groups=[[name] for name in names], target_ref=target_ref, watch_ms=WATCH_MS,"
+        }
+      ],
+      "path": "examples/integration/watch.py",
+      "revision": "014d838e7c02b8023c2c15b0f5064d9eb7265d7b6a910ab081312ba88fbf31b0",
+      "supplier": "ci66-plan"
+    },
+    {
+      "consumer": "ci66-virtual",
+      "matches": [
+        {
+          "line": 66,
+          "text": "\"watch_ms\": 100,"
+        }
+      ],
+      "path": "examples/integration/virtual_watch.py",
+      "revision": "1aa2deb5abcdc5454f4171590f5cfe51779fedc5f263b2b02e88de671348d190",
+      "supplier": "ci66-watch"
+    },
+    {
+      "consumer": "ci66-virtual",
+      "matches": [
+        {
+          "line": 67,
+          "text": "\"virtual_compute\": {\"steps\": [{"
+        }
+      ],
+      "path": "examples/integration/virtual_watch.py",
+      "revision": "1aa2deb5abcdc5454f4171590f5cfe51779fedc5f263b2b02e88de671348d190",
+      "supplier": "ci66-plan"
+    }
+  ],
+  "local_git": {
+    "head": "5a6883f9c53973679fff546aab445b7787c48655",
+    "target_oid": "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "target_ref": "refs/remotes/origin/main"
+  },
+  "operations": {
+    "014d838e7c02b8023c2c15b0f5064d9eb7265d7b6a910ab081312ba88fbf31b0": [
+      {
+        "key": "file:*",
+        "path": "examples/integration/watch.py",
+        "tier": "T3"
+      }
+    ],
+    "1aa2deb5abcdc5454f4171590f5cfe51779fedc5f263b2b02e88de671348d190": [
+      {
+        "key": "file:*",
+        "path": "examples/integration/virtual_watch.py",
+        "tier": "T3"
+      }
+    ],
+    "1b9711a9a5ea4e3bb3d10b47e5f094c3e56680cce396491c661a1b7cfeec8342": [
+      {
+        "key": "import:2a9f4ff99293:2a9f4ff99293",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "import:8c2e0f2ceb44:8c2e0f2ceb44",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:Flow#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:Key#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:Session#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:identity#doc",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Drop:for:Flow::drop#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Flow::attach#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Flow::barrier#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Flow::start#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Session::reconcile#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Session::watch#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Session::evaluate#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:State::reconcile#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:State::enqueue#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:State::participants#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:State::refresh#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:tests#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "hunk:47..47",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:75..75",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:138..183",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:264..264",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:297..326",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:113..115",
+        "path": "crates/vepo-mcp/src/shared.rs",
+        "tier": "T2"
+      }
+    ],
+    "28bcf73434e4f7433ba1e0e26dec6d288581217fa572c4f6b4d83d1c3e2f742b": [
+      {
+        "key": "decl:tests#body",
+        "path": "crates/vepo-mcp/src/flow/identity.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:Plan#body",
+        "path": "crates/vepo-mcp/src/flow/plan.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Plan::validate#body",
+        "path": "crates/vepo-mcp/src/flow/plan.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:tests#body",
+        "path": "crates/vepo-mcp/src/flow/plan.rs",
+        "tier": "T1"
+      }
+    ],
+    "2aa4cc7cd1bd67dc4f03392855b34908630cb5daf5c29d840c25a808dbb85a50": [
+      {
+        "key": "hunk:45..46",
+        "path": "README.md",
+        "tier": "T2"
+      },
+      {
+        "key": "decl:Command#body",
+        "path": "crates/vepo-cli/src/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:run#body",
+        "path": "crates/vepo-cli/src/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:Cmd#body",
+        "path": "crates/vepo-cli/src/main.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:draft_edits_survive_restart_undo_fork_and_gc#body",
+        "path": "crates/vepo-cli/tests/draft_edits.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:phase1_lca_sibling_revert_symmetry_and_selective_op_log_undo#body",
+        "path": "crates/vepo-cli/tests/e2e.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "hunk:893..895",
+        "path": "crates/vepo-core/src/store.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "decl:impl:DraftReader<'_>::changed_paths#body",
+        "path": "crates/vepo-core/src/store/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:VepoStore::draft_snapshot#body",
+        "path": "crates/vepo-core/src/store/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "hunk:87..93",
+        "path": "crates/vepo-core/src/store/drafts.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:99..99",
+        "path": "crates/vepo-core/src/store/drafts.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "decl:DraftChange#body",
+        "path": "crates/vepo-direct/src/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:tests#body",
+        "path": "crates/vepo-direct/src/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:Request#body",
+        "path": "crates/vepo-direct/src/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:Response#body",
+        "path": "crates/vepo-direct/src/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:run#body",
+        "path": "crates/vepo-direct/src/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "import:2a9f4ff99293:2a9f4ff99293",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "import:8c2e0f2ceb44:8c2e0f2ceb44",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:Flow#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:Key#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:Session#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:identity#doc",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Drop:for:Flow::drop#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Flow::attach#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Flow::barrier#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Flow::start#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Session::reconcile#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Session::watch#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Session::evaluate#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:State::reconcile#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:State::enqueue#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:State::participants#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:State::refresh#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:tests#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "hunk:47..47",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:75..75",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:138..183",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:264..264",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:297..326",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "decl:tests#body",
+        "path": "crates/vepo-mcp/src/flow/identity.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:Plan#body",
+        "path": "crates/vepo-mcp/src/flow/plan.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Plan::validate#body",
+        "path": "crates/vepo-mcp/src/flow/plan.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:tests#body",
+        "path": "crates/vepo-mcp/src/flow/plan.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:tool_definitions#body",
+        "path": "crates/vepo-mcp/src/lib.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "hunk:113..115",
+        "path": "crates/vepo-mcp/src/shared.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:86..91",
+        "path": "docs/AGENT_DRAFTS.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:97..97",
+        "path": "docs/AGENT_DRAFTS.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:105..105",
+        "path": "docs/AGENT_DRAFTS.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:113..114",
+        "path": "docs/AGENT_DRAFTS.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:2..3",
+        "path": "examples/integration/README.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:15..15",
+        "path": "examples/integration/README.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:23..23",
+        "path": "examples/integration/README.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:33..43",
+        "path": "examples/integration/README.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:64..73",
+        "path": "examples/integration/README.md",
+        "tier": "T2"
+      },
+      {
+        "key": "file:*",
+        "path": "examples/integration/virtual_watch.py",
+        "tier": "T3"
+      },
+      {
+        "key": "file:*",
+        "path": "examples/integration/watch.py",
+        "tier": "T3"
+      },
+      {
+        "key": "file:*",
+        "path": "research/repository-space/REPORT.md",
+        "tier": "T3"
+      },
+      {
+        "key": "file:*",
+        "path": "research/repository-space/checks.py",
+        "tier": "T3"
+      },
+      {
+        "key": "file:*",
+        "path": "research/repository-space/observations.json",
+        "tier": "T3"
+      },
+      {
+        "key": "file:*",
+        "path": "research/repository-space/pilot.py",
+        "tier": "T3"
+      }
+    ],
+    "44efe0a0e9b324689ccc3d93c08eca5cd72f30995d46e459aa718ace38493ad5": [
+      {
+        "key": "hunk:45..46",
+        "path": "README.md",
+        "tier": "T2"
+      },
+      {
+        "key": "decl:Command#body",
+        "path": "crates/vepo-cli/src/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:run#body",
+        "path": "crates/vepo-cli/src/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:Cmd#body",
+        "path": "crates/vepo-cli/src/main.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:draft_edits_survive_restart_undo_fork_and_gc#body",
+        "path": "crates/vepo-cli/tests/draft_edits.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:phase1_lca_sibling_revert_symmetry_and_selective_op_log_undo#body",
+        "path": "crates/vepo-cli/tests/e2e.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "hunk:893..895",
+        "path": "crates/vepo-core/src/store.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "decl:impl:DraftReader<'_>::changed_paths#body",
+        "path": "crates/vepo-core/src/store/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:VepoStore::draft_snapshot#body",
+        "path": "crates/vepo-core/src/store/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "hunk:87..93",
+        "path": "crates/vepo-core/src/store/drafts.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:99..99",
+        "path": "crates/vepo-core/src/store/drafts.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "decl:DraftChange#body",
+        "path": "crates/vepo-direct/src/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:tests#body",
+        "path": "crates/vepo-direct/src/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:Request#body",
+        "path": "crates/vepo-direct/src/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:Response#body",
+        "path": "crates/vepo-direct/src/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:run#body",
+        "path": "crates/vepo-direct/src/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "import:f443798de764:f443798de764",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "import:2a9f4ff99293:2a9f4ff99293",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "import:8c2e0f2ceb44:8c2e0f2ceb44",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:investigation#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Entry#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:Entry#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:Flow#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:Key#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:Session#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:identity#doc",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Drop:for:Flow::drop#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Flow::attach#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Flow::barrier#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Flow::start#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Session::ensure_current#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Session::reconcile#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Session::watch#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Session::evaluate#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Session::work#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:State::reconcile#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:State::enqueue#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:State::next_work#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:State::participants#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:State::refresh#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:State::report#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:tests#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "hunk:61..65",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:89..89",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:155..214",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:262..262",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:296..296",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:348..391",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "decl:tests#body",
+        "path": "crates/vepo-mcp/src/flow/identity.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "file:*",
+        "path": "crates/vepo-mcp/src/flow/investigation.rs",
+        "tier": "T3"
+      },
+      {
+        "key": "decl:MAX_FAILURE_PROBES#body",
+        "path": "crates/vepo-mcp/src/flow/plan.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:Plan#body",
+        "path": "crates/vepo-mcp/src/flow/plan.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Plan::validate#body",
+        "path": "crates/vepo-mcp/src/flow/plan.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:tests#body",
+        "path": "crates/vepo-mcp/src/flow/plan.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:tool_definitions#body",
+        "path": "crates/vepo-mcp/src/lib.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "hunk:113..115",
+        "path": "crates/vepo-mcp/src/shared.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "decl:verify#body",
+        "path": "crates/vepo-mcp/src/verify.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "hunk:86..91",
+        "path": "docs/AGENT_DRAFTS.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:97..97",
+        "path": "docs/AGENT_DRAFTS.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:105..105",
+        "path": "docs/AGENT_DRAFTS.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:113..114",
+        "path": "docs/AGENT_DRAFTS.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:2..3",
+        "path": "examples/integration/README.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:15..15",
+        "path": "examples/integration/README.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:23..23",
+        "path": "examples/integration/README.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:33..43",
+        "path": "examples/integration/README.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:64..73",
+        "path": "examples/integration/README.md",
+        "tier": "T2"
+      },
+      {
+        "key": "file:*",
+        "path": "examples/integration/isolation.py",
+        "tier": "T3"
+      },
+      {
+        "key": "file:*",
+        "path": "examples/integration/virtual_watch.py",
+        "tier": "T3"
+      },
+      {
+        "key": "file:*",
+        "path": "examples/integration/watch.py",
+        "tier": "T3"
+      }
+    ],
+    "77bcac46f2ed2704e4f0cea70e892d2da746d05902c27b40c24b80db6e8004b9": [
+      {
+        "key": "hunk:45..46",
+        "path": "README.md",
+        "tier": "T2"
+      },
+      {
+        "key": "decl:Command#body",
+        "path": "crates/vepo-cli/src/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:run#body",
+        "path": "crates/vepo-cli/src/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:Cmd#body",
+        "path": "crates/vepo-cli/src/main.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:draft_edits_survive_restart_undo_fork_and_gc#body",
+        "path": "crates/vepo-cli/tests/draft_edits.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:phase1_lca_sibling_revert_symmetry_and_selective_op_log_undo#body",
+        "path": "crates/vepo-cli/tests/e2e.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "hunk:893..895",
+        "path": "crates/vepo-core/src/store.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "decl:impl:DraftReader<'_>::changed_paths#body",
+        "path": "crates/vepo-core/src/store/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:VepoStore::draft_snapshot#body",
+        "path": "crates/vepo-core/src/store/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "hunk:87..93",
+        "path": "crates/vepo-core/src/store/drafts.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:99..99",
+        "path": "crates/vepo-core/src/store/drafts.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "decl:DraftChange#body",
+        "path": "crates/vepo-direct/src/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:tests#body",
+        "path": "crates/vepo-direct/src/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:Request#body",
+        "path": "crates/vepo-direct/src/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:Response#body",
+        "path": "crates/vepo-direct/src/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:run#body",
+        "path": "crates/vepo-direct/src/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "import:2a9f4ff99293:2a9f4ff99293",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "import:8c2e0f2ceb44:8c2e0f2ceb44",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:Flow#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:Key#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:Session#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:identity#doc",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Drop:for:Flow::drop#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Flow::attach#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Flow::barrier#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Flow::start#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Session::reconcile#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Session::watch#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Session::evaluate#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:State::reconcile#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:State::enqueue#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:State::participants#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:State::refresh#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:tests#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "hunk:47..47",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:75..75",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:138..183",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:264..264",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:297..326",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "decl:tests#body",
+        "path": "crates/vepo-mcp/src/flow/identity.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:Plan#body",
+        "path": "crates/vepo-mcp/src/flow/plan.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Plan::validate#body",
+        "path": "crates/vepo-mcp/src/flow/plan.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:tests#body",
+        "path": "crates/vepo-mcp/src/flow/plan.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:tool_definitions#body",
+        "path": "crates/vepo-mcp/src/lib.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "hunk:113..115",
+        "path": "crates/vepo-mcp/src/shared.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:86..91",
+        "path": "docs/AGENT_DRAFTS.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:97..97",
+        "path": "docs/AGENT_DRAFTS.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:105..105",
+        "path": "docs/AGENT_DRAFTS.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:113..114",
+        "path": "docs/AGENT_DRAFTS.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:2..3",
+        "path": "examples/integration/README.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:15..15",
+        "path": "examples/integration/README.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:23..23",
+        "path": "examples/integration/README.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:33..43",
+        "path": "examples/integration/README.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:64..73",
+        "path": "examples/integration/README.md",
+        "tier": "T2"
+      },
+      {
+        "key": "file:*",
+        "path": "examples/integration/virtual_watch.py",
+        "tier": "T3"
+      },
+      {
+        "key": "file:*",
+        "path": "examples/integration/watch.py",
+        "tier": "T3"
+      }
+    ],
+    "860e307da56c3e9f06402c36ccc5bee463686de76e5795ec09e93e6a1f482ca8": [
+      {
+        "key": "decl:Command#body",
+        "path": "crates/vepo-cli/src/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:run#body",
+        "path": "crates/vepo-cli/src/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:draft_edits_survive_restart_undo_fork_and_gc#body",
+        "path": "crates/vepo-cli/tests/draft_edits.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:DraftReader<'_>::changed_paths#body",
+        "path": "crates/vepo-core/src/store/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:VepoStore::draft_snapshot#body",
+        "path": "crates/vepo-core/src/store/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "hunk:87..93",
+        "path": "crates/vepo-core/src/store/drafts.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:99..99",
+        "path": "crates/vepo-core/src/store/drafts.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "decl:DraftChange#body",
+        "path": "crates/vepo-direct/src/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:tests#body",
+        "path": "crates/vepo-direct/src/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:Request#body",
+        "path": "crates/vepo-direct/src/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:Response#body",
+        "path": "crates/vepo-direct/src/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:run#body",
+        "path": "crates/vepo-direct/src/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:tool_definitions#body",
+        "path": "crates/vepo-mcp/src/lib.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "hunk:72..77",
+        "path": "docs/AGENT_DRAFTS.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:83..83",
+        "path": "docs/AGENT_DRAFTS.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:91..91",
+        "path": "docs/AGENT_DRAFTS.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:99..100",
+        "path": "docs/AGENT_DRAFTS.md",
+        "tier": "T2"
+      }
+    ],
+    "b1ae23b6f652e385dd740b181c6129af19a7f67ea43f5db826b50362f2cf7391": [
+      {
+        "key": "hunk:45..46",
+        "path": "README.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:2..3",
+        "path": "examples/integration/README.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:15..15",
+        "path": "examples/integration/README.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:23..23",
+        "path": "examples/integration/README.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:33..43",
+        "path": "examples/integration/README.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:64..73",
+        "path": "examples/integration/README.md",
+        "tier": "T2"
+      }
+    ],
+    "c3d31ed52850b909e6007b859e224b1bf3aee1057df10df041dd47ee521f7226": [
+      {
+        "key": "hunk:45..46",
+        "path": "README.md",
+        "tier": "T2"
+      },
+      {
+        "key": "decl:Command#body",
+        "path": "crates/vepo-cli/src/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:run#body",
+        "path": "crates/vepo-cli/src/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:draft_edits_survive_restart_undo_fork_and_gc#body",
+        "path": "crates/vepo-cli/tests/draft_edits.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:DraftReader<'_>::changed_paths#body",
+        "path": "crates/vepo-core/src/store/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:VepoStore::draft_snapshot#body",
+        "path": "crates/vepo-core/src/store/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "hunk:87..93",
+        "path": "crates/vepo-core/src/store/drafts.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:99..99",
+        "path": "crates/vepo-core/src/store/drafts.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "decl:DraftChange#body",
+        "path": "crates/vepo-direct/src/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:tests#body",
+        "path": "crates/vepo-direct/src/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:Request#body",
+        "path": "crates/vepo-direct/src/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:Response#body",
+        "path": "crates/vepo-direct/src/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:run#body",
+        "path": "crates/vepo-direct/src/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "import:2a9f4ff99293:2a9f4ff99293",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "import:8c2e0f2ceb44:8c2e0f2ceb44",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:Flow#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:Key#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:Session#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:identity#doc",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Drop:for:Flow::drop#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Flow::attach#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Flow::barrier#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Flow::start#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Session::reconcile#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Session::watch#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Session::evaluate#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:State::reconcile#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:State::enqueue#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:State::participants#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:State::refresh#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:tests#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "hunk:47..47",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:75..75",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:138..183",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:264..264",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:297..326",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "decl:tests#body",
+        "path": "crates/vepo-mcp/src/flow/identity.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:Plan#body",
+        "path": "crates/vepo-mcp/src/flow/plan.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Plan::validate#body",
+        "path": "crates/vepo-mcp/src/flow/plan.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:tests#body",
+        "path": "crates/vepo-mcp/src/flow/plan.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:tool_definitions#body",
+        "path": "crates/vepo-mcp/src/lib.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "hunk:113..115",
+        "path": "crates/vepo-mcp/src/shared.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:86..91",
+        "path": "docs/AGENT_DRAFTS.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:97..97",
+        "path": "docs/AGENT_DRAFTS.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:105..105",
+        "path": "docs/AGENT_DRAFTS.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:113..114",
+        "path": "docs/AGENT_DRAFTS.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:2..3",
+        "path": "examples/integration/README.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:15..15",
+        "path": "examples/integration/README.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:23..23",
+        "path": "examples/integration/README.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:33..43",
+        "path": "examples/integration/README.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:64..73",
+        "path": "examples/integration/README.md",
+        "tier": "T2"
+      },
+      {
+        "key": "file:*",
+        "path": "examples/integration/virtual_watch.py",
+        "tier": "T3"
+      },
+      {
+        "key": "file:*",
+        "path": "examples/integration/watch.py",
+        "tier": "T3"
+      }
+    ],
+    "fc07049b02e419a41d68ed84e08293936c37f9a6dea76f08e4be91a9729a7d44": [
+      {
+        "key": "hunk:45..46",
+        "path": "README.md",
+        "tier": "T2"
+      },
+      {
+        "key": "decl:Command#body",
+        "path": "crates/vepo-cli/src/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:run#body",
+        "path": "crates/vepo-cli/src/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:Cmd#body",
+        "path": "crates/vepo-cli/src/main.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:draft_edits_survive_restart_undo_fork_and_gc#body",
+        "path": "crates/vepo-cli/tests/draft_edits.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:phase1_lca_sibling_revert_symmetry_and_selective_op_log_undo#body",
+        "path": "crates/vepo-cli/tests/e2e.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "hunk:893..895",
+        "path": "crates/vepo-core/src/store.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "decl:impl:DraftReader<'_>::changed_paths#body",
+        "path": "crates/vepo-core/src/store/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:VepoStore::draft_snapshot#body",
+        "path": "crates/vepo-core/src/store/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "hunk:87..93",
+        "path": "crates/vepo-core/src/store/drafts.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:99..99",
+        "path": "crates/vepo-core/src/store/drafts.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "decl:DraftChange#body",
+        "path": "crates/vepo-direct/src/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:tests#body",
+        "path": "crates/vepo-direct/src/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:Request#body",
+        "path": "crates/vepo-direct/src/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:Response#body",
+        "path": "crates/vepo-direct/src/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:run#body",
+        "path": "crates/vepo-direct/src/drafts.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "import:2a9f4ff99293:2a9f4ff99293",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "import:8c2e0f2ceb44:8c2e0f2ceb44",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:Flow#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:Key#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:Session#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:identity#doc",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Drop:for:Flow::drop#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Flow::attach#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Flow::barrier#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Flow::start#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Session::reconcile#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Session::watch#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Session::evaluate#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:State::reconcile#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:State::enqueue#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:State::participants#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:State::refresh#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:tests#body",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "hunk:47..47",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:75..75",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:138..183",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:264..264",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:297..326",
+        "path": "crates/vepo-mcp/src/flow.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "decl:tests#body",
+        "path": "crates/vepo-mcp/src/flow/identity.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:Plan#body",
+        "path": "crates/vepo-mcp/src/flow/plan.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:impl:Plan::validate#body",
+        "path": "crates/vepo-mcp/src/flow/plan.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:tests#body",
+        "path": "crates/vepo-mcp/src/flow/plan.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "decl:tool_definitions#body",
+        "path": "crates/vepo-mcp/src/lib.rs",
+        "tier": "T1"
+      },
+      {
+        "key": "hunk:113..115",
+        "path": "crates/vepo-mcp/src/shared.rs",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:86..91",
+        "path": "docs/AGENT_DRAFTS.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:97..97",
+        "path": "docs/AGENT_DRAFTS.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:105..105",
+        "path": "docs/AGENT_DRAFTS.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:113..114",
+        "path": "docs/AGENT_DRAFTS.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:2..3",
+        "path": "examples/integration/README.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:15..15",
+        "path": "examples/integration/README.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:23..23",
+        "path": "examples/integration/README.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:33..43",
+        "path": "examples/integration/README.md",
+        "tier": "T2"
+      },
+      {
+        "key": "hunk:64..73",
+        "path": "examples/integration/README.md",
+        "tier": "T2"
+      },
+      {
+        "key": "file:*",
+        "path": "examples/integration/virtual_watch.py",
+        "tier": "T3"
+      },
+      {
+        "key": "file:*",
+        "path": "examples/integration/watch.py",
+        "tier": "T3"
+      },
+      {
+        "key": "file:*",
+        "path": "research/independence/measure.py",
+        "tier": "T3"
+      }
+    ]
+  },
+  "original_composition": "99929dca204de1cf28e90fdeda774a6c6777e47754751baff6c46d9bcc19d217",
+  "rebase_doc_patch": [
+    {
+      "changed_line_count": 13,
+      "changed_line_digest": "f4a30cb9d71372778b649b707f5a4540583961cd25aca65cbc5dc7889672e0a4",
+      "keys": [
+        "hunk:72..77",
+        "hunk:83..83",
+        "hunk:91..91",
+        "hunk:99..100"
+      ],
+      "path": "docs/AGENT_DRAFTS.md",
+      "revision": "99929dca204de1cf28e90fdeda774a6c6777e47754751baff6c46d9bcc19d217"
+    },
+    {
+      "changed_line_count": 13,
+      "changed_line_digest": "f4a30cb9d71372778b649b707f5a4540583961cd25aca65cbc5dc7889672e0a4",
+      "keys": [
+        "hunk:86..91",
+        "hunk:97..97",
+        "hunk:105..105",
+        "hunk:113..114"
+      ],
+      "path": "docs/AGENT_DRAFTS.md",
+      "revision": "c3d31ed52850b909e6007b859e224b1bf3aee1057df10df041dd47ee521f7226"
+    }
+  ],
+  "reviews": {
+    "014d838e7c02b8023c2c15b0f5064d9eb7265d7b6a910ab081312ba88fbf31b0": {
+      "parent_count": 1,
+      "parents": [
+        {
+          "altered": [
+            "examples/integration/watch.py::file:*"
+          ],
+          "dropped": [],
+          "id": "66c75575653589d0f7ba71d684c099f3b67b4809547aeea3f263daa4d541da9c",
+          "retained": 0
+        }
+      ]
+    },
+    "1aa2deb5abcdc5454f4171590f5cfe51779fedc5f263b2b02e88de671348d190": {
+      "parent_count": 1,
+      "parents": [
+        {
+          "altered": [
+            "examples/integration/virtual_watch.py::file:*"
+          ],
+          "dropped": [],
+          "id": "37f5ed6fa0017f6dadb4b938c9f4ad803c3b34ecf689f7ed8def584cad3dc36e",
+          "retained": 0
+        }
+      ]
+    },
+    "1b9711a9a5ea4e3bb3d10b47e5f094c3e56680cce396491c661a1b7cfeec8342": {
+      "parent_count": 1,
+      "parents": [
+        {
+          "altered": [
+            "crates/vepo-mcp/src/flow.rs::decl:impl:Flow::attach#body",
+            "crates/vepo-mcp/src/flow.rs::decl:tests#body"
+          ],
+          "dropped": [
+            "crates/vepo-mcp/src/flow.rs::hunk:138..156",
+            "crates/vepo-mcp/src/flow.rs::hunk:236..236",
+            "crates/vepo-mcp/src/flow.rs::hunk:268..298"
+          ],
+          "id": "a66fba099ade700753a47a999e225e49d79aa0157e9a45bbc41168af822fbc75",
+          "retained": 17
+        }
+      ]
+    },
+    "1d95bcb0604b20c9defe578fdbd33b1a1376fa759a4db67fdd98ad0ca90a38e0": {
+      "parent_count": 1,
+      "parents": [
+        {
+          "altered": [
+            "crates/vepo-mcp/src/flow/plan.rs::decl:Plan#body",
+            "crates/vepo-mcp/src/flow/plan.rs::decl:impl:Plan::validate#body",
+            "crates/vepo-mcp/src/flow/plan.rs::decl:tests#body"
+          ],
+          "dropped": [],
+          "id": "fa4ad803861e646169ed4e01cd1277a571c63afe7d25b73a763dbd75ed184390",
+          "retained": 63
+        }
+      ]
+    },
+    "1edd76de4674a47d297f21084cced6555eb685b1e7ab8c7805cfa068bd4ab7a4": {
+      "parent_count": 1,
+      "parents": [
+        {
+          "altered": [],
+          "dropped": [],
+          "id": "edbcdb3723b4dca5fbd2bc4971c1e66f044663f084ba61061a3aa5432efb15b8",
+          "retained": 3
+        }
+      ]
+    },
+    "23dd3a4bdb06a2b838d8a36dfdf963ac226604c748b1b677911979cd9f491c90": {
+      "parent_count": 1,
+      "parents": [
+        {
+          "altered": [],
+          "dropped": [],
+          "id": "ef1b77dd6c8e3e9aaab9275bcd5df29a03e367652f1f53bd016eca4ecddb5b51",
+          "retained": 14
+        }
+      ]
+    },
+    "256381d842e36607e041d0241d78ddad644c0eb1552d6db621f94af443f298e8": {
+      "parent_count": 1,
+      "parents": [
+        {
+          "altered": [
+            "crates/vepo-mcp/src/flow.rs::decl:impl:Flow::start#body",
+            "crates/vepo-mcp/src/flow.rs::decl:impl:Session::reconcile#body",
+            "crates/vepo-mcp/src/flow.rs::decl:impl:Session::watch#body"
+          ],
+          "dropped": [
+            "crates/vepo-mcp/src/flow.rs::hunk:231..231",
+            "crates/vepo-mcp/src/flow.rs::hunk:264..292"
+          ],
+          "id": "e997c0758a0a2dd6edd0ed51265459acf84ca4c37c3826d1940e6ddaa17cccd5",
+          "retained": 13
+        }
+      ]
+    },
+    "28bcf73434e4f7433ba1e0e26dec6d288581217fa572c4f6b4d83d1c3e2f742b": {
+      "parent_count": 1,
+      "parents": [
+        {
+          "altered": [],
+          "dropped": [],
+          "id": "6b58b6e4ad27dff2b096e2910d8a39e408701ba7fc177d967f2c9c8d2dc57e03",
+          "retained": 4
+        }
+      ]
+    },
+    "2aa4cc7cd1bd67dc4f03392855b34908630cb5daf5c29d840c25a808dbb85a50": {
+      "parent_count": 1,
+      "parents": [
+        {
+          "altered": [
+            "research/repository-space/REPORT.md::file:*"
+          ],
+          "dropped": [],
+          "id": "6c3caff1022aead1067cc73d81d79902616ca4b6a5eaf13e5e41aa4d374de20a",
+          "retained": 59
+        }
+      ]
+    },
+    "37f5ed6fa0017f6dadb4b938c9f4ad803c3b34ecf689f7ed8def584cad3dc36e": {
+      "parent_count": 1,
+      "parents": [
+        {
+          "altered": [],
+          "dropped": [],
+          "id": "d6a97dc2a53475b3985c119ccbe2eabadd140c2e5d5ff311909add03e2fb83f9",
+          "retained": 0
+        }
+      ]
+    },
+    "4320ef73afecdcd34f998bc40aa3e11bccd1e30fa6ed84ee65f928eae6a45730": {
+      "parent_count": 1,
+      "parents": [
+        {
+          "altered": [],
+          "dropped": [],
+          "id": "d6a97dc2a53475b3985c119ccbe2eabadd140c2e5d5ff311909add03e2fb83f9",
+          "retained": 0
+        }
+      ]
+    },
+    "44efe0a0e9b324689ccc3d93c08eca5cd72f30995d46e459aa718ace38493ad5": {
+      "parent_count": 1,
+      "parents": [
+        {
+          "altered": [
+            "examples/integration/README.md::hunk:33..43"
+          ],
+          "dropped": [],
+          "id": "8e88bccfd82f728e97285603e7c51e431d98da7e5539edf278faffc96f248cc0",
+          "retained": 68
+        }
+      ]
+    },
+    "49cebe0a647fef5b7adc5e686b7424664028c86f0d04c74e9a23ce377140dd5a": {
+      "parent_count": 1,
+      "parents": [
+        {
+          "altered": [],
+          "dropped": [],
+          "id": "cfe6648c266980e2f5c310bd137639eb42af03561a8acd7e0c7cccb829ff7d1a",
+          "retained": 55
+        }
+      ]
+    },
+    "4e983c7715f49b9e24c13ad486bbf2702a3dc9a6263313de088af94a78360555": {
+      "parent_count": 1,
+      "parents": [
+        {
+          "altered": [],
+          "dropped": [],
+          "id": "4320ef73afecdcd34f998bc40aa3e11bccd1e30fa6ed84ee65f928eae6a45730",
+          "retained": 1
+        }
+      ]
+    },
+    "4fdd83d1d6373694d9d826e6b11442a2351219b07847aacb4237f81815d30162": {
+      "parent_count": 1,
+      "parents": [
+        {
+          "altered": [],
+          "dropped": [],
+          "id": "9905d9b78408913dbddb03941d82a84cc1c670726e681fa131cfb97664dc6a43",
+          "retained": 9
+        }
+      ]
+    },
+    "5504cc0671416c12dc9328d5e1465dbaf0659777f5c79f8758232e809e95022b": {
+      "parent_count": 1,
+      "parents": [
+        {
+          "altered": [],
+          "dropped": [],
+          "id": "d6a97dc2a53475b3985c119ccbe2eabadd140c2e5d5ff311909add03e2fb83f9",
+          "retained": 0
+        }
+      ]
+    },
+    "5b24b1a438a87ffea2acdddf790d6515590ab49190018025b722dadfd1f9e695": {
+      "parent_count": 1,
+      "parents": [
+        {
+          "altered": [],
+          "dropped": [],
+          "id": "c3d31ed52850b909e6007b859e224b1bf3aee1057df10df041dd47ee521f7226",
+          "retained": 53
+        }
+      ]
+    },
+    "5f71f0b579317f52d3ded25f615d76ab14a021ee05591cfc7ee3145b3b66923d": {
+      "parent_count": 1,
+      "parents": [
+        {
+          "altered": [],
+          "dropped": [],
+          "id": "23dd3a4bdb06a2b838d8a36dfdf963ac226604c748b1b677911979cd9f491c90",
+          "retained": 16
+        }
+      ]
+    },
+    "66c75575653589d0f7ba71d684c099f3b67b4809547aeea3f263daa4d541da9c": {
+      "parent_count": 1,
+      "parents": [
+        {
+          "altered": [
+            "examples/integration/watch.py::file:*"
+          ],
+          "dropped": [],
+          "id": "877e421f0fe8b3e6eea27da7b11164b04e00de3aeb6f6981280be8a0dc0bf5ca",
+          "retained": 0
+        }
+      ]
+    },
+    "68c7e0674d958ac2eae08cff0ad216b3b84b62a42fd54d0d0e0e23ce0b58529a": {
+      "parent_count": 1,
+      "parents": [
+        {
+          "altered": [],
+          "dropped": [],
+          "id": "1d95bcb0604b20c9defe578fdbd33b1a1376fa759a4db67fdd98ad0ca90a38e0",
+          "retained": 67
+        }
+      ]
+    },
+    "6b58b6e4ad27dff2b096e2910d8a39e408701ba7fc177d967f2c9c8d2dc57e03": {
+      "parent_count": 1,
+      "parents": [
+        {
+          "altered": [
+            "crates/vepo-mcp/src/flow/plan.rs::decl:impl:Plan::validate#body"
+          ],
+          "dropped": [],
+          "id": "1edd76de4674a47d297f21084cced6555eb685b1e7ab8c7805cfa068bd4ab7a4",
+          "retained": 3
+        }
+      ]
+    },
+    "6c3caff1022aead1067cc73d81d79902616ca4b6a5eaf13e5e41aa4d374de20a": {
+      "parent_count": 1,
+      "parents": [
+        {
+          "altered": [],
+          "dropped": [],
+          "id": "77bcac46f2ed2704e4f0cea70e892d2da746d05902c27b40c24b80db6e8004b9",
+          "retained": 56
+        }
+      ]
+    },
+    "77bcac46f2ed2704e4f0cea70e892d2da746d05902c27b40c24b80db6e8004b9": {
+      "parent_count": 1,
+      "parents": [
+        {
+          "altered": [
+            "examples/integration/README.md::hunk:33..43"
+          ],
+          "dropped": [],
+          "id": "49cebe0a647fef5b7adc5e686b7424664028c86f0d04c74e9a23ce377140dd5a",
+          "retained": 55
+        }
+      ]
+    },
+    "860e307da56c3e9f06402c36ccc5bee463686de76e5795ec09e93e6a1f482ca8": {
+      "parent_count": 1,
+      "parents": [
+        {
+          "altered": [
+            "crates/vepo-cli/tests/draft_edits.rs::decl:draft_edits_survive_restart_undo_fork_and_gc#body"
+          ],
+          "dropped": [],
+          "id": "ce11b3ef14fab9478ff7577559e7a30b945280793ec6bbe345858f69b19367d2",
+          "retained": 16
+        }
+      ]
+    },
+    "877e421f0fe8b3e6eea27da7b11164b04e00de3aeb6f6981280be8a0dc0bf5ca": {
+      "parent_count": 1,
+      "parents": [
+        {
+          "altered": [],
+          "dropped": [],
+          "id": "d6a97dc2a53475b3985c119ccbe2eabadd140c2e5d5ff311909add03e2fb83f9",
+          "retained": 0
+        }
+      ]
+    },
+    "8acbfb3ebe0d9f1b91e5942cd68289a5b5f137945569d78a0a54c3df70748290": {
+      "parent_count": 1,
+      "parents": [
+        {
+          "altered": [],
+          "dropped": [],
+          "id": "d6a97dc2a53475b3985c119ccbe2eabadd140c2e5d5ff311909add03e2fb83f9",
+          "retained": 0
+        }
+      ]
+    },
+    "8e88bccfd82f728e97285603e7c51e431d98da7e5539edf278faffc96f248cc0": {
+      "parent_count": 1,
+      "parents": [
+        {
+          "altered": [],
+          "dropped": [],
+          "id": "f705e0957318eaf2acc313b6435cc25c89a77e2a44d0e946bb17e6df3c6d2d86",
+          "retained": 68
+        }
+      ]
+    },
+    "9905d9b78408913dbddb03941d82a84cc1c670726e681fa131cfb97664dc6a43": {
+      "parent_count": 1,
+      "parents": [
+        {
+          "altered": [],
+          "dropped": [],
+          "id": "5504cc0671416c12dc9328d5e1465dbaf0659777f5c79f8758232e809e95022b",
+          "retained": 4
+        }
+      ]
+    },
+    "99929dca204de1cf28e90fdeda774a6c6777e47754751baff6c46d9bcc19d217": {
+      "parent_count": 6,
+      "parents": [
+        {
+          "altered": [],
+          "dropped": [],
+          "id": "1b9711a9a5ea4e3bb3d10b47e5f094c3e56680cce396491c661a1b7cfeec8342",
+          "retained": 24
+        },
+        {
+          "altered": [],
+          "dropped": [],
+          "id": "28bcf73434e4f7433ba1e0e26dec6d288581217fa572c4f6b4d83d1c3e2f742b",
+          "retained": 4
+        },
+        {
+          "altered": [],
+          "dropped": [],
+          "id": "b1ae23b6f652e385dd740b181c6129af19a7f67ea43f5db826b50362f2cf7391",
+          "retained": 6
+        },
+        {
+          "altered": [],
+          "dropped": [],
+          "id": "860e307da56c3e9f06402c36ccc5bee463686de76e5795ec09e93e6a1f482ca8",
+          "retained": 17
+        },
+        {
+          "altered": [],
+          "dropped": [],
+          "id": "014d838e7c02b8023c2c15b0f5064d9eb7265d7b6a910ab081312ba88fbf31b0",
+          "retained": 1
+        },
+        {
+          "altered": [],
+          "dropped": [],
+          "id": "1aa2deb5abcdc5454f4171590f5cfe51779fedc5f263b2b02e88de671348d190",
+          "retained": 1
+        }
+      ]
+    },
+    "a66fba099ade700753a47a999e225e49d79aa0157e9a45bbc41168af822fbc75": {
+      "parent_count": 1,
+      "parents": [
+        {
+          "altered": [],
+          "dropped": [],
+          "id": "256381d842e36607e041d0241d78ddad644c0eb1552d6db621f94af443f298e8",
+          "retained": 21
+        }
+      ]
+    },
+    "aaa4ec1bdc5d7d003a2a86339f62cdd6f6b76c0d389350ef54d2c26c29cf5072": {
+      "parent_count": 1,
+      "parents": [
+        {
+          "altered": [
+            "crates/vepo-mcp/src/flow.rs::decl:impl:Flow::attach#body",
+            "crates/vepo-mcp/src/flow.rs::decl:impl:Flow::barrier#body",
+            "crates/vepo-mcp/src/flow.rs::decl:impl:Session::evaluate#body",
+            "crates/vepo-mcp/src/flow.rs::decl:impl:State::enqueue#body"
+          ],
+          "dropped": [
+            "crates/vepo-mcp/src/flow.rs::hunk:47..47",
+            "crates/vepo-mcp/src/flow.rs::hunk:75..75",
+            "crates/vepo-mcp/src/flow.rs::hunk:138..183",
+            "crates/vepo-mcp/src/flow.rs::hunk:264..264",
+            "crates/vepo-mcp/src/flow.rs::hunk:297..326"
+          ],
+          "id": "adf9ad246e691b57bd9dbe88fc48ed5b3083d30bd18a607bbd10f4e5389fae5e",
+          "retained": 48
+        }
+      ]
+    },
+    "adf9ad246e691b57bd9dbe88fc48ed5b3083d30bd18a607bbd10f4e5389fae5e": {
+      "parent_count": 1,
+      "parents": [
+        {
+          "altered": [],
+          "dropped": [],
+          "id": "77bcac46f2ed2704e4f0cea70e892d2da746d05902c27b40c24b80db6e8004b9",
+          "retained": 56
+        }
+      ]
+    },
+    "b1ae23b6f652e385dd740b181c6129af19a7f67ea43f5db826b50362f2cf7391": {
+      "parent_count": 1,
+      "parents": [
+        {
+          "altered": [],
+          "dropped": [],
+          "id": "feffc4c01df57f60f7f492fe8011edee2d595a9aa4a37d41c1cdcd62a2485bb3",
+          "retained": 5
+        }
+      ]
+    },
+    "c3d31ed52850b909e6007b859e224b1bf3aee1057df10df041dd47ee521f7226": {
+      "parent_count": 1,
+      "parents": [
+        {
+          "altered": [],
+          "dropped": [
+            "docs/AGENT_DRAFTS.md::hunk:72..77",
+            "docs/AGENT_DRAFTS.md::hunk:83..83",
+            "docs/AGENT_DRAFTS.md::hunk:91..91",
+            "docs/AGENT_DRAFTS.md::hunk:99..100"
+          ],
+          "id": "99929dca204de1cf28e90fdeda774a6c6777e47754751baff6c46d9bcc19d217",
+          "retained": 49
+        }
+      ]
+    },
+    "ce11b3ef14fab9478ff7577559e7a30b945280793ec6bbe345858f69b19367d2": {
+      "parent_count": 1,
+      "parents": [
+        {
+          "altered": [
+            "docs/AGENT_DRAFTS.md::hunk:72..77"
+          ],
+          "dropped": [],
+          "id": "5f71f0b579317f52d3ded25f615d76ab14a021ee05591cfc7ee3145b3b66923d",
+          "retained": 16
+        }
+      ]
+    },
+    "cfe6648c266980e2f5c310bd137639eb42af03561a8acd7e0c7cccb829ff7d1a": {
+      "parent_count": 1,
+      "parents": [
+        {
+          "altered": [],
+          "dropped": [],
+          "id": "5b24b1a438a87ffea2acdddf790d6515590ab49190018025b722dadfd1f9e695",
+          "retained": 54
+        }
+      ]
+    },
+    "d6a97dc2a53475b3985c119ccbe2eabadd140c2e5d5ff311909add03e2fb83f9": {
+      "parent_count": 0,
+      "parents": []
+    },
+    "e997c0758a0a2dd6edd0ed51265459acf84ca4c37c3826d1940e6ddaa17cccd5": {
+      "parent_count": 1,
+      "parents": [
+        {
+          "altered": [],
+          "dropped": [],
+          "id": "d6a97dc2a53475b3985c119ccbe2eabadd140c2e5d5ff311909add03e2fb83f9",
+          "retained": 0
+        }
+      ]
+    },
+    "edbcdb3723b4dca5fbd2bc4971c1e66f044663f084ba61061a3aa5432efb15b8": {
+      "parent_count": 1,
+      "parents": [
+        {
+          "altered": [],
+          "dropped": [],
+          "id": "4e983c7715f49b9e24c13ad486bbf2702a3dc9a6263313de088af94a78360555",
+          "retained": 2
+        }
+      ]
+    },
+    "ef1b77dd6c8e3e9aaab9275bcd5df29a03e367652f1f53bd016eca4ecddb5b51": {
+      "parent_count": 1,
+      "parents": [
+        {
+          "altered": [],
+          "dropped": [],
+          "id": "4fdd83d1d6373694d9d826e6b11442a2351219b07847aacb4237f81815d30162",
+          "retained": 10
+        }
+      ]
+    },
+    "f705e0957318eaf2acc313b6435cc25c89a77e2a44d0e946bb17e6df3c6d2d86": {
+      "parent_count": 1,
+      "parents": [
+        {
+          "altered": [
+            "crates/vepo-mcp/src/flow/investigation.rs::file:*"
+          ],
+          "dropped": [],
+          "id": "68c7e0674d958ac2eae08cff0ad216b3b84b62a42fd54d0d0e0e23ce0b58529a",
+          "retained": 67
+        }
+      ]
+    },
+    "fa4ad803861e646169ed4e01cd1277a571c63afe7d25b73a763dbd75ed184390": {
+      "parent_count": 1,
+      "parents": [
+        {
+          "altered": [
+            "crates/vepo-mcp/src/flow/identity.rs::decl:tests#body"
+          ],
+          "dropped": [],
+          "id": "aaa4ec1bdc5d7d003a2a86339f62cdd6f6b76c0d389350ef54d2c26c29cf5072",
+          "retained": 65
+        }
+      ]
+    },
+    "fc07049b02e419a41d68ed84e08293936c37f9a6dea76f08e4be91a9729a7d44": {
+      "parent_count": 1,
+      "parents": [
+        {
+          "altered": [],
+          "dropped": [],
+          "id": "77bcac46f2ed2704e4f0cea70e892d2da746d05902c27b40c24b80db6e8004b9",
+          "retained": 56
+        }
+      ]
+    },
+    "feffc4c01df57f60f7f492fe8011edee2d595a9aa4a37d41c1cdcd62a2485bb3": {
+      "parent_count": 1,
+      "parents": [
+        {
+          "altered": [
+            "examples/integration/README.md::hunk:2..3",
+            "examples/integration/README.md::hunk:15..15",
+            "examples/integration/README.md::hunk:33..43",
+            "examples/integration/README.md::hunk:64..73"
+          ],
+          "dropped": [],
+          "id": "8acbfb3ebe0d9f1b91e5942cd68289a5b5f137945569d78a0a54c3df70748290",
+          "retained": 1
+        }
+      ]
+    }
+  },
+  "schema": 1,
+  "syntax": [
+    {
+      "delta": "99929dca204de1cf28e90fdeda774a6c6777e47754751baff6c46d9bcc19d217",
+      "digest": "0925c2e337b1079b8a9c7ee36f07a5220b526ff9f266eba2953ba7a57afa9215",
+      "executable": false,
+      "language": "Rust",
+      "parses": 1,
+      "path": "crates/vepo-mcp/src/flow.rs",
+      "status": "clean"
+    },
+    {
+      "delta": "99929dca204de1cf28e90fdeda774a6c6777e47754751baff6c46d9bcc19d217",
+      "digest": "57202772bf22066675a8c8e2437d73654176dc2ad88ec85d98ab18231ac7fea0",
+      "executable": false,
+      "language": "Rust",
+      "parses": 1,
+      "path": "crates/vepo-mcp/src/flow/plan.rs",
+      "status": "clean"
+    },
+    {
+      "delta": "c3d31ed52850b909e6007b859e224b1bf3aee1057df10df041dd47ee521f7226",
+      "digest": "0925c2e337b1079b8a9c7ee36f07a5220b526ff9f266eba2953ba7a57afa9215",
+      "executable": false,
+      "language": "Rust",
+      "parses": 0,
+      "path": "crates/vepo-mcp/src/flow.rs",
+      "status": "clean"
+    },
+    {
+      "delta": "c3d31ed52850b909e6007b859e224b1bf3aee1057df10df041dd47ee521f7226",
+      "digest": "57202772bf22066675a8c8e2437d73654176dc2ad88ec85d98ab18231ac7fea0",
+      "executable": false,
+      "language": "Rust",
+      "parses": 0,
+      "path": "crates/vepo-mcp/src/flow/plan.rs",
+      "status": "clean"
+    },
+    {
+      "delta": "77bcac46f2ed2704e4f0cea70e892d2da746d05902c27b40c24b80db6e8004b9",
+      "digest": "0925c2e337b1079b8a9c7ee36f07a5220b526ff9f266eba2953ba7a57afa9215",
+      "executable": false,
+      "language": "Rust",
+      "parses": 0,
+      "path": "crates/vepo-mcp/src/flow.rs",
+      "status": "clean"
+    },
+    {
+      "delta": "77bcac46f2ed2704e4f0cea70e892d2da746d05902c27b40c24b80db6e8004b9",
+      "digest": "57202772bf22066675a8c8e2437d73654176dc2ad88ec85d98ab18231ac7fea0",
+      "executable": false,
+      "language": "Rust",
+      "parses": 0,
+      "path": "crates/vepo-mcp/src/flow/plan.rs",
+      "status": "clean"
+    },
+    {
+      "delta": "44efe0a0e9b324689ccc3d93c08eca5cd72f30995d46e459aa718ace38493ad5",
+      "digest": "89d91d7e6baa171f5dede3a5744c87e49e2a24b63b243cadbc7ac5e4ee8dc921",
+      "executable": false,
+      "language": "Rust",
+      "parses": 1,
+      "path": "crates/vepo-mcp/src/flow.rs",
+      "status": "clean"
+    },
+    {
+      "delta": "44efe0a0e9b324689ccc3d93c08eca5cd72f30995d46e459aa718ace38493ad5",
+      "digest": "73fffbc2e6397b43e486f3032658fc726ba7a225217981a2dbd8748b882313e6",
+      "executable": false,
+      "language": "Rust",
+      "parses": 1,
+      "path": "crates/vepo-mcp/src/flow/plan.rs",
+      "status": "clean"
+    },
+    {
+      "delta": "44efe0a0e9b324689ccc3d93c08eca5cd72f30995d46e459aa718ace38493ad5",
+      "digest": "89d91d7e6baa171f5dede3a5744c87e49e2a24b63b243cadbc7ac5e4ee8dc921",
+      "executable": false,
+      "language": "Rust",
+      "parses": 0,
+      "path": "crates/vepo-mcp/src/flow.rs",
+      "status": "clean"
+    },
+    {
+      "delta": "44efe0a0e9b324689ccc3d93c08eca5cd72f30995d46e459aa718ace38493ad5",
+      "digest": "73fffbc2e6397b43e486f3032658fc726ba7a225217981a2dbd8748b882313e6",
+      "executable": false,
+      "language": "Rust",
+      "parses": 0,
+      "path": "crates/vepo-mcp/src/flow/plan.rs",
+      "status": "clean"
+    }
+  ],
+  "synthetic_fixture": {
+    "ids": {
+      "api": "84c8ef3b772f7a064accf47bbbeee1215157360f7e141b049c14dd9aab11c041",
+      "library": "bab81df600726e2413bbc662fc99e62f9d48ff2a8ca095e613cd4bf252675dec"
+    },
+    "runs": [
+      "v1 v1 original initial",
+      "v2 v1 original initial",
+      "v2 v2 original initial",
+      "v2 v2 original initial",
+      "v2 v2 advanced initial",
+      "v2 v2 advanced updated"
+    ],
+    "script": "examples/integration/watch.py",
+    "source_revision": "77bcac46f2ed2704e4f0cea70e892d2da746d05902c27b40c24b80db6e8004b9"
+  },
+  "target_overlap": {
+    "base": "cb194d61fda3c3485fbdfb024e86185e4f77ee8b",
+    "candidate_path_count": 20,
+    "shared_paths": [
+      "README.md",
+      "crates/vepo-cli/src/main.rs"
+    ],
+    "target": "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "target_changed_path_count": 51
+  },
+  "wave_refs": [
+    "three.psur2dmR-algebra",
+    "three.psur2dmR-space",
+    "three.psur2dmR-independence"
+  ]
+}
