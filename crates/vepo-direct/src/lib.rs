@@ -4956,6 +4956,67 @@ mod tests {
             .contains("missing Git object"));
     }
 
+    #[test]
+    fn descendant_admission_ignores_other_views_on_the_same_repo() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        init_git_repo(root);
+        fs::create_dir_all(root.join("src/nested")).unwrap();
+        let small = "src/nested/small.rs";
+        fs::write(root.join(small), b"fn small() {}").unwrap();
+        // Larger than the whole descendant budget, so its decode buffer is too.
+        fs::write(root.join("large.bin"), vec![b'x'; 5 * 1024 * 1024]).unwrap();
+        git_cmd(root, &["add", "."]);
+        git_cmd(root, &["commit", "-m", "large sibling"]);
+        let store = VepoStore::init(root).unwrap();
+        let delta = store
+            .create_delta(
+                None,
+                vec![],
+                BaseRef {
+                    repo_root: root.display().to_string(),
+                    git_oid: git_cmd(root, &["rev-parse", "HEAD"]),
+                },
+                vec![],
+                Provenance::new("test", "large sibling"),
+            )
+            .unwrap();
+        let size =
+            |rev: &str| -> usize { git_cmd(root, &["cat-file", "-s", rev]).parse().unwrap() };
+        let expected = (2, size("HEAD:src") + size("HEAD:src/nested"));
+        let leaf = source::Leaf::File(b"fn small() {}".to_vec(), false);
+
+        let quiet = PinnedRepo::open(root).unwrap();
+        let mut alone = quiet.view(&delta, store.cas()).unwrap();
+        assert_eq!(alone.leaf(small).unwrap(), leaf);
+        let alone = (alone.tree.cached_descendants(), alone.tree.cached_bytes());
+        assert_eq!(alone, expected);
+
+        // Another input reads the large blob first, through the same handle.
+        let shared = PinnedRepo::open(root).unwrap();
+        let mut other = shared.view(&delta, store.cas()).unwrap();
+        let mut view = shared.view(&delta, store.cas()).unwrap();
+        assert!(matches!(
+            other.leaf("large.bin").unwrap(),
+            source::Leaf::File(bytes, false) if bytes.len() == 5 * 1024 * 1024
+        ));
+        assert_eq!(
+            (other.tree.cached_descendants(), other.tree.cached_bytes()),
+            (0, 0)
+        );
+        assert_eq!(view.leaf(small).unwrap(), leaf);
+        assert_eq!(
+            (view.tree.cached_descendants(), view.tree.cached_bytes()),
+            alone
+        );
+        // The same input's own earlier large read changes nothing either.
+        assert_eq!(other.leaf(small).unwrap(), leaf);
+        assert_eq!(
+            (other.tree.cached_descendants(), other.tree.cached_bytes()),
+            alone
+        );
+    }
+
     fn move_fixture(old: &[u8]) -> (TempDir, VepoStore, Delta) {
         let dir = TempDir::new().unwrap();
         let root = dir.path();

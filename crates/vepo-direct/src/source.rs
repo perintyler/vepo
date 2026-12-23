@@ -169,7 +169,7 @@ const DESCENDANT_TREE_BYTES: usize = 4 * 1024 * 1024;
 /// Authenticated root and bounded descendant trees for a single pinned input.
 pub(crate) struct PinnedTree<'repo> {
     root: gix::Tree<'repo>,
-    descendants: DescendantTrees<'repo>,
+    descendants: DescendantTrees,
 }
 
 impl<'repo> PinnedTree<'repo> {
@@ -188,40 +188,52 @@ impl<'repo> PinnedTree<'repo> {
     pub(crate) fn cached_descendants(&self) -> usize {
         self.descendants.trees.len()
     }
+
+    #[cfg(test)]
+    pub(crate) fn cached_bytes(&self) -> usize {
+        self.descendants.bytes
+    }
 }
 
+// Retain exact-size copies, never a decode buffer. Git recycles those
+// through a per-repository free list, so a buffer's capacity reflects
+// whichever object used it last, not the tree it currently holds.
 #[derive(Default)]
-struct DescendantTrees<'repo> {
-    trees: HashMap<gix::ObjectId, gix::Tree<'repo>>,
+struct DescendantTrees {
+    trees: HashMap<gix::ObjectId, Box<[u8]>>,
     bytes: usize,
 }
 
 type TreeEntry = (gix::objs::tree::EntryMode, gix::ObjectId);
 
-fn entry(tree: &gix::Tree<'_>, name: &str) -> Result<Option<TreeEntry>> {
-    tree.lookup_entry([name])
-        .map(|entry| entry.map(|entry| (entry.mode(), entry.object_id())))
-        .map_err(|e| refuse(e.to_string()))
+// One exact component of one tree. Cached and uncached trees share this
+// scan, so a cache hit can never answer differently from a fresh read.
+fn entry(tree: &[u8], name: &str) -> Option<TreeEntry> {
+    gix::objs::TreeRefIter::from_bytes(tree)
+        .filter_map(std::result::Result::ok)
+        .find(|entry| **entry.filename == *name.as_bytes())
+        .map(|entry| (entry.mode, entry.oid.to_owned()))
 }
 
-impl<'repo> DescendantTrees<'repo> {
+impl DescendantTrees {
     fn entry(
         &mut self,
-        repo: &'repo gix::Repository,
+        repo: &gix::Repository,
         id: gix::ObjectId,
         name: &str,
     ) -> Result<Option<TreeEntry>> {
         if let Some(cached) = self.trees.get(&id) {
-            return entry(cached, name);
+            return Ok(entry(cached, name));
         }
+        // Authenticate before admission. The decode buffer returns to
+        // Git's free list when `tree` drops, whether or not we keep a copy.
         let tree = tree(repo, id)?;
-        let found = entry(&tree, name)?;
-        let bytes = tree.data.capacity();
+        let bytes = tree.data.len();
         if self.trees.len() < DESCENDANT_TREE_LIMIT && bytes <= DESCENDANT_TREE_BYTES - self.bytes {
             self.bytes += bytes;
-            self.trees.insert(id, tree);
+            self.trees.insert(id, tree.data.as_slice().into());
         }
-        Ok(found)
+        Ok(entry(&tree.data, name))
     }
 }
 
@@ -231,7 +243,7 @@ impl<'repo> DescendantTrees<'repo> {
 fn lookup<'repo, T>(
     root: &gix::Tree<'repo>,
     path: &str,
-    mut descendants: Option<&mut DescendantTrees<'repo>>,
+    mut descendants: Option<&mut DescendantTrees>,
     select: impl FnOnce(&gix::Repository, Kind, Option<gix::ObjectId>) -> Result<T>,
 ) -> Result<T> {
     if !valid_path(path) {
@@ -242,9 +254,9 @@ fn lookup<'repo, T>(
     loop {
         let (name, tail) = remaining.split_once('/').unwrap_or((remaining, ""));
         let found = match (descendant, descendants.as_deref_mut()) {
-            (None, _) => entry(root, name)?,
+            (None, _) => entry(&root.data, name),
             (Some(id), Some(cache)) => cache.entry(root.repo, id, name)?,
-            (Some(id), None) => entry(&tree(root.repo, id)?, name)?,
+            (Some(id), None) => entry(&tree(root.repo, id)?.data, name),
         };
         let Some((mode, id)) = found else {
             return select(root.repo, Kind::Absent, None);
@@ -302,7 +314,7 @@ pub fn read_leaf(root: &gix::Tree<'_>, path: &str) -> Result<Leaf> {
 fn read_leaf_from<'repo>(
     root: &gix::Tree<'repo>,
     path: &str,
-    descendants: Option<&mut DescendantTrees<'repo>>,
+    descendants: Option<&mut DescendantTrees>,
 ) -> Result<Leaf> {
     lookup(root, path, descendants, |repo, kind, id| {
         let bytes = || {
@@ -479,4 +491,163 @@ pub fn project_from(
             Some((bytes, exec)) => Leaf::File(bytes, exec),
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gix::prelude::Write as _;
+
+    const MIB: usize = 1024 * 1024;
+
+    fn fixture() -> (tempfile::TempDir, gix::Repository) {
+        let dir = tempfile::tempdir().unwrap();
+        gix::init(dir.path()).unwrap();
+        let repo = gix::open_opts(dir.path(), gix::open::Options::isolated()).unwrap();
+        (dir, repo)
+    }
+
+    /// Store a tree of regular files and return its ID and encoded length.
+    fn write_tree(
+        repo: &gix::Repository,
+        blob: gix::ObjectId,
+        names: impl Iterator<Item = String>,
+    ) -> (gix::ObjectId, usize) {
+        let mut data = Vec::new();
+        for name in names {
+            data.extend_from_slice(b"100644 ");
+            data.extend_from_slice(name.as_bytes());
+            data.push(0);
+            data.extend_from_slice(blob.as_bytes());
+        }
+        let id = repo
+            .objects
+            .write_buf(gix::objs::Kind::Tree, &data)
+            .unwrap();
+        (id, data.len())
+    }
+
+    /// Sorted names long enough that `count` of them encode to about `bytes`.
+    fn wide_tree(
+        repo: &gix::Repository,
+        blob: gix::ObjectId,
+        tag: char,
+        bytes: usize,
+    ) -> (gix::ObjectId, usize) {
+        let pad = tag.to_string().repeat(200);
+        write_tree(repo, blob, (0..bytes / 234).map(|i| format!("{pad}{i:06}")))
+    }
+
+    /// Leave a decode buffer larger than the whole byte limit on Git's
+    /// free list, the way any earlier large read on this handle would.
+    fn recycle_large_buffer(repo: &gix::Repository) -> gix::ObjectId {
+        let id = repo
+            .write_blob(vec![b'x'; DESCENDANT_TREE_BYTES + MIB])
+            .unwrap()
+            .detach();
+        let blob = object(repo, id).unwrap();
+        assert!(blob.data.capacity() > DESCENDANT_TREE_BYTES);
+        id
+    }
+
+    fn found(blob: gix::ObjectId) -> Option<TreeEntry> {
+        Some((gix::objs::tree::EntryKind::Blob.into(), blob))
+    }
+
+    #[test]
+    fn small_tree_is_charged_its_own_length_after_large_reads() {
+        let (_dir, repo) = fixture();
+        let blob = recycle_large_buffer(&repo);
+        let (small, small_len) = write_tree(&repo, blob, ["a".into(), "b".into()].into_iter());
+        let (huge, huge_len) = wide_tree(&repo, blob, 'h', DESCENDANT_TREE_BYTES + MIB);
+        assert!(small_len < 100 && huge_len > DESCENDANT_TREE_BYTES);
+
+        let mut cache = DescendantTrees::default();
+        assert_eq!(cache.entry(&repo, small, "b").unwrap(), found(blob));
+        assert_eq!((cache.trees.len(), cache.bytes), (1, small_len));
+
+        // An oversized tree is answered but never retained, and the buffer
+        // it leaves behind does not change what the next small tree costs.
+        let name = format!("{}000001", "h".repeat(200));
+        assert_eq!(cache.entry(&repo, huge, &name).unwrap(), found(blob));
+        assert_eq!(cache.entry(&repo, huge, "absent").unwrap(), None);
+        assert_eq!((cache.trees.len(), cache.bytes), (1, small_len));
+        let (next, next_len) = write_tree(&repo, blob, ["c".into()].into_iter());
+        assert_eq!(cache.entry(&repo, next, "c").unwrap(), found(blob));
+        assert_eq!(cache.entry(&repo, next, "a").unwrap(), None);
+        assert_eq!((cache.trees.len(), cache.bytes), (2, small_len + next_len));
+        assert!(cache.trees.contains_key(&small) && cache.trees.contains_key(&next));
+    }
+
+    #[test]
+    fn byte_limit_counts_tree_contents() {
+        let (_dir, repo) = fixture();
+        let blob = recycle_large_buffer(&repo);
+        let wide = ['p', 'q', 'r'].map(|tag| wide_tree(&repo, blob, tag, 3 * MIB / 2));
+        let [(first, first_len), (second, second_len), (third, third_len)] = wide;
+        assert!(first_len + second_len <= DESCENDANT_TREE_BYTES);
+        assert!(first_len + second_len + third_len > DESCENDANT_TREE_BYTES);
+
+        let mut cache = DescendantTrees::default();
+        for (tag, id) in [('p', first), ('q', second), ('r', third)] {
+            let name = format!("{}000000", tag.to_string().repeat(200));
+            assert_eq!(cache.entry(&repo, id, &name).unwrap(), found(blob));
+        }
+        assert_eq!(cache.trees.len(), 2);
+        assert_eq!(cache.bytes, first_len + second_len);
+        assert!(!cache.trees.contains_key(&third));
+
+        // The remaining budget is still usable by a tree that fits it.
+        let (small, small_len) = write_tree(&repo, blob, ["a".into()].into_iter());
+        assert_eq!(cache.entry(&repo, small, "a").unwrap(), found(blob));
+        assert_eq!(cache.trees.len(), 3);
+        assert_eq!(cache.bytes, first_len + second_len + small_len);
+    }
+
+    #[test]
+    fn entry_limit_counts_trees() {
+        let (_dir, repo) = fixture();
+        let blob = recycle_large_buffer(&repo);
+        let mut cache = DescendantTrees::default();
+        let mut bytes = 0;
+        for i in 0..DESCENDANT_TREE_LIMIT + 1 {
+            let name = format!("file-{i}");
+            let (id, len) = write_tree(&repo, blob, [name.clone()].into_iter());
+            assert_eq!(cache.entry(&repo, id, &name).unwrap(), found(blob));
+            let admitted = i < DESCENDANT_TREE_LIMIT;
+            assert_eq!(cache.trees.contains_key(&id), admitted, "tree {i}");
+            if admitted {
+                bytes += len;
+            }
+        }
+        assert_eq!(cache.trees.len(), DESCENDANT_TREE_LIMIT);
+        assert_eq!(cache.bytes, bytes);
+    }
+
+    #[test]
+    fn unreadable_trees_are_never_admitted() {
+        let (_dir, repo) = fixture();
+        let blob = repo.write_blob(b"not a tree").unwrap().detach();
+        let (tree, _) = write_tree(&repo, blob, ["a".into()].into_iter());
+        let hex = tree.to_string();
+        let loose = repo.git_dir().join("objects").join(&hex[..2]);
+        let mut cache = DescendantTrees::default();
+
+        let wrong_kind = cache.entry(&repo, blob, "a").unwrap_err().to_string();
+        assert!(wrong_kind.contains("expected Git tree"), "{wrong_kind}");
+
+        // Another tree's valid encoding under this name fails authentication.
+        let (other, _) = write_tree(&repo, blob, ["z".into()].into_iter());
+        let other = other.to_string();
+        let forged = repo.git_dir().join("objects").join(&other[..2]);
+        fs::remove_file(loose.join(&hex[2..])).unwrap();
+        fs::copy(forged.join(&other[2..]), loose.join(&hex[2..])).unwrap();
+        let forged = cache.entry(&repo, tree, "z").unwrap_err().to_string();
+        assert!(forged.contains("integrity failure"), "{forged}");
+
+        fs::remove_file(loose.join(&hex[2..])).unwrap();
+        let missing = cache.entry(&repo, tree, "a").unwrap_err().to_string();
+        assert!(missing.contains("missing Git object"), "{missing}");
+        assert_eq!((cache.trees.len(), cache.bytes), (0, 0));
+    }
 }
