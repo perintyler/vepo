@@ -219,6 +219,11 @@ enum RefCondition<'a> {
     Any,
 }
 
+/// WAL size above which the next writable open rewinds the log. Half of what
+/// `wal_autocheckpoint = 1000` allows with 4 KiB pages, so a run of single-commit commands is
+/// rewound before every commit starts paying for a checkpoint.
+const WAL_RESTART_BYTES: u64 = 2 * 1024 * 1024;
+
 /// Persistent SQLite WAL + BLAKE3 CAS Delta Store living under `<repo>/.vepo/`.
 pub struct VepoStore {
     root: PathBuf,
@@ -272,6 +277,7 @@ impl VepoStore {
             Self::migrate(&conn)?;
             let _ = conn.pragma_update(None, "user_version", 3);
         }
+        Self::restart_oversized_wal(&conn, &db_path);
         Ok(Self {
             root: vepo_dir,
             conn,
@@ -313,6 +319,7 @@ impl VepoStore {
             Self::migrate(&conn)?;
             let _ = conn.pragma_update(None, "user_version", 3);
         }
+        Self::restart_oversized_wal(&conn, &db_path);
         Ok(Self {
             root: vepo_dir,
             conn,
@@ -356,6 +363,30 @@ impl VepoStore {
             rusqlite::config::DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE,
             true,
         );
+    }
+
+    /// Bound the WAL that `skip_checkpoint_on_close` leaves behind.
+    ///
+    /// The backfill position lives only in the `-shm` file, which SQLite rebuilds whenever a
+    /// process is the first to open the database. A command that commits once therefore never
+    /// sees its predecessor's checkpoint, and the passive auto-checkpoint, which runs after the
+    /// commit, cannot rewind the log. Left alone the WAL grows by every commit, each open re-reads
+    /// all of it to rebuild the index, and each commit past `wal_autocheckpoint` copies every page
+    /// in it back into the database. So a writer that finds the log over the limit rewinds it
+    /// before doing its own work.
+    ///
+    /// Best effort: with the busy timeout cleared a concurrent reader or writer makes SQLite give
+    /// up at once, and the next writable open tries again.
+    fn restart_oversized_wal(conn: &Connection, db_path: &Path) {
+        let mut wal = db_path.as_os_str().to_owned();
+        wal.push("-wal");
+        let oversized = fs::metadata(&wal).is_ok_and(|m| m.len() > WAL_RESTART_BYTES);
+        if !oversized {
+            return;
+        }
+        let _ = conn.busy_timeout(std::time::Duration::ZERO);
+        let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+        let _ = conn.busy_timeout(std::time::Duration::from_secs(5));
     }
 
     fn migrate(conn: &Connection) -> Result<(), rusqlite::Error> {
@@ -2270,6 +2301,53 @@ mod tests {
             .put_delta_and_cas_ref(&next, "line", &first.id)
             .unwrap();
         assert_eq!(store.resolve("line").unwrap().id, next.id);
+    }
+
+    /// Each `vepo edit` is its own process: open, commit once, close. The WAL must stay bounded
+    /// across such a run rather than keep every commit ever made.
+    #[test]
+    fn wal_stays_bounded_across_single_commit_opens() {
+        let dir = TempDir::new().unwrap();
+        let mut tip = VepoStore::init(dir.path())
+            .unwrap()
+            .create_root_delta(
+                "line",
+                test_base(dir.path()),
+                vec![],
+                Provenance::new("t", "initial"),
+                false,
+            )
+            .unwrap();
+        let wal = dir.path().join(".vepo").join("vepo.db-wal");
+        let mut largest = 0;
+        let mut rewinds = 0;
+        let mut previous = 0;
+        for n in 0..400 {
+            let store = VepoStore::open(dir.path()).unwrap();
+            let next = Delta::new(
+                vec![tip.id.clone()],
+                tip.base.clone(),
+                vec![],
+                vec![],
+                Provenance::new("t", format!("edit {n}")),
+            );
+            store.put_delta_and_cas_ref(&next, "line", &tip.id).unwrap();
+            drop(store);
+            tip = next;
+            let len = fs::metadata(&wal).unwrap().len();
+            largest = largest.max(len);
+            rewinds += u32::from(len < previous);
+            previous = len;
+        }
+        // One command may add its own commit on top of a log that was just under the limit.
+        assert!(
+            largest < 2 * WAL_RESTART_BYTES,
+            "WAL reached {largest} bytes"
+        );
+        assert!(rewinds > 0, "the run never grew past the limit");
+        let reader = VepoStore::open_readonly(dir.path()).unwrap();
+        assert_eq!(reader.resolve("line").unwrap().id, tip.id);
+        assert_eq!(reader.list_op_log(1000, Some("line")).unwrap().len(), 401);
     }
 
     #[test]
