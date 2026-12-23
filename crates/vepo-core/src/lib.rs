@@ -29,7 +29,7 @@ pub use interface::{
     StatusResult, SwitchResult, VerdictRecord, VerificationStatus, WorkerTier, WorkspaceClass,
     WorkspaceInfo, WorkspaceState, SCHEMA_VERSION,
 };
-pub use store::{GcGuard, OpLogEntry, StoreError, VepoStore};
+pub use store::{DeltaSummary, GcGuard, OpLogEntry, RefSummary, StoreError, VepoStore};
 pub use types::{
     is_slot_marker_path, validate_rel_path, BaseRef, BlobId, ComposeResult, Conflict, ConflictSide,
     Delta, DeltaId, DeltaOp, HashId, MaterializedFile, OpKind, OpTier, PathError, Provenance,

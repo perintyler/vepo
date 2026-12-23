@@ -1230,26 +1230,17 @@ fn dispatch_tool<'a>(
             let Some(store) = maybe_open_existing_store(repo_root, store) else {
                 return Ok(json!({ "deltas": [] }));
             };
-            let refs = store.list_refs().map_err(|e| e.to_string())?;
-            let mut summary_cache: std::collections::HashMap<String, (usize, usize, String)> =
-                std::collections::HashMap::new();
+            let refs = store.list_ref_summaries().map_err(|e| e.to_string())?;
             let items: Vec<Value> = refs
                 .into_iter()
-                .filter_map(|(n, id)| {
-                    let (ops, conf, base) = if let Some(cached) = summary_cache.get(&id.0) {
-                        cached.clone()
-                    } else {
-                        let d = store.get_delta(&id).ok()?;
-                        let entry = (d.ops.len(), d.conflicts.len(), d.base.git_oid);
-                        summary_cache.insert(id.0.clone(), entry.clone());
-                        entry
-                    };
+                .filter_map(|r| {
+                    let d = r.summary.ok()?;
                     Some(json!({
-                        "name": n,
-                        "base_oid": base,
-                        "delta_id": id.0,
-                        "ops": ops,
-                        "conflicts": conf
+                        "name": r.name,
+                        "base_oid": d.base.git_oid,
+                        "delta_id": r.id.0,
+                        "ops": d.ops,
+                        "conflicts": d.conflicts
                     }))
                 })
                 .collect();

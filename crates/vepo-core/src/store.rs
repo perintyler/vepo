@@ -3,7 +3,8 @@ pub mod drafts;
 use crate::algebra::compose_deltas_with_lca;
 use crate::cas::{CasError, CasStore};
 use crate::types::{
-    validate_rel_path, BaseRef, BlobId, Delta, DeltaId, DeltaOp, HashId, PathError, Provenance,
+    is_slot_marker_path, validate_rel_path, BaseRef, BlobId, Delta, DeltaId, DeltaOp, HashId,
+    PathError, Provenance,
 };
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
@@ -88,6 +89,68 @@ struct IncrementalOpsPatch {
     depth: u8,
     set: std::collections::BTreeMap<String, Vec<DeltaOp>>,
     del: Vec<String>,
+}
+
+/// A stored `ops_json` with each path's ops reduced to their number.
+enum OpCounts {
+    /// A full op list.
+    Full(std::collections::HashMap<String, usize>),
+    /// An `IncrementalOpsPatch`.
+    Patch {
+        base: String,
+        set: Vec<(String, usize)>,
+        del: Vec<String>,
+    },
+}
+
+impl OpCounts {
+    fn parse(ops_json: &str) -> Result<Self, serde_json::Error> {
+        #[derive(Deserialize)]
+        struct Patch {
+            base: String,
+            set: std::collections::BTreeMap<String, Vec<serde::de::IgnoredAny>>,
+            del: Vec<String>,
+        }
+        if ops_json.starts_with('{') {
+            let patch: Patch = serde_json::from_str(ops_json)?;
+            return Ok(Self::Patch {
+                base: patch.base,
+                set: patch
+                    .set
+                    .into_iter()
+                    .map(|(p, ops)| (p, ops.len()))
+                    .collect(),
+                del: patch.del,
+            });
+        }
+        let mut full = std::collections::HashMap::new();
+        for op in serde_json::from_str::<Vec<PathOnly>>(ops_json)? {
+            *full.entry(op.path).or_default() += 1;
+        }
+        Ok(Self::Full(full))
+    }
+}
+
+/// The `path` of a stored op or conflict; every other field is skipped unparsed.
+#[derive(Deserialize)]
+struct PathOnly {
+    path: String,
+}
+
+/// What a listing shows of one Delta, without its op payloads.
+#[derive(Debug)]
+pub struct DeltaSummary {
+    pub base: BaseRef,
+    pub ops: usize,
+    pub conflicts: usize,
+}
+
+/// One row of `VepoStore::list_ref_summaries`.
+#[derive(Debug)]
+pub struct RefSummary {
+    pub name: String,
+    pub id: DeltaId,
+    pub summary: Result<DeltaSummary, StoreError>,
 }
 
 /// A recorded ref transition in the append-only SQLite operation log (`vepo op log` / `vepo undo`).
@@ -341,6 +404,7 @@ impl VepoStore {
             return Err(StoreError::NotInitialized(root_ref.display().to_string()));
         }
         let cas = CasStore::open_readonly(vepo_dir.join("objects"));
+        Self::restart_oversized_wal_for_reader(&db_path);
         let conn = Connection::open_with_flags(
             &db_path,
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -378,15 +442,49 @@ impl VepoStore {
     /// Best effort: with the busy timeout cleared a concurrent reader or writer makes SQLite give
     /// up at once, and the next writable open tries again.
     fn restart_oversized_wal(conn: &Connection, db_path: &Path) {
-        let mut wal = db_path.as_os_str().to_owned();
-        wal.push("-wal");
-        let oversized = fs::metadata(&wal).is_ok_and(|m| m.len() > WAL_RESTART_BYTES);
-        if !oversized {
+        if !Self::wal_is_oversized(db_path) {
             return;
         }
         let _ = conn.busy_timeout(std::time::Duration::ZERO);
         let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
         let _ = conn.busy_timeout(std::time::Duration::from_secs(5));
+    }
+
+    fn wal_is_oversized(db_path: &Path) -> bool {
+        let mut wal = db_path.as_os_str().to_owned();
+        wal.push("-wal");
+        fs::metadata(&wal).is_ok_and(|m| m.len() > WAL_RESTART_BYTES)
+    }
+
+    /// `restart_oversized_wal` for `open_readonly`, whose own connection cannot checkpoint.
+    ///
+    /// Without it a store that only sees `vepo read` / `list` / `status` keeps an oversized log
+    /// (left by an older binary, or by writers that a reader kept from rewinding) and every one of
+    /// those commands re-reads it. The attempt goes through a separate writable connection that
+    /// is closed before the read-only one opens. A checkpoint moves committed pages from the log
+    /// into the database and changes nothing a reader can observe.
+    ///
+    /// Strictly best effort, and one `stat` when the log is within the limit. Where the store is
+    /// not writable (a `vepo run` / `vepo check` sandbox, a read-only mount) SQLite either
+    /// refuses the open or falls back to a read-only handle on which the checkpoint fails; with
+    /// no busy timeout a concurrent reader or writer makes it give up at once. Every failure is
+    /// ignored and the read proceeds as before. It never creates the database (the flags lack
+    /// `CREATE`, and an oversized log implies the database exists) and never touches the schema.
+    fn restart_oversized_wal_for_reader(db_path: &Path) {
+        if !Self::wal_is_oversized(db_path) {
+            return;
+        }
+        let Ok(conn) = Connection::open_with_flags(
+            db_path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        ) else {
+            return;
+        };
+        // Otherwise closing this connection, when it is the only one, would checkpoint again
+        // and delete the log, with the `fsync`s `skip_checkpoint_on_close` exists to avoid.
+        Self::skip_checkpoint_on_close(&conn);
+        let _ = conn.busy_timeout(std::time::Duration::ZERO);
+        let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
     }
 
     fn migrate(conn: &Connection) -> Result<(), rusqlite::Error> {
@@ -1015,6 +1113,127 @@ impl VepoStore {
             out.push(r?);
         }
         Ok(out)
+    }
+
+    /// Every named ref with the counts a listing prints, in name order.
+    ///
+    /// One statement covers all refs. Only the `path` of each op and conflict is deserialised,
+    /// so the cost per ref no longer includes rebuilding every op payload the way
+    /// `get_delta` does. A Delta stored as an incremental patch still needs the rows of its
+    /// chain (fewer than `OPS_CHECKPOINT_INTERVAL`), one primary-key lookup each because the
+    /// link to the previous row is inside the possibly compressed payload. A row that several
+    /// refs' chains pass through is read once.
+    ///
+    /// The counts equal `get_delta(id)?.ops.len()` and `.conflicts.len()`. A ref whose Delta
+    /// cannot be summarised carries its own error, so callers can stop at it or skip it as they
+    /// did with `get_delta`.
+    pub fn list_ref_summaries(&self) -> Result<Vec<RefSummary>, StoreError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT r.name, r.delta_id, d.base_json, d.ops_json, d.conflicts_json
+             FROM refs r LEFT JOIN deltas d ON d.id = r.delta_id
+             ORDER BY r.name ASC",
+        )?;
+        let mut rows = stmt.query([])?;
+        let mut chain_rows = std::collections::HashMap::new();
+        let mut out = Vec::new();
+        while let Some(row) = rows.next()? {
+            let name: String = row.get(0)?;
+            let id = HashId(row.get::<_, String>(1)?);
+            let summary = match row.get::<_, Option<String>>(2)? {
+                None => Err(StoreError::NotFound(id.0.clone())),
+                Some(base_json) => get_json_col(row, 3)
+                    .and_then(|ops| Ok((ops, get_json_col(row, 4)?)))
+                    .map_err(StoreError::from)
+                    .and_then(|(ops, conflicts)| {
+                        Ok(DeltaSummary {
+                            base: serde_json::from_str(&base_json)?,
+                            ops: self.count_ops(&id, &ops, &mut chain_rows)?,
+                            conflicts: serde_json::from_str::<Vec<PathOnly>>(&conflicts)?
+                                .iter()
+                                .filter(|c| !is_slot_marker_path(&c.path))
+                                .count(),
+                        })
+                    }),
+            };
+            out.push(RefSummary { name, id, summary });
+        }
+        Ok(out)
+    }
+
+    /// `decode_ops_json(ops_json)` followed by `strip_slot_markers`, keeping only how many ops
+    /// each path has. `chain_rows` holds the rows of the patch chains walked so far: lines of
+    /// work forked from one another share most of theirs, so each row is read once per listing.
+    fn count_ops(
+        &self,
+        id: &DeltaId,
+        ops_json: &str,
+        chain_rows: &mut std::collections::HashMap<String, std::rc::Rc<OpCounts>>,
+    ) -> Result<usize, StoreError> {
+        if !ops_json.starts_with('{') {
+            let mut count = 0;
+            for op in serde_json::from_str::<Vec<PathOnly>>(ops_json)? {
+                validate_rel_path(&op.path)?;
+                count += usize::from(!is_slot_marker_path(&op.path));
+            }
+            return Ok(count);
+        }
+        let mut row = match chain_rows.get(id.as_str()) {
+            Some(row) => row.clone(),
+            None => {
+                let row = std::rc::Rc::new(OpCounts::parse(ops_json)?);
+                chain_rows.insert(id.0.clone(), row.clone());
+                row
+            }
+        };
+        let mut patches = Vec::new();
+        let end = loop {
+            let base = match &*row {
+                OpCounts::Full(end) => break end,
+                OpCounts::Patch { base, .. } => base,
+            };
+            let next = match chain_rows.get(base) {
+                Some(next) => next.clone(),
+                None => {
+                    let json = self
+                        .conn
+                        .prepare_cached("SELECT ops_json FROM deltas WHERE id = ?1")?
+                        .query_row(params![base], |r| get_json_col(r, 0))
+                        .optional()?
+                        .ok_or_else(|| StoreError::NotFound(base.clone()))?;
+                    let next = std::rc::Rc::new(OpCounts::parse(&json)?);
+                    chain_rows.insert(base.clone(), next.clone());
+                    next
+                }
+            };
+            patches.push(std::mem::replace(&mut row, next));
+        };
+        // Newest patch first: the first patch to name a path decides it, and within a patch a
+        // path that is both set and deleted is set.
+        let mut decided: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+        for patch in &patches {
+            if let OpCounts::Patch { set, del, .. } = &**patch {
+                for (path, n) in set {
+                    decided.entry(path).or_insert(*n);
+                }
+                for path in del {
+                    decided.entry(path).or_insert(0);
+                }
+            }
+        }
+        let undecided = end
+            .iter()
+            .filter(|(path, _)| !decided.contains_key(path.as_str()))
+            .map(|(path, n)| (path.as_str(), *n));
+        let mut count = 0;
+        for (path, n) in decided.iter().map(|(p, n)| (*p, *n)).chain(undecided) {
+            if n > 0 {
+                validate_rel_path(path)?;
+            }
+            if !is_slot_marker_path(path) {
+                count += n;
+            }
+        }
+        Ok(count)
     }
 
     /// Single-query fast path to load a Delta by exact ref name (JOINs `refs` + `deltas`).
@@ -2229,7 +2448,7 @@ impl VepoStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::types::{OpKind, OpTier};
+    use crate::types::{Conflict, ConflictSide, OpKind, OpTier};
     use tempfile::TempDir;
 
     fn test_base(dir: &Path) -> BaseRef {
@@ -2348,6 +2567,368 @@ mod tests {
         let reader = VepoStore::open_readonly(dir.path()).unwrap();
         assert_eq!(reader.resolve("line").unwrap().id, tip.id);
         assert_eq!(reader.list_op_log(1000, Some("line")).unwrap().len(), 401);
+    }
+
+    /// Leave `line` committed and the WAL over `WAL_RESTART_BYTES`, as an older binary or a
+    /// reader-blocked run of writers would. Returns the WAL path.
+    fn store_with_oversized_wal(dir: &Path) -> (DeltaId, PathBuf) {
+        let tip = VepoStore::init(dir)
+            .unwrap()
+            .create_root_delta(
+                "line",
+                test_base(dir),
+                vec![],
+                Provenance::new("t", "initial"),
+                false,
+            )
+            .unwrap();
+        let db = dir.join(".vepo").join("vepo.db");
+        let conn = Connection::open(&db).unwrap();
+        VepoStore::skip_checkpoint_on_close(&conn);
+        conn.execute_batch(
+            "PRAGMA wal_autocheckpoint = 0;
+             CREATE TABLE pad (x BLOB);
+             INSERT INTO pad VALUES (zeroblob(3 * 1024 * 1024));",
+        )
+        .unwrap();
+        drop(conn);
+        let wal = dir.join(".vepo").join("vepo.db-wal");
+        assert!(fs::metadata(&wal).unwrap().len() > WAL_RESTART_BYTES);
+        (tip.id, wal)
+    }
+
+    fn pad_bytes(store: &VepoStore) -> i64 {
+        store
+            .conn
+            .query_row("SELECT sum(length(x)) FROM pad", [], |r| r.get(0))
+            .unwrap()
+    }
+
+    #[test]
+    fn readonly_open_rewinds_oversized_wal() {
+        let dir = TempDir::new().unwrap();
+        let (tip, wal) = store_with_oversized_wal(dir.path());
+        let reader = VepoStore::open_readonly(dir.path()).unwrap();
+        assert_eq!(fs::metadata(&wal).unwrap().len(), 0);
+        assert_eq!(reader.resolve("line").unwrap().id, tip);
+        assert_eq!(pad_bytes(&reader), 3 * 1024 * 1024);
+        // The reader itself stays read-only.
+        assert!(reader.conn.execute("DELETE FROM pad", []).is_err());
+    }
+
+    /// `vepo check` and `vepo run` execute commands where the store cannot be written.
+    #[cfg(unix)]
+    #[test]
+    fn readonly_open_leaves_unwritable_store_untouched() {
+        use std::os::unix::fs::PermissionsExt;
+        if unsafe { libc::geteuid() } == 0 {
+            return; // root ignores file modes
+        }
+        let dir = TempDir::new().unwrap();
+        let (tip, wal) = store_with_oversized_wal(dir.path());
+        let vepo_dir = dir.path().join(".vepo");
+        let files = ["vepo.db", "vepo.db-wal", "vepo.db-shm"].map(|f| vepo_dir.join(f));
+        let snapshot = || files.clone().map(|f| fs::read(f).unwrap());
+        let before = snapshot();
+        let set_mode = |file_mode, dir_mode| {
+            for f in &files {
+                fs::set_permissions(f, fs::Permissions::from_mode(file_mode)).unwrap();
+            }
+            fs::set_permissions(&vepo_dir, fs::Permissions::from_mode(dir_mode)).unwrap();
+        };
+        set_mode(0o444, 0o555);
+        let opened = VepoStore::open_readonly(dir.path());
+        let seen = opened.map(|r| (r.resolve("line").map(|d| d.id), pad_bytes(&r)));
+        let entries = fs::read_dir(&vepo_dir).unwrap().count();
+        set_mode(0o644, 0o755);
+        let (resolved, pad) = seen.unwrap();
+        assert_eq!(resolved.unwrap(), tip);
+        assert_eq!(pad, 3 * 1024 * 1024);
+        assert!(before == snapshot(), "an unwritable store was modified");
+        assert!(fs::metadata(&wal).unwrap().len() > WAL_RESTART_BYTES);
+        assert_eq!(entries, fs::read_dir(&vepo_dir).unwrap().count());
+    }
+
+    #[test]
+    fn readonly_open_gives_up_on_wal_held_by_reader() {
+        let dir = TempDir::new().unwrap();
+        let (tip, wal) = store_with_oversized_wal(dir.path());
+        let before = fs::metadata(&wal).unwrap().len();
+        let holder = Connection::open_with_flags(
+            dir.path().join(".vepo").join("vepo.db"),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        holder.execute_batch("BEGIN").unwrap();
+        let held: i64 = holder
+            .query_row("SELECT count(*) FROM refs", [], |r| r.get(0))
+            .unwrap();
+
+        let reader = VepoStore::open_readonly(dir.path()).unwrap();
+        assert_eq!(fs::metadata(&wal).unwrap().len(), before);
+        assert_eq!(reader.resolve("line").unwrap().id, tip);
+        assert_eq!(pad_bytes(&reader), 3 * 1024 * 1024);
+        drop(reader);
+        // The held snapshot is intact, and once it ends the next read-only open succeeds.
+        assert_eq!(
+            holder
+                .query_row("SELECT count(*) FROM refs", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            held
+        );
+        drop(holder);
+        let reader = VepoStore::open_readonly(dir.path()).unwrap();
+        assert_eq!(fs::metadata(&wal).unwrap().len(), 0);
+        assert_eq!(reader.resolve("line").unwrap().id, tip);
+    }
+
+    /// Run `f` and return how many SQL statements `conn` started meanwhile.
+    fn count_statements<T>(conn: &Connection, f: impl FnOnce() -> T) -> (T, usize) {
+        use rusqlite::ffi;
+        use std::ffi::{c_int, c_uint, c_void};
+        unsafe extern "C" fn on_stmt(
+            _: c_uint,
+            count: *mut c_void,
+            _: *mut c_void,
+            _: *mut c_void,
+        ) -> c_int {
+            *count.cast::<usize>() += 1;
+            0
+        }
+        let mut count = 0usize;
+        unsafe {
+            ffi::sqlite3_trace_v2(
+                conn.handle(),
+                ffi::SQLITE_TRACE_STMT as c_uint,
+                Some(on_stmt),
+                (&raw mut count).cast(),
+            );
+        }
+        let out = f();
+        unsafe {
+            ffi::sqlite3_trace_v2(conn.handle(), 0, None, std::ptr::null_mut());
+        }
+        (out, count)
+    }
+
+    fn put_file_op(path: &str, blob: &BlobId) -> DeltaOp {
+        DeltaOp {
+            path: path.to_string(),
+            tier: OpTier::Blob,
+            key: "file:*".to_string(),
+            op: OpKind::PutBlob {
+                blob: blob.clone(),
+                executable: false,
+                base_hash: None,
+            },
+        }
+    }
+
+    fn stored_ops(store: &VepoStore, id: &DeltaId) -> rusqlite::types::Value {
+        store
+            .conn
+            .query_row(
+                "SELECT ops_json FROM deltas WHERE id = ?1",
+                params![id.as_str()],
+                |r| r.get(0),
+            )
+            .unwrap()
+    }
+
+    /// What `vepo list` printed per ref when it loaded every Delta in full.
+    fn summaries_via_get_delta(store: &VepoStore) -> Vec<(String, DeltaId, usize, usize, String)> {
+        store
+            .list_refs()
+            .unwrap()
+            .into_iter()
+            .map(|(name, id)| {
+                let d = store.get_delta(&id).unwrap();
+                (name, id, d.ops.len(), d.conflicts.len(), d.base.git_oid)
+            })
+            .collect()
+    }
+
+    fn summaries(store: &VepoStore) -> Vec<(String, DeltaId, usize, usize, String)> {
+        store
+            .list_ref_summaries()
+            .unwrap()
+            .into_iter()
+            .map(|r| {
+                let d = r.summary.unwrap();
+                (r.name, r.id, d.ops, d.conflicts, d.base.git_oid)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn ref_summaries_match_full_deltas_in_one_statement() {
+        use rusqlite::types::Value;
+        let dir = TempDir::new().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+        let blob = store.put_blob(b"content").unwrap();
+        let base = test_base(dir.path());
+        let op = |path: &str| put_file_op(path, &blob);
+        let create = |name: &str, parents: Vec<DeltaId>, ops, conflicts| {
+            let d = Delta::new(
+                parents,
+                base.clone(),
+                ops,
+                conflicts,
+                Provenance::new("t", name),
+            );
+            store.put_delta_and_create_ref(&d, name).unwrap();
+            d
+        };
+
+        create("empty", vec![], vec![], vec![]);
+        create("few", vec![], vec![op("a.txt"), op("b.txt")], vec![]);
+        // Compressed on disk.
+        let wide: Vec<DeltaOp> = (0..300)
+            .map(|i| op(&format!("src/generated/m{i:04}.rs")))
+            .collect();
+        let wide = create("wide", vec![], wide, vec![]);
+        assert!(matches!(stored_ops(&store, &wide.id), Value::Blob(_)));
+        // Slot marker paths are stored but never shown.
+        create(
+            "marked",
+            vec![],
+            vec![
+                op("a.txt"),
+                op(".vepo-slot-dirty"),
+                op(".vepo-slot-exchange/x"),
+            ],
+            vec![Conflict::new(
+                ".vepo-slot-dirty",
+                "file:*",
+                "marker",
+                vec![],
+            )],
+        );
+        let side = |path: &str| ConflictSide {
+            delta_id: wide.id.clone(),
+            op: op(path),
+        };
+        create(
+            "conflicted",
+            vec![],
+            vec![op("a.txt")],
+            vec![
+                Conflict::new(
+                    "a.txt",
+                    "file:*",
+                    "both changed",
+                    vec![side("a.txt"), side("a.txt")],
+                ),
+                Conflict::new("b.txt", "decl:f#body", "both changed", vec![side("b.txt")]),
+            ],
+        );
+        let statements_without_chains = count_statements(&store.conn, || summaries(&store)).1;
+        assert_eq!(statements_without_chains, 1);
+
+        // A line of edits is stored as patches against the previous Delta: paths are replaced,
+        // removed and added along the way.
+        let mut ops: Vec<DeltaOp> = (0..40).map(|i| op(&format!("line/f{i:02}.txt"))).collect();
+        let mut tip = create("line", vec![], ops.clone(), vec![]);
+        let mut links = 0;
+        for step in 0..5 {
+            ops.remove(0);
+            ops.push(op(&format!("line/new{step}.txt")));
+            ops.push(op(&format!("line/new{step}.txt")));
+            if step == 3 {
+                ops.push(op(".vepo-slot-cookie"));
+            }
+            let next = Delta::new(
+                vec![tip.id.clone()],
+                base.clone(),
+                ops.clone(),
+                vec![],
+                Provenance::new("t", format!("step {step}")),
+            );
+            store.put_delta_and_cas_ref(&next, "line", &tip.id).unwrap();
+            assert!(
+                matches!(stored_ops(&store, &next.id), Value::Text(t) if t.starts_with('{')),
+                "step {step} was not stored as a patch"
+            );
+            tip = next;
+            links += 1;
+        }
+        store.fork("line", "line-fork").unwrap();
+
+        let (listed, statements) = count_statements(&store.conn, || summaries(&store));
+        assert_eq!(listed, summaries_via_get_delta(&store));
+        let counts: Vec<(&str, usize, usize)> = listed
+            .iter()
+            .map(|(n, _, o, c, _)| (n.as_str(), *o, *c))
+            .collect();
+        assert_eq!(
+            counts,
+            [
+                ("conflicted", 1, 2),
+                ("empty", 0, 0),
+                ("few", 2, 0),
+                ("line", 45, 0),
+                ("line-fork", 45, 0),
+                ("marked", 1, 0),
+                ("wide", 300, 0),
+            ]
+        );
+        // One statement for every ref, plus one lookup per row of the patch chain that the two
+        // patched refs share.
+        assert_eq!(statements, 1 + links);
+
+        // More plain refs add no statements.
+        for n in 0..50 {
+            create(&format!("more-{n}"), vec![], vec![op("a.txt")], vec![]);
+        }
+        let (listed, statements) = count_statements(&store.conn, || summaries(&store));
+        assert_eq!(listed, summaries_via_get_delta(&store));
+        assert_eq!(listed.len(), 57);
+        assert_eq!(statements, 1 + links);
+    }
+
+    /// The listing reads op paths only: a payload that `get_delta` cannot decode does not stop
+    /// it, and a ref whose Delta row is unusable reports its own error.
+    #[test]
+    fn ref_summaries_skip_op_payloads() {
+        let dir = TempDir::new().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+        let blob = store.put_blob(b"content").unwrap();
+        for name in ["a", "b", "c"] {
+            store
+                .create_delta(
+                    Some(name),
+                    vec![],
+                    test_base(dir.path()),
+                    vec![put_file_op(&format!("{name}.txt"), &blob)],
+                    Provenance::new("t", name),
+                )
+                .unwrap();
+        }
+        let set_ops = |name: &str, ops_json: &str| {
+            store
+                .conn
+                .execute(
+                    "UPDATE deltas SET ops_json = ?2
+                     WHERE id = (SELECT delta_id FROM refs WHERE name = ?1)",
+                    params![name, ops_json],
+                )
+                .unwrap();
+        };
+        set_ops(
+            "a",
+            r#"[{"path":"x.txt","op":{"NoSuchOp":1}},{"path":"y.txt","tier":[],"key":7}]"#,
+        );
+        set_ops("b", "not json");
+        assert!(store
+            .get_delta(&store.get_ref_id("a").unwrap().unwrap())
+            .is_err());
+
+        let listed = store.list_ref_summaries().unwrap();
+        let names: Vec<&str> = listed.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(names, ["a", "b", "c"]);
+        assert_eq!(listed[0].summary.as_ref().unwrap().ops, 2);
+        assert!(listed[1].summary.is_err());
+        assert_eq!(listed[2].summary.as_ref().unwrap().ops, 1);
     }
 
     #[test]

@@ -3140,22 +3140,22 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
         }
         Cmd::List => {
             let store = VepoStore::open_readonly(&repo_root)?;
-            let refs = store.list_refs()?;
+            let refs = store.list_ref_summaries()?;
             if refs.is_empty() {
                 println!("(no deltas)");
             } else {
-                for (name, id) in refs {
-                    let d = store.get_delta(&id)?;
-                    let c_str = if d.has_conflicts() {
-                        format!(" [{} CONFLICTS]", d.conflicts.len())
+                for r in refs {
+                    let d = r.summary?;
+                    let c_str = if d.conflicts > 0 {
+                        format!(" [{} CONFLICTS]", d.conflicts)
                     } else {
                         String::new()
                     };
                     println!(
                         "{:<20} {}  ({} ops){}",
-                        name,
-                        id.short(),
-                        d.ops.len(),
+                        r.name,
+                        r.id.short(),
+                        d.ops,
                         c_str
                     );
                 }
