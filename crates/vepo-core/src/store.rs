@@ -1,11 +1,13 @@
 mod ancestry;
 pub mod drafts;
+mod linked_worktree;
 use crate::algebra::compose_deltas_with_lca;
 use crate::cas::{CasError, CasStore};
 use crate::types::{
     is_slot_marker_path, validate_rel_path, BaseRef, BlobId, Delta, DeltaId, DeltaOp, HashId,
     PathError, Provenance,
 };
+pub use linked_worktree::main_checkout_with_store;
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -28,6 +30,14 @@ pub enum StoreError {
     NotFound(String),
     #[error("vepo not initialized at {0} (run `vepo init`)")]
     NotInitialized(String),
+    /// No store in a linked Git worktree whose main checkout has one.
+    #[error(
+        "vepo not initialized at {worktree}: this is a linked Git worktree of {main}, and the vepo \
+         store is in that checkout. To use that store, rerun as `vepo -C {main} <command>` \
+         (commands then use that checkout's HEAD and files, not this worktree's). For a separate \
+         store here that shares no Deltas with it, run `vepo init`"
+    )]
+    NotInitializedLinkedWorktree { worktree: String, main: String },
     #[error("REF_EXISTS: delta ref `{0}` already exists")]
     RefExists(String),
     #[error("ref `{name}` changed concurrently (expected {expected}, found {actual})")]
@@ -38,6 +48,28 @@ pub enum StoreError {
     },
     #[error("cannot compose deltas with different base commits ({left} vs {right})")]
     BaseMismatch { left: String, right: String },
+}
+
+impl StoreError {
+    /// The error for a directory with no store, naming the main checkout's store when `root` is a
+    /// linked Git worktree of a checkout that has one.
+    fn not_initialized(root: &Path) -> Self {
+        match main_checkout_with_store(root) {
+            Some(main) => Self::NotInitializedLinkedWorktree {
+                worktree: root.display().to_string(),
+                main: main.display().to_string(),
+            },
+            None => Self::NotInitialized(root.display().to_string()),
+        }
+    }
+}
+
+/// GC must not guess what an unreadable Delta row references.
+fn gc_unreadable(id: &str, column: &str, error: serde_json::Error) -> StoreError {
+    StoreError::Io(std::io::Error::new(
+        std::io::ErrorKind::InvalidData,
+        format!("gc stopped and deleted nothing: cannot read the {column} of Delta {id} ({error})"),
+    ))
 }
 
 const OPS_CHECKPOINT_INTERVAL: u8 = 32;
@@ -353,9 +385,7 @@ impl VepoStore {
         let vepo_dir = repo_root.as_ref().join(".vepo");
         let db_path = vepo_dir.join("vepo.db");
         if !db_path.exists() {
-            return Err(StoreError::NotInitialized(
-                repo_root.as_ref().display().to_string(),
-            ));
+            return Err(StoreError::not_initialized(repo_root.as_ref()));
         }
         let objects_dir = vepo_dir.join("objects");
         let cas = if objects_dir.is_dir() {
@@ -401,7 +431,7 @@ impl VepoStore {
         };
         let db_path = vepo_dir.join("vepo.db");
         if !db_path.exists() {
-            return Err(StoreError::NotInitialized(root_ref.display().to_string()));
+            return Err(StoreError::not_initialized(root_ref));
         }
         let cas = CasStore::open_readonly(vepo_dir.join("objects"));
         Self::restart_oversized_wal_for_reader(&db_path);
@@ -2005,12 +2035,10 @@ impl VepoStore {
                         .optional()?
                     {
                         if ops_json.starts_with('{') {
-                            if let Ok(patch) =
-                                serde_json::from_str::<IncrementalOpsPatch>(&ops_json)
-                            {
-                                if reachable.insert(patch.base.clone()) {
-                                    queue.push_back(patch.base);
-                                }
+                            let patch: IncrementalOpsPatch = serde_json::from_str(&ops_json)
+                                .map_err(|e| gc_unreadable(&cur, "ops", e))?;
+                            if reachable.insert(patch.base.clone()) {
+                                queue.push_back(patch.base);
                             }
                         }
                     }
@@ -2045,20 +2073,29 @@ impl VepoStore {
             if !dry_run {
                 let mut stmt = self
                     .conn
-                    .prepare("SELECT ops_json, conflicts_json FROM deltas")?;
-                let rows =
-                    stmt.query_map([], |r| Ok((get_json_col(r, 0)?, get_json_col(r, 1)?)))?;
+                    .prepare("SELECT id, ops_json, conflicts_json FROM deltas")?;
+                let rows = stmt.query_map([], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        get_json_col(r, 1)?,
+                        get_json_col(r, 2)?,
+                    ))
+                })?;
+                // A row this binary cannot read (damaged, or written by a newer version) may
+                // reference blobs. Stop before the sweep rather than delete what it needs.
                 for row in rows {
-                    let (ops_json, conflicts_json) = row?;
+                    let (id, ops_json, conflicts_json) = row?;
                     if ops_json.starts_with('{') {
-                        if let Ok(patch) = serde_json::from_str::<IncrementalOpsPatch>(&ops_json) {
-                            for op in patch.set.values().flatten() {
-                                if let crate::types::OpKind::PutBlob { blob, .. } = &op.op {
-                                    referenced_blobs.insert(blob.clone());
-                                }
+                        let patch: IncrementalOpsPatch = serde_json::from_str(&ops_json)
+                            .map_err(|e| gc_unreadable(&id, "ops", e))?;
+                        for op in patch.set.values().flatten() {
+                            if let crate::types::OpKind::PutBlob { blob, .. } = &op.op {
+                                referenced_blobs.insert(blob.clone());
                             }
                         }
-                    } else if let Ok(ops) = serde_json::from_str::<Vec<DeltaOp>>(&ops_json) {
+                    } else {
+                        let ops: Vec<DeltaOp> = serde_json::from_str(&ops_json)
+                            .map_err(|e| gc_unreadable(&id, "ops", e))?;
                         for op in ops {
                             if let crate::types::OpKind::PutBlob { blob, .. } = op.op {
                                 referenced_blobs.insert(blob);
@@ -2066,14 +2103,13 @@ impl VepoStore {
                         }
                     }
                     if conflicts_json.len() > 2 {
-                        if let Ok(conflicts) =
-                            serde_json::from_str::<Vec<crate::types::Conflict>>(&conflicts_json)
-                        {
-                            for c in conflicts {
-                                for side in c.sides {
-                                    if let crate::types::OpKind::PutBlob { blob, .. } = side.op.op {
-                                        referenced_blobs.insert(blob);
-                                    }
+                        let conflicts: Vec<crate::types::Conflict> =
+                            serde_json::from_str(&conflicts_json)
+                                .map_err(|e| gc_unreadable(&id, "conflicts", e))?;
+                        for c in conflicts {
+                            for side in c.sides {
+                                if let crate::types::OpKind::PutBlob { blob, .. } = side.op.op {
+                                    referenced_blobs.insert(blob);
                                 }
                             }
                         }
@@ -3234,6 +3270,61 @@ mod tests {
             .unwrap();
         assert!(store.gc_prune_unreferenced(false).is_err());
         assert!(store.get_blob(&blob).is_ok());
+    }
+
+    #[test]
+    fn gc_keeps_blobs_when_a_reachable_delta_cannot_be_read() {
+        let dir = TempDir::new().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+        let blob = store.put_blob(b"only copy of this file").unwrap();
+        let delta = store
+            .create_delta(
+                Some("kept"),
+                vec![],
+                test_base(dir.path()),
+                vec![DeltaOp {
+                    path: "a.txt".to_string(),
+                    tier: OpTier::Blob,
+                    key: "file:*".to_string(),
+                    op: OpKind::PutBlob {
+                        blob: blob.clone(),
+                        executable: false,
+                        base_hash: None,
+                    },
+                }],
+                Provenance::new("test", "keep"),
+            )
+            .unwrap();
+        // As if a newer binary had recorded an operation kind this one does not know.
+        let ops: String = store
+            .conn
+            .query_row(
+                "SELECT ops_json FROM deltas WHERE id = ?1",
+                params![delta.id.as_str()],
+                |r| get_json_col(r, 0),
+            )
+            .unwrap();
+        assert!(ops.contains("put_blob") || ops.contains("PutBlob"), "{ops}");
+        let unknown = ops
+            .replacen("put_blob", "future_op", 1)
+            .replacen("PutBlob", "FutureOp", 1);
+        store
+            .conn
+            .execute(
+                "UPDATE deltas SET ops_json = ?1 WHERE id = ?2",
+                params![unknown, delta.id.as_str()],
+            )
+            .unwrap();
+
+        let err = store.gc_prune_unreferenced(false).unwrap_err().to_string();
+        assert!(
+            err.contains(delta.id.as_str()) && err.contains("deleted nothing"),
+            "{err}"
+        );
+        assert!(
+            store.cas().contains(&blob),
+            "gc swept a blob it could not rule out"
+        );
     }
 
     #[test]

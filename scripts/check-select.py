@@ -54,8 +54,15 @@ ALL_TRIGGERS_EXACT = {
     "scripts/check.sh",
     "scripts/check-select.py",
 }
-# Scripts that vepo-cli's integration tests execute or read.
-SCRIPTS_RUN_BY_CLI_TESTS = {"scripts/vepo-wt", "scripts/vepo-codex"}
+# Files outside crates/ that vepo-cli compiles in or that its integration tests execute or read:
+# the two launchers (tests/e2e.rs, tests/qa_pipelines.rs, include_str! in src/setup.rs) and the
+# interface spec, whose Appendix A tests/spec_surface.rs checks against the binary. CI makes the
+# same exception for the spec in its docs-only filter (.github/workflows/ci.yml).
+FILES_USED_BY_CLI = {
+    "scripts/vepo-wt": "its tests run this script",
+    "scripts/vepo-codex": "its tests run this script",
+    "docs/INTERFACE_SPEC.md": "tests/spec_surface.rs checks it against the binary",
+}
 ALL_TRIGGER_PREFIXES = (".github/workflows/", ".cargo/", "rust-toolchain")
 
 direct, reasons = set(), []
@@ -73,10 +80,10 @@ for path in changed:
             reasons.append(f"{display_path} -> {dir_to_name[d]}")
         else:
             force_all = force_all or f"{display_path} is in an unknown crate directory"
-    elif path in SCRIPTS_RUN_BY_CLI_TESTS and "vepo-cli" in pkgs:
+    elif path in FILES_USED_BY_CLI and "vepo-cli" in pkgs:
         direct.add("vepo-cli")
-        reasons.append(f"{display_path} -> vepo-cli (its tests run this script)")
-    # anything else (docs, markdown): no Rust effect, formatting only
+        reasons.append(f"{display_path} -> vepo-cli ({FILES_USED_BY_CLI[path]})")
+    # anything else (other docs, markdown): no Rust effect, formatting only
 
 if force_all:
     clippy = test = sorted(pkgs)

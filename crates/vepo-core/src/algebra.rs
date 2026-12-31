@@ -76,12 +76,17 @@ pub fn diff3_merge_nway(base_text: &str, side_texts: &[&str]) -> Option<String> 
     if side_texts.len() < 2 {
         return side_texts.first().map(|s| (*s).to_string());
     }
-    let base_lines: Vec<&str> = base_text.split_inclusive('\n').collect();
+    let diffs: Vec<_> = side_texts
+        .iter()
+        .map(|stext| similar::TextDiff::from_lines(base_text, stext))
+        .collect();
+    // Index with the diff's own line slices: `similar` also ends a line at a lone `\r`,
+    // so splitting on `\n` here would disagree with the indices in its ops.
+    let base_lines: &[&str] = diffs[0].old_slices();
     // Collect `(side_idx, old_start, old_end, replacement_string)` hunks per side.
     let mut all_hunks: Vec<(usize, usize, usize, String)> = Vec::new();
-    for (side_idx, &stext) in side_texts.iter().enumerate() {
-        let diff = similar::TextDiff::from_lines(base_text, stext);
-        let new_lines: Vec<&str> = stext.split_inclusive('\n').collect();
+    for (side_idx, diff) in diffs.iter().enumerate() {
+        let new_lines: &[&str] = diff.new_slices();
         for group in diff.grouped_ops(0) {
             let mut old_start = usize::MAX;
             let mut old_end = 0usize;
@@ -165,8 +170,7 @@ pub fn diff3_merge_nway(base_text: &str, side_texts: &[&str]) -> Option<String> 
     unique_hunks.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| b.2.cmp(&a.2)));
     let mut out_lines: Vec<String> = base_lines.iter().map(|s| (*s).to_string()).collect();
     for (_, s, e, rep) in unique_hunks {
-        let rep_lines: Vec<String> = rep.split_inclusive('\n').map(|x| x.to_string()).collect();
-        out_lines.splice(s..e, rep_lines);
+        out_lines.splice(s..e, [rep]);
     }
     Some(out_lines.concat())
 }
@@ -1159,5 +1163,33 @@ fn unrelated_edits_keep_the_writers_operation_order() {
                 assert!(combined.ops.iter().filter(|op| op.path == path).eq(ops));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod diff3_tests {
+    use super::diff3_merge_nway;
+
+    #[test]
+    fn merges_disjoint_line_edits() {
+        assert_eq!(
+            diff3_merge_nway("a\nb\nc\nd\ne\n", &["A\nb\nc\nd\ne\n", "a\nb\nc\nd\nE\n"]).as_deref(),
+            Some("A\nb\nc\nd\nE\n")
+        );
+        assert_eq!(diff3_merge_nway("a\n", &["x\n", "y\n"]), None);
+    }
+
+    #[test]
+    fn lone_carriage_returns_do_not_panic_or_corrupt() {
+        // `similar` treats a bare `\r` as a line end; the merge must index the same lines.
+        assert_eq!(diff3_merge_nway("a\rb\n", &["a\rB\n", "A\rb\n"]), None);
+        assert_eq!(
+            diff3_merge_nway(
+                "a\rb\nc\nd\ne\rf\n",
+                &["a\rB\nc\nd\ne\rf\n", "a\rb\nc\nd\ne\rF\n"]
+            )
+            .as_deref(),
+            Some("a\rB\nc\nd\ne\rF\n")
+        );
     }
 }

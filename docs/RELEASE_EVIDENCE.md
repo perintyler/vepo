@@ -2,6 +2,13 @@
 
 This document records the release verification evidence for a specific `vepo` revision, separating what actually executed and passed from checks that were skipped or unavailable on a given runner/backend.
 
+> **Status (note added 2026-12-31).** Everything below describes revision `468287f` (2026-12-11), the day before `v0.1.0`. It has not been repeated for a later revision and says nothing about current `main`. Since then:
+>
+> - The last CI run on `main` that executed was at `6b09f9c` on 2026-12-16 ([run 49685228198](https://github.com/perintyler/vepo/actions/runs/49685228198)). Later merges were checked locally, as their pull requests describe.
+> - `vepo queue --land` is unavailable (exits 6). `scripts/agent_workload_bench.py` and `scripts/perf_gate.py` still call it, so the workload-benchmark and performance-gate rows cannot be reproduced with a current binary as the scripts stand.
+> - Merge replay on the 186-file corpus was later measured at 158 exact, not 155 ([BENCHMARKS.md](BENCHMARKS.md#merge-quality)). Current benchmark verdicts are in [BENCHMARKS.md](BENCHMARKS.md#current-verdicts).
+> - The backend is named `mac-fskit` (`vepo run --backend mac-fskit`).
+
 ## Revision Metadata
 
 - **Full SHA:** `468287f0fba8a834f12acd4694d28f4728dd5ea4`
@@ -27,7 +34,7 @@ This document records the release verification evidence for a specific `vepo` re
 |---|---|---|---|
 | Linux CI (`ubuntu-latest`) | Linux / ext4 or overlayfs | Linux OverlayFS (when mount namespace available; otherwise skeleton) | Warm skeleton projector |
 | macOS CI (`macos-15`) | macOS / APFS | Warm skeleton projector (`clonefile(2)`) | Warm skeleton projector (`clonefile(2)`) |
-| macOS FSKit (explicit) | macOS 15.4+ / APFS | Explicit `--backend fskit` only (not auto-selected) | Signed FSKit extension required |
+| macOS FSKit (explicit) | macOS 15.4+ / APFS | Explicit `--backend mac-fskit` only (not auto-selected) | Signed FSKit extension required |
 | Linux FUSE | Linux | Target architecture only (not default; see [docs/VFS_ARCHITECTURE.md](VFS_ARCHITECTURE.md)) | N/A |
 
 ## Pass / Skip / Unavailable Matrix

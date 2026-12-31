@@ -1,5 +1,5 @@
 use anyhow::{bail, Context, Result};
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, Parser, Subcommand};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Read;
@@ -557,7 +557,7 @@ enum Cmd {
     },
     /// Algebraically compose N Deltas into a new Delta (with first-class Conflicts)
     Compose {
-        /// Two or more Delta names or IDs to compose
+        /// One or more Delta names or IDs to compose
         #[arg(required = true)]
         deltas: Vec<String>,
         /// Store the composed Delta under this ref name
@@ -637,7 +637,7 @@ enum Cmd {
         /// Select the named draft at this exact token for a virtual diagnostic.
         #[arg(long, requires = "diagnostic")]
         draft_token: Option<String>,
-        /// Backend: auto | mac-skeleton | linux-overlay | mac-vm | remote | plugin:<cmd>
+        /// Backend: auto | mac-skeleton | mac-fskit | linux-overlay | mac-vm | remote | plugin:<cmd>
         #[arg(long, default_value = "auto")]
         backend: String,
         /// Explicit Lima VM name (required with `--backend mac-vm`)
@@ -919,6 +919,7 @@ enum Cmd {
         /// Additional Git parent commit/ref to include, creating a 2-parent merge commit (e.g. `--merge-parent origin/master`). Adds ancestry only. Integrate the other parent's changes before exporting.
         #[arg(long)]
         merge_parent: Option<String>,
+        /// Overwrite an existing branch instead of refusing or appending, and force-push it with `--push`/`--pr`
         #[arg(long)]
         force: bool,
         /// Push the exported branch to the Git remote immediately after exporting
@@ -945,7 +946,7 @@ enum Cmd {
         /// Open the pull request as a draft
         #[arg(long)]
         draft: bool,
-        /// Print the result as JSON: {branch, commit, pushed, remote, pr_url}
+        /// Print the result as JSON: {branch, commit, pushed, remote, pr_url, pr_existed, unchanged, pr_error}
         #[arg(long)]
         json: bool,
     },
@@ -1083,7 +1084,7 @@ enum Cmd {
     },
     /// Run shared, content-addressed compute plans across one or more immutable Deltas
     Compute(compute_cmd::ComputeArgs),
-    /// Show all subcommands grouped by category, including power-user commands
+    /// List every subcommand, including the power-user ones hidden from `--help`
     HelpAll,
     /// Build the grep trigram index for a base commit (spawned in the background by `vepo grep`)
     #[command(name = "__build-index", hide = true)]
@@ -2250,6 +2251,12 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                         .map(|h| &h[..h.len().min(12)])
                         .unwrap_or("none")
                 );
+                if let Some(main) = vepo_core::store::main_checkout_with_store(&repo_root) {
+                    println!(
+                        "         linked Git worktree of {main}, which has the vepo store (use `vepo -C {main} <command>`)",
+                        main = main.display()
+                    );
+                }
                 if active_slots.is_empty() {
                     println!("Slots:   0 active");
                 } else {
@@ -3524,7 +3531,8 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                         std::io::stdin().read_to_string(&mut buf)?;
                         buf
                     } else {
-                        fs::read_to_string(batch_src)?
+                        fs::read_to_string(&batch_src)
+                            .with_context(|| format!("cannot read `--batch` file {batch_src}"))?
                     };
                     let items: Vec<literal::Edit> = serde_json::from_str(&batch_json)
                         .context("`--batch` expects a JSON array of edit objects")?;
@@ -4583,7 +4591,17 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 validate_delta_name(&name)?;
                 let store = match VepoStore::open(&repo_root) {
                     Ok(s) => s,
-                    Err(_) => VepoStore::init(&repo_root)?,
+                    Err(_) => {
+                        // Stdout carries only the Slot path (hooks read it), so this goes to stderr.
+                        if let Some(main) = vepo_core::store::main_checkout_with_store(&repo_root) {
+                            eprintln!(
+                                "[vepo] note: creating a separate vepo store in linked Git worktree {}; it shares no Deltas with the store in {main} (use `vepo -C {main} slot create ...` for that one)",
+                                repo_root.display(),
+                                main = main.display()
+                            );
+                        }
+                        VepoStore::init(&repo_root)?
+                    }
                 };
                 let existing_id = store.get_ref_id(&name)?;
                 if existing_id.is_none() {
@@ -5399,6 +5417,9 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 let pd = verify_engine::compute_ad_hoc_policy_digest(&mode, &command, default_ev);
                 (command.clone(), mode.clone(), pd)
             } else if let Some(pol) = cfg.verify.get("default") {
+                if pol.command.is_empty() {
+                    bail!("POLICY_REQUIRED: policy `default` has no command");
+                }
                 (pol.command.clone(), pol.mode.clone(), pol.policy_digest())
             } else {
                 bail!("POLICY_REQUIRED: specify `--policy <name>` or `-- <cmd...>`");
@@ -5830,6 +5851,10 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             let mut pin = vepo_git::pin_host_head(&repo_root)?;
             if let Some(ref exp_h) = expected_head {
                 if pin.head_oid != *exp_h {
+                    eprintln!(
+                        "[vepo land] HEAD is {}, not the expected {exp_h}; nothing was landed",
+                        pin.head_oid
+                    );
                     return Err(CliExit::new(4, vepo_core::events::Outcome::CommandFailed).into());
                 }
             }
@@ -5840,6 +5865,10 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     format!("refs/heads/{exp_b}")
                 };
                 if pin.symbolic_branch_ref.as_deref() != Some(norm.as_str()) {
+                    eprintln!(
+                        "[vepo land] the current branch is {}, not the expected {norm}; nothing was landed",
+                        pin.symbolic_branch_ref.as_deref().unwrap_or("detached HEAD")
+                    );
                     return Err(CliExit::new(4, vepo_core::events::Outcome::CommandFailed).into());
                 }
                 pin.symbolic_branch_ref = Some(norm);
@@ -5892,8 +5921,11 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 };
                 match publication {
                     Ok(o) => o,
-                    Err(vepo_git::PublishCasError::BranchMoved { .. })
-                    | Err(vepo_git::PublishCasError::HeadMoved { .. }) => {
+                    Err(
+                        moved @ (vepo_git::PublishCasError::BranchMoved { .. }
+                        | vepo_git::PublishCasError::HeadMoved { .. }),
+                    ) => {
+                        eprintln!("[vepo land] {moved}; nothing was landed");
                         return Err(CliExit::new(4, vepo_core::events::Outcome::CommandFailed).into());
                     }
                     Err(vepo_git::PublishCasError::DirtyHost(msg)) => {
@@ -6807,27 +6839,34 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 return Err(CliExit::new(code, vepo_core::events::Outcome::CommandFailed).into());
             }
         }
-        Cmd::HelpAll => {
-            println!("vepo — All Subcommands");
-            println!();
-            println!("Core Workflow:");
-            println!("  init, setup, doctor, new, slot, hydrate, status, diff, run, compute, live, compose, conflicts,");
-            println!("  resolve, verify, queue, land, export, drop, try, serve, mcp, merge-driver");
-            println!();
-            println!("Direct Mode (zero-checkout file ops):");
-            println!("  read, ls, edit, rm, mv, grep, symbols");
-            println!();
-            println!("Sessions, Mounts & Leases:");
-            println!("  open, mount, unmount, fskit, lease, apply, top, watch");
-            println!();
-            println!("History, Branching & Maintenance:");
-            println!("  fork, list, log, rewind, unrecord, split, rebase, undo, gc, op");
-            println!();
-            println!("Run `vepo <subcommand> --help` for full flags on any command.");
-        }
+        Cmd::HelpAll => print!("{}", help_all_text()),
     }
 
     Ok(())
+}
+
+/// `vepo help-all`: every subcommand with its one-line summary, read from the clap command
+/// tree so the list cannot drift. Only internal `__*` entry points are left out.
+fn help_all_text() -> String {
+    let cli = Cli::command();
+    let commands: Vec<_> = cli
+        .get_subcommands()
+        .filter(|c| !c.get_name().starts_with("__"))
+        .collect();
+    let width = commands
+        .iter()
+        .map(|c| c.get_name().len())
+        .max()
+        .unwrap_or(0);
+    let mut out = String::from("vepo — All Subcommands\n\n");
+    for c in commands {
+        let about = c.get_about().map(|a| a.to_string()).unwrap_or_default();
+        let line = format!("  {:width$}  {about}", c.get_name());
+        out.push_str(line.trim_end());
+        out.push('\n');
+    }
+    out.push_str("\nRun `vepo <subcommand> --help` for full flags on any command.\n");
+    out
 }
 
 /// Marker present while a background index build for (`repo_root`, `base_oid`) is running.
@@ -7403,7 +7442,10 @@ fn run_in_slot(repo_root: &Path, op_id: &str, cfg: &VepoConfig, args: RunArgs) -
     }
     let mut opts = MountOpts::for_run(cfg, &target, op_id, intent, readonly);
     if let Some(p) = env_file {
-        opts.virtual_env_file = Some(fs::read_to_string(p)?);
+        opts.virtual_env_file = Some(
+            fs::read_to_string(&p)
+                .with_context(|| format!("cannot read `--env-file` {}", p.display()))?,
+        );
         opts.env_templates.clear();
     }
     opts.on_mount_hook = on_mount.or(opts.on_mount_hook);

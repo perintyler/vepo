@@ -22,7 +22,9 @@ pub enum LiftError {
 }
 
 /// Automatically lift a raw file edit `(base, edited)` into the highest valid tier of `DeltaOp`s:
-/// - Tier 1: Tree-sitter CST ops (TS/JS/Rust/Python/Go) or JSON dotted key-path ops
+/// - Tier 1: Tree-sitter declaration ops (TS/JS, Rust, Python, Go, Ruby, Swift; Vue `<script>`; ERB)
+///   or structured key ops (JSON, YAML, TOML, Jupyter notebook cells)
+/// - Tier 2: line hunks, when no Tier-1 lift round-trips byte-exactly
 /// - Tier 3: Content-addressed `PutBlob` / `DeleteFile` fallback (never crashes on broken syntax or binary files)
 pub fn lift_file(
     path: &str,

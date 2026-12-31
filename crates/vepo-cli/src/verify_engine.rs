@@ -17,7 +17,7 @@ use vepo_direct::source::Leaf;
 use vepo_direct::VirtualView;
 use vepo_project::{run_private_checkout, MountOpts, PrivateUse};
 
-/// Persist command output to `<repo>/.vepo/logs/<log_id>.log` and return `(log_id, truncated_stdout, truncated_stderr, truncated)`.
+/// Persist command output to `<repo>/.vepo/logs/<log_id>.{stdout,stderr,combined}` and return `(log_id, truncated_stdout, truncated_stderr, truncated)`.
 pub fn persist_bounded_log(
     repo_root: &Path,
     stdout: &str,
@@ -75,13 +75,11 @@ pub fn read_persisted_log(
         "stderr" => "stderr",
         _ => "combined",
     };
-    let path = repo_root
-        .join(".vepo")
-        .join("logs")
-        .join(format!("{log_id}.{ext}"));
-    if !path.is_file() {
+    let path = vepo_core::interface::persisted_log_path(repo_root, log_id, stream)
+        .filter(|path| path.is_file());
+    let Some(path) = path else {
         bail!("log `{log_id}` ({ext}) not found");
-    }
+    };
     let bytes = fs::read(&path)?;
     let start = offset.min(bytes.len());
     let end = start.saturating_add(limit).min(bytes.len());
@@ -1434,6 +1432,26 @@ mod tests {
             },
             parsed: ParsedTestOutput::default(),
             inputs_changed: false,
+        }
+    }
+
+    #[test]
+    fn read_persisted_log_refuses_ids_that_leave_the_logs_directory() {
+        let tmp = TempDir::new().unwrap();
+        let vepo = tmp.path().join(".vepo");
+        fs::create_dir_all(vepo.join("logs")).unwrap();
+        fs::write(vepo.join("logs").join("log_ok.combined"), "kept").unwrap();
+        fs::write(vepo.join("outside.combined"), "secret").unwrap();
+        fs::write(tmp.path().join("abs.combined"), "secret").unwrap();
+
+        let (chunk, next, eof) =
+            read_persisted_log(tmp.path(), "log_ok", "combined", 0, 65536).unwrap();
+        assert_eq!((chunk.as_str(), next, eof), ("kept", 4, true));
+
+        let absolute = tmp.path().join("abs");
+        for id in ["../outside", absolute.to_str().unwrap()] {
+            let err = read_persisted_log(tmp.path(), id, "combined", 0, 65536).unwrap_err();
+            assert!(err.to_string().contains("not found"), "{id}: {err}");
         }
     }
 

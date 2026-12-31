@@ -636,7 +636,7 @@ fn tool_definitions() -> Vec<Value> {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "delta": { "type": "string", "description": "Optional Delta ref/ID or Git rev (defaults to VEPO_DELTA, VEPO_TASK, or HEAD)" },
+                    "delta": { "type": "string", "description": "Optional Delta ref/ID or Git rev (defaults to the active Slot, VEPO_DELTA, VEPO_TASK, or HEAD)" },
                     "path": { "type": "string" },
                     "start_line": { "type": "integer", "description": "Optional 1-indexed inclusive start line for O(1) line range slicing" },
                     "end_line": { "type": "integer", "description": "Optional 1-indexed inclusive end line for O(1) line range slicing" },
@@ -652,7 +652,7 @@ fn tool_definitions() -> Vec<Value> {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "delta": { "type": "string", "description": "Optional Delta ref/ID or Git rev (defaults to VEPO_DELTA or HEAD)" },
+                    "delta": { "type": "string", "description": "Optional Delta ref/ID or Git rev (defaults to the active Slot, VEPO_DELTA, VEPO_TASK, or HEAD)" },
                     "pattern": { "type": "string" },
                     "ignore_case": { "type": "boolean", "description": "Case-insensitive indexed search" },
                     "fixed_strings": { "type": "boolean", "description": "Literal substring match instead of regex" },
@@ -675,7 +675,7 @@ fn tool_definitions() -> Vec<Value> {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "delta": { "type": "string", "description": "Optional Delta ref/ID or Git rev (defaults to VEPO_DELTA or HEAD)" },
+                    "delta": { "type": "string", "description": "Optional Delta ref/ID or Git rev (defaults to the active Slot, VEPO_DELTA, VEPO_TASK, or HEAD)" },
                     "glob": { "type": "string", "description": "Optional glob filter (e.g. '*.vue', '*spec*')" },
                     "query": { "type": "string", "description": "Optional case-insensitive path substring" },
                     "path_prefix": { "type": "string", "description": "Optional directory prefix" },
@@ -689,7 +689,7 @@ fn tool_definitions() -> Vec<Value> {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "delta": { "type": "string", "description": "Optional Delta ref/ID or Git rev (defaults to VEPO_DELTA or HEAD)" },
+                    "delta": { "type": "string", "description": "Optional Delta ref/ID or Git rev (defaults to the active Slot, VEPO_DELTA, VEPO_TASK, or HEAD)" },
                     "symbol": { "type": "string", "description": "Symbol name to inspect (function, class, component, method, type)" },
                     "path": { "type": "string", "description": "Optional path or prefix to disambiguate overloaded symbol names" },
                     "include_def_body": { "type": "boolean", "description": "Include full definition source (default: true, capped at 120 lines)" },
@@ -704,7 +704,7 @@ fn tool_definitions() -> Vec<Value> {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "delta": { "type": "string", "description": "Optional Delta ref/ID or Git rev (defaults to VEPO_DELTA or HEAD)" },
+                    "delta": { "type": "string", "description": "Optional Delta ref/ID or Git rev (defaults to the active Slot, VEPO_DELTA, VEPO_TASK, or HEAD)" },
                     "query": { "type": "string" },
                     "paths": { "type": "array", "items": { "type": "string" }, "description": "Optional file or directory path filters" }
                 },
@@ -717,7 +717,7 @@ fn tool_definitions() -> Vec<Value> {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "delta": { "type": "string", "description": "Optional Delta ref/ID or Git rev (defaults to VEPO_DELTA or HEAD)" },
+                    "delta": { "type": "string", "description": "Optional Delta ref/ID or Git rev (defaults to the active Slot, VEPO_DELTA, VEPO_TASK, or HEAD)" },
                     "path": { "type": "string" }
                 },
                 "required": ["path"]
@@ -792,7 +792,7 @@ fn tool_definitions() -> Vec<Value> {
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                    "delta": { "type": "string", "description": "Optional Delta ref/ID (defaults to VEPO_DELTA, VEPO_TASK, or active slot)" },
+                    "delta": { "type": "string", "description": "Optional Delta ref/ID (defaults to the active Slot, VEPO_DELTA, or VEPO_TASK)" },
                     "command": { "type": "array", "items": { "type": "string" } },
                     "readonly_paths": { "type": "array", "items": { "type": "string" } },
                     "capture": { "type": "boolean" },
@@ -811,7 +811,7 @@ fn tool_definitions() -> Vec<Value> {
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                    "delta": { "type": "string", "description": "Optional Delta ref/ID (defaults to VEPO_DELTA, VEPO_TASK, or active slot)" },
+                    "delta": { "type": "string", "description": "Optional Delta ref/ID (defaults to the active Slot, VEPO_DELTA, or VEPO_TASK)" },
                     "args": { "type": "array", "items": { "type": "string" }, "description": "Optional extra arguments appended to `check_cmd`" }
                 }
             }
@@ -822,7 +822,7 @@ fn tool_definitions() -> Vec<Value> {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "delta": { "type": "string", "description": "Optional Delta ref/ID (defaults to VEPO_DELTA, VEPO_TASK, or active slot)" },
+                    "delta": { "type": "string", "description": "Optional Delta ref/ID (defaults to the active Slot, VEPO_DELTA, or VEPO_TASK)" },
                     "branch": { "type": "string" },
                     "message": { "type": "string" },
                     "append": { "type": "boolean" },
@@ -853,7 +853,7 @@ fn tool_definitions() -> Vec<Value> {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "delta": { "type": "string", "description": "Optional Delta ref/ID (defaults to VEPO_DELTA, VEPO_TASK, or active slot)" },
+                    "delta": { "type": "string", "description": "Optional Delta ref/ID (defaults to the active Slot, VEPO_DELTA, or VEPO_TASK)" },
                     "paths": { "type": "array", "items": { "type": "string" } }
                 }
             }
@@ -863,7 +863,7 @@ fn tool_definitions() -> Vec<Value> {
             "description": "Inspect first-class structural conflicts on a Delta.",
             "inputSchema": {
                 "type": "object",
-                "properties": { "delta": { "type": "string", "description": "Optional Delta ref/ID (defaults to VEPO_DELTA, VEPO_TASK, or active slot)" } }
+                "properties": { "delta": { "type": "string", "description": "Optional Delta ref/ID (defaults to the active Slot, VEPO_DELTA, or VEPO_TASK)" } }
             }
         }),
         json!({
@@ -872,7 +872,7 @@ fn tool_definitions() -> Vec<Value> {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "delta": { "type": "string", "description": "Existing named Delta (defaults to VEPO_DELTA, VEPO_TASK, or active slot)" },
+                    "delta": { "type": "string", "description": "Existing named Delta (defaults to the active Slot, VEPO_DELTA, or VEPO_TASK)" },
                     "conflict_id": { "type": "string" },
                     "side": { "type": "integer", "minimum": 0 },
                     "drop": { "type": "boolean" }
@@ -901,7 +901,7 @@ fn tool_definitions() -> Vec<Value> {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "delta": { "type": "string", "description": "Optional Delta ref/ID (defaults to VEPO_DELTA, VEPO_TASK, or active slot)" },
+                    "delta": { "type": "string", "description": "Optional Delta ref/ID (defaults to the active Slot, VEPO_DELTA, or VEPO_TASK)" },
                     "path": { "type": "string" },
                     "message": { "type": "string" }
                 },
@@ -914,7 +914,7 @@ fn tool_definitions() -> Vec<Value> {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "delta": { "type": "string", "description": "Optional Delta ref/ID (defaults to VEPO_DELTA, VEPO_TASK, or active slot)" },
+                    "delta": { "type": "string", "description": "Optional Delta ref/ID (defaults to the active Slot, VEPO_DELTA, or VEPO_TASK)" },
                     "from": { "type": "string" },
                     "to": { "type": "string" },
                     "message": { "type": "string" }
@@ -928,7 +928,7 @@ fn tool_definitions() -> Vec<Value> {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "delta": { "type": "string", "description": "Optional Delta ref (defaults to active slot or VEPO_DELTA)" },
+                    "delta": { "type": "string", "description": "Optional Delta ref (defaults to the active Slot, VEPO_DELTA, or VEPO_TASK)" },
                     "steps": { "type": "integer" }
                 }
             }
@@ -939,7 +939,7 @@ fn tool_definitions() -> Vec<Value> {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "delta": { "type": "string" }
+                    "delta": { "type": "string", "description": "Optional Delta ref (defaults to the active Slot, VEPO_DELTA, or VEPO_TASK)" }
                 }
             }
         }),
@@ -1008,6 +1008,33 @@ fn tool_definitions() -> Vec<Value> {
             "inputSchema":{"type":"object","additionalProperties":false,"properties":{}}
         }),
     ]
+}
+
+/// Why `repo_root` has no Deltas to show. A linked Git worktree does not use its main checkout's
+/// store, so say where that store is.
+fn no_store_reason(repo_root: &Path) -> String {
+    match linked_worktree_note(repo_root) {
+        Some(note) => note,
+        None => "repo not initialized with vepo".to_string(),
+    }
+}
+
+/// Set when `repo_root` is a linked Git worktree with no store whose main checkout has one.
+fn linked_worktree_note(repo_root: &Path) -> Option<String> {
+    let main = vepo_core::store::main_checkout_with_store(repo_root)?;
+    let main = main.display();
+    Some(format!(
+        "no vepo store in this linked Git worktree; the store is in the main checkout {main}, \
+         whose Deltas are not visible from here (start the server there: `vepo -C {main} mcp`)"
+    ))
+}
+
+/// A result for a repository with no store, with the linked-worktree note when it applies.
+fn without_store(repo_root: &Path, mut result: Value) -> Value {
+    if let Some(note) = linked_worktree_note(repo_root) {
+        result["note"] = json!(note);
+    }
+    result
 }
 
 fn maybe_open_existing_store<'s>(
@@ -1228,7 +1255,7 @@ fn dispatch_tool<'a>(
         }
         "vepo_delta_list" => {
             let Some(store) = maybe_open_existing_store(repo_root, store) else {
-                return Ok(json!({ "deltas": [] }));
+                return Ok(without_store(repo_root, json!({ "deltas": [] })));
             };
             let refs = store.list_ref_summaries().map_err(|e| e.to_string())?;
             let items: Vec<Value> = refs
@@ -1941,13 +1968,16 @@ fn dispatch_tool<'a>(
             let mut target = vepo_git::advance::Target::resolve(repo_root, requested);
             let head = current_head(repo_root).unwrap_or_default();
             let Some(store) = maybe_open_existing_store(repo_root, store) else {
-                return Ok(json!({
-                    "repo": repo_root.display().to_string(),
-                    "head": head,
-                    "target_ref": target.reference,
-                    "target_oid": target.oid,
-                    "deltas": []
-                }));
+                return Ok(without_store(
+                    repo_root,
+                    json!({
+                        "repo": repo_root.display().to_string(),
+                        "head": head,
+                        "target_ref": target.reference,
+                        "target_oid": target.oid,
+                        "deltas": []
+                    }),
+                ));
             };
             let refs = store.list_refs().map_err(|e| e.to_string())?;
             let mut deltas = Vec::with_capacity(refs.len());
@@ -1989,7 +2019,8 @@ fn dispatch_tool<'a>(
             let dref = resolve_writable_delta(repo_root, args)?;
             let Some(store) = maybe_open_existing_store(repo_root, store) else {
                 return Err(format!(
-                    "delta `{dref}` not found (repo not initialized with vepo)"
+                    "delta `{dref}` not found ({})",
+                    no_store_reason(repo_root)
                 ));
             };
             let filter: Vec<String> = args["paths"]
@@ -2035,7 +2066,8 @@ fn dispatch_tool<'a>(
             let dref = resolve_writable_delta(repo_root, args)?;
             let Some(store) = maybe_open_existing_store(repo_root, store) else {
                 return Err(format!(
-                    "delta `{dref}` not found (repo not initialized with vepo)"
+                    "delta `{dref}` not found ({})",
+                    no_store_reason(repo_root)
                 ));
             };
             let d = store.resolve(&dref).map_err(|e| e.to_string())?;
@@ -2211,12 +2243,9 @@ fn dispatch_tool<'a>(
             };
             let offset = args["offset"].as_u64().unwrap_or(0) as usize;
             let limit = args["limit"].as_u64().unwrap_or(65536) as usize;
-            let path = repo_root
-                .join(".vepo")
-                .join("logs")
-                .join(format!("{log_id}.{ext}"));
-            let bytes =
-                std::fs::read(&path).map_err(|_| format!("log `{log_id}` ({ext}) not found"))?;
+            let bytes = vepo_core::interface::persisted_log_path(repo_root, log_id, stream)
+                .and_then(|path| std::fs::read(path).ok())
+                .ok_or_else(|| format!("log `{log_id}` ({ext}) not found"))?;
             let start = offset.min(bytes.len());
             let end = start.saturating_add(limit).min(bytes.len());
             let chunk = String::from_utf8_lossy(&bytes[start..end]).to_string();
@@ -2311,7 +2340,7 @@ fn resolve_writable_delta(repo_root: &Path, args: &Value) -> Result<String, Stri
     }
     if vepo_core::looks_like_delta_id(&delta) {
         return Err(format!(
-            "IMMUTABLE_TARGET: `{delta}` is an immutable delta_id; create a ref with `vepo new <ref> --from {delta}`"
+            "IMMUTABLE_TARGET: `{delta}` is an immutable delta_id; create a ref with `vepo fork {delta} <ref>` (MCP: vepo_delta_create with `from`)"
         ));
     }
     Ok(delta)
@@ -2776,6 +2805,90 @@ mod tests {
         )
     }
     #[test]
+    fn linked_worktree_without_a_store_names_the_main_checkout_store() {
+        let root = std::env::temp_dir().join(format!(
+            "vepo-mcp-linked-wt-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(root.join("main")).unwrap();
+        let root = root.canonicalize().unwrap();
+        let main = root.join("main");
+        let wt = root.join("wt");
+        let git = |dir: &Path, args: &[&str]| {
+            let out = Command::new("git")
+                .args(args)
+                .current_dir(dir)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}");
+        };
+        git(&main, &["init", "-q", "-b", "main"]);
+        git(
+            &main,
+            &[
+                "-c",
+                "user.name=vepo",
+                "-c",
+                "user.email=mcp@vepo.test",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "one",
+            ],
+        );
+        git(
+            &main,
+            &["worktree", "add", "-q", "-b", "wt", wt.to_str().unwrap()],
+        );
+
+        let call = |dir: &Path, name: &str, args: Value| {
+            let mut store = None;
+            let cas = CasStore::open_readonly(dir.join(".vepo").join("objects"));
+            dispatch_tool(dir, &mut store, &cas, &mut None, name, &args, "op")
+        };
+
+        // Neither checkout initialised: results and messages as before.
+        assert_eq!(
+            call(&wt, "vepo_delta_list", json!({})).unwrap(),
+            json!({ "deltas": [] })
+        );
+        assert_eq!(
+            call(&wt, "vepo_diff", json!({ "delta": "d" })).unwrap_err(),
+            "delta `d` not found (repo not initialized with vepo)"
+        );
+
+        VepoStore::init(&main).unwrap();
+        let listed = call(&wt, "vepo_delta_list", json!({})).unwrap();
+        assert_eq!(listed["deltas"], json!([]));
+        let note = listed["note"].as_str().unwrap();
+        let expected = format!("`vepo -C {} mcp`", main.display());
+        assert!(note.contains(&expected), "{note}");
+        let status = call(&wt, "vepo_status", json!({})).unwrap();
+        assert_eq!(status["note"], listed["note"]);
+        for tool in ["vepo_diff", "vepo_conflicts"] {
+            let err = call(&wt, tool, json!({ "delta": "d" })).unwrap_err();
+            assert!(
+                err.starts_with("delta `d` not found (no vepo store in this linked Git worktree")
+                    && err.contains(&expected),
+                "{err}"
+            );
+        }
+
+        // The main checkout itself is unaffected.
+        assert_eq!(
+            call(&main, "vepo_delta_list", json!({})).unwrap(),
+            json!({ "deltas": [] })
+        );
+        assert!(call(&main, "vepo_status", json!({})).unwrap()["note"].is_null());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn virtual_source_mcp_frame_bound() {
         let mut frames = &b"{}\n{}"[..];
         assert_eq!(read_frame(&mut frames).unwrap().unwrap(), "{}\n");
@@ -2820,6 +2933,45 @@ mod tests {
         assert!(!other.load(Ordering::Acquire));
         remote.set_nonblocking(true).unwrap();
         assert_eq!(io::Read::read(&mut remote, &mut [0]).unwrap(), 0);
+    }
+
+    #[test]
+    fn mcp_logs_refuses_ids_that_leave_the_logs_directory() {
+        let dir = std::env::temp_dir().join(format!(
+            "vepo-mcp-logs-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let vepo = dir.join(".vepo");
+        std::fs::create_dir_all(vepo.join("logs")).unwrap();
+        std::fs::write(vepo.join("logs").join("log_ok.combined"), "kept").unwrap();
+        std::fs::write(vepo.join("outside.combined"), "secret").unwrap();
+        std::fs::write(dir.join("abs.combined"), "secret").unwrap();
+        let cas = CasStore::open_readonly(vepo.join("objects"));
+        let logs = |id: &str| {
+            dispatch_tool(
+                &dir,
+                &mut None,
+                &cas,
+                &mut None,
+                "vepo_logs",
+                &json!({"log_id": id}),
+                "op",
+            )
+        };
+
+        let ok = logs("log_ok").unwrap();
+        assert_eq!(ok["chunk"], "kept");
+        assert_eq!(ok["eof"], true);
+        let absolute = dir.join("abs");
+        for id in ["../outside", absolute.to_str().unwrap()] {
+            let err = logs(id).unwrap_err();
+            assert!(err.contains("not found"), "{id}: {err}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

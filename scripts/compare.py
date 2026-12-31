@@ -16,7 +16,7 @@ Usage:
   python3 scripts/compare.py
   python3 scripts/compare.py --agents 4 --dep-files 2000
   python3 scripts/compare.py --json
-  python3 scripts/compare.py --markdown research/06-head-to-head-matrix.md
+  python3 scripts/compare.py --markdown /tmp/head-to-head-matrix.md
 """
 
 # Keep benchmark/QA runs out of the user's real ~/.local/share/vepo/events

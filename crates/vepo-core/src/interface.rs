@@ -659,6 +659,41 @@ pub struct CompareResult {
 }
 
 // ---------------------------------------------------------------------------
+// Persisted logs (`vepo logs` / `vepo_logs`)
+// ---------------------------------------------------------------------------
+
+/// Path of one persisted log stream, `<repo>/.vepo/logs/<log_id>.<stream>`.
+///
+/// `log_id` comes straight from the command line or an MCP client, so it must be
+/// a single file name: `None` for anything that could leave the logs directory.
+/// Any `stream` other than `stdout` or `stderr` reads the combined log.
+pub fn persisted_log_path(
+    repo_root: &std::path::Path,
+    log_id: &str,
+    stream: &str,
+) -> Option<std::path::PathBuf> {
+    let plain = !log_id.is_empty()
+        && !log_id.starts_with('.')
+        && log_id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'));
+    if !plain {
+        return None;
+    }
+    let ext = match stream {
+        "stdout" => "stdout",
+        "stderr" => "stderr",
+        _ => "combined",
+    };
+    Some(
+        repo_root
+            .join(".vepo")
+            .join("logs")
+            .join(format!("{log_id}.{ext}")),
+    )
+}
+
+// ---------------------------------------------------------------------------
 // Ref Name Validation (§1.1 — git check-ref-format + no d_<8+hex> collision)
 // ---------------------------------------------------------------------------
 
@@ -733,6 +768,29 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn persisted_log_path_stays_inside_the_logs_directory() {
+        let repo = std::path::Path::new("/repo");
+        let logs = repo.join(".vepo").join("logs");
+        assert_eq!(
+            persisted_log_path(repo, "log_0123456789abcdef", "stdout"),
+            Some(logs.join("log_0123456789abcdef.stdout"))
+        );
+        assert_eq!(
+            persisted_log_path(repo, "log_k1", "anything"),
+            Some(logs.join("log_k1.combined"))
+        );
+        for escaping in [
+            "", "..", "../vepo", "a/b", "/etc/x", "a\\b", ".hidden", "a\0b",
+        ] {
+            assert_eq!(
+                persisted_log_path(repo, escaping, "stderr"),
+                None,
+                "{escaping:?}"
+            );
+        }
+    }
 
     #[test]
     fn validates_ref_names_and_df_collisions() {

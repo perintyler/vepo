@@ -1245,7 +1245,7 @@ impl VfsEngine {
         } else {
             max_entries
         };
-        let end = (start + limit).min(all.len());
+        let end = start.saturating_add(limit).min(all.len());
         let eof = end >= all.len();
         let entries = all[start..end]
             .iter()
@@ -1279,6 +1279,9 @@ impl VfsEngine {
         // Direct range read from host file (zero full-file copy for large files)
         let host = self.host_path(&rel)?;
         let mut f = fs::File::open(&host)?;
+        // The length comes from the client; never allocate more than the file can supply.
+        let available = f.metadata()?.len().saturating_sub(offset);
+        let len = len.min(usize::try_from(available).unwrap_or(usize::MAX));
         f.seek(SeekFrom::Start(offset))?;
         let mut buf = vec![0u8; len];
         let mut total = 0usize;
@@ -1949,6 +1952,40 @@ mod tests {
         .unwrap();
         let cas = CasStore::open(dir.path().join(".vepo/objects")).unwrap();
         (dir, cas)
+    }
+
+    #[test]
+    fn client_supplied_lengths_never_overflow_or_overallocate() {
+        let (dir, cas) = setup_repo();
+        let view = VirtualView::new(dir.path(), &[], &cas);
+        let mut engine = VfsEngine::new(
+            dir.path(),
+            "vepo-test",
+            "delta-1",
+            &view,
+            None,
+            false,
+            vec![],
+        )
+        .unwrap();
+
+        let (all, _) = engine.readdir(ROOT_INO, 0, 0).unwrap();
+        assert!(all.len() >= 2);
+        let (rest, eof) = engine.readdir(ROOT_INO, 1, usize::MAX).unwrap();
+        assert!(eof);
+        assert_eq!(rest.len(), all.len() - 1);
+
+        // A host-backed file: the read is bounded by the file, not by the requested length.
+        let src = engine.lookup(ROOT_INO, "src").unwrap();
+        let main = engine.lookup(src.ino, "main.rs").unwrap();
+        assert_eq!(
+            engine.read(main.ino, 3, usize::MAX).unwrap(),
+            b"main() {}\n"
+        );
+        assert!(engine
+            .read(main.ino, 1 << 40, usize::MAX)
+            .unwrap()
+            .is_empty());
     }
 
     #[test]

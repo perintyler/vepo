@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Repeatable performance benchmark suite for vepo (core + Gaps 1-7 targets).
 
-usage: python3 scripts/bench.py        (takes no arguments; binary from $VEPO_BIN)
+usage: python3 scripts/bench.py        (takes no arguments; binary from $VEPO_BIN, else
+                                        target/release/vepo of this checkout)
 """
 
 # Keep benchmark/QA runs out of the user's real ~/.local/share/vepo/events
@@ -15,7 +16,8 @@ import os, sys, time, subprocess, tempfile, shutil
 
 import bench_guard  # noqa: E402  (scripts/ is on sys.path when run as a script)
 
-VEPO = os.environ.get("VEPO_BIN", "/Users/tyler/repos/vepo/target/release/vepo")
+VEPO = os.environ.get("VEPO_BIN") or os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "target", "release", "vepo")
 
 def run(cmd, cwd, stdin=None):
     t0 = time.perf_counter()

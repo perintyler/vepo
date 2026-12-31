@@ -24,7 +24,7 @@ Start a fresh terminal Codex session from a disposable opted-in repository. Omit
 
 If `codex exec` reports that interactive approval is unavailable, use an invocation-specific approval for the read used by the fixture. Add `-c 'mcp_servers.vepo.tools.vepo_read.approval_mode="approve"'` to that smoke command. This keeps the approval scoped to one read-only tool.
 
-Codex 0.177.1 matches shell and unified command execution as `Bash`. If the existing Vepo `PostToolUse` matcher is `apply_patch|shell`, add `Bash` as in the example below and review the updated hook in Codex. A `SessionEnd` checkpoint can succeed even when the per-tool matcher misses shell calls. Compare trace timestamps around the MCP read to verify both checkpoints.
+Codex 0.177.1 matches shell and unified command execution as `Bash`. `vepo setup codex` writes the `PostToolUse` matcher `apply_patch|shell|Bash`. Earlier builds wrote `apply_patch|shell`, and running setup again leaves an existing hook entry unchanged. If the older matcher is in your hooks file, add `Bash` as in the example below and review the updated hook in Codex. A `SessionEnd` checkpoint can succeed even when the per-tool matcher misses shell calls. Compare trace timestamps around the MCP read to verify both checkpoints.
 
 Record what the check actually ran. This repository's `vepo check` can run formatting only when no Rust crate changed. On macOS, a check running inside Seatbelt may also fail to launch a second Seatbelt sandbox. If you need to verify those cases, run the same revision's targeted tests from a shell outside the outer sandbox on a suitable host, with the tests' own isolation enabled. Keep both results in the release evidence.
 
@@ -137,10 +137,11 @@ How `--from-hook` works:
 
 | Command | Purpose |
 |---|---|
-| `vepo slot create <name> [--base <ref>] [--from <delta>] [--json]` | Create/reuse Delta + warm slot; prints **only** the slot directory path to stdout |
+| `vepo slot create [<name>] [--from-hook] [--base <ref>] [--from <delta>] [--json]` | Create/reuse Delta + warm slot; prints **only** the slot directory path to stdout |
 | `vepo slot sync [<name\|path>] [--from-hook] [--json]` | Lift slot edits into the Delta and project external Delta edits back into the slot |
-| `vepo slot remove [<name\|path>] [--from-hook] [--no-capture] [--drop] [--json]` | Final-capture edits into the Delta and release the warm slot (accepts Delta name or slot path) |
-| `vepo slot path <name>` | Print the active slot directory path for `<name>` |
+| `vepo slot remove [<name\|path>] [--from-hook] [--no-capture] [--discard-staged] [--drop] [--drop-empty] [--json]` | Final-capture edits into the Delta and release the warm slot (accepts Delta name or slot path). A native Slot with staged-only changes that differ from the working tree stays open unless `--discard-staged` is passed |
+| `vepo slot path <name\|path>` | Print the active slot directory path for `<name>` (exits non-zero if no slot is active) |
+| `vepo slot env <name\|path>` | Print shell `export` lines (`CARGO_TARGET_DIR`, `GOCACHE`, `VEPO_SLOT`, `VEPO_SLOT_DIR`, `VEPO_PORT_OFFSET`) for an active slot |
 | `vepo slot ls [--json]` | List all active warm slots |
 
 In the JSON from `vepo slot create` and `vepo slot ls`, `delta_id` is the last revision the lease acknowledged and `base_oid` identifies its Git base. `projected_delta_id` reports that saved revision when the lease confirms it is the Slot's baseline. A merged checkpoint awaiting projection, a pending transition or an older daemon yields `null`. Unsaved disk edits can still coexist with a projected baseline. Use `vepo slot sync` to reconcile the Slot before a handoff.

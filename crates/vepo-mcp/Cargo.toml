@@ -10,9 +10,6 @@ workspace = true
 [dependencies.similar]
 workspace = true
 
-[dependencies.thiserror]
-workspace = true
-
 [dependencies.vepo-core]
 path = "../vepo-core"
 
@@ -24,9 +21,6 @@ path = "../vepo-git"
 
 [dependencies.vepo-project]
 path = "../vepo-project"
-
-[dependencies.vepo-lift]
-path = "../vepo-lift"
 
 [package]
 name = "vepo-mcp"

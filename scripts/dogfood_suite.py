@@ -21,7 +21,7 @@ Scenarios:
 Usage:
   python3 scripts/dogfood_suite.py
   python3 scripts/dogfood_suite.py --scenarios slot_harness,rollforward_scale,semantic_merge
-  python3 scripts/dogfood_suite.py --real-repo /Users/tyler/repos/vepo
+  python3 scripts/dogfood_suite.py --real-repo /path/to/some/repo
   python3 scripts/dogfood_suite.py --baseline .notes/dogfood/latest.json
 """
 

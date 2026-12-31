@@ -17,9 +17,6 @@ workspace = true
 [dependencies.thiserror]
 workspace = true
 
-[dependencies.toml]
-workspace = true
-
 [dependencies.tree-sitter]
 workspace = true
 

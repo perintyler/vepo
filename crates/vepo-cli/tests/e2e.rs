@@ -5337,3 +5337,84 @@ fn python_same_second_slot_reuse_never_loads_stale_bytecode() {
         "caller-set sys.pycache_prefix must be preserved"
     );
 }
+
+#[test]
+fn help_all_lists_every_subcommand_and_guards_explain_themselves() {
+    let tmp = setup_repo();
+    let p = tmp.path();
+    assert_eq!(run_cmd(p, vepo_bin(), &["init"], None).0, 0);
+    assert_eq!(run_cmd(p, vepo_bin(), &["new", "feat"], None).0, 0);
+
+    // `help-all` is read from the command tree: commands the hand-written list had
+    // dropped are present, hidden power-user commands too, internal entry points not.
+    let (rc, all, err) = run_cmd(p, vepo_bin(), &["help-all"], None);
+    assert_eq!(rc, 0, "{err}");
+    for name in [
+        "init",
+        "draft",
+        "splice",
+        "syntax",
+        "check",
+        "experiment",
+        "review",
+        "compare",
+        "team",
+        "switch",
+        "workspace",
+        "stats",
+        "logs",
+        "redo",
+        "assumptions",
+        "unrecord",
+        "lease",
+        "help-all",
+    ] {
+        assert!(
+            all.lines()
+                .any(|l| l.split_whitespace().next() == Some(name)),
+            "help-all should list `{name}`:\n{all}"
+        );
+    }
+    assert!(!all.contains("__build-index"), "{all}");
+
+    // A `[verify.default]` policy without a command is a configuration error, not a panic.
+    fs::write(
+        p.join("vepo.toml"),
+        "[verify.default]\nmode = \"standard\"\n",
+    )
+    .unwrap();
+    let (rc, out, err) = run_cmd(p, vepo_bin(), &["verify", "feat"], None);
+    assert_ne!(rc, 0, "{out}");
+    assert!(err.contains("POLICY_REQUIRED"), "{err}");
+    assert!(!err.contains("panicked"), "{err}");
+    fs::remove_file(p.join("vepo.toml")).unwrap();
+
+    // A failed `land` guard keeps exit code 4 and now says which guard failed.
+    let wrong = "0".repeat(40);
+    let (rc, out, err) = run_cmd(
+        p,
+        vepo_bin(),
+        &["land", "feat", "--expected-head", &wrong],
+        None,
+    );
+    assert_eq!(rc, 4, "{out} {err}");
+    assert!(err.contains("expected") && err.contains(&wrong), "{err}");
+    let (rc, out, err) = run_cmd(
+        p,
+        vepo_bin(),
+        &["land", "feat", "--expected-branch", "not-this-branch"],
+        None,
+    );
+    assert_eq!(rc, 4, "{out} {err}");
+    assert!(err.contains("refs/heads/not-this-branch"), "{err}");
+
+    // `vepo logs` never reads outside `.vepo/logs`.
+    fs::create_dir_all(p.join(".vepo").join("logs")).unwrap();
+    fs::write(p.join(".vepo").join("outside.combined"), "secret").unwrap();
+    let (rc, out, err) = run_cmd(p, vepo_bin(), &["logs", "../outside"], None);
+    assert_ne!(rc, 0, "{out}");
+    assert!(
+        !out.contains("secret") && err.contains("not found"),
+        "{out} {err}"
+    );
+}

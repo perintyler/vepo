@@ -4,13 +4,15 @@ Claude Code's `--worktree` flag and `isolation: "worktree"` subagents support cu
 
 ## Setup
 
-Run one command inside your repository to wire `WorktreeCreate` / `WorktreeRemove` hooks and register the lazy read-only `vepo` MCP server:
+Run `vepo setup claude` inside your repository to wire the `WorktreeCreate` / `WorktreeRemove` hooks into `.claude/settings.json` and register the `vepo` MCP server in `.mcp.json` (with `--global`: `~/.claude/settings.json` and `~/.claude.json`). Starting the MCP server and calling its read and search tools never creates `.vepo/` in a checkout that has not run `vepo init`; its tools that write or run (for example `vepo_delta_create`, `vepo_edit`, `vepo_run`) create the store on first use. Run `vepo init` in the checkout Claude Code starts in:
 
 ```bash
 vepo init
 vepo setup claude
 vepo doctor
 ```
+
+The `WorktreeCreate` hook (`vepo slot create --from-hook`) creates the store in the checkout the session started in when there is none. A session started in a linked Git worktree (`git worktree add`) of an initialised checkout therefore gets a store of its own, which shares no Deltas with the main checkout's; the hook says so on stderr (`[vepo] note: creating a separate vepo store in linked Git worktree ...`). To work on the main checkout's Deltas, start the session there.
 
 Or manually merge [`examples/claude/settings.json`](../examples/claude/settings.json) into `.claude/settings.json` (or `~/.claude/settings.json`):
 
@@ -40,6 +42,15 @@ Or manually merge [`examples/claude/settings.json`](../examples/claude/settings.
   }
 }
 ```
+
+## Before the first session
+
+These apply to any agent or person using vepo in a repository for the first time. The [README](../README.md#first-use-in-a-repository) has the same list with examples.
+
+- **Where vepo works.** Run `vepo init` once in the primary checkout. Slots opened by the hooks find that store by themselves. A linked Git worktree made with `git worktree add` does not use it: the store belongs to one checkout. Commands that need the store fail there with a message that names the main checkout (``vepo not initialized at <worktree>: this is a linked Git worktree of <main>, and the vepo store is in that checkout``) and gives both ways on: `vepo -C <main> <command>` reaches the existing Deltas and uses the main checkout's `HEAD` and files, and `vepo init` in the worktree creates a separate, empty store. `vepo doctor` names the main checkout as well. `vepo slot create`, the `WorktreeCreate` hook and the MCP tools that write create the separate store without being asked (`slot create` and the hook print a note on stderr); the MCP tools `vepo_delta_list` and `vepo_status` return a `note` naming the main checkout while the worktree has no store.
+- **Base.** A new Delta is anchored at the `HEAD` of the checkout vepo runs on, whatever branch that is. Pin it with `vepo new <name> --base origin/main` or `vepo slot create <name> --base origin/main`. `vepo compose`, `vepo compare` and `vepo experiment` only accept Deltas on one base, and `vepo queue` and `vepo land` need that base to be the current `HEAD`; `vepo rebase <name>` re-anchors a Delta whose base is behind.
+- **Checks.** `vepo check` (and the MCP tool `vepo_check`) runs `check_cmd` from the primary checkout's `vepo.toml`, not from the Slot's or the Delta's copy. Without one it fails with ``no `check_cmd` configured``. `vepo verify <name> -- <command>` runs a command against the Delta with no configuration.
+- **Export.** `vepo export <name> --branch <branch>` only writes a local branch on the host. Nothing reaches the remote until `--push` or `--pr` is given; see [Opening a pull request from a Slot](#opening-a-pull-request-from-a-slot).
 
 ## Staying in the Slot
 

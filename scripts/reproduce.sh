@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# usage: scripts/reproduce.sh [out.json]
+# The summary goes to target/vepo-reproduce-results.json unless a path is given; target/ is
+# gitignored, so a run leaves no untracked file in the checkout.
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-OUT_PATH="${1:-${REPO_ROOT}/vepo-reproduce-results.json}"
+OUT_PATH="${1:-${REPO_ROOT}/target/vepo-reproduce-results.json}"
 VEPO_BIN="${REPO_ROOT}/target/release/vepo"
 
 if [[ ! -x "${VEPO_BIN}" ]]; then

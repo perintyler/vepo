@@ -4,7 +4,9 @@ This document defines the priority-ordered correctness, UX, performance, scale, 
 
 > **Note on historical measurements:** Values listed under `Historical (dbedef2, M4)` were measured on an Apple M4 against commit `dbedef2` using earlier index versions (`VTR3`/`VTR5`/`VSYM1`). Current builds use `VTR7` (trigram/bigram index) and `VSYM2` (symbol/outline index).
 
-Every target is verified automatically by [`scripts/perf_gate.py`](../scripts/perf_gate.py) and `cargo test --workspace` against a release build (`target/release/vepo`).
+Every target is meant to be verified automatically by [`scripts/perf_gate.py`](../scripts/perf_gate.py) and `cargo test --workspace` against a release build (`target/release/vepo`).
+
+> **Status (note added 2026-12-31).** These are targets with historical reference values, not current measurements; for measured comparisons see [BENCHMARKS.md](BENCHMARKS.md#current-verdicts). The gate has not been recorded as passing since revision `468287f` ([RELEASE_EVIDENCE.md](RELEASE_EVIDENCE.md)). Two things are known to stand in its way on current `main`: `lease_exec_nocap_3k_ms` is not met (note under P1), and the queue metrics (`queue_exit_and_bisect_ops`, `queue_4d_1bad_ms`) are defined on `vepo queue --land`, which now exits 6 without running the queue. `scripts/perf_gate.py` still calls it and requires exit 0, so those steps fail until the script measures `vepo queue` without `--land`.
 
 ---
 
@@ -79,7 +81,8 @@ Every target is verified automatically by [`scripts/perf_gate.py`](../scripts/pe
 
 ```bash
 python3 scripts/perf_gate.py
-python3 scripts/perf_gate.py --baseline .notes/perf/latest.json
+python3 scripts/perf_gate.py --save-baseline .notes/perf/baseline.json   # record a baseline
+python3 scripts/perf_gate.py --baseline .notes/perf/baseline.json        # compare against it
 ```
 
 All measurements use median-of-N timings on isolated temporary repositories (`VEPO_SKELETON_DIR`, `VEPO_DEP_CACHE_DIR`, `VEPO_INDEX_DIR` scoped to temp dirs).

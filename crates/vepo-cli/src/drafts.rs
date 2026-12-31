@@ -63,7 +63,8 @@ pub fn splices(source: String) -> Result<Vec<Splice>> {
     if source == "-" {
         std::io::stdin().read_to_string(&mut input)?;
     } else {
-        input = std::fs::read_to_string(source)?;
+        input = std::fs::read_to_string(&source)
+            .with_context(|| format!("cannot read edits file {source}"))?;
     }
     serde_json::from_str(&input).context("expected JSON array of {path,content,start_byte,end_byte} or {path,content,start_line,end_line}")
 }

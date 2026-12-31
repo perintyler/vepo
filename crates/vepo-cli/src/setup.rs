@@ -772,7 +772,7 @@ pub fn setup_codex(
     let a1 = merge_json_hook(
         &hooks_path,
         "PostToolUse",
-        Some("apply_patch|shell"),
+        Some("apply_patch|shell|Bash"),
         "vepo slot sync --from-hook",
     )?;
     let a2 = merge_json_hook(

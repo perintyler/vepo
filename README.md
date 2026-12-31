@@ -51,7 +51,7 @@ Queue summary (pinned 9e0fdefbb615): accepted=[agent-a, agent-b] solo_failed=[] 
 
 **Verified landing for read-only checks.** Use `vepo land task --require-verified --verify-cmd 'test -f src/lib.rs'` to run a fresh shell check against the proposed commit. This path needs Seatbelt on macOS or Bubblewrap with user namespaces on Linux. Only Git source and system tools are available. Setup hooks, mutable dependencies and build outputs are unsupported. A refused check never falls back to unchecked landing. Earlier verdicts, policy lookup and queue results remain diagnostic. Ordinary `vepo land` makes no verification guarantee.
 
-`vepo --help` lists the editing (`read`, `grep`, `symbols`, `edit`, `mv`, `rm`), history (`log`, `rewind`, `undo`, `op`) and Slot commands; `vepo help-all` lists everything, including live IDE mounts (`vepo mount`).
+`vepo --help` lists every everyday command, including editing (`read`, `grep`, `symbols`, `edit`, `mv`, `rm`), history (`log`, `rewind`, `undo`, `op`), Slots and live IDE mounts (`vepo mount`). `vepo help-all` lists every subcommand with its one-line summary, including the ones `--help` hides (`open`, `lease`, `apply`, `top`, `watch`, `fskit`, `unrecord`, `split`, `cache-prune`, `seed-target`). `vepo <command> --help` gives the flags.
 
 ## Install
 
@@ -68,6 +68,15 @@ git clone https://github.com/perintyler/vepo && cd vepo
 cargo build --release
 ln -sf "$(pwd)/target/release/vepo" ~/.local/bin/vepo
 ```
+
+## First use in a repository
+
+Four things that are easy to miss the first time, each checked against the current build:
+
+- **Run vepo from the checkout where you ran `vepo init`.** The store is that checkout's `.vepo/` directory: it belongs to one checkout, not to the Git repository. In a linked Git worktree (`git worktree add`) of a checkout that has a store, commands that need the store fail with ``vepo not initialized at <worktree>: this is a linked Git worktree of <main>, and the vepo store is in that checkout``, followed by the two ways on: rerun as `vepo -C <main> <command>` (for example `vepo -C ~/src/app list`), which uses the main checkout's store and also its `HEAD` and files, not the worktree's; or run `vepo init` in the worktree for a separate, empty store that shares no Deltas with the main checkout's. `vepo doctor` names the main checkout too. `vepo slot create` in such a worktree creates that separate store by itself and says so on stderr.
+- **A Delta's base is the checkout's `HEAD` unless you pin it.** `vepo new fix-auth` anchors at whatever commit is checked out in the repository vepo is run on. `vepo new fix-auth --base origin/main` (or any ref or SHA) pins the base; `vepo slot create fix-auth --base origin/main` does the same when it creates the Delta. Deltas must share one base to be combined or compared: `vepo compose` fails with `cannot compose deltas with different base commits`, and `vepo compare` and `vepo experiment` refuse in the same way. `vepo land` and `vepo queue` need the base to be the current `HEAD`. When `HEAD` has moved on, `vepo status` says how far behind each base is, and `vepo rebase fix-auth` (default `--onto HEAD`) re-anchors the Delta.
+- **`vepo check` needs `check_cmd`; `vepo verify` does not.** `vepo check fix-auth` runs the `check_cmd` from the primary checkout's `vepo.toml`. With none set it fails with ``no `check_cmd` configured`` and names the file to add it to. `vepo verify fix-auth -- <command>` runs any command against the Delta in a private directory without configuration. See [Fast per-repo checks](#fast-per-repo-checks).
+- **`vepo export` alone only writes a local branch.** `vepo export fix-auth --branch fix-auth` creates the branch in the local repository without touching the working tree; `--branch` is required in this form and nothing is pushed. Add `--push` to push it to `origin` (or `--remote <name>`), or `--pr` to push and open a pull request with `gh`. With `--push` or `--pr` the branch defaults to `vepo/fix-auth`.
 
 ## How it works
 
@@ -132,25 +141,25 @@ A cold kernel Slot holds the whole tree and the sparse worktree only `lib/`, but
 
 ## Agent and IDE setup
 
-Opt in per repository with `vepo init`, then wire your harness by integration tier:
+Opt in per checkout with `vepo init` (a linked Git worktree is a checkout of its own; see [First use in a repository](#first-use-in-a-repository)), then wire your harness by integration tier:
 
 - **Tier 1 (Full Slot integration + hooks + MCP):**
   - **Codex:** `vepo setup codex --global` (Codex CLI shim, hooks, and lazy read-only MCP; see [docs/CODEX.md](docs/CODEX.md))
   - **Claude Code:** `vepo setup claude` (`WorktreeCreate` / `WorktreeRemove` hooks + MCP; see [docs/CLAUDE_CODE.md](docs/CLAUDE_CODE.md))
 - **Tier 2 (MCP + hydrate hooks):**
-  - **Cursor, Windsurf, Zed, VS Code, OpenCode, Gemini CLI:** `vepo setup <tool>` (e.g. `vepo setup cursor`; also `vepo setup rg` for the optional ripgrep fast-path shim and `vepo setup merge-driver`; see [docs/AGENT_HOOKS.md](docs/AGENT_HOOKS.md))
+  - **Cursor, Windsurf, Zed, VS Code, OpenCode, Gemini CLI:** `vepo setup <tool>` (e.g. `vepo setup cursor`; also `vepo setup rg` for the optional ripgrep fast-path shim and `vepo setup merge-driver`; see [docs/AGENT_HOOKS.md](docs/AGENT_HOOKS.md)). `vepo setup --help` lists every target, including `codex-app`, `t3code` and `all`
 
-Run `vepo doctor` to verify shims, repo opt-in, active slots, indexes, and backend readiness. Inside any leased slot, `rg` and `vepo mcp` auto-discover the active slot via `.vepo-slot-meta`, and global `vepo mcp` never creates `.vepo/` in non-opted-in repos.
+Run `vepo doctor` to verify shims, repo opt-in, active slots, indexes, and backend readiness. Inside any leased slot, `rg` and `vepo mcp` auto-discover the active slot via `.vepo-slot-meta`. Starting a global `vepo mcp` and calling its read and search tools never creates `.vepo/` in a checkout that has not opted in; its tools that write or run (for example `vepo_delta_create`, `vepo_edit`, `vepo_compose`, `vepo_run`, `vepo_verify`) create the store there on first use.
 
 ## Local metrics
 
 `vepo` records lightweight, local-only operational metrics so you can inspect which build ran, how much overhead `vepo` adds on top of your command, where lifting falls back from declarations to lines or blobs, what fails, and how often saves are large.
 
 - **What is recorded:** five event kinds (`command`, `run`, `save`, `mcp_tool`, `slot_bypass`) containing only numbers, booleans, timestamps, enums (command/tool/language/outcome categories), build identity (`sha`, `dirty`), a random repository ID (`.vepo/store-id`), and random operation IDs.
-- **`slot_bypass`:** emitted at most once per process when a process holding a lease (`VEPO_SLOT_DIR` and `VEPO_LEASE_SOCK` set) runs with its working directory outside that Slot. It carries only the surface (`cli`, `rg_shim` or `mcp`), never a path; `vepo stats` shows the counts. The `cli` and `mcp` surfaces only detect env-based leases (`VEPO_LEASE_SOCK` set: `vepo slot env` / `slot create --json` flows such as the Codex shim); zero-env `.vepo-slot-meta` flows (Claude Code, Cursor) are only seen by the `rg_shim` surface. Host-side commands (`slot`, `lease`, `stats`, `setup`, `gc`, `cache-prune`, `help-all`, `merge-driver`) never count, and `vepo mcp` started inside the Slot's host repo does not either.
+- **`slot_bypass`:** emitted at most once per process when a process holding a lease (`VEPO_SLOT_DIR` and `VEPO_LEASE_SOCK` set) runs with its working directory outside that Slot. It carries only the surface (`cli`, `rg_shim` or `mcp`), never a path; `vepo stats` shows the counts. The `cli` and `mcp` surfaces only detect env-based leases (`VEPO_LEASE_SOCK` set: `vepo slot env` / `slot create --json` flows such as the Codex shim); zero-env `.vepo-slot-meta` flows (Claude Code, Cursor) are only seen by the `rg_shim` surface. Host-side commands (`slot`, `lease`, `stats`, `setup`, `gc`, `cache-prune`, `seed-target`, `help-all`, `merge-driver`) never count, and `vepo mcp` started inside the Slot's host repo does not either.
 - **What is never recorded:** file names, paths, command arguments, error messages, Delta names, or file contents. Nothing is ever sent over the network.
 - **Where files live:** `~/.local/share/vepo/events/<UTC-date>.jsonl` (override the base directory with `VEPO_DATA_DIR`), created with `0700` directory and `0600` file permissions and automatically pruned after 90 days.
-- **Inspecting metrics:** run `vepo stats` (defaults to `--since 7d`; supports `--since 24h`, `--all`, `--json`, and `--compare <sha> <sha>`). `vepo stats` is strictly read-only.
+- **Inspecting metrics:** run `vepo stats` (defaults to `--since 7d`; supports `--since 24h`, `--all`, `--json`, `--build <sha|current>`, and `--compare <sha> <sha>`). `vepo stats` is strictly read-only.
 - **Turning it off:** set `VEPO_EVENTS=off`. Commands record nothing and create no files; clients also tell active lease daemons not to record for that request (background autosave ticks honor the daemon's startup environment until the lease is restarted).
 
 ## Why shouldn't I use vepo?
@@ -162,7 +171,7 @@ Run `vepo doctor` to verify shims, repo opt-in, active slots, indexes, and backe
 
 ## Status
 
-`vepo` is **pre-1.0** (`v0.1.0`). Core workflows, Delta storage, and the merge queue are tested on macOS and Linux CI ([docs/RELEASE_EVIDENCE.md](docs/RELEASE_EVIDENCE.md)), while CLI flags and internal formats may still evolve before `1.0`.
+`vepo` is **pre-1.0** (`v0.1.0`). Core workflows, Delta storage, and the merge queue have tests that run on macOS and Linux in CI, while CLI flags and internal formats may still evolve before `1.0`. The last CI run on `main` that executed was at `6b09f9c` (2026-12-16); later merges carry only the local checks their pull requests describe. [docs/RELEASE_EVIDENCE.md](docs/RELEASE_EVIDENCE.md) records the full verification of an earlier revision (`468287f`, 2026-12-11). `vepo queue` reports which combinations pass; `vepo queue --land` is currently unavailable and exits 6 without publishing.
 
 | Platform | `vepo run` (`--backend auto`) | `vepo slot` / leases | Notes |
 |---|---|---|---|
@@ -174,7 +183,7 @@ Run `vepo doctor` to verify shims, repo opt-in, active slots, indexes, and backe
 
 ### Fast per-repo checks
 
-Set `check_cmd` in `vepo.toml` to the command that verifies a change quickly (this repository uses [`scripts/check.sh`](scripts/check.sh): `cargo fmt --check`, then clippy and tests for only the changed crates and their dependents; CI still runs the full suite):
+Set `check_cmd` in `vepo.toml` to the command that verifies a change quickly. This repository uses [`scripts/check.sh`](scripts/check.sh): `cargo fmt --check`, then clippy and tests for only the changed crates and their dependents. [`scripts/check-select.py`](scripts/check-select.py) maps changed paths to crates; a change to workspace configuration or to the check scripts selects every crate, a change to a file `vepo-cli`'s tests read or run (`docs/INTERFACE_SPEC.md`, `scripts/vepo-wt`, `scripts/vepo-codex`) selects `vepo-cli`, a change to anything else (other documentation, other scripts) runs the formatting check only, and `CHECK_ALL=1` checks the whole workspace. It is not the full suite, which CI is configured to run.
 
 ```toml
 check_cmd = "scripts/check.sh"
@@ -196,7 +205,7 @@ $ vepo check fix-auth -- my_test        # extra args are appended to check_cmd
 
 **What runs privately?** `check`, `verify`, `compare`, `review`, `experiment` and queue checks use pinned Git and Delta contents, a private Git index and separate build directories. They do not import prior Delta artifacts. Vepo compares projected files, link targets and executable bits to the directory after setup. This costs a full materialization and can cause cold builds. Configure `sync_files` for local inputs a check needs. Private checks require `auto` or `mac-skeleton` and refuse unresolved submodules. A passing command is still diagnostic. Private source directories do not isolate external services, every environment variable or mutations that are undone during the check.
 
-`check_cmd` is read from the host checkout's `vepo.toml`, not the Delta's, so a Delta cannot change what the check runs; a Delta that adds or edits `check_cmd` takes effect once it lands.
+`check_cmd` is read from the host checkout's `vepo.toml` as it is on disk, not the Delta's, so a Delta cannot change what the check runs; a Delta that adds or edits `check_cmd` takes effect once it lands. With no `check_cmd` there, `vepo check` exits 1 with ``no `check_cmd` configured`` and the path of the `vepo.toml` to edit. For a one-off command, or a repository without a `vepo.toml`, use `vepo verify fix-auth -- <command>`: it takes the command on the command line, runs it in the same kind of private directory and reports the exit code. Like `vepo check`, a pass is diagnostic.
 
 ## FAQ
 
@@ -218,11 +227,19 @@ Every structured lift must pass a byte-exact round-trip check against the edited
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Delta DAG, three-tier lifter, composition algebra, and projectors |
 | [docs/CODEX.md](docs/CODEX.md) · [docs/CLAUDE_CODE.md](docs/CLAUDE_CODE.md) · [docs/WORKTRUNK.md](docs/WORKTRUNK.md) | Agent harness integrations (`vepo setup` + `vepo slot`) |
 | [docs/AGENT_HOOKS.md](docs/AGENT_HOOKS.md) | MCP server, hooks, and `vepo merge-driver` |
+| [docs/AGENT_DRAFTS.md](docs/AGENT_DRAFTS.md) | `vepo splice`, `vepo draft` and `vepo syntax`: checked edits, private drafts and parse checks without a Slot |
+| [docs/EXPERIMENT.md](docs/EXPERIMENT.md) · [docs/EXPERIMENT_BENCH.md](docs/EXPERIMENT_BENCH.md) | `vepo experiment`: which changes work together, failure search, repairs and resume; measurements from its development |
+| [docs/REVIEW.md](docs/REVIEW.md) | `vepo review`: named-test evidence and clean replay for a Delta |
+| [docs/INTERFACE_SPEC.md](docs/INTERFACE_SPEC.md) | Command-by-command interface specification with implementation status |
+| [docs/DEPENDENCY_ISOLATION.md](docs/DEPENDENCY_ISOLATION.md) | Per-Slot dependencies and virtual diagnostics on Linux |
+| [docs/SHARED_COMPUTATION.md](docs/SHARED_COMPUTATION.md) | `vepo compute`: shared, content-addressed checks across Deltas |
+| [docs/CACHE_PRUNING.md](docs/CACHE_PRUNING.md) | How `~/.cache/vepo` build and dependency caches are pruned |
+| [docs/LAZY_SLOTS.md](docs/LAZY_SLOTS.md) | Design notes for cold Slots on large trees |
 | [docs/COMPARISON.md](docs/COMPARISON.md) | Full ecosystem comparison and benchmark methodology |
 | [docs/PERFORMANCE_TARGETS.md](docs/PERFORMANCE_TARGETS.md) | Internal latency, large-artifact and disk budgets (regression gates) |
 | [docs/RELEASE_EVIDENCE.md](docs/RELEASE_EVIDENCE.md) | Verified CI runs, runner/backend matrix, and OS enforcement scope |
 | [docs/VFS_ARCHITECTURE.md](docs/VFS_ARCHITECTURE.md) | macOS 15.4+ FSKit and Linux FUSE VFS architecture |
-| [docs/V2_ROADMAP.md](docs/V2_ROADMAP.md) | v2 roadmap, monorepo targets, and workflow integration plan |
+| [docs/V2_ROADMAP.md](docs/V2_ROADMAP.md) | v2 roadmap as planned in early December 2026: completed batches and monorepo targets (historical) |
 | [CHANGELOG.md](CHANGELOG.md) | Release history and notable changes |
 
 ## License

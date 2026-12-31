@@ -45,7 +45,9 @@ vepo setup claude          # registers hooks + .mcp.json
 vepo setup codex --global  # registers shim + hooks + ~/.codex/config.toml
 ```
 
-Global `vepo mcp` runs in lazy read-only mode (it never creates `.vepo/` in non-opted-in repos) and auto-discovers the active slot via `.vepo-slot-meta` when invoked inside a leased slot.
+Global `vepo mcp` starts in lazy read-only mode and auto-discovers the active slot via `.vepo-slot-meta` when invoked inside a leased slot. Starting it and calling its read and search tools (`vepo_read`, `vepo_grep`, `vepo_find_files`, `vepo_status`, `vepo_delta_list` and the like) never creates `.vepo/` in a checkout that has not opted in. Its tools that write or run (for example `vepo_delta_create`, `vepo_edit`, `vepo_batch_edit`, `vepo_splice`, `vepo_compose`, `vepo_run`, `vepo_verify`) create the store in that checkout on first use.
+
+A store belongs to one checkout. When the server runs in a linked Git worktree (`git worktree add`) that has no store while its main checkout has one, `vepo_delta_list` and `vepo_status` return a `note` that names the main checkout and `vepo -C <main> mcp`, and "not found" errors carry the same text; that checkout's Deltas are not visible from the worktree. A write tool called there creates a separate store in the worktree.
 
 Or register manually:
 
@@ -68,7 +70,7 @@ command = "/path/to/vepo"
 args = ["mcp"]
 ```
 
-When it runs in a Slot (`VEPO_SLOT_DIR` or a discovered `.vepo-slot-meta`), `vepo mcp` also returns the Slot guidance (stay in the Slot, no `git commit`/`git push` there, open the PR with `vepo export <delta> --push --pr` or `vepo_export`) in its `initialize` `instructions`; see [CODEX.md](CODEX.md#staying-in-the-slot). A `vepo` or `vepo mcp` process (or the `rg` shim) that holds a lease but runs with its cwd outside `VEPO_SLOT_DIR` records a `slot_bypass` metrics event (once per process, no paths; disabled by `VEPO_EVENTS=off`) and, with `VEPO_DEBUG` set, prints a debug line. Only env-based leases (`VEPO_LEASE_SOCK` set, as in the Codex shim) are detected by `vepo` and `vepo mcp`; zero-env `.vepo-slot-meta` flows (Claude Code, Cursor) are only seen by the `rg` shim. Host-side commands (`slot`, `lease`, `stats`, `setup`, `gc`, `cache-prune`, `help-all`, `merge-driver`) and `vepo mcp` started in the Slot's host repo never count.
+When it runs in a Slot (`VEPO_SLOT_DIR` or a discovered `.vepo-slot-meta`), `vepo mcp` also returns the Slot guidance (stay in the Slot, no `git commit`/`git push` there, open the PR with `vepo export <delta> --push --pr` or `vepo_export`) in its `initialize` `instructions`; see [CODEX.md](CODEX.md#staying-in-the-slot). A `vepo` or `vepo mcp` process (or the `rg` shim) that holds a lease but runs with its cwd outside `VEPO_SLOT_DIR` records a `slot_bypass` metrics event (once per process, no paths; disabled by `VEPO_EVENTS=off`) and, with `VEPO_DEBUG` set, prints a debug line. Only env-based leases (`VEPO_LEASE_SOCK` set, as in the Codex shim) are detected by `vepo` and `vepo mcp`; zero-env `.vepo-slot-meta` flows (Claude Code, Cursor) are only seen by the `rg` shim. Host-side commands (`slot`, `lease`, `stats`, `setup`, `gc`, `cache-prune`, `seed-target`, `help-all`, `merge-driver`) and `vepo mcp` started in the Slot's host repo never count.
 
 ## 2. Recommended Read–Edit–Verify Agent Loop
 1. Create an isolated Delta anchored at `origin/main` (without switching host `HEAD`):
